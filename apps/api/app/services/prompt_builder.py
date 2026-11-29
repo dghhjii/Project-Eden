@@ -3,7 +3,7 @@ from typing import Any
 
 from app.schemas import GameTurnRequest, WorldCompileRequest
 
-PROMPT_VERSION = "eden-director-v6"
+PROMPT_VERSION = "eden-director-v7"
 WORLD_COMPILER_PROMPT_VERSION = "eden-world-compiler-v4"
 MAX_RECENT_ACTIONS = 6
 MAX_RECENT_EVENTS = 8
