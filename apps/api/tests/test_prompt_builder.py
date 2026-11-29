@@ -31,16 +31,17 @@ def test_story_prompt_keeps_stable_prefix_before_dynamic_turn() -> None:
     assert first[0] == second[0]
     assert first[1] == second[1]
     assert first[2] == second[2]
-    assert first[3] != second[3]
+    assert first[3] == second[3]
+    assert first[4] != second[4]
 
 
 def test_history_is_bounded_to_six_actions() -> None:
     request = make_request("继续")
     request.history = ["action-" + str(index) for index in range(10)]
     messages = build_story_messages(request)
-    assert "action-3" not in messages[3]["content"]
-    assert "action-4" in messages[3]["content"]
-    assert "action-9" in messages[3]["content"]
+    assert "action-3" not in messages[4]["content"]
+    assert "action-4" in messages[4]["content"]
+    assert "action-9" in messages[4]["content"]
 
 
 def test_world_compiler_prompt_requires_source_provenance() -> None:
@@ -84,8 +85,8 @@ def test_world_state_is_dynamic_after_the_stable_world_prefix() -> None:
     assert first[1] == second[1]
     assert first[2] != second[2]
     assert "第二天清晨" in second[2]["content"]
-    assert second[3]["role"] == "user"
-    assert "观察星图" in second[3]["content"]
+    assert second[4]["role"] == "user"
+    assert "观察星图" in second[4]["content"]
 
 
 def test_story_prompt_separates_npc_memories_by_character_owner() -> None:
