@@ -7,6 +7,9 @@ from app.schemas import (
     InventoryItem,
     NPCMemoryRecord,
     NPCGoalRecord,
+    NPCPlanRecord,
+    NPCPlanStepRecord,
+    NPCTravelRecord,
     WorldTaskRecord,
     RelationshipRecord,
     StateDelta,
@@ -41,16 +44,64 @@ def _format_world_time(day_index: int, minute_of_day: int) -> str:
     return f"第 {day_index} 天 {hour:02d}:{minute:02d}"
 
 
-def resolve_npc_presence(world: WorldDefinition, day_index: int, minute_of_day: int):
-    """Resolve NPC positions from schedules, never from model-authored locations."""
+def resolve_npc_presence(
+    world: WorldDefinition,
+    day_index: int,
+    minute_of_day: int,
+    npc_travel: list[NPCTravelRecord] | None = None,
+):
+    """Resolve schedule presence, overridden by the latest persistent NPC journey."""
     weekday = (day_index - 1) % 7
+    absolute_minute = (day_index - 1) * 1440 + minute_of_day
+    locations_by_id = {item.id: item for item in world.world_bible.locations}
+    latest_travel: dict[str, NPCTravelRecord] = {}
+    for travel in npc_travel or []:
+        if travel.departure_absolute_minute > absolute_minute:
+            continue
+        previous = latest_travel.get(travel.character_id)
+        if previous is None or travel.departure_absolute_minute > previous.departure_absolute_minute:
+            latest_travel[travel.character_id] = travel
+
     presence = []
     for character in world.world_bible.characters:
+        travel = latest_travel.get(character.id)
+        if travel:
+            next_schedule_start: int | None = None
+            arrival_day_zero = travel.arrival_absolute_minute // 1440
+            for day_zero in range(arrival_day_zero, arrival_day_zero + 8):
+                scheduled_weekday = day_zero % 7
+                for entry in character.daily_schedule:
+                    if entry.weekdays and scheduled_weekday not in entry.weekdays:
+                        continue
+                    scheduled_start = day_zero * 1440 + entry.start_minute
+                    if (
+                        entry.location_id in locations_by_id
+                        and scheduled_start >= travel.arrival_absolute_minute
+                        and scheduled_start > travel.departure_absolute_minute
+                        and (next_schedule_start is None or scheduled_start < next_schedule_start)
+                    ):
+                        next_schedule_start = scheduled_start
+            resume_schedule = (
+                next_schedule_start is not None
+                and absolute_minute >= next_schedule_start
+            )
+            if not resume_schedule:
+                destination = locations_by_id.get(travel.to_location_id)
+                if absolute_minute < travel.arrival_absolute_minute:
+                    # A traveler is not physically present at either endpoint.
+                    continue
+                presence.append(NPCPresenceRecord(
+                    character_id=character.id,
+                    location_id=travel.to_location_id,
+                    activity=f"已抵达{destination.name if destination else travel.to_location_id}",
+                ))
+                continue
+
         matching = [
             entry for entry in character.daily_schedule
             if entry.start_minute <= minute_of_day < entry.end_minute
             and (not entry.weekdays or weekday in entry.weekdays)
-            and any(location.id == entry.location_id for location in world.world_bible.locations)
+            and entry.location_id in locations_by_id
         ]
         if matching:
             entry = sorted(matching, key=lambda item: (item.start_minute, item.id))[0]
@@ -104,7 +155,7 @@ def create_initial_world_state(
         world.world_bible.locations[0].id if world.world_bible.locations else None
     )
     state = WorldState(
-        schema_version=4,
+        schema_version=5,
         npc_goals=_initial_npc_goal_records(world),
         day_index=1,
         minute_of_day=480,
@@ -175,7 +226,10 @@ def apply_state_delta(
             goal_records[goal_key] = record
 
     start_presence = resolve_npc_presence(
-        world, current_state.day_index, current_state.minute_of_day
+        world,
+        current_state.day_index,
+        current_state.minute_of_day,
+        current_state.npc_travel,
     )
     start_presence_by_id = {item.character_id: item for item in start_presence}
     characters_by_id = {item.id: item for item in world.world_bible.characters}
@@ -304,7 +358,7 @@ def apply_state_delta(
     state.day_index = absolute_minutes // 1440 + 1
     state.minute_of_day = absolute_minutes % 1440
     state.world_time = _format_world_time(state.day_index, state.minute_of_day)
-    state.schema_version = 4
+    state.schema_version = 5
 
     # Generate small, deterministic off-screen events when NPCs begin scheduled work.
     # Witnesses are resolved at the exact event time; only they receive private memories.
@@ -329,7 +383,9 @@ def apply_state_delta(
                     if entry.weekdays and weekday not in entry.weekdays:
                         continue
 
-                    witnesses_at_time = resolve_npc_presence(world, day_index, entry.start_minute)
+                    witnesses_at_time = resolve_npc_presence(
+                        world, day_index, entry.start_minute, state.npc_travel
+                    )
                     actor_presence = next(
                         (item for item in witnesses_at_time if item.character_id == character.id),
                         None,
@@ -393,6 +449,85 @@ def apply_state_delta(
                             importance=1,
                         ))
                         existing_memory_keys.add(memory_key)
+
+    # Complete journeys only when the world clock crosses their recorded arrival time.
+    # Arrival is an event known to the traveler, not an instantaneous model-authored teleport.
+    for travel in state.npc_travel:
+        if (
+            travel.status != "traveling"
+            or not previous_absolute_minutes < travel.arrival_absolute_minute <= absolute_minutes
+        ):
+            continue
+        arrival_event_id = (
+            f"travel-arrival-{_safe_id(travel.character_id)[:16]}-"
+            f"{_safe_id(travel.plan_id)[:16]}-{_safe_id(travel.step_id)[:16]}"
+        )[:96]
+        arrival_day = travel.arrival_absolute_minute // 1440 + 1
+        arrival_minute = travel.arrival_absolute_minute % 1440
+        if arrival_event_id not in existing_event_ids:
+            destination = locations_by_id.get(travel.to_location_id)
+            character = characters_by_id.get(travel.character_id)
+            character_name = character.name if character else travel.character_id
+            destination_name = destination.name if destination else travel.to_location_id
+            event = WorldEventRecord(
+                id=arrival_event_id,
+                turn_index=turn_index,
+                summary=f"{character_name}抵达{destination_name}。",
+                location_id=travel.to_location_id,
+                participant_character_ids=[travel.character_id],
+                known_by_character_ids=[travel.character_id],
+                event_type="npc_arrival",
+                world_time=_format_world_time(arrival_day, arrival_minute),
+                day_index=arrival_day,
+                minute_of_day=arrival_minute,
+                caused_by_event_ids=(
+                    [travel.departure_event_id] if travel.departure_event_id else []
+                ),
+                importance=2,
+            )
+            state.events.append(event)
+            existing_event_ids.add(arrival_event_id)
+            source_event_ids[arrival_event_id] = arrival_event_id
+            memory_text = f"我记得自己抵达了{destination_name}，准备继续执行计划。"
+            memory_key = (travel.character_id, arrival_event_id, memory_text)
+            if memory_key not in existing_memory_keys:
+                state.npc_memories.append(NPCMemoryRecord(
+                    id=f"memory-arrival-{_safe_id(travel.character_id)}-{turn_index}"[:96],
+                    character_id=travel.character_id,
+                    content=memory_text[:500],
+                    source_event_id=arrival_event_id,
+                    turn_index=turn_index,
+                    importance=2,
+                ))
+                existing_memory_keys.add(memory_key)
+
+        travel.status = "arrived"
+        travel.arrival_event_id = arrival_event_id
+        plan = next((item for item in state.npc_plans if item.id == travel.plan_id), None)
+        if plan:
+            step = next((item for item in plan.steps if item.id == travel.step_id), None)
+            if step and step.status != "completed":
+                step.status = "completed"
+                step.progress = 100
+                step.last_event_id = arrival_event_id
+                step.updated_turn = turn_index
+            plan.last_event_id = arrival_event_id
+            plan.updated_turn = turn_index
+            if (
+                plan.status == "active"
+                and plan.steps
+                and all(item.status == "completed" for item in plan.steps)
+            ):
+                plan.status = "completed"
+                plan.current_step_id = ""
+            else:
+                plan.current_step_id = next(
+                    (
+                        item.id for item in plan.steps
+                        if item.status not in {"completed", "cancelled"}
+                    ),
+                    "",
+                )
 
     if delta.current_location_id:
         location_id = delta.current_location_id.strip()
@@ -472,6 +607,411 @@ def apply_state_delta(
         state.events.append(event)
         existing_event_ids.add(record_id)
         source_event_ids[proposed_id] = record_id
+
+    # Plans are character-owned, evidence-backed and immutable in structure once created.
+    plans_by_id = {plan.id: plan for plan in state.npc_plans}
+    for update in delta.npc_plan_status_updates:
+        plan = plans_by_id.get(update.plan_id.strip())
+        if plan is None:
+            warnings.append("忽略了引用不存在的 NPC 计划状态更新。")
+            continue
+        source_key = update.source_event_id.strip()
+        source_event_id = source_event_ids.get(source_key, source_key)
+        source_event = next(
+            (event for event in state.events if event.id == source_event_id),
+            None,
+        )
+        if source_event is None or plan.character_id not in source_event.known_by_character_ids:
+            warnings.append("NPC 计划状态只能由计划所有者已知的事件支持。")
+            continue
+        allowed_transitions = {
+            "active": {"paused", "abandoned"},
+            "paused": {"active", "abandoned"},
+            "completed": set(),
+            "abandoned": set(),
+        }
+        if update.status not in allowed_transitions[plan.status]:
+            warnings.append("忽略了不允许的 NPC 计划状态转换。")
+            continue
+        plan.status = update.status
+        plan.status_reason = update.reason.strip()[:240]
+        plan.last_event_id = source_event_id
+        plan.updated_turn = turn_index
+
+    active_plan_goals = {
+        (plan.character_id, plan.goal_id)
+        for plan in state.npc_plans
+        if plan.status in {"active", "paused"}
+    }
+    goal_updates_in_turn = {
+        (item.character_id, item.goal_id): item.status
+        for item in delta.npc_goal_updates
+    }
+    for proposal in delta.npc_plan_creations:
+        plan_id = _safe_id(proposal.id)
+        character_id = proposal.character_id.strip()
+        goal_id = proposal.goal_id.strip()
+        goal_key = (character_id, goal_id)
+        if not plan_id or plan_id != proposal.id.strip() or plan_id in plans_by_id:
+            warnings.append("忽略了无效或重复的 NPC 计划 ID。")
+            continue
+        if character_id not in character_ids or goal_key not in goal_definitions:
+            warnings.append("忽略了引用未知人物或未知人物目标的 NPC 计划。")
+            continue
+        goal_record = goal_records.get(goal_key)
+        if (
+            goal_record is None
+            or goal_record.status != "active"
+            or goal_updates_in_turn.get(goal_key, "active") != "active"
+        ):
+            warnings.append("只有仍处于进行中的人物目标才能创建自主计划。")
+            continue
+        if goal_key in active_plan_goals:
+            warnings.append("该人物目标已经存在活动计划，拒绝重复创建。")
+            continue
+        if len(state.npc_plans) >= 50:
+            warnings.append("NPC 计划数量已达到存档上限。")
+            continue
+        source_key = proposal.source_event_id.strip()
+        source_event_id = source_event_ids.get(source_key, source_key)
+        source_event = next(
+            (event for event in state.events if event.id == source_event_id),
+            None,
+        )
+        if source_event is None or character_id not in source_event.known_by_character_ids:
+            warnings.append("忽略了人物并不知情的 NPC 计划证据。")
+            continue
+
+        steps: list[NPCPlanStepRecord] = []
+        prior_step_ids: set[str] = set()
+        invalid_plan = False
+        for step in proposal.steps:
+            step_id = _safe_id(step.id)
+            dependencies = list(dict.fromkeys(step.depends_on_step_ids))
+            if (
+                not step_id
+                or step_id != step.id.strip()
+                or any(item.id == step_id for item in steps)
+                or any(dependency not in prior_step_ids for dependency in dependencies)
+            ):
+                warnings.append("NPC 计划步骤 ID 无效，或依赖了不存在 / 尚未定义的步骤。")
+                invalid_plan = True
+                break
+            if step.location_id and step.location_id not in location_ids:
+                warnings.append("NPC 计划步骤引用了不存在的地点。")
+                invalid_plan = True
+                break
+            if step.action_type == "travel" and not step.location_id:
+                warnings.append("跨地点移动步骤必须指定目标地点。")
+                invalid_plan = True
+                break
+            if step.target_character_id:
+                if (
+                    step.target_character_id not in character_ids
+                    or step.target_character_id == character_id
+                ):
+                    warnings.append("NPC 计划步骤引用了无效的互动对象。")
+                    invalid_plan = True
+                    break
+            if step.action_type in {"conversation", "exchange"} and not step.target_character_id:
+                warnings.append("交谈或交换信息步骤必须指定目标人物。")
+                invalid_plan = True
+                break
+            steps.append(NPCPlanStepRecord(
+                **step.model_dump(),
+                status="pending",
+                progress=0,
+                created_turn=turn_index,
+                updated_turn=turn_index,
+            ))
+            prior_step_ids.add(step_id)
+
+        if invalid_plan:
+            continue
+        if len(steps) < 2:
+            warnings.append("NPC 自主计划至少需要两个可验证步骤。")
+            continue
+        plan = NPCPlanRecord(
+            id=plan_id,
+            character_id=character_id,
+            goal_id=goal_id,
+            title=proposal.title.strip()[:100],
+            rationale=proposal.rationale.strip()[:400],
+            status="active",
+            steps=steps,
+            current_step_id=steps[0].id,
+            last_event_id=source_event_id,
+            created_turn=turn_index,
+            updated_turn=turn_index,
+        )
+        state.npc_plans.append(plan)
+        plans_by_id[plan_id] = plan
+        active_plan_goals.add(goal_key)
+
+    # The Story Director may execute at most one validated step per NPC per turn.
+    action_presence = resolve_npc_presence(
+        world, state.day_index, state.minute_of_day, state.npc_travel
+    )
+    action_presence_by_id = {item.character_id: item for item in action_presence}
+    action_owners_seen: set[str] = set()
+    action_memory_keys = {
+        (memory.character_id, memory.source_event_id, memory.content)
+        for memory in state.npc_memories
+    }
+    action_events_by_id = {event.id: event for event in state.events}
+    for proposal in delta.npc_actions:
+        action_id = _safe_id(proposal.id)
+        character_id = proposal.character_id.strip()
+        if (
+            not action_id
+            or action_id != proposal.id.strip()
+            or character_id not in character_ids
+        ):
+            warnings.append("忽略了包含无效 ID 或未知人物的 NPC 行动。")
+            continue
+        if character_id in action_owners_seen:
+            warnings.append("每个人物每回合最多执行一个自主行动。")
+            continue
+        plan = plans_by_id.get(proposal.plan_id.strip())
+        if plan is None or plan.character_id != character_id or plan.status != "active":
+            warnings.append("NPC 行动没有引用该人物拥有的活动计划。")
+            continue
+        step = next((item for item in plan.steps if item.id == proposal.step_id), None)
+        if step is None or step.action_type != proposal.action_type:
+            warnings.append("NPC 行动没有匹配到计划中的有效步骤。")
+            continue
+        if step.status in {"completed", "cancelled"}:
+            warnings.append("已完成或已取消的计划步骤不能再次执行。")
+            continue
+        if any(
+            next((item for item in plan.steps if item.id == dependency), None) is None
+            or next(item for item in plan.steps if item.id == dependency).status != "completed"
+            for dependency in step.depends_on_step_ids
+        ):
+            warnings.append("NPC 计划步骤的前置步骤尚未完成，拒绝越级行动。")
+            continue
+
+        source_key = proposal.source_event_id.strip()
+        source_event_id = source_event_ids.get(source_key, source_key)
+        source_event = action_events_by_id.get(source_event_id)
+        if source_event is None or character_id not in source_event.known_by_character_ids:
+            warnings.append("NPC 行动引用了该人物并不知情的事件。")
+            continue
+        if proposal.progress < step.progress:
+            warnings.append("NPC 计划步骤进度不能倒退。")
+            continue
+        if proposal.status == "completed" and proposal.progress != 100:
+            warnings.append("完成的 NPC 计划步骤必须达到 100% 进度。")
+            continue
+        if proposal.progress == 100 and proposal.status != "completed":
+            warnings.append("NPC 计划步骤达到 100% 时必须标记为完成。")
+            continue
+
+        actor_presence = action_presence_by_id.get(character_id)
+        if actor_presence is None:
+            warnings.append("NPC 当前没有可验证的在场位置，不能执行计划步骤。")
+            continue
+        event_id = f"turn-{turn_index}-npc-action-{action_id}"[:96]
+        if event_id in existing_event_ids:
+            warnings.append("忽略了重复的 NPC 行动事件。")
+            continue
+
+        if proposal.action_type == "travel":
+            if proposal.status != "in_progress" or proposal.progress != 0:
+                warnings.append("移动步骤只能在出发时标记为进行中，抵达后由后端自动完成。")
+                continue
+            destination_id = step.location_id
+            if not destination_id or destination_id not in location_ids:
+                warnings.append("移动步骤缺少有效目标地点。")
+                continue
+            if actor_presence.location_id == destination_id:
+                warnings.append("NPC 已经位于移动步骤的目标地点，无需重复旅行。")
+                continue
+            now_absolute = (state.day_index - 1) * 1440 + state.minute_of_day
+            active_journey = next(
+                (
+                    item for item in reversed(state.npc_travel)
+                    if item.character_id == character_id
+                    and item.departure_absolute_minute <= now_absolute < item.arrival_absolute_minute
+                ),
+                None,
+            )
+            if active_journey:
+                warnings.append("NPC 尚在旅途中，不能再次发起移动。")
+                continue
+            destination = locations_by_id[destination_id]
+            origin = locations_by_id.get(actor_presence.location_id)
+            participants = [character_id]
+            known_by = [character_id]
+            known_by.extend(
+                item.character_id for item in action_presence
+                if item.location_id == actor_presence.location_id
+                and item.character_id not in known_by
+            )
+            cause_event_ids = _resolve_causal_event_ids(
+                [source_event_id], source_event_ids, state.events, participants, warnings
+            )
+            if not cause_event_ids:
+                warnings.append("移动行动缺少有效且为人物所知的前因。")
+                continue
+            summary = proposal.summary.strip()[:500]
+            if not summary:
+                warnings.append("忽略了内容为空的 NPC 移动行动。")
+                continue
+            action_event = WorldEventRecord(
+                id=event_id,
+                turn_index=turn_index,
+                summary=summary,
+                location_id=actor_presence.location_id,
+                participant_character_ids=participants,
+                known_by_character_ids=known_by[:12],
+                event_type="npc_action",
+                world_time=state.world_time,
+                day_index=state.day_index,
+                minute_of_day=state.minute_of_day,
+                caused_by_event_ids=cause_event_ids,
+                importance=2,
+            )
+            state.events.append(action_event)
+            existing_event_ids.add(event_id)
+            source_event_ids[proposal.id] = event_id
+            source_event_ids[event_id] = event_id
+            action_events_by_id[event_id] = action_event
+            arrival_absolute = now_absolute + proposal.travel_minutes
+            state.npc_travel.append(NPCTravelRecord(
+                character_id=character_id,
+                plan_id=plan.id,
+                step_id=step.id,
+                from_location_id=actor_presence.location_id,
+                to_location_id=destination_id,
+                departure_absolute_minute=now_absolute,
+                arrival_absolute_minute=arrival_absolute,
+                status="traveling",
+                departure_event_id=event_id,
+                created_turn=turn_index,
+            ))
+            step.status = "in_progress"
+            step.progress = 0
+            step.last_event_id = event_id
+            step.updated_turn = turn_index
+            plan.last_event_id = event_id
+            plan.updated_turn = turn_index
+            plan.current_step_id = step.id
+            for witness_id in known_by[:12]:
+                if witness_id == character_id:
+                    memory_text = (
+                        f"我从{origin.name if origin else actor_presence.location_id}出发，"
+                        f"前往{destination.name}。"
+                    )
+                else:
+                    memory_text = (
+                        f"我在{origin.name if origin else actor_presence.location_id}看到"
+                        f"{characters_by_id[character_id].name}出发前往{destination.name}。"
+                    )
+                memory_key = (witness_id, event_id, memory_text)
+                if memory_key in action_memory_keys:
+                    continue
+                state.npc_memories.append(NPCMemoryRecord(
+                    id=f"memory-action-{turn_index}-{_safe_id(witness_id)}-{len(state.npc_memories) + 1}"[:96],
+                    character_id=witness_id,
+                    content=memory_text[:500],
+                    source_event_id=event_id,
+                    turn_index=turn_index,
+                    importance=2,
+                ))
+                action_memory_keys.add(memory_key)
+            action_owners_seen.add(character_id)
+            continue
+
+        action_location_id = step.location_id or actor_presence.location_id
+        if (
+            action_location_id not in location_ids
+            or actor_presence.location_id != action_location_id
+        ):
+            warnings.append("NPC 不在计划步骤要求的地点，必须先执行有效的移动步骤。")
+            continue
+        target_id = step.target_character_id
+        participants = [character_id]
+        if target_id:
+            target_presence = action_presence_by_id.get(target_id)
+            if target_presence is None or target_presence.location_id != action_location_id:
+                warnings.append("计划步骤要求的目标人物当前不在同一地点。")
+                continue
+            participants.append(target_id)
+        cause_event_ids = _resolve_causal_event_ids(
+            [source_event_id], source_event_ids, state.events, participants, warnings
+        )
+        if not cause_event_ids:
+            warnings.append("NPC 行动缺少有效且为参与人物所知的前因。")
+            continue
+        summary = proposal.summary.strip()[:500]
+        if not summary:
+            warnings.append("忽略了内容为空的 NPC 行动。")
+            continue
+        known_by = list(participants)
+        known_by.extend(
+            item.character_id for item in action_presence
+            if item.location_id == action_location_id and item.character_id not in known_by
+        )
+        known_by = list(dict.fromkeys(known_by))[:12]
+        action_event = WorldEventRecord(
+            id=event_id,
+            turn_index=turn_index,
+            summary=summary,
+            location_id=action_location_id,
+            participant_character_ids=participants,
+            known_by_character_ids=known_by,
+            event_type="npc_action",
+            world_time=state.world_time,
+            day_index=state.day_index,
+            minute_of_day=state.minute_of_day,
+            caused_by_event_ids=cause_event_ids,
+            importance=2,
+        )
+        state.events.append(action_event)
+        existing_event_ids.add(event_id)
+        source_event_ids[proposal.id] = event_id
+        source_event_ids[event_id] = event_id
+        action_events_by_id[event_id] = action_event
+
+        step.status = proposal.status
+        step.progress = proposal.progress
+        step.last_event_id = event_id
+        step.updated_turn = turn_index
+        plan.last_event_id = event_id
+        plan.updated_turn = turn_index
+        if all(item.status == "completed" for item in plan.steps):
+            plan.status = "completed"
+            plan.current_step_id = ""
+        else:
+            plan.current_step_id = next(
+                (
+                    item.id for item in plan.steps
+                    if item.status not in {"completed", "cancelled"}
+                ),
+                "",
+            )
+
+        for witness_id in known_by:
+            if witness_id == character_id:
+                memory_text = f"我在{locations_by_id[action_location_id].name}执行了计划步骤：{summary}"
+            elif witness_id == target_id:
+                memory_text = f"我与{characters_by_id[character_id].name}在{locations_by_id[action_location_id].name}共同经历了：{summary}"
+            else:
+                memory_text = f"我在{locations_by_id[action_location_id].name}目睹{characters_by_id[character_id].name}行动：{summary}"
+            memory_key = (witness_id, event_id, memory_text)
+            if memory_key in action_memory_keys:
+                continue
+            state.npc_memories.append(NPCMemoryRecord(
+                id=f"memory-action-{turn_index}-{_safe_id(witness_id)}-{len(state.npc_memories) + 1}"[:96],
+                character_id=witness_id,
+                content=memory_text[:500],
+                source_event_id=event_id,
+                turn_index=turn_index,
+                importance=2,
+            ))
+            action_memory_keys.add(memory_key)
+        action_owners_seen.add(character_id)
 
     existing_memory_keys = {
         (memory.character_id, memory.source_event_id, memory.content)
@@ -715,7 +1255,9 @@ def apply_state_delta(
         if key in state.flags:
             state.flags.pop(key, None)
 
-    state.npc_presence = resolve_npc_presence(world, state.day_index, state.minute_of_day)
+    state.npc_presence = resolve_npc_presence(
+        world, state.day_index, state.minute_of_day, state.npc_travel
+    )
     state.turn_index = max(0, turn_index)
     state.explored_location_ids = list(dict.fromkeys(state.explored_location_ids))[-200:]
     state.events = state.events[-MAX_WORLD_EVENTS:]
@@ -737,9 +1279,27 @@ def apply_state_delta(
             event_id for event_id in task.related_event_ids
             if event_id in retained_event_ids
         ]
+    for plan in state.npc_plans:
+        if plan.last_event_id and plan.last_event_id not in retained_event_ids:
+            plan.last_event_id = ""
+        for step in plan.steps:
+            if step.last_event_id and step.last_event_id not in retained_event_ids:
+                step.last_event_id = ""
+    for travel in state.npc_travel:
+        if travel.departure_event_id and travel.departure_event_id not in retained_event_ids:
+            travel.departure_event_id = ""
+        if travel.arrival_event_id and travel.arrival_event_id not in retained_event_ids:
+            travel.arrival_event_id = ""
+    latest_travel_by_character: dict[str, NPCTravelRecord] = {}
+    for travel in state.npc_travel:
+        previous = latest_travel_by_character.get(travel.character_id)
+        if previous is None or travel.departure_absolute_minute > previous.departure_absolute_minute:
+            latest_travel_by_character[travel.character_id] = travel
+    state.npc_travel = list(latest_travel_by_character.values())[-100:]
+    state.npc_plans = state.npc_plans[-50:]
     state.npc_goals = state.npc_goals[-100:]
     state.tasks = state.tasks[-MAX_WORLD_TASKS:]
-    state.schema_version = 4
+    state.schema_version = 5
     state.inventory = state.inventory[:MAX_INVENTORY_ITEMS]
     if len(state.flags) > MAX_WORLD_FLAGS:
         state.flags = dict(list(state.flags.items())[-MAX_WORLD_FLAGS:])

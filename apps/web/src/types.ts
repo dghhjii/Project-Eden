@@ -173,7 +173,7 @@ export interface WorldEventState {
   participant_character_ids: string[];
   known_by_character_ids: string[];
   importance: number;
-  event_type?: "opening_scene" | "npc_schedule" | "npc_interaction" | "story_event";
+  event_type?: "opening_scene" | "npc_schedule" | "npc_interaction" | "npc_action" | "npc_arrival" | "story_event";
   world_time?: string;
   day_index?: number;
   minute_of_day?: number;
@@ -215,6 +215,54 @@ export interface NPCGoalState {
   last_updated_turn: number;
 }
 
+export type NPCPlanActionType =
+  | "travel" | "investigate" | "conversation" | "exchange"
+  | "prepare" | "protect" | "other";
+
+export interface NPCPlanStepState {
+  id: string;
+  title: string;
+  description: string;
+  action_type: NPCPlanActionType;
+  location_id: string | null;
+  target_character_id: string | null;
+  depends_on_step_ids: string[];
+  status: "pending" | "in_progress" | "blocked" | "completed" | "cancelled";
+  progress: number;
+  last_event_id: string;
+  created_turn: number;
+  updated_turn: number;
+}
+
+export interface NPCPlanState {
+  id: string;
+  character_id: string;
+  goal_id: string;
+  title: string;
+  rationale: string;
+  status: "active" | "paused" | "completed" | "abandoned";
+  status_reason: string;
+  steps: NPCPlanStepState[];
+  current_step_id: string;
+  last_event_id: string;
+  created_turn: number;
+  updated_turn: number;
+}
+
+export interface NPCTravelState {
+  character_id: string;
+  plan_id: string;
+  step_id: string;
+  from_location_id: string;
+  to_location_id: string;
+  departure_absolute_minute: number;
+  arrival_absolute_minute: number;
+  status: "traveling" | "arrived";
+  departure_event_id: string;
+  arrival_event_id: string;
+  created_turn: number;
+}
+
 export interface WorldTaskState {
   id: string;
   title: string;
@@ -242,6 +290,8 @@ export interface WorldState {
   events: WorldEventState[];
   npc_memories: NPCMemoryState[];
   npc_goals?: NPCGoalState[];
+  npc_plans?: NPCPlanState[];
+  npc_travel?: NPCTravelState[];
   tasks?: WorldTaskState[];
   relationships: RelationshipState[];
   inventory: InventoryItemState[];

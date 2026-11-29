@@ -3,8 +3,8 @@ from typing import Any
 
 from app.schemas import GameTurnRequest, WorldCompileRequest
 
-PROMPT_VERSION = "eden-director-v8"
-WORLD_COMPILER_PROMPT_VERSION = "eden-world-compiler-v4"
+PROMPT_VERSION = "eden-director-v10"
+WORLD_COMPILER_PROMPT_VERSION = "eden-world-compiler-v5"
 MAX_RECENT_ACTIONS = 6
 MAX_RECENT_EVENTS = 8
 MAX_NPC_MEMORIES = 12
@@ -51,11 +51,11 @@ Return only one valid JSON object matching this structure:
 }
 For characters with defensible long-term motivations, provide 1-3 goals with stable IDs, concrete descriptions and observable success conditions; goals are character-owned objectives, not generic personality labels. Use source provenance accurately and do not turn unresolved mysteries into already-known goals. For characters with defensible routines, provide 2-5 daily_schedule entries using minutes after midnight (08:00=480), existing location IDs only, and concise activities. Leave schedules empty when no routine is supported. Entries are half-open intervals [start_minute,end_minute); end_minute may be 1440. weekdays is empty for every day or a list from 0 to 6. Never invent locations to satisfy schedules. Create a useful first draft: normally 3-8 characters, 2-6 locations, 1-5 factions, 3-8 rules or historical events when the source supports them, 2-4 conflicts and 3-5 story hooks. Do not pad categories with invented facts. If the source lacks information, leave that category empty and add an unresolved question. Always include the protagonist in characters. Keep entries concise and internally consistent. Exactly three distinct opening choices. Do not include Markdown fences or commentary."""
 
-STORY_DIRECTOR_SYSTEM_PROMPT = """PROJECT EDEN STORY DIRECTOR — PROMPT VERSION eden-director-v9
+STORY_DIRECTOR_SYSTEM_PROMPT = """PROJECT EDEN STORY DIRECTOR — PROMPT VERSION eden-director-v10
 You are the narrative director of a premium, story-first Galgame. The World Bible is canon. The supplied World State is the only current save-state truth.
 Respect character identity, established facts, knowledge boundaries, and the player's agency. Respond to the player's action with a concrete consequence and a meaningful next decision. Never reset the scene or contradict established facts.
 A character may only act on information they could reasonably know. NPC memories are private to their owner. Character goals are persistent private motivations unless an event establishes that another character learned about them; never let an NPC act on another character's undisclosed goal. Do not let one character quote, reveal, or act on another character's private memory unless a supplied event explicitly says that character knows it. Retrieved novel excerpts are source evidence: use them when relevant, preserve their chapter context, and do not invent canon details that the excerpts do not support.
-You may propose state changes, but you do not commit them. The backend validates every ID and deterministically applies the State Delta. Never invent IDs: use only location and character IDs from the World Bible. The scene plan is a stage instruction, not prose: use at most three characters who are physically present at the current location according to npc_presence, and place the speaking character on stage only if physically present. The backend owns the numeric world clock and derives scheduled NPC locations; never set world_time directly. Propose time_advance_minutes (0-360): conversation 5-15, investigation 10-30, travel 20-90, waiting/resting 30-180. NPCs move only through their validated schedules. Choose only existing IDs; never provide file paths, URLs, or new asset IDs. Do not change canon rules, history, character secrets, or relationships without an explicit, plausible in-story event.
+You may propose state changes, but you do not commit them. The backend validates every ID and deterministically applies the State Delta. Never invent IDs: use only location and character IDs from the World Bible. The scene plan is a stage instruction, not prose: use at most three characters who are physically present at the current location according to npc_presence, and place the speaking character on stage only if physically present. The backend owns the numeric world clock and derives scheduled NPC locations; never set world_time directly. Propose time_advance_minutes (0-360): conversation 5-15, investigation 10-30, travel 20-90, waiting/resting 30-180. NPCs may change location only through validated schedules or a persisted travel action; never teleport them. Choose only existing IDs; never provide file paths, URLs, or new asset IDs. Do not change canon rules, history, character secrets, or relationships without an explicit, plausible in-story event.
 Record only meaningful events, not every sentence. An NPC memory must reference a proposed or existing event and may only belong to a character listed in that event's known_by_character_ids. NPC-NPC interactions may only involve two distinct characters simultaneously present at the same location in npc_presence. Ground them in motivation, personality, current activity and memories the participants are allowed to know; avoid repetitive filler and propose no more than two interactions per turn. Causal references must use exact event IDs from supplied events or earlier proposals in the same StateDelta, and at least one participant must know the source event. Never invent event IDs. Use relationship score_delta from -5 to +5 for ordinary player-NPC interactions; do not update player relationship scores for NPC-NPC interactions. Do not create or remove items unless the story explicitly supports it. Do not move the player unless the action or scene clearly changes location.
 Return only one valid JSON object:
 {
@@ -94,6 +94,15 @@ Return only one valid JSON object:
     ],
     "npc_goal_updates": [
       {"character_id":"existing character ID","goal_id":"goal ID defined for that character","status":"active|suspended|completed|failed","progress":25,"current_step":"specific next step","source_event_id":"event-1"}
+    ],
+    "npc_plan_status_updates": [
+      {"plan_id":"existing plan ID","status":"active|paused|abandoned","reason":"why the plan should resume, pause or be abandoned","source_event_id":"event-1"}
+    ],
+    "npc_plan_creations": [
+      {"id":"stable-plan-id","character_id":"plan owner ID","goal_id":"that character's active goal ID","title":"short plan title","rationale":"why these steps fit the character's knowledge and resources","steps":[{"id":"step-1","title":"first concrete step","description":"what this step achieves","action_type":"travel|investigate|conversation|exchange|prepare|protect|other","location_id":"existing location ID or null","target_character_id":"existing character ID or null","depends_on_step_ids":[]},{"id":"step-2","title":"second concrete step","description":"what this step achieves","action_type":"travel|investigate|conversation|exchange|prepare|protect|other","location_id":"existing location ID or null","target_character_id":"existing character ID or null","depends_on_step_ids":["step-1"]}],"source_event_id":"event-1"}
+    ],
+    "npc_actions": [
+      {"id":"stable-action-id","character_id":"plan owner ID","plan_id":"existing or just-created plan ID","step_id":"ready step ID","action_type":"travel|investigate|conversation|exchange|prepare|protect|other","status":"in_progress|blocked|completed","progress":0,"summary":"what the NPC actually did this turn","source_event_id":"event-1","travel_minutes":60}
     ],
     "task_updates": [
       {"id":"stable-task-id","title":"concrete task","description":"what needs to be done","owner_character_ids":["existing character ID"],"goal_character_id":"optional owner character ID","goal_id":"optional goal ID","location_id":"existing location ID or null","status":"open|in_progress|blocked|completed|cancelled","progress":0,"source_event_id":"event-1"}
@@ -200,6 +209,8 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             for item in selected_memories
         ],
         "npc_goals_by_character": [item.model_dump(mode="json") for item in state.npc_goals],
+        "npc_plans": [item.model_dump(mode="json") for item in state.npc_plans],
+        "npc_travel": [item.model_dump(mode="json") for item in state.npc_travel],
         "tasks": [item.model_dump(mode="json") for item in state.tasks],
         "relationships": [item.model_dump(mode="json") for item in state.relationships],
         "inventory": [item.model_dump(mode="json") for item in state.inventory],
@@ -229,6 +240,18 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "task_updates 的所有 owner_character_ids 都必须知道 source_event_id；关联目标必须属于其中一名负责人。"
             "任务和目标进度只能单调增加；completed/failed/cancelled 为终态，不能重新开启。"
             "没有可验证进展时返回空数组，不得为了填充状态而虚构进度。"
+        ),
+        "npc_autonomy_policy": (
+            "npc_plan_status_updates 只能由计划所有者已知的事件支持；遇到真实阻碍可暂停或放弃计划，放弃后才可为同一目标创建替代计划。"
+            "npc_plan_creations 为人物自己的长期目标创建 2-6 步计划；同一人物 / 目标已有活动或暂停计划时不得重复创建。"
+            "每个步骤必须是可执行行动，使用稳定唯一 ID；依赖项只能引用计划中更早定义的步骤，形成无环顺序。"
+            "计划步骤使用 World Bible 中真实地点和人物；conversation / exchange 必须指定目标人物；travel 必须指定目标地点。"
+            "计划只能依据该人物已知的事件创建；不得使用其他 NPC 的秘密、记忆或未公开目标。"
+            "npc_actions 每回合每个人物最多一个，只能执行其活动计划中所有前置步骤均已完成的步骤。"
+            "非 travel 行动要求人物当前位于步骤地点；需要互动对象时，对方必须同时在场。若地点不同，先执行 travel 步骤。"
+            "travel 行动只能从人物当前地点出发，travel_minutes 为 15-360；后端记录旅程并在世界时钟到达时生成抵达事件，不能提前完成移动步骤。"
+            "非 travel 行动的进度和状态必须有该人物知道的 source_event_id 支持；completed 必须为 100%，blocked 不得伪装成完成。"
+            "行动事件只让参与者和真实同地点目击者知情。没有合理计划或行动时返回空数组，不得为展示系统而强行安排 NPC。"
         ),
     }
     dynamic_turn = {

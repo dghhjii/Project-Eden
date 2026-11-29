@@ -947,7 +947,10 @@ function GameView(props: GameViewProps) {
                 })}
             </div>
           )}
-          {props.worldState && ((props.worldState.npc_goals?.length ?? 0) > 0 || (props.worldState.tasks?.length ?? 0) > 0) && (
+          {props.worldState && (
+            ((props.worldState.npc_goals?.length ?? 0) > 0
+              || (props.worldState.tasks?.length ?? 0) > 0
+              || (props.worldState.npc_plans?.length ?? 0) > 0) && (
             <div className="world-goal-task-board">
               <small>人物目标 · 持续任务</small>
               {(props.worldState.npc_goals ?? []).map((goal) => {
@@ -997,8 +1000,64 @@ function GameView(props: GameViewProps) {
                   })}
                 </div>
               )}
+              {(props.worldState.npc_plans ?? []).length > 0 && (
+                <div className="world-plan-list">
+                  <b>NPC 自主计划</b>
+                  {[...(props.worldState.npc_plans ?? [])]
+                    .sort((left, right) => right.updated_turn - left.updated_turn)
+                    .slice(0, 3)
+                    .map((plan) => {
+                      const character = props.world.world_bible.characters.find((item) => item.id === plan.character_id);
+                      const goal = character?.goals?.find((item) => item.id === plan.goal_id);
+                      const completedSteps = plan.steps.filter((step) => step.status === "completed").length;
+                      const activeTravel = props.worldState?.npc_travel?.find((item) =>
+                        item.character_id === plan.character_id && item.plan_id === plan.id && item.status === "traveling"
+                      );
+                      const destination = activeTravel
+                        ? props.world.world_bible.locations.find((item) => item.id === activeTravel.to_location_id)?.name
+                        : "";
+                      const planStatus: Record<string, string> = {
+                        active: "执行中", paused: "已暂停", completed: "已完成", abandoned: "已放弃"
+                      };
+                      const stepStatus: Record<string, string> = {
+                        pending: "待执行", in_progress: "进行中", blocked: "受阻",
+                        completed: "已完成", cancelled: "已取消"
+                      };
+                      const actionLabels: Record<string, string> = {
+                        travel: "移动", investigate: "调查", conversation: "交谈",
+                        exchange: "交换信息", prepare: "准备", protect: "保护", other: "行动"
+                      };
+                      const percent = plan.steps.length
+                        ? Math.round(completedSteps / plan.steps.length * 100)
+                        : 0;
+                      return <div className="world-plan-row" key={plan.id}>
+                        <div className="world-plan-heading">
+                          <b>{character?.name || plan.character_id}</b>
+                          <span>{plan.title}</span>
+                          <em>{planStatus[plan.status] || plan.status}</em>
+                        </div>
+                        <p>{goal?.title || plan.goal_id}{activeTravel && destination ? " · 正在前往" + destination : ""}</p>
+                        {plan.status_reason && <small>{plan.status_reason}</small>}
+                        <div className="world-progress-track"><i style={{ width: percent + "%" }} /></div>
+                        <small>{completedSteps}/{plan.steps.length} 步完成</small>
+                        <ol className="world-plan-steps">
+                          {plan.steps.map((step, index) => {
+                            const locationName = step.location_id
+                              ? props.world.world_bible.locations.find((item) => item.id === step.location_id)?.name
+                              : "";
+                            return <li key={step.id} className={step.status === "completed" ? "is-completed" : ""}>
+                              <span>{index + 1}. {step.title}</span>
+                              <em>{actionLabels[step.action_type] || "行动"} · {stepStatus[step.status] || step.status}</em>
+                              {locationName && <small>{locationName}</small>}
+                            </li>;
+                          })}
+                        </ol>
+                      </div>;
+                    })}
+                </div>
+              )}
             </div>
-          )}
+          ))}
           {relationship && <div className="world-state-relationship"><small>{props.turn.speaker_name} · 人物关系</small><b>{relationship.label || "关系变化中"} · {relationship.score > 0 ? "+" : ""}{relationship.score}</b></div>}
           {props.worldState && props.worldState.inventory.length > 0 && <div className="world-state-inventory"><small>随身物品</small><p>{props.worldState.inventory.map((item) => item.name + (item.quantity > 1 ? " ×" + item.quantity : "")).join("、")}</p></div>}
           {props.sourceIndex && (
