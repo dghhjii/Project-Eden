@@ -41,7 +41,6 @@ from app.services.story_director import direct_story_turn
 from app.services.llm_client import OpenAICompatibleClient, cache_metrics_from_usage
 from app.services.world_compiler import compile_world
 from app.services.state_engine import apply_state_delta, create_initial_world_state
-from app.services.scene_director import normalize_scene_plan
 
 app = FastAPI(
     title="Project Eden API",
@@ -258,7 +257,6 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
         delta,
         current_state.turn_index + 1,
     )
-    turn = normalize_scene_plan(request.world, next_state, turn)
     return GameTurnResponse(
         turn=turn,
         world_state=next_state,
@@ -336,7 +334,6 @@ async def create_session_turn_endpoint(
         delta,
         session["turn_count"] + 1,
     )
-    turn = normalize_scene_plan(session["world"], next_state, turn)
     next_history = [*session["history"], request.player_action]
     turn_index = append_turn(
         session_id=session_id,

@@ -45,6 +45,21 @@ export interface WorldFaction {
   provenance: Provenance;
 }
 
+export interface NPCScheduleEntry {
+  id: string;
+  start_minute: number;
+  end_minute: number;
+  location_id: string;
+  activity: string;
+  weekdays: number[];
+}
+
+export interface NPCPresenceState {
+  character_id: string;
+  location_id: string;
+  activity: string;
+}
+
 export interface CharacterProfile {
   id: string;
   name: string;
@@ -55,6 +70,7 @@ export interface CharacterProfile {
   secret: string;
   knowledge_boundaries: string[];
   relationships: string[];
+  daily_schedule?: NPCScheduleEntry[];
   provenance: Provenance;
 }
 
@@ -178,6 +194,9 @@ export interface WorldState {
   schema_version: number;
   turn_index: number;
   world_time: string;
+  day_index?: number;
+  minute_of_day?: number;
+  npc_presence?: NPCPresenceState[];
   current_location_id: string | null;
   explored_location_ids: string[];
   events: WorldEventState[];
