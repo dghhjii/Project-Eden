@@ -107,3 +107,20 @@ def test_story_prompt_separates_npc_memories_by_character_owner() -> None:
     assert "npc_memories_by_owner" in state_context
     assert '"character_id":"lyra"' in state_context
     assert "私人记忆" in state_context
+
+
+def test_story_prompt_explains_offscreen_event_knowledge_boundaries() -> None:
+    from app.schemas import GameTurnRequest, WorldDefinition, WorldState
+    from app.services.prompt_builder import build_story_messages
+
+    world = WorldDefinition(
+        id="prompt-world", title="测试", tagline="测试", premise="测试", setting="测试",
+        protagonist_name="莉雅", protagonist_role="引路人",
+        opening_narration="开始", opening_line="你好", choices=[],
+    )
+    messages = build_story_messages(GameTurnRequest(
+        world=world, world_state=WorldState(), player_action="等待"
+    ))
+    dynamic_state = messages[2]["content"]
+    assert "offscreen_event_policy" in dynamic_state
+    assert "known_by_character_ids" in dynamic_state

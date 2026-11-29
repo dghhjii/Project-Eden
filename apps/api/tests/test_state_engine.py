@@ -224,3 +224,74 @@ def test_old_world_state_receives_safe_clock_defaults() -> None:
     assert legacy.day_index == 1
     assert legacy.minute_of_day == 480
     assert legacy.npc_presence == []
+
+
+def test_scheduled_activity_event_is_known_only_to_witnesses() -> None:
+    from app.schemas import CharacterProfile, NPCScheduleEntry
+
+    world = make_world()
+    world.world_bible.characters.append(CharacterProfile(id="noah", name="诺亚"))
+    lyra, mira, noah = world.world_bible.characters
+    lyra.daily_schedule = [
+        NPCScheduleEntry(id="harbor-shift", start_minute=480, end_minute=720,
+                         location_id="harbor", activity="整理航海日志")
+    ]
+    mira.daily_schedule = [
+        NPCScheduleEntry(id="harbor-visit", start_minute=510, end_minute=600,
+                         location_id="harbor", activity="交接档案")
+    ]
+    noah.daily_schedule = [
+        NPCScheduleEntry(id="archive-shift", start_minute=510, end_minute=600,
+                         location_id="archive", activity="校验星图")
+    ]
+    initial = create_initial_world_state(world, make_opening())
+
+    result, _ = apply_state_delta(
+        world, initial, StateDelta(time_advance_minutes=60), turn_index=1
+    )
+    mira_event = next(event for event in result.events if "交接档案" in event.summary)
+
+    assert mira_event.location_id == "harbor"
+    assert set(mira_event.participant_character_ids) == {"mira"}
+    assert set(mira_event.known_by_character_ids) == {"lyra", "mira"}
+    assert any(memory.character_id == "lyra" and memory.source_event_id == mira_event.id
+               for memory in result.npc_memories)
+    assert any(memory.character_id == "mira" and memory.source_event_id == mira_event.id
+               for memory in result.npc_memories)
+    assert not any(memory.character_id == "noah" and memory.source_event_id == mira_event.id
+                   for memory in result.npc_memories)
+
+
+def test_scheduled_events_are_deterministic_and_not_duplicated_on_retry() -> None:
+    from app.schemas import NPCScheduleEntry
+
+    world = make_world()
+    world.world_bible.characters[0].daily_schedule = [
+        NPCScheduleEntry(id="morning", start_minute=510, end_minute=720,
+                         location_id="harbor", activity="整理航海日志")
+    ]
+    initial = create_initial_world_state(world, make_opening())
+    delta = StateDelta(time_advance_minutes=30)
+    first, _ = apply_state_delta(world, initial, delta, turn_index=1)
+    retried, _ = apply_state_delta(world, initial, delta, turn_index=1)
+
+    first_events = [event.id for event in first.events if event.id.startswith("schedule-")]
+    retry_events = [event.id for event in retried.events if event.id.startswith("schedule-")]
+    assert first_events == retry_events
+    assert len(first_events) == 1
+
+
+def test_schedule_event_is_not_created_when_boundary_was_not_crossed() -> None:
+    from app.schemas import NPCScheduleEntry
+
+    world = make_world()
+    world.world_bible.characters[0].daily_schedule = [
+        NPCScheduleEntry(id="morning", start_minute=510, end_minute=720,
+                         location_id="harbor", activity="整理航海日志")
+    ]
+    initial = create_initial_world_state(world, make_opening())
+    initial.minute_of_day = 520
+    result, _ = apply_state_delta(
+        world, initial, StateDelta(time_advance_minutes=10), turn_index=1
+    )
+    assert not any(event.id.startswith("schedule-") for event in result.events)
