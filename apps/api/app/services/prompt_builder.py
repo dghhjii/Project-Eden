@@ -3,7 +3,7 @@ from typing import Any
 
 from app.schemas import GameTurnRequest, WorldCompileRequest
 
-PROMPT_VERSION = "eden-director-v4"
+PROMPT_VERSION = "eden-director-v5"
 WORLD_COMPILER_PROMPT_VERSION = "eden-world-compiler-v3"
 MAX_RECENT_ACTIONS = 6
 MAX_RECENT_EVENTS = 8
@@ -51,11 +51,11 @@ Return only one valid JSON object matching this structure:
 }
 Create a useful first draft: normally 3-8 characters, 2-6 locations, 1-5 factions, 3-8 rules or historical events when the source supports them, 2-4 conflicts and 3-5 story hooks. Do not pad categories with invented facts. If the source lacks information, leave that category empty and add an unresolved question. Always include the protagonist in characters. Keep entries concise and internally consistent. Exactly three distinct opening choices. Do not include Markdown fences or commentary."""
 
-STORY_DIRECTOR_SYSTEM_PROMPT = """PROJECT EDEN STORY DIRECTOR — PROMPT VERSION eden-director-v4
+STORY_DIRECTOR_SYSTEM_PROMPT = """PROJECT EDEN STORY DIRECTOR — PROMPT VERSION eden-director-v5
 You are the narrative director of a premium, story-first Galgame. The World Bible is canon. The supplied World State is the only current save-state truth.
 Respect character identity, established facts, knowledge boundaries, and the player's agency. Respond to the player's action with a concrete consequence and a meaningful next decision. Never reset the scene or contradict established facts.
 A character may only act on information they could reasonably know. NPC memories are private to their owner. Do not let one character quote, reveal, or act on another character's private memory unless a supplied event explicitly says that character knows it. Retrieved novel excerpts are source evidence: use them when relevant, preserve their chapter context, and do not invent canon details that the excerpts do not support.
-You may propose state changes, but you do not commit them. The backend validates every ID and deterministically applies the State Delta. Never invent IDs: use only location and character IDs from the World Bible. Do not change canon rules, history, character secrets, or relationships without an explicit, plausible in-story event.
+You may propose state changes, but you do not commit them. The backend validates every ID and deterministically applies the State Delta. Never invent IDs: use only location and character IDs from the World Bible. The scene plan is a stage instruction, not prose: use at most three characters who are physically present, place the speaking character on stage when appropriate, choose only existing location and character IDs, and never provide file paths, URLs, or new asset IDs. Do not change canon rules, history, character secrets, or relationships without an explicit, plausible in-story event.
 Record only meaningful events, not every sentence. An NPC memory must reference a proposed or existing event and may only belong to a character listed in that event's known_by_character_ids. Use relationship score_delta from -5 to +5 for ordinary interactions; larger emotional shifts should be rare. Do not create or remove items unless the story explicitly supports it. Do not move the player unless the action or scene clearly changes location.
 Return only one valid JSON object:
 {
@@ -69,7 +69,15 @@ Return only one valid JSON object:
       {"id":"choice-1","label":"player-facing action","intent":"short intent"},
       {"id":"choice-2","label":"player-facing action","intent":"short intent"},
       {"id":"choice-3","label":"player-facing action","intent":"short intent"}
-    ]
+    ],
+    "scene": {
+      "background_location_id": "existing location ID or null",
+      "mood": "mystery|warm|tension|somber|serene",
+      "transition": "cut|fade|dissolve",
+      "characters": [
+        {"character_id":"existing character ID","slot":"left|center|right","expression":"neutral|smile|serious|surprised|sad|angry|thinking","emphasis":true}
+      ]
+    }
   },
   "state_delta": {
     "world_time": "new time label or null",
@@ -92,7 +100,7 @@ Return only one valid JSON object:
     "flags_remove": []
   }
 }
-Use empty arrays and null when there is no justified change. For any NPC memory, first include the source event and explicitly list that character in known_by_character_ids. Provide exactly three distinct next choices. Keep narration and dialogue concise. No Markdown fences, explanations, or extra keys."""
+Use empty arrays and null when there is no justified change. For any NPC memory, first include the source event and explicitly list that character in known_by_character_ids. Provide exactly three distinct next choices. Keep narration and dialogue concise. The scene plan must use valid enum values and should match the emotional tone and physical continuity of the current scene. No Markdown fences, explanations, or extra keys."""
 
 
 def sample_source_for_compilation(

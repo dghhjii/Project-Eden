@@ -119,6 +119,26 @@ class WorldDefinition(BaseModel):
     world_bible: WorldBible = Field(default_factory=WorldBible)
 
 
+SceneMood = Literal["mystery", "warm", "tension", "somber", "serene"]
+SceneTransition = Literal["cut", "fade", "dissolve"]
+SceneSlot = Literal["left", "center", "right"]
+CharacterExpression = Literal["neutral", "smile", "serious", "surprised", "sad", "angry", "thinking"]
+
+
+class SceneCharacterPlan(BaseModel):
+    character_id: str = Field(min_length=1, max_length=64)
+    slot: SceneSlot = "center"
+    expression: CharacterExpression = "neutral"
+    emphasis: bool = False
+
+
+class ScenePlan(BaseModel):
+    background_location_id: str | None = Field(default=None, max_length=64)
+    mood: SceneMood = "mystery"
+    transition: SceneTransition = "fade"
+    characters: list[SceneCharacterPlan] = Field(default_factory=list, max_length=3)
+
+
 class StoryTurn(BaseModel):
     chapter: str
     narration: str
@@ -126,6 +146,7 @@ class StoryTurn(BaseModel):
     speaker_role: str
     dialogue: str
     choices: list[Choice] = Field(default_factory=list)
+    scene: ScenePlan = Field(default_factory=ScenePlan)
 
 
 class CacheMetrics(BaseModel):

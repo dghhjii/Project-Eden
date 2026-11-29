@@ -877,3 +877,168 @@ a { color: inherit; text-decoration: none; }
   .world-source-index p,
   .world-source-index span { font-size: 6px; }
 }
+
+
+
+/* AI-directed Galgame scene stage: static character art, scene-level transitions only */
+.scene-stage {
+  position: absolute;
+  z-index: 2;
+  top: 76px;
+  right: 0;
+  bottom: 185px;
+  left: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+.scene-background {
+  position: absolute;
+  z-index: 0;
+  inset: 0;
+  background:
+    radial-gradient(ellipse at 72% 35%, rgba(83, 92, 176, .35), transparent 42%),
+    radial-gradient(ellipse at 26% 76%, rgba(35, 92, 105, .25), transparent 42%);
+}
+.scene-mood-warm .scene-background {
+  background:
+    radial-gradient(ellipse at 72% 38%, rgba(173, 117, 75, .34), transparent 44%),
+    radial-gradient(ellipse at 24% 78%, rgba(124, 77, 62, .25), transparent 44%);
+}
+.scene-mood-tension .scene-background {
+  background:
+    radial-gradient(ellipse at 70% 34%, rgba(156, 58, 82, .28), transparent 42%),
+    radial-gradient(ellipse at 20% 72%, rgba(69, 40, 83, .34), transparent 46%);
+}
+.scene-mood-somber .scene-background {
+  background:
+    radial-gradient(ellipse at 70% 35%, rgba(78, 98, 139, .3), transparent 44%),
+    radial-gradient(ellipse at 24% 76%, rgba(43, 58, 82, .35), transparent 46%);
+}
+.scene-mood-serene .scene-background {
+  background:
+    radial-gradient(ellipse at 70% 34%, rgba(76, 143, 151, .28), transparent 44%),
+    radial-gradient(ellipse at 22% 74%, rgba(79, 108, 126, .22), transparent 46%);
+}
+.scene-atmosphere {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  background:
+    linear-gradient(180deg, rgba(5, 8, 20, .28), transparent 26%, transparent 60%, rgba(4, 7, 16, .26)),
+    linear-gradient(90deg, rgba(4, 8, 18, .16), transparent 54%, rgba(4, 7, 18, .12));
+}
+.scene-location-label {
+  position: absolute;
+  z-index: 3;
+  top: 28px;
+  right: 38px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 5px;
+  opacity: .72;
+}
+.scene-location-label span {
+  color: #9294ae;
+  font: 7px var(--mono);
+  letter-spacing: .18em;
+}
+.scene-location-label strong {
+  color: #d9d1bd;
+  font-family: var(--serif);
+  font-size: 13px;
+  font-weight: 400;
+}
+.scene-character-layer {
+  position: absolute;
+  z-index: 2;
+  inset: 0;
+}
+.scene-character {
+  position: absolute;
+  bottom: 0;
+  display: flex;
+  width: min(34%, 430px);
+  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+}
+.scene-slot-left { left: 7%; }
+.scene-slot-center { left: 50%; transform: translateX(-50%); }
+.scene-slot-right { right: 7%; }
+.scene-character img {
+  display: block;
+  width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  object-position: center bottom;
+  filter: drop-shadow(0 22px 42px rgba(0, 0, 0, .5));
+}
+.scene-character.is-emphasized img {
+  filter: drop-shadow(0 18px 46px rgba(0, 0, 0, .58)) drop-shadow(0 0 20px rgba(143, 151, 232, .12));
+}
+.scene-character.is-speaking { z-index: 2; }
+.scene-character-placeholder {
+  display: flex;
+  width: min(78%, 260px);
+  height: 78%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  border: 1px solid rgba(202, 203, 232, .18);
+  background: radial-gradient(ellipse at 50% 28%, rgba(126, 135, 197, .22), rgba(10, 14, 31, .1) 68%);
+  color: #d8d3e5;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, .24);
+}
+.scene-character-placeholder span {
+  display: grid;
+  width: 92px;
+  height: 92px;
+  place-items: center;
+  border: 1px solid rgba(215, 195, 154, .42);
+  border-radius: 50%;
+  color: #e0d2b4;
+  font: 34px var(--serif);
+}
+.scene-character-placeholder b {
+  font: 13px var(--serif);
+  font-weight: 400;
+}
+.scene-character-name {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  color: rgba(220, 215, 232, .58);
+  font: 8px var(--mono);
+  letter-spacing: .12em;
+  opacity: 0;
+  transform: translateX(-50%);
+}
+.scene-character.is-emphasized .scene-character-name { opacity: 1; }
+.scene-transition-fade { animation: eden-scene-fade 420ms ease-out both; }
+.scene-transition-dissolve { animation: eden-scene-dissolve 560ms ease-out both; }
+@keyframes eden-scene-fade {
+  from { opacity: .35; }
+  to { opacity: 1; }
+}
+@keyframes eden-scene-dissolve {
+  from { opacity: .45; filter: blur(5px); }
+  to { opacity: 1; filter: blur(0); }
+}
+@media (max-width: 900px) {
+  .scene-stage { bottom: 205px; }
+  .scene-character { width: 38%; }
+  .scene-location-label { right: 24px; top: 22px; }
+}
+@media (max-width: 620px) {
+  .scene-stage { top: 68px; bottom: 250px; }
+  .scene-character { width: 46%; }
+  .scene-slot-left { left: 0; }
+  .scene-slot-right { right: 0; }
+  .scene-location-label { top: 14px; right: 14px; }
+  .scene-location-label strong { font-size: 10px; }
+  .scene-character-placeholder span { width: 58px; height: 58px; font-size: 24px; }
+  .scene-character-placeholder b { font-size: 10px; }
+}

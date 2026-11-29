@@ -110,6 +110,25 @@ export interface WorldDefinition {
   world_bible: WorldBible;
 }
 
+export type SceneMood = "mystery" | "warm" | "tension" | "somber" | "serene";
+export type SceneTransition = "cut" | "fade" | "dissolve";
+export type SceneSlot = "left" | "center" | "right";
+export type CharacterExpression = "neutral" | "smile" | "serious" | "surprised" | "sad" | "angry" | "thinking";
+
+export interface SceneCharacterPlan {
+  character_id: string;
+  slot: SceneSlot;
+  expression: CharacterExpression;
+  emphasis: boolean;
+}
+
+export interface ScenePlan {
+  background_location_id: string | null;
+  mood: SceneMood;
+  transition: SceneTransition;
+  characters: SceneCharacterPlan[];
+}
+
 export interface StoryTurn {
   chapter: string;
   narration: string;
@@ -117,6 +136,7 @@ export interface StoryTurn {
   speaker_role: string;
   dialogue: string;
   choices: Choice[];
+  scene?: ScenePlan;
 }
 
 export interface WorldEventState {
