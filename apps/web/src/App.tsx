@@ -1057,7 +1057,7 @@ function GameView(props: GameViewProps) {
                 </div>
               )}
             </div>
-          )}
+          ))}
           {relationship && <div className="world-state-relationship"><small>{props.turn.speaker_name} · 人物关系</small><b>{relationship.label || "关系变化中"} · {relationship.score > 0 ? "+" : ""}{relationship.score}</b></div>}
           {props.worldState && props.worldState.inventory.length > 0 && <div className="world-state-inventory"><small>随身物品</small><p>{props.worldState.inventory.map((item) => item.name + (item.quantity > 1 ? " ×" + item.quantity : "")).join("、")}</p></div>}
           {props.sourceIndex && (
