@@ -59,6 +59,21 @@ class WorldFaction(BaseModel):
     provenance: Provenance = Field(default_factory=Provenance)
 
 
+class NPCScheduleEntry(BaseModel):
+    id: str = Field(default="", max_length=64)
+    start_minute: int = Field(ge=0, le=1439)
+    end_minute: int = Field(ge=1, le=1440)
+    location_id: str = Field(min_length=1, max_length=64)
+    activity: str = Field(min_length=1, max_length=120)
+    weekdays: list[int] = Field(default_factory=list, max_length=7)
+
+
+class NPCPresenceRecord(BaseModel):
+    character_id: str
+    location_id: str
+    activity: str
+
+
 class CharacterProfile(BaseModel):
     id: str = ""
     name: str
@@ -69,6 +84,7 @@ class CharacterProfile(BaseModel):
     secret: str = ""
     knowledge_boundaries: list[str] = Field(default_factory=list)
     relationships: list[str] = Field(default_factory=list)
+    daily_schedule: list[NPCScheduleEntry] = Field(default_factory=list, max_length=24)
     provenance: Provenance = Field(default_factory=Provenance)
 
 
@@ -238,9 +254,12 @@ class WorldFlagUpdate(BaseModel):
 
 
 class WorldState(BaseModel):
-    schema_version: int = 1
+    schema_version: int = 2
     turn_index: int = Field(default=0, ge=0)
-    world_time: str = Field(default="故事开始", max_length=120)
+    world_time: str = Field(default="第 1 天 08:00", max_length=120)
+    day_index: int = Field(default=1, ge=1)
+    minute_of_day: int = Field(default=480, ge=0, le=1439)
+    npc_presence: list[NPCPresenceRecord] = Field(default_factory=list, max_length=100)
     current_location_id: str | None = None
     explored_location_ids: list[str] = Field(default_factory=list, max_length=200)
     events: list[WorldEventRecord] = Field(default_factory=list, max_length=200)
@@ -251,7 +270,8 @@ class WorldState(BaseModel):
 
 
 class StateDelta(BaseModel):
-    world_time: str | None = Field(default=None, max_length=120)
+    time_advance_minutes: int = Field(default=15, ge=0, le=720)
+    world_time: str | None = Field(default=None, max_length=120)  # legacy compatibility
     current_location_id: str | None = None
     explored_location_ids: list[str] = Field(default_factory=list, max_length=8)
     events: list[WorldEventProposal] = Field(default_factory=list, max_length=8)
