@@ -38,8 +38,16 @@ def normalize_scene_plan(
     characters: list[SceneCharacterPlan] = []
     used_slots: set[str] = set()
     used_ids: set[str] = set()
+    presence_by_character = {
+        item.character_id: item.location_id for item in world_state.npc_presence
+    }
+    scheduled_character_ids = {
+        character.id for character in world.world_bible.characters if character.daily_schedule
+    }
     for item in proposed.characters:
         if item.character_id not in valid_characters:
+            continue
+        if item.character_id in scheduled_character_ids and presence_by_character.get(item.character_id) != background_id:
             continue
         if item.character_id in used_ids or item.slot in used_slots:
             continue
@@ -55,7 +63,13 @@ def normalize_scene_plan(
         ),
         None,
     )
-    if speaker is not None:
+    speaker_is_present = bool(
+        speaker and (
+            not speaker.daily_schedule
+            or presence_by_character.get(speaker.id) == background_id
+        )
+    )
+    if speaker is not None and speaker_is_present:
         existing_index = next(
             (index for index, item in enumerate(characters) if item.character_id == speaker.id),
             None,
