@@ -120,7 +120,7 @@ def test_missing_session_returns_chinese_not_found(tmp_path, monkeypatch) -> Non
     monkeypatch.setenv("EDEN_DATABASE_PATH", str(tmp_path / "missing.db"))
     response = client.get("/api/sessions/not-a-real-session")
     assert response.status_code == 404
-    assert "存檔" in response.json()["detail"]
+    assert "存档" in response.json()["detail"]
 
 
 def test_same_world_id_does_not_overwrite_an_existing_save(tmp_path, monkeypatch) -> None:
