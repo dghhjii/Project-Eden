@@ -911,6 +911,20 @@ function GameView(props: GameViewProps) {
             <div><small>世界事件</small><b>{props.worldState?.events.length ?? 0}</b></div>
             <div><small>人物记忆</small><b>{props.worldState?.npc_memories.length ?? 0}</b></div>
           </div>
+          {props.worldState && props.worldState.events.length > 0 && (
+            <div className="world-state-events">
+              <small>世界动态 · 最近事件</small>
+              {props.worldState.events.slice(-4).reverse().map((event) => {
+                const eventLocation = props.world.world_bible.locations.find((item) => item.id === event.location_id);
+                const isLocal = event.location_id === props.worldState?.current_location_id;
+                return <div className="world-event-row" key={event.id}>
+                  <span className={isLocal ? "event-local" : "event-remote"}>{isLocal ? "当前地点" : "远处"}</span>
+                  <p>{event.summary}</p>
+                  <em>{eventLocation?.name || "地点未明确"}</em>
+                </div>;
+              })}
+            </div>
+          )}
           {relationship && <div className="world-state-relationship"><small>{props.turn.speaker_name} · 人物关系</small><b>{relationship.label || "关系变化中"} · {relationship.score > 0 ? "+" : ""}{relationship.score}</b></div>}
           {props.worldState && props.worldState.inventory.length > 0 && <div className="world-state-inventory"><small>随身物品</small><p>{props.worldState.inventory.map((item) => item.name + (item.quantity > 1 ? " ×" + item.quantity : "")).join("、")}</p></div>}
           {props.sourceIndex && (
