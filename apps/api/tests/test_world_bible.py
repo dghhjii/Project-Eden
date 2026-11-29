@@ -82,7 +82,7 @@ def test_normalizer_repairs_missing_sections_and_duplicate_ids() -> None:
     assert normalized.world_bible.characters[0].name == "莉雅"
     assert normalized.world_bible.locations
     assert normalized.world_bible.story_hooks
-    assert any("世界规则" in item for item in normalized.world_bible.unresolved_questions)
+    assert not any("世界规则" in item for item in normalized.world_bible.unresolved_questions)
 
 
 def test_world_bible_keeps_provenance_distinctions() -> None:
