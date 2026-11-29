@@ -8,6 +8,7 @@ from typing import Iterator
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_DATABASE_PATH = PROJECT_ROOT / ".eden" / "data" / "eden.db"
+CURRENT_SCHEMA_VERSION = 1
 
 
 def get_database_path() -> Path:
@@ -19,6 +20,12 @@ def get_database_path() -> Path:
 
 
 def _ensure_schema(connection: sqlite3.Connection) -> None:
+    current_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+    if current_version > CURRENT_SCHEMA_VERSION:
+        raise RuntimeError("The local Eden database was created by a newer application version.")
+    if current_version == CURRENT_SCHEMA_VERSION:
+        return
+
     connection.executescript(
         """
         CREATE TABLE IF NOT EXISTS worlds (
@@ -57,7 +64,7 @@ def _ensure_schema(connection: sqlite3.Connection) -> None:
             ON session_turns(session_id, turn_index);
         """
     )
-    connection.execute("PRAGMA user_version = 1")
+    connection.execute(f"PRAGMA user_version = {CURRENT_SCHEMA_VERSION}")
 
 
 @contextmanager
