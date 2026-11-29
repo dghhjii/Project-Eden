@@ -86,6 +86,8 @@ def save_provider_settings_endpoint(
     request: ProviderSettingsRequest,
 ) -> ProviderSettingsResponse:
     base_url = request.base_url.strip().rstrip("/")
+    if "\\n" in base_url or "\\r" in base_url:
+        raise HTTPException(status_code=422, detail="Base URL 不能包含换行符。")
     parsed_url = urlsplit(base_url)
     if parsed_url.scheme not in {"http", "https"} or not parsed_url.netloc or parsed_url.query or parsed_url.fragment:
         raise HTTPException(
@@ -99,10 +101,14 @@ def save_provider_settings_endpoint(
         )
 
     model = request.model.strip()
+    if "\\n" in model or "\\r" in model:
+        raise HTTPException(status_code=422, detail="模型 ID 不能包含换行符。")
     if not model:
         raise HTTPException(status_code=422, detail="请填写模型 ID。")
 
     chat_path = request.chat_completions_path.strip() or "/chat/completions"
+    if "\\n" in chat_path or "\\r" in chat_path:
+        raise HTTPException(status_code=422, detail="接口路径不能包含换行符。")
     parsed_path = urlsplit(chat_path)
     if (
         not chat_path.startswith("/")
@@ -119,6 +125,8 @@ def save_provider_settings_endpoint(
     api_key = request.api_key.get_secret_value().strip() if request.api_key else ""
     if len(api_key) > 1024:
         raise HTTPException(status_code=422, detail="API Key 长度超过限制。")
+    if "\\n" in api_key or "\\r" in api_key:
+        raise HTTPException(status_code=422, detail="API Key 不能包含换行符。")
 
     ENV_PATH.parent.mkdir(parents=True, exist_ok=True)
     set_key(str(ENV_PATH), "LLM_BASE_URL", base_url, quote_mode="always", encoding="utf-8")
