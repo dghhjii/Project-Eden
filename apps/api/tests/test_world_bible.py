@@ -95,3 +95,72 @@ def test_world_bible_keeps_provenance_distinctions() -> None:
     )
     assert protagonist.provenance.source_kind == "creative_addition"
     assert world.world_bible.locations[0].provenance.source_kind == "inference"
+
+
+
+def test_unverifiable_source_fact_is_downgraded_to_inference() -> None:
+    from app.schemas import CharacterProfile, Provenance
+
+    world = WorldDefinition(
+        id="provenance-test",
+        title="来源核验测试",
+        tagline="测试",
+        premise="测试设定",
+        setting="测试背景",
+        protagonist_name="莉雅",
+        protagonist_role="引路人",
+        opening_narration="开始",
+        opening_line="你好",
+        choices=[],
+        world_bible=WorldBible(
+            characters=[
+                CharacterProfile(
+                    id="lyra",
+                    name="莉雅",
+                    role="引路人",
+                    provenance=Provenance(
+                        source_kind="source_fact",
+                        source_excerpt="这段文字并不存在于原文",
+                    ),
+                )
+            ]
+        ),
+    )
+
+    normalized = normalize_world(world, source_text="原文只有另一段内容。")
+    assert normalized.world_bible.characters[0].provenance.source_kind == "inference"
+    assert "未能在导入原文中核验" in normalized.world_bible.characters[0].provenance.note
+
+
+def test_verified_source_fact_keeps_its_excerpt() -> None:
+    from app.schemas import CharacterProfile, Provenance
+
+    source = "莉雅是星海档案馆的见习馆员。"
+    world = WorldDefinition(
+        id="verified-provenance-test",
+        title="来源核验测试",
+        tagline="测试",
+        premise="测试设定",
+        setting="测试背景",
+        protagonist_name="莉雅",
+        protagonist_role="见习馆员",
+        opening_narration="开始",
+        opening_line="你好",
+        choices=[],
+        world_bible=WorldBible(
+            characters=[
+                CharacterProfile(
+                    id="lyra",
+                    name="莉雅",
+                    role="见习馆员",
+                    provenance=Provenance(
+                        source_kind="source_fact",
+                        source_excerpt=source,
+                    ),
+                )
+            ]
+        ),
+    )
+
+    normalized = normalize_world(world, source_text=source)
+    assert normalized.world_bible.characters[0].provenance.source_kind == "source_fact"

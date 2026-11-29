@@ -23,6 +23,8 @@ def test_world_compile_works_without_model_credentials(monkeypatch) -> None:
     assert payload["model"] == "local-fallback"
     assert payload["world"]["title"]
     assert len(payload["world"]["choices"]) == 3
+    assert payload["world"]["world_bible"]["characters"][0]["name"] == "莉雅"
+    assert len(payload["world"]["world_bible"]["story_hooks"]) == 3
 
 
 def test_story_turn_returns_structured_scene_without_model_credentials(monkeypatch) -> None:

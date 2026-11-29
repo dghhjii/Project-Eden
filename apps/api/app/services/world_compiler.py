@@ -44,7 +44,7 @@ def _make_unique_ids(items: list, prefix: str, label_attribute: str) -> None:
         used.add(candidate)
 
 
-def normalize_world(world: WorldDefinition) -> WorldDefinition:
+def normalize_world(world: WorldDefinition, source_text: str = "") -> WorldDefinition:
     """Make model output safe and complete enough for preview and play."""
     world.title = world.title.strip() or "未命名世界"
     world.tagline = world.tagline.strip() or "一个等待被探索的世界。"
@@ -95,6 +95,14 @@ def normalize_world(world: WorldDefinition) -> WorldDefinition:
     ]
     for items, prefix, label_attribute in collections:
         _make_unique_ids(items, prefix, label_attribute)
+        for item in items:
+            provenance = getattr(item, "provenance", None)
+            if provenance and provenance.source_kind == "source_fact":
+                excerpt = provenance.source_excerpt.strip()
+                if not excerpt or not source_text or excerpt not in source_text:
+                    provenance.source_kind = "inference"
+                    warning = "未能在导入原文中核验对应摘录，已降级为合理推断。"
+                    provenance.note = (provenance.note + " " + warning).strip()
 
     if not any(character.name.strip() == world.protagonist_name for character in bible.characters):
         bible.characters.insert(
@@ -172,7 +180,7 @@ async def compile_world(
         try:
             result = await client.complete(build_world_messages(request))
             world = WorldDefinition.model_validate(parse_json_content(result.content))
-            return normalize_world(world), result.model, CacheMetrics(**cache_metrics_from_usage(result.usage))
+            return normalize_world(world, request.source_text), result.model, CacheMetrics(**cache_metrics_from_usage(result.usage))
         except Exception as error:  # provider failures must not make the prototype unplayable
             logger.warning("World compilation fell back to local draft (%s)", type(error).__name__)
 
@@ -203,4 +211,4 @@ def build_fallback_world(request: WorldCompileRequest) -> WorldDefinition:
             Choice(id="talk-guide", label="询问引路人关于这个世界的秘密", intent="ask"),
         ],
     )
-    return normalize_world(world)
+    return normalize_world(world, source)

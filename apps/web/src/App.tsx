@@ -4,7 +4,7 @@ import { demoWorld } from "./data/demoWorld";
 import { openingTurn, compileWorld, requestNextTurn, listSavedSessions, createSavedSession, loadSavedSession, deleteSavedSession, requestSavedSessionTurn } from "./lib/worldClient";
 import type { SessionSummary, StoryTurn, WorldDefinition } from "./types";
 
-type Screen = "landing" | "setup" | "game";
+type Screen = "landing" | "setup" | "preview" | "game";
 type SourceMode = "premise" | "novel";
 
 export default function App() {
@@ -18,6 +18,7 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const [playerInput, setPlayerInput] = useState("");
   const [world, setWorld] = useState<WorldDefinition | null>(null);
+  const [pendingWorld, setPendingWorld] = useState<WorldDefinition | null>(null);
   const [turn, setTurn] = useState<StoryTurn | null>(null);
   const [history, setHistory] = useState<string[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(null);
@@ -43,6 +44,7 @@ export default function App() {
     const opening = openingTurn(nextWorld);
     const nextSessionId = await createSavedSession(nextWorld, opening);
     setSessionId(nextSessionId);
+    setPendingWorld(null);
     setWorld(nextWorld);
     setTurn(opening);
     setHistory([]);
@@ -62,6 +64,7 @@ export default function App() {
         return;
       }
       setSessionId(saved.session_id);
+      setPendingWorld(null);
       setWorld(saved.world);
       setTurn(saved.current_turn);
       setHistory(saved.history);
@@ -113,7 +116,8 @@ export default function App() {
     setError("");
     try {
       const nextWorld = await compileWorld(prompt, sourceText, sourceName);
-      await startWorld(nextWorld);
+      setPendingWorld(nextWorld);
+      setScreen("preview");
     } catch {
       setError("世界构筑暂时失败，请稍后重试。");
     } finally {
@@ -163,6 +167,16 @@ export default function App() {
     );
   }
 
+  if (screen === "preview" && pendingWorld) {
+    return (
+      <WorldPreview
+        world={pendingWorld}
+        onBack={() => setScreen("setup")}
+        onStart={() => { void startWorld(pendingWorld); }}
+      />
+    );
+  }
+
   if (screen === "game" && world && turn) {
     return (
       <GameView
@@ -177,6 +191,7 @@ export default function App() {
         error={error}
         onExit={() => {
           setScreen("landing");
+          setPendingWorld(null);
           setSessionId(null);
           setError("");
           void refreshSavedSessions();
@@ -333,10 +348,214 @@ function WorldSetup(props: WorldSetupProps) {
           )}
           <div className="setup-notice"><span>✧</span><p>构筑完成后会先进入世界档案预览。原文事实、合理推断和创作补充会分别标记；确认后才会创建存档并进入故事。长篇小说的分章解析将在后续版本加入。</p></div>
           {props.error && <p className="form-error" role="alert">{props.error}</p>}
-          <div className="setup-actions"><span>第一版 · 文本世界输入</span><button className="button-primary" disabled={!canBuild || props.compiling} onClick={props.onBuild}>{props.compiling ? "正在构筑世界…" : "构筑世界档案"} <span>↗</span></button></div>
+          <div className="setup-actions"><span>第一版 · 文本世界输入</span><button className="button-primary" disabled={!canBuild || props.compiling} onClick={props.onBuild}>{props.compiling ? "正在构筑世界档案…" : "构筑世界档案"} <span>↗</span></button></div>
         </div>
       </section>
       <footer className="landing-footer"><span>PROJECT EDEN</span><span>你的世界正在等待</span><span>01 / 01</span></footer>
+    </main>
+  );
+}
+
+interface WorldPreviewProps {
+  world: WorldDefinition;
+  onBack: () => void;
+  onStart: () => void;
+}
+
+function provenanceLabel(kind: string): string {
+  if (kind === "source_fact") return "原文事实";
+  if (kind === "inference") return "合理推断";
+  return "创作补充";
+}
+
+function ProvenanceNote({ provenance }: { provenance: WorldDefinition["world_bible"]["characters"][number]["provenance"] }) {
+  if (!provenance || (!provenance.note && !provenance.source_excerpt)) return null;
+  return (
+    <div className="provenance-note">
+      <span className={"provenance-tag provenance-" + provenance.source_kind}>{provenanceLabel(provenance.source_kind)}</span>
+      {provenance.note && <span>{provenance.note}</span>}
+      {provenance.source_excerpt && <blockquote>“{provenance.source_excerpt}”</blockquote>}
+    </div>
+  );
+}
+
+function PreviewEmpty({ label }: { label: string }) {
+  return <p className="preview-empty">尚未构筑{label}。如果原始材料没有提供相关信息，Eden 不会擅自将其当作既定事实。</p>;
+}
+
+function WorldPreview({ world, onBack, onStart }: WorldPreviewProps) {
+  const bible = world.world_bible;
+  const stats = [
+    { label: "人物", count: bible.characters.length },
+    { label: "地点", count: bible.locations.length },
+    { label: "势力", count: bible.factions.length },
+    { label: "世界规则", count: bible.rules.length },
+    { label: "历史事件", count: bible.history.length },
+    { label: "故事线索", count: bible.story_hooks.length }
+  ];
+
+  return (
+    <main className="preview-page">
+      <header className="preview-header">
+        <button className="back-link" onClick={onBack}>← 返回修改</button>
+        <div className="brand-mini"><span className="brand-symbol">E</span><strong>PROJECT EDEN</strong></div>
+        <span className="setup-step">世界档案 / 02</span>
+      </header>
+      <section className="preview-hero">
+        <span className="section-kicker">世界构筑完成 · 等待确认</span>
+        <h1>{world.title}</h1>
+        <p className="preview-tagline">{world.tagline}</p>
+        <p className="preview-premise">{world.premise}</p>
+        <div className="preview-meta">
+          <span>{bible.genre}</span><i />
+          <span>{bible.era}</span><i />
+          <span>{bible.tone}</span>
+        </div>
+      </section>
+
+      <section className="preview-stats" aria-label="世界档案统计">
+        {stats.map((item) => (
+          <div className="preview-stat" key={item.label}>
+            <strong>{item.count.toString().padStart(2, "0")}</strong>
+            <span>{item.label}</span>
+          </div>
+        ))}
+      </section>
+
+      <section className="preview-section">
+        <div className="preview-section-heading">
+          <div><span className="section-kicker">WORLD CORE</span><h2>世界核心设定</h2></div>
+          <p>{bible.central_premise || world.premise}</p>
+        </div>
+        <div className="preview-grid preview-grid-two">
+          <article className="preview-card">
+            <span className="preview-card-kicker">世界背景</span>
+            <h3>{world.title}</h3>
+            <p>{world.setting}</p>
+          </article>
+          <article className="preview-card">
+            <span className="preview-card-kicker">玩家引路人</span>
+            <h3>{world.protagonist_name}</h3>
+            <p>{world.protagonist_role}</p>
+          </article>
+        </div>
+      </section>
+
+      <section className="preview-section">
+        <div className="preview-section-heading">
+          <div><span className="section-kicker">CHARACTERS</span><h2>人物档案</h2></div>
+          <p>人物的身份、动机、秘密与知识边界会影响后续剧情。角色不会自动知道自己没有经历或获知的事情。</p>
+        </div>
+        <div className="preview-grid">
+          {bible.characters.length === 0 ? <PreviewEmpty label="人物档案" /> : bible.characters.map((character) => (
+            <article className="preview-card" key={character.id}>
+              <div className="preview-card-top"><span className="preview-card-kicker">{character.role || "人物"}</span><span className="preview-id">{character.id}</span></div>
+              <h3>{character.name}</h3>
+              {character.appearance && <p>{character.appearance}</p>}
+              {character.personality.length > 0 && <div className="preview-chip-list">{character.personality.map((item) => <span key={item}>{item}</span>)}</div>}
+              {character.motivation && <p><b>动机：</b>{character.motivation}</p>}
+              {character.secret && <p><b>秘密：</b>{character.secret}</p>}
+              {character.knowledge_boundaries.length > 0 && <p><b>知识边界：</b>{character.knowledge_boundaries.join("；")}</p>}
+              {character.relationships.length > 0 && <p><b>人物关系：</b>{character.relationships.join("；")}</p>}
+              <ProvenanceNote provenance={character.provenance} />
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className="preview-section">
+        <div className="preview-section-heading">
+          <div><span className="section-kicker">LOCATIONS & FACTIONS</span><h2>地点与势力</h2></div>
+          <p>世界中的主要地点、组织目标、资源和相互关系。</p>
+        </div>
+        <div className="preview-grid">
+          {bible.locations.length === 0 ? <PreviewEmpty label="地点" /> : bible.locations.map((location) => (
+            <article className="preview-card" key={location.id}>
+              <span className="preview-card-kicker">地点 · {location.atmosphere || "氛围未明确"}</span>
+              <h3>{location.name}</h3><p>{location.description}</p>
+              {location.key_features.length > 0 && <div className="preview-chip-list">{location.key_features.map((item) => <span key={item}>{item}</span>)}</div>}
+              <ProvenanceNote provenance={location.provenance} />
+            </article>
+          ))}
+          {bible.factions.length === 0 ? <PreviewEmpty label="势力" /> : bible.factions.map((faction) => (
+            <article className="preview-card" key={faction.id}>
+              <span className="preview-card-kicker">组织与势力</span>
+              <h3>{faction.name}</h3><p><b>目标：</b>{faction.goal}</p>
+              {faction.leader && <p><b>领袖：</b>{faction.leader}</p>}
+              {faction.methods && <p><b>手段：</b>{faction.methods}</p>}
+              {faction.resources.length > 0 && <p><b>资源：</b>{faction.resources.join("、")}</p>}
+              {faction.relations.length > 0 && <p><b>关系：</b>{faction.relations.join("；")}</p>}
+              <ProvenanceNote provenance={faction.provenance} />
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className="preview-section">
+        <div className="preview-section-heading">
+          <div><span className="section-kicker">RULES & HISTORY</span><h2>规则与历史</h2></div>
+          <p>世界规则决定什么可以发生；历史事件解释世界如何走到今天。</p>
+        </div>
+        <div className="preview-grid">
+          {bible.rules.length === 0 ? <PreviewEmpty label="世界规则" /> : bible.rules.map((rule) => (
+            <article className="preview-card" key={rule.id}>
+              <span className="preview-card-kicker">{rule.category}</span>
+              <h3>{rule.title}</h3><p>{rule.description}</p>
+              {rule.consequence && <p><b>违反后果：</b>{rule.consequence}</p>}
+              <ProvenanceNote provenance={rule.provenance} />
+            </article>
+          ))}
+          {bible.history.length === 0 ? <PreviewEmpty label="历史事件" /> : bible.history.map((event) => (
+            <article className="preview-card" key={event.id}>
+              <span className="preview-card-kicker">{event.time_label}</span>
+              <h3>{event.title}</h3><p>{event.description}</p>
+              {event.participants.length > 0 && <p><b>参与者：</b>{event.participants.join("、")}</p>}
+              {event.impact && <p><b>长期影响：</b>{event.impact}</p>}
+              <ProvenanceNote provenance={event.provenance} />
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className="preview-section">
+        <div className="preview-section-heading">
+          <div><span className="section-kicker">CONFLICTS & STORY HOOKS</span><h2>核心冲突与故事线索</h2></div>
+          <p>这些内容将作为剧情导演推动故事的起点，而不是预先写死玩家的行动路线。</p>
+        </div>
+        <div className="preview-grid">
+          {bible.conflicts.length === 0 ? <PreviewEmpty label="核心冲突" /> : bible.conflicts.map((conflict) => (
+            <article className="preview-card" key={conflict.id}>
+              <span className="preview-card-kicker">核心冲突</span>
+              <h3>{conflict.title}</h3><p>{conflict.description}</p>
+              {conflict.sides.length > 0 && <p><b>相关方：</b>{conflict.sides.join("、")}</p>}
+              {conflict.stakes && <p><b>影响：</b>{conflict.stakes}</p>}
+              <ProvenanceNote provenance={conflict.provenance} />
+            </article>
+          ))}
+          {bible.story_hooks.length === 0 ? <PreviewEmpty label="故事线索" /> : bible.story_hooks.map((hook) => (
+            <article className="preview-card" key={hook.id}>
+              <span className="preview-card-kicker">故事线索</span>
+              <h3>{hook.title}</h3><p>{hook.description}</p>
+              {hook.entry_point && <p><b>切入方式：</b>{hook.entry_point}</p>}
+              <ProvenanceNote provenance={hook.provenance} />
+            </article>
+          ))}
+        </div>
+      </section>
+
+      <section className="preview-unresolved">
+        <span className="section-kicker">OPEN QUESTIONS</span>
+        <h2>尚待确认的问题</h2>
+        {bible.unresolved_questions.length > 0 ? (
+          <ul>{bible.unresolved_questions.map((question) => <li key={question}>{question}</li>)}</ul>
+        ) : <p>当前没有待确认问题。</p>}
+      </section>
+
+      <div className="preview-actions">
+        <button className="button-quiet" onClick={onBack}>返回修改设定</button>
+        <button className="button-primary" onClick={onStart}>确认世界，开始故事 <span>↗</span></button>
+      </div>
+      <footer className="landing-footer"><span>PROJECT EDEN</span><span>请在进入故事前检查世界档案</span><span>02 / 02</span></footer>
     </main>
   );
 }
