@@ -972,7 +972,10 @@ function GameView(props: GameViewProps) {
               {(props.worldState.tasks ?? []).length > 0 && (
                 <div className="world-task-list">
                   <b>当前任务</b>
-                  {(props.worldState.tasks ?? []).filter((task) => !["completed", "cancelled"].includes(task.status)).slice(0, 5).map((task) => {
+                  {[...(props.worldState.tasks ?? [])]
+                    .sort((left, right) => right.updated_turn - left.updated_turn)
+                    .slice(0, 5)
+                    .map((task) => {
                     const ownerNames = task.owner_character_ids.map((id) =>
                       props.world.world_bible.characters.find((character) => character.id === id)?.name || id
                     );
