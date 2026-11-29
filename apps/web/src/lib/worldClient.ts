@@ -176,7 +176,7 @@ export async function deleteSavedSession(sessionId: string): Promise<boolean> {
 export async function requestSavedSessionTurn(
   sessionId: string,
   playerAction: string
-): Promise<StoryTurn> {
+): Promise<SessionTurnResult> {
   const response = await fetch(apiUrl("/api/sessions/" + encodeURIComponent(sessionId) + "/turns"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -187,7 +187,7 @@ export async function requestSavedSessionTurn(
     throw new Error(payload.detail || "Saved session turn returned HTTP " + response.status);
   }
   const payload = await response.json();
-  return payload.turn as StoryTurn;
+  return payload as SessionTurnResult;
 }
 
 

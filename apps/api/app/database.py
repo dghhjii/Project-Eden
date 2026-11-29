@@ -8,7 +8,7 @@ from typing import Iterator
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_DATABASE_PATH = PROJECT_ROOT / ".eden" / "data" / "eden.db"
-CURRENT_SCHEMA_VERSION = 1
+CURRENT_SCHEMA_VERSION = 2
 
 
 def get_database_path() -> Path:
@@ -23,48 +23,60 @@ def _ensure_schema(connection: sqlite3.Connection) -> None:
     current_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
     if current_version > CURRENT_SCHEMA_VERSION:
         raise RuntimeError("The local Eden database was created by a newer application version.")
-    if current_version == CURRENT_SCHEMA_VERSION:
-        return
 
-    connection.executescript(
-        """
-        CREATE TABLE IF NOT EXISTS worlds (
-            id TEXT PRIMARY KEY,
-            title TEXT NOT NULL,
-            world_json TEXT NOT NULL,
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL
-        );
+    if current_version == 0:
+        connection.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS worlds (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                world_json TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
 
-        CREATE TABLE IF NOT EXISTS game_sessions (
-            id TEXT PRIMARY KEY,
-            world_id TEXT NOT NULL REFERENCES worlds(id) ON DELETE CASCADE,
-            title TEXT NOT NULL,
-            current_turn_json TEXT NOT NULL,
-            history_json TEXT NOT NULL DEFAULT '[]',
-            turn_count INTEGER NOT NULL DEFAULT 0,
-            created_at TEXT NOT NULL,
-            updated_at TEXT NOT NULL
-        );
+            CREATE TABLE IF NOT EXISTS game_sessions (
+                id TEXT PRIMARY KEY,
+                world_id TEXT NOT NULL REFERENCES worlds(id) ON DELETE CASCADE,
+                title TEXT NOT NULL,
+                current_turn_json TEXT NOT NULL,
+                history_json TEXT NOT NULL DEFAULT '[]',
+                turn_count INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
 
-        CREATE TABLE IF NOT EXISTS session_turns (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            session_id TEXT NOT NULL REFERENCES game_sessions(id) ON DELETE CASCADE,
-            turn_index INTEGER NOT NULL,
-            player_action TEXT NOT NULL,
-            turn_json TEXT NOT NULL,
-            created_at TEXT NOT NULL,
-            UNIQUE(session_id, turn_index)
-        );
+            CREATE TABLE IF NOT EXISTS session_turns (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id TEXT NOT NULL REFERENCES game_sessions(id) ON DELETE CASCADE,
+                turn_index INTEGER NOT NULL,
+                player_action TEXT NOT NULL,
+                turn_json TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                UNIQUE(session_id, turn_index)
+            );
 
-        CREATE INDEX IF NOT EXISTS idx_game_sessions_updated_at
-            ON game_sessions(updated_at DESC);
+            CREATE INDEX IF NOT EXISTS idx_game_sessions_updated_at
+                ON game_sessions(updated_at DESC);
 
-        CREATE INDEX IF NOT EXISTS idx_session_turns_session
-            ON session_turns(session_id, turn_index);
-        """
-    )
-    connection.execute(f"PRAGMA user_version = {CURRENT_SCHEMA_VERSION}")
+            CREATE INDEX IF NOT EXISTS idx_session_turns_session
+                ON session_turns(session_id, turn_index);
+            """
+        )
+        connection.execute("PRAGMA user_version = 1")
+        current_version = 1
+
+    if current_version < 2:
+        columns = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(game_sessions)").fetchall()
+        }
+        if "world_state_json" not in columns:
+            connection.execute(
+                "ALTER TABLE game_sessions "
+                "ADD COLUMN world_state_json TEXT NOT NULL DEFAULT '{}'"
+            )
+        connection.execute("PRAGMA user_version = 2")
 
 
 @contextmanager

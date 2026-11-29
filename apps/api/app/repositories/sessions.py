@@ -6,7 +6,8 @@ from datetime import datetime, timezone
 from typing import Any
 
 from app.database import get_connection
-from app.schemas import StoryTurn, WorldDefinition
+from app.schemas import StoryTurn, WorldDefinition, WorldState
+from app.services.state_engine import create_initial_world_state
 
 MAX_STORED_ACTIONS = 2000
 
@@ -23,11 +24,12 @@ def create_session(
     world: WorldDefinition,
     opening_turn: StoryTurn,
     title: str | None = None,
-) -> dict[str, str]:
+) -> dict[str, Any]:
     now = _now()
     session_id = "session-" + uuid.uuid4().hex[:16]
     session_title = (title or world.title or "未命名故事").strip()[:80]
     world_json = _json(world.model_dump(mode="json"))
+    world_state = create_initial_world_state(world, opening_turn)
     world_record_id = world.id
 
     with get_connection() as connection:
@@ -53,14 +55,15 @@ def create_session(
             """
             INSERT INTO game_sessions (
                 id, world_id, title, current_turn_json, history_json,
-                turn_count, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, '[]', 0, ?, ?)
+                turn_count, world_state_json, created_at, updated_at
+            ) VALUES (?, ?, ?, ?, '[]', 0, ?, ?, ?)
             """,
             (
                 session_id,
                 world_record_id,
                 session_title,
                 _json(opening_turn.model_dump(mode="json")),
+                _json(world_state.model_dump(mode="json")),
                 now,
                 now,
             ),
@@ -70,6 +73,7 @@ def create_session(
         "session_id": session_id,
         "world_id": world_record_id,
         "created_at": now,
+        "world_state": world_state,
     }
 
 
@@ -111,6 +115,7 @@ def get_session(session_id: str) -> dict[str, Any] | None:
         "title": row["title"],
         "world": WorldDefinition.model_validate(json.loads(row["world_json"])),
         "current_turn": StoryTurn.model_validate(json.loads(row["current_turn_json"])),
+        "world_state": WorldState.model_validate(json.loads(row["world_state_json"] or "{}")),
         "history": json.loads(row["history_json"]),
         "turn_count": int(row["turn_count"]),
         "created_at": row["created_at"],
@@ -123,6 +128,7 @@ def append_turn(
     player_action: str,
     turn: StoryTurn,
     history: list[str],
+    world_state: WorldState,
     expected_turn_count: int,
 ) -> int | None:
     now = _now()
@@ -134,13 +140,14 @@ def append_turn(
         result = connection.execute(
             """
             UPDATE game_sessions
-            SET current_turn_json = ?, history_json = ?, turn_count = ?, updated_at = ?
+            SET current_turn_json = ?, history_json = ?, turn_count = ?, world_state_json = ?, updated_at = ?
             WHERE id = ? AND turn_count = ?
             """,
             (
                 _json(turn.model_dump(mode="json")),
                 _json(stored_history),
                 next_turn_index,
+                _json(world_state.model_dump(mode="json")),
                 now,
                 session_id,
                 expected_turn_count,

@@ -734,3 +734,105 @@ a { color: inherit; text-decoration: none; }
   .settings-actions .button-primary { width: 100%; }
   .settings-actions .button-quiet { align-self: center; }
 }
+
+
+/* Persistent world-state panel */
+.world-state-note {
+  top: 25%;
+  width: 226px;
+  padding: 14px 15px;
+  border: 1px solid rgba(190, 190, 225, .16);
+  background: linear-gradient(145deg, rgba(9, 13, 29, .78), rgba(13, 16, 35, .48));
+  backdrop-filter: blur(12px);
+}
+.world-state-note > span {
+  color: #b7a981;
+  font: 8px var(--mono);
+  letter-spacing: .16em;
+}
+.world-state-note > strong {
+  margin-top: 8px;
+  font-size: 18px;
+}
+.world-state-note > p {
+  margin: 6px 0 0;
+  color: #85889f;
+  font-size: 9px;
+}
+.world-state-divider {
+  height: 1px;
+  margin: 12px 0;
+  background: rgba(202, 203, 232, .14);
+}
+.world-state-location,
+.world-state-metrics > div,
+.world-state-relationship,
+.world-state-inventory {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.world-state-location small,
+.world-state-metrics small,
+.world-state-relationship small,
+.world-state-inventory small {
+  color: #777b95;
+  font: 7px var(--mono);
+  letter-spacing: .08em;
+}
+.world-state-location b,
+.world-state-metrics b,
+.world-state-relationship b {
+  color: #d6d2e2;
+  font-size: 9px;
+  font-weight: 500;
+}
+.world-state-metrics {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 11px 14px;
+  margin-top: 13px;
+}
+.world-state-relationship,
+.world-state-inventory {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(202, 203, 232, .1);
+}
+.world-state-inventory p {
+  margin: 0;
+  color: #c4c0d3;
+  font-size: 9px;
+  line-height: 1.7;
+}
+@media (max-width: 900px) {
+  .world-state-note {
+    top: 22%;
+    width: 190px;
+    padding: 10px 11px;
+  }
+  .world-state-note > strong { font-size: 15px; }
+  .world-state-metrics { gap: 8px 10px; }
+}
+@media (max-width: 620px) {
+  .world-state-note {
+    top: 18%;
+    left: 12px;
+    width: 142px;
+    padding: 8px;
+  }
+  .world-state-note > strong { font-size: 13px; }
+  .world-state-note > p { font-size: 7px; line-height: 1.5; }
+  .world-state-divider { margin: 7px 0; }
+  .world-state-metrics { gap: 6px; margin-top: 8px; }
+  .world-state-location small,
+  .world-state-metrics small,
+  .world-state-relationship small,
+  .world-state-inventory small { font-size: 6px; }
+  .world-state-location b,
+  .world-state-metrics b,
+  .world-state-relationship b,
+  .world-state-inventory p { font-size: 7px; }
+  .world-state-relationship,
+  .world-state-inventory { margin-top: 8px; padding-top: 7px; }
+}

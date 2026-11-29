@@ -37,6 +37,7 @@ from app.repositories.sessions import (
 from app.services.story_director import direct_story_turn
 from app.services.llm_client import OpenAICompatibleClient, cache_metrics_from_usage
 from app.services.world_compiler import compile_world
+from app.services.state_engine import apply_state_delta, create_initial_world_state
 
 app = FastAPI(
     title="Project Eden API",
@@ -193,8 +194,28 @@ async def compile_world_endpoint(request: WorldCompileRequest) -> WorldCompileRe
 
 @app.post("/api/game/turn", response_model=GameTurnResponse)
 async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
-    turn, model, cache = await direct_story_turn(request)
-    return GameTurnResponse(turn=turn, model=model, cache=cache)
+    turn, delta, model, cache = await direct_story_turn(request)
+    current_state = request.world_state
+    if (
+        current_state.turn_index == 0
+        and not current_state.current_location_id
+        and not current_state.explored_location_ids
+        and not current_state.events
+    ):
+        current_state = create_initial_world_state(request.world)
+    next_state, warnings = apply_state_delta(
+        request.world,
+        current_state,
+        delta,
+        current_state.turn_index + 1,
+    )
+    return GameTurnResponse(
+        turn=turn,
+        world_state=next_state,
+        state_warnings=warnings,
+        model=model,
+        cache=cache,
+    )
 
 
 @app.post("/api/sessions", response_model=SessionCreateResponse)
@@ -227,16 +248,24 @@ async def create_session_turn_endpoint(
 
     game_request = GameTurnRequest(
         world=session["world"],
+        world_state=session["world_state"],
         history=session["history"],
         player_action=request.player_action,
     )
-    turn, model, cache = await direct_story_turn(game_request)
+    turn, delta, model, cache = await direct_story_turn(game_request)
+    next_state, warnings = apply_state_delta(
+        session["world"],
+        session["world_state"],
+        delta,
+        session["turn_count"] + 1,
+    )
     next_history = [*session["history"], request.player_action]
     turn_index = append_turn(
         session_id=session_id,
         player_action=request.player_action,
         turn=turn,
         history=next_history,
+        world_state=next_state,
         expected_turn_count=session["turn_count"],
     )
     if turn_index is None:
@@ -247,6 +276,8 @@ async def create_session_turn_endpoint(
 
     return SessionTurnResponse(
         turn=turn,
+        world_state=next_state,
+        state_warnings=warnings,
         model=model,
         cache=cache,
         session_id=session_id,

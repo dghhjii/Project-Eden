@@ -1,4 +1,4 @@
-from app.schemas import Choice, GameTurnRequest, WorldCompileRequest, WorldDefinition
+from app.schemas import Choice, GameTurnRequest, NPCMemoryRecord, WorldCompileRequest, WorldDefinition
 from app.services.llm_client import cache_metrics_from_usage, parse_json_content
 from app.services.prompt_builder import (
     STORY_DIRECTOR_SYSTEM_PROMPT,
