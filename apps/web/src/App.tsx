@@ -929,6 +929,7 @@ function GameView(props: GameViewProps) {
                     opening_scene: "开场",
                     npc_schedule: "日程活动",
                     npc_interaction: "人物互动",
+                    faction_action: "势力行动",
                     story_event: "剧情事件"
                   };
                   const causes = (event.caused_by_event_ids || [])
@@ -950,9 +951,68 @@ function GameView(props: GameViewProps) {
           {props.worldState && (
             ((props.worldState.npc_goals?.length ?? 0) > 0
               || (props.worldState.tasks?.length ?? 0) > 0
-              || (props.worldState.npc_plans?.length ?? 0) > 0) && (
+              || (props.worldState.npc_plans?.length ?? 0) > 0
+              || (props.worldState.faction_states?.length ?? 0) > 0) && (
             <div className="world-goal-task-board">
-              <small>人物目标 · 持续任务</small>
+              {(props.worldState.faction_states ?? []).length > 0 && (
+                <div className="world-faction-list">
+                  <b>势力生态</b>
+                  {[...(props.worldState.faction_states ?? [])]
+                    .sort((left, right) => right.influence - left.influence)
+                    .slice(0, 6)
+                    .map((factionState) => {
+                      const faction = props.world.world_bible.factions.find(
+                        (item) => item.id === factionState.faction_id
+                      );
+                      const members = factionState.member_character_ids.map((id) =>
+                        props.world.world_bible.characters.find((item) => item.id === id)?.name || id
+                      );
+                      const resources = Object.entries(factionState.resource_levels || {})
+                        .sort(([left], [right]) => left.localeCompare(right))
+                        .slice(0, 4);
+                      const relations = (props.worldState?.faction_relations ?? [])
+                        .filter((item) =>
+                          item.faction_a_id === factionState.faction_id
+                          || item.faction_b_id === factionState.faction_id
+                        )
+                        .slice(0, 3)
+                        .map((item) => {
+                          const otherId = item.faction_a_id === factionState.faction_id
+                            ? item.faction_b_id : item.faction_a_id;
+                          const otherName = props.world.world_bible.factions.find(
+                            (candidate) => candidate.id === otherId
+                          )?.name || otherId;
+                          return otherName + " · " + item.label + " (" + (item.score > 0 ? "+" : "") + item.score + ")";
+                        });
+                      const evidence = props.worldState?.events.find(
+                        (item) => item.id === factionState.last_event_id
+                      )?.summary;
+                      return <div className="world-faction-row" key={factionState.faction_id}>
+                        <div className="world-faction-heading">
+                          <b>{faction?.name || factionState.faction_id}</b>
+                          <span>{members.length} 名成员</span>
+                        </div>
+                        {members.length > 0 && <p>成员：{members.slice(0, 5).join("、")}</p>}
+                        <div className="world-faction-metric">
+                          <span>影响力</span>
+                          <div className="world-progress-track"><i style={{ width: factionState.influence + "%" }} /></div>
+                          <small>{factionState.influence}</small>
+                        </div>
+                        <div className="world-faction-metric">
+                          <span>凝聚力</span>
+                          <div className="world-progress-track"><i style={{ width: factionState.cohesion + "%" }} /></div>
+                          <small>{factionState.cohesion}</small>
+                        </div>
+                        {resources.length > 0 && (
+                          <p>资源可用度：{resources.map(([name, value]) => name + " " + value).join(" · ")}</p>
+                        )}
+                        {relations.length > 0 && <p>对外关系：{relations.join("；")}</p>}
+                        {evidence && <small className="world-faction-evidence">最近行动：{evidence}</small>}
+                      </div>;
+                    })}
+                </div>
+              )}
+              {(props.worldState.npc_goals?.length ?? 0) > 0 && <small>人物目标 · 持续任务</small>}
               {(props.worldState.npc_goals ?? []).map((goal) => {
                 const character = props.world.world_bible.characters.find((item) => item.id === goal.character_id);
                 const definition = character?.goals?.find((item) => item.id === goal.goal_id);

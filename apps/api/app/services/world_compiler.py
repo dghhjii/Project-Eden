@@ -104,6 +104,22 @@ def normalize_world(world: WorldDefinition, source_text: str = "") -> WorldDefin
                     warning = "未能在导入原文中核验对应摘录，已降级为合理推断。"
                     provenance.note = (provenance.note + " " + warning).strip()
 
+    valid_faction_ids = {faction.id for faction in bible.factions}
+    for faction in bible.factions:
+        faction.resources = list(dict.fromkeys(
+            value.strip()[:80] for value in faction.resources if value.strip()
+        ))[:12]
+        faction.relations = list(dict.fromkeys(
+            value.strip()[:160] for value in faction.relations if value.strip()
+        ))[:12]
+
+    for character in bible.characters:
+        character.faction_ids = list(dict.fromkeys(
+            faction_id.strip()
+            for faction_id in character.faction_ids
+            if faction_id.strip() in valid_faction_ids
+        ))[:8]
+
     valid_location_ids = {location.id for location in bible.locations}
     for character in bible.characters:
         _make_unique_ids(character.daily_schedule, "schedule", "activity")

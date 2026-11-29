@@ -242,3 +242,56 @@ def test_story_prompt_includes_autonomous_plans_travel_and_guardrails() -> None:
     assert "不能提前完成移动步骤" in dynamic
     assert '"npc_plan_creations"' in STORY_DIRECTOR_SYSTEM_PROMPT
     assert '"npc_actions"' in STORY_DIRECTOR_SYSTEM_PROMPT
+
+
+def test_faction_state_and_action_policy_are_included_in_story_context() -> None:
+    from app.schemas import FactionRelationRecord, FactionStateRecord, WorldFaction
+
+    request = make_request("观察港口的势力动态")
+    request.world.world_bible.factions = [
+        WorldFaction(
+            id="archive-guild",
+            name="档案馆协会",
+            goal="保护档案。",
+            resources=["资金"],
+        ),
+        WorldFaction(
+            id="harbor-union",
+            name="港口商会",
+            goal="维持贸易。",
+            resources=["资金"],
+        ),
+    ]
+    request.world_state.faction_states = [
+        FactionStateRecord(
+            faction_id="archive-guild",
+            member_character_ids=["lyra"],
+            influence=62,
+            cohesion=75,
+            resource_levels={"资金": 40},
+        )
+    ]
+    request.world_state.faction_relations = [
+        FactionRelationRecord(
+            faction_a_id="archive-guild",
+            faction_b_id="harbor-union",
+            score=25,
+            label="合作倾向",
+        )
+    ]
+    messages = build_story_messages(request)
+    dynamic = messages[2]["content"]
+
+    assert '"faction_states"' in dynamic
+    assert '"faction_relations"' in dynamic
+    assert '"faction_actions"' in STORY_DIRECTOR_SYSTEM_PROMPT
+    assert "所有行动者都必须知道 source_event_id" in dynamic
+    assert "每个势力每个玩家触发回合最多提出一个行动" in dynamic
+    assert "不得引用本回合尚未被后端接受的新事件提议" in dynamic
+
+
+def test_world_compiler_prompt_requires_existing_evidence_based_faction_membership() -> None:
+    messages = build_world_messages(WorldCompileRequest(prompt="一个由多个组织构成的海港世界"))
+    compiler_prompt = messages[0]["content"]
+    assert '"faction_ids"' in compiler_prompt
+    assert "never invent membership" in compiler_prompt

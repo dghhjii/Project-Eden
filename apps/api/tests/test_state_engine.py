@@ -1,6 +1,7 @@
 from app.schemas import (
     CharacterProfile,
     RelationshipRecord,
+    WorldFaction,
     StateDelta,
     StoryTurn,
     WorldDefinition,
@@ -163,7 +164,7 @@ def test_world_clock_advances_across_midnight() -> None:
     assert result.day_index == 2
     assert result.minute_of_day == 20
     assert result.world_time == "第 2 天 00:20"
-    assert result.schema_version == 5
+    assert result.schema_version == 6
     assert warnings == []
 
 
@@ -353,7 +354,7 @@ def test_npc_interaction_requires_same_location_and_creates_private_causal_memor
     assert not any(memory.character_id == "sora" and memory.source_event_id == interaction.id
                    for memory in result.npc_memories)
     assert result.world_time == "第 1 天 08:15"
-    assert result.schema_version == 5
+    assert result.schema_version == 6
     assert warnings == []
 
 
@@ -506,7 +507,7 @@ def test_old_world_event_json_gets_safe_causality_defaults() -> None:
     upgraded, _ = apply_state_delta(
         make_world(), legacy, StateDelta(time_advance_minutes=0), turn_index=2
     )
-    assert upgraded.schema_version == 5
+    assert upgraded.schema_version == 6
 
 
 def _add_test_goals(world: WorldDefinition) -> None:
@@ -538,7 +539,7 @@ def test_character_goals_initialize_and_legacy_world_state_upgrades_additively()
     world = make_world()
     _add_test_goals(world)
     initial = create_initial_world_state(world, make_opening())
-    assert initial.schema_version == 5
+    assert initial.schema_version == 6
     assert {(item.character_id, item.goal_id) for item in initial.npc_goals} == {
         ("lyra", "recover-map"),
         ("mira", "audit-records"),
@@ -557,7 +558,7 @@ def test_character_goals_initialize_and_legacy_world_state_upgrades_additively()
     upgraded, warnings = apply_state_delta(
         world, legacy, StateDelta(time_advance_minutes=0), turn_index=1
     )
-    assert upgraded.schema_version == 5
+    assert upgraded.schema_version == 6
     assert upgraded.npc_plans == []
     assert upgraded.npc_travel == []
     assert {(item.character_id, item.goal_id) for item in upgraded.npc_goals} == {
@@ -1428,3 +1429,231 @@ def test_abandoned_plan_stays_abandoned_when_in_flight_travel_arrives() -> None:
     assert arrived.npc_travel[0].status == "arrived"
     assert arrived.npc_plans[0].status == "abandoned"
     assert arrived.npc_plans[0].steps[0].status == "completed"
+
+
+def make_faction_world() -> WorldDefinition:
+    world = make_world()
+    world.world_bible.factions = [
+        WorldFaction(
+            id="archive-guild",
+            name="档案馆协会",
+            goal="保护档案馆的知识与记录。",
+            resources=["资金", "情报"],
+        ),
+        WorldFaction(
+            id="harbor-union",
+            name="港口商会",
+            goal="维持港口贸易与航线。",
+            resources=["资金", "船只"],
+        ),
+    ]
+    world.world_bible.characters[0].faction_ids = ["archive-guild"]
+    world.world_bible.characters[1].faction_ids = ["harbor-union"]
+    return world
+
+
+def test_faction_state_initializes_from_world_bible_and_upgrades_legacy_saves() -> None:
+    from app.schemas import WorldState
+
+    world = make_faction_world()
+    initial = create_initial_world_state(world, make_opening())
+    assert initial.schema_version == 6
+    states = {item.faction_id: item for item in initial.faction_states}
+    assert states["archive-guild"].member_character_ids == ["lyra"]
+    assert states["harbor-union"].member_character_ids == ["mira"]
+    assert states["archive-guild"].resource_levels == {"资金": 50, "情报": 50}
+
+    legacy = WorldState.model_validate({
+        "schema_version": 5,
+        "events": [{
+            "id": "opening-scene",
+            "turn_index": 0,
+            "summary": "旧存档中的开场事件",
+            "participant_character_ids": ["lyra"],
+            "known_by_character_ids": ["lyra"],
+        }],
+    })
+    upgraded, warnings = apply_state_delta(
+        world, legacy, StateDelta(time_advance_minutes=0), turn_index=1
+    )
+    assert upgraded.schema_version == 6
+    assert {item.faction_id for item in upgraded.faction_states} == {
+        "archive-guild", "harbor-union"
+    }
+    assert warnings == []
+
+
+def test_faction_action_updates_bounded_state_relations_and_private_evidence() -> None:
+    world = make_faction_world()
+    initial = create_initial_world_state(world, make_opening())
+    delta = StateDelta(
+        time_advance_minutes=0,
+        faction_actions=[{
+            "id": "negotiate-harbor-access",
+            "faction_id": "archive-guild",
+            "target_faction_id": "harbor-union",
+            "action_type": "diplomacy",
+            "actor_character_ids": ["lyra"],
+            "target_character_ids": ["mira"],
+            "summary": "档案馆协会与港口商会达成临时资料运输协议。",
+            "source_event_id": "opening-scene",
+            "influence_delta": 4,
+            "cohesion_delta": 1,
+            "resource_deltas": {"资金": -5},
+            "relation_delta": 12,
+        }],
+    )
+    result, warnings = apply_state_delta(world, initial, delta, turn_index=1)
+    retried, retry_warnings = apply_state_delta(world, initial, delta, turn_index=1)
+    assert warnings == []
+    archive = next(item for item in result.faction_states if item.faction_id == "archive-guild")
+    assert archive.influence == 54
+    assert archive.cohesion == 51
+    assert archive.resource_levels["资金"] == 45
+    relation = result.faction_relations[0]
+    assert (relation.faction_a_id, relation.faction_b_id) == ("archive-guild", "harbor-union")
+    assert relation.score == 12
+    assert relation.last_event_id.startswith("turn-1-faction-action-")
+    event = next(item for item in result.events if item.event_type == "faction_action")
+    assert set(event.participant_character_ids) == {"lyra", "mira"}
+    assert set(event.known_by_character_ids) == {"lyra", "mira"}
+    assert event.caused_by_event_ids == ["opening-scene"]
+    assert any(memory.character_id == "lyra" and memory.source_event_id == event.id
+               for memory in result.npc_memories)
+    assert any(memory.character_id == "mira" and memory.source_event_id == event.id
+               for memory in result.npc_memories)
+    assert retry_warnings == warnings == []
+    assert retried.model_dump() == result.model_dump()
+
+
+def test_faction_action_rejects_nonmember_and_uninformed_actors() -> None:
+    world = make_faction_world()
+    initial = create_initial_world_state(world, make_opening())
+    result, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(
+            time_advance_minutes=0,
+            faction_actions=[
+                {
+                    "id": "wrong-member",
+                    "faction_id": "archive-guild",
+                    "action_type": "internal_reform",
+                    "actor_character_ids": ["mira"],
+                    "summary": "米拉试图指挥档案馆协会。",
+                    "source_event_id": "opening-scene",
+                },
+                {
+                    "id": "unknown-event",
+                    "faction_id": "harbor-union",
+                    "action_type": "internal_reform",
+                    "actor_character_ids": ["mira"],
+                    "summary": "米拉试图依据未知事件采取行动。",
+                    "source_event_id": "opening-scene",
+                },
+            ],
+        ),
+        turn_index=1,
+    )
+    assert result.faction_states == initial.faction_states
+    assert not any(event.event_type == "faction_action" for event in result.events)
+    assert len(warnings) == 2
+    assert any("成员" in warning for warning in warnings)
+    assert any("知晓" in warning for warning in warnings)
+
+
+def test_faction_action_rejects_overspending_and_only_one_action_per_faction() -> None:
+    world = make_faction_world()
+    initial = create_initial_world_state(world, make_opening())
+    overspent, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(
+            time_advance_minutes=0,
+            faction_actions=[{
+                "id": "overspend",
+                "faction_id": "archive-guild",
+                "action_type": "internal_reform",
+                "actor_character_ids": ["lyra"],
+                "summary": "协会试图支出超过现有储备的资金。",
+                "source_event_id": "opening-scene",
+                "resource_deltas": {"资金": -51},
+            }],
+        ),
+        turn_index=1,
+    )
+    assert not any(event.event_type == "faction_action" for event in overspent.events)
+    assert any("资源名称或变化幅度无效" in warning for warning in warnings)
+
+    result, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(
+            time_advance_minutes=0,
+            faction_actions=[
+                {
+                    "id": "first-action",
+                    "faction_id": "archive-guild",
+                    "action_type": "internal_reform",
+                    "actor_character_ids": ["lyra"],
+                    "summary": "协会召开内部会议。",
+                    "source_event_id": "opening-scene",
+                },
+                {
+                    "id": "second-action",
+                    "faction_id": "archive-guild",
+                    "action_type": "mobilization",
+                    "actor_character_ids": ["lyra"],
+                    "summary": "协会又试图立即动员成员。",
+                    "source_event_id": "opening-scene",
+                },
+            ],
+        ),
+        turn_index=1,
+    )
+    assert len([event for event in result.events if event.event_type == "faction_action"]) == 1
+    assert any("每回合最多执行一个" in warning for warning in warnings)
+
+
+def test_faction_action_requires_all_named_location_participants_to_be_present() -> None:
+    world = make_faction_world()
+    world.world_bible.characters[0].daily_schedule = [
+        NPCScheduleEntry(
+            id="lyra-harbor",
+            start_minute=480,
+            end_minute=720,
+            location_id="harbor",
+            activity="整理档案",
+        )
+    ]
+    world.world_bible.characters[1].daily_schedule = [
+        NPCScheduleEntry(
+            id="mira-archive",
+            start_minute=480,
+            end_minute=720,
+            location_id="archive",
+            activity="查阅记录",
+        )
+    ]
+    initial = create_initial_world_state(world, make_opening())
+    result, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(
+            time_advance_minutes=0,
+            faction_actions=[{
+                "id": "impossible-negotiation",
+                "faction_id": "archive-guild",
+                "target_faction_id": "harbor-union",
+                "action_type": "diplomacy",
+                "actor_character_ids": ["lyra"],
+                "target_character_ids": ["mira"],
+                "location_id": "harbor",
+                "summary": "双方试图在港口进行面对面谈判。",
+                "source_event_id": "opening-scene",
+            }],
+        ),
+        turn_index=1,
+    )
+    assert not any(event.event_type == "faction_action" for event in result.events)
+    assert any("所有现场参与者必须同时位于指定地点" in warning for warning in warnings)

@@ -4,6 +4,8 @@ import re
 
 from app.schemas import (
     GameTurnRequest,
+    FactionRelationRecord,
+    FactionStateRecord,
     InventoryItem,
     NPCMemoryRecord,
     NPCGoalRecord,
@@ -147,6 +149,39 @@ def _initial_npc_goal_records(world: WorldDefinition) -> list[NPCGoalRecord]:
     ]
 
 
+def _initial_faction_state_records(world: WorldDefinition) -> list[FactionStateRecord]:
+    members_by_faction = {
+        faction.id: [
+            character.id
+            for character in world.world_bible.characters
+            if faction.id in character.faction_ids
+        ]
+        for faction in world.world_bible.factions
+    }
+    return [
+        FactionStateRecord(
+            faction_id=faction.id,
+            member_character_ids=members_by_faction[faction.id],
+            influence=50,
+            cohesion=50,
+            resource_levels={resource: 50 for resource in faction.resources},
+        )
+        for faction in world.world_bible.factions
+    ]
+
+
+def _faction_relation_label(score: int) -> str:
+    if score >= 60:
+        return "稳定盟友"
+    if score >= 20:
+        return "合作倾向"
+    if score <= -60:
+        return "公开敌对"
+    if score <= -20:
+        return "关系紧张"
+    return "接触中" if score == 0 else "关系未明"
+
+
 def create_initial_world_state(
     world: WorldDefinition,
     opening_turn: StoryTurn | None = None,
@@ -155,8 +190,9 @@ def create_initial_world_state(
         world.world_bible.locations[0].id if world.world_bible.locations else None
     )
     state = WorldState(
-        schema_version=5,
+        schema_version=6,
         npc_goals=_initial_npc_goal_records(world),
+        faction_states=_initial_faction_state_records(world),
         day_index=1,
         minute_of_day=480,
         world_time=_format_world_time(1, 480),
@@ -210,6 +246,42 @@ def apply_state_delta(
     warnings: list[str] = []
     location_ids = {item.id for item in world.world_bible.locations}
     character_ids = {item.id for item in world.world_bible.characters}
+    faction_definitions = {item.id: item for item in world.world_bible.factions}
+    faction_members_by_id = {
+        faction.id: {
+            character.id
+            for character in world.world_bible.characters
+            if faction.id in character.faction_ids
+        }
+        for faction in world.world_bible.factions
+    }
+    faction_states_by_id = {item.faction_id: item for item in state.faction_states}
+    for faction_id, faction in faction_definitions.items():
+        members = sorted(faction_members_by_id[faction_id])
+        allowed_resources = list(dict.fromkeys(
+            resource.strip() for resource in faction.resources if resource.strip()
+        ))[:12]
+        record = faction_states_by_id.get(faction_id)
+        if record is None:
+            record = FactionStateRecord(
+                faction_id=faction_id,
+                member_character_ids=members,
+                resource_levels={resource: 50 for resource in allowed_resources},
+            )
+            state.faction_states.append(record)
+            faction_states_by_id[faction_id] = record
+        else:
+            record.member_character_ids = members
+            record.resource_levels = {
+                resource: min(100, max(0, value))
+                for resource, value in record.resource_levels.items()
+                if resource in allowed_resources
+            }
+            for resource in allowed_resources:
+                record.resource_levels.setdefault(resource, 50)
+    state.faction_states = [
+        item for item in state.faction_states if item.faction_id in faction_definitions
+    ][:50]
     goal_definitions = {
         (character.id, goal.id): goal
         for character in world.world_bible.characters
@@ -352,13 +424,238 @@ def apply_state_delta(
             ))
             existing_memory_keys.add(memory_key)
 
+    # Faction actions are bounded, evidence-backed world events. A faction can
+    # act only through its defined members and resources; no omniscient faction AI.
+    processed_faction_ids: set[str] = set()
+    faction_relation_by_pair = {
+        tuple(sorted((item.faction_a_id, item.faction_b_id))): item
+        for item in state.faction_relations
+        if item.faction_a_id != item.faction_b_id
+    }
+    action_types_requiring_target = {
+        "diplomacy", "trade", "intelligence", "sabotage", "conflict"
+    }
+    for proposal in delta.faction_actions:
+        faction_id = proposal.faction_id.strip()
+        faction = faction_definitions.get(faction_id)
+        faction_state = faction_states_by_id.get(faction_id)
+        if faction is None or faction_state is None:
+            warnings.append("忽略了引用未知势力的行动。")
+            continue
+        if faction_id in processed_faction_ids:
+            warnings.append("同一势力每回合最多执行一个行动。")
+            continue
+
+        actor_ids = list(dict.fromkeys(
+            character_id.strip() for character_id in proposal.actor_character_ids
+            if character_id.strip()
+        ))
+        if (
+            not actor_ids
+            or any(character_id not in character_ids for character_id in actor_ids)
+            or any(character_id not in faction_members_by_id[faction_id] for character_id in actor_ids)
+        ):
+            warnings.append("势力行动者必须是该势力中已定义的人物成员。")
+            continue
+
+        target_faction_id = (proposal.target_faction_id or "").strip() or None
+        if target_faction_id and (
+            target_faction_id not in faction_definitions or target_faction_id == faction_id
+        ):
+            warnings.append("忽略了无效或指向自身的目标势力。")
+            continue
+        if proposal.action_type in action_types_requiring_target and not target_faction_id:
+            warnings.append("该类势力行动必须指定有效的目标势力。")
+            continue
+
+        target_ids = list(dict.fromkeys(
+            character_id.strip() for character_id in proposal.target_character_ids
+            if character_id.strip()
+        ))
+        if target_ids and not target_faction_id:
+            warnings.append("指定目标人物时必须同时指定目标势力。")
+            continue
+        if target_faction_id and any(
+            character_id not in character_ids
+            or character_id not in faction_members_by_id[target_faction_id]
+            for character_id in target_ids
+        ):
+            warnings.append("目标人物必须属于指定的目标势力。")
+            continue
+
+        location_id = (proposal.location_id or "").strip() or None
+        if location_id and location_id not in location_ids:
+            warnings.append("势力行动引用了不存在的地点。")
+            continue
+        participant_ids = list(dict.fromkeys(actor_ids + target_ids))
+        if location_id and any(
+            character_id not in start_presence_by_id
+            or start_presence_by_id[character_id].location_id != location_id
+            for character_id in participant_ids
+        ):
+            warnings.append("势力行动的所有现场参与者必须同时位于指定地点。")
+            continue
+
+        source_key = proposal.source_event_id.strip()
+        source_event_id = source_event_ids.get(source_key, source_key)
+        source_event = next(
+            (event for event in state.events if event.id == source_event_id),
+            None,
+        )
+        if (
+            source_event is None
+            or any(character_id not in source_event.known_by_character_ids for character_id in actor_ids)
+        ):
+            warnings.append("势力行动必须依据所有行动者都已知晓的真实事件。")
+            continue
+
+        safe_id = _safe_id(proposal.id)
+        if not safe_id:
+            warnings.append("忽略了缺少有效 ID 的势力行动。")
+            continue
+        event_id = f"turn-{turn_index}-faction-action-{safe_id}"[:96]
+        if event_id in existing_event_ids:
+            warnings.append("忽略了重复的势力行动事件。")
+            continue
+
+        summary = proposal.summary.strip()[:500]
+        if not summary:
+            warnings.append("忽略了内容为空的势力行动。")
+            continue
+
+        resource_deltas: dict[str, int] = {}
+        invalid_resource_change = False
+        for resource_name, raw_delta in proposal.resource_deltas.items():
+            resource = resource_name.strip()
+            if (
+                resource not in faction.resources
+                or resource not in faction_state.resource_levels
+                or not isinstance(raw_delta, int)
+                or isinstance(raw_delta, bool)
+                or abs(raw_delta) > 20
+            ):
+                invalid_resource_change = True
+                break
+            new_value = faction_state.resource_levels[resource] + raw_delta
+            if not 0 <= new_value <= 100:
+                invalid_resource_change = True
+                break
+            resource_deltas[resource] = raw_delta
+        if invalid_resource_change:
+            warnings.append("势力行动的资源名称或变化幅度无效，已拒绝整个行动。")
+            continue
+
+        new_influence = faction_state.influence + proposal.influence_delta
+        new_cohesion = faction_state.cohesion + proposal.cohesion_delta
+        if not (0 <= new_influence <= 100 and 0 <= new_cohesion <= 100):
+            warnings.append("势力影响力或凝聚力变化超出有效范围。")
+            continue
+
+        relation_record = None
+        relation_pair: tuple[str, str] | None = None
+        new_relation_score = 0
+        if target_faction_id:
+            relation_pair = tuple(sorted((faction_id, target_faction_id)))
+            relation_record = faction_relation_by_pair.get(relation_pair)
+            current_score = relation_record.score if relation_record else 0
+            new_relation_score = current_score + proposal.relation_delta
+            if not -100 <= new_relation_score <= 100:
+                warnings.append("势力关系变化超出有效范围。")
+                continue
+        elif proposal.relation_delta != 0:
+            warnings.append("没有目标势力时不能更新势力间关系。")
+            continue
+
+        cause_event_ids = _resolve_causal_event_ids(
+            [source_event_id],
+            source_event_ids,
+            state.events,
+            participant_ids,
+            warnings,
+        )
+        if not cause_event_ids:
+            warnings.append("因缺少有效的知情前因，已拒绝该势力行动。")
+            continue
+
+        known_by = list(participant_ids)
+        if location_id:
+            known_by.extend(
+                item.character_id
+                for item in start_presence
+                if item.location_id == location_id and item.character_id not in known_by
+            )
+        known_by = list(dict.fromkeys(known_by))[:12]
+        location_name = locations_by_id[location_id].name if location_id else "未指定地点"
+        faction_name = faction.name
+        target_name = faction_definitions[target_faction_id].name if target_faction_id else ""
+        event = WorldEventRecord(
+            id=event_id,
+            turn_index=turn_index,
+            summary=summary,
+            location_id=location_id,
+            participant_character_ids=participant_ids,
+            known_by_character_ids=known_by,
+            event_type="faction_action",
+            world_time=current_state.world_time,
+            day_index=current_state.day_index,
+            minute_of_day=current_state.minute_of_day,
+            caused_by_event_ids=cause_event_ids,
+            importance=3,
+        )
+        state.events.append(event)
+        existing_event_ids.add(event_id)
+        source_event_ids[proposal.id.strip()] = event_id
+        source_event_ids[event_id] = event_id
+
+        faction_state.influence = new_influence
+        faction_state.cohesion = new_cohesion
+        for resource, resource_delta in resource_deltas.items():
+            faction_state.resource_levels[resource] += resource_delta
+        faction_state.last_event_id = event_id
+        faction_state.last_updated_turn = turn_index
+
+        if relation_pair is not None and target_faction_id:
+            if relation_record is None:
+                relation_record = FactionRelationRecord(
+                    faction_a_id=relation_pair[0],
+                    faction_b_id=relation_pair[1],
+                )
+                state.faction_relations.append(relation_record)
+                faction_relation_by_pair[relation_pair] = relation_record
+            relation_record.score = new_relation_score
+            relation_record.label = _faction_relation_label(new_relation_score)
+            relation_record.last_event_id = event_id
+            relation_record.last_updated_turn = turn_index
+
+        for witness_id in known_by:
+            witness = characters_by_id[witness_id]
+            if witness_id in participant_ids:
+                memory_text = f"我参与了{faction_name}的行动：{summary}"
+            else:
+                memory_text = f"我在{location_name}目睹了{faction_name}的行动：{summary}"
+            if target_name:
+                memory_text = f"{memory_text}（涉及{target_name}）"
+            memory_key = (witness_id, event_id, memory_text[:500])
+            if memory_key in existing_memory_keys:
+                continue
+            state.npc_memories.append(NPCMemoryRecord(
+                id=f"memory-{turn_index}-{_safe_id(witness_id)}-faction-{len(state.npc_memories) + 1}"[:96],
+                character_id=witness_id,
+                content=memory_text[:500],
+                source_event_id=event_id,
+                turn_index=turn_index,
+                importance=3,
+            ))
+            existing_memory_keys.add(memory_key)
+        processed_faction_ids.add(faction_id)
+
     previous_absolute_minutes = (state.day_index - 1) * 1440 + state.minute_of_day
     elapsed = max(0, min(delta.time_advance_minutes, 720))
     absolute_minutes = previous_absolute_minutes + elapsed
     state.day_index = absolute_minutes // 1440 + 1
     state.minute_of_day = absolute_minutes % 1440
     state.world_time = _format_world_time(state.day_index, state.minute_of_day)
-    state.schema_version = 5
+    state.schema_version = 6
 
     # Generate small, deterministic off-screen events when NPCs begin scheduled work.
     # Witnesses are resolved at the exact event time; only they receive private memories.
@@ -1299,7 +1596,20 @@ def apply_state_delta(
     state.npc_plans = state.npc_plans[-50:]
     state.npc_goals = state.npc_goals[-100:]
     state.tasks = state.tasks[-MAX_WORLD_TASKS:]
-    state.schema_version = 5
+    for faction_state in state.faction_states:
+        if faction_state.last_event_id and faction_state.last_event_id not in retained_event_ids:
+            faction_state.last_event_id = ""
+    state.faction_relations = [
+        relation for relation in state.faction_relations
+        if relation.faction_a_id in faction_definitions
+        and relation.faction_b_id in faction_definitions
+        and relation.faction_a_id != relation.faction_b_id
+    ][-200:]
+    for relation in state.faction_relations:
+        if relation.last_event_id and relation.last_event_id not in retained_event_ids:
+            relation.last_event_id = ""
+    state.faction_states = state.faction_states[-50:]
+    state.schema_version = 6
     state.inventory = state.inventory[:MAX_INVENTORY_ITEMS]
     if len(state.flags) > MAX_WORLD_FLAGS:
         state.flags = dict(list(state.flags.items())[-MAX_WORLD_FLAGS:])
