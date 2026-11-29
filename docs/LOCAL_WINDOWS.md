@@ -45,6 +45,12 @@
 
 ## 模型配置
 
+推荐在浏览器首页点击“模型设置”，填写 Command Gateway 的 Base URL、Model ID、Chat Completions Path 和 API Key。点击保存后，配置会写入本机根目录 .env，并立即对本机后端生效。API Key 不会在任何设置响应中返回，也不会写入浏览器本地存储。
+
+保存后可以主动点击“测试模型连接”。测试会发送一条简短请求，可能产生少量调用费用；不会在页面加载时自动调用模型。
+
+也可以继续手动编辑 .env：
+
 首次启动会从 .env.example 创建仓库根目录的 .env。
 
 使用文本编辑器打开 .env，填写实际 Command Gateway 配置：
