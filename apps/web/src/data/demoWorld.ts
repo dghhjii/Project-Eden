@@ -53,7 +53,23 @@ export const demoWorld: WorldDefinition = {
         name: "星海档案馆",
         description: "漂浮在现实与记忆交界处的巨大档案馆。",
         atmosphere: "静谧、空旷，远处有星图微光。",
-        key_features: ["银色星图", "封存档案室", "尚未开放的第七层"],
+        key_features: ["银色星图", "中央接待台"],
+        provenance
+      },
+      {
+        id: "archive-reading-hall",
+        name: "星图阅览厅",
+        description: "保存着各个文明星图与历史记录的环形阅览空间。",
+        atmosphere: "安静，只有星图投影缓慢旋转。",
+        key_features: ["环形书架", "星图终端"],
+        provenance
+      },
+      {
+        id: "archive-observatory",
+        name: "封存观测台",
+        description: "位于档案馆深处，用于观察失落星球的异常信号。",
+        atmosphere: "幽暗，蓝色星光映在玻璃穹顶。",
+        key_features: ["观测穹顶", "旧式信号接收器"],
         provenance
       }
     ],
@@ -80,6 +96,11 @@ export const demoWorld: WorldDefinition = {
         secret: "她的导师曾调查过同一异常。",
         knowledge_boundaries: ["不知道封存档案的全部内容", "不能预知玩家尚未采取的行动"],
         relationships: ["与失踪的导师存在未解联系"],
+        daily_schedule: [
+          { id: "morning-desk", start_minute: 480, end_minute: 720, location_id: "astral-archive", activity: "整理访客档案与接待来访者", weekdays: [] },
+          { id: "afternoon-reading", start_minute: 720, end_minute: 1080, location_id: "archive-reading-hall", activity: "核对失落文明的星图记录", weekdays: [] },
+          { id: "evening-watch", start_minute: 1080, end_minute: 1440, location_id: "archive-observatory", activity: "观测蓝色星球的异常信号", weekdays: [] }
+        ],
         provenance
       }
     ],
