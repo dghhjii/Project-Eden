@@ -49,3 +49,55 @@ jobs:
         run: python -m pip install --upgrade pip && pip install -r requirements.txt
       - name: Run tests
         run: pytest -q
+
+  windows-launcher:
+    name: Windows launcher integration
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Start local app, inspect process identity, and stop tracked processes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          try {
+            & .\start-eden.ps1 -NoBrowser
+            $health = Invoke-RestMethod -Uri "http://127.0.0.1:8000/api/health" -TimeoutSec 10
+            if ($health.status -ne "ok") { throw "Local API health check failed." }
+            $page = Invoke-WebRequest -Uri "http://127.0.0.1:5173/" -UseBasicParsing -TimeoutSec 10
+            if ($page.StatusCode -ne 200) { throw "Local web page check failed." }
+
+            $state = Get-Content .eden\processes.json -Raw | ConvertFrom-Json
+            foreach ($record in @($state.processes)) {
+              $process = Get-Process -Id $record.processId
+              Write-Host ("PID record: {0}; service: {1}; exe: {2}" -f $record.processId, $record.service, $record.executablePath)
+              Write-Host ("Actual path: {0}; start: {1}" -f $process.Path, $process.StartTime.ToUniversalTime().ToString("o"))
+              Write-Host ("Recorded start: {0}; ticks: {1}; port: {2}" -f $record.startedAtUtc, $record.startedAtFileTimeUtc, $record.port)
+            }
+          }
+          finally {
+            & .\stop-eden.ps1
+          }
+
+          function Test-EdenPortOpen([int]$Port) {
+            $client = New-Object System.Net.Sockets.TcpClient
+            try {
+              $client.Connect("127.0.0.1", $Port)
+              return $true
+            }
+            catch [System.Net.Sockets.SocketException] {
+              return $false
+            }
+            finally {
+              $client.Close()
+            }
+          }
+
+          if (Test-EdenPortOpen 8000) { throw "API port 8000 is still listening after stop-eden.ps1." }
+          if (Test-EdenPortOpen 5173) { throw "Web port 5173 is still listening after stop-eden.ps1." }

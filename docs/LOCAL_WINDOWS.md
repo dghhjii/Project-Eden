@@ -1,0 +1,81 @@
+# Windows 本地启动与停止
+
+## 首次运行前
+
+请先安装：
+
+- Python 3.12 或更高版本，并确保可以在 PowerShell 中运行 Python。
+- Node.js 20 或更高版本，推荐 Node.js 22 LTS（安装时包含 npm）。
+- Windows 10 / 11。
+
+## 启动
+
+在 Project Eden 仓库根目录双击 start-eden.bat。
+
+首次启动会自动：
+
+1. 检查 Python、Node.js 和 npm 版本。
+2. 在仓库根目录创建 .env（如果不存在）。
+3. 创建 .venv Python 虚拟环境。
+4. 安装后端 requirements.txt 中的依赖。
+5. 安装前端 npm 依赖。
+6. 启动本机 FastAPI：127.0.0.1:8000。
+7. 启动本机 Vite：127.0.0.1:5173。
+8. 等待健康检查通过后打开默认浏览器。
+
+浏览器地址为 http://127.0.0.1:5173/。
+
+后续启动会使用依赖文件哈希判断是否需要重新安装，不会每次都重新安装依赖。
+
+## 停止
+
+双击 stop-eden.bat。停止脚本只会终止启动记录中身份校验匹配的 Python / Node 进程。它会核对 PID、可执行文件路径、命令行特征和进程创建时间；不会按端口号或进程名称误杀其他应用。
+
+如果 PID 已经被 Windows 复用，脚本会跳过该 PID，而不是终止不相关程序。
+
+## 模型配置
+
+首次启动会从 .env.example 创建仓库根目录的 .env。
+
+使用文本编辑器打开 .env，填写实际 Command Gateway 配置：
+
+- LLM_BASE_URL
+- LLM_API_KEY
+- LLM_MODEL
+- LLM_CHAT_COMPLETIONS_PATH
+
+具体地址、模型标识和协议必须以你实际服务商配置为准。API Key 只保存在本机 .env，不要粘贴到聊天中，也不要提交到 Git。
+
+如果暂时不填写模型配置，Eden 仍可以进入确定性本地演示剧情，但不会进行真实大模型生成。
+
+## 日志与运行状态
+
+- 进程状态：.eden/processes.json
+- API 标准输出：.eden/logs/api.stdout.log
+- API 错误输出：.eden/logs/api.stderr.log
+- 前端标准输出：.eden/logs/web.stdout.log
+- 前端错误输出：.eden/logs/web.stderr.log
+
+.eden/、.venv/、node_modules/ 和 .env 均由 .gitignore 排除，不会被正常 Git 提交。
+
+## 常见问题
+
+### 端口 8000 或 5173 被占用
+
+Eden 不会自动结束未知进程。请先确认端口对应程序，再关闭该程序或修改端口配置。当前版本固定使用 8000 和 5173。
+
+### Python 或 Node.js 未找到
+
+安装符合版本要求的运行环境，重新打开终端，再双击 start-eden.bat。
+
+### 依赖安装失败
+
+检查网络和 npm / pip 镜像配置，然后重新启动。依赖安装成功后，后续启动会跳过未变化的依赖。
+
+### 浏览器页面打不开
+
+先查看 .eden/logs 下的日志。运行 stop-eden.bat 后再运行 start-eden.bat。
+
+### API Key 安全
+
+不要把 .env 发给他人，不要把真实 API Key 写入前端变量或源代码。项目的模型请求由本机后端代理，浏览器不直接持有模型凭证。
