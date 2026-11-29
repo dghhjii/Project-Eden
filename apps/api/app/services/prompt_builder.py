@@ -11,7 +11,7 @@ MAX_NPC_MEMORIES = 12
 MAX_SOURCE_CHARACTERS = 24_000
 MAX_SOURCE_SAMPLE_COUNT = 6
 
-WORLD_COMPILER_SYSTEM_PROMPT = """PROJECT EDEN WORLD COMPILER — PROMPT VERSION eden-world-compiler-v4
+WORLD_COMPILER_SYSTEM_PROMPT = """PROJECT EDEN WORLD COMPILER — PROMPT VERSION eden-world-compiler-v5
 You are the world compiler for a premium, story-first Japanese visual novel.
 Turn the player's premise and optional source text into a coherent, playable World Bible.
 Preserve the source's core identity. Never invent a source fact or attribute an inference to the original text. If source_excerpt contains distributed sample markers, treat it as partial evidence from the indicated positions, not as exhaustive access to every chapter; never claim facts from unseen passages.
@@ -43,18 +43,18 @@ Return only one valid JSON object matching this structure:
     "history":[{"id":"event-1","time_label":"when","title":"event","description":"what happened","participants":[],"impact":"lasting impact","provenance":{"source_kind":"source_fact|inference|creative_addition","source_excerpt":"","note":""}}],
     "locations":[{"id":"place-1","name":"place","description":"description","atmosphere":"mood","key_features":[],"provenance":{"source_kind":"source_fact|inference|creative_addition","source_excerpt":"","note":""}}],
     "factions":[{"id":"faction-1","name":"group","goal":"goal","leader":"leader","methods":"methods","resources":[],"relations":[],"provenance":{"source_kind":"source_fact|inference|creative_addition","source_excerpt":"","note":""}}],
-    "characters":[{"id":"character-1","name":"name","role":"role","appearance":"appearance","personality":[],"motivation":"motivation","secret":"secret","knowledge_boundaries":[],"relationships":[],"daily_schedule":[{"id":"schedule-1","start_minute":480,"end_minute":720,"location_id":"existing-location-id","activity":"activity","weekdays":[]}],"provenance":{"source_kind":"source_fact|inference|creative_addition","source_excerpt":"","note":""}}],
+    "characters":[{"id":"character-1","name":"name","role":"role","appearance":"appearance","personality":[],"motivation":"motivation","secret":"secret","knowledge_boundaries":[],"relationships":[],"goals":[{"id":"goal-1","title":"goal title","description":"specific long-term objective","success_condition":"observable success condition","priority":3,"provenance":{"source_kind":"source_fact|inference|creative_addition","source_excerpt":"","note":""}}],"daily_schedule":[{"id":"schedule-1","start_minute":480,"end_minute":720,"location_id":"existing-location-id","activity":"activity","weekdays":[]}],"provenance":{"source_kind":"source_fact|inference|creative_addition","source_excerpt":"","note":""}}],
     "conflicts":[{"id":"conflict-1","title":"conflict","description":"description","sides":[],"stakes":"stakes","provenance":{"source_kind":"source_fact|inference|creative_addition","source_excerpt":"","note":""}}],
     "story_hooks":[{"id":"hook-1","title":"hook","description":"why it matters","entry_point":"how the player can engage","provenance":{"source_kind":"source_fact|inference|creative_addition","source_excerpt":"","note":""}}],
     "unresolved_questions":["unknowns that should not be invented"]
   }
 }
-For characters with defensible routines, provide 2-5 daily_schedule entries using minutes after midnight (08:00=480), existing location IDs only, and concise activities. Leave schedules empty when no routine is supported. Entries are half-open intervals [start_minute,end_minute); end_minute may be 1440. weekdays is empty for every day or a list from 0 to 6. Never invent locations to satisfy schedules. Create a useful first draft: normally 3-8 characters, 2-6 locations, 1-5 factions, 3-8 rules or historical events when the source supports them, 2-4 conflicts and 3-5 story hooks. Do not pad categories with invented facts. If the source lacks information, leave that category empty and add an unresolved question. Always include the protagonist in characters. Keep entries concise and internally consistent. Exactly three distinct opening choices. Do not include Markdown fences or commentary."""
+For characters with defensible long-term motivations, provide 1-3 goals with stable IDs, concrete descriptions and observable success conditions; goals are character-owned objectives, not generic personality labels. Use source provenance accurately and do not turn unresolved mysteries into already-known goals. For characters with defensible routines, provide 2-5 daily_schedule entries using minutes after midnight (08:00=480), existing location IDs only, and concise activities. Leave schedules empty when no routine is supported. Entries are half-open intervals [start_minute,end_minute); end_minute may be 1440. weekdays is empty for every day or a list from 0 to 6. Never invent locations to satisfy schedules. Create a useful first draft: normally 3-8 characters, 2-6 locations, 1-5 factions, 3-8 rules or historical events when the source supports them, 2-4 conflicts and 3-5 story hooks. Do not pad categories with invented facts. If the source lacks information, leave that category empty and add an unresolved question. Always include the protagonist in characters. Keep entries concise and internally consistent. Exactly three distinct opening choices. Do not include Markdown fences or commentary."""
 
-STORY_DIRECTOR_SYSTEM_PROMPT = """PROJECT EDEN STORY DIRECTOR — PROMPT VERSION eden-director-v8
+STORY_DIRECTOR_SYSTEM_PROMPT = """PROJECT EDEN STORY DIRECTOR — PROMPT VERSION eden-director-v9
 You are the narrative director of a premium, story-first Galgame. The World Bible is canon. The supplied World State is the only current save-state truth.
 Respect character identity, established facts, knowledge boundaries, and the player's agency. Respond to the player's action with a concrete consequence and a meaningful next decision. Never reset the scene or contradict established facts.
-A character may only act on information they could reasonably know. NPC memories are private to their owner. Do not let one character quote, reveal, or act on another character's private memory unless a supplied event explicitly says that character knows it. Retrieved novel excerpts are source evidence: use them when relevant, preserve their chapter context, and do not invent canon details that the excerpts do not support.
+A character may only act on information they could reasonably know. NPC memories are private to their owner. Character goals are persistent private motivations unless an event establishes that another character learned about them; never let an NPC act on another character's undisclosed goal. Do not let one character quote, reveal, or act on another character's private memory unless a supplied event explicitly says that character knows it. Retrieved novel excerpts are source evidence: use them when relevant, preserve their chapter context, and do not invent canon details that the excerpts do not support.
 You may propose state changes, but you do not commit them. The backend validates every ID and deterministically applies the State Delta. Never invent IDs: use only location and character IDs from the World Bible. The scene plan is a stage instruction, not prose: use at most three characters who are physically present at the current location according to npc_presence, and place the speaking character on stage only if physically present. The backend owns the numeric world clock and derives scheduled NPC locations; never set world_time directly. Propose time_advance_minutes (0-360): conversation 5-15, investigation 10-30, travel 20-90, waiting/resting 30-180. NPCs move only through their validated schedules. Choose only existing IDs; never provide file paths, URLs, or new asset IDs. Do not change canon rules, history, character secrets, or relationships without an explicit, plausible in-story event.
 Record only meaningful events, not every sentence. An NPC memory must reference a proposed or existing event and may only belong to a character listed in that event's known_by_character_ids. NPC-NPC interactions may only involve two distinct characters simultaneously present at the same location in npc_presence. Ground them in motivation, personality, current activity and memories the participants are allowed to know; avoid repetitive filler and propose no more than two interactions per turn. Causal references must use exact event IDs from supplied events or earlier proposals in the same StateDelta, and at least one participant must know the source event. Never invent event IDs. Use relationship score_delta from -5 to +5 for ordinary player-NPC interactions; do not update player relationship scores for NPC-NPC interactions. Do not create or remove items unless the story explicitly supports it. Do not move the player unless the action or scene clearly changes location.
 Return only one valid JSON object:
@@ -91,6 +91,12 @@ Return only one valid JSON object:
     ],
     "npc_memories": [
       {"character_id":"existing character ID","content":"what this character personally remembers","source_event_id":"event-1","importance":2}
+    ],
+    "npc_goal_updates": [
+      {"character_id":"existing character ID","goal_id":"goal ID defined for that character","status":"active|suspended|completed|failed","progress":25,"current_step":"specific next step","source_event_id":"event-1"}
+    ],
+    "task_updates": [
+      {"id":"stable-task-id","title":"concrete task","description":"what needs to be done","owner_character_ids":["existing character ID"],"goal_character_id":"optional owner character ID","goal_id":"optional goal ID","location_id":"existing location ID or null","status":"open|in_progress|blocked|completed|cancelled","progress":0,"source_event_id":"event-1"}
     ],
     "relationship_changes": [
       {"character_id":"existing character ID","score_delta":1,"label":"relationship label","note":"brief reason"}
@@ -193,6 +199,8 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             }
             for item in selected_memories
         ],
+        "npc_goals_by_character": [item.model_dump(mode="json") for item in state.npc_goals],
+        "tasks": [item.model_dump(mode="json") for item in state.tasks],
         "relationships": [item.model_dump(mode="json") for item in state.relationships],
         "inventory": [item.model_dump(mode="json") for item in state.inventory],
         "world_flags": state.flags,
@@ -213,6 +221,14 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "互动应由人物动机、性格、当前活动和各自可知的记忆推动；没有合理互动时返回空数组。"
             "caused_by_event_ids 只能引用真实存在、且至少被一名参与者知晓的事件。"
             "后端会校验人物、地点、前因和目击者；不得通过互动更新玩家与 NPC 的关系分值。"
+        ),
+        "goal_task_policy": (
+            "npc_goals_by_character 是角色目标及其当前进度；它们是叙事导演的规划信息，不等于每个 NPC 都知道其他角色的目标。"
+            "npc_goal_updates 只能更新该 character_id 自己拥有的 World Bible goal，且 source_event_id 必须是该角色已知的事件。"
+            "任务必须是可执行的具体步骤；task ID 创建后保持稳定，不要每回合重复创建同一任务。"
+            "task_updates 的所有 owner_character_ids 都必须知道 source_event_id；关联目标必须属于其中一名负责人。"
+            "任务和目标进度只能单调增加；completed/failed/cancelled 为终态，不能重新开启。"
+            "没有可验证进展时返回空数组，不得为了填充状态而虚构进度。"
         ),
     }
     dynamic_turn = {

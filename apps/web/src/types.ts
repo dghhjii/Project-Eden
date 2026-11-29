@@ -60,6 +60,15 @@ export interface NPCPresenceState {
   activity: string;
 }
 
+export interface NPCGoalDefinition {
+  id: string;
+  title: string;
+  description: string;
+  success_condition?: string;
+  priority: number;
+  provenance: Provenance;
+}
+
 export interface CharacterProfile {
   id: string;
   name: string;
@@ -70,6 +79,7 @@ export interface CharacterProfile {
   secret: string;
   knowledge_boundaries: string[];
   relationships: string[];
+  goals?: NPCGoalDefinition[];
   daily_schedule?: NPCScheduleEntry[];
   provenance: Provenance;
 }
@@ -195,6 +205,31 @@ export interface InventoryItemState {
   acquired_turn: number;
 }
 
+export interface NPCGoalState {
+  character_id: string;
+  goal_id: string;
+  status: "active" | "suspended" | "completed" | "failed";
+  progress: number;
+  current_step: string;
+  last_event_id: string;
+  last_updated_turn: number;
+}
+
+export interface WorldTaskState {
+  id: string;
+  title: string;
+  description: string;
+  owner_character_ids: string[];
+  goal_character_id: string | null;
+  goal_id: string | null;
+  location_id: string | null;
+  status: "open" | "in_progress" | "blocked" | "completed" | "cancelled";
+  progress: number;
+  related_event_ids: string[];
+  created_turn: number;
+  updated_turn: number;
+}
+
 export interface WorldState {
   schema_version: number;
   turn_index: number;
@@ -206,6 +241,8 @@ export interface WorldState {
   explored_location_ids: string[];
   events: WorldEventState[];
   npc_memories: NPCMemoryState[];
+  npc_goals?: NPCGoalState[];
+  tasks?: WorldTaskState[];
   relationships: RelationshipState[];
   inventory: InventoryItemState[];
   flags: Record<string, string>;

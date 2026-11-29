@@ -157,3 +157,31 @@ def test_recent_events_are_in_world_time_order_in_story_context() -> None:
     ]
     state_context = build_story_messages(request)[2]["content"]
     assert state_context.index("较早发生的事件") < state_context.index("较晚发生的事件")
+
+
+def test_story_prompt_includes_goal_and_task_state_with_privacy_rules() -> None:
+    from app.schemas import NPCGoalRecord, WorldTaskRecord
+
+    request = make_request("继续调查")
+    request.world_state.npc_goals = [
+        NPCGoalRecord(character_id="lyra", goal_id="recover-map", progress=35,
+                      current_step="核对索引", last_event_id="opening-scene")
+    ]
+    request.world_state.tasks = [
+        WorldTaskRecord(id="verify-map", title="核验星图", owner_character_ids=["lyra"],
+                        status="in_progress", progress=20,
+                        related_event_ids=["opening-scene"])
+    ]
+    messages = build_story_messages(request)
+    dynamic = messages[2]["content"]
+    assert '"npc_goals_by_character"' in dynamic
+    assert '"tasks"' in dynamic
+    assert "goal_task_policy" in dynamic
+    assert "所有 owner_character_ids 都必须知道" in dynamic
+    assert '"npc_goal_updates"' in STORY_DIRECTOR_SYSTEM_PROMPT
+    assert '"task_updates"' in STORY_DIRECTOR_SYSTEM_PROMPT
+
+
+def test_world_compiler_prompt_defines_character_long_term_goals() -> None:
+    assert '"goals"' in WORLD_COMPILER_SYSTEM_PROMPT
+    assert "observable success condition" in WORLD_COMPILER_SYSTEM_PROMPT

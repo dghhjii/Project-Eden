@@ -947,6 +947,47 @@ function GameView(props: GameViewProps) {
                 })}
             </div>
           )}
+          {props.worldState && ((props.worldState.npc_goals?.length ?? 0) > 0 || (props.worldState.tasks?.length ?? 0) > 0) && (
+            <div className="world-goal-task-board">
+              <small>人物目标 · 持续任务</small>
+              {(props.worldState.npc_goals ?? []).map((goal) => {
+                const character = props.world.world_bible.characters.find((item) => item.id === goal.character_id);
+                const definition = character?.goals?.find((item) => item.id === goal.goal_id);
+                const statusLabels: Record<string, string> = {
+                  active: "进行中", suspended: "暂缓", completed: "已完成", failed: "未达成"
+                };
+                return <div className="world-goal-row" key={goal.character_id + ":" + goal.goal_id}>
+                  <div className="world-goal-heading">
+                    <b>{character?.name || goal.character_id}</b>
+                    <span>{definition?.title || goal.goal_id}</span>
+                    <em>{statusLabels[goal.status] || goal.status}</em>
+                  </div>
+                  <div className="world-progress-track"><i style={{ width: goal.progress + "%" }} /></div>
+                  <p>{goal.current_step || definition?.description || "尚未记录下一步行动"}</p>
+                  <small>{goal.progress}%</small>
+                </div>;
+              })}
+              {(props.worldState.tasks ?? []).length > 0 && (
+                <div className="world-task-list">
+                  <b>当前任务</b>
+                  {(props.worldState.tasks ?? []).filter((task) => !["completed", "cancelled"].includes(task.status)).slice(0, 5).map((task) => {
+                    const ownerNames = task.owner_character_ids.map((id) =>
+                      props.world.world_bible.characters.find((character) => character.id === id)?.name || id
+                    );
+                    const statusLabels: Record<string, string> = {
+                      open: "待开始", in_progress: "进行中", blocked: "受阻",
+                      completed: "已完成", cancelled: "已取消"
+                    };
+                    return <div className="world-task-row" key={task.id}>
+                      <div><b>{task.title}</b><em>{statusLabels[task.status] || task.status}</em></div>
+                      <p>{ownerNames.join("、")}{task.location_id ? " · " + (props.world.world_bible.locations.find((item) => item.id === task.location_id)?.name || task.location_id) : ""}</p>
+                      <div className="world-progress-track"><i style={{ width: task.progress + "%" }} /></div>
+                    </div>;
+                  })}
+                </div>
+              )}
+            </div>
+          )}
           {relationship && <div className="world-state-relationship"><small>{props.turn.speaker_name} · 人物关系</small><b>{relationship.label || "关系变化中"} · {relationship.score > 0 ? "+" : ""}{relationship.score}</b></div>}
           {props.worldState && props.worldState.inventory.length > 0 && <div className="world-state-inventory"><small>随身物品</small><p>{props.worldState.inventory.map((item) => item.name + (item.quantity > 1 ? " ×" + item.quantity : "")).join("、")}</p></div>}
           {props.sourceIndex && (

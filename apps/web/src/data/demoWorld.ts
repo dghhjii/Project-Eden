@@ -96,6 +96,24 @@ export const demoWorld: WorldDefinition = {
         secret: "她的导师曾调查过同一异常。",
         knowledge_boundaries: ["不知道封存档案的全部内容", "不能预知玩家尚未采取的行动"],
         relationships: ["与失踪的导师存在未解联系"],
+        goals: [
+          {
+            id: "find-missing-mentor",
+            title: "查明导师失踪真相",
+            description: "追查导师最后一次调查蓝色星球异常时留下的线索。",
+            success_condition: "找到导师失踪的直接证据并确认其去向。",
+            priority: 5,
+            provenance
+          },
+          {
+            id: "trace-blue-planet",
+            title: "追踪蓝色星球信号",
+            description: "核对星图、观测记录与异常信号出现的时间。",
+            success_condition: "确认蓝色星球重新出现的原因。",
+            priority: 4,
+            provenance
+          }
+        ],
         daily_schedule: [
           { id: "morning-desk", start_minute: 480, end_minute: 720, location_id: "astral-archive", activity: "整理访客档案与接待来访者", weekdays: [] },
           { id: "afternoon-reading", start_minute: 720, end_minute: 1080, location_id: "archive-reading-hall", activity: "核对失落文明的星图记录", weekdays: [] },
@@ -113,6 +131,24 @@ export const demoWorld: WorldDefinition = {
         secret: "她曾私下保留一份被删除的星图副本。",
         knowledge_boundaries: ["只知道自己经手和亲眼核验的档案内容", "不知道莉雅导师失踪的全部经过"],
         relationships: ["与莉雅是同事，但对异常档案的处理方式存在分歧"],
+        goals: [
+          {
+            id: "audit-altered-records",
+            title: "查明档案篡改者",
+            description: "调查访客记录和星图副本的修改痕迹。",
+            success_condition: "确认档案被篡改的时间、方式和责任人。",
+            priority: 5,
+            provenance
+          },
+          {
+            id: "protect-hidden-copy",
+            title: "保护被删除的星图副本",
+            description: "避免自己私下保留的星图副本落入不可信任的人手中。",
+            success_condition: "找到安全保存副本的方法。",
+            priority: 3,
+            provenance
+          }
+        ],
         daily_schedule: [
           { id: "morning-audit", start_minute: 480, end_minute: 720, location_id: "astral-archive", activity: "核对访客记录与异常档案", weekdays: [] },
           { id: "afternoon-catalogue", start_minute: 720, end_minute: 1080, location_id: "archive-reading-hall", activity: "整理失落文明的目录", weekdays: [] },

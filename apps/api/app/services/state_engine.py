@@ -6,6 +6,8 @@ from app.schemas import (
     GameTurnRequest,
     InventoryItem,
     NPCMemoryRecord,
+    NPCGoalRecord,
+    WorldTaskRecord,
     RelationshipRecord,
     StateDelta,
     WorldDefinition,
@@ -17,6 +19,7 @@ from app.schemas import (
 
 MAX_WORLD_EVENTS = 200
 MAX_NPC_MEMORIES = 500
+MAX_WORLD_TASKS = 100
 MAX_INVENTORY_ITEMS = 100
 MAX_WORLD_FLAGS = 200
 _ID_PATTERN = re.compile(r"[^a-zA-Z0-9_-]+")
@@ -85,6 +88,14 @@ def _resolve_causal_event_ids(
     return resolved[:8]
 
 
+def _initial_npc_goal_records(world: WorldDefinition) -> list[NPCGoalRecord]:
+    return [
+        NPCGoalRecord(character_id=character.id, goal_id=goal.id)
+        for character in world.world_bible.characters
+        for goal in character.goals
+    ]
+
+
 def create_initial_world_state(
     world: WorldDefinition,
     opening_turn: StoryTurn | None = None,
@@ -93,7 +104,8 @@ def create_initial_world_state(
         world.world_bible.locations[0].id if world.world_bible.locations else None
     )
     state = WorldState(
-        schema_version=3,
+        schema_version=4,
+        npc_goals=_initial_npc_goal_records(world),
         day_index=1,
         minute_of_day=480,
         world_time=_format_world_time(1, 480),
@@ -147,6 +159,20 @@ def apply_state_delta(
     warnings: list[str] = []
     location_ids = {item.id for item in world.world_bible.locations}
     character_ids = {item.id for item in world.world_bible.characters}
+    goal_definitions = {
+        (character.id, goal.id): goal
+        for character in world.world_bible.characters
+        for goal in character.goals
+    }
+    goal_records = {
+        (record.character_id, record.goal_id): record
+        for record in state.npc_goals
+    }
+    for goal_key in goal_definitions:
+        if goal_key not in goal_records:
+            record = NPCGoalRecord(character_id=goal_key[0], goal_id=goal_key[1])
+            state.npc_goals.append(record)
+            goal_records[goal_key] = record
 
     start_presence = resolve_npc_presence(
         world, current_state.day_index, current_state.minute_of_day
@@ -278,7 +304,7 @@ def apply_state_delta(
     state.day_index = absolute_minutes // 1440 + 1
     state.minute_of_day = absolute_minutes % 1440
     state.world_time = _format_world_time(state.day_index, state.minute_of_day)
-    state.schema_version = 3
+    state.schema_version = 4
 
     # Generate small, deterministic off-screen events when NPCs begin scheduled work.
     # Witnesses are resolved at the exact event time; only they receive private memories.
@@ -484,6 +510,141 @@ def apply_state_delta(
         )
         existing_memory_keys.add(memory_key)
 
+    # Goal progress and tasks are proposals backed by events the owners know.
+    events_by_id = {event.id: event for event in state.events}
+    goal_status_transitions = {
+        "active": {"active", "suspended", "completed", "failed"},
+        "suspended": {"suspended", "active", "completed", "failed"},
+        "completed": set(),
+        "failed": set(),
+    }
+    for proposal in delta.npc_goal_updates:
+        character_id = proposal.character_id.strip()
+        goal_id = proposal.goal_id.strip()
+        goal_key = (character_id, goal_id)
+        if character_id not in character_ids or goal_key not in goal_definitions:
+            warnings.append("忽略了引用未知人物或未知人物目标的进度更新。")
+            continue
+        proposed_event_id = proposal.source_event_id.strip()
+        source_event_id = source_event_ids.get(proposed_event_id, proposed_event_id)
+        source_event = events_by_id.get(source_event_id)
+        if source_event is None or character_id not in source_event.known_by_character_ids:
+            warnings.append("忽略了人物并不知情的目标进度证据。")
+            continue
+        record = goal_records[goal_key]
+        if record.status in {"completed", "failed"}:
+            warnings.append("已完成或已失败的人物目标不能重新开启。")
+            continue
+        if proposal.status not in goal_status_transitions[record.status]:
+            warnings.append("忽略了不允许的人物目标状态转换。")
+            continue
+        if proposal.progress < record.progress:
+            warnings.append("人物目标进度不能倒退。")
+            continue
+        if proposal.status == "completed" and proposal.progress != 100:
+            warnings.append("完成的人物目标必须达到 100% 进度。")
+            continue
+        if proposal.progress == 100 and proposal.status != "completed":
+            warnings.append("目标达到 100% 时必须标记为完成。")
+            continue
+        record.status = proposal.status
+        record.progress = proposal.progress
+        if proposal.current_step.strip():
+            record.current_step = proposal.current_step.strip()[:240]
+        record.last_event_id = source_event_id
+        record.last_updated_turn = turn_index
+
+    task_status_transitions = {
+        "open": {"open", "in_progress", "blocked", "completed", "cancelled"},
+        "in_progress": {"in_progress", "blocked", "completed", "cancelled"},
+        "blocked": {"blocked", "in_progress", "completed", "cancelled"},
+        "completed": set(),
+        "cancelled": set(),
+    }
+    tasks_by_id = {task.id: task for task in state.tasks}
+    for proposal in delta.task_updates:
+        task_id = _safe_id(proposal.id)
+        title = proposal.title.strip()
+        if not task_id or not title:
+            warnings.append("忽略了缺少有效 ID 或标题的任务。")
+            continue
+        owners = list(dict.fromkeys(proposal.owner_character_ids))
+        if not owners or any(owner_id not in character_ids for owner_id in owners):
+            warnings.append("忽略了包含未知人物或无有效负责人的任务。")
+            continue
+        if proposal.location_id and proposal.location_id not in location_ids:
+            warnings.append("忽略了引用未知地点的任务。")
+            continue
+        if bool(proposal.goal_character_id) != bool(proposal.goal_id):
+            warnings.append("忽略了目标归属信息不完整的任务。")
+            continue
+        if proposal.goal_character_id and (
+            proposal.goal_character_id not in owners
+            or (proposal.goal_character_id, proposal.goal_id) not in goal_definitions
+        ):
+            warnings.append("忽略了未关联到负责人有效目标的任务。")
+            continue
+
+        proposed_event_id = proposal.source_event_id.strip()
+        source_event_id = source_event_ids.get(proposed_event_id, proposed_event_id)
+        source_event = events_by_id.get(source_event_id)
+        if source_event is None or not set(owners).issubset(source_event.known_by_character_ids):
+            warnings.append("忽略了并非所有任务负责人都知情的任务证据。")
+            continue
+        if proposal.status == "completed" and proposal.progress != 100:
+            warnings.append("完成的任务必须达到 100% 进度。")
+            continue
+        if proposal.progress == 100 and proposal.status != "completed":
+            warnings.append("任务达到 100% 时必须标记为完成。")
+            continue
+
+        existing = tasks_by_id.get(task_id)
+        if existing is None:
+            if proposal.status not in {"open", "in_progress"}:
+                warnings.append("新任务必须从开放或进行中状态开始。")
+                continue
+            record = WorldTaskRecord(
+                id=task_id,
+                title=title[:100],
+                description=proposal.description.strip()[:400],
+                owner_character_ids=owners,
+                goal_character_id=proposal.goal_character_id,
+                goal_id=proposal.goal_id,
+                location_id=proposal.location_id,
+                status=proposal.status,
+                progress=proposal.progress,
+                related_event_ids=[source_event_id],
+                created_turn=turn_index,
+                updated_turn=turn_index,
+            )
+            state.tasks.append(record)
+            tasks_by_id[task_id] = record
+            continue
+
+        if existing.status in {"completed", "cancelled"}:
+            warnings.append("已完成或已取消的任务不能重新开启。")
+            continue
+        if (
+            owners != existing.owner_character_ids
+            or proposal.goal_character_id != existing.goal_character_id
+            or proposal.goal_id != existing.goal_id
+            or proposal.location_id != existing.location_id
+        ):
+            warnings.append("任务负责人、关联目标和地点创建后不可直接改写。")
+            continue
+        if proposal.status not in task_status_transitions[existing.status]:
+            warnings.append("忽略了不允许的任务状态转换。")
+            continue
+        if proposal.progress < existing.progress:
+            warnings.append("任务进度不能倒退。")
+            continue
+        existing.status = proposal.status
+        existing.progress = proposal.progress
+        if source_event_id not in existing.related_event_ids:
+            existing.related_event_ids.append(source_event_id)
+            existing.related_event_ids = existing.related_event_ids[-12:]
+        existing.updated_turn = turn_index
+
     relationships = {item.character_id: item for item in state.relationships}
     for change in delta.relationship_changes:
         character_id = change.character_id.strip()
@@ -568,7 +729,17 @@ def apply_state_delta(
         memory for memory in state.npc_memories
         if memory.source_event_id in retained_event_ids
     ][-MAX_NPC_MEMORIES:]
-    state.schema_version = 3
+    for goal in state.npc_goals:
+        if goal.last_event_id and goal.last_event_id not in retained_event_ids:
+            goal.last_event_id = ""
+    for task in state.tasks:
+        task.related_event_ids = [
+            event_id for event_id in task.related_event_ids
+            if event_id in retained_event_ids
+        ]
+    state.npc_goals = state.npc_goals[-100:]
+    state.tasks = state.tasks[-MAX_WORLD_TASKS:]
+    state.schema_version = 4
     state.inventory = state.inventory[:MAX_INVENTORY_ITEMS]
     if len(state.flags) > MAX_WORLD_FLAGS:
         state.flags = dict(list(state.flags.items())[-MAX_WORLD_FLAGS:])
