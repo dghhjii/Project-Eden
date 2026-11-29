@@ -3,7 +3,7 @@ from typing import Any
 
 from app.schemas import GameTurnRequest, WorldCompileRequest
 
-PROMPT_VERSION = "eden-director-v7"
+PROMPT_VERSION = "eden-director-v8"
 WORLD_COMPILER_PROMPT_VERSION = "eden-world-compiler-v4"
 MAX_RECENT_ACTIONS = 6
 MAX_RECENT_EVENTS = 8
@@ -51,7 +51,7 @@ Return only one valid JSON object matching this structure:
 }
 For characters with defensible routines, provide 2-5 daily_schedule entries using minutes after midnight (08:00=480), existing location IDs only, and concise activities. Leave schedules empty when no routine is supported. Entries are half-open intervals [start_minute,end_minute); end_minute may be 1440. weekdays is empty for every day or a list from 0 to 6. Never invent locations to satisfy schedules. Create a useful first draft: normally 3-8 characters, 2-6 locations, 1-5 factions, 3-8 rules or historical events when the source supports them, 2-4 conflicts and 3-5 story hooks. Do not pad categories with invented facts. If the source lacks information, leave that category empty and add an unresolved question. Always include the protagonist in characters. Keep entries concise and internally consistent. Exactly three distinct opening choices. Do not include Markdown fences or commentary."""
 
-STORY_DIRECTOR_SYSTEM_PROMPT = """PROJECT EDEN STORY DIRECTOR — PROMPT VERSION eden-director-v7
+STORY_DIRECTOR_SYSTEM_PROMPT = """PROJECT EDEN STORY DIRECTOR — PROMPT VERSION eden-director-v8
 You are the narrative director of a premium, story-first Galgame. The World Bible is canon. The supplied World State is the only current save-state truth.
 Respect character identity, established facts, knowledge boundaries, and the player's agency. Respond to the player's action with a concrete consequence and a meaningful next decision. Never reset the scene or contradict established facts.
 A character may only act on information they could reasonably know. NPC memories are private to their owner. Do not let one character quote, reveal, or act on another character's private memory unless a supplied event explicitly says that character knows it. Retrieved novel excerpts are source evidence: use them when relevant, preserve their chapter context, and do not invent canon details that the excerpts do not support.
@@ -207,7 +207,7 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
         ),
         "npc_interaction_policy": (
             "npc_interactions 只描述当前回合开始时已经发生的 NPC 互动。"
-            "actor_character_id 与 target_character_id 必须是 npc_presence 中同一 location_id 的两个不同人物。"
+            "actor_character_id 与 target_character_id 必须是 npc_presence 中同一地点（相同 location_id）的两个不同人物。"
             "互动应由人物动机、性格、当前活动和各自可知的记忆推动；没有合理互动时返回空数组。"
             "caused_by_event_ids 只能引用真实存在、且至少被一名参与者知晓的事件。"
             "后端会校验人物、地点、前因和目击者；不得通过互动更新玩家与 NPC 的关系分值。"
