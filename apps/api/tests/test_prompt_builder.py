@@ -285,7 +285,7 @@ def test_faction_state_and_action_policy_are_included_in_story_context() -> None
     assert '"faction_states"' in dynamic
     assert '"faction_relations"' in dynamic
     assert '"faction_actions"' in STORY_DIRECTOR_SYSTEM_PROMPT
-    assert "所有行动者都必须知道 source_event_id" in dynamic
+    assert "每名行动者都必须知道 source_event_id" in dynamic
     assert "每个势力每个玩家触发回合最多提出一个行动" in dynamic
     assert "不得引用本回合尚未被后端接受的新事件提议" in dynamic
 
