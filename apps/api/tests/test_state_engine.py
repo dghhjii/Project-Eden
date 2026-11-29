@@ -162,7 +162,7 @@ def test_world_clock_advances_across_midnight() -> None:
     assert result.day_index == 2
     assert result.minute_of_day == 20
     assert result.world_time == "第 2 天 00:20"
-    assert result.schema_version == 3
+    assert result.schema_version == 4
     assert warnings == []
 
 
@@ -352,7 +352,7 @@ def test_npc_interaction_requires_same_location_and_creates_private_causal_memor
     assert not any(memory.character_id == "sora" and memory.source_event_id == interaction.id
                    for memory in result.npc_memories)
     assert result.world_time == "第 1 天 08:15"
-    assert result.schema_version == 3
+    assert result.schema_version == 4
     assert warnings == []
 
 
@@ -505,4 +505,386 @@ def test_old_world_event_json_gets_safe_causality_defaults() -> None:
     upgraded, _ = apply_state_delta(
         make_world(), legacy, StateDelta(time_advance_minutes=0), turn_index=2
     )
-    assert upgraded.schema_version == 3
+    assert upgraded.schema_version == 4
+
+
+def _add_test_goals(world: WorldDefinition) -> None:
+    from app.schemas import NPCGoalDefinition
+
+    world.world_bible.characters[0].goals = [
+        NPCGoalDefinition(
+            id="recover-map",
+            title="找回失落星图",
+            description="查明被删除的星图副本存放地点。",
+            success_condition="取得并核验完整星图。",
+            priority=5,
+        )
+    ]
+    world.world_bible.characters[1].goals = [
+        NPCGoalDefinition(
+            id="audit-records",
+            title="核实档案篡改",
+            description="找出访客记录被修改的时间和经手人。",
+            success_condition="确认篡改时间及责任人。",
+            priority=4,
+        )
+    ]
+
+
+def test_character_goals_initialize_and_legacy_world_state_upgrades_additively() -> None:
+    from app.schemas import WorldState
+
+    world = make_world()
+    _add_test_goals(world)
+    initial = create_initial_world_state(world, make_opening())
+    assert initial.schema_version == 4
+    assert {(item.character_id, item.goal_id) for item in initial.npc_goals} == {
+        ("lyra", "recover-map"),
+        ("mira", "audit-records"),
+    }
+
+    legacy = WorldState.model_validate({
+        "schema_version": 3,
+        "events": [{
+            "id": "opening-scene",
+            "turn_index": 0,
+            "summary": "旧存档中的开场事件",
+            "participant_character_ids": ["lyra"],
+            "known_by_character_ids": ["lyra"],
+        }],
+    })
+    upgraded, warnings = apply_state_delta(
+        world, legacy, StateDelta(time_advance_minutes=0), turn_index=1
+    )
+    assert upgraded.schema_version == 4
+    assert {(item.character_id, item.goal_id) for item in upgraded.npc_goals} == {
+        ("lyra", "recover-map"),
+        ("mira", "audit-records"),
+    }
+    assert warnings == []
+
+
+def test_goal_progress_and_task_lifecycle_require_known_evidence() -> None:
+    world = make_world()
+    _add_test_goals(world)
+    initial = create_initial_world_state(world, make_opening())
+    first, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(
+            time_advance_minutes=0,
+            events=[{
+                "id": "shared-discovery",
+                "summary": "莉雅与米拉共同核验了被删除的星图记录。",
+                "location_id": "harbor",
+                "participant_character_ids": ["lyra", "mira"],
+                "known_by_character_ids": ["lyra", "mira"],
+            }],
+            npc_goal_updates=[{
+                "character_id": "lyra",
+                "goal_id": "recover-map",
+                "status": "active",
+                "progress": 25,
+                "current_step": "核对被删除星图的索引编号",
+                "source_event_id": "shared-discovery",
+            }],
+            task_updates=[{
+                "id": "verify-star-map",
+                "title": "核验星图副本",
+                "description": "比对档案索引与米拉保存的副本。",
+                "owner_character_ids": ["lyra", "mira"],
+                "goal_character_id": "lyra",
+                "goal_id": "recover-map",
+                "location_id": "harbor",
+                "status": "open",
+                "progress": 0,
+                "source_event_id": "shared-discovery",
+            }],
+        ),
+        turn_index=1,
+    )
+    lyra_goal = next(item for item in first.npc_goals if item.character_id == "lyra")
+    task = next(item for item in first.tasks if item.id == "verify-star-map")
+    assert lyra_goal.progress == 25
+    assert lyra_goal.last_event_id.startswith("turn-1-")
+    assert task.status == "open"
+    assert task.owner_character_ids == ["lyra", "mira"]
+    assert task.related_event_ids == [lyra_goal.last_event_id]
+    assert warnings == []
+
+    second, warnings = apply_state_delta(
+        world,
+        first,
+        StateDelta(
+            time_advance_minutes=0,
+            npc_goal_updates=[{
+                "character_id": "lyra",
+                "goal_id": "recover-map",
+                "status": "active",
+                "progress": 55,
+                "current_step": "开始核对副本上的时间戳",
+                "source_event_id": task.related_event_ids[0],
+            }],
+            task_updates=[{
+                "id": "verify-star-map",
+                "title": "核验星图副本",
+                "description": "比对档案索引与米拉保存的副本。",
+                "owner_character_ids": ["lyra", "mira"],
+                "goal_character_id": "lyra",
+                "goal_id": "recover-map",
+                "location_id": "harbor",
+                "status": "in_progress",
+                "progress": 40,
+                "source_event_id": task.related_event_ids[0],
+            }],
+        ),
+        turn_index=2,
+    )
+    assert next(item for item in second.npc_goals if item.character_id == "lyra").progress == 55
+    updated_task = next(item for item in second.tasks if item.id == "verify-star-map")
+    assert updated_task.status == "in_progress"
+    assert updated_task.progress == 40
+    assert updated_task.created_turn == 1
+    assert updated_task.updated_turn == 2
+    assert warnings == []
+
+
+def test_goal_and_task_updates_reject_private_evidence_and_backward_progress() -> None:
+    world = make_world()
+    _add_test_goals(world)
+    initial = create_initial_world_state(world, make_opening())
+
+    rejected, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(
+            time_advance_minutes=0,
+            npc_goal_updates=[{
+                "character_id": "mira",
+                "goal_id": "audit-records",
+                "status": "active",
+                "progress": 50,
+                "source_event_id": "opening-scene",
+            }],
+            task_updates=[{
+                "id": "shared-task",
+                "title": "共同调查",
+                "owner_character_ids": ["lyra", "mira"],
+                "status": "open",
+                "progress": 0,
+                "source_event_id": "opening-scene",
+            }],
+        ),
+        turn_index=1,
+    )
+    assert next(item for item in rejected.npc_goals if item.character_id == "mira").progress == 0
+    assert rejected.tasks == []
+    assert any("不知情" in warning for warning in warnings)
+
+    valid, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(
+            time_advance_minutes=0,
+            events=[{
+                "id": "shared-evidence",
+                "summary": "莉雅和米拉共同检查了档案。",
+                "location_id": "harbor",
+                "participant_character_ids": ["lyra", "mira"],
+                "known_by_character_ids": ["lyra", "mira"],
+            }],
+            npc_goal_updates=[{
+                "character_id": "lyra",
+                "goal_id": "recover-map",
+                "status": "active",
+                "progress": 50,
+                "source_event_id": "shared-evidence",
+            }],
+            task_updates=[{
+                "id": "monotonic-task",
+                "title": "检查证据",
+                "owner_character_ids": ["lyra"],
+                "status": "in_progress",
+                "progress": 50,
+                "source_event_id": "shared-evidence",
+            }],
+        ),
+        turn_index=1,
+    )
+    assert warnings == []
+    evidence_id = next(item for item in valid.events if item.summary.startswith("莉雅和米拉")).id
+    regressed, warnings = apply_state_delta(
+        world,
+        valid,
+        StateDelta(
+            time_advance_minutes=0,
+            npc_goal_updates=[{
+                "character_id": "lyra",
+                "goal_id": "recover-map",
+                "status": "active",
+                "progress": 20,
+                "source_event_id": evidence_id,
+            }],
+            task_updates=[{
+                "id": "monotonic-task",
+                "title": "检查证据",
+                "owner_character_ids": ["lyra"],
+                "status": "in_progress",
+                "progress": 10,
+                "source_event_id": evidence_id,
+            }],
+        ),
+        turn_index=2,
+    )
+    assert next(item for item in regressed.npc_goals if item.character_id == "lyra").progress == 50
+    assert next(item for item in regressed.tasks if item.id == "monotonic-task").progress == 50
+    assert len(warnings) >= 2
+
+
+def test_goal_task_updates_are_deterministic_and_do_not_duplicate() -> None:
+    world = make_world()
+    _add_test_goals(world)
+    initial = create_initial_world_state(world, make_opening())
+    delta = StateDelta(
+        time_advance_minutes=0,
+        task_updates=[{
+            "id": "stable-task",
+            "title": "核对档案",
+            "owner_character_ids": ["lyra"],
+            "status": "open",
+            "progress": 0,
+            "source_event_id": "opening-scene",
+        }],
+    )
+    first, _ = apply_state_delta(world, initial, delta, turn_index=1)
+    retried, _ = apply_state_delta(world, initial, delta, turn_index=1)
+    assert len(first.tasks) == 1
+    assert len(retried.tasks) == 1
+    assert first.tasks[0].model_dump() == retried.tasks[0].model_dump()
+
+
+def test_goal_task_reject_invalid_ids_locations_and_linked_goal_ownership() -> None:
+    world = make_world()
+    _add_test_goals(world)
+    initial = create_initial_world_state(world, make_opening())
+    result, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(
+            time_advance_minutes=0,
+            npc_goal_updates=[{
+                "character_id": "lyra",
+                "goal_id": "goal-that-does-not-exist",
+                "status": "active",
+                "progress": 20,
+                "source_event_id": "opening-scene",
+            }],
+            task_updates=[
+                {
+                    "id": "unknown-owner",
+                    "title": "无效负责人任务",
+                    "owner_character_ids": ["ghost"],
+                    "status": "open",
+                    "progress": 0,
+                    "source_event_id": "opening-scene",
+                },
+                {
+                    "id": "unknown-location",
+                    "title": "无效地点任务",
+                    "owner_character_ids": ["lyra"],
+                    "location_id": "moon-base",
+                    "status": "open",
+                    "progress": 0,
+                    "source_event_id": "opening-scene",
+                },
+                {
+                    "id": "wrong-goal-owner",
+                    "title": "错误目标归属任务",
+                    "owner_character_ids": ["lyra"],
+                    "goal_character_id": "mira",
+                    "goal_id": "audit-records",
+                    "status": "open",
+                    "progress": 0,
+                    "source_event_id": "opening-scene",
+                },
+            ],
+        ),
+        turn_index=1,
+    )
+    assert next(item for item in result.npc_goals if item.character_id == "lyra").progress == 0
+    assert result.tasks == []
+    assert len(warnings) >= 4
+
+
+def test_completed_goal_and_task_are_terminal() -> None:
+    world = make_world()
+    _add_test_goals(world)
+    initial = create_initial_world_state(world, make_opening())
+    completed, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(
+            time_advance_minutes=0,
+            npc_goal_updates=[{
+                "character_id": "lyra",
+                "goal_id": "recover-map",
+                "status": "completed",
+                "progress": 100,
+                "current_step": "已取得并核验完整星图。",
+                "source_event_id": "opening-scene",
+            }],
+            task_updates=[{
+                "id": "completed-task",
+                "title": "核验最终星图",
+                "owner_character_ids": ["lyra"],
+                "status": "open",
+                "progress": 0,
+                "source_event_id": "opening-scene",
+            }],
+        ),
+        turn_index=1,
+    )
+    assert warnings == []
+    next_state, warnings = apply_state_delta(
+        world,
+        completed,
+        StateDelta(
+            time_advance_minutes=0,
+            task_updates=[{
+                "id": "completed-task",
+                "title": "核验最终星图",
+                "owner_character_ids": ["lyra"],
+                "status": "completed",
+                "progress": 100,
+                "source_event_id": "opening-scene",
+            }],
+        ),
+        turn_index=2,
+    )
+    assert next(item for item in next_state.tasks if item.id == "completed-task").status == "completed"
+    final, warnings = apply_state_delta(
+        world,
+        next_state,
+        StateDelta(
+            time_advance_minutes=0,
+            npc_goal_updates=[{
+                "character_id": "lyra",
+                "goal_id": "recover-map",
+                "status": "active",
+                "progress": 100,
+                "source_event_id": "opening-scene",
+            }],
+            task_updates=[{
+                "id": "completed-task",
+                "title": "核验最终星图",
+                "owner_character_ids": ["lyra"],
+                "status": "in_progress",
+                "progress": 100,
+                "source_event_id": "opening-scene",
+            }],
+        ),
+        turn_index=3,
+    )
+    assert next(item for item in final.npc_goals if item.character_id == "lyra").status == "completed"
+    assert next(item for item in final.tasks if item.id == "completed-task").status == "completed"
+    assert len(warnings) >= 2

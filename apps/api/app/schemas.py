@@ -74,6 +74,15 @@ class NPCPresenceRecord(BaseModel):
     activity: str
 
 
+class NPCGoalDefinition(BaseModel):
+    id: str = Field(min_length=1, max_length=64)
+    title: str = Field(min_length=1, max_length=100)
+    description: str = Field(min_length=1, max_length=400)
+    success_condition: str = Field(default="", max_length=240)
+    priority: int = Field(default=2, ge=1, le=5)
+    provenance: Provenance = Field(default_factory=Provenance)
+
+
 class CharacterProfile(BaseModel):
     id: str = ""
     name: str
@@ -84,6 +93,7 @@ class CharacterProfile(BaseModel):
     secret: str = ""
     knowledge_boundaries: list[str] = Field(default_factory=list)
     relationships: list[str] = Field(default_factory=list)
+    goals: list[NPCGoalDefinition] = Field(default_factory=list, max_length=8)
     daily_schedule: list[NPCScheduleEntry] = Field(default_factory=list, max_length=24)
     provenance: Provenance = Field(default_factory=Provenance)
 
@@ -274,8 +284,55 @@ class WorldFlagUpdate(BaseModel):
     value: str = Field(max_length=300)
 
 
+class NPCGoalRecord(BaseModel):
+    character_id: str = Field(min_length=1, max_length=64)
+    goal_id: str = Field(min_length=1, max_length=64)
+    status: Literal["active", "suspended", "completed", "failed"] = "active"
+    progress: int = Field(default=0, ge=0, le=100)
+    current_step: str = Field(default="", max_length=240)
+    last_event_id: str = Field(default="", max_length=96)
+    last_updated_turn: int = Field(default=0, ge=0)
+
+
+class NPCGoalUpdateProposal(BaseModel):
+    character_id: str = Field(min_length=1, max_length=64)
+    goal_id: str = Field(min_length=1, max_length=64)
+    status: Literal["active", "suspended", "completed", "failed"]
+    progress: int = Field(ge=0, le=100)
+    current_step: str = Field(default="", max_length=240)
+    source_event_id: str = Field(min_length=1, max_length=96)
+
+
+class WorldTaskRecord(BaseModel):
+    id: str
+    title: str
+    description: str = ""
+    owner_character_ids: list[str] = Field(default_factory=list)
+    goal_character_id: str | None = None
+    goal_id: str | None = None
+    location_id: str | None = None
+    status: Literal["open", "in_progress", "blocked", "completed", "cancelled"] = "open"
+    progress: int = Field(default=0, ge=0, le=100)
+    related_event_ids: list[str] = Field(default_factory=list, max_length=12)
+    created_turn: int = Field(default=0, ge=0)
+    updated_turn: int = Field(default=0, ge=0)
+
+
+class WorldTaskProposal(BaseModel):
+    id: str = Field(min_length=1, max_length=64)
+    title: str = Field(min_length=1, max_length=100)
+    description: str = Field(default="", max_length=400)
+    owner_character_ids: list[str] = Field(min_length=1, max_length=8)
+    goal_character_id: str | None = Field(default=None, max_length=64)
+    goal_id: str | None = Field(default=None, max_length=64)
+    location_id: str | None = Field(default=None, max_length=64)
+    status: Literal["open", "in_progress", "blocked", "completed", "cancelled"] = "open"
+    progress: int = Field(default=0, ge=0, le=100)
+    source_event_id: str = Field(min_length=1, max_length=96)
+
+
 class WorldState(BaseModel):
-    schema_version: int = 3
+    schema_version: int = 4
     turn_index: int = Field(default=0, ge=0)
     world_time: str = Field(default="第 1 天 08:00", max_length=120)
     day_index: int = Field(default=1, ge=1)
@@ -285,6 +342,8 @@ class WorldState(BaseModel):
     explored_location_ids: list[str] = Field(default_factory=list, max_length=200)
     events: list[WorldEventRecord] = Field(default_factory=list, max_length=200)
     npc_memories: list[NPCMemoryRecord] = Field(default_factory=list, max_length=500)
+    npc_goals: list[NPCGoalRecord] = Field(default_factory=list, max_length=100)
+    tasks: list[WorldTaskRecord] = Field(default_factory=list, max_length=100)
     relationships: list[RelationshipRecord] = Field(default_factory=list, max_length=100)
     inventory: list[InventoryItem] = Field(default_factory=list, max_length=100)
     flags: dict[str, str] = Field(default_factory=dict)
@@ -298,6 +357,8 @@ class StateDelta(BaseModel):
     events: list[WorldEventProposal] = Field(default_factory=list, max_length=8)
     npc_interactions: list[NPCInteractionProposal] = Field(default_factory=list, max_length=4)
     npc_memories: list[NPCMemoryProposal] = Field(default_factory=list, max_length=8)
+    npc_goal_updates: list[NPCGoalUpdateProposal] = Field(default_factory=list, max_length=8)
+    task_updates: list[WorldTaskProposal] = Field(default_factory=list, max_length=8)
     relationship_changes: list[RelationshipChange] = Field(default_factory=list, max_length=8)
     inventory_additions: list[InventoryAddition] = Field(default_factory=list, max_length=8)
     inventory_removals: list[str] = Field(default_factory=list, max_length=8)
