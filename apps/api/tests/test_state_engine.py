@@ -150,3 +150,77 @@ def test_initial_state_tracks_opening_scene_and_speaker_memory() -> None:
     assert state.events[0].id == "opening-scene"
     assert state.npc_memories[0].character_id == "lyra"
     assert state.npc_memories[0].source_event_id == "opening-scene"
+
+
+def test_world_clock_advances_across_midnight() -> None:
+    world = make_world()
+    initial = create_initial_world_state(world, make_opening())
+    initial.minute_of_day = 23 * 60 + 50
+    result, warnings = apply_state_delta(
+        world, initial, StateDelta(time_advance_minutes=30), turn_index=1
+    )
+    assert result.day_index == 2
+    assert result.minute_of_day == 20
+    assert result.world_time == "第 2 天 00:20"
+    assert result.schema_version == 2
+    assert warnings == []
+
+
+def test_npc_location_is_derived_from_schedule_after_time_advance() -> None:
+    from app.schemas import NPCScheduleEntry
+
+    world = make_world()
+    world.world_bible.characters[0].daily_schedule = [
+        NPCScheduleEntry(id="morning", start_minute=480, end_minute=600,
+                         location_id="harbor", activity="整理航海日志"),
+        NPCScheduleEntry(id="midday", start_minute=600, end_minute=1080,
+                         location_id="archive", activity="整理档案"),
+    ]
+    initial = create_initial_world_state(world, make_opening())
+    assert initial.npc_presence[0].location_id == "harbor"
+    result, _ = apply_state_delta(
+        world, initial, StateDelta(time_advance_minutes=120), turn_index=1
+    )
+    assert result.world_time == "第 1 天 10:00"
+    assert result.npc_presence[0].location_id == "archive"
+    assert result.npc_presence[0].activity == "整理档案"
+
+
+def test_npc_schedule_weekday_filter_and_clock_authority() -> None:
+    from app.schemas import NPCScheduleEntry
+
+    world = make_world()
+    world.world_bible.characters[0].daily_schedule = [
+        NPCScheduleEntry(id="weekly", start_minute=480, end_minute=900,
+                         location_id="archive", activity="每周固定工作", weekdays=[6])
+    ]
+    initial = create_initial_world_state(world, make_opening())
+    assert initial.npc_presence == []
+    day_seven = initial.model_copy(update={"day_index": 7})
+    result, _ = apply_state_delta(
+        world, day_seven,
+        StateDelta(time_advance_minutes=0, world_time="模型伪造时间"),
+        turn_index=1,
+    )
+    assert result.npc_presence[0].location_id == "archive"
+    assert result.world_time == "第 7 天 08:00"
+
+
+def test_old_world_state_receives_safe_clock_defaults() -> None:
+    from app.schemas import WorldState
+
+    legacy = WorldState.model_validate({
+        "schema_version": 1,
+        "turn_index": 4,
+        "world_time": "旧版本时间标签",
+        "current_location_id": "harbor",
+        "explored_location_ids": ["harbor"],
+        "events": [],
+        "npc_memories": [],
+        "relationships": [],
+        "inventory": [],
+        "flags": {},
+    })
+    assert legacy.day_index == 1
+    assert legacy.minute_of_day == 480
+    assert legacy.npc_presence == []

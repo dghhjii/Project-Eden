@@ -740,12 +740,6 @@ function WorldPreview({ world, error, onBack, onStart }: WorldPreviewProps) {
               {character.secret && <p><b>秘密：</b>{character.secret}</p>}
               {character.knowledge_boundaries.length > 0 && <p><b>知识边界：</b>{character.knowledge_boundaries.join("；")}</p>}
               {character.relationships.length > 0 && <p><b>人物关系：</b>{character.relationships.join("；")}</p>}
-              {(character.daily_schedule?.length ?? 0) > 0 && <div className="preview-schedule"><b>日常安排</b>{character.daily_schedule?.map((entry) => {
-                const start = String(Math.floor(entry.start_minute / 60)).padStart(2, "0") + ":" + String(entry.start_minute % 60).padStart(2, "0");
-                const end = entry.end_minute === 1440 ? "24:00" : String(Math.floor(entry.end_minute / 60)).padStart(2, "0") + ":" + String(entry.end_minute % 60).padStart(2, "0");
-                const location = bible.locations.find((item) => item.id === entry.location_id)?.name || entry.location_id;
-                return <p key={entry.id}>{start}–{end} · {location} · {entry.activity}</p>;
-              })}</div>}
               <ProvenanceNote provenance={character.provenance} />
             </article>
           ))}
@@ -896,15 +890,6 @@ function GameView(props: GameViewProps) {
           <p>{props.world.tagline}</p>
           <div className="world-state-divider" />
           <div className="world-state-location"><small>当前地点</small><b>{currentLocation?.name || "位置尚未明确"}</b></div>
-          {props.worldState && (props.worldState.npc_presence?.length ?? 0) > 0 && (
-            <div className="world-state-presence">
-              <small>此刻在场人物</small>
-              {props.worldState.npc_presence?.filter((entry) => entry.location_id === props.worldState?.current_location_id).map((entry) => {
-                const character = props.world.world_bible.characters.find((item) => item.id === entry.character_id);
-                return <div className="presence-row" key={entry.character_id}><b>{character?.name || entry.character_id}</b><span>{entry.activity}</span></div>;
-              })}
-            </div>
-          )}
           <div className="world-state-metrics">
             <div><small>世界时间</small><b>{props.worldState?.world_time || "故事开始"}</b></div>
             <div><small>已探索</small><b>{props.worldState?.explored_location_ids.length ?? 0} 处</b></div>

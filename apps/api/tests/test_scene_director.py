@@ -106,3 +106,26 @@ def test_scene_director_keeps_only_three_valid_stage_characters() -> None:
 
     assert len(normalized.scene.characters) == 3
     assert all(item.character_id in {"lyra", "mira", "noah"} for item in normalized.scene.characters)
+
+
+def test_scene_director_excludes_scheduled_npc_at_another_location() -> None:
+    from app.schemas import NPCScheduleEntry, NPCPresenceRecord
+
+    world = make_world()
+    lyra = next(item for item in world.world_bible.characters if item.id == "lyra")
+    lyra.daily_schedule = [
+        NPCScheduleEntry(id="archive-shift", start_minute=480, end_minute=1080,
+                         location_id="archive", activity="整理档案")
+    ]
+    state = WorldState(
+        current_location_id="harbor",
+        npc_presence=[
+            NPCPresenceRecord(character_id="lyra", location_id="archive", activity="整理档案")
+        ],
+    )
+    turn = make_turn(ScenePlan(
+        background_location_id="harbor",
+        characters=[SceneCharacterPlan(character_id="lyra", slot="center", emphasis=True)],
+    ))
+    normalized = normalize_scene_plan(world, state, turn)
+    assert all(item.character_id != "lyra" for item in normalized.scene.characters)

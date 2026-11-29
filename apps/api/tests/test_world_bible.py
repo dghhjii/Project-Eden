@@ -164,3 +164,24 @@ def test_verified_source_fact_keeps_its_excerpt() -> None:
 
     normalized = normalize_world(world, source_text=source)
     assert normalized.world_bible.characters[0].provenance.source_kind == "source_fact"
+
+
+def test_normalizer_drops_invalid_npc_schedule_entries_and_sorts_valid_entries() -> None:
+    from app.schemas import NPCScheduleEntry
+
+    world = build_fallback_world(WorldCompileRequest(prompt="一座海港城市"))
+    character = world.world_bible.characters[0]
+    location_id = world.world_bible.locations[0].id
+    character.daily_schedule = [
+        NPCScheduleEntry(id="late", start_minute=900, end_minute=1100,
+                         location_id=location_id, activity="夜间巡逻"),
+        NPCScheduleEntry(id="bad-location", start_minute=300, end_minute=400,
+                         location_id="not-a-place", activity="无效活动"),
+        NPCScheduleEntry(id="bad-window", start_minute=600, end_minute=500,
+                         location_id=location_id, activity="无效时间"),
+        NPCScheduleEntry(id="morning", start_minute=300, end_minute=500,
+                         location_id=location_id, activity="整理资料"),
+    ]
+    normalized = normalize_world(world)
+    entries = normalized.world_bible.characters[0].daily_schedule
+    assert [entry.id for entry in entries] == ["morning", "late"]
