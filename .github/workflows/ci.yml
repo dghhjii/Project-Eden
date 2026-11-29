@@ -132,6 +132,15 @@ jobs:
             $turn = Invoke-RestMethod -Uri ("http://127.0.0.1:8000/api/sessions/" + $sessionId + "/turns") -Method Post -ContentType "application/json" -Body (@{ player_action = "仔细观察周围" } | ConvertTo-Json)
             if ($turn.turn_index -ne 1) { throw "Session turn was not persisted." }
 
+            $backupPath = Join-Path $env:TEMP "project-eden-windows-ci-backup.sqlite3"
+            Invoke-WebRequest -Uri "http://127.0.0.1:8000/api/system/backup" -OutFile $backupPath -TimeoutSec 20
+            if ((Get-Item $backupPath).Length -le 0) { throw "Database backup was empty." }
+            Invoke-RestMethod -Uri ("http://127.0.0.1:8000/api/sessions/" + $sessionId) -Method Delete | Out-Null
+            if ((Invoke-RestMethod -Uri "http://127.0.0.1:8000/api/sessions").sessions.Count -ne 0) { throw "Save deletion before restore failed." }
+            $restoredBackup = Invoke-RestMethod -Uri "http://127.0.0.1:8000/api/system/restore" -Method Post -ContentType "application/vnd.sqlite3" -InFile $backupPath -TimeoutSec 20
+            if (-not $restoredBackup.restored -or $restoredBackup.session_count -ne 1) { throw "Database backup restore did not restore the save." }
+            Remove-Item -LiteralPath $backupPath -Force
+
             & .\stop-eden.ps1
             & .\start-eden.ps1 -NoBrowser
 

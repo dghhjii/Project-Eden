@@ -1,7 +1,7 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { SceneStage } from "./components/SceneStage";
 import { demoWorld } from "./data/demoWorld";
-import { openingTurn, compileWorld, requestNextTurn, listSavedSessions, createSavedSession, loadSavedSession, deleteSavedSession, requestSavedSessionTurn, getProviderSettings, saveProviderSettings, testProviderConnection, createLocalInitialWorldState } from "./lib/worldClient";
+import { openingTurn, compileWorld, requestNextTurn, listSavedSessions, createSavedSession, loadSavedSession, deleteSavedSession, requestSavedSessionTurn, getProviderSettings, saveProviderSettings, testProviderConnection, createLocalInitialWorldState, downloadDatabaseBackup, restoreDatabaseBackup } from "./lib/worldClient";
 import type { ProviderSettings, ProviderTestResult, SessionCreateResult, SessionSummary, SourceIndexSummary, StoryTurn, WorldDefinition, WorldState } from "./types";
 
 type Screen = "landing" | "setup" | "preview" | "settings" | "game";
@@ -215,7 +215,7 @@ export default function App() {
   }
 
   if (screen === "settings") {
-    return <SettingsView onBack={() => setScreen("landing")} />;
+    return <SettingsView onBack={() => setScreen("landing")} onRestored={refreshSavedSessions} />;
   }
 
   if (screen === "preview" && pendingWorld) {
@@ -418,9 +418,10 @@ function WorldSetup(props: WorldSetupProps) {
 
 interface SettingsViewProps {
   onBack: () => void;
+  onRestored: () => Promise<void>;
 }
 
-function SettingsView({ onBack }: SettingsViewProps) {
+function SettingsView({ onBack, onRestored }: SettingsViewProps) {
   const [settings, setSettings] = useState<ProviderSettings | null>(null);
   const [baseUrl, setBaseUrl] = useState("");
   const [model, setModel] = useState("");
@@ -432,6 +433,10 @@ function SettingsView({ onBack }: SettingsViewProps) {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [testResult, setTestResult] = useState<ProviderTestResult | null>(null);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [restoreBusy, setRestoreBusy] = useState(false);
+  const [dataError, setDataError] = useState("");
+  const [dataNotice, setDataNotice] = useState("");
 
   const settingsDirty = !settings ||
     baseUrl !== settings.base_url ||
@@ -490,6 +495,41 @@ function SettingsView({ onBack }: SettingsViewProps) {
       setError(testError instanceof Error ? testError.message : "模型连接测试失败。");
     } finally {
       setTesting(false);
+    }
+  };
+
+
+  const handleBackup = async () => {
+    setBackupBusy(true);
+    setDataError("");
+    setDataNotice("");
+    try {
+      await downloadDatabaseBackup();
+      setDataNotice("备份文件已生成。请将下载的文件保存在安全位置。");
+    } catch (backupError) {
+      setDataError(backupError instanceof Error ? backupError.message : "创建存档备份失败。");
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleRestore = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.currentTarget.files?.[0];
+    event.currentTarget.value = "";
+    if (!file) return;
+    if (!window.confirm("恢复会完整替换这台电脑当前的全部游戏存档和小说索引。此操作不可撤销。模型配置和 API Key 不受影响。确定继续吗？")) return;
+
+    setRestoreBusy(true);
+    setDataError("");
+    setDataNotice("");
+    try {
+      const count = await restoreDatabaseBackup(file);
+      await onRestored();
+      setDataNotice("恢复成功，已恢复 " + count + " 个游戏存档。");
+    } catch (restoreError) {
+      setDataError(restoreError instanceof Error ? restoreError.message : "恢复存档失败。");
+    } finally {
+      setRestoreBusy(false);
     }
   };
 
@@ -563,6 +603,35 @@ function SettingsView({ onBack }: SettingsViewProps) {
           </div>
           <p className="settings-footnote">测试连接会发送一条简短请求，可能产生少量模型调用费用。只有点击“测试模型连接”时才会发起请求。</p>
         </form>
+        <section className="settings-card data-management-card" aria-label="本机数据备份与恢复">
+          <div className="settings-card-heading">
+            <span className="section-kicker">本机数据保护</span>
+            <h2>存档备份与恢复</h2>
+            <p>备份包含世界档案、游戏进度、NPC 记忆和导入小说索引。文件只在本机生成，不会上传到云端。</p>
+          </div>
+          <div className="settings-security-note">
+            <span>隐私边界</span>
+            <p>备份只包含 SQLite 游戏数据库，不包含 .env、模型 API Key 或服务商配置。恢复时只替换游戏数据库，模型配置保持不变。</p>
+          </div>
+          {dataError && <p className="form-error" role="alert">{dataError}</p>}
+          {dataNotice && <p className="settings-success" role="status">{dataNotice}</p>}
+          <div className="settings-actions">
+            <button className="button-primary" type="button" onClick={() => void handleBackup()} disabled={backupBusy || restoreBusy}>
+              {backupBusy ? "正在创建备份…" : "下载存档备份"}
+            </button>
+            <label className={"button-quiet backup-file-label" + (restoreBusy || backupBusy ? " is-disabled" : "")}>
+              {restoreBusy ? "正在验证并恢复…" : "选择备份文件恢复"}
+              <input
+                className="backup-file-input"
+                type="file"
+                accept=".sqlite3,.db,application/vnd.sqlite3,application/octet-stream"
+                disabled={restoreBusy || backupBusy}
+                onChange={(event) => void handleRestore(event)}
+              />
+            </label>
+          </div>
+          <p className="settings-footnote">支持 Eden 数据库备份文件，最大 100 MB。恢复前会验证 SQLite 完整性、存档关联和数据库版本；无效文件不会替换当前数据。</p>
+        </section>
       </section>
       <footer className="landing-footer"><span>PROJECT EDEN</span><span>模型请求由本机后端代理</span><span>仅本机运行</span></footer>
     </main>

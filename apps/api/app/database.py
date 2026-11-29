@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import tempfile
+import threading
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
@@ -9,6 +11,9 @@ from typing import Iterator
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_DATABASE_PATH = PROJECT_ROOT / ".eden" / "data" / "eden.db"
 CURRENT_SCHEMA_VERSION = 3
+MAX_DATABASE_BACKUP_BYTES = 100 * 1024 * 1024
+DATABASE_LOCK = threading.RLock()
+REQUIRED_BACKUP_TABLES = {"worlds", "game_sessions", "session_turns"}
 
 
 def get_database_path() -> Path:
@@ -112,20 +117,130 @@ def _ensure_schema(connection: sqlite3.Connection) -> None:
 
 @contextmanager
 def get_connection() -> Iterator[sqlite3.Connection]:
+    # Eden is a single-user local application. Serialize database lifecycle operations
+    # so an atomic restore cannot replace the file while another request has it open.
+    with DATABASE_LOCK:
+        database_path = get_database_path()
+        database_path.parent.mkdir(parents=True, exist_ok=True)
+
+        connection = sqlite3.connect(str(database_path), timeout=15)
+        connection.row_factory = sqlite3.Row
+        try:
+            connection.execute("PRAGMA foreign_keys = ON")
+            connection.execute("PRAGMA busy_timeout = 15000")
+            connection.execute("PRAGMA journal_mode = WAL")
+            _ensure_schema(connection)
+            yield connection
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+        finally:
+            connection.close()
+
+
+def create_database_backup() -> bytes:
+    """Create a consistent SQLite backup, including committed WAL contents."""
+    with DATABASE_LOCK:
+        database_path = get_database_path()
+        database_path.parent.mkdir(parents=True, exist_ok=True)
+        if not database_path.exists():
+            with get_connection():
+                pass
+
+        with tempfile.TemporaryDirectory(
+            prefix=".eden-backup-", dir=str(database_path.parent)
+        ) as temporary_directory:
+            backup_path = Path(temporary_directory) / "project-eden.sqlite3"
+            source = sqlite3.connect(str(database_path), timeout=15)
+            destination = sqlite3.connect(str(backup_path), timeout=15)
+            try:
+                source.backup(destination)
+                destination.commit()
+            finally:
+                destination.close()
+                source.close()
+            return backup_path.read_bytes()
+
+
+def restore_database_backup(data: bytes) -> int:
+    """Validate, migrate if supported, and atomically replace the local save database."""
+    if not data:
+        raise ValueError("备份文件为空。")
+    if len(data) > MAX_DATABASE_BACKUP_BYTES:
+        raise ValueError("备份文件超过 100 MB 限制。")
+
     database_path = get_database_path()
     database_path.parent.mkdir(parents=True, exist_ok=True)
 
-    connection = sqlite3.connect(str(database_path), timeout=15)
-    connection.row_factory = sqlite3.Row
-    try:
-        connection.execute("PRAGMA foreign_keys = ON")
-        connection.execute("PRAGMA busy_timeout = 15000")
-        connection.execute("PRAGMA journal_mode = WAL")
-        _ensure_schema(connection)
-        yield connection
-        connection.commit()
-    except Exception:
-        connection.rollback()
-        raise
-    finally:
-        connection.close()
+    with DATABASE_LOCK:
+        descriptor, temporary_name = tempfile.mkstemp(
+            prefix=".eden-restore-", suffix=".sqlite3", dir=str(database_path.parent)
+        )
+        os.close(descriptor)
+        temporary_path = Path(temporary_name)
+
+        try:
+            temporary_path.write_bytes(data)
+            connection = sqlite3.connect(str(temporary_path), timeout=15)
+            try:
+                integrity = connection.execute("PRAGMA quick_check").fetchone()
+                if integrity is None or integrity[0] != "ok":
+                    raise ValueError("备份数据库完整性检查未通过。")
+
+                tables = {
+                    row[0]
+                    for row in connection.execute(
+                        "SELECT name FROM sqlite_master WHERE type = 'table'"
+                    ).fetchall()
+                }
+                if not REQUIRED_BACKUP_TABLES.issubset(tables):
+                    raise ValueError("文件不是有效的 Project Eden 数据库备份。")
+
+                version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+                if version < 1 or version > CURRENT_SCHEMA_VERSION:
+                    raise ValueError("备份数据库版本不兼容，当前版本无法安全恢复。")
+
+                connection.execute("PRAGMA foreign_keys = ON")
+                if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
+                    raise ValueError("备份数据库包含无效的存档关联，已拒绝恢复。")
+
+                _ensure_schema(connection)
+                if connection.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                    raise ValueError("备份数据库迁移后完整性检查未通过。")
+                if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
+                    raise ValueError("备份数据库迁移后关联检查未通过。")
+
+                session_count = int(
+                    connection.execute("SELECT COUNT(*) FROM game_sessions").fetchone()[0]
+                )
+                connection.execute("PRAGMA journal_mode = DELETE")
+                connection.commit()
+            except sqlite3.DatabaseError:
+                raise ValueError("备份文件不是有效的 SQLite 数据库。") from None
+            finally:
+                connection.close()
+
+            # Checkpoint and close the active database before replacing it. The process
+            # lock ensures no other Eden request can hold an open application connection.
+            if database_path.exists():
+                current = sqlite3.connect(str(database_path), timeout=15)
+                try:
+                    current.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+                finally:
+                    current.close()
+
+            for suffix in ("-wal", "-shm"):
+                sidecar = Path(str(database_path) + suffix)
+                if sidecar.exists():
+                    sidecar.unlink()
+
+            os.replace(temporary_path, database_path)
+            return session_count
+        finally:
+            if temporary_path.exists():
+                temporary_path.unlink()
+            for suffix in ("-wal", "-shm"):
+                sidecar = Path(str(temporary_path) + suffix)
+                if sidecar.exists():
+                    sidecar.unlink()
