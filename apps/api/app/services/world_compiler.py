@@ -104,23 +104,6 @@ def normalize_world(world: WorldDefinition, source_text: str = "") -> WorldDefin
                     warning = "未能在导入原文中核验对应摘录，已降级为合理推断。"
                     provenance.note = (provenance.note + " " + warning).strip()
 
-    valid_location_ids = {location.id for location in bible.locations}
-    for character in bible.characters:
-        _make_unique_ids(character.daily_schedule, "schedule", "activity")
-        valid_entries = []
-        for entry in character.daily_schedule:
-            entry.activity = entry.activity.strip()[:120]
-            entry.weekdays = sorted(set(day for day in entry.weekdays if 0 <= day <= 6))
-            if entry.location_id not in valid_location_ids:
-                continue
-            if entry.start_minute >= entry.end_minute or not entry.activity:
-                continue
-            valid_entries.append(entry)
-        character.daily_schedule = sorted(
-            valid_entries,
-            key=lambda item: (item.start_minute, item.end_minute, item.id),
-        )[:24]
-
     if not any(character.name.strip() == world.protagonist_name for character in bible.characters):
         bible.characters.insert(
             0,

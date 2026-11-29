@@ -32,32 +32,6 @@ def _character_id_by_name(world: WorldDefinition, name: str) -> str | None:
     return None
 
 
-def _format_world_time(day_index: int, minute_of_day: int) -> str:
-    hour, minute = divmod(minute_of_day, 60)
-    return f"第 {day_index} 天 {hour:02d}:{minute:02d}"
-
-
-def resolve_npc_presence(world: WorldDefinition, day_index: int, minute_of_day: int):
-    """Resolve NPC positions from schedules, never from model-authored locations."""
-    weekday = (day_index - 1) % 7
-    presence = []
-    for character in world.world_bible.characters:
-        matching = [
-            entry for entry in character.daily_schedule
-            if entry.start_minute <= minute_of_day < entry.end_minute
-            and (not entry.weekdays or weekday in entry.weekdays)
-            and any(location.id == entry.location_id for location in world.world_bible.locations)
-        ]
-        if matching:
-            entry = sorted(matching, key=lambda item: (item.start_minute, item.id))[0]
-            presence.append({
-                "character_id": character.id,
-                "location_id": entry.location_id,
-                "activity": entry.activity,
-            })
-    return presence
-
-
 def create_initial_world_state(
     world: WorldDefinition,
     opening_turn: StoryTurn | None = None,
@@ -66,11 +40,7 @@ def create_initial_world_state(
         world.world_bible.locations[0].id if world.world_bible.locations else None
     )
     state = WorldState(
-        schema_version=2,
-        day_index=1,
-        minute_of_day=480,
-        world_time=_format_world_time(1, 480),
-        npc_presence=resolve_npc_presence(world, 1, 480),
+        world_time="故事开始",
         current_location_id=first_location_id,
         explored_location_ids=[first_location_id] if first_location_id else [],
     )
@@ -117,12 +87,10 @@ def apply_state_delta(
     location_ids = {item.id for item in world.world_bible.locations}
     character_ids = {item.id for item in world.world_bible.characters}
 
-    elapsed = max(0, min(delta.time_advance_minutes, 720))
-    absolute_minutes = (state.day_index - 1) * 1440 + state.minute_of_day + elapsed
-    state.day_index = absolute_minutes // 1440 + 1
-    state.minute_of_day = absolute_minutes % 1440
-    state.world_time = _format_world_time(state.day_index, state.minute_of_day)
-    state.schema_version = 2
+    if delta.world_time is not None:
+        value = delta.world_time.strip()
+        if value:
+            state.world_time = value[:120]
 
     if delta.current_location_id:
         location_id = delta.current_location_id.strip()
@@ -298,7 +266,6 @@ def apply_state_delta(
         if key in state.flags:
             state.flags.pop(key, None)
 
-    state.npc_presence = resolve_npc_presence(world, state.day_index, state.minute_of_day)
     state.turn_index = max(0, turn_index)
     state.explored_location_ids = list(dict.fromkeys(state.explored_location_ids))[-200:]
     state.events = state.events[-MAX_WORLD_EVENTS:]
@@ -326,11 +293,8 @@ def build_fallback_state_delta(request: GameTurnRequest) -> StateDelta:
         label = "关系出现裂痕"
 
     event_id = f"player-action-{turn_index}"
-    elapsed = 60 if any(word in action for word in ("等待", "休息", "睡觉", "睡眠", "过夜")) else (
-        45 if any(word in action for word in ("前往", "赶往", "离开", "旅行", "出发")) else 15
-    )
     return StateDelta(
-        time_advance_minutes=elapsed,
+        world_time=f"第 {turn_index} 回合",
         events=[
             {
                 "id": event_id,
