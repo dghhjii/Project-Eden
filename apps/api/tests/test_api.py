@@ -87,7 +87,13 @@ def test_local_session_lifecycle_persists_across_requests(tmp_path, monkeypatch)
 
     created = client.post(
         "/api/sessions",
-        json={"world": world, "opening_turn": opening_turn, "title": "我的第一段旅程"},
+        json={
+            "world": world,
+            "opening_turn": opening_turn,
+            "title": "我的第一段旅程",
+            "source_name": "星海档案馆.txt",
+            "source_text": "第一章 港口\n\n港口的灯火闪烁。\n\n第二章 档案馆\n\n星蚀之门的密码是七枚银色星石。",
+        },
     )
     assert created.status_code == 200
     session_id = created.json()["session_id"]
@@ -96,9 +102,13 @@ def test_local_session_lifecycle_persists_across_requests(tmp_path, monkeypatch)
     assert first_load.status_code == 200
     assert first_load.json()["world"]["title"] == "記憶海港"
     assert first_load.json()["turn_count"] == 0
+    assert created.json()["source_index"]["character_count"] > 0
     assert first_load.json()["world_state"]["current_location_id"] == "harbor"
     assert first_load.json()["world_state"]["events"][0]["id"] == "opening-scene"
     assert first_load.json()["world_state"]["npc_memories"][0]["character_id"] == "lyra"
+    assert first_load.json()["source_index"]["source_name"] == "星海档案馆.txt"
+    assert first_load.json()["source_index"]["chapter_count"] == 2
+    assert first_load.json()["source_index"]["chunk_count"] >= 2
 
     turn_response = client.post(
         f"/api/sessions/{session_id}/turns",

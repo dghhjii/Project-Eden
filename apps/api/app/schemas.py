@@ -247,9 +247,26 @@ class StoryDirectorOutput(BaseModel):
     state_delta: StateDelta = Field(default_factory=StateDelta)
 
 
+class SourceExcerpt(BaseModel):
+    chapter_title: str = Field(default="正文", max_length=120)
+    chunk_index: int = Field(ge=0)
+    char_start: int = Field(ge=0)
+    char_end: int = Field(ge=0)
+    content: str = Field(min_length=1, max_length=1_400)
+
+
+class SourceIndexSummary(BaseModel):
+    source_name: str = Field(max_length=240)
+    character_count: int = Field(ge=0)
+    chapter_count: int = Field(ge=0)
+    chunk_count: int = Field(ge=0)
+    indexed_at: str
+
+
 class GameTurnRequest(BaseModel):
     world: WorldDefinition
     world_state: WorldState = Field(default_factory=WorldState)
+    source_context: list[SourceExcerpt] = Field(default_factory=list, max_length=3)
     history: list[str] = Field(default_factory=list)
     player_action: str = Field(min_length=1, max_length=180)
 
@@ -266,6 +283,8 @@ class SessionCreateRequest(BaseModel):
     world: WorldDefinition
     opening_turn: StoryTurn
     title: str | None = None
+    source_text: str = Field(default="", max_length=2_000_000)
+    source_name: str = Field(default="", max_length=240)
 
 
 class SessionCreateResponse(BaseModel):
@@ -273,6 +292,7 @@ class SessionCreateResponse(BaseModel):
     world_id: str
     created_at: str
     world_state: WorldState = Field(default_factory=WorldState)
+    source_index: SourceIndexSummary | None = None
 
 
 class SessionSummary(BaseModel):
@@ -295,6 +315,7 @@ class SessionDetail(BaseModel):
     title: str
     world: WorldDefinition
     world_state: WorldState = Field(default_factory=WorldState)
+    source_index: SourceIndexSummary | None = None
     current_turn: StoryTurn
     history: list[str] = Field(default_factory=list)
     turn_count: int

@@ -2,7 +2,7 @@ import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { PixiBackdrop } from "./components/PixiBackdrop";
 import { demoWorld } from "./data/demoWorld";
 import { openingTurn, compileWorld, requestNextTurn, listSavedSessions, createSavedSession, loadSavedSession, deleteSavedSession, requestSavedSessionTurn, getProviderSettings, saveProviderSettings, testProviderConnection, createLocalInitialWorldState } from "./lib/worldClient";
-import type { ProviderSettings, ProviderTestResult, SessionSummary, StoryTurn, WorldDefinition, WorldState } from "./types";
+import type { ProviderSettings, ProviderTestResult, SessionCreateResult, SessionSummary, SourceIndexSummary, StoryTurn, WorldDefinition, WorldState } from "./types";
 
 type Screen = "landing" | "setup" | "preview" | "settings" | "game";
 type SourceMode = "premise" | "novel";
@@ -21,6 +21,7 @@ export default function App() {
   const [pendingWorld, setPendingWorld] = useState<WorldDefinition | null>(null);
   const [turn, setTurn] = useState<StoryTurn | null>(null);
   const [worldState, setWorldState] = useState<WorldState | null>(null);
+  const [sourceIndex, setSourceIndex] = useState<SourceIndexSummary | null>(null);
   const [history, setHistory] = useState<string[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [savedSessions, setSavedSessions] = useState<SessionSummary[]>([]);
@@ -43,9 +44,23 @@ export default function App() {
 
   const startWorld = async (nextWorld: WorldDefinition) => {
     const opening = openingTurn(nextWorld);
-    const created = await createSavedSession(nextWorld, opening);
+    const isDemo = nextWorld.id === demoWorld.id;
+    const importedText = !isDemo && sourceMode === "novel" ? sourceText : "";
+    const importedName = !isDemo && sourceMode === "novel" ? sourceName : "";
+    let created: SessionCreateResult | null = null;
+    try {
+      created = await createSavedSession(nextWorld, opening, importedText, importedName);
+      if (importedText.trim() && !created?.source_index) {
+        throw new Error("原著资料未能保存并建立索引，请检查本机服务后重试。");
+      }
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "本机存档创建失败。");
+      setScreen("preview");
+      return;
+    }
     setSessionId(created?.session_id ?? null);
     setWorldState(created?.world_state ?? createLocalInitialWorldState(nextWorld, opening));
+    setSourceIndex(created?.source_index ?? null);
     setPendingWorld(null);
     setWorld(nextWorld);
     setTurn(opening);
@@ -69,6 +84,7 @@ export default function App() {
       setPendingWorld(null);
       setWorld(saved.world);
       setWorldState(saved.world_state);
+      setSourceIndex(saved.source_index ?? null);
       setTurn(saved.current_turn);
       setHistory(saved.history);
       setPlayerInput("");
@@ -97,17 +113,34 @@ export default function App() {
     const file = event.currentTarget.files?.[0];
     if (!file) return;
     if (!/\.(txt|md)$/i.test(file.name)) {
+      setSourceName("");
+      setSourceText("");
       setError("当前版本支持 TXT 和 Markdown 文件。EPUB、PDF、DOCX 将在后续版本加入。");
       return;
     }
     if (file.size > 2 * 1024 * 1024) {
-      setError("当前原型单个文本文件上限为 2 MB。长篇小说的分章导入将在后续版本支持。");
+      setSourceName("");
+      setSourceText("");
+      setError("单个 TXT / Markdown 文件不能超过 2 MB。");
       return;
     }
-    const text = await file.text();
-    setSourceName(file.name);
-    setSourceText(text);
-    setError("");
+    try {
+      const bytes = await file.arrayBuffer();
+      let text: string;
+      try {
+        text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      } catch {
+        // Many mainland Chinese TXT novels are distributed in GB18030/GBK.
+        text = new TextDecoder("gb18030").decode(bytes);
+      }
+      setSourceName(file.name);
+      setSourceText(text);
+      setError("");
+    } catch {
+      setSourceName("");
+      setSourceText("");
+      setError("文件读取失败，请确认文件编码为 UTF-8 或 GB18030。");
+    }
   };
 
   const buildWorld = async () => {
@@ -171,6 +204,7 @@ export default function App() {
         prompt={prompt}
         setPrompt={setPrompt}
         sourceName={sourceName}
+        sourceTextLength={sourceText.length}
         handleFile={handleFile}
         error={error}
         compiling={compiling}
@@ -188,6 +222,7 @@ export default function App() {
     return (
       <WorldPreview
         world={pendingWorld}
+        error={error}
         onBack={() => setScreen("setup")}
         onStart={() => { void startWorld(pendingWorld); }}
       />
@@ -199,6 +234,7 @@ export default function App() {
       <GameView
         world={world}
         worldState={worldState}
+        sourceIndex={sourceIndex}
         turn={turn}
         busy={busy}
         playerInput={playerInput}
@@ -212,6 +248,7 @@ export default function App() {
           setPendingWorld(null);
           setSessionId(null);
           setWorldState(null);
+          setSourceIndex(null);
           setError("");
           void refreshSavedSessions();
         }}
@@ -337,6 +374,7 @@ interface WorldSetupProps {
   prompt: string;
   setPrompt: (value: string) => void;
   sourceName: string;
+  sourceTextLength: number;
   handleFile: (event: ChangeEvent<HTMLInputElement>) => void;
   error: string;
   compiling: boolean;
@@ -364,11 +402,11 @@ function WorldSetup(props: WorldSetupProps) {
             <label className="field-label">描述你的世界 <span>世界设定</span><textarea value={props.prompt} onChange={(event) => props.setPrompt(event.currentTarget.value)} placeholder="例如：一个以记忆作为货币的蒸汽朋克城市。每个人成年时都必须交出一段记忆，而主角发现自己的记忆被人提前典当……" rows={7} /></label>
           ) : (
             <div className="novel-import">
-              <label className="upload-zone"><input type="file" accept=".txt,.md,text/plain,text/markdown" onChange={props.handleFile} /><span className="upload-icon">＋</span><strong>{props.sourceName || "选择一本小说或文本"}</strong><small>{props.sourceName ? "文件已载入，可以开始构筑" : "支持 TXT / Markdown · 最大 2 MB"}</small><span className="upload-action">选择文件</span></label>
+              <label className="upload-zone"><input type="file" accept=".txt,.md,text/plain,text/markdown" onChange={props.handleFile} /><span className="upload-icon">＋</span><strong>{props.sourceName || "选择一本小说或文本"}</strong><small>{props.sourceName ? "已载入 · " + props.sourceTextLength.toLocaleString() + " 字符" : "支持 TXT / Markdown · 最大 2 MB"}</small><span className="upload-action">选择文件</span></label>
               <label className="field-label">补充世界方向 <span>补充说明（选填）</span><textarea value={props.prompt} onChange={(event) => props.setPrompt(event.currentTarget.value)} placeholder="你希望扮演谁？希望从故事的哪个阶段开始？也可以留空。" rows={4} /></label>
             </div>
           )}
-          <div className="setup-notice"><span>✧</span><p>构筑完成后会先进入世界档案预览。原文事实、合理推断和创作补充会分别标记；确认后才会创建存档并进入故事。长篇小说的分章解析将在后续版本加入。</p></div>
+          <div className="setup-notice"><span>✧</span><p>构筑完成后会先进入世界档案预览。原文事实、合理推断和创作补充会分别标记。导入全文会保存在本机存档；构筑时模型接收全文抽样，游玩时本机按行动检索少量相关原文，再发送给你配置的模型服务。</p></div>
           {props.error && <p className="form-error" role="alert">{props.error}</p>}
           <div className="setup-actions"><span>第一版 · 文本世界输入</span><button className="button-primary" disabled={!canBuild || props.compiling} onClick={props.onBuild}>{props.compiling ? "正在构筑世界档案…" : "构筑世界档案"} <span>↗</span></button></div>
         </div>
@@ -533,6 +571,7 @@ function SettingsView({ onBack }: SettingsViewProps) {
 
 interface WorldPreviewProps {
   world: WorldDefinition;
+  error: string;
   onBack: () => void;
   onStart: () => void;
 }
@@ -558,7 +597,7 @@ function PreviewEmpty({ label }: { label: string }) {
   return <p className="preview-empty">尚未构筑{label}。如果原始材料没有提供相关信息，Eden 不会擅自将其当作既定事实。</p>;
 }
 
-function WorldPreview({ world, onBack, onStart }: WorldPreviewProps) {
+function WorldPreview({ world, error, onBack, onStart }: WorldPreviewProps) {
   const bible = world.world_bible;
   const stats = [
     { label: "人物", count: bible.characters.length },
@@ -726,6 +765,7 @@ function WorldPreview({ world, onBack, onStart }: WorldPreviewProps) {
         ) : <p>当前没有待确认问题。</p>}
       </section>
 
+      {error && <p className="form-error preview-error" role="alert">{error}</p>}
       <div className="preview-actions">
         <button className="button-quiet" onClick={onBack}>返回修改设定</button>
         <button className="button-primary" onClick={onStart}>确认世界，开始故事 <span>↗</span></button>
@@ -738,6 +778,7 @@ function WorldPreview({ world, onBack, onStart }: WorldPreviewProps) {
 interface GameViewProps {
   world: WorldDefinition;
   worldState: WorldState | null;
+  sourceIndex: SourceIndexSummary | null;
   turn: StoryTurn;
   busy: boolean;
   sessionSaved: boolean;
@@ -783,6 +824,17 @@ function GameView(props: GameViewProps) {
           </div>
           {relationship && <div className="world-state-relationship"><small>{props.turn.speaker_name} · 人物关系</small><b>{relationship.label || "关系变化中"} · {relationship.score > 0 ? "+" : ""}{relationship.score}</b></div>}
           {props.worldState && props.worldState.inventory.length > 0 && <div className="world-state-inventory"><small>随身物品</small><p>{props.worldState.inventory.map((item) => item.name + (item.quantity > 1 ? " ×" + item.quantity : "")).join("、")}</p></div>}
+          {props.sourceIndex && (
+            <div className="world-source-index">
+              <small>原著资料 · 已建立本机索引</small>
+              <b>{props.sourceIndex.source_name}</b>
+              <p>
+                {props.sourceIndex.chapter_count} 章 · {props.sourceIndex.chunk_count} 个片段 ·
+                {" "}{props.sourceIndex.character_count.toLocaleString()} 字
+              </p>
+              <span>剧情按需检索，不会每回合发送整本小说</span>
+            </div>
+          )}
         </aside>
         <section className="dialogue-panel" aria-live="polite">
           <div className="dialogue-copy">

@@ -97,13 +97,21 @@ def test_v1_database_migrates_and_legacy_session_remains_readable(tmp_path, monk
             row["name"]
             for row in migrated.execute("PRAGMA table_info(game_sessions)").fetchall()
         }
+        tables = {
+            row["name"]
+            for row in migrated.execute(
+                "SELECT name FROM sqlite_master WHERE type = 'table'"
+            ).fetchall()
+        }
         stored = migrated.execute(
             "SELECT world_state_json FROM game_sessions WHERE id = ?",
             ("legacy-session",),
         ).fetchone()
 
-    assert version == CURRENT_SCHEMA_VERSION == 2
+    assert version == CURRENT_SCHEMA_VERSION == 3
     assert "world_state_json" in columns
+    assert "source_documents" in tables
+    assert "source_chunks" in tables
     assert stored["world_state_json"] == "{}"
 
     session = get_session("legacy-session")
@@ -111,3 +119,4 @@ def test_v1_database_migrates_and_legacy_session_remains_readable(tmp_path, monk
     assert session["world"].title == "旧世界"
     assert session["world_state"].turn_index == 0
     assert session["world_state"].events == []
+    assert session["source_index"] is None
