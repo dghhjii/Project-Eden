@@ -127,10 +127,12 @@ def test_story_prompt_explains_offscreen_event_knowledge_boundaries() -> None:
 
 
 def test_story_prompt_defines_npc_interaction_and_causal_validation_contract() -> None:
+    from app.schemas import NPCPresenceRecord
+
     request = make_request("等待并观察")
     request.world_state.npc_presence = [
-        {"character_id":"lyra","location_id":"archive","activity":"整理档案"},
-        {"character_id":"mira","location_id":"archive","activity":"复核记录"},
+        NPCPresenceRecord(character_id="lyra", location_id="archive", activity="整理档案"),
+        NPCPresenceRecord(character_id="mira", location_id="archive", activity="复核记录"),
     ]
     messages = build_story_messages(request)
     assert "npc_interaction_policy" in messages[2]["content"]
