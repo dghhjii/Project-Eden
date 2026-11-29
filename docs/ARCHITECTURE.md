@@ -1,55 +1,73 @@
-# Architecture
+# 本地运行架构
 
-## System overview
+## 1. 架构决策
 
-The MVP is a small monorepo with a browser client and a Python API.
+Project Eden 是单用户、本机优先的 Windows 应用。玩家通过浏览器访问本机前端；业务逻辑、模型凭证、世界状态和存档由本机 API 管理。Project Eden 不需要云服务器或公开部署。
 
-### Web client — apps/web
+需要区分两件事：**应用在本机运行，模型可以通过互联网 API 调用**。DeepSeek / Command Gateway 是外部模型服务，不代表 Eden 本身运行在云端。
 
-- React + TypeScript owns application state, navigation, world setup, dialogue, choices, and free-text input.
-- PixiJS 8 renders the atmospheric 2D stage layer. It is deliberately separate from story state.
-- A local deterministic runtime keeps the demo playable without a network connection or API key.
-- An optional API client calls the backend when VITE_API_BASE_URL is configured; failed requests fall back to the local runtime.
+## 2. 组件
 
-### API — apps/api
+### 浏览器界面 — `apps/web`
 
-- FastAPI exposes health, world compilation, and story-turn endpoints.
-- Pydantic models define the world and scene contracts.
-- WorldCompiler turns a premise/source excerpt into a structured world draft.
-- StoryDirector turns the current world, bounded recent history, and player action into a structured scene.
-- OpenAICompatibleClient speaks the Chat Completions-style API configured by server environment variables.
-- When no provider is configured or a request fails, services return deterministic fallback content.
+- React + TypeScript：页面、导航、世界创建、对话、选择和自由输入。
+- PixiJS 8：2D 舞台、背景氛围与图层。
+- Vite 开发服务器绑定 `127.0.0.1:5173`。
+- Vite 将浏览器的 `/api/*` 请求代理到 `127.0.0.1:8000`，避免开发阶段要求用户填写远程 API 地址。
+- 默认启用本机 API；API 不可用时，保留确定性本地剧情回退，确保界面仍可体验。
 
-## Request flow
+### 本机后端 — `apps/api`
 
-World creation:
+- FastAPI 绑定本机回环地址 `127.0.0.1:8000`，不主动向局域网或公网开放。
+- Pydantic 定义世界和剧情场景数据契约。
+- WorldCompiler：将玩家设定或小说资料转成结构化世界草稿。
+- StoryDirector：结合世界档案、状态摘要、近期行动与玩家输入生成下一回合。
+- OpenAICompatibleClient：由本机后端向配置的 Command Gateway 发起请求。
+- 根目录 `.env` 由本机 Python 后端读取；密钥不得进入浏览器构建产物或 Git。
 
-1. Browser submits premise and optional source text.
-2. API builds a versioned compiler prompt.
-3. Configured model provider returns JSON; Pydantic validates the result.
-4. On missing configuration or provider/validation failure, the compiler returns a local draft.
-5. Browser starts a playable scene using the returned world definition.
+### 本机数据层 — 后续里程碑
 
-Story turn:
+- SQLite：世界档案、人物状态、关系、事件、章节、存档槽和会话元数据。
+- 本地文件目录：原始小说、导入资料、图片资产、生成素材和备份。
+- 通过稳定 ID 关联世界实体与资产；不把大型原文或图片反复塞进每次模型提示词。
 
-1. Browser sends world bible, bounded action history, and the latest player action.
-2. Prompt builder emits a stable system prefix, then stable world context, then changing turn data.
-3. StoryDirector calls the configured model or local fallback.
-4. Pydantic validates the scene before it reaches React.
-5. Browser renders narration, character line, and choice buttons.
+## 3. 本地请求流程
 
-## Contracts
+### 开发模式
 
-WorldDefinition is the shared contract between the client and API. It contains an id, title, tagline, premise, setting, protagonist identity, opening narration/line, and initial choices.
+1. 用户在浏览器打开 `http://127.0.0.1:5173`。
+2. React 请求相对路径 `/api/worlds/compile` 或 `/api/game/turn`。
+3. Vite 代理到本机 FastAPI。
+4. FastAPI 读取本机环境配置，调用 Command Gateway。
+5. 后端验证模型 JSON，并返回结构化结果。
+6. 若本机 API 或模型不可用，按既定回退策略提供演示内容。
 
-StoryTurn contains chapter label, narration, speaker identity, dialogue, and the next choices. The renderer never parses model prose to discover UI structure.
+### 后续打包模式
 
-## Model gateway configuration
+- 生产构建后，FastAPI 或本机启动器提供静态前端文件和 API。
+- 用户仍通过浏览器访问本机地址；不要求用户分别管理两个开发终端。
+- 具体单进程服务方式与 Windows 启动器属于本地易用性里程碑，不引入云托管。
 
-The backend reads LLM_BASE_URL, LLM_API_KEY, LLM_MODEL, and optionally LLM_CHAT_COMPLETIONS_PATH. The exact base URL and model identifier must come from the user's Command-compatible provider configuration; they are intentionally not guessed or committed.
+## 4. 安全与边界
 
-The adapter is OpenAI-compatible, not proof that every provider implements identical behavior. Provider-specific extensions should be added only after the actual endpoint contract is verified.
+- 只绑定 `127.0.0.1`，默认不监听 `0.0.0.0`。
+- 模型 API Key 仅由本机后端读取。
+- 不在 React 环境变量、localStorage、浏览器网络请求参数或 Git 中保存密钥。
+- 外部网络只用于调用用户配置的模型网关；世界数据和存档默认留在本机。
+- 单用户本机模式不需要登录、租户隔离、云数据库或云端鉴权系统。
 
-## Deployment boundary
+## 5. 模型网关配置
 
-CI builds and tests the application. No hosting provider or deployment credential has been selected yet, so the repository does not claim to be deployed. A later deployment milestone should package the API and publish the web client with an authenticated backend URL.
+后端读取 `LLM_BASE_URL`、`LLM_API_KEY`、`LLM_MODEL` 和可选的 `LLM_CHAT_COMPLETIONS_PATH`。Base URL、模型 ID 和具体 API 协议必须根据用户实际 Command Gateway 配置核实。当前适配器按 Chat Completions 风格实现，但在完成真实调用验证前，不宣称兼容性已经确认。
+
+## 6. 关键模块边界
+
+- 世界构筑器负责把来源资料变成可编辑、可验证的世界档案。
+- 世界状态引擎负责确定性地保存事实、时间、地点、资源、事件和关系。
+- NPC 决策层负责基于人物目标、知识边界和记忆提出行动。
+- 剧情导演负责将已发生或即将发生的状态转成场景演出，不应自行改写底层事实。
+- 演出渲染器只消费结构化场景数据，不解析模型自由文本来决定 UI 结构。
+
+## 7. 当前实现边界
+
+当前仓库已有浏览器原型、FastAPI 基础端点、模型适配器骨架和提示词缓存布局。SQLite 持久化、完整世界实体模型、小说分章解析、NPC 长期记忆、Windows 一键启动和正式资产流水线尚未完成。

@@ -1,47 +1,57 @@
-# Product Brief
+# 产品说明
 
-## Product thesis
+## 产品定位
 
-Project Eden lets a player describe a fictional world—or provide a novel as source material—and then enter that world as the protagonist of a responsive, AI-directed visual novel. The model acts as a world compiler and performance director, while deterministic game state and validated scene data keep the experience coherent.
+Project Eden 是一个 **Windows 本地运行、通过浏览器访问的 AI 原生 Galgame 世界构筑与体验系统**。玩家描述一个虚构世界，或导入小说作为原始资料；系统将其整理为可探索的世界，并由 AI 根据人物动机、世界规则和玩家行动持续推动剧情。
 
-## Target experience
+## 已确认的产品约束
 
-1. The player writes a world premise or imports a TXT/Markdown manuscript.
-2. Eden creates a compact world bible: setting, rules, factions, characters, conflicts, and an opening situation.
-3. The player enters a premium 16:9 Galgame scene.
-4. Static character art, backgrounds, dialogue, narration, and choices are composed as a directed performance.
-5. The player can choose a suggested action or type a free-form action.
-6. The world state and narrative consequences persist between turns.
+- 单用户、本机运行；不部署云服务器。
+- 浏览器访问本机服务，首选地址为 `http://127.0.0.1:5173`。
+- 用户界面使用简体中文；品牌名 Project Eden、人物名和必要技术标识可以保留原文。
+- React + TypeScript 负责界面与交互，PixiJS 8 负责 2D 舞台与氛围层，FastAPI 负责本机 AI 与游戏逻辑。
+- 模型通过本机后端调用 Command Gateway / DeepSeek V4.1 Flash；API Key 只保存在本机。
+- 本机文件与 SQLite 承载世界资料、游戏状态和存档。
+- V1 视觉目标为高级日式 Galgame：16:9、静态角色立绘、无语音、无 Live2D。
 
-## V1 visual direction
+## 目标体验
 
-- Premium dark-fantasy / celestial archive visual language.
-- Large, quiet compositions; restrained typography; high contrast dialogue panel.
-- Static character portraits with expression variants added later as separate assets.
-- PixiJS provides atmosphere and scene layers; React provides the interaction layer.
-- No voice, music, Live2D, or character animation in V1.
+1. 玩家输入世界观，或导入小说资料。
+2. Eden 构建世界档案：设定、规则、历史、地理、势力、人物、关系和主要冲突。
+3. 玩家选择身份与进入世界的时间点，开始探索。
+4. AI 角色依据稳定的人格、目标、知识边界和关系状态行动。
+5. 玩家可以选择选项，也可以自由输入行动。
+6. 世界状态、人物记忆、关系变化和关键事件跨回合持续保存。
+7. AI 演出导演将剧情转换为结构化场景：背景、立绘、对白、旁白、表情、镜头和转场。
 
-## V1 scope
+## V1 视觉方向
 
-- Responsive landing and world-creation screens.
-- TXT and Markdown import, plus free-form world premise.
-- A fully playable sample world with branching choice and free-text interaction.
-- FastAPI endpoints for world compilation and story turns.
-- Configurable OpenAI-compatible model gateway, with local fallback.
-- Prompt versioning and provider-reported cache usage metrics.
+- 高级暗色奇幻 / 星海档案馆视觉语言。
+- 16:9 构图、清晰的对话层级与克制的装饰。
+- 静态角色立绘；表情变体作为独立资产。
+- PixiJS 负责舞台氛围与图层，React 负责交互界面。
+- V1 不依赖语音、音乐、Live2D、骨骼动画或视频生成。
 
-## Explicitly out of scope for the first slice
+## 当前原型范围
 
-- Full novel ingestion with chapter-aware indexing and retrieval.
-- EPUB, PDF, DOCX, OCR, or scanned-book ingestion.
-- Persistent multi-user accounts, cloud saves, multiplayer, and payments.
-- Voice acting, music, Live2D, skeletal animation, and video generation.
-- A complex tactical or grand-strategy simulation layer.
+- 浏览器首页、世界创建和剧情试玩界面。
+- TXT / Markdown 导入与自由文本设定。
+- 本机 FastAPI 世界构筑和剧情回合接口。
+- 可配置的 OpenAI 兼容模型网关与无凭证回退模式。
+- 固定提示词前缀及模型缓存使用量统计基础。
 
-## Success criteria
+## 不属于当前第一阶段
 
-- A new player can enter the demo and complete several narrative turns without configuration.
-- A player can provide a premise or TXT/Markdown file and receive a playable draft world.
-- Every scene is represented by structured, validated data rather than free-form UI markup.
-- The model adapter can be configured without changing application code.
-- Stable prompt prefixes and cache metrics make cost behavior measurable.
+- 云服务器托管、公开网站、多用户账户、云端存档、多人游戏和支付。
+- 完整长篇小说索引、复杂检索和所有文档格式解析。
+- 语音、音乐、Live2D、骨骼动画和视频生成。
+- 大战略或战术战斗模拟。
+
+## 产品验收原则
+
+- 用户可在 Windows 本机启动服务，并用浏览器访问。
+- 所有面向玩家的菜单、按钮、提示、错误和状态信息均为简体中文。
+- 不配置模型密钥时仍能进入演示剧情；配置后能通过本机 API 调用模型。
+- API Key 不暴露给浏览器。
+- 世界资料、人物状态和存档保存在本机。
+- 剧情由结构化场景数据驱动，而不是让模型直接生成 UI 标记。

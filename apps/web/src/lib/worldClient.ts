@@ -2,15 +2,17 @@ import type { StoryTurn, WorldDefinition } from "../types";
 import { advanceLocally, createOpeningTurn } from "./localRuntime";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
+const USE_LOCAL_API = import.meta.env.VITE_USE_LOCAL_API !== "false";
+const apiUrl = (path: string) => API_BASE + path;
 
 export async function compileWorld(
   prompt: string,
   sourceText: string,
   sourceName: string
 ): Promise<WorldDefinition> {
-  if (API_BASE) {
+  if (USE_LOCAL_API) {
     try {
-      const response = await fetch(API_BASE + "/api/worlds/compile", {
+      const response = await fetch(apiUrl("/api/worlds/compile"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt: prompt, source_text: sourceText, source_name: sourceName })
@@ -19,7 +21,7 @@ export async function compileWorld(
       const payload = await response.json();
       return payload.world as WorldDefinition;
     } catch (error) {
-      console.warn("Remote world compilation unavailable; using local draft.", error);
+      console.warn("Local API unavailable; using local draft.", error);
     }
   }
   return compileWorldLocally(prompt, sourceText, sourceName);
@@ -30,9 +32,9 @@ export async function requestNextTurn(
   history: string[],
   playerAction: string
 ): Promise<StoryTurn> {
-  if (API_BASE) {
+  if (USE_LOCAL_API) {
     try {
-      const response = await fetch(API_BASE + "/api/game/turn", {
+      const response = await fetch(apiUrl("/api/game/turn"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ world: world, history: history.slice(-6), player_action: playerAction })
@@ -41,7 +43,7 @@ export async function requestNextTurn(
       const payload = await response.json();
       return payload.turn as StoryTurn;
     } catch (error) {
-      console.warn("Remote story director unavailable; using local turn.", error);
+      console.warn("Local API unavailable; using local turn.", error);
     }
   }
   return advanceLocally(world, playerAction, history.length + 1);
