@@ -1,44 +1,39 @@
-# AI Cost and Prompt Cache Strategy
+# AI 成本与提示词缓存策略
 
-## Goal
+## 目标
 
-Maximize provider cache reuse for the user's DeepSeek V4.1 Flash model through a Command-compatible gateway, while keeping narrative quality and state consistency acceptable.
+Project Eden 在本机运行，通过本机后端调用用户配置的 Command Gateway / DeepSeek V4.1 Flash，并尽量提高稳定前缀缓存复用率，降低重复输入成本。Eden 本身不部署云端；只有模型请求需要联网。
 
-## Prompt layout
+## 提示词布局
 
-Story-turn messages are ordered as follows:
+剧情回合消息按以下顺序组织：
 
-1. **Invariant system prompt** — versioned role, output contract, safety, narrative rules, and compactness requirements. This text must remain byte-identical across turns.
-2. **Stable world context** — a canonical JSON serialization of the world bible. It remains identical throughout a play session unless the world itself is deliberately revised.
-3. **Dynamic turn payload** — bounded recent actions and the current player action. All changing data belongs at the end.
+1. **固定系统提示词**：角色职责、输出契约、安全规则、叙事约束和紧凑性要求。版本固定，避免每回合无意义改写。
+2. **稳定世界上下文**：世界圣经的规范化 JSON。只在世界设定被正式修改时更新。
+3. **稳定状态摘要**：当前章节、地点、人物关系和关键事件摘要；采用固定字段顺序与可控长度。
+4. **动态回合内容**：最近行动与本轮玩家输入，放在消息末尾。
 
-This layout is cache-friendly for providers that cache exact prompt prefixes. Actual cache behavior is provider-dependent and must be measured from returned usage fields.
+对支持精确前缀缓存的服务商而言，固定顺序和稳定序列化有利于缓存复用。实际命中情况取决于网关和模型服务，必须根据返回的 usage 字段测量，不得推测。
 
-## Implementation rules
+## 实施规则
 
-- Use fixed prompt constants with explicit versions.
-- Serialize world context with sorted keys and compact separators.
-- Do not inject current timestamps, random request IDs, or per-turn metadata into the stable prefix.
-- Keep only the most recent six player actions in the default context; later state summaries should replace long transcripts.
-- Keep the current player action as the final dynamic content.
-- Do not reorder messages or change whitespace casually.
-- Do not send a cache-control field unless the selected provider documents it.
+- 固定提示词使用显式版本号。
+- 世界上下文采用排序键与紧凑分隔符序列化。
+- 稳定前缀中不加入当前时间戳、随机请求 ID 或逐回合变化的元数据。
+- 不长期发送完整对话记录；近期行动由压缩状态摘要替代。
+- 当前玩家行动始终位于动态内容末尾。
+- 不随意改变消息顺序、空白字符和稳定前缀。
+- 除非 Command Gateway 文档明确支持，否则不发送猜测的缓存控制字段。
+- 模型 Key 仅存于本机后端环境文件。
 
-## Telemetry
+## 遥测
 
-The adapter recognizes common provider usage shapes:
+适配器识别常见 usage 字段：`prompt_tokens` / `input_tokens`、`prompt_tokens_details.cached_tokens`、`prompt_cache_hit_tokens` 和 `cache_read_input_tokens`。缺少服务商缓存字段时，记录为未知或零，不伪造缓存命中率。
 
-- prompt_tokens / input_tokens
-- prompt_tokens_details.cached_tokens
-- prompt_cache_hit_tokens
-- cache_read_input_tokens
+## 下一步优化
 
-The API reports input tokens, cached input tokens, and cache-hit ratio when those fields are present. Missing fields are reported as zero/unknown telemetry, not inferred cache hits.
-
-## Next optimization steps
-
-1. Confirm the exact Command gateway URL, model identifier, and API compatibility contract.
-2. Run repeated same-world turns and capture provider usage responses.
-3. Measure cached-token ratio and latency over a controlled prompt sequence.
-4. Introduce compact world-state summaries and retrieval only when token growth justifies them.
-5. Consider prompt version pinning and regression tests before changing any stable prefix.
+1. 核实 Command Gateway 的真实 Base URL、模型 ID、协议和 usage 字段。
+2. 用相同世界前缀连续请求多轮，采集缓存命中 token、总输入 token 和延迟。
+3. 设计稳定世界摘要与动态状态尾部，避免每回合重复传输整份世界资料。
+4. 对长篇原文建立本地分块、索引和按需检索；不要把整本小说每回合发送给模型。
+5. 对提示词版本和缓存表现建立回归测试。

@@ -19,7 +19,7 @@ class OpenAICompatibleClient:
     def __init__(self) -> None:
         self.base_url = os.getenv("LLM_BASE_URL", "").strip().rstrip("/")
         self.api_key = os.getenv("LLM_API_KEY", "").strip()
-        self.model = os.getenv("LLM_MODEL", "deepseek-v4.1-flash").strip()
+        self.model = os.getenv("LLM_MODEL", "").strip()
         self.chat_path = os.getenv("LLM_CHAT_COMPLETIONS_PATH", "/chat/completions").strip()
 
     @property

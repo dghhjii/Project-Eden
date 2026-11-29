@@ -1,44 +1,81 @@
-# Development Roadmap
+# 开发路线与优先级
 
-## Milestone 0 — Repository and CI foundation
+## 已确认的产品约束
 
-- Establish repository conventions and architecture documentation.
-- Add frontend typecheck/build and backend test workflows.
-- Acceptance: CI is green on the first implementation PR.
+- Windows 本机运行，不部署云服务器。
+- 使用浏览器访问本机服务。
+- 简体中文用户界面。
+- 本机 FastAPI 调用 Command Gateway / DeepSeek V4.1 Flash。
+- 模型密钥和游戏数据留在本机；调用外部模型时需要互联网。
+- Premium 16:9 Galgame 表现；V1 静态立绘、无语音。
 
-## Milestone 1 — First playable vertical slice
+## P0 — 本机浏览器运行与中文体验（当前最高优先级）
 
-- Premium landing and world setup UI.
-- Original static character placeholder art and atmospheric PixiJS stage.
-- Demo world with branching choices and free-text actions.
-- TXT/Markdown world input with a clearly labelled local fallback.
-- FastAPI schemas, compiler/director services, and model adapter skeleton.
-- Acceptance: demo can be played without credentials; API tests pass.
+- 默认将前端 API 请求发往同源 `/api`，Vite 代理到本机 FastAPI。
+- 前端与后端仅绑定本机回环地址。
+- 本机后端从根目录 `.env` 读取模型配置；密钥不进入前端。
+- 完成所有面向玩家的简体中文界面、提示、状态和错误信息。
+- 编写清晰的 Windows PowerShell 启动说明。
+- 后续补充一键启动脚本，避免用户手动管理两个终端。
 
-## Milestone 2 — Real model integration
+**验收：** 不配置模型也能在浏览器打开本地原型；配置模型后前端能通过本机 API 请求后端；服务不可用时明确回退；UI 无残留英文操作文案；CI 通过。
 
-- Obtain and verify the exact Command-compatible base URL and model identifier.
-- Configure server-side secrets in the chosen deployment environment.
-- Validate structured model outputs and robust fallback behavior.
-- Verify cache telemetry with repeated identical world prefixes.
+## P1 — 真实模型接入与缓存验证
 
-## Milestone 3 — World compiler quality
+- 核实 Command Gateway 的 Base URL、API 协议、模型 ID 和 usage 返回结构。
+- 在本机 `.env` 配置模型凭证。
+- 验证世界构筑与剧情回合真实调用。
+- 对模型输出进行结构化校验、重试与错误处理。
+- 通过重复相同世界前缀的请求测量真实缓存命中率和延迟。
 
-- Extract setting, chronology, characters, factions, rules, conflicts, and narrative hooks.
-- Add chunked novel ingestion, source citations/anchors, and chapter-level retrieval.
-- Add world consistency checks and editable world bible review.
+**验收：** 不泄露 API Key；模型调用成功；缓存指标来自服务商真实返回值。
 
-## Milestone 4 — Performance director and asset pipeline
+## P2 — 世界构筑器
 
-- Scene graph schema for backgrounds, character slots, expressions, overlays, and transitions.
-- Asset manifest, stable asset IDs, licensing/provenance, and missing-asset fallbacks.
-- Scene staging rules and renderer validation.
+- 将世界模型扩展为历史、时间线、地理、地点、规则、势力、人物、关系、冲突和剧情钩子。
+- 支持世界档案预览、人工修改、版本管理和一致性检查。
+- 小说资料分块、章节识别、人物 / 地点 / 事件提取与来源锚点。
+- 优先完善 TXT / Markdown，再按实际需求增加 EPUB / PDF 等格式。
 
-## Milestone 5 — Persistent play
+**验收：** 输入一段复杂设定或中短篇小说，生成可检查、可编辑且结构完整的世界档案。
 
-- Save slots, world versioning, compact state summaries, and session recovery.
-- Evaluation set for continuity, character consistency, player agency, and cost.
+## P3 — 世界状态与 NPC 智能
 
-## Current boundary
+- 引入 SQLite 持久化世界、角色、关系、事件、章节和存档。
+- 建立确定性的时间、地点、事件和世界状态更新。
+- NPC 拥有目标、性格、知识边界、关系和长期记忆。
+- 让玩家行动产生可追踪的状态变化与后续后果。
+- 建立摘要、检索和记忆更新机制，避免每轮发送完整历史。
 
-The current PR targets Milestones 0 and 1. Hosting/deployment is intentionally separate until a hosting provider and required credentials are chosen.
+**验收：** NPC 能在后续章节正确记住重要事件；人物关系和世界事实跨会话持续；剧情不能绕过状态引擎随意改写事实。
+
+## P4 — Galgame 演出导演与资产系统
+
+- 定义结构化 Scene Graph：背景、角色槽位、表情、旁白、对白、叠层、镜头和转场。
+- 建立角色视觉设定、立绘、表情、背景和 CG 的资产清单。
+- 统一资产 ID、版本、来源、尺寸和缺失素材回退。
+- 演出导演根据剧情状态生成可验证的场景指令。
+- 保持静态人物、无语音的 V1 约束。
+
+**验收：** 一段剧情能被稳定渲染为连续、有节奏的 Galgame 场景，而不是普通聊天窗口。
+
+## P5 — 本地易用性、存档与质量评估
+
+- Windows 一键启动 / 停止脚本。
+- 浏览器自动打开本机地址。
+- SQLite 存档槽、自动保存、备份和恢复。
+- 本机日志、模型用量和缓存命中统计。
+- 对世界一致性、角色一致性、玩家自主性、叙事质量和成本建立评测集。
+
+**验收：** 用户无需理解 Python / Node 命令即可启动、游玩、保存和恢复。
+
+## 暂不开发
+
+- 云服务器部署、公开网站、云端数据库、账户系统和云同步。
+- 多人游戏、支付和运营后台。
+- 语音、音乐、Live2D、骨骼动画和视频生成。
+- 大战略或战术模拟系统。
+
+## 当前阶段判断
+
+仓库已有第一版可玩前端、FastAPI 端点、模型适配器骨架和 CI。它仍是原型，不具备完整世界编译、NPC 长期记忆、持久化世界模拟或完整 Galgame 资产系统。接下来应先把本地运行和中文体验打牢，再验证真实模型接入，之后才扩展复杂世界智能。
