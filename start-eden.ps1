@@ -102,6 +102,7 @@ function New-EdenProcessRecord {
         processId = $Process.Id
         executablePath = [System.IO.Path]::GetFullPath($ExecutablePath)
         startedAtUtc = $startedAt.ToString("o")
+        startedAtFileTimeUtc = [long]$startedAt.ToFileTimeUtc()
         commandFragments = @($CommandFragments)
         port = $Port
         stdoutLog = $StdoutPath

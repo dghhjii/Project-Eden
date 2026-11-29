@@ -12,12 +12,19 @@ function Get-EdenOwnedProcess {
     try {
         $actualExecutable = [System.IO.Path]::GetFullPath([string]$process.Path)
         $expectedExecutable = [System.IO.Path]::GetFullPath([string]$Record.executablePath)
-        $actualStart = $process.StartTime.ToUniversalTime()
-        $expectedStart = [System.DateTimeOffset]::Parse([string]$Record.startedAtUtc).UtcDateTime
+        $actualStartTicks = [long]$process.StartTime.ToFileTimeUtc()
+
+        if ($Record.PSObject.Properties.Name -contains "startedAtFileTimeUtc") {
+            $expectedStartTicks = [long]$Record.startedAtFileTimeUtc
+        } elseif ($Record.startedAtUtc -is [DateTime]) {
+            $expectedStartTicks = [long]$Record.startedAtUtc.ToUniversalTime().ToFileTimeUtc()
+        } else {
+            $expectedStartTicks = [long]([System.DateTimeOffset]::Parse([string]$Record.startedAtUtc).UtcDateTime.ToFileTimeUtc())
+        }
     } catch { return $null }
 
     if (-not [string]::Equals($actualExecutable, $expectedExecutable, [System.StringComparison]::OrdinalIgnoreCase)) { return $null }
-    if ([Math]::Abs(($actualStart - $expectedStart).TotalSeconds) -gt 10) { return $null }
+    if ([Math]::Abs([double]($actualStartTicks - $expectedStartTicks)) -gt 150000000) { return $null }
 
     return $process
 }

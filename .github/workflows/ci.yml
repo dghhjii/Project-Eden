@@ -53,6 +53,7 @@ jobs:
   windows-launcher:
     name: Windows launcher integration
     runs-on: windows-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -77,7 +78,7 @@ jobs:
               $process = Get-Process -Id $record.processId
               Write-Host ("PID record: {0}; service: {1}; exe: {2}" -f $record.processId, $record.service, $record.executablePath)
               Write-Host ("Actual path: {0}; start: {1}" -f $process.Path, $process.StartTime.ToUniversalTime().ToString("o"))
-              Write-Host ("Recorded start: {0}; port: {1}" -f $record.startedAtUtc, $record.port)
+              Write-Host ("Recorded start: {0}; ticks: {1}; port: {2}" -f $record.startedAtUtc, $record.startedAtFileTimeUtc, $record.port)
             }
           }
           finally {
