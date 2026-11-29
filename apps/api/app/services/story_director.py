@@ -1,9 +1,10 @@
 import logging
 
-from app.schemas import CacheMetrics, Choice, GameTurnRequest, StateDelta, StoryTurn, StoryDirectorOutput
+from app.schemas import CacheMetrics, Choice, GameTurnRequest, ScenePlan, StateDelta, StoryTurn, StoryDirectorOutput
 from app.services.llm_client import OpenAICompatibleClient, cache_metrics_from_usage, parse_json_content
 from app.services.prompt_builder import build_story_messages
 from app.services.state_engine import build_fallback_state_delta
+from app.services.scene_director import normalize_scene_plan
 
 logger = logging.getLogger(__name__)
 
@@ -23,8 +24,13 @@ async def direct_story_turn(
                     turn=StoryTurn.model_validate(payload),
                     state_delta=StateDelta.model_validate(payload.get("state_delta") or {}),
                 )
-            return (
+            normalized_turn = normalize_scene_plan(
+                request.world,
+                request.world_state,
                 output.turn,
+            )
+            return (
+                normalized_turn,
                 output.state_delta,
                 result.model,
                 CacheMetrics(**cache_metrics_from_usage(result.usage)),
@@ -32,8 +38,13 @@ async def direct_story_turn(
         except Exception as error:
             logger.warning("Story direction fell back to local turn (%s)", type(error).__name__)
 
-    return (
+    fallback_turn = normalize_scene_plan(
+        request.world,
+        request.world_state,
         build_fallback_turn(request),
+    )
+    return (
+        fallback_turn,
         build_fallback_state_delta(request),
         "local-fallback",
         CacheMetrics(),
@@ -86,6 +97,13 @@ def build_fallback_turn(request: GameTurnRequest) -> StoryTurn:
             Choice(id="wait-and-see", label="暂时不行动，观察变化", intent="observe"),
         ]
 
+    mood = {
+        "trust": "warm",
+        "cautious": "tension",
+        "ask": "somber",
+        "observe": "mystery",
+        "investigate": "mystery",
+    }.get(intent, "serene")
     return StoryTurn(
         chapter="第一章 · 档案馆苏醒",
         narration=narration,
@@ -93,4 +111,9 @@ def build_fallback_turn(request: GameTurnRequest) -> StoryTurn:
         speaker_role=request.world.protagonist_role,
         dialogue=dialogue,
         choices=choices,
+        scene=ScenePlan(
+            background_location_id=request.world_state.current_location_id,
+            mood=mood,
+            transition="fade",
+        ),
     )

@@ -1,5 +1,5 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
-import { PixiBackdrop } from "./components/PixiBackdrop";
+import { SceneStage } from "./components/SceneStage";
 import { demoWorld } from "./data/demoWorld";
 import { openingTurn, compileWorld, requestNextTurn, listSavedSessions, createSavedSession, loadSavedSession, deleteSavedSession, requestSavedSessionTurn, getProviderSettings, saveProviderSettings, testProviderConnection, createLocalInitialWorldState } from "./lib/worldClient";
 import type { ProviderSettings, ProviderTestResult, SessionCreateResult, SessionSummary, SourceIndexSummary, StoryTurn, WorldDefinition, WorldState } from "./types";
@@ -801,15 +801,20 @@ function GameView(props: GameViewProps) {
   return (
     <main className="game-page">
       <div className="game-shell">
-        <PixiBackdrop />
+        <SceneStage
+          key={props.worldState?.turn_index ?? props.turn.chapter}
+          world={props.world}
+          scene={props.turn.scene}
+          speakerName={props.turn.speaker_name}
+          currentLocationId={props.worldState?.current_location_id ?? null}
+        />
         <div className="game-vignette" />
         <header className="game-topbar">
           <button className="game-brand" onClick={props.onExit}><span className="brand-symbol">E</span><span><strong>PROJECT EDEN</strong><small>世界与故事</small></span></button>
           <div className="game-world-label"><span>世界 001</span><strong>{props.world.title}</strong></div>
           <div className="game-status"><span className="status-dot" /> {props.sessionSaved ? "本机自动存档已开启" : apiConfigured ? "本地 AI 服务 · 未保存" : "本地剧情预览 · 未保存"}</div>
         </header>
-        <div className="scene-caption"><span>第一章</span><i /> <strong>{props.turn.chapter}</strong></div>
-        <div className="character-stage"><div className="character-halo" /><img src="/assets/lyra.svg" alt={props.turn.speaker_name + " 的静态角色立绘"} /></div>
+        <div className="scene-caption"><span>场景演出</span><i /> <strong>{props.turn.chapter}</strong></div>
         <aside className="world-side-note world-state-note">
           <span>世界档案</span>
           <strong>{props.world.title}</strong>

@@ -51,6 +51,8 @@ def test_story_turn_returns_structured_scene_without_model_credentials(monkeypat
     assert payload["model"] == "local-fallback"
     assert payload["turn"]["speaker_name"] == "莉雅"
     assert len(payload["turn"]["choices"]) == 3
+    assert payload["turn"]["scene"]["transition"] == "fade"
+    assert payload["turn"]["scene"]["mood"] == "somber"
 
 
 
