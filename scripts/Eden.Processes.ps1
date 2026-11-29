@@ -5,31 +5,21 @@ function Get-EdenOwnedProcess {
     $processId = 0
     if (-not [int]::TryParse([string]$Record.processId, [ref]$processId) -or $processId -le 0) { return $null }
 
-    $snapshot = Get-CimInstance -ClassName Win32_Process -Filter ("ProcessId = {0}" -f $processId) -ErrorAction SilentlyContinue
-    if (-not $snapshot -or [string]::IsNullOrWhiteSpace([string]$snapshot.ExecutablePath)) { return $null }
+    $process = Get-Process -Id $processId -ErrorAction SilentlyContinue
+    if (-not $process) { return $null }
+    if ([string]::IsNullOrWhiteSpace([string]$process.Path)) { return $null }
 
     try {
-        $actualExecutable = [System.IO.Path]::GetFullPath([string]$snapshot.ExecutablePath)
+        $actualExecutable = [System.IO.Path]::GetFullPath([string]$process.Path)
         $expectedExecutable = [System.IO.Path]::GetFullPath([string]$Record.executablePath)
+        $actualStart = $process.StartTime.ToUniversalTime()
+        $expectedStart = [System.DateTimeOffset]::Parse([string]$Record.startedAtUtc).UtcDateTime
     } catch { return $null }
 
     if (-not [string]::Equals($actualExecutable, $expectedExecutable, [System.StringComparison]::OrdinalIgnoreCase)) { return $null }
+    if ([Math]::Abs(($actualStart - $expectedStart).TotalSeconds) -gt 10) { return $null }
 
-    $commandLine = [string]$snapshot.CommandLine
-    foreach ($fragment in @($Record.commandFragments)) {
-        if (-not [string]::IsNullOrWhiteSpace([string]$fragment) -and
-            $commandLine.IndexOf([string]$fragment, [System.StringComparison]::OrdinalIgnoreCase) -lt 0) {
-            return $null
-        }
-    }
-
-    try {
-        $actualStart = [System.Management.ManagementDateTimeConverter]::ToDateTime([string]$snapshot.CreationDate).ToUniversalTime()
-        $expectedStart = [System.DateTimeOffset]::Parse([string]$Record.startedAtUtc).UtcDateTime
-        if ([Math]::Abs(($actualStart - $expectedStart).TotalSeconds) -gt 30) { return $null }
-    } catch { return $null }
-
-    return $snapshot
+    return $process
 }
 
 function Write-EdenProcessState {
@@ -55,7 +45,7 @@ function Write-EdenProcessState {
     $json = ConvertTo-Json -InputObject $payload -Depth 8
     $encoding = New-Object System.Text.UTF8Encoding -ArgumentList $false
     [System.IO.File]::WriteAllText($temporaryPath, $json, $encoding)
-    Move-Item -LiteralPath $temporaryPath -Destination $StatePath -Force
+    Move-Item -LiteralPath $temporaryPath -Destination $StatePath -Force | Out-Null
 }
 
 function Stop-EdenProcessState {
@@ -78,10 +68,10 @@ function Stop-EdenProcessState {
 
     $allStopped = $true
     foreach ($record in @($state.processes)) {
-        $snapshot = Get-EdenOwnedProcess -Record $record
-        if (-not $snapshot) {
+        $process = Get-EdenOwnedProcess -Record $record
+        if (-not $process) {
             if (-not $Quiet) {
-                Write-Host ("跳过 PID {0}：进程身份与 Eden 启动记录不匹配，可能已经退出或 PID 已被系统复用。" -f $record.processId) -ForegroundColor Yellow
+                Write-Host ("跳过 PID {0}：进程已退出，或可执行文件 / 启动时间与 Eden 记录不匹配。为避免误杀其他程序，不执行终止。" -f $record.processId) -ForegroundColor Yellow
             }
             continue
         }

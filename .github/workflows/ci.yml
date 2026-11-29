@@ -61,7 +61,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Start local app, inspect ownership, and stop tracked processes
+      - name: Start local app, inspect process identity, and stop tracked processes
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -74,14 +74,10 @@ jobs:
 
             $state = Get-Content .eden\processes.json -Raw | ConvertFrom-Json
             foreach ($record in @($state.processes)) {
-              $process = Get-CimInstance Win32_Process -Filter ("ProcessId = {0}" -f $record.processId)
-              $osProcess = Get-Process -Id $record.processId
+              $process = Get-Process -Id $record.processId
               Write-Host ("PID record: {0}; service: {1}; exe: {2}" -f $record.processId, $record.service, $record.executablePath)
-              Write-Host ("CIM exe: {0}" -f $process.ExecutablePath)
-              Write-Host ("CIM command: {0}" -f $process.CommandLine)
-              Write-Host ("CIM creation: {0}; recorded start: {1}" -f $process.CreationDate, $record.startedAtUtc)
-              Write-Host ("Get-Process path: {0}; start: {1}" -f $osProcess.Path, $osProcess.StartTime.ToUniversalTime().ToString("o"))
-              Write-Host ("Expected fragments: {0}" -f (@($record.commandFragments) -join " | "))
+              Write-Host ("Actual path: {0}; start: {1}" -f $process.Path, $process.StartTime.ToUniversalTime().ToString("o"))
+              Write-Host ("Recorded start: {0}; port: {1}" -f $record.startedAtUtc, $record.port)
             }
           }
           finally {
