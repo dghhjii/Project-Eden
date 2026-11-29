@@ -1,3 +1,95 @@
+export type SourceKind = "source_fact" | "inference" | "creative_addition";
+
+export interface Provenance {
+  source_kind: SourceKind;
+  source_excerpt: string;
+  note: string;
+}
+
+export interface WorldRule {
+  id: string;
+  title: string;
+  category: string;
+  description: string;
+  consequence: string;
+  provenance: Provenance;
+}
+
+export interface HistoricalEvent {
+  id: string;
+  time_label: string;
+  title: string;
+  description: string;
+  participants: string[];
+  impact: string;
+  provenance: Provenance;
+}
+
+export interface WorldLocation {
+  id: string;
+  name: string;
+  description: string;
+  atmosphere: string;
+  key_features: string[];
+  provenance: Provenance;
+}
+
+export interface WorldFaction {
+  id: string;
+  name: string;
+  goal: string;
+  leader: string;
+  methods: string;
+  resources: string[];
+  relations: string[];
+  provenance: Provenance;
+}
+
+export interface CharacterProfile {
+  id: string;
+  name: string;
+  role: string;
+  appearance: string;
+  personality: string[];
+  motivation: string;
+  secret: string;
+  knowledge_boundaries: string[];
+  relationships: string[];
+  provenance: Provenance;
+}
+
+export interface WorldConflict {
+  id: string;
+  title: string;
+  description: string;
+  sides: string[];
+  stakes: string;
+  provenance: Provenance;
+}
+
+export interface StoryHook {
+  id: string;
+  title: string;
+  description: string;
+  entry_point: string;
+  provenance: Provenance;
+}
+
+export interface WorldBible {
+  genre: string;
+  era: string;
+  tone: string;
+  central_premise: string;
+  rules: WorldRule[];
+  history: HistoricalEvent[];
+  locations: WorldLocation[];
+  factions: WorldFaction[];
+  characters: CharacterProfile[];
+  conflicts: WorldConflict[];
+  story_hooks: StoryHook[];
+  unresolved_questions: string[];
+}
+
 export interface Choice {
   id: string;
   label: string;
@@ -15,6 +107,7 @@ export interface WorldDefinition {
   opening_narration: string;
   opening_line: string;
   choices: Choice[];
+  world_bible: WorldBible;
 }
 
 export interface StoryTurn {
@@ -25,7 +118,6 @@ export interface StoryTurn {
   dialogue: string;
   choices: Choice[];
 }
-
 
 export interface SessionSummary {
   session_id: string;

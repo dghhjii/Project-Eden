@@ -2,11 +2,174 @@ import logging
 import re
 import uuid
 
-from app.schemas import CacheMetrics, Choice, WorldCompileRequest, WorldDefinition
+from app.schemas import (
+    CacheMetrics,
+    CharacterProfile,
+    Choice,
+    Provenance,
+    StoryHook,
+    WorldCompileRequest,
+    WorldDefinition,
+    WorldLocation,
+)
 from app.services.llm_client import OpenAICompatibleClient, cache_metrics_from_usage, parse_json_content
 from app.services.prompt_builder import build_world_messages
 
 logger = logging.getLogger(__name__)
+
+DEFAULT_CHOICES = [
+    Choice(id="choice-investigate", label="调查眼前最异常的线索", intent="investigate"),
+    Choice(id="choice-observe", label="先观察周围环境与人物反应", intent="observe"),
+    Choice(id="choice-ask", label="向引路人询问这个世界", intent="ask"),
+]
+
+
+def _make_unique_ids(items: list, prefix: str, label_attribute: str) -> None:
+    used: set[str] = set()
+    for index, item in enumerate(items, start=1):
+        raw_id = str(getattr(item, "id", "") or "").strip()
+        label = str(getattr(item, label_attribute, "") or "").strip()
+        candidate = re.sub(r"[^a-zA-Z0-9_-]+", "-", raw_id).strip("-_")
+        if not candidate:
+            candidate = re.sub(r"[^a-zA-Z0-9_-]+", "-", label).strip("-_").lower()
+        if not candidate:
+            candidate = f"{prefix}-{index:02d}"
+        base = candidate[:48]
+        candidate = base
+        suffix = 2
+        while candidate in used:
+            candidate = f"{base[:42]}-{suffix}"
+            suffix += 1
+        item.id = candidate
+        used.add(candidate)
+
+
+def normalize_world(world: WorldDefinition, source_text: str = "") -> WorldDefinition:
+    """Make model output safe and complete enough for preview and play."""
+    world.title = world.title.strip() or "未命名世界"
+    world.tagline = world.tagline.strip() or "一个等待被探索的世界。"
+    world.premise = world.premise.strip() or "世界的核心设定尚待补充。"
+    world.setting = world.setting.strip() or world.premise
+    world.protagonist_name = world.protagonist_name.strip() or "引路人"
+    world.protagonist_role = world.protagonist_role.strip() or "故事中的引路人"
+    world.opening_narration = world.opening_narration.strip() or "新的故事即将开始。"
+    world.opening_line = world.opening_line.strip() or "你准备好进入这个世界了吗？"
+
+    choices = list(world.choices[:3])
+    for index, choice in enumerate(choices):
+        choice.label = choice.label.strip() or DEFAULT_CHOICES[index].label
+    used_choice_ids: set[str] = set()
+    for index, choice in enumerate(choices, start=1):
+        base = re.sub(r"[^a-zA-Z0-9_-]+", "-", (choice.id or "").strip()).strip("-_")
+        if not base:
+            base = f"choice-{index}"
+        candidate = base
+        suffix = 2
+        while candidate in used_choice_ids:
+            candidate = f"{base}-{suffix}"
+            suffix += 1
+        choice.id = candidate
+        used_choice_ids.add(candidate)
+    for fallback in DEFAULT_CHOICES:
+        if len(choices) >= 3:
+            break
+        if fallback.id not in used_choice_ids:
+            choices.append(fallback.model_copy(deep=True))
+            used_choice_ids.add(fallback.id)
+    world.choices = choices
+
+    bible = world.world_bible
+    bible.central_premise = bible.central_premise.strip() or world.premise
+    bible.genre = bible.genre.strip() or "未明确"
+    bible.era = bible.era.strip() or "未明确"
+    bible.tone = bible.tone.strip() or "待由故事确定"
+
+    collections = [
+        (bible.rules, "rule", "title"),
+        (bible.history, "event", "title"),
+        (bible.locations, "location", "name"),
+        (bible.factions, "faction", "name"),
+        (bible.characters, "character", "name"),
+        (bible.conflicts, "conflict", "title"),
+        (bible.story_hooks, "hook", "title"),
+    ]
+    for items, prefix, label_attribute in collections:
+        _make_unique_ids(items, prefix, label_attribute)
+        for item in items:
+            provenance = getattr(item, "provenance", None)
+            if provenance and provenance.source_kind == "source_fact":
+                excerpt = provenance.source_excerpt.strip()
+                if not excerpt or not source_text or excerpt not in source_text:
+                    provenance.source_kind = "inference"
+                    warning = "未能在导入原文中核验对应摘录，已降级为合理推断。"
+                    provenance.note = (provenance.note + " " + warning).strip()
+
+    if not any(character.name.strip() == world.protagonist_name for character in bible.characters):
+        bible.characters.insert(
+            0,
+            CharacterProfile(
+                id="protagonist",
+                name=world.protagonist_name,
+                role=world.protagonist_role,
+                appearance="外观设定待补充",
+                personality=[],
+                motivation="随着故事推进逐步明确",
+                secret="尚未设定",
+                knowledge_boundaries=["仅能使用本人经历、观察或合理获知的信息"],
+                relationships=[],
+                provenance=Provenance(
+                    source_kind="creative_addition",
+                    note="根据世界开场角色信息补建的角色档案，尚待玩家确认。",
+                ),
+            ),
+        )
+        _make_unique_ids(bible.characters, "character", "name")
+
+    if not bible.locations:
+        bible.locations.append(
+            WorldLocation(
+                id="starting-location",
+                name="故事起点",
+                description=world.setting[:500],
+                atmosphere="待探索",
+                key_features=[],
+                provenance=Provenance(
+                    source_kind="inference",
+                    note="根据世界整体设定生成的临时起始地点，不代表原文明确出现的地名。",
+                ),
+            )
+        )
+
+    if not bible.story_hooks:
+        bible.story_hooks = [
+            StoryHook(
+                id=f"opening-hook-{index}",
+                title=choice.label,
+                description="由世界开场行动延伸出的待探索线索。",
+                entry_point=choice.label,
+                provenance=Provenance(
+                    source_kind="creative_addition",
+                    note="根据玩家进入故事时的初始行动选项生成。",
+                ),
+            )
+            for index, choice in enumerate(world.choices, start=1)
+        ]
+
+    missing_sections = [
+        (bible.rules, "尚未从输入材料中确认明确的世界规则。"),
+        (bible.history, "尚未从输入材料中确认具体的历史事件与时间线。"),
+        (bible.factions, "尚未识别明确的组织、国家或势力。"),
+        (bible.conflicts, "尚未识别可验证的核心冲突及其利益相关方。"),
+    ]
+    for items, note in missing_sections:
+        if not items and note not in bible.unresolved_questions:
+            bible.unresolved_questions.append(note)
+
+    # Keep the preview compact and deterministic.
+    bible.unresolved_questions = list(dict.fromkeys(
+        question.strip() for question in bible.unresolved_questions if question.strip()
+    ))[:20]
+    return world
 
 
 async def compile_world(
@@ -17,7 +180,7 @@ async def compile_world(
         try:
             result = await client.complete(build_world_messages(request))
             world = WorldDefinition.model_validate(parse_json_content(result.content))
-            return world, result.model, CacheMetrics(**cache_metrics_from_usage(result.usage))
+            return normalize_world(world, request.source_text), result.model, CacheMetrics(**cache_metrics_from_usage(result.usage))
         except Exception as error:  # provider failures must not make the prototype unplayable
             logger.warning("World compilation fell back to local draft (%s)", type(error).__name__)
 
@@ -32,7 +195,7 @@ def build_fallback_world(request: WorldCompileRequest) -> WorldDefinition:
     title = (heading.group(1).strip() if heading else filename_title or first_sentence or "未命名世界")[:28]
     premise = request.prompt.strip() or source[:1200] or "一个等待被探索的未知世界。"
     setting = source[:900] or premise[:500]
-    return WorldDefinition(
+    world = WorldDefinition(
         id="world-" + uuid.uuid4().hex[:10],
         title=title,
         tagline="一个由你的想象开启、仍在等待书写的世界。",
@@ -48,3 +211,4 @@ def build_fallback_world(request: WorldCompileRequest) -> WorldDefinition:
             Choice(id="talk-guide", label="询问引路人关于这个世界的秘密", intent="ask"),
         ],
     )
+    return normalize_world(world, source)

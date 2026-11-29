@@ -1,10 +1,107 @@
+from __future__ import annotations
+
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
+SourceKind = Literal["source_fact", "inference", "creative_addition"]
+
+
+class Provenance(BaseModel):
+    source_kind: SourceKind = "creative_addition"
+    source_excerpt: str = Field(default="", max_length=360)
+    note: str = Field(default="", max_length=500)
+
+
 class Choice(BaseModel):
-    id: str
+    id: str = ""
     label: str
     intent: str = "neutral"
+
+
+class WorldRule(BaseModel):
+    id: str = ""
+    title: str
+    category: str = "general"
+    description: str
+    consequence: str = ""
+    provenance: Provenance = Field(default_factory=Provenance)
+
+
+class HistoricalEvent(BaseModel):
+    id: str = ""
+    time_label: str = "时间未明确"
+    title: str
+    description: str
+    participants: list[str] = Field(default_factory=list)
+    impact: str = ""
+    provenance: Provenance = Field(default_factory=Provenance)
+
+
+class WorldLocation(BaseModel):
+    id: str = ""
+    name: str
+    description: str
+    atmosphere: str = ""
+    key_features: list[str] = Field(default_factory=list)
+    provenance: Provenance = Field(default_factory=Provenance)
+
+
+class WorldFaction(BaseModel):
+    id: str = ""
+    name: str
+    goal: str
+    leader: str = ""
+    methods: str = ""
+    resources: list[str] = Field(default_factory=list)
+    relations: list[str] = Field(default_factory=list)
+    provenance: Provenance = Field(default_factory=Provenance)
+
+
+class CharacterProfile(BaseModel):
+    id: str = ""
+    name: str
+    role: str = ""
+    appearance: str = ""
+    personality: list[str] = Field(default_factory=list)
+    motivation: str = ""
+    secret: str = ""
+    knowledge_boundaries: list[str] = Field(default_factory=list)
+    relationships: list[str] = Field(default_factory=list)
+    provenance: Provenance = Field(default_factory=Provenance)
+
+
+class WorldConflict(BaseModel):
+    id: str = ""
+    title: str
+    description: str
+    sides: list[str] = Field(default_factory=list)
+    stakes: str = ""
+    provenance: Provenance = Field(default_factory=Provenance)
+
+
+class StoryHook(BaseModel):
+    id: str = ""
+    title: str
+    description: str
+    entry_point: str = ""
+    provenance: Provenance = Field(default_factory=Provenance)
+
+
+class WorldBible(BaseModel):
+    genre: str = "未明确"
+    era: str = "未明确"
+    tone: str = "待由故事确定"
+    central_premise: str = ""
+    rules: list[WorldRule] = Field(default_factory=list)
+    history: list[HistoricalEvent] = Field(default_factory=list)
+    locations: list[WorldLocation] = Field(default_factory=list)
+    factions: list[WorldFaction] = Field(default_factory=list)
+    characters: list[CharacterProfile] = Field(default_factory=list)
+    conflicts: list[WorldConflict] = Field(default_factory=list)
+    story_hooks: list[StoryHook] = Field(default_factory=list)
+    unresolved_questions: list[str] = Field(default_factory=list)
 
 
 class WorldDefinition(BaseModel):
@@ -18,6 +115,8 @@ class WorldDefinition(BaseModel):
     opening_narration: str
     opening_line: str
     choices: list[Choice] = Field(default_factory=list)
+    # Default keeps saves created before World Bible support readable.
+    world_bible: WorldBible = Field(default_factory=WorldBible)
 
 
 class StoryTurn(BaseModel):
@@ -36,9 +135,9 @@ class CacheMetrics(BaseModel):
 
 
 class WorldCompileRequest(BaseModel):
-    prompt: str = ""
-    source_text: str = ""
-    source_name: str = ""
+    prompt: str = Field(default="", max_length=6_000)
+    source_text: str = Field(default="", max_length=2_000_000)
+    source_name: str = Field(default="", max_length=240)
 
 
 class WorldCompileResponse(BaseModel):
