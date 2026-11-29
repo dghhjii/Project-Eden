@@ -75,7 +75,7 @@ class NPCPresenceRecord(BaseModel):
 
 
 class NPCGoalDefinition(BaseModel):
-    id: str = Field(default="", max_length=64)
+    id: str = Field(min_length=1, max_length=64)
     title: str = Field(min_length=1, max_length=100)
     description: str = Field(min_length=1, max_length=400)
     success_condition: str = Field(default="", max_length=240)
@@ -285,8 +285,8 @@ class WorldFlagUpdate(BaseModel):
 
 
 class NPCGoalRecord(BaseModel):
-    character_id: str
-    goal_id: str
+    character_id: str = Field(min_length=1, max_length=64)
+    goal_id: str = Field(min_length=1, max_length=64)
     status: Literal["active", "suspended", "completed", "failed"] = "active"
     progress: int = Field(default=0, ge=0, le=100)
     current_step: str = Field(default="", max_length=240)
