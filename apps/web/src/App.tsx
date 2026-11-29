@@ -331,9 +331,9 @@ function WorldSetup(props: WorldSetupProps) {
               <label className="field-label">补充世界方向 <span>补充说明（选填）</span><textarea value={props.prompt} onChange={(event) => props.setPrompt(event.currentTarget.value)} placeholder="你希望扮演谁？希望从故事的哪个阶段开始？也可以留空。" rows={4} /></label>
             </div>
           )}
-          <div className="setup-notice"><span>✧</span><p>当前版本先生成可游玩的世界草稿。长篇小说的分章解析、人物关系索引和完整世界记忆将在后续版本加入。</p></div>
+          <div className="setup-notice"><span>✧</span><p>构筑完成后会先进入世界档案预览。原文事实、合理推断和创作补充会分别标记；确认后才会创建存档并进入故事。长篇小说的分章解析将在后续版本加入。</p></div>
           {props.error && <p className="form-error" role="alert">{props.error}</p>}
-          <div className="setup-actions"><span>第一版 · 文本世界输入</span><button className="button-primary" disabled={!canBuild || props.compiling} onClick={props.onBuild}>{props.compiling ? "正在构筑世界…" : "生成世界，开始故事"} <span>↗</span></button></div>
+          <div className="setup-actions"><span>第一版 · 文本世界输入</span><button className="button-primary" disabled={!canBuild || props.compiling} onClick={props.onBuild}>{props.compiling ? "正在构筑世界…" : "构筑世界档案"} <span>↗</span></button></div>
         </div>
       </section>
       <footer className="landing-footer"><span>PROJECT EDEN</span><span>你的世界正在等待</span><span>01 / 01</span></footer>

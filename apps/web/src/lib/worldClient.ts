@@ -74,7 +74,50 @@ function compileWorldLocally(prompt: string, sourceText: string, sourceName: str
       { id: "open-letter", label: "拆开那封等待已久的信", intent: "investigate" },
       { id: "look-around", label: "先观察这个世界的环境", intent: "observe" },
       { id: "talk-guide", label: "询问引路人关于这个世界的秘密", intent: "ask" }
-    ]
+    ],
+    world_bible: {
+      genre: "未明确",
+      era: "未明确",
+      tone: "待由故事确定",
+      central_premise: premise.slice(0, 1200),
+      rules: [],
+      history: [],
+      locations: [{
+        id: "starting-location",
+        name: "故事起点",
+        description: sourceExcerpt || premise.slice(0, 500),
+        atmosphere: "待探索",
+        key_features: [],
+        provenance: {
+          source_kind: "inference",
+          source_excerpt: "",
+          note: "本地回退根据输入摘要生成的临时入口，尚未进行模型解析。"
+        }
+      }],
+      factions: [],
+      characters: [{
+        id: "protagonist",
+        name: "莉雅",
+        role: "这个世界的引路人",
+        appearance: "外观设定待补充",
+        personality: [],
+        motivation: "随着故事推进逐步明确",
+        secret: "尚未设定",
+        knowledge_boundaries: ["仅能使用本人经历、观察或合理获知的信息"],
+        relationships: [],
+        provenance: {
+          source_kind: "creative_addition",
+          source_excerpt: "",
+          note: "本地回退角色，用于保持演示流程可玩。"
+        }
+      }],
+      conflicts: [],
+      story_hooks: [
+        { id: "hook-1", title: "探索故事起点", description: "从当前场景寻找第一条线索。", entry_point: "观察周围环境", provenance: { source_kind: "creative_addition", source_excerpt: "", note: "本地演示线索。" } },
+        { id: "hook-2", title: "了解引路人", description: "询问引路人对当前世界的了解。", entry_point: "与莉雅交谈", provenance: { source_kind: "creative_addition", source_excerpt: "", note: "本地演示线索。" } }
+      ],
+      unresolved_questions: ["当前使用本地回退构筑，未进行大模型解析。", "世界规则、历史和势力尚待进一步构筑。"]
+    }
   };
 }
 

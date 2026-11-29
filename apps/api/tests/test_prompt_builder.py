@@ -1,8 +1,10 @@
-from app.schemas import Choice, GameTurnRequest, WorldDefinition
+from app.schemas import Choice, GameTurnRequest, WorldCompileRequest, WorldDefinition
 from app.services.llm_client import cache_metrics_from_usage, parse_json_content
 from app.services.prompt_builder import (
     STORY_DIRECTOR_SYSTEM_PROMPT,
+    WORLD_COMPILER_SYSTEM_PROMPT,
     build_story_messages,
+    build_world_messages,
 )
 
 
@@ -38,6 +40,21 @@ def test_history_is_bounded_to_six_actions() -> None:
     assert "action-3" not in messages[2]["content"]
     assert "action-4" in messages[2]["content"]
     assert "action-9" in messages[2]["content"]
+
+
+def test_world_compiler_prompt_requires_source_provenance() -> None:
+    request = WorldCompileRequest(
+        prompt="一个记忆可以交易的城市",
+        source_text="第一章：城中所有人都要登记记忆。",
+        source_name="novel.md",
+    )
+    first = build_world_messages(request)
+    second = build_world_messages(request)
+    assert first == second
+    assert first[0]["content"] == WORLD_COMPILER_SYSTEM_PROMPT
+    assert "source_fact" in first[0]["content"]
+    assert "creative_addition" in first[0]["content"]
+    assert "第一章" in first[1]["content"]
 
 
 def test_cache_usage_parser_reads_common_provider_shapes() -> None:

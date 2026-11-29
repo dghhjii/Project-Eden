@@ -2,7 +2,7 @@ import type { Choice, StoryTurn, WorldDefinition } from "../types";
 
 export function createOpeningTurn(world: WorldDefinition): StoryTurn {
   return {
-    chapter: "PROLOGUE · THE FIRST SIGNAL",
+    chapter: "序章 · 第一束信号",
     narration: world.opening_narration,
     speaker_name: world.protagonist_name,
     speaker_role: world.protagonist_role,
@@ -86,7 +86,7 @@ export function advanceLocally(
   }
 
   return {
-    chapter: "CHAPTER 01 · THE ARCHIVE AWAKENS",
+    chapter: "第一章 · 档案馆苏醒",
     narration: narration,
     speaker_name: world.protagonist_name,
     speaker_role: world.protagonist_role,

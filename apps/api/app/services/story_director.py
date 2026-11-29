@@ -69,7 +69,7 @@ def build_fallback_turn(request: GameTurnRequest) -> StoryTurn:
         ]
 
     return StoryTurn(
-        chapter="CHAPTER 01 · THE ARCHIVE AWAKENS",
+        chapter="第一章 · 档案馆苏醒",
         narration=narration,
         speaker_name=request.world.protagonist_name,
         speaker_role=request.world.protagonist_role,

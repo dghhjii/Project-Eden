@@ -1,0 +1,97 @@
+from app.schemas import (
+    Choice,
+    WorldCompileRequest,
+    WorldDefinition,
+    WorldRule,
+    WorldBible,
+)
+from app.services.world_compiler import build_fallback_world, normalize_world
+
+
+def make_legacy_world() -> dict:
+    return {
+        "id": "legacy-world",
+        "title": "旧存档世界",
+        "tagline": "旧版本保存的数据。",
+        "premise": "用于验证兼容性。",
+        "setting": "一个旧版本创建的世界。",
+        "protagonist_name": "莉雅",
+        "protagonist_role": "引路人",
+        "opening_narration": "故事开始。",
+        "opening_line": "你好。",
+        "choices": [{"id": "go", "label": "继续", "intent": "investigate"}],
+    }
+
+
+def test_legacy_world_without_world_bible_remains_readable() -> None:
+    world = WorldDefinition.model_validate(make_legacy_world())
+    assert world.world_bible.central_premise == ""
+    assert world.world_bible.characters == []
+    assert world.world_bible.rules == []
+
+
+def test_fallback_world_has_a_reviewable_world_bible() -> None:
+    world = build_fallback_world(
+        WorldCompileRequest(
+            prompt="一个记忆可以被买卖的海港城市",
+            source_text="",
+            source_name="",
+        )
+    )
+    bible = world.world_bible
+    assert bible.central_premise == world.premise
+    assert len(world.choices) == 3
+    assert any(character.name == world.protagonist_name for character in bible.characters)
+    assert bible.locations
+    assert bible.story_hooks
+    assert bible.unresolved_questions
+    assert bible.locations[0].provenance.source_kind == "inference"
+
+
+def test_normalizer_repairs_missing_sections_and_duplicate_ids() -> None:
+    world = WorldDefinition(
+        id="normalize-test",
+        title="  测试世界  ",
+        tagline="",
+        premise="一个待构筑的世界。",
+        setting="初始设定。",
+        protagonist_name="莉雅",
+        protagonist_role="引路人",
+        opening_narration="",
+        opening_line="",
+        choices=[
+            Choice(id="duplicate", label="选择一"),
+            Choice(id="duplicate", label="选择二"),
+            Choice(id="", label="选择三"),
+        ],
+        world_bible=WorldBible(
+            rules=[
+                WorldRule(id="same-rule", title="规则一", description="第一条规则。"),
+                WorldRule(id="same-rule", title="规则二", description="第二条规则。"),
+            ]
+        ),
+    )
+
+    normalized = normalize_world(world)
+    assert normalized.title == "测试世界"
+    assert normalized.tagline
+    assert normalized.opening_line
+    assert len(normalized.choices) == 3
+    assert len({choice.id for choice in normalized.choices}) == 3
+    assert len({rule.id for rule in normalized.world_bible.rules}) == 2
+    assert normalized.world_bible.characters[0].name == "莉雅"
+    assert normalized.world_bible.locations
+    assert normalized.world_bible.story_hooks
+    assert any("世界规则" in item for item in normalized.world_bible.unresolved_questions)
+
+
+def test_world_bible_keeps_provenance_distinctions() -> None:
+    world = build_fallback_world(
+        WorldCompileRequest(prompt="一个有漂浮岛屿的世界")
+    )
+    protagonist = next(
+        character for character in world.world_bible.characters
+        if character.name == world.protagonist_name
+    )
+    assert protagonist.provenance.source_kind == "creative_addition"
+    assert world.world_bible.locations[0].provenance.source_kind == "inference"
