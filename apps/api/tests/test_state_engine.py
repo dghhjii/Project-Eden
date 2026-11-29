@@ -1128,9 +1128,7 @@ def test_npc_travel_arrival_completes_step_and_enables_cross_location_action() -
     )
     assert warnings == []
     assert travel.npc_travel[0].status == "traveling"
-    lyra_presence = next(item for item in travel.npc_presence if item.character_id == "lyra")
-    assert lyra_presence.location_id == "harbor"
-    assert "正在前往档案馆" in lyra_presence.activity
+    assert not any(item.character_id == "lyra" for item in travel.npc_presence)
     assert travel.npc_plans[0].steps[1].status == "in_progress"
 
     arrived, warnings = apply_state_delta(

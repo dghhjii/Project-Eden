@@ -87,17 +87,13 @@ def resolve_npc_presence(
             if not resume_schedule:
                 destination = locations_by_id.get(travel.to_location_id)
                 if absolute_minute < travel.arrival_absolute_minute:
-                    presence.append(NPCPresenceRecord(
-                        character_id=character.id,
-                        location_id=travel.from_location_id,
-                        activity=f"正在前往{destination.name if destination else travel.to_location_id}",
-                    ))
-                else:
-                    presence.append(NPCPresenceRecord(
-                        character_id=character.id,
-                        location_id=travel.to_location_id,
-                        activity=f"已抵达{destination.name if destination else travel.to_location_id}",
-                    ))
+                    # A traveler is not physically present at either endpoint.
+                    continue
+                presence.append(NPCPresenceRecord(
+                    character_id=character.id,
+                    location_id=travel.to_location_id,
+                    activity=f"已抵达{destination.name if destination else travel.to_location_id}",
+                ))
                 continue
 
         matching = [
