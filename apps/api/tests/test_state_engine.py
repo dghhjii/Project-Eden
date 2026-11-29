@@ -298,10 +298,14 @@ def test_schedule_event_is_not_created_when_boundary_was_not_crossed() -> None:
 
 
 def test_npc_interaction_requires_same_location_and_creates_private_causal_memories() -> None:
-    from app.schemas import NPCScheduleEntry
+    from app.schemas import CharacterProfile, NPCScheduleEntry
 
     world = make_world()
-    lyra, mira = world.world_bible.characters
+    world.world_bible.characters.extend([
+        CharacterProfile(id="noah", name="诺亚"),
+        CharacterProfile(id="sora", name="空"),
+    ])
+    lyra, mira, noah, sora = world.world_bible.characters
     lyra.daily_schedule = [
         NPCScheduleEntry(id="lyra-morning", start_minute=480, end_minute=720,
                          location_id="harbor", activity="核对异常星图")
@@ -309,6 +313,14 @@ def test_npc_interaction_requires_same_location_and_creates_private_causal_memor
     mira.daily_schedule = [
         NPCScheduleEntry(id="mira-morning", start_minute=480, end_minute=720,
                          location_id="harbor", activity="复核封存档案")
+    ]
+    noah.daily_schedule = [
+        NPCScheduleEntry(id="noah-morning", start_minute=480, end_minute=720,
+                         location_id="harbor", activity="整理来访记录")
+    ]
+    sora.daily_schedule = [
+        NPCScheduleEntry(id="sora-morning", start_minute=480, end_minute=720,
+                         location_id="archive", activity="校对星图")
     ]
     initial = create_initial_world_state(world, make_opening())
     result, warnings = apply_state_delta(
@@ -327,7 +339,7 @@ def test_npc_interaction_requires_same_location_and_creates_private_causal_memor
     )
     interaction = next(event for event in result.events if event.event_type == "npc_interaction")
     assert interaction.participant_character_ids == ["lyra", "mira"]
-    assert set(interaction.known_by_character_ids) == {"lyra", "mira"}
+    assert set(interaction.known_by_character_ids) == {"lyra", "mira", "noah"}
     assert interaction.location_id == "harbor"
     assert interaction.world_time == "第 1 天 08:00"
     assert interaction.caused_by_event_ids == ["opening-scene"]
@@ -335,6 +347,10 @@ def test_npc_interaction_requires_same_location_and_creates_private_causal_memor
                for memory in result.npc_memories)
     assert any(memory.character_id == "mira" and memory.source_event_id == interaction.id
                for memory in result.npc_memories)
+    assert any(memory.character_id == "noah" and memory.source_event_id == interaction.id
+               for memory in result.npc_memories)
+    assert not any(memory.character_id == "sora" and memory.source_event_id == interaction.id
+                   for memory in result.npc_memories)
     assert result.world_time == "第 1 天 08:15"
     assert result.schema_version == 3
     assert warnings == []
