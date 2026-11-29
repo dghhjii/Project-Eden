@@ -164,9 +164,11 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
     )
 
     state = request.world_state
-    recent_events = sorted(state.events, key=lambda item: item.turn_index, reverse=True)[
-        :MAX_RECENT_EVENTS
-    ]
+    recent_events = sorted(
+        state.events,
+        key=lambda item: (item.day_index, item.minute_of_day, item.turn_index),
+        reverse=True,
+    )[:MAX_RECENT_EVENTS]
     selected_memories = sorted(
         state.npc_memories,
         key=lambda item: (item.importance, item.turn_index),

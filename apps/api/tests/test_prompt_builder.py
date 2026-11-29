@@ -139,3 +139,21 @@ def test_story_prompt_defines_npc_interaction_and_causal_validation_contract() -
     assert "caused_by_event_ids" in STORY_DIRECTOR_SYSTEM_PROMPT
     assert '"npc_interactions"' in STORY_DIRECTOR_SYSTEM_PROMPT
     assert "同一地点" in messages[2]["content"]
+
+
+def test_recent_events_are_in_world_time_order_in_story_context() -> None:
+    from app.schemas import WorldEventRecord
+
+    request = make_request("继续")
+    request.world_state.events = [
+        WorldEventRecord(
+            id="later-event", turn_index=2, summary="较晚发生的事件",
+            day_index=1, minute_of_day=600,
+        ),
+        WorldEventRecord(
+            id="earlier-event", turn_index=1, summary="较早发生的事件",
+            day_index=1, minute_of_day=500,
+        ),
+    ]
+    state_context = build_story_messages(request)[2]["content"]
+    assert state_context.index("较早发生的事件") < state_context.index("较晚发生的事件")
