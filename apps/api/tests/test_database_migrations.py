@@ -108,6 +108,6 @@ def test_v1_database_migrates_and_legacy_session_remains_readable(tmp_path, monk
 
     session = get_session("legacy-session")
     assert session is not None
-    assert session["world"]["title"] == "旧世界"
+    assert session["world"].title == "旧世界"
     assert session["world_state"].turn_index == 0
     assert session["world_state"].events == []
