@@ -914,15 +914,37 @@ function GameView(props: GameViewProps) {
           {props.worldState && props.worldState.events.length > 0 && (
             <div className="world-state-events">
               <small>世界动态 · 最近事件</small>
-              {props.worldState.events.slice(-4).reverse().map((event) => {
-                const eventLocation = props.world.world_bible.locations.find((item) => item.id === event.location_id);
-                const isLocal = event.location_id === props.worldState?.current_location_id;
-                return <div className="world-event-row" key={event.id}>
-                  <span className={isLocal ? "event-local" : "event-remote"}>{isLocal ? "当前地点" : "远处"}</span>
-                  <p>{event.summary}</p>
-                  <em>{eventLocation?.name || "地点未明确"}</em>
-                </div>;
-              })}
+              {[...props.worldState.events]
+                .sort((left, right) => {
+                  const leftTime = (left.day_index ?? 1) * 1440 + (left.minute_of_day ?? 480);
+                  const rightTime = (right.day_index ?? 1) * 1440 + (right.minute_of_day ?? 480);
+                  return rightTime - leftTime || right.turn_index - left.turn_index;
+                })
+                .slice(0, 4)
+                .map((event) => {
+                  const eventLocation = props.world.world_bible.locations.find((item) => item.id === event.location_id);
+                  const isLocal = event.location_id === props.worldState?.current_location_id;
+                  const eventKind = event.event_type || "story_event";
+                  const eventKindLabel: Record<string, string> = {
+                    opening_scene: "开场",
+                    npc_schedule: "日程活动",
+                    npc_interaction: "人物互动",
+                    story_event: "剧情事件"
+                  };
+                  const causes = (event.caused_by_event_ids || [])
+                    .map((id) => props.worldState?.events.find((item) => item.id === id)?.summary || id)
+                    .join("；");
+                  return <div className="world-event-row" key={event.id}>
+                    <div className="world-event-heading">
+                      <span className={isLocal ? "event-local" : "event-remote"}>{isLocal ? "当前地点" : "远处"}</span>
+                      <b>{eventKindLabel[eventKind] || "世界事件"}</b>
+                      {event.world_time && <time>{event.world_time}</time>}
+                    </div>
+                    <p>{event.summary}</p>
+                    <em>{eventLocation?.name || "地点未明确"}</em>
+                    {causes && <small className="world-event-cause">前因：{causes}</small>}
+                  </div>;
+                })}
             </div>
           )}
           {relationship && <div className="world-state-relationship"><small>{props.turn.speaker_name} · 人物关系</small><b>{relationship.label || "关系变化中"} · {relationship.score > 0 ? "+" : ""}{relationship.score}</b></div>}

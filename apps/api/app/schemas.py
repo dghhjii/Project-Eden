@@ -189,6 +189,20 @@ class WorldEventProposal(BaseModel):
     location_id: str | None = None
     participant_character_ids: list[str] = Field(default_factory=list, max_length=12)
     known_by_character_ids: list[str] = Field(default_factory=list, max_length=12)
+    caused_by_event_ids: list[str] = Field(default_factory=list, max_length=8)
+    importance: int = Field(default=2, ge=1, le=5)
+
+
+class NPCInteractionProposal(BaseModel):
+    id: str = Field(min_length=1, max_length=64)
+    actor_character_id: str = Field(min_length=1, max_length=64)
+    target_character_id: str = Field(min_length=1, max_length=64)
+    location_id: str = Field(min_length=1, max_length=64)
+    interaction_type: Literal[
+        "conversation", "cooperation", "conflict", "exchange", "support", "other"
+    ] = "conversation"
+    summary: str = Field(min_length=1, max_length=500)
+    caused_by_event_ids: list[str] = Field(default_factory=list, max_length=8)
     importance: int = Field(default=2, ge=1, le=5)
 
 
@@ -199,6 +213,13 @@ class WorldEventRecord(BaseModel):
     location_id: str | None = None
     participant_character_ids: list[str] = Field(default_factory=list)
     known_by_character_ids: list[str] = Field(default_factory=list)
+    event_type: Literal[
+        "opening_scene", "npc_schedule", "npc_interaction", "story_event"
+    ] = "story_event"
+    world_time: str = Field(default="", max_length=120)
+    day_index: int = Field(default=1, ge=1)
+    minute_of_day: int = Field(default=480, ge=0, le=1439)
+    caused_by_event_ids: list[str] = Field(default_factory=list, max_length=8)
     importance: int = Field(default=2, ge=1, le=5)
 
 
@@ -254,7 +275,7 @@ class WorldFlagUpdate(BaseModel):
 
 
 class WorldState(BaseModel):
-    schema_version: int = 2
+    schema_version: int = 3
     turn_index: int = Field(default=0, ge=0)
     world_time: str = Field(default="第 1 天 08:00", max_length=120)
     day_index: int = Field(default=1, ge=1)
@@ -275,6 +296,7 @@ class StateDelta(BaseModel):
     current_location_id: str | None = None
     explored_location_ids: list[str] = Field(default_factory=list, max_length=8)
     events: list[WorldEventProposal] = Field(default_factory=list, max_length=8)
+    npc_interactions: list[NPCInteractionProposal] = Field(default_factory=list, max_length=4)
     npc_memories: list[NPCMemoryProposal] = Field(default_factory=list, max_length=8)
     relationship_changes: list[RelationshipChange] = Field(default_factory=list, max_length=8)
     inventory_additions: list[InventoryAddition] = Field(default_factory=list, max_length=8)

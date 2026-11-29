@@ -124,3 +124,16 @@ def test_story_prompt_explains_offscreen_event_knowledge_boundaries() -> None:
     dynamic_state = messages[2]["content"]
     assert "offscreen_event_policy" in dynamic_state
     assert "known_by_character_ids" in dynamic_state
+
+
+def test_story_prompt_defines_npc_interaction_and_causal_validation_contract() -> None:
+    request = make_request("等待并观察")
+    request.world_state.npc_presence = [
+        {"character_id":"lyra","location_id":"archive","activity":"整理档案"},
+        {"character_id":"mira","location_id":"archive","activity":"复核记录"},
+    ]
+    messages = build_story_messages(request)
+    assert "npc_interaction_policy" in messages[2]["content"]
+    assert "caused_by_event_ids" in STORY_DIRECTOR_SYSTEM_PROMPT
+    assert '"npc_interactions"' in STORY_DIRECTOR_SYSTEM_PROMPT
+    assert "同一地点" in messages[2]["content"]

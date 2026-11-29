@@ -163,6 +163,11 @@ export interface WorldEventState {
   participant_character_ids: string[];
   known_by_character_ids: string[];
   importance: number;
+  event_type?: "opening_scene" | "npc_schedule" | "npc_interaction" | "story_event";
+  world_time?: string;
+  day_index?: number;
+  minute_of_day?: number;
+  caused_by_event_ids?: string[];
 }
 
 export interface NPCMemoryState {

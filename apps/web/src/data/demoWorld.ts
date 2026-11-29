@@ -14,7 +14,7 @@ export const demoWorld: WorldDefinition = {
   setting: "群星纪元。星海档案馆位于现实与记忆的交界处，馆藏会随着访客的选择而改变。馆内的银色星图记录着失落文明的最后一天。",
   protagonist_name: "莉雅",
   protagonist_role: "星海档案馆的见习馆员",
-  opening_narration: "午夜零时，档案馆最深处的星图忽然亮起。那颗已经熄灭三百年的蓝色星球，重新出现了微弱的光。",
+  opening_narration: "清晨八时，档案馆最深处的星图忽然亮起。那颗已经熄灭三百年的蓝色星球，重新出现了微弱的光。",
   opening_line: "你也看见了，对吗？这份档案……它正在写下我们的名字。",
   choices: [
     { id: "ask-archive", label: "询问这份档案的来历", intent: "investigate" },
@@ -100,6 +100,23 @@ export const demoWorld: WorldDefinition = {
           { id: "morning-desk", start_minute: 480, end_minute: 720, location_id: "astral-archive", activity: "整理访客档案与接待来访者", weekdays: [] },
           { id: "afternoon-reading", start_minute: 720, end_minute: 1080, location_id: "archive-reading-hall", activity: "核对失落文明的星图记录", weekdays: [] },
           { id: "evening-watch", start_minute: 1080, end_minute: 1440, location_id: "archive-observatory", activity: "观测蓝色星球的异常信号", weekdays: [] }
+        ],
+        provenance
+      },
+      {
+        id: "mira",
+        name: "米拉",
+        role: "档案管理员",
+        appearance: "深蓝短发，佩戴银色单片镜，制服袖口别着旧式档案徽章。",
+        personality: ["谨慎", "逻辑严密", "不轻易相信未经核实的传闻"],
+        motivation: "核实蓝色星球重新出现是否与档案被修改有关。",
+        secret: "她曾私下保留一份被删除的星图副本。",
+        knowledge_boundaries: ["只知道自己经手和亲眼核验的档案内容", "不知道莉雅导师失踪的全部经过"],
+        relationships: ["与莉雅是同事，但对异常档案的处理方式存在分歧"],
+        daily_schedule: [
+          { id: "morning-audit", start_minute: 480, end_minute: 720, location_id: "astral-archive", activity: "核对访客记录与异常档案", weekdays: [] },
+          { id: "afternoon-catalogue", start_minute: 720, end_minute: 1080, location_id: "archive-reading-hall", activity: "整理失落文明的目录", weekdays: [] },
+          { id: "evening-seal", start_minute: 1080, end_minute: 1200, location_id: "astral-archive", activity: "检查封存档案的访问记录", weekdays: [] }
         ],
         provenance
       }
