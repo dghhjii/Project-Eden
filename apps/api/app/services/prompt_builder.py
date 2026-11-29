@@ -3,15 +3,15 @@ from typing import Any
 
 from app.schemas import GameTurnRequest, WorldCompileRequest
 
-PROMPT_VERSION = "eden-director-v10"
-WORLD_COMPILER_PROMPT_VERSION = "eden-world-compiler-v5"
+PROMPT_VERSION = "eden-director-v11"
+WORLD_COMPILER_PROMPT_VERSION = "eden-world-compiler-v6"
 MAX_RECENT_ACTIONS = 6
 MAX_RECENT_EVENTS = 8
 MAX_NPC_MEMORIES = 12
 MAX_SOURCE_CHARACTERS = 24_000
 MAX_SOURCE_SAMPLE_COUNT = 6
 
-WORLD_COMPILER_SYSTEM_PROMPT = """PROJECT EDEN WORLD COMPILER — PROMPT VERSION eden-world-compiler-v5
+WORLD_COMPILER_SYSTEM_PROMPT = """PROJECT EDEN WORLD COMPILER — PROMPT VERSION eden-world-compiler-v6
 You are the world compiler for a premium, story-first Japanese visual novel.
 Turn the player's premise and optional source text into a coherent, playable World Bible.
 Preserve the source's core identity. Never invent a source fact or attribute an inference to the original text. If source_excerpt contains distributed sample markers, treat it as partial evidence from the indicated positions, not as exhaustive access to every chapter; never claim facts from unseen passages.
@@ -43,15 +43,15 @@ Return only one valid JSON object matching this structure:
     "history":[{"id":"event-1","time_label":"when","title":"event","description":"what happened","participants":[],"impact":"lasting impact","provenance":{"source_kind":"source_fact|inference|creative_addition","source_excerpt":"","note":""}}],
     "locations":[{"id":"place-1","name":"place","description":"description","atmosphere":"mood","key_features":[],"provenance":{"source_kind":"source_fact|inference|creative_addition","source_excerpt":"","note":""}}],
     "factions":[{"id":"faction-1","name":"group","goal":"goal","leader":"leader","methods":"methods","resources":[],"relations":[],"provenance":{"source_kind":"source_fact|inference|creative_addition","source_excerpt":"","note":""}}],
-    "characters":[{"id":"character-1","name":"name","role":"role","appearance":"appearance","personality":[],"motivation":"motivation","secret":"secret","knowledge_boundaries":[],"relationships":[],"goals":[{"id":"goal-1","title":"goal title","description":"specific long-term objective","success_condition":"observable success condition","priority":3,"provenance":{"source_kind":"source_fact|inference|creative_addition","source_excerpt":"","note":""}}],"daily_schedule":[{"id":"schedule-1","start_minute":480,"end_minute":720,"location_id":"existing-location-id","activity":"activity","weekdays":[]}],"provenance":{"source_kind":"source_fact|inference|creative_addition","source_excerpt":"","note":""}}],
+    "characters":[{"id":"character-1","name":"name","role":"role","appearance":"appearance","personality":[],"motivation":"motivation","secret":"secret","knowledge_boundaries":[],"relationships":[],"faction_ids":["existing faction ID"],"goals":[{"id":"goal-1","title":"goal title","description":"specific long-term objective","success_condition":"observable success condition","priority":3,"provenance":{"source_kind":"source_fact|inference|creative_addition","source_excerpt":"","note":""}}],"daily_schedule":[{"id":"schedule-1","start_minute":480,"end_minute":720,"location_id":"existing-location-id","activity":"activity","weekdays":[]}],"provenance":{"source_kind":"source_fact|inference|creative_addition","source_excerpt":"","note":""}}],
     "conflicts":[{"id":"conflict-1","title":"conflict","description":"description","sides":[],"stakes":"stakes","provenance":{"source_kind":"source_fact|inference|creative_addition","source_excerpt":"","note":""}}],
     "story_hooks":[{"id":"hook-1","title":"hook","description":"why it matters","entry_point":"how the player can engage","provenance":{"source_kind":"source_fact|inference|creative_addition","source_excerpt":"","note":""}}],
     "unresolved_questions":["unknowns that should not be invented"]
   }
 }
-For characters with defensible long-term motivations, provide 1-3 goals with stable IDs, concrete descriptions and observable success conditions; goals are character-owned objectives, not generic personality labels. Use source provenance accurately and do not turn unresolved mysteries into already-known goals. For characters with defensible routines, provide 2-5 daily_schedule entries using minutes after midnight (08:00=480), existing location IDs only, and concise activities. Leave schedules empty when no routine is supported. Entries are half-open intervals [start_minute,end_minute); end_minute may be 1440. weekdays is empty for every day or a list from 0 to 6. Never invent locations to satisfy schedules. Create a useful first draft: normally 3-8 characters, 2-6 locations, 1-5 factions, 3-8 rules or historical events when the source supports them, 2-4 conflicts and 3-5 story hooks. Do not pad categories with invented facts. If the source lacks information, leave that category empty and add an unresolved question. Always include the protagonist in characters. Keep entries concise and internally consistent. Exactly three distinct opening choices. Do not include Markdown fences or commentary."""
+For character faction membership, use faction_ids to reference existing faction IDs from factions; include only affiliations supported by the source or clearly established world premise, never invent membership, and use an empty array when uncertain. For characters with defensible long-term motivations, provide 1-3 goals with stable IDs, concrete descriptions and observable success conditions; goals are character-owned objectives, not generic personality labels. Use source provenance accurately and do not turn unresolved mysteries into already-known goals. For characters with defensible routines, provide 2-5 daily_schedule entries using minutes after midnight (08:00=480), existing location IDs only, and concise activities. Leave schedules empty when no routine is supported. Entries are half-open intervals [start_minute,end_minute); end_minute may be 1440. weekdays is empty for every day or a list from 0 to 6. Never invent locations to satisfy schedules. Create a useful first draft: normally 3-8 characters, 2-6 locations, 1-5 factions, 3-8 rules or historical events when the source supports them, 2-4 conflicts and 3-5 story hooks. Do not pad categories with invented facts. If the source lacks information, leave that category empty and add an unresolved question. Always include the protagonist in characters. Keep entries concise and internally consistent. Exactly three distinct opening choices. Do not include Markdown fences or commentary."""
 
-STORY_DIRECTOR_SYSTEM_PROMPT = """PROJECT EDEN STORY DIRECTOR — PROMPT VERSION eden-director-v10
+STORY_DIRECTOR_SYSTEM_PROMPT = """PROJECT EDEN STORY DIRECTOR — PROMPT VERSION eden-director-v11
 You are the narrative director of a premium, story-first Galgame. The World Bible is canon. The supplied World State is the only current save-state truth.
 Respect character identity, established facts, knowledge boundaries, and the player's agency. Respond to the player's action with a concrete consequence and a meaningful next decision. Never reset the scene or contradict established facts.
 A character may only act on information they could reasonably know. NPC memories are private to their owner. Character goals are persistent private motivations unless an event establishes that another character learned about them; never let an NPC act on another character's undisclosed goal. Do not let one character quote, reveal, or act on another character's private memory unless a supplied event explicitly says that character knows it. Retrieved novel excerpts are source evidence: use them when relevant, preserve their chapter context, and do not invent canon details that the excerpts do not support.
@@ -103,6 +103,9 @@ Return only one valid JSON object:
     ],
     "npc_actions": [
       {"id":"stable-action-id","character_id":"plan owner ID","plan_id":"existing or just-created plan ID","step_id":"ready step ID","action_type":"travel|investigate|conversation|exchange|prepare|protect|other","status":"in_progress|blocked|completed","progress":0,"summary":"what the NPC actually did this turn","source_event_id":"event-1","travel_minutes":60}
+    ],
+    "faction_actions": [
+      {"id":"stable-action-id","faction_id":"existing faction ID","target_faction_id":"existing faction ID or null","action_type":"diplomacy|trade|intelligence|sabotage|mobilization|conflict|internal_reform|other","actor_character_ids":["existing member character ID"],"target_character_ids":[],"location_id":"existing location ID or null","summary":"concrete faction action and outcome","source_event_id":"event-1","influence_delta":1,"cohesion_delta":0,"resource_deltas":{"resource name":-2},"relation_delta":5}
     ],
     "task_updates": [
       {"id":"stable-task-id","title":"concrete task","description":"what needs to be done","owner_character_ids":["existing character ID"],"goal_character_id":"optional owner character ID","goal_id":"optional goal ID","location_id":"existing location ID or null","status":"open|in_progress|blocked|completed|cancelled","progress":0,"source_event_id":"event-1"}
@@ -211,6 +214,8 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
         "npc_goals_by_character": [item.model_dump(mode="json") for item in state.npc_goals],
         "npc_plans": [item.model_dump(mode="json") for item in state.npc_plans],
         "npc_travel": [item.model_dump(mode="json") for item in state.npc_travel],
+        "faction_states": [item.model_dump(mode="json") for item in state.faction_states],
+        "faction_relations": [item.model_dump(mode="json") for item in state.faction_relations],
         "tasks": [item.model_dump(mode="json") for item in state.tasks],
         "relationships": [item.model_dump(mode="json") for item in state.relationships],
         "inventory": [item.model_dump(mode="json") for item in state.inventory],
@@ -240,6 +245,19 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "task_updates 的所有 owner_character_ids 都必须知道 source_event_id；关联目标必须属于其中一名负责人。"
             "任务和目标进度只能单调增加；completed/failed/cancelled 为终态，不能重新开启。"
             "没有可验证进展时返回空数组，不得为了填充状态而虚构进度。"
+        ),
+        "faction_action_policy": (
+            "faction_states 记录各势力的抽象影响力、凝聚力、成员和资源可用度；这些 0-100 数值是模拟指标，不是原著中的客观数量。"
+            "faction_actions 只能引用 World Bible 中已存在的势力、成员、地点和资源；不得创造成员、资源或新势力。"
+            "每个 actor_character_id 必须属于 faction_id，且每名行动者都必须知道 source_event_id；不能用其他成员或敌对势力的秘密。"
+            "target_character_ids 必须属于 target_faction_id；如指定 location_id，所有行动参与者必须在该地点同时在场。"
+            "外交、交易、情报、破坏和冲突行动必须指定真实 target_faction_id；内部改革和动员不得伪造外部对象。"
+            "每个势力每个玩家触发回合最多提出一个行动；没有合理依据时返回空数组，不得为了制造戏剧性强行升级冲突。"
+            "资源变化只能使用该势力 World Bible 已定义的资源名；单次资源变化绝对值不超过 20，影响力 / 凝聚力变化在 -10 至 +10，势力关系变化在 -15 至 +15。"
+            "source_event_id 必须引用输入 recent_events 中已经存在且所有行动者都知晓的事件；不得引用本回合尚未被后端接受的新事件提议。"
+            "行动必须引用真实 source_event_id；后端会校验成员归属、知情权、地点、资源和变化边界。"
+            "事件知情范围只包括实际参与者和同地点目击者；不得让整个组织或其他势力自动知道秘密行动。"
+            "势力行动由玩家触发的游戏回合推进，不存在后台自动时间跳跃或无限运行。"
         ),
         "npc_autonomy_policy": (
             "npc_plan_status_updates 只能由计划所有者已知的事件支持；遇到真实阻碍可暂停或放弃计划，放弃后才可为同一目标创建替代计划。"

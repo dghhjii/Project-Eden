@@ -4,6 +4,8 @@ from app.schemas import (
     WorldDefinition,
     WorldRule,
     WorldBible,
+    WorldFaction,
+    CharacterProfile,
 )
 from app.services.world_compiler import build_fallback_world, normalize_world
 
@@ -185,3 +187,32 @@ def test_normalizer_drops_invalid_npc_schedule_entries_and_sorts_valid_entries()
     normalized = normalize_world(world)
     entries = normalized.world_bible.characters[0].daily_schedule
     assert [entry.id for entry in entries] == ["morning", "late"]
+
+
+def test_normalizer_keeps_only_valid_unique_character_faction_affiliations() -> None:
+    world = WorldDefinition(
+        id="faction-normalize-test",
+        title="势力归属测试",
+        tagline="测试",
+        premise="测试设定",
+        setting="测试背景",
+        protagonist_name="莉雅",
+        protagonist_role="引路人",
+        opening_narration="开始",
+        opening_line="你好",
+        choices=[],
+        world_bible=WorldBible(
+            factions=[
+                WorldFaction(id="archive-guild", name="档案馆协会", goal="保护档案。")
+            ],
+            characters=[
+                CharacterProfile(
+                    id="lyra",
+                    name="莉雅",
+                    faction_ids=["archive-guild", "missing-faction", "archive-guild"],
+                )
+            ],
+        ),
+    )
+    normalized = normalize_world(world)
+    assert normalized.world_bible.characters[0].faction_ids == ["archive-guild"]

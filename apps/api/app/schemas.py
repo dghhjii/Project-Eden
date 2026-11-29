@@ -93,6 +93,7 @@ class CharacterProfile(BaseModel):
     secret: str = ""
     knowledge_boundaries: list[str] = Field(default_factory=list)
     relationships: list[str] = Field(default_factory=list)
+    faction_ids: list[str] = Field(default_factory=list, max_length=8)
     goals: list[NPCGoalDefinition] = Field(default_factory=list, max_length=8)
     daily_schedule: list[NPCScheduleEntry] = Field(default_factory=list, max_length=24)
     provenance: Provenance = Field(default_factory=Provenance)
@@ -225,7 +226,7 @@ class WorldEventRecord(BaseModel):
     known_by_character_ids: list[str] = Field(default_factory=list)
     event_type: Literal[
         "opening_scene", "npc_schedule", "npc_interaction", "npc_action",
-        "npc_arrival", "story_event"
+        "npc_arrival", "faction_action", "story_event"
     ] = "story_event"
     world_time: str = Field(default="", max_length=120)
     day_index: int = Field(default=1, ge=1)
@@ -415,8 +416,46 @@ class NPCTravelRecord(BaseModel):
     created_turn: int = Field(default=0, ge=0)
 
 
+class FactionStateRecord(BaseModel):
+    faction_id: str = Field(min_length=1, max_length=64)
+    member_character_ids: list[str] = Field(default_factory=list, max_length=100)
+    influence: int = Field(default=50, ge=0, le=100)
+    cohesion: int = Field(default=50, ge=0, le=100)
+    resource_levels: dict[str, int] = Field(default_factory=dict, max_length=12)
+    last_event_id: str = Field(default="", max_length=96)
+    last_updated_turn: int = Field(default=0, ge=0)
+
+
+class FactionRelationRecord(BaseModel):
+    faction_a_id: str = Field(min_length=1, max_length=64)
+    faction_b_id: str = Field(min_length=1, max_length=64)
+    score: int = Field(default=0, ge=-100, le=100)
+    label: str = Field(default="尚未形成稳定关系", max_length=40)
+    last_event_id: str = Field(default="", max_length=96)
+    last_updated_turn: int = Field(default=0, ge=0)
+
+
+class FactionActionProposal(BaseModel):
+    id: str = Field(min_length=1, max_length=64)
+    faction_id: str = Field(min_length=1, max_length=64)
+    target_faction_id: str | None = Field(default=None, max_length=64)
+    action_type: Literal[
+        "diplomacy", "trade", "intelligence", "sabotage",
+        "mobilization", "conflict", "internal_reform", "other"
+    ] = "other"
+    actor_character_ids: list[str] = Field(min_length=1, max_length=4)
+    target_character_ids: list[str] = Field(default_factory=list, max_length=4)
+    location_id: str | None = Field(default=None, max_length=64)
+    summary: str = Field(min_length=1, max_length=500)
+    source_event_id: str = Field(min_length=1, max_length=96)
+    influence_delta: int = Field(default=0, ge=-10, le=10)
+    cohesion_delta: int = Field(default=0, ge=-10, le=10)
+    resource_deltas: dict[str, int] = Field(default_factory=dict, max_length=8)
+    relation_delta: int = Field(default=0, ge=-15, le=15)
+
+
 class WorldState(BaseModel):
-    schema_version: int = 5
+    schema_version: int = 6
     turn_index: int = Field(default=0, ge=0)
     world_time: str = Field(default="第 1 天 08:00", max_length=120)
     day_index: int = Field(default=1, ge=1)
@@ -429,6 +468,8 @@ class WorldState(BaseModel):
     npc_goals: list[NPCGoalRecord] = Field(default_factory=list, max_length=100)
     npc_plans: list[NPCPlanRecord] = Field(default_factory=list, max_length=50)
     npc_travel: list[NPCTravelRecord] = Field(default_factory=list, max_length=100)
+    faction_states: list[FactionStateRecord] = Field(default_factory=list, max_length=50)
+    faction_relations: list[FactionRelationRecord] = Field(default_factory=list, max_length=200)
     tasks: list[WorldTaskRecord] = Field(default_factory=list, max_length=100)
     relationships: list[RelationshipRecord] = Field(default_factory=list, max_length=100)
     inventory: list[InventoryItem] = Field(default_factory=list, max_length=100)
@@ -447,6 +488,7 @@ class StateDelta(BaseModel):
     npc_plan_status_updates: list[NPCPlanStatusUpdateProposal] = Field(default_factory=list, max_length=4)
     npc_plan_creations: list[NPCPlanProposal] = Field(default_factory=list, max_length=4)
     npc_actions: list[NPCActionProposal] = Field(default_factory=list, max_length=4)
+    faction_actions: list[FactionActionProposal] = Field(default_factory=list, max_length=4)
     task_updates: list[WorldTaskProposal] = Field(default_factory=list, max_length=8)
     relationship_changes: list[RelationshipChange] = Field(default_factory=list, max_length=8)
     inventory_additions: list[InventoryAddition] = Field(default_factory=list, max_length=8)

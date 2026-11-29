@@ -79,6 +79,7 @@ export interface CharacterProfile {
   secret: string;
   knowledge_boundaries: string[];
   relationships: string[];
+  faction_ids?: string[];
   goals?: NPCGoalDefinition[];
   daily_schedule?: NPCScheduleEntry[];
   provenance: Provenance;
@@ -173,7 +174,7 @@ export interface WorldEventState {
   participant_character_ids: string[];
   known_by_character_ids: string[];
   importance: number;
-  event_type?: "opening_scene" | "npc_schedule" | "npc_interaction" | "npc_action" | "npc_arrival" | "story_event";
+  event_type?: "opening_scene" | "npc_schedule" | "npc_interaction" | "npc_action" | "npc_arrival" | "faction_action" | "story_event";
   world_time?: string;
   day_index?: number;
   minute_of_day?: number;
@@ -278,6 +279,25 @@ export interface WorldTaskState {
   updated_turn: number;
 }
 
+export interface FactionState {
+  faction_id: string;
+  member_character_ids: string[];
+  influence: number;
+  cohesion: number;
+  resource_levels: Record<string, number>;
+  last_event_id: string;
+  last_updated_turn: number;
+}
+
+export interface FactionRelationState {
+  faction_a_id: string;
+  faction_b_id: string;
+  score: number;
+  label: string;
+  last_event_id: string;
+  last_updated_turn: number;
+}
+
 export interface WorldState {
   schema_version: number;
   turn_index: number;
@@ -292,6 +312,8 @@ export interface WorldState {
   npc_goals?: NPCGoalState[];
   npc_plans?: NPCPlanState[];
   npc_travel?: NPCTravelState[];
+  faction_states?: FactionState[];
+  faction_relations?: FactionRelationState[];
   tasks?: WorldTaskState[];
   relationships: RelationshipState[];
   inventory: InventoryItemState[];
