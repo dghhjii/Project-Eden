@@ -26,6 +26,21 @@ Project Eden 在本机运行，通过本机后端调用用户配置的 Command G
 - 除非 Command Gateway 文档明确支持，否则不发送猜测的缓存控制字段。
 - 模型 Key 仅存于本机后端环境文件。
 
+## JEV 低成本社会决策
+
+JEV 是 TypeSafe 的结构化决策模型，不是聊天模型，不生成剧情文本。Eden 通过 Command Code Provider API 的 `/systemone` 端点调用 `typesafe/jev`。
+
+- 正常标价：输入约 $0.042 / 百万 Token，输出免费；实际套餐抵扣与价格以 Command Code 当前页面为准。
+- 每次 API 请求最多 100 个 typed questions；Eden 当前将单个模拟周期限制为最多 60 个问题。
+- JEV 只在世界跨日，或重大事件发生且满足 3 回合冷却时运行，不按 NPC 数量逐个请求。
+- 每个问题只描述一个 supporting NPC 或一个势力的倾向；核心 NPC 继续由主剧情模型处理，background 人物由确定性规则处理。
+- 状态摘要限制在 24,000 字符以内；不发送人物 secret、整本小说或其他 NPC 的私人记忆。
+- 不假设 JEV 有提示词缓存；每次请求按完整输入计费。
+- Jev 当前上游不支持零数据保留（ZDR）；只发送虚构世界所需的最小摘要，不发送现实个人敏感信息。
+- JEV 只返回概率判断，结果写入 WorldState，供下一轮剧情导演参考，不直接创建事件或修改资源。
+
+关闭 JEV、缺少 API Key 或请求失败时，主剧情与存档流程不受影响。
+
 ## 遥测
 
 适配器识别常见 usage 字段：`prompt_tokens` / `input_tokens`、`prompt_tokens_details.cached_tokens`、`prompt_cache_hit_tokens` 和 `cache_read_input_tokens`。缺少服务商缓存字段时，记录为未知或零，不伪造缓存命中率。

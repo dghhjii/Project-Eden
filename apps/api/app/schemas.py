@@ -94,6 +94,7 @@ class CharacterProfile(BaseModel):
     knowledge_boundaries: list[str] = Field(default_factory=list)
     relationships: list[str] = Field(default_factory=list)
     faction_ids: list[str] = Field(default_factory=list, max_length=8)
+    simulation_tier: Literal["core", "supporting", "background"] = "core"
     goals: list[NPCGoalDefinition] = Field(default_factory=list, max_length=8)
     daily_schedule: list[NPCScheduleEntry] = Field(default_factory=list, max_length=24)
     provenance: Provenance = Field(default_factory=Provenance)
@@ -454,8 +455,21 @@ class FactionActionProposal(BaseModel):
     relation_delta: int = Field(default=0, ge=-15, le=15)
 
 
+class SimulationDecisionRecord(BaseModel):
+    id: str = Field(min_length=1, max_length=96)
+    entity_type: Literal["npc", "faction"]
+    entity_id: str = Field(min_length=1, max_length=64)
+    decision_type: Literal["npc_intent", "faction_strategy"]
+    selected_option: str = Field(min_length=1, max_length=64)
+    confidence: float = Field(default=0.0, ge=0.0, le=1.0)
+    probabilities: dict[str, float] = Field(default_factory=dict, max_length=8)
+    source_event_ids: list[str] = Field(default_factory=list, max_length=8)
+    evaluated_day: int = Field(default=1, ge=1)
+    evaluated_turn: int = Field(default=0, ge=0)
+
+
 class WorldState(BaseModel):
-    schema_version: int = 6
+    schema_version: int = 7
     turn_index: int = Field(default=0, ge=0)
     world_time: str = Field(default="第 1 天 08:00", max_length=120)
     day_index: int = Field(default=1, ge=1)
@@ -470,6 +484,9 @@ class WorldState(BaseModel):
     npc_travel: list[NPCTravelRecord] = Field(default_factory=list, max_length=100)
     faction_states: list[FactionStateRecord] = Field(default_factory=list, max_length=50)
     faction_relations: list[FactionRelationRecord] = Field(default_factory=list, max_length=200)
+    simulation_decisions: list[SimulationDecisionRecord] = Field(default_factory=list, max_length=300)
+    last_jev_evaluation_day: int = Field(default=0, ge=0)
+    last_jev_evaluation_turn: int = Field(default=0, ge=0)
     tasks: list[WorldTaskRecord] = Field(default_factory=list, max_length=100)
     relationships: list[RelationshipRecord] = Field(default_factory=list, max_length=100)
     inventory: list[InventoryItem] = Field(default_factory=list, max_length=100)
@@ -611,3 +628,26 @@ class ProviderTestResponse(BaseModel):
     model: str
     message: str
     cache: CacheMetrics
+
+
+class JevSettingsRequest(BaseModel):
+    enabled: bool = False
+    model: Literal["typesafe/jev", "typesafe/jev-1.14.0"] = "typesafe/jev"
+    api_key: SecretStr | None = None
+
+
+class JevSettingsResponse(BaseModel):
+    enabled: bool = False
+    model: str = "typesafe/jev"
+    api_key_configured: bool = False
+    api_key_source: Literal["dedicated", "shared_command_code", "missing"] = "missing"
+    configured: bool = False
+    endpoint: str = "https://api.commandcode.ai/provider/v1/systemone"
+
+
+class JevTestResponse(BaseModel):
+    ok: bool
+    model: str
+    message: str
+    input_tokens: int = 0
+    output_tokens: int = 0

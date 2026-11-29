@@ -119,6 +119,8 @@ def normalize_world(world: WorldDefinition, source_text: str = "") -> WorldDefin
             for faction_id in character.faction_ids
             if faction_id.strip() in valid_faction_ids
         ))[:8]
+        if character.name.strip() == world.protagonist_name:
+            character.simulation_tier = "core"
 
     valid_location_ids = {location.id for location in bible.locations}
     for character in bible.characters:
@@ -150,6 +152,7 @@ def normalize_world(world: WorldDefinition, source_text: str = "") -> WorldDefin
                 secret="尚未设定",
                 knowledge_boundaries=["仅能使用本人经历、观察或合理获知的信息"],
                 relationships=[],
+                simulation_tier="core",
                 provenance=Provenance(
                     source_kind="creative_addition",
                     note="根据世界开场角色信息补建的角色档案，尚待玩家确认。",

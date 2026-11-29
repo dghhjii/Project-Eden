@@ -1,3 +1,4 @@
+import logging
 import os
 from datetime import datetime, timezone
 from pathlib import Path
@@ -15,6 +16,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.database import MAX_DATABASE_BACKUP_BYTES, create_database_backup, restore_database_backup
 from app.schemas import (
     GameTurnRequest,
+    JevSettingsRequest,
+    JevSettingsResponse,
+    JevTestResponse,
     ProviderSettingsRequest,
     ProviderSettingsResponse,
     ProviderTestResponse,
@@ -39,9 +43,13 @@ from app.repositories.sessions import (
 )
 from app.services.story_director import direct_story_turn
 from app.services.llm_client import OpenAICompatibleClient, cache_metrics_from_usage
+from app.services.jev_client import JEV_ENDPOINT, JevClient
+from app.services.jev_simulation import run_jev_social_simulation
 from app.services.world_compiler import compile_world
 from app.services.state_engine import apply_state_delta, create_initial_world_state
 from app.services.scene_director import normalize_scene_plan
+
+logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title="Project Eden API",
@@ -235,6 +243,77 @@ async def test_provider_connection_endpoint() -> ProviderTestResponse:
     )
 
 
+def current_jev_settings() -> JevSettingsResponse:
+    client = JevClient()
+    return JevSettingsResponse(
+        enabled=client.enabled,
+        model=client.model,
+        api_key_configured=client.available,
+        api_key_source=client.api_key_source,
+        configured=client.configured,
+        endpoint=JEV_ENDPOINT,
+    )
+
+
+@app.get("/api/settings/jev", response_model=JevSettingsResponse)
+def get_jev_settings_endpoint() -> JevSettingsResponse:
+    return current_jev_settings()
+
+
+@app.put("/api/settings/jev", response_model=JevSettingsResponse)
+def save_jev_settings_endpoint(request: JevSettingsRequest) -> JevSettingsResponse:
+    api_key = request.api_key.get_secret_value().strip() if request.api_key else ""
+    if len(api_key) > 1024 or "\n" in api_key or "\r" in api_key:
+        raise HTTPException(status_code=422, detail="JEV API Key 无效或长度超过限制。")
+
+    ENV_PATH.parent.mkdir(parents=True, exist_ok=True)
+    enabled_value = "true" if request.enabled else "false"
+    set_key(str(ENV_PATH), "JEV_ENABLED", enabled_value, quote_mode="always", encoding="utf-8")
+    set_key(str(ENV_PATH), "JEV_MODEL", request.model, quote_mode="always", encoding="utf-8")
+    os.environ["JEV_ENABLED"] = enabled_value
+    os.environ["JEV_MODEL"] = request.model
+    if api_key:
+        set_key(str(ENV_PATH), "JEV_API_KEY", api_key, quote_mode="always", encoding="utf-8")
+        os.environ["JEV_API_KEY"] = api_key
+
+    try:
+        if os.name != "nt":
+            os.chmod(ENV_PATH, 0o600)
+    except OSError:
+        pass
+    return current_jev_settings()
+
+
+@app.post("/api/settings/jev/test", response_model=JevTestResponse)
+async def test_jev_connection_endpoint() -> JevTestResponse:
+    client = JevClient()
+    if not client.available:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                "尚未配置 Command Code Provider API Key。若主模型 Base URL 为 "
+                "https://api.commandcode.ai/provider/v1，可自动复用主模型密钥；"
+                "否则请在 JEV API Key 中单独填写。"
+            ),
+        )
+    try:
+        result = await client.test_connection()
+    except Exception as error:
+        logger.warning("JEV connection test failed (%s)", type(error).__name__)
+        raise HTTPException(
+            status_code=502,
+            detail=f"JEV 连接测试失败（{type(error).__name__}）。请检查 Command Code API Key 和套餐 API 权限。",
+        ) from None
+
+    return JevTestResponse(
+        ok=True,
+        model=result.model,
+        message="JEV 连接成功，结构化概率判断已返回。",
+        input_tokens=int(result.usage.get("input_tokens") or 0),
+        output_tokens=int(result.usage.get("output_tokens") or 0),
+    )
+
+
 @app.post("/api/worlds/compile", response_model=WorldCompileResponse)
 async def compile_world_endpoint(request: WorldCompileRequest) -> WorldCompileResponse:
     world, model, cache = await compile_world(request)
@@ -252,12 +331,17 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
         and not current_state.events
     ):
         current_state = create_initial_world_state(request.world)
+    turn_index = current_state.turn_index + 1
     next_state, warnings = apply_state_delta(
         request.world,
         current_state,
         delta,
-        current_state.turn_index + 1,
+        turn_index,
     )
+    next_state, jev_warnings = await run_jev_social_simulation(
+        request.world, current_state, next_state, turn_index
+    )
+    warnings.extend(jev_warnings)
     turn = normalize_scene_plan(request.world, next_state, turn)
     return GameTurnResponse(
         turn=turn,
@@ -330,12 +414,17 @@ async def create_session_turn_endpoint(
         player_action=request.player_action,
     )
     turn, delta, model, cache = await direct_story_turn(game_request)
+    turn_index = session["turn_count"] + 1
     next_state, warnings = apply_state_delta(
         session["world"],
         session["world_state"],
         delta,
-        session["turn_count"] + 1,
+        turn_index,
     )
+    next_state, jev_warnings = await run_jev_social_simulation(
+        session["world"], session["world_state"], next_state, turn_index
+    )
+    warnings.extend(jev_warnings)
     turn = normalize_scene_plan(session["world"], next_state, turn)
     next_history = [*session["history"], request.player_action]
     turn_index = append_turn(
