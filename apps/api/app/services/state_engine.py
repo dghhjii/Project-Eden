@@ -118,12 +118,98 @@ def apply_state_delta(
     location_ids = {item.id for item in world.world_bible.locations}
     character_ids = {item.id for item in world.world_bible.characters}
 
+    previous_absolute_minutes = (state.day_index - 1) * 1440 + state.minute_of_day
     elapsed = max(0, min(delta.time_advance_minutes, 720))
-    absolute_minutes = (state.day_index - 1) * 1440 + state.minute_of_day + elapsed
+    absolute_minutes = previous_absolute_minutes + elapsed
     state.day_index = absolute_minutes // 1440 + 1
     state.minute_of_day = absolute_minutes % 1440
     state.world_time = _format_world_time(state.day_index, state.minute_of_day)
     state.schema_version = 2
+
+    # Generate small, deterministic off-screen events when NPCs begin scheduled work.
+    # Witnesses are resolved at the exact event time; only they receive private memories.
+    if absolute_minutes > previous_absolute_minutes:
+        existing_schedule_ids = {event.id for event in state.events}
+        existing_memory_keys = {
+            (memory.character_id, memory.source_event_id, memory.content)
+            for memory in state.npc_memories
+        }
+        first_day_zero = previous_absolute_minutes // 1440
+        last_day_zero = absolute_minutes // 1440
+        locations_by_id = {location.id: location for location in world.world_bible.locations}
+
+        for character in world.world_bible.characters:
+            for entry in character.daily_schedule:
+                for day_zero in range(first_day_zero, last_day_zero + 1):
+                    event_absolute = day_zero * 1440 + entry.start_minute
+                    if not previous_absolute_minutes < event_absolute <= absolute_minutes:
+                        continue
+                    day_index = day_zero + 1
+                    weekday = day_zero % 7
+                    if entry.weekdays and weekday not in entry.weekdays:
+                        continue
+
+                    witnesses_at_time = resolve_npc_presence(world, day_index, entry.start_minute)
+                    actor_presence = next(
+                        (item for item in witnesses_at_time if item.character_id == character.id),
+                        None,
+                    )
+                    if (
+                        actor_presence is None
+                        or actor_presence.location_id != entry.location_id
+                        or actor_presence.activity != entry.activity
+                    ):
+                        continue
+
+                    event_id = (
+                        f"schedule-d{day_index}-{_safe_id(character.id)[:24]}-"
+                        f"{_safe_id(entry.id)[:24]}"
+                    )[:96]
+                    if event_id in existing_schedule_ids:
+                        continue
+
+                    location = locations_by_id.get(entry.location_id)
+                    location_name = location.name if location else entry.location_id
+                    known_by = list(dict.fromkeys(
+                        item.character_id for item in witnesses_at_time
+                        if item.location_id == entry.location_id
+                    ))
+                    if character.id not in known_by:
+                        known_by.insert(0, character.id)
+
+                    summary = f"{character.name}开始{entry.activity}。"
+                    event = WorldEventRecord(
+                        id=event_id,
+                        turn_index=turn_index,
+                        summary=summary,
+                        location_id=entry.location_id,
+                        participant_character_ids=[character.id],
+                        known_by_character_ids=known_by,
+                        importance=1,
+                    )
+                    state.events.append(event)
+                    existing_schedule_ids.add(event_id)
+
+                    hour, minute = divmod(entry.start_minute, 60)
+                    timestamp = f"第 {day_index} 天 {hour:02d}:{minute:02d}"
+                    for witness_id in known_by:
+                        witness_memory = (
+                            f"{timestamp}，我开始{entry.activity}。"
+                            if witness_id == character.id
+                            else f"{timestamp}，我在{location_name}看到{character.name}{entry.activity}。"
+                        )
+                        memory_key = (witness_id, event_id, witness_memory)
+                        if memory_key in existing_memory_keys:
+                            continue
+                        state.npc_memories.append(NPCMemoryRecord(
+                            id=f"memory-{turn_index}-{witness_id}-{len(state.npc_memories) + 1}"[:96],
+                            character_id=witness_id,
+                            content=witness_memory[:500],
+                            source_event_id=event_id,
+                            turn_index=turn_index,
+                            importance=1,
+                        ))
+                        existing_memory_keys.add(memory_key)
 
     if delta.current_location_id:
         location_id = delta.current_location_id.strip()
