@@ -25,3 +25,26 @@ export interface StoryTurn {
   dialogue: string;
   choices: Choice[];
 }
+
+
+export interface SessionSummary {
+  session_id: string;
+  world_id: string;
+  title: string;
+  world_title: string;
+  turn_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SessionDetail {
+  session_id: string;
+  world_id: string;
+  title: string;
+  world: WorldDefinition;
+  current_turn: StoryTurn;
+  history: string[];
+  turn_count: number;
+  created_at: string;
+  updated_at: string;
+}

@@ -1,4 +1,4 @@
-import type { StoryTurn, WorldDefinition } from "../types";
+import type { SessionDetail, SessionSummary, StoryTurn, WorldDefinition } from "../types";
 import { advanceLocally, createOpeningTurn } from "./localRuntime";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
@@ -76,4 +76,73 @@ function compileWorldLocally(prompt: string, sourceText: string, sourceName: str
       { id: "talk-guide", label: "询问引路人关于这个世界的秘密", intent: "ask" }
     ]
   };
+}
+
+
+export async function listSavedSessions(): Promise<SessionSummary[]> {
+  if (!USE_LOCAL_API) return [];
+  try {
+    const response = await fetch(apiUrl("/api/sessions"));
+    if (!response.ok) throw new Error("Session list returned HTTP " + response.status);
+    const payload = await response.json();
+    return Array.isArray(payload.sessions) ? (payload.sessions as SessionSummary[]) : [];
+  } catch (error) {
+    console.warn("Unable to load local save list.", error);
+    return [];
+  }
+}
+
+export async function createSavedSession(
+  world: WorldDefinition,
+  opening: StoryTurn
+): Promise<string | null> {
+  if (!USE_LOCAL_API) return null;
+  try {
+    const response = await fetch(apiUrl("/api/sessions"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ world, opening_turn: opening, title: world.title })
+    });
+    if (!response.ok) throw new Error("Session create returned HTTP " + response.status);
+    const payload = await response.json();
+    return typeof payload.session_id === "string" ? payload.session_id : null;
+  } catch (error) {
+    console.warn("Unable to create local save; continuing without a persistent session.", error);
+    return null;
+  }
+}
+
+export async function loadSavedSession(sessionId: string): Promise<SessionDetail | null> {
+  if (!USE_LOCAL_API) return null;
+  const response = await fetch(apiUrl("/api/sessions/" + encodeURIComponent(sessionId)));
+  if (response.status === 404) return null;
+  if (!response.ok) throw new Error("Session load returned HTTP " + response.status);
+  return (await response.json()) as SessionDetail;
+}
+
+export async function deleteSavedSession(sessionId: string): Promise<boolean> {
+  if (!USE_LOCAL_API) return false;
+  const response = await fetch(apiUrl("/api/sessions/" + encodeURIComponent(sessionId)), {
+    method: "DELETE"
+  });
+  if (!response.ok) throw new Error("Session delete returned HTTP " + response.status);
+  const payload = await response.json();
+  return payload.deleted === true;
+}
+
+export async function requestSavedSessionTurn(
+  sessionId: string,
+  playerAction: string
+): Promise<StoryTurn> {
+  const response = await fetch(apiUrl("/api/sessions/" + encodeURIComponent(sessionId) + "/turns"), {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ player_action: playerAction })
+  });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    throw new Error(payload.detail || "Saved session turn returned HTTP " + response.status);
+  }
+  const payload = await response.json();
+  return payload.turn as StoryTurn;
 }
