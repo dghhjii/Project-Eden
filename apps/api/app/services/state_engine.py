@@ -1,0 +1,324 @@
+from __future__ import annotations
+
+import re
+
+from app.schemas import (
+    GameTurnRequest,
+    InventoryItem,
+    NPCMemoryRecord,
+    RelationshipRecord,
+    StateDelta,
+    WorldDefinition,
+    WorldEventRecord,
+    WorldState,
+    StoryTurn,
+)
+
+MAX_WORLD_EVENTS = 200
+MAX_NPC_MEMORIES = 500
+MAX_INVENTORY_ITEMS = 100
+MAX_WORLD_FLAGS = 200
+_ID_PATTERN = re.compile(r"[^a-zA-Z0-9_-]+")
+
+
+def _safe_id(value: str) -> str:
+    return _ID_PATTERN.sub("-", value.strip()).strip("-_")[:64]
+
+
+def _character_id_by_name(world: WorldDefinition, name: str) -> str | None:
+    for character in world.world_bible.characters:
+        if character.name.strip() == name.strip():
+            return character.id
+    return None
+
+
+def create_initial_world_state(
+    world: WorldDefinition,
+    opening_turn: StoryTurn | None = None,
+) -> WorldState:
+    first_location_id = (
+        world.world_bible.locations[0].id if world.world_bible.locations else None
+    )
+    state = WorldState(
+        world_time="故事开始",
+        current_location_id=first_location_id,
+        explored_location_ids=[first_location_id] if first_location_id else [],
+    )
+
+    if opening_turn is None:
+        return state
+
+    speaker_id = _character_id_by_name(world, opening_turn.speaker_name)
+    participant_ids = [speaker_id] if speaker_id else []
+    known_by_ids = [speaker_id] if speaker_id else []
+    event = WorldEventRecord(
+        id="opening-scene",
+        turn_index=0,
+        summary=(opening_turn.narration + " " + opening_turn.speaker_name + "：" + opening_turn.dialogue)[:500],
+        location_id=first_location_id,
+        participant_character_ids=participant_ids,
+        known_by_character_ids=known_by_ids,
+        importance=2,
+    )
+    state.events.append(event)
+    if speaker_id:
+        state.npc_memories.append(
+            NPCMemoryRecord(
+                id="memory-opening-" + speaker_id,
+                character_id=speaker_id,
+                content="我在故事开场与玩家相遇，并记得当时的场景。",
+                source_event_id=event.id,
+                turn_index=0,
+                importance=2,
+            )
+        )
+    return state
+
+
+def apply_state_delta(
+    world: WorldDefinition,
+    current_state: WorldState,
+    delta: StateDelta,
+    turn_index: int,
+) -> tuple[WorldState, list[str]]:
+    """Validate model-proposed state changes, then apply them deterministically."""
+    state = current_state.model_copy(deep=True)
+    warnings: list[str] = []
+    location_ids = {item.id for item in world.world_bible.locations}
+    character_ids = {item.id for item in world.world_bible.characters}
+
+    if delta.world_time is not None:
+        value = delta.world_time.strip()
+        if value:
+            state.world_time = value[:120]
+
+    if delta.current_location_id:
+        location_id = delta.current_location_id.strip()
+        if location_id in location_ids:
+            state.current_location_id = location_id
+            if location_id not in state.explored_location_ids:
+                state.explored_location_ids.append(location_id)
+        else:
+            warnings.append("忽略了不存在的地点 ID，当前地点未改变。")
+
+    for location_id in delta.explored_location_ids:
+        value = location_id.strip()
+        if value in location_ids:
+            if value not in state.explored_location_ids:
+                state.explored_location_ids.append(value)
+        else:
+            warnings.append("忽略了不存在的已探索地点 ID。")
+
+    existing_event_ids = {event.id for event in state.events}
+    source_event_ids: dict[str, str] = {event.id: event.id for event in state.events}
+    for index, proposal in enumerate(delta.events, start=1):
+        proposed_id = proposal.id.strip()
+        safe_id = _safe_id(proposed_id)
+        if not safe_id:
+            warnings.append("忽略了缺少有效 ID 的世界事件。")
+            continue
+        if proposed_id in source_event_ids:
+            warnings.append("忽略了重复的世界事件 ID。")
+            continue
+        if proposal.location_id and proposal.location_id not in location_ids:
+            warnings.append("忽略了引用不存在地点的世界事件。")
+            continue
+
+        participants = list(dict.fromkeys(
+            character_id
+            for character_id in proposal.participant_character_ids
+            if character_id in character_ids
+        ))
+        known_by = list(dict.fromkeys(
+            character_id
+            for character_id in proposal.known_by_character_ids
+            if character_id in character_ids
+        ))
+        if len(participants) != len(set(proposal.participant_character_ids)):
+            warnings.append("世界事件中的未知人物参与者已被过滤。")
+        if len(known_by) != len(set(proposal.known_by_character_ids)):
+            warnings.append("世界事件中的未知知情人物已被过滤。")
+
+        record_id = f"turn-{turn_index}-{safe_id}"[:96]
+        suffix = 2
+        base_id = record_id
+        while record_id in existing_event_ids:
+            record_id = f"{base_id[:88]}-{suffix}"
+            suffix += 1
+
+        event = WorldEventRecord(
+            id=record_id,
+            turn_index=turn_index,
+            summary=proposal.summary.strip()[:500],
+            location_id=proposal.location_id,
+            participant_character_ids=participants,
+            known_by_character_ids=known_by,
+            importance=proposal.importance,
+        )
+        state.events.append(event)
+        existing_event_ids.add(record_id)
+        source_event_ids[proposed_id] = record_id
+
+    existing_memory_keys = {
+        (memory.character_id, memory.source_event_id, memory.content)
+        for memory in state.npc_memories
+    }
+    for proposal in delta.npc_memories:
+        character_id = proposal.character_id.strip()
+        if character_id not in character_ids:
+            warnings.append("忽略了归属于未知人物的 NPC 记忆。")
+            continue
+        source_event_id = source_event_ids.get(proposal.source_event_id)
+        if not source_event_id:
+            warnings.append("忽略了找不到来源事件的 NPC 记忆。")
+            continue
+        source_event = next(
+            (event for event in state.events if event.id == source_event_id),
+            None,
+        )
+        if source_event is None or character_id not in source_event.known_by_character_ids:
+            warnings.append("忽略了人物并不知情的事件记忆，避免 NPC 获得全知信息。")
+            continue
+
+        content = proposal.content.strip()[:500]
+        memory_key = (character_id, source_event_id, content)
+        if not content or memory_key in existing_memory_keys:
+            continue
+        state.npc_memories.append(
+            NPCMemoryRecord(
+                id=f"memory-{turn_index}-{character_id}-{len(state.npc_memories) + 1}"[:96],
+                character_id=character_id,
+                content=content,
+                source_event_id=source_event_id,
+                turn_index=turn_index,
+                importance=proposal.importance,
+            )
+        )
+        existing_memory_keys.add(memory_key)
+
+    relationships = {item.character_id: item for item in state.relationships}
+    for change in delta.relationship_changes:
+        character_id = change.character_id.strip()
+        if character_id not in character_ids:
+            warnings.append("忽略了归属于未知人物的关系变化。")
+            continue
+        existing = relationships.get(character_id)
+        old_score = existing.score if existing else 0
+        new_score = max(-100, min(100, old_score + change.score_delta))
+        if existing:
+            existing.score = new_score
+            if change.label.strip():
+                existing.label = change.label.strip()[:40]
+            if change.note.strip():
+                existing.note = change.note.strip()[:240]
+            existing.last_updated_turn = turn_index
+        else:
+            record = RelationshipRecord(
+                character_id=character_id,
+                score=new_score,
+                label=change.label.strip()[:40],
+                note=change.note.strip()[:240],
+                last_updated_turn=turn_index,
+            )
+            state.relationships.append(record)
+            relationships[character_id] = record
+
+    inventory_by_id = {item.item_id: item for item in state.inventory}
+    for index, addition in enumerate(delta.inventory_additions, start=1):
+        name = addition.name.strip()
+        if not name:
+            warnings.append("忽略了名称为空的物品。")
+            continue
+        item_id = _safe_id(addition.item_id) or f"item-{turn_index}-{index}"
+        existing = inventory_by_id.get(item_id)
+        if existing:
+            if existing.name != name:
+                warnings.append("忽略了与现有物品 ID 冲突的物品。")
+                continue
+            existing.quantity = min(99, existing.quantity + addition.quantity)
+            if addition.description.strip():
+                existing.description = addition.description.strip()[:240]
+        else:
+            item = InventoryItem(
+                item_id=item_id,
+                name=name[:80],
+                description=addition.description.strip()[:240],
+                quantity=addition.quantity,
+                acquired_turn=turn_index,
+            )
+            state.inventory.append(item)
+            inventory_by_id[item_id] = item
+
+    for item_id in delta.inventory_removals:
+        safe_item_id = _safe_id(item_id)
+        if safe_item_id in inventory_by_id:
+            state.inventory = [item for item in state.inventory if item.item_id != safe_item_id]
+            inventory_by_id.pop(safe_item_id, None)
+
+    for update in delta.flags_set:
+        key = update.key.strip()
+        if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,64}", key):
+            warnings.append("忽略了格式无效的世界标记。")
+            continue
+        state.flags[key] = update.value.strip()[:300]
+
+    for key in delta.flags_remove:
+        if key in state.flags:
+            state.flags.pop(key, None)
+
+    state.turn_index = max(0, turn_index)
+    state.explored_location_ids = list(dict.fromkeys(state.explored_location_ids))[-200:]
+    state.events = state.events[-MAX_WORLD_EVENTS:]
+    state.npc_memories = state.npc_memories[-MAX_NPC_MEMORIES:]
+    state.inventory = state.inventory[:MAX_INVENTORY_ITEMS]
+    if len(state.flags) > MAX_WORLD_FLAGS:
+        state.flags = dict(list(state.flags.items())[-MAX_WORLD_FLAGS:])
+    return state, warnings[:30]
+
+
+def build_fallback_state_delta(request: GameTurnRequest) -> StateDelta:
+    action = request.player_action.strip()[:180]
+    turn_index = request.world_state.turn_index + 1
+    speaker_id = _character_id_by_name(request.world, request.world.protagonist_name)
+    known_by = [speaker_id] if speaker_id else []
+    participants = [speaker_id] if speaker_id else []
+
+    score_delta = 0
+    label = "关系尚未明确"
+    if any(word in action for word in ("相信", "帮助", "保护", "陪伴", "支持")):
+        score_delta = 2
+        label = "信任有所增加"
+    elif any(word in action for word in ("拒绝", "威胁", "欺骗", "攻击")):
+        score_delta = -2
+        label = "关系出现裂痕"
+
+    event_id = f"player-action-{turn_index}"
+    return StateDelta(
+        world_time=f"第 {turn_index} 回合",
+        events=[
+            {
+                "id": event_id,
+                "summary": f"玩家行动：{action}",
+                "location_id": request.world_state.current_location_id,
+                "participant_character_ids": participants,
+                "known_by_character_ids": known_by,
+                "importance": 2,
+            }
+        ],
+        npc_memories=[
+            {
+                "character_id": speaker_id,
+                "content": f"我记得玩家在第 {turn_index} 回合的行动：{action}",
+                "source_event_id": event_id,
+                "importance": 2,
+            }
+        ] if speaker_id else [],
+        relationship_changes=[
+            {
+                "character_id": speaker_id,
+                "score_delta": score_delta,
+                "label": label,
+                "note": "根据玩家本轮行动更新的演示关系状态。",
+            }
+        ] if speaker_id and score_delta else [],
+    )

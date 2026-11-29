@@ -146,14 +146,118 @@ class WorldCompileResponse(BaseModel):
     cache: CacheMetrics
 
 
+class WorldEventProposal(BaseModel):
+    id: str = Field(min_length=1, max_length=64)
+    summary: str = Field(min_length=1, max_length=500)
+    location_id: str | None = None
+    participant_character_ids: list[str] = Field(default_factory=list, max_length=12)
+    known_by_character_ids: list[str] = Field(default_factory=list, max_length=12)
+    importance: int = Field(default=2, ge=1, le=5)
+
+
+class WorldEventRecord(BaseModel):
+    id: str
+    turn_index: int = Field(ge=0)
+    summary: str
+    location_id: str | None = None
+    participant_character_ids: list[str] = Field(default_factory=list)
+    known_by_character_ids: list[str] = Field(default_factory=list)
+    importance: int = Field(default=2, ge=1, le=5)
+
+
+class NPCMemoryProposal(BaseModel):
+    character_id: str = Field(min_length=1, max_length=64)
+    content: str = Field(min_length=1, max_length=500)
+    source_event_id: str = Field(min_length=1, max_length=96)
+    importance: int = Field(default=2, ge=1, le=5)
+
+
+class NPCMemoryRecord(BaseModel):
+    id: str
+    character_id: str
+    content: str
+    source_event_id: str
+    turn_index: int = Field(ge=0)
+    importance: int = Field(default=2, ge=1, le=5)
+
+
+class RelationshipChange(BaseModel):
+    character_id: str = Field(min_length=1, max_length=64)
+    score_delta: int = Field(ge=-20, le=20)
+    label: str = Field(default="", max_length=40)
+    note: str = Field(default="", max_length=240)
+
+
+class RelationshipRecord(BaseModel):
+    character_id: str
+    score: int = Field(default=0, ge=-100, le=100)
+    label: str = Field(default="", max_length=40)
+    note: str = Field(default="", max_length=240)
+    last_updated_turn: int = Field(default=0, ge=0)
+
+
+class InventoryAddition(BaseModel):
+    item_id: str = Field(default="", max_length=64)
+    name: str = Field(min_length=1, max_length=80)
+    description: str = Field(default="", max_length=240)
+    quantity: int = Field(default=1, ge=1, le=99)
+
+
+class InventoryItem(BaseModel):
+    item_id: str
+    name: str
+    description: str = ""
+    quantity: int = Field(default=1, ge=1, le=99)
+    acquired_turn: int = Field(default=0, ge=0)
+
+
+class WorldFlagUpdate(BaseModel):
+    key: str = Field(min_length=1, max_length=64)
+    value: str = Field(max_length=300)
+
+
+class WorldState(BaseModel):
+    schema_version: int = 1
+    turn_index: int = Field(default=0, ge=0)
+    world_time: str = Field(default="故事开始", max_length=120)
+    current_location_id: str | None = None
+    explored_location_ids: list[str] = Field(default_factory=list, max_length=200)
+    events: list[WorldEventRecord] = Field(default_factory=list, max_length=200)
+    npc_memories: list[NPCMemoryRecord] = Field(default_factory=list, max_length=500)
+    relationships: list[RelationshipRecord] = Field(default_factory=list, max_length=100)
+    inventory: list[InventoryItem] = Field(default_factory=list, max_length=100)
+    flags: dict[str, str] = Field(default_factory=dict)
+
+
+class StateDelta(BaseModel):
+    world_time: str | None = Field(default=None, max_length=120)
+    current_location_id: str | None = None
+    explored_location_ids: list[str] = Field(default_factory=list, max_length=8)
+    events: list[WorldEventProposal] = Field(default_factory=list, max_length=8)
+    npc_memories: list[NPCMemoryProposal] = Field(default_factory=list, max_length=8)
+    relationship_changes: list[RelationshipChange] = Field(default_factory=list, max_length=8)
+    inventory_additions: list[InventoryAddition] = Field(default_factory=list, max_length=8)
+    inventory_removals: list[str] = Field(default_factory=list, max_length=8)
+    flags_set: list[WorldFlagUpdate] = Field(default_factory=list, max_length=8)
+    flags_remove: list[str] = Field(default_factory=list, max_length=8)
+
+
+class StoryDirectorOutput(BaseModel):
+    turn: StoryTurn
+    state_delta: StateDelta = Field(default_factory=StateDelta)
+
+
 class GameTurnRequest(BaseModel):
     world: WorldDefinition
+    world_state: WorldState = Field(default_factory=WorldState)
     history: list[str] = Field(default_factory=list)
     player_action: str = Field(min_length=1, max_length=180)
 
 
 class GameTurnResponse(BaseModel):
     turn: StoryTurn
+    world_state: WorldState = Field(default_factory=WorldState)
+    state_warnings: list[str] = Field(default_factory=list)
     model: str
     cache: CacheMetrics
 
@@ -168,6 +272,7 @@ class SessionCreateResponse(BaseModel):
     session_id: str
     world_id: str
     created_at: str
+    world_state: WorldState = Field(default_factory=WorldState)
 
 
 class SessionSummary(BaseModel):
@@ -189,6 +294,7 @@ class SessionDetail(BaseModel):
     world_id: str
     title: str
     world: WorldDefinition
+    world_state: WorldState = Field(default_factory=WorldState)
     current_turn: StoryTurn
     history: list[str] = Field(default_factory=list)
     turn_count: int

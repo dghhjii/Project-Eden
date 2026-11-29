@@ -1,4 +1,4 @@
-from app.schemas import Choice, GameTurnRequest, WorldCompileRequest, WorldDefinition
+from app.schemas import Choice, GameTurnRequest, NPCMemoryRecord, WorldCompileRequest, WorldDefinition
 from app.services.llm_client import cache_metrics_from_usage, parse_json_content
 from app.services.prompt_builder import (
     STORY_DIRECTOR_SYSTEM_PROMPT,
@@ -30,16 +30,17 @@ def test_story_prompt_keeps_stable_prefix_before_dynamic_turn() -> None:
     assert first[0]["content"] == STORY_DIRECTOR_SYSTEM_PROMPT
     assert first[0] == second[0]
     assert first[1] == second[1]
-    assert first[2] != second[2]
+    assert first[2] == second[2]
+    assert first[3] != second[3]
 
 
 def test_history_is_bounded_to_six_actions() -> None:
     request = make_request("继续")
     request.history = ["action-" + str(index) for index in range(10)]
     messages = build_story_messages(request)
-    assert "action-3" not in messages[2]["content"]
-    assert "action-4" in messages[2]["content"]
-    assert "action-9" in messages[2]["content"]
+    assert "action-3" not in messages[3]["content"]
+    assert "action-4" in messages[3]["content"]
+    assert "action-9" in messages[3]["content"]
 
 
 def test_world_compiler_prompt_requires_source_provenance() -> None:
@@ -69,3 +70,39 @@ def test_cache_usage_parser_reads_common_provider_shapes() -> None:
 def test_json_parser_accepts_fenced_json() -> None:
     parsed = parse_json_content('```json\n{"chapter":"one"}\n```')
     assert parsed["chapter"] == "one"
+
+
+
+def test_world_state_is_dynamic_after_the_stable_world_prefix() -> None:
+    request = make_request("观察星图")
+    first = build_story_messages(request)
+    request.world_state.world_time = "第二天清晨"
+    request.world_state.turn_index = 4
+    second = build_story_messages(request)
+
+    assert first[0] == second[0]
+    assert first[1] == second[1]
+    assert first[2] != second[2]
+    assert "第二天清晨" in second[2]["content"]
+    assert second[3]["role"] == "user"
+    assert "观察星图" in second[3]["content"]
+
+
+def test_story_prompt_separates_npc_memories_by_character_owner() -> None:
+    request = make_request("询问莉雅")
+    request.world_state.npc_memories = [
+        NPCMemoryRecord(
+            id="memory-lyra-1",
+            character_id="lyra",
+            content="莉雅亲眼看见玩家打开了档案。",
+            source_event_id="event-1",
+            turn_index=1,
+            importance=4,
+        )
+    ]
+    messages = build_story_messages(request)
+    state_context = messages[2]["content"]
+
+    assert "npc_memories_by_owner" in state_context
+    assert '"character_id":"lyra"' in state_context
+    assert "私人记忆" in state_context

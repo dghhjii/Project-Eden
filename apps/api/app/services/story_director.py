@@ -1,25 +1,43 @@
 import logging
 
-from app.schemas import CacheMetrics, Choice, GameTurnRequest, StoryTurn
+from app.schemas import CacheMetrics, Choice, GameTurnRequest, StateDelta, StoryTurn, StoryDirectorOutput
 from app.services.llm_client import OpenAICompatibleClient, cache_metrics_from_usage, parse_json_content
 from app.services.prompt_builder import build_story_messages
+from app.services.state_engine import build_fallback_state_delta
 
 logger = logging.getLogger(__name__)
 
 
 async def direct_story_turn(
     request: GameTurnRequest,
-) -> tuple[StoryTurn, str, CacheMetrics]:
+) -> tuple[StoryTurn, StateDelta, str, CacheMetrics]:
     client = OpenAICompatibleClient()
     if client.configured:
         try:
             result = await client.complete(build_story_messages(request))
-            turn = StoryTurn.model_validate(parse_json_content(result.content))
-            return turn, result.model, CacheMetrics(**cache_metrics_from_usage(result.usage))
+            payload = parse_json_content(result.content)
+            if isinstance(payload.get("turn"), dict):
+                output = StoryDirectorOutput.model_validate(payload)
+            else:
+                output = StoryDirectorOutput(
+                    turn=StoryTurn.model_validate(payload),
+                    state_delta=StateDelta.model_validate(payload.get("state_delta") or {}),
+                )
+            return (
+                output.turn,
+                output.state_delta,
+                result.model,
+                CacheMetrics(**cache_metrics_from_usage(result.usage)),
+            )
         except Exception as error:
             logger.warning("Story direction fell back to local turn (%s)", type(error).__name__)
 
-    return build_fallback_turn(request), "local-fallback", CacheMetrics()
+    return (
+        build_fallback_turn(request),
+        build_fallback_state_delta(request),
+        "local-fallback",
+        CacheMetrics(),
+    )
 
 
 def build_fallback_turn(request: GameTurnRequest) -> StoryTurn:

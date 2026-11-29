@@ -1,8 +1,8 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { PixiBackdrop } from "./components/PixiBackdrop";
 import { demoWorld } from "./data/demoWorld";
-import { openingTurn, compileWorld, requestNextTurn, listSavedSessions, createSavedSession, loadSavedSession, deleteSavedSession, requestSavedSessionTurn, getProviderSettings, saveProviderSettings, testProviderConnection } from "./lib/worldClient";
-import type { ProviderSettings, ProviderTestResult, SessionSummary, StoryTurn, WorldDefinition } from "./types";
+import { openingTurn, compileWorld, requestNextTurn, listSavedSessions, createSavedSession, loadSavedSession, deleteSavedSession, requestSavedSessionTurn, getProviderSettings, saveProviderSettings, testProviderConnection, createLocalInitialWorldState } from "./lib/worldClient";
+import type { ProviderSettings, ProviderTestResult, SessionSummary, StoryTurn, WorldDefinition, WorldState } from "./types";
 
 type Screen = "landing" | "setup" | "preview" | "settings" | "game";
 type SourceMode = "premise" | "novel";
@@ -20,6 +20,7 @@ export default function App() {
   const [world, setWorld] = useState<WorldDefinition | null>(null);
   const [pendingWorld, setPendingWorld] = useState<WorldDefinition | null>(null);
   const [turn, setTurn] = useState<StoryTurn | null>(null);
+  const [worldState, setWorldState] = useState<WorldState | null>(null);
   const [history, setHistory] = useState<string[]>([]);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [savedSessions, setSavedSessions] = useState<SessionSummary[]>([]);
@@ -42,8 +43,9 @@ export default function App() {
 
   const startWorld = async (nextWorld: WorldDefinition) => {
     const opening = openingTurn(nextWorld);
-    const nextSessionId = await createSavedSession(nextWorld, opening);
-    setSessionId(nextSessionId);
+    const created = await createSavedSession(nextWorld, opening);
+    setSessionId(created?.session_id ?? null);
+    setWorldState(created?.world_state ?? createLocalInitialWorldState(nextWorld, opening));
     setPendingWorld(null);
     setWorld(nextWorld);
     setTurn(opening);
@@ -66,6 +68,7 @@ export default function App() {
       setSessionId(saved.session_id);
       setPendingWorld(null);
       setWorld(saved.world);
+      setWorldState(saved.world_state);
       setTurn(saved.current_turn);
       setHistory(saved.history);
       setPlayerInput("");
@@ -130,9 +133,19 @@ export default function App() {
     if (!world || !turn || !action || busy) return;
     setBusy(true);
     try {
-      const nextTurn = sessionId
-        ? await requestSavedSessionTurn(sessionId, action)
-        : await requestNextTurn(world, history, action);
+      let nextTurn: StoryTurn;
+      if (sessionId) {
+        const result = await requestSavedSessionTurn(sessionId, action);
+        nextTurn = result.turn;
+        setWorldState(result.world_state);
+      } else {
+        nextTurn = await requestNextTurn(world, history, action);
+        setWorldState((current) => current ? {
+          ...current,
+          turn_index: current.turn_index + 1,
+          world_time: "第 " + (current.turn_index + 1) + " 回合"
+        } : current);
+      }
       setHistory((current) => [...current, action].slice(-6));
       setTurn(nextTurn);
       setPlayerInput("");
@@ -185,6 +198,7 @@ export default function App() {
     return (
       <GameView
         world={world}
+        worldState={worldState}
         turn={turn}
         busy={busy}
         playerInput={playerInput}
@@ -197,6 +211,7 @@ export default function App() {
           setScreen("landing");
           setPendingWorld(null);
           setSessionId(null);
+          setWorldState(null);
           setError("");
           void refreshSavedSessions();
         }}
@@ -722,6 +737,7 @@ function WorldPreview({ world, onBack, onStart }: WorldPreviewProps) {
 
 interface GameViewProps {
   world: WorldDefinition;
+  worldState: WorldState | null;
   turn: StoryTurn;
   busy: boolean;
   sessionSaved: boolean;
@@ -735,6 +751,12 @@ interface GameViewProps {
 
 function GameView(props: GameViewProps) {
   const apiConfigured = import.meta.env.VITE_USE_LOCAL_API !== "false";
+  const currentLocation = props.worldState?.current_location_id
+    ? props.world.world_bible.locations.find((location) => location.id === props.worldState?.current_location_id)
+    : undefined;
+  const relationship = props.worldState?.relationships.find(
+    (item) => props.world.world_bible.characters.some((character) => character.id === item.character_id && character.name === props.turn.speaker_name)
+  );
   return (
     <main className="game-page">
       <div className="game-shell">
@@ -747,7 +769,21 @@ function GameView(props: GameViewProps) {
         </header>
         <div className="scene-caption"><span>第一章</span><i /> <strong>{props.turn.chapter}</strong></div>
         <div className="character-stage"><div className="character-halo" /><img src="/assets/lyra.svg" alt={props.turn.speaker_name + " 的静态角色立绘"} /></div>
-        <div className="world-side-note"><span>世界设定</span><strong>{props.world.title}</strong><p>{props.world.tagline}</p></div>
+        <aside className="world-side-note world-state-note">
+          <span>世界档案</span>
+          <strong>{props.world.title}</strong>
+          <p>{props.world.tagline}</p>
+          <div className="world-state-divider" />
+          <div className="world-state-location"><small>当前地点</small><b>{currentLocation?.name || "位置尚未明确"}</b></div>
+          <div className="world-state-metrics">
+            <div><small>世界时间</small><b>{props.worldState?.world_time || "故事开始"}</b></div>
+            <div><small>已探索</small><b>{props.worldState?.explored_location_ids.length ?? 0} 处</b></div>
+            <div><small>世界事件</small><b>{props.worldState?.events.length ?? 0}</b></div>
+            <div><small>人物记忆</small><b>{props.worldState?.npc_memories.length ?? 0}</b></div>
+          </div>
+          {relationship && <div className="world-state-relationship"><small>{props.turn.speaker_name} · 人物关系</small><b>{relationship.label || "关系变化中"} · {relationship.score > 0 ? "+" : ""}{relationship.score}</b></div>}
+          {props.worldState && props.worldState.inventory.length > 0 && <div className="world-state-inventory"><small>随身物品</small><p>{props.worldState.inventory.map((item) => item.name + (item.quantity > 1 ? " ×" + item.quantity : "")).join("、")}</p></div>}
+        </aside>
         <section className="dialogue-panel" aria-live="polite">
           <div className="dialogue-copy">
             <div className="narration-label"><span /> 旁白</div>

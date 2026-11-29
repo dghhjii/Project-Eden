@@ -119,6 +119,67 @@ export interface StoryTurn {
   choices: Choice[];
 }
 
+export interface WorldEventState {
+  id: string;
+  turn_index: number;
+  summary: string;
+  location_id: string | null;
+  participant_character_ids: string[];
+  known_by_character_ids: string[];
+  importance: number;
+}
+
+export interface NPCMemoryState {
+  id: string;
+  character_id: string;
+  content: string;
+  source_event_id: string;
+  turn_index: number;
+  importance: number;
+}
+
+export interface RelationshipState {
+  character_id: string;
+  score: number;
+  label: string;
+  note: string;
+  last_updated_turn: number;
+}
+
+export interface InventoryItemState {
+  item_id: string;
+  name: string;
+  description: string;
+  quantity: number;
+  acquired_turn: number;
+}
+
+export interface WorldState {
+  schema_version: number;
+  turn_index: number;
+  world_time: string;
+  current_location_id: string | null;
+  explored_location_ids: string[];
+  events: WorldEventState[];
+  npc_memories: NPCMemoryState[];
+  relationships: RelationshipState[];
+  inventory: InventoryItemState[];
+  flags: Record<string, string>;
+}
+
+export interface SessionCreateResult {
+  session_id: string;
+  world_state: WorldState;
+}
+
+export interface SessionTurnResult {
+  turn: StoryTurn;
+  world_state: WorldState;
+  state_warnings: string[];
+  model: string;
+  turn_index: number;
+}
+
 export interface SessionSummary {
   session_id: string;
   world_id: string;
@@ -134,6 +195,7 @@ export interface SessionDetail {
   world_id: string;
   title: string;
   world: WorldDefinition;
+  world_state: WorldState;
   current_turn: StoryTurn;
   history: string[];
   turn_count: number;

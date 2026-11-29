@@ -1,4 +1,4 @@
-import type { ProviderSettings, ProviderSettingsInput, ProviderTestResult, SessionDetail, SessionSummary, StoryTurn, WorldDefinition } from "../types";
+import type { ProviderSettings, ProviderSettingsInput, ProviderTestResult, SessionCreateResult, SessionDetail, SessionSummary, SessionTurnResult, StoryTurn, WorldDefinition, WorldState } from "../types";
 import { advanceLocally, createOpeningTurn } from "./localRuntime";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
@@ -51,6 +51,44 @@ export async function requestNextTurn(
 
 export function openingTurn(world: WorldDefinition): StoryTurn {
   return createOpeningTurn(world);
+}
+
+export function createLocalInitialWorldState(
+  world: WorldDefinition,
+  opening: StoryTurn
+): WorldState {
+  const location = world.world_bible.locations[0];
+  const speaker = world.world_bible.characters.find(
+    (character) => character.name === opening.speaker_name
+  );
+  const eventId = "opening-scene";
+  return {
+    schema_version: 1,
+    turn_index: 0,
+    world_time: "故事开始",
+    current_location_id: location?.id || null,
+    explored_location_ids: location ? [location.id] : [],
+    events: [{
+      id: eventId,
+      turn_index: 0,
+      summary: (opening.narration + " " + opening.speaker_name + "：" + opening.dialogue).slice(0, 500),
+      location_id: location?.id || null,
+      participant_character_ids: speaker ? [speaker.id] : [],
+      known_by_character_ids: speaker ? [speaker.id] : [],
+      importance: 2
+    }],
+    npc_memories: speaker ? [{
+      id: "memory-opening-" + speaker.id,
+      character_id: speaker.id,
+      content: "我在故事开场与玩家相遇，并记得当时的场景。",
+      source_event_id: eventId,
+      turn_index: 0,
+      importance: 2
+    }] : [],
+    relationships: [],
+    inventory: [],
+    flags: {}
+  };
 }
 
 function compileWorldLocally(prompt: string, sourceText: string, sourceName: string): WorldDefinition {
@@ -138,7 +176,7 @@ export async function listSavedSessions(): Promise<SessionSummary[]> {
 export async function createSavedSession(
   world: WorldDefinition,
   opening: StoryTurn
-): Promise<string | null> {
+): Promise<SessionCreateResult | null> {
   if (!USE_LOCAL_API) return null;
   try {
     const response = await fetch(apiUrl("/api/sessions"), {
@@ -148,7 +186,7 @@ export async function createSavedSession(
     });
     if (!response.ok) throw new Error("Session create returned HTTP " + response.status);
     const payload = await response.json();
-    return typeof payload.session_id === "string" ? payload.session_id : null;
+    return typeof payload.session_id === "string" ? (payload as SessionCreateResult) : null;
   } catch (error) {
     console.warn("Unable to create local save; continuing without a persistent session.", error);
     return null;
@@ -176,7 +214,7 @@ export async function deleteSavedSession(sessionId: string): Promise<boolean> {
 export async function requestSavedSessionTurn(
   sessionId: string,
   playerAction: string
-): Promise<StoryTurn> {
+): Promise<SessionTurnResult> {
   const response = await fetch(apiUrl("/api/sessions/" + encodeURIComponent(sessionId) + "/turns"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -187,7 +225,7 @@ export async function requestSavedSessionTurn(
     throw new Error(payload.detail || "Saved session turn returned HTTP " + response.status);
   }
   const payload = await response.json();
-  return payload.turn as StoryTurn;
+  return payload as SessionTurnResult;
 }
 
 

@@ -71,6 +71,10 @@ def test_local_session_lifecycle_persists_across_requests(tmp_path, monkeypatch)
         "opening_narration": "港口的燈火逐漸亮起。",
         "opening_line": "你想先去哪裡？",
         "choices": [{"id": "market", "label": "前往交易所", "intent": "investigate"}],
+        "world_bible": {
+            "locations": [{"id": "harbor", "name": "港口", "description": "记忆交易所所在的港口。"}],
+            "characters": [{"id": "lyra", "name": "莉雅", "role": "引路人"}],
+        },
     }
     opening_turn = {
         "chapter": "序章",
@@ -92,6 +96,9 @@ def test_local_session_lifecycle_persists_across_requests(tmp_path, monkeypatch)
     assert first_load.status_code == 200
     assert first_load.json()["world"]["title"] == "記憶海港"
     assert first_load.json()["turn_count"] == 0
+    assert first_load.json()["world_state"]["current_location_id"] == "harbor"
+    assert first_load.json()["world_state"]["events"][0]["id"] == "opening-scene"
+    assert first_load.json()["world_state"]["npc_memories"][0]["character_id"] == "lyra"
 
     turn_response = client.post(
         f"/api/sessions/{session_id}/turns",
@@ -106,6 +113,10 @@ def test_local_session_lifecycle_persists_across_requests(tmp_path, monkeypatch)
     assert resumed.json()["turn_count"] == 1
     assert resumed.json()["history"] == ["仔細觀察記憶交易所"]
     assert resumed.json()["current_turn"]["speaker_name"] == "莉雅"
+    assert resumed.json()["world_state"]["turn_index"] == 1
+    assert len(resumed.json()["world_state"]["events"]) == 2
+    assert len(resumed.json()["world_state"]["npc_memories"]) == 2
+    assert resumed.json()["world_state"]["npc_memories"][-1]["character_id"] == "lyra"
 
     listing = client.get("/api/sessions")
     assert listing.status_code == 200
