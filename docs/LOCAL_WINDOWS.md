@@ -2,13 +2,15 @@
 
 ## 首次运行前
 
-请先安装：
+启动脚本兼容 Windows PowerShell 5.1（Windows 10 / 11 自带）及 PowerShell 7。请先安装：
 
 - Python 3.12 或更高版本，并确保可以在 PowerShell 中运行 Python。
 - Node.js 20 或更高版本，推荐 Node.js 22 LTS（安装时包含 npm）。
 - Windows 10 / 11。
 
 ## 启动
+
+启动和停止批处理会将控制台切换到 UTF-8；PowerShell 脚本使用 UTF-8 BOM，确保 Windows PowerShell 5.1 正确读取中文提示。
 
 在 Project Eden 仓库根目录双击 start-eden.bat。
 
@@ -29,7 +31,7 @@
 
 ## 停止
 
-双击 stop-eden.bat。停止脚本只会终止启动记录中身份校验匹配的 Python / Node 进程。它会核对 PID、可执行文件路径和精确进程启动时间；不会按端口号或进程名称误杀其他应用。
+双击 stop-eden.bat。停止脚本只会终止启动记录中身份校验匹配的 Python / Node 进程。它会核对项目根目录、PID、可执行文件路径、精确进程启动时间和命令行片段；任一信息无法核验时都会拒绝终止。不会按端口号或进程名称误杀其他应用。
 
 如果 PID 已经被 Windows 复用，脚本会跳过该 PID，而不是终止不相关程序。
 

@@ -1,4 +1,4 @@
-
+﻿
 function Get-EdenOwnedProcess {
     param([Parameter(Mandatory = $true)][object]$Record)
 
@@ -12,7 +12,7 @@ function Get-EdenOwnedProcess {
     try {
         $actualExecutable = [System.IO.Path]::GetFullPath([string]$process.Path)
         $expectedExecutable = [System.IO.Path]::GetFullPath([string]$Record.executablePath)
-        $actualStartTicks = [long]$process.StartTime.ToFileTimeUtc()
+        $actualStartTicks = [long]$process.StartTime.ToUniversalTime().ToFileTimeUtc()
 
         if ($Record.PSObject.Properties.Name -contains "startedAtFileTimeUtc") {
             $expectedStartTicks = [long]$Record.startedAtFileTimeUtc
@@ -24,7 +24,24 @@ function Get-EdenOwnedProcess {
     } catch { return $null }
 
     if (-not [string]::Equals($actualExecutable, $expectedExecutable, [System.StringComparison]::OrdinalIgnoreCase)) { return $null }
-    if ([Math]::Abs([double]($actualStartTicks - $expectedStartTicks)) -gt 150000000) { return $null }
+    if ($actualStartTicks -ne $expectedStartTicks) { return $null }
+
+    if ($Record.PSObject.Properties.Name -contains "commandFragments") {
+        try {
+            $processInfo = Get-CimInstance -ClassName Win32_Process -Filter ("ProcessId = {0}" -f $processId) -ErrorAction Stop
+            $commandLine = [string]$processInfo.CommandLine
+            if ([string]::IsNullOrWhiteSpace($commandLine)) { return $null }
+            foreach ($fragment in @($Record.commandFragments)) {
+                if ([string]::IsNullOrWhiteSpace([string]$fragment)) { continue }
+                if ($commandLine.IndexOf([string]$fragment, [System.StringComparison]::OrdinalIgnoreCase) -lt 0) {
+                    return $null
+                }
+            }
+        } catch {
+            # If Windows cannot verify the command line, fail closed and do not stop the process.
+            return $null
+        }
+    }
 
     return $process
 }
@@ -71,6 +88,20 @@ function Stop-EdenProcessState {
     } catch {
         if (-not $Quiet) { Write-Warning "Eden 进程记录无法读取。为避免误结束其他程序，未执行强制终止。" }
         return $false
+    }
+
+    if ($state.PSObject.Properties.Name -contains "projectRoot" -and -not [string]::IsNullOrWhiteSpace([string]$state.projectRoot)) {
+        try {
+            $expectedRoot = [System.IO.Path]::GetFullPath((Split-Path -Parent (Split-Path -Parent $StatePath)))
+            $recordedRoot = [System.IO.Path]::GetFullPath([string]$state.projectRoot)
+            if (-not [string]::Equals($expectedRoot, $recordedRoot, [System.StringComparison]::OrdinalIgnoreCase)) {
+                if (-not $Quiet) { Write-Warning "进程记录所属项目目录与当前目录不一致。为避免误终止其他程序，未执行停止操作。" }
+                return $false
+            }
+        } catch {
+            if (-not $Quiet) { Write-Warning "无法核验进程记录所属目录。为避免误终止其他程序，未执行停止操作。" }
+            return $false
+        }
     }
 
     $allStopped = $true
