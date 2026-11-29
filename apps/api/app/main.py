@@ -1,4 +1,5 @@
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -8,9 +9,10 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 ENV_PATH = PROJECT_ROOT / ".env"
 load_dotenv(dotenv_path=ENV_PATH)
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.database import MAX_DATABASE_BACKUP_BYTES, create_database_backup, restore_database_backup
 from app.schemas import (
     GameTurnRequest,
     ProviderSettingsRequest,
@@ -63,6 +65,51 @@ app.add_middleware(
 @app.get("/api/health")
 def health() -> dict[str, str]:
     return {"status": "ok", "service": "project-eden-api", "version": "0.3.0"}
+
+
+@app.get("/api/system/backup")
+def download_database_backup_endpoint() -> Response:
+    try:
+        payload = create_database_backup()
+    except OSError:
+        raise HTTPException(status_code=500, detail="创建本机存档备份失败。") from None
+
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    filename = f"project-eden-backup-{timestamp}.sqlite3"
+    return Response(
+        content=payload,
+        media_type="application/vnd.sqlite3",
+        headers={
+            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@app.post("/api/system/restore")
+async def restore_database_backup_endpoint(request: Request) -> dict[str, int | bool]:
+    content_length = request.headers.get("content-length", "")
+    if content_length:
+        try:
+            if int(content_length) > MAX_DATABASE_BACKUP_BYTES:
+                raise HTTPException(status_code=413, detail="备份文件超过 100 MB 限制。")
+        except ValueError:
+            raise HTTPException(status_code=400, detail="请求长度无效。") from None
+
+    payload = bytearray()
+    async for chunk in request.stream():
+        payload.extend(chunk)
+        if len(payload) > MAX_DATABASE_BACKUP_BYTES:
+            raise HTTPException(status_code=413, detail="备份文件超过 100 MB 限制。")
+
+    try:
+        session_count = restore_database_backup(bytes(payload))
+    except ValueError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from None
+    except OSError:
+        raise HTTPException(status_code=500, detail="替换本机存档数据库失败，原数据库未主动删除。") from None
+
+    return {"restored": True, "session_count": session_count}
 
 
 

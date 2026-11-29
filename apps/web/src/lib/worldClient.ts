@@ -275,3 +275,46 @@ export async function testProviderConnection(): Promise<ProviderTestResult> {
   }
   return (await response.json()) as ProviderTestResult;
 }
+
+
+export async function downloadDatabaseBackup(): Promise<void> {
+  const response = await fetch(apiUrl("/api/system/backup"));
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    throw new Error(payload.detail || "下载本机存档备份失败。");
+  }
+
+  const blob = await response.blob();
+  const disposition = response.headers.get("Content-Disposition") || "";
+  const filename = disposition.match(/filename="?([^";]+)"?/i)?.[1] || "project-eden-backup.sqlite3";
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = objectUrl;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
+
+export async function restoreDatabaseBackup(file: File): Promise<number> {
+  if (file.size > 100 * 1024 * 1024) {
+    throw new Error("备份文件超过 100 MB 限制。");
+  }
+
+  const response = await fetch(apiUrl("/api/system/restore"), {
+    method: "POST",
+    headers: { "Content-Type": "application/vnd.sqlite3" },
+    body: file
+  });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    throw new Error(payload.detail || "恢复本机存档失败。");
+  }
+
+  const payload = await response.json();
+  if (payload.restored !== true || !Number.isInteger(payload.session_count)) {
+    throw new Error("恢复结果无法确认，请重新检查本机存档。");
+  }
+  return payload.session_count as number;
+}
