@@ -162,7 +162,7 @@ def test_world_clock_advances_across_midnight() -> None:
     assert result.day_index == 2
     assert result.minute_of_day == 20
     assert result.world_time == "第 2 天 00:20"
-    assert result.schema_version == 2
+    assert result.schema_version == 3
     assert warnings == []
 
 
@@ -295,3 +295,214 @@ def test_schedule_event_is_not_created_when_boundary_was_not_crossed() -> None:
         world, initial, StateDelta(time_advance_minutes=10), turn_index=1
     )
     assert not any(event.id.startswith("schedule-") for event in result.events)
+
+
+def test_npc_interaction_requires_same_location_and_creates_private_causal_memories() -> None:
+    from app.schemas import CharacterProfile, NPCScheduleEntry
+
+    world = make_world()
+    world.world_bible.characters.extend([
+        CharacterProfile(id="noah", name="诺亚"),
+        CharacterProfile(id="sora", name="空"),
+    ])
+    lyra, mira, noah, sora = world.world_bible.characters
+    lyra.daily_schedule = [
+        NPCScheduleEntry(id="lyra-morning", start_minute=480, end_minute=720,
+                         location_id="harbor", activity="核对异常星图")
+    ]
+    mira.daily_schedule = [
+        NPCScheduleEntry(id="mira-morning", start_minute=480, end_minute=720,
+                         location_id="harbor", activity="复核封存档案")
+    ]
+    noah.daily_schedule = [
+        NPCScheduleEntry(id="noah-morning", start_minute=480, end_minute=720,
+                         location_id="harbor", activity="整理来访记录")
+    ]
+    sora.daily_schedule = [
+        NPCScheduleEntry(id="sora-morning", start_minute=480, end_minute=720,
+                         location_id="archive", activity="校对星图")
+    ]
+    initial = create_initial_world_state(world, make_opening())
+    result, warnings = apply_state_delta(
+        world, initial,
+        StateDelta(time_advance_minutes=15, npc_interactions=[{
+            "id": "lyra-asks-mira",
+            "actor_character_id": "lyra",
+            "target_character_id": "mira",
+            "location_id": "harbor",
+            "interaction_type": "exchange",
+            "summary": "莉雅向米拉展示重新亮起的星图，米拉答应协助核验档案记录。",
+            "caused_by_event_ids": ["opening-scene"],
+            "importance": 2,
+        }]),
+        turn_index=1,
+    )
+    interaction = next(event for event in result.events if event.event_type == "npc_interaction")
+    assert interaction.participant_character_ids == ["lyra", "mira"]
+    assert set(interaction.known_by_character_ids) == {"lyra", "mira", "noah"}
+    assert interaction.location_id == "harbor"
+    assert interaction.world_time == "第 1 天 08:00"
+    assert interaction.caused_by_event_ids == ["opening-scene"]
+    assert any(memory.character_id == "lyra" and memory.source_event_id == interaction.id
+               for memory in result.npc_memories)
+    assert any(memory.character_id == "mira" and memory.source_event_id == interaction.id
+               for memory in result.npc_memories)
+    assert any(memory.character_id == "noah" and memory.source_event_id == interaction.id
+               for memory in result.npc_memories)
+    assert not any(memory.character_id == "sora" and memory.source_event_id == interaction.id
+                   for memory in result.npc_memories)
+    assert result.world_time == "第 1 天 08:15"
+    assert result.schema_version == 3
+    assert warnings == []
+
+
+def test_npc_interaction_rejects_unknown_self_and_non_copresent_participants() -> None:
+    from app.schemas import NPCScheduleEntry
+
+    world = make_world()
+    lyra, mira = world.world_bible.characters
+    lyra.daily_schedule = [
+        NPCScheduleEntry(id="lyra-harbor", start_minute=480, end_minute=720,
+                         location_id="harbor", activity="整理档案")
+    ]
+    mira.daily_schedule = [
+        NPCScheduleEntry(id="mira-archive", start_minute=480, end_minute=720,
+                         location_id="archive", activity="核对记录")
+    ]
+    initial = create_initial_world_state(world, make_opening())
+    result, warnings = apply_state_delta(
+        world, initial,
+        StateDelta(npc_interactions=[
+            {"id":"split-location","actor_character_id":"lyra","target_character_id":"mira",
+             "location_id":"harbor","summary":"不应发生的跨地点对话"},
+            {"id":"self","actor_character_id":"lyra","target_character_id":"lyra",
+             "location_id":"harbor","summary":"自我互动"},
+            {"id":"unknown","actor_character_id":"missing","target_character_id":"lyra",
+             "location_id":"harbor","summary":"未知人物互动"},
+        ]),
+        turn_index=1,
+    )
+    assert not any(event.event_type == "npc_interaction" for event in result.events)
+    assert len(warnings) >= 3
+
+
+def test_npc_interaction_rejects_cause_unknown_to_all_participants() -> None:
+    from app.schemas import CharacterProfile, NPCScheduleEntry, WorldEventRecord
+
+    world = make_world()
+    world.world_bible.characters.append(CharacterProfile(id="noah", name="诺亚"))
+    lyra, mira = world.world_bible.characters[:2]
+    lyra.daily_schedule = [
+        NPCScheduleEntry(id="lyra-morning", start_minute=480, end_minute=720,
+                         location_id="harbor", activity="整理档案")
+    ]
+    mira.daily_schedule = [
+        NPCScheduleEntry(id="mira-morning", start_minute=480, end_minute=720,
+                         location_id="harbor", activity="复核记录")
+    ]
+    initial = create_initial_world_state(world, make_opening())
+    initial.events.append(WorldEventRecord(
+        id="noah-private-event", turn_index=0, summary="诺亚独自发现了一份密档。",
+        participant_character_ids=["noah"], known_by_character_ids=["noah"],
+        location_id="archive", world_time="第 1 天 07:00",
+    ))
+    result, warnings = apply_state_delta(
+        world, initial,
+        StateDelta(npc_interactions=[{
+            "id":"invalid-cause","actor_character_id":"lyra","target_character_id":"mira",
+            "location_id":"harbor","summary":"引用了参与者都不知道的密档。",
+            "caused_by_event_ids":["noah-private-event"],
+        }]),
+        turn_index=1,
+    )
+    assert not any(event.event_type == "npc_interaction" for event in result.events)
+    assert any("不知情" in warning for warning in warnings)
+
+
+def test_generic_events_keep_only_causally_known_event_references() -> None:
+    world = make_world()
+    initial = create_initial_world_state(world, make_opening())
+    result, warnings = apply_state_delta(
+        world, initial,
+        StateDelta(events=[
+            {"id":"follow-up-1","summary":"莉雅决定复核开场异常。","location_id":"harbor",
+             "participant_character_ids":["lyra"],"known_by_character_ids":["lyra"],
+             "caused_by_event_ids":["opening-scene"]},
+            {"id":"follow-up-2","summary":"米拉突然知道了莉雅的决定。","location_id":"archive",
+             "participant_character_ids":["mira"],"known_by_character_ids":["mira"],
+             "caused_by_event_ids":["follow-up-1"]},
+        ]),
+        turn_index=1,
+    )
+    first = next(event for event in result.events if event.summary.startswith("莉雅决定"))
+    second = next(event for event in result.events if event.summary.startswith("米拉突然"))
+    assert first.caused_by_event_ids == ["opening-scene"]
+    assert second.caused_by_event_ids == []
+    assert any("不知情" in warning for warning in warnings)
+
+
+def test_npc_interaction_is_deterministic_on_retry() -> None:
+    from app.schemas import NPCScheduleEntry
+
+    world = make_world()
+    for character in world.world_bible.characters:
+        character.daily_schedule = [
+            NPCScheduleEntry(id=f"{character.id}-morning", start_minute=480, end_minute=720,
+                             location_id="harbor", activity="整理档案")
+        ]
+    initial = create_initial_world_state(world, make_opening())
+    delta = StateDelta(npc_interactions=[{
+        "id":"stable-conversation","actor_character_id":"lyra","target_character_id":"mira",
+        "location_id":"harbor","summary":"莉雅与米拉讨论了档案异常。",
+        "caused_by_event_ids":["opening-scene"],
+    }])
+    first, _ = apply_state_delta(world, initial, delta, turn_index=1)
+    retried, _ = apply_state_delta(world, initial, delta, turn_index=1)
+    first_events = [event.id for event in first.events if event.event_type == "npc_interaction"]
+    retry_events = [event.id for event in retried.events if event.event_type == "npc_interaction"]
+    first_memories = [(item.id, item.character_id, item.source_event_id) for item in first.npc_memories]
+    retry_memories = [(item.id, item.character_id, item.source_event_id) for item in retried.npc_memories]
+    assert first_events == retry_events
+    assert first_memories == retry_memories
+    assert len(first_events) == 1
+
+
+def test_local_fallback_proposes_interaction_for_co_present_npcs() -> None:
+    from app.schemas import GameTurnRequest, NPCScheduleEntry
+    from app.services.state_engine import build_fallback_state_delta
+
+    world = make_world()
+    for character in world.world_bible.characters:
+        character.daily_schedule = [
+            NPCScheduleEntry(id=f"{character.id}-morning", start_minute=480, end_minute=720,
+                             location_id="harbor", activity="整理档案")
+        ]
+    initial = create_initial_world_state(world, make_opening())
+    delta = build_fallback_state_delta(GameTurnRequest(
+        world=world, world_state=initial, player_action="暂时等待并观察"
+    ))
+    assert len(delta.npc_interactions) == 1
+    assert delta.npc_interactions[0].actor_character_id == "lyra"
+    assert delta.npc_interactions[0].target_character_id == "mira"
+    assert delta.npc_interactions[0].caused_by_event_ids == ["opening-scene"]
+
+
+def test_old_world_event_json_gets_safe_causality_defaults() -> None:
+    from app.schemas import WorldEventRecord, WorldState
+
+    legacy = WorldState.model_validate({
+        "schema_version": 2,
+        "events": [{
+            "id":"legacy-event","turn_index":1,"summary":"旧版本事件",
+            "location_id":"harbor","participant_character_ids":["lyra"],
+            "known_by_character_ids":["lyra"],"importance":2,
+        }],
+    })
+    event = legacy.events[0]
+    assert event.event_type == "story_event"
+    assert event.world_time == ""
+    assert event.caused_by_event_ids == []
+    upgraded, _ = apply_state_delta(
+        make_world(), legacy, StateDelta(time_advance_minutes=0), turn_index=2
+    )
+    assert upgraded.schema_version == 3

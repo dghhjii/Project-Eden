@@ -59,6 +59,32 @@ def resolve_npc_presence(world: WorldDefinition, day_index: int, minute_of_day: 
     return presence
 
 
+def _resolve_causal_event_ids(
+    proposed_ids: list[str],
+    source_event_ids: dict[str, str],
+    events: list[WorldEventRecord],
+    participant_ids: list[str],
+    warnings: list[str],
+) -> list[str]:
+    """Keep only existing causes known by at least one participant."""
+    events_by_id = {event.id: event for event in events}
+    participants = set(participant_ids)
+    resolved: list[str] = []
+    for proposed_id in proposed_ids:
+        key = proposed_id.strip()
+        event_id = source_event_ids.get(key) or (key if key in events_by_id else None)
+        source = events_by_id.get(event_id) if event_id else None
+        if source is None:
+            warnings.append("忽略了不存在的因果来源事件。")
+            continue
+        if not participants.intersection(source.known_by_character_ids):
+            warnings.append("忽略了参与人物均不知情的因果来源事件。")
+            continue
+        if event_id not in resolved:
+            resolved.append(event_id)
+    return resolved[:8]
+
+
 def create_initial_world_state(
     world: WorldDefinition,
     opening_turn: StoryTurn | None = None,
@@ -67,7 +93,7 @@ def create_initial_world_state(
         world.world_bible.locations[0].id if world.world_bible.locations else None
     )
     state = WorldState(
-        schema_version=2,
+        schema_version=3,
         day_index=1,
         minute_of_day=480,
         world_time=_format_world_time(1, 480),
@@ -89,6 +115,10 @@ def create_initial_world_state(
         location_id=first_location_id,
         participant_character_ids=participant_ids,
         known_by_character_ids=known_by_ids,
+        event_type="opening_scene",
+        world_time=_format_world_time(1, 480),
+        day_index=1,
+        minute_of_day=480,
         importance=2,
     )
     state.events.append(event)
@@ -118,13 +148,137 @@ def apply_state_delta(
     location_ids = {item.id for item in world.world_bible.locations}
     character_ids = {item.id for item in world.world_bible.characters}
 
+    start_presence = resolve_npc_presence(
+        world, current_state.day_index, current_state.minute_of_day
+    )
+    start_presence_by_id = {item.character_id: item for item in start_presence}
+    characters_by_id = {item.id: item for item in world.world_bible.characters}
+    locations_by_id = {item.id: item for item in world.world_bible.locations}
+    source_event_ids: dict[str, str] = {event.id: event.id for event in state.events}
+    existing_event_ids = {event.id for event in state.events}
+    existing_memory_keys = {
+        (memory.character_id, memory.source_event_id, memory.content)
+        for memory in state.npc_memories
+    }
+    interaction_labels = {
+        "conversation": "交谈",
+        "cooperation": "合作",
+        "conflict": "冲突",
+        "exchange": "交换信息",
+        "support": "支持",
+        "other": "互动",
+    }
+
+    # NPC interactions happen at the start-of-turn world time. The model only
+    # proposes them; the backend resolves presence, witnesses and private memories.
+    for proposal in delta.npc_interactions:
+        actor_id = proposal.actor_character_id.strip()
+        target_id = proposal.target_character_id.strip()
+        if actor_id not in character_ids or target_id not in character_ids:
+            warnings.append("忽略了引用未知人物的 NPC 互动。")
+            continue
+        if actor_id == target_id:
+            warnings.append("忽略了人物与自己互动的提议。")
+            continue
+        if proposal.location_id not in location_ids:
+            warnings.append("忽略了发生地点无效的 NPC 互动。")
+            continue
+        actor_presence = start_presence_by_id.get(actor_id)
+        target_presence = start_presence_by_id.get(target_id)
+        if (
+            actor_presence is None
+            or target_presence is None
+            or actor_presence.location_id != target_presence.location_id
+            or actor_presence.location_id != proposal.location_id
+        ):
+            warnings.append("忽略了不在同一地点同时在场的 NPC 互动。")
+            continue
+
+        proposed_id = proposal.id.strip()
+        safe_id = _safe_id(proposed_id)
+        if not safe_id:
+            warnings.append("忽略了缺少有效 ID 的 NPC 互动。")
+            continue
+        event_id = f"turn-{turn_index}-npc-interaction-{safe_id}"[:96]
+        if event_id in existing_event_ids:
+            warnings.append("忽略了重复的 NPC 互动事件。")
+            continue
+
+        participant_ids = [actor_id, target_id]
+        cause_event_ids = _resolve_causal_event_ids(
+            proposal.caused_by_event_ids,
+            source_event_ids,
+            state.events,
+            participant_ids,
+            warnings,
+        )
+        if proposal.caused_by_event_ids and not cause_event_ids:
+            warnings.append("因缺少有效的知情前因，已拒绝该 NPC 互动。")
+            continue
+
+        location = locations_by_id[proposal.location_id]
+        actor = characters_by_id[actor_id]
+        target = characters_by_id[target_id]
+        known_by = [actor_id, target_id]
+        known_by.extend(
+            item.character_id
+            for item in start_presence
+            if item.location_id == proposal.location_id
+            and item.character_id not in known_by
+        )
+        known_by = list(dict.fromkeys(known_by))[:12]
+        summary = proposal.summary.strip()[:500]
+        if not summary:
+            warnings.append("忽略了内容为空的 NPC 互动。")
+            continue
+
+        event = WorldEventRecord(
+            id=event_id,
+            turn_index=turn_index,
+            summary=summary,
+            location_id=proposal.location_id,
+            participant_character_ids=participant_ids,
+            known_by_character_ids=known_by,
+            event_type="npc_interaction",
+            world_time=current_state.world_time,
+            day_index=current_state.day_index,
+            minute_of_day=current_state.minute_of_day,
+            caused_by_event_ids=cause_event_ids,
+            importance=proposal.importance,
+        )
+        state.events.append(event)
+        existing_event_ids.add(event_id)
+        source_event_ids[proposed_id] = event_id
+        source_event_ids[event_id] = event_id
+
+        interaction_label = interaction_labels.get(proposal.interaction_type, "互动")
+        for witness_id in known_by:
+            if witness_id == actor_id:
+                memory_text = f"我与{target.name}在{location.name}进行了{interaction_label}：{summary}"
+            elif witness_id == target_id:
+                memory_text = f"我与{actor.name}在{location.name}进行了{interaction_label}：{summary}"
+            else:
+                memory_text = f"我在{location.name}目睹了{actor.name}与{target.name}的互动：{summary}"
+            memory_key = (witness_id, event_id, memory_text[:500])
+            if memory_key in existing_memory_keys:
+                continue
+            state.npc_memories.append(NPCMemoryRecord(
+                id=f"memory-{turn_index}-{_safe_id(witness_id)}-{len(state.npc_memories) + 1}"[:96],
+                character_id=witness_id,
+                content=memory_text[:500],
+                source_event_id=event_id,
+                turn_index=turn_index,
+                importance=proposal.importance,
+            ))
+            existing_memory_keys.add(memory_key)
+
     previous_absolute_minutes = (state.day_index - 1) * 1440 + state.minute_of_day
     elapsed = max(0, min(delta.time_advance_minutes, 720))
     absolute_minutes = previous_absolute_minutes + elapsed
     state.day_index = absolute_minutes // 1440 + 1
     state.minute_of_day = absolute_minutes % 1440
     state.world_time = _format_world_time(state.day_index, state.minute_of_day)
-    state.schema_version = 2
+    state.schema_version = 3
 
     # Generate small, deterministic off-screen events when NPCs begin scheduled work.
     # Witnesses are resolved at the exact event time; only they receive private memories.
@@ -178,6 +332,8 @@ def apply_state_delta(
                         known_by.insert(0, character.id)
 
                     summary = f"{character.name}开始{entry.activity}。"
+                    hour, minute = divmod(entry.start_minute, 60)
+                    timestamp = f"第 {day_index} 天 {hour:02d}:{minute:02d}"
                     event = WorldEventRecord(
                         id=event_id,
                         turn_index=turn_index,
@@ -185,13 +341,14 @@ def apply_state_delta(
                         location_id=entry.location_id,
                         participant_character_ids=[character.id],
                         known_by_character_ids=known_by,
+                        event_type="npc_schedule",
+                        world_time=timestamp,
+                        day_index=day_index,
+                        minute_of_day=entry.start_minute,
                         importance=1,
                     )
                     state.events.append(event)
                     existing_schedule_ids.add(event_id)
-
-                    hour, minute = divmod(entry.start_minute, 60)
-                    timestamp = f"第 {day_index} 天 {hour:02d}:{minute:02d}"
                     for witness_id in known_by:
                         witness_memory = (
                             f"{timestamp}，我开始{entry.activity}。"
@@ -229,7 +386,7 @@ def apply_state_delta(
             warnings.append("忽略了不存在的已探索地点 ID。")
 
     existing_event_ids = {event.id for event in state.events}
-    source_event_ids: dict[str, str] = {event.id: event.id for event in state.events}
+    source_event_ids.update({event.id: event.id for event in state.events})
     for index, proposal in enumerate(delta.events, start=1):
         proposed_id = proposal.id.strip()
         safe_id = _safe_id(proposed_id)
@@ -258,6 +415,13 @@ def apply_state_delta(
         if len(known_by) != len(set(proposal.known_by_character_ids)):
             warnings.append("世界事件中的未知知情人物已被过滤。")
 
+        cause_event_ids = _resolve_causal_event_ids(
+            proposal.caused_by_event_ids,
+            source_event_ids,
+            state.events,
+            participants,
+            warnings,
+        )
         record_id = f"turn-{turn_index}-{safe_id}"[:96]
         suffix = 2
         base_id = record_id
@@ -272,6 +436,11 @@ def apply_state_delta(
             location_id=proposal.location_id,
             participant_character_ids=participants,
             known_by_character_ids=known_by,
+            event_type="story_event",
+            world_time=state.world_time,
+            day_index=state.day_index,
+            minute_of_day=state.minute_of_day,
+            caused_by_event_ids=cause_event_ids,
             importance=proposal.importance,
         )
         state.events.append(event)
@@ -389,7 +558,17 @@ def apply_state_delta(
     state.turn_index = max(0, turn_index)
     state.explored_location_ids = list(dict.fromkeys(state.explored_location_ids))[-200:]
     state.events = state.events[-MAX_WORLD_EVENTS:]
-    state.npc_memories = state.npc_memories[-MAX_NPC_MEMORIES:]
+    retained_event_ids = {event.id for event in state.events}
+    for event in state.events:
+        event.caused_by_event_ids = [
+            event_id for event_id in event.caused_by_event_ids
+            if event_id in retained_event_ids
+        ]
+    state.npc_memories = [
+        memory for memory in state.npc_memories
+        if memory.source_event_id in retained_event_ids
+    ][-MAX_NPC_MEMORIES:]
+    state.schema_version = 3
     state.inventory = state.inventory[:MAX_INVENTORY_ITEMS]
     if len(state.flags) > MAX_WORLD_FLAGS:
         state.flags = dict(list(state.flags.items())[-MAX_WORLD_FLAGS:])
@@ -416,8 +595,52 @@ def build_fallback_state_delta(request: GameTurnRequest) -> StateDelta:
     elapsed = 60 if any(word in action for word in ("等待", "休息", "睡觉", "睡眠", "过夜")) else (
         45 if any(word in action for word in ("前往", "赶往", "离开", "旅行", "出发")) else 15
     )
+    npc_interactions: list[dict] = []
+    if any(word in action for word in ("等待", "观察", "旁听", "偷听")):
+        presence_by_location: dict[str, list] = {}
+        for presence in request.world_state.npc_presence:
+            presence_by_location.setdefault(presence.location_id, []).append(presence)
+        co_present = [
+            (location_id, members)
+            for location_id, members in sorted(presence_by_location.items())
+            if len(members) >= 2
+        ]
+        if co_present:
+            location_id, members = co_present[0]
+            actor_presence, target_presence = members[0], members[1]
+            characters_by_id = {
+                character.id: character for character in request.world.world_bible.characters
+            }
+            actor = characters_by_id.get(actor_presence.character_id)
+            target = characters_by_id.get(target_presence.character_id)
+            if actor and target:
+                known_event = next(
+                    (
+                        event for event in reversed(request.world_state.events)
+                        if actor.id in event.known_by_character_ids
+                        or target.id in event.known_by_character_ids
+                    ),
+                    None,
+                )
+                summary = (
+                    f"{actor.name}向{target.name}提起此前的事件，两人开始交换看法。"
+                    if known_event
+                    else f"{actor.name}与{target.name}就当前工作交换了意见。"
+                )
+                npc_interactions.append({
+                    "id": f"fallback-interaction-{turn_index}",
+                    "actor_character_id": actor.id,
+                    "target_character_id": target.id,
+                    "location_id": location_id,
+                    "interaction_type": "conversation",
+                    "summary": summary,
+                    "caused_by_event_ids": [known_event.id] if known_event else [],
+                    "importance": 1,
+                })
+
     return StateDelta(
         time_advance_minutes=elapsed,
+        npc_interactions=npc_interactions,
         events=[
             {
                 "id": event_id,

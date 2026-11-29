@@ -124,3 +124,36 @@ def test_story_prompt_explains_offscreen_event_knowledge_boundaries() -> None:
     dynamic_state = messages[2]["content"]
     assert "offscreen_event_policy" in dynamic_state
     assert "known_by_character_ids" in dynamic_state
+
+
+def test_story_prompt_defines_npc_interaction_and_causal_validation_contract() -> None:
+    from app.schemas import NPCPresenceRecord
+
+    request = make_request("等待并观察")
+    request.world_state.npc_presence = [
+        NPCPresenceRecord(character_id="lyra", location_id="archive", activity="整理档案"),
+        NPCPresenceRecord(character_id="mira", location_id="archive", activity="复核记录"),
+    ]
+    messages = build_story_messages(request)
+    assert "npc_interaction_policy" in messages[2]["content"]
+    assert "caused_by_event_ids" in STORY_DIRECTOR_SYSTEM_PROMPT
+    assert '"npc_interactions"' in STORY_DIRECTOR_SYSTEM_PROMPT
+    assert "同一地点" in messages[2]["content"]
+
+
+def test_recent_events_are_in_world_time_order_in_story_context() -> None:
+    from app.schemas import WorldEventRecord
+
+    request = make_request("继续")
+    request.world_state.events = [
+        WorldEventRecord(
+            id="later-event", turn_index=2, summary="较晚发生的事件",
+            day_index=1, minute_of_day=600,
+        ),
+        WorldEventRecord(
+            id="earlier-event", turn_index=1, summary="较早发生的事件",
+            day_index=1, minute_of_day=500,
+        ),
+    ]
+    state_context = build_story_messages(request)[2]["content"]
+    assert state_context.index("较早发生的事件") < state_context.index("较晚发生的事件")

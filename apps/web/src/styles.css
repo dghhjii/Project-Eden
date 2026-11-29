@@ -1159,3 +1159,47 @@ a { color: inherit; text-decoration: none; }
   font-size: 7px;
   font-style: normal;
 }
+
+
+.world-event-heading {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.world-event-heading > b {
+  color: #b7a981;
+  font-size: 7px;
+  font-weight: 500;
+}
+.world-event-heading > time {
+  margin-left: auto;
+  color: #777b95;
+  font: 7px var(--mono);
+}
+.world-event-cause {
+  grid-column: 2;
+  color: #9a8f79;
+  font-size: 7px;
+  line-height: 1.4;
+}
+
+
+.world-event-heading > span {
+  padding: 2px 4px;
+  border: 1px solid rgba(183, 169, 129, .22);
+  border-radius: 3px;
+  color: #b7a981;
+  font-size: 7px;
+  white-space: nowrap;
+}
+.world-event-heading > span.event-remote {
+  color: #8d91a8;
+  border-color: rgba(141, 145, 168, .2);
+}
+.world-event-row > p,
+.world-event-row > em,
+.world-event-row > .world-event-cause {
+  grid-column: 1 / -1;
+}
