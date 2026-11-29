@@ -75,7 +75,8 @@ def resolve_npc_presence(
                         continue
                     scheduled_start = day_zero * 1440 + entry.start_minute
                     if (
-                        scheduled_start >= travel.arrival_absolute_minute
+                        entry.location_id in locations_by_id
+                        and scheduled_start >= travel.arrival_absolute_minute
                         and scheduled_start > travel.departure_absolute_minute
                         and (next_schedule_start is None or scheduled_start < next_schedule_start)
                     ):
@@ -512,7 +513,11 @@ def apply_state_delta(
                 step.updated_turn = turn_index
             plan.last_event_id = arrival_event_id
             plan.updated_turn = turn_index
-            if plan.steps and all(item.status == "completed" for item in plan.steps):
+            if (
+                plan.status == "active"
+                and plan.steps
+                and all(item.status == "completed" for item in plan.steps)
+            ):
                 plan.status = "completed"
                 plan.current_step_id = ""
             else:
