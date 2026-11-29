@@ -12,7 +12,7 @@
 
 在 Project Eden 仓库根目录双击 start-eden.bat。
 
-首次启动会自动：
+首次运行会自动：
 
 1. 检查 Python、Node.js 和 npm 版本。
 2. 在仓库根目录创建 .env（如果不存在）。
@@ -29,9 +29,17 @@
 
 ## 停止
 
-双击 stop-eden.bat。停止脚本只会终止启动记录中身份校验匹配的 Python / Node 进程。它会核对 PID、可执行文件路径、命令行特征和进程创建时间；不会按端口号或进程名称误杀其他应用。
+双击 stop-eden.bat。停止脚本只会终止启动记录中身份校验匹配的 Python / Node 进程。它会核对 PID、可执行文件路径和精确进程启动时间；不会按端口号或进程名称误杀其他应用。
 
 如果 PID 已经被 Windows 复用，脚本会跳过该 PID，而不是终止不相关程序。
+
+## 本地存档
+
+游戏存档默认保存在仓库根目录 .eden/data/eden.db。每次成功推进剧情后自动保存；返回首页可继续或删除存档。关闭浏览器、停止 Eden 或重启电脑都不会自动删除存档。
+
+如需备份，请先双击 stop-eden.bat，再复制 .eden/data 整个目录。当前版本还没有图形化的备份 / 恢复工具。
+
+可在 .env 中通过 EDEN_DATABASE_PATH 指定自定义数据库路径。相对路径以仓库根目录为基准。
 
 ## 模型配置
 
@@ -46,11 +54,12 @@
 
 具体地址、模型标识和协议必须以你实际服务商配置为准。API Key 只保存在本机 .env，不要粘贴到聊天中，也不要提交到 Git。
 
-如果暂时不填写模型配置，Eden 仍可以进入确定性本地演示剧情，但不会进行真实大模型生成。
+如果暂时不填写模型配置，Eden 仍可以进入确定性本地演示剧情，且演示进度同样会保存。
 
 ## 日志与运行状态
 
 - 进程状态：.eden/processes.json
+- 数据库：.eden/data/eden.db
 - API 标准输出：.eden/logs/api.stdout.log
 - API 错误输出：.eden/logs/api.stderr.log
 - 前端标准输出：.eden/logs/web.stdout.log

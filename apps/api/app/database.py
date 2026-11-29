@@ -1,0 +1,81 @@
+from __future__ import annotations
+
+import os
+import sqlite3
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Iterator
+
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+DEFAULT_DATABASE_PATH = PROJECT_ROOT / ".eden" / "data" / "eden.db"
+
+
+def get_database_path() -> Path:
+    configured = os.getenv("EDEN_DATABASE_PATH", "").strip()
+    path = Path(configured).expanduser() if configured else DEFAULT_DATABASE_PATH
+    if not path.is_absolute():
+        path = PROJECT_ROOT / path
+    return path.resolve()
+
+
+def _ensure_schema(connection: sqlite3.Connection) -> None:
+    connection.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS worlds (
+            id TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            world_json TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS game_sessions (
+            id TEXT PRIMARY KEY,
+            world_id TEXT NOT NULL REFERENCES worlds(id) ON DELETE CASCADE,
+            title TEXT NOT NULL,
+            current_turn_json TEXT NOT NULL,
+            history_json TEXT NOT NULL DEFAULT '[]',
+            turn_count INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS session_turns (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            session_id TEXT NOT NULL REFERENCES game_sessions(id) ON DELETE CASCADE,
+            turn_index INTEGER NOT NULL,
+            player_action TEXT NOT NULL,
+            turn_json TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            UNIQUE(session_id, turn_index)
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_game_sessions_updated_at
+            ON game_sessions(updated_at DESC);
+
+        CREATE INDEX IF NOT EXISTS idx_session_turns_session
+            ON session_turns(session_id, turn_index);
+        """
+    )
+    connection.execute("PRAGMA user_version = 1")
+
+
+@contextmanager
+def get_connection() -> Iterator[sqlite3.Connection]:
+    database_path = get_database_path()
+    database_path.parent.mkdir(parents=True, exist_ok=True)
+
+    connection = sqlite3.connect(str(database_path), timeout=15)
+    connection.row_factory = sqlite3.Row
+    try:
+        connection.execute("PRAGMA foreign_keys = ON")
+        connection.execute("PRAGMA busy_timeout = 15000")
+        connection.execute("PRAGMA journal_mode = WAL")
+        _ensure_schema(connection)
+        yield connection
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.close()

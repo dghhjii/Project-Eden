@@ -1,4 +1,4 @@
-import type { StoryTurn, WorldDefinition } from "../types";
+import type { SessionDetail, SessionSummary, StoryTurn, WorldDefinition } from "../types";
 import { advanceLocally, createOpeningTurn } from "./localRuntime";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");

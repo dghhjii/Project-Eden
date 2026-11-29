@@ -1,8 +1,8 @@
-import { useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { PixiBackdrop } from "./components/PixiBackdrop";
 import { demoWorld } from "./data/demoWorld";
-import { openingTurn, compileWorld, requestNextTurn } from "./lib/worldClient";
-import type { StoryTurn, WorldDefinition } from "./types";
+import { openingTurn, compileWorld, requestNextTurn, listSavedSessions, createSavedSession, loadSavedSession, deleteSavedSession, requestSavedSessionTurn } from "./lib/worldClient";
+import type { SessionSummary, StoryTurn, WorldDefinition } from "./types";
 
 type Screen = "landing" | "setup" | "game";
 type SourceMode = "premise" | "novel";
@@ -20,13 +20,66 @@ export default function App() {
   const [world, setWorld] = useState<WorldDefinition | null>(null);
   const [turn, setTurn] = useState<StoryTurn | null>(null);
   const [history, setHistory] = useState<string[]>([]);
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  const [savedSessions, setSavedSessions] = useState<SessionSummary[]>([]);
+  const [loadingSaves, setLoadingSaves] = useState(true);
 
-  const startWorld = (nextWorld: WorldDefinition) => {
+  const refreshSavedSessions = async () => {
+    const sessions = await listSavedSessions();
+    setSavedSessions(sessions);
+  };
+
+  useEffect(() => {
+    let active = true;
+    void listSavedSessions().then((sessions) => {
+      if (active) setSavedSessions(sessions);
+    }).finally(() => {
+      if (active) setLoadingSaves(false);
+    });
+    return () => { active = false; };
+  }, []);
+
+  const startWorld = async (nextWorld: WorldDefinition) => {
+    const opening = openingTurn(nextWorld);
+    const nextSessionId = await createSavedSession(nextWorld, opening);
+    setSessionId(nextSessionId);
     setWorld(nextWorld);
-    setTurn(openingTurn(nextWorld));
+    setTurn(opening);
     setHistory([]);
     setPlayerInput("");
+    setError("");
     setScreen("game");
+    void refreshSavedSessions();
+  };
+
+  const continueSession = async (id: string) => {
+    setError("");
+    try {
+      const saved = await loadSavedSession(id);
+      if (!saved) {
+        setError("这个存档不存在，可能已经被删除。");
+        await refreshSavedSessions();
+        return;
+      }
+      setSessionId(saved.session_id);
+      setWorld(saved.world);
+      setTurn(saved.current_turn);
+      setHistory(saved.history);
+      setPlayerInput("");
+      setScreen("game");
+    } catch {
+      setError("读取本地存档失败，请检查本机服务后重试。");
+    }
+  };
+
+  const removeSavedSession = async (id: string) => {
+    try {
+      await deleteSavedSession(id);
+      await refreshSavedSessions();
+      setError("");
+    } catch {
+      setError("删除存档失败，请稍后重试。");
+    }
   };
 
   const openSetup = () => {
@@ -60,7 +113,7 @@ export default function App() {
     setError("");
     try {
       const nextWorld = await compileWorld(prompt, sourceText, sourceName);
-      startWorld(nextWorld);
+      await startWorld(nextWorld);
     } catch {
       setError("世界构筑暂时失败，请稍后重试。");
     } finally {
@@ -73,10 +126,16 @@ export default function App() {
     if (!world || !turn || !action || busy) return;
     setBusy(true);
     try {
-      const nextTurn = await requestNextTurn(world, history, action);
+      const nextTurn = sessionId
+        ? await requestSavedSessionTurn(sessionId, action)
+        : await requestNextTurn(world, history, action);
       setHistory((current) => [...current, action].slice(-6));
       setTurn(nextTurn);
       setPlayerInput("");
+      setError("");
+      if (sessionId) void refreshSavedSessions();
+    } catch (actionError) {
+      setError(actionError instanceof Error ? actionError.message : "行动未能保存，请稍后重试。");
     } finally {
       setBusy(false);
     }
@@ -114,20 +173,42 @@ export default function App() {
         setPlayerInput={setPlayerInput}
         onAction={submitAction}
         onSubmit={handleActionSubmit}
-        onExit={() => setScreen("landing")}
+        sessionSaved={Boolean(sessionId)}
+        error={error}
+        onExit={() => {
+          setScreen("landing");
+          setSessionId(null);
+          setError("");
+          void refreshSavedSessions();
+        }}
       />
     );
   }
 
-  return <Landing onPlayDemo={() => startWorld(demoWorld)} onCreate={openSetup} />;
+  return (
+    <Landing
+      onPlayDemo={() => { void startWorld(demoWorld); }}
+      onCreate={openSetup}
+      savedSessions={savedSessions}
+      loadingSaves={loadingSaves}
+      error={error}
+      onContinue={(id) => { void continueSession(id); }}
+      onDelete={(id) => { void removeSavedSession(id); }}
+    />
+  );
 }
 
 interface LandingProps {
   onPlayDemo: () => void;
   onCreate: () => void;
+  savedSessions: SessionSummary[];
+  loadingSaves: boolean;
+  error: string;
+  onContinue: (id: string) => void;
+  onDelete: (id: string) => void;
 }
 
-function Landing({ onPlayDemo, onCreate }: LandingProps) {
+function Landing({ onPlayDemo, onCreate, savedSessions, loadingSaves, error, onContinue, onDelete }: LandingProps) {
   return (
     <main className="landing-page">
       <div className="landing-glow landing-glow-one" />
@@ -165,6 +246,37 @@ function Landing({ onPlayDemo, onCreate }: LandingProps) {
           <div className="art-index"><span>角色 001</span><strong>LYRA</strong><small>档案馆见习馆员</small></div>
         </div>
       </section>
+
+      {(loadingSaves || savedSessions.length > 0 || error) && (
+        <section className="saved-section" aria-label="本地存档">
+          <div className="saved-section-heading">
+            <span className="section-kicker">本机存档</span>
+            <h2>继续你的故事</h2>
+          </div>
+          {error && <p className="form-error" role="alert">{error}</p>}
+          {loadingSaves ? (
+            <p className="saved-empty">正在读取本机存档……</p>
+          ) : savedSessions.length > 0 ? (
+            <div className="saved-list">
+              {savedSessions.slice(0, 5).map((session) => (
+                <article className="saved-card" key={session.session_id}>
+                  <div className="saved-card-copy">
+                    <strong>{session.title}</strong>
+                    <span>{session.world_title} · 已推进 {session.turn_count} 次</span>
+                    <small>最近游玩：{new Date(session.updated_at).toLocaleString("zh-CN")}</small>
+                  </div>
+                  <div className="saved-card-actions">
+                    <button className="saved-continue" onClick={() => onContinue(session.session_id)}>继续故事</button>
+                    <button className="saved-delete" onClick={() => onDelete(session.session_id)} aria-label={"删除 " + session.title + " 存档"}>删除</button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          ) : (
+            <p className="saved-empty">还没有存档。开始一段故事后，Eden 会自动保存在这台电脑上。</p>
+          )}
+        </section>
+      )}
 
       <section className="experience-strip" id="experience">
         <div className="strip-heading"><span>01 / 游戏体验</span><strong>不是生成一段文字，而是进入一个世界。</strong></div>
@@ -233,6 +345,8 @@ interface GameViewProps {
   world: WorldDefinition;
   turn: StoryTurn;
   busy: boolean;
+  sessionSaved: boolean;
+  error: string;
   playerInput: string;
   setPlayerInput: (value: string) => void;
   onAction: (action: string) => Promise<void>;
@@ -250,7 +364,7 @@ function GameView(props: GameViewProps) {
         <header className="game-topbar">
           <button className="game-brand" onClick={props.onExit}><span className="brand-symbol">E</span><span><strong>PROJECT EDEN</strong><small>世界与故事</small></span></button>
           <div className="game-world-label"><span>世界 001</span><strong>{props.world.title}</strong></div>
-          <div className="game-status"><span className="status-dot" /> {apiConfigured ? "本地 AI 服务模式" : "本地剧情预览"}</div>
+          <div className="game-status"><span className="status-dot" /> {props.sessionSaved ? "本机自动存档已开启" : apiConfigured ? "本地 AI 服务 · 未保存" : "本地剧情预览 · 未保存"}</div>
         </header>
         <div className="scene-caption"><span>第一章</span><i /> <strong>{props.turn.chapter}</strong></div>
         <div className="character-stage"><div className="character-halo" /><img src="/assets/lyra.svg" alt={props.turn.speaker_name + " 的静态角色立绘"} /></div>
@@ -273,6 +387,7 @@ function GameView(props: GameViewProps) {
               <input value={props.playerInput} onChange={(event) => props.setPlayerInput(event.currentTarget.value)} placeholder="或者，写下你自己的行动……" aria-label="输入自己的行动" maxLength={180} />
               <button type="submit" disabled={props.busy || !props.playerInput.trim()} aria-label="提交行动">{props.busy ? "…" : "↑"}</button>
             </form>
+            {props.error && <p className="form-error save-error" role="alert">{props.error}</p>}
           </div>
         </section>
         <div className="game-bottomline"><span>静态立绘 / AI 剧情演出</span><span>{props.busy ? "剧情导演正在思考" : "你的选择将决定接下来的故事"}</span><span>伊甸原型 0.1</span></div>
