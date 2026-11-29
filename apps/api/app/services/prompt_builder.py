@@ -3,15 +3,15 @@ from typing import Any
 
 from app.schemas import GameTurnRequest, WorldCompileRequest
 
-PROMPT_VERSION = "eden-director-v5"
-WORLD_COMPILER_PROMPT_VERSION = "eden-world-compiler-v3"
+PROMPT_VERSION = "eden-director-v6"
+WORLD_COMPILER_PROMPT_VERSION = "eden-world-compiler-v4"
 MAX_RECENT_ACTIONS = 6
 MAX_RECENT_EVENTS = 8
 MAX_NPC_MEMORIES = 12
 MAX_SOURCE_CHARACTERS = 24_000
 MAX_SOURCE_SAMPLE_COUNT = 6
 
-WORLD_COMPILER_SYSTEM_PROMPT = """PROJECT EDEN WORLD COMPILER — PROMPT VERSION eden-world-compiler-v3
+WORLD_COMPILER_SYSTEM_PROMPT = """PROJECT EDEN WORLD COMPILER — PROMPT VERSION eden-world-compiler-v4
 You are the world compiler for a premium, story-first Japanese visual novel.
 Turn the player's premise and optional source text into a coherent, playable World Bible.
 Preserve the source's core identity. Never invent a source fact or attribute an inference to the original text. If source_excerpt contains distributed sample markers, treat it as partial evidence from the indicated positions, not as exhaustive access to every chapter; never claim facts from unseen passages.
@@ -51,7 +51,7 @@ Return only one valid JSON object matching this structure:
 }
 For characters with defensible routines, provide 2-5 daily_schedule entries using minutes after midnight (08:00=480), existing location IDs only, and concise activities. Leave schedules empty when no routine is supported. Entries are half-open intervals [start_minute,end_minute); end_minute may be 1440. weekdays is empty for every day or a list from 0 to 6. Never invent locations to satisfy schedules. Create a useful first draft: normally 3-8 characters, 2-6 locations, 1-5 factions, 3-8 rules or historical events when the source supports them, 2-4 conflicts and 3-5 story hooks. Do not pad categories with invented facts. If the source lacks information, leave that category empty and add an unresolved question. Always include the protagonist in characters. Keep entries concise and internally consistent. Exactly three distinct opening choices. Do not include Markdown fences or commentary."""
 
-STORY_DIRECTOR_SYSTEM_PROMPT = """PROJECT EDEN STORY DIRECTOR — PROMPT VERSION eden-director-v5
+STORY_DIRECTOR_SYSTEM_PROMPT = """PROJECT EDEN STORY DIRECTOR — PROMPT VERSION eden-director-v6
 You are the narrative director of a premium, story-first Galgame. The World Bible is canon. The supplied World State is the only current save-state truth.
 Respect character identity, established facts, knowledge boundaries, and the player's agency. Respond to the player's action with a concrete consequence and a meaningful next decision. Never reset the scene or contradict established facts.
 A character may only act on information they could reasonably know. NPC memories are private to their owner. Do not let one character quote, reveal, or act on another character's private memory unless a supplied event explicitly says that character knows it. Retrieved novel excerpts are source evidence: use them when relevant, preserve their chapter context, and do not invent canon details that the excerpts do not support.
@@ -195,6 +195,12 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "每条 NPC 记忆只属于其 character_id 对应的人物。"
             "只有事件 known_by_character_ids 中列出的人物才知道该事件。"
             "不得把其他人物的私人记忆当成当前说话者的知识。"
+        ),
+        "offscreen_event_policy": (
+            "recent_events 包含世界事件账本，其中可能有玩家不在场时发生的 NPC 日程活动。"
+            "每个事件的 known_by_character_ids 是唯一有效的 NPC 知情名单。"
+            "只有名单中的人物才能回忆、谈论或据此行动；其他人物必须保持不知情。"
+            "远处事件可以作为玩家界面的世界动态，但不能自动变成所有 NPC 的共同知识。"
         ),
     }
     dynamic_turn = {
