@@ -1316,3 +1316,115 @@ def test_blocked_plan_can_be_paused_abandoned_and_replaced_with_evidence() -> No
     assert replanned.npc_plans[0].status == "abandoned"
     assert replanned.npc_plans[1].status == "active"
     assert replanned.npc_plans[1].id == "lyra-map-plan-revised"
+
+
+def test_npc_interaction_action_requires_target_character_co_presence() -> None:
+    world = make_world()
+    _add_test_goals(world)
+    _add_plan_schedules(world)
+    initial = create_initial_world_state(world, make_opening())
+    plan = _make_plan("lyra-conversation-plan")
+    plan["steps"][0]["action_type"] = "conversation"
+    plan["steps"][0]["target_character_id"] = "mira"
+    result, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(
+            time_advance_minutes=0,
+            npc_plan_creations=[plan],
+            npc_actions=[{
+                "id": "talk-to-absent-mira",
+                "character_id": "lyra",
+                "plan_id": "lyra-conversation-plan",
+                "step_id": "inspect-harbor-records",
+                "action_type": "conversation",
+                "status": "completed",
+                "progress": 100,
+                "summary": "莉雅试图在港口联系米拉。",
+                "source_event_id": "opening-scene",
+            }],
+        ),
+        turn_index=1,
+    )
+    assert result.npc_plans[0].steps[0].status == "pending"
+    assert any("目标人物当前不在同一地点" in warning for warning in warnings)
+
+
+def test_abandoned_plan_stays_abandoned_when_in_flight_travel_arrives() -> None:
+    world = make_world()
+    _add_test_goals(world)
+    _add_plan_schedules(world)
+    initial = create_initial_world_state(world, make_opening())
+    plan = {
+        "id": "abandoned-travel-plan",
+        "character_id": "lyra",
+        "goal_id": "recover-map",
+        "title": "前往档案馆",
+        "steps": [
+            {
+                "id": "travel-to-archive",
+                "title": "前往档案馆",
+                "action_type": "travel",
+                "location_id": "archive",
+                "depends_on_step_ids": [],
+            },
+            {
+                "id": "inspect-archive",
+                "title": "检查档案馆记录",
+                "action_type": "investigate",
+                "location_id": "archive",
+                "depends_on_step_ids": ["travel-to-archive"],
+            },
+        ],
+        "source_event_id": "opening-scene",
+    }
+    departed, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(
+            time_advance_minutes=0,
+            npc_plan_creations=[plan],
+            npc_actions=[{
+                "id": "start-archive-trip",
+                "character_id": "lyra",
+                "plan_id": "abandoned-travel-plan",
+                "step_id": "travel-to-archive",
+                "action_type": "travel",
+                "status": "in_progress",
+                "progress": 0,
+                "summary": "莉雅从港口出发前往档案馆。",
+                "source_event_id": "opening-scene",
+                "travel_minutes": 60,
+            }],
+        ),
+        turn_index=1,
+    )
+    assert warnings == []
+
+    abandoned, warnings = apply_state_delta(
+        world,
+        departed,
+        StateDelta(
+            time_advance_minutes=0,
+            npc_plan_status_updates=[{
+                "plan_id": "abandoned-travel-plan",
+                "status": "abandoned",
+                "reason": "发现了更安全的调查路线。",
+                "source_event_id": departed.npc_travel[0].departure_event_id,
+            }],
+        ),
+        turn_index=2,
+    )
+    assert warnings == []
+    assert abandoned.npc_plans[0].status == "abandoned"
+
+    arrived, warnings = apply_state_delta(
+        world,
+        abandoned,
+        StateDelta(time_advance_minutes=60),
+        turn_index=3,
+    )
+    assert warnings == []
+    assert arrived.npc_travel[0].status == "arrived"
+    assert arrived.npc_plans[0].status == "abandoned"
+    assert arrived.npc_plans[0].steps[0].status == "completed"
