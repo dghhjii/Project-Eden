@@ -87,7 +87,7 @@ def save_provider_settings_endpoint(
 ) -> ProviderSettingsResponse:
     base_url = request.base_url.strip().rstrip("/")
     parsed_url = urlsplit(base_url)
-    if parsed_url.scheme not in {"http", "https"} or not parsed_url.netloc:
+    if parsed_url.scheme not in {"http", "https"} or not parsed_url.netloc or parsed_url.query or parsed_url.fragment:
         raise HTTPException(
             status_code=422,
             detail="Base URL 必须是有效的 HTTP 或 HTTPS 地址。",

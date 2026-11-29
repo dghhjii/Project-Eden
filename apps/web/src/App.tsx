@@ -449,7 +449,7 @@ function SettingsView({ onBack }: SettingsViewProps) {
       </header>
       <section className="settings-content">
         <div className="settings-intro">
-          <span className="section-kicker">LOCAL MODEL GATEWAY</span>
+          <span className="section-kicker">本机模型网关</span>
           <h1>连接你的<br /><em>AI 模型服务。</em></h1>
           <p>Project Eden 在本机运行，由本机 FastAPI 服务调用你配置的 Command Gateway / DeepSeek API。模型密钥不会进入前端代码。</p>
           <div className={"provider-status " + (settings?.configured ? "is-configured" : "")}>
@@ -459,29 +459,29 @@ function SettingsView({ onBack }: SettingsViewProps) {
         </div>
         <form className="settings-card" onSubmit={handleSave}>
           <div className="settings-card-heading">
-            <span className="section-kicker">PROVIDER CONFIGURATION</span>
+            <span className="section-kicker">服务商配置</span>
             <h2>模型服务配置</h2>
             <p>请从 OpenCode 中已配置的 Command Gate 服务商复制对应信息。不同网关的 Base URL 和模型 ID 可能不同，不要直接猜测。</p>
           </div>
           <label className="field-label">
-            API Base URL
+            API 接口根地址
             <span>服务商提供的接口根地址</span>
             <input value={baseUrl} onChange={(event) => setBaseUrl(event.currentTarget.value)} placeholder="https://你的网关地址/v1" autoComplete="off" required />
           </label>
           <label className="field-label">
-            Model ID
+            模型标识（Model ID）
             <span>服务商实际提供的模型标识</span>
             <input value={model} onChange={(event) => setModel(event.currentTarget.value)} placeholder="从 Command Gateway 模型列表复制" autoComplete="off" required />
           </label>
           <label className="field-label">
-            Chat Completions Path
+            对话接口路径
             <span>接口路径；只有服务商协议不同才需要修改</span>
             <input value={chatPath} onChange={(event) => setChatPath(event.currentTarget.value)} placeholder="/chat/completions" autoComplete="off" required />
           </label>
           <label className="field-label">
-            API Key
+            API 密钥（API Key）
             <span>{settings?.api_key_configured ? "已保存密钥；留空即可保持不变" : "密钥只保存在本机 .env 文件"}</span>
-            <input type="password" value={apiKey} onChange={(event) => setApiKey(event.currentTarget.value)} placeholder={settings?.api_key_configured ? "已保存 · 留空不修改" : "粘贴你的 API Key"} autoComplete="new-password" />
+            <input type="password" value={apiKey} onChange={(event) => setApiKey(event.currentTarget.value)} placeholder={settings?.api_key_configured ? "已保存 · 留空不修改" : "粘贴你的 API 密钥（API Key）"} autoComplete="new-password" />
           </label>
           <div className="settings-security-note">
             <span>安全提示</span>
@@ -511,7 +511,7 @@ function SettingsView({ onBack }: SettingsViewProps) {
           <p className="settings-footnote">测试连接会发送一条简短请求，可能产生少量模型调用费用。只有点击“测试模型连接”时才会发起请求。</p>
         </form>
       </section>
-      <footer className="landing-footer"><span>PROJECT EDEN</span><span>模型请求由本机后端代理</span><span>LOCAL ONLY</span></footer>
+      <footer className="landing-footer"><span>PROJECT EDEN</span><span>模型请求由本机后端代理</span><span>仅本机运行</span></footer>
     </main>
   );
 }
