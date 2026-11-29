@@ -185,3 +185,60 @@ def test_story_prompt_includes_goal_and_task_state_with_privacy_rules() -> None:
 def test_world_compiler_prompt_defines_character_long_term_goals() -> None:
     assert '"goals"' in WORLD_COMPILER_SYSTEM_PROMPT
     assert "observable success condition" in WORLD_COMPILER_SYSTEM_PROMPT
+
+
+def test_story_prompt_includes_autonomous_plans_travel_and_guardrails() -> None:
+    from app.schemas import (
+        NPCPlanRecord,
+        NPCPlanStepRecord,
+        NPCTravelRecord,
+    )
+
+    request = make_request("观察档案馆")
+    request.world_state.npc_plans = [
+        NPCPlanRecord(
+            id="lyra-plan",
+            character_id="lyra",
+            goal_id="find-record",
+            title="追查档案",
+            steps=[
+                NPCPlanStepRecord(
+                    id="step-investigate",
+                    title="调查记录",
+                    action_type="investigate",
+                    location_id="archive",
+                ),
+                NPCPlanStepRecord(
+                    id="step-travel",
+                    title="前往港口",
+                    action_type="travel",
+                    location_id="harbor",
+                    depends_on_step_ids=["step-investigate"],
+                ),
+            ],
+            current_step_id="step-investigate",
+        )
+    ]
+    request.world_state.npc_travel = [
+        NPCTravelRecord(
+            character_id="lyra",
+            plan_id="lyra-plan",
+            step_id="step-travel",
+            from_location_id="archive",
+            to_location_id="harbor",
+            departure_absolute_minute=480,
+            arrival_absolute_minute=540,
+            status="traveling",
+        )
+    ]
+    messages = build_story_messages(request)
+    dynamic = messages[2]["content"]
+
+    assert '"npc_plans"' in dynamic
+    assert '"npc_travel"' in dynamic
+    assert "npc_autonomy_policy" in dynamic
+    assert '"npc_plan_status_updates"' in STORY_DIRECTOR_SYSTEM_PROMPT
+    assert "前置步骤均已完成" in dynamic
+    assert "不能提前完成移动步骤" in dynamic
+    assert '"npc_plan_creations"' in STORY_DIRECTOR_SYSTEM_PROMPT
+    assert '"npc_actions"' in STORY_DIRECTOR_SYSTEM_PROMPT

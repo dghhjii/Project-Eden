@@ -6,6 +6,7 @@ from app.schemas import (
     WorldDefinition,
     WorldBible,
     WorldLocation,
+    NPCScheduleEntry,
 )
 from app.services.state_engine import apply_state_delta, create_initial_world_state
 
@@ -162,7 +163,7 @@ def test_world_clock_advances_across_midnight() -> None:
     assert result.day_index == 2
     assert result.minute_of_day == 20
     assert result.world_time == "第 2 天 00:20"
-    assert result.schema_version == 4
+    assert result.schema_version == 5
     assert warnings == []
 
 
@@ -352,7 +353,7 @@ def test_npc_interaction_requires_same_location_and_creates_private_causal_memor
     assert not any(memory.character_id == "sora" and memory.source_event_id == interaction.id
                    for memory in result.npc_memories)
     assert result.world_time == "第 1 天 08:15"
-    assert result.schema_version == 4
+    assert result.schema_version == 5
     assert warnings == []
 
 
@@ -505,7 +506,7 @@ def test_old_world_event_json_gets_safe_causality_defaults() -> None:
     upgraded, _ = apply_state_delta(
         make_world(), legacy, StateDelta(time_advance_minutes=0), turn_index=2
     )
-    assert upgraded.schema_version == 4
+    assert upgraded.schema_version == 5
 
 
 def _add_test_goals(world: WorldDefinition) -> None:
@@ -537,7 +538,7 @@ def test_character_goals_initialize_and_legacy_world_state_upgrades_additively()
     world = make_world()
     _add_test_goals(world)
     initial = create_initial_world_state(world, make_opening())
-    assert initial.schema_version == 4
+    assert initial.schema_version == 5
     assert {(item.character_id, item.goal_id) for item in initial.npc_goals} == {
         ("lyra", "recover-map"),
         ("mira", "audit-records"),
@@ -556,7 +557,9 @@ def test_character_goals_initialize_and_legacy_world_state_upgrades_additively()
     upgraded, warnings = apply_state_delta(
         world, legacy, StateDelta(time_advance_minutes=0), turn_index=1
     )
-    assert upgraded.schema_version == 4
+    assert upgraded.schema_version == 5
+    assert upgraded.npc_plans == []
+    assert upgraded.npc_travel == []
     assert {(item.character_id, item.goal_id) for item in upgraded.npc_goals} == {
         ("lyra", "recover-map"),
         ("mira", "audit-records"),
@@ -888,3 +891,429 @@ def test_completed_goal_and_task_are_terminal() -> None:
     assert next(item for item in final.npc_goals if item.character_id == "lyra").status == "completed"
     assert next(item for item in final.tasks if item.id == "completed-task").status == "completed"
     assert len(warnings) >= 2
+
+
+def _make_plan(plan_id: str = "lyra-map-plan") -> dict:
+    return {
+        "id": plan_id,
+        "character_id": "lyra",
+        "goal_id": "recover-map",
+        "title": "追查失落星图",
+        "rationale": "先核验港口线索，再前往档案馆比对记录。",
+        "steps": [
+            {
+                "id": "inspect-harbor-records",
+                "title": "核验港口记录",
+                "description": "检查星图副本的出入库登记。",
+                "action_type": "investigate",
+                "location_id": "harbor",
+                "depends_on_step_ids": [],
+            },
+            {
+                "id": "travel-to-archive",
+                "title": "前往档案馆",
+                "description": "前往档案馆核对原始记录。",
+                "action_type": "travel",
+                "location_id": "archive",
+                "depends_on_step_ids": ["inspect-harbor-records"],
+            },
+            {
+                "id": "question-mira",
+                "title": "向米拉核实记录",
+                "description": "询问米拉是否见过被删除的星图副本。",
+                "action_type": "conversation",
+                "location_id": "archive",
+                "target_character_id": "mira",
+                "depends_on_step_ids": ["travel-to-archive"],
+            },
+        ],
+        "source_event_id": "opening-scene",
+    }
+
+
+def _add_plan_schedules(world: WorldDefinition) -> None:
+    world.world_bible.characters[0].daily_schedule = [
+        NPCScheduleEntry(
+            id="lyra-harbor",
+            start_minute=480,
+            end_minute=540,
+            location_id="harbor",
+            activity="整理港口档案",
+        ),
+        NPCScheduleEntry(
+            id="lyra-harbor-afternoon",
+            start_minute=600,
+            end_minute=720,
+            location_id="harbor",
+            activity="整理下午档案",
+        )
+    ]
+    world.world_bible.characters[1].daily_schedule = [
+        NPCScheduleEntry(
+            id="mira-archive",
+            start_minute=480,
+            end_minute=720,
+            location_id="archive",
+            activity="查阅档案",
+        )
+    ]
+
+
+def test_npc_plan_creation_requires_known_active_owned_goal_and_ordered_dependencies() -> None:
+    world = make_world()
+    _add_test_goals(world)
+    initial = create_initial_world_state(world, make_opening())
+
+    private_plan = _make_plan("mira-private-plan")
+    private_plan["character_id"] = "mira"
+    private_plan["goal_id"] = "audit-records"
+    private_plan["steps"][2]["target_character_id"] = "lyra"
+    rejected, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(npc_plan_creations=[private_plan], time_advance_minutes=0),
+        turn_index=1,
+    )
+    assert rejected.npc_plans == []
+    assert any("并不知情" in warning for warning in warnings)
+
+    invalid_plan = _make_plan("invalid-dependency-plan")
+    invalid_plan["steps"][1]["depends_on_step_ids"] = ["question-mira"]
+    invalid_plan["steps"][2]["depends_on_step_ids"] = ["travel-to-archive"]
+    invalid_location_plan = _make_plan("invalid-location-plan")
+    invalid_location_plan["steps"][0]["location_id"] = "unknown-place"
+    rejected, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(
+            npc_plan_creations=[invalid_plan, invalid_location_plan],
+            time_advance_minutes=0,
+        ),
+        turn_index=1,
+    )
+    assert rejected.npc_plans == []
+    assert len(warnings) >= 2
+
+    valid_plan = _make_plan()
+    created, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(npc_plan_creations=[valid_plan], time_advance_minutes=0),
+        turn_index=1,
+    )
+    assert warnings == []
+    assert len(created.npc_plans) == 1
+    plan = created.npc_plans[0]
+    assert plan.status == "active"
+    assert plan.current_step_id == "inspect-harbor-records"
+    assert [step.id for step in plan.steps] == [
+        "inspect-harbor-records", "travel-to-archive", "question-mira"
+    ]
+
+    duplicate, warnings = apply_state_delta(
+        world,
+        created,
+        StateDelta(npc_plan_creations=[valid_plan], time_advance_minutes=0),
+        turn_index=2,
+    )
+    assert len(duplicate.npc_plans) == 1
+    assert any("重复创建" in warning for warning in warnings)
+
+
+def test_npc_plan_actions_require_ready_steps_and_current_location() -> None:
+    world = make_world()
+    _add_test_goals(world)
+    _add_plan_schedules(world)
+    initial = create_initial_world_state(world, make_opening())
+    plan = _make_plan()
+    plan["steps"][0]["location_id"] = "archive"
+
+    result, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(
+            time_advance_minutes=0,
+            npc_plan_creations=[plan],
+            npc_actions=[{
+                "id": "wrong-location-action",
+                "character_id": "lyra",
+                "plan_id": "lyra-map-plan",
+                "step_id": "inspect-harbor-records",
+                "action_type": "investigate",
+                "status": "completed",
+                "progress": 100,
+                "summary": "莉雅在档案馆核验了港口记录。",
+                "source_event_id": "opening-scene",
+            }],
+        ),
+        turn_index=1,
+    )
+    assert result.npc_plans[0].steps[0].status == "pending"
+    assert any("必须先执行有效的移动步骤" in warning for warning in warnings)
+
+    result, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(
+            time_advance_minutes=0,
+            npc_plan_creations=[_make_plan()],
+            npc_actions=[{
+                "id": "skip-prerequisite-action",
+                "character_id": "lyra",
+                "plan_id": "lyra-map-plan",
+                "step_id": "travel-to-archive",
+                "action_type": "travel",
+                "status": "in_progress",
+                "progress": 0,
+                "summary": "莉雅试图直接前往档案馆。",
+                "source_event_id": "opening-scene",
+                "travel_minutes": 60,
+            }],
+        ),
+        turn_index=1,
+    )
+    assert result.npc_travel == []
+    assert result.npc_plans[0].steps[1].status == "pending"
+    assert any("前置步骤尚未完成" in warning for warning in warnings)
+
+
+def test_npc_travel_arrival_completes_step_and_enables_cross_location_action() -> None:
+    world = make_world()
+    _add_test_goals(world)
+    _add_plan_schedules(world)
+    initial = create_initial_world_state(world, make_opening())
+    plan = _make_plan()
+    departure, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(
+            time_advance_minutes=0,
+            npc_plan_creations=[plan],
+            npc_actions=[{
+                "id": "depart-for-archive",
+                "character_id": "lyra",
+                "plan_id": "lyra-map-plan",
+                "step_id": "inspect-harbor-records",
+                "action_type": "investigate",
+                "status": "completed",
+                "progress": 100,
+                "summary": "莉雅核验了港口档案，发现线索指向档案馆。",
+                "source_event_id": "opening-scene",
+            }],
+        ),
+        turn_index=1,
+    )
+    assert warnings == []
+    # The second step is now ready; start the journey on the next player turn.
+    travel, warnings = apply_state_delta(
+        world,
+        departure,
+        StateDelta(
+            time_advance_minutes=0,
+            npc_actions=[{
+                "id": "depart-for-archive",
+                "character_id": "lyra",
+                "plan_id": "lyra-map-plan",
+                "step_id": "travel-to-archive",
+                "action_type": "travel",
+                "status": "in_progress",
+                "progress": 0,
+                "summary": "莉雅从港口出发，前往档案馆。",
+                "source_event_id": departure.npc_plans[0].steps[0].last_event_id,
+                "travel_minutes": 60,
+            }],
+        ),
+        turn_index=2,
+    )
+    assert warnings == []
+    assert travel.npc_travel[0].status == "traveling"
+    lyra_presence = next(item for item in travel.npc_presence if item.character_id == "lyra")
+    assert lyra_presence.location_id == "harbor"
+    assert "正在前往档案馆" in lyra_presence.activity
+    assert travel.npc_plans[0].steps[1].status == "in_progress"
+
+    arrived, warnings = apply_state_delta(
+        world,
+        travel,
+        StateDelta(time_advance_minutes=60),
+        turn_index=3,
+    )
+    assert warnings == []
+    assert arrived.npc_travel[0].status == "arrived"
+    lyra_presence = next(item for item in arrived.npc_presence if item.character_id == "lyra")
+    assert lyra_presence.location_id == "archive"
+    plan_state = arrived.npc_plans[0]
+    assert plan_state.steps[1].status == "completed"
+    assert plan_state.steps[1].progress == 100
+    assert plan_state.current_step_id == "question-mira"
+    arrival_event = next(
+        event for event in arrived.events
+        if event.id == arrived.npc_travel[0].arrival_event_id
+    )
+    assert arrival_event.event_type == "npc_arrival"
+    assert arrival_event.location_id == "archive"
+
+    completed, warnings = apply_state_delta(
+        world,
+        arrived,
+        StateDelta(
+            time_advance_minutes=0,
+            npc_actions=[{
+                "id": "ask-mira-about-map",
+                "character_id": "lyra",
+                "plan_id": "lyra-map-plan",
+                "step_id": "question-mira",
+                "action_type": "conversation",
+                "status": "completed",
+                "progress": 100,
+                "summary": "莉雅向米拉核实星图副本的去向，米拉承认曾见过被删除的记录。",
+                "source_event_id": arrival_event.id,
+            }],
+        ),
+        turn_index=4,
+    )
+    assert warnings == []
+    assert completed.npc_plans[0].status == "completed"
+    assert completed.npc_plans[0].current_step_id == ""
+    assert completed.npc_plans[0].steps[2].status == "completed"
+    conversation_event = next(
+        event for event in completed.events
+        if event.id == completed.npc_plans[0].steps[2].last_event_id
+    )
+    assert set(conversation_event.known_by_character_ids) >= {"lyra", "mira"}
+
+    resumed, warnings = apply_state_delta(
+        world,
+        completed,
+        StateDelta(time_advance_minutes=60),
+        turn_index=5,
+    )
+    assert warnings == []
+    lyra_presence = next(item for item in resumed.npc_presence if item.character_id == "lyra")
+    assert lyra_presence.location_id == "harbor"
+    assert lyra_presence.activity == "整理下午档案"
+
+
+def test_npc_plan_action_progress_is_monotonic_and_retries_are_deterministic() -> None:
+    world = make_world()
+    _add_test_goals(world)
+    _add_plan_schedules(world)
+    initial = create_initial_world_state(world, make_opening())
+    delta = StateDelta(
+        time_advance_minutes=0,
+        npc_plan_creations=[_make_plan()],
+        npc_actions=[{
+            "id": "begin-harbor-investigation",
+            "character_id": "lyra",
+            "plan_id": "lyra-map-plan",
+            "step_id": "inspect-harbor-records",
+            "action_type": "investigate",
+            "status": "in_progress",
+            "progress": 40,
+            "summary": "莉雅已经核对了部分港口登记记录。",
+            "source_event_id": "opening-scene",
+        }],
+    )
+    first, warnings = apply_state_delta(world, initial, delta, turn_index=1)
+    retried, retry_warnings = apply_state_delta(world, initial, delta, turn_index=1)
+    assert warnings == retry_warnings == []
+    assert first.model_dump() == retried.model_dump()
+    assert first.npc_plans[0].steps[0].progress == 40
+
+    regressed, warnings = apply_state_delta(
+        world,
+        first,
+        StateDelta(
+            time_advance_minutes=0,
+            npc_actions=[{
+                "id": "regress-harbor-investigation",
+                "character_id": "lyra",
+                "plan_id": "lyra-map-plan",
+                "step_id": "inspect-harbor-records",
+                "action_type": "investigate",
+                "status": "in_progress",
+                "progress": 20,
+                "summary": "莉雅再次检查了部分登记记录。",
+                "source_event_id": first.npc_plans[0].steps[0].last_event_id,
+            }],
+        ),
+        turn_index=2,
+    )
+    assert regressed.npc_plans[0].steps[0].progress == 40
+    assert any("不能倒退" in warning for warning in warnings)
+
+
+def test_blocked_plan_can_be_paused_abandoned_and_replaced_with_evidence() -> None:
+    world = make_world()
+    _add_test_goals(world)
+    initial = create_initial_world_state(world, make_opening())
+    original_plan = _make_plan()
+    created, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(npc_plan_creations=[original_plan], time_advance_minutes=0),
+        turn_index=1,
+    )
+    assert warnings == []
+
+    paused, warnings = apply_state_delta(
+        world,
+        created,
+        StateDelta(
+            time_advance_minutes=0,
+            npc_plan_status_updates=[{
+                "plan_id": "lyra-map-plan",
+                "status": "paused",
+                "reason": "通往档案馆的通道暂时关闭。",
+                "source_event_id": "opening-scene",
+            }],
+        ),
+        turn_index=2,
+    )
+    assert warnings == []
+    assert paused.npc_plans[0].status == "paused"
+
+    blocked_action, warnings = apply_state_delta(
+        world,
+        paused,
+        StateDelta(
+            time_advance_minutes=0,
+            npc_actions=[{
+                "id": "action-while-paused",
+                "character_id": "lyra",
+                "plan_id": "lyra-map-plan",
+                "step_id": "inspect-harbor-records",
+                "action_type": "investigate",
+                "status": "completed",
+                "progress": 100,
+                "summary": "莉雅试图继续执行已暂停的计划。",
+                "source_event_id": "opening-scene",
+            }],
+        ),
+        turn_index=3,
+    )
+    assert blocked_action.npc_plans[0].steps[0].status == "pending"
+    assert any("活动计划" in warning for warning in warnings)
+
+    replacement = _make_plan("lyra-map-plan-revised")
+    replacement["title"] = "改道追查失落星图"
+    replanned, warnings = apply_state_delta(
+        world,
+        paused,
+        StateDelta(
+            time_advance_minutes=0,
+            npc_plan_status_updates=[{
+                "plan_id": "lyra-map-plan",
+                "status": "abandoned",
+                "reason": "原路线长期受阻，改走档案馆后门。",
+                "source_event_id": "opening-scene",
+            }],
+            npc_plan_creations=[replacement],
+        ),
+        turn_index=3,
+    )
+    assert warnings == []
+    assert len(replanned.npc_plans) == 2
+    assert replanned.npc_plans[0].status == "abandoned"
+    assert replanned.npc_plans[1].status == "active"
+    assert replanned.npc_plans[1].id == "lyra-map-plan-revised"

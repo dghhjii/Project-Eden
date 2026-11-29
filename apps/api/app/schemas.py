@@ -224,7 +224,8 @@ class WorldEventRecord(BaseModel):
     participant_character_ids: list[str] = Field(default_factory=list)
     known_by_character_ids: list[str] = Field(default_factory=list)
     event_type: Literal[
-        "opening_scene", "npc_schedule", "npc_interaction", "story_event"
+        "opening_scene", "npc_schedule", "npc_interaction", "npc_action",
+        "npc_arrival", "story_event"
     ] = "story_event"
     world_time: str = Field(default="", max_length=120)
     day_index: int = Field(default=1, ge=1)
@@ -331,8 +332,91 @@ class WorldTaskProposal(BaseModel):
     source_event_id: str = Field(min_length=1, max_length=96)
 
 
+class NPCPlanStepDefinition(BaseModel):
+    id: str = Field(min_length=1, max_length=64)
+    title: str = Field(min_length=1, max_length=100)
+    description: str = Field(default="", max_length=300)
+    action_type: Literal[
+        "travel", "investigate", "conversation", "exchange",
+        "prepare", "protect", "other"
+    ] = "other"
+    location_id: str | None = Field(default=None, max_length=64)
+    target_character_id: str | None = Field(default=None, max_length=64)
+    depends_on_step_ids: list[str] = Field(default_factory=list, max_length=5)
+
+
+class NPCPlanStepRecord(NPCPlanStepDefinition):
+    status: Literal["pending", "in_progress", "blocked", "completed", "cancelled"] = "pending"
+    progress: int = Field(default=0, ge=0, le=100)
+    last_event_id: str = Field(default="", max_length=96)
+    created_turn: int = Field(default=0, ge=0)
+    updated_turn: int = Field(default=0, ge=0)
+
+
+class NPCPlanRecord(BaseModel):
+    id: str = Field(min_length=1, max_length=64)
+    character_id: str = Field(min_length=1, max_length=64)
+    goal_id: str = Field(min_length=1, max_length=64)
+    title: str = Field(min_length=1, max_length=100)
+    rationale: str = Field(default="", max_length=400)
+    status: Literal["active", "paused", "completed", "abandoned"] = "active"
+    status_reason: str = Field(default="", max_length=240)
+    steps: list[NPCPlanStepRecord] = Field(min_length=2, max_length=6)
+    current_step_id: str = Field(default="", max_length=64)
+    last_event_id: str = Field(default="", max_length=96)
+    created_turn: int = Field(default=0, ge=0)
+    updated_turn: int = Field(default=0, ge=0)
+
+
+class NPCPlanStatusUpdateProposal(BaseModel):
+    plan_id: str = Field(min_length=1, max_length=64)
+    status: Literal["active", "paused", "abandoned"]
+    reason: str = Field(default="", max_length=240)
+    source_event_id: str = Field(min_length=1, max_length=96)
+
+
+class NPCPlanProposal(BaseModel):
+    id: str = Field(min_length=1, max_length=64)
+    character_id: str = Field(min_length=1, max_length=64)
+    goal_id: str = Field(min_length=1, max_length=64)
+    title: str = Field(min_length=1, max_length=100)
+    rationale: str = Field(default="", max_length=400)
+    steps: list[NPCPlanStepDefinition] = Field(min_length=2, max_length=6)
+    source_event_id: str = Field(min_length=1, max_length=96)
+
+
+class NPCActionProposal(BaseModel):
+    id: str = Field(min_length=1, max_length=64)
+    character_id: str = Field(min_length=1, max_length=64)
+    plan_id: str = Field(min_length=1, max_length=64)
+    step_id: str = Field(min_length=1, max_length=64)
+    action_type: Literal[
+        "travel", "investigate", "conversation", "exchange",
+        "prepare", "protect", "other"
+    ]
+    status: Literal["in_progress", "blocked", "completed"] = "in_progress"
+    progress: int = Field(default=0, ge=0, le=100)
+    summary: str = Field(min_length=1, max_length=500)
+    source_event_id: str = Field(min_length=1, max_length=96)
+    travel_minutes: int = Field(default=60, ge=15, le=360)
+
+
+class NPCTravelRecord(BaseModel):
+    character_id: str = Field(min_length=1, max_length=64)
+    plan_id: str = Field(min_length=1, max_length=64)
+    step_id: str = Field(min_length=1, max_length=64)
+    from_location_id: str = Field(min_length=1, max_length=64)
+    to_location_id: str = Field(min_length=1, max_length=64)
+    departure_absolute_minute: int = Field(ge=0)
+    arrival_absolute_minute: int = Field(ge=1)
+    status: Literal["traveling", "arrived"] = "traveling"
+    departure_event_id: str = Field(default="", max_length=96)
+    arrival_event_id: str = Field(default="", max_length=96)
+    created_turn: int = Field(default=0, ge=0)
+
+
 class WorldState(BaseModel):
-    schema_version: int = 4
+    schema_version: int = 5
     turn_index: int = Field(default=0, ge=0)
     world_time: str = Field(default="第 1 天 08:00", max_length=120)
     day_index: int = Field(default=1, ge=1)
@@ -343,6 +427,8 @@ class WorldState(BaseModel):
     events: list[WorldEventRecord] = Field(default_factory=list, max_length=200)
     npc_memories: list[NPCMemoryRecord] = Field(default_factory=list, max_length=500)
     npc_goals: list[NPCGoalRecord] = Field(default_factory=list, max_length=100)
+    npc_plans: list[NPCPlanRecord] = Field(default_factory=list, max_length=50)
+    npc_travel: list[NPCTravelRecord] = Field(default_factory=list, max_length=100)
     tasks: list[WorldTaskRecord] = Field(default_factory=list, max_length=100)
     relationships: list[RelationshipRecord] = Field(default_factory=list, max_length=100)
     inventory: list[InventoryItem] = Field(default_factory=list, max_length=100)
@@ -358,6 +444,9 @@ class StateDelta(BaseModel):
     npc_interactions: list[NPCInteractionProposal] = Field(default_factory=list, max_length=4)
     npc_memories: list[NPCMemoryProposal] = Field(default_factory=list, max_length=8)
     npc_goal_updates: list[NPCGoalUpdateProposal] = Field(default_factory=list, max_length=8)
+    npc_plan_status_updates: list[NPCPlanStatusUpdateProposal] = Field(default_factory=list, max_length=4)
+    npc_plan_creations: list[NPCPlanProposal] = Field(default_factory=list, max_length=4)
+    npc_actions: list[NPCActionProposal] = Field(default_factory=list, max_length=4)
     task_updates: list[WorldTaskProposal] = Field(default_factory=list, max_length=8)
     relationship_changes: list[RelationshipChange] = Field(default_factory=list, max_length=8)
     inventory_additions: list[InventoryAddition] = Field(default_factory=list, max_length=8)
