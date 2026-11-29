@@ -8,7 +8,7 @@ from typing import Iterator
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_DATABASE_PATH = PROJECT_ROOT / ".eden" / "data" / "eden.db"
-CURRENT_SCHEMA_VERSION = 2
+CURRENT_SCHEMA_VERSION = 3
 
 
 def get_database_path() -> Path:
@@ -77,6 +77,37 @@ def _ensure_schema(connection: sqlite3.Connection) -> None:
                 "ADD COLUMN world_state_json TEXT NOT NULL DEFAULT '{}'"
             )
         connection.execute("PRAGMA user_version = 2")
+        current_version = 2
+
+    if current_version < 3:
+        connection.executescript(
+            """
+            CREATE TABLE IF NOT EXISTS source_documents (
+                session_id TEXT PRIMARY KEY REFERENCES game_sessions(id) ON DELETE CASCADE,
+                source_name TEXT NOT NULL DEFAULT '',
+                source_text TEXT NOT NULL,
+                character_count INTEGER NOT NULL DEFAULT 0,
+                chapter_count INTEGER NOT NULL DEFAULT 0,
+                chunk_count INTEGER NOT NULL DEFAULT 0,
+                indexed_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS source_chunks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id TEXT NOT NULL REFERENCES source_documents(session_id) ON DELETE CASCADE,
+                chunk_index INTEGER NOT NULL,
+                chapter_title TEXT NOT NULL,
+                char_start INTEGER NOT NULL,
+                char_end INTEGER NOT NULL,
+                content TEXT NOT NULL,
+                UNIQUE(session_id, chunk_index)
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_source_chunks_session
+                ON source_chunks(session_id, chunk_index);
+            """
+        )
+        connection.execute("PRAGMA user_version = 3")
 
 
 @contextmanager

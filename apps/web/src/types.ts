@@ -167,9 +167,18 @@ export interface WorldState {
   flags: Record<string, string>;
 }
 
+export interface SourceIndexSummary {
+  source_name: string;
+  character_count: number;
+  chapter_count: number;
+  chunk_count: number;
+  indexed_at: string;
+}
+
 export interface SessionCreateResult {
   session_id: string;
   world_state: WorldState;
+  source_index: SourceIndexSummary | null;
 }
 
 export interface SessionTurnResult {
@@ -196,6 +205,7 @@ export interface SessionDetail {
   title: string;
   world: WorldDefinition;
   world_state: WorldState;
+  source_index: SourceIndexSummary | null;
   current_turn: StoryTurn;
   history: string[];
   turn_count: number;

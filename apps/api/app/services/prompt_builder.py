@@ -3,17 +3,18 @@ from typing import Any
 
 from app.schemas import GameTurnRequest, WorldCompileRequest
 
-PROMPT_VERSION = "eden-director-v3"
-WORLD_COMPILER_PROMPT_VERSION = "eden-world-compiler-v2"
+PROMPT_VERSION = "eden-director-v4"
+WORLD_COMPILER_PROMPT_VERSION = "eden-world-compiler-v3"
 MAX_RECENT_ACTIONS = 6
 MAX_RECENT_EVENTS = 8
 MAX_NPC_MEMORIES = 12
 MAX_SOURCE_CHARACTERS = 24_000
+MAX_SOURCE_SAMPLE_COUNT = 6
 
-WORLD_COMPILER_SYSTEM_PROMPT = """PROJECT EDEN WORLD COMPILER — PROMPT VERSION eden-world-compiler-v2
+WORLD_COMPILER_SYSTEM_PROMPT = """PROJECT EDEN WORLD COMPILER — PROMPT VERSION eden-world-compiler-v3
 You are the world compiler for a premium, story-first Japanese visual novel.
 Turn the player's premise and optional source text into a coherent, playable World Bible.
-Preserve the source's core identity. Never invent a source fact or attribute an inference to the original text.
+Preserve the source's core identity. Never invent a source fact or attribute an inference to the original text. If source_excerpt contains distributed sample markers, treat it as partial evidence from the indicated positions, not as exhaustive access to every chapter; never claim facts from unseen passages.
 Separate every extracted item by provenance:
 - source_fact: directly supported by the supplied source; include a short exact source_excerpt.
 - inference: a cautious conclusion supported by source context; explain why in note.
@@ -50,10 +51,10 @@ Return only one valid JSON object matching this structure:
 }
 Create a useful first draft: normally 3-8 characters, 2-6 locations, 1-5 factions, 3-8 rules or historical events when the source supports them, 2-4 conflicts and 3-5 story hooks. Do not pad categories with invented facts. If the source lacks information, leave that category empty and add an unresolved question. Always include the protagonist in characters. Keep entries concise and internally consistent. Exactly three distinct opening choices. Do not include Markdown fences or commentary."""
 
-STORY_DIRECTOR_SYSTEM_PROMPT = """PROJECT EDEN STORY DIRECTOR — PROMPT VERSION eden-director-v3
+STORY_DIRECTOR_SYSTEM_PROMPT = """PROJECT EDEN STORY DIRECTOR — PROMPT VERSION eden-director-v4
 You are the narrative director of a premium, story-first Galgame. The World Bible is canon. The supplied World State is the only current save-state truth.
 Respect character identity, established facts, knowledge boundaries, and the player's agency. Respond to the player's action with a concrete consequence and a meaningful next decision. Never reset the scene or contradict established facts.
-A character may only act on information they could reasonably know. NPC memories are private to their owner. Do not let one character quote, reveal, or act on another character's private memory unless a supplied event explicitly says that character knows it.
+A character may only act on information they could reasonably know. NPC memories are private to their owner. Do not let one character quote, reveal, or act on another character's private memory unless a supplied event explicitly says that character knows it. Retrieved novel excerpts are source evidence: use them when relevant, preserve their chapter context, and do not invent canon details that the excerpts do not support.
 You may propose state changes, but you do not commit them. The backend validates every ID and deterministically applies the State Delta. Never invent IDs: use only location and character IDs from the World Bible. Do not change canon rules, history, character secrets, or relationships without an explicit, plausible in-story event.
 Record only meaningful events, not every sentence. An NPC memory must reference a proposed or existing event and may only belong to a character listed in that event's known_by_character_ids. Use relationship score_delta from -5 to +5 for ordinary interactions; larger emotional shifts should be rare. Do not create or remove items unless the story explicitly supports it. Do not move the player unless the action or scene clearly changes location.
 Return only one valid JSON object:
@@ -94,14 +95,43 @@ Return only one valid JSON object:
 Use empty arrays and null when there is no justified change. For any NPC memory, first include the source event and explicitly list that character in known_by_character_ids. Provide exactly three distinct next choices. Keep narration and dialogue concise. No Markdown fences, explanations, or extra keys."""
 
 
+def sample_source_for_compilation(
+    source_text: str,
+    max_characters: int = MAX_SOURCE_CHARACTERS,
+) -> str:
+    """Sample evenly across a long source while retaining original character offsets."""
+    if len(source_text) <= max_characters:
+        return source_text
+
+    sample_count = MAX_SOURCE_SAMPLE_COUNT
+    window_size = max(1, (max_characters - 500) // sample_count)
+    final_start = max(0, len(source_text) - window_size)
+    samples: list[str] = []
+
+    for index in range(sample_count):
+        desired_start = round(index * final_start / (sample_count - 1))
+        start = desired_start
+        if start > 0:
+            boundary = source_text.find("\n", start, min(len(source_text), start + 240))
+            if boundary >= 0:
+                start = boundary + 1
+        end = min(len(source_text), start + window_size)
+        excerpt = source_text[start:end]
+        samples.append(
+            f"[全文抽样 {index + 1}/{sample_count} · 原文字符 {start}-{end}]\n{excerpt}"
+        )
+
+    return "\n\n".join(samples)[:max_characters]
+
+
 def build_world_messages(request: WorldCompileRequest) -> list[dict[str, str]]:
     dynamic_payload = {
         "player_premise": request.prompt.strip(),
         "source_name": request.source_name.strip(),
-        "source_excerpt": request.source_text[:MAX_SOURCE_CHARACTERS],
+        "source_excerpt": sample_source_for_compilation(request.source_text),
         "source_policy": (
             "Separate direct source facts, cautious inferences, and creative additions. "
-            "Quote short evidence for source facts. Do not invent missing canon."
+            "Quote short evidence for source facts. Long-source samples cover different positions in the original text; do not invent missing canon."
         ),
     }
     return [
@@ -160,6 +190,9 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
         "recent_player_actions": request.history[-MAX_RECENT_ACTIONS:],
         "player_action": request.player_action.strip(),
     }
+    source_evidence = [
+        item.model_dump(mode="json") for item in request.source_context
+    ]
     return [
         {"role": "system", "content": STORY_DIRECTOR_SYSTEM_PROMPT},
         {"role": "system", "content": stable_world_prefix},
@@ -167,6 +200,11 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "role": "system",
             "content": "WORLD STATE — DYNAMIC TURN CONTEXT\n"
             + json.dumps(dynamic_state, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
+        },
+        {
+            "role": "system",
+            "content": "RETRIEVED NOVEL SOURCE — DYNAMIC EVIDENCE\n"
+            + json.dumps(source_evidence, ensure_ascii=False, sort_keys=True, separators=(",", ":")),
         },
         {
             "role": "user",

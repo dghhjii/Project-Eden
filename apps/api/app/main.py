@@ -27,6 +27,7 @@ from app.schemas import (
     WorldCompileRequest,
     WorldCompileResponse,
 )
+from app.repositories.sources import retrieve_source_context
 from app.repositories.sessions import (
     append_turn,
     create_session,
@@ -220,7 +221,13 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
 
 @app.post("/api/sessions", response_model=SessionCreateResponse)
 def create_session_endpoint(request: SessionCreateRequest) -> SessionCreateResponse:
-    created = create_session(request.world, request.opening_turn, request.title)
+    created = create_session(
+        request.world,
+        request.opening_turn,
+        request.title,
+        request.source_text,
+        request.source_name,
+    )
     return SessionCreateResponse(**created)
 
 
@@ -246,9 +253,30 @@ async def create_session_turn_endpoint(
     if session is None:
         raise HTTPException(status_code=404, detail="存档不存在或已被删除。")
 
+    current_location = next(
+        (
+            location.name
+            for location in session["world"].world_bible.locations
+            if location.id == session["world_state"].current_location_id
+        ),
+        "",
+    )
+    retrieval_query = " ".join(
+        [
+            request.player_action,
+            session["current_turn"].speaker_name,
+            session["current_turn"].chapter,
+            current_location,
+            session["current_turn"].narration,
+            session["current_turn"].dialogue,
+            *session["history"][-2:],
+        ]
+    )[-1_200:]
+    source_context = retrieve_source_context(session_id, retrieval_query)
     game_request = GameTurnRequest(
         world=session["world"],
         world_state=session["world_state"],
+        source_context=source_context,
         history=session["history"],
         player_action=request.player_action,
     )

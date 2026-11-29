@@ -836,3 +836,44 @@ a { color: inherit; text-decoration: none; }
   .world-state-relationship,
   .world-state-inventory { margin-top: 8px; padding-top: 7px; }
 }
+
+
+
+/* Novel source index summary */
+.world-source-index {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(202, 203, 232, .1);
+}
+.world-source-index small {
+  color: #b7a981;
+  font: 7px var(--mono);
+  letter-spacing: .08em;
+}
+.world-source-index b {
+  color: #d6d2e2;
+  font-size: 9px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.world-source-index p {
+  margin: 0;
+  color: #c4c0d3;
+  font-size: 8px;
+  line-height: 1.6;
+}
+.world-source-index span {
+  color: #777b95;
+  font-size: 7px;
+  line-height: 1.5;
+}
+@media (max-width: 620px) {
+  .world-source-index { margin-top: 8px; padding-top: 7px; }
+  .world-source-index small { font-size: 6px; }
+  .world-source-index b,
+  .world-source-index p,
+  .world-source-index span { font-size: 6px; }
+}

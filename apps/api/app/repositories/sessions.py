@@ -8,6 +8,7 @@ from typing import Any
 from app.database import get_connection
 from app.schemas import StoryTurn, WorldDefinition, WorldState
 from app.services.state_engine import create_initial_world_state
+from app.repositories.sources import get_source_index_summary, store_source_document
 
 MAX_STORED_ACTIONS = 2000
 
@@ -24,6 +25,8 @@ def create_session(
     world: WorldDefinition,
     opening_turn: StoryTurn,
     title: str | None = None,
+    source_text: str = "",
+    source_name: str = "",
 ) -> dict[str, Any]:
     now = _now()
     session_id = "session-" + uuid.uuid4().hex[:16]
@@ -31,6 +34,7 @@ def create_session(
     world_json = _json(world.model_dump(mode="json"))
     world_state = create_initial_world_state(world, opening_turn)
     world_record_id = world.id
+    source_index = None
 
     with get_connection() as connection:
         existing = connection.execute(
@@ -68,12 +72,19 @@ def create_session(
                 now,
             ),
         )
+        source_index = store_source_document(
+            connection,
+            session_id,
+            source_name,
+            source_text,
+        )
 
     return {
         "session_id": session_id,
         "world_id": world_record_id,
         "created_at": now,
         "world_state": world_state,
+        "source_index": source_index,
     }
 
 
@@ -105,6 +116,7 @@ def get_session(session_id: str) -> dict[str, Any] | None:
             """,
             (session_id,),
         ).fetchone()
+        source_index = get_source_index_summary(connection, session_id)
 
     if row is None:
         return None
@@ -116,6 +128,7 @@ def get_session(session_id: str) -> dict[str, Any] | None:
         "world": WorldDefinition.model_validate(json.loads(row["world_json"])),
         "current_turn": StoryTurn.model_validate(json.loads(row["current_turn_json"])),
         "world_state": WorldState.model_validate(json.loads(row["world_state_json"] or "{}")),
+        "source_index": source_index,
         "history": json.loads(row["history_json"]),
         "turn_count": int(row["turn_count"]),
         "created_at": row["created_at"],

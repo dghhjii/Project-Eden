@@ -175,20 +175,32 @@ export async function listSavedSessions(): Promise<SessionSummary[]> {
 
 export async function createSavedSession(
   world: WorldDefinition,
-  opening: StoryTurn
+  opening: StoryTurn,
+  sourceText = "",
+  sourceName = ""
 ): Promise<SessionCreateResult | null> {
-  if (!USE_LOCAL_API) return null;
+  if (!USE_LOCAL_API) {
+    if (sourceText.trim()) throw new Error("导入小说需要启用本机 API，才能建立本地索引和存档。");
+    return null;
+  }
   try {
     const response = await fetch(apiUrl("/api/sessions"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ world, opening_turn: opening, title: world.title })
+      body: JSON.stringify({
+        world,
+        opening_turn: opening,
+        title: world.title,
+        source_text: sourceText,
+        source_name: sourceName
+      })
     });
     if (!response.ok) throw new Error("Session create returned HTTP " + response.status);
     const payload = await response.json();
     return typeof payload.session_id === "string" ? (payload as SessionCreateResult) : null;
   } catch (error) {
     console.warn("Unable to create local save; continuing without a persistent session.", error);
+    if (sourceText.trim()) throw error;
     return null;
   }
 }
