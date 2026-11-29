@@ -1010,10 +1010,11 @@ def test_npc_plan_creation_requires_known_active_owned_goal_and_ordered_dependen
         "inspect-harbor-records", "travel-to-archive", "question-mira"
     ]
 
+    duplicate_plan = _make_plan("lyra-map-plan-second")
     duplicate, warnings = apply_state_delta(
         world,
         created,
-        StateDelta(npc_plan_creations=[valid_plan], time_advance_minutes=0),
+        StateDelta(npc_plan_creations=[duplicate_plan], time_advance_minutes=0),
         turn_index=2,
     )
     assert len(duplicate.npc_plans) == 1
