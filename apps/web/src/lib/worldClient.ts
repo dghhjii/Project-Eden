@@ -1,4 +1,4 @@
-import type { ProviderSettings, ProviderSettingsInput, ProviderTestResult, SessionCreateResult, SessionDetail, SessionSummary, SessionTurnResult, StoryTurn, WorldDefinition, WorldState } from "../types";
+import type { JevSettings, JevSettingsInput, JevTestResult, ProviderSettings, ProviderSettingsInput, ProviderTestResult, SessionCreateResult, SessionDetail, SessionSummary, SessionTurnResult, StoryTurn, WorldDefinition, WorldState } from "../types";
 import { advanceLocally, createOpeningTurn } from "./localRuntime";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
@@ -274,6 +274,40 @@ export async function testProviderConnection(): Promise<ProviderTestResult> {
     throw new Error(payload.detail || "模型连接测试失败。");
   }
   return (await response.json()) as ProviderTestResult;
+}
+
+
+export async function getJevSettings(): Promise<JevSettings> {
+  const response = await fetch(apiUrl("/api/settings/jev"));
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    throw new Error(payload.detail || "读取 JEV 设置失败。");
+  }
+  return (await response.json()) as JevSettings;
+}
+
+export async function saveJevSettings(settings: JevSettingsInput): Promise<JevSettings> {
+  const response = await fetch(apiUrl("/api/settings/jev"), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(settings)
+  });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    throw new Error(payload.detail || "保存 JEV 设置失败。");
+  }
+  return (await response.json()) as JevSettings;
+}
+
+export async function testJevConnection(): Promise<JevTestResult> {
+  const response = await fetch(apiUrl("/api/settings/jev/test"), {
+    method: "POST"
+  });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    throw new Error(payload.detail || "JEV 连接测试失败。");
+  }
+  return (await response.json()) as JevTestResult;
 }
 
 

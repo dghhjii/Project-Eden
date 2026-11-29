@@ -1,8 +1,8 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { SceneStage } from "./components/SceneStage";
 import { demoWorld } from "./data/demoWorld";
-import { openingTurn, compileWorld, requestNextTurn, listSavedSessions, createSavedSession, loadSavedSession, deleteSavedSession, requestSavedSessionTurn, getProviderSettings, saveProviderSettings, testProviderConnection, createLocalInitialWorldState, downloadDatabaseBackup, restoreDatabaseBackup } from "./lib/worldClient";
-import type { ProviderSettings, ProviderTestResult, SessionCreateResult, SessionSummary, SourceIndexSummary, StoryTurn, WorldDefinition, WorldState } from "./types";
+import { openingTurn, compileWorld, requestNextTurn, listSavedSessions, createSavedSession, loadSavedSession, deleteSavedSession, requestSavedSessionTurn, getProviderSettings, saveProviderSettings, testProviderConnection, getJevSettings, saveJevSettings, testJevConnection, createLocalInitialWorldState, downloadDatabaseBackup, restoreDatabaseBackup } from "./lib/worldClient";
+import type { JevSettings, JevTestResult, ProviderSettings, ProviderTestResult, SessionCreateResult, SessionSummary, SourceIndexSummary, StoryTurn, WorldDefinition, WorldState } from "./types";
 
 type Screen = "landing" | "setup" | "preview" | "settings" | "game";
 type SourceMode = "premise" | "novel";
@@ -437,12 +437,26 @@ function SettingsView({ onBack, onRestored }: SettingsViewProps) {
   const [restoreBusy, setRestoreBusy] = useState(false);
   const [dataError, setDataError] = useState("");
   const [dataNotice, setDataNotice] = useState("");
+  const [jevSettings, setJevSettings] = useState<JevSettings | null>(null);
+  const [jevEnabled, setJevEnabled] = useState(false);
+  const [jevModel, setJevModel] = useState<"typesafe/jev" | "typesafe/jev-1.14.0">("typesafe/jev");
+  const [jevApiKey, setJevApiKey] = useState("");
+  const [jevLoading, setJevLoading] = useState(true);
+  const [jevSaving, setJevSaving] = useState(false);
+  const [jevTesting, setJevTesting] = useState(false);
+  const [jevError, setJevError] = useState("");
+  const [jevNotice, setJevNotice] = useState("");
+  const [jevTestResult, setJevTestResult] = useState<JevTestResult | null>(null);
 
   const settingsDirty = !settings ||
     baseUrl !== settings.base_url ||
     model !== settings.model ||
     chatPath !== settings.chat_completions_path ||
     Boolean(apiKey.trim());
+  const jevSettingsDirty = !jevSettings ||
+    jevEnabled !== jevSettings.enabled ||
+    jevModel !== jevSettings.model ||
+    Boolean(jevApiKey.trim());
 
   useEffect(() => {
     let active = true;
@@ -456,6 +470,21 @@ function SettingsView({ onBack, onRestored }: SettingsViewProps) {
       if (active) setError(loadError instanceof Error ? loadError.message : "读取模型设置失败。");
     }).finally(() => {
       if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void getJevSettings().then((current) => {
+      if (!active) return;
+      setJevSettings(current);
+      setJevEnabled(current.enabled);
+      setJevModel(current.model);
+    }).catch((loadError) => {
+      if (active) setJevError(loadError instanceof Error ? loadError.message : "读取 JEV 设置失败。");
+    }).finally(() => {
+      if (active) setJevLoading(false);
     });
     return () => { active = false; };
   }, []);
@@ -498,6 +527,47 @@ function SettingsView({ onBack, onRestored }: SettingsViewProps) {
     }
   };
 
+
+  const handleJevSave = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setJevSaving(true);
+    setJevError("");
+    setJevNotice("");
+    setJevTestResult(null);
+    try {
+      const saved = await saveJevSettings({
+        enabled: jevEnabled,
+        model: jevModel,
+        api_key: jevApiKey
+      });
+      setJevSettings(saved);
+      setJevApiKey("");
+      setJevNotice(
+        saved.configured
+          ? "JEV 设置已保存并启用。它只会在世界日切换或重大事件触发时进行批量判断。"
+          : "JEV 设置已保存，但尚未检测到可用的 Command Code API Key。请配置密钥后测试连接。"
+      );
+    } catch (saveError) {
+      setJevError(saveError instanceof Error ? saveError.message : "保存 JEV 设置失败。");
+    } finally {
+      setJevSaving(false);
+    }
+  };
+
+  const handleJevTest = async () => {
+    setJevTesting(true);
+    setJevError("");
+    setJevNotice("");
+    setJevTestResult(null);
+    try {
+      const result = await testJevConnection();
+      setJevTestResult(result);
+    } catch (testError) {
+      setJevError(testError instanceof Error ? testError.message : "JEV 连接测试失败。");
+    } finally {
+      setJevTesting(false);
+    }
+  };
 
   const handleBackup = async () => {
     setBackupBusy(true);
@@ -544,7 +614,7 @@ function SettingsView({ onBack, onRestored }: SettingsViewProps) {
         <div className="settings-intro">
           <span className="section-kicker">本机模型网关</span>
           <h1>连接你的<br /><em>AI 模型服务。</em></h1>
-          <p>Project Eden 在本机运行，由本机 FastAPI 服务调用你配置的 Command Gateway / DeepSeek API。模型密钥不会进入前端代码。</p>
+          <p>Project Eden 在本机运行：DeepSeek 负责核心剧情，JEV 负责低频批量社会判断。模型密钥只保存在本机。</p>
           <div className={"provider-status " + (settings?.configured ? "is-configured" : "")}>
             <span className="status-dot" />
             {loading ? "正在读取本机配置…" : settings?.configured ? "模型服务已配置" : "尚未完成模型配置"}
@@ -602,6 +672,72 @@ function SettingsView({ onBack, onRestored }: SettingsViewProps) {
             </button>
           </div>
           <p className="settings-footnote">测试连接会发送一条简短请求，可能产生少量模型调用费用。只有点击“测试模型连接”时才会发起请求。</p>
+        </form>
+        <form className="settings-card" onSubmit={handleJevSave}>
+          <div className="settings-card-heading">
+            <span className="section-kicker">低成本社会模拟</span>
+            <h2>JEV 决策引擎</h2>
+            <p>JEV 不生成剧情文本，只对次要 NPC 和势力进行结构化概率判断。每个模拟周期最多 60 个问题，不为每个 NPC 单独启动代理。</p>
+          </div>
+          <label className="settings-toggle-row">
+            <input
+              type="checkbox"
+              checked={jevEnabled}
+              onChange={(event) => setJevEnabled(event.currentTarget.checked)}
+            />
+            <span>
+              <strong>启用 JEV 社会模拟</strong>
+              <small>仅在世界跨日或重大事件触发时运行；关闭后完全不调用 JEV。</small>
+            </span>
+          </label>
+          <label className="field-label">
+            JEV 模型版本
+            <select value={jevModel} onChange={(event) => setJevModel(event.currentTarget.value as "typesafe/jev" | "typesafe/jev-1.14.0")}>
+              <option value="typesafe/jev">typesafe/jev（推荐）</option>
+              <option value="typesafe/jev-1.14.0">typesafe/jev-1.14.0（固定版本）</option>
+            </select>
+          </label>
+          <label className="field-label">
+            Command Code Provider API Key（可选）
+            <span>{jevSettings?.api_key_source === "shared_command_code" ? "已自动复用主模型的 Command Code API Key；无需重复填写。" : jevSettings?.api_key_configured ? "已保存独立 JEV 密钥；留空保持不变。" : "如果主模型不是 Command Code Provider API，请在此粘贴 Command Code API Key。"}</span>
+            <input
+              type="password"
+              value={jevApiKey}
+              onChange={(event) => setJevApiKey(event.currentTarget.value)}
+              placeholder={jevSettings?.api_key_configured ? "已配置 · 留空不修改" : "粘贴 Command Code API Key"}
+              autoComplete="new-password"
+            />
+          </label>
+          <div className="settings-security-note">
+            <span>调用与隐私边界</span>
+            <p>JEV 使用 Command Code 的 /systemone 独立接口。它只收到必要的世界类型、次要人物已知事件摘要、个人目标和势力状态，不发送角色 secret、私人记忆全文或整本小说。JEV 上游目前不支持零数据保留（ZDR），请勿在游戏设定中放入现实个人敏感信息。概率结果只作为行为倾向保存，不会直接变成已发生事件。密钥保存在本机 .env，不会返回前端。</p>
+          </div>
+          {jevError && <p className="form-error" role="alert">{jevError}</p>}
+          {jevNotice && <p className="settings-success" role="status">{jevNotice}</p>}
+          {jevTestResult && (
+            <div className="provider-test-result" role="status">
+              <strong>{jevTestResult.message}</strong>
+              <span>实际响应模型：{jevTestResult.model}</span>
+              <span>输入 Token：{jevTestResult.input_tokens} · 输出 Token：{jevTestResult.output_tokens}</span>
+            </div>
+          )}
+          <div className="settings-actions">
+            <button className="button-primary" type="submit" disabled={jevLoading || jevSaving}>
+              {jevSaving ? "正在保存…" : "保存 JEV 设置"}
+            </button>
+            <button className="button-quiet" type="button" onClick={handleJevTest} disabled={jevLoading || jevSaving || jevTesting || jevSettingsDirty || !jevSettings?.api_key_configured}>
+              {jevTesting ? "正在测试…" : jevSettingsDirty ? "请先保存修改" : "测试 JEV 连接"}
+            </button>
+          </div>
+          <p className="settings-footnote">
+            {jevLoading
+              ? "正在读取 JEV 配置…"
+              : jevSettings?.configured
+                ? "JEV 已启用 · " + jevSettings.model + " · " + (jevSettings.api_key_source === "shared_command_code" ? "复用主模型密钥" : "独立密钥")
+                : jevSettings?.api_key_configured
+                  ? "密钥已配置，JEV 当前关闭。"
+                  : "JEV 尚未完成密钥配置；关闭状态下不会发起任何调用。"}
+          </p>
         </form>
         <section className="settings-card data-management-card" aria-label="本机数据备份与恢复">
           <div className="settings-card-heading">
@@ -732,7 +868,13 @@ function WorldPreview({ world, error, onBack, onStart }: WorldPreviewProps) {
         <div className="preview-grid">
           {bible.characters.length === 0 ? <PreviewEmpty label="人物档案" /> : bible.characters.map((character) => (
             <article className="preview-card" key={character.id}>
-              <div className="preview-card-top"><span className="preview-card-kicker">{character.role || "人物"}</span><span className="preview-id">{character.id}</span></div>
+              <div className="preview-card-top">
+                <span className="preview-card-kicker">{character.role || "人物"}</span>
+                <span className="preview-simulation-tier">
+                  {character.simulation_tier === "supporting" ? "次要 · JEV" : character.simulation_tier === "background" ? "背景 · 规则引擎" : "核心 · 主剧情模型"}
+                </span>
+                <span className="preview-id">{character.id}</span>
+              </div>
               <h3>{character.name}</h3>
               {character.appearance && <p>{character.appearance}</p>}
               {character.personality.length > 0 && <div className="preview-chip-list">{character.personality.map((item) => <span key={item}>{item}</span>)}</div>}
@@ -952,8 +1094,45 @@ function GameView(props: GameViewProps) {
             ((props.worldState.npc_goals?.length ?? 0) > 0
               || (props.worldState.tasks?.length ?? 0) > 0
               || (props.worldState.npc_plans?.length ?? 0) > 0
-              || (props.worldState.faction_states?.length ?? 0) > 0) && (
+              || (props.worldState.faction_states?.length ?? 0) > 0
+              || (props.worldState.simulation_decisions?.length ?? 0) > 0) && (
             <div className="world-goal-task-board">
+              {(props.worldState.simulation_decisions ?? []).length > 0 && (
+                <div className="world-simulation-list">
+                  <b>JEV · 社会行为倾向</b>
+                  {[...(props.worldState.simulation_decisions ?? [])]
+                    .sort((left, right) => right.evaluated_turn - left.evaluated_turn)
+                    .slice(0, 6)
+                    .map((decision) => {
+                      const entity = decision.entity_type === "faction"
+                        ? props.world.world_bible.factions.find((item) => item.id === decision.entity_id)
+                        : props.world.world_bible.characters.find((item) => item.id === decision.entity_id);
+                      const optionLabels: Record<string, string> = {
+                        maintain_status_quo: "维持现状",
+                        diplomacy: "外交协商",
+                        trade: "交易合作",
+                        intelligence: "收集情报",
+                        mobilization: "组织动员",
+                        internal_reform: "内部改革",
+                        conflict: "对抗策略",
+                        continue_routine: "维持日常",
+                        advance_goal: "推进个人目标",
+                        seek_information: "调查信息",
+                        strengthen_relationship: "改善关系",
+                        support_faction: "支持所属势力",
+                        avoid_risk: "规避风险"
+                      };
+                      return <div className="world-simulation-row" key={decision.id}>
+                        <div>
+                          <b>{entity?.name || decision.entity_id}</b>
+                          <span>{decision.entity_type === "faction" ? "势力策略" : "人物倾向"}</span>
+                        </div>
+                        <strong>{optionLabels[decision.selected_option] || decision.selected_option}</strong>
+                        <small>置信度 {(decision.confidence * 100).toFixed(0)}% · 第 {decision.evaluated_day} 天</small>
+                      </div>;
+                    })}
+                </div>
+              )}
               {(props.worldState.faction_states ?? []).length > 0 && (
                 <div className="world-faction-list">
                   <b>势力生态</b>

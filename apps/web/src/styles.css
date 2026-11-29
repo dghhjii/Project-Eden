@@ -470,6 +470,13 @@ a { color: inherit; text-decoration: none; }
   font: 8px var(--mono);
   letter-spacing: .12em;
 }
+.preview-simulation-tier {
+  padding: 3px 6px;
+  border: 1px solid rgba(142, 188, 158, .18);
+  color: #9bc9ac;
+  font-size: 8px;
+  white-space: nowrap;
+}
 .preview-id {
   overflow: hidden;
   color: #666a83;
@@ -676,6 +683,47 @@ a { color: inherit; text-decoration: none; }
   font-size: 11px;
 }
 .settings-card .field-label input::placeholder { color: #696c82; }
+
+.settings-card .field-label select {
+  width: 100%;
+  min-height: 43px;
+  padding: 0 13px;
+  border: 1px solid rgba(186, 188, 220, .16);
+  border-radius: 0;
+  background: rgba(4, 7, 18, .52);
+  color: #efedf5;
+  font-size: 11px;
+}
+.settings-toggle-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 13px 15px;
+  border: 1px solid rgba(142, 188, 158, .2);
+  background: rgba(142, 188, 158, .045);
+  cursor: pointer;
+}
+.settings-toggle-row > input {
+  width: 16px;
+  height: 16px;
+  margin: 2px 0 0;
+  accent-color: #8ebc9e;
+  flex: 0 0 auto;
+}
+.settings-toggle-row > span {
+  display: grid;
+  gap: 5px;
+}
+.settings-toggle-row strong {
+  color: #c5d7ca;
+  font-size: 11px;
+  font-weight: 500;
+}
+.settings-toggle-row small {
+  color: #9293a7;
+  font-size: 9px;
+  line-height: 1.7;
+}
 .settings-security-note {
   padding: 13px 15px;
   border: 1px solid rgba(170, 168, 255, .16);
@@ -1377,6 +1425,50 @@ a { color: inherit; text-decoration: none; }
 }
 
 
+
+.world-simulation-list {
+  display: grid;
+  gap: 7px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(183, 169, 129, .12);
+}
+.world-simulation-list > b {
+  color: #9bc9ac;
+  font-size: 8px;
+  letter-spacing: .08em;
+}
+.world-simulation-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 3px 8px;
+  padding: 6px 0 6px 8px;
+  border-left: 1px solid rgba(142, 188, 158, .35);
+}
+.world-simulation-row > div {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.world-simulation-row > div > b {
+  color: #d8d2e4;
+  font-size: 8px;
+  font-weight: 500;
+}
+.world-simulation-row > div > span,
+.world-simulation-row > small {
+  color: #85889f;
+  font-size: 7px;
+}
+.world-simulation-row > strong {
+  color: #a9cbb5;
+  font-size: 8px;
+  font-weight: 500;
+}
+.world-simulation-row > small {
+  grid-column: 1 / -1;
+}
 .world-faction-list {
   display: grid;
   gap: 8px;

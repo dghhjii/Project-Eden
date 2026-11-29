@@ -1,0 +1,310 @@
+import asyncio
+
+from app.schemas import (
+    CharacterProfile,
+    FactionStateRecord,
+    WorldDefinition,
+    WorldEventRecord,
+    WorldFaction,
+    WorldState,
+    WorldBible,
+)
+from app.services import jev_client, jev_simulation
+from app.services.jev_client import JevClient, JevResult
+from app.services.jev_simulation import build_social_decision_batch, run_jev_social_simulation
+
+
+def make_world() -> WorldDefinition:
+    return WorldDefinition(
+        id="jev-test-world",
+        title="测试世界",
+        tagline="测试。",
+        premise="一个用于测试社会模拟的世界。",
+        setting="测试设定。",
+        protagonist_name="主角",
+        protagonist_role="玩家",
+        opening_narration="开始。",
+        opening_line="你好。",
+        world_bible=WorldBible(
+            locations=[],
+            factions=[
+                WorldFaction(
+                    id="guild",
+                    name="港口商会",
+                    goal="维持贸易和影响力。",
+                    leader="米拉",
+                    methods="谈判与交易。",
+                    resources=["资金"],
+                )
+            ],
+            characters=[
+                CharacterProfile(
+                    id="hero",
+                    name="主角",
+                    simulation_tier="core",
+                ),
+                CharacterProfile(
+                    id="mira",
+                    name="米拉",
+                    role="商会管理者",
+                    motivation="维持商会稳定。",
+                    personality=["谨慎", "务实"],
+                    faction_ids=["guild"],
+                    simulation_tier="supporting",
+                ),
+                CharacterProfile(
+                    id="worker",
+                    name="普通雇员",
+                    simulation_tier="background",
+                ),
+            ],
+        ),
+    )
+
+
+def make_state(day: int = 2) -> WorldState:
+    return WorldState(
+        schema_version=7,
+        turn_index=4,
+        world_time=f"第 {day} 天 09:00",
+        day_index=day,
+        minute_of_day=540,
+        events=[
+            WorldEventRecord(
+                id="market-dispute",
+                turn_index=3,
+                summary="商会的货物运输受到阻碍。",
+                known_by_character_ids=["mira"],
+                importance=3,
+                day_index=2,
+                minute_of_day=500,
+            )
+        ],
+        faction_states=[
+            FactionStateRecord(
+                faction_id="guild",
+                member_character_ids=["mira"],
+                influence=55,
+                cohesion=62,
+                resource_levels={"资金": 48},
+            )
+        ],
+    )
+
+
+def test_jev_client_reuses_command_code_provider_key_only_for_official_base(monkeypatch) -> None:
+    monkeypatch.setenv("LLM_BASE_URL", "https://api.commandcode.ai/provider/v1")
+    monkeypatch.setenv("LLM_API_KEY", "command-code-test-key")
+    monkeypatch.delenv("JEV_API_KEY", raising=False)
+    monkeypatch.setenv("JEV_ENABLED", "true")
+
+    client = JevClient()
+    assert client.available is True
+    assert client.configured is True
+    assert client.api_key == "command-code-test-key"
+    assert client.api_key_source == "shared_command_code"
+
+
+def test_jev_client_does_not_leak_unrelated_gateway_key(monkeypatch) -> None:
+    monkeypatch.setenv("LLM_BASE_URL", "https://gateway.example/v1")
+    monkeypatch.setenv("LLM_API_KEY", "unrelated-gateway-key")
+    monkeypatch.delenv("JEV_API_KEY", raising=False)
+
+    client = JevClient()
+    assert client.available is False
+    assert client.api_key == ""
+    assert client.api_key_source == "missing"
+
+
+def test_jev_client_posts_systemone_request_and_parses_answers(monkeypatch) -> None:
+    monkeypatch.setenv("JEV_API_KEY", "jev-test-key")
+    monkeypatch.setenv("JEV_ENABLED", "true")
+    captured = {}
+
+    class FakeResponse:
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {
+                "model": "typesafe/jev",
+                "answers": {
+                    "stance": {
+                        "type": "choice",
+                        "choice": "trade",
+                        "confidence": 0.82,
+                        "probabilities": {"trade": 0.82, "wait": 0.18},
+                    }
+                },
+                "usage": {"input_tokens": 123, "output_tokens": 4},
+            }
+
+    class FakeAsyncClient:
+        def __init__(self, timeout):
+            captured["timeout"] = timeout
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, exc_type, exc, tb):
+            return False
+
+        async def post(self, url, headers, json):
+            captured.update({"url": url, "headers": headers, "json": json})
+            return FakeResponse()
+
+    monkeypatch.setattr(jev_client.httpx, "AsyncClient", FakeAsyncClient)
+    result = asyncio.run(JevClient().evaluate(
+        {"world_time": "第 1 天 08:00"},
+        {
+            "stance": {
+                "type": "choice",
+                "instructions": "选择最合理的策略。",
+                "criteria": {"trade": "交易", "wait": "等待"},
+            }
+        },
+    ))
+
+    assert captured["url"] == "https://api.commandcode.ai/provider/v1/systemone"
+    assert captured["headers"]["Authorization"] == "Bearer jev-test-key"
+    assert captured["json"]["model"] == "typesafe/jev"
+    assert captured["json"]["questions"]["stance"]["type"] == "choice"
+    assert result.answers["stance"]["choice"] == "trade"
+    assert result.usage["input_tokens"] == 123
+
+
+def test_jev_rejects_more_than_one_hundred_questions(monkeypatch) -> None:
+    monkeypatch.setenv("JEV_API_KEY", "jev-test-key")
+    questions = {
+        f"q_{index}": {
+            "type": "noul",
+            "instructions": "判断这个命题是否成立。",
+        }
+        for index in range(101)
+    }
+    try:
+        asyncio.run(JevClient().evaluate("state", questions, require_enabled=False))
+    except ValueError as error:
+        assert "100 questions" in str(error)
+    else:
+        raise AssertionError("JEV should reject batches larger than 100 questions")
+
+
+def test_social_decision_batch_excludes_core_and_background_npcs() -> None:
+    world = make_world()
+    state = make_state()
+    payload, questions, metadata = build_social_decision_batch(world, state)
+
+    assert set(questions) == {"faction_guild", "npc_mira"}
+    assert set(metadata) == set(questions)
+    assert "faction:guild" in payload["entities"]
+    assert "npc:mira" in payload["entities"]
+    assert "npc:hero" not in payload["entities"]
+    assert "npc:worker" not in payload["entities"]
+    assert payload["entities"]["npc:mira"]["known_events"][0]["id"] == "market-dispute"
+    assert "private_memories" not in payload["entities"]["npc:mira"]
+    assert payload["entities"]["faction:guild"]["member_knowledge"]["mira"][0]["id"] == "market-dispute"
+
+
+def test_jev_simulation_records_probabilistic_tendencies_only(monkeypatch) -> None:
+    world = make_world()
+    previous = make_state(day=1)
+    previous.last_jev_evaluation_day = 1
+    next_state = make_state(day=2)
+    next_state.turn_index = 5
+
+    class FakeJevClient:
+        configured = True
+
+        async def evaluate(self, state, questions):
+            assert len(questions) == 2
+            return JevResult(
+                answers={
+                    key: {
+                        "type": "choice",
+                        "choice": "trade" if key == "faction_guild" else "seek_information",
+                        "confidence": 0.8,
+                        "probabilities": {"trade": 0.8, "maintain_status_quo": 0.2},
+                    }
+                    for key in questions
+                },
+                model="typesafe/jev",
+                usage={"input_tokens": 300, "output_tokens": 8},
+            )
+
+    monkeypatch.setattr(jev_simulation, "JevClient", FakeJevClient)
+    result, warnings = asyncio.run(
+        run_jev_social_simulation(world, previous, next_state, turn_index=5)
+    )
+
+    assert warnings == []
+    assert result.schema_version == 7
+    assert result.last_jev_evaluation_day == 2
+    assert result.last_jev_evaluation_turn == 5
+    assert len(result.simulation_decisions) == 2
+    assert {item.entity_type for item in result.simulation_decisions} == {"npc", "faction"}
+    assert all(item.confidence == 0.8 for item in result.simulation_decisions)
+    assert not any(event.event_type == "faction_action" for event in result.events)
+
+
+def test_jev_simulation_is_not_called_when_disabled(monkeypatch) -> None:
+    world = make_world()
+    previous = make_state(day=1)
+    next_state = make_state(day=2)
+
+    class DisabledJevClient:
+        configured = False
+
+        async def evaluate(self, state, questions):
+            raise AssertionError("disabled JEV must not be called")
+
+    monkeypatch.setattr(jev_simulation, "JevClient", DisabledJevClient)
+    result, warnings = asyncio.run(
+        run_jev_social_simulation(world, previous, next_state, turn_index=5)
+    )
+    assert result.simulation_decisions == []
+    assert result.last_jev_evaluation_day == 0
+    assert warnings == []
+
+
+def test_social_decision_batch_caps_questions_and_context_size() -> None:
+    world = make_world()
+    world.world_bible.characters = [
+        CharacterProfile(
+            id="hero",
+            name="主角",
+            simulation_tier="core",
+        )
+    ] + [
+        CharacterProfile(
+            id=f"support-{index}",
+            name=f"次要人物{index}",
+            role="城市居民",
+            motivation="希望改善自己的处境。",
+            simulation_tier="supporting",
+        )
+        for index in range(75)
+    ]
+    state = WorldState(
+        schema_version=7,
+        turn_index=20,
+        day_index=5,
+        events=[
+            WorldEventRecord(
+                id=f"event-{index}",
+                turn_index=index + 1,
+                summary=f"次要人物{index}听到一则与城市贸易有关的消息。",
+                known_by_character_ids=[f"support-{index}"],
+                importance=2,
+                day_index=5,
+                minute_of_day=500,
+            )
+            for index in range(75)
+        ],
+    )
+    payload, questions, metadata = build_social_decision_batch(world, state)
+    import json
+
+    assert 0 < len(questions) <= 60
+    assert len(questions) == len(metadata)
+    assert len(json.dumps(payload, ensure_ascii=False, separators=(",", ":"))) <= 24_000

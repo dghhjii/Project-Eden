@@ -80,6 +80,7 @@ export interface CharacterProfile {
   knowledge_boundaries: string[];
   relationships: string[];
   faction_ids?: string[];
+  simulation_tier?: "core" | "supporting" | "background";
   goals?: NPCGoalDefinition[];
   daily_schedule?: NPCScheduleEntry[];
   provenance: Provenance;
@@ -314,10 +315,49 @@ export interface WorldState {
   npc_travel?: NPCTravelState[];
   faction_states?: FactionState[];
   faction_relations?: FactionRelationState[];
+  simulation_decisions?: SimulationDecisionState[];
+  last_jev_evaluation_day?: number;
+  last_jev_evaluation_turn?: number;
   tasks?: WorldTaskState[];
   relationships: RelationshipState[];
   inventory: InventoryItemState[];
   flags: Record<string, string>;
+}
+
+export interface SimulationDecisionState {
+  id: string;
+  entity_type: "npc" | "faction";
+  entity_id: string;
+  decision_type: "npc_intent" | "faction_strategy";
+  selected_option: string;
+  confidence: number;
+  probabilities: Record<string, number>;
+  source_event_ids: string[];
+  evaluated_day: number;
+  evaluated_turn: number;
+}
+
+export interface JevSettings {
+  enabled: boolean;
+  model: "typesafe/jev" | "typesafe/jev-1.14.0";
+  api_key_configured: boolean;
+  api_key_source: "dedicated" | "shared_command_code" | "missing";
+  configured: boolean;
+  endpoint: string;
+}
+
+export interface JevSettingsInput {
+  enabled: boolean;
+  model: "typesafe/jev" | "typesafe/jev-1.14.0";
+  api_key: string;
+}
+
+export interface JevTestResult {
+  ok: boolean;
+  model: string;
+  message: string;
+  input_tokens: number;
+  output_tokens: number;
 }
 
 export interface SourceIndexSummary {
