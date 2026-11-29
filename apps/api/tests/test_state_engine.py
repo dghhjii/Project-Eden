@@ -352,7 +352,7 @@ def test_npc_interaction_requires_same_location_and_creates_private_causal_memor
     assert not any(memory.character_id == "sora" and memory.source_event_id == interaction.id
                    for memory in result.npc_memories)
     assert result.world_time == "第 1 天 08:15"
-    assert result.schema_version == 3
+    assert result.schema_version == 4
     assert warnings == []
 
 
