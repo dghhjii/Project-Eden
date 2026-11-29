@@ -953,6 +953,7 @@ function GameView(props: GameViewProps) {
               {(props.worldState.npc_goals ?? []).map((goal) => {
                 const character = props.world.world_bible.characters.find((item) => item.id === goal.character_id);
                 const definition = character?.goals?.find((item) => item.id === goal.goal_id);
+                const evidence = props.worldState?.events.find((item) => item.id === goal.last_event_id)?.summary;
                 const statusLabels: Record<string, string> = {
                   active: "进行中", suspended: "暂缓", completed: "已完成", failed: "未达成"
                 };
@@ -965,6 +966,7 @@ function GameView(props: GameViewProps) {
                   <div className="world-progress-track"><i style={{ width: goal.progress + "%" }} /></div>
                   <p>{goal.current_step || definition?.description || "尚未记录下一步行动"}</p>
                   <small>{goal.progress}%</small>
+                  {evidence && <small className="world-goal-evidence">依据：{evidence}</small>}
                 </div>;
               })}
               {(props.worldState.tasks ?? []).length > 0 && (
@@ -978,10 +980,16 @@ function GameView(props: GameViewProps) {
                       open: "待开始", in_progress: "进行中", blocked: "受阻",
                       completed: "已完成", cancelled: "已取消"
                     };
+                    const evidence = task.related_event_ids
+                      .map((id) => props.worldState?.events.find((event) => event.id === id)?.summary)
+                      .filter((summary): summary is string => Boolean(summary))
+                      .slice(-2)
+                      .join("；");
                     return <div className="world-task-row" key={task.id}>
                       <div><b>{task.title}</b><em>{statusLabels[task.status] || task.status}</em></div>
                       <p>{ownerNames.join("、")}{task.location_id ? " · " + (props.world.world_bible.locations.find((item) => item.id === task.location_id)?.name || task.location_id) : ""}</p>
                       <div className="world-progress-track"><i style={{ width: task.progress + "%" }} /></div>
+                      {evidence && <small className="world-task-evidence">依据：{evidence}</small>}
                     </div>;
                   })}
                 </div>
