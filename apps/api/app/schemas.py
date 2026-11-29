@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
 
 
 SourceKind = Literal["source_fact", "inference", "creative_addition"]
@@ -207,3 +207,25 @@ class SessionTurnResponse(GameTurnResponse):
 
 class SessionDeleteResponse(BaseModel):
     deleted: bool
+
+
+class ProviderSettingsRequest(BaseModel):
+    base_url: str = Field(min_length=1, max_length=512)
+    model: str = Field(min_length=1, max_length=240)
+    chat_completions_path: str = Field(default="/chat/completions", max_length=256)
+    api_key: SecretStr | None = None
+
+
+class ProviderSettingsResponse(BaseModel):
+    base_url: str = ""
+    model: str = ""
+    chat_completions_path: str = "/chat/completions"
+    api_key_configured: bool = False
+    configured: bool = False
+
+
+class ProviderTestResponse(BaseModel):
+    ok: bool
+    model: str
+    message: str
+    cache: CacheMetrics

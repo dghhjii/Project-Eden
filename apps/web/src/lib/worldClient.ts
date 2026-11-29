@@ -1,4 +1,4 @@
-import type { SessionDetail, SessionSummary, StoryTurn, WorldDefinition } from "../types";
+import type { ProviderSettings, ProviderSettingsInput, ProviderTestResult, SessionDetail, SessionSummary, StoryTurn, WorldDefinition } from "../types";
 import { advanceLocally, createOpeningTurn } from "./localRuntime";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
@@ -188,4 +188,40 @@ export async function requestSavedSessionTurn(
   }
   const payload = await response.json();
   return payload.turn as StoryTurn;
+}
+
+
+export async function getProviderSettings(): Promise<ProviderSettings> {
+  const response = await fetch(apiUrl("/api/settings/provider"));
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    throw new Error(payload.detail || "读取本机模型设置失败。");
+  }
+  return (await response.json()) as ProviderSettings;
+}
+
+export async function saveProviderSettings(
+  settings: ProviderSettingsInput
+): Promise<ProviderSettings> {
+  const response = await fetch(apiUrl("/api/settings/provider"), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(settings)
+  });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    throw new Error(payload.detail || "保存本机模型设置失败。");
+  }
+  return (await response.json()) as ProviderSettings;
+}
+
+export async function testProviderConnection(): Promise<ProviderTestResult> {
+  const response = await fetch(apiUrl("/api/settings/provider/test"), {
+    method: "POST"
+  });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    throw new Error(payload.detail || "模型连接测试失败。");
+  }
+  return (await response.json()) as ProviderTestResult;
 }

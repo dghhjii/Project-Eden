@@ -1,14 +1,21 @@
 import os
+from pathlib import Path
+from urllib.parse import urlsplit
 
-from dotenv import load_dotenv
+from dotenv import load_dotenv, set_key
 
-load_dotenv()
+PROJECT_ROOT = Path(__file__).resolve().parents[3]
+ENV_PATH = PROJECT_ROOT / ".env"
+load_dotenv(dotenv_path=ENV_PATH)
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.schemas import (
     GameTurnRequest,
+    ProviderSettingsRequest,
+    ProviderSettingsResponse,
+    ProviderTestResponse,
     GameTurnResponse,
     SessionCreateRequest,
     SessionCreateResponse,
@@ -28,12 +35,13 @@ from app.repositories.sessions import (
     list_sessions,
 )
 from app.services.story_director import direct_story_turn
+from app.services.llm_client import OpenAICompatibleClient, cache_metrics_from_usage
 from app.services.world_compiler import compile_world
 
 app = FastAPI(
     title="Project Eden API",
     description="Local world compiler, save system, and AI-directed story runtime for Project Eden.",
-    version="0.2.0",
+    version="0.3.0",
 )
 
 origins = [
@@ -45,14 +53,136 @@ app.add_middleware(
     CORSMiddleware,
     allow_origins=origins,
     allow_credentials=False,
-    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
     allow_headers=["Content-Type", "Authorization"],
 )
 
 
 @app.get("/api/health")
 def health() -> dict[str, str]:
-    return {"status": "ok", "service": "project-eden-api", "version": "0.2.0"}
+    return {"status": "ok", "service": "project-eden-api", "version": "0.3.0"}
+
+
+
+
+def current_provider_settings() -> ProviderSettingsResponse:
+    client = OpenAICompatibleClient()
+    return ProviderSettingsResponse(
+        base_url=client.base_url,
+        model=client.model,
+        chat_completions_path=client.chat_path,
+        api_key_configured=bool(client.api_key),
+        configured=client.configured,
+    )
+
+
+@app.get("/api/settings/provider", response_model=ProviderSettingsResponse)
+def get_provider_settings_endpoint() -> ProviderSettingsResponse:
+    return current_provider_settings()
+
+
+@app.put("/api/settings/provider", response_model=ProviderSettingsResponse)
+def save_provider_settings_endpoint(
+    request: ProviderSettingsRequest,
+) -> ProviderSettingsResponse:
+    base_url = request.base_url.strip().rstrip("/")
+    if "\n" in base_url or "\r" in base_url:
+        raise HTTPException(status_code=422, detail="Base URL 不能包含换行符。")
+    parsed_url = urlsplit(base_url)
+    if parsed_url.scheme not in {"http", "https"} or not parsed_url.netloc or parsed_url.query or parsed_url.fragment:
+        raise HTTPException(
+            status_code=422,
+            detail="Base URL 必须是有效的 HTTP 或 HTTPS 地址。",
+        )
+    if parsed_url.username or parsed_url.password:
+        raise HTTPException(
+            status_code=422,
+            detail="请不要把用户名或密码写入 Base URL。",
+        )
+
+    model = request.model.strip()
+    if "\n" in model or "\r" in model:
+        raise HTTPException(status_code=422, detail="模型 ID 不能包含换行符。")
+    if not model:
+        raise HTTPException(status_code=422, detail="请填写模型 ID。")
+
+    chat_path = request.chat_completions_path.strip() or "/chat/completions"
+    if "\n" in chat_path or "\r" in chat_path:
+        raise HTTPException(status_code=422, detail="接口路径不能包含换行符。")
+    parsed_path = urlsplit(chat_path)
+    if (
+        not chat_path.startswith("/")
+        or parsed_path.scheme
+        or parsed_path.netloc
+        or parsed_path.query
+        or parsed_path.fragment
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="接口路径必须是以 / 开头的相对路径，不能包含域名、查询参数或片段。",
+        )
+
+    api_key = request.api_key.get_secret_value().strip() if request.api_key else ""
+    if len(api_key) > 1024:
+        raise HTTPException(status_code=422, detail="API Key 长度超过限制。")
+    if "\n" in api_key or "\r" in api_key:
+        raise HTTPException(status_code=422, detail="API Key 不能包含换行符。")
+
+    ENV_PATH.parent.mkdir(parents=True, exist_ok=True)
+    set_key(str(ENV_PATH), "LLM_BASE_URL", base_url, quote_mode="always", encoding="utf-8")
+    set_key(str(ENV_PATH), "LLM_MODEL", model, quote_mode="always", encoding="utf-8")
+    set_key(
+        str(ENV_PATH),
+        "LLM_CHAT_COMPLETIONS_PATH",
+        chat_path,
+        quote_mode="always",
+        encoding="utf-8",
+    )
+    os.environ["LLM_BASE_URL"] = base_url
+    os.environ["LLM_MODEL"] = model
+    os.environ["LLM_CHAT_COMPLETIONS_PATH"] = chat_path
+
+    # An empty API key means "keep the key already stored on this machine".
+    if api_key:
+        set_key(str(ENV_PATH), "LLM_API_KEY", api_key, quote_mode="always", encoding="utf-8")
+        os.environ["LLM_API_KEY"] = api_key
+
+    try:
+        if os.name != "nt":
+            os.chmod(ENV_PATH, 0o600)
+    except OSError:
+        pass
+
+    # The response intentionally contains only a boolean key status, never the key itself.
+    return current_provider_settings()
+
+
+@app.post("/api/settings/provider/test", response_model=ProviderTestResponse)
+async def test_provider_connection_endpoint() -> ProviderTestResponse:
+    client = OpenAICompatibleClient()
+    if not client.configured:
+        raise HTTPException(
+            status_code=400,
+            detail="模型配置尚未完整。请先填写 Base URL、模型 ID 和 API Key。",
+        )
+
+    try:
+        result = await client.complete(
+            [{"role": "user", "content": "请只回复：OK"}]
+        )
+    except Exception as error:
+        error_type = type(error).__name__
+        raise HTTPException(
+            status_code=502,
+            detail=f"连接失败（{error_type}）。请检查 Base URL、接口路径、模型 ID 和 API Key。",
+        ) from None
+
+    return ProviderTestResponse(
+        ok=True,
+        model=result.model,
+        message="连接成功，模型已返回响应。",
+        cache=cache_metrics_from_usage(result.usage),
+    )
 
 
 @app.post("/api/worlds/compile", response_model=WorldCompileResponse)

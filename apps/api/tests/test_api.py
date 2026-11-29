@@ -156,3 +156,84 @@ def test_same_world_id_does_not_overwrite_an_existing_save(tmp_path, monkeypatch
     second_loaded = client.get(f"/api/sessions/{second['session_id']}").json()
     assert first_loaded["world"]["title"] == "舊世界"
     assert second_loaded["world"]["title"] == "新世界"
+
+
+
+def test_provider_settings_never_returns_api_key(tmp_path, monkeypatch) -> None:
+    from app import main as main_module
+
+    env_path = tmp_path / ".env"
+    monkeypatch.setattr(main_module, "ENV_PATH", env_path)
+    monkeypatch.delenv("LLM_BASE_URL", raising=False)
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    monkeypatch.delenv("LLM_MODEL", raising=False)
+    monkeypatch.delenv("LLM_CHAT_COMPLETIONS_PATH", raising=False)
+
+    response = client.put(
+        "/api/settings/provider",
+        json={
+            "base_url": "https://gateway.example/v1",
+            "model": "test/deepseek-flash",
+            "chat_completions_path": "/chat/completions",
+            "api_key": "secret-test-key-do-not-return",
+        },
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["configured"] is True
+    assert payload["api_key_configured"] is True
+    assert "api_key" not in payload
+    assert "secret-test-key-do-not-return" not in response.text
+    assert "secret-test-key-do-not-return" in env_path.read_text(encoding="utf-8")
+    assert __import__("os").environ["LLM_API_KEY"] == "secret-test-key-do-not-return"
+
+
+def test_provider_settings_keep_existing_key_when_input_is_blank(tmp_path, monkeypatch) -> None:
+    from app import main as main_module
+
+    env_path = tmp_path / ".env"
+    monkeypatch.setattr(main_module, "ENV_PATH", env_path)
+    monkeypatch.setenv("LLM_API_KEY", "already-saved-key")
+
+    response = client.put(
+        "/api/settings/provider",
+        json={
+            "base_url": "https://gateway.example/v1",
+            "model": "test/deepseek-flash",
+            "chat_completions_path": "/chat/completions",
+            "api_key": "",
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["api_key_configured"] is True
+    assert __import__("os").environ["LLM_API_KEY"] == "already-saved-key"
+    assert "already-saved-key" not in env_path.read_text(encoding="utf-8")
+
+
+def test_provider_connection_test_returns_usage_without_exposing_response(monkeypatch) -> None:
+    from app import main as main_module
+    from app.services.llm_client import ModelResult
+
+    class FakeClient:
+        configured = True
+
+        async def complete(self, messages):
+            assert messages == [{"role": "user", "content": "请只回复：OK"}]
+            return ModelResult(
+                content="OK",
+                model="test/deepseek-flash",
+                usage={
+                    "prompt_tokens": 100,
+                    "prompt_tokens_details": {"cached_tokens": 60},
+                },
+            )
+
+    monkeypatch.setattr(main_module, "OpenAICompatibleClient", FakeClient)
+    response = client.post("/api/settings/provider/test")
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["ok"] is True
+    assert payload["model"] == "test/deepseek-flash"
+    assert payload["cache"]["input_tokens"] == 100
+    assert payload["cache"]["cached_input_tokens"] == 60
+    assert "OK" not in response.text

@@ -140,3 +140,30 @@ export interface SessionDetail {
   created_at: string;
   updated_at: string;
 }
+
+
+export interface ProviderSettings {
+  base_url: string;
+  model: string;
+  chat_completions_path: string;
+  api_key_configured: boolean;
+  configured: boolean;
+}
+
+export interface ProviderSettingsInput {
+  base_url: string;
+  model: string;
+  chat_completions_path: string;
+  api_key: string;
+}
+
+export interface ProviderTestResult {
+  ok: boolean;
+  model: string;
+  message: string;
+  cache: {
+    input_tokens: number;
+    cached_input_tokens: number;
+    cache_hit_ratio: number;
+  };
+}

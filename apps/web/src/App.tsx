@@ -1,10 +1,10 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { PixiBackdrop } from "./components/PixiBackdrop";
 import { demoWorld } from "./data/demoWorld";
-import { openingTurn, compileWorld, requestNextTurn, listSavedSessions, createSavedSession, loadSavedSession, deleteSavedSession, requestSavedSessionTurn } from "./lib/worldClient";
-import type { SessionSummary, StoryTurn, WorldDefinition } from "./types";
+import { openingTurn, compileWorld, requestNextTurn, listSavedSessions, createSavedSession, loadSavedSession, deleteSavedSession, requestSavedSessionTurn, getProviderSettings, saveProviderSettings, testProviderConnection } from "./lib/worldClient";
+import type { ProviderSettings, ProviderTestResult, SessionSummary, StoryTurn, WorldDefinition } from "./types";
 
-type Screen = "landing" | "setup" | "preview" | "game";
+type Screen = "landing" | "setup" | "preview" | "settings" | "game";
 type SourceMode = "premise" | "novel";
 
 export default function App() {
@@ -167,6 +167,10 @@ export default function App() {
     );
   }
 
+  if (screen === "settings") {
+    return <SettingsView onBack={() => setScreen("landing")} />;
+  }
+
   if (screen === "preview" && pendingWorld) {
     return (
       <WorldPreview
@@ -206,6 +210,7 @@ export default function App() {
       onCreate={openSetup}
       savedSessions={savedSessions}
       loadingSaves={loadingSaves}
+      onSettings={() => setScreen("settings")}
       error={error}
       onContinue={(id) => { void continueSession(id); }}
       onDelete={(id) => { void removeSavedSession(id); }}
@@ -221,9 +226,10 @@ interface LandingProps {
   error: string;
   onContinue: (id: string) => void;
   onDelete: (id: string) => void;
+  onSettings: () => void;
 }
 
-function Landing({ onPlayDemo, onCreate, savedSessions, loadingSaves, error, onContinue, onDelete }: LandingProps) {
+function Landing({ onPlayDemo, onCreate, savedSessions, loadingSaves, error, onContinue, onDelete, onSettings }: LandingProps) {
   return (
     <main className="landing-page">
       <div className="landing-glow landing-glow-one" />
@@ -236,6 +242,7 @@ function Landing({ onPlayDemo, onCreate, savedSessions, loadingSaves, error, onC
         <nav className="site-nav" aria-label="主导航">
           <a href="#experience">体验</a>
           <a href="#principles">设计理念</a>
+          <button className="button-quiet settings-nav-button" onClick={onSettings}>模型设置</button>
           <button className="nav-cta" onClick={onCreate}>构筑世界 <span>↗</span></button>
         </nav>
       </header>
@@ -352,6 +359,159 @@ function WorldSetup(props: WorldSetupProps) {
         </div>
       </section>
       <footer className="landing-footer"><span>PROJECT EDEN</span><span>你的世界正在等待</span><span>01 / 01</span></footer>
+    </main>
+  );
+}
+
+interface SettingsViewProps {
+  onBack: () => void;
+}
+
+function SettingsView({ onBack }: SettingsViewProps) {
+  const [settings, setSettings] = useState<ProviderSettings | null>(null);
+  const [baseUrl, setBaseUrl] = useState("");
+  const [model, setModel] = useState("");
+  const [chatPath, setChatPath] = useState("/chat/completions");
+  const [apiKey, setApiKey] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [testResult, setTestResult] = useState<ProviderTestResult | null>(null);
+
+  const settingsDirty = !settings ||
+    baseUrl !== settings.base_url ||
+    model !== settings.model ||
+    chatPath !== settings.chat_completions_path ||
+    Boolean(apiKey.trim());
+
+  useEffect(() => {
+    let active = true;
+    void getProviderSettings().then((current) => {
+      if (!active) return;
+      setSettings(current);
+      setBaseUrl(current.base_url);
+      setModel(current.model);
+      setChatPath(current.chat_completions_path || "/chat/completions");
+    }).catch((loadError) => {
+      if (active) setError(loadError instanceof Error ? loadError.message : "读取模型设置失败。");
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+    return () => { active = false; };
+  }, []);
+
+  const handleSave = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setSaving(true);
+    setError("");
+    setNotice("");
+    setTestResult(null);
+    try {
+      const saved = await saveProviderSettings({
+        base_url: baseUrl,
+        model,
+        chat_completions_path: chatPath,
+        api_key: apiKey
+      });
+      setSettings(saved);
+      setApiKey("");
+      setNotice("配置已安全保存在这台电脑，并已立即生效。密钥不会返回到页面。");
+    } catch (saveError) {
+      setError(saveError instanceof Error ? saveError.message : "保存模型配置失败。");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleTest = async () => {
+    setTesting(true);
+    setError("");
+    setNotice("");
+    setTestResult(null);
+    try {
+      const result = await testProviderConnection();
+      setTestResult(result);
+    } catch (testError) {
+      setError(testError instanceof Error ? testError.message : "模型连接测试失败。");
+    } finally {
+      setTesting(false);
+    }
+  };
+
+  return (
+    <main className="settings-page">
+      <header className="setup-header">
+        <button className="back-link" onClick={onBack}>← 返回首页</button>
+        <div className="brand-mini"><span className="brand-symbol">E</span><strong>PROJECT EDEN</strong></div>
+        <span className="setup-step">本机设置 / 模型连接</span>
+      </header>
+      <section className="settings-content">
+        <div className="settings-intro">
+          <span className="section-kicker">本机模型网关</span>
+          <h1>连接你的<br /><em>AI 模型服务。</em></h1>
+          <p>Project Eden 在本机运行，由本机 FastAPI 服务调用你配置的 Command Gateway / DeepSeek API。模型密钥不会进入前端代码。</p>
+          <div className={"provider-status " + (settings?.configured ? "is-configured" : "")}>
+            <span className="status-dot" />
+            {loading ? "正在读取本机配置…" : settings?.configured ? "模型服务已配置" : "尚未完成模型配置"}
+          </div>
+        </div>
+        <form className="settings-card" onSubmit={handleSave}>
+          <div className="settings-card-heading">
+            <span className="section-kicker">服务商配置</span>
+            <h2>模型服务配置</h2>
+            <p>请从 OpenCode 中已配置的 Command Gate 服务商复制对应信息。不同网关的 Base URL 和模型 ID 可能不同，不要直接猜测。</p>
+          </div>
+          <label className="field-label">
+            API 接口根地址
+            <span>服务商提供的接口根地址</span>
+            <input value={baseUrl} onChange={(event) => setBaseUrl(event.currentTarget.value)} placeholder="https://你的网关地址/v1" autoComplete="off" required />
+          </label>
+          <label className="field-label">
+            模型标识（Model ID）
+            <span>服务商实际提供的模型标识</span>
+            <input value={model} onChange={(event) => setModel(event.currentTarget.value)} placeholder="从 Command Gateway 模型列表复制" autoComplete="off" required />
+          </label>
+          <label className="field-label">
+            对话接口路径
+            <span>接口路径；只有服务商协议不同才需要修改</span>
+            <input value={chatPath} onChange={(event) => setChatPath(event.currentTarget.value)} placeholder="/chat/completions" autoComplete="off" required />
+          </label>
+          <label className="field-label">
+            API 密钥（API Key）
+            <span>{settings?.api_key_configured ? "已保存密钥；留空即可保持不变" : "密钥只保存在本机 .env 文件"}</span>
+            <input type="password" value={apiKey} onChange={(event) => setApiKey(event.currentTarget.value)} placeholder={settings?.api_key_configured ? "已保存 · 留空不修改" : "粘贴你的 API 密钥（API Key）"} autoComplete="new-password" />
+          </label>
+          <div className="settings-security-note">
+            <span>安全提示</span>
+            <p>密钥只会从浏览器发送到 127.0.0.1 的本机服务，并写入仓库根目录的 .env。服务端不会在任何响应中返回密钥，也不会将其写入 GitHub。</p>
+          </div>
+          {error && <p className="form-error" role="alert">{error}</p>}
+          {notice && <p className="settings-success" role="status">{notice}</p>}
+          {testResult && (
+            <div className="provider-test-result" role="status">
+              <strong>{testResult.message}</strong>
+              <span>实际响应模型：{testResult.model}</span>
+              {testResult.cache.input_tokens > 0 ? (
+                <span>输入 Token：{testResult.cache.input_tokens} · 缓存 Token：{testResult.cache.cached_input_tokens} · 命中率：{(testResult.cache.cache_hit_ratio * 100).toFixed(1)}%</span>
+              ) : (
+                <span>本次响应未提供可识别的 Token / 缓存统计字段。</span>
+              )}
+            </div>
+          )}
+          <div className="settings-actions">
+            <button className="button-primary" type="submit" disabled={loading || saving || !baseUrl.trim() || !model.trim()}>
+              {saving ? "正在保存…" : "保存模型配置"} <span>↗</span>
+            </button>
+            <button className="button-quiet" type="button" onClick={handleTest} disabled={loading || saving || testing || !settings?.configured || settingsDirty}>
+              {testing ? "正在测试…" : settingsDirty ? "请先保存修改" : "测试模型连接"}
+            </button>
+          </div>
+          <p className="settings-footnote">测试连接会发送一条简短请求，可能产生少量模型调用费用。只有点击“测试模型连接”时才会发起请求。</p>
+        </form>
+      </section>
+      <footer className="landing-footer"><span>PROJECT EDEN</span><span>模型请求由本机后端代理</span><span>仅本机运行</span></footer>
     </main>
   );
 }
