@@ -12,6 +12,7 @@ from app.schemas import (
     WorldEventRecord,
     WorldState,
     StoryTurn,
+    NPCPresenceRecord,
 )
 
 MAX_WORLD_EVENTS = 200
@@ -50,11 +51,11 @@ def resolve_npc_presence(world: WorldDefinition, day_index: int, minute_of_day: 
         ]
         if matching:
             entry = sorted(matching, key=lambda item: (item.start_minute, item.id))[0]
-            presence.append({
-                "character_id": character.id,
-                "location_id": entry.location_id,
-                "activity": entry.activity,
-            })
+            presence.append(NPCPresenceRecord(
+                character_id=character.id,
+                location_id=entry.location_id,
+                activity=entry.activity,
+            ))
     return presence
 
 
