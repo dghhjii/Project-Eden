@@ -299,12 +299,10 @@ def ensure_rule_entity_attributes(
         *(
             EntityRef(kind="character", id=item.id).storage_key
             for item in world.world_bible.characters
-            if item.id
         ),
         *(
             EntityRef(kind="faction", id=item.id).storage_key
             for item in world.world_bible.factions
-            if item.id
         ),
     }
     retained: dict[str, dict[str, int | bool | str]] = {}
