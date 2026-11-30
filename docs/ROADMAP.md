@@ -6,7 +6,7 @@
 ## 当前状态
 
 - 当前阶段：**F2 — 通用行动 / 规则内核**
-- 当前子阶段：**F2.4-A — 统一行动执行结果契约与最小 Handler Protocol（PR #61 已 retarget main；最新 head `7a980ca4f12e083af41d657e850191243c5e4ca5` 的 API / Web / Windows CI 全部通过；正在整合分叉历史）**
+- 当前子阶段：**F2.4-A — 统一行动执行结果契约与最小 Handler Protocol（PR #61 已 retarget main；分叉历史已通过双父提交 `5416ed6f97e10edf5df5010064f1dd9a61935e33` 非强推整合，compare 15 ahead / 0 behind；等待整合后 head 完整 CI）**
 - F0 已完成：模块依赖图、状态所有权矩阵、行动路径和事务边界已审计；六项核心架构决策已由用户确认，详见 [FOUNDATION_CONTRACTS.md](FOUNDATION_CONTRACTS.md) 与 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md)。
 - F1 已完成：PR #43 落地扩展实体持久化与 WorldState v12 兼容迁移；PR #44 落地通用 Relationship / Resource 契约和只读旧数据适配器。SQLite schema 保持 v3。
 - 非阻塞的 PROPOSED / OPEN 建议单独管理；任何持久化格式升级都必须有版本迁移和兼容测试。
@@ -180,6 +180,7 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 
 - PR [#61](https://github.com/dghhjii/Project-Eden/pull/61) 基于已合并的 F2.3-E / PR #59，已 retarget 到 `main`。
 - 新增 `ActionExecutionResult`、`ActionExecutionContext` 和 `ActionHandler` Protocol；将前置校验结果模型迁入 domain result contract，并保留 service 层兼容导入。
-- 最新 retargeted head `7a980ca4f12e083af41d657e850191243c5e4ca5` 的 CI [46431372176](https://github.com/dghhjii/Project-Eden/actions/runs/46431372176) 全部通过：API 391 passed / 1 warning；Web / Windows 通过。
+- 历史整合前 retargeted head `7a980ca4f12e083af41d657e850191243c5e4ca5` 的 CI [46431372176](https://github.com/dghhjii/Project-Eden/actions/runs/46431372176) 全部通过：API 391 passed / 1 warning；Web / Windows 通过。
+- 分叉历史已用非强推双父提交 `5416ed6f97e10edf5df5010064f1dd9a61935e33` 整合，第二父为 main `72534e8ded79c1b04d1c0396a3da22ece1912462`；compare 15 ahead / 0 behind，GitHub mergeable=true。合并提交后的新 head 必须重新通过三项 CI 才能合并 PR。
 - 当前只完成结果契约，不包含 executor、RulePackage settlement、StateEngine 委派、事件创建或 SQLite / WorldState 持久化。
 - 下一项：**F2.4-B — RulePackage Handler，复用现有 `execute_action()`**；必须在 PR #61 合并后从统一 main 基线新建分支。
