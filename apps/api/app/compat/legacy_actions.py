@@ -247,6 +247,7 @@ def adapt_npc_action_proposal(
 
     parameters = [
         _parameter("legacy_proposal_id", proposal.id),
+        _parameter("source_event_id", proposal.source_event_id.strip()),
         _parameter("status", proposal.status),
         _parameter("progress", proposal.progress),
         _parameter("travel_minutes", proposal.travel_minutes),

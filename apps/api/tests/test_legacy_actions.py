@@ -252,6 +252,7 @@ def test_npc_plan_step_adapter_preserves_status_progress_travel_and_evidence() -
     assert adapted.payload.operation_kind == "conversation"
     assert parameter_values(adapted.payload) == {
         "legacy_proposal_id": "lyra-map-step-2",
+        "source_event_id": "opening-event",
         "status": "completed",
         "progress": 100,
         "travel_minutes": 75,
