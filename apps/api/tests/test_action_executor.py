@@ -10,8 +10,21 @@ from app.domain.action_results import (
     ActionPreconditionIssue,
     ActionPreconditionResult,
 )
-from app.domain.actions import ActionProposal, ActionRequest
-from app.schemas import WorldDefinition, WorldState
+from app.domain.actions import (
+    ActionParameter,
+    ActionProposal,
+    ActionRequest,
+    InteractionActionPayload,
+)
+from app.domain.entities import EntityRef
+from app.schemas import (
+    CharacterProfile,
+    WorldBible,
+    WorldDefinition,
+    WorldLocation,
+    WorldState,
+)
+from app.services.action_executor import ActionExecutor, RulePackageActionHandler
 from app.services.action_preconditions import (
     ActionPreconditionResult as ServiceActionPreconditionResult,
 )
@@ -244,12 +257,6 @@ def test_precondition_computed_fields_are_rederived_when_round_tripping() -> Non
         ActionPreconditionResult.model_validate(payload)
 
 
-from dataclasses import dataclass
-
-from app.domain.actions import ActionParameter, InteractionActionPayload
-from app.domain.entities import EntityRef
-from app.schemas import CharacterProfile, WorldBible, WorldLocation
-from app.services.action_executor import ActionExecutor, RulePackageActionHandler
 from app.services.action_preconditions import (
     build_action_validation_context,
     validate_action_preconditions,
