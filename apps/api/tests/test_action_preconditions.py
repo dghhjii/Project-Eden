@@ -18,6 +18,7 @@ from app.schemas import (
     NPCPlanStepRecord,
     NPCScheduleEntry,
     NPCTravelRecord,
+    FactionStateRecord,
     WorldDefinition,
     WorldEventRecord,
     WorldFaction,
@@ -385,7 +386,7 @@ def test_group_request_requires_an_existing_faction_actor_and_a_real_representat
 
     world = make_world()
     world.world_bible.characters[1].faction_ids = ["guild"]
-    context = build_action_validation_context(world, make_state())
+    context = build_action_validation_context(world, _make_group_state("guild"))
     representative = EntityRef(kind="character", id="npc-1")
     request = make_request(
         actor_ref=EntityRef(kind="faction", id="guild"),
@@ -737,7 +738,7 @@ def test_group_operation_requires_each_character_representative_at_declared_loca
 
     world = make_presence_world()
     world.world_bible.characters[1].faction_ids = ["guild"]
-    context = build_action_validation_context(world, make_state())
+    context = build_action_validation_context(world, _make_group_state("guild"))
     representative = EntityRef(kind="character", id="npc-1")
     request = make_request(
         actor_ref=EntityRef(kind="faction", id="guild"),
@@ -977,7 +978,7 @@ def test_system_action_still_rejects_future_evidence_without_character_ownership
 def test_group_evidence_requires_an_actual_representative_member() -> None:
     from app.services.action_preconditions import validate_action_preconditions
 
-    context = build_action_validation_context(make_world(), make_state())
+    context = build_action_validation_context(make_world(), _make_group_state("guild"))
     request = make_request(
         actor_ref=EntityRef(kind="faction", id="guild"),
         requested_by="group",
@@ -1104,6 +1105,15 @@ def _make_group_world() -> WorldDefinition:
         CharacterProfile(id="rival-member", name="Rival Member", faction_ids=["rival"])
     )
     return world
+
+
+def _make_group_state(*faction_ids: str) -> WorldState:
+    state = make_state()
+    state.faction_states = [
+        FactionStateRecord(faction_id=faction_id)
+        for faction_id in faction_ids
+    ]
+    return state
 
 
 def _make_group_request(
@@ -1512,7 +1522,7 @@ def test_group_operation_validates_real_members_targets_and_operation_kind() -> 
     rival = EntityRef(kind="faction", id="rival")
     rival_member = EntityRef(kind="character", id="rival-member")
     valid = validate_action_preconditions(
-        build_action_validation_context(world, make_state()),
+        build_action_validation_context(world, _make_group_state("guild", "rival")),
         _make_group_request(target_refs=[rival, rival_member]),
         _make_group_proposal(target_refs=[rival, rival_member]),
     )
@@ -1520,14 +1530,14 @@ def test_group_operation_validates_real_members_targets_and_operation_kind() -> 
 
     non_member = EntityRef(kind="character", id="player")
     invalid_target = validate_action_preconditions(
-        build_action_validation_context(world, make_state()),
+        build_action_validation_context(world, _make_group_state("guild", "rival")),
         _make_group_request(target_refs=[rival, non_member]),
         _make_group_proposal(target_refs=[rival, non_member]),
     )
     assert "group_target_member_not_in_target_faction" in issue_codes(invalid_target)
 
     missing_target = validate_action_preconditions(
-        build_action_validation_context(world, make_state()),
+        build_action_validation_context(world, _make_group_state("guild", "rival")),
         _make_group_request(target_refs=[]),
         _make_group_proposal(target_refs=[], operation_kind="diplomacy"),
     )
@@ -1547,7 +1557,7 @@ def test_group_operation_rejects_unqualified_representatives_and_memberless_targ
     world = _make_group_world()
     non_member = EntityRef(kind="character", id="rival-member")
     invalid_representative = validate_action_preconditions(
-        build_action_validation_context(world, make_state()),
+        build_action_validation_context(world, _make_group_state("guild", "rival")),
         _make_group_request(participant_refs=[non_member]),
         _make_group_proposal(participant_refs=[non_member], operation_kind="internal_reform"),
     )
@@ -1555,7 +1565,7 @@ def test_group_operation_rejects_unqualified_representatives_and_memberless_targ
 
     character_without_faction = EntityRef(kind="character", id="player")
     missing_target_faction = validate_action_preconditions(
-        build_action_validation_context(world, make_state()),
+        build_action_validation_context(world, _make_group_state("guild", "rival")),
         _make_group_request(target_refs=[character_without_faction]),
         _make_group_proposal(target_refs=[character_without_faction]),
     )
@@ -1615,3 +1625,25 @@ def test_rule_action_rejects_missing_rule_package_version() -> None:
     result = validate_action_preconditions(context, request, make_proposal())
 
     assert "rule_version_missing" in issue_codes(result)
+
+def test_group_operation_requires_initialized_faction_state() -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    world = make_world()
+    world.world_bible.characters[1].faction_ids = ["guild"]
+    request = _make_group_request(
+        participant_refs=[EntityRef(kind="character", id="npc-1")],
+        evidence_event_ids=[],
+    )
+    proposal = _make_group_proposal(
+        participant_refs=[EntityRef(kind="character", id="npc-1")],
+        operation_kind="internal_reform",
+    )
+
+    result = validate_action_preconditions(
+        build_action_validation_context(world, make_state()),
+        request,
+        proposal,
+    )
+
+    assert "group_actor_state_missing" in issue_codes(result)
