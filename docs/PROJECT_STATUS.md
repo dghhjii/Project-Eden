@@ -130,3 +130,26 @@ PR #44 最新代码提交 `3e895e1a0c88bdca5e37d16d5e7fe4f61f27eb25` 对应 work
 3. 检查 main、PR #42、PR #43、PR #44、最新 commits、CI 和 open issues。
 4. 检查当前代码与测试，不把尚未合并的 PR 当作 main 已有能力。
 5. 从依赖链当前实际位置继续；F1.3 代码已在 PR #44，未合并前不得重复实现或开始 F2。
+
+## 2026-11-30 — PR #42 → #43 → #44 dependency integration audit
+
+The dependency chain was rechecked against live GitHub metadata before integration:
+
+| PR | Base → head | Commits ahead of base | Changed files | Mergeable | Review discussion |
+|---|---|---:|---:|---|---|
+| #42 | `main` → `docs/restore-project-history-and-foundation-roadmap` | 55 | 16 | yes | no comments / no submitted reviews |
+| #43 | `docs/restore-project-history-and-foundation-roadmap` → `feature/f1-generic-domain-kernel` | 9 | 15 | yes | no comments / no submitted reviews |
+| #44 | `feature/f1-generic-domain-kernel` → `feature/f1-3-relationships-resources` | 4 | 11 | yes | no comments / no submitted reviews |
+
+GitHub compare confirms each dependent branch is a clean fast-forward extension of its intended base: #42 is 55 commits ahead of main and 0 behind; #43 is 9 ahead and 0 behind #42; #44 is 4 ahead and 0 behind #43. No branch retargeting or rebasing is currently required.
+
+All three PR heads have successful CI:
+- #42 head `ef29f15fbb721e1cd1c922d587d2c296e61110bf`, run [46366973223](https://github.com/dghhjii/Project-Eden/actions/runs/46366973223): API, web build, Windows launcher / save persistence passed.
+- #43 head `05e2fa2d4e5b3e6de2b28fd04b174c18cbdbcf63`, run [46367120046](https://github.com/dghhjii/Project-Eden/actions/runs/46367120046): API, web build, Windows launcher / save persistence passed.
+- #44 head `84d437ccabf46b9c039292d62fa7485ea9b5fcd6`, run [46371942386](https://github.com/dghhjii/Project-Eden/actions/runs/46371942386): API 196 passed, web typecheck / production build passed, Windows launcher / save persistence passed.
+
+The repository main head remains `6fc82ed63cc2892ecc966b9bc9cb2622e98dfcb3`. No PR has been merged or closed during this audit. The PRs remain in their existing dependency order. Actual merges are held for the user's explicit authorization under the project's no-unapproved-merge rule.
+
+### Next integration action
+
+Once explicitly authorized, merge #42 into main first. Then retarget #43 to main, wait for its new-base CI and confirm mergeability before merging #43. Then retarget #44 to main, wait for its new-base CI and confirm mergeability before merging #44. Do not batch-merge or bypass CI. After each merge, re-read the live base/head SHAs and CI results before proceeding.
