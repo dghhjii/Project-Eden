@@ -11,7 +11,7 @@ from app.compat.legacy_entities import (
 )
 from app.domain.entities import EntityRef
 from app.services.rule_engine import (
-    ActionRequest, EntityState as MechanicsEntityState, MechanicsState, RuleError, RulePackage, execute_action,
+    RuleActionRequest, EntityState as MechanicsEntityState, MechanicsState, RuleError, RulePackage, execute_action,
 )
 from app.schemas import (
     GameTurnRequest,
@@ -874,7 +874,7 @@ def apply_state_delta(
                 result = execute_action(
                     rule_package,
                     mechanics,
-                    ActionRequest(rule_id=proposal.action_id, actor_id=actor_entity_id, target_id=target_id),
+                    RuleActionRequest(rule_id=proposal.action_id, actor_id=actor_entity_id, target_id=target_id),
                     seed=seed,
                 )
                 if result.status == "blocked":
