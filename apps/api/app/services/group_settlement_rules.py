@@ -37,3 +37,15 @@ def calculate_group_social_values(
     if relation_delta != 0:
         raise GroupSocialError("没有目标势力时不能更新势力间关系。")
     return new_influence, new_cohesion, 0
+
+
+def faction_relation_label(score: int) -> str:
+    if score >= 60:
+        return "稳定盟友"
+    if score >= 20:
+        return "合作倾向"
+    if score <= -60:
+        return "公开敌对"
+    if score <= -20:
+        return "关系紧张"
+    return "接触中" if score == 0 else "关系未明"

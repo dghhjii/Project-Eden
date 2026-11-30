@@ -441,6 +441,7 @@ def test_faction_adapter_keeps_group_actor_distinct_from_member_participants() -
     assert adapted.payload.operation_kind == "trade"
     assert parameter_values(adapted.payload) == {
         "legacy_proposal_id": "archive-trade-001",
+        "source_event_id": "trade-trigger",
         "influence_delta": 1,
         "cohesion_delta": 2,
         "relation_delta": 3,

@@ -348,6 +348,7 @@ def adapt_faction_action_proposal(
 
     parameters = [
         _parameter("legacy_proposal_id", proposal.id),
+        _parameter("source_event_id", proposal.source_event_id.strip()),
         _parameter("influence_delta", proposal.influence_delta),
         _parameter("cohesion_delta", proposal.cohesion_delta),
         _parameter("relation_delta", proposal.relation_delta),
