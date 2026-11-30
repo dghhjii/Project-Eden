@@ -1495,7 +1495,9 @@ def apply_state_delta(
                     EntityRef(kind="location", id=request_location_id)
                     if request_location_id else None
                 ),
-                requested_by="npc",
+                requested_by=(
+                    "player" if character_id in context.protagonist_character_ids else "npc"
+                ),
                 expected_turn_index=state.turn_index,
                 evidence_event_ids=[source_event_id],
             )
@@ -1549,7 +1551,8 @@ def apply_state_delta(
             warnings.append(
                 result.warnings[0] if result.warnings
                 else legacy_warning_by_code.get(
-                    result.reason_code or "", "NPC 行动未通过统一行动校验，已拒绝该行动。"
+                    result.reason_code or "",
+                    f"NPC 行动未通过统一行动校验（{result.reason_code or 'unknown'}），已拒绝该行动。"
                 )
             )
             continue
