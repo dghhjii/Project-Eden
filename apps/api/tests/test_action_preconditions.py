@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import pytest
 
+from app.domain.actions import ActionProposal, ActionRequest, RuleActionPayload
 from app.domain.entities import EntityDefinition, EntityRef, EntityState
 from app.schemas import (
     CharacterProfile,
@@ -167,3 +168,253 @@ def test_precondition_issue_and_result_are_stable_and_serializable() -> None:
         "is_valid": False,
         "ready": False,
     }
+
+
+
+def make_request(
+    *,
+    actor_ref: EntityRef | None = None,
+    requested_by: str = "player",
+    target_refs: list[EntityRef] | None = None,
+    participant_refs: list[EntityRef] | None = None,
+    location_ref: EntityRef | None = None,
+    evidence_event_ids: list[str] | None = None,
+    expected_turn_index: int = 3,
+) -> ActionRequest:
+    return ActionRequest(
+        action_id="action-1",
+        intent="inspect the target",
+        actor_ref=actor_ref or EntityRef(kind="character", id="player"),
+        target_refs=target_refs if target_refs is not None else [
+            EntityRef(kind="character", id="npc-1")
+        ],
+        participant_refs=participant_refs or [],
+        location_ref=location_ref or EntityRef(kind="location", id="square"),
+        requested_by=requested_by,
+        evidence_event_ids=evidence_event_ids or ["event-1"],
+        expected_turn_index=expected_turn_index,
+    )
+
+
+def make_proposal(
+    *,
+    action_id: str = "action-1",
+    target_refs: list[EntityRef] | None = None,
+    participant_refs: list[EntityRef] | None = None,
+    location_ref: EntityRef | None = None,
+) -> ActionProposal:
+    return ActionProposal(
+        proposal_id="proposal-1",
+        action_id=action_id,
+        action_kind="player.rule",
+        target_refs=target_refs if target_refs is not None else [
+            EntityRef(kind="character", id="npc-1")
+        ],
+        participant_refs=participant_refs or [],
+        location_ref=location_ref or EntityRef(kind="location", id="square"),
+        payload=RuleActionPayload(rule_id="inspect"),
+    )
+
+
+def issue_codes(result: ActionPreconditionResult) -> set[str]:
+    return {issue.code for issue in result.issues}
+
+
+def test_valid_player_request_and_proposal_pass_identity_and_reference_checks() -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    context = build_action_validation_context(make_world(), make_state())
+    result = validate_action_preconditions(
+        context,
+        make_request(),
+        make_proposal(),
+    )
+
+    assert result.is_valid is True
+    assert result.issues == []
+
+
+def test_stale_turn_stops_dependent_validation() -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    context = build_action_validation_context(make_world(), make_state())
+    request = make_request(expected_turn_index=2)
+    proposal = make_proposal(action_id="wrong-action")
+
+    result = validate_action_preconditions(context, request, proposal)
+
+    assert issue_codes(result) == {"stale_turn"}
+    assert result.issues[0].field == "request.expected_turn_index"
+
+
+def test_unsupported_world_state_schema_stops_validation() -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    state = make_state()
+    state.schema_version = 11
+    context = build_action_validation_context(make_world(), state)
+
+    result = validate_action_preconditions(context, make_request(), make_proposal())
+
+    assert issue_codes(result) == {"unsupported_state_schema"}
+
+
+def test_proposal_must_match_trusted_request() -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    context = build_action_validation_context(make_world(), make_state())
+    result = validate_action_preconditions(
+        context,
+        make_request(),
+        make_proposal(action_id="different-action"),
+    )
+
+    assert issue_codes(result) == {"proposal_request_invalid"}
+
+
+def test_unknown_requested_target_participant_location_and_evidence_are_reported() -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    context = build_action_validation_context(make_world(), make_state())
+    target = EntityRef(kind="character", id="missing-target")
+    participant = EntityRef(kind="character", id="missing-participant")
+    location = EntityRef(kind="location", id="missing-location")
+    request = make_request(
+        target_refs=[target],
+        participant_refs=[participant],
+        location_ref=location,
+        evidence_event_ids=["missing-event"],
+    )
+    proposal = make_proposal(
+        target_refs=[target],
+        participant_refs=[participant],
+        location_ref=location,
+    )
+
+    result = validate_action_preconditions(context, request, proposal)
+
+    assert issue_codes(result) == {
+        "target_unresolved",
+        "participant_unresolved",
+        "location_unresolved",
+        "evidence_event_unresolved",
+    }
+
+
+def test_player_actor_must_resolve_to_the_unique_protagonist() -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    world = make_world()
+    world.protagonist_name = "Missing protagonist"
+    context = build_action_validation_context(world, make_state())
+
+    result = validate_action_preconditions(context, make_request(), make_proposal())
+
+    assert "player_actor_unresolved" in issue_codes(result)
+
+
+def test_ambiguous_protagonist_is_rejected_without_selecting_first_match() -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    world = make_world()
+    world.world_bible.characters.append(CharacterProfile(id="player-2", name="Player"))
+    context = build_action_validation_context(world, make_state())
+
+    result = validate_action_preconditions(context, make_request(), make_proposal())
+
+    assert "player_actor_ambiguous" in issue_codes(result)
+
+
+def test_player_request_cannot_bind_another_character_as_actor() -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    context = build_action_validation_context(make_world(), make_state())
+    request = make_request(actor_ref=EntityRef(kind="character", id="npc-1"))
+
+    result = validate_action_preconditions(context, request, make_proposal())
+
+    assert "actor_not_player" in issue_codes(result)
+
+
+def test_npc_request_requires_a_non_player_character_actor() -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    context = build_action_validation_context(make_world(), make_state())
+    player_request = make_request(requested_by="npc")
+
+    result = validate_action_preconditions(context, player_request, make_proposal())
+
+    assert "npc_actor_is_player" in issue_codes(result)
+
+
+def test_group_request_requires_an_existing_faction_or_organization_actor() -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    context = build_action_validation_context(make_world(), make_state())
+    request = make_request(
+        actor_ref=EntityRef(kind="faction", id="guild"),
+        requested_by="group",
+        target_refs=[],
+        location_ref=None,
+        evidence_event_ids=[],
+    )
+    proposal = make_proposal(target_refs=[], location_ref=None)
+
+    result = validate_action_preconditions(context, request, proposal)
+
+    assert result.is_valid is True
+
+
+def test_group_request_rejects_character_actor() -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    context = build_action_validation_context(make_world(), make_state())
+    request = make_request(
+        actor_ref=EntityRef(kind="character", id="npc-1"),
+        requested_by="group",
+    )
+
+    result = validate_action_preconditions(context, request, make_proposal())
+
+    assert "actor_kind_mismatch" in issue_codes(result)
+
+
+def test_system_request_accepts_only_the_reserved_synthetic_actor() -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    context = build_action_validation_context(make_world(), make_state())
+    trusted = make_request(
+        actor_ref=EntityRef(kind="system", id="runtime"),
+        requested_by="system",
+        target_refs=[],
+        location_ref=None,
+        evidence_event_ids=[],
+    )
+    forged = make_request(
+        actor_ref=EntityRef(kind="system", id="forged"),
+        requested_by="system",
+        target_refs=[],
+        location_ref=None,
+        evidence_event_ids=[],
+    )
+    proposal = make_proposal(target_refs=[], location_ref=None)
+
+    trusted_result = validate_action_preconditions(context, trusted, proposal)
+    forged_result = validate_action_preconditions(context, forged, proposal)
+
+    assert trusted_result.is_valid is True
+    assert "system_actor_invalid" in issue_codes(forged_result)
+
+
+def test_unknown_actor_reference_is_rejected() -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    context = build_action_validation_context(make_world(), make_state())
+    request = make_request(
+        actor_ref=EntityRef(kind="character", id="missing-actor"),
+        requested_by="npc",
+    )
+
+    result = validate_action_preconditions(context, request, make_proposal())
+
+    assert "actor_unresolved" in issue_codes(result)
