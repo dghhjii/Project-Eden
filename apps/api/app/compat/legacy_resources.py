@@ -85,7 +85,6 @@ def build_legacy_resource_catalog(
                 name=name,
                 unit="level",
                 transferable=None,
-                maximum_amount=100,
             )
             resources_by_key.setdefault(resource_ref.storage_key, resource)
             balances.append(

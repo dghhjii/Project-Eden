@@ -58,7 +58,7 @@ def test_legacy_inventory_and_faction_resources_project_to_owner_balances() -> N
         faction_states=[
             FactionStateRecord(
                 faction_id="guild-a",
-                resource_levels={"灵力": 80, "credits": 40},
+                resource_levels={"灵力": 80, "credits": 120},
             ),
             FactionStateRecord(
                 faction_id="guild-b",
@@ -82,7 +82,7 @@ def test_legacy_inventory_and_faction_resources_project_to_owner_balances() -> N
     assert resources["灵力"].unit == "level"
     assert resources["灵力"].transferable is None
     assert resources["credits"].ref.kind == "resource"
-    assert balances[("faction:guild-a", resources["credits"].ref.storage_key)].amount == 40
+    assert balances[("faction:guild-a", resources["credits"].ref.storage_key)].amount == 120
     assert balances[("faction:guild-b", resources["credits"].ref.storage_key)].amount == 25
     assert state.model_dump(mode="json") == original
 

@@ -121,3 +121,30 @@ def test_relationship_catalog_rejects_duplicate_and_unknown_references() -> None
         RelationshipCatalog(relationships=[unknown]).validate_entity_references(
             make_entities()
         )
+
+
+@pytest.mark.parametrize(
+    ("source_kind", "target_kind", "relationship_type"),
+    [
+        ("character", "artifact", "attunement"),
+        ("crew_member", "starship", "command_access"),
+        ("employee", "office", "building_access"),
+        ("student", "club", "membership"),
+        ("survivor", "shelter", "occupancy"),
+    ],
+)
+def test_relationship_contract_is_genre_neutral(
+    source_kind: str, target_kind: str, relationship_type: str
+) -> None:
+    relationship = Relationship(
+        source_ref=EntityRef(kind=source_kind, id="source"),
+        target_ref=EntityRef(kind=target_kind, id="target"),
+        relationship_type=relationship_type,
+        directionality="directed",
+        strength=1,
+        minimum_strength=0,
+        maximum_strength=1,
+    )
+    assert relationship.source_ref.kind == source_kind
+    assert relationship.target_ref.kind == target_kind
+    assert relationship.relationship_type == relationship_type
