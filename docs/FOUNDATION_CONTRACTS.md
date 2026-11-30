@@ -598,7 +598,8 @@ F2.2 在 `app/compat/legacy_actions.py` 中提供四个纯转换函数：
 
 **可信上下文要求**
 
-- 玩家规则行动：`requested_by=player`，actor 必须是 catalog 中的 character；target_entity_id 可用 `kind:id` 明确引用，裸 ID 仅在 catalog 中唯一时接受；RulePackage 当前只支持 version 1。
+- 玩家规则行动：`requested_by=player`，actor 必须是 catalog 中的 character；target_entity_id 可用 `kind:id` 明确引用，裸 ID 仅在 catalog 中唯一时接受；RulePackage 当前只支持 version 1，且请求必须显式绑定 `rule_version=1`。
+- 当 RuleActionProposal 将 actor 本身作为 target 时，adapter 只能通过 `validate_candidate_for_request()` 检查 action_id、请求 target、participant 和 location 的结构绑定；这不是授权。后续 F2.3 必须根据权威 WorldBible RulePackage 构造精确的 `ActionValidationPolicy`，否则 self-target proposal 仍然无效。
 - NPC 计划步骤：`requested_by=npc`，actor 必须与 proposal.character_id 一致；source_event_id 必须已由可信应用层放入 request.evidence_event_ids；target / location 从可信请求上下文复制，因为旧 NPCActionProposal 本身不携带这些引用。
 - NPC 互动：actor、target、location 必须与请求精确一致；所有 caused_by_event_ids 必须属于可信请求证据。
 - 组织行动：`requested_by=group`，actor_ref 为 faction；actor_character_ids 映射到 participant_refs；target_faction / target_character_ids 映射到 target_refs；source_event_id 必须属于可信请求证据。
