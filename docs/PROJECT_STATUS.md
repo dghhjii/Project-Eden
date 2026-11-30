@@ -425,3 +425,18 @@ F2.3 — design and implement the shared action precondition validator against a
 - Implementation branch: `feature/f2-3-d-payload-specific-validators`; canonical draft PR [#55](https://github.com/dghhjii/Project-Eden/pull/55), stacked on F2.3-C PR #53. Temporary CI-only comparison PRs [#56](https://github.com/dghhjii/Project-Eden/pull/56), [#57](https://github.com/dghhjii/Project-Eden/pull/57) and [#58](https://github.com/dghhjii/Project-Eden/pull/58) were all closed unmerged. No PR was merged.
 - Initial CI exposed test fixture / assertion issues; all were corrected. Final latest-head workflow [46409746587](https://github.com/dghhjii/Project-Eden/actions/runs/46409746587) passed all three jobs on `c63adfe8585b2508328f58bba3dad2ef38a3aae9`: API **299 passed, 1 warning**; Web typecheck / production build passed; Windows launcher, PowerShell safety, local startup, SQLite autosave, backup / restore, restart recovery and shutdown passed.
 - Next: **F2.3-E — five-genre matrix, negative cases and read-only / no-mutation regression**. Keep PR #55 Draft / Open and stacked; do not merge dependencies independently.
+
+
+## 2026-11-30 — F2.3-E five-genre / negative / purity regression (in progress)
+
+- Implementation branch: `feature/f2-3-e-five-genre-validation`.
+- Base: F2.3-D branch `feature/f2-3-d-payload-specific-validators`, source head `9c5a32c539da5554e676c3e13ae400432581a50e`. The formal PR must target that branch and remain stacked; F2.3-D / PR #55 remains stacked on F2.3-C / PR #53.
+- Current implementation commit: `8d2533f5115c477d1a01d2f3cf494b821e16b814`.
+- Changed code file: `apps/api/tests/test_action_preconditions.py` only. No production code, wire contract, WorldState, SQLite, save format, StateEngine execution, frontend, JEV or provider path changed.
+- Added a five-setting matrix for fantasy, science fiction, modern, campus / romance and survival worlds. The matrix exercises valid RulePackage, NPC plan-step, NPC interaction and group-operation payloads: 20 positive cases.
+- Added the same five-setting × four-payload matrix for unknown actors: 20 negative cases with stable issue-code and serialized-result comparisons.
+- Added five-setting shared-boundary negatives for source, target, participant, location, knowledge, evidence and rule_version: 35 cases. Added five-setting unknown-evidence and wrong-rule-version coverage: 10 additional assertions / cases.
+- The positive matrix checks deterministic serialized output and exact no-mutation of caller-owned WorldDefinition / WorldState plus the detached validation snapshot. The negative matrices check stable issue ordering and no mutation of caller-owned inputs.
+- **Validation status: NOT YET RUN.** The GitHub contents API can commit files but does not execute pytest locally. Full API / Web / Windows CI must run on the formal PR's exact latest head before this task can be marked complete. Do not infer success from the F2.3-D workflow.
+- No production defect has yet been established; therefore no production code was changed.
+- Next: inspect the generated PR diff, run the complete CI matrix, fix only test or narrowly evidenced validator defects, then update this record with exact run IDs and results. Do not merge this PR or any prerequisite.
