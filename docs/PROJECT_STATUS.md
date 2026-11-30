@@ -114,17 +114,22 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 
 以上结果不代表真实 JEV / DeepSeek 服务商已验收。
 
-## 下一任务
+## 当前阶段
 
-**F2.2 — 旧行动提议兼容适配器：实现与 CI 已完成；PR #47 Draft / Open，等待用户审阅。**
+**F2.3-D — RulePackage / NPC plan / NPC interaction / group 专有前置校验：实现与完整 CI 已完成。**
 
-本阶段新增纯适配器，将玩家 RuleActionProposal、NPCActionProposal、NPCInteractionProposal、FactionActionProposal 转换为通用 ActionProposal。现有 JEV、StateDelta、StateEngine 执行路径保持不变。
+- 实现分支：`feature/f2-3-d-payload-specific-validators`。
+- 正式 PR：[#55](https://github.com/dghhjii/Project-Eden/pull/55)，Draft / Open，基于 F2.3-C PR #53；仍未合并。
+- 最新验收代码 head：`c63adfe8585b2508328f58bba3dad2ef38a3aae9`。
+- 完整 CI：[46409746587](https://github.com/dghhjii/Project-Eden/actions/runs/46409746587) — API **299 passed, 1 warning**；Web typecheck / production build 通过；Windows launcher / SQLite autosave / backup / restore / restart recovery / shutdown 通过。
+- 临时验收 PR #56、#57、#58 均已关闭且未合并；没有合并任何正式依赖 PR。
 
-**F2.2 完成后唯一下一项：F2.3 — 共享行动前置校验。**
+**下一项：F2.3-E — 五题材矩阵、负向用例与只读 / 无突变回归。**
 
-- 在权威 WorldState 上统一校验 actor、target、participants、location、permission、presence、knowledge、evidence 和 rule_version。
-- 保留 NPC 计划依赖、组织成员资格、贸易守恒、资源上限等专有业务校验。
-- 在 F2.3 设计和测试审阅前，不接入统一状态结算，不修改现有执行路径。
+- 覆盖奇幻、科幻、现代、校园 / 恋爱、生存五类世界。
+- 覆盖 actor、source、target、participant、location、knowledge、evidence、rule version 和四类 payload 的边界。
+- 验证输入 WorldState 调用前后完全相同、输出稳定且可序列化。
+- F2.3 完成前不接入统一状态结算，不修改现有执行路径。
 - F10 真实模型接入验收和 F11 视觉系统完善仍放在最后。
 
 ## 未验证事项
@@ -141,7 +146,7 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 2. 再读 docs/PROJECT_MASTER_PLAN.md、docs/PROJECT_STATUS.md、docs/ROADMAP.md 和 docs/FOUNDATION_CONTRACTS.md。
 3. 检查 main、PR #42、PR #43、PR #44、最新 commits、CI 和 open issues。
 4. 检查当前代码与测试，不把尚未合并的 PR 当作 main 已有能力。
-5. PR #42、#43、#44 已合并；PR #46 的 F2.1 仍为 Draft / Open，F2.2 从 F2.1 分支堆叠开发。先复核两个分支、PR 和 CI；不得把未合并分支误当成 main。当前 F2.2 已实现四类 legacy proposal adapters；下一项为 F2.3 共享前置校验。
+5. PR #42、#43、#44 已合并。F2.1 / F2.2 / F2.3-A / F2.3-B / F2.3-C / F2.3-D 仍在分层 Draft PR 链中，均未合并；PR #55 是当前 F2.3-D 正式分支，依赖 PR #53。临时 CI PR #56 / #57 / #58 已关闭且未合并。下一项是 F2.3-E；不得把未合并分支误当成 main 已有能力。
 
 ## 2026-11-30 — PR #42 → #43 → #44 dependency integration audit
 
@@ -391,9 +396,9 @@ F2.3 — design and implement the shared action precondition validator against a
 - No ActionRequest / ActionProposal wire format, WorldState / SQLite schema, main.py, JEV, frontend, event / memory writes, execution, settlement, provider or visual-system code changed.
 - Next task: **F2.3-D — payload-specific validator entry points** for RulePackage, NPC plan step, NPC interaction and group operation. Reuse existing domain checks; do not duplicate resource settlement or alter execution paths.
 
-## F2.3-D preflight — architecture decision required (not implemented)
+## F2.3-D preflight — superseded by the architecture decision and implementation below
 
-- F2.3-D has **not started**. Preflight found a contract conflict; no D code or schema changes were made.
+- At the time of this preflight, F2.3-D had **not started**. The conflict was subsequently resolved and implemented in the F2.3-D record below.
 - RulePackage v1 exposes `ActionRule.distinct_target=False`, and the existing `execute_action()` only rejects actor == target when that flag is true.
 - The generic F2.1 contract is stricter: `ActionRequest.validate_request()` calls `_validate_distinct_roles()`, which always rejects actor / target overlap; `ActionProposal.validate_for_request()` independently rejects the trusted actor in proposed targets / participants. Therefore a self-targeting RulePackage action cannot be represented through the generic ActionRequest / ActionProposal lifecycle, even when its rule explicitly permits it.
 - Required decision before F2.3-D implementation:
@@ -402,12 +407,12 @@ F2.3 — design and implement the shared action precondition validator against a
 - The second option changes an earlier foundation contract and must not be implemented as a local validator workaround. Review the impact at high thinking effort before proceeding.
 - Secondary constraint: current faction membership is grounded in `CharacterProfile.faction_ids`; there is no formal versioned organization-membership component. Do not infer organization membership from arbitrary extension components or display text. Group operations for extension organizations must fail closed unless a separately approved membership contract is supplied.
 - Relevant source contracts: `apps/api/app/domain/actions.py` (`_validate_distinct_roles`, `ActionProposal.validate_for_request`); `apps/api/app/services/rule_engine.py` (`ActionRule.distinct_target`, `execute_action`); blueprint §4.7–4.8.
-- Current branch / next action: remain on `feature/f2-3-c-location-presence-knowledge`; await the architecture decision before creating an F2.3-D implementation branch.
+- Historical next action at preflight time: await the architecture decision. Superseded by the implementation and validation record below.
 
 ## 2026-11-30 — F2.3-D payload-specific validation and identity-policy resolution
 
 - Architecture decision: resolve the F2.1 actor/target conflict using the trusted backend `ActionValidationPolicy` extension already reserved by blueprint §4.2. Do not add request/proposal wire fields, alter WorldState / SQLite schema, or weaken actor/participant protection globally.
-- A versioned player `ActionRequest` may represent actor-as-target as a candidate request shape. It is not authorization. `ActionProposal.validate_for_request()` still rejects that overlap unless a frozen, non-serialized policy is supplied by the trusted backend.
+- A versioned player `ActionRequest` may represent actor-as-target as a candidate request shape. It is not authorization. `ActionProposal.validate_for_request()` still rejects that overlap unless a frozen, non-serialized policy is supplied by the trusted backend. The legacy adapter uses `validate_candidate_for_request()` only to validate structural request bindings; that method does not authorize the action.
 - The only policy exception is bound to: `requested_by=player`; a character actor; the exact current RulePackage version; the exact resolved rule ID; `requires_target=True`; and `distinct_target=False`. Actor-as-additional-participant remains prohibited.
 - The legacy RuleAction adapter now requires explicit RulePackage v1 and defers self-target authorization to the shared F2.3 validator; it does not grant the exception itself.
 - RulePackage v1 `execute_action()` retains its existing atomic `cannot transfer to self` guard. Self-targeting does not imply self-transfer.
@@ -417,6 +422,6 @@ F2.3 — design and implement the shared action precondition validator against a
   - NPC interaction: exactly one distinct character target, supported interaction kind, trusted location and no unsupported additional participants; F2.3-C remains authoritative for presence / evidence / knowledge.
   - Group operation: canonical faction actor with initialized authoritative faction state, actual representatives from `CharacterProfile.faction_ids`, operation allowlist, target faction and target-member binding. Extension organizations fail closed until a versioned membership contract exists.
 - Validation remains read-only. No cost/effect settlement, StateDelta application, event creation, JEV/provider, frontend, runtime, or visual-system integration is included.
-- Implementation branch: `feature/f2-3-d-payload-specific-validators`; canonical draft PR [#55](https://github.com/dghhjii/Project-Eden/pull/55), stacked on F2.3-C PR #53. Temporary CI-only comparison PR #56 targets `main` only to execute full repository workflows; it must be closed unmerged after latest-head validation. No PR was merged.
-- Initial CI exposed three test fixture / assertion issues; corrected. A subsequent run exposed one remaining wrong-rule fixture reference; corrected. Latest source-head CI must still pass all API, Windows launcher / persistence, and web build jobs before this task is marked validated.
-- Next: finish exact latest-head CI, close temporary PR #56 without merging, review the complete diff and update the final validation record. Keep PR #55 Draft / Open and stacked; do not merge dependencies independently.
+- Implementation branch: `feature/f2-3-d-payload-specific-validators`; canonical draft PR [#55](https://github.com/dghhjii/Project-Eden/pull/55), stacked on F2.3-C PR #53. Temporary CI-only comparison PRs [#56](https://github.com/dghhjii/Project-Eden/pull/56), [#57](https://github.com/dghhjii/Project-Eden/pull/57) and [#58](https://github.com/dghhjii/Project-Eden/pull/58) were all closed unmerged. No PR was merged.
+- Initial CI exposed test fixture / assertion issues; all were corrected. Final latest-head workflow [46409746587](https://github.com/dghhjii/Project-Eden/actions/runs/46409746587) passed all three jobs on `c63adfe8585b2508328f58bba3dad2ef38a3aae9`: API **299 passed, 1 warning**; Web typecheck / production build passed; Windows launcher, PowerShell safety, local startup, SQLite autosave, backup / restore, restart recovery and shutdown passed.
+- Next: **F2.3-E — five-genre matrix, negative cases and read-only / no-mutation regression**. Keep PR #55 Draft / Open and stacked; do not merge dependencies independently.
