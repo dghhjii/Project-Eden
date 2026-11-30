@@ -1,6 +1,7 @@
 from app.domain.actions import (
     ActionDecisionMetadata,
     ActionParameter,
+    ActionResourceDelta,
     ActionPayload,
     ActionProposal,
     ActionRequest,
@@ -28,6 +29,7 @@ from app.domain.runtime import SessionBudgetMetadata, SessionRuntimeMetadata, Us
 __all__ = [
     "ActionDecisionMetadata",
     "ActionParameter",
+    "ActionResourceDelta",
     "ActionPayload",
     "ActionProposal",
     "ActionRequest",
