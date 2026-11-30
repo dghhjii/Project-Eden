@@ -1,0 +1,244 @@
+"""Genre-neutral, deterministic action mechanics.
+
+Trusted world configuration defines rules; callers select a rule and bind roles.
+No arbitrary code, model calls, or mutation of the input snapshot.
+Integration with the existing WorldState is a separate step.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from random import Random
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, model_validator
+
+Scalar = StrictInt | StrictBool | StrictStr
+Role = Literal["actor", "target"]
+Key = str
+
+
+class RuleError(ValueError):
+    """Invalid configuration, binding, or state; nothing is committed."""
+
+
+class StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+
+class AttributeSpec(StrictModel):
+    label: str = Field(min_length=1, max_length=80)
+    kind: Literal["integer", "boolean", "label"]
+    default: Scalar
+    minimum: int | None = None
+    maximum: int | None = None
+    allowed: list[StrictStr] = Field(default_factory=list, max_length=64)
+
+    @model_validator(mode="after")
+    def validate_spec(self):
+        if self.kind != "integer" and (self.minimum is not None or self.maximum is not None):
+            raise ValueError("numeric bounds require integer attribute")
+        if self.minimum is not None and self.maximum is not None and self.minimum > self.maximum:
+            raise ValueError("inverted attribute bounds")
+        if self.kind != "label" and self.allowed:
+            raise ValueError("allowed values require label attribute")
+        self.check(self.default)
+        return self
+
+    def check(self, value: Scalar) -> None:
+        expected = {"integer": int, "boolean": bool, "label": str}[self.kind]
+        if type(value) is not expected:
+            raise RuleError(f"invalid type for {self.label}")
+        if self.kind == "integer":
+            if self.minimum is not None and value < self.minimum:
+                raise RuleError(f"{self.label} below minimum")
+            if self.maximum is not None and value > self.maximum:
+                raise RuleError(f"{self.label} above maximum")
+        if self.kind == "label" and self.allowed and value not in self.allowed:
+            raise RuleError(f"invalid value for {self.label}")
+
+
+class Condition(StrictModel):
+    role: Role = "actor"
+    attribute: str = Field(min_length=1, max_length=64)
+    op: Literal["eq", "ne", "gte", "lte"]
+    value: Scalar
+
+
+class Effect(StrictModel):
+    role: Role = "actor"
+    attribute: str = Field(min_length=1, max_length=64)
+    op: Literal["set", "add", "transfer"]
+    value: Scalar
+    # transfer moves a positive integer from role to the other bound role.
+
+
+class ActionRule(StrictModel):
+    label: str = Field(min_length=1, max_length=100)
+    requires_target: bool = False
+    distinct_target: bool = True
+    same_location: bool = False
+    conditions: list[Condition] = Field(default_factory=list, max_length=24)
+    costs: list[Effect] = Field(default_factory=list, max_length=12)
+    success_effects: list[Effect] = Field(default_factory=list, max_length=24)
+    failure_effects: list[Effect] = Field(default_factory=list, max_length=24)
+    success_percent: int = Field(default=100, ge=0, le=100)
+    minutes: int = Field(default=0, ge=0, le=720)
+
+    @model_validator(mode="after")
+    def validate_bindings(self):
+        uses_target = self.same_location or any(
+            item.role == "target" or (isinstance(item, Effect) and item.op == "transfer")
+            for item in [*self.conditions, *self.costs, *self.success_effects, *self.failure_effects]
+        )
+        if uses_target and not self.requires_target:
+            raise ValueError("target-dependent rule requires a target")
+        return self
+
+
+class RulePackage(StrictModel):
+    version: Literal[1] = 1
+    attributes: dict[str, AttributeSpec] = Field(default_factory=dict, max_length=128)
+    actions: dict[str, ActionRule] = Field(default_factory=dict, max_length=128)
+
+    @model_validator(mode="after")
+    def validate_references(self):
+        for key in [*self.attributes, *self.actions]:
+            if not key or len(key) > 64 or not key.isascii() or not all(
+                c.isalnum() or c in "_-" for c in key
+            ):
+                raise ValueError("invalid rule or attribute id")
+        for rule in self.actions.values():
+            for condition in rule.conditions:
+                spec = self.attributes.get(condition.attribute)
+                if spec is None:
+                    raise ValueError("unknown condition attribute")
+                spec.check(condition.value)
+                if condition.op in {"gte", "lte"} and spec.kind != "integer":
+                    raise ValueError("ordered comparison requires integer")
+            for effect in [*rule.costs, *rule.success_effects, *rule.failure_effects]:
+                spec = self.attributes.get(effect.attribute)
+                if spec is None:
+                    raise ValueError("unknown effect attribute")
+                if effect.op == "set":
+                    spec.check(effect.value)
+                elif spec.kind != "integer" or type(effect.value) is not int:
+                    raise ValueError("arithmetic requires integer")
+                elif effect.op == "transfer" and effect.value <= 0:
+                    raise ValueError("transfer amount must be positive")
+            # Costs are debits only; a failed check must never create value.
+            for cost in rule.costs:
+                if cost.op != "add" or type(cost.value) is not int or cost.value >= 0:
+                    raise ValueError("costs must be negative integer additions")
+        return self
+
+
+class EntityState(StrictModel):
+    location_id: str | None = None
+    attributes: dict[str, Scalar] = Field(default_factory=dict, max_length=128)
+
+
+class MechanicsState(StrictModel):
+    entities: dict[str, EntityState] = Field(default_factory=dict, max_length=512)
+
+
+class ActionRequest(StrictModel):
+    rule_id: str = Field(min_length=1, max_length=64)
+    actor_id: str = Field(min_length=1, max_length=64)
+    target_id: str | None = Field(default=None, max_length=64)
+
+
+@dataclass(frozen=True)
+class ActionResult:
+    status: Literal["blocked", "success", "failure"]
+    state: MechanicsState
+    minutes: int
+    reason: str = ""
+
+
+def execute_action(
+    package: RulePackage,
+    current: MechanicsState,
+    request: ActionRequest,
+    *,
+    seed: int,
+) -> ActionResult:
+    """Apply a configured action to a copy; blocked actions have no effects.
+
+    Randomness is supplied by a trusted caller (not the model).
+    Both successful and unsuccessful attempts pay defined costs.
+    Invalid effect sequences are rejected atomically, never partially committed.
+    """
+    rule = package.actions.get(request.rule_id)
+    if rule is None:
+        return ActionResult("blocked", current.model_copy(deep=True), 0, "unknown_rule")
+    if request.actor_id not in current.entities:
+        return ActionResult("blocked", current.model_copy(deep=True), 0, "unknown_actor")
+    if rule.requires_target:
+        if request.target_id not in current.entities:
+            return ActionResult("blocked", current.model_copy(deep=True), 0, "unknown_target")
+        if rule.distinct_target and request.target_id == request.actor_id:
+            return ActionResult("blocked", current.model_copy(deep=True), 0, "same_entity")
+    elif request.target_id is not None:
+        return ActionResult("blocked", current.model_copy(deep=True), 0, "unexpected_target")
+
+    state = current.model_copy(deep=True)
+    roles = {"actor": request.actor_id, "target": request.target_id}
+
+    def entity(role: Role) -> EntityState:
+        entity_id = roles[role]
+        if entity_id is None:
+            raise RuleError("missing role")
+        return state.entities[entity_id]
+
+    def read(role: Role, attribute: str) -> Scalar:
+        spec = package.attributes[attribute]
+        value = entity(role).attributes.get(attribute, spec.default)
+        spec.check(value)
+        return value
+
+    def write(role: Role, attribute: str, value: Scalar) -> None:
+        package.attributes[attribute].check(value)
+        entity(role).attributes[attribute] = value
+
+    def apply(effect: Effect) -> None:
+        old = read(effect.role, effect.attribute)
+        if effect.op == "set":
+            write(effect.role, effect.attribute, effect.value)
+        elif effect.op == "add":
+            write(effect.role, effect.attribute, old + effect.value)
+        else:
+            other: Role = "target" if effect.role == "actor" else "actor"
+            if roles[effect.role] == roles[other]:
+                raise RuleError("cannot transfer to self")
+            recipient = read(other, effect.attribute)
+            if old < effect.value:
+                raise RuleError("insufficient transferable balance")
+            write(effect.role, effect.attribute, old - effect.value)
+            write(other, effect.attribute, recipient + effect.value)
+
+    try:
+        if rule.same_location:
+            location = entity("actor").location_id
+            if location is None or location != entity("target").location_id:
+                raise RuleError("not_co_present")
+        for condition in rule.conditions:
+            actual = read(condition.role, condition.attribute)
+            wanted = condition.value
+            if condition.op == "eq":
+                passed = actual == wanted
+            elif condition.op == "ne":
+                passed = actual != wanted
+            elif condition.op == "gte":
+                passed = actual >= wanted
+            else:
+                passed = actual <= wanted
+            if not passed:
+                raise RuleError(f"condition_failed:{condition.attribute}")
+        for cost in rule.costs:
+            apply(cost)
+        success = Random(seed).randrange(100) < rule.success_percent
+        for effect in rule.success_effects if success else rule.failure_effects:
+            apply(effect)
+        return ActionResult("success" if success else "failure", state, rule.minutes)
+    except RuleError as exc:
+        return ActionResult("blocked", current.model_copy(deep=True), 0, str(exc))
