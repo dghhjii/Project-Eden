@@ -10,14 +10,14 @@
 - 主分支基线：`6fc82ed63cc2892ecc966b9bc9cb2622e98dfcb3`
 - 当前文档整合分支：`docs/restore-project-history-and-foundation-roadmap`
 - 当前 PR：[#42](https://github.com/dghhjii/Project-Eden/pull/42)
-- PR 状态：Open、可合并；15 个变更文件均为文档，没有修改应用运行时代码；等待用户审阅后合并
+- PR 状态：Open；16 个变更文件均为文档，没有修改应用运行时代码；等待用户审阅后合并
 - 当前阶段：**F0 — 架构审计与契约冻结**
-- F0 状态：静态代码与历史 PR 审计已完成第一轮；模块依赖图、所有权矩阵、行动生命周期和事务边界契约尚未完成
-- 本次没有修改应用运行时代码
+- F0 状态：第一轮代码审计和架构契约草案已完成；待用户审阅并冻结 PROPOSED / OPEN 决策后才能关闭 F0
+- 本轮没有修改应用运行时代码
 
 ## 最近完成的工作
 
-本次文档整合分支目前包含项目总方案、动态交接状态、F0–F11 路线、强制连续性协议、JEV 主导路由说明和各子系统文档的权威链接修订。分支内容仅为文档修改，未更改应用运行时代码。
+本次文档整合分支目前包含项目总方案、动态交接状态、F0–F11 路线、强制连续性协议、JEV 主导路由说明、架构审计和 F0 基础架构契约。分支内容仅为文档修改，未更改应用运行时代码。
 
 1. 检索并恢复早期产品设计、galme、JEV 主导架构设计和 GitHub 工作流中的关键决策。
 2. 确认产品是任意题材 AI 2D Galgame，不是全世界宏观模拟器。
@@ -26,6 +26,8 @@
 5. 确认 PR #2–#41 均已合并；PR #42 是文档整合 PR。
 6. 建立第一轮静态架构审计，记录通用实体、规则、行动执行、事件运行时和 JEV 路由缺口。
 7. 提出 F0–F11 自底向上的开发顺序。
+8. 新增 `docs/FOUNDATION_CONTRACTS.md`（约 691 行）：记录模块依赖图、状态所有权矩阵、玩家 / NPC / 组织 / RulePackage 行动路径、SQLite 事务和并发边界、目标模块契约、ActionEnvelope 草案、重构顺序及测试缺口。
+9. 修正架构审计文档中的旧 F0–F8 阶段编号，使其与 F0–F11 总路线一致。
 
 ## 已实现能力（以当前 main 审计基线为准）
 
@@ -56,18 +58,18 @@
 
 ## 当前阶段 F0 的下一任务
 
-**建立架构契约矩阵和模块依赖图。**
+**审阅并冻结 `docs/FOUNDATION_CONTRACTS.md` 中的架构建议。**
 
-交付：
+第一轮审计已覆盖模块职责和 import 依赖、状态所有权、玩家 / NPC / 组织 / RulePackage 行动路径、SQLite 事务边界和最小重构顺序。当前仍需用户审阅以下建议：
 
-1. 每个现有模块的职责、输入、输出、状态所有权；
-2. 允许的依赖方向和禁止的依赖方向；
-3. 玩家、NPC、组织三条现有行动路径对照；
-4. WorldState、Event、StateDelta、SQLite transaction 的提交边界；
-5. 当前重复校验和运行时编排集中点；
-6. 最小重构顺序，不进行全仓库推倒重写。
+1. V1 保持模块化单体，不拆微服务；
+2. Event 暂留在 WorldState 快照，不立即新增事件表；
+3. `session_turns` 作为持久回合记录，`history_json` 作为派生的有界上下文缓存；
+4. 技术 usage / budget 未来迁移到独立 SessionRuntimeMetadata；
+5. 单个 ActionEnvelope 原子结算，一个回合整体原子持久化；
+6. 以兼容 Facade 渐进拆分 StateEngine，不推倒重写。
 
-完成后先审阅契约，再进入 F1 通用领域 / 数据内核。
+冻结这些原则后，进入 F1 通用领域 / 数据内核，首先设计通用 Entity / Attribute / Component / WorldState 契约和 WorldState v11 兼容迁移方案。未确认前不执行破坏性 schema 迁移。
 
 ## GitHub Issue 状态解释
 
@@ -77,7 +79,7 @@
 
 ## 已验证的文档 PR 检查
 
-在 PR #42 的提交 `5613d57d249fe7342b1a21e409a6cf84b2e515c6` 上，GitHub Actions 的 API tests、Web typecheck / production build、Windows launcher / save persistence 三项检查均已通过（workflow run `46354554956`）。后续新提交会触发新的检查，以 PR 页面实时状态为准。
+在 PR #42 的提交 `55db195d4028acfe98661f858228d362aa386f88` 上，GitHub Actions 的 API tests、Web typecheck / production build、Windows launcher / save persistence 三项检查均已通过（workflow run `46354769294`）。本轮新增 F0 契约文档后会触发新一轮检查，以 PR 页面实时状态为准。
 
 ## 未验证事项
 
