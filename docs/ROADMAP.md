@@ -220,6 +220,14 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 - PR #69 audit head `2a8ea80299b54df88add8fddd39948ddc2ee3576` API 491 passed / 1 warning, Web/Windows success; now integrating new main with a two-parent merge commit, no overlapping files. Keep Draft pending new exact-head checks.
 - Group migration must allow only events accepted earlier in this same apply call; do not weaken externally supplied future-event validation. Keep candidate settlement separate from accepted events, memories, timestamps and time; update live faction/relation indexes consistently.
 
-### F2.4-D — group facade delegation first slice
-- #69 audit tests/docs merged at `f72107b88467985e0e7071eb9dde4bfd59925ab8`, exact-head workflow 46461361428 API 494 passed / 1 warning, Web/Windows success.
-- New group facade slice delegates numeric candidate settlement through ActionExecutor while keeping accepted events/memories/time in the facade. Trusted same-turn evidence scope is default-empty and only includes newly appended events from the current apply call with exact application turn; external future evidence remains rejected. New tests cover executor invocation, candidate immutability, sequential trade/reform balances, blocked-then-valid same-faction behavior. Exact-head checks pending.
+### F2.4-D — group facade delegation first slice (已合并，PR #70)
+- PR [#69](https://github.com/dghhjii/Project-Eden/pull/69) audit tests/docs 已合并至 main：`f72107b88467985e0e7071eb9dde4bfd59925ab8`。
+- PR [#70](https://github.com/dghhjii/Project-Eden/pull/70) 将组织行动候选结算委派给 ActionExecutor，同时由 facade 保留已接受事件、NPC 记忆、时间与回合元数据；同回合可信证据仅包含本次调用中新接纳且回合精确匹配的事件。PR #70 已合并至 main：`d181b7de82fe80640a7f5d71d4684f3503390ea0`。合并后 main CI [46467180934](https://github.com/dghhjii/Project-Eden/actions/runs/46467180934) 三项全部 success，API 498 passed / 1 warning。
+
+### F2.4-D — NPC plan / interaction facade delegation（PR #71，等待用户审查）
+- PR [#71](https://github.com/dghhjii/Project-Eden/pull/71)，分支 `feature/f2-4-d-npc-plan-facade`，base `main`。将非主角 NPC 计划步骤委派给 NpcPlanStepHandler，将 NPC 发起的互动委派给 InteractionActionHandler；主角计划 / 主角发起互动保留玩家兼容路径。
+- 计划 Handler 只能在私有候选状态中改变目标计划的状态、当前步骤、步骤进度 / 状态，并可增加一条未接受的旅行出发记录。Facade 保留事件、因果、NPC 记忆、接受元数据、时间和回合推进。
+- 互动 Handler 只校验并返回未改变的候选快照；Facade 保留互动事件、因果、知情范围和记忆投影。因果事件 ID 先由后端解析为规范 ID，再作为可信证据传入。
+- 两种 NPC Facade 都只允许本次 `apply_state_delta()` 中更早成功接纳、且 turn 精确匹配的同回合证据；预先存在的未来事件拒绝。NPC 互动共享知识由 ActionExecutor 前置校验再次验证。
+- 代码 head 的 PR / push CI 均通过：API 510 passed / 1 warning，Web / Windows success；交接文档提交后必须对新 exact head 重跑 CI。PR 尚未合并，等待用户审查。
+- 下一项 F2.4-E：确定性重放、原子回滚、可信 seed 复现、跨题材旧 / 新行为等价；依赖 PR #71 审查和合并。
