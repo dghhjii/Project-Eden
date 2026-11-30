@@ -152,14 +152,20 @@ def _unique_legacy_ids(values: list[str]) -> list[str]:
 
 
 def _resource_deltas(values: dict[str, int]) -> list[ActionResourceDelta]:
-    result: list[ActionResourceDelta] = []
-    for resource_key, amount in sorted(values.items()):
-        if not resource_key.strip() or resource_key != resource_key.strip():
-            raise ValueError("legacy resource keys must be non-blank and trimmed")
+    normalized: dict[str, int] = {}
+    for raw_key, amount in values.items():
+        resource_key = raw_key.strip()
+        if not resource_key:
+            raise ValueError("legacy resource keys cannot be blank")
+        if resource_key in normalized:
+            raise ValueError("legacy resource keys collide after whitespace normalization")
         if type(amount) is not int:
             raise ValueError("legacy resource deltas must be integer values")
-        result.append(ActionResourceDelta(resource_key=resource_key, amount=amount))
-    return result
+        normalized[resource_key] = amount
+    return [
+        ActionResourceDelta(resource_key=resource_key, amount=amount)
+        for resource_key, amount in sorted(normalized.items())
+    ]
 
 
 def adapt_rule_action_proposal(
