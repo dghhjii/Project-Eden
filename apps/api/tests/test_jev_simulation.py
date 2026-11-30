@@ -1250,7 +1250,7 @@ def test_action_router_skips_jev_when_jev_price_is_unknown_under_budget(monkeypa
             raise AssertionError("JEV must not be called without a configured price")
 
     monkeypatch.setattr(decision_router, "JevClient", FakeJevClient)
-    route = asyncio.run(route_player_action(GameTurnRequest(
+    route = asyncio.run(decision_router.route_player_action(GameTurnRequest(
         world=world,
         world_state=state,
         player_action="休息",
