@@ -212,11 +212,15 @@ def test_npc_interaction_facade_rejects_preexisting_future_evidence_for_both_act
 def test_npc_interaction_facade_keeps_legacy_shared_knowledge_requirement(monkeypatch):
     world, initial = make_case(cause_turn=2, cause_known_by=("a",))
     original = initial.model_dump(mode="json")
+    calls = []
+    real_execute = ActionExecutor.execute
 
-    def unexpected_executor_call(*args, **kwargs):
-        raise AssertionError("An event unknown to the target must not be delegated as trusted evidence")
+    def capture(self, context, request, proposal, precondition_result):
+        result = real_execute(self, context, request, proposal, precondition_result)
+        calls.append((request, precondition_result, result))
+        return result
 
-    monkeypatch.setattr(ActionExecutor, "execute", unexpected_executor_call)
+    monkeypatch.setattr(ActionExecutor, "execute", capture)
     result, warnings = apply_state_delta(
         world,
         initial,
@@ -227,6 +231,12 @@ def test_npc_interaction_facade_keeps_legacy_shared_knowledge_requirement(monkey
         turn_index=4,
     )
 
+    assert len(calls) == 1
+    request, preconditions, execution = calls[0]
+    assert request.evidence_event_ids == ["cause"]
+    assert not preconditions.is_valid
+    assert any(issue.code == "evidence_not_known" for issue in preconditions.issues)
+    assert execution.status == "blocked"
     assert not any(item.id == "turn-4-npc-interaction-unshared-cause" for item in result.events)
     assert result.npc_memories == initial.npc_memories
     assert any("知情前因" in warning for warning in warnings)
