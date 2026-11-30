@@ -43,7 +43,7 @@ F1.1 / F1.2 / F1.3 均已合并至 main。当前推进 F2.1：建立统一行动
 **目标：** 在不改变现有游戏执行路径的前提下，建立玩家、NPC、组织和系统行动可共同使用的严格类型化请求 / 提案边界。
 
 交付范围：
-- `app.domain.actions.ActionRequest`：由可信应用层组装，携带 action_id、intent、actor_ref、target_refs、participant_refs、location_ref、requested_by、evidence_event_ids、expected_turn_index 和可选 rule_version。
+- `app.domain.actions.ActionRequest`：由可信应用层组装，携带 action_id、intent、actor_ref、target_refs、participant_refs、location_ref、requested_by、evidence_event_ids、expected_turn_index 和可选 rule_version。F2.1 的 action_id 仅作关联，不代表 F3 幂等去重已实现。
 - `app.domain.actions.ActionProposal`：非可信候选结果，携带 proposal_id、action_id、action_kind、候选目标 / 参与者 / 地点、严格类型化 payload、rationale 和独立的 decision_metadata。
 - Payload 使用 discriminated union，首批覆盖 RulePackage action、interaction、plan step 和 group operation；参数只允许有界标量或 EntityRef，不允许任意嵌套 JSON 或可执行代码。
 - 提案不能声明 actor_ref、requested_by、evidence_event_ids、expected_turn_index 或 rule_version；这些值必须由可信应用层从请求和权威状态绑定。
