@@ -1,8 +1,8 @@
 # F2.4-D NPC Facade Migration Audit
 
 **Date:** 2026-12-01  
-**Main baseline:** `0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6` (after PR #71).  
-**Current work:** PR [#72 — NPC interaction facade](https://github.com/dghhjii/Project-Eden/pull/72) is open and awaiting review. Not merged.
+**Main baseline:** `111d2da82fd759f6532383c4c465769f9d4d8ef6` (after PR #72).  
+**Status:** F2.4-D facade migration is complete and merged. Current task is F2.4-E deterministic replay / atomicity tests.
 
 ## Completed F2.4-D facade slices
 
@@ -22,7 +22,9 @@ PR #71 intentionally contains only NPC plan delegation. Its final commit `0e084d
 
 PR #71 merge CI [46474779542](https://github.com/dghhjii/Project-Eden/actions/runs/46474779542): API 504 passed / 1 warning; Web and Windows succeeded.
 
-## NPC interaction facade boundary (PR #72)
+PR #72 merged at `111d2da82fd759f6532383c4c465769f9d4d8ef6`. Exact PR CI [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734): API 513 passed / 1 warning; Web and Windows succeeded. Post-merge main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) passed all three jobs.
+
+## NPC interaction facade boundary (PR #72, merged)
 
 - Only non-protagonist NPC actors are delegated to `ActionExecutor` / `InteractionActionHandler`.
 - Protagonist-initiated interactions remain on the player compatibility path.
@@ -76,3 +78,14 @@ PR #72 code head `cd84358f3aaa6f51f2b273503a1a49565deff5b7`:
 ## Next task
 
 After PR #72 is reviewed and merged, proceed to F2.4-E: deterministic replay, atomic rollback, trusted-seed reproduction, and cross-genre legacy / new behavior equivalence. Do not start F3 or persist handler candidates directly.
+
+
+## F2.4-E deterministic replay / atomic rollback (current task)
+
+Scope is test-first. Do not modify production behavior unless a test exposes a concrete defect.
+
+- `test_action_executor.py`: deterministic handler dispatch, private nested candidate snapshots, invalid-precondition short-circuit, and rejection of blocked candidates that contain partial effects.
+- `test_rule_engine.py`: same trusted seed produces the same result from the same input; failed effects roll back paid costs; blocked transfer and genre-neutral rule mechanics leave the original input snapshot unchanged.
+- `test_state_engine.py`: full WorldState replay for NPC interactions, NPC plans, group operations and player RulePackage actions; original input snapshots remain unchanged; compare the player facade result to direct legacy RuleEngine execution across five genre settings and success / failure seed outcomes.
+- Acceptance requires exact-head API / Web / Windows CI, no unresolved review threads, and main CI after merge.
+- Next: read the next Task ID from the F2–F4 blueprint; do not skip this test gate or start F3 early.

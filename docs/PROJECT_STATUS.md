@@ -7,33 +7,15 @@
 
 - 日期：2026-12-01
 - 仓库：dghhjii/Project-Eden
-- main 当前基线（PR #71 合并后）：`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`
-- F0 文档分支：`docs/restore-project-history-and-foundation-roadmap`
-- F0 文档 PR：[#42](https://github.com/dghhjii/Project-Eden/pull/42)，已合并；merge commit：`459adde432204e2dc5f657356c1b219e881ef2fe`
-- F1.2 实现分支：`feature/f1-generic-domain-kernel`
-- F1.2 实现 PR：[#43](https://github.com/dghhjii/Project-Eden/pull/43)，已合并；merge commit：`ff10841da382d9955836f5be16c4f0064f57e568`
-- F1.2 基线提交：`05e2fa2d4e5b3e6de2b28fd04b174c18cbdbcf63`
-- F1.3 开发分支：`feature/f1-3-relationships-resources`
-- F1.3 PR：[#44](https://github.com/dghhjii/Project-Eden/pull/44)，已合并至 `main`；merge commit：`c665d37b2537aef61df8a55de3d82b407d7ff4ab`
-- F1.3 PR head：`46989b5226941d10726cb6efbf8d0bf74c17f18b`；main merge commit：`c665d37b2537aef61df8a55de3d82b407d7ff4ab`
+- main 当前基线（PR #72 合并后）：`111d2da82fd759f6532383c4c465769f9d4d8ef6`
 - 当前阶段：**F2 — 通用行动 / 规则内核**
-- 当前子阶段：**F2.4-D — 玩家规则、组织行动和 NPC 计划 Facade 已合并；NPC 互动 Facade 委派 PR #72 开发与验收中。**
-- 当前开发分支：`feature/f2-4-d-npc-interaction-facade`，PR #72 Open，验收完成，等待审查；NPC 互动委派代码已通过代码 head 三项 CI，文档交接提交后的新 head 待复验。
-- F2.4-D PR #70：组织行动 Facade 已合并至 `main`，merge commit `d181b7de82fe80640a7f5d71d4684f3503390ea0`；main CI [46467180934](https://github.com/dghhjii/Project-Eden/actions/runs/46467180934) API 498 passed / 1 warning，Web / Windows 全部成功。
-- F2.4-D PR #71：NPC 计划 Facade 已合并至 `main`，merge commit `0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`；main CI [46474779542](https://github.com/dghhjii/Project-Eden/actions/runs/46474779542) API 504 passed / 1 warning，Web / Windows 全部成功。
-- F2.4-D PR #72：NPC 互动 Facade 独立分支 `feature/f2-4-d-npc-interaction-facade`；文档提交前代码 head `cd84358f3aaa6f51f2b273503a1a49565deff5b7` 的 push CI [46475642886](https://github.com/dghhjii/Project-Eden/actions/runs/46475642886) API 510 passed / 1 warning，Web / Windows 成功。文档提交会产生新 head，必须重跑完整 CI。
-- F2.4-E 尚未开始：确定性重放、原子回滚和跨题材旧 / 新行为等价回归；须先完成 PR #72 用户审查与合并。
-- F2.1 PR：[#46](https://github.com/dghhjii/Project-Eden/pull/46)，已合并至 `main`；merge commit `1b6b942d4434b2930d710dee75bbbca19c56a9d1`。
-- F2.2 PR：[#47](https://github.com/dghhjii/Project-Eden/pull/47)，已合并至 `main`；merge commit `b6ee4751f041ceb4de352b2c5007c91b4507245e`。
-- F2.3-A PR：[#49](https://github.com/dghhjii/Project-Eden/pull/49)，已合并至 `main`；merge commit `010b80d0ab333a0029ba00fc811a33c94d59af4b`。
-- F2.3-B PR：[#51](https://github.com/dghhjii/Project-Eden/pull/51)，已合并至 `main`；merge commit `0d49833dcc2513fe3bec2688fc5b62562e0a64d1`。
-- F2.3-C PR：[#53](https://github.com/dghhjii/Project-Eden/pull/53)，已合并至 `main`；merge commit `6111c5478636d1248cc6f9068549321ff223e1df`。
-- F2.3-D PR：[#55](https://github.com/dghhjii/Project-Eden/pull/55)，已合并至 `main`；merge commit `d20233abc43ac9d52ad93d7d6ffa49147af33b5d`。
-- F2.3-E PR：[#59](https://github.com/dghhjii/Project-Eden/pull/59)，已合并至 `main`；merge commit `72534e8ded79c1b04d1c0396a3da22ece1912462`。
-- F2.4-A PR：[#61](https://github.com/dghhjii/Project-Eden/pull/61)，已合并至 `main`；merge commit `1be2ee5e4056093547f565bb1ee91f49031918f7`。PR 最新 head `67f0ce6cf1609bb72d84642354f525b672ca0407` 的完整 CI [46433018274](https://github.com/dghhjii/Project-Eden/actions/runs/46433018274) 三项全部通过（API 391 passed / 1 warning，Web / Windows 通过）；合并后 main CI [46433880300](https://github.com/dghhjii/Project-Eden/actions/runs/46433880300) 通过。
-- PR #46、#47、#49、#51、#53、#55、#59、#61 已按 merge-commit 方式依次合并；当前 F2.4-B 分支为 `feature/f2-4-b-rulepackage-handler`，PR #63 已建立为 Draft / Open，等待交接档案更新后的最新 head CI。用户已明确授权常规开发与依赖整合。
-- F0 状态：已完成；六项核心架构决策已由用户确认并记录在 PROJECT_MASTER_PLAN.md §0.5
-
+- 当前子阶段：**F2.4-E — 确定性重放、原子回滚、可信 seed 复现和跨题材旧 / 新行为等价回归。**
+- F2.4-D 已完成并合并：PR #68 玩家 RulePackage facade（`152a2290f5e7f18d3db4e0795e1ceb138d57818d`）；PR #70 组织行动 facade（`d181b7de82fe80640a7f5d71d4684f3503390ea0`）；PR #71 NPC 计划 facade（`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`）；PR #72 NPC 互动 facade（`111d2da82fd759f6532383c4c465769f9d4d8ef6`）。
+- PR #72 exact-head workflow [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；合并后 main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部成功。
+- F2.4-E 当前分支：`feature/f2-4-e-deterministic-replay-atomicity`；本 PR 只增强 `test_action_executor.py`、`test_rule_engine.py`、`test_state_engine.py` 的确定性、原子回滚和行为等价验收，不改生产代码，除非测试揭示真实缺陷。
+- F2.4-E 覆盖：ActionExecutor dispatch / detached candidate / blocked rollback；RuleEngine 同 seed 重放与失败效果原子回滚；StateEngine 互动、计划、组织行动、玩家规则完整 WorldState 重放；五类题材下新 facade 与旧 RuleEngine 结果等价。
+- F2–F4 执行蓝图 `docs/F2_F4_ARCHITECTURE_EXECUTION_BLUEPRINT.md` 仍位于 Draft PR #48 的旧分支，未进入 main；本阶段只把其中 F2.4-E 任务表作为细则参考，当前状态以 main 代码、测试和本文件为准。
+- F2.4-E 完成后，按蓝图的下一个 Task ID 推进；在本任务验收前不提前进入 F3 或修改持久化架构。
 ## 最近完成的工作
 
 用户已接受六项基础架构决策：模块化单体；事件暂留 WorldState 快照；session_turns 为权威回合记录、history_json 为派生缓存；usage / budget 逐步迁出 WorldState；单行动原子结算与整回合原子持久化；StateEngine 渐进拆分并保留兼容 Facade。
@@ -131,10 +113,9 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 
 ## 下一任务
 
-**F2.4-D — 逐步委派 facade**。#67 精确 head 三项通过且已合并，F2.4-C 四类 Handler 完成。当前分支 `feature/f2-4-d-player-rule-facade` 将玩家 RulePackage 行动从直接 DSL 调用改为 adapter → shared preconditions → ActionExecutor → private candidate；legacy facade 仅接收属性效果，保留原事件、记忆、时间推进、重复 ID 防护。新代码待精确 head CI；不得宣告 D 完成。
+**当前任务：F2.4-E — 确定性重放、原子回滚、可信 seed 复现和跨题材旧 / 新行为等价回归。** 以测试为主，先验证 ActionExecutor、RuleEngine 和 StateEngine 的输入不可变、同 seed 同输出、失败不部分提交及五题材行为等价。只有测试揭示真实缺陷时才修改生产代码。
 
-下一项：完成本切片 CI 与 review 后，依次委派组织行动、NPC 计划与互动；保留旧事件接受职责直到 F3，审计知情/在场和旅行容量差异；F2.4-E 做完整等价、重放、回滚验证。
-
+完成 F2.4-E 后，重新读取 F2–F4 蓝图中紧随其后的 Task ID，再按依赖顺序推进；不得跳过 F2.4-E 进入 F3。
 ## 未验证事项
 
 - F1.3 的通用关系 / 资源模型目前只做只读兼容投影，尚未接入统一 Action 生命周期或独立持久化；这是既定阶段边界，不代表 PR 未合并。
@@ -145,11 +126,10 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 
 ## 下一聊天窗口启动步骤
 
-1. 先读 AGENTS.md。
-2. 再读 docs/PROJECT_MASTER_PLAN.md、docs/PROJECT_STATUS.md、docs/ROADMAP.md 和 docs/FOUNDATION_CONTRACTS.md。
-3. 检查 main、PR #42、PR #43、PR #44、最新 commits、CI 和 open issues。
-4. 检查当前代码与测试，不把尚未合并的 PR 当作 main 已有能力。
-5. PR #42、#43、#44、#46、#47、#49、#51、#53、#55、#59、#61 已按依赖顺序合并；当前推进 F2.4-B / PR #63（Draft / Open），当前 head 尚未验收（账户计费阻塞）；独立 F2.4-C 见 PR #64。PR #48 是独立文档 PR，不属于本次用户指定的代码依赖链，未合并。
+1. 读取 `AGENTS.md`、`PROJECT_MASTER_PLAN.md`、`PROJECT_STATUS.md`、`ROADMAP.md`、`FOUNDATION_CONTRACTS.md` 和 F2–F4 蓝图当前 Task ID 章节。
+2. 核验 main 是否仍为 PR #72 merge SHA `111d2da82fd759f6532383c4c465769f9d4d8ef6`，以及 F2.4-E 活动分支、PR、exact-head CI、review threads 和分支差异。
+3. 当前只执行 F2.4-E 测试验收：确定性重放、原子回滚、可信 seed 和跨题材旧 / 新行为等价；不做无证据的生产代码重构。
+4. F2.4-E 合并后再读取蓝图的下一个 Task ID，保持依赖顺序，不提前进入 F3。
 
 ## 2026-11-30 — PR #42 → #43 → #44 dependency integration audit
 
@@ -559,3 +539,12 @@ F2.3 — design and implement the shared action precondition validator against a
 - Added regressions for protagonist-as-actor, protagonist-as-target, and protagonist-as-witness. The protagonist remains a player and is never sent to the NPC InteractionActionHandler.
 - The protagonist player compatibility path retains its legacy causal-knowledge behavior; the strict F2.3 all-participant knowledge requirement remains asserted for non-protagonist NPC actions. Both paths keep the strict current-invocation / exact-turn evidence boundary.
 - The new code-and-documentation head requires a fresh exact-head API / Web / Windows run before PR #72 can be marked ready or merged.
+
+
+## 2026-12-01 — PR #72 merged; F2.4-E replay / atomicity started
+
+- PR #72 merged at `111d2da82fd759f6532383c4c465769f9d4d8ef6`. Exact PR workflow [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) passed API 513 passed / 1 warning, Web and Windows; post-merge main workflow [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) passed all three jobs.
+- F2.4-D is complete: player RulePackage, group operation, NPC plan and NPC interaction facades are all merged. Candidate snapshots remain non-persistent; events, memories, causal links and time remain facade-owned.
+- F2.4-E branch `feature/f2-4-e-deterministic-replay-atomicity` adds test coverage for deterministic ActionExecutor dispatch, private candidate snapshots, blocked-result rollback, RuleEngine seed replay / effect rollback, and StateEngine full-state replay.
+- Cross-genre equivalence is tested by comparing the player RulePackage facade with the legacy RuleEngine result under the same trusted seed across fantasy, science-fiction, modern, campus/romance and survival settings.
+- No production changes are planned unless these tests expose a concrete defect. Next Task ID will be read from the F2–F4 blueprint after F2.4-E passes.

@@ -6,12 +6,13 @@
 ## 当前状态
 
 - 当前阶段：**F2 — 通用行动 / 规则内核**
-- 当前子阶段：**F2.4-D — 玩家 RulePackage facade 首片已合并；组织行动 Facade 迁移中。**
-- F0 已完成：模块依赖图、状态所有权矩阵、行动路径和事务边界已审计；六项核心架构决策已由用户确认，详见 [FOUNDATION_CONTRACTS.md](FOUNDATION_CONTRACTS.md) 与 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md)。
-- F1 已完成：PR #43 落地扩展实体持久化与 WorldState v12 兼容迁移；PR #44 落地通用 Relationship / Resource 契约和只读旧数据适配器。SQLite schema 保持 v3。
-- 非阻塞的 PROPOSED / OPEN 建议单独管理；任何持久化格式升级都必须有版本迁移和兼容测试。
-- 当前代码事实见 [PROJECT_STATUS.md](PROJECT_STATUS.md) 和 [ARCHITECTURE_AUDIT_2026-11-30.md](ARCHITECTURE_AUDIT_2026-11-30.md)。
-
+- 当前子阶段：**F2.4-E — 确定性重放、原子回滚、可信 seed 复现和跨题材旧 / 新行为等价回归。**
+- F2.4-D 四个 facade 切片已全部合并：玩家 RulePackage #68、组织行动 #70、NPC 计划 #71、NPC 互动 #72。
+- PR #72 merge commit：`111d2da82fd759f6532383c4c465769f9d4d8ef6`；exact PR CI [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部通过。
+- F2.4-E 分支：`feature/f2-4-e-deterministic-replay-atomicity`。本任务限定在 `test_action_executor.py`、`test_rule_engine.py`、`test_state_engine.py) 及交接文档；优先只增加测试。
+- 验收重点：同一初始状态 / delta / turn / trusted seed 得到完全相同的 WorldState、warnings、events、memories 和 clock；blocked / invalid handler candidate 不得部分提交；输入快照不被突变；跨五类题材的新 facade 结果与旧 RuleEngine 结果等价。
+- 完成 F2.4-E 后按 F2–F4 蓝图的下一个 Task ID 继续；不提前进入 F3。
+- 完整蓝图仍在 Draft PR #48 的旧分支，未合并进 main；仅用其 F2.4-E 任务表作细则参考，当前实现和状态以 main 为准。
 ## 已有基础（保留，不推倒重写）
 
 - Windows 本地运行、浏览器访问、简体中文 UI。

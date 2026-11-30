@@ -459,14 +459,18 @@ def test_npc_interaction_is_deterministic_on_retry() -> None:
         "location_id":"harbor","summary":"莉雅与米拉讨论了档案异常。",
         "caused_by_event_ids":["opening-scene"],
     }])
-    first, _ = apply_state_delta(world, initial, delta, turn_index=1)
-    retried, _ = apply_state_delta(world, initial, delta, turn_index=1)
+    initial_snapshot = initial.model_dump(mode="json")
+    first, first_warnings = apply_state_delta(world, initial, delta, turn_index=1)
+    retried, retry_warnings = apply_state_delta(world, initial, delta, turn_index=1)
     first_events = [event.id for event in first.events if event.event_type == "npc_interaction"]
     retry_events = [event.id for event in retried.events if event.event_type == "npc_interaction"]
     first_memories = [(item.id, item.character_id, item.source_event_id) for item in first.npc_memories]
     retry_memories = [(item.id, item.character_id, item.source_event_id) for item in retried.npc_memories]
     assert first_events == retry_events
     assert first_memories == retry_memories
+    assert first.model_dump(mode="json") == retried.model_dump(mode="json")
+    assert first_warnings == retry_warnings
+    assert initial.model_dump(mode="json") == initial_snapshot
     assert len(first_events) == 1
 
 
@@ -1215,10 +1219,12 @@ def test_npc_plan_action_progress_is_monotonic_and_retries_are_deterministic() -
             "source_event_id": "opening-scene",
         }],
     )
+    initial_snapshot = initial.model_dump(mode="json")
     first, warnings = apply_state_delta(world, initial, delta, turn_index=1)
     retried, retry_warnings = apply_state_delta(world, initial, delta, turn_index=1)
     assert warnings == retry_warnings == []
-    assert first.model_dump() == retried.model_dump()
+    assert first.model_dump(mode="json") == retried.model_dump(mode="json")
+    assert initial.model_dump(mode="json") == initial_snapshot
     assert first.npc_plans[0].steps[0].progress == 40
 
     regressed, warnings = apply_state_delta(
@@ -2051,6 +2057,7 @@ def test_player_rule_facade_keeps_explicit_legacy_execution_turn_seed(monkeypatc
         "version": 1, "actions": {"practice": {"label": "Practice", "success_percent": 50}},
     }
     initial = create_initial_world_state(world, make_opening())
+    initial_snapshot = initial.model_dump(mode="json")
     seen = []
     real = action_executor.execute_action
 
@@ -2068,6 +2075,7 @@ def test_player_rule_facade_keeps_explicit_legacy_execution_turn_seed(monkeypatc
     assert seen == [expected, expected]
     assert first.model_dump(mode="json") == second.model_dump(mode="json")
     assert warnings == warnings2
+    assert initial.model_dump(mode="json") == initial_snapshot
 
 
 def test_player_rule_facade_rejects_stale_presence_cache_for_same_location():
@@ -2110,34 +2118,38 @@ def test_group_facade_delegates_candidate_and_allows_valid_action_after_blocked_
         assert result.candidate_state.npc_memories == context.state.npc_memories
         return result
 
+    delta = StateDelta(time_advance_minutes=0, faction_actions=[
+        {
+            "id": "overspend-first", "faction_id": "archive-guild",
+            "action_type": "internal_reform", "actor_character_ids": ["lyra"],
+            "summary": "An invalid overdraw", "source_event_id": "opening-scene",
+            "resource_deltas": {"资金": -51},
+        },
+        {
+            "id": "valid-second", "faction_id": "archive-guild",
+            "action_type": "internal_reform", "actor_character_ids": ["lyra"],
+            "summary": "A valid reform", "source_event_id": "opening-scene",
+            "resource_deltas": {"资金": -5},
+        },
+    ])
     original_execute = ActionExecutor.execute
     ActionExecutor.execute = capture
     try:
-        state, warnings = apply_state_delta(
-            world, initial,
-            StateDelta(time_advance_minutes=0, faction_actions=[
-                {
-                    "id": "overspend-first", "faction_id": "archive-guild",
-                    "action_type": "internal_reform", "actor_character_ids": ["lyra"],
-                    "summary": "An invalid overdraw", "source_event_id": "opening-scene",
-                    "resource_deltas": {"资金": -51},
-                },
-                {
-                    "id": "valid-second", "faction_id": "archive-guild",
-                    "action_type": "internal_reform", "actor_character_ids": ["lyra"],
-                    "summary": "A valid reform", "source_event_id": "opening-scene",
-                    "resource_deltas": {"资金": -5},
-                },
-            ]), turn_index=1,
-        )
+        state, warnings = apply_state_delta(world, initial, delta, turn_index=1)
+        replayed, replay_warnings = apply_state_delta(world, initial, delta, turn_index=1)
     finally:
         ActionExecutor.execute = original_execute
-    assert len(calls) == 2
+    assert len(calls) == 4
+    assert calls[:2] == calls[2:]
     assert calls[0][1] == "blocked"
     assert calls[1][1] == "accepted"
+    assert warnings == replay_warnings
+    assert state.model_dump(mode="json") == replayed.model_dump(mode="json")
     archive = next(item for item in state.faction_states if item.faction_id == "archive-guild")
-    assert archive.resource_levels["资金"] == 45
+    replayed_archive = next(item for item in replayed.faction_states if item.faction_id == "archive-guild")
+    assert archive.resource_levels["资金"] == replayed_archive.resource_levels["资金"] == 45
     assert len([event for event in state.events if event.event_type == "faction_action"]) == 1
+    assert len([event for event in replayed.events if event.event_type == "faction_action"]) == 1
     assert any("资源名称或变化幅度无效" in warning for warning in warnings)
     assert initial.model_dump(mode="json") == before
 
@@ -2196,3 +2208,71 @@ def test_group_facade_preserves_last_indexed_relation_record_when_duplicates_exi
     assert warnings == []
     assert [item.score for item in state.faction_relations] == [10, 35]
     assert state.faction_relations[1].last_updated_turn == 1
+
+
+def test_player_rule_facade_matches_legacy_rule_engine_across_genres_and_seeded_outcomes():
+    import hashlib
+    from app.services.rule_engine import (
+        EntityState as LegacyEntityState,
+        MechanicsState,
+        RuleActionRequest,
+        RulePackage,
+        execute_action,
+    )
+
+    genres = ("奇幻", "科幻", "现代", "校园恋爱", "生存")
+    for genre in genres:
+        for success_percent in (0, 50, 100):
+            world = make_world()
+            world.setting = genre
+            world.world_bible.mechanics = {
+                "version": 1,
+                "attributes": {
+                    "energy": {"label": "精力", "kind": "integer", "default": 40, "minimum": 0, "maximum": 100},
+                    "progress": {"label": "熟练度", "kind": "integer", "default": 0, "minimum": 0, "maximum": 100},
+                },
+                "actions": {
+                    "practice": {
+                        "label": "练习",
+                        "conditions": [{"attribute": "energy", "op": "gte", "value": 20}],
+                        "costs": [{"attribute": "energy", "op": "add", "value": -10}],
+                        "success_effects": [{"attribute": "progress", "op": "add", "value": 5}],
+                        "failure_effects": [{"attribute": "progress", "op": "add", "value": 2}],
+                        "success_percent": success_percent,
+                        "minutes": 15,
+                    }
+                },
+            }
+            initial = create_initial_world_state(world, make_opening())
+            initial_snapshot = initial.model_dump(mode="json")
+            rule_package = RulePackage.model_validate(world.world_bible.mechanics)
+            legacy_state = MechanicsState.model_validate({
+                "entities": {
+                    "character:lyra": {
+                        "location_id": "harbor",
+                        "attributes": initial.entity_attributes["character:lyra"],
+                    }
+                }
+            })
+            legacy_request = RuleActionRequest(rule_id="practice", actor_id="character:lyra")
+            seed = int.from_bytes(
+                hashlib.sha256(f"{world.id}:5:practice".encode()).digest()[:8],
+                "big",
+            )
+            expected = execute_action(rule_package, legacy_state, legacy_request, seed=seed)
+            delta = StateDelta(
+                time_advance_minutes=0,
+                rule_actions=[{"action_id": "practice", "summary": "练习"}],
+            )
+
+            actual, warnings = apply_state_delta(world, initial, delta, turn_index=5)
+            replayed, replay_warnings = apply_state_delta(world, initial, delta, turn_index=5)
+
+            assert warnings == replay_warnings == []
+            assert actual.model_dump(mode="json") == replayed.model_dump(mode="json")
+            assert initial.model_dump(mode="json") == initial_snapshot
+            assert actual.entity_attributes["character:lyra"] == expected.state.entities["character:lyra"].attributes
+            assert actual.minute_of_day == initial.minute_of_day + expected.minutes
+            rule_events = [event for event in actual.events if event.event_type == "rule_action"]
+            assert len(rule_events) == 1
+            assert ("行动成功" in rule_events[0].summary) == (expected.status == "success")

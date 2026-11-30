@@ -11,6 +11,7 @@ from app.domain.action_results import (
     ActionPreconditionResult,
 )
 from app.domain.actions import ActionProposal, ActionRequest
+from app.services.action_executor import ActionExecutor
 from app.schemas import WorldDefinition, WorldState
 from app.services.action_preconditions import (
     ActionPreconditionResult as ServiceActionPreconditionResult,
@@ -242,3 +243,83 @@ def test_precondition_computed_fields_are_rederived_when_round_tripping() -> Non
     payload["unrecognized"] = "not allowed"
     with pytest.raises(ValidationError):
         ActionPreconditionResult.model_validate(payload)
+
+
+class NeverCalledFakeHandler:
+    def handle(self, context, request, proposal, precondition_result):
+        raise AssertionError("An invalid precondition must short-circuit before handler dispatch")
+
+
+class NestedCopyingFakeHandler(CopyingFakeHandler):
+    def handle(self, context, request, proposal, precondition_result):
+        result = super().handle(context, request, proposal, precondition_result)
+        result.candidate_state.flags["nested_candidate"] = "private"
+        return result
+
+
+class MutatingBlockedFakeHandler:
+    def handle(self, context, request, proposal, precondition_result):
+        candidate = context.state.model_copy(deep=True)
+        candidate.flags["partial_effect"] = "must not escape"
+        return ActionExecutionResult(
+            action_id=request.action_id,
+            proposal_id=proposal.proposal_id,
+            precondition_result=precondition_result,
+            status="blocked",
+            outcome=None,
+            reason_code="handler_blocked",
+            consumed_minutes=0,
+            candidate_state=candidate,
+        )
+
+
+def test_action_executor_replays_deterministically_and_keeps_nested_candidate_private():
+    initial = WorldState(turn_index=0)
+    before = initial.model_dump(mode="json")
+    context = FakeExecutionContext(world=make_world(), state=initial)
+    executor = ActionExecutor(handlers={"rule": NestedCopyingFakeHandler()})
+
+    first = executor.execute(context, make_request(), make_proposal(), make_preconditions())
+    second = executor.execute(context, make_request(), make_proposal(), make_preconditions())
+
+    assert first.model_dump(mode="json") == second.model_dump(mode="json")
+    assert first.status == "accepted"
+    assert first.candidate_state.flags == {"nested_candidate": "private"}
+    assert initial.model_dump(mode="json") == before
+
+    first.candidate_state.flags["nested_candidate"] = "mutated after return"
+    assert second.candidate_state.flags == {"nested_candidate": "private"}
+    assert initial.model_dump(mode="json") == before
+
+
+def test_action_executor_short_circuits_invalid_preconditions_without_mutation():
+    initial = WorldState(turn_index=0)
+    before = initial.model_dump(mode="json")
+    context = FakeExecutionContext(world=make_world(), state=initial)
+    executor = ActionExecutor(handlers={"rule": NeverCalledFakeHandler()})
+
+    result = executor.execute(
+        context,
+        make_request(),
+        make_proposal(),
+        make_preconditions(valid=False),
+    )
+
+    assert result.status == "blocked"
+    assert result.outcome is None
+    assert result.consumed_minutes == 0
+    assert result.candidate_state is not initial
+    assert result.candidate_state.model_dump(mode="json") == before
+    assert initial.model_dump(mode="json") == before
+
+
+def test_action_executor_rejects_blocked_candidate_with_partial_effects():
+    initial = WorldState(turn_index=0)
+    before = initial.model_dump(mode="json")
+    context = FakeExecutionContext(world=make_world(), state=initial)
+    executor = ActionExecutor(handlers={"rule": MutatingBlockedFakeHandler()})
+
+    with pytest.raises(ValueError, match="blocked"):
+        executor.execute(context, make_request(), make_proposal(), make_preconditions())
+
+    assert initial.model_dump(mode="json") == before
