@@ -200,7 +200,7 @@ def test_player_rule_action_adapter_rejects_wrong_source_actor_location_and_rule
             make_request(
                 actor_ref=actor,
                 requested_by="player",
-        rule_version=1,
+                rule_version=1,
                 location_ref=EntityRef(kind="location", id="harbor"),
             ),
             catalog,
