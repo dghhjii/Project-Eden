@@ -7,7 +7,7 @@
 
 - 日期：2026-11-30
 - 仓库：dghhjii/Project-Eden
-- main 当前基线（PR #55 合并后）：`d20233abc43ac9d52ad93d7d6ffa49147af33b5d`
+- main 当前基线（PR #59 合并后）：`72534e8ded79c1b04d1c0396a3da22ece1912462`
 - F0 文档分支：`docs/restore-project-history-and-foundation-roadmap`
 - F0 文档 PR：[#42](https://github.com/dghhjii/Project-Eden/pull/42)，已合并；merge commit：`459adde432204e2dc5f657356c1b219e881ef2fe`
 - F1.2 实现分支：`feature/f1-generic-domain-kernel`
@@ -17,16 +17,17 @@
 - F1.3 PR：[#44](https://github.com/dghhjii/Project-Eden/pull/44)，已合并至 `main`；merge commit：`c665d37b2537aef61df8a55de3d82b407d7ff4ab`
 - F1.3 PR head：`46989b5226941d10726cb6efbf8d0bf74c17f18b`；main merge commit：`c665d37b2537aef61df8a55de3d82b407d7ff4ab`
 - 当前阶段：**F2 — 通用行动 / 规则内核**
-- 当前子阶段：**F2.3-E — 五题材矩阵、负向用例与纯函数 / 无突变回归（原始分支 CI 已通过；PR #59 retarget main 后正在解决测试 / 交接文档冲突并重新验收）**
-- 当前开发分支：`feature/f2-3-e-five-genre-validation`，原始基于 F2.3-D 分支，PR #59 已 retarget 到 main。
+- 当前子阶段：**F2.4-A — 统一行动执行结果契约与最小 Handler Protocol（PR #61 已 retarget main；分叉历史已通过双父提交 `5416ed6f97e10edf5df5010064f1dd9a61935e33` 非强推整合，compare 15 ahead / 0 behind；等待该整合后 head 的完整 CI）**
+- 当前开发分支：`feature/f2-4-a-execution-result-contract`，原始基于 F2.3-E 分支，PR #61 已 retarget 到 main。
 - F2.1 PR：[#46](https://github.com/dghhjii/Project-Eden/pull/46)，已合并至 `main`；merge commit `1b6b942d4434b2930d710dee75bbbca19c56a9d1`。
 - F2.2 PR：[#47](https://github.com/dghhjii/Project-Eden/pull/47)，已合并至 `main`；merge commit `b6ee4751f041ceb4de352b2c5007c91b4507245e`。
 - F2.3-A PR：[#49](https://github.com/dghhjii/Project-Eden/pull/49)，已合并至 `main`；merge commit `010b80d0ab333a0029ba00fc811a33c94d59af4b`。
 - F2.3-B PR：[#51](https://github.com/dghhjii/Project-Eden/pull/51)，已合并至 `main`；merge commit `0d49833dcc2513fe3bec2688fc5b62562e0a64d1`。
 - F2.3-C PR：[#53](https://github.com/dghhjii/Project-Eden/pull/53)，已合并至 `main`；merge commit `6111c5478636d1248cc6f9068549321ff223e1df`。
 - F2.3-D PR：[#55](https://github.com/dghhjii/Project-Eden/pull/55)，已合并至 `main`；merge commit `d20233abc43ac9d52ad93d7d6ffa49147af33b5d`。
-- F2.3-E PR：[#59](https://github.com/dghhjii/Project-Eden/pull/59)，Draft / Open，base 已 retarget 为 `main`；正在合并最新 main 并解决测试 / 交接文档冲突。
-- PR #46、#47、#49、#51、#53、#55 已按 merge-commit 方式依次合并；PR #59 正在按新 main 基线解决测试 / 文档冲突并重新验收。用户已明确授权本轮按依赖顺序完成验收与必要合并。
+- F2.3-E PR：[#59](https://github.com/dghhjii/Project-Eden/pull/59)，已合并至 `main`；merge commit `72534e8ded79c1b04d1c0396a3da22ece1912462`。
+- F2.4-A PR：[#61](https://github.com/dghhjii/Project-Eden/pull/61)，Draft / Open，base 为 `main`；head `5416ed6f97e10edf5df5010064f1dd9a61935e33`；历史整合提交的第二父为当前 main `72534e8ded79c1b04d1c0396a3da22ece1912462`，compare 15 ahead / 0 behind，GitHub `mergeable=true`。整合前 head 的完整 CI [46431372176](https://github.com/dghhjii/Project-Eden/actions/runs/46431372176) 三项全部通过（API 391 passed / 1 warning，Web / Windows 通过）；整合后 head 正在重新跑完整 CI。
+- PR #46、#47、#49、#51、#53、#55、#59 已按 merge-commit 方式依次合并；PR #61 已 retarget main；分叉历史已用双父合并提交 `5416ed6f97e10edf5df5010064f1dd9a61935e33` 非强推整合，compare 15 ahead / 0 behind；当前等待整合后 head CI。用户已明确授权本轮完成依赖整合。
 - F0 状态：已完成；六项核心架构决策已由用户确认并记录在 PROJECT_MASTER_PLAN.md §0.5
 
 ## 最近完成的工作
@@ -96,6 +97,7 @@
 - PR #51：F2.3-B Request / Reference / Actor validation，已合并；merge commit `0d49833dcc2513fe3bec2688fc5b62562e0a64d1`。
 - PR #53：F2.3-C Presence / Knowledge / Evidence validation，已合并；merge commit `6111c5478636d1248cc6f9068549321ff223e1df`。
 - PR #55：F2.3-D Payload-specific validators，已合并；merge commit `d20233abc43ac9d52ad93d7d6ffa49147af33b5d`。
+- PR #59：F2.3-E Five-genre regression matrix，已合并；merge commit `72534e8ded79c1b04d1c0396a3da22ece1912462`。
 - F2.2 开发分支 `feature/f2-2-legacy-action-adapters` 保留原始堆叠历史；PR #47 retarget main 后经 CI 验收合并。
 - PR #42：文档总方案，已合并至 main（merge commit `459adde432204e2dc5f657356c1b219e881ef2fe`）。
 - PR #43：F1.1 / F1.2 实现，已重定向至 main 并合并（merge commit `ff10841da382d9955836f5be16c4f0064f57e568`）。
@@ -125,15 +127,15 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 
 ## 下一任务
 
-**F2.3-E — 五题材矩阵、负向用例与纯函数 / 无突变回归：原始分支 CI 已通过；PR #59 retarget main 后须重新通过 CI 才能合并。**
+**F2.4-A — 统一行动执行结果契约与最小 Handler Protocol：实现完成；PR #61 retarget main 后最新 head `7a980ca4f12e083af41d657e850191243c5e4ca5` 的全量 CI [46431372176](https://github.com/dghhjii/Project-Eden/actions/runs/46431372176) 已通过（API 391 passed / 1 warning；Web / Windows 通过）；完成非强推历史整合并通过新 head CI 后合并。**
 
-本阶段新增纯适配器，将玩家 RuleActionProposal、NPCActionProposal、NPCInteractionProposal、FactionActionProposal 转换为通用 ActionProposal。现有 JEV、StateDelta、StateEngine 执行路径保持不变。
+本阶段新增 `ActionExecutionResult`、`ActionExecutionContext` 和 `ActionHandler` Protocol；将 `ActionPreconditionIssue` / `ActionPreconditionResult` 迁入 domain result contract，并保留 service 层原导入路径。当前不执行 RulePackage、不委派 StateEngine，也不触及持久化。
 
-**F2.3-E 完成后唯一下一项：F2.4-A — 统一行动执行结果契约与最小 Handler Protocol。**
+**F2.4-A 完成后唯一下一项：F2.4-B — RulePackage Handler，复用现有 `execute_action()`。**
 
-- 在权威 WorldState 上统一校验 actor、target、participants、location、permission、presence、knowledge、evidence 和 rule_version。
-- 保留 NPC 计划依赖、组织成员资格、贸易守恒、资源上限等专有业务校验。
-- 在 F2.3 设计和测试审阅前，不接入统一状态结算，不修改现有执行路径。
+- 下一任务 F2.4-B 仅建立 RulePackage Handler，复用现有 `execute_action()`；不提前实现 NPC / interaction / group handler。
+- candidate_state 仅为私有内存快照，不是已接受的权威状态；不得写入 SQLite、不得修改 WorldState schema / save format。
+- 保留 `apply_state_delta()` 兼容 Facade；StateEngine 按任务逐步委派，不做整体重写。
 - F10 真实模型接入验收和 F11 视觉系统完善仍放在最后。
 
 ## 未验证事项
@@ -150,7 +152,7 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 2. 再读 docs/PROJECT_MASTER_PLAN.md、docs/PROJECT_STATUS.md、docs/ROADMAP.md 和 docs/FOUNDATION_CONTRACTS.md。
 3. 检查 main、PR #42、PR #43、PR #44、最新 commits、CI 和 open issues。
 4. 检查当前代码与测试，不把尚未合并的 PR 当作 main 已有能力。
-5. PR #42、#43、#44、#46、#47、#49、#51、#53、#55 已按依赖顺序合并；当前 F2.3-E / PR #59 retarget 到 main 后正在重新验收。PR #48 是独立文档 PR，不属于本次用户指定的代码依赖链，未合并。
+5. PR #42、#43、#44、#46、#47、#49、#51、#53、#55、#59 已按依赖顺序合并；当前 F2.4-A / PR #61 retarget 到 main 后正在重新验收。PR #48 是独立文档 PR，不属于本次用户指定的代码依赖链，未合并。
 
 ## 2026-11-30 — PR #42 → #43 → #44 dependency integration audit
 
@@ -430,7 +432,7 @@ F2.3 — design and implement the shared action precondition validator against a
 - Next: **F2.3-E — five-genre matrix, negative cases and read-only / no-mutation regression**; PR #59 is the active dependent PR.
 
 
-## 2026-11-30 — F2.3-E five-genre / negative / purity regression (in progress)
+## 2026-11-30 — F2.3-E five-genre / negative / purity regression
 
 - Implementation branch: `feature/f2-3-e-five-genre-validation`.
 - Base: F2.3-D branch `feature/f2-3-d-payload-specific-validators`; PR #59 has now been retargeted to `main` after PR #55 merged.
@@ -440,6 +442,21 @@ F2.3 — design and implement the shared action precondition validator against a
 - Added the same five-setting × four-payload matrix for unknown actors: 20 negative cases with stable issue-code and serialized-result comparisons.
 - Added five-setting shared-boundary negatives for source, target, participant, location, knowledge, evidence and rule_version: 35 cases. Added five-setting unknown-evidence and wrong-rule-version coverage: 5 parameterized cases, each checking both missing evidence and an incorrect rule version.
 - The positive matrix checks deterministic serialized output and exact no-mutation of caller-owned WorldDefinition / WorldState plus the detached validation snapshot. The negative matrices check stable issue ordering and no mutation of caller-owned inputs.
-- **Full validation passed** on exact source / test head `6d47ec734d263c36b33658f980f29061dc5ec9e9`: temporary validation PR #60 workflow [46414982572](https://github.com/dghhjii/Project-Eden/actions/runs/46414982572) completed successfully with all three jobs green. API: **379 passed, 1 warning**; Web typecheck and production build passed; Windows PowerShell 5.1 / safe process identity, local API and Web startup, SQLite autosave, backup / restore, restart recovery and shutdown passed. Temporary PR #60 was closed unmerged after validation. The canonical implementation PR #59 remains Draft / Open, retargeted to main; F2.3-D / PR #55 is merged.
+- **Full validation passed** on exact source / test head `6d47ec734d263c36b33658f980f29061dc5ec9e9`: temporary validation PR #60 workflow [46414982572](https://github.com/dghhjii/Project-Eden/actions/runs/46414982572) completed successfully with all three jobs green. API: **379 passed, 1 warning**; Web typecheck and production build passed; Windows PowerShell 5.1 / safe process identity, local API and Web startup, SQLite autosave, backup / restore, restart recovery and shutdown passed. Temporary PR #60 was closed unmerged after validation. The canonical implementation PR #59 is merged into main at `72534e8ded79c1b04d1c0396a3da22ece1912462`; F2.3-D / PR #55 is merged.
 - No production defect has yet been established; therefore no production code was changed.
-- Next: resolve any retarget merge conflicts without force-push, rerun all three CI jobs on PR #59's latest head, then merge only after successful acceptance. F2.3-E is implemented and validated; the next architectural task is F2.4-A only after this PR is integrated.
+- Latest retargeted PR workflow [46430645739](https://github.com/dghhjii/Project-Eden/actions/runs/46430645739) passed all three jobs on head `668f970095230233e3f05aca5e0421a16463d540`: API 379 passed / 1 warning; Web / Windows passed. PR #59 merge commit `72534e8ded79c1b04d1c0396a3da22ece1912462`.
+
+
+## 2026-11-30 — F2.4-A unified execution result / minimal handler protocol (in progress)
+
+- User instruction: continue to the next blueprint task after F2.3-E. The F2.4-A implementation was stacked on F2.3-E; PRs #46 → #47 → #49 → #51 → #53 → #55 → #59 have now been merged in dependency order.
+- Implementation branch: `feature/f2-4-a-execution-result-contract`.
+- Original base branch / commit: `feature/f2-3-e-five-genre-validation` @ `14018d4053d63c7613ab425f9d2b57162609ab11`; PR #61 retargeted to main after PR #59 merged.
+- Source / test implementation head: `b2ac68a9dedf6b32780e04141802b42154fa27c3`; previously tested documentation head `607ab8a3ebd3b974c3cc652400c046004357e71e`; latest retargeted PR head before history integration `7a980ca4f12e083af41d657e850191243c5e4ca5`; history integration merge commit `5416ed6f97e10edf5df5010064f1dd9a61935e33`.
+- Added `apps/api/app/domain/action_results.py`: typed `ActionExecutionResult`, `ActionExecutionContext` and structural `ActionHandler` Protocol. The result distinguishes accepted success / failure from blocked; blocked requires a reason code, cannot carry an outcome, and consumes zero minutes. Accepted requires a valid precondition result. The candidate state is explicitly non-authoritative and non-persistent.
+- Moved `ActionPreconditionIssue` / `ActionPreconditionResult` definitions into the domain result module; `services/action_preconditions.py` imports them under the same names to preserve existing import compatibility and serialized computed fields.
+- Added `apps/api/tests/test_action_executor.py` for result invariants, strict validation, identity correlation, JSON serialization, compatibility imports, structural Protocol conformance and private candidate-state copying.
+- First push workflow `46417452854` found one regression: nested computed fields `is_valid` / `ready` were emitted by serialization but rejected as extra inputs on round-trip. The domain result now discards those derived input keys and recomputes them from issues; a regression test verifies that tampered computed values are ignored while unknown fields remain forbidden.
+- Original latest-head CI passed on `607ab8a3ebd3b974c3cc652400c046004357e71e`: workflow [46417844891](https://github.com/dghhjii/Project-Eden/actions/runs/46417844891), all 3 jobs successful. After PR #59 was merged and PR #61 retargeted, latest exact-head CI [46431372176](https://github.com/dghhjii/Project-Eden/actions/runs/46431372176) passed on `7a980ca4f12e083af41d657e850191243c5e4ca5`: API **391 passed, 1 warning**; Web typecheck / production build passed; Windows PowerShell compatibility / safe process identity, local API + Web startup, SQLite autosave, backup / restore, restart recovery and shutdown passed.
+- Scope boundary: no executor implementation, StateEngine delegation, RulePackage settlement, event creation, SQLite / WorldState schema, save format, main.py, frontend, JEV or provider changes. Those belong to later F2.4 tasks / F3.
+- Canonical PR [#61](https://github.com/dghhjii/Project-Eden/pull/61) is retargeted to main. The PR has no submitted review or inline review comments; GitHub reports `mergeable_state=dirty` because its stacked branch history diverges from main. The pre-integration exact-head CI is green; history is now reconciled without force-push in merge commit `5416ed6f97e10edf5df5010064f1dd9a61935e33` (second parent main `72534e8ded79c1b04d1c0396a3da22ece1912462`). Compare is 15 ahead / 0 behind and GitHub reports mergeable=true. Rerun all three jobs on the post-integration head, then merge. The user explicitly authorized this dependency integration. Next after F2.4-A merge: F2.4-B (RulePackage handler).
