@@ -332,6 +332,9 @@ def build_social_decision_batch(
                 ),
                 "criteria": {
                     "maintain_status_quo": "维持现状，暂不采取新的组织行动",
+                    "diplomacy": "倾向通过外交处理局势，但尚未选择目标或发起实际谈判",
+                    "trade": "倾向通过贸易改善局势，但尚未选择目标或执行资源交换",
+                    "intelligence": "倾向收集情报，但尚未选择目标或开始具体行动",
                     "mobilization": "动员成员、加强内部准备或防御",
                     "internal_reform": "调整组织内部制度、分工或资源配置",
                     "conflict": "采取对抗性策略，争夺利益或施加压力；这里只记录倾向，不自动发动冲突",
