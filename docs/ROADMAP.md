@@ -6,8 +6,9 @@
 ## 当前状态
 
 - 当前阶段：**F0 — 架构审计与契约冻结**
-- 静态代码与历史 PR 审计已完成第一轮。
-- 模块依赖图、状态所有权矩阵、统一行动生命周期和事务边界契约仍待完成。
+- 静态代码与历史 PR 审计第一轮已完成。
+- F0 的模块依赖图、状态所有权矩阵、行动路径、事务边界和目标模块契约已形成草案，详见 [FOUNDATION_CONTRACTS.md](FOUNDATION_CONTRACTS.md)。
+- F0 仍待用户审阅并冻结其中的 PROPOSED / OPEN 决策；未冻结前不启动破坏性 schema 迁移。
 - 当前代码事实见 [PROJECT_STATUS.md](PROJECT_STATUS.md) 和 [ARCHITECTURE_AUDIT_2026-11-30.md](ARCHITECTURE_AUDIT_2026-11-30.md)。
 
 ## 已有基础（保留，不推倒重写）
