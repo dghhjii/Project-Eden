@@ -6,7 +6,7 @@
 ## 当前状态
 
 - 当前阶段：**F2 — 通用行动 / 规则内核**
-- 当前子阶段：**F2.2 — 旧行动提议兼容适配器（代码与 CI 已通过；PR #47 Draft / Open，依赖 PR #46）**
+- 当前子阶段：**F2.4-A — 统一行动执行结果契约与最小 Handler Protocol（开发中；堆叠在 F2.3-E / PR #59 之上，前置 PR 均未合并）**
 - F0 已完成：模块依赖图、状态所有权矩阵、行动路径和事务边界已审计；六项核心架构决策已由用户确认，详见 [FOUNDATION_CONTRACTS.md](FOUNDATION_CONTRACTS.md) 与 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md)。
 - F1 已完成：PR #43 落地扩展实体持久化与 WorldState v12 兼容迁移；PR #44 落地通用 Relationship / Resource 契约和只读旧数据适配器。SQLite schema 保持 v3。
 - 非阻塞的 PROPOSED / OPEN 建议单独管理；任何持久化格式升级都必须有版本迁移和兼容测试。
@@ -163,3 +163,14 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 - 覆盖奇幻、科幻、现代、校园 / 恋爱、生存五种设置；四类 payload 的有效行动与未知 actor 负向矩阵；source / target / participant / location / knowledge / evidence / rule_version 共享边界。
 - 验证输出重复调用稳定、Issue Code 顺序稳定、结果 JSON 可序列化、WorldDefinition / WorldState / detached snapshot 无突变。
 - 全量 CI [46414982572](https://github.com/dghhjii/Project-Eden/actions/runs/46414982572) 在代码 / 测试 head `6d47ec734d263c36b33658f980f29061dc5ec9e9` 通过：API 379 passed / 1 warning；Web typecheck / production build 通过；Windows 启动、SQLite 持久化、备份 / 恢复和重启恢复通过。临时验证 PR #60 已关闭且未合并；正式 PR #59 保持 Draft / Open，等待审阅。
+
+
+### F2.4-A — 统一行动执行结果契约与最小 Handler Protocol（进行中）
+
+- 分支：`feature/f2-4-a-execution-result-contract`；base 为 F2.3-E 分支 `feature/f2-3-e-five-genre-validation`。F2.3-E / PR #59 仍为 Draft / Open；不合并任何前置 PR。
+- 新增 `apps/api/app/domain/action_results.py`：`ActionExecutionResult`、`ActionExecutionContext`、`ActionHandler` Protocol。
+- 结果契约区分 `accepted + success/failure` 与 `blocked`；blocked 不允许 outcome / 时间消耗，accepted 必须具有有效的 precondition result；candidate_state 仅是私有候选快照，不是已提交事实。
+- 将前置校验结果模型归入 domain result contracts；服务层继续从原模块导出相同名称，保持现有调用兼容。
+- 新增 `apps/api/tests/test_action_executor.py`，覆盖状态不变量、严格类型、身份绑定、JSON 往返、Protocol 结构兼容和候选状态无别名。
+- 首轮 CI 发现并已修复 computed-field JSON 往返问题；最新代码 head `b2ac68a9dedf6b32780e04141802b42154fa27c3` 的 push CI 尚待完成，当前不得标记验收通过。
+- 本任务不实现 executor、不委派 StateEngine、不结算成本 / 效果、不创建事件，不修改 SQLite / WorldState / 存档、main.py、前端、JEV 或 Provider。下一任务 F2.4-B 才建立 RulePackage handler。
