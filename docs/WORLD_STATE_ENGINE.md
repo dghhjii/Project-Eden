@@ -1,7 +1,7 @@
 # 世界状态引擎、NPC 记忆与相关社会响应
 
 > 更新时间：2026-11-30。  
-> 当前数据库 schema：v3；当前 WorldState JSON schema：v11。  
+> 当前数据库 schema：v3；当前 WorldState JSON schema：v12。F1.2 已增加扩展实体状态并完成 v11 → v12 兼容迁移。  
 > 本文描述当前代码能力和状态系统细节；产品 / 架构原则以 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 为准，当前任务以 [PROJECT_STATUS.md](PROJECT_STATUS.md) 为准。模型提议不等同于已发生事实。
 
 ## 1. 目标
@@ -12,7 +12,7 @@ WorldState 的作用是让玩家行动和剧情事件形成可追踪、可验证
 
 ## 2. 当前状态结构
 
-WorldState v11 当前包含：
+WorldState v12 当前包含：
 
 - 回合和时间：turn_index、world_time、day_index、minute_of_day。
 - 空间：current_location_id、explored_location_ids、npc_presence、npc_travel。
@@ -27,6 +27,7 @@ WorldState v11 当前包含：
 - 结构化社会判断：simulation_decisions。
 - 物品与剧情标记：inventory、flags。
 - 通用实体属性：entity_attributes。
+- 扩展实体动态状态：entity_states；只保存 WorldBible.entities 中的非 legacy 实体，既有人物 / 势力 / 地点仍由旧字段作为唯一事实来源。
 - 模型用量与预算：model_usage、累计调用和估算费用、未计价调用、预算基线与预算支出。
 
 这些字段是按需启用的状态能力，不意味着每个世界必须拥有势力、资源、任务、关系或所有 NPC 模拟层级。
@@ -112,7 +113,7 @@ JEV 的输出仍然只是候选提议。后端必须重新验证主体、目标�
 ## 9. 旧存档迁移
 
 - SQLite 数据库 schema 当前为 v3。
-- WorldState JSON schema 当前为 v11。
+- WorldState JSON schema 当前为 v12；旧 v11 及更早存档通过迁移入口读取。
 - 新字段优先通过 Pydantic 默认值和明确迁移策略兼容旧存档。
 - 旧存档不得因为新增 NPC、关系、规则或用量字段而要求删除重建。
 - 任何新增字段都必须加入旧版存档读取、保存、备份和恢复测试。
