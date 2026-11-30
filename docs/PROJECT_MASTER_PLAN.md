@@ -896,7 +896,7 @@ PR #17 已加入 ScenePlan 和静态舞台基础；正式人物立绘、背景�
 - PR #2–#41 均已合并
 - PR #42 是当前文档整合 PR，尚未合并。
 
-此处是 2026-11-30 的代码快照；未来会由 `PROJECT_STATUS.md` 更新。
+此处是 F0 原始静态审计快照，不应覆盖后续实现状态。F1.2 已将当前 WorldState JSON schema 升级到 v12，SQLite schema 仍为 v3；当前 main 基线为 `c665d37b2537aef61df8a55de3d82b407d7ff4ab`。当前 PR / 分支状态以 `PROJECT_STATUS.md` 为准。
 
 ## 22. 已进入 main 的主要能力
 
@@ -946,7 +946,11 @@ PR #17 已加入 ScenePlan 和静态舞台基础；正式人物立绘、背景�
 - Issue #3：真实 Command Gateway / DeepSeek 与缓存验收，按用户决定推迟到最终阶段。
 - Issue #6：标题仍指向 SQLite 持久化，但 PR #7、#19 已实现存档和备份；应核对后标记为历史遗留，不得当成未实现事实。
 - Issue #15：标题指向小说索引，但 PR #16 已实现首期 TXT / Markdown 索引；后续若关闭，应明确剩余缺口是完整性与检索质量，而不是“完全没有小说索引”。
-- PR #42：当前承载项目历史、架构审计和总方案文档的整合工作。
+- PR #42：项目历史、架构审计和总方案文档已合并。
+- PR #46：F2.1 ActionRequest / ActionProposal，Draft / Open，未合并。
+- PR #47：F2.2 Legacy Action Adapters，Draft / Open，base 为 F2.1 分支，未合并；必须先处理 PR #46。
+- F2.3 临时分支 `feature/f2-3-action-precondition-validator` 仅有未审查 validator 草案，尚无对应测试；不得视为 F2.3 已完成。
+- F2.3 至 F4 的实施必须遵循 `F2_F4_ARCHITECTURE_EXECUTION_BLUEPRINT.md`，并按单一 Task ID 推进。
 
 ---
 
@@ -1045,6 +1049,8 @@ F0–F9 是主体框架和稳定性工作。F10 真实模型接入验收、F11 �
 - **F2.4 — 统一规则结算接入：** 渐进接入成本、时间、成功 / 失败 / blocked、效果计算和原子状态应用；保留 `apply_state_delta()` 兼容 Facade，并以确定性测试证明旧行为不回归。
 
 F2.1 / F2.2 的完成只代表协议和适配层具备可复用性，不代表旧玩家、NPC 或组织执行路径已经共享统一结算生命周期。F2.3 / F2.4 完成前，不得把适配结果直接写入 WorldState 或当作 Accepted Event。
+
+F2.3–F4 的逐任务架构、文件范围、依赖、验收、测试和 GPT-6.2 低思考强度执行规范见 [F2_F4_ARCHITECTURE_EXECUTION_BLUEPRINT.md](F2_F4_ARCHITECTURE_EXECUTION_BLUEPRINT.md)。该文件是待用户审阅的执行细则，不自动改变本文中的 CONFIRMED 决策。
 
 ### F3 — 权威状态、事件和持久化运行时
 
