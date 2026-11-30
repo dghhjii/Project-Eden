@@ -238,8 +238,12 @@ def adapt_npc_action_proposal(
     """
     character_id = proposal.character_id.strip()
     actor_ref = EntityRef(kind="character", id=character_id)
+    if request.requested_by not in {"npc", "player"}:
+        raise ValueError("NPC plan-step proposals require requested_by='npc' or 'player'")
+    # The shared precondition validator later proves that a player requester is
+    # the unique protagonist; this adapter only binds the trusted actor identity.
     _require_actor(
-        request, catalog, requested_by="npc", expected_actor=actor_ref
+        request, catalog, requested_by=request.requested_by, expected_actor=actor_ref
     )
     _require_evidence(request, [proposal.source_event_id])
     if request.participant_refs:
