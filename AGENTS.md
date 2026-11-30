@@ -9,7 +9,7 @@ Before any design, code, refactor, or documentation work:
 1. Read `docs/PROJECT_MASTER_PLAN.md` in full.
 2. Read `docs/PROJECT_STATUS.md`.
 3. Read this file (`AGENTS.md`) and `docs/ROADMAP.md`.
-4. Read `docs/ARCHITECTURE_AUDIT_2026-11-30.md` and the subsystem documents relevant to the task.
+4. Read `docs/ARCHITECTURE_AUDIT_2026-11-30.md`, `docs/FOUNDATION_CONTRACTS.md` while F0 is active, and the subsystem documents relevant to the task.
 5. Inspect the latest `main` commit, recent Git history, open PRs, open issues, and the active work branch.
 6. Compare the documented status with current source code and tests.
 7. Resume from the exact phase and next task recorded in `PROJECT_STATUS.md`.
