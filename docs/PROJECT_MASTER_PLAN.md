@@ -314,6 +314,54 @@ World Compiler 将来源资料整理成结构化 World Bible，至少覆盖：
 - 行动结果、关系、任务和世界动态展示；
 - 存档、继续、删除、备份和恢复。
 
+### 目标模块边界与依赖方向
+
+V1 应保持**单机模块化单体（modular monolith）**，不拆成微服务。模块可以按职责拆分文件和包，但边界必须通过明确的数据契约和接口表达。
+
+建议的逻辑模块：
+
+| 模块 | 职责 | 允许依赖 |
+|---|---|---|
+| Domain / Schemas | 实体、WorldBible、WorldState、规则契约、事件、值对象 | 不依赖 UI、数据库和模型 SDK |
+| Rule Engine | 纯规则校验和确定性结算 | Domain |
+| State Transition | 验证提议、应用状态变化、创建事件和副作用 | Domain、Rule Engine |
+| Repositories | SQLite / 本地文件读写、事务和迁移 | Domain schema、数据库基础设施 |
+| World Compiler | 原著解析、证据检索、WorldBible 生成和归一化 | Domain、Source Repository、模型端口 |
+| Decision Router | 本地预筛、JEV 任务分类、DeepSeek 升级 | Domain、Provider ports、预算服务 |
+| Turn Coordinator | 组织一个游戏回合的调用顺序和事务边界 | Domain、Rule Engine、State Transition、Repositories、Router、Story Director |
+| Story Director | 根据已接受状态生成叙事和场景提议 | Domain、Prompt Builder、模型端口 |
+| Provider Adapters | DeepSeek / JEV 请求、响应解析、超时和 usage 归一化 | 外部 SDK / HTTP；不得直接写 WorldState |
+| Presentation | React UI、PixiJS SceneStage | 仅通过 API 契约访问游戏状态 |
+
+依赖方向：
+
+- Presentation → API / Application → Domain；
+- Application 可以调用 Domain、Rule Engine、Repositories 和 Provider ports；
+- Provider adapters 只返回结构化结果，不能调用 Repository 写入世界状态；
+- Domain 和 Rule Engine 不依赖 FastAPI、React、PixiJS、SQLite 或任何模型服务商；
+- Repository 负责持久化，不负责解释模型意图或决定剧情；
+- 所有状态提交只能由受信任的应用服务通过 State Transition 完成。
+
+\`\`\`mermaid
+flowchart TD
+    UI["React + PixiJS"] --> API["FastAPI / Application"]
+    API --> TURN["Turn Coordinator"]
+    TURN --> DOMAIN["Domain Contracts"]
+    TURN --> RULE["Rule Engine"]
+    TURN --> ROUTER["Decision Router"]
+    TURN --> STORY["Story Director"]
+    TURN --> STATE["State Transition"]
+    ROUTER --> JEV["JEV Adapter"]
+    ROUTER --> DEEP["DeepSeek Adapter"]
+    STORY --> DEEP
+    STATE --> REPO["SQLite Repositories"]
+    STATE --> EVENT["Accepted Events / WorldState"]
+    RULE --> DOMAIN
+    STATE --> DOMAIN
+\`\`\`
+
+模型调用流程与事实提交流程必须分离：模型可以提供候选行动和叙事内容，但只有 State Transition 接受并提交的结果才是世界事实。
+
 ### L8 — 跨题材、长回合和产品稳定性验收
 
 职责：
