@@ -584,3 +584,35 @@ def test_rule_package_handler_replays_the_same_seed_deterministically() -> None:
         "energy": 40,
         "progress": 0,
     }
+
+
+def test_rule_package_handler_satisfies_the_shared_action_handler_protocol() -> None:
+    handler = RulePackageActionHandler(seed=1)
+    assert isinstance(handler, ActionHandler)
+
+
+def test_rule_package_handler_initializes_missing_legacy_attributes_on_candidate_only() -> None:
+    context, request, proposal, preconditions = validated_rule_case(
+        state=WorldState(schema_version=12, turn_index=0, current_location_id="room")
+    )
+    assert preconditions.is_valid
+
+    result = RulePackageActionHandler(seed=1).handle(
+        context, request, proposal, preconditions
+    )
+
+    assert result.status == "accepted"
+    assert result.candidate_state.entity_attributes["character:player"] == {
+        "energy": 20,
+        "progress": 10,
+    }
+    assert context.state.entity_attributes == {}
+
+
+def test_rule_engine_request_accepts_maximum_type_qualified_entity_key() -> None:
+    from app.services.rule_engine import RuleActionRequest
+
+    key = f"{'k' * 48}:{'i' * 96}"
+    assert len(key) == 145
+    request = RuleActionRequest(rule_id="practice", actor_id=key)
+    assert request.actor_id == key
