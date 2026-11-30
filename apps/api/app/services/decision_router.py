@@ -1,0 +1,210 @@
+from __future__ import annotations
+
+import logging
+import re
+from dataclasses import dataclass
+
+from app.schemas import (
+    Choice,
+    GameTurnRequest,
+    ScenePlan,
+    StateDelta,
+    StoryTurn,
+)
+from app.services.jev_client import JevClient
+from app.services.rule_engine import RulePackage
+
+logger = logging.getLogger(__name__)
+
+MIN_LOCAL_ROUTE_CONFIDENCE = 0.75
+MAX_LOCAL_ACTION_CANDIDATES = 18
+_NEGATION_MARKERS = ("不", "别", "不要", "拒绝", "取消", "停止", "不想", "没有", "并非")
+
+
+@dataclass(frozen=True)
+class ActionRoute:
+    mode: str
+    reason: str
+    action_id: str = ""
+    action_label: str = ""
+    confidence: float = 0.0
+    model: str = "typesafe/jev"
+
+
+def _eligible_actions(request: GameTurnRequest) -> list[tuple[str, str, int]]:
+    """Only offer explicit, self-contained action labels to the cheap router."""
+    action_text = request.player_action.strip()
+    if not action_text or any(marker in action_text for marker in _NEGATION_MARKERS):
+        return []
+    try:
+        package = RulePackage.model_validate(request.world.world_bible.mechanics or {})
+    except (ValueError, TypeError):
+        return []
+    actions: list[tuple[str, str, int]] = []
+    for action_id, action in package.actions.items():
+        if action.requires_target or action.same_location:
+            continue
+        if action.label and action.label.casefold() in action_text.casefold():
+            actions.append((action_id, action.label, action.minutes))
+    return actions[:MAX_LOCAL_ACTION_CANDIDATES]
+
+
+async def route_player_action(request: GameTurnRequest) -> ActionRoute:
+    """Use JEV to route explicit, safe rule actions; escalate everything else."""
+    actions = _eligible_actions(request)
+    if not actions:
+        return ActionRoute(mode="deepseek", reason="no_unambiguous_local_rule")
+
+    client = JevClient()
+    if not client.configured:
+        return ActionRoute(mode="deepseek", reason="jev_unavailable")
+
+    protagonist = next(
+        (item for item in request.world.world_bible.characters
+         if item.name == request.world.protagonist_name),
+        None,
+    )
+    player_entity_id = f"character:{protagonist.id}" if protagonist else ""
+    criteria = {
+        "deepseek": "需要解释复杂动机、处理人际关系、目标冲突、陌生行动或叙事推理，必须交给高能力叙事模型。",
+    }
+    action_map: dict[str, tuple[str, str, int]] = {}
+    for index, action in enumerate(actions):
+        option = f"local_{index}"
+        action_map[option] = action
+        criteria[option] = f"玩家明确要求执行规则动作“{action[1]}”；它是无需目标人物的单步行动，可直接由本地规则引擎结算。"
+    protagonist_events = [
+        {
+            "summary": event.summary[:120],
+            "importance": event.importance,
+            "world_time": event.world_time,
+        }
+        for event in sorted(
+            request.world_state.events,
+            key=lambda item: (item.day_index, item.minute_of_day, item.turn_index),
+            reverse=True,
+        )
+        if protagonist and protagonist.id in event.known_by_character_ids
+    ][:4]
+    state = {
+        "world": {
+            "genre": request.world.world_bible.genre,
+            "tone": request.world.world_bible.tone,
+        },
+        "world_time": request.world_state.world_time,
+        "player_action": request.player_action.strip()[:180],
+        "recent_player_actions": request.history[-3:],
+        "player_attributes": request.world_state.entity_attributes.get(player_entity_id, {}),
+        "player_known_events": protagonist_events,
+        "candidate_actions": [
+            {"id": key, "label": label, "minutes": minutes}
+            for key, label, minutes in actions
+        ],
+        "routing_policy": [
+            "只在玩家明确表达某个候选动作，且无需目标人物或复杂解释时选择 local_*。",
+            "否定、犹豫、条件不明、多人互动、情感转折、重大后果、规则未覆盖，一律选择 deepseek。",
+            "不确定时选择 deepseek；本路由不修改世界状态。",
+        ],
+    }
+    try:
+        result = await client.evaluate(
+            state,
+            {
+                "route": {
+                    "type": "choice",
+                    "instructions": (
+                        "判断当前玩家输入能否安全地直接映射到一个候选本地行动。"
+                        "只有明确、单一、无需目标人物的行动才选对应 local_*；"
+                        "所有复杂、含糊、否定或需要叙事推理的情况选 deepseek。"
+                    ),
+                    "criteria": criteria,
+                }
+            },
+        )
+    except Exception as error:
+        logger.warning("JEV player-action routing skipped (%s)", type(error).__name__)
+        return ActionRoute(mode="deepseek", reason="jev_request_failed")
+
+    answer = result.answers.get("route", {})
+    selected = answer.get("choice")
+    probabilities = answer.get("probabilities") or {}
+    confidence = answer.get("confidence")
+    if not isinstance(confidence, (int, float)) or isinstance(confidence, bool):
+        confidence = probabilities.get(selected, 0.0) if isinstance(probabilities, dict) else 0.0
+    if not isinstance(confidence, (int, float)) or isinstance(confidence, bool):
+        confidence = 0.0
+    confidence = min(1.0, max(0.0, float(confidence)))
+    if selected not in action_map or confidence < MIN_LOCAL_ROUTE_CONFIDENCE:
+        return ActionRoute(
+            mode="deepseek",
+            reason="jev_escalated" if selected == "deepseek" else "jev_low_confidence",
+            confidence=confidence,
+            model=result.model,
+        )
+    action_id, label, _minutes = action_map[selected]
+    return ActionRoute(
+        mode="local",
+        reason="jev_confirmed_simple_action",
+        action_id=action_id,
+        action_label=label,
+        confidence=confidence,
+        model=result.model,
+    )
+
+
+def build_local_action_turn(
+    request: GameTurnRequest, route: ActionRoute
+) -> tuple[StoryTurn, StateDelta]:
+    """Build a deliberately concise, non-speculative turn without a prose-model call."""
+    turn = StoryTurn(
+        chapter=f"行动 · {route.action_label}",
+        narration=f"你决定{route.action_label}。",
+        speaker_name=request.world.protagonist_name,
+        speaker_role=request.world.protagonist_role,
+        dialogue="行动结果将由这个世界的既定规则决定。",
+        choices=[
+            Choice(id="continue-action", label="继续当前行动", intent="continue"),
+            Choice(id="observe-change", label="观察周围的变化", intent="observe"),
+            Choice(id="pause-action", label="暂时停下来", intent="pause"),
+        ],
+        scene=ScenePlan(
+            background_location_id=request.world_state.current_location_id,
+            mood="serene",
+            transition="cut",
+        ),
+    )
+    delta = StateDelta(
+        time_advance_minutes=0,
+        rule_actions=[{
+            "action_id": route.action_id,
+            "summary": route.action_label,
+            "importance": 2,
+        }],
+    )
+    return turn, delta
+
+
+def finalize_local_action_turn(
+    turn: StoryTurn,
+    route: ActionRoute,
+    state,
+    warnings: list[str],
+    turn_index: int,
+) -> None:
+    event_id = f"turn-{turn_index}-rule-{route.action_id}"
+    event = next((item for item in state.events if item.id == event_id), None)
+    if event is not None:
+        turn.chapter = f"行动结算 · {route.action_label}"
+        turn.narration = event.summary
+        if "行动成功" in event.summary:
+            turn.dialogue = "这次行动已经完成。我可以根据结果决定接下来怎么做。"
+        else:
+            turn.dialogue = "结果和预期不同。我需要重新评估当前条件。"
+        return
+    blocked = any("通用行动未执行" in warning for warning in warnings)
+    turn.chapter = f"行动受阻 · {route.action_label}"
+    turn.narration = (
+        f"你尝试{route.action_label}，但当前条件不足，行动未能执行。"
+        if blocked else f"你尝试{route.action_label}，但行动没有形成有效结果。"
+    )
+    turn.dialogue = "我需要先确认限制条件，再决定是否重新尝试。"

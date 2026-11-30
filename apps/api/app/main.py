@@ -15,6 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.database import MAX_DATABASE_BACKUP_BYTES, create_database_backup, restore_database_backup
 from app.schemas import (
+    CacheMetrics,
     GameTurnRequest,
     JevSettingsRequest,
     JevSettingsResponse,
@@ -42,6 +43,9 @@ from app.repositories.sessions import (
     list_sessions,
 )
 from app.services.story_director import direct_story_turn
+from app.services.decision_router import (
+    build_local_action_turn, finalize_local_action_turn, route_player_action,
+)
 from app.services.llm_client import OpenAICompatibleClient, cache_metrics_from_usage
 from app.services.jev_client import JEV_ENDPOINT, JevClient
 from app.services.jev_simulation import run_jev_social_simulation
@@ -413,7 +417,13 @@ async def create_session_turn_endpoint(
         history=session["history"],
         player_action=request.player_action,
     )
-    turn, delta, model, cache = await direct_story_turn(game_request)
+    route = await route_player_action(game_request)
+    if route.mode == "local":
+        turn, delta = build_local_action_turn(game_request, route)
+        model = f"{route.model} + local-rule-engine"
+        cache = CacheMetrics()
+    else:
+        turn, delta, model, cache = await direct_story_turn(game_request)
     turn_index = session["turn_count"] + 1
     next_state, warnings = apply_state_delta(
         session["world"],
@@ -421,6 +431,10 @@ async def create_session_turn_endpoint(
         delta,
         turn_index,
     )
+    if route.mode == "local":
+        finalize_local_action_turn(turn, route, next_state, warnings, turn_index)
+    elif route.reason == "jev_unavailable":
+        warnings.append("JEV 决策路由不可用，已交由主叙事模型处理本回合。")
     next_state, jev_warnings = await run_jev_social_simulation(
         session["world"], session["world_state"], next_state, turn_index
     )
