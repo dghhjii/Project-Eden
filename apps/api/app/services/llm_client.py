@@ -84,29 +84,43 @@ def parse_json_content(content: str) -> dict[str, Any]:
     return parsed
 
 
+def _safe_token_count(*values: Any) -> int:
+    for value in values:
+        if value is None:
+            continue
+        try:
+            parsed = int(value)
+        except (TypeError, ValueError, OverflowError):
+            continue
+        if parsed >= 0:
+            return parsed
+    return 0
+
+
 def cache_metrics_from_usage(usage: dict[str, Any]) -> dict[str, int | float]:
-    prompt_tokens = int(usage.get("prompt_tokens") or usage.get("input_tokens") or 0)
+    prompt_tokens = _safe_token_count(
+        usage.get("prompt_tokens"), usage.get("input_tokens"), usage.get("input_token_count")
+    )
     details = usage.get("prompt_tokens_details") or usage.get("input_tokens_details") or {}
-    completion_tokens = int(
-        usage.get("completion_tokens")
-        or usage.get("output_tokens")
-        or usage.get("output_token_count")
-        or 0
+    if not isinstance(details, dict):
+        details = {}
+    completion_tokens = _safe_token_count(
+        usage.get("completion_tokens"), usage.get("output_tokens"), usage.get("output_token_count")
     )
-    cached_tokens = int(
-        details.get("cached_tokens")
-        or details.get("cache_read_input_tokens")
-        or usage.get("cached_input_tokens")
-        or usage.get("prompt_cache_hit_tokens")
-        or usage.get("cache_read_input_tokens")
-        or 0
+    cached_tokens = _safe_token_count(
+        details.get("cached_tokens"),
+        details.get("cache_read_input_tokens"),
+        usage.get("cached_input_tokens"),
+        usage.get("prompt_cache_hit_tokens"),
+        usage.get("cache_read_input_tokens"),
     )
-    cached_tokens = min(cached_tokens, prompt_tokens) if prompt_tokens else cached_tokens
+    cached_tokens = min(cached_tokens, prompt_tokens) if prompt_tokens else 0
     ratio = round(cached_tokens / prompt_tokens, 4) if prompt_tokens > 0 else 0.0
+    reported_total = _safe_token_count(usage.get("total_tokens"), usage.get("total_token_count"))
     return {
         "input_tokens": prompt_tokens,
         "output_tokens": completion_tokens,
-        "total_tokens": int(usage.get("total_tokens") or usage.get("total_token_count") or (prompt_tokens + completion_tokens)),
+        "total_tokens": reported_total or (prompt_tokens + completion_tokens),
         "cached_input_tokens": cached_tokens,
         "cache_hit_ratio": ratio,
     }

@@ -1158,7 +1158,7 @@ function GameView(props: GameViewProps) {
               )}
               {modelUsage.length > 0 && (
                 <div className="world-model-usage">
-                  <b>模型消耗 · 本存档</b>
+                  <b>模型消耗 · 最近 500 次</b>
                   <div className="world-model-usage-summary">
                     <span>{modelUsage.length} 次调用</span>
                     <span>输入 {modelUsageSummary.input.toLocaleString()}</span>

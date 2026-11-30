@@ -264,3 +264,29 @@ def test_provider_connection_test_returns_usage_without_exposing_response(monkey
     assert payload["cache"]["total_tokens"] == 120
     assert payload["cache"]["cached_input_tokens"] == 60
     assert "OK" not in response.text
+
+
+
+def test_cache_metrics_accepts_alternate_usage_fields_and_ignores_malformed_counts() -> None:
+    from app.services.llm_client import cache_metrics_from_usage
+
+    metrics = cache_metrics_from_usage({
+        "input_tokens": "80",
+        "output_tokens": "12",
+        "cached_input_tokens": "30",
+        "total_tokens": "92",
+    })
+    assert metrics == {
+        "input_tokens": 80,
+        "output_tokens": 12,
+        "total_tokens": 92,
+        "cached_input_tokens": 30,
+        "cache_hit_ratio": 0.375,
+    }
+    malformed = cache_metrics_from_usage({
+        "prompt_tokens": "not-a-number",
+        "completion_tokens": None,
+    })
+    assert malformed["input_tokens"] == 0
+    assert malformed["output_tokens"] == 0
+    assert malformed["total_tokens"] == 0
