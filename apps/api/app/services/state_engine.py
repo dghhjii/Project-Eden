@@ -269,7 +269,7 @@ def create_initial_world_state(
         world.world_bible.locations[0].id if world.world_bible.locations else None
     )
     state = WorldState(
-        schema_version=8,
+        schema_version=9,
         npc_goals=_initial_npc_goal_records(world),
         faction_states=_initial_faction_state_records(world),
         day_index=1,
@@ -894,12 +894,6 @@ def apply_state_delta(
     state.day_index = absolute_minutes // 1440 + 1
     state.minute_of_day = absolute_minutes % 1440
     state.world_time = _format_world_time(state.day_index, state.minute_of_day)
-    state.npc_relationships = sorted(
-        state.npc_relationships,
-        key=lambda item: (
-            item.last_updated_turn, item.source_character_id, item.target_character_id
-        ),
-    )[-500:]
     state.schema_version = 9
 
     # Generate small, deterministic off-screen events when NPCs begin scheduled work.
@@ -1948,7 +1942,16 @@ def apply_state_delta(
         if relation.last_event_id and relation.last_event_id not in retained_event_ids:
             relation.last_event_id = ""
     state.faction_states = state.faction_states[-50:]
-    state.schema_version = 8
+    for relationship in state.npc_relationships:
+        if relationship.last_event_id and relationship.last_event_id not in retained_event_ids:
+            relationship.last_event_id = ""
+    state.npc_relationships = sorted(
+        state.npc_relationships,
+        key=lambda item: (
+            item.last_updated_turn, item.source_character_id, item.target_character_id
+        ),
+    )[-500:]
+    state.schema_version = 9
     state.inventory = state.inventory[:MAX_INVENTORY_ITEMS]
     if len(state.flags) > MAX_WORLD_FLAGS:
         state.flags = dict(list(state.flags.items())[-MAX_WORLD_FLAGS:])
