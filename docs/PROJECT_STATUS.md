@@ -253,7 +253,7 @@ Start F2.1 by defining and testing the generic ActionRequest / ActionProposal co
 
 ### F2.1 non-goals preserved
 
-No StateEngine / StateDelta integration, no WorldState or SQLite schema changes, no save migration, no RulePackage DSL expansion, no cost/effect execution, no accepted event creation, and no real JEV / DeepSeek calls. Existing gameplay paths remain unchanged.
+No StateEngine / StateDelta integration, no WorldState or SQLite schema changes, no save migration, no RulePackage DSL expansion, no cost/effect execution, no accepted event creation, no F3 idempotency enforcement, and no real JEV / DeepSeek calls. Existing gameplay paths remain unchanged.
 
 ### Validation
 
