@@ -7,7 +7,7 @@
 
 - 日期：2026-11-30
 - 仓库：dghhjii/Project-Eden
-- main 当前基线（PR #66 合并后）：`8674ad6ab437a20d61d61b12721cdc56ae311f77`
+- main 当前基线（PR #67 合并后）：`432071edd5071b1d9571b2875a8321e9b1e1282c`
 - F0 文档分支：`docs/restore-project-history-and-foundation-roadmap`
 - F0 文档 PR：[#42](https://github.com/dghhjii/Project-Eden/pull/42)，已合并；merge commit：`459adde432204e2dc5f657356c1b219e881ef2fe`
 - F1.2 实现分支：`feature/f1-generic-domain-kernel`
@@ -17,8 +17,8 @@
 - F1.3 PR：[#44](https://github.com/dghhjii/Project-Eden/pull/44)，已合并至 `main`；merge commit：`c665d37b2537aef61df8a55de3d82b407d7ff4ab`
 - F1.3 PR head：`46989b5226941d10726cb6efbf8d0bf74c17f18b`；main merge commit：`c665d37b2537aef61df8a55de3d82b407d7ff4ab`
 - 当前阶段：**F2 — 通用行动 / 规则内核**
-- 当前子阶段：**F2.4-C — NPC 计划 Handler 已合并；互动 Handler 集成验收中。**
-- 当前开发分支：`feature/f2-4-c-npc-interaction-handler`，已整合 #66 的 main。
+- 当前子阶段：**F2.4-D — 玩家 RulePackage facade 委派；F2.4-C 四类 handler 已合并。**
+- 当前开发分支：`feature/f2-4-d-player-rule-facade`，基于 #67 合并后的 main。
 - F2.1 PR：[#46](https://github.com/dghhjii/Project-Eden/pull/46)，已合并至 `main`；merge commit `1b6b942d4434b2930d710dee75bbbca19c56a9d1`。
 - F2.2 PR：[#47](https://github.com/dghhjii/Project-Eden/pull/47)，已合并至 `main`；merge commit `b6ee4751f041ceb4de352b2c5007c91b4507245e`。
 - F2.3-A PR：[#49](https://github.com/dghhjii/Project-Eden/pull/49)，已合并至 `main`；merge commit `010b80d0ab333a0029ba00fc811a33c94d59af4b`。
@@ -127,9 +127,9 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 
 ## 下一任务
 
-**F2.4-C — interaction handler 集成验收**。#66 已通过全部 CI 并合并。#67 独立实现基于新 main 整合，默认 registry 注册全部四类 payload；精确选定的互动因果列表保留在类型化 payload，并受可信 request evidence 约束；已补充回归测试。新 head 必须完成三项 CI 与审查才能合并。
+**F2.4-D — 逐步委派 facade**。#67 精确 head 三项通过且已合并，F2.4-C 四类 Handler 完成。当前分支 `feature/f2-4-d-player-rule-facade` 将玩家 RulePackage 行动从直接 DSL 调用改为 adapter → shared preconditions → ActionExecutor → private candidate；legacy facade 仅接收属性效果，保留原事件、记忆、时间推进、重复 ID 防护。新代码待精确 head CI；不得宣告 D 完成。
 
-随后进入 F2.4-D，先审计旧玩家 RulePackage 行动与统一 executor 的逐步委派，保留 facade 和接受事件/记忆/时钟顺序；F2.4-E 验证确定性、原子回滚、旧行为等价性。不扩大 F3 范围。
+下一项：完成本切片 CI 与 review 后，依次委派组织行动、NPC 计划与互动；保留旧事件接受职责直到 F3，审计知情/在场和旅行容量差异；F2.4-E 做完整等价、重放、回滚验证。
 
 ## 未验证事项
 
@@ -512,3 +512,11 @@ F2.3 — design and implement the shared action precondition validator against a
 - #66 exact head c707d62ca18675a36916bec913f28b04dc8cbc82 PR CI 46454977718 API 457 passed / 1 warning, Web/Windows success; no unresolved reviews or ruleset, merged at `8674ad6ab437a20d61d61b12721cdc56ae311f77`. #67 standalone head 5310217eb7893eeb134f80a99771c325a426df92 passed three checks on old baseline, not sufficient for integration.
 - #67 branch `feature/f2-4-c-npc-interaction-handler` integrates #66 main without rewriting history. Default executor registers all four kinds. Legacy adapter retains exact selected ordered causes in bounded InteractionActionPayload.caused_by_event_ids, never authorizes causes beyond request.evidence_event_ids. Shared validation rejects invalid/duplicate/untrusted causes even for forged green handler inputs. New regression covers optional empty selection, multi-evidence subsets, invalid wire data, strict shared knowledge and protagonist authoritative location; old unavailable-handler test uses explicit empty registry. No WorldState/save schema change, accepted effects or event creation.
 - F2.3 knowledge policy (all authorized evidence known to both actual NPC interaction participants) remains stricter than legacy any-participant causal filtering; protagonist current_location authoritative vs legacy schedule-only. D/E must audit parity, not silently weaken authorization. Exact-head CI pending. Next merge only after complete validation; then F2.4-D player rule facade slice.
+
+## F2.4-D player rule facade delegation checkpoint
+
+- #67 integrated exact head 692f3ba5edee84cda38abca6b430cd9103ac8e38 passed PR CI 46457279636 and push CI 46457263426: API 489 passed / 1 warning, Web and Windows success. No review threads/submissions, 2 ahead/0 behind. Ready and merged at `432071edd5071b1d9571b2875a8321e9b1e1282c`. F2.4-C four typed handlers merged. Main post-merge CI 46457641517 API/Web success, Windows running at inspection.
+- Branch `feature/f2-4-d-player-rule-facade`: state_engine player rule loop delegates actual settlement through legacy adapter, shared preconditions and ActionExecutor, applies only candidate entity_attributes. Legacy event IDs, duplicate prevention, outcome labels, witness memories and max action elapsed remain at original acceptance points. Remove duplicate mechanics projection/store/direct execute_action from state_engine. Handler supports explicit trusted legacy execution turn for seed parity, default remains expected_turn_index+1. No model-provided seed, schema or persistence change.
+- Tests: real facade spy checks delegation for sequential actions, success/failure costs, blocked no effects, existing event IDs, elapsed max, input immutability; explicit legacy turn seed replay; stale presence fails closed. Existing rule/legacy tests required. Stricter shared preconditions reject stale cached presence and ambiguous protagonist; document as intentional authority boundary, not claim exact legacy parity for invalid input. Remaining group/plan/interaction paths and all D/E acceptance pending. Exact-head new CI not yet executed at commit time.
+- Initial #68 push head 4a4a24ab8284f2759b85fff14015edbec68d229f CI 46458102658 API failed at pytest collection: test_domain_entities.py imported removed StateEngine private projection helper. Retain the regression and redirect it to the actual executor projection helper. No test deleted. New exact head requires all three checks. #67 post-merge main workflow 46457641517 all three passed.
+- Second #68 head 7b5b3dad6f28f42322d4c64a46b627c5c0166a32 API 491 passed / 1 failed: new fixture violated StateDelta.rule_actions max_length=1. Revised regression to exercise success, failure and blocked across three consecutive turns, preserving the one-player-rule-action-per-turn contract, checking turn-specific IDs, time and input immutability. No production schema relaxation. Re-run exact-head CI.
