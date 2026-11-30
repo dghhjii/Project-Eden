@@ -329,3 +329,16 @@ F2.2 adapter work is recorded in the 2026-11-30 F2.2 implementation entry below;
 ### Next task
 
 F2.3 — design and implement the shared action precondition validator against authoritative WorldState, retaining specialized business validators and keeping execution / settlement integration out of scope until separately reviewed.
+
+## 2026-11-30 — F2.3-A validation context
+
+- Task: **F2.3-A — define the shared action validation context, issue/result contracts, and read-only context builder**.
+- Implementation branch: `feature/f2-3-a-validation-context`, based on `feature/f2-2-legacy-action-adapters` (PR #47). This is intentionally a stacked dependency; it is not based directly on `main`.
+- Draft PR: [#49](https://github.com/dghhjii/Project-Eden/pull/49), base `feature/f2-2-legacy-action-adapters`; do not merge independently of PR #47.
+- Added `apps/api/app/services/action_preconditions.py`: detached WorldDefinition / WorldState snapshots, shared legacy + extension EntityCatalog projection, read-only lookup maps, event / entity / character / faction / location indexes, protagonist-name match collection, and serializable issue/result contracts with derived validity.
+- Added `apps/api/tests/test_action_preconditions.py`: entity/index coverage, caller-input non-mutation, read-only map behavior, duplicate event rejection, invalid extension-state reference rejection, ambiguous protagonist preservation, and result serialization.
+- No ActionRequest / ActionProposal wire format, WorldState / SQLite schema, runtime execution, cost/effect, event, API route, JEV, frontend, provider, or visual-system changes.
+- Commits: test-first `06f86939ad8962166b089ae76370cc4a835d83e0`; implementation `3edbd57793845dc1380d80c4a13681019985b6bb`.
+- Validation status at handoff: GitHub PR #49 is open and Draft. The workflow/status lookup has not yet returned a run for the latest head; **no test pass is claimed** until the latest head's targeted tests, full API suite, Web build, and Windows CI are verified.
+- Dependency boundary: PR #46 / #47 / #48 remain open and unmerged. F2.3-A is stacked on the F2.2 branch; no PR was merged.
+- Next task: verify PR #49 latest-head CI and review the implementation against the blueprint; after F2.3-A is accepted, proceed to **F2.3-B** only.
