@@ -5,6 +5,7 @@ from pydantic import ValidationError
 
 from app.domain.actions import (
     ActionDecisionMetadata,
+    ActionValidationPolicy,
     ActionParameter,
     ActionProposal,
     ActionRequest,
@@ -93,7 +94,7 @@ def test_action_request_supports_different_genre_entity_kinds(
     assert request.participant_refs[0].kind == participant_kind
 
 
-def test_action_request_rejects_duplicate_or_overlapping_roles() -> None:
+def test_action_request_rejects_duplicate_targets_and_actor_participants_but_allows_versioned_player_self_target() -> None:
     with pytest.raises(ValidationError, match="distinct"):
         make_request(
             target_refs=[
@@ -107,8 +108,25 @@ def test_action_request_rejects_duplicate_or_overlapping_roles() -> None:
             participant_refs=[{"kind": "crew_member", "id": "pilot"}]
         )
 
+    # Actor-as-target is a valid trusted request shape for a versioned player
+    # RulePackage action. The proposal still needs a backend-built policy.
+    self_target = make_request(
+        target_refs=[{"kind": "crew_member", "id": "pilot"}],
+        participant_refs=[],
+    )
+    assert self_target.target_refs == [self_target.actor_ref]
+
     with pytest.raises(ValidationError, match="distinct"):
         make_request(
+            requested_by="npc",
+            actor_ref={"kind": "crew_member", "id": "pilot"},
+            target_refs=[{"kind": "crew_member", "id": "pilot"}],
+            participant_refs=[],
+        )
+
+    with pytest.raises(ValidationError, match="rule_version"):
+        make_request(
+            rule_version=None,
             target_refs=[{"kind": "crew_member", "id": "pilot"}],
             participant_refs=[],
         )
@@ -368,3 +386,41 @@ def test_domain_action_request_is_distinct_from_rule_mechanics_request() -> None
     from app.services.rule_engine import ActionRequest as RuleMechanicsRequest
 
     assert ActionRequest is not RuleMechanicsRequest
+
+def test_action_proposal_self_target_requires_an_exact_trusted_rule_policy() -> None:
+    request = make_request(
+        target_refs=[{"kind": "crew_member", "id": "pilot"}],
+        participant_refs=[],
+    )
+    proposal = make_proposal(
+        action_kind="player.rule",
+        target_refs=[{"kind": "crew_member", "id": "pilot"}],
+        participant_refs=[],
+        payload={"kind": "rule", "rule_id": "self_check"},
+    )
+
+    with pytest.raises(ValueError, match="trusted actor"):
+        proposal.validate_for_request(request)
+
+    policy = ActionValidationPolicy(
+        rule_package_version=1,
+        self_target_rule_id="self_check",
+    )
+    assert proposal.validate_for_request(request, policy=policy) is proposal
+
+    wrong_rule = make_proposal(
+        action_kind="player.rule",
+        target_refs=[{"kind": "crew_member", "id": "pilot"}],
+        participant_refs=[],
+        payload={"kind": "rule", "rule_id": "other_rule"},
+    )
+    with pytest.raises(ValueError, match="trusted actor"):
+        wrong_rule.validate_for_request(request, policy=policy)
+
+    wrong_version = make_request(
+        rule_version=2,
+        target_refs=[{"kind": "crew_member", "id": "pilot"}],
+        participant_refs=[],
+    )
+    with pytest.raises(ValueError, match="trusted actor"):
+        proposal.validate_for_request(wrong_version, policy=policy)
