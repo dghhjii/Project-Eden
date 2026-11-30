@@ -191,26 +191,44 @@ def build_social_decision_batch(
         )
         if leader_id:
             member_ids = [leader_id] + [item for item in member_ids if item != leader_id]
-        member_knowledge = {
-            character_id: _known_events(state, character_id)
-            for character_id in member_ids[:2]
-        }
+        member_knowledge: dict[str, list[dict[str, Any]]] = {}
+        fresh_evidence_by_member: dict[str, list[Any]] = {}
+        for character_id in member_ids[:2]:
+            known = _known_events(state, character_id)
+            fresh = [
+                event for event in state.events
+                if character_id in event.known_by_character_ids
+                and event.turn_index > faction_state.last_updated_turn
+            ]
+            fresh.sort(
+                key=lambda event: (event.turn_index, event.day_index, event.minute_of_day),
+                reverse=True,
+            )
+            fresh_evidence_by_member[character_id] = fresh
+            if fresh and all(item["id"] != fresh[0].id for item in known):
+                known = [{
+                    "id": fresh[0].id,
+                    "summary": fresh[0].summary[:160],
+                    "importance": fresh[0].importance,
+                    "world_time": fresh[0].world_time,
+                }, *known[:1]]
+            member_knowledge[character_id] = known[:2]
         source_ids = list(dict.fromkeys(
             event["id"]
             for events in member_knowledge.values()
             for event in events
         ))[:8]
-        # A faction may execute only a low-risk internal action through one
-        # member who personally knows the supporting evidence.
+        # A faction may act only through a member who personally knows evidence
+        # created after its previous action; stale evidence cannot trigger loops.
         action_actor_id = next(
             (
                 character_id for character_id in member_ids[:2]
-                if member_knowledge.get(character_id)
+                if fresh_evidence_by_member.get(character_id)
             ),
             None,
         )
         action_source_event_id = (
-            member_knowledge[action_actor_id][0]["id"]
+            fresh_evidence_by_member[action_actor_id][0].id
             if action_actor_id else ""
         )
         entity_key = "faction:" + faction_id
@@ -223,6 +241,8 @@ def build_social_decision_batch(
             "influence": faction_state.influence,
             "cohesion": faction_state.cohesion,
             "resources": faction_state.resource_levels,
+            "last_action_turn": faction_state.last_updated_turn,
+            "has_fresh_member_evidence": bool(action_actor_id),
             "relations": [
                 {
                     "other_faction_id": relation.faction_b_id

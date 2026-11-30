@@ -719,3 +719,47 @@ def test_jev_does_not_execute_faction_strategy_without_member_evidence(monkeypat
         for event in result.events
     )
     assert next(item for item in result.faction_states if item.faction_id == "guild").cohesion == 62
+
+
+
+def test_faction_autonomy_requires_evidence_newer_than_last_action(monkeypatch) -> None:
+    world = make_world()
+    previous = make_state(day=1)
+    previous.last_jev_evaluation_day = 1
+    next_state = make_state(day=2)
+    next_state.turn_index = 6
+    next_state.faction_states[0].last_updated_turn = 4
+
+    class FakeJevClient:
+        configured = True
+
+        async def evaluate(self, payload, questions):
+            assert payload["entities"]["faction:guild"]["has_fresh_member_evidence"] is False
+            return JevResult(
+                answers={
+                    "faction_guild": {
+                        "type": "choice",
+                        "choice": "mobilization",
+                        "confidence": 0.99,
+                    },
+                    "npc_mira": {
+                        "type": "choice",
+                        "choice": "avoid_risk",
+                        "confidence": 0.90,
+                    },
+                },
+                model="typesafe/jev",
+                usage={},
+            )
+
+    monkeypatch.setattr(jev_simulation, "JevClient", FakeJevClient)
+    result, warnings = asyncio.run(
+        run_jev_social_simulation(world, previous, next_state, turn_index=6)
+    )
+
+    assert warnings == []
+    assert not any(
+        event.event_type == "faction_action" and event.turn_index == 6
+        for event in result.events
+    )
+    assert result.faction_states[0].cohesion == 62
