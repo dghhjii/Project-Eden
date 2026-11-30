@@ -825,20 +825,20 @@ def validate_rule_action(
         )
         return output
 
-    expected_targets = 1 if rule.requires_target else 0
-    if (
-        len(request.target_refs) != expected_targets
-        or len(proposal.target_refs) != expected_targets
-    ):
+    if rule.requires_target:
+        if len(request.target_refs) != 1 or len(proposal.target_refs) != 1:
+            _add_issue(
+                output,
+                code="rule_target_required",
+                field="proposal.target_refs",
+                message="This rule requires exactly one requested and proposed target.",
+            )
+    elif request.target_refs or proposal.target_refs:
         _add_issue(
             output,
-            code="rule_target_cardinality",
+            code="rule_target_unexpected",
             field="proposal.target_refs",
-            message=(
-                "This rule requires exactly one target."
-                if rule.requires_target
-                else "This rule does not accept a target."
-            ),
+            message="This rule does not accept a target.",
         )
 
     actor_key = request.actor_ref.storage_key
