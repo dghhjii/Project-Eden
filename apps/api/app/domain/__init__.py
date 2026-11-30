@@ -1,4 +1,3 @@
-from app.domain.runtime import SessionBudgetMetadata, SessionRuntimeMetadata, UsageLedgerEntry
 from app.domain.entities import (
     AttributeDefinition,
     AttributeValue,
@@ -7,11 +6,13 @@ from app.domain.entities import (
     EntityDefinition,
     EntityProvenance,
     EntityRef,
-    LEGACY_ENTITY_KINDS,
-    LEGACY_ENTITY_KINDS,
     EntityState,
+    LEGACY_ENTITY_KINDS,
     materialize_entity_state,
 )
+from app.domain.relationships import Relationship, RelationshipCatalog
+from app.domain.resources import Resource, ResourceBalance, ResourceCatalog
+from app.domain.runtime import SessionBudgetMetadata, SessionRuntimeMetadata, UsageLedgerEntry
 
 __all__ = [
     "AttributeDefinition",
@@ -21,11 +22,15 @@ __all__ = [
     "EntityDefinition",
     "EntityProvenance",
     "EntityRef",
+    "EntityState",
     "LEGACY_ENTITY_KINDS",
+    "Relationship",
+    "RelationshipCatalog",
+    "Resource",
+    "ResourceBalance",
+    "ResourceCatalog",
     "SessionBudgetMetadata",
     "SessionRuntimeMetadata",
     "UsageLedgerEntry",
-    "LEGACY_ENTITY_KINDS",
-    "EntityState",
     "materialize_entity_state",
 ]
