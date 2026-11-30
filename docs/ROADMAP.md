@@ -28,8 +28,8 @@
 
 | 阶段 | 目标 | 主要交付物 | 退出标准 |
 |---|---|---|---|
-| F0 | 架构契约与依赖审计 | 模块图、所有权矩阵、依赖规则、行动路径、事务边界、迁移策略 | 模块职责清楚；无第二事实源；形成最小重构清单 |
-| F1 | 通用领域 / 数据内核 | 通用 Entity、类型化属性、Location、Resource、Relationship、Knowledge、Memory、Goal、Task、Event | 新实体不需要题材专用核心分支；旧 WorldState v11 可迁移 |
+| F0 | 架构契约与依赖审计 | 模块图、所有权矩阵、依赖规则、行动路径、事务边界、迁移策略 | <badge>已完成</badge> 六项核心决策已确认；非阻塞建议单独管理 |
+| F1 | 通用领域 / 数据内核 | EntityRef、EntityDefinition、EntityState、类型化 Attribute、可选 Component、旧结构兼容适配、版本化状态边界 | 新实体不需要题材专用核心分支；旧 WorldState v11 可安全读取；无重复事实源 |
 | F2 | 通用行动 / 规则内核 | Action 协议、通用校验、成本、效果、失败 / 阻断、原子回滚、DSL 扩展 | 玩家 / NPC / 组织共享结算保证；不执行任意模型代码 |
 | F3 | 权威状态 / 事件 / 持久化 | StateTransitionService、因果事件、知识分配、幂等、事务、恢复 | 拒绝提议不成为事实；失败无部分提交；重启恢复一致 |
 | F4 | 运行时协调 / 决策路由 | TurnCoordinator、EventDispatcher、有限 Scheduler、JEV / DeepSeek 接口、Mock Providers | 无真实 API 也能测试路由；复杂任务升级；模型不能绕过规则 |
