@@ -234,5 +234,5 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 - Facade 将 cause alias 解析为规范事件 ID，再把后端验证后的因果 ID 作为可信 ActionRequest evidence。共享前置校验检查行动参与者是否知情。
 - Handler 只能返回未改变的候选快照；互动事件、因果、知情范围、NPC 记忆和回合元数据仍由 facade 接受。
 - 同回合证据仅允许本次 `apply_state_delta()` 中更早成功接纳、且 turn 精确匹配的事件；预先存在的未来事件拒绝。
-- 文档提交前代码 head 的 push CI [46475642886](https://github.com/dghhjii/Project-Eden/actions/runs/46475642886) API 510 passed / 1 warning，Web / Windows success；文档交接提交后需对新 exact head 重跑三项 CI。PR 保持 Draft，等待用户审查。
+- 文档提交前代码 head 的 push CI [46475642886](https://github.com/dghhjii/Project-Eden/actions/runs/46475642886) API 510 passed / 1 warning，Web / Windows success；文档交接提交后需对新 exact head 重跑三项 CI。PR Open，等待用户审查；未合并。
 - 下一项 F2.4-E：确定性重放、原子回滚、可信 seed 复现和跨题材旧 / 新行为等价回归；依赖 PR #72 审查和合并。
