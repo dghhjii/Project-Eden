@@ -571,7 +571,60 @@ F2.1 在 `app/domain/actions.py` 中实现了统一行动协议的第一层契�
 - 不扩展 DSL 操作，不计算成本 / 效果，不产生 Accepted Event。
 - 不调用真实模型服务商。
 
-因此，F2.1 完成只表示统一请求 / 提案契约已建立；F2 后续切片仍需完成 legacy proposal adapters、共享校验和统一结算集成。
+因此，F2.1 完成只表示统一请求 / 提案契约已建立；F2.2 负责纯兼容适配，F2.3 / F2.4 再完成共享校验和统一结算集成。
+
+
+### 9.6 F2.2 已实现的 Legacy Action Adapters
+
+F2.2 在 `app/compat/legacy_actions.py` 中提供四个纯转换函数：
+
+- `adapt_rule_action_proposal(proposal, request, catalog)`
+- `adapt_npc_action_proposal(proposal, request, catalog)`
+- `adapt_npc_interaction_proposal(proposal, request, catalog)`
+- `adapt_faction_action_proposal(proposal, request, catalog)`
+
+这些函数只返回通用 `ActionProposal`，不调用 StateEngine、不修改 WorldState、不产生 Accepted Event。
+
+**映射约定**
+
+| 旧模型 | 通用提案 |
+|---|---|
+| RuleActionProposal | `player.rule` + RuleActionPayload；旧 action_id 保留为 rule_id，request.action_id 保留为本次请求关联 ID |
+| NPCActionProposal | `npc.plan_step` + PlanStepActionPayload；plan_id、step_id、operation_kind、status、progress、travel_minutes 保留 |
+| NPCInteractionProposal | `npc.interaction` + InteractionActionPayload；interaction_type、summary、importance 保留 |
+| FactionActionProposal | `group.operation` + GroupOperationActionPayload；action_type、summary、influence / cohesion / relation delta 和双方资源变化保留 |
+
+**可信上下文要求**
+
+- 玩家规则行动：`requested_by=player`，actor 必须是 catalog 中的 character；target_entity_id 可用 `kind:id` 明确引用，裸 ID 仅在 catalog 中唯一时接受；RulePackage 当前只支持 version 1。
+- NPC 计划步骤：`requested_by=npc`，actor 必须与 proposal.character_id 一致；source_event_id 必须已由可信应用层放入 request.evidence_event_ids；target / location 从可信请求上下文复制，因为旧 NPCActionProposal 本身不携带这些引用。
+- NPC 互动：actor、target、location 必须与请求精确一致；所有 caused_by_event_ids 必须属于可信请求证据。
+- 组织行动：`requested_by=group`，actor_ref 为 faction；actor_character_ids 映射到 participant_refs；target_faction / target_character_ids 映射到 target_refs；source_event_id 必须属于可信请求证据。
+
+**通用提案绑定强化**
+
+`ActionProposal.validate_for_request()` 除 action_id 关联和 actor 防重声明外，还拒绝：
+- 请求未授权的 target_refs；
+- 请求未授权的 participant_refs；
+- 与可信请求不一致的 location_ref。
+
+**资源变化表示**
+
+`ActionResourceDelta(resource_key, amount)` 是 GroupOperationActionPayload 的严格类型化子结构；双方资源变化分别放在 `resource_deltas` / `target_resource_deltas`。资源键允许中文，amount 为严格整数；同一侧重复资源键会被拒绝。它们仍然只是提议数据，不代表资源已经变化。
+
+**证据与因果边界**
+
+旧 proposal 中的 source / caused_by event ID 不会被 adapter 自动提升为可信证据。调用方必须先根据权威 WorldState 解析 legacy event alias，并把实际、可用的证据 ID 放入 ActionRequest；adapter 只检查提议引用是否包含在该可信集合中。Knowledge ownership、presence、权限、计划依赖、成员资格、贸易守恒和资源上限仍由旧业务校验器负责。
+
+**F2.2 刻意不做**
+
+- 不把适配器接入 JEV simulation、main.py、StateEngine 或 StateDelta。
+- 不将 NPC completed / blocked、组织 delta 或互动提议直接视为已接受结果。
+- 不执行任何成本、效果、资源转移、事件创建或状态提交。
+- 不改变 WorldState v12、SQLite schema v3、旧存档或 legacy DTO。
+- 不调用真实模型服务商。
+
+因此，F2.2 完成只证明旧提议可安全转换并绑定到通用协议；F2.3 仍需在权威状态上建立共享前置校验。
 
 ## 10. 逐步重构顺序（不推倒重写）
 
