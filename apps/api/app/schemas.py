@@ -4,7 +4,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, SecretStr, StrictBool, StrictInt, StrictStr, model_validator
 
-from app.domain.entities import EntityDefinition, EntityState, LEGACY_ENTITY_KINDS
+from app.domain.entities import EntityDefinition, EntityRef, EntityState, LEGACY_ENTITY_KINDS
 
 
 SourceKind = Literal["source_fact", "inference", "creative_addition"]
@@ -273,6 +273,23 @@ class NPCInteractionProposal(BaseModel):
     importance: int = Field(default=2, ge=1, le=5)
 
 
+EVENT_REFERENCE_FIELDS = frozenset({
+    "actor_ref", "target_refs", "participant_refs", "known_by_refs",
+    "location_ref", "source_action_id",
+})
+
+
+def _legacy_event_ref(kind: str, identifier: str | None) -> EntityRef | None:
+    if identifier is None:
+        return None
+    try:
+        return EntityRef(kind=kind, id=identifier)
+    except ValueError:
+        # Older snapshots allowed arbitrary strings. Preserve the original ID
+        # in its legacy field instead of inventing or rewriting an identity.
+        return None
+
+
 class WorldEventRecord(BaseModel):
     id: str
     turn_index: int = Field(ge=0)
@@ -289,6 +306,44 @@ class WorldEventRecord(BaseModel):
     minute_of_day: int = Field(default=480, ge=0, le=1439)
     caused_by_event_ids: list[str] = Field(default_factory=list, max_length=8)
     importance: int = Field(default=2, ge=1, le=5)
+    # F3-B additive storage contract. Legacy character evidence remains
+    # authoritative until F3-C migrates event acceptance and knowledge.
+    actor_ref: EntityRef | None = None
+    target_refs: list[EntityRef] = Field(default_factory=list)
+    participant_refs: list[EntityRef] = Field(default_factory=list)
+    known_by_refs: list[EntityRef] = Field(default_factory=list)
+    location_ref: EntityRef | None = None
+    source_action_id: str | None = None
+
+    def sync_legacy_event_refs(self, *, legacy_only: bool = False) -> bool:
+        """Project existing evidence without granting knowledge or inventing roles."""
+        def project(ids: list[str], refs: list[EntityRef]) -> list[EntityRef]:
+            values = [
+                ref for identifier in ids
+                if (ref := _legacy_event_ref("character", identifier)) is not None
+            ]
+            if not legacy_only:
+                values.extend(ref for ref in refs if ref.kind != "character")
+            return list({ref.storage_key: ref for ref in values}.values())
+
+        updates = {
+            "participant_refs": project(self.participant_character_ids, self.participant_refs),
+            "known_by_refs": project(self.known_by_character_ids, self.known_by_refs),
+            "location_ref": _legacy_event_ref("location", self.location_id),
+        }
+        if legacy_only:
+            updates.update(actor_ref=None, target_refs=[], source_action_id=None)
+        changed = False
+        for key, value in updates.items():
+            if getattr(self, key) != value:
+                setattr(self, key, value)
+                changed = True
+        return changed
+
+    @model_validator(mode="after")
+    def project_legacy_event_refs(self) -> WorldEventRecord:
+        self.sync_legacy_event_refs()
+        return self
 
 
 class NPCMemoryProposal(BaseModel):
@@ -560,7 +615,7 @@ class SimulationDecisionRecord(BaseModel):
 
 
 class WorldState(BaseModel):
-    schema_version: int = 12
+    schema_version: int = 13
     turn_index: int = Field(default=0, ge=0)
     world_time: str = Field(default="第 1 天 08:00", max_length=120)
     day_index: int = Field(default=1, ge=1)

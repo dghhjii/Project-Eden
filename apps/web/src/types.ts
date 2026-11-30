@@ -167,6 +167,11 @@ export interface StoryTurn {
   scene?: ScenePlan;
 }
 
+export interface EventEntityRef {
+  kind: string;
+  id: string;
+}
+
 export interface WorldEventState {
   id: string;
   turn_index: number;
@@ -180,6 +185,12 @@ export interface WorldEventState {
   day_index?: number;
   minute_of_day?: number;
   caused_by_event_ids?: string[];
+  actor_ref?: EventEntityRef | null;
+  target_refs?: EventEntityRef[];
+  participant_refs?: EventEntityRef[];
+  known_by_refs?: EventEntityRef[];
+  location_ref?: EventEntityRef | null;
+  source_action_id?: string | null;
 }
 
 export interface NPCMemoryState {

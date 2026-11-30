@@ -167,7 +167,7 @@ def test_world_clock_advances_across_midnight() -> None:
     assert result.day_index == 2
     assert result.minute_of_day == 20
     assert result.world_time == "第 2 天 00:20"
-    assert result.schema_version == 12
+    assert result.schema_version == 13
     assert warnings == []
 
 
@@ -357,7 +357,7 @@ def test_npc_interaction_requires_same_location_and_creates_private_causal_memor
     assert not any(memory.character_id == "sora" and memory.source_event_id == interaction.id
                    for memory in result.npc_memories)
     assert result.world_time == "第 1 天 08:15"
-    assert result.schema_version == 12
+    assert result.schema_version == 13
     assert warnings == []
 
 
@@ -514,7 +514,7 @@ def test_old_world_event_json_gets_safe_causality_defaults() -> None:
     upgraded, _ = apply_state_delta(
         make_world(), legacy, StateDelta(time_advance_minutes=0), turn_index=2
     )
-    assert upgraded.schema_version == 12
+    assert upgraded.schema_version == 13
 
 
 def _add_test_goals(world: WorldDefinition) -> None:
@@ -546,7 +546,7 @@ def test_character_goals_initialize_and_legacy_world_state_upgrades_additively()
     world = make_world()
     _add_test_goals(world)
     initial = create_initial_world_state(world, make_opening())
-    assert initial.schema_version == 12
+    assert initial.schema_version == 13
     assert {(item.character_id, item.goal_id) for item in initial.npc_goals} == {
         ("lyra", "recover-map"),
         ("mira", "audit-records"),
@@ -565,7 +565,7 @@ def test_character_goals_initialize_and_legacy_world_state_upgrades_additively()
     upgraded, warnings = apply_state_delta(
         world, legacy, StateDelta(time_advance_minutes=0), turn_index=1
     )
-    assert upgraded.schema_version == 12
+    assert upgraded.schema_version == 13
     assert upgraded.npc_plans == []
     assert upgraded.npc_travel == []
     assert {(item.character_id, item.goal_id) for item in upgraded.npc_goals} == {
@@ -1466,7 +1466,7 @@ def test_faction_state_initializes_from_world_bible_and_upgrades_legacy_saves() 
 
     world = make_faction_world()
     initial = create_initial_world_state(world, make_opening())
-    assert initial.schema_version == 12
+    assert initial.schema_version == 13
     states = {item.faction_id: item for item in initial.faction_states}
     assert states["archive-guild"].member_character_ids == ["lyra"]
     assert states["harbor-union"].member_character_ids == ["mira"]
@@ -1485,7 +1485,7 @@ def test_faction_state_initializes_from_world_bible_and_upgrades_legacy_saves() 
     upgraded, warnings = apply_state_delta(
         world, legacy, StateDelta(time_advance_minutes=0), turn_index=1
     )
-    assert upgraded.schema_version == 12
+    assert upgraded.schema_version == 13
     assert {item.faction_id for item in upgraded.faction_states} == {
         "archive-guild", "harbor-union"
     }
@@ -1703,7 +1703,7 @@ def test_generic_rule_action_updates_existing_world_state_and_clock() -> None:
     assert "行动成功" in action_events[0].summary
     assert "lyra" in action_events[0].known_by_character_ids
     assert initial.entity_attributes["character:lyra"]["energy"] == 40
-    assert result.schema_version == 12
+    assert result.schema_version == 13
 
 
 def test_generic_rule_action_rejects_unknown_targets_and_unaffordable_actions() -> None:
@@ -1752,7 +1752,7 @@ def test_legacy_world_state_initializes_generic_attributes_without_losing_old_st
     assert result.turn_index == 5
     assert result.flags == {"clue": "known"}
     assert result.entity_attributes["character:lyra"] == {"focus": 50}
-    assert result.schema_version == 12
+    assert result.schema_version == 13
     assert warnings == []
 
 

@@ -327,3 +327,20 @@ def test_world_compiler_prompt_includes_safe_generic_mechanics_schema() -> None:
     assert '"mechanics"' in WORLD_COMPILER_SYSTEM_PROMPT
     assert '"success_effects"' in WORLD_COMPILER_SYSTEM_PROMPT
     assert "Never write code" in WORLD_COMPILER_SYSTEM_PROMPT
+
+def test_event_reference_migration_keeps_legacy_story_prompt_unchanged():
+    from app.domain.entities import EntityRef
+    from app.schemas import EVENT_REFERENCE_FIELDS, WorldEventRecord
+
+    request = make_request("继续")
+    event = WorldEventRecord(
+        id="event", turn_index=0, summary="An observation",
+        participant_character_ids=["hero"], known_by_character_ids=["hero"],
+    )
+    request.world_state.events = [event]
+    before = build_story_messages(request)
+    event.actor_ref = EntityRef(kind="device", id="scanner")
+    event.target_refs = [EntityRef(kind="item", id="sample")]
+    event.source_action_id = "scan-action"
+    assert build_story_messages(request) == before
+    assert all(f'"{field}"' not in before[2]["content"] for field in EVENT_REFERENCE_FIELDS)

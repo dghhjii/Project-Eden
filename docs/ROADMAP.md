@@ -5,14 +5,13 @@
 
 ## 当前状态
 
-- 当前阶段：**F2 — 通用行动 / 规则内核**
-- 当前子阶段：**F2.4-E — 确定性重放、原子回滚、可信 seed 复现和跨题材旧 / 新行为等价回归。**
-- F2.4-D 四个 facade 切片已全部合并：玩家 RulePackage #68、组织行动 #70、NPC 计划 #71、NPC 互动 #72。
-- PR #72 merge commit：`111d2da82fd759f6532383c4c465769f9d4d8ef6`；exact PR CI [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部通过。
-- F2.4-E 分支：`feature/f2-4-e-deterministic-replay-atomicity`，PR [#73](https://github.com/dghhjii/Project-Eden/pull/73) Draft / Open。任务限定在 `test_action_executor.py`、`test_rule_engine.py`、`test_state_engine.py` 及交接文档；优先只增加测试。
-- 验收重点：同一初始状态 / delta / turn / trusted seed 得到完全相同的 WorldState、warnings、events、memories 和 clock；blocked / invalid handler candidate 不得部分提交；输入快照不被突变；跨五类题材的新 facade 结果与旧 RuleEngine 结果等价。
-- 完成 F2.4-E 后按 F2–F4 蓝图的下一个 Task ID 继续；不提前进入 F3。
-- 完整蓝图仍在 Draft PR #48 的旧分支，未合并进 main；仅用其 F2.4-E 任务表作细则参考，当前实现和状态以 main 为准。
+- 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
+- 当前子阶段：**F3-B — 通用引用与 v13 迁移，第一切片**。
+- PR [#76](https://github.com/dghhjii/Project-Eden/pull/76) 已合并：`ab0c1ebaaf6db4045948bae5319b5c641d04361b`；exact head `6866b09c89682d2c91f307509474b56825336f35`，PR CI [46536472629](https://github.com/dghhjii/Project-Eden/actions/runs/46536472629) API 537 passed / 1 warning、Web / Windows success；main CI [46536751060](https://github.com/dghhjii/Project-Eden/actions/runs/46536751060) 三项 success。F3-A 兼容迁移切片验收完成；最终 typed TransitionCommand/Result 仍未实现。
+- F3-B 第一切片 PR [#77](https://github.com/dghhjii/Project-Eden/pull/77)，Draft / Open，分支 `feature/f3-b-event-reference-migration`：新增 WorldEventRecord 的 actor_ref / target_refs / participant_refs / known_by_refs / location_ref / source_action_id，保留 caused_by_event_ids 和既有全部字段。WorldState schema v13；旧 v1/v11/v12 由既有迁移入口升级、保留旧字段和因果关系，忽略旧 schema 中未经定义的引用字段；无有效 EntityRef 表示的旧 ID 保留原始字段，不虚构身份。历史 actor/target/source_action 保持未知；legacy character IDs 仍是当前知情校验的唯一权威，v13 通用引用仅作存储和兼容投影，不能反向赋予人物知情；修复 v13 过期投影时触发持久化回写。不改变因果、行动结算、知识分配或 SQLite v3；移除 JEV 执行分支强制降为 v11 的旧赋值，故事 prompt 仍序列化原字段。Web 仅更新可选类型。
+- 代码提交 `5aff41f5ae301a8e651f52cbcf83ca92de00869d`，测试提交 `c32582bc0299288f7ade1dac9b461348922c7075`；首轮 PR CI [46537628716](https://github.com/dghhjii/Project-Eden/actions/runs/46537628716) API 545 passed / 1 warning，后续硬化和文档 head 必须重新跑三项。新增旧版本投影、幂等、异常旧 ID、v13 元数据、过期引用、未来版本拒绝、SQLite 备份恢复、同调用证据/未来事件及 prompt 兼容回归。未声明最终 head 通过。
+- 下一项：#77 精确 head 验收、合并并核对 main CI；随后 F3-B 剩余切片：在已接受的 typed 行动产生事件处明确绑定可信 actor/target/source_action_id，保留玩家兼容路径及未定义的历史身份；再单独进入 F3-C（统一事件接纳、因果、knowledge scope 和副作用）。
+- 完整蓝图仍在 Draft PR #48 的旧分支，未合并进 main；当前实现和状态以 main 为准。
 
 ## 已有基础（保留，不推倒重写）
 
@@ -20,7 +19,7 @@
 - React + TypeScript + PixiJS 8；FastAPI + Pydantic。
 - SQLite schema v3、本地世界 / 存档、自动保存、继续、备份和恢复。
 - WorldBible、来源可信度、TXT / Markdown 导入、章节索引和本地检索。
-- WorldState v12（兼容迁移 v11 及更早存档）、NPC 时间 / 日程 / 记忆 / 目标 / 计划 / 旅行 / 关系。
+- WorldState v12 已验收；F3-B PR #77 提议 v13（兼容迁移 v12 及更早存档）、NPC 时间 / 日程 / 记忆 / 目标 / 计划 / 旅行 / 关系。
 - 有限组织状态和证据约束行动。
 - RulePackage v1、玩家规则行动接入 StateEngine。
 - JEV SystemOne 客户端、简单玩家行动路由和社会模拟路径。
@@ -37,7 +36,7 @@
 | F3 | 权威状态 / 事件 / 持久化 | StateTransitionService、因果事件、知识分配、幂等、事务、恢复 | 拒绝提议不成为事实；失败无部分提交；重启恢复一致 |
 | F4 | 运行时协调 / 决策路由 | TurnCoordinator、EventDispatcher、有限 Scheduler、JEV / DeepSeek 接口、Mock Providers | 无真实 API 也能测试路由；复杂任务升级；模型不能绕过规则 |
 
-F1.1–F1.3、F2.1–F2.4-E 已按依赖顺序合并；F2.4-E 最终合并 #75，main CI 三项通过。当前 F3-A，渐进提取 StateTransitionService，保留旧调用兼容 Facade。F0–F4 完成前不新增大规模玩法、真实模型验收或正式美术。
+F1.1–F1.3、F2.1–F2.4-E 已按依赖顺序合并；F2.4-E 最终合并 #75，main CI 三项通过。F3-A 兼容 Facade 切片 #76 已合并且 main CI 通过；当前 F3-B 第一切片。F0–F4 完成前不新增大规模玩法、真实模型验收或正式美术。
 
 
 ### F2.1 — ActionRequest / ActionProposal 基础契约（已完成，PR #46）
@@ -256,3 +255,10 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 - 当前 F3-A：独立 PR [#76](https://github.com/dghhjii/Project-Eden/pull/76)，Draft / Open，分支 `feature/f3-a-state-transition-service`，代码提交 `a0b4ad53ba66ba3fd559d64cd4915b34a83360f7`。新增 `apps/api/app/services/state_transition.py`，StateTransitionService.apply_legacy_delta 持有原先完整的结算、事件接受与状态验证实现；`state_engine.apply_state_delta` 保留签名与 tuple 返回值并单次委派。机械移动校验：还原方法名称和类缩进后，原 2018 行结算函数逐字符一致。初始化和 fallback 保留在原模块，共用辅助函数和常量旧 import 路径兼容。没有新增候选状态提交入口、改变权限、规则、结算顺序、事件、因果、时间、记忆、schema 或 SQLite / provider 边界。
 - 新增 `test_state_engine.py` 三个实际用例（一次委派及可信布尔参数传递；包含 / 不包含预存未来事件时的完整重放、一次成本/时间/事件/记忆效果、输入和返回快照隔离）。旧 F2.4-E 回归全部保留；最终 head 尚待 API/Web/Windows 三项 CI 与精确差异审查。此为 F3-A 兼容迁移切片，不宣称蓝图最终 typed TransitionCommand / TransitionResult 和统一事件接纳接口已实现。
 - 下一项：#76 完整验收并合并，核对 main CI；随后 **F3-B**（WorldEventRecord 通用引用与 v12 → v13 迁移）；F3-C 负责事件/因果/knowledge scope、副作用与已识别的异常快照边界。
+
+### F3-B — event reference migration first slice
+
+- PR [#76](https://github.com/dghhjii/Project-Eden/pull/76) 已合并：`ab0c1ebaaf6db4045948bae5319b5c641d04361b`；exact head `6866b09c89682d2c91f307509474b56825336f35`，PR CI [46536472629](https://github.com/dghhjii/Project-Eden/actions/runs/46536472629) API 537 passed / 1 warning、Web / Windows success；main CI [46536751060](https://github.com/dghhjii/Project-Eden/actions/runs/46536751060) 三项 success。F3-A 兼容迁移切片验收完成；最终 typed TransitionCommand/Result 仍未实现。
+- F3-B 第一切片 PR [#77](https://github.com/dghhjii/Project-Eden/pull/77)，Draft / Open，分支 `feature/f3-b-event-reference-migration`：新增 WorldEventRecord 的 actor_ref / target_refs / participant_refs / known_by_refs / location_ref / source_action_id，保留 caused_by_event_ids 和既有全部字段。WorldState schema v13；旧 v1/v11/v12 由既有迁移入口升级、保留旧字段和因果关系，忽略旧 schema 中未经定义的引用字段；无有效 EntityRef 表示的旧 ID 保留原始字段，不虚构身份。历史 actor/target/source_action 保持未知；legacy character IDs 仍是当前知情校验的唯一权威，v13 通用引用仅作存储和兼容投影，不能反向赋予人物知情；修复 v13 过期投影时触发持久化回写。不改变因果、行动结算、知识分配或 SQLite v3；移除 JEV 执行分支强制降为 v11 的旧赋值，故事 prompt 仍序列化原字段。Web 仅更新可选类型。
+- 代码提交 `5aff41f5ae301a8e651f52cbcf83ca92de00869d`，测试提交 `c32582bc0299288f7ade1dac9b461348922c7075`；首轮 PR CI [46537628716](https://github.com/dghhjii/Project-Eden/actions/runs/46537628716) API 545 passed / 1 warning，后续硬化和文档 head 必须重新跑三项。新增旧版本投影、幂等、异常旧 ID、v13 元数据、过期引用、未来版本拒绝、SQLite 备份恢复、同调用证据/未来事件及 prompt 兼容回归。未声明最终 head 通过。
+- 下一项：#77 精确 head 验收、合并并核对 main CI；随后 F3-B 剩余切片：在已接受的 typed 行动产生事件处明确绑定可信 actor/target/source_action_id，保留玩家兼容路径及未定义的历史身份；再单独进入 F3-C（统一事件接纳、因果、knowledge scope 和副作用）。
