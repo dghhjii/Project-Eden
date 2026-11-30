@@ -348,6 +348,10 @@ def test_npc_interaction_requires_same_location_and_creates_private_causal_memor
     assert interaction.location_id == "harbor"
     assert interaction.world_time == "第 1 天 08:00"
     assert interaction.caused_by_event_ids == ["opening-scene"]
+    from app.domain.entities import EntityRef
+    assert interaction.actor_ref == EntityRef(kind="character", id="lyra")
+    assert interaction.target_refs == [EntityRef(kind="character", id="mira")]
+    assert interaction.source_action_id is None
     assert any(memory.character_id == "lyra" and memory.source_event_id == interaction.id
                for memory in result.npc_memories)
     assert any(memory.character_id == "mira" and memory.source_event_id == interaction.id
@@ -1136,6 +1140,13 @@ def test_npc_travel_arrival_completes_step_and_enables_cross_location_action() -
     )
     assert warnings == []
     assert travel.npc_travel[0].status == "traveling"
+    from app.domain.entities import EntityRef
+    departure_event = next(
+        event for event in travel.events if event.id == travel.npc_travel[0].departure_event_id
+    )
+    assert departure_event.actor_ref == EntityRef(kind="character", id="lyra")
+    assert departure_event.target_refs == []
+    assert departure_event.source_action_id is None
     assert not any(item.character_id == "lyra" for item in travel.npc_presence)
     assert travel.npc_plans[0].steps[1].status == "in_progress"
 
@@ -1159,6 +1170,9 @@ def test_npc_travel_arrival_completes_step_and_enables_cross_location_action() -
     )
     assert arrival_event.event_type == "npc_arrival"
     assert arrival_event.location_id == "archive"
+    assert arrival_event.actor_ref == EntityRef(kind="character", id="lyra")
+    assert arrival_event.target_refs == []
+    assert arrival_event.source_action_id is None
 
     completed, warnings = apply_state_delta(
         world,
@@ -1527,6 +1541,13 @@ def test_faction_action_updates_bounded_state_relations_and_private_evidence() -
     assert set(event.participant_character_ids) == {"lyra", "mira"}
     assert set(event.known_by_character_ids) == {"lyra", "mira"}
     assert event.caused_by_event_ids == ["opening-scene"]
+    from app.domain.entities import EntityRef
+    assert event.actor_ref == EntityRef(kind="faction", id="archive-guild")
+    assert set(event.target_refs) == {
+        EntityRef(kind="faction", id="harbor-union"),
+        EntityRef(kind="character", id="mira"),
+    }
+    assert event.source_action_id == event.id
     assert any(memory.character_id == "lyra" and memory.source_event_id == event.id
                for memory in result.npc_memories)
     assert any(memory.character_id == "mira" and memory.source_event_id == event.id
@@ -1702,6 +1723,10 @@ def test_generic_rule_action_updates_existing_world_state_and_clock() -> None:
     assert len(action_events) == 1
     assert "行动成功" in action_events[0].summary
     assert "lyra" in action_events[0].known_by_character_ids
+    from app.domain.entities import EntityRef
+    assert action_events[0].actor_ref == EntityRef(kind="character", id="lyra")
+    assert action_events[0].target_refs == []
+    assert action_events[0].source_action_id == action_events[0].id
     assert initial.entity_attributes["character:lyra"]["energy"] == 40
     assert result.schema_version == 13
 
@@ -2522,3 +2547,287 @@ def test_state_transition_service_keeps_candidate_effects_and_causal_acceptance_
     result.entity_attributes["character:lyra"]["energy"] = 0
     result.events[0].summary = "changed only in result"
     assert initial.model_dump(mode="json") == before
+
+def test_non_protagonist_npc_interaction_binds_only_accepted_request_roles() -> None:
+    from app.domain.entities import EntityRef
+    from app.schemas import NPCScheduleEntry, WorldEventRecord
+
+    world = make_world()
+    for character in world.world_bible.characters:
+        character.daily_schedule = [
+            NPCScheduleEntry(
+                id=f"{character.id}-harbor",
+                start_minute=480,
+                end_minute=720,
+                location_id="harbor",
+                activity="在港口整理资料",
+            )
+        ]
+    initial = create_initial_world_state(world, make_opening())
+    initial.events.append(WorldEventRecord(
+        id="shared-clue",
+        turn_index=0,
+        summary="莉雅和米拉共同核实了一条线索。",
+        location_id="harbor",
+        participant_character_ids=["lyra", "mira"],
+        known_by_character_ids=["lyra", "mira"],
+        event_type="story_event",
+        world_time=initial.world_time,
+        day_index=initial.day_index,
+        minute_of_day=initial.minute_of_day,
+    ))
+
+    result, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(time_advance_minutes=0, npc_interactions=[{
+            "id": "mira-speaks-to-lyra",
+            "actor_character_id": "mira",
+            "target_character_id": "lyra",
+            "location_id": "harbor",
+            "interaction_type": "conversation",
+            "summary": "米拉向莉雅说明共同发现的线索。",
+            "caused_by_event_ids": ["shared-clue"],
+        }]),
+        turn_index=1,
+    )
+
+    event = next(item for item in result.events if item.event_type == "npc_interaction")
+    assert warnings == []
+    assert event.actor_ref == EntityRef(kind="character", id="mira")
+    assert event.target_refs == [EntityRef(kind="character", id="lyra")]
+    assert event.source_action_id == event.id
+    assert event.participant_refs == [
+        EntityRef(kind="character", id="mira"),
+        EntityRef(kind="character", id="lyra"),
+    ]
+
+
+def test_npc_plan_travel_binds_action_and_derived_arrival_lineage() -> None:
+    from app.domain.entities import EntityRef
+    from app.schemas import NPCScheduleEntry, WorldEventRecord
+
+    world = make_world()
+    _add_test_goals(world)
+    world.world_bible.characters[0].daily_schedule = [
+        NPCScheduleEntry(
+            id="lyra-archive", start_minute=480, end_minute=720,
+            location_id="archive", activity="查阅档案",
+        )
+    ]
+    world.world_bible.characters[1].daily_schedule = [
+        NPCScheduleEntry(
+            id="mira-harbor", start_minute=480, end_minute=540,
+            location_id="harbor", activity="整理港口记录",
+        ),
+        NPCScheduleEntry(
+            id="mira-archive", start_minute=540, end_minute=720,
+            location_id="archive", activity="查阅档案",
+        ),
+    ]
+    initial = create_initial_world_state(world, make_opening())
+    initial.events.append(WorldEventRecord(
+        id="mira-travel-clue",
+        turn_index=0,
+        summary="米拉获知需要前往档案馆核实的线索。",
+        location_id="harbor",
+        participant_character_ids=["mira"],
+        known_by_character_ids=["mira"],
+        event_type="story_event",
+        world_time=initial.world_time,
+        day_index=initial.day_index,
+        minute_of_day=initial.minute_of_day,
+    ))
+    plan = {
+        "id": "mira-audit-plan",
+        "character_id": "mira",
+        "goal_id": "audit-records",
+        "title": "前往档案馆核实记录",
+        "rationale": "根据已知线索前往档案馆。",
+        "steps": [
+            {
+                "id": "travel-to-archive",
+                "title": "前往档案馆",
+                "action_type": "travel",
+                "location_id": "archive",
+                "depends_on_step_ids": [],
+            },
+            {
+                "id": "inspect-archive",
+                "title": "核实档案",
+                "action_type": "investigate",
+                "location_id": "archive",
+                "target_character_id": "lyra",
+                "depends_on_step_ids": ["travel-to-archive"],
+            },
+        ],
+        "source_event_id": "mira-travel-clue",
+    }
+    departed, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(
+            time_advance_minutes=0,
+            npc_plan_creations=[plan],
+            npc_actions=[{
+                "id": "mira-starts-journey",
+                "character_id": "mira",
+                "plan_id": "mira-audit-plan",
+                "step_id": "travel-to-archive",
+                "action_type": "travel",
+                "status": "in_progress",
+                "progress": 0,
+                "summary": "米拉从港口出发前往档案馆。",
+                "source_event_id": "mira-travel-clue",
+                "travel_minutes": 60,
+            }],
+        ),
+        turn_index=1,
+    )
+    assert warnings == []
+    departure_event = next(
+        event for event in departed.events
+        if event.id == departed.npc_travel[0].departure_event_id
+    )
+    assert departure_event.actor_ref == EntityRef(kind="character", id="mira")
+    assert departure_event.target_refs == []
+    assert departure_event.source_action_id == departure_event.id
+
+    arrived, warnings = apply_state_delta(
+        world, departed, StateDelta(time_advance_minutes=60), turn_index=2
+    )
+    assert warnings == []
+    arrival_event = next(
+        event for event in arrived.events
+        if event.id == arrived.npc_travel[0].arrival_event_id
+    )
+    assert arrival_event.event_type == "npc_arrival"
+    assert arrival_event.actor_ref == EntityRef(kind="character", id="mira")
+    assert arrival_event.target_refs == []
+    assert arrival_event.source_action_id == departure_event.source_action_id
+    assert arrival_event.caused_by_event_ids == [departure_event.id]
+
+
+def test_schedule_derived_event_uses_world_defined_actor_without_action_id() -> None:
+    from app.domain.entities import EntityRef
+    from app.schemas import NPCScheduleEntry
+
+    world = make_world()
+    world.world_bible.characters[0].daily_schedule = [
+        NPCScheduleEntry(
+            id="lyra-starts-work",
+            start_minute=540,
+            end_minute=600,
+            location_id="harbor",
+            activity="整理港口档案",
+        )
+    ]
+    initial = create_initial_world_state(world, make_opening())
+    result, warnings = apply_state_delta(
+        world, initial, StateDelta(time_advance_minutes=60), turn_index=1
+    )
+
+    event = next(item for item in result.events if item.event_type == "npc_schedule")
+    assert warnings == []
+    assert event.actor_ref == EntityRef(kind="character", id="lyra")
+    assert event.target_refs == []
+    assert event.source_action_id is None
+
+
+def test_untrusted_story_and_legacy_event_fields_never_create_action_roles() -> None:
+    from app.domain.entities import EntityRef
+    from app.schemas import WorldEventRecord
+    from app.services.state_transition import migrate_world_state
+
+    world = make_world()
+    legacy, changed = migrate_world_state(world, {
+        "schema_version": 12,
+        "turn_index": 0,
+        "events": [{
+            "id": "legacy-event",
+            "turn_index": 0,
+            "summary": "旧存档中的事件。",
+            "location_id": "harbor",
+            "participant_character_ids": ["lyra"],
+            "known_by_character_ids": ["lyra"],
+            "actor_ref": {"kind": "character", "id": "mira"},
+            "target_refs": [{"kind": "character", "id": "mira"}],
+            "source_action_id": "forged-legacy-action",
+        }],
+    })
+    assert changed
+    assert legacy.events[0].actor_ref is None
+    assert legacy.events[0].target_refs == []
+    assert legacy.events[0].source_action_id is None
+
+    result, warnings = apply_state_delta(
+        world,
+        legacy,
+        StateDelta(time_advance_minutes=0, events=[{
+            "id": "model-authored-event",
+            "summary": "模型提议的普通故事事件。",
+            "location_id": "harbor",
+            "participant_character_ids": ["lyra", "mira"],
+            "known_by_character_ids": ["lyra", "mira"],
+            "actor_ref": {"kind": "character", "id": "mira"},
+            "target_refs": [{"kind": "character", "id": "lyra"}],
+            "source_action_id": "forged-model-action",
+        }]),
+        turn_index=1,
+    )
+    story_event = next(
+        event for event in result.events if event.event_type == "story_event"
+        and event.id.startswith("turn-1-model-authored-event")
+    )
+    assert warnings == []
+    assert story_event.actor_ref is None
+    assert story_event.target_refs == []
+    assert story_event.source_action_id is None
+    assert legacy.events[0].actor_ref is None
+    assert legacy.events[0].target_refs == []
+    assert legacy.events[0].source_action_id is None
+
+
+def test_player_rule_action_binds_target_from_validated_request() -> None:
+    from app.domain.entities import EntityRef
+    from app.schemas import NPCScheduleEntry
+
+    world = make_world()
+    world.world_bible.characters[1].daily_schedule = [
+        NPCScheduleEntry(
+            id="mira-harbor",
+            start_minute=480,
+            end_minute=720,
+            location_id="harbor",
+            activity="在港口查阅档案",
+        )
+    ]
+    world.world_bible.mechanics = {
+        "version": 1,
+        "actions": {
+            "greet": {
+                "label": "问候",
+                "requires_target": True,
+                "same_location": True,
+                "minutes": 5,
+            }
+        },
+    }
+    initial = create_initial_world_state(world, make_opening())
+    result, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(time_advance_minutes=0, rule_actions=[{
+            "action_id": "greet",
+            "target_entity_id": "character:mira",
+            "summary": "向米拉问候",
+        }]),
+        turn_index=1,
+    )
+
+    event = next(item for item in result.events if item.event_type == "rule_action")
+    assert warnings == []
+    assert event.actor_ref == EntityRef(kind="character", id="lyra")
+    assert event.target_refs == [EntityRef(kind="character", id="mira")]
+    assert event.source_action_id == event.id
+
