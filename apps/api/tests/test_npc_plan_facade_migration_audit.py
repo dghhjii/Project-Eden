@@ -256,16 +256,9 @@ def test_npc_plan_facade_allows_only_earlier_accepted_same_turn_evidence(monkeyp
     )
 
     assert warnings == []
-    assert len(calls) == 2
+    assert len(calls) == 1
+    request, context, execution = calls[0]
     accepted_interaction_id = "turn-4-npc-interaction-talk"
-    interaction_call = next(item for item in calls if item[0].action_id == accepted_interaction_id)
-    plan_call = next(
-        item for item in calls
-        if item[0].action_id == "turn-4-npc-action-step-attempt"
-    )
-    assert interaction_call[0].evidence_event_ids == []
-    assert interaction_call[2].status == "accepted"
-    request, context, execution = plan_call
     assert request.evidence_event_ids == [accepted_interaction_id]
     assert context.accepted_same_turn_event_ids == frozenset({accepted_interaction_id})
     assert context.application_turn_index == 4

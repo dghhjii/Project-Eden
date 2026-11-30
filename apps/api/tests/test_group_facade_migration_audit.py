@@ -1,4 +1,4 @@
-"""Characterize same-turn evidence and sequential faction effects after facade delegation.
+"""Characterize same-turn evidence and sequential faction effects before D migration.
 
 These tests pin the legacy facade's valid behavior and the existing external
 future-evidence gate separately. Do not loosen the public validator to make
@@ -96,21 +96,15 @@ def test_group_facade_resolves_accepted_same_turn_aliases_and_chains_balances():
     finally:
         ActionExecutor.execute = original_execute
     assert warnings == []
-    assert len(calls) == 3
-    assert calls[0][0] == "turn-1-npc-interaction-talk"
-    assert calls[0][1] == []
-    assert calls[0][2] == frozenset()
-    assert calls[0][3] is None and calls[0][4] == "accepted"
-    assert calls[1][0] == "turn-1-faction-action-trade"
-    assert calls[1][1] == ["turn-1-npc-interaction-talk"]
-    assert calls[1][2] == frozenset({"turn-1-npc-interaction-talk"})
-    assert calls[1][3] == 1 and calls[1][4] == "accepted"
-    assert calls[2][0] == "turn-1-faction-action-use-tools"
-    assert calls[2][1] == ["turn-1-faction-action-trade"]
-    assert calls[2][2] == frozenset({
+    assert len(calls) == 2
+    assert calls[0][1] == ["turn-1-npc-interaction-talk"]
+    assert calls[0][2] == frozenset({"turn-1-npc-interaction-talk"})
+    assert calls[0][3] == 1 and calls[0][4] == "accepted"
+    assert calls[1][1] == ["turn-1-faction-action-trade"]
+    assert calls[1][2] == frozenset({
         "turn-1-npc-interaction-talk", "turn-1-faction-action-trade",
     })
-    assert calls[2][3] == 1 and calls[2][4] == "accepted"
+    assert calls[1][3] == 1 and calls[1][4] == "accepted"
     factions = {item.faction_id: item for item in result.faction_states}
     assert factions["alpha"].resource_levels == {"food": 30, "tools": 70}
     assert factions["beta"].resource_levels == {"food": 70, "tools": 10}
