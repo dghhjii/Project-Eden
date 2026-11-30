@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from app.domain.actions import (
@@ -1647,3 +1649,220 @@ def test_group_operation_requires_initialized_faction_state() -> None:
     )
 
     assert "group_actor_state_missing" in issue_codes(result)
+
+
+# F2.3-E: cross-genre parity matrix. Genre-specific presentation metadata and
+# names must not alter the shared action-validation contract.
+GENRE_CASES = (
+    ("fantasy", "The Shattered Crown", "A kingdom shaped by old magic", "High-fantasy frontier"),
+    ("science_fiction", "Station Meridian", "A remote orbital settlement", "Orbital science-fiction colony"),
+    ("modern", "City Stories", "A contemporary metropolitan setting", "Modern city"),
+    ("campus_romance", "Spring Semester", "A university campus and its relationships", "University campus"),
+    ("survival", "After the Storm", "A small group survives in a harsh environment", "Post-collapse wilderness"),
+)
+
+
+def _make_genre_world(genre: str) -> WorldDefinition:
+    labels = {key: (title, premise, setting) for key, title, premise, setting in GENRE_CASES}
+    title, premise, setting = labels[genre]
+    world = make_world()
+    world.title = title
+    world.tagline = f"{genre} validation fixture"
+    world.premise = premise
+    world.setting = setting
+    world.world_bible.locations[0].name = f"{genre} central location"
+    world.world_bible.factions[0].name = f"{genre} primary group"
+    return world
+
+
+def _make_genre_presence_world(genre: str) -> WorldDefinition:
+    world = _make_genre_world(genre)
+    world.world_bible.locations.append(
+        WorldLocation(id="archive", name=f"{genre} secondary location", description="A secondary test location")
+    )
+    world.world_bible.characters[1].daily_schedule = [
+        NPCScheduleEntry(
+            id="npc-square",
+            start_minute=480,
+            end_minute=720,
+            location_id="square",
+            activity="A genre-neutral scheduled activity",
+        )
+    ]
+    return world
+
+
+def _make_genre_action_case(genre: str, payload_kind: str):
+    from app.services.action_preconditions import validate_action_preconditions
+
+    if payload_kind == "rule":
+        world = _make_genre_world(genre)
+        state = make_state()
+        request = make_request()
+        proposal = make_proposal()
+    elif payload_kind == "plan_step":
+        world = _make_genre_presence_world(genre)
+        state = _make_npc_plan_state()
+        request = _make_npc_plan_request()
+        proposal = _make_npc_plan_proposal()
+    elif payload_kind == "interaction":
+        world = _make_genre_presence_world(genre)
+        state = make_state()
+        request = make_npc_interaction_request()
+        proposal = make_npc_interaction()
+    elif payload_kind == "group_operation":
+        world = _make_genre_world(genre)
+        world.world_bible.characters[1].faction_ids = ["guild"]
+        world.world_bible.factions.append(
+            WorldFaction(id="rival", name=f"{genre} rival group", goal="Compete")
+        )
+        world.world_bible.characters.append(
+            CharacterProfile(id="rival-member", name="Rival representative", faction_ids=["rival"])
+        )
+        state = _make_group_state("guild", "rival")
+        target_refs = [
+            EntityRef(kind="faction", id="rival"),
+            EntityRef(kind="character", id="rival-member"),
+        ]
+        request = _make_group_request(target_refs=target_refs)
+        proposal = _make_group_proposal(target_refs=target_refs)
+    else:
+        raise AssertionError(f"Unknown payload kind: {payload_kind}")
+
+    context = build_action_validation_context(world, state)
+    return validate_action_preconditions, world, state, context, request, proposal
+
+
+@pytest.mark.parametrize("genre", [item[0] for item in GENRE_CASES])
+@pytest.mark.parametrize("payload_kind", ["rule", "plan_step", "interaction", "group_operation"])
+def test_five_genre_matrix_accepts_equivalent_valid_payloads_without_rule_bias(
+    genre: str,
+    payload_kind: str,
+) -> None:
+    validate, world, state, context, request, proposal = _make_genre_action_case(
+        genre, payload_kind
+    )
+    world_before = world.model_dump(mode="json")
+    state_before = state.model_dump(mode="json")
+    context_state_before = context.state.model_dump(mode="json")
+
+    first = validate(context, request, proposal)
+    second = validate(context, request, proposal)
+
+    assert first.is_valid is True, (genre, payload_kind, first.model_dump(mode="json"))
+    assert first.issues == []
+    assert first.model_dump(mode="json") == second.model_dump(mode="json")
+    assert json.dumps(first.model_dump(mode="json"), sort_keys=True) == json.dumps(
+        second.model_dump(mode="json"), sort_keys=True
+    )
+    assert world.model_dump(mode="json") == world_before
+    assert state.model_dump(mode="json") == state_before
+    assert context.state.model_dump(mode="json") == context_state_before
+
+
+@pytest.mark.parametrize("genre", [item[0] for item in GENRE_CASES])
+@pytest.mark.parametrize("payload_kind", ["rule", "plan_step", "interaction", "group_operation"])
+def test_five_genre_matrix_rejects_unknown_actor_with_stable_issue_codes(
+    genre: str,
+    payload_kind: str,
+) -> None:
+    validate, world, state, context, request, proposal = _make_genre_action_case(
+        genre, payload_kind
+    )
+    world_before = world.model_dump(mode="json")
+    state_before = state.model_dump(mode="json")
+    unknown_kind = "faction" if request.requested_by == "group" else "character"
+    invalid_request = request.model_copy(
+        update={"actor_ref": EntityRef(kind=unknown_kind, id="missing-actor")}
+    )
+
+    first = validate(context, invalid_request, proposal)
+    second = validate(context, invalid_request, proposal)
+    first_codes = [issue.code for issue in first.issues]
+    second_codes = [issue.code for issue in second.issues]
+
+    assert first.is_valid is False, (genre, payload_kind)
+    assert "actor_unresolved" in first_codes
+    assert first_codes == second_codes
+    assert first.model_dump(mode="json") == second.model_dump(mode="json")
+    assert world.model_dump(mode="json") == world_before
+    assert state.model_dump(mode="json") == state_before
+
+
+@pytest.mark.parametrize("genre", [item[0] for item in GENRE_CASES])
+def test_five_genre_matrix_rejects_unknown_evidence_and_unknown_rule_version(
+    genre: str,
+) -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    world = _make_genre_world(genre)
+    state = make_state()
+    context = build_action_validation_context(world, state)
+    request = make_request(evidence_event_ids=["event-does-not-exist"])
+    proposal = make_proposal()
+
+    missing_evidence = validate_action_preconditions(context, request, proposal)
+    assert "evidence_event_unresolved" in issue_codes(missing_evidence)
+
+    wrong_version = validate_action_preconditions(
+        context,
+        make_request(rule_version=999),
+        proposal,
+    )
+    assert "rule_version_mismatch" in issue_codes(wrong_version)
+
+
+@pytest.mark.parametrize("genre", [item[0] for item in GENRE_CASES])
+@pytest.mark.parametrize(
+    ("boundary", "expected_code"),
+    [
+        ("source", "action_source_mismatch"),
+        ("target", "target_unresolved"),
+        ("participant", "participant_unresolved"),
+        ("location", "location_unresolved"),
+        ("knowledge", "evidence_not_known"),
+        ("evidence", "evidence_event_unresolved"),
+        ("rule_version", "rule_version_mismatch"),
+    ],
+)
+def test_five_genre_shared_boundary_negative_matrix(
+    genre: str,
+    boundary: str,
+    expected_code: str,
+) -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    _, world, state, context, request, proposal = _make_genre_action_case(genre, "rule")
+    if boundary == "source":
+        request = request.model_copy(
+            update={
+                "actor_ref": EntityRef(kind="character", id="npc-1"),
+                "requested_by": "npc",
+            }
+        )
+    elif boundary == "target":
+        missing = EntityRef(kind="character", id="missing-target")
+        request = request.model_copy(update={"target_refs": [missing]})
+        proposal = proposal.model_copy(update={"target_refs": [missing]})
+    elif boundary == "participant":
+        missing = EntityRef(kind="character", id="missing-participant")
+        request = request.model_copy(update={"participant_refs": [missing]})
+        proposal = proposal.model_copy(update={"participant_refs": [missing]})
+    elif boundary == "location":
+        missing = EntityRef(kind="location", id="missing-location")
+        request = request.model_copy(update={"location_ref": missing})
+        proposal = proposal.model_copy(update={"location_ref": missing})
+    elif boundary == "knowledge":
+        state.events[0].known_by_character_ids = []
+        context = build_action_validation_context(world, state)
+    elif boundary == "evidence":
+        request = request.model_copy(update={"evidence_event_ids": ["missing-evidence"]})
+    elif boundary == "rule_version":
+        request = request.model_copy(update={"rule_version": 999})
+    else:
+        raise AssertionError(f"Unknown boundary: {boundary}")
+
+    result = validate_action_preconditions(context, request, proposal)
+
+    assert result.is_valid is False, (genre, boundary, result.model_dump(mode="json"))
+    assert expected_code in issue_codes(result)

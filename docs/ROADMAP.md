@@ -155,15 +155,22 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 - Eden 云端游戏服务器、账户、多人联机和运营后台。
 - V1 必须依赖 Live2D、语音、音乐或视频动画。
 
-### F2.3-C 验收结果
 
-- PR [#53](https://github.com/dghhjii/Project-Eden/pull/53) 已合并到 main；merge commit `6111c5478636d1248cc6f9068549321ff223e1df`。
-- 最新 retargeted PR CI [46429062185](https://github.com/dghhjii/Project-Eden/actions/runs/46429062185)：API 280 passed / 1 warning；Web / Windows 通过。
+### F2.3-E — 五题材矩阵与纯函数回归（实现及 CI 验收通过；PR #59 待审阅）
 
-### F2.3-D — 四类 Payload 专有前置校验（当前切片）
+- 分支：`feature/f2-3-e-five-genre-validation`，堆叠在 F2.3-D / PR #55 之上；PR base 必须为 `feature/f2-3-d-payload-specific-validators`。
+- 当前只扩展 `apps/api/tests/test_action_preconditions.py`，不修改生产执行流程和持久化契约。
+- 覆盖奇幻、科幻、现代、校园 / 恋爱、生存五种设置；四类 payload 的有效行动与未知 actor 负向矩阵；source / target / participant / location / knowledge / evidence / rule_version 共享边界。
+- 验证输出重复调用稳定、Issue Code 顺序稳定、结果 JSON 可序列化、WorldDefinition / WorldState / detached snapshot 无突变。
+- 全量 CI [46414982572](https://github.com/dghhjii/Project-Eden/actions/runs/46414982572) 在代码 / 测试 head `6d47ec734d263c36b33658f980f29061dc5ec9e9` 通过：API 379 passed / 1 warning；Web typecheck / production build 通过；Windows 启动、SQLite 持久化、备份 / 恢复和重启恢复通过。临时验证 PR #60 已关闭且未合并；正式 PR #59 保持 Draft / Open，等待审阅。
 
-- PR [#55](https://github.com/dghhjii/Project-Eden/pull/55) 已从 F2.3-C branch retarget 到 main；原始 code head `c63adfe8585b2508328f58bba3dad2ef38a3aae9`。
-- 已实现 RulePackage / NPC plan step / NPC interaction / group operation 专有前置校验，并复用现有 RulePackage、NPC 计划、互动、组织成员规则。
-- 已解决 RulePackage `distinct_target=False` 与通用 actor-target 契约冲突：仅允许版本化 player RulePackage candidate；真实授权由可信后端 `ActionValidationPolicy` 精确绑定当前 package version 与 rule_id；actor-as-participant 仍禁止，self-transfer 仍由现有 executor 拒绝。
-- Extension organization membership 无正式版本化契约，继续 fail closed；不推断 membership。
-- 原始完整 CI [46409746587](https://github.com/dghhjii/Project-Eden/actions/runs/46409746587)：API 299 passed / 1 warning，Web / Windows 全部通过；这是 retarget 前证据。PR #55 retarget 后的最新 head 需要重新跑全量 CI。
+### F2.3-D 验收结果
+
+- PR [#55](https://github.com/dghhjii/Project-Eden/pull/55) 已合并到 main；merge commit `d20233abc43ac9d52ad93d7d6ffa49147af33b5d`。
+- 最新 retargeted PR CI [46429833453](https://github.com/dghhjii/Project-Eden/actions/runs/46429833453)：API 299 passed / 1 warning；Web / Windows 通过。
+
+### F2.3-E — 五题材矩阵与纯函数回归（当前切片）
+
+- PR [#59](https://github.com/dghhjii/Project-Eden/pull/59) 已从 F2.3-D branch retarget 到 main；原始测试 head `6d47ec734d263c36b33658f980f29061dc5ec9e9`。
+- 只增加测试与进度文档，不修改生产校验器；覆盖五题材、四类 payload、合法与负向边界、确定性结果 / Issue Code、JSON 序列化及 WorldDefinition / WorldState 无突变。
+- 原始最新 CI [46415359675](https://github.com/dghhjii/Project-Eden/actions/runs/46415359675)：API 379 passed / 1 warning，Web / Windows 通过；这是 retarget 前证据，最新 PR head 仍须重新验收。
