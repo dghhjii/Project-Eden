@@ -145,7 +145,7 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 2. 再读 docs/PROJECT_MASTER_PLAN.md、docs/PROJECT_STATUS.md、docs/ROADMAP.md 和 docs/FOUNDATION_CONTRACTS.md。
 3. 检查 main、PR #42、PR #43、PR #44、最新 commits、CI 和 open issues。
 4. 检查当前代码与测试，不把尚未合并的 PR 当作 main 已有能力。
-5. PR #42、#43、#44 已合并；PR #46 的 F2.1 仍为 Draft / Open，F2.2 从 F2.1 分支堆叠开发。先复核两个分支、PR 和 CI；不得把未合并分支误当成 main。当前 F2.2 已实现四类 legacy proposal adapters；下一项为 F2.3 共享前置校验。
+5. PR #42、#43、#44 已合并；PR #46 / #47 仍为 Draft / Open，PR #48 是基于 F2.2 的文档 PR。当前唯一任务是审阅 F2–F4 蓝图；经用户批准后，按 #46 → #47 → #48 顺序处理依赖，三者进入 main 后才从 main 开始 F2.3-A。不得把未合并分支误当成 main。
 
 ## 2026-11-30 — PR #42 → #43 → #44 dependency integration audit
 
