@@ -8,9 +8,6 @@ from app.compat.legacy_entities import (
     validate_extension_entity_states,
 )
 from app.domain.entities import EntityRef
-from app.services.npc_plan_rules import (
-    apply_plan_departure, apply_plan_step_progress, build_plan_departure,
-)
 from app.services.rule_engine import RuleError, RulePackage
 from app.schemas import (
     GameTurnRequest,
