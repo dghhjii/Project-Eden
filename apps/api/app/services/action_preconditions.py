@@ -4,9 +4,10 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Mapping
 
-from pydantic import ConfigDict, Field, StrictStr, ValidationError, computed_field
+from pydantic import ValidationError
 
 from app.compat.legacy_entities import build_legacy_entity_catalog
+from app.domain.action_results import ActionPreconditionIssue, ActionPreconditionResult
 from app.domain.actions import (
     ActionProposal,
     ActionRequest,
@@ -16,7 +17,7 @@ from app.domain.actions import (
     PlanStepActionPayload,
     RuleActionPayload,
 )
-from app.domain.entities import DomainModel, EntityCatalog, EntityDefinition, EntityRef, EntityState
+from app.domain.entities import EntityCatalog, EntityDefinition, EntityRef, EntityState
 from app.services.state_engine import CURRENT_WORLD_STATE_SCHEMA_VERSION
 from app.schemas import (
     CharacterProfile,
@@ -29,37 +30,6 @@ from app.schemas import (
 )
 from app.services.state_engine import resolve_npc_presence
 from app.services.rule_engine import RulePackage
-
-
-class ActionPreconditionIssue(DomainModel):
-    """Stable, serializable description of one failed action precondition."""
-
-    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
-
-    code: StrictStr = Field(min_length=1, max_length=80)
-    field: StrictStr = Field(min_length=1, max_length=128)
-    subject_ref: EntityRef | None = None
-    message: StrictStr = Field(min_length=1, max_length=240)
-
-
-class ActionPreconditionResult(DomainModel):
-    """Precondition outcome; validity is derived exclusively from its issues."""
-
-    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
-
-    action_id: StrictStr = Field(min_length=1, max_length=96)
-    proposal_id: StrictStr = Field(min_length=1, max_length=96)
-    issues: list[ActionPreconditionIssue] = Field(default_factory=list, max_length=128)
-
-    @computed_field
-    @property
-    def is_valid(self) -> bool:
-        return not self.issues
-
-    @computed_field
-    @property
-    def ready(self) -> bool:
-        return self.is_valid
 
 
 @dataclass(frozen=True, slots=True)
