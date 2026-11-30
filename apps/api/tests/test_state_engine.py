@@ -1863,6 +1863,7 @@ def test_npc_relationship_changes_are_directional_and_evidence_bound() -> None:
             "source_event_id": "mira-worker-talk",
         }]),
         turn_index=2,
+        allow_npc_relationship_changes=True,
     )
 
     assert warnings == []
@@ -1892,6 +1893,7 @@ def test_npc_relationship_changes_are_directional_and_evidence_bound() -> None:
             "source_event_id": "mira-worker-talk",
         }]),
         turn_index=3,
+        allow_npc_relationship_changes=True,
     )
     assert repeated.npc_relationships[0].trust == 3
     assert any("重复或过期" in warning for warning in repeated_warnings)
@@ -1940,6 +1942,39 @@ def test_npc_relationship_changes_reject_private_or_non_interaction_evidence() -
             },
         ]),
         turn_index=3,
+        allow_npc_relationship_changes=True,
     )
     assert state.npc_relationships == []
     assert len(warnings) == 2
+
+
+
+def test_story_director_cannot_directly_change_npc_relationships() -> None:
+    world = make_world()
+    world.world_bible.characters[1].simulation_tier = "supporting"
+    world.world_bible.characters.append(
+        CharacterProfile(id="worker", name="雇员", simulation_tier="background")
+    )
+    initial = create_initial_world_state(world, make_opening())
+    initial.events.append(WorldEventRecord(
+        id="mira-worker-talk",
+        turn_index=1,
+        summary="米拉与雇员共同核对了货物账簿。",
+        participant_character_ids=["mira", "worker"],
+        known_by_character_ids=["mira", "worker"],
+        event_type="npc_interaction",
+        importance=2,
+    ))
+    state, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(npc_relationship_changes=[{
+            "source_character_id": "mira",
+            "target_character_id": "worker",
+            "change": "trust_increase",
+            "source_event_id": "mira-worker-talk",
+        }]),
+        turn_index=2,
+    )
+    assert state.npc_relationships == []
+    assert any("只能由 JEV" in warning for warning in warnings)

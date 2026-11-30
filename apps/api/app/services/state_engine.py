@@ -323,6 +323,7 @@ def apply_state_delta(
     current_state: WorldState,
     delta: StateDelta,
     turn_index: int,
+    allow_npc_relationship_changes: bool = False,
 ) -> tuple[WorldState, list[str]]:
     """Validate model-proposed state changes, then apply them deterministically."""
     state = current_state.model_copy(deep=True)
@@ -1743,7 +1744,11 @@ def apply_state_delta(
         "tension_decrease": ("tension", -3),
         "unchanged": ("", 0),
     }
-    for proposal in delta.npc_relationship_changes:
+    if delta.npc_relationship_changes and not allow_npc_relationship_changes:
+        warnings.append("NPC-NPC 关系状态只能由 JEV 后台评估更新，已忽略直接修改提议。")
+    for proposal in (
+        delta.npc_relationship_changes if allow_npc_relationship_changes else []
+    ):
         source_id = proposal.source_character_id.strip()
         target_id = proposal.target_character_id.strip()
         source_character = characters_by_id.get(source_id)

@@ -1230,6 +1230,7 @@ async def run_jev_social_simulation(
                 npc_relationship_changes=npc_relationship_changes,
             ),
             turn_index,
+            allow_npc_relationship_changes=True,
         )
         simulation_warnings.extend(action_warnings)
     state.schema_version = 9
