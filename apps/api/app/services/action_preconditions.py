@@ -103,14 +103,17 @@ def build_action_validation_context(
     )
     if isinstance(accepted_same_turn_event_ids, (str, bytes)):
         raise ValueError("accepted same-turn evidence must be a collection of event IDs")
-    accepted_ids = tuple(accepted_same_turn_event_ids)
-    if len(accepted_ids) != len(set(accepted_ids)):
-        raise ValueError("accepted same-turn evidence IDs must be unique")
+    try:
+        accepted_ids = tuple(accepted_same_turn_event_ids)
+    except TypeError as exc:
+        raise ValueError("accepted same-turn evidence must be a collection of event IDs") from exc
     if any(
         type(event_id) is not str or not event_id or event_id != event_id.strip()
         for event_id in accepted_ids
     ):
         raise ValueError("accepted same-turn evidence IDs must be nonblank and trimmed")
+    if len(accepted_ids) != len(set(accepted_ids)):
+        raise ValueError("accepted same-turn evidence IDs must be unique")
     trusted_same_turn_ids = frozenset(accepted_ids)
     if trusted_same_turn_ids:
         if type(application_turn_index) is not int or application_turn_index < state_snapshot.turn_index:

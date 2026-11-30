@@ -2140,3 +2140,59 @@ def test_group_facade_delegates_candidate_and_allows_valid_action_after_blocked_
     assert len([event for event in state.events if event.event_type == "faction_action"]) == 1
     assert any("资源名称或变化幅度无效" in warning for warning in warnings)
     assert initial.model_dump(mode="json") == before
+
+
+
+def test_group_facade_accepts_relation_only_action_when_target_state_is_outside_bounded_projection():
+    world = make_faction_world()
+    actor_faction, target_faction = world.world_bible.factions
+    world.world_bible.factions = [actor_faction]
+    initial = create_initial_world_state(world, make_opening())
+    filler = [
+        WorldFaction(id=f"filler-{index}", name=f"Filler {index}", goal="Bounded", resources=["资金"])
+        for index in range(49)
+    ]
+    world.world_bible.factions.extend([*filler, target_faction])
+    state, warnings = apply_state_delta(
+        world, initial,
+        StateDelta(time_advance_minutes=0, faction_actions=[{
+            "id": "relation-only", "faction_id": "archive-guild",
+            "target_faction_id": "harbor-union", "action_type": "diplomacy",
+            "actor_character_ids": ["lyra"], "target_character_ids": ["mira"],
+            "summary": "Agree on a diplomatic channel", "source_event_id": "opening-scene",
+            "relation_delta": 5,
+        }]), turn_index=1,
+    )
+    assert warnings == []
+    assert not any(item.faction_id == "harbor-union" for item in state.faction_states)
+    relation = next(item for item in state.faction_relations
+                    if {item.faction_a_id, item.faction_b_id} == {"archive-guild", "harbor-union"})
+    assert relation.score == 5
+    assert relation.last_updated_turn == 1
+    assert any(event.event_type == "faction_action" for event in state.events)
+
+
+def test_group_facade_preserves_last_indexed_relation_record_when_duplicates_exist():
+    from app.schemas import FactionRelationRecord
+
+    world = make_faction_world()
+    initial = create_initial_world_state(world, make_opening())
+    initial.faction_relations = [
+        FactionRelationRecord(faction_a_id="archive-guild", faction_b_id="harbor-union",
+                              score=10, label="first"),
+        FactionRelationRecord(faction_a_id="archive-guild", faction_b_id="harbor-union",
+                              score=30, label="last"),
+    ]
+    state, warnings = apply_state_delta(
+        world, initial,
+        StateDelta(time_advance_minutes=0, faction_actions=[{
+            "id": "relation-update", "faction_id": "archive-guild",
+            "target_faction_id": "harbor-union", "action_type": "diplomacy",
+            "actor_character_ids": ["lyra"], "target_character_ids": ["mira"],
+            "summary": "Update the existing relation", "source_event_id": "opening-scene",
+            "relation_delta": 5,
+        }]), turn_index=1,
+    )
+    assert warnings == []
+    assert [item.score for item in state.faction_relations] == [10, 35]
+    assert state.faction_relations[1].last_updated_turn == 1

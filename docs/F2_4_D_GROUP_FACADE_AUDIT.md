@@ -26,3 +26,7 @@ Next tests for integration: explicit executor delegation spy; blocked then valid
 - #69 exact head 2061e9b2 passed API 494 / 1 warning, Web/Windows success and merged at f72107b88467985e0e7071eb9dde4bfd59925ab8.
 - Current branch `feature/f2-4-d-group-facade` adds a default-empty trusted same-turn evidence scope. Builder accepts only existing events whose turn equals the trusted application turn; StateEngine supplies only events appended since this apply call began. External future-event checks remain strict.
 - Group numeric settlement is delegated to GroupOperationHandler. Facade retains event/memory/time acceptance and copies only candidate faction numeric state/relations into stable live records, preserving lookup-index identity. Exact-head full API/Web/Windows validation pending.
+
+### Additional compatibility edge cases
+- The legacy facade's indexes use last-write-wins semantics for duplicate faction-state IDs and faction-relation pairs. GroupOperationHandler now mirrors this when selecting candidate records; the facade still updates the already-indexed live record rather than replacing its identity.
+- WorldState bounds faction_state projections to 50. A relation-only action against a defined target faction whose state record falls outside that bounded projection remains valid when no target resource delta is requested; target resource transfer still fails closed if its authoritative target balance is unavailable.

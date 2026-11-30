@@ -671,7 +671,11 @@ def apply_state_delta(
             )
             preconditions = validate_action_preconditions(context, request, candidate_proposal)
         except (ValueError, TypeError) as exc:
-            warnings.append(f"势力行动无法绑定可信上下文，已拒绝该行动：{str(exc)[:120]}。")
+            message = str(exc)
+            if "legacy resource" in message or "resource delta" in message:
+                warnings.append("势力行动的资源名称或变化幅度无效，已拒绝整个行动。")
+            else:
+                warnings.append(f"势力行动无法绑定可信上下文，已拒绝该行动：{message[:120]}。")
             continue
 
         result = ActionExecutor().execute(context, request, candidate_proposal, preconditions)
@@ -723,7 +727,7 @@ def apply_state_delta(
         )
         if (
             candidate_actor_state is None
-            or (target_faction_id is not None and candidate_target_state is None)
+            or (target_faction_id is not None and proposal.target_resource_deltas and candidate_target_state is None)
             or (relation_pair is not None and candidate_relation is None)
         ):
             warnings.append("势力行动候选状态缺少必要的权威记录，已拒绝该行动。")
