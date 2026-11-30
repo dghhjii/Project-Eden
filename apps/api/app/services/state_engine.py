@@ -404,6 +404,34 @@ def apply_state_delta(
 
     # NPC interactions happen at the start-of-turn world time. The model only
     # proposes them; the backend resolves presence, witnesses and private memories.
+    from app.compat.legacy_actions import adapt_npc_interaction_proposal
+    from app.domain.actions import ActionRequest
+    from app.services.action_executor import ActionExecutor
+    from app.services.action_preconditions import (
+        build_action_validation_context, validate_action_preconditions,
+    )
+
+    interaction_executor = ActionExecutor()
+    protagonist_matches = [
+        item.id for item in world.world_bible.characters
+        if item.name.strip() == world.protagonist_name.strip()
+    ]
+    protagonist_id = protagonist_matches[0] if len(protagonist_matches) == 1 else None
+    # F2.3 treats the protagonist's current_location_id as authoritative.
+    # Keep this interaction-only view separate from NPC schedule presence so
+    # player identity does not leak into NPC plans or group-action resolution.
+    interaction_presence = [
+        item for item in start_presence if item.character_id != protagonist_id
+    ]
+    if protagonist_id is not None and state.current_location_id in location_ids:
+        interaction_presence.append(NPCPresenceRecord(
+            character_id=protagonist_id,
+            location_id=state.current_location_id,
+            activity="protagonist_current_location",
+        ))
+    interaction_presence_by_id = {
+        item.character_id: item for item in interaction_presence
+    }
     for proposal in delta.npc_interactions:
         actor_id = proposal.actor_character_id.strip()
         target_id = proposal.target_character_id.strip()
@@ -416,8 +444,8 @@ def apply_state_delta(
         if proposal.location_id not in location_ids:
             warnings.append("忽略了发生地点无效的 NPC 互动。")
             continue
-        actor_presence = start_presence_by_id.get(actor_id)
-        target_presence = start_presence_by_id.get(target_id)
+        actor_presence = interaction_presence_by_id.get(actor_id)
+        target_presence = interaction_presence_by_id.get(target_id)
         if (
             actor_presence is None
             or target_presence is None
@@ -437,7 +465,33 @@ def apply_state_delta(
             warnings.append("忽略了重复的 NPC 互动事件。")
             continue
 
+        summary = proposal.summary.strip()[:500]
+        if not summary:
+            warnings.append("忽略了内容为空的 NPC 互动。")
+            continue
+
         participant_ids = [actor_id, target_id]
+        accepted_same_turn_event_ids = frozenset(
+            event.id for event in state.events
+            if event.id not in initial_event_ids and event.turn_index == turn_index
+        )
+        selected_cause_ids = [
+            source_event_ids.get(item.strip(), item.strip())
+            for item in proposal.caused_by_event_ids
+        ]
+        events_by_id = {event.id: event for event in state.events}
+        if any(
+            event_id in events_by_id
+            and events_by_id[event_id].turn_index > state.turn_index
+            and event_id not in accepted_same_turn_event_ids
+            for event_id in selected_cause_ids
+        ):
+            warnings.append("NPC 互动不能引用未来事件。")
+            continue
+
+        # Resolve model-selected causes against current event knowledge first.
+        # The resulting canonical IDs, not the raw proposal IDs, become the
+        # trusted evidence supplied to the typed interaction handler.
         cause_event_ids = _resolve_causal_event_ids(
             proposal.caused_by_event_ids,
             source_event_ids,
@@ -449,22 +503,84 @@ def apply_state_delta(
             warnings.append("因缺少有效的知情前因，已拒绝该 NPC 互动。")
             continue
 
+        is_player_actor = protagonist_id is not None and actor_id == protagonist_id
+        if not is_player_actor:
+            try:
+                context = build_action_validation_context(
+                    world,
+                    state,
+                    accepted_same_turn_event_ids=accepted_same_turn_event_ids,
+                    application_turn_index=turn_index if accepted_same_turn_event_ids else None,
+                )
+                request = ActionRequest(
+                    action_id=event_id,
+                    intent=summary,
+                    actor_ref=EntityRef(kind="character", id=actor_id),
+                    target_refs=[EntityRef(kind="character", id=target_id)],
+                    location_ref=EntityRef(kind="location", id=proposal.location_id),
+                    requested_by="npc",
+                    expected_turn_index=state.turn_index,
+                    evidence_event_ids=cause_event_ids,
+                )
+                canonical_proposal = proposal.model_copy(update={
+                    "caused_by_event_ids": cause_event_ids,
+                    "summary": summary,
+                })
+                candidate_proposal = adapt_npc_interaction_proposal(
+                    canonical_proposal, request, context.entity_catalog,
+                )
+                preconditions = validate_action_preconditions(
+                    context, request, candidate_proposal,
+                )
+                result = interaction_executor.execute(
+                    context, request, candidate_proposal, preconditions,
+                )
+            except (ValueError, TypeError) as exc:
+                warnings.append(f"NPC 互动无法绑定可信上下文，已拒绝该互动：{str(exc)[:120]}。")
+                continue
+
+            if result.status == "blocked":
+                legacy_warning_by_code = {
+                    "npc_interaction_target_count": "NPC 互动必须且只能指定一名不同的人物。",
+                    "npc_interaction_target_kind_invalid": "NPC 互动只能以人物作为目标。",
+                    "npc_interaction_self_target": "忽略了人物与自己互动的提议。",
+                    "npc_interaction_participants_unsupported": "当前 NPC 互动只支持一名发起者和一名目标。",
+                    "npc_interaction_location_required": "忽略了发生地点无效的 NPC 互动。",
+                    "npc_interaction_causes_invalid": "因缺少有效的知情前因，已拒绝该 NPC 互动。",
+                    "npc_interaction_kind_unsupported": "NPC 互动类型不受当前规则支持，已拒绝该互动。",
+                    "evidence_event_future": "NPC 互动不能引用未来事件。",
+                    "evidence_event_unresolved": "因缺少有效的知情前因，已拒绝该 NPC 互动。",
+                    "evidence_not_known": "因缺少有效的知情前因，已拒绝该 NPC 互动。",
+                    "npc_interaction_summary_invalid": "忽略了内容为空的 NPC 互动。",
+                    "npc_interaction_parameters_invalid": "NPC 互动包含无效元数据，已拒绝该互动。",
+                }
+                warnings.append(
+                    result.warnings[0] if result.warnings
+                    else legacy_warning_by_code.get(
+                        result.reason_code or "",
+                        f"NPC 互动未通过统一行动校验（{result.reason_code or 'unknown'}），已拒绝该互动。",
+                    )
+                )
+                continue
+
+            if (
+                result.candidate_state.model_dump(mode="json")
+                != context.state.model_dump(mode="json")
+            ):
+                warnings.append("NPC 互动处理器返回了超出事件提议范围的候选状态，已拒绝该互动。")
+                continue
+
         location = locations_by_id[proposal.location_id]
         actor = characters_by_id[actor_id]
         target = characters_by_id[target_id]
         known_by = [actor_id, target_id]
         known_by.extend(
             item.character_id
-            for item in start_presence
+            for item in interaction_presence
             if item.location_id == proposal.location_id
             and item.character_id not in known_by
         )
         known_by = list(dict.fromkeys(known_by))[:12]
-        summary = proposal.summary.strip()[:500]
-        if not summary:
-            warnings.append("忽略了内容为空的 NPC 互动。")
-            continue
-
         event = WorldEventRecord(
             id=event_id,
             turn_index=turn_index,
