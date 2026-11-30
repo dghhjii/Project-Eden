@@ -263,3 +263,100 @@ def test_protagonist_interaction_remains_on_legacy_player_path(monkeypatch):
 
     assert warnings == []
     assert any(item.id == "turn-4-npc-interaction-player-talk" for item in result.events)
+
+
+def test_protagonist_actor_uses_authoritative_current_location_without_npc_schedule(monkeypatch):
+    world, initial = make_case(cause_turn=None)
+    assert world.world_bible.characters[0].daily_schedule == []
+
+    def unexpected_executor_call(*args, **kwargs):
+        raise AssertionError("The player protagonist must not be routed through the NPC executor")
+
+    monkeypatch.setattr(ActionExecutor, "execute", unexpected_executor_call)
+    result, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(
+            time_advance_minutes=0,
+            npc_interactions=[
+                interaction(
+                    "player-current-location",
+                    actor="player",
+                    target="a",
+                    summary="Player speaks with A",
+                )
+            ],
+        ),
+        turn_index=4,
+    )
+
+    assert warnings == []
+    event = next(
+        item for item in result.events
+        if item.id == "turn-4-npc-interaction-player-current-location"
+    )
+    assert event.participant_character_ids == ["player", "a"]
+    assert set(event.known_by_character_ids) == {"player", "a", "b", "witness"}
+
+
+def test_npc_interaction_resolves_protagonist_target_from_current_location(monkeypatch):
+    world, initial = make_case(cause_turn=None)
+    calls = []
+    real_execute = ActionExecutor.execute
+
+    def capture(self, context, request, proposal, precondition_result):
+        result = real_execute(self, context, request, proposal, precondition_result)
+        calls.append((request, precondition_result, result))
+        return result
+
+    monkeypatch.setattr(ActionExecutor, "execute", capture)
+    result, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(
+            time_advance_minutes=0,
+            npc_interactions=[interaction(
+                "npc-to-player",
+                actor="a",
+                target="player",
+                summary="A speaks with Player",
+            )],
+        ),
+        turn_index=4,
+    )
+
+    assert warnings == []
+    assert len(calls) == 1
+    request, preconditions, execution = calls[0]
+    assert request.target_refs == [EntityRef(kind="character", id="player")]
+    assert preconditions.is_valid
+    assert execution.status == "accepted"
+    event = next(
+        item for item in result.events
+        if item.id == "turn-4-npc-interaction-npc-to-player"
+    )
+    assert "player" in event.known_by_character_ids
+
+
+def test_protagonist_at_current_location_is_recorded_as_interaction_witness():
+    world, initial = make_case(cause_turn=None)
+    result, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(
+            time_advance_minutes=0,
+            npc_interactions=[interaction("npc-talk", actor="a", target="b")],
+        ),
+        turn_index=4,
+    )
+
+    assert warnings == []
+    event = next(
+        item for item in result.events
+        if item.id == "turn-4-npc-interaction-npc-talk"
+    )
+    assert "player" in event.known_by_character_ids
+    assert any(
+        memory.character_id == "player" and memory.source_event_id == event.id
+        for memory in result.npc_memories
+    )

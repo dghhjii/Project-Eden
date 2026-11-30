@@ -550,3 +550,12 @@ F2.3 — design and implement the shared action precondition validator against a
 - 同回合证据只允许本次 `apply_state_delta()` 中更早成功接纳、且 turn 精确匹配的事件；预先存在的未来事件始终拒绝。相关测试同时覆盖 player path 与 NPC path。
 - PR #72 文档交接前代码 head API 510 passed / 1 warning，Web / Windows 全部成功；包含状态 / 路线 / 审计文档的新 head 必须重跑三项 CI。PR Open，等待用户审查；未合并。
 - 下一项 F2.4-E：确定性重放、原子回滚、可信 seed 复现及跨题材旧 / 新行为等价；依赖 PR #72 审查和合并。
+
+
+## 2026-12-01 — PR #72 protagonist presence hardening
+
+- PR #72 remains Draft / Open on `feature/f2-4-d-npc-interaction-facade`; the previous code-and-documentation head `afee9dde168670abadae962950e6ca8c517b7133` passed API 510 passed / 1 warning, Web and Windows, but a final source review found that the legacy start-of-turn NPC presence map omitted a protagonist without an NPC schedule.
+- The interaction facade now builds a local presence view: the unique protagonist is resolved from `WorldState.current_location_id`, replacing any schedule-derived entry for interaction actor / target / witness checks. This local view does not mutate global NPC presence or change group / plan presence semantics.
+- Added regressions for protagonist-as-actor, protagonist-as-target, and protagonist-as-witness. The protagonist remains a player and is never sent to the NPC InteractionActionHandler.
+- The protagonist player compatibility path retains its legacy causal-knowledge behavior; the strict F2.3 all-participant knowledge requirement remains asserted for non-protagonist NPC actions. Both paths keep the strict current-invocation / exact-turn evidence boundary.
+- The new code-and-documentation head requires a fresh exact-head API / Web / Windows run before PR #72 can be marked ready or merged.

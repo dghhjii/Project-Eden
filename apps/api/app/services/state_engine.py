@@ -412,6 +412,26 @@ def apply_state_delta(
     )
 
     interaction_executor = ActionExecutor()
+    protagonist_matches = [
+        item.id for item in world.world_bible.characters
+        if item.name.strip() == world.protagonist_name.strip()
+    ]
+    protagonist_id = protagonist_matches[0] if len(protagonist_matches) == 1 else None
+    # F2.3 treats the protagonist's current_location_id as authoritative.
+    # Keep this interaction-only view separate from NPC schedule presence so
+    # player identity does not leak into NPC plans or group-action resolution.
+    interaction_presence = [
+        item for item in start_presence if item.character_id != protagonist_id
+    ]
+    if protagonist_id is not None and state.current_location_id in location_ids:
+        interaction_presence.append(NPCPresenceRecord(
+            character_id=protagonist_id,
+            location_id=state.current_location_id,
+            activity="protagonist_current_location",
+        ))
+    interaction_presence_by_id = {
+        item.character_id: item for item in interaction_presence
+    }
     for proposal in delta.npc_interactions:
         actor_id = proposal.actor_character_id.strip()
         target_id = proposal.target_character_id.strip()
@@ -424,8 +444,8 @@ def apply_state_delta(
         if proposal.location_id not in location_ids:
             warnings.append("忽略了发生地点无效的 NPC 互动。")
             continue
-        actor_presence = start_presence_by_id.get(actor_id)
-        target_presence = start_presence_by_id.get(target_id)
+        actor_presence = interaction_presence_by_id.get(actor_id)
+        target_presence = interaction_presence_by_id.get(target_id)
         if (
             actor_presence is None
             or target_presence is None
@@ -483,13 +503,7 @@ def apply_state_delta(
             warnings.append("因缺少有效的知情前因，已拒绝该 NPC 互动。")
             continue
 
-        protagonist_matches = [
-            item.id for item in world.world_bible.characters
-            if item.name == world.protagonist_name
-        ]
-        is_player_actor = (
-            len(protagonist_matches) == 1 and protagonist_matches[0] == actor_id
-        )
+        is_player_actor = protagonist_id is not None and actor_id == protagonist_id
         if not is_player_actor:
             try:
                 context = build_action_validation_context(
@@ -562,7 +576,7 @@ def apply_state_delta(
         known_by = [actor_id, target_id]
         known_by.extend(
             item.character_id
-            for item in start_presence
+            for item in interaction_presence
             if item.location_id == proposal.location_id
             and item.character_id not in known_by
         )
