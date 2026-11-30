@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Literal, Protocol, runtime_checkable
 
-from pydantic import ConfigDict, Field, StrictInt, StrictStr, model_validator
+from pydantic import ConfigDict, Field, StrictInt, StrictStr, computed_field, model_validator
 
 from app.domain.actions import ActionProposal, ActionRequest
 from app.domain.entities import DomainModel, EntityRef
@@ -29,10 +29,12 @@ class ActionPreconditionResult(DomainModel):
     proposal_id: StrictStr = Field(min_length=1, max_length=96)
     issues: list[ActionPreconditionIssue] = Field(default_factory=list, max_length=128)
 
+    @computed_field
     @property
     def is_valid(self) -> bool:
         return not self.issues
 
+    @computed_field
     @property
     def ready(self) -> bool:
         return self.is_valid
