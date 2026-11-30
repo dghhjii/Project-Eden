@@ -9,8 +9,10 @@ from app.domain.entities import (
     ComponentInstance,
     EntityCatalog,
     EntityDefinition,
+    EntityProvenance,
     EntityRef,
     EntityState,
+    LEGACY_ENTITY_KINDS,
 )
 from app.schemas import NPCPresenceRecord, WorldDefinition, WorldState
 from app.services.rule_engine import RulePackage
@@ -18,17 +20,6 @@ from app.services.rule_engine import RulePackage
 
 def _component(type_id: str, data: dict[str, Any]) -> ComponentInstance:
     return ComponentInstance(type_id=type_id, schema_version=1, data=data)
-
-
-def _provenance_component(item: Any) -> ComponentInstance:
-    return _component(
-        "source_provenance",
-        {
-            "source_kind": item.source_kind,
-            "source_excerpt": item.source_excerpt,
-            "note": item.note,
-        },
-    )
 
 
 def _legacy_attribute_schema(world: WorldDefinition) -> dict[str, AttributeDefinition]:
@@ -72,10 +63,17 @@ def build_legacy_entity_catalog(world: WorldDefinition) -> EntityCatalog:
     definitions: list[EntityDefinition] = []
 
     for character in world.world_bible.characters:
+        if not character.id:
+            continue
         definitions.append(EntityDefinition(
             ref=EntityRef(kind="character", id=character.id),
             name=character.name,
             description=character.role or character.appearance,
+            provenance=EntityProvenance(
+                source_kind=character.provenance.source_kind,
+                source_excerpt=character.provenance.source_excerpt,
+                note=character.provenance.note,
+            ),
             tags=["character"],
             attribute_schema=attribute_schema,
             components={
@@ -101,15 +99,21 @@ def build_legacy_entity_catalog(world: WorldDefinition) -> EntityCatalog:
                         ],
                     },
                 ),
-                "source_provenance": _provenance_component(character.provenance),
             },
         ))
 
     for faction in world.world_bible.factions:
+        if not faction.id:
+            continue
         definitions.append(EntityDefinition(
             ref=EntityRef(kind="faction", id=faction.id),
             name=faction.name,
             description=faction.goal,
+            provenance=EntityProvenance(
+                source_kind=faction.provenance.source_kind,
+                source_excerpt=faction.provenance.source_excerpt,
+                note=faction.provenance.note,
+            ),
             tags=["faction", "organization"],
             attribute_schema=attribute_schema,
             components={
@@ -123,15 +127,21 @@ def build_legacy_entity_catalog(world: WorldDefinition) -> EntityCatalog:
                         "relations": list(faction.relations),
                     },
                 ),
-                "source_provenance": _provenance_component(faction.provenance),
             },
         ))
 
     for location in world.world_bible.locations:
+        if not location.id:
+            continue
         definitions.append(EntityDefinition(
             ref=EntityRef(kind="location", id=location.id),
             name=location.name,
             description=location.description,
+            provenance=EntityProvenance(
+                source_kind=location.provenance.source_kind,
+                source_excerpt=location.provenance.source_excerpt,
+                note=location.provenance.note,
+            ),
             tags=["location"],
             components={
                 "location_profile": _component(
@@ -141,11 +151,43 @@ def build_legacy_entity_catalog(world: WorldDefinition) -> EntityCatalog:
                         "key_features": list(location.key_features),
                     },
                 ),
-                "source_provenance": _provenance_component(location.provenance),
             },
         ))
 
+    for extension in world.world_bible.entities:
+        if extension.ref.kind in LEGACY_ENTITY_KINDS:
+            raise ValueError(
+                f"extension entity kind '{extension.ref.kind}' is reserved for legacy WorldBible data"
+            )
+        definitions.append(extension)
+
     return EntityCatalog(definitions=definitions)
+
+
+def validate_extension_entity_states(
+    world: WorldDefinition,
+    state: WorldState,
+) -> list[EntityState]:
+    """Validate only extension state records; legacy state remains in legacy fields."""
+    if not world.world_bible.entities and not state.entity_states:
+        return []
+
+    catalog = build_legacy_entity_catalog(world)
+    extension_keys = {
+        definition.ref.storage_key
+        for definition in catalog.definitions
+        if definition.ref.kind not in LEGACY_ENTITY_KINDS
+    }
+    stored_keys = [item.ref.storage_key for item in state.entity_states]
+    if len(stored_keys) != len(set(stored_keys)):
+        raise ValueError("WorldState contains duplicate extension entity states")
+
+    unknown = set(stored_keys) - extension_keys
+    if unknown:
+        raise ValueError(
+            f"WorldState contains states for undefined extension entities: {sorted(unknown)}"
+        )
+    return catalog.validate_states(state.entity_states)
 
 
 def build_legacy_entity_states(
@@ -153,8 +195,16 @@ def build_legacy_entity_states(
     state: WorldState,
     presence_by_id: dict[str, NPCPresenceRecord] | None = None,
 ) -> list[EntityState]:
-    """Project v11 dynamic fields into generic per-entity states without mutation."""
+    """Project legacy and extension dynamic fields into generic entity states.
+
+    Legacy character / faction state remains sourced from its existing WorldState
+    fields. Extension entity state is sourced only from WorldState.entity_states.
+    """
     catalog = build_legacy_entity_catalog(world)
+    validated_extension_states = validate_extension_entity_states(world, state)
+    extension_state_by_key = {
+        item.ref.storage_key: item for item in validated_extension_states
+    }
     presence = presence_by_id or {
         item.character_id: item for item in state.npc_presence
     }
@@ -178,6 +228,13 @@ def build_legacy_entity_states(
     result: list[EntityState] = []
     for definition in catalog.definitions:
         ref = definition.ref
+        if ref.kind not in LEGACY_ENTITY_KINDS:
+            stored = extension_state_by_key.get(ref.storage_key)
+            result.append(
+                stored.model_copy(deep=True) if stored is not None else EntityState(ref=ref)
+            )
+            continue
+
         attributes = dict(state.entity_attributes.get(ref.storage_key, {}))
         components: dict[str, ComponentInstance] = {}
         location_ref = None

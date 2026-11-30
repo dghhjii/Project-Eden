@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, Stri
 
 AttributeValue = StrictInt | StrictFloat | StrictBool | StrictStr
 AttributeType = Literal["integer", "number", "boolean", "string", "enum"]
+LEGACY_ENTITY_KINDS = frozenset({"character", "faction", "location"})
 
 _KIND_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{0,47}$")
 _ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,95}$")
@@ -173,12 +174,21 @@ class ComponentInstance(DomainModel):
         return self
 
 
+class EntityProvenance(DomainModel):
+    """Source traceability for a world entity, independent of genre."""
+
+    source_kind: Literal["source_fact", "inference", "creative_addition"] = "creative_addition"
+    source_excerpt: StrictStr = Field(default="", max_length=360)
+    note: StrictStr = Field(default="", max_length=500)
+
+
 class EntityDefinition(DomainModel):
     """Relatively stable entity definition owned by a world definition."""
 
     ref: EntityRef
     name: str = Field(min_length=1, max_length=160)
     description: str = Field(default="", max_length=2_000)
+    provenance: EntityProvenance = Field(default_factory=EntityProvenance)
     tags: list[StrictStr] = Field(default_factory=list, max_length=32)
     attribute_schema: dict[str, AttributeDefinition] = Field(default_factory=dict, max_length=128)
     components: dict[str, ComponentInstance] = Field(default_factory=dict, max_length=64)

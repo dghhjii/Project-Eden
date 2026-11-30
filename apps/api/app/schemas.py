@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, SecretStr, StrictBool, StrictInt, StrictStr
+from pydantic import BaseModel, Field, SecretStr, StrictBool, StrictInt, StrictStr, model_validator
+
+from app.domain.entities import EntityDefinition, EntityState, LEGACY_ENTITY_KINDS
 
 
 SourceKind = Literal["source_fact", "inference", "creative_addition"]
@@ -127,11 +129,41 @@ class WorldBible(BaseModel):
     locations: list[WorldLocation] = Field(default_factory=list)
     factions: list[WorldFaction] = Field(default_factory=list)
     characters: list[CharacterProfile] = Field(default_factory=list)
+    # Additional non-legacy entity kinds; character / faction / location stay in their canonical fields.
+    entities: list[EntityDefinition] = Field(default_factory=list, max_length=2_000)
     conflicts: list[WorldConflict] = Field(default_factory=list)
     story_hooks: list[StoryHook] = Field(default_factory=list)
     # Strictly validated by the local rule interpreter; never executable code.
     mechanics: dict[str, Any] = Field(default_factory=dict)
     unresolved_questions: list[str] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def validate_entity_ownership(self) -> WorldBible:
+        seen: set[str] = set()
+        legacy_groups = (
+            ("character", self.characters),
+            ("faction", self.factions),
+            ("location", self.locations),
+        )
+        for kind, records in legacy_groups:
+            ids = [record.id for record in records if record.id]
+            if len(ids) != len(set(ids)):
+                raise ValueError(f"WorldBible contains duplicate {kind} IDs")
+            seen.update(f"{kind}:{entity_id}" for entity_id in ids)
+
+        for entity in self.entities:
+            if entity.ref.kind in LEGACY_ENTITY_KINDS:
+                raise ValueError(
+                    f"WorldBible.entities cannot redefine legacy entity kind '{entity.ref.kind}'"
+                )
+            key = entity.ref.storage_key
+            if key in seen:
+                raise ValueError(f"WorldBible contains duplicate entity reference: {key}")
+            seen.add(key)
+
+        if len(seen) > 2_000:
+            raise ValueError("WorldBible exceeds the 2,000 entity catalog limit")
+        return self
 
 
 class WorldDefinition(BaseModel):
@@ -527,7 +559,7 @@ class SimulationDecisionRecord(BaseModel):
 
 
 class WorldState(BaseModel):
-    schema_version: int = 11
+    schema_version: int = 12
     turn_index: int = Field(default=0, ge=0)
     world_time: str = Field(default="第 1 天 08:00", max_length=120)
     day_index: int = Field(default=1, ge=1)
@@ -563,6 +595,19 @@ class WorldState(BaseModel):
     entity_attributes: dict[str, dict[str, StrictInt | StrictBool | StrictStr]] = Field(
         default_factory=dict, max_length=512
     )
+    # Dynamic state for WorldBible.entities only; legacy entity state remains in its existing fields.
+    entity_states: list[EntityState] = Field(default_factory=list, max_length=2_000)
+
+    @model_validator(mode="after")
+    def validate_extension_state_ownership(self) -> WorldState:
+        keys = [item.ref.storage_key for item in self.entity_states]
+        if len(keys) != len(set(keys)):
+            raise ValueError("WorldState contains duplicate extension entity states")
+        if any(item.ref.kind in LEGACY_ENTITY_KINDS for item in self.entity_states):
+            raise ValueError(
+                "WorldState.entity_states is reserved for non-legacy extension entities"
+            )
+        return self
 
 
 class StateDelta(BaseModel):

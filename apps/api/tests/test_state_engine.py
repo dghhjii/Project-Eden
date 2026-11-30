@@ -165,7 +165,7 @@ def test_world_clock_advances_across_midnight() -> None:
     assert result.day_index == 2
     assert result.minute_of_day == 20
     assert result.world_time == "第 2 天 00:20"
-    assert result.schema_version == 11
+    assert result.schema_version == 12
     assert warnings == []
 
 

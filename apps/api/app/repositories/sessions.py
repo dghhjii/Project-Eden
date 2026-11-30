@@ -7,7 +7,7 @@ from typing import Any
 
 from app.database import get_connection
 from app.schemas import StoryTurn, WorldDefinition, WorldState
-from app.services.state_engine import create_initial_world_state
+from app.services.state_engine import create_initial_world_state, migrate_world_state
 from app.repositories.sources import get_source_index_summary, store_source_document
 
 MAX_STORED_ACTIONS = 2000
@@ -118,21 +118,41 @@ def get_session(session_id: str) -> dict[str, Any] | None:
         ).fetchone()
         source_index = get_source_index_summary(connection, session_id)
 
-    if row is None:
-        return None
+        if row is None:
+            return None
+
+        world = WorldDefinition.model_validate(json.loads(row["world_json"]))
+        raw_state_json = row["world_state_json"] or "{}"
+        raw_state = json.loads(raw_state_json)
+        world_state, migrated = migrate_world_state(world, raw_state)
+        if migrated:
+            connection.execute(
+                """
+                UPDATE game_sessions
+                SET world_state_json = ?
+                WHERE id = ? AND world_state_json = ?
+                """,
+                (_json(world_state.model_dump(mode="json")), row["id"], raw_state_json),
+            )
+
+        current_turn = StoryTurn.model_validate(json.loads(row["current_turn_json"]))
+        history = json.loads(row["history_json"])
+        turn_count = int(row["turn_count"])
+        created_at = row["created_at"]
+        updated_at = row["updated_at"]
 
     return {
         "session_id": row["id"],
         "world_id": row["world_id"],
         "title": row["title"],
-        "world": WorldDefinition.model_validate(json.loads(row["world_json"])),
-        "current_turn": StoryTurn.model_validate(json.loads(row["current_turn_json"])),
-        "world_state": WorldState.model_validate(json.loads(row["world_state_json"] or "{}")),
+        "world": world,
+        "current_turn": current_turn,
+        "world_state": world_state,
         "source_index": source_index,
-        "history": json.loads(row["history_json"]),
-        "turn_count": int(row["turn_count"]),
-        "created_at": row["created_at"],
-        "updated_at": row["updated_at"],
+        "history": history,
+        "turn_count": turn_count,
+        "created_at": created_at,
+        "updated_at": updated_at,
     }
 
 

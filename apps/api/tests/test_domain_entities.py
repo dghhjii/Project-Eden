@@ -7,11 +7,16 @@ from app.compat.legacy_entities import (
     build_legacy_entity_catalog,
     build_legacy_entity_states,
 )
+from app.compat.legacy_runtime import (
+    project_runtime_metadata_to_legacy_state,
+    runtime_metadata_from_legacy_state,
+)
 from app.domain.entities import (
     AttributeDefinition,
     ComponentInstance,
     EntityCatalog,
     EntityDefinition,
+    EntityProvenance,
     EntityRef,
     EntityState,
     materialize_entity_state,
@@ -19,6 +24,7 @@ from app.domain.entities import (
 from app.schemas import (
     CharacterProfile,
     FactionStateRecord,
+    ModelUsageRecord,
     NPCPresenceRecord,
     Provenance,
     WorldDefinition,
@@ -259,7 +265,8 @@ def test_legacy_world_bible_projects_to_type_qualified_entity_catalog() -> None:
     assert lyra.attribute_schema["energy"].value_type == "integer"
     assert lyra.attribute_schema["mood"].value_type == "enum"
     assert lyra.components["character_profile"].data["personality"] == ["谨慎", "好奇"]
-    assert lyra.components["source_provenance"].data["source_kind"] == "source_fact"
+    assert lyra.provenance.source_kind == "source_fact"
+    assert lyra.provenance.source_excerpt == "莉雅是档案馆的调查员。"
 
     faction = catalog.get(EntityRef(kind="faction", id="archive-guild"))
     assert faction is not None
@@ -273,7 +280,7 @@ def test_legacy_world_bible_projects_to_type_qualified_entity_catalog() -> None:
     assert location.components["location_profile"].data["atmosphere"] == "潮湿而安静。"
 
 
-def test_legacy_world_state_projects_to_generic_states_without_changing_v11_json() -> None:
+def test_legacy_world_state_projects_to_generic_states_without_mutating_input() -> None:
     world = make_world()
     state = make_world_state()
     original_world_json = world.model_dump(mode="json")
@@ -300,7 +307,6 @@ def test_legacy_world_state_projects_to_generic_states_without_changing_v11_json
     ] == {"credits": 120, "archives": 4}
 
     assert state.schema_version == 11
-    assert "entity_states" not in original_state_json
     assert world.model_dump(mode="json") == original_world_json
     assert state.model_dump(mode="json") == original_state_json
 
@@ -383,3 +389,183 @@ def test_component_payload_enforces_size_and_nesting_limits() -> None:
         nested = [nested]
     with pytest.raises(ValidationError):
         ComponentInstance(type_id="oversized", data={"nested": nested})
+
+
+def test_world_bible_accepts_cross_genre_extension_entities_without_special_cases() -> None:
+    world = make_world()
+    world.world_bible.entities = [
+        EntityDefinition(
+            ref=EntityRef(kind="item", id="moon-key"),
+            name="月钥",
+            provenance=EntityProvenance(
+                source_kind="source_fact",
+                source_excerpt="档案中记载月钥可以开启封印。",
+            ),
+            attribute_schema={
+                "charges": AttributeDefinition(
+                    key="charges",
+                    label="剩余次数",
+                    value_type="integer",
+                    default=3,
+                    minimum=0,
+                    maximum=3,
+                )
+            },
+            components={
+                "artifact": ComponentInstance(
+                    type_id="artifact",
+                    data={"material": "银", "origin": "古代遗迹"},
+                )
+            },
+        ),
+        EntityDefinition(
+            ref=EntityRef(kind="device", id="fusion-reactor"),
+            name="聚变反应堆",
+            tags=["science-fiction"],
+            attribute_schema={
+                "temperature": AttributeDefinition(
+                    key="temperature",
+                    label="温度",
+                    value_type="number",
+                    default=20.0,
+                    minimum=0.0,
+                    maximum=2_000.0,
+                )
+            },
+        ),
+        EntityDefinition(
+            ref=EntityRef(kind="building", id="campus-library"),
+            name="校园图书馆",
+            tags=["modern", "campus"],
+        ),
+    ]
+
+    catalog = build_legacy_entity_catalog(world)
+    assert {
+        definition.ref.storage_key
+        for definition in catalog.definitions
+        if definition.ref.kind in {"item", "device", "building"}
+    } == {
+        "item:moon-key",
+        "device:fusion-reactor",
+        "building:campus-library",
+    }
+    assert catalog.get(EntityRef(kind="item", id="moon-key")).provenance.source_kind == "source_fact"
+
+
+def test_world_bible_rejects_duplicate_or_legacy_extension_entity_definitions() -> None:
+    from app.schemas import WorldBible
+
+    with pytest.raises(ValidationError):
+        WorldBible.model_validate({
+            "characters": [
+                {"id": "same", "name": "甲"},
+                {"id": "same", "name": "乙"},
+            ]
+        })
+
+    with pytest.raises(ValidationError):
+        WorldBible.model_validate({
+            "entities": [
+                {
+                    "ref": {"kind": "character", "id": "hero"},
+                    "name": "重复主角",
+                }
+            ]
+        })
+
+
+def test_extension_entity_state_is_persisted_separately_from_legacy_state() -> None:
+    world = make_world()
+    device = EntityDefinition(
+        ref=EntityRef(kind="device", id="fusion-reactor"),
+        name="聚变反应堆",
+        attribute_schema={
+            "temperature": AttributeDefinition(
+                key="temperature",
+                label="温度",
+                value_type="number",
+                default=20.0,
+                minimum=0.0,
+                maximum=2_000.0,
+            )
+        },
+    )
+    world.world_bible.entities = [device]
+    state = make_world_state().model_copy(update={
+        "schema_version": 12,
+        "entity_states": [
+            EntityState(
+                ref=device.ref,
+                attributes={"temperature": 875.5},
+                location_ref=EntityRef(kind="location", id="harbor"),
+            )
+        ],
+    }, deep=True)
+
+    projected = build_legacy_entity_states(world, state)
+    by_key = {item.ref.storage_key: item for item in projected}
+
+    assert by_key["device:fusion-reactor"].attributes == {"temperature": 875.5}
+    assert by_key["device:fusion-reactor"].location_ref == EntityRef(
+        kind="location", id="harbor"
+    )
+    assert "device:fusion-reactor" not in state.entity_attributes
+    assert state.entity_states[0].attributes == {"temperature": 875.5}
+
+
+def test_legacy_runtime_metadata_round_trips_without_mutating_world_state() -> None:
+    state = WorldState(
+        schema_version=12,
+        model_usage=[
+            ModelUsageRecord(
+                id="usage-1-story_turn",
+                turn_index=1,
+                provider="primary",
+                task_type="story_turn",
+                model="mock-story",
+                input_tokens=100,
+                output_tokens=20,
+                total_tokens=120,
+                cached_input_tokens=40,
+                usage_reported=True,
+                estimated_cost_usd=0.025,
+                cost_source="reported_usage",
+            )
+        ],
+        model_usage_total_calls=5,
+        total_estimated_cost_usd=0.08,
+        unpriced_model_calls=1,
+        budget_enabled=True,
+        budget_limit_usd=0.5,
+        budget_tracking_started_turn=2,
+        budget_spent_usd=0.04,
+        budget_unpriced_calls=1,
+    )
+    original = state.model_dump(mode="json")
+
+    metadata = runtime_metadata_from_legacy_state(state)
+    projected = project_runtime_metadata_to_legacy_state(
+        WorldState(schema_version=12),
+        metadata,
+    )
+
+    assert metadata.total_calls == 5
+    assert len(metadata.usage_ledger) == 1
+    assert metadata.usage_ledger[0].cached_input_tokens == 40
+    assert metadata.budget.enabled is True
+    assert metadata.budget.limit_usd == 0.5
+    assert projected.model_usage_total_calls == 5
+    assert projected.total_estimated_cost_usd == 0.08
+    assert projected.budget_spent_usd == 0.04
+    assert state.model_dump(mode="json") == original
+
+
+def test_world_state_rejects_legacy_kinds_in_extension_state_collection() -> None:
+    with pytest.raises(ValidationError):
+        WorldState.model_validate({
+            "schema_version": 12,
+            "entity_states": [
+                {"ref": {"kind": "character", "id": "lyra"}}
+            ],
+        })
