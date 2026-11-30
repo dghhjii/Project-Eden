@@ -249,7 +249,12 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
         "tasks": [item.model_dump(mode="json") for item in state.tasks],
         "relationships": [item.model_dump(mode="json") for item in state.relationships],
         "npc_relationships": [
-            item.model_dump(mode="json") for item in state.npc_relationships
+            item.model_dump(mode="json")
+            for item in sorted(
+                state.npc_relationships,
+                key=lambda relation: relation.last_updated_turn,
+                reverse=True,
+            )[:30]
         ],
         "inventory": [item.model_dump(mode="json") for item in state.inventory],
         "npc_relationship_policy": (
