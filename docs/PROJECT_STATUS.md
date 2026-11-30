@@ -403,3 +403,20 @@ F2.3 — design and implement the shared action precondition validator against a
 - Secondary constraint: current faction membership is grounded in `CharacterProfile.faction_ids`; there is no formal versioned organization-membership component. Do not infer organization membership from arbitrary extension components or display text. Group operations for extension organizations must fail closed unless a separately approved membership contract is supplied.
 - Relevant source contracts: `apps/api/app/domain/actions.py` (`_validate_distinct_roles`, `ActionProposal.validate_for_request`); `apps/api/app/services/rule_engine.py` (`ActionRule.distinct_target`, `execute_action`); blueprint §4.7–4.8.
 - Current branch / next action: remain on `feature/f2-3-c-location-presence-knowledge`; await the architecture decision before creating an F2.3-D implementation branch.
+
+## 2026-11-30 — F2.3-D payload-specific validation and identity-policy resolution
+
+- Architecture decision: resolve the F2.1 actor/target conflict using the trusted backend `ActionValidationPolicy` extension already reserved by blueprint §4.2. Do not add request/proposal wire fields, alter WorldState / SQLite schema, or weaken actor/participant protection globally.
+- A versioned player `ActionRequest` may represent actor-as-target as a candidate request shape. It is not authorization. `ActionProposal.validate_for_request()` still rejects that overlap unless a frozen, non-serialized policy is supplied by the trusted backend.
+- The only policy exception is bound to: `requested_by=player`; a character actor; the exact current RulePackage version; the exact resolved rule ID; `requires_target=True`; and `distinct_target=False`. Actor-as-additional-participant remains prohibited.
+- The legacy RuleAction adapter now requires explicit RulePackage v1 and defers self-target authorization to the shared F2.3 validator; it does not grant the exception itself.
+- RulePackage v1 `execute_action()` retains its existing atomic `cannot transfer to self` guard. Self-targeting does not imply self-transfer.
+- Implemented payload-specific validators in `apps/api/app/services/action_preconditions.py`:
+  - RulePackage: valid package, explicit/current version, rule identity, target cardinality, target kind, distinct-target policy and rule-specific same-location.
+  - NPC plan step: actor-owned active plan, unique step, action type, dependencies, status/progress monotonicity, exact target/location and travel constraints.
+  - NPC interaction: exactly one distinct character target, supported interaction kind, trusted location and no unsupported additional participants; F2.3-C remains authoritative for presence / evidence / knowledge.
+  - Group operation: canonical faction actor with initialized authoritative faction state, actual representatives from `CharacterProfile.faction_ids`, operation allowlist, target faction and target-member binding. Extension organizations fail closed until a versioned membership contract exists.
+- Validation remains read-only. No cost/effect settlement, StateDelta application, event creation, JEV/provider, frontend, runtime, or visual-system integration is included.
+- Implementation branch: `feature/f2-3-d-payload-specific-validators`; canonical draft PR [#55](https://github.com/dghhjii/Project-Eden/pull/55), stacked on F2.3-C PR #53. Temporary CI-only comparison PR #56 targets `main` only to execute full repository workflows; it must be closed unmerged after latest-head validation. No PR was merged.
+- Initial CI exposed three test fixture / assertion issues; corrected. A subsequent run exposed one remaining wrong-rule fixture reference; corrected. Latest source-head CI must still pass all API, Windows launcher / persistence, and web build jobs before this task is marked validated.
+- Next: finish exact latest-head CI, close temporary PR #56 without merging, review the complete diff and update the final validation record. Keep PR #55 Draft / Open and stacked; do not merge dependencies independently.
