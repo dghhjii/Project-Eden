@@ -6,7 +6,7 @@
 ## 当前状态
 
 - 当前阶段：**F2 — 通用行动 / 规则内核**
-- 当前子阶段：**F2.4-A — 统一行动执行结果契约与最小 Handler Protocol（原始分支 CI 已通过；PR #61 retarget main 后重新验收中）**
+- 当前子阶段：**F2.4-A — 统一行动执行结果契约与最小 Handler Protocol（PR #61 已 retarget main；最新 head `7a980ca4f12e083af41d657e850191243c5e4ca5` 的 API / Web / Windows CI 全部通过；正在整合分叉历史）**
 - F0 已完成：模块依赖图、状态所有权矩阵、行动路径和事务边界已审计；六项核心架构决策已由用户确认，详见 [FOUNDATION_CONTRACTS.md](FOUNDATION_CONTRACTS.md) 与 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md)。
 - F1 已完成：PR #43 落地扩展实体持久化与 WorldState v12 兼容迁移；PR #44 落地通用 Relationship / Resource 契约和只读旧数据适配器。SQLite schema 保持 v3。
 - 非阻塞的 PROPOSED / OPEN 建议单独管理；任何持久化格式升级都必须有版本迁移和兼容测试。
@@ -35,7 +35,7 @@
 | F3 | 权威状态 / 事件 / 持久化 | StateTransitionService、因果事件、知识分配、幂等、事务、恢复 | 拒绝提议不成为事实；失败无部分提交；重启恢复一致 |
 | F4 | 运行时协调 / 决策路由 | TurnCoordinator、EventDispatcher、有限 Scheduler、JEV / DeepSeek 接口、Mock Providers | 无真实 API 也能测试路由；复杂任务升级；模型不能绕过规则 |
 
-F1.1 / F1.2 / F1.3 均已合并至 main。F2.1 已在 PR #46 建立统一行动请求、非可信行动提案和严格类型化 payload；当前推进 F2.2：将现有玩家、NPC 和组织提议转换为通用 ActionProposal，仍不接入 StateEngine。F0–F4 完成前，不新增大规模玩法系统，不开展真实模型成本验收，不制作正式美术资产。
+F1.1 / F1.2 / F1.3 以及 F2.1 / F2.2 / F2.3-A 至 F2.3-E 均已按依赖顺序合并至 main（PR #46、#47、#49、#51、#53、#55、#59）。当前推进 F2.4-A：定义统一执行结果契约与最小 Handler Protocol；最新 retargeted head CI 已通过，正在完成 PR #61 历史整合。F0–F4 完成前，不新增大规模玩法系统，不开展真实模型成本验收，不制作正式美术资产。
 
 
 ### F2.1 — ActionRequest / ActionProposal 基础契约（已完成，PR #46）
@@ -172,5 +172,14 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 - 结果契约区分 `accepted + success/failure` 与 `blocked`；blocked 不允许 outcome / 时间消耗，accepted 必须具有有效的 precondition result；candidate_state 仅是私有候选快照，不是已提交事实。
 - 将前置校验结果模型归入 domain result contracts；服务层继续从原模块导出相同名称，保持现有调用兼容。
 - 新增 `apps/api/tests/test_action_executor.py`，覆盖状态不变量、严格类型、身份绑定、JSON 往返、Protocol 结构兼容和候选状态无别名。
-- 首轮 CI 发现并已修复 computed-field JSON 往返问题。最终最新 PR head `607ab8a3ebd3b974c3cc652400c046004357e71e` 的全量 CI [46417844891](https://github.com/dghhjii/Project-Eden/actions/runs/46417844891) 三项全部通过：API **391 passed / 1 warning**；Web typecheck / production build 通过；Windows PowerShell、启动、SQLite autosave、备份 / 恢复、重启恢复与 shutdown 通过。正式 Draft PR [#61](https://github.com/dghhjii/Project-Eden/pull/61) 已建立，尚未合并。
+- 首轮 CI 发现并已修复 computed-field JSON 往返问题。原始最新头 CI [46417844891](https://github.com/dghhjii/Project-Eden/actions/runs/46417844891) 三项全部通过；PR #59 合并后 retarget 到 main 的最新精确 head `7a980ca4f12e083af41d657e850191243c5e4ca5`，push workflow [46431372176](https://github.com/dghhjii/Project-Eden/actions/runs/46431372176) 三项全部通过：API **391 passed / 1 warning**；Web typecheck / production build 通过；Windows PowerShell、启动、SQLite autosave、备份 / 恢复、重启恢复与 shutdown 通过。PR [#61](https://github.com/dghhjii/Project-Eden/pull/61) 已 retarget 到 main，仍待非强推历史整合与新头 CI。
 - 本任务不实现 executor、不委派 StateEngine、不结算成本 / 效果、不创建事件，不修改 SQLite / WorldState / 存档、main.py、前端、JEV 或 Provider。下一任务 F2.4-B 才建立 RulePackage handler。
+
+
+### F2.4-A — 统一行动执行结果契约与最小 Handler Protocol（当前切片）
+
+- PR [#61](https://github.com/dghhjii/Project-Eden/pull/61) 基于已合并的 F2.3-E / PR #59，已 retarget 到 `main`。
+- 新增 `ActionExecutionResult`、`ActionExecutionContext` 和 `ActionHandler` Protocol；将前置校验结果模型迁入 domain result contract，并保留 service 层兼容导入。
+- 最新 retargeted head `7a980ca4f12e083af41d657e850191243c5e4ca5` 的 CI [46431372176](https://github.com/dghhjii/Project-Eden/actions/runs/46431372176) 全部通过：API 391 passed / 1 warning；Web / Windows 通过。
+- 当前只完成结果契约，不包含 executor、RulePackage settlement、StateEngine 委派、事件创建或 SQLite / WorldState 持久化。
+- 下一项：**F2.4-B — RulePackage Handler，复用现有 `execute_action()`**；必须在 PR #61 合并后从统一 main 基线新建分支。
