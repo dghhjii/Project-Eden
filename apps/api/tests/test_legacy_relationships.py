@@ -35,7 +35,7 @@ def make_world() -> WorldDefinition:
                 WorldFaction(id="guild-a", name="公会甲", goal="守护档案。"),
                 WorldFaction(id="guild-b", name="公会乙", goal="维护航道。"),
             ],
-            "locations": [WorldLocation(id="station", name="空间站")],
+            "locations": [WorldLocation(id="station", name="空间站", description="跨题材测试地点。")],
         },
     )
 
