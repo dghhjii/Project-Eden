@@ -643,20 +643,20 @@ TurnCoordinator 是 F4 的核心应用服务，统一持久化与无存档回合
 1. 通过 SessionRepository 读取存档快照和 expected turn_count，完成后关闭只读连接。
 2. 预检查 request_id / request_hash，拒绝已提交的重复请求。
 3. 模型调用、JEV / DeepSeek 请求、规则计算和候选状态构造期间不得持有 SQLite connection、写事务或 `DATABASE_LOCK`；只在最终提交阶段打开短写事务。
-3. 从可信存档构造 ActionRequest；模型不能指定 actor、source、evidence ownership 或 expected turn。
-4. 构造模型所需的最小上下文；只注入角色已知信息和相关原著证据。
-5. DecisionRouter 决定 local / JEV / DeepSeek 路径。
-6. 获取 ActionProposal / DecisionResult；严格 schema 校验。
-7. 通过 F2.2 adapters 归一化旧 proposal。
-8. 通过 F2.3 precondition validator。
-9. 通过 F2.4 executor。
-10. 通过 F3 StateTransitionService 应用候选状态和 Accepted Events。
-11. EventDispatcher / RuntimeScheduler 只处理本轮新接受且故事相关的事件。
-12. 所有 NPC / 组织提议再次走 F2.3 / F2.4 / F3。
-13. 基于 accepted outcome 生成最终 StoryTurn / ScenePlan。
-14. 记录 SessionRuntimeMetadata / UsageLedger。
-15. SessionRepository 使用一个 SQLite 事务提交完整回合。
-16. 提交成功后才向 API 返回最终结果；失败则丢弃候选状态。
+4. 从可信存档构造 ActionRequest；模型不能指定 actor、source、evidence ownership 或 expected turn。
+5. 构造模型所需的最小上下文；只注入角色已知信息和相关原著证据。
+6. DecisionRouter 决定 local / JEV / DeepSeek 路径。
+7. 获取 ActionProposal / DecisionResult；严格 schema 校验。
+8. 通过 F2.2 adapters 归一化旧 proposal。
+9. 通过 F2.3 precondition validator。
+10. 通过 F2.4 executor。
+11. 通过 F3 StateTransitionService 验证并接受候选状态，统一生成 Accepted Events。
+12. EventDispatcher / RuntimeScheduler 只处理本轮新接受且故事相关的事件。
+13. 所有 NPC / 组织提议再次走 F2.3 / F2.4 / F3。
+14. 基于 accepted outcome 生成最终 StoryTurn / ScenePlan。
+15. 记录 SessionRuntimeMetadata / UsageLedger。
+16. SessionRepository 使用一个 SQLite 写事务提交完整回合。
+17. 提交成功后才向 API 返回最终结果；失败则丢弃候选状态。
 
 **无存档回合：**
 
@@ -810,11 +810,11 @@ F2.3-A → F2.3-B → F2.3-C → F2.3-D → F2.3-E
   ↓
 F2.4-A → F2.4-B → F2.4-C → F2.4-D → F2.4-E
   ↓
-F3-A → F3-B → F3-C → F3-D → F3-E → F3-F → F3-G
+F3-A → F3-B → F3-C → F3-D1 → F3-D2 → F3-D3 → F3-E → F3-F → F3-G
   ↓
 F4-A → F4-B
           ├→ F4-C → F4-D ─┐
-          └─────────────── F4-E → F4-F → F4-G
+          └─────────────── F4-E1 → F4-E2 → F4-F → F4-G
 ```
 
 其中 F3-F 可在 F3-D / F3-E 之前独立实现，但必须在 F3-G 总验收前完成。为了便于低思考强度执行，默认仍按表格顺序执行，不并行开发共享 schema / StateEngine 文件。F3-D1 → D2 → D3 必须顺序执行；F4-E1 → E2 也必须顺序执行。
