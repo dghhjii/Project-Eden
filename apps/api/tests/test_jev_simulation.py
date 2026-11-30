@@ -563,3 +563,67 @@ def test_jev_does_not_autonomously_start_social_or_remote_npc_plan_steps() -> No
     payload, questions, metadata = build_social_decision_batch(world, state)
     assert "execute_current_step" not in questions["npc_mira"]["criteria"]
     assert "autonomous_plan_action" not in metadata["npc_mira"]
+
+
+
+def test_jev_social_batch_caps_executable_npc_steps_to_state_delta_limit() -> None:
+    from app.schemas import (
+        NPCGoalDefinition, NPCGoalRecord, NPCPlanRecord, NPCPlanStepRecord,
+        NPCScheduleEntry, WorldLocation,
+    )
+
+    world = make_world()
+    world.world_bible.locations = [
+        WorldLocation(id="port", name="港口", description="商会货运码头。")
+    ]
+    state = make_state()
+    for index in range(5):
+        character_id = f"support-{index}"
+        character = CharacterProfile(
+            id=character_id,
+            name=f"支援人物{index}",
+            simulation_tier="supporting",
+            goals=[NPCGoalDefinition(
+                id="goal", title="处理货运", description="调查货运情况。", priority=3,
+            )],
+            daily_schedule=[NPCScheduleEntry(
+                id=f"schedule-{index}", start_minute=0, end_minute=1440,
+                location_id="port", activity="在港口工作",
+            )],
+        )
+        world.world_bible.characters.append(character)
+        event_id = f"known-event-{index}"
+        state.events.append(WorldEventRecord(
+            id=event_id, turn_index=3, summary="港口货运出现延误。",
+            known_by_character_ids=[character_id], importance=2,
+            day_index=2, minute_of_day=500,
+        ))
+        state.npc_goals.append(NPCGoalRecord(
+            character_id=character_id, goal_id="goal", status="active",
+        ))
+        state.npc_plans.append(NPCPlanRecord(
+            id=f"plan-{index}", character_id=character_id, goal_id="goal",
+            title="调查货运",
+            steps=[
+                NPCPlanStepRecord(
+                    id="inspect", title="调查货运", action_type="investigate",
+                    location_id="port", status="pending",
+                ),
+                NPCPlanStepRecord(
+                    id="report", title="整理结果", action_type="prepare",
+                    location_id="port", depends_on_step_ids=["inspect"], status="pending",
+                ),
+            ],
+            current_step_id="inspect", last_event_id=event_id,
+        ))
+
+    _payload, questions, metadata = build_social_decision_batch(world, state)
+    offered = [
+        key for key, meta in metadata.items()
+        if meta.get("autonomous_plan_action")
+    ]
+    assert len(offered) <= 4
+    assert sum(
+        "execute_current_step" in questions[key]["criteria"]
+        for key in questions
+    ) <= 4

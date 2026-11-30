@@ -19,6 +19,7 @@ MAX_DECISIONS_PER_CYCLE = 60
 MAX_FACTION_DECISIONS = 30
 MAX_ENTITY_EVENTS = 2
 MIN_AUTONOMOUS_ACTION_CONFIDENCE = 0.75
+MAX_AUTONOMOUS_NPC_ACTIONS_PER_CYCLE = 4
 _AUTONOMOUS_ACTION_TYPES = {"travel", "investigate", "prepare", "protect"}
 
 
@@ -338,7 +339,19 @@ def build_social_decision_batch(
         npc_items.sort(key=lambda item: (-item[1], item[0]))
         offset = ((state.day_index - 1) * remaining) % len(npc_items)
         rotated = npc_items[offset:] + npc_items[:offset]
+        autonomous_budget = 0
         for key, _, question, meta in rotated[:remaining]:
+            if meta.get("autonomous_plan_action"):
+                if autonomous_budget >= MAX_AUTONOMOUS_NPC_ACTIONS_PER_CYCLE:
+                    # StateDelta intentionally caps NPC actions at four per turn.
+                    # Do not expose an action choice that the backend cannot apply.
+                    meta.pop("autonomous_plan_action", None)
+                    question["criteria"].pop("execute_current_step", None)
+                    entity_key = "npc:" + meta["entity_id"]
+                    if entity_key in entities:
+                        entities[entity_key]["current_plan_step"] = None
+                else:
+                    autonomous_budget += 1
             questions[key] = question
             metadata[key] = meta
 
@@ -459,6 +472,7 @@ async def run_jev_social_simulation(
             meta["entity_type"] == "npc"
             and selected == "execute_current_step"
             and action
+            and len(autonomous_actions) < MAX_AUTONOMOUS_NPC_ACTIONS_PER_CYCLE
             and confidence >= MIN_AUTONOMOUS_ACTION_CONFIDENCE
         ):
             action_id = (
