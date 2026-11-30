@@ -18,14 +18,10 @@ def append_model_usage(
     """Persist token usage without storing prompts, completions, or credentials."""
     raw_usage = usage if isinstance(usage, dict) else {}
     metrics = cache_metrics_from_usage(raw_usage)
-    usage_reported = any(
-        key in raw_usage
-        for key in (
-            "prompt_tokens", "input_tokens", "input_token_count",
-            "completion_tokens", "output_tokens", "output_token_count",
-            "total_tokens", "total_token_count", "prompt_tokens_details",
-            "input_tokens_details",
-        )
+    usage_reported = (
+        bool(raw_usage["usage_reported"])
+        if "usage_reported" in raw_usage
+        else bool(metrics["usage_reported"])
     )
     state.model_usage.append(ModelUsageRecord(
         id=f"usage-{turn_index}-{task_type}",

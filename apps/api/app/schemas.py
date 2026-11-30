@@ -185,6 +185,7 @@ class CacheMetrics(BaseModel):
     total_tokens: int = 0
     cached_input_tokens: int = 0
     cache_hit_ratio: float = 0.0
+    usage_reported: bool = False
 
 
 class ModelUsageRecord(BaseModel):

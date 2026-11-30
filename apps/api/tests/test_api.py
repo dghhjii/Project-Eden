@@ -282,6 +282,7 @@ def test_cache_metrics_accepts_alternate_usage_fields_and_ignores_malformed_coun
         "total_tokens": 92,
         "cached_input_tokens": 30,
         "cache_hit_ratio": 0.375,
+        "usage_reported": True,
     }
     malformed = cache_metrics_from_usage({
         "prompt_tokens": "not-a-number",
@@ -290,6 +291,8 @@ def test_cache_metrics_accepts_alternate_usage_fields_and_ignores_malformed_coun
     assert malformed["input_tokens"] == 0
     assert malformed["output_tokens"] == 0
     assert malformed["total_tokens"] == 0
+    assert malformed["usage_reported"] is True
+    assert cache_metrics_from_usage({})["usage_reported"] is False
 
 
 

@@ -97,7 +97,7 @@ def _safe_token_count(*values: Any) -> int:
     return 0
 
 
-def cache_metrics_from_usage(usage: dict[str, Any]) -> dict[str, int | float]:
+def cache_metrics_from_usage(usage: dict[str, Any]) -> dict[str, int | float | bool]:
     prompt_tokens = _safe_token_count(
         usage.get("prompt_tokens"), usage.get("input_tokens"), usage.get("input_token_count")
     )
@@ -117,10 +117,20 @@ def cache_metrics_from_usage(usage: dict[str, Any]) -> dict[str, int | float]:
     cached_tokens = min(cached_tokens, prompt_tokens) if prompt_tokens else 0
     ratio = round(cached_tokens / prompt_tokens, 4) if prompt_tokens > 0 else 0.0
     reported_total = _safe_token_count(usage.get("total_tokens"), usage.get("total_token_count"))
+    usage_reported = any(
+        key in usage
+        for key in (
+            "prompt_tokens", "input_tokens", "input_token_count",
+            "completion_tokens", "output_tokens", "output_token_count",
+            "total_tokens", "total_token_count", "prompt_tokens_details",
+            "input_tokens_details",
+        )
+    )
     return {
         "input_tokens": prompt_tokens,
         "output_tokens": completion_tokens,
         "total_tokens": reported_total or (prompt_tokens + completion_tokens),
         "cached_input_tokens": cached_tokens,
         "cache_hit_ratio": ratio,
+        "usage_reported": usage_reported,
     }

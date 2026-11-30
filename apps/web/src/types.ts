@@ -460,5 +460,6 @@ export interface ProviderTestResult {
     total_tokens: number;
     cached_input_tokens: number;
     cache_hit_ratio: number;
+    usage_reported: boolean;
   };
 }
