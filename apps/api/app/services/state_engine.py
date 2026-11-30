@@ -7,12 +7,12 @@ from pydantic import ValidationError
 
 from app.compat.legacy_entities import (
     build_legacy_entity_states,
+    build_rule_mechanics_state as _build_mechanics_state,
+    ensure_rule_entity_attributes as _ensure_entity_attributes,
+    store_rule_mechanics_state as _store_mechanics_state,
     validate_extension_entity_states,
 )
-from app.domain.entities import EntityRef
-from app.services.rule_engine import (
-    RuleActionRequest, EntityState as MechanicsEntityState, MechanicsState, RuleError, RulePackage, execute_action,
-)
+from app.services.rule_engine import RuleActionRequest, RulePackage, execute_action
 from app.schemas import (
     GameTurnRequest,
     FactionRelationRecord,
@@ -85,73 +85,6 @@ def migrate_world_state(
     state.schema_version = CURRENT_WORLD_STATE_SCHEMA_VERSION
     validate_extension_entity_states(world, state)
     return state, migrated
-
-
-def _ensure_entity_attributes(
-    state: WorldState, world: WorldDefinition, package: RulePackage
-) -> list[str]:
-    """Initialize and sanitize generic attributes without replacing saved values."""
-    warnings: list[str] = []
-    valid_entities = {
-        *(
-            EntityRef(kind="character", id=item.id).storage_key
-            for item in world.world_bible.characters
-        ),
-        *(
-            EntityRef(kind="faction", id=item.id).storage_key
-            for item in world.world_bible.factions
-        ),
-    }
-    retained: dict[str, dict[str, int | bool | str]] = {}
-    for entity_id in sorted(valid_entities):
-        current = state.entity_attributes.get(entity_id, {})
-        values: dict[str, int | bool | str] = {}
-        for attribute_id, spec in package.attributes.items():
-            value = current.get(attribute_id, spec.default)
-            try:
-                spec.check(value)
-            except RuleError:
-                value = spec.default
-                warnings.append(f"实体 {entity_id} 的属性 {attribute_id} 无效，已恢复默认值。")
-            values[attribute_id] = value
-        if values:
-            retained[entity_id] = values
-    state.entity_attributes = retained
-    return warnings[:20]
-
-
-def _build_mechanics_state(
-    world: WorldDefinition,
-    state: WorldState,
-    presence_by_id: dict[str, NPCPresenceRecord],
-) -> MechanicsState:
-    generic_states = build_legacy_entity_states(world, state, presence_by_id)
-    entities: dict[str, MechanicsEntityState] = {}
-    for entity_state in generic_states:
-        if entity_state.ref.kind not in {"character", "faction"}:
-            continue
-        entities[entity_state.ref.storage_key] = MechanicsEntityState(
-            location_id=(
-                entity_state.location_ref.id
-                if entity_state.location_ref is not None
-                else None
-            ),
-            attributes=entity_state.attributes,
-        )
-    return MechanicsState(entities=entities)
-
-
-def _store_mechanics_state(
-    state: WorldState, mechanics: MechanicsState, package: RulePackage
-) -> None:
-    state.entity_attributes = {
-        entity_id: {
-            key: value for key, value in entity.attributes.items()
-            if key in package.attributes
-        }
-        for entity_id, entity in mechanics.entities.items()
-        if entity.attributes
-    }
 
 
 def _character_id_by_name(world: WorldDefinition, name: str) -> str | None:
