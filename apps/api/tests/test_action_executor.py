@@ -15,6 +15,7 @@ from app.domain.actions import (
     ActionProposal,
     ActionRequest,
     InteractionActionPayload,
+    RuleActionPayload,
 )
 from app.domain.entities import EntityRef
 from app.schemas import (
