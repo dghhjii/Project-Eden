@@ -310,7 +310,31 @@ class ActionProposal(DomainModel):
         *,
         policy: ActionValidationPolicy | None = None,
     ) -> ActionProposal:
-        """Bind a proposal to trusted context, with only a scoped backend exception."""
+        """Bind a proposal to trusted context and an optional backend policy."""
+        return self._validate_for_request(request, policy=policy)
+
+    def validate_candidate_for_request(
+        self,
+        request: ActionRequest,
+    ) -> ActionProposal:
+        """Validate adapter binding for a candidate; this does not authorize it.
+
+        The only structural exception is a versioned player RulePackage
+        self-target candidate. The shared precondition validator must still
+        resolve the real RulePackage and supply its exact backend policy.
+        """
+        return self._validate_for_request(
+            request,
+            allow_self_target_candidate=True,
+        )
+
+    def _validate_for_request(
+        self,
+        request: ActionRequest,
+        *,
+        policy: ActionValidationPolicy | None = None,
+        allow_self_target_candidate: bool = False,
+    ) -> ActionProposal:
         if self.action_id != request.action_id:
             raise ValueError("action proposal does not match the request action_id")
         actor_key = request.actor_ref.storage_key
@@ -321,7 +345,19 @@ class ActionProposal(DomainModel):
         self_target_authorized = (
             policy is not None and policy.allows_self_target(request, self)
         )
-        if actor_is_participant or (actor_is_target and not self_target_authorized):
+        self_target_candidate = (
+            allow_self_target_candidate
+            and request.requested_by == "player"
+            and request.actor_ref.kind == "character"
+            and request.rule_version is not None
+            and self.action_kind == "player.rule"
+            and isinstance(self.payload, RuleActionPayload)
+        )
+        if actor_is_participant or (
+            actor_is_target
+            and not self_target_authorized
+            and not self_target_candidate
+        ):
             raise ValueError("an action proposal cannot reassign the trusted actor")
 
         allowed_target_keys = {item.storage_key for item in request.target_refs}
