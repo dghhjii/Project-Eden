@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-import hashlib
 import re
 
 from pydantic import ValidationError
 
 from app.compat.legacy_entities import (
-    build_legacy_entity_states,
     validate_extension_entity_states,
 )
 from app.domain.entities import EntityRef
@@ -20,9 +18,7 @@ from app.services.group_resource_rules import (
 from app.services.group_settlement_rules import (
     GroupSocialError, calculate_group_social_values, faction_relation_label,
 )
-from app.services.rule_engine import (
-    RuleActionRequest, EntityState as MechanicsEntityState, MechanicsState, RuleError, RulePackage, execute_action,
-)
+from app.services.rule_engine import RuleError, RulePackage
 from app.schemas import (
     GameTurnRequest,
     FactionRelationRecord,
@@ -128,40 +124,6 @@ def _ensure_entity_attributes(
             retained[entity_id] = values
     state.entity_attributes = retained
     return warnings[:20]
-
-
-def _build_mechanics_state(
-    world: WorldDefinition,
-    state: WorldState,
-    presence_by_id: dict[str, NPCPresenceRecord],
-) -> MechanicsState:
-    generic_states = build_legacy_entity_states(world, state, presence_by_id)
-    entities: dict[str, MechanicsEntityState] = {}
-    for entity_state in generic_states:
-        if entity_state.ref.kind not in {"character", "faction"}:
-            continue
-        entities[entity_state.ref.storage_key] = MechanicsEntityState(
-            location_id=(
-                entity_state.location_ref.id
-                if entity_state.location_ref is not None
-                else None
-            ),
-            attributes=entity_state.attributes,
-        )
-    return MechanicsState(entities=entities)
-
-
-def _store_mechanics_state(
-    state: WorldState, mechanics: MechanicsState, package: RulePackage
-) -> None:
-    state.entity_attributes = {
-        entity_id: {
-            key: value for key, value in entity.attributes.items()
-            if key in package.attributes
-        }
-        for entity_id, entity in mechanics.entities.items()
-        if entity.attributes
-    }
 
 
 def _character_id_by_name(world: WorldDefinition, name: str) -> str | None:
@@ -792,8 +754,26 @@ def apply_state_delta(
         elif protagonist_id is None:
             warnings.append("找不到玩家控制的主角，已拒绝通用行动。")
         else:
-            mechanics = _build_mechanics_state(world, state, start_presence_by_id)
-            known_entity_ids = set(mechanics.entities)
+            # Local imports keep the legacy facade -> shared validator dependency
+            # acyclic. Only this payload is delegated in the first F2.4-D slice.
+            from app.compat.legacy_actions import adapt_rule_action_proposal
+            from app.domain.actions import ActionRequest
+            from app.services.action_executor import ActionExecutor, RulePackageActionHandler
+            from app.services.action_preconditions import (
+                build_action_validation_context, validate_action_preconditions,
+            )
+
+            # Keep the legacy facade's type-qualified target contract.
+            known_entities = {
+                ref.storage_key: ref
+                for ref in (
+                    *[EntityRef(kind="character", id=item) for item in sorted(character_ids)],
+                    *[EntityRef(kind="faction", id=item) for item in sorted(faction_definitions)],
+                )
+            }
+            executor = ActionExecutor(handlers={
+                "rule": RulePackageActionHandler(execution_turn_index=turn_index),
+            })
             for proposal in delta.rule_actions:
                 if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", proposal.action_id):
                     warnings.append("通用行动 ID 格式无效。")
@@ -801,11 +781,10 @@ def apply_state_delta(
                 target_id = proposal.target_entity_id.strip() if proposal.target_entity_id else None
                 if target_id == "":
                     target_id = None
-                if target_id is not None and target_id not in known_entity_ids:
+                if target_id is not None and target_id not in known_entities:
                     warnings.append("通用行动引用了不存在的人物或势力。")
                     continue
-                actor_entity_id = f"character:{protagonist_id}"
-                actor_location_id = mechanics.entities[actor_entity_id].location_id
+                actor_location_id = state.current_location_id if state.current_location_id in location_ids else None
                 if proposal.location_id and proposal.location_id not in location_ids:
                     warnings.append("通用行动引用了不存在的地点。")
                     continue
@@ -816,20 +795,50 @@ def apply_state_delta(
                 if event_id in existing_event_ids:
                     warnings.append("重复的通用行动事件已被忽略。")
                     continue
-                seed_material = f"{world.id}:{turn_index}:{proposal.action_id}".encode("utf-8")
-                seed = int.from_bytes(hashlib.sha256(seed_material).digest()[:8], "big")
-                result = execute_action(
-                    rule_package,
-                    mechanics,
-                    RuleActionRequest(rule_id=proposal.action_id, actor_id=actor_entity_id, target_id=target_id),
-                    seed=seed,
-                )
-                if result.status == "blocked":
-                    warnings.append(f"通用行动未执行：{result.reason[:120]}。")
+                # The one-rule-per-turn contract is unchanged; settlement sees
+                # the current private snapshot before the facade advances time.
+                try:
+                    context = build_action_validation_context(world, state)
+                    request = ActionRequest(
+                        action_id=event_id,
+                        intent=proposal.summary.strip() or proposal.action_id,
+                        actor_ref=EntityRef(kind="character", id=protagonist_id),
+                        target_refs=[known_entities[target_id]] if target_id else [],
+                        location_ref=EntityRef(kind="location", id=proposal.location_id)
+                        if proposal.location_id else None,
+                        requested_by="player",
+                        expected_turn_index=state.turn_index,
+                        rule_version=rule_package.version,
+                    )
+                    candidate_proposal = adapt_rule_action_proposal(
+                        proposal, request, context.entity_catalog,
+                    )
+                    preconditions = validate_action_preconditions(
+                        context, request, candidate_proposal,
+                    )
+                    result = executor.execute(context, request, candidate_proposal, preconditions)
+                except (ValueError, TypeError) as exc:
+                    warnings.append(f"通用行动未执行：{str(exc)[:120]}。")
                     continue
-                mechanics = result.state
-                _store_mechanics_state(state, mechanics, rule_package)
-                rule_action_elapsed = max(rule_action_elapsed, result.minutes)
+                if result.status == "blocked":
+                    # Preserve legacy reason strings for shared preconditions;
+                    # engine-level blocked reasons are already carried in warnings.
+                    reasons = {
+                        "rule_not_found": "unknown_rule",
+                        "rule_target_required": "unknown_target",
+                        "rule_target_unexpected": "unexpected_target",
+                        "rule_target_must_be_distinct": "same_entity",
+                        "rule_same_location_required": "not_co_present",
+                    }
+                    reason = result.warnings[-1] if result.warnings else (
+                        reasons.get(result.reason_code, result.reason_code) or "blocked"
+                    )
+                    warnings.append(f"通用行动未执行：{reason[:120]}。")
+                    continue
+                # Only RulePackage attributes are accepted here. Event, memory,
+                # and time acceptance remains with this legacy facade until F3.
+                state.entity_attributes = result.candidate_state.entity_attributes
+                rule_action_elapsed = max(rule_action_elapsed, result.consumed_minutes)
 
                 actor = characters_by_id[protagonist_id]
                 target_character_id = target_id.removeprefix("character:") if target_id and target_id.startswith("character:") else None
@@ -846,7 +855,7 @@ def apply_state_delta(
                     characters_by_id[target_character_id].name if target_character_id in characters_by_id else
                     faction_definitions[target_faction_id].name if target_faction_id in faction_definitions else ""
                 )
-                result_label = "行动成功" if result.status == "success" else "行动未达成预期"
+                result_label = "行动成功" if result.outcome == "success" else "行动未达成预期"
                 summary = f"{actor.name}尝试{proposal.summary.strip()[:240]}"
                 if target_name:
                     summary += f"（目标：{target_name}）"

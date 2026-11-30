@@ -32,7 +32,7 @@ from app.schemas import (
     WorldLocation,
     WorldState,
 )
-from app.services.state_engine import _build_mechanics_state
+from app.services.action_executor import _build_mechanics_state
 
 
 def make_world() -> WorldDefinition:

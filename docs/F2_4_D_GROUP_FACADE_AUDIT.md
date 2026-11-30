@@ -1,6 +1,6 @@
 # F2.4-D group facade — independent audit and regression checkpoint
 
-Baseline main `432071edd5071b1d9571b2875a8321e9b1e1282c` (#67). #68 player-rule facade has a separate draft branch; this slice adds no overlapping file. It does not migrate group settlement or alter a public trust policy.
+Baseline main before #68 merge was `432071edd5071b1d9571b2875a8321e9b1e1282c` (#67). #68 player-rule facade has now merged at `152a2290f5e7f18d3db4e0795e1ceb138d57818d`; this branch is rebased by a two-parent merge commit onto that exact main. Files remain independent; this slice still adds no production group settlement code and does not alter public trust policy.
 
 ## Contract and dependencies
 - StateDelta permits one player rule action, at most four each of faction actions, NPC interactions and NPC plan actions. The legacy loop is not authorization to widen these limits.
@@ -16,3 +16,8 @@ Implemented in tests/test_group_facade_migration_audit.py:
 2. Same accepted event cannot be evidence in an externally supplied earlier snapshot; valid at the actual accepted turn. This pins the external future gate independently of any new internal view.
 
 Next tests for integration: explicit executor delegation spy; blocked then valid same faction; duplicate event; two distinct factions touching the same balance; same-turn alias vs unaccepted/future/unknown alias; shared knowledge/membership/presence mismatch; unchanged target metadata without target delta; relation creation and bounds; deterministic re-run; no partial effects after candidate rejection; existing full legacy tests. Keep #68 separate until verified and merged. Then integrate this audit branch and implement group facade in small steps; NPC plan and interaction follow. F2.4-E handles complete replay/rollback and parity. No production changes in this slice.
+
+## Updated integration checkpoint — 2026-11-30
+- #68 merged: exact head f317120607ee954f95ab7a49fc44d8085226fa95, API 492 passed / 1 warning, Web/Windows success; merge SHA 152a2290f5e7f18d3db4e0795e1ceb138d57818d. Post-merge main workflow 46460524134 all three success.
+- #69 original audit head 2a8ea80299b54df88add8fddd39948ddc2ee3576 had API 491 passed / 1 warning, Web/Windows success; no reviews/threads. It is now integrated with the #68 main commit in a two-parent merge commit; rerun exact-head three-job CI before Ready/merge.
+- Next: implement a trusted accepted-same-turn evidence allowance in ActionValidationContext, default empty and restricted to existing events whose turn is exactly the application turn and whose IDs were accepted earlier in the current facade call. External contexts must continue rejecting future events. Then delegate group candidate settlement and preserve facade acceptance effects / index identity.

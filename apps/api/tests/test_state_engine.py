@@ -1978,3 +1978,114 @@ def test_story_director_cannot_directly_change_npc_relationships() -> None:
     )
     assert state.npc_relationships == []
     assert any("只能由 JEV" in warning for warning in warnings)
+
+
+
+def test_player_rule_facade_delegates_across_turns_and_preserves_acceptance(monkeypatch):
+    from app.services.action_executor import ActionExecutor
+
+    world = make_world()
+    world.world_bible.mechanics = {
+        "version": 1,
+        "attributes": {
+            "energy": {"label": "Energy", "kind": "integer", "default": 40, "minimum": 0, "maximum": 100},
+            "progress": {"label": "Progress", "kind": "integer", "default": 0, "minimum": 0, "maximum": 100},
+        },
+        "actions": {
+            "first": {"label": "First", "costs": [{"attribute": "energy", "op": "add", "value": -20}], "minutes": 20},
+            "second": {"label": "Second", "conditions": [{"attribute": "energy", "op": "gte", "value": 20}],
+                       "costs": [{"attribute": "energy", "op": "add", "value": -20}],
+                       "success_percent": 0, "failure_effects": [{"attribute": "progress", "op": "add", "value": 5}],
+                       "minutes": 30},
+            "third": {"label": "Third", "conditions": [{"attribute": "energy", "op": "gte", "value": 1}],
+                      "minutes": 60},
+        },
+    }
+    initial = create_initial_world_state(world, make_opening())
+    before = initial.model_dump(mode="json")
+    calls = []
+    real_execute = ActionExecutor.execute
+
+    def capture(self, context, request, proposal, preconditions):
+        original = context.state.model_dump(mode="json")
+        result = real_execute(self, context, request, proposal, preconditions)
+        calls.append((proposal.payload.rule_id, result.status, result.outcome, result.consumed_minutes))
+        assert context.state.model_dump(mode="json") == original
+        assert result.candidate_state.events == context.state.events
+        assert result.candidate_state.npc_memories == context.state.npc_memories
+        assert result.candidate_state.minute_of_day == context.state.minute_of_day
+        return result
+
+    monkeypatch.setattr(ActionExecutor, "execute", capture)
+    # StateDelta deliberately allows at most one rule action per turn.
+    state = initial
+    for turn, action in enumerate(("first", "second", "third"), start=1):
+        prior = state
+        prior_snapshot = prior.model_dump(mode="json")
+        state, warnings = apply_state_delta(
+            world, prior, StateDelta(time_advance_minutes=0 if turn == 3 else 10,
+                rule_actions=[{"action_id": action, "summary": action}]),
+            turn_index=turn,
+        )
+        assert prior.model_dump(mode="json") == prior_snapshot
+    assert calls == [
+        ("first", "accepted", "success", 20),
+        ("second", "accepted", "failure", 30),
+        ("third", "blocked", None, 0),
+    ]
+    assert state.entity_attributes["character:lyra"] == {"energy": 0, "progress": 5}
+    assert state.minute_of_day == 530
+    events = [event for event in state.events if event.event_type == "rule_action"]
+    assert [event.id for event in events] == ["turn-1-rule-first", "turn-2-rule-second"]
+    assert "行动未达成预期" in events[1].summary
+    assert any("condition_failed:energy" in warning for warning in warnings)
+    assert initial.model_dump(mode="json") == before
+
+
+def test_player_rule_facade_keeps_explicit_legacy_execution_turn_seed(monkeypatch):
+    import hashlib
+    from app.services import action_executor
+
+    world = make_world()
+    world.world_bible.mechanics = {
+        "version": 1, "actions": {"practice": {"label": "Practice", "success_percent": 50}},
+    }
+    initial = create_initial_world_state(world, make_opening())
+    seen = []
+    real = action_executor.execute_action
+
+    def capture(package, current, request, *, seed):
+        seen.append(seed)
+        return real(package, current, request, seed=seed)
+
+    monkeypatch.setattr(action_executor, "execute_action", capture)
+    delta = StateDelta(time_advance_minutes=0, rule_actions=[
+        {"action_id": "practice", "summary": "Practice"},
+    ])
+    first, warnings = apply_state_delta(world, initial, delta, turn_index=5)
+    second, warnings2 = apply_state_delta(world, initial, delta, turn_index=5)
+    expected = int.from_bytes(hashlib.sha256(f"{world.id}:5:practice".encode()).digest()[:8], "big")
+    assert seen == [expected, expected]
+    assert first.model_dump(mode="json") == second.model_dump(mode="json")
+    assert warnings == warnings2
+
+
+def test_player_rule_facade_rejects_stale_presence_cache_for_same_location():
+    from app.schemas import NPCPresenceRecord
+
+    world = make_world()
+    world.world_bible.mechanics = {
+        "version": 1,
+        "attributes": {"energy": {"label": "Energy", "kind": "integer", "default": 40, "minimum": 0, "maximum": 100}},
+        "actions": {"talk": {"label": "Talk", "requires_target": True, "same_location": True,
+                             "costs": [{"attribute": "energy", "op": "add", "value": -10}], "minutes": 20}},
+    }
+    initial = create_initial_world_state(world, make_opening())
+    initial.npc_presence = [NPCPresenceRecord(character_id="mira", location_id="harbor", activity="cached")]
+    result, warnings = apply_state_delta(world, initial, StateDelta(time_advance_minutes=0, rule_actions=[
+        {"action_id": "talk", "target_entity_id": "character:mira", "summary": "Talk"},
+    ]), turn_index=1)
+    assert result.entity_attributes == initial.entity_attributes
+    assert result.minute_of_day == initial.minute_of_day
+    assert not any(event.event_type == "rule_action" for event in result.events)
+    assert any("not_co_present" in warning for warning in warnings)

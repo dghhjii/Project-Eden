@@ -6,7 +6,7 @@
 ## 当前状态
 
 - 当前阶段：**F2 — 通用行动 / 规则内核**
-- 当前子阶段：**F2.4-C — #66 已合并，#67 互动 Handler 集成验收。**
+- 当前子阶段：**F2.4-D — 玩家 RulePackage facade 首片已合并；组织行动 Facade 迁移中。**
 - F0 已完成：模块依赖图、状态所有权矩阵、行动路径和事务边界已审计；六项核心架构决策已由用户确认，详见 [FOUNDATION_CONTRACTS.md](FOUNDATION_CONTRACTS.md) 与 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md)。
 - F1 已完成：PR #43 落地扩展实体持久化与 WorldState v12 兼容迁移；PR #44 落地通用 Relationship / Resource 契约和只读旧数据适配器。SQLite schema 保持 v3。
 - 非阻塞的 PROPOSED / OPEN 建议单独管理；任何持久化格式升级都必须有版本迁移和兼容测试。
@@ -208,3 +208,14 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 ### F2.4-C — interaction integration
 - #66 已合并 `8674ad6ab437a20d61d61b12721cdc56ae311f77`，API 457 passed / 1 warning，Web/Windows 通过。
 - #67 集成新 main，默认注册四类 payload handler；保留精确互动因果子集并校验可信 evidence；补充回归。待精确 head CI 与审查后合并，再推进 F2.4-D 逐步 facade 委派。
+
+### F2.4-D — player rule facade first slice
+- #67 集成 head 692f3ba5 三项通过，API 489 passed / 1 warning，合并至 main `432071edd5071b1d9571b2875a8321e9b1e1282c`；C 完成。
+- 分支 `feature/f2-4-d-player-rule-facade` 迁移玩家规则结算到统一 executor；保留旧接受事件、记忆、时间顺序，保留可信执行回合 seed。新增 3 回归测试；待三项 CI 和 review。下一项组织行动，再 NPC plan/interaction；D/E 未完成。
+- #68 初始 API 收集失败：旧 test_domain_entities.py 导入已迁移的私有投影函数；保留测试并改为真实 executor helper，重新验收新 head。#67 合并后 main 三项已通过。
+- 第二次 API 491 passed / 1 failed，新增夹具误违反每回合 1 个规则行动限制；改为跨三回合回归，不放宽 schema，重新验收。
+
+### F2.4-D — player RulePackage facade accepted / group facade next
+- PR #68 exact head `f317120607ee954f95ab7a49fc44d8085226fa95` API 492 passed / 1 warning, Web/Windows success; merged at `152a2290f5e7f18d3db4e0795e1ceb138d57818d`. Main workflow 46460524134 all three jobs success.
+- PR #69 audit head `2a8ea80299b54df88add8fddd39948ddc2ee3576` API 491 passed / 1 warning, Web/Windows success; now integrating new main with a two-parent merge commit, no overlapping files. Keep Draft pending new exact-head checks.
+- Group migration must allow only events accepted earlier in this same apply call; do not weaken externally supplied future-event validation. Keep candidate settlement separate from accepted events, memories, timestamps and time; update live faction/relation indexes consistently.
