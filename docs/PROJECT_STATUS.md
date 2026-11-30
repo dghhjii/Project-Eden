@@ -16,8 +16,9 @@
 - F1.3 开发分支：`feature/f1-3-relationships-resources`
 - F1.3 PR：[#44](https://github.com/dghhjii/Project-Eden/pull/44)，已合并至 `main`；merge commit：`c665d37b2537aef61df8a55de3d82b407d7ff4ab`
 - F1.3 PR head：`46989b5226941d10726cb6efbf8d0bf74c17f18b`；main merge commit：`c665d37b2537aef61df8a55de3d82b407d7ff4ab`
-- 当前阶段：**F1 — 通用领域 / 数据内核已完成；准备进入 F2**
-- 当前子阶段：**F1.3 已合并至 main，合并后 CI 全部通过**
+- 当前阶段：**F2 — 通用行动 / 规则内核**
+- 当前子阶段：**F2.1 — ActionRequest / ActionProposal 基础契约（实现中，待 CI 验收）**
+- 当前开发分支：`feature/f2-1-action-contracts`（从 PR #45 的文档校正提交派生；最终 PR 目标仍为 main）
 - F0 状态：已完成；六项核心架构决策已由用户确认并记录在 PROJECT_MASTER_PLAN.md §0.5
 
 ## 最近完成的工作
@@ -226,3 +227,40 @@ F1.1, F1.2, and F1.3 are now integrated into `main`. F1.3 remains a generic doma
 ### Next phase
 
 Start F2.1 by defining and testing the generic ActionRequest / ActionProposal contract. Keep the modular-monolith decision, atomic action / turn persistence boundaries, compatibility facade, and genre-neutral design. Do not begin real provider acceptance or formal visual-system completion ahead of the final stages.
+
+
+## 2026-11-30 — F2.1 ActionRequest / ActionProposal implementation
+
+### Starting baseline
+
+- Main baseline: `c665d37b2537aef61df8a55de3d82b407d7ff4ab` (PR #44 merge commit).
+- Working branch: `feature/f2-1-action-contracts`.
+- Branch was created from the current PR #45 documentation-correction head `61f8883487a87683eaba4e46cc2b69047e5cfafb`; the final feature PR will target `main` and include the F1 status correction so no duplicate status-only PR is required.
+- No runtime action path has been migrated yet.
+
+### Implemented in this slice
+
+- Added `app/domain/actions.py`:
+  - trusted `ActionRequest` context with actor, target / participant / location refs, request source, evidence event IDs, expected turn index, and optional rule version;
+  - untrusted `ActionProposal` with correlation IDs, action kind, candidate refs, typed payload, rationale, and non-diegetic decision metadata;
+  - discriminated payload variants for RulePackage actions, interactions, plan steps, and group operations;
+  - bounded typed parameters (scalar / EntityRef only), unique role / parameter checks, strict identifiers, location kind checks, and request/proposal correlation validation.
+- Exported the new contracts from `app.domain`.
+- Renamed the low-level RulePackage binding model to `RuleActionRequest`; retained `app.services.rule_engine.ActionRequest` as a compatibility alias and updated StateEngine to use the explicit name.
+- Added `test_domain_actions.py` coverage for genre-neutral references, strict payload variants, trust boundaries, invalid / duplicate references, typed parameter bounds, correlation, and metadata.
+- Added a compatibility assertion for the legacy RulePackage request alias.
+- Updated `ROADMAP.md` and `FOUNDATION_CONTRACTS.md` to define the F2.1 boundary.
+
+### F2.1 non-goals preserved
+
+No StateEngine / StateDelta integration, no WorldState or SQLite schema changes, no save migration, no RulePackage DSL expansion, no cost/effect execution, no accepted event creation, and no real JEV / DeepSeek calls. Existing gameplay paths remain unchanged.
+
+### Validation
+
+- Pending final branch CI for the current head. Do not mark F2.1 complete until API tests, Web build, and Windows launcher / persistence checks pass.
+- Required API command: `cd apps/api && pytest -q`.
+- No live provider or visual-system work is in scope.
+
+### Next task after F2.1
+
+F2.2 should begin with a code audit and design for compatibility adapters from the existing player RuleActionProposal, NPCActionProposal / NPCInteractionProposal, and FactionActionProposal into the new generic action contracts. Do not change their execution paths until the adapter contract and tests are reviewed.
