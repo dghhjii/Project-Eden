@@ -191,3 +191,8 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 - Account billing blocker: exact head `1c58e9ecc605cbab535a7773bc4537298eb86d30` API check 141944190778 has one annotation; user reported payment failure/spending-limit warning, all jobs have no runner and no steps. Stop manual retries until billing resolved. New changes remain unverified until required tests run.
 - Independent extraction of existing group resource checks from main is allowed while B waits. Keep candidate effects separate from accepted event IDs, SQLite and time advancement. See latest PROJECT_STATUS.md for extraction boundaries and tests. Do not declare C complete or merge dependent work prematurely.
 - Implemented first independent C extraction in [#64](https://github.com/dghhjii/Project-Eden/pull/64), commit `982936fe8617dd7500a614cff6e728b72732203e`: group resource/dual trade validation; old StateEngine delegates only validation. Local exact-file focused tests 14 passed; full integration/API/Web/Windows pending. Next independent NPC/interaction extraction, with event boundaries audited. B/C remain Draft/Open and unmerged.
+
+### F2.4-B acceptance / F2.4-C integration checkpoint
+
+- #63 merged at `1595163a6b8b6159e9d00da6b983dc4ddc8a65d2`; exact-head CI 46447345084 attempt 2 API 411 passed / 1 warning, Web and Windows passed; #62 superseded and closed. Previous billing gate recovered after public visibility change.
+- #64 continues F2.4-C only: integrate B baseline, preserve resource extraction, additionally extract pure influence/cohesion/relation numeric checks with original warnings and tests. Full integrated CI pending; C remains incomplete. Next: typed group handler with existing specialized rules and accepted-event boundary, then plan/interaction handlers.
