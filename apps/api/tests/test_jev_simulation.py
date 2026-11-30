@@ -879,3 +879,151 @@ def test_jev_intelligence_action_never_claims_unverified_intel(monkeypatch) -> N
     )
     assert "尚未获得可确认的新情报" in event.summary
     assert "发现了" not in event.summary
+
+
+
+def test_jev_completes_npc_plan_step_only_with_new_known_evidence(monkeypatch) -> None:
+    from app.schemas import (
+        NPCGoalDefinition, NPCGoalRecord, NPCPlanRecord, NPCPlanStepRecord,
+        NPCScheduleEntry, WorldLocation,
+    )
+
+    world = make_world()
+    world.world_bible.locations = [
+        WorldLocation(id="port", name="港口", description="货运码头。")
+    ]
+    mira = next(item for item in world.world_bible.characters if item.id == "mira")
+    mira.goals = [
+        NPCGoalDefinition(id="inspect", title="查明货运延误", description="调查货物为何延误。")
+    ]
+    mira.daily_schedule = [
+        NPCScheduleEntry(
+            id="port-duty", start_minute=0, end_minute=1440,
+            location_id="port", activity="巡查港口",
+        )
+    ]
+    previous = make_state(day=1)
+    previous.last_jev_evaluation_day = 1
+    next_state = make_state(day=2)
+    next_state.turn_index = 6
+    next_state.events.append(WorldEventRecord(
+        id="npc-action-start", turn_index=4,
+        summary="米拉开始调查港口货运延误。",
+        known_by_character_ids=["mira"], importance=2,
+        day_index=1, minute_of_day=600,
+    ))
+    next_state.events.append(WorldEventRecord(
+        id="inspection-result", turn_index=5,
+        summary="港口账簿证实货物因仓库登记错误而延误，米拉完成核对。",
+        known_by_character_ids=["mira"], importance=3,
+        day_index=2, minute_of_day=520,
+    ))
+    next_state.npc_goals = [
+        NPCGoalRecord(character_id="mira", goal_id="inspect", status="active")
+    ]
+    next_state.npc_plans = [
+        NPCPlanRecord(
+            id="mira-plan", character_id="mira", goal_id="inspect",
+            title="查明货运延误", status="active",
+            steps=[
+                NPCPlanStepRecord(
+                    id="investigate", title="调查港口货运",
+                    description="核对账簿和货物记录。",
+                    action_type="investigate", location_id="port",
+                    status="in_progress", progress=0,
+                    last_event_id="npc-action-start", created_turn=3, updated_turn=4,
+                ),
+                NPCPlanStepRecord(
+                    id="report", title="整理调查结果", action_type="prepare",
+                    location_id="port", depends_on_step_ids=["investigate"],
+                    status="pending",
+                ),
+            ],
+            current_step_id="investigate", last_event_id="npc-action-start",
+            created_turn=3, updated_turn=4,
+        )
+    ]
+
+    class FakeJevClient:
+        configured = True
+        async def evaluate(self, payload, questions):
+            criteria = questions["npc_mira"]["criteria"]
+            option = next(key for key in criteria if key.startswith("complete__"))
+            assert payload["entities"]["npc:mira"]["completion_evidence"][0]["event_id"] == "inspection-result"
+            return JevResult(
+                answers={
+                    "faction_guild": {"type": "choice", "choice": "maintain_status_quo", "confidence": 0.9},
+                    "npc_mira": {"type": "choice", "choice": option, "confidence": 0.96},
+                },
+                model="typesafe/jev",
+                usage={"input_tokens": 180, "output_tokens": 4},
+            )
+
+    monkeypatch.setattr(jev_simulation, "JevClient", FakeJevClient)
+    result, warnings = asyncio.run(
+        run_jev_social_simulation(world, previous, next_state, turn_index=6)
+    )
+    assert warnings == []
+    plan = result.npc_plans[0]
+    assert plan.steps[0].status == "completed"
+    assert plan.steps[0].progress == 100
+    assert plan.current_step_id == "report"
+    completion_events = [
+        event for event in result.events
+        if event.event_type == "npc_action" and event.turn_index == 6
+    ]
+    assert len(completion_events) == 1
+    assert completion_events[0].caused_by_event_ids == ["inspection-result"]
+
+
+def test_jev_does_not_offer_npc_plan_completion_without_new_known_evidence() -> None:
+    from app.schemas import (
+        NPCGoalDefinition, NPCGoalRecord, NPCPlanRecord, NPCPlanStepRecord,
+        NPCScheduleEntry, WorldLocation,
+    )
+
+    world = make_world()
+    world.world_bible.locations = [
+        WorldLocation(id="port", name="港口", description="货运码头。")
+    ]
+    mira = next(item for item in world.world_bible.characters if item.id == "mira")
+    mira.goals = [
+        NPCGoalDefinition(id="inspect", title="查明货运延误", description="调查货物为何延误。")
+    ]
+    mira.daily_schedule = [
+        NPCScheduleEntry(
+            id="port-duty", start_minute=0, end_minute=1440,
+            location_id="port", activity="巡查港口",
+        )
+    ]
+    state = make_state(day=2)
+    state.npc_goals = [
+        NPCGoalRecord(character_id="mira", goal_id="inspect", status="active")
+    ]
+    state.npc_plans = [
+        NPCPlanRecord(
+            id="mira-plan", character_id="mira", goal_id="inspect",
+            title="查明货运延误", status="active",
+            steps=[
+                NPCPlanStepRecord(
+                    id="investigate", title="调查港口货运",
+                    action_type="investigate", location_id="port",
+                    status="in_progress", last_event_id="market-dispute",
+                    created_turn=3, updated_turn=4,
+                ),
+                NPCPlanStepRecord(
+                    id="report", title="整理调查结果", action_type="prepare",
+                    location_id="port", depends_on_step_ids=["investigate"],
+                    status="pending",
+                ),
+            ],
+            current_step_id="investigate", last_event_id="market-dispute",
+            created_turn=3, updated_turn=4,
+        )
+    ]
+    from app.services.state_engine import resolve_npc_presence
+    presence = resolve_npc_presence(world, state.day_index, state.minute_of_day, state.npc_travel)
+    presence_by_id = {item.character_id: item for item in presence}
+    assert jev_simulation._eligible_autonomous_plan_completion(
+        world, state, "mira", presence_by_id
+    ) is None
