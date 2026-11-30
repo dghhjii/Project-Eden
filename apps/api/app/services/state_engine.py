@@ -5,8 +5,13 @@ import re
 
 from pydantic import ValidationError
 
+from app.compat.legacy_entities import (
+    build_legacy_entity_states,
+    validate_extension_entity_states,
+)
+from app.domain.entities import EntityRef
 from app.services.rule_engine import (
-    ActionRequest, EntityState, MechanicsState, RuleError, RulePackage, execute_action,
+    ActionRequest, EntityState as MechanicsEntityState, MechanicsState, RuleError, RulePackage, execute_action,
 )
 from app.schemas import (
     GameTurnRequest,
@@ -34,6 +39,7 @@ MAX_NPC_MEMORIES = 500
 MAX_WORLD_TASKS = 100
 MAX_INVENTORY_ITEMS = 100
 MAX_WORLD_FLAGS = 200
+CURRENT_WORLD_STATE_SCHEMA_VERSION = 12
 _ID_PATTERN = re.compile(r"[^a-zA-Z0-9_-]+")
 
 
@@ -49,14 +55,52 @@ def _validated_rule_package(world: WorldDefinition) -> RulePackage | None:
         return None
 
 
+def migrate_world_state(
+    world: WorldDefinition,
+    raw_state: dict[str, object] | WorldState,
+) -> tuple[WorldState, bool]:
+    """Idempotently upgrade legacy JSON snapshots to the current WorldState schema."""
+    if isinstance(raw_state, WorldState):
+        state = raw_state.model_copy(deep=True)
+        source_version = state.schema_version
+        had_entity_states = True
+    else:
+        if not isinstance(raw_state, dict):
+            raise ValueError("WorldState snapshot must be a JSON object")
+        source_version = raw_state.get("schema_version", 1)
+        if type(source_version) is not int:
+            raise ValueError("WorldState schema_version must be an integer")
+        had_entity_states = "entity_states" in raw_state
+        state = WorldState.model_validate(raw_state)
+
+    if source_version > CURRENT_WORLD_STATE_SCHEMA_VERSION:
+        raise ValueError(
+            "WorldState was created by a newer Eden version and cannot be downgraded safely"
+        )
+
+    migrated = (
+        source_version < CURRENT_WORLD_STATE_SCHEMA_VERSION
+        or not had_entity_states
+    )
+    state.schema_version = CURRENT_WORLD_STATE_SCHEMA_VERSION
+    validate_extension_entity_states(world, state)
+    return state, migrated
+
+
 def _ensure_entity_attributes(
     state: WorldState, world: WorldDefinition, package: RulePackage
 ) -> list[str]:
     """Initialize and sanitize generic attributes without replacing saved values."""
     warnings: list[str] = []
     valid_entities = {
-        *(f"character:{item.id}" for item in world.world_bible.characters),
-        *(f"faction:{item.id}" for item in world.world_bible.factions),
+        *(
+            EntityRef(kind="character", id=item.id).storage_key
+            for item in world.world_bible.characters
+        ),
+        *(
+            EntityRef(kind="faction", id=item.id).storage_key
+            for item in world.world_bible.factions
+        ),
     }
     retained: dict[str, dict[str, int | bool | str]] = {}
     for entity_id in sorted(valid_entities):
@@ -81,21 +125,18 @@ def _build_mechanics_state(
     state: WorldState,
     presence_by_id: dict[str, NPCPresenceRecord],
 ) -> MechanicsState:
-    protagonist_id = _character_id_by_name(world, world.protagonist_name)
-    entities: dict[str, EntityState] = {}
-    for character in world.world_bible.characters:
-        presence = presence_by_id.get(character.id)
-        location_id = (
-            state.current_location_id if character.id == protagonist_id
-            else presence.location_id if presence else None
-        )
-        entities[f"character:{character.id}"] = EntityState(
-            location_id=location_id,
-            attributes=state.entity_attributes.get(f"character:{character.id}", {}),
-        )
-    for faction in world.world_bible.factions:
-        entities[f"faction:{faction.id}"] = EntityState(
-            attributes=state.entity_attributes.get(f"faction:{faction.id}", {}),
+    generic_states = build_legacy_entity_states(world, state, presence_by_id)
+    entities: dict[str, MechanicsEntityState] = {}
+    for entity_state in generic_states:
+        if entity_state.ref.kind not in {"character", "faction"}:
+            continue
+        entities[entity_state.ref.storage_key] = MechanicsEntityState(
+            location_id=(
+                entity_state.location_ref.id
+                if entity_state.location_ref is not None
+                else None
+            ),
+            attributes=entity_state.attributes,
         )
     return MechanicsState(entities=entities)
 
@@ -269,7 +310,7 @@ def create_initial_world_state(
         world.world_bible.locations[0].id if world.world_bible.locations else None
     )
     state = WorldState(
-        schema_version=11,
+        schema_version=CURRENT_WORLD_STATE_SCHEMA_VERSION,
         npc_goals=_initial_npc_goal_records(world),
         faction_states=_initial_faction_state_records(world),
         day_index=1,
@@ -326,7 +367,7 @@ def apply_state_delta(
     allow_npc_relationship_changes: bool = False,
 ) -> tuple[WorldState, list[str]]:
     """Validate model-proposed state changes, then apply them deterministically."""
-    state = current_state.model_copy(deep=True)
+    state, _ = migrate_world_state(world, current_state)
     warnings: list[str] = []
     rule_package = _validated_rule_package(world)
     if rule_package is None:
@@ -895,7 +936,7 @@ def apply_state_delta(
     state.day_index = absolute_minutes // 1440 + 1
     state.minute_of_day = absolute_minutes % 1440
     state.world_time = _format_world_time(state.day_index, state.minute_of_day)
-    state.schema_version = 11
+    state.schema_version = CURRENT_WORLD_STATE_SCHEMA_VERSION
 
     # Generate small, deterministic off-screen events when NPCs begin scheduled work.
     # Witnesses are resolved at the exact event time; only they receive private memories.
@@ -1957,10 +1998,11 @@ def apply_state_delta(
         ),
     )[-500:]
     state.model_usage = state.model_usage[-500:]
-    state.schema_version = 11
+    state.schema_version = CURRENT_WORLD_STATE_SCHEMA_VERSION
     state.inventory = state.inventory[:MAX_INVENTORY_ITEMS]
     if len(state.flags) > MAX_WORLD_FLAGS:
         state.flags = dict(list(state.flags.items())[-MAX_WORLD_FLAGS:])
+    validate_extension_entity_states(world, state)
     return state, warnings[:30]
 
 
