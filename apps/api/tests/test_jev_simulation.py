@@ -64,7 +64,7 @@ def make_world() -> WorldDefinition:
 
 def make_state(day: int = 2) -> WorldState:
     return WorldState(
-        schema_version=10,
+        schema_version=11,
         turn_index=4,
         world_time=f"第 {day} 天 09:00",
         day_index=day,
@@ -238,7 +238,7 @@ def test_jev_simulation_records_probabilistic_tendencies_only(monkeypatch) -> No
     )
 
     assert warnings == []
-    assert result.schema_version == 10
+    assert result.schema_version == 11
     assert result.last_jev_evaluation_day == 2
     assert result.last_jev_evaluation_turn == 5
     assert len(result.simulation_decisions) == 2

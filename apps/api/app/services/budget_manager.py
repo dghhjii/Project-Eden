@@ -164,6 +164,8 @@ def _cost_for_tokens(
 def estimate_usage_cost(provider: ProviderName, usage: dict[str, Any] | None) -> float | None:
     """Calculate a historical estimate only when the provider returned token usage."""
     raw = usage if isinstance(usage, dict) else {}
+    if "usage_reported" in raw and not bool(raw["usage_reported"]):
+        return None
     metrics = cache_metrics_from_usage(raw)
     if not metrics["usage_reported"]:
         return None

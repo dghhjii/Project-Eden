@@ -67,7 +67,8 @@ async def direct_story_turn(
                     **cache_metrics_from_usage(result.usage),
                     estimated_cost_usd=(
                         estimate_usage_cost("primary", result.usage)
-                        or budget_decision.estimated_cost_usd
+                        if estimate_usage_cost("primary", result.usage) is not None
+                        else budget_decision.estimated_cost_usd
                     ),
                 ),
             )
