@@ -17,7 +17,7 @@
 - F1.3 PR：[#44](https://github.com/dghhjii/Project-Eden/pull/44)，已合并至 `main`；merge commit：`c665d37b2537aef61df8a55de3d82b407d7ff4ab`
 - F1.3 PR head：`46989b5226941d10726cb6efbf8d0bf74c17f18b`；main merge commit：`c665d37b2537aef61df8a55de3d82b407d7ff4ab`
 - 当前阶段：**F2 — 通用行动 / 规则内核**
-- 当前子阶段：**F2.4-B — RulePackage Handler（PR #63 Draft / Open；代码已完成一轮兼容性硬化；最新 head `2ee90c7d5833ff429b0adc4667b2ef1fc7cb9d69` 尚未通过可执行 CI：GitHub Actions jobs 均在 runner 分配前失败，runner_id=0、steps=[]；不得视为测试通过或代码测试失败）**
+- 当前子阶段：**F2.4-B — RulePackage Handler（PR #63 Draft / Open；最后一次核验的 PR head `7b7f35e0144c5f2dea575583835aba423ffb83e6`，最后一个代码提交 `2ee90c7d5833ff429b0adc4667b2ef1fc7cb9d69`；PR / push workflow 均在 runner 分配前失败，runner_id=0、steps=[]；不得视为测试通过或代码测试失败）**
 - 当前开发分支：`feature/f2-4-b-rulepackage-handler`，从 PR #61 合并后的 main `1be2ee5e4056093547f565bb1ee91f49031918f7` 创建。
 - F2.1 PR：[#46](https://github.com/dghhjii/Project-Eden/pull/46)，已合并至 `main`；merge commit `1b6b942d4434b2930d710dee75bbbca19c56a9d1`。
 - F2.2 PR：[#47](https://github.com/dghhjii/Project-Eden/pull/47)，已合并至 `main`；merge commit `b6ee4751f041ceb4de352b2c5007c91b4507245e`。
@@ -127,7 +127,7 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 
 ## 下一任务
 
-**F2.4-B — RulePackage Handler：实现与回归测试已硬化；当前分支 `feature/f2-4-b-rulepackage-handler`，Draft PR [#63](https://github.com/dghhjii/Project-Eden/pull/63)，最新代码 head `2ee90c7d5833ff429b0adc4667b2ef1fc7cb9d69`。任务尚未验收完成：最新 PR workflow [46439101331](https://github.com/dghhjii/Project-Eden/actions/runs/46439101331) 第 2 次尝试中，API、Web、Windows 三个 job 均在 runner 分配前失败（`runner_id=0`、`steps=[]`），没有任何测试步骤执行；push workflow [46439087712](https://github.com/dghhjii/Project-Eden/actions/runs/46439087712) 同样如此。必须在可执行 runner 恢复后，对精确 PR head 重新通过三项 CI，才可合并。**
+**F2.4-B — RulePackage Handler：实现与回归测试已硬化；当前分支 `feature/f2-4-b-rulepackage-handler`，Draft PR [#63](https://github.com/dghhjii/Project-Eden/pull/63)，最后一次核验 PR head `7b7f35e0144c5f2dea575583835aba423ffb83e6`（其代码未改变；最后代码提交为 `2ee90c7d5833ff429b0adc4667b2ef1fc7cb9d69`）。任务尚未验收完成：该 PR head 的 push workflow [46439886083](https://github.com/dghhjii/Project-Eden/actions/runs/46439886083) 和 PR workflow [46439899311](https://github.com/dghhjii/Project-Eden/actions/runs/46439899311) 第 2 次尝试中，API、Web、Windows 三个 job 均在 runner 分配前失败（`runner_id=0`、`steps=[]`），没有任何测试步骤执行。较早代码 head 的 runs [46439087712](https://github.com/dghhjii/Project-Eden/actions/runs/46439087712) / [46439101331](https://github.com/dghhjii/Project-Eden/actions/runs/46439101331) 也相同。必须在可执行 runner 恢复后，对新的精确 PR head 重新通过三项 CI，才可合并。**
 
 此前实现头 `112b4b4bd48f1d4d5191ff44c8880264581ac77d` 的完整 CI [46435312095](https://github.com/dghhjii/Project-Eden/actions/runs/46435312095) 已真实通过：API **404 passed / 1 warning**；Web typecheck / production build 通过；Windows launcher / SQLite autosave、backup / restore、restart recovery、shutdown 通过。该结果证明旧实现头的 Windows 验收已完成，但不能替代当前硬化后 head 的最终 CI。
 
@@ -139,6 +139,10 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 - 新增 7 个回归测试，覆盖参数 / 参与者拒绝、非法属性恢复、默认属性物化、最大 storage key、输入快照不变和 blocked 快照不变。
 
 PR #62（分支 `feature/f2-4-b-rule-package-handler`）是旧的堆叠实现，base 仍指向已合并前的 F2.4-A 分支且当前 `mergeable=false`；PR #63 是唯一活动实现分支。暂不合并或关闭 #62，待 #63 完成验收并合并后再将 #62 标记为 superseded 并关闭。
+
+架构文档状态：完整 F2–F4 蓝图目前只存在于 Draft PR [#48](https://github.com/dghhjii/Project-Eden/pull/48) 的分支 `docs/f2-f4-architecture-execution-blueprint`，并未进入 main。PR #48 base 仍是旧分支 `feature/f2-2-legacy-action-adapters`，相对 main 为 18 ahead / 103 behind，GitHub 报告 `mergeable=false`；其描述仍错误声称 PR #46 / #47 未合并，不能将该 PR 的旧基线当作当前事实。蓝图 F2.4 任务表和限制可作为执行细则参考；任何与 main 上 `PROJECT_MASTER_PLAN.md`、`PROJECT_STATUS.md`、`ROADMAP.md` 和源代码冲突的内容，以 main 当前事实为准。PR #48 不在本次依赖链内，不自动合并。
+
+`ARCHITECTURE_AUDIT_2026-11-30.md`、`FOUNDATION_CONTRACTS.md`、`WORLD_STATE_ENGINE.md` 中仍有基于旧审计快照的 WorldState v11 / 旧 PR 状态描述；当前 main 已为 WorldState v12，读取这些文档时必须区分静态历史审计与当前状态。
 
 **F2.4-B 完成后唯一下一项：F2.4-C — NPC / interaction / group handlers，逐项委派既有专有规则。**
 
@@ -481,7 +485,7 @@ F2.3 — design and implement the shared action precondition validator against a
   - Added 7 focused regression tests for these boundaries; the focused test module now contains 20 test functions (before parameter expansion).
 - Candidate state remains a private in-memory copy. Rule effects update only legacy character / faction `entity_attributes`; consumed time is returned separately. The handler does not advance world time, create events / memories, mutate the supplied snapshot, write SQLite, change WorldState schema / save format, or delegate / rewrite StateEngine.
 - Historical validation on implementation head `112b4b4bd48f1d4d5191ff44c8880264581ac77d`: workflow [46435312095](https://github.com/dghhjii/Project-Eden/actions/runs/46435312095) passed all three jobs: API **404 passed / 1 warning**; Web typecheck / production build passed; Windows PowerShell 5.1 compatibility / safe process identity and local API + Web startup, SQLite autosave, backup / restore, restart recovery and shutdown passed. This is a valid pass for that earlier implementation head only.
-- Exact latest-head CI is currently **not executed**. Push run [46439087712](https://github.com/dghhjii/Project-Eden/actions/runs/46439087712) and PR run [46439101331](https://github.com/dghhjii/Project-Eden/actions/runs/46439101331), including PR retry attempt 2, show all three jobs failing before runner allocation: `runner_id=0`, empty runner name, `steps=[]`, and no job logs. The public GitHub Status page reported Actions operational and no incident on 2026-11-30; this evidence does not identify the account / repository-level cause. Do not label these as code-test failures or successes. Re-run the exact PR head after runner allocation is restored / account restrictions are resolved.
+- Exact latest-head CI is currently **not executed**. On the last checked PR head `7b7f35e0144c5f2dea575583835aba423ffb83e6`, push run [46439886083](https://github.com/dghhjii/Project-Eden/actions/runs/46439886083) and PR run [46439899311](https://github.com/dghhjii/Project-Eden/actions/runs/46439899311), including PR retry attempt 2, show all three jobs failing before runner allocation: `runner_id=0`, empty runner name, `steps=[]`, and no job logs. The earlier code-head runs [46439087712](https://github.com/dghhjii/Project-Eden/actions/runs/46439087712) / [46439101331](https://github.com/dghhjii/Project-Eden/actions/runs/46439101331) have the same result. The public GitHub Status page reported Actions operational and no incident on 2026-11-30; this evidence does not identify the account / repository-level cause. Do not label these as code-test failures or successes. Re-run the exact PR head after runner allocation is restored / account restrictions are resolved.
 - No PR reviews or unresolved review threads were present at the last inspection. Merge only after all three exact-head jobs succeed.
 - Next after F2.4-B: **F2.4-C — NPC / interaction / group handlers**, each delegating its existing specialized rules.
 
