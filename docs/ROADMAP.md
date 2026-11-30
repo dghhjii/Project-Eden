@@ -212,3 +212,4 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 ### F2.4-D — player rule facade first slice
 - #67 集成 head 692f3ba5 三项通过，API 489 passed / 1 warning，合并至 main `432071edd5071b1d9571b2875a8321e9b1e1282c`；C 完成。
 - 分支 `feature/f2-4-d-player-rule-facade` 迁移玩家规则结算到统一 executor；保留旧接受事件、记忆、时间顺序，保留可信执行回合 seed。新增 3 回归测试；待三项 CI 和 review。下一项组织行动，再 NPC plan/interaction；D/E 未完成。
+- #68 初始 API 收集失败：旧 test_domain_entities.py 导入已迁移的私有投影函数；保留测试并改为真实 executor helper，重新验收新 head。#67 合并后 main 三项已通过。
