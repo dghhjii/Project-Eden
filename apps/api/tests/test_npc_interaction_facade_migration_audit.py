@@ -56,7 +56,7 @@ def make_case(*, cause_turn=None, cause_known_by=("a", "b")):
             id="cause",
             turn_index=cause_turn,
             summary="A shared clue",
-            participant_character_ids=["a", "b"],
+            participant_character_ids=list(cause_known_by),
             known_by_character_ids=list(cause_known_by),
             event_type="story_event",
         ))
