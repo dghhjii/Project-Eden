@@ -440,3 +440,18 @@ F2.3 — design and implement the shared action precondition validator against a
 - **Full validation passed** on exact source / test head `6d47ec734d263c36b33658f980f29061dc5ec9e9`: temporary validation PR #60 workflow [46414982572](https://github.com/dghhjii/Project-Eden/actions/runs/46414982572) completed successfully with all three jobs green. API: **379 passed, 1 warning**; Web typecheck and production build passed; Windows PowerShell 5.1 / safe process identity, local API and Web startup, SQLite autosave, backup / restore, restart recovery and shutdown passed. Temporary PR #60 was closed unmerged after validation. The canonical implementation PR #59 remains Draft / Open and stacked on F2.3-D / PR #55.
 - No production defect has yet been established; therefore no production code was changed.
 - Next: keep PR #59 open for review; do not merge PR #59 or any prerequisite without the user's explicit authorization. F2.3-E is implemented and validated; the next architectural task is F2.4-A only after the dependency chain is integrated in order.
+
+
+## 2026-11-30 — F2.4-A unified execution result / minimal handler protocol (in progress)
+
+- User instruction: continue to the next blueprint task after F2.3-E. The F2.4-A implementation is stacked on the validated F2.3-E branch; this does not merge or bypass PRs #46 → #47 → #49 → #51 → #53 → #55 → #59.
+- Implementation branch: `feature/f2-4-a-execution-result-contract`.
+- Base branch / commit: `feature/f2-3-e-five-genre-validation` @ `14018d4053d63c7613ab425f9d2b57162609ab11`.
+- Current code/test head: `b2ac68a9dedf6b32780e04141802b42154fa27c3`.
+- Added `apps/api/app/domain/action_results.py`: typed `ActionExecutionResult`, `ActionExecutionContext` and structural `ActionHandler` Protocol. The result distinguishes accepted success / failure from blocked; blocked requires a reason code, cannot carry an outcome, and consumes zero minutes. Accepted requires a valid precondition result. The candidate state is explicitly non-authoritative and non-persistent.
+- Moved `ActionPreconditionIssue` / `ActionPreconditionResult` definitions into the domain result module; `services/action_preconditions.py` imports them under the same names to preserve existing import compatibility and serialized computed fields.
+- Added `apps/api/tests/test_action_executor.py` for result invariants, strict validation, identity correlation, JSON serialization, compatibility imports, structural Protocol conformance and private candidate-state copying.
+- First push workflow `46417452854` found one regression: nested computed fields `is_valid` / `ready` were emitted by serialization but rejected as extra inputs on round-trip. The domain result now discards those derived input keys and recomputes them from issues; a regression test verifies that tampered computed values are ignored while unknown fields remain forbidden.
+- Latest branch push workflow for head `b2ac68a9dedf6b32780e04141802b42154fa27c3` is pending; **F2.4-A is not yet CI-accepted**.
+- Scope boundary: no executor implementation, StateEngine delegation, RulePackage settlement, event creation, SQLite / WorldState schema, save format, main.py, frontend, JEV or provider changes. Those belong to later F2.4 tasks / F3.
+- PR has not yet been created. Next: inspect latest CI, fix any test failures, run full CI on the final head, then create the canonical Draft PR stacked on F2.3-E / PR #59. Do not merge any PR.
