@@ -106,6 +106,30 @@ def test_player_rule_action_adapter_preserves_rule_id_and_resolves_qualified_tar
     assert legacy.model_dump() == original
 
 
+def test_player_rule_action_adapter_defers_self_target_authorization_to_rule_validator() -> None:
+    catalog = make_catalog()
+    actor = EntityRef(kind="character", id="lyra")
+    legacy = RuleActionProposal(
+        action_id="self_check",
+        target_entity_id="character:lyra",
+        summary="检查自身状态。",
+    )
+    request = make_request(
+        actor_ref=actor,
+        requested_by="player",
+        target_refs=[actor],
+        rule_version=1,
+    )
+
+    adapted = adapt_rule_action_proposal(legacy, request, catalog)
+
+    assert adapted.action_kind == "player.rule"
+    assert adapted.target_refs == [actor]
+    assert adapted.payload.rule_id == "self_check"
+    # Conversion does not authorize the action. F2.3 resolves the actual
+    # RulePackage and rejects it unless distinct_target=False.
+
+
 def test_player_rule_action_adapter_resolves_unique_unqualified_target_id() -> None:
     catalog = make_catalog()
     legacy = RuleActionProposal(
