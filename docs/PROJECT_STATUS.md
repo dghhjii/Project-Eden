@@ -5,9 +5,9 @@
 
 ## 当前快照
 
-- 日期：2026-11-30
+- 日期：2026-12-01
 - 仓库：dghhjii/Project-Eden
-- main 当前基线（PR #68 合并后）：`152a2290f5e7f18d3db4e0795e1ceb138d57818d`
+- main 当前基线（PR #70 合并后）：`d181b7de82fe80640a7f5d71d4684f3503390ea0`
 - F0 文档分支：`docs/restore-project-history-and-foundation-roadmap`
 - F0 文档 PR：[#42](https://github.com/dghhjii/Project-Eden/pull/42)，已合并；merge commit：`459adde432204e2dc5f657356c1b219e881ef2fe`
 - F1.2 实现分支：`feature/f1-generic-domain-kernel`
@@ -17,8 +17,11 @@
 - F1.3 PR：[#44](https://github.com/dghhjii/Project-Eden/pull/44)，已合并至 `main`；merge commit：`c665d37b2537aef61df8a55de3d82b407d7ff4ab`
 - F1.3 PR head：`46989b5226941d10726cb6efbf8d0bf74c17f18b`；main merge commit：`c665d37b2537aef61df8a55de3d82b407d7ff4ab`
 - 当前阶段：**F2 — 通用行动 / 规则内核**
-- 当前子阶段：**F2.4-D — 玩家 RulePackage facade 已合并；组织行动 Facade 委派实现与同回合证据边界验收中。**
-- 当前开发分支：`feature/f2-4-d-group-facade`，PR #69 审计测试已合并；组织行动 Handler 委派首片待创建 PR。
+- 当前子阶段：**F2.4-D — 玩家 RulePackage 与组织行动 Facade 已合并；NPC 计划与 NPC 互动 Facade 委派已完成代码及三项 CI，等待用户审查。**
+- 当前开发分支：`feature/f2-4-d-npc-plan-facade`，PR #71（NPC 计划 / 互动 Facade）Open，三项 CI 通过，等待用户审查；未合并。
+- F2.4-D PR #70：组织行动 Facade 已合并至 `main`，merge commit `d181b7de82fe80640a7f5d71d4684f3503390ea0`；main CI [46467180934](https://github.com/dghhjii/Project-Eden/actions/runs/46467180934) 与 [46465622547](https://github.com/dghhjii/Project-Eden/actions/runs/46465622547) 的 API / Web / Windows 全部成功，API 498 passed / 1 warning。
+- F2.4-D PR #71：`feature/f2-4-d-npc-plan-facade`，NPC 计划和互动 Facade 委派；当前代码 head `89cafd9c640ba97060d3bc6f8e4cf1a3c33dd432` 的 PR / push workflow [46473865353](https://github.com/dghhjii/Project-Eden/actions/runs/46473865353) / [46473857165](https://github.com/dghhjii/Project-Eden/actions/runs/46473857165) 全部成功，API 510 passed / 1 warning，Web / Windows 成功。文档交接提交会产生新 head，必须在新 head 上重跑三项 CI。
+- F2.4-E 尚未开始：下一任务为确定性重放、原子回滚和跨题材旧 / 新行为等价回归；须先完成 PR #71 用户审查与合并。
 - F2.1 PR：[#46](https://github.com/dghhjii/Project-Eden/pull/46)，已合并至 `main`；merge commit `1b6b942d4434b2930d710dee75bbbca19c56a9d1`。
 - F2.2 PR：[#47](https://github.com/dghhjii/Project-Eden/pull/47)，已合并至 `main`；merge commit `b6ee4751f041ceb4de352b2c5007c91b4507245e`。
 - F2.3-A PR：[#49](https://github.com/dghhjii/Project-Eden/pull/49)，已合并至 `main`；merge commit `010b80d0ab333a0029ba00fc811a33c94d59af4b`。
@@ -534,3 +537,15 @@ F2.3 — design and implement the shared action precondition validator against a
 - New branch `feature/f2-4-d-group-facade`: shared context now has a default-empty trusted `accepted_same_turn_event_ids` scope plus exact `application_turn_index`; builder verifies each ID already exists in the detached snapshot and its turn exactly matches the application turn. Only the facade populates this scope from events newly appended since entry to this `apply_state_delta` call. Pre-existing future events remain rejected.
 - Group facade now adapts canonical source aliases into a trusted request, validates and delegates numeric settlement to GroupOperationHandler, then accepts only faction states/relations from the detached candidate. Live indexed record identities are preserved; events, memories, causal links, last-event metadata and time remain in the facade. New executor-spy tests cover same-turn evidence subsets, candidate immutability, sequential balances and blocked-then-valid same-faction behavior. Exact-head CI pending; D not complete.
 - Additional group parity hardening: GroupOperationHandler now matches legacy last-write-wins faction/relation indexes; relation-only action against a defined faction beyond the 50-state projection remains supported, while target resource transfer without an authoritative target balance is rejected. Added regressions. New exact head CI pending.
+
+
+### 2026-12-01 — F2.4-D NPC 计划 / 互动 Facade 交接
+
+- PR [#70](https://github.com/dghhjii/Project-Eden/pull/70) 已合并至 main，merge SHA：`d181b7de82fe80640a7f5d71d4684f3503390ea0`；合并后 main 的 API / Web / Windows CI 全部通过。
+- PR [#71](https://github.com/dghhjii/Project-Eden/pull/71) 在 `apply_state_delta()` 中委派非主角 NPC 计划步骤与 NPC 发起的互动；主角计划和主角发起的互动继续走玩家兼容路径，不伪装成 NPC。
+- NPC 计划 Handler 只在私有深拷贝上计算计划状态 / 当前步骤和可选旅行出发记录。Facade 只接纳目标计划的允许字段及一条未接受的旅行记录；事件、因果、NPC 记忆、事件元数据、更新时间和回合推进仍由 Facade 负责。
+- NPC 互动 Handler 只验证并返回未改变的候选快照。Facade 继续负责接受互动事件、因果、知情范围和记忆投影。
+- 同回合证据边界：只允许本次 `apply_state_delta()` 调用中更早成功接纳、且 `turn_index` 与本次应用回合精确匹配的事件；预先存在的未来事件始终拒绝。互动因果 ID 先由后端解析为规范事件 ID，再作为可信 ActionRequest evidence 传入。
+- 新增 NPC 计划与互动 Facade 回归测试，并更新组织行动同回合链测试，以覆盖互动委派后真实的执行顺序。
+- PR #71 当前代码 head 的 API 510 passed / 1 warning，Web / Windows 均通过；包含交接文档的新 head 必须重新执行完整三项 CI。PR 仍未合并，等待用户审查。
+- 下一项 F2.4-E：确定性重放、原子回滚、随机 seed 复现和旧 / 新行为等价回归。不得提前进入 F3，不得让 F3 重复应用 F2.4 candidate effects。
