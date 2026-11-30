@@ -231,6 +231,7 @@ def _eligible_autonomous_plan_completion(
             "step_id": step.id,
             "step_title": step.title,
             "action_type": step.action_type,
+            "character_name": character.name,
             "candidates": candidates,
         }
     return None
@@ -811,7 +812,7 @@ async def run_jev_social_simulation(
                 status="completed",
                 progress=100,
                 summary=(
-                    f"{characters[entity_id].name}依据其知晓的新事件"
+                    f"{completion['character_name']}依据其知晓的新事件"
                     f"“{evidence['event_summary']}”，完成了计划步骤"
                     f"“{completion['step_title']}”。"
                 )[:500],
