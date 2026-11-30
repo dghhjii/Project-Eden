@@ -6,7 +6,7 @@
 ## 当前状态
 
 - 当前阶段：**F2 — 通用行动 / 规则内核**
-- 当前子阶段：**F2.4-B — RulePackage 专用 Handler（代码与 CI 已通过；PR #62 待创建，堆叠在 F2.4-A / PR #61 之上）**
+- 当前子阶段：**F2.4-B — RulePackage 专用 Handler（代码与 CI 已通过；PR #62 Draft / Open，堆叠在 F2.4-A / PR #61 之上）**
 - F0 已完成：模块依赖图、状态所有权矩阵、行动路径和事务边界已审计；六项核心架构决策已由用户确认，详见 [FOUNDATION_CONTRACTS.md](FOUNDATION_CONTRACTS.md) 与 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md)。
 - F1 已完成：PR #43 落地扩展实体持久化与 WorldState v12 兼容迁移；PR #44 落地通用 Relationship / Resource 契约和只读旧数据适配器。SQLite schema 保持 v3。
 - 非阻塞的 PROPOSED / OPEN 建议单独管理；任何持久化格式升级都必须有版本迁移和兼容测试。
@@ -185,5 +185,5 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 - RulePackage v1 未定义 payload 参数和额外 participant 的结算语义，因此非空输入 fail closed，不静默忽略。
 - 将原 StateEngine 中的属性初始化、MechanicsState 投影和回写提取到 `compat/legacy_entities.py`，由新 handler 与旧 StateEngine 共用，避免并行复制；旧 `apply_state_delta()` 行为保持。
 - `RuleActionRequest` 的 actor / target storage key 长度上限扩大至 145，与最大 EntityRef.storage_key 对齐。
-- 最终全量 CI [46422579779](https://github.com/dghhjii/Project-Eden/actions/runs/46422579779) 通过：API **403 passed / 1 warning**；Web typecheck / production build 通过；Windows PowerShell、启动、SQLite autosave、备份 / 恢复、重启恢复和 shutdown 通过。
+- 最终最新 head `af1b3456a9db10c2493c4209467741fd7933ad5b` 的全量 CI [46423227619](https://github.com/dghhjii/Project-Eden/actions/runs/46423227619) 三项全部通过：API **403 passed / 1 warning**；Web typecheck / production build 通过；Windows PowerShell、启动、SQLite autosave、备份 / 恢复、重启恢复和 shutdown 通过。正式 Draft PR [#62](https://github.com/dghhjii/Project-Eden/pull/62) 已建立并堆叠在 PR #61 之上。
 - 本任务不实现 NPC / interaction / group handler（F2.4-C），不改 `apply_state_delta()` facade 委派（F2.4-D），不创建 Accepted Event、不推进时钟、不持久化，也不接入 JEV / Provider / frontend。
