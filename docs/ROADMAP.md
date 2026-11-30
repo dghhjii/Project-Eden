@@ -6,7 +6,7 @@
 ## 当前状态
 
 - 当前阶段：**F2 — 通用行动 / 规则内核**
-- 当前子阶段：**F2.4-B — RulePackage Handler（PR #63 Draft / Open；最后核验 PR head `07f5e8c67e422a2388fef9859a01a260f90f2aad`；push / PR retry attempt 2 三项 job 均在 runner_id=0、steps=[] 状态下未启动，尚无最新测试结果，CI 通过前不合并）**
+- 当前子阶段：**F2.4-B — PR #63 未验收（账户计费阻塞；停止手动重跑）；允许 F2.4-C 在独立分支进行不依赖 B 未验收行为的开发，禁止绕过合并验收门槛**
 - F0 已完成：模块依赖图、状态所有权矩阵、行动路径和事务边界已审计；六项核心架构决策已由用户确认，详见 [FOUNDATION_CONTRACTS.md](FOUNDATION_CONTRACTS.md) 与 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md)。
 - F1 已完成：PR #43 落地扩展实体持久化与 WorldState v12 兼容迁移；PR #44 落地通用 Relationship / Resource 契约和只读旧数据适配器。SQLite schema 保持 v3。
 - 非阻塞的 PROPOSED / OPEN 建议单独管理；任何持久化格式升级都必须有版本迁移和兼容测试。
@@ -184,5 +184,9 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 - 在最后核验的 PR head `07f5e8c67e422a2388fef9859a01a260f90f2aad` 上，push [46442186883](https://github.com/dghhjii/Project-Eden/actions/runs/46442186883) 与 PR [46442202621](https://github.com/dghhjii/Project-Eden/actions/runs/46442202621)（含 retry attempt 2）均未真正执行测试：API / Web / Windows job 在 runner 分配前结束，`runner_id=0`、`steps=[]`、无 job logs；更早代码 / 文档 heads 的 runs [46439087712](https://github.com/dghhjii/Project-Eden/actions/runs/46439087712)、[46439886083](https://github.com/dghhjii/Project-Eden/actions/runs/46439886083) 及对应 PR runs 也相同。GitHub Status 2026-11-30 显示 Actions Operational、当日无公开 incident，但无法据此确认账号 / 仓库级原因。必须在 runner 可用后对新的精确 head 重新跑三项 CI，再决定合并。
 - PR #62 是旧堆叠分支，base 仍指向旧 F2.4-A 分支且不可合并；#63 是唯一活动实现。#63 合并后再关闭 #62 为 superseded。
 - 完整 F2–F4 蓝图仅在 PR #48 分支，PR #48 为 18 ahead / 103 behind main、mergeable=false，描述仍含 #46 / #47 未合并的过期基线；仅将其 F2.4 任务表作细则参考，当前状态以 main 文档和代码为准。
-- 下一项：**F2.4-C — NPC / interaction / group handlers，逐个委派既有专有规则**；只有在 F2.4-B 验收合并后启动。
+- 下一项：**F2.4-C — NPC / interaction / group handlers，逐个委派既有专有规则**；允许在 B 验收期间独立抽取已在 main 的专有规则；依赖 B 的集成与合并须保留验收门槛。
 
+### F2.4-C independent work / billing gate
+
+- Account billing blocker: exact head `1c58e9ecc605cbab535a7773bc4537298eb86d30` API check 141944190778 has one annotation; user reported payment failure/spending-limit warning, all jobs have no runner and no steps. Stop manual retries until billing resolved. New changes remain unverified until required tests run.
+- Independent extraction of existing group resource checks from main is allowed while B waits. Keep candidate effects separate from accepted event IDs, SQLite and time advancement. See latest PROJECT_STATUS.md for extraction boundaries and tests. Do not declare C complete or merge dependent work prematurely.

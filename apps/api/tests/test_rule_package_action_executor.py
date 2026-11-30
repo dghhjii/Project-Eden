@@ -9,7 +9,8 @@ from app.domain.action_results import (
 )
 from app.compat.legacy_actions import adapt_rule_action_proposal
 from app.domain.actions import ActionParameter, ActionProposal, ActionRequest, RuleActionPayload
-from app.domain.entities import EntityRef, build_legacy_entity_catalog
+from app.compat.legacy_entities import build_legacy_entity_catalog
+from app.domain.entities import EntityRef
 from app.schemas import (
     CharacterProfile,
     NPCPresenceRecord,
@@ -670,12 +671,13 @@ def test_rule_handler_materializes_legacy_attribute_defaults_on_private_candidat
         "energy": 20,
         "progress": 10,
     }
+    # Empty saved state uses the package default, not make_state's balances.
     assert result.candidate_state.entity_attributes["character:npc-1"] == {
-        "energy": 30,
+        "energy": 40,
         "progress": 0,
     }
     assert result.candidate_state.entity_attributes["faction:guild"] == {
-        "energy": 25,
+        "energy": 40,
         "progress": 0,
     }
     assert original.entity_attributes == {}
