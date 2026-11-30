@@ -1058,7 +1058,7 @@ def test_jev_can_schedule_one_co_located_npc_interaction_from_shared_evidence(mo
         async def evaluate(self, payload, questions):
             criteria = questions["npc_mira"]["criteria"]
             option = next(key for key in criteria if key.endswith("_talk"))
-            assert "worker" in option
+            assert payload["entities"]["npc:mira"]["possible_interactions"][0]["target"] == "普通雇员"
             assert payload["entities"]["npc:mira"]["possible_interactions"][0]["shared_event"] == "商会的货物运输受到阻碍。"
             assert not any(key.endswith("_talk") for key in questions["npc_worker"]["criteria"])
             return JevResult(
