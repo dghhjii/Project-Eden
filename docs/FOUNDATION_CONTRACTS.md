@@ -242,7 +242,7 @@ SQLite schema 当前为 v3，核心表如下：
 
 ---
 
-## 5. 当前三类行动路径
+## 5. 当前行动路径
 
 ### 5.1 玩家持久化回合
 
@@ -371,7 +371,7 @@ SQLite schema 当前为 v3，核心表如下：
 4. 保存 WorldState JSON；
 5. 写入小说 source_document 和 source_chunks。
 
-当前创建流程可以把世界、存档和小说索引保持在同一数据库提交边界内。目标是保留这一原子性，但将状态初始化和 SourceIndexing 算法从 Repository 内移到 Application Use Case。
+当前创建流程可以把世界、存档和小说索引保持在同一数据库提交边界内。目标是保留这一原子性，但将状态初始化和 SourceIndexing / Retrieval 算法从 Repository 内移到 Application Use Case。Application 应通过 Unit of Work 或显式事务上下文，把同一个 SQLite 连接传给 WorldRepository、SessionRepository 和 SourceRepository；不能为了拆 Repository 而把原本一个事务拆成多个独立提交。
 
 ### 7.3 推进回合事务
 
@@ -431,7 +431,7 @@ V1 保持**单机模块化单体**，不拆成微服务。逻辑模块可以先�
 | Rule Engine | 纯确定性规则校验和结算 | RulePackage + Action + Mechanics Snapshot | RuleOutcome | 不读写数据库、不调用模型 |
 | State Transition | 验证提议并应用已接受的游戏事实变化 | 当前 WorldState + 已验证行动 / 提议 | TransitionResult + 新 WorldState | 不调用外部模型、不直接持久化 |
 | Repositories | 读取 / 写入 / 迁移持久化数据 | 已构造的数据对象 | 数据对象或提交结果 | 不初始化游戏语义、不做 NPC 决策 |
-| Source Indexing | 文本解析、分章、切块、检索评分 | 原文和检索查询 | Chunk / Excerpt | 不直接打开 SQLite |
+| Source Indexing / Retrieval | 文本解析、分章、切块、检索评分 | 原文和检索查询 | Chunk / Excerpt | 不直接打开 SQLite |
 | Provider Adapters | JEV / DeepSeek 请求与响应归一化 | 结构化请求 | 结构化模型结果与 usage | 不写 WorldState |
 | Decision Router | 判断本地 / JEV / DeepSeek 的任务路由 | 当前任务、候选动作和预算 | RouteDecision | 不结算事实 |
 | Story Director | 生成叙事文本和结构化行动提议 | 已知世界上下文和玩家输入 | StoryProposal | 不提交 WorldState |
