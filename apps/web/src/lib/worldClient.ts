@@ -63,7 +63,7 @@ export function createLocalInitialWorldState(
   );
   const eventId = "opening-scene";
   return {
-    schema_version: 1,
+    schema_version: 9,
     turn_index: 0,
     world_time: "故事开始",
     current_location_id: location?.id || null,
@@ -86,6 +86,7 @@ export function createLocalInitialWorldState(
       importance: 2
     }] : [],
     relationships: [],
+    npc_relationships: [],
     inventory: [],
     flags: {}
   };

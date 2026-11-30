@@ -1095,6 +1095,7 @@ function GameView(props: GameViewProps) {
               || (props.worldState.tasks?.length ?? 0) > 0
               || (props.worldState.npc_plans?.length ?? 0) > 0
               || (props.worldState.faction_states?.length ?? 0) > 0
+              || (props.worldState.npc_relationships?.length ?? 0) > 0
               || (props.worldState.simulation_decisions?.length ?? 0) > 0) && (
             <div className="world-goal-task-board">
               {(props.worldState.simulation_decisions ?? []).length > 0 && (
@@ -1120,12 +1121,24 @@ function GameView(props: GameViewProps) {
                         seek_information: "调查信息",
                         strengthen_relationship: "改善关系",
                         support_faction: "支持所属势力",
-                        avoid_risk: "规避风险"
+                        avoid_risk: "规避风险",
+                        familiarity_increase: "熟悉度上升",
+                        affinity_increase: "好感增加",
+                        affinity_decrease: "好感降低",
+                        trust_increase: "信任增加",
+                        trust_decrease: "信任降低",
+                        respect_increase: "尊重增加",
+                        respect_decrease: "尊重降低",
+                        tension_increase: "紧张上升",
+                        tension_decrease: "紧张下降",
+                        unchanged: "关系保持稳定"
                       };
                       return <div className="world-simulation-row" key={decision.id}>
                         <div>
                           <b>{entity?.name || decision.entity_id}</b>
-                          <span>{decision.entity_type === "faction" ? "势力策略" : "人物倾向"}</span>
+                          <span>{decision.entity_type === "faction"
+                            ? "势力策略"
+                            : decision.decision_type === "npc_relationship" ? "关系评估" : "人物倾向"}</span>
                         </div>
                         <strong>{optionLabels[decision.selected_option] || decision.selected_option}</strong>
                         <small>置信度 {(decision.confidence * 100).toFixed(0)}% · 第 {decision.evaluated_day} 天</small>
@@ -1187,6 +1200,28 @@ function GameView(props: GameViewProps) {
                         )}
                         {relations.length > 0 && <p>对外关系：{relations.join("；")}</p>}
                         {evidence && <small className="world-faction-evidence">最近行动：{evidence}</small>}
+                      </div>;
+                    })}
+                </div>
+              )}
+              {(props.worldState.npc_relationships ?? []).length > 0 && (
+                <div className="world-npc-relationship-list">
+                  <b>NPC · 关系网络</b>
+                  {[...(props.worldState.npc_relationships ?? [])]
+                    .sort((left, right) => right.last_updated_turn - left.last_updated_turn)
+                    .slice(0, 6)
+                    .map((relation) => {
+                      const source = props.world.world_bible.characters.find(
+                        (item) => item.id === relation.source_character_id
+                      );
+                      const target = props.world.world_bible.characters.find(
+                        (item) => item.id === relation.target_character_id
+                      );
+                      return <div className="world-npc-relationship-row"
+                        key={relation.source_character_id + ":" + relation.target_character_id}>
+                        <div><b>{source?.name || relation.source_character_id} → {target?.name || relation.target_character_id}</b>
+                          <small>第 {relation.last_updated_turn} 回合</small></div>
+                        <p>熟悉 {relation.familiarity} · 好感 {relation.affinity} · 信任 {relation.trust} · 尊重 {relation.respect} · 紧张 {relation.tension}</p>
                       </div>;
                     })}
                 </div>

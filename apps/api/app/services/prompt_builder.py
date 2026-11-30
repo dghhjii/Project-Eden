@@ -248,7 +248,16 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
         ),
         "tasks": [item.model_dump(mode="json") for item in state.tasks],
         "relationships": [item.model_dump(mode="json") for item in state.relationships],
+        "npc_relationships": [
+            item.model_dump(mode="json") for item in state.npc_relationships
+        ],
         "inventory": [item.model_dump(mode="json") for item in state.inventory],
+        "npc_relationship_policy": (
+            "npc_relationships 是有方向的 NPC 主观关系状态：source_character_id 对 target_character_id 的看法。"
+            "熟悉度、好感、信任、尊重和紧张是彼此独立的维度，不得假设双方感受对称。"
+            "只能依据双方实际参与且双方知情的互动事件演绎后续变化；本字段由 JEV 和后端维护，"
+            "Story Director 不得直接修改，也不得把普通交流自动解释为信任或好感。"
+        ),
         "world_flags": state.flags,
         "memory_policy": (
             "每条 NPC 记忆只属于其 character_id 对应的人物。"
@@ -267,6 +276,7 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "互动应由人物动机、性格、当前活动和各自可知的记忆推动；没有合理互动时返回空数组。"
             "caused_by_event_ids 只能引用真实存在、且至少被一名参与者知晓的事件。"
             "后端会校验人物、地点、前因和目击者；不得通过互动更新玩家与 NPC 的关系分值。"
+            "NPC-NPC 关系另存为有方向的主观维度，由 JEV 在双方共同参与且共同知情的互动后评估。"
         ),
         "goal_task_policy": (
             "npc_goals_by_character 是角色目标及其当前进度；它们是叙事导演的规划信息，不等于每个 NPC 都知道其他角色的目标。"

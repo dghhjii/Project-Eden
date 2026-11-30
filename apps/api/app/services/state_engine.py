@@ -14,6 +14,7 @@ from app.schemas import (
     FactionStateRecord,
     InventoryItem,
     NPCMemoryRecord,
+    NPCRelationshipRecord,
     NPCGoalRecord,
     NPCPlanRecord,
     NPCPlanStepRecord,
@@ -893,7 +894,13 @@ def apply_state_delta(
     state.day_index = absolute_minutes // 1440 + 1
     state.minute_of_day = absolute_minutes % 1440
     state.world_time = _format_world_time(state.day_index, state.minute_of_day)
-    state.schema_version = 8
+    state.npc_relationships = sorted(
+        state.npc_relationships,
+        key=lambda item: (
+            item.last_updated_turn, item.source_character_id, item.target_character_id
+        ),
+    )[-500:]
+    state.schema_version = 9
 
     # Generate small, deterministic off-screen events when NPCs begin scheduled work.
     # Witnesses are resolved at the exact event time; only they receive private memories.
@@ -1719,6 +1726,100 @@ def apply_state_delta(
             existing.related_event_ids.append(source_event_id)
             existing.related_event_ids = existing.related_event_ids[-12:]
         existing.updated_turn = turn_index
+
+
+    npc_relationships_by_pair = {
+        (item.source_character_id, item.target_character_id): item
+        for item in state.npc_relationships
+    }
+    characters_by_id = {item.id: item for item in world.world_bible.characters}
+    protagonist_ids = {
+        item.id for item in world.world_bible.characters
+        if item.name == world.protagonist_name
+    }
+    relationship_change_map = {
+        "familiarity_increase": ("familiarity", 3),
+        "affinity_increase": ("affinity", 3),
+        "affinity_decrease": ("affinity", -3),
+        "trust_increase": ("trust", 3),
+        "trust_decrease": ("trust", -3),
+        "respect_increase": ("respect", 3),
+        "respect_decrease": ("respect", -3),
+        "tension_increase": ("tension", 3),
+        "tension_decrease": ("tension", -3),
+        "unchanged": ("", 0),
+    }
+    for proposal in delta.npc_relationship_changes:
+        source_id = proposal.source_character_id.strip()
+        target_id = proposal.target_character_id.strip()
+        source_character = characters_by_id.get(source_id)
+        target_character = characters_by_id.get(target_id)
+        if source_character is None or target_character is None:
+            warnings.append("忽略了引用未知人物的 NPC 关系变化。")
+            continue
+        if (
+            source_id == target_id
+            or source_id in protagonist_ids
+            or target_id in protagonist_ids
+            or source_character.simulation_tier != "supporting"
+        ):
+            warnings.append("NPC 关系变化必须来自 supporting NPC 对另一名 NPC 的主观判断。")
+            continue
+
+        source_event = next(
+            (
+                event for event in state.events
+                if event.id == proposal.source_event_id.strip()
+            ),
+            None,
+        )
+        if (
+            source_event is None
+            or source_event.event_type != "npc_interaction"
+            or source_id not in source_event.participant_character_ids
+            or target_id not in source_event.participant_character_ids
+            or source_id not in source_event.known_by_character_ids
+            or target_id not in source_event.known_by_character_ids
+            or source_event.turn_index > turn_index
+        ):
+            warnings.append("NPC 关系变化必须由双方实际参与且双方知情的互动事件支持。")
+            continue
+
+        pair = (source_id, target_id)
+        existing = npc_relationships_by_pair.get(pair)
+        if existing and (
+            source_event.turn_index <= existing.last_updated_turn
+            or source_event.id == existing.last_event_id
+        ):
+            warnings.append("忽略了重复或过期的 NPC 关系变化。")
+            continue
+        if not existing and source_event.turn_index <= 0:
+            warnings.append("忽略了缺少有效时间顺序的 NPC 关系变化。")
+            continue
+
+        dimension, amount = relationship_change_map[proposal.change]
+        if existing is None:
+            existing = NPCRelationshipRecord(
+                source_character_id=source_id,
+                target_character_id=target_id,
+            )
+            state.npc_relationships.append(existing)
+            npc_relationships_by_pair[pair] = existing
+
+        if dimension:
+            limits = {
+                "familiarity": (0, 100),
+                "affinity": (-100, 100),
+                "trust": (-100, 100),
+                "respect": (-100, 100),
+                "tension": (0, 100),
+            }
+            lower, upper = limits[dimension]
+            current_value = getattr(existing, dimension)
+            setattr(existing, dimension, max(lower, min(upper, current_value + amount)))
+        existing.note = source_event.summary[:240]
+        existing.last_event_id = source_event.id
+        existing.last_updated_turn = source_event.turn_index
 
     relationships = {item.character_id: item for item in state.relationships}
     for change in delta.relationship_changes:

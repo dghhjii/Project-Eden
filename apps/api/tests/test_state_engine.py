@@ -7,6 +7,7 @@ from app.schemas import (
     WorldDefinition,
     WorldBible,
     WorldLocation,
+    WorldEventRecord,
     NPCScheduleEntry,
 )
 from app.services.state_engine import apply_state_delta, create_initial_world_state
@@ -164,7 +165,7 @@ def test_world_clock_advances_across_midnight() -> None:
     assert result.day_index == 2
     assert result.minute_of_day == 20
     assert result.world_time == "第 2 天 00:20"
-    assert result.schema_version == 8
+    assert result.schema_version == 9
     assert warnings == []
 
 
@@ -1832,3 +1833,113 @@ def test_faction_trade_rejects_non_conserving_or_invalid_target_transfer() -> No
     assert result.faction_states == initial.faction_states
     assert not any(event.event_type == "faction_action" for event in result.events)
     assert any("双向资源交换" in warning for warning in warnings)
+
+
+
+def test_npc_relationship_changes_are_directional_and_evidence_bound() -> None:
+    world = make_world()
+    world.world_bible.characters[1].simulation_tier = "supporting"
+    world.world_bible.characters.append(
+        CharacterProfile(id="worker", name="雇员", simulation_tier="background")
+    )
+    initial = create_initial_world_state(world, make_opening())
+    initial.events.append(WorldEventRecord(
+        id="mira-worker-talk",
+        turn_index=1,
+        summary="米拉与雇员共同核对了货物账簿。",
+        participant_character_ids=["mira", "worker"],
+        known_by_character_ids=["mira", "worker"],
+        event_type="npc_interaction",
+        importance=2,
+    ))
+
+    state, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(npc_relationship_changes=[{
+            "source_character_id": "mira",
+            "target_character_id": "worker",
+            "change": "trust_increase",
+            "source_event_id": "mira-worker-talk",
+        }]),
+        turn_index=2,
+    )
+
+    assert warnings == []
+    assert len(state.npc_relationships) == 1
+    relationship = state.npc_relationships[0]
+    assert relationship.source_character_id == "mira"
+    assert relationship.target_character_id == "worker"
+    assert relationship.trust == 3
+    assert relationship.familiarity == 0
+    assert relationship.affinity == 0
+    assert relationship.respect == 0
+    assert relationship.tension == 0
+    assert relationship.last_event_id == "mira-worker-talk"
+    assert relationship.last_updated_turn == 1
+    assert not any(
+        item.source_character_id == "worker" and item.target_character_id == "mira"
+        for item in state.npc_relationships
+    )
+
+    repeated, repeated_warnings = apply_state_delta(
+        world,
+        state,
+        StateDelta(npc_relationship_changes=[{
+            "source_character_id": "mira",
+            "target_character_id": "worker",
+            "change": "trust_decrease",
+            "source_event_id": "mira-worker-talk",
+        }]),
+        turn_index=3,
+    )
+    assert repeated.npc_relationships[0].trust == 3
+    assert any("重复或过期" in warning for warning in repeated_warnings)
+
+
+def test_npc_relationship_changes_reject_private_or_non_interaction_evidence() -> None:
+    world = make_world()
+    world.world_bible.characters[1].simulation_tier = "supporting"
+    world.world_bible.characters.append(
+        CharacterProfile(id="worker", name="雇员", simulation_tier="background")
+    )
+    initial = create_initial_world_state(world, make_opening())
+    initial.events.extend([
+        WorldEventRecord(
+            id="public-news",
+            turn_index=1,
+            summary="港口发生了事故。",
+            participant_character_ids=["mira", "worker"],
+            known_by_character_ids=["mira", "worker"],
+            event_type="story_event",
+        ),
+        WorldEventRecord(
+            id="private-talk",
+            turn_index=2,
+            summary="米拉单方面听说了一条消息。",
+            participant_character_ids=["mira", "worker"],
+            known_by_character_ids=["mira"],
+            event_type="npc_interaction",
+        ),
+    ])
+    state, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(npc_relationship_changes=[
+            {
+                "source_character_id": "mira",
+                "target_character_id": "worker",
+                "change": "affinity_increase",
+                "source_event_id": "public-news",
+            },
+            {
+                "source_character_id": "mira",
+                "target_character_id": "worker",
+                "change": "trust_increase",
+                "source_event_id": "private-talk",
+            },
+        ]),
+        turn_index=3,
+    )
+    assert state.npc_relationships == []
+    assert len(warnings) == 2

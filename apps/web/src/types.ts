@@ -199,6 +199,19 @@ export interface RelationshipState {
   last_updated_turn: number;
 }
 
+export interface NPCRelationshipState {
+  source_character_id: string;
+  target_character_id: string;
+  familiarity: number;
+  affinity: number;
+  trust: number;
+  respect: number;
+  tension: number;
+  note: string;
+  last_event_id: string;
+  last_updated_turn: number;
+}
+
 export interface InventoryItemState {
   item_id: string;
   name: string;
@@ -320,6 +333,7 @@ export interface WorldState {
   last_jev_evaluation_turn?: number;
   tasks?: WorldTaskState[];
   relationships: RelationshipState[];
+  npc_relationships?: NPCRelationshipState[];
   inventory: InventoryItemState[];
   flags: Record<string, string>;
 }
@@ -328,7 +342,7 @@ export interface SimulationDecisionState {
   id: string;
   entity_type: "npc" | "faction";
   entity_id: string;
-  decision_type: "npc_intent" | "faction_strategy";
+  decision_type: "npc_intent" | "faction_strategy" | "npc_relationship";
   selected_option: string;
   confidence: number;
   probabilities: Record<string, number>;
