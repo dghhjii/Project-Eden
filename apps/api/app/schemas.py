@@ -186,6 +186,8 @@ class CacheMetrics(BaseModel):
     cached_input_tokens: int = 0
     cache_hit_ratio: float = 0.0
     usage_reported: bool = False
+    estimated_cost_usd: float | None = Field(default=None, ge=0)
+    budget_blocked: bool = False
 
 
 class ModelUsageRecord(BaseModel):
@@ -199,6 +201,8 @@ class ModelUsageRecord(BaseModel):
     total_tokens: int = Field(default=0, ge=0)
     cached_input_tokens: int = Field(default=0, ge=0)
     usage_reported: bool = True
+    estimated_cost_usd: float | None = Field(default=None, ge=0)
+    cost_source: Literal["reported_usage", "preflight_estimate", "unavailable"] = "unavailable"
 
 
 class WorldCompileRequest(BaseModel):
@@ -523,7 +527,7 @@ class SimulationDecisionRecord(BaseModel):
 
 
 class WorldState(BaseModel):
-    schema_version: int = 10
+    schema_version: int = 11
     turn_index: int = Field(default=0, ge=0)
     world_time: str = Field(default="第 1 天 08:00", max_length=120)
     day_index: int = Field(default=1, ge=1)
@@ -545,6 +549,14 @@ class WorldState(BaseModel):
     relationships: list[RelationshipRecord] = Field(default_factory=list, max_length=100)
     npc_relationships: list[NPCRelationshipRecord] = Field(default_factory=list, max_length=500)
     model_usage: list[ModelUsageRecord] = Field(default_factory=list, max_length=500)
+    model_usage_total_calls: int = Field(default=0, ge=0)
+    total_estimated_cost_usd: float = Field(default=0, ge=0)
+    unpriced_model_calls: int = Field(default=0, ge=0)
+    budget_enabled: bool = False
+    budget_limit_usd: float | None = Field(default=None, ge=0)
+    budget_tracking_started_turn: int | None = Field(default=None, ge=0)
+    budget_spent_usd: float = Field(default=0, ge=0)
+    budget_unpriced_calls: int = Field(default=0, ge=0)
     inventory: list[InventoryItem] = Field(default_factory=list, max_length=100)
     flags: dict[str, str] = Field(default_factory=dict)
     # Generic genre-specific stats, keyed by character:<id> / faction:<id>.
@@ -713,3 +725,24 @@ class JevTestResponse(BaseModel):
     message: str
     input_tokens: int = 0
     output_tokens: int = 0
+
+
+
+class ModelPriceSettings(BaseModel):
+    input_usd_per_million: float | None = Field(default=None, ge=0, le=1_000_000)
+    cached_input_usd_per_million: float | None = Field(default=None, ge=0, le=1_000_000)
+    output_usd_per_million: float | None = Field(default=None, ge=0, le=1_000_000)
+
+
+class BudgetSettingsRequest(BaseModel):
+    enabled: bool = False
+    session_budget_usd: float = Field(default=0, ge=0, le=10_000)
+    max_primary_output_tokens: int = Field(default=1800, ge=256, le=8192)
+    story_reserve_ratio: float = Field(default=0.2, ge=0, le=0.8)
+    primary: ModelPriceSettings = Field(default_factory=ModelPriceSettings)
+    jev: ModelPriceSettings = Field(default_factory=ModelPriceSettings)
+
+
+class BudgetSettingsResponse(BudgetSettingsRequest):
+    primary_pricing_complete: bool = False
+    jev_pricing_complete: bool = False

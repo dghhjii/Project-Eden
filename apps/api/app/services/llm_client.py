@@ -26,23 +26,31 @@ class OpenAICompatibleClient:
     def configured(self) -> bool:
         return bool(self.base_url and self.api_key and self.model)
 
-    async def complete(self, messages: list[dict[str, str]]) -> ModelResult:
+    async def complete(
+        self,
+        messages: list[dict[str, str]],
+        *,
+        max_tokens: int | None = None,
+    ) -> ModelResult:
         if not self.configured:
             raise RuntimeError("LLM gateway is not configured")
 
         path = self.chat_path if self.chat_path.startswith("/") else "/" + self.chat_path
         async with httpx.AsyncClient(timeout=httpx.Timeout(60.0)) as client:
+            request_body: dict[str, Any] = {
+                "model": self.model,
+                "messages": messages,
+                "temperature": 0.65,
+            }
+            if max_tokens is not None:
+                request_body["max_tokens"] = max(1, min(8192, int(max_tokens)))
             response = await client.post(
                 self.base_url + path,
                 headers={
                     "Authorization": "Bearer " + self.api_key,
                     "Content-Type": "application/json",
                 },
-                json={
-                    "model": self.model,
-                    "messages": messages,
-                    "temperature": 0.65,
-                },
+                json=request_body,
             )
             response.raise_for_status()
             payload = response.json()

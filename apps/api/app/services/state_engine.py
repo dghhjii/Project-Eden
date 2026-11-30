@@ -269,7 +269,7 @@ def create_initial_world_state(
         world.world_bible.locations[0].id if world.world_bible.locations else None
     )
     state = WorldState(
-        schema_version=10,
+        schema_version=11,
         npc_goals=_initial_npc_goal_records(world),
         faction_states=_initial_faction_state_records(world),
         day_index=1,
@@ -895,7 +895,7 @@ def apply_state_delta(
     state.day_index = absolute_minutes // 1440 + 1
     state.minute_of_day = absolute_minutes % 1440
     state.world_time = _format_world_time(state.day_index, state.minute_of_day)
-    state.schema_version = 10
+    state.schema_version = 11
 
     # Generate small, deterministic off-screen events when NPCs begin scheduled work.
     # Witnesses are resolved at the exact event time; only they receive private memories.
@@ -1957,7 +1957,7 @@ def apply_state_delta(
         ),
     )[-500:]
     state.model_usage = state.model_usage[-500:]
-    state.schema_version = 10
+    state.schema_version = 11
     state.inventory = state.inventory[:MAX_INVENTORY_ITEMS]
     if len(state.flags) > MAX_WORLD_FLAGS:
         state.flags = dict(list(state.flags.items())[-MAX_WORLD_FLAGS:])

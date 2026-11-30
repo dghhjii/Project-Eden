@@ -15,6 +15,8 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.database import MAX_DATABASE_BACKUP_BYTES, create_database_backup, restore_database_backup
 from app.schemas import (
+    BudgetSettingsRequest,
+    BudgetSettingsResponse,
     CacheMetrics,
     GameTurnRequest,
     JevSettingsRequest,
@@ -48,6 +50,7 @@ from app.services.decision_router import (
 )
 from app.services.llm_client import OpenAICompatibleClient, cache_metrics_from_usage
 from app.services.usage_tracking import append_model_usage
+from app.services.budget_manager import load_budget_config, prepare_budget_state
 from app.services.jev_client import JEV_ENDPOINT, JevClient
 from app.services.jev_simulation import run_jev_social_simulation
 from app.services.world_compiler import compile_world
@@ -248,6 +251,75 @@ async def test_provider_connection_endpoint() -> ProviderTestResponse:
     )
 
 
+def current_budget_settings() -> BudgetSettingsResponse:
+    config = load_budget_config()
+    return BudgetSettingsResponse(
+        enabled=config.enabled,
+        session_budget_usd=float(config.session_budget_usd),
+        max_primary_output_tokens=config.max_primary_output_tokens,
+        story_reserve_ratio=float(config.story_reserve_ratio),
+        primary={
+            "input_usd_per_million": float(config.primary.input_usd_per_million) if config.primary.input_usd_per_million is not None else None,
+            "cached_input_usd_per_million": float(config.primary.cached_input_usd_per_million) if config.primary.cached_input_usd_per_million is not None else None,
+            "output_usd_per_million": float(config.primary.output_usd_per_million) if config.primary.output_usd_per_million is not None else None,
+        },
+        jev={
+            "input_usd_per_million": float(config.jev.input_usd_per_million) if config.jev.input_usd_per_million is not None else None,
+            "cached_input_usd_per_million": float(config.jev.cached_input_usd_per_million) if config.jev.cached_input_usd_per_million is not None else None,
+            "output_usd_per_million": float(config.jev.output_usd_per_million) if config.jev.output_usd_per_million is not None else None,
+        },
+        primary_pricing_complete=config.primary.complete,
+        jev_pricing_complete=config.jev.complete,
+    )
+
+
+@app.get("/api/settings/budget", response_model=BudgetSettingsResponse)
+def get_budget_settings_endpoint() -> BudgetSettingsResponse:
+    return current_budget_settings()
+
+
+@app.put("/api/settings/budget", response_model=BudgetSettingsResponse)
+def save_budget_settings_endpoint(request: BudgetSettingsRequest) -> BudgetSettingsResponse:
+    if request.enabled and request.session_budget_usd <= 0:
+        raise HTTPException(status_code=422, detail="启用预算保护时，单存档预算必须大于 0。")
+    if request.enabled and (
+        request.primary.input_usd_per_million is None
+        or request.primary.output_usd_per_million is None
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="启用预算保护前，请填写主模型输入和输出单价；价格未知时不能安全执行预算限制。",
+        )
+
+    values: dict[str, str] = {
+        "EDEN_BUDGET_ENABLED": "true" if request.enabled else "false",
+        "EDEN_SESSION_BUDGET_USD": str(request.session_budget_usd),
+        "EDEN_PRIMARY_MAX_OUTPUT_TOKENS": str(request.max_primary_output_tokens),
+        "EDEN_STORY_RESERVE_RATIO": str(request.story_reserve_ratio),
+    }
+    for provider_name, pricing in (("PRIMARY", request.primary), ("JEV", request.jev)):
+        values[f"EDEN_{provider_name}_INPUT_USD_PER_MILLION"] = (
+            "" if pricing.input_usd_per_million is None else str(pricing.input_usd_per_million)
+        )
+        values[f"EDEN_{provider_name}_CACHED_INPUT_USD_PER_MILLION"] = (
+            "" if pricing.cached_input_usd_per_million is None else str(pricing.cached_input_usd_per_million)
+        )
+        values[f"EDEN_{provider_name}_OUTPUT_USD_PER_MILLION"] = (
+            "" if pricing.output_usd_per_million is None else str(pricing.output_usd_per_million)
+        )
+
+    ENV_PATH.parent.mkdir(parents=True, exist_ok=True)
+    for key, value in values.items():
+        set_key(str(ENV_PATH), key, value, quote_mode="always", encoding="utf-8")
+        os.environ[key] = value
+    try:
+        if os.name != "nt":
+            os.chmod(ENV_PATH, 0o600)
+    except OSError:
+        pass
+    return current_budget_settings()
+
+
 def current_jev_settings() -> JevSettingsResponse:
     client = JevClient()
     return JevSettingsResponse(
@@ -328,7 +400,6 @@ async def compile_world_endpoint(request: WorldCompileRequest) -> WorldCompileRe
 
 @app.post("/api/game/turn", response_model=GameTurnResponse)
 async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
-    turn, delta, model, cache = await direct_story_turn(request)
     current_state = request.world_state
     if (
         current_state.turn_index == 0
@@ -337,6 +408,9 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
         and not current_state.events
     ):
         current_state = create_initial_world_state(request.world)
+    current_state = prepare_budget_state(current_state)
+    request = request.model_copy(update={"world_state": current_state})
+    turn, delta, model, cache = await direct_story_turn(request)
     turn_index = current_state.turn_index + 1
     next_state, warnings = apply_state_delta(
         request.world,
@@ -344,11 +418,7 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
         delta,
         turn_index,
     )
-    next_state, jev_warnings = await run_jev_social_simulation(
-        request.world, current_state, next_state, turn_index
-    )
-    warnings.extend(jev_warnings)
-    if model != "local-fallback":
+    if model not in {"local-fallback", "budget-fallback"}:
         append_model_usage(
             next_state,
             turn_index=turn_index,
@@ -356,7 +426,16 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
             task_type="story_turn",
             model=model,
             usage=cache.model_dump(),
+            estimated_cost_usd=cache.estimated_cost_usd,
         )
+    if cache.budget_blocked:
+        warnings.append("本存档预算不足，已跳过主模型调用并使用本地剧情回退。")
+        jev_warnings = ["主剧情预算保护已触发，本轮同时暂停后台 JEV 社会模拟。"]
+    else:
+        next_state, jev_warnings = await run_jev_social_simulation(
+            request.world, current_state, next_state, turn_index
+        )
+    warnings.extend(jev_warnings)
     turn = normalize_scene_plan(request.world, next_state, turn)
     return GameTurnResponse(
         turn=turn,
@@ -421,24 +500,36 @@ async def create_session_turn_endpoint(
         ]
     )[-1_200:]
     source_context = retrieve_source_context(session_id, retrieval_query)
+    current_state = prepare_budget_state(session["world_state"])
+    turn_index = session["turn_count"] + 1
     game_request = GameTurnRequest(
         world=session["world"],
-        world_state=session["world_state"],
+        world_state=current_state,
         source_context=source_context,
         history=session["history"],
         player_action=request.player_action,
     )
     route = await route_player_action(game_request)
+    if route.usage is not None or route.estimated_cost_usd is not None:
+        append_model_usage(
+            current_state,
+            turn_index=turn_index,
+            provider="jev",
+            task_type="action_routing",
+            model=route.model,
+            usage=route.usage,
+            estimated_cost_usd=route.estimated_cost_usd,
+        )
+    game_request.world_state = current_state
     if route.mode == "local":
         turn, delta = build_local_action_turn(game_request, route)
         model = f"{route.model} + local-rule-engine"
         cache = CacheMetrics()
     else:
         turn, delta, model, cache = await direct_story_turn(game_request)
-    turn_index = session["turn_count"] + 1
     next_state, warnings = apply_state_delta(
         session["world"],
-        session["world_state"],
+        current_state,
         delta,
         turn_index,
     )
@@ -446,20 +537,9 @@ async def create_session_turn_endpoint(
         finalize_local_action_turn(turn, route, next_state, warnings, turn_index)
     elif route.reason == "jev_unavailable":
         warnings.append("JEV 决策路由不可用，已交由主叙事模型处理本回合。")
-    next_state, jev_warnings = await run_jev_social_simulation(
-        session["world"], session["world_state"], next_state, turn_index
-    )
-    warnings.extend(jev_warnings)
-    if route.usage is not None:
-        append_model_usage(
-            next_state,
-            turn_index=turn_index,
-            provider="jev",
-            task_type="action_routing",
-            model=route.model,
-            usage=route.usage,
-        )
-    if route.mode != "local" and model != "local-fallback":
+    elif route.reason == "budget_skipped_jev":
+        warnings.append("预算保护已跳过 JEV 行动路由，继续检查主叙事模型预算。")
+    if route.mode != "local" and model not in {"local-fallback", "budget-fallback"}:
         append_model_usage(
             next_state,
             turn_index=turn_index,
@@ -467,7 +547,16 @@ async def create_session_turn_endpoint(
             task_type="story_turn",
             model=model,
             usage=cache.model_dump(),
+            estimated_cost_usd=cache.estimated_cost_usd,
         )
+    if cache.budget_blocked:
+        warnings.append("本存档预算不足，已跳过主模型调用并使用本地剧情回退。")
+        jev_warnings = ["主剧情预算保护已触发，本轮同时暂停后台 JEV 社会模拟。"]
+    else:
+        next_state, jev_warnings = await run_jev_social_simulation(
+            session["world"], current_state, next_state, turn_index
+        )
+    warnings.extend(jev_warnings)
     turn = normalize_scene_plan(session["world"], next_state, turn)
     next_history = [*session["history"], request.player_action]
     turn_index = append_turn(
