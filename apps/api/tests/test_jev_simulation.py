@@ -627,3 +627,95 @@ def test_jev_social_batch_caps_executable_npc_steps_to_state_delta_limit() -> No
         "execute_current_step" in questions[key]["criteria"]
         for key in questions
     ) <= 4
+
+
+
+def test_jev_executes_bounded_internal_faction_strategy_with_known_member_evidence(monkeypatch) -> None:
+    world = make_world()
+    previous = make_state(day=1)
+    previous.last_jev_evaluation_day = 1
+    next_state = make_state(day=2)
+    next_state.turn_index = 5
+
+    class FakeJevClient:
+        configured = True
+
+        async def evaluate(self, payload, questions):
+            assert "market-dispute" in payload["entities"]["faction:guild"]["member_knowledge"]["mira"][0]["id"]
+            return JevResult(
+                answers={
+                    "faction_guild": {
+                        "type": "choice",
+                        "choice": "internal_reform",
+                        "confidence": 0.93,
+                    },
+                    "npc_mira": {
+                        "type": "choice",
+                        "choice": "seek_information",
+                        "confidence": 0.82,
+                    },
+                },
+                model="typesafe/jev",
+                usage={"input_tokens": 180, "output_tokens": 5},
+            )
+
+    monkeypatch.setattr(jev_simulation, "JevClient", FakeJevClient)
+    result, warnings = asyncio.run(
+        run_jev_social_simulation(world, previous, next_state, turn_index=5)
+    )
+
+    assert warnings == []
+    faction_events = [
+        event for event in result.events
+        if event.event_type == "faction_action" and event.turn_index == 5
+    ]
+    assert len(faction_events) == 1
+    assert "调整内部制度" in faction_events[0].summary
+    assert faction_events[0].participant_character_ids == ["mira"]
+    assert faction_events[0].known_by_character_ids == ["mira"]
+    faction_state = next(item for item in result.faction_states if item.faction_id == "guild")
+    assert faction_state.cohesion == 64
+    assert faction_state.influence == 55
+    assert faction_state.last_event_id == faction_events[0].id
+
+
+def test_jev_does_not_execute_faction_strategy_without_member_evidence(monkeypatch) -> None:
+    world = make_world()
+    previous = make_state(day=1)
+    previous.last_jev_evaluation_day = 1
+    next_state = make_state(day=2)
+    next_state.turn_index = 5
+    next_state.events[0].known_by_character_ids = []
+
+    class FakeJevClient:
+        configured = True
+
+        async def evaluate(self, payload, questions):
+            return JevResult(
+                answers={
+                    "faction_guild": {
+                        "type": "choice",
+                        "choice": "mobilization",
+                        "confidence": 0.99,
+                    },
+                    "npc_mira": {
+                        "type": "choice",
+                        "choice": "avoid_risk",
+                        "confidence": 0.88,
+                    },
+                },
+                model="typesafe/jev",
+                usage={},
+            )
+
+    monkeypatch.setattr(jev_simulation, "JevClient", FakeJevClient)
+    result, warnings = asyncio.run(
+        run_jev_social_simulation(world, previous, next_state, turn_index=5)
+    )
+
+    assert warnings == []
+    assert not any(
+        event.event_type == "faction_action" and event.turn_index == 5
+        for event in result.events
+    )
+    assert next(item for item in result.faction_states if item.faction_id == "guild").cohesion == 62
