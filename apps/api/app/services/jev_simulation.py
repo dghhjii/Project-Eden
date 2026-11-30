@@ -6,6 +6,7 @@ from typing import Any
 from app.schemas import (
     FactionActionProposal,
     NPCActionProposal,
+    NPCInteractionProposal,
     SimulationDecisionRecord,
     StateDelta,
     WorldDefinition,
@@ -23,6 +24,7 @@ MIN_AUTONOMOUS_ACTION_CONFIDENCE = 0.75
 MIN_AUTONOMOUS_COMPLETION_CONFIDENCE = 0.90
 MIN_FACTION_ACTION_CONFIDENCE = 0.80
 MAX_AUTONOMOUS_NPC_ACTIONS_PER_CYCLE = 4
+MAX_AUTONOMOUS_NPC_INTERACTIONS_PER_CYCLE = 2
 MAX_AUTONOMOUS_FACTION_ACTIONS_PER_CYCLE = 2
 _AUTONOMOUS_ACTION_TYPES = {"travel", "investigate", "prepare", "protect"}
 
@@ -235,6 +237,110 @@ def _eligible_autonomous_plan_completion(
             "candidates": candidates,
         }
     return None
+
+
+
+def _eligible_npc_interactions(
+    world: WorldDefinition,
+    state: WorldState,
+    actor_id: str,
+    presence_by_id: dict[str, Any],
+) -> dict[str, dict[str, Any]]:
+    """Build small, mutual-knowledge interaction options for co-located NPC pairs."""
+    actor = next(
+        (item for item in world.world_bible.characters if item.id == actor_id),
+        None,
+    )
+    actor_presence = presence_by_id.get(actor_id)
+    if (
+        actor is None
+        or actor.simulation_tier != "supporting"
+        or actor.name == world.protagonist_name
+        or actor_presence is None
+    ):
+        return {}
+
+    actor_known = {
+        event.id for event in state.events
+        if actor_id in event.known_by_character_ids
+    }
+    candidates: dict[str, dict[str, Any]] = {}
+    targets = sorted(
+        (
+            item for item in world.world_bible.characters
+            if item.id > actor_id
+            and item.id != actor_id
+            and item.name != world.protagonist_name
+            and item.id in presence_by_id
+            and presence_by_id[item.id].location_id == actor_presence.location_id
+        ),
+        key=lambda item: item.id,
+    )
+    for target in targets:
+        target_known = {
+            event.id for event in state.events
+            if target.id in event.known_by_character_ids
+        }
+        shared_ids = actor_known.intersection(target_known)
+        if not shared_ids:
+            continue
+        previous_pair_interactions = [
+            event.turn_index for event in state.events
+            if event.event_type == "npc_interaction"
+            and set(event.participant_character_ids) == {actor_id, target.id}
+        ]
+        last_pair_interaction_turn = max(previous_pair_interactions, default=0)
+        shared_events = [
+            event for event in state.events
+            if event.id in shared_ids
+            and event.turn_index > last_pair_interaction_turn
+            and event.importance >= 2
+        ]
+        shared_events.sort(
+            key=lambda event: (
+                event.importance, event.turn_index, event.day_index, event.minute_of_day
+            ),
+            reverse=True,
+        )
+        if not shared_events:
+            continue
+        source = shared_events[0]
+        target_index = len(candidates) // 2
+        talk_option = f"interact_{target_index}_talk"
+        cooperation_option = f"interact_{target_index}_cooperate"
+        candidates[talk_option] = {
+            "target_character_id": target.id,
+            "target_name": target.name,
+            "location_id": actor_presence.location_id,
+            "location_name": next(
+                (
+                    location.name for location in world.world_bible.locations
+                    if location.id == actor_presence.location_id
+                ),
+                actor_presence.location_id,
+            ),
+            "source_event_id": source.id,
+            "source_event_summary": source.summary[:180],
+            "interaction_type": "conversation",
+        }
+        candidates[cooperation_option] = {
+            "target_character_id": target.id,
+            "target_name": target.name,
+            "location_id": actor_presence.location_id,
+            "location_name": next(
+                (
+                    location.name for location in world.world_bible.locations
+                    if location.id == actor_presence.location_id
+                ),
+                actor_presence.location_id,
+            ),
+            "source_event_id": source.id,
+            "source_event_summary": source.summary[:180],
+            "interaction_type": "cooperation",
+        }
+        if len(candidates) >= 4:
+            break
+    return candidates
 
 def build_social_decision_batch(
     world: WorldDefinition,
@@ -502,6 +608,10 @@ def build_social_decision_batch(
         autonomous_completion = _eligible_autonomous_plan_completion(
             world, state, character.id, presence_by_id
         )
+        autonomous_interactions = (
+            _eligible_npc_interactions(world, state, character.id, presence_by_id)
+            if not autonomous_action and not autonomous_completion else {}
+        )
         entity_key = "npc:" + character.id
         entities[entity_key] = {
             "name": character.name,
@@ -533,6 +643,15 @@ def build_social_decision_batch(
                 list(autonomous_completion["candidates"].values())
                 if autonomous_completion else []
             ),
+            "possible_interactions": [
+                {
+                    "target": candidate["target_name"],
+                    "type": candidate["interaction_type"],
+                    "shared_event": candidate["source_event_summary"],
+                    "location": candidate["location_name"],
+                }
+                for candidate in autonomous_interactions.values()
+            ],
         }
         key = "npc_" + _safe_key(character.id)
         priority = max((event["importance"] for event in known_events), default=0) * 10
@@ -557,6 +676,17 @@ def build_social_decision_batch(
                     f"当前计划步骤“{autonomous_completion['step_title']}”已经完成。"
                     "只有事件内容直接支持完成时才选择；否则选择其他倾向。"
                 )
+        for option, candidate in autonomous_interactions.items():
+            interaction_label = (
+                "围绕双方都知道的事件进行交流"
+                if candidate["interaction_type"] == "conversation"
+                else "就双方都知道的事件商量协作处理"
+            )
+            criteria[option] = (
+                f"在{candidate['location_name']}与{candidate['target_name']}"
+                f"{interaction_label}；共同依据是“{candidate['source_event_summary']}”。"
+                "只能描述这次互动，不得虚构后续调查结果、承诺或关系变化。"
+            )
         npc_metadata = {
             "entity_type": "npc",
             "entity_id": character.id,
@@ -574,6 +704,8 @@ def build_social_decision_batch(
                 "character_name": autonomous_completion["character_name"],
                 "candidates": autonomous_completion["candidates"],
             }
+        if autonomous_interactions:
+            npc_metadata["autonomous_interactions"] = autonomous_interactions
         npc_items.append((
             key,
             priority,
@@ -585,6 +717,8 @@ def build_social_decision_batch(
                     "若选择 execute_current_step，只能表示开始所提供的当前步骤，不得虚构完成结果。"
                     "若选择 complete__ 开头的选项，必须依据该选项绑定的、人物本人知晓的新事件判断；"
                     "事件没有直接证明步骤完成时，不得选择完成。"
+                    "possible_interactions 只包含双方都知晓的共同事件和同地点人物；"
+                    "若选择互动，只能选择已给出的候选对象和互动类型，不得臆造双方掌握的信息。"
                 ),
                 "criteria": criteria,
             },
@@ -702,6 +836,7 @@ async def run_jev_social_simulation(
 
     decisions: list[SimulationDecisionRecord] = []
     autonomous_actions: list[NPCActionProposal] = []
+    autonomous_interactions: list[NPCInteractionProposal] = []
     autonomous_faction_actions: list[FactionActionProposal] = []
     simulation_warnings: list[str] = []
     for key, meta in metadata.items():
@@ -792,6 +927,39 @@ async def run_jev_social_simulation(
                 relation_delta=candidate.get("relation_delta", 0),
             ))
 
+        interaction_candidates = meta.get("autonomous_interactions")
+        if (
+            meta["entity_type"] == "npc"
+            and interaction_candidates
+            and selected in interaction_candidates
+            and len(autonomous_interactions) < MAX_AUTONOMOUS_NPC_INTERACTIONS_PER_CYCLE
+            and confidence >= MIN_AUTONOMOUS_ACTION_CONFIDENCE
+        ):
+            candidate = interaction_candidates[selected]
+            interaction_type = candidate["interaction_type"]
+            if interaction_type == "conversation":
+                summary = (
+                    f"{world_character_names[entity_id]}与{candidate['target_name']}在"
+                    f"{candidate['location_name']}围绕双方共同知晓的事件"
+                    f"“{candidate['source_event_summary']}”进行了交流。"
+                )
+            else:
+                summary = (
+                    f"{world_character_names[entity_id]}与{candidate['target_name']}在"
+                    f"{candidate['location_name']}就双方共同知晓的事件"
+                    f"“{candidate['source_event_summary']}”商量协作处理。"
+                )
+            autonomous_interactions.append(NPCInteractionProposal(
+                id=f"jev-{_safe_key(entity_id)}-{_safe_key(candidate['target_character_id'])}-{turn_index}"[:64],
+                actor_character_id=entity_id,
+                target_character_id=candidate["target_character_id"],
+                location_id=candidate["location_id"],
+                interaction_type=interaction_type,
+                summary=summary[:500],
+                caused_by_event_ids=[candidate["source_event_id"]],
+                importance=2,
+            ))
+
         completion = meta.get("autonomous_plan_completions")
         if (
             meta["entity_type"] == "npc"
@@ -853,15 +1021,34 @@ async def run_jev_social_simulation(
         item for item in autonomous_faction_actions
         if not npc_actor_ids.intersection(item.actor_character_ids)
     ]
-    if autonomous_actions or autonomous_faction_actions:
-        # Reuse the same strict backend validation used for Story Director proposals.
-        # JEV selects eligible actions; it never edits NPC/faction state directly.
+    # Do not let a character participate in multiple autonomous actions this cycle.
+    reserved_character_ids = {item.character_id for item in autonomous_actions}
+    reserved_character_ids.update(
+        character_id
+        for action in autonomous_faction_actions
+        for character_id in action.actor_character_ids
+    )
+    accepted_interactions: list[NPCInteractionProposal] = []
+    interaction_participants: set[str] = set(reserved_character_ids)
+    for interaction in autonomous_interactions:
+        participants = {interaction.actor_character_id, interaction.target_character_id}
+        if participants.intersection(interaction_participants):
+            continue
+        accepted_interactions.append(interaction)
+        interaction_participants.update(participants)
+        if len(accepted_interactions) >= MAX_AUTONOMOUS_NPC_INTERACTIONS_PER_CYCLE:
+            break
+
+    if autonomous_actions or autonomous_faction_actions or accepted_interactions:
+        # JEV selects bounded candidates; the local state engine validates presence,
+        # participant identity, shared causal evidence, and idempotent event creation.
         state, action_warnings = apply_state_delta(
             world,
             state,
             StateDelta(
                 time_advance_minutes=0,
                 npc_actions=autonomous_actions,
+                npc_interactions=accepted_interactions,
                 faction_actions=autonomous_faction_actions,
             ),
             turn_index,
