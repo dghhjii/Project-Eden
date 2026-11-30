@@ -580,3 +580,30 @@ def test_group_operation_resource_delta_payload_is_strict_and_unique() -> None:
                 {"resource_key": "粮食", "amount": 1},
             ],
         )
+
+
+
+def test_faction_adapter_normalizes_resource_keys_like_legacy_state_engine() -> None:
+    catalog = make_catalog()
+    legacy = FactionActionProposal(
+        id="archive-resource-update",
+        faction_id="archive-guild",
+        action_type="internal_reform",
+        actor_character_ids=["lyra"],
+        summary="调整资源记录。",
+        source_event_id="reform-trigger",
+        resource_deltas={" 粮食 ": 2},
+    )
+    request = make_request(
+        actor_ref=EntityRef(kind="faction", id="archive-guild"),
+        requested_by="group",
+        participant_refs=[EntityRef(kind="character", id="lyra")],
+        evidence_event_ids=["reform-trigger"],
+    )
+
+    adapted = adapt_faction_action_proposal(legacy, request, catalog)
+
+    assert [
+        (item.resource_key, item.amount)
+        for item in adapted.payload.resource_deltas
+    ] == [("粮食", 2)]
