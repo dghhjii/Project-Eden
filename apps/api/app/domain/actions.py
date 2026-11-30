@@ -126,6 +126,8 @@ class ActionValidationPolicy:
     ) -> bool:
         return (
             self.rule_package_version is not None
+            and request.requested_by == "player"
+            and request.actor_ref.kind == "character"
             and request.rule_version == self.rule_package_version
             and self.self_target_rule_id is not None
             and proposal.action_kind == "player.rule"
