@@ -154,3 +154,11 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 - 无关玩家故事的组织持续模拟。
 - Eden 云端游戏服务器、账户、多人联机和运营后台。
 - V1 必须依赖 Live2D、语音、音乐或视频动画。
+
+### F2.3-C — 地点、NPC 在场、知识与证据校验（当前切片）
+
+- PR [#53](https://github.com/dghhjii/Project-Eden/pull/53) 已从 F2.3-B branch retarget 到 main；原始 PR head `bc9f9729016568158778f37d6d457e42aaff5bcc`。
+- Presence resolution 复用 `resolve_npc_presence()`，不信任缓存的 `WorldState.npc_presence`；角色、扩展实体位置分别来自当前权威状态字段。
+- 校验规则按行动类型区分：NPC 互动共处、NPC 旅行起点、非旅行计划步骤、组织代表在明确地点的实际在场；不对玩家行动施加全局 same-location 规则。
+- 证据校验包括未来事件拒绝、角色知情、NPC 互动共同知情、组织代表逐人知情，以及扩展实体缺少正式知识组件时 fail closed。
+- 原始分支最新 CI [46401987940](https://github.com/dghhjii/Project-Eden/actions/runs/46401987940) API 280 passed / 1 warning，Web / Windows 通过；这是 retarget 前证据。最新 main merge commit 与 PR #53 retarget 后仍需重新跑完整 CI。
