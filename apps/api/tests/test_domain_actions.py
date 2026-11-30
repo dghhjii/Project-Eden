@@ -389,12 +389,13 @@ def test_domain_action_request_is_distinct_from_rule_mechanics_request() -> None
 
 def test_action_proposal_self_target_requires_an_exact_trusted_rule_policy() -> None:
     request = make_request(
-        target_refs=[{"kind": "crew_member", "id": "pilot"}],
+        actor_ref={"kind": "character", "id": "pilot"},
+        target_refs=[{"kind": "character", "id": "pilot"}],
         participant_refs=[],
     )
     proposal = make_proposal(
         action_kind="player.rule",
-        target_refs=[{"kind": "crew_member", "id": "pilot"}],
+        target_refs=[{"kind": "character", "id": "pilot"}],
         participant_refs=[],
         payload={"kind": "rule", "rule_id": "self_check"},
     )
@@ -418,8 +419,9 @@ def test_action_proposal_self_target_requires_an_exact_trusted_rule_policy() -> 
         wrong_rule.validate_for_request(request, policy=policy)
 
     wrong_version = make_request(
+        actor_ref={"kind": "character", "id": "pilot"},
         rule_version=2,
-        target_refs=[{"kind": "crew_member", "id": "pilot"}],
+        target_refs=[{"kind": "character", "id": "pilot"}],
         participant_refs=[],
     )
     with pytest.raises(ValueError, match="trusted actor"):
