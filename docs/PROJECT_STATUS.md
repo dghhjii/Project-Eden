@@ -84,7 +84,7 @@
 - PR #43：F1.1 / F1.2 实现，已重定向至 main 并合并（merge commit `ff10841da382d9955836f5be16c4f0064f57e568`）。
 - PR #44：F1.3 实现，已合并至 main（merge commit `c665d37b2537aef61df8a55de3d82b407d7ff4ab`）。
 - 仓库还存在旧分支 `feat/f1-generic-domain-kernel`。它与 PR #43 使用的 `feature/f1-generic-domain-kernel` 已分叉（相对比较：前者 ahead 6 / behind 13）；本次 F1.3 没有从该旧分支取代码。
-- PR #42、#43、#44 均未发现待处理的 review 评论；不得把开放 PR 的内容描述为 main 已有能力。
+- PR #42、#43、#44 在合并前均未发现待处理的 review 评论；三个 PR 现已合并，相关能力已进入 main。
 
 ## CI 验证
 
@@ -93,9 +93,9 @@
 - PR #42 workflow run [46366973223](https://github.com/dghhjii/Project-Eden/actions/runs/46366973223)：三项 CI 检查通过。
 - PR #43 workflow run [46367120046](https://github.com/dghhjii/Project-Eden/actions/runs/46367120046)：API 174 passed；Web typecheck / production build 通过；Windows launcher / save persistence 通过。
 
-### F1.3 最终验证
+### F1.3 最终验证（最终 PR head 与 main 合并后）
 
-PR #44 最新代码提交 `3e895e1a0c88bdca5e37d16d5e7fe4f61f27eb25` 对应 workflow run [46371525911](https://github.com/dghhjii/Project-Eden/actions/runs/46371525911)：
+PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow run [46374416023](https://github.com/dghhjii/Project-Eden/actions/runs/46374416023)：
 
 - API tests：**196 passed，1 warning**。
 - Web typecheck：通过。
@@ -179,7 +179,7 @@ The user explicitly authorized merging PR #42 → #43 → #44 in order.
 - PR head CI run [46367120046](https://github.com/dghhjii/Project-Eden/actions/runs/46367120046): API, Web, Windows all passed.
 - Post-merge main CI run [46374157714](https://github.com/dghhjii/Project-Eden/actions/runs/46374157714): API, Web, Windows all passed.
 
-### PR #44 — retargeted; final merge pending
+### PR #44 — retargeted; final merge pending（历史检查点，最终结果见下文）
 
 - PR: [#44](https://github.com/dghhjii/Project-Eden/pull/44)
 - Retargeted from `feature/f1-generic-domain-kernel` to `main` after #43 merged.
@@ -187,7 +187,7 @@ The user explicitly authorized merging PR #42 → #43 → #44 in order.
 - GitHub compare after retarget: 5 commits ahead, 2 merge commits behind; expected 11 F1.3 files in the diff; GitHub reports mergeable after recalculation.
 - Existing full-tree CI run [46372875252](https://github.com/dghhjii/Project-Eden/actions/runs/46372875252) passed all three jobs on the exact pre-update head.
 - The status document is being corrected in this PR to reflect the actual merged dependency chain. This creates a new head and requires one final CI run before merge.
-- Do not mark F1.3 complete on main until PR #44 is merged and the resulting main tree is verified.
+- At this pre-merge checkpoint, F1.3 was not yet marked complete; the final merge outcome is recorded in the section below.
 
 ### Main branch at this point
 
