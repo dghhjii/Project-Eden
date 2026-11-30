@@ -1802,7 +1802,7 @@ def test_five_genre_matrix_rejects_unknown_evidence_and_unknown_rule_version(
     proposal = make_proposal()
 
     missing_evidence = validate_action_preconditions(context, request, proposal)
-    assert "evidence_event_unknown" in issue_codes(missing_evidence)
+    assert "evidence_event_unresolved" in issue_codes(missing_evidence)
 
     wrong_version = validate_action_preconditions(
         context,
