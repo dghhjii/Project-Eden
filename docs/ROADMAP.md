@@ -11,7 +11,7 @@
 - F1 已完成：PR #43 落地扩展实体持久化与 WorldState v12 兼容迁移；PR #44 落地通用 Relationship / Resource 契约和只读旧数据适配器。SQLite schema 保持 v3。
 - 非阻塞的 PROPOSED / OPEN 建议单独管理；任何持久化格式升级都必须有版本迁移和兼容测试。
 - 当前代码事实见 [PROJECT_STATUS.md](PROJECT_STATUS.md) 和 [ARCHITECTURE_AUDIT_2026-11-30.md](ARCHITECTURE_AUDIT_2026-11-30.md)。
-- F2.3–F4 的任务包、接口、文件范围、依赖和验收以 [F2_F4_ARCHITECTURE_EXECUTION_BLUEPRINT.md](F2_F4_ARCHITECTURE_EXECUTION_BLUEPRINT.md) 为详细执行参考；用户审阅通过后逐个 Task ID 执行。
+- F2.3–F4 的任务包、接口、文件范围、依赖和验收以 [F2_F4_ARCHITECTURE_EXECUTION_BLUEPRINT.md](F2_F4_ARCHITECTURE_EXECUTION_BLUEPRINT.md) 为详细执行参考；Draft PR [#48](https://github.com/dghhjii/Project-Eden/pull/48) 等待用户审阅，批准后逐个 Task ID 执行。
 
 ## 已有基础（保留，不推倒重写）
 
