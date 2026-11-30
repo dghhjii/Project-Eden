@@ -4,6 +4,7 @@ import re
 from typing import Any
 
 from app.schemas import (
+    FactionActionProposal,
     NPCActionProposal,
     SimulationDecisionRecord,
     StateDelta,
@@ -19,7 +20,9 @@ MAX_DECISIONS_PER_CYCLE = 60
 MAX_FACTION_DECISIONS = 30
 MAX_ENTITY_EVENTS = 2
 MIN_AUTONOMOUS_ACTION_CONFIDENCE = 0.75
+MIN_FACTION_ACTION_CONFIDENCE = 0.80
 MAX_AUTONOMOUS_NPC_ACTIONS_PER_CYCLE = 4
+MAX_AUTONOMOUS_FACTION_ACTIONS_PER_CYCLE = 2
 _AUTONOMOUS_ACTION_TYPES = {"travel", "investigate", "prepare", "protect"}
 
 
@@ -197,6 +200,19 @@ def build_social_decision_batch(
             for events in member_knowledge.values()
             for event in events
         ))[:8]
+        # A faction may execute only a low-risk internal action through one
+        # member who personally knows the supporting evidence.
+        action_actor_id = next(
+            (
+                character_id for character_id in member_ids[:2]
+                if member_knowledge.get(character_id)
+            ),
+            None,
+        )
+        action_source_event_id = (
+            member_knowledge[action_actor_id][0]["id"]
+            if action_actor_id else ""
+        )
         entity_key = "faction:" + faction_id
         entities[entity_key] = {
             "name": faction.name,
@@ -238,7 +254,21 @@ def build_social_decision_batch(
                     "conflict": "采取对抗性策略，争夺利益或施加压力",
                 },
             },
-            {"entity_type": "faction", "entity_id": faction_id, "decision_type": "faction_strategy", "source_event_ids": source_ids},
+            {
+                "entity_type": "faction",
+                "entity_id": faction_id,
+                "decision_type": "faction_strategy",
+                "source_event_ids": source_ids,
+                "autonomous_action": (
+                    {
+                        "actor_character_id": action_actor_id,
+                        "source_event_id": action_source_event_id,
+                        "actor_name": characters[action_actor_id].name,
+                        "faction_name": faction.name,
+                    }
+                    if action_actor_id else None
+                ),
+            },
         ))
 
     current_presence = resolve_npc_presence(
@@ -434,6 +464,7 @@ async def run_jev_social_simulation(
 
     decisions: list[SimulationDecisionRecord] = []
     autonomous_actions: list[NPCActionProposal] = []
+    autonomous_faction_actions: list[FactionActionProposal] = []
     simulation_warnings: list[str] = []
     for key, meta in metadata.items():
         answer = result.answers.get(key, {})
@@ -467,6 +498,38 @@ async def run_jev_social_simulation(
             evaluated_turn=turn_index,
         ))
 
+        faction_action = meta.get("autonomous_action")
+        if (
+            meta["entity_type"] == "faction"
+            and selected in {"mobilization", "internal_reform"}
+            and faction_action
+            and len(autonomous_faction_actions) < MAX_AUTONOMOUS_FACTION_ACTIONS_PER_CYCLE
+            and confidence >= MIN_FACTION_ACTION_CONFIDENCE
+        ):
+            action_type = selected
+            if action_type == "mobilization":
+                summary = (
+                    f"{faction_action['faction_name']}在{faction_action['actor_name']}的倡议下，"
+                    "开始动员成员并加强内部准备。"
+                )
+                influence_delta, cohesion_delta = 1, 1
+            else:
+                summary = (
+                    f"{faction_action['faction_name']}在{faction_action['actor_name']}的倡议下，"
+                    "开始调整内部制度与分工。"
+                )
+                influence_delta, cohesion_delta = 0, 2
+            autonomous_faction_actions.append(FactionActionProposal(
+                id=f"jev-{_safe_key(entity_id)}-{turn_index}"[:64],
+                faction_id=entity_id,
+                action_type=action_type,
+                actor_character_ids=[faction_action["actor_character_id"]],
+                summary=summary,
+                source_event_id=faction_action["source_event_id"],
+                influence_delta=influence_delta,
+                cohesion_delta=cohesion_delta,
+            ))
+
         action = meta.get("autonomous_plan_action")
         if (
             meta["entity_type"] == "npc"
@@ -494,13 +557,23 @@ async def run_jev_social_simulation(
 
     state.simulation_decisions.extend(decisions)
     state.simulation_decisions = state.simulation_decisions[-300:]
-    if autonomous_actions:
+    # Avoid allowing one supporting NPC to take two autonomous actions in a cycle.
+    npc_actor_ids = {item.character_id for item in autonomous_actions}
+    autonomous_faction_actions = [
+        item for item in autonomous_faction_actions
+        if not npc_actor_ids.intersection(item.actor_character_ids)
+    ]
+    if autonomous_actions or autonomous_faction_actions:
         # Reuse the same strict backend validation used for Story Director proposals.
-        # JEV selects an eligible step; it never edits NPC state directly.
+        # JEV selects eligible actions; it never edits NPC/faction state directly.
         state, action_warnings = apply_state_delta(
             world,
             state,
-            StateDelta(time_advance_minutes=0, npc_actions=autonomous_actions),
+            StateDelta(
+                time_advance_minutes=0,
+                npc_actions=autonomous_actions,
+                faction_actions=autonomous_faction_actions,
+            ),
             turn_index,
         )
         simulation_warnings.extend(action_warnings)
