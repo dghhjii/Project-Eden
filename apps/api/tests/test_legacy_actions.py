@@ -607,3 +607,20 @@ def test_faction_adapter_normalizes_resource_keys_like_legacy_state_engine() -> 
         (item.resource_key, item.amount)
         for item in adapted.payload.resource_deltas
     ] == [("粮食", 2)]
+
+
+
+def test_player_rule_action_adapter_rejects_whitespace_only_explicit_location() -> None:
+    catalog = make_catalog()
+    legacy = RuleActionProposal(
+        action_id="inspect_reactor",
+        location_id=" ",
+        summary="检查设备。",
+    )
+    request = make_request(
+        actor_ref=EntityRef(kind="character", id="lyra"),
+        requested_by="player",
+    )
+
+    with pytest.raises(ValueError, match="whitespace"):
+        adapt_rule_action_proposal(legacy, request, catalog)
