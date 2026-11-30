@@ -137,11 +137,17 @@ def _resolve_legacy_target(
     return matches[0]
 
 
-def _location_ref(location_id: str | None) -> EntityRef | None:
+def _location_ref(
+    location_id: str | None,
+    *,
+    whitespace_is_none: bool = False,
+) -> EntityRef | None:
     if location_id is None or location_id == "":
         return None
     value = location_id.strip()
     if not value:
+        if whitespace_is_none:
+            return None
         raise ValueError("legacy location IDs cannot contain only whitespace")
     return EntityRef(kind="location", id=value)
 
@@ -318,7 +324,7 @@ def adapt_faction_action_proposal(
         raise ValueError("faction proposals require at least one non-blank actor member")
     target_character_ids = _unique_legacy_ids(proposal.target_character_ids)
     target_faction_id = (proposal.target_faction_id or "").strip()
-    location_ref = _location_ref(proposal.location_id)
+    location_ref = _location_ref(proposal.location_id, whitespace_is_none=True)
 
     participant_refs = [
         EntityRef(kind="character", id=character_id)
