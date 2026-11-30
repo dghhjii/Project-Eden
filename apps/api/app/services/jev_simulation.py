@@ -571,6 +571,7 @@ def build_social_decision_batch(
                 "step_id": autonomous_completion["step_id"],
                 "action_type": autonomous_completion["action_type"],
                 "step_title": autonomous_completion["step_title"],
+                "character_name": autonomous_completion["character_name"],
                 "candidates": autonomous_completion["candidates"],
             }
         npc_items.append((
