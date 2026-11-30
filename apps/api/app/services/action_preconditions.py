@@ -435,6 +435,9 @@ def _require_presence_at(
     # position-bearing refs must have an explicit current location.
     if ref.kind in {"location", "faction", "organization", "system"}:
         return
+    if ref.storage_key not in context.entities_by_key:
+        # F2.3-B already reports unresolved references.
+        return
     actual_location_id = _current_location_for_ref(context, ref)
     if actual_location_id != location_id:
         _add_issue(
@@ -459,6 +462,8 @@ def _require_any_presence(
     field: str,
 ) -> None:
     if ref.kind in {"location", "faction", "organization", "system"}:
+        return
+    if ref.storage_key not in context.entities_by_key:
         return
     if _current_location_for_ref(context, ref) is None:
         _add_issue(
@@ -592,21 +597,27 @@ def _check_evidence_knowledge(
     proposal: ActionProposal,
     issues: list[ActionPreconditionIssue],
 ) -> None:
-    if not request.evidence_event_ids or request.requested_by == "system":
+    if not request.evidence_event_ids:
         return
 
-    if request.requested_by == "group":
+    knowledge_refs: list[EntityRef] = []
+    if request.requested_by == "system":
+        # Trusted system actions have no diegetic character knowledge owner,
+        # but their evidence must still exist and not come from the future.
+        knowledge_refs = []
+    elif request.requested_by == "group":
         if request.actor_ref.kind not in {"faction", "organization"}:
-            return
-        knowledge_refs = list(proposal.participant_refs)
-        if not knowledge_refs:
-            _add_issue(
-                issues,
-                code="group_evidence_representative_missing",
-                field="proposal.participant_refs",
-                message="Group evidence must be bound to at least one actual representative member.",
-            )
-            return
+            # The F2.3-B actor-role issue is authoritative; do not infer a group.
+            knowledge_refs = []
+        else:
+            knowledge_refs = list(proposal.participant_refs)
+            if not knowledge_refs:
+                _add_issue(
+                    issues,
+                    code="group_evidence_representative_missing",
+                    field="proposal.participant_refs",
+                    message="Group evidence must be bound to at least one actual representative member.",
+                )
     elif request.requested_by == "npc" and proposal.payload.kind == "interaction":
         knowledge_refs = [
             request.actor_ref,
@@ -630,7 +641,7 @@ def _check_evidence_knowledge(
             )
             continue
 
-        for ref_index, ref in enumerate(knowledge_refs):
+        for ref in knowledge_refs:
             if ref.storage_key not in context.entities_by_key:
                 # Unresolved refs are already reported by the F2.3-B reference checks.
                 continue
@@ -653,5 +664,6 @@ def _check_evidence_knowledge(
                 subject_ref=ref,
                 message="The action participant is not recorded as knowing this evidence event.",
             )
+
 
 
