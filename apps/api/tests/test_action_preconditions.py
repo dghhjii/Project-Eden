@@ -190,6 +190,7 @@ def make_request(
     evidence_event_ids: list[str] | None = None,
     expected_turn_index: int = 3,
     omit_location: bool = False,
+    omit_evidence: bool = False,
 ) -> ActionRequest:
     return ActionRequest(
         action_id="action-1",
@@ -201,7 +202,7 @@ def make_request(
         participant_refs=participant_refs or [],
         location_ref=(None if omit_location else (location_ref or EntityRef(kind="location", id="square"))),
         requested_by=requested_by,
-        evidence_event_ids=evidence_event_ids or ["event-1"],
+        evidence_event_ids=([] if omit_evidence else (evidence_event_ids or ["event-1"])),
         expected_turn_index=expected_turn_index,
     )
 
@@ -373,10 +374,10 @@ def test_group_request_requires_an_existing_faction_or_organization_actor() -> N
         actor_ref=EntityRef(kind="faction", id="guild"),
         requested_by="group",
         target_refs=[],
-        location_ref=None,
-        evidence_event_ids=[],
+        omit_location=True,
+        omit_evidence=True,
     )
-    proposal = make_proposal(target_refs=[], location_ref=None)
+    proposal = make_proposal(target_refs=[], omit_location=True)
 
     result = validate_action_preconditions(context, request, proposal)
 
@@ -714,8 +715,8 @@ def test_group_operation_without_declared_location_does_not_force_representative
         requested_by="group",
         target_refs=[],
         participant_refs=[representative],
-        evidence_event_ids=[],
         omit_location=True,
+        omit_evidence=True,
     )
     proposal = make_proposal(
         target_refs=[],
