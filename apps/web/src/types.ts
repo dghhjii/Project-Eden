@@ -323,6 +323,8 @@ export interface ModelUsageState {
   total_tokens: number;
   cached_input_tokens: number;
   usage_reported: boolean;
+  estimated_cost_usd?: number | null;
+  cost_source?: "reported_usage" | "preflight_estimate" | "unavailable";
 }
 
 export interface WorldState {
@@ -348,6 +350,14 @@ export interface WorldState {
   relationships: RelationshipState[];
   npc_relationships?: NPCRelationshipState[];
   model_usage?: ModelUsageState[];
+  model_usage_total_calls?: number;
+  total_estimated_cost_usd?: number;
+  unpriced_model_calls?: number;
+  budget_enabled?: boolean;
+  budget_limit_usd?: number | null;
+  budget_tracking_started_turn?: number | null;
+  budget_spent_usd?: number;
+  budget_unpriced_calls?: number;
   inventory: InventoryItemState[];
   flags: Record<string, string>;
 }
@@ -462,4 +472,26 @@ export interface ProviderTestResult {
     cache_hit_ratio: number;
     usage_reported: boolean;
   };
+}
+
+
+
+export interface ModelPriceSettings {
+  input_usd_per_million: number | null;
+  cached_input_usd_per_million: number | null;
+  output_usd_per_million: number | null;
+}
+
+export interface BudgetSettingsInput {
+  enabled: boolean;
+  session_budget_usd: number;
+  max_primary_output_tokens: number;
+  story_reserve_ratio: number;
+  primary: ModelPriceSettings;
+  jev: ModelPriceSettings;
+}
+
+export interface BudgetSettings extends BudgetSettingsInput {
+  primary_pricing_complete: boolean;
+  jev_pricing_complete: boolean;
 }

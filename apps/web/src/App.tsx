@@ -1,8 +1,8 @@
 import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { SceneStage } from "./components/SceneStage";
 import { demoWorld } from "./data/demoWorld";
-import { openingTurn, compileWorld, requestNextTurn, listSavedSessions, createSavedSession, loadSavedSession, deleteSavedSession, requestSavedSessionTurn, getProviderSettings, saveProviderSettings, testProviderConnection, getJevSettings, saveJevSettings, testJevConnection, createLocalInitialWorldState, downloadDatabaseBackup, restoreDatabaseBackup } from "./lib/worldClient";
-import type { JevSettings, JevTestResult, ProviderSettings, ProviderTestResult, SessionCreateResult, SessionSummary, SourceIndexSummary, StoryTurn, WorldDefinition, WorldState } from "./types";
+import { openingTurn, compileWorld, requestNextTurn, listSavedSessions, createSavedSession, loadSavedSession, deleteSavedSession, requestSavedSessionTurn, getProviderSettings, saveProviderSettings, testProviderConnection, getJevSettings, saveJevSettings, testJevConnection, getBudgetSettings, saveBudgetSettings, createLocalInitialWorldState, downloadDatabaseBackup, restoreDatabaseBackup } from "./lib/worldClient";
+import type { BudgetSettings, BudgetSettingsInput, ModelPriceSettings, JevSettings, JevTestResult, ProviderSettings, ProviderTestResult, SessionCreateResult, SessionSummary, SourceIndexSummary, StoryTurn, WorldDefinition, WorldState } from "./types";
 
 type Screen = "landing" | "setup" | "preview" | "settings" | "game";
 type SourceMode = "premise" | "novel";
@@ -416,6 +416,35 @@ function WorldSetup(props: WorldSetupProps) {
   );
 }
 
+const DEFAULT_BUDGET_SETTINGS: BudgetSettingsInput = {
+  enabled: false,
+  session_budget_usd: 0,
+  max_primary_output_tokens: 1800,
+  story_reserve_ratio: 0.2,
+  primary: {
+    input_usd_per_million: null,
+    cached_input_usd_per_million: null,
+    output_usd_per_million: null
+  },
+  jev: {
+    input_usd_per_million: null,
+    cached_input_usd_per_million: null,
+    output_usd_per_million: null
+  }
+};
+
+function toBudgetSettingsInput(settings: BudgetSettings): BudgetSettingsInput {
+  return {
+    enabled: settings.enabled,
+    session_budget_usd: settings.session_budget_usd,
+    max_primary_output_tokens: settings.max_primary_output_tokens,
+    story_reserve_ratio: settings.story_reserve_ratio,
+    primary: { ...settings.primary },
+    jev: { ...settings.jev }
+  };
+}
+
+
 interface SettingsViewProps {
   onBack: () => void;
   onRestored: () => Promise<void>;
@@ -447,6 +476,12 @@ function SettingsView({ onBack, onRestored }: SettingsViewProps) {
   const [jevError, setJevError] = useState("");
   const [jevNotice, setJevNotice] = useState("");
   const [jevTestResult, setJevTestResult] = useState<JevTestResult | null>(null);
+  const [budgetSettings, setBudgetSettings] = useState<BudgetSettings | null>(null);
+  const [budgetDraft, setBudgetDraft] = useState<BudgetSettingsInput>(DEFAULT_BUDGET_SETTINGS);
+  const [budgetLoading, setBudgetLoading] = useState(true);
+  const [budgetSaving, setBudgetSaving] = useState(false);
+  const [budgetError, setBudgetError] = useState("");
+  const [budgetNotice, setBudgetNotice] = useState("");
 
   const settingsDirty = !settings ||
     baseUrl !== settings.base_url ||
@@ -457,6 +492,14 @@ function SettingsView({ onBack, onRestored }: SettingsViewProps) {
     jevEnabled !== jevSettings.enabled ||
     jevModel !== jevSettings.model ||
     Boolean(jevApiKey.trim());
+  const budgetSettingsDirty = !budgetSettings ||
+    JSON.stringify(budgetDraft) !== JSON.stringify(toBudgetSettingsInput(budgetSettings));
+  const primaryPricingComplete =
+    budgetDraft.primary.input_usd_per_million !== null &&
+    budgetDraft.primary.output_usd_per_million !== null;
+  const jevPricingComplete =
+    budgetDraft.jev.input_usd_per_million !== null &&
+    budgetDraft.jev.output_usd_per_million !== null;
 
   useEffect(() => {
     let active = true;
@@ -485,6 +528,20 @@ function SettingsView({ onBack, onRestored }: SettingsViewProps) {
       if (active) setJevError(loadError instanceof Error ? loadError.message : "读取 JEV 设置失败。");
     }).finally(() => {
       if (active) setJevLoading(false);
+    });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void getBudgetSettings().then((current) => {
+      if (!active) return;
+      setBudgetSettings(current);
+      setBudgetDraft(toBudgetSettingsInput(current));
+    }).catch((loadError) => {
+      if (active) setBudgetError(loadError instanceof Error ? loadError.message : "读取预算设置失败。");
+    }).finally(() => {
+      if (active) setBudgetLoading(false);
     });
     return () => { active = false; };
   }, []);
@@ -567,6 +624,41 @@ function SettingsView({ onBack, onRestored }: SettingsViewProps) {
     } finally {
       setJevTesting(false);
     }
+  };
+
+  const handleBudgetSave = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setBudgetSaving(true);
+    setBudgetError("");
+    setBudgetNotice("");
+    try {
+      const saved = await saveBudgetSettings(budgetDraft);
+      setBudgetSettings(saved);
+      setBudgetDraft(toBudgetSettingsInput(saved));
+      setBudgetNotice(
+        saved.enabled
+          ? "预算保护已启用。新存档从下一回合开始累计预算；已有存档从下次推进时开始建立预算基线。"
+          : "价格表已保存，预算硬限制当前关闭；模型调用仍会记录估算成本。"
+      );
+    } catch (saveError) {
+      setBudgetError(saveError instanceof Error ? saveError.message : "保存预算设置失败。");
+    } finally {
+      setBudgetSaving(false);
+    }
+  };
+
+  const updateBudgetPrice = (
+    provider: "primary" | "jev",
+    field: keyof ModelPriceSettings,
+    value: string
+  ) => {
+    setBudgetDraft((current) => ({
+      ...current,
+      [provider]: {
+        ...current[provider],
+        [field]: value.trim() === "" ? null : Number(value)
+      }
+    }));
   };
 
   const handleBackup = async () => {
@@ -738,6 +830,113 @@ function SettingsView({ onBack, onRestored }: SettingsViewProps) {
                   ? "密钥已配置，JEV 当前关闭。"
                   : "JEV 尚未完成密钥配置；关闭状态下不会发起任何调用。"}
           </p>
+        </form>
+        <form className="settings-card" onSubmit={handleBudgetSave}>
+          <div className="settings-card-heading">
+            <span className="section-kicker">模型调度与成本控制</span>
+            <h2>单存档预算</h2>
+            <p>按服务商实际价格估算 Token 费用，并在调用前检查预算。未填写价格时不会假设免费；预算默认关闭。</p>
+          </div>
+          <label className="settings-toggle-row">
+            <input
+              type="checkbox"
+              checked={budgetDraft.enabled}
+              onChange={(event) => setBudgetDraft((current) => ({ ...current, enabled: event.currentTarget.checked }))}
+            />
+            <span>
+              <strong>启用单存档预算保护</strong>
+              <small>预算不足时优先暂停 JEV 后台模拟；主模型达到上限后改用本地回退。</small>
+            </span>
+          </label>
+          <label className="field-label">
+            每个存档预算上限（USD）
+            <span>只统计启用预算保护后的调用；不同存档分别计算。</span>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              value={budgetDraft.session_budget_usd}
+              onChange={(event) => setBudgetDraft((current) => ({ ...current, session_budget_usd: Number(event.currentTarget.value) }))}
+            />
+          </label>
+          <label className="field-label">
+            主模型单次最大输出 Token
+            <span>预算保护启用时发送 max_tokens 上限，避免单次生成失控。</span>
+            <input
+              type="number"
+              min="256"
+              max="8192"
+              step="1"
+              value={budgetDraft.max_primary_output_tokens}
+              onChange={(event) => setBudgetDraft((current) => ({ ...current, max_primary_output_tokens: Number(event.currentTarget.value) }))}
+            />
+          </label>
+          <label className="field-label">
+            JEV 后台预算保留比例
+            <span>例如 0.2 表示后台社会模拟最多使用预算的 80%，保留至少 20% 给玩家剧情。</span>
+            <input
+              type="number"
+              min="0"
+              max="0.8"
+              step="0.05"
+              value={budgetDraft.story_reserve_ratio}
+              onChange={(event) => setBudgetDraft((current) => ({ ...current, story_reserve_ratio: Number(event.currentTarget.value) }))}
+            />
+          </label>
+          <div className="budget-pricing-section">
+            <div className="budget-pricing-heading">
+              <b>主模型价格</b>
+              <span>{settings?.model || "当前 LLM_MODEL"} · USD / 百万 Token</span>
+            </div>
+            <div className="budget-pricing-grid">
+              <label className="field-label">
+                输入
+                <input type="number" min="0" step="0.000001" value={budgetDraft.primary.input_usd_per_million ?? ""} onChange={(event) => updateBudgetPrice("primary", "input_usd_per_million", event.currentTarget.value)} placeholder="未设置" />
+              </label>
+              <label className="field-label">
+                缓存输入
+                <input type="number" min="0" step="0.000001" value={budgetDraft.primary.cached_input_usd_per_million ?? ""} onChange={(event) => updateBudgetPrice("primary", "cached_input_usd_per_million", event.currentTarget.value)} placeholder="按普通输入价估算" />
+              </label>
+              <label className="field-label">
+                输出
+                <input type="number" min="0" step="0.000001" value={budgetDraft.primary.output_usd_per_million ?? ""} onChange={(event) => updateBudgetPrice("primary", "output_usd_per_million", event.currentTarget.value)} placeholder="未设置" />
+              </label>
+            </div>
+            <div className="budget-pricing-heading">
+              <b>JEV 价格</b>
+              <span>{jevModel} · USD / 百万 Token</span>
+            </div>
+            <div className="budget-pricing-grid">
+              <label className="field-label">
+                输入
+                <input type="number" min="0" step="0.000001" value={budgetDraft.jev.input_usd_per_million ?? ""} onChange={(event) => updateBudgetPrice("jev", "input_usd_per_million", event.currentTarget.value)} placeholder="未设置" />
+              </label>
+              <label className="field-label">
+                缓存输入
+                <input type="number" min="0" step="0.000001" value={budgetDraft.jev.cached_input_usd_per_million ?? ""} onChange={(event) => updateBudgetPrice("jev", "cached_input_usd_per_million", event.currentTarget.value)} placeholder="按普通输入价估算" />
+              </label>
+              <label className="field-label">
+                输出
+                <input type="number" min="0" step="0.000001" value={budgetDraft.jev.output_usd_per_million ?? ""} onChange={(event) => updateBudgetPrice("jev", "output_usd_per_million", event.currentTarget.value)} placeholder="未设置" />
+              </label>
+            </div>
+          </div>
+          <div className="settings-security-note">
+            <span>自动调度规则</span>
+            <p>本地规则动作优先；符合条件的简单动作可由 JEV 路由，次要人物和势力由 JEV 批量判断，复杂自由输入交给主模型。预算保护启用时，价格缺失的模型会被跳过。缓存单价留空时按普通输入价估算；费用是本地估算值，不等于服务商最终账单。</p>
+            {!primaryPricingComplete && budgetDraft.enabled && <p className="budget-inline-warning">启用预算保护必须填写主模型输入和输出单价。</p>}
+            {!jevPricingComplete && budgetDraft.enabled && <p className="budget-inline-warning">JEV 价格未完整配置：预算保护会自动跳过 JEV 调用，主模型仍可使用。</p>}
+          </div>
+          {budgetError && <p className="form-error" role="alert">{budgetError}</p>}
+          {budgetNotice && <p className="settings-success" role="status">{budgetNotice}</p>}
+          <div className="settings-actions">
+            <button className="button-primary" type="submit" disabled={budgetLoading || budgetSaving || (budgetDraft.enabled && (!primaryPricingComplete || budgetDraft.session_budget_usd <= 0))}>
+              {budgetSaving ? "正在保存…" : "保存预算与价格设置"}
+            </button>
+            <span className="settings-footnote">
+              {budgetLoading ? "正在读取预算设置…" : budgetSettingsDirty ? "存在未保存修改。" : budgetSettings?.enabled ? "预算保护已启用。" : "预算保护已关闭；价格仍用于成本统计。"}
+            </span>
+          </div>
         </form>
         <section className="settings-card data-management-card" aria-label="本机数据备份与恢复">
           <div className="settings-card-heading">
@@ -1025,6 +1224,11 @@ function GameView(props: GameViewProps) {
   const modelCacheRatio = modelUsageSummary.primaryInput > 0
     ? Math.round(modelUsageSummary.primaryCached / modelUsageSummary.primaryInput * 100)
     : 0;
+  const totalEstimatedCost = props.worldState?.total_estimated_cost_usd ?? 0;
+  const budgetLimit = props.worldState?.budget_limit_usd ?? null;
+  const budgetSpent = props.worldState?.budget_spent_usd ?? 0;
+  const budgetRemaining = budgetLimit === null ? null : Math.max(0, budgetLimit - budgetSpent);
+  const formatUsd = (value: number) => "$" + value.toFixed(6);
   const currentLocation = props.worldState?.current_location_id
     ? props.world.world_bible.locations.find((location) => location.id === props.worldState?.current_location_id)
     : undefined;
@@ -1163,11 +1367,16 @@ function GameView(props: GameViewProps) {
                     })}
                 </div>
               )}
-              {modelUsage.length > 0 && (
+              {(modelUsage.length > 0 || props.worldState?.budget_enabled) && (
                 <div className="world-model-usage">
                   <b>模型消耗 · 最近 500 次</b>
                   <div className="world-model-usage-summary">
-                    <span>{modelUsage.length} 次调用</span>
+                    <span>{props.worldState?.model_usage_total_calls ?? modelUsage.length} 次累计调用</span>
+                    <span>累计估算 {formatUsd(totalEstimatedCost)}</span>
+                    {budgetLimit !== null && <span>预算 {formatUsd(budgetSpent)} / {formatUsd(budgetLimit)}</span>}
+                    {budgetRemaining !== null && <span>剩余 {formatUsd(budgetRemaining)}</span>}
+                    {(props.worldState?.unpriced_model_calls ?? 0) > 0 && <span>{props.worldState?.unpriced_model_calls} 次调用未计价</span>}
+                    {(props.worldState?.budget_unpriced_calls ?? 0) > 0 && <span>预算期内 {props.worldState?.budget_unpriced_calls} 次未计价</span>}
                     <span>总输入 {modelUsageSummary.input.toLocaleString()}</span>
                     <span>总输出 {modelUsageSummary.output.toLocaleString()}</span>
                     <span>主模型 {modelUsageSummary.primaryInput.toLocaleString()} / {modelUsageSummary.primaryOutput.toLocaleString()}</span>
@@ -1188,7 +1397,9 @@ function GameView(props: GameViewProps) {
                         </div>
                         <p>{record.model} · {record.usage_reported
                           ? ("输入 " + record.input_tokens.toLocaleString() + " / 输出 " + record.output_tokens.toLocaleString())
-                          : "服务商未返回 Token 用量"}</p>
+                          : "服务商未返回 Token 用量"} · {record.estimated_cost_usd == null
+                            ? "价格未配置"
+                            : ("估算 " + formatUsd(record.estimated_cost_usd))}</p>
                       </div>;
                     })}
                 </div>
