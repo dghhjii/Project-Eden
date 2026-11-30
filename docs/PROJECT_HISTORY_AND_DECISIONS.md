@@ -1,7 +1,7 @@
 # Project Eden: Origin, Product Invariants, and Architecture Decisions
 
 > Status: reconstructed from available prior conversation records through 2026-11-30. This is a historical decision record, not a verbatim transcript.
-> Authority: [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) supersedes this summary for current product scope, architecture, and development order. Use this file only for historical context and decision evolution.
+> Authority: [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) supersedes this summary for current product scope, architecture, and development order. [PROJECT_STATUS.md](PROJECT_STATUS.md) records the current handoff state. Use this file only for historical context and decision evolution.
 > Purpose: preserve project intent across chat-window handoffs and prevent repeated redesign.
 > Current implementation truth: the GitHub repository. Product intent and user decisions are recorded here.
 
