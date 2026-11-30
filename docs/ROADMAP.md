@@ -35,7 +35,7 @@
 | F3 | 权威状态 / 事件 / 持久化 | StateTransitionService、因果事件、知识分配、幂等、事务、恢复 | 拒绝提议不成为事实；失败无部分提交；重启恢复一致 |
 | F4 | 运行时协调 / 决策路由 | TurnCoordinator、EventDispatcher、有限 Scheduler、JEV / DeepSeek 接口、Mock Providers | 无真实 API 也能测试路由；复杂任务升级；模型不能绕过规则 |
 
-F1.1 / F1.2 / F1.3、F2.1 至 F2.3-E 以及 F2.4-A 均已按依赖顺序合并至 main（PR #46、#47、#49、#51、#53、#55、#59、#61）。当前推进 F2.4-B：仅为 RulePackage payload 建立 handler，复用现有 `execute_action()`；PR #63 的实现头 API 404 passed / 1 warning，Web / Windows 通过，最终文档头将重新验收。F0–F4 完成前，不新增大规模玩法系统，不开展真实模型成本验收，不制作正式美术资产。
+F1.1 / F1.2 / F1.3、F2.1 至 F2.3-E 以及 F2.4-A 均已按依赖顺序合并至 main（PR #46、#47、#49、#51、#53、#55、#59、#61）。当前推进 F2.4-B：仅为 RulePackage payload 建立 handler，复用现有 `execute_action()`；PR #63 的实现头 API 404 passed / 1 warning，Web / Windows 通过；状态与路线文档已完成整合，最终文档头须重新通过完整 CI。F0–F4 完成前，不新增大规模玩法系统，不开展真实模型成本验收，不制作正式美术资产。
 
 
 ### F2.1 — ActionRequest / ActionProposal 基础契约（已完成，PR #46）
@@ -178,5 +178,5 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 - 直接复用现有 `rule_engine.execute_action()`，不重写 RulePackage DSL / 成本 / 效果；保留旧 StateEngine deterministic seed 规则。
 - 在权威 validation context 上解析 NPC presence；候选 WorldState 深拷贝只承载规则属性效果，消耗时间单独返回。blocked 不扣成本、不耗时间、不部分提交；failure 可按既有规则支付成本并消耗时间。
 - 不推进 WorldState 时间、不创建事件 / 记忆、不操作 SQLite、不修改 WorldState schema / save format、不委派或重写 StateEngine。
-- 实现头完整 CI [46435312095](https://github.com/dghhjii/Project-Eden/actions/runs/46435312095) 全部通过：API 404 passed / 1 warning；Web / Windows 通过。最终文档头须重新通过全量 CI。
+- 实现头完整 CI [46435312095](https://github.com/dghhjii/Project-Eden/actions/runs/46435312095) 全部通过：API 404 passed / 1 warning；Web / Windows 通过。状态与路线档案已更新；最终 PR head 必须重新通过全量 CI 才可合并。
 - 下一项：**F2.4-C — NPC / interaction / group handlers，逐个委派既有专有规则**。
