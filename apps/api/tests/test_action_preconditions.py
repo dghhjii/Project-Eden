@@ -427,3 +427,26 @@ def test_unknown_actor_reference_is_rejected() -> None:
 
     assert issue_codes(result) == {"actor_unresolved"}
     assert sum(issue.code == "actor_unresolved" for issue in result.issues) == 1
+
+def test_group_request_accepts_an_extension_organization_actor() -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    world = make_world()
+    world.world_bible.entities.append(
+        EntityDefinition(
+            ref=EntityRef(kind="organization", id="club"),
+            name="Campus Club",
+        )
+    )
+    context = build_action_validation_context(world, make_state())
+    request = make_request(
+        actor_ref=EntityRef(kind="organization", id="club"),
+        requested_by="group",
+        target_refs=[],
+        evidence_event_ids=[],
+    )
+    proposal = make_proposal(target_refs=[])
+
+    result = validate_action_preconditions(context, request, proposal)
+
+    assert result.is_valid is True
