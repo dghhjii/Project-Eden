@@ -29,6 +29,17 @@ class ActionPreconditionResult(DomainModel):
     proposal_id: StrictStr = Field(min_length=1, max_length=96)
     issues: list[ActionPreconditionIssue] = Field(default_factory=list, max_length=128)
 
+    @model_validator(mode="before")
+    @classmethod
+    def discard_serialized_computed_fields(cls, value):
+        # Computed fields are emitted for observability, but must be re-derived
+        # from issues when a serialized result is validated again.
+        if isinstance(value, dict):
+            value = dict(value)
+            value.pop("is_valid", None)
+            value.pop("ready", None)
+        return value
+
     @computed_field
     @property
     def is_valid(self) -> bool:
