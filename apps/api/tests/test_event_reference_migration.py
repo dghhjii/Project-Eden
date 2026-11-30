@@ -154,3 +154,25 @@ def test_v12_save_migration_survives_sqlite_backup_restore(tmp_path, monkeypatch
     assert restore_database_backup(backup) == 1
     restored = get_session(session_id)
     assert restored["world_state"].model_dump(mode="json") == loaded["world_state"].model_dump(mode="json")
+
+def test_v13_stale_wire_projection_marks_snapshot_for_repair():
+    world = make_world()
+    record = WorldEventRecord(**legacy_event())
+    raw = WorldState(turn_index=3, events=[record]).model_dump(mode="json")
+    raw["events"][0]["known_by_refs"] = [{"kind": "character", "id": "outsider"}]
+    before = json.dumps(raw)
+    repaired, changed = migrate_world_state(world, raw)
+    assert changed
+    assert json.dumps(raw) == before
+    assert repaired.events[0].known_by_refs == [
+        EntityRef(kind="character", id="hero"),
+        EntityRef(kind="character", id="witness"),
+    ]
+    replay, changed_again = migrate_world_state(world, repaired.model_dump(mode="json"))
+    assert not changed_again
+    assert replay == repaired
+
+
+def test_future_world_state_version_cannot_be_downgraded():
+    with pytest.raises(ValueError, match="newer Eden version"):
+        migrate_world_state(make_world(), {"schema_version": 14, "events": []})

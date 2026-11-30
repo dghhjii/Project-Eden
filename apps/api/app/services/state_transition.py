@@ -91,6 +91,19 @@ def migrate_world_state(
     for event in state.events:
         if event.sync_legacy_event_refs(legacy_only=source_version < 13):
             migrated = True
+    # Pydantic's event validator may already have repaired a stale projection
+    # during parsing. Compare the wire fields so that the repository also
+    # persists that repair, rather than repeating it on every read.
+    if isinstance(raw_state, dict) and source_version == CURRENT_WORLD_STATE_SCHEMA_VERSION:
+        raw_events = raw_state.get("events", [])
+        for raw_event, event in zip(raw_events, state.events):
+            projected = event.model_dump(mode="json", include=EVENT_REFERENCE_FIELDS)
+            if not isinstance(raw_event, dict) or any(
+                key not in raw_event or raw_event[key] != value
+                for key, value in projected.items()
+            ):
+                migrated = True
+                break
     state.schema_version = CURRENT_WORLD_STATE_SCHEMA_VERSION
     validate_extension_entity_states(world, state)
     return state, migrated
