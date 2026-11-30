@@ -1791,7 +1791,7 @@ def apply_state_delta(
         if relation.last_event_id and relation.last_event_id not in retained_event_ids:
             relation.last_event_id = ""
     state.faction_states = state.faction_states[-50:]
-    state.schema_version = 7
+    state.schema_version = 8
     state.inventory = state.inventory[:MAX_INVENTORY_ITEMS]
     if len(state.flags) > MAX_WORLD_FLAGS:
         state.flags = dict(list(state.flags.items())[-MAX_WORLD_FLAGS:])

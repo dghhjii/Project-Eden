@@ -298,7 +298,10 @@ def test_world_compiler_prompt_requires_existing_evidence_based_faction_membersh
 
 
 def test_story_prompt_exposes_validated_player_actions_and_mechanics_state() -> None:
+    from app.schemas import CharacterProfile
+
     request = make_request("尝试练习")
+    request.world.world_bible.characters = [CharacterProfile(id="lyra", name="莉雅")]
     protagonist = request.world.world_bible.characters[0]
     protagonist.id = "lyra"
     request.world.world_bible.mechanics = {
