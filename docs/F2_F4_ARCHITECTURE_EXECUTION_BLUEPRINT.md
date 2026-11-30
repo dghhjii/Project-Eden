@@ -385,7 +385,7 @@ F2.3 只判断“能不能执行”。F2.4 建立一个统一执行入口，但*
 
 | Task ID | 目标 | 主要文件 | 依赖 |
 |---|---|---|---|
-| F2.4-A | 定义 ActionExecutionResult 和最小 handler protocol | `domain/actions.py` 或新 `domain/action_results.py`；新增 `tests/test_action_executor.py` | F2.3 |
+| F2.4-A | 定义 ActionExecutionResult 和最小 handler protocol | 新增 `apps/api/app/domain/action_results.py`；新增 `apps/api/tests/test_action_executor.py` | F2.3 |
 | F2.4-B | 建立 RulePackage handler，复用 `execute_action()` | 新增 `services/action_executor.py`；`rule_engine.py`；测试 | F2.4-A |
 | F2.4-C | 建立 NPC / interaction / group handlers，逐个委派现有专有规则 | `action_executor.py`、`compat/legacy_actions.py`、按需拆出的 StateEngine handler；测试 | F2.4-B |
 | F2.4-D | 让 `apply_state_delta()` 保留为 facade，并将行动字段逐步委派给统一 executor | `state_engine.py`、`action_executor.py`、legacy tests | F2.4-C |
@@ -540,11 +540,11 @@ F1.2 已建立 `SessionRuntimeMetadata`、`SessionBudgetMetadata` 和 `UsageLedg
 | Task ID | 目标 | 主要文件 | 依赖 |
 |---|---|---|---|
 | F3-A | 从 StateEngine 提取 StateTransitionService，保留 facade | 新增 `services/state_transition.py`；`state_engine.py`；state tests | F2.4 |
-| F3-B | 扩展通用 Accepted Event 字段和 v12 → v13 迁移 | `schemas.py` 或新 `domain/events.py`；`state_engine.py`；migration tests | F3-A |
+| F3-B | 扩展 WorldEventRecord 通用引用字段和 v12 → v13 迁移 | `apps/api/app/schemas.py`、`state_engine.py`、migration tests | F3-A |
 | F3-C | 统一 Event ID、因果、knowledge scope 和接受后副作用 | `state_transition.py`；event tests；memory / relationship tests | F3-B |
 | F3-D1 | SQLite schema v3 → v4：增加 nullable request_id / request_hash 列和唯一索引，旧记录保持 NULL | `database.py`、`test_database_migrations.py`、backup / restore migration tests | F3-C |
 | F3-D2 | Repository / API 幂等：事务内二次检查、hash 冲突、duplicate 响应和 expected_turn_count 并发保护 | `schemas.py`、`repositories/sessions.py`、`main.py`、API / repository tests | F3-D1 |
-| F3-D3 | 前端稳定 request_id：新行动生成一次、同一请求重试复用、成功后清除 pending ID | `apps/web/src/lib/worldClient.ts`、实际调用组件、前端 tests | F3-D2 |
+| F3-D3 | 前端稳定 request_id：新行动生成一次、同一请求重试复用、成功后清除 pending ID | `apps/web/src/lib/worldClient.ts`、`apps/web/src/App.tsx`；Web typecheck / build | F3-D2 |
 | F3-E | SessionRuntimeMetadata 独立持久化和 SQLite v4 → v5 迁移 | `domain/runtime.py`、`compat/legacy_runtime.py`、`database.py`、`repositories/sessions.py`、usage tests | F3-D3 |
 | F3-F | 新增 outcome-first narrative contract，保留旧输出 adapter | `story_director.py`、`schemas.py`、narrative tests | F3-A |
 | F3-G | 事务、并发、幂等、恢复、备份和旧存档完整回归 | `test_database_migrations.py`、`test_backup_restore.py`、`test_api.py`、Windows CI | F3-D3 / F3-E / F3-F |
@@ -586,7 +586,7 @@ F4 将 F2 的行动协议、F3 的状态转移和现有 JEV / DeepSeek 客户端
 - `StructuredDecisionProvider`：JEV 结构化候选判断 / 批量决策。
 - `NarrativeProvider`：DeepSeek / 主叙事模型生成自然语言。
 - `ProviderCallResult[T]`：typed payload、provider、model、usage、latency、status / normalized error。
-- `MockStructuredDecisionProvider` 和 `MockNarrativeProvider`：可预设正常、超时、无效响应、低置信度和 provider unavailable。
+- 测试代码中的 fake providers（例如 `FakeStructuredDecisionProvider` / `FakeNarrativeProvider`）：可预设正常、超时、无效响应、低置信度和 provider unavailable；不新增生产 Mock provider 实现。
 
 不要建立通用 Agent Framework、动态插件系统或每 NPC 一个 Provider 实例。
 
@@ -817,7 +817,7 @@ F4-A → F4-B
           └─────────────── F4-E1 → F4-E2 → F4-F → F4-G
 ```
 
-其中 F3-F 可在 F3-D / F3-E 之前独立实现，但必须在 F3-G 总验收前完成。为了便于低思考强度执行，默认仍按表格顺序执行，不并行开发共享 schema / StateEngine 文件。F3-D1 → D2 → D3 必须顺序执行；F4-E1 → E2 也必须顺序执行。
+其中 F3-F 可在 F3-D1 / F3-D2 / F3-D3 / F3-E 之前独立实现，但必须在 F3-G 总验收前完成。为了便于低思考强度执行，默认仍按表格顺序执行，不并行开发共享 schema / StateEngine 文件。F3-D1 → D2 → D3 必须顺序执行；F4-E1 → E2 也必须顺序执行。
 
 ### 推荐 PR 粒度
 
