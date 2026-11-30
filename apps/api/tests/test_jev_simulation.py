@@ -768,6 +768,7 @@ def test_faction_autonomy_requires_evidence_newer_than_last_action(monkeypatch) 
 
 def test_jev_faction_router_can_choose_targeted_diplomacy_and_trade(monkeypatch) -> None:
     world = make_world()
+    world.world_bible.factions[0].resources.append("情报")
     world.world_bible.factions.append(
         WorldFaction(
             id="academy",
@@ -781,6 +782,7 @@ def test_jev_faction_router_can_choose_targeted_diplomacy_and_trade(monkeypatch)
     previous.last_jev_evaluation_day = 1
     next_state = make_state(day=2)
     next_state.turn_index = 5
+    next_state.faction_states[0].resource_levels["情报"] = 50
     next_state.faction_states.append(FactionStateRecord(
         faction_id="academy",
         member_character_ids=["mira"],
@@ -842,6 +844,7 @@ def test_jev_intelligence_action_never_claims_unverified_intel(monkeypatch) -> N
     previous.last_jev_evaluation_day = 1
     next_state = make_state(day=2)
     next_state.turn_index = 5
+    next_state.faction_states[0].resource_levels["情报"] = 50
     next_state.faction_states.append(FactionStateRecord(
         faction_id="academy",
         member_character_ids=["mira"],
