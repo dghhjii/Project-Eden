@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 
 from pydantic import ValidationError
 
@@ -203,7 +204,7 @@ def _resolve_causal_event_ids(
     participant_ids: list[str],
     warnings: list[str],
     *,
-    trusted_event_ids: set[str] | None = None,
+    evidence_is_trusted: Callable[[WorldEventRecord], bool] | None = None,
 ) -> list[str]:
     """Keep only existing, eligible causes known by at least one participant."""
     events_by_id = {event.id: event for event in events}
@@ -216,7 +217,7 @@ def _resolve_causal_event_ids(
         if source is None:
             warnings.append("忽略了不存在的因果来源事件。")
             continue
-        if trusted_event_ids is not None and source.id not in trusted_event_ids:
+        if evidence_is_trusted is not None and not evidence_is_trusted(source):
             warnings.append("忽略了未来事件或非本次回合接纳的因果来源事件。")
             continue
         if not participants.intersection(source.known_by_character_ids):
@@ -1314,9 +1315,7 @@ def apply_state_delta(
             state.events,
             participants,
             warnings,
-            trusted_event_ids={
-                event.id for event in state.events if is_trusted_evidence(event)
-            },
+            evidence_is_trusted=is_trusted_evidence,
         )
         record_id = f"turn-{turn_index}-{safe_id}"[:96]
         suffix = 2
