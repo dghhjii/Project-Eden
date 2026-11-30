@@ -18,7 +18,8 @@
 - F1.3 PR head：`46989b5226941d10726cb6efbf8d0bf74c17f18b`；main merge commit：`c665d37b2537aef61df8a55de3d82b407d7ff4ab`
 - 当前阶段：**F2 — 通用行动 / 规则内核**
 - 当前子阶段：**F2.1 — ActionRequest / ActionProposal 基础契约（代码与 CI 已完成，待 PR 审阅 / 合并）**
-- 当前开发分支：`feature/f2-1-action-contracts`（从 PR #45 的文档校正提交派生；最终 PR 目标仍为 main）
+- 当前开发分支：`feature/f2-1-action-contracts`（从 PR #45 的文档校正提交派生；最终 PR 目标为 main）
+- F2.1 PR：[#46](https://github.com/dghhjii/Project-Eden/pull/46)，Draft / Open；未合并，等待用户审阅。
 - F0 状态：已完成；六项核心架构决策已由用户确认并记录在 PROJECT_MASTER_PLAN.md §0.5
 
 ## 最近完成的工作
@@ -81,6 +82,8 @@
 
 ## GitHub 依赖与分支注意事项
 
+- PR #45：原 F1 状态修正文档 PR，已由 PR #46 完整包含并关闭（superseded）。
+- PR #46：F2.1 ActionRequest / ActionProposal 契约，Draft / Open，base 为 main；等待用户审阅，未经授权不得合并。
 - PR #42：文档总方案，已合并至 main（merge commit `459adde432204e2dc5f657356c1b219e881ef2fe`）。
 - PR #43：F1.1 / F1.2 实现，已重定向至 main 并合并（merge commit `ff10841da382d9955836f5be16c4f0064f57e568`）。
 - PR #44：F1.3 实现，已合并至 main（merge commit `c665d37b2537aef61df8a55de3d82b407d7ff4ab`）。
@@ -257,7 +260,7 @@ No StateEngine / StateDelta integration, no WorldState or SQLite schema changes,
 
 ### Validation
 
-- Final implementation head: `1cf9cada0a982f3573416bb190378ee374b4fa59`; workflow run [46379139361](https://github.com/dghhjii/Project-Eden/actions/runs/46379139361) completed successfully across all three jobs.
+- Final branch head: `2cf71dde4a6181959b1ec2734f0b5c41b4dcff66`; push workflow [46379397881](https://github.com/dghhjii/Project-Eden/actions/runs/46379397881) and PR workflow [46379632395](https://github.com/dghhjii/Project-Eden/actions/runs/46379632395) both completed successfully across all three jobs.
 - Required API command: `cd apps/api && pytest -q`.
 - No live provider or visual-system work is in scope.
 
@@ -268,8 +271,9 @@ F2.2 should begin with a code audit and design for compatibility adapters from t
 
 ### Final F2.1 validation result
 
-- Workflow run: [46379139361](https://github.com/dghhjii/Project-Eden/actions/runs/46379139361)
-- Head tested: `1cf9cada0a982f3573416bb190378ee374b4fa59`
+- Push workflow: [46379397881](https://github.com/dghhjii/Project-Eden/actions/runs/46379397881)
+- Pull request workflow: [46379632395](https://github.com/dghhjii/Project-Eden/actions/runs/46379632395)
+- Final head tested: `2cf71dde4a6181959b1ec2734f0b5c41b4dcff66`
 - API tests: **222 passed, 1 warning**.
 - Web typecheck and production build: **passed**.
 - Windows launcher, SQLite autosave, backup / restore, restart recovery, and shutdown: **passed**.
