@@ -252,6 +252,7 @@ def test_npc_plan_step_adapter_preserves_status_progress_travel_and_evidence() -
     assert adapted.payload.operation_kind == "conversation"
     assert parameter_values(adapted.payload) == {
         "legacy_proposal_id": "lyra-map-step-2",
+        "source_event_id": "opening-event",
         "status": "completed",
         "progress": 100,
         "travel_minutes": 75,
@@ -341,6 +342,7 @@ def test_npc_interaction_adapter_preserves_actor_target_location_and_causes() ->
     assert adapted.location_ref == EntityRef(kind="location", id="harbor")
     assert adapted.payload.interaction_kind == "conversation"
     assert adapted.payload.summary == legacy.summary
+    assert adapted.payload.caused_by_event_ids == ["opening-event"]
     assert parameter_values(adapted.payload) == {
         "legacy_proposal_id": "lyra-mira-conversation",
         "importance": 4,

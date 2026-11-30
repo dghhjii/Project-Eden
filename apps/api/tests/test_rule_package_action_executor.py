@@ -427,7 +427,7 @@ def test_executor_returns_precondition_issue_code_without_dispatch() -> None:
     )
 
 
-def test_unimplemented_payload_kind_is_blocked_until_its_handler_task() -> None:
+def test_missing_explicit_registry_handler_is_blocked() -> None:
     world = make_world()
     state = make_state()
     request = ActionRequest(
@@ -453,7 +453,7 @@ def test_unimplemented_payload_kind_is_blocked_until_its_handler_task() -> None:
         proposal_id=proposal.proposal_id,
     )
 
-    result = ActionExecutor().execute(context, request, proposal, preconditions)
+    result = ActionExecutor(handlers={}).execute(context, request, proposal, preconditions)
 
     assert result.status == "blocked"
     assert result.reason_code == "handler_unavailable"

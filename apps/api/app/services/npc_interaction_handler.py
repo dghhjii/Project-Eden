@@ -24,8 +24,7 @@ class InteractionActionHandler:
         proposal: ActionProposal,
         precondition_result: ActionPreconditionResult,
     ) -> ActionExecutionResult:
-        # Import at call time: the executor will register this independent
-        # handler when the NPC-plan branch is integrated.
+        # Import at call time to avoid the executor/handler dependency cycle.
         from app.services.action_executor import _blocked_result, _validate_correlation
         from app.services.state_engine import _safe_id
 
@@ -72,9 +71,8 @@ class InteractionActionHandler:
         # The legacy facade creates only event and memory records for this
         # operation. It does not apply relationship, inventory, or time
         # effects. Those records must not appear before F3 acceptance.
-        # The original request/proposal remain the transition inputs; the
-        # current adapter loses the selected subset of authorized causes,
-        # so this handler does not infer or fabricate any accepted cause IDs.
+        # The proposal now retains the exact selected, validated causal subset.
+        # F3 uses it rather than inferring causes from the request's authorization.
         return ActionExecutionResult(
             action_id=request.action_id,
             proposal_id=proposal.proposal_id,

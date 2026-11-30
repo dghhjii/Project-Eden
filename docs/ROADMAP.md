@@ -6,7 +6,7 @@
 ## 当前状态
 
 - 当前阶段：**F2 — 通用行动 / 规则内核**
-- 当前子阶段：**F2.4-C — 专有 handlers；#63 与 #64 已验收合并，group handler 开发中，计费阻塞已解除。**
+- 当前子阶段：**F2.4-C — #66 已合并，#67 互动 Handler 集成验收。**
 - F0 已完成：模块依赖图、状态所有权矩阵、行动路径和事务边界已审计；六项核心架构决策已由用户确认，详见 [FOUNDATION_CONTRACTS.md](FOUNDATION_CONTRACTS.md) 与 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md)。
 - F1 已完成：PR #43 落地扩展实体持久化与 WorldState v12 兼容迁移；PR #44 落地通用 Relationship / Resource 契约和只读旧数据适配器。SQLite schema 保持 v3。
 - 非阻塞的 PROPOSED / OPEN 建议单独管理；任何持久化格式升级都必须有版本迁移和兼容测试。
@@ -200,3 +200,11 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 ### F2.4-C — typed group handler（开发中）
 - #63 合并、#62 关闭；CI 恢复。#64 精确 head 6797fcfa 三项通过，API 437 passed / 1 warning；合并到 main `444fc6e7b22d22cb757a23026169ec52e4fa38f8`。
 - 分支 `feature/f2-4-c-group-operation-handler`：复用资源/数值检查、绑定真实 evidence、候选状态原子结算，不生成已接受事件。新测试尚未运行。下一项：精确 head CI 和审查，随后 NPC plan / interaction handler。
+
+### F2.4-C — NPC plan handler（进行中）
+- #65 精确 head 三项 CI 通过，API 445 passed / 1 warning，合并至 main `0c56e1be17b5c207fe1b21c959fd5d4c3d1abe65`。
+- 分支 `feature/f2-4-c-npc-plan-handler` 复用计划进度/出发规则、保留具体证据、仅修改候选快照，不生成接受事件。新测试待验收。下一项：精确 head CI，通过后继续 interaction handler。
+
+### F2.4-C — interaction integration
+- #66 已合并 `8674ad6ab437a20d61d61b12721cdc56ae311f77`，API 457 passed / 1 warning，Web/Windows 通过。
+- #67 集成新 main，默认注册四类 payload handler；保留精确互动因果子集并校验可信 evidence；补充回归。待精确 head CI 与审查后合并，再推进 F2.4-D 逐步 facade 委派。

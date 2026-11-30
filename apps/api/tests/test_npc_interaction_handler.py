@@ -1,5 +1,6 @@
-"""Independent interaction handler via the existing executor registry."""
+"""Registered NPC interaction handler and causal-subset regression tests."""
 import pytest
+from pydantic import ValidationError
 
 from app.compat.legacy_actions import adapt_npc_interaction_proposal
 from app.domain.action_results import ActionPreconditionResult
@@ -75,7 +76,7 @@ def execute(context, request, proposal, *, forged_green=False):
         ActionPreconditionResult(action_id=request.action_id, proposal_id=proposal.proposal_id)
         if forged_green else validate_action_preconditions(context, request, proposal)
     )
-    executor = ActionExecutor(handlers={"interaction": InteractionActionHandler()})
+    executor = ActionExecutor()
     result = executor.execute(context, request, proposal, checked)
     assert context.state.model_dump(mode="json") == before
     assert context.world.model_dump(mode="json") == world_before
@@ -139,3 +140,60 @@ def test_unknown_evidence_is_blocked():
     request = request.model_copy(update={"evidence_event_ids": ["missing"]})
     result = execute(context, request, proposal, forged_green=True)
     assert result.status == "blocked" and result.reason_code == "evidence_event_unresolved"
+
+
+@pytest.mark.parametrize("selected", [[], ["cause"], ["other", "cause"]])
+def test_legacy_adapter_preserves_exact_ordered_causal_subset(selected):
+    context, request, proposal = make_case()
+    state = context.state.model_copy(deep=True)
+    state.events.append(WorldEventRecord(
+        id="other", turn_index=2, summary="Other", known_by_character_ids=["a", "b"],
+    ))
+    context = build_action_validation_context(context.world, state)
+    request = request.model_copy(update={"evidence_event_ids": ["cause", "other"]})
+    proposal = adapt_npc_interaction_proposal(
+        NPCInteractionProposal(
+            id="subset", actor_character_id="a", target_character_id="b",
+            location_id="square", summary="Talk", caused_by_event_ids=selected,
+        ), request, context.entity_catalog,
+    )
+    assert proposal.payload.caused_by_event_ids == selected
+    restored = type(proposal).model_validate(proposal.model_dump(mode="json"))
+    assert restored.payload.caused_by_event_ids == selected
+    assert execute(context, request, restored).status == "accepted"
+
+
+@pytest.mark.parametrize("causes", [["invented"], ["cause", "cause"], [" cause"], ["x" * 97], ["cause"] * 9])
+def test_selected_cause_injection_is_rejected_even_with_forged_green(causes):
+    context, request, proposal = make_case()
+    proposal = proposal.model_copy(update={"payload": proposal.payload.model_copy(update={
+        "caused_by_event_ids": causes,
+    })})
+    result = execute(context, request, proposal, forged_green=True)
+    assert result.status == "blocked" and result.reason_code == "npc_interaction_causes_invalid"
+
+
+@pytest.mark.parametrize("causes", [[" "], ["cause", "cause"], ["x" * 97], [" cause"], ["cause"] * 9])
+def test_causal_subset_contract_rejects_invalid_wire_data(causes):
+    _, _, proposal = make_case()
+    data = proposal.payload.model_dump(mode="json")
+    data["caused_by_event_ids"] = causes
+    with pytest.raises(ValidationError):
+        type(proposal.payload).model_validate(data)
+
+
+def test_player_location_is_authoritative_not_npc_schedule_cache():
+    context, request, proposal = make_case(evidence=False)
+    request = request.model_copy(update={"target_refs": [EntityRef(kind="character", id="player")]})
+    proposal = proposal.model_copy(update={"target_refs": request.target_refs})
+    assert execute(context, request, proposal).status == "accepted"
+    moved = context.state.model_copy(update={"current_location_id": "archive"}, deep=True)
+    context = build_action_validation_context(context.world, moved)
+    assert execute(context, request, proposal).status == "blocked"
+
+
+def test_explicit_handler_registry_remains_supported():
+    context, request, proposal = make_case()
+    checked = validate_action_preconditions(context, request, proposal)
+    executor = ActionExecutor(handlers={"interaction": InteractionActionHandler()})
+    assert executor.execute(context, request, proposal, checked).status == "accepted"
