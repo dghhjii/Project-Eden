@@ -57,7 +57,7 @@ Pre-existing future events are rejected before cause resolution and are never ad
 - `test_group_facade_migration_audit.py`: group causal-chain audit now includes the delegated interaction as the first accepted event.
 - Existing interaction and plan handler unit tests remain unchanged.
 
-## Validation before documentation handoff
+## Historical validation before documentation handoff
 
 PR #72 code head `cd84358f3aaa6f51f2b273503a1a49565deff5b7`:
 

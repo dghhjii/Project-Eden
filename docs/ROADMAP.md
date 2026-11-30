@@ -9,7 +9,7 @@
 - 当前子阶段：**F2.4-E — 确定性重放、原子回滚、可信 seed 复现和跨题材旧 / 新行为等价回归。**
 - F2.4-D 四个 facade 切片已全部合并：玩家 RulePackage #68、组织行动 #70、NPC 计划 #71、NPC 互动 #72。
 - PR #72 merge commit：`111d2da82fd759f6532383c4c465769f9d4d8ef6`；exact PR CI [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部通过。
-- F2.4-E 分支：`feature/f2-4-e-deterministic-replay-atomicity`。本任务限定在 `test_action_executor.py`、`test_rule_engine.py`、`test_state_engine.py) 及交接文档；优先只增加测试。
+- F2.4-E 分支：`feature/f2-4-e-deterministic-replay-atomicity`，PR [#73](https://github.com/dghhjii/Project-Eden/pull/73) Draft / Open。任务限定在 `test_action_executor.py`、`test_rule_engine.py`、`test_state_engine.py` 及交接文档；优先只增加测试。
 - 验收重点：同一初始状态 / delta / turn / trusted seed 得到完全相同的 WorldState、warnings、events、memories 和 clock；blocked / invalid handler candidate 不得部分提交；输入快照不被突变；跨五类题材的新 facade 结果与旧 RuleEngine 结果等价。
 - 完成 F2.4-E 后按 F2–F4 蓝图的下一个 Task ID 继续；不提前进入 F3。
 - 完整蓝图仍在 Draft PR #48 的旧分支，未合并进 main；仅用其 F2.4-E 任务表作细则参考，当前实现和状态以 main 为准。
@@ -37,7 +37,7 @@
 | F3 | 权威状态 / 事件 / 持久化 | StateTransitionService、因果事件、知识分配、幂等、事务、恢复 | 拒绝提议不成为事实；失败无部分提交；重启恢复一致 |
 | F4 | 运行时协调 / 决策路由 | TurnCoordinator、EventDispatcher、有限 Scheduler、JEV / DeepSeek 接口、Mock Providers | 无真实 API 也能测试路由；复杂任务升级；模型不能绕过规则 |
 
-F1.1 / F1.2 / F1.3、F2.1 至 F2.3-E、F2.4-A 至 F2.4-D 均已按依赖顺序合并至 main。F2.4-D 的玩家 RulePackage、组织行动、NPC 计划和 NPC 互动四个 facade 切片均完成；当前推进 F2.4-E：ActionExecutor 确定性 dispatch、私有候选快照、blocked 原子回滚、RuleEngine trusted-seed 重放，以及 StateEngine 跨五类题材的新 facade / 旧 RuleEngine 行为等价。当前 PR 只增加测试与交接记录；除非测试揭示真实缺陷，不修改生产代码。F0–F4 完成前，不新增大规模玩法系统，不开展真实模型成本验收，不制作正式美术资产。
+F1.1 / F1.2 / F1.3、F2.1 至 F2.3-E、F2.4-A 至 F2.4-D 均已按依赖顺序合并至 main。F2.4-D 的玩家 RulePackage、组织行动、NPC 计划和 NPC 互动四个 facade 切片均完成；当前推进 F2.4-E：ActionExecutor 确定性 dispatch、私有候选快照、blocked 原子回滚、RuleEngine trusted-seed 重放，以及 StateEngine 跨五类题材的新 facade / 旧 RuleEngine 行为等价。当前 PR [#73](https://github.com/dghhjii/Project-Eden/pull/73) 只增加测试与交接记录；除非测试揭示真实缺陷，不修改生产代码。F0–F4 完成前，不新增大规模玩法系统，不开展真实模型成本验收，不制作正式美术资产。
 
 
 ### F2.1 — ActionRequest / ActionProposal 基础契约（已完成，PR #46）
