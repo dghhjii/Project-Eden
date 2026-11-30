@@ -20,6 +20,7 @@ MAX_DECISIONS_PER_CYCLE = 60
 MAX_FACTION_DECISIONS = 30
 MAX_ENTITY_EVENTS = 2
 MIN_AUTONOMOUS_ACTION_CONFIDENCE = 0.75
+MIN_AUTONOMOUS_COMPLETION_CONFIDENCE = 0.90
 MIN_FACTION_ACTION_CONFIDENCE = 0.80
 MAX_AUTONOMOUS_NPC_ACTIONS_PER_CYCLE = 4
 MAX_AUTONOMOUS_FACTION_ACTIONS_PER_CYCLE = 2
@@ -158,6 +159,82 @@ def _eligible_autonomous_plan_action(
         }
     return None
 
+
+
+
+def _eligible_autonomous_plan_completion(
+    world: WorldDefinition,
+    state: WorldState,
+    character_id: str,
+    presence_by_id: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Offer completion only when the NPC knows newer evidence after starting a step."""
+    character = next(
+        (item for item in world.world_bible.characters if item.id == character_id),
+        None,
+    )
+    if character is None or character.simulation_tier != "supporting":
+        return None
+    presence = presence_by_id.get(character_id)
+    if presence is None:
+        return None
+    active_goal_ids = {
+        item.goal_id for item in state.npc_goals
+        if item.character_id == character_id and item.status == "active"
+    }
+    plans = sorted(
+        (
+            plan for plan in state.npc_plans
+            if plan.character_id == character_id
+            and plan.status == "active"
+            and plan.goal_id in active_goal_ids
+        ),
+        key=lambda item: (item.created_turn, item.id),
+    )
+    for plan in plans:
+        step = next(
+            (item for item in plan.steps if item.id == plan.current_step_id),
+            None,
+        )
+        if (
+            step is None
+            or step.status != "in_progress"
+            or step.action_type not in {"investigate", "prepare", "protect"}
+            or step.target_character_id
+            or (step.location_id and step.location_id != presence.location_id)
+        ):
+            continue
+        evidence = [
+            event for event in state.events
+            if character_id in event.known_by_character_ids
+            and event.turn_index > step.updated_turn
+            and event.id != step.last_event_id
+            and event.importance >= 2
+        ]
+        evidence.sort(
+            key=lambda event: (
+                event.importance, event.turn_index, event.day_index, event.minute_of_day
+            ),
+            reverse=True,
+        )
+        if not evidence:
+            continue
+        candidates: dict[str, dict[str, str]] = {}
+        for index, event in enumerate(evidence[:2]):
+            option = f"complete__{index}__{_safe_key(event.id) or 'event'}"
+            candidates[option] = {
+                "event_id": event.id,
+                "event_summary": event.summary[:180],
+            }
+        return {
+            "plan_id": plan.id,
+            "step_id": step.id,
+            "step_title": step.title,
+            "action_type": step.action_type,
+            "character_name": character.name,
+            "candidates": candidates,
+        }
+    return None
 
 def build_social_decision_batch(
     world: WorldDefinition,
@@ -422,6 +499,9 @@ def build_social_decision_batch(
         autonomous_action = _eligible_autonomous_plan_action(
             world, state, character.id, presence_by_id
         )
+        autonomous_completion = _eligible_autonomous_plan_completion(
+            world, state, character.id, presence_by_id
+        )
         entity_key = "npc:" + character.id
         entities[entity_key] = {
             "name": character.name,
@@ -433,11 +513,25 @@ def build_social_decision_batch(
             "own_goals": own_goals,
             "current_plan_step": (
                 {
-                    "title": autonomous_action["step_title"],
-                    "action_type": autonomous_action["action_type"],
-                    "summary": autonomous_action["summary"],
+                    "title": (
+                        autonomous_completion["step_title"]
+                        if autonomous_completion else autonomous_action["step_title"]
+                    ),
+                    "action_type": (
+                        autonomous_completion["action_type"]
+                        if autonomous_completion else autonomous_action["action_type"]
+                    ),
+                    "status": "in_progress" if autonomous_completion else "pending",
+                    "summary": (
+                        "正在执行该步骤，等待新证据验证结果。"
+                        if autonomous_completion else autonomous_action["summary"]
+                    ),
                 }
-                if autonomous_action else None
+                if autonomous_completion or autonomous_action else None
+            ),
+            "completion_evidence": (
+                list(autonomous_completion["candidates"].values())
+                if autonomous_completion else []
             ),
         }
         key = "npc_" + _safe_key(character.id)
@@ -456,6 +550,13 @@ def build_social_decision_batch(
                 "执行当前计划中已经满足前置条件、无需与其他人物互动的单一步骤。"
                 "这只表示开始该步骤，不代表已经完成或取得调查结果。"
             )
+        if autonomous_completion:
+            for option, evidence in autonomous_completion["candidates"].items():
+                criteria[option] = (
+                    f"判断已知事件“{evidence['event_summary']}”是否足以证明"
+                    f"当前计划步骤“{autonomous_completion['step_title']}”已经完成。"
+                    "只有事件内容直接支持完成时才选择；否则选择其他倾向。"
+                )
         npc_metadata = {
             "entity_type": "npc",
             "entity_id": character.id,
@@ -464,6 +565,15 @@ def build_social_decision_batch(
         }
         if autonomous_action:
             npc_metadata["autonomous_plan_action"] = autonomous_action
+        if autonomous_completion:
+            npc_metadata["autonomous_plan_completions"] = {
+                "plan_id": autonomous_completion["plan_id"],
+                "step_id": autonomous_completion["step_id"],
+                "action_type": autonomous_completion["action_type"],
+                "step_title": autonomous_completion["step_title"],
+                "character_name": autonomous_completion["character_name"],
+                "candidates": autonomous_completion["candidates"],
+            }
         npc_items.append((
             key,
             priority,
@@ -473,6 +583,8 @@ def build_social_decision_batch(
                     f"只根据 state.entities['{entity_key}'] 中该人物自己知道的事件和目标，"
                     "判断此人当前最合理的行为倾向。不要使用其他人物的私人信息；所选倾向不是已发生的行动。"
                     "若选择 execute_current_step，只能表示开始所提供的当前步骤，不得虚构完成结果。"
+                    "若选择 complete__ 开头的选项，必须依据该选项绑定的、人物本人知晓的新事件判断；"
+                    "事件没有直接证明步骤完成时，不得选择完成。"
                 ),
                 "criteria": criteria,
             },
@@ -492,15 +604,20 @@ def build_social_decision_batch(
         rotated = npc_items[offset:] + npc_items[:offset]
         autonomous_budget = 0
         for key, _, question, meta in rotated[:remaining]:
-            if meta.get("autonomous_plan_action"):
+            if meta.get("autonomous_plan_action") or meta.get("autonomous_plan_completions"):
                 if autonomous_budget >= MAX_AUTONOMOUS_NPC_ACTIONS_PER_CYCLE:
                     # StateDelta intentionally caps NPC actions at four per turn.
-                    # Do not expose an action choice that the backend cannot apply.
+                    # Do not expose choices that the backend cannot apply.
                     meta.pop("autonomous_plan_action", None)
+                    meta.pop("autonomous_plan_completions", None)
                     question["criteria"].pop("execute_current_step", None)
+                    for option in list(question["criteria"]):
+                        if option.startswith("complete__"):
+                            question["criteria"].pop(option, None)
                     entity_key = "npc:" + meta["entity_id"]
                     if entity_key in entities:
                         entities[entity_key]["current_plan_step"] = None
+                        entities[entity_key]["completion_evidence"] = []
                 else:
                     autonomous_budget += 1
             questions[key] = question
@@ -673,6 +790,34 @@ async def run_jev_social_simulation(
                 resource_deltas=candidate.get("resource_deltas", {}),
                 target_resource_deltas=candidate.get("target_resource_deltas", {}),
                 relation_delta=candidate.get("relation_delta", 0),
+            ))
+
+        completion = meta.get("autonomous_plan_completions")
+        if (
+            meta["entity_type"] == "npc"
+            and completion
+            and selected in completion.get("candidates", {})
+            and len(autonomous_actions) < MAX_AUTONOMOUS_NPC_ACTIONS_PER_CYCLE
+            and confidence >= MIN_AUTONOMOUS_COMPLETION_CONFIDENCE
+        ):
+            evidence = completion["candidates"][selected]
+            autonomous_actions.append(NPCActionProposal(
+                id=(
+                    f"jev-complete-{_safe_key(entity_id)}-"
+                    f"{_safe_key(completion['step_id'])}-{turn_index}"
+                )[:64],
+                character_id=entity_id,
+                plan_id=completion["plan_id"],
+                step_id=completion["step_id"],
+                action_type=completion["action_type"],
+                status="completed",
+                progress=100,
+                summary=(
+                    f"{completion['character_name']}依据其知晓的新事件"
+                    f"“{evidence['event_summary']}”，完成了计划步骤"
+                    f"“{completion['step_title']}”。"
+                )[:500],
+                source_event_id=evidence["event_id"],
             ))
 
         action = meta.get("autonomous_plan_action")
