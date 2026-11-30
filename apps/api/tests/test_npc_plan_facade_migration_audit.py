@@ -96,6 +96,7 @@ def make_case(*, travel=False, source_turn=2, travel_count=0):
             to_location_id="archive",
             departure_absolute_minute=index,
             arrival_absolute_minute=index + 60,
+            status="arrived",
         )
         for index in range(travel_count)
     ]
