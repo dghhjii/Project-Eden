@@ -360,3 +360,63 @@ def test_protagonist_at_current_location_is_recorded_as_interaction_witness():
         memory.character_id == "player" and memory.source_event_id == event.id
         for memory in result.npc_memories
     )
+
+
+@pytest.mark.parametrize("protagonist_name", ["Player", "A"])
+@pytest.mark.parametrize(
+    "cause_turn,cause_known_by,expected_for_npc,expected_for_player",
+    [
+        (2, ("a", "b"), True, True),
+        (2, ("a",), False, True),
+        (2, ("b",), False, True),
+        (2, ("witness",), False, False),
+        (4, ("a", "b"), False, False),
+        (5, ("a", "b"), False, False),
+    ],
+)
+def test_interaction_compatibility_replay_preserves_distinct_knowledge_boundaries(
+    protagonist_name, cause_turn, cause_known_by, expected_for_npc,
+    expected_for_player,
+):
+    """Replay both paths without normalizing away their documented differences."""
+    world, initial = make_case(cause_turn=cause_turn, cause_known_by=cause_known_by)
+    world.protagonist_name = protagonist_name
+    delta = StateDelta(
+        time_advance_minutes=0,
+        npc_interactions=[interaction("compatibility", causes=["cause"])],
+    )
+    original_world = world.model_dump(mode="json")
+    original_state = initial.model_dump(mode="json")
+    original_delta = delta.model_dump(mode="json")
+    first, first_warnings = apply_state_delta(world, initial, delta, turn_index=4)
+    second, second_warnings = apply_state_delta(world, initial, delta, turn_index=4)
+
+    assert first.model_dump(mode="json") == second.model_dump(mode="json")
+    assert first_warnings == second_warnings
+    assert world.model_dump(mode="json") == original_world
+    assert initial.model_dump(mode="json") == original_state
+    assert delta.model_dump(mode="json") == original_delta
+    assert first.minute_of_day == initial.minute_of_day
+
+    expected = expected_for_player if protagonist_name == "A" else expected_for_npc
+    event_id = "turn-4-npc-interaction-compatibility"
+    accepted = [event for event in first.events if event.id == event_id]
+    memories = [memory for memory in first.npc_memories if memory.source_event_id == event_id]
+    if expected:
+        assert first_warnings == []
+        assert len(accepted) == 1
+        assert accepted[0].turn_index == 4
+        assert accepted[0].caused_by_event_ids == ["cause"]
+        assert accepted[0].participant_character_ids == ["a", "b"]
+        assert {memory.character_id for memory in memories} == set(
+            accepted[0].known_by_character_ids
+        )
+    else:
+        assert accepted == []
+        assert memories == []
+        assert first.npc_memories == initial.npc_memories
+        assert first_warnings
+        if cause_turn > initial.turn_index:
+            assert any("未来事件" in warning for warning in first_warnings)
+        else:
+            assert any("知情" in warning for warning in first_warnings)

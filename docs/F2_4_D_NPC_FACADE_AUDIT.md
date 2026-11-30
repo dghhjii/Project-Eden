@@ -78,3 +78,7 @@ PR #72 code head `cd84358f3aaa6f51f2b273503a1a49565deff5b7`:
 ## Current task: F2.4-E
 
 PR #72 is merged at `111d2da82fd759f6532383c4c465769f9d4d8ef6`. The active task is deterministic replay, atomic rollback, trusted-seed reproduction, and cross-genre legacy / new behavior equivalence. Keep the work test-first; do not start F3 or persist handler candidates directly.
+
+## F2.4-E explicit compatibility replay supplement
+
+PR #73 is merged at `3e487c0d0f201f9101580bbc3c90eafcdf808f61`, exact-head API 517 passed / 1 warning, Web and Windows successful; main workflow 46483022877 successful. The supplement adds a 12-case parameterized replay matrix in `test_npc_interaction_facade_migration_audit.py`: both paths accept shared past causes, the protagonist compatibility path retains either-participant knowledge while the NPC handler requires both participants to know the cause, and both reject unknown-to-participants and pre-existing future evidence (exact application turn and later). Repeated applications compare the complete JSON snapshot and warnings; inputs, accepted-event cause references, event-linked memories, clock and rejected side effects are checked. Existing same-invocation accepted-event tests remain unchanged. No production changes. Pending exact-head CI; F3-A remains next after acceptance.

@@ -7,15 +7,16 @@
 
 - 日期：2026-12-01
 - 仓库：dghhjii/Project-Eden
-- main 当前基线（PR #72 合并后）：`111d2da82fd759f6532383c4c465769f9d4d8ef6`
+- main 当前基线（PR #73 合并后）：`3e487c0d0f201f9101580bbc3c90eafcdf808f61`
 - 当前阶段：**F2 — 通用行动 / 规则内核**
 - 当前子阶段：**F2.4-E — 确定性重放、原子回滚、可信 seed 复现和跨题材旧 / 新行为等价回归。**
 - F2.4-D 已完成并合并：PR #68 玩家 RulePackage facade（`152a2290f5e7f18d3db4e0795e1ceb138d57818d`）；PR #70 组织行动 facade（`d181b7de82fe80640a7f5d71d4684f3503390ea0`）；PR #71 NPC 计划 facade（`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`）；PR #72 NPC 互动 facade（`111d2da82fd759f6532383c4c465769f9d4d8ef6`）。
 - PR #72 exact-head workflow [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；合并后 main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部成功。
-- F2.4-E 当前分支：`feature/f2-4-e-deterministic-replay-atomicity`，PR [#73](https://github.com/dghhjii/Project-Eden/pull/73) Draft / Open，base main `111d2da82fd759f6532383c4c465769f9d4d8ef6`；本 PR 只增强 `test_action_executor.py`、`test_rule_engine.py`、`test_state_engine.py` 的确定性、原子回滚和行为等价验收，不改生产代码，除非测试揭示真实缺陷。
 - F2.4-E 覆盖：ActionExecutor dispatch / detached candidate / blocked rollback；RuleEngine 同 seed 重放与失败效果原子回滚；StateEngine 互动、计划、组织行动、玩家规则完整 WorldState 重放；五类题材下新 facade 与旧 RuleEngine 结果等价。
 - F2–F4 执行蓝图 `docs/F2_F4_ARCHITECTURE_EXECUTION_BLUEPRINT.md` 仍位于 Draft PR #48 的旧分支，未进入 main；本阶段只把其中 F2.4-E 任务表作为细则参考，当前状态以 main 代码、测试和本文件为准。
-- F2.4-E 完成后，按蓝图的下一个 Task ID 推进；在本任务验收前不提前进入 F3 或修改持久化架构。
+- PR [#73](https://github.com/dghhjii/Project-Eden/pull/73) 已合并：`3e487c0d0f201f9101580bbc3c90eafcdf808f61`；exact head `8b11428de0d6cc209584758692c3f19968178ec9`，PR CI [46481863380](https://github.com/dghhjii/Project-Eden/actions/runs/46481863380) API 517 passed / 1 warning，Web / Windows success；main CI [46483022877](https://github.com/dghhjii/Project-Eden/actions/runs/46483022877) 三项 success。同 SHA 后续 run 46533524308 cancelled，不计为通过。
+- F2.4-E 补充验收分支 `feature/f2-4-e-interaction-compatibility-replay`：测试提交 `223fd2275475e37bcd44d466b2d9b81f6d560f39`，仅扩展 `apps/api/tests/test_npc_interaction_facade_migration_audit.py` 和交接文档。12 个参数化用例明确比较主角兼容路径（任一参与者知情）与非主角 NPC 路径（双方知情），并验证双方均不知情、外部预存当回合及更远未来事件拒绝、完整快照及警告重放、输入不变、接受事件与记忆、拒绝无部分副作用。既有同调用精确 turn 证据测试保留。未改变生产代码。新 head CI 尚待验证；不得提前声明通过或合并。
+- 蓝图下一任务 **F3-A**：渐进提取 StateTransitionService，保留 apply_state_delta facade；必须在本补充验收满足门禁后开始，不引入 schema / SQLite / provider 变动。
 
 ## 最近完成的工作
 
@@ -549,3 +550,10 @@ F2.3 — design and implement the shared action precondition validator against a
 - F2.4-E PR [#73](https://github.com/dghhjii/Project-Eden/pull/73), branch `feature/f2-4-e-deterministic-replay-atomicity`, adds test coverage for deterministic ActionExecutor dispatch, private candidate snapshots, blocked-result rollback, RuleEngine seed replay / effect rollback, and StateEngine full-state replay.
 - Cross-genre equivalence is tested by comparing the player RulePackage facade with the legacy RuleEngine result under the same trusted seed across fantasy, science-fiction, modern, campus/romance and survival settings.
 - No production changes are planned unless these tests expose a concrete defect. Next Task ID will be read from the F2–F4 blueprint after F2.4-E passes.
+
+
+## 2026-12-01 — F2.4-E merged / interaction compatibility replay supplement
+
+- PR [#73](https://github.com/dghhjii/Project-Eden/pull/73) 已合并：`3e487c0d0f201f9101580bbc3c90eafcdf808f61`；exact head `8b11428de0d6cc209584758692c3f19968178ec9`，PR CI [46481863380](https://github.com/dghhjii/Project-Eden/actions/runs/46481863380) API 517 passed / 1 warning，Web / Windows success；main CI [46483022877](https://github.com/dghhjii/Project-Eden/actions/runs/46483022877) 三项 success。同 SHA 后续 run 46533524308 cancelled，不计为通过。
+- F2.4-E 补充验收分支 `feature/f2-4-e-interaction-compatibility-replay`：测试提交 `223fd2275475e37bcd44d466b2d9b81f6d560f39`，仅扩展 `apps/api/tests/test_npc_interaction_facade_migration_audit.py` 和交接文档。12 个参数化用例明确比较主角兼容路径（任一参与者知情）与非主角 NPC 路径（双方知情），并验证双方均不知情、外部预存当回合及更远未来事件拒绝、完整快照及警告重放、输入不变、接受事件与记忆、拒绝无部分副作用。既有同调用精确 turn 证据测试保留。未改变生产代码。新 head CI 尚待验证；不得提前声明通过或合并。
+- 蓝图下一任务 **F3-A**：渐进提取 StateTransitionService，保留 apply_state_delta facade；必须在本补充验收满足门禁后开始，不引入 schema / SQLite / provider 变动。
