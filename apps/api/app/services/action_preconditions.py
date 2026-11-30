@@ -12,12 +12,14 @@ from app.domain.entities import DomainModel, EntityCatalog, EntityDefinition, En
 from app.services.state_engine import CURRENT_WORLD_STATE_SCHEMA_VERSION
 from app.schemas import (
     CharacterProfile,
+    NPCPresenceRecord,
     WorldDefinition,
     WorldEventRecord,
     WorldFaction,
     WorldLocation,
     WorldState,
 )
+from app.services.state_engine import resolve_npc_presence
 
 
 class ActionPreconditionIssue(DomainModel):
@@ -70,6 +72,7 @@ class ActionValidationContext:
     factions_by_id: Mapping[str, WorldFaction]
     locations_by_id: Mapping[str, WorldLocation]
     protagonist_character_ids: tuple[str, ...]
+    npc_presence_by_id: Mapping[str, NPCPresenceRecord]
 
 
 def _index_unique(items: list[object], key_getter, label: str) -> dict[str, object]:
@@ -123,6 +126,17 @@ def build_action_validation_context(
         lambda location: location.id,
         "location IDs",
     )
+    presence_records = resolve_npc_presence(
+        world_snapshot,
+        state_snapshot.day_index,
+        state_snapshot.minute_of_day,
+        state_snapshot.npc_travel,
+    )
+    npc_presence_by_id = _index_unique(
+        presence_records,
+        lambda presence: presence.character_id,
+        "NPC presence character IDs",
+    )
     protagonist_name = world_snapshot.protagonist_name.strip()
     protagonist_character_ids = tuple(
         character.id
@@ -141,6 +155,7 @@ def build_action_validation_context(
         factions_by_id=MappingProxyType(factions_by_id),
         locations_by_id=MappingProxyType(locations_by_id),
         protagonist_character_ids=protagonist_character_ids,
+        npc_presence_by_id=MappingProxyType(npc_presence_by_id),
     )
 
 
@@ -374,9 +389,264 @@ def validate_action_preconditions(
             )
 
     _check_actor_source_and_role(context, request, issues)
+    _check_action_presence(context, request, proposal, issues)
+    _check_evidence_knowledge(context, request, proposal, issues)
 
     return ActionPreconditionResult(
         action_id=request.action_id,
         proposal_id=proposal.proposal_id,
         issues=issues,
     )
+
+
+def _current_location_for_ref(
+    context: ActionValidationContext,
+    ref: EntityRef,
+) -> str | None:
+    """Resolve only authoritative positions; do not infer presence from schedules or events."""
+    if ref.kind == "character":
+        if (
+            len(context.protagonist_character_ids) == 1
+            and ref.id == context.protagonist_character_ids[0]
+        ):
+            return context.state.current_location_id
+        presence = context.npc_presence_by_id.get(ref.id)
+        return presence.location_id if presence is not None else None
+
+    if ref.kind in {"location", "faction", "organization", "system"}:
+        return None
+
+    entity_state = context.entity_states_by_key.get(ref.storage_key)
+    if entity_state is None or entity_state.location_ref is None:
+        return None
+    return entity_state.location_ref.id
+
+
+def _require_presence_at(
+    context: ActionValidationContext,
+    issues: list[ActionPreconditionIssue],
+    ref: EntityRef,
+    *,
+    location_id: str,
+    code: str,
+    field: str,
+) -> None:
+    # Abstract groups and locations do not have physical presence. All other
+    # position-bearing refs must have an explicit current location.
+    if ref.kind in {"location", "faction", "organization", "system"}:
+        return
+    actual_location_id = _current_location_for_ref(context, ref)
+    if actual_location_id != location_id:
+        _add_issue(
+            issues,
+            code=code,
+            field=field,
+            subject_ref=ref,
+            message=(
+                "The entity has no resolved physical presence at the action location."
+                if actual_location_id is None
+                else "The entity is not physically present at the action location."
+            ),
+        )
+
+
+def _require_any_presence(
+    context: ActionValidationContext,
+    issues: list[ActionPreconditionIssue],
+    ref: EntityRef,
+    *,
+    code: str,
+    field: str,
+) -> None:
+    if ref.kind in {"location", "faction", "organization", "system"}:
+        return
+    if _current_location_for_ref(context, ref) is None:
+        _add_issue(
+            issues,
+            code=code,
+            field=field,
+            subject_ref=ref,
+            message="The entity has no resolved physical presence at the current world time.",
+        )
+
+
+def _check_action_presence(
+    context: ActionValidationContext,
+    request: ActionRequest,
+    proposal: ActionProposal,
+    issues: list[ActionPreconditionIssue],
+) -> None:
+    payload_kind = proposal.payload.kind
+
+    if request.requested_by == "npc" and payload_kind == "interaction":
+        if request.location_ref is None:
+            _add_issue(
+                issues,
+                code="action_location_required",
+                field="request.location_ref",
+                message="NPC interactions require an explicit action location.",
+            )
+            return
+        location_id = request.location_ref.id
+        _require_presence_at(
+            context, issues, request.actor_ref,
+            location_id=location_id, code="actor_not_present",
+            field="request.actor_ref",
+        )
+        for index, ref in enumerate(proposal.target_refs):
+            _require_presence_at(
+                context, issues, ref,
+                location_id=location_id, code="target_not_present",
+                field=f"proposal.target_refs[{index}]",
+            )
+        for index, ref in enumerate(proposal.participant_refs):
+            _require_presence_at(
+                context, issues, ref,
+                location_id=location_id, code="participant_not_present",
+                field=f"proposal.participant_refs[{index}]",
+            )
+        return
+
+    if request.requested_by == "npc" and payload_kind == "plan_step":
+        if proposal.payload.operation_kind == "travel":
+            # A travel step's request location is its destination. The NPC must
+            # be at a valid origin, not already at that destination.
+            _require_any_presence(
+                context, issues, request.actor_ref,
+                code="actor_not_present", field="request.actor_ref",
+            )
+            return
+
+        actor_location_id = (
+            request.location_ref.id
+            if request.location_ref is not None
+            else _current_location_for_ref(context, request.actor_ref)
+        )
+        if actor_location_id is None:
+            _require_any_presence(
+                context, issues, request.actor_ref,
+                code="actor_not_present", field="request.actor_ref",
+            )
+            return
+        _require_presence_at(
+            context, issues, request.actor_ref,
+            location_id=actor_location_id, code="actor_not_present",
+            field="request.actor_ref",
+        )
+        for index, ref in enumerate(proposal.target_refs):
+            _require_presence_at(
+                context, issues, ref,
+                location_id=actor_location_id, code="target_not_present",
+                field=f"proposal.target_refs[{index}]",
+            )
+        for index, ref in enumerate(proposal.participant_refs):
+            _require_presence_at(
+                context, issues, ref,
+                location_id=actor_location_id, code="participant_not_present",
+                field=f"proposal.participant_refs[{index}]",
+            )
+        return
+
+    if request.requested_by == "group" and payload_kind == "group_operation":
+        # Group entities are abstract. When an operation declares a location,
+        # validate the actual character representatives / target characters.
+        if request.location_ref is None:
+            return
+        location_id = request.location_ref.id
+        for index, ref in enumerate(proposal.participant_refs):
+            _require_presence_at(
+                context, issues, ref,
+                location_id=location_id, code="participant_not_present",
+                field=f"proposal.participant_refs[{index}]",
+            )
+        for index, ref in enumerate(proposal.target_refs):
+            _require_presence_at(
+                context, issues, ref,
+                location_id=location_id, code="target_not_present",
+                field=f"proposal.target_refs[{index}]",
+            )
+        return
+
+    # RulePackage same_location is payload-specific and belongs to F2.3-D.
+    # Other player/system actions must not inherit a blanket same-location rule.
+
+
+def _is_known_event_by(
+    context: ActionValidationContext,
+    ref: EntityRef,
+    event_id: str,
+) -> bool | None:
+    """Return True / False for legacy character knowledge, None when unsupported."""
+    if ref.kind == "character":
+        event = context.events_by_id.get(event_id)
+        return event is not None and ref.id in event.known_by_character_ids
+
+    # F1 extension entities do not yet define a versioned knowledge-component
+    # schema. Unknown component payloads must never be interpreted as knowledge.
+    return None
+
+
+def _check_evidence_knowledge(
+    context: ActionValidationContext,
+    request: ActionRequest,
+    proposal: ActionProposal,
+    issues: list[ActionPreconditionIssue],
+) -> None:
+    if not request.evidence_event_ids or request.requested_by == "system":
+        return
+
+    if request.requested_by == "group":
+        knowledge_refs = list(proposal.participant_refs)
+        if not knowledge_refs:
+            _add_issue(
+                issues,
+                code="group_evidence_representative_missing",
+                field="proposal.participant_refs",
+                message="Group evidence must be bound to at least one actual representative member.",
+            )
+            return
+    elif request.requested_by == "npc" and proposal.payload.kind == "interaction":
+        knowledge_refs = [
+            request.actor_ref,
+            *proposal.target_refs,
+            *proposal.participant_refs,
+        ]
+    else:
+        knowledge_refs = [request.actor_ref]
+
+    for evidence_index, event_id in enumerate(request.evidence_event_ids):
+        event = context.events_by_id.get(event_id)
+        if event is None:
+            # F2.3-B already reports unresolved evidence references.
+            continue
+        if event.turn_index > context.state.turn_index:
+            _add_issue(
+                issues,
+                code="evidence_event_future",
+                field=f"request.evidence_event_ids[{evidence_index}]",
+                message="Evidence events cannot come from a future WorldState turn.",
+            )
+            continue
+
+        for ref_index, ref in enumerate(knowledge_refs):
+            known = _is_known_event_by(context, ref, event_id)
+            if known is True:
+                continue
+            if known is None:
+                _add_issue(
+                    issues,
+                    code="evidence_knowledge_unavailable",
+                    field=f"request.evidence_event_ids[{evidence_index}]",
+                    subject_ref=ref,
+                    message="No supported, versioned knowledge record exists for this evidence owner.",
+                )
+                continue
+            _add_issue(
+                issues,
+                code="evidence_not_known",
+                field=f"request.evidence_event_ids[{evidence_index}]",
+                subject_ref=ref,
+                message="The action participant is not recorded as knowing this evidence event.",
+            )
+
+
