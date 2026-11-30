@@ -17,10 +17,12 @@
 - F1.3 PR：[#44](https://github.com/dghhjii/Project-Eden/pull/44)，已合并至 `main`；merge commit：`c665d37b2537aef61df8a55de3d82b407d7ff4ab`
 - F1.3 PR head：`46989b5226941d10726cb6efbf8d0bf74c17f18b`；main merge commit：`c665d37b2537aef61df8a55de3d82b407d7ff4ab`
 - 当前阶段：**F2 — 通用行动 / 规则内核**
-- 当前子阶段：**F2.2 — 旧行动提议兼容适配器（代码与 CI 已通过，等待 PR 审阅 / 合并）**
+- 当前子阶段：**F2.2 代码与 CI 已完成，等待 PR 审阅；F2.3 功能代码暂停，先审阅 F2–F4 架构蓝图**
 - 当前开发分支：`feature/f2-2-legacy-action-adapters`，从 F2.1 分支 `feature/f2-1-action-contracts` 堆叠派生。
 - F2.1 PR：[#46](https://github.com/dghhjii/Project-Eden/pull/46)，Draft / Open，base `main`，未合并。
 - F2.2 PR：[#47](https://github.com/dghhjii/Project-Eden/pull/47)，Draft / Open，base `feature/f2-1-action-contracts`，未合并。
+- F2.3 临时分支：`feature/f2-3-action-precondition-validator`，head `90317ffad34461c3770afa80e1b3922f73ccbc56`；只包含未审查草案 `action_preconditions.py`，无对应新测试，不代表 F2.3 完成。
+- 当前架构文档分支：`docs/f2-f4-architecture-execution-blueprint`，从 F2.2 分支 head `318156f06e476de28cc4a433f5b48c315ad00161` 派生；仅修改文档，不包含 F2.3 代码草案。
 - PR #46 必须先合并；随后将 PR #47 的 base retarget 为 `main`。未经用户审阅不得合并。
 - F0 状态：已完成；六项核心架构决策已由用户确认并记录在 PROJECT_MASTER_PLAN.md §0.5
 
@@ -116,16 +118,18 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 
 ## 下一任务
 
-**F2.2 — 旧行动提议兼容适配器：实现与 CI 已完成；PR #47 Draft / Open，等待用户审阅。**
+**当前任务：用户审阅 F2–F4 架构与可执行开发蓝图。**
 
-本阶段新增纯适配器，将玩家 RuleActionProposal、NPCActionProposal、NPCInteractionProposal、FactionActionProposal 转换为通用 ActionProposal。现有 JEV、StateDelta、StateEngine 执行路径保持不变。
+详细文件：[F2_F4_ARCHITECTURE_EXECUTION_BLUEPRINT.md](F2_F4_ARCHITECTURE_EXECUTION_BLUEPRINT.md)。
 
-**F2.2 完成后唯一下一项：F2.3 — 共享行动前置校验。**
+用户确认蓝图后，唯一下一项为 **F2.3-A — ActionValidationContext / Issue / Result 契约与只读上下文构建器**。
 
-- 在权威 WorldState 上统一校验 actor、target、participants、location、permission、presence、knowledge、evidence 和 rule_version。
-- 保留 NPC 计划依赖、组织成员资格、贸易守恒、资源上限等专有业务校验。
-- 在 F2.3 设计和测试审阅前，不接入统一状态结算，不修改现有执行路径。
-- F10 真实模型接入验收和 F11 视觉系统完善仍放在最后。
+- F2.3 临时分支仅供审查，不得直接合并或视为已完成。
+- F2.3-A 开始前先确认 PR #46 / #47 的依赖状态；不要把未合并分支当作 main。
+- F2.3 只做前置校验，不接入状态执行；F2.4 才统一行动执行入口。
+- F3 才建立 StateTransitionService、Accepted Event、幂等和持久化迁移。
+- F4 才建立 Provider Ports / Mock、DecisionRouter、EventDispatcher、RuntimeScheduler 和 TurnCoordinator。
+- F10 真实模型接入验收、F11 正式视觉系统完善继续放在最后。
 
 ## 未验证事项
 
@@ -323,9 +327,34 @@ F2.2 adapter work is recorded in the 2026-11-30 F2.2 implementation entry below;
 ### Validation
 
 - Initial F2.2 CI run [46382449899](https://github.com/dghhjii/Project-Eden/actions/runs/46382449899): API **238 passed, 1 warning**; Web typecheck / production build passed; Windows launcher / SQLite persistence passed.
-- Final head: `75755a88e0d3b423de8bb9100fb753f556ccac4a`; workflow [46383502336](https://github.com/dghhjii/Project-Eden/actions/runs/46383502336) completed successfully: API **241 passed, 1 warning**; Web typecheck / production build passed; Windows launcher / SQLite persistence passed.
+- Final PR head: `318156f06e476de28cc4a433f5b48c315ad00161`; workflow [46383921602](https://github.com/dghhjii/Project-Eden/actions/runs/46383921602) completed successfully: API **241 passed, 1 warning**; Web typecheck / production build passed; Windows launcher / SQLite persistence passed.
 - Draft PR [#47](https://github.com/dghhjii/Project-Eden/pull/47) is open and stacked on PR #46. Neither PR has been merged.
 
 ### Next task
 
 F2.3 — design and implement the shared action precondition validator against authoritative WorldState, retaining specialized business validators and keeping execution / settlement integration out of scope until separately reviewed.
+
+
+## 2026-11-30 — F2–F4 architecture planning checkpoint
+
+### Baseline verified
+
+- `main`: `c665d37b2537aef61df8a55de3d82b407d7ff4ab`.
+- PR #46 F2.1: Draft / Open, unmerged.
+- PR #47 F2.2: Draft / Open, base F2.1 branch, unmerged.
+- F2.2 PR head: `318156f06e476de28cc4a433f5b48c315ad00161`.
+- F2.2 CI [46383921602](https://github.com/dghhjii/Project-Eden/actions/runs/46383921602): API 241 passed / 1 warning; Web and Windows jobs passed.
+- F2.3 draft branch head: `90317ffad34461c3770afa80e1b3922f73ccbc56`; it adds only `action_preconditions.py` and no dedicated tests.
+- F2.3 draft CI [46387332450](https://github.com/dghhjii/Project-Eden/actions/runs/46387332450) reports the existing 241 API tests passing; log contains no precondition-specific test. This does not validate the draft implementation.
+
+### Planning work
+
+- Added `docs/F2_F4_ARCHITECTURE_EXECUTION_BLUEPRINT.md`.
+- Blueprint covers F2.3 shared validation, F2.4 action execution, F3 state transition / accepted events / idempotency / persistence, and F4 provider ports / routing / dispatch / scheduler / TurnCoordinator.
+- Includes task IDs, dependencies, allowed file ranges, non-goals, tests, CI gates and a low-thinking execution prompt.
+- This is documentation planning only; no functional code was changed in this branch.
+- New branch: `docs/f2-f4-architecture-execution-blueprint`, based on F2.2 branch head. The docs PR is intended to stack on PR #47 and must not be merged independently of its base.
+
+### Next
+
+User reviews and approves the blueprint. Then execute F2.3-A only; do not resume the unreviewed 1,091-line draft as a whole.
