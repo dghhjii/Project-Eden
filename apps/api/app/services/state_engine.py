@@ -11,17 +11,9 @@ from app.domain.entities import EntityRef
 from app.services.npc_plan_rules import (
     apply_plan_departure, apply_plan_step_progress, build_plan_departure,
 )
-from app.services.group_resource_rules import (
-    GroupResourceError,
-    validate_group_resource_deltas,
-)
-from app.services.group_settlement_rules import (
-    GroupSocialError, calculate_group_social_values, faction_relation_label,
-)
 from app.services.rule_engine import RuleError, RulePackage
 from app.schemas import (
     GameTurnRequest,
-    FactionRelationRecord,
     FactionStateRecord,
     InventoryItem,
     NPCMemoryRecord,
@@ -399,6 +391,7 @@ def apply_state_delta(
     locations_by_id = {item.id: item for item in world.world_bible.locations}
     source_event_ids: dict[str, str] = {event.id: event.id for event in state.events}
     existing_event_ids = {event.id for event in state.events}
+    initial_event_ids = set(existing_event_ids)
     existing_memory_keys = {
         (memory.character_id, memory.source_event_id, memory.content)
         for memory in state.npc_memories
@@ -620,41 +613,11 @@ def apply_state_delta(
         target_faction = (
             faction_definitions.get(target_faction_id) if target_faction_id else None
         )
-        try:
-            resource_deltas, target_resource_deltas = validate_group_resource_deltas(
-                action_type=proposal.action_type,
-                changes=proposal.resource_deltas,
-                resources=faction.resources,
-                balances=faction_state.resource_levels,
-                target_changes=proposal.target_resource_deltas,
-                target_present=target_faction_id is not None,
-                target_resources=target_faction.resources if target_faction else None,
-                target_balances=(
-                    target_faction_state.resource_levels if target_faction_state else None
-                ),
-            )
-        except GroupResourceError as exc:
-            warnings.append(str(exc))
-            continue
-
-        relation_record = None
-        relation_pair: tuple[str, str] | None = None
-        if target_faction_id:
-            relation_pair = tuple(sorted((faction_id, target_faction_id)))
-            relation_record = faction_relation_by_pair.get(relation_pair)
-        try:
-            new_influence, new_cohesion, new_relation_score = calculate_group_social_values(
-                influence=faction_state.influence,
-                cohesion=faction_state.cohesion,
-                influence_delta=proposal.influence_delta,
-                cohesion_delta=proposal.cohesion_delta,
-                target_present=target_faction_id is not None,
-                relation_score=relation_record.score if relation_record else 0,
-                relation_delta=proposal.relation_delta,
-            )
-        except GroupSocialError as exc:
-            warnings.append(str(exc))
-            continue
+        relation_pair: tuple[str, str] | None = (
+            tuple(sorted((faction_id, target_faction_id)))
+            if target_faction_id else None
+        )
+        relation_record = faction_relation_by_pair.get(relation_pair) if relation_pair else None
 
         cause_event_ids = _resolve_causal_event_ids(
             [source_event_id],
@@ -665,6 +628,105 @@ def apply_state_delta(
         )
         if not cause_event_ids:
             warnings.append("因缺少有效的知情前因，已拒绝该势力行动。")
+            continue
+
+        # Only events newly accepted earlier in this facade invocation may use
+        # the narrow same-turn evidence allowance. Pre-existing future events
+        # remain outside this trusted set and are still rejected by F2.3.
+        accepted_same_turn_event_ids = frozenset(
+            event.id for event in state.events
+            if event.id not in initial_event_ids and event.turn_index == turn_index
+        )
+        from app.compat.legacy_actions import adapt_faction_action_proposal
+        from app.domain.actions import ActionRequest
+        from app.services.action_executor import ActionExecutor
+        from app.services.action_preconditions import (
+            build_action_validation_context, validate_action_preconditions,
+        )
+
+        try:
+            context = build_action_validation_context(
+                world,
+                state,
+                accepted_same_turn_event_ids=accepted_same_turn_event_ids,
+                application_turn_index=turn_index if accepted_same_turn_event_ids else None,
+            )
+            request = ActionRequest(
+                action_id=event_id,
+                intent=summary,
+                actor_ref=EntityRef(kind="faction", id=faction_id),
+                target_refs=[
+                    *([EntityRef(kind="faction", id=target_faction_id)] if target_faction_id else []),
+                    *[EntityRef(kind="character", id=item) for item in target_ids],
+                ],
+                participant_refs=[EntityRef(kind="character", id=item) for item in actor_ids],
+                location_ref=EntityRef(kind="location", id=location_id) if location_id else None,
+                requested_by="group",
+                expected_turn_index=state.turn_index,
+                evidence_event_ids=[source_event_id],
+            )
+            canonical_proposal = proposal.model_copy(update={"source_event_id": source_event_id})
+            candidate_proposal = adapt_faction_action_proposal(
+                canonical_proposal, request, context.entity_catalog,
+            )
+            preconditions = validate_action_preconditions(context, request, candidate_proposal)
+        except (ValueError, TypeError) as exc:
+            warnings.append(f"势力行动无法绑定可信上下文，已拒绝该行动：{str(exc)[:120]}。")
+            continue
+
+        result = ActionExecutor().execute(context, request, candidate_proposal, preconditions)
+        if result.status == "blocked":
+            legacy_warning_by_code = {
+                "group_representative_not_member": "势力行动者必须是该势力中已定义的人物成员。",
+                "group_target_faction_required": "该类势力行动必须指定有效的目标势力。",
+                "group_target_member_requires_target_faction": "指定目标人物时必须同时指定目标势力。",
+                "group_target_member_not_in_target_faction": "目标人物必须属于指定的目标势力。",
+                "group_target_faction_self": "忽略了无效或指向自身的目标势力。",
+                "group_target_state_missing": "目标势力尚无可用的权威状态。",
+                "evidence_event_future": "势力行动不能依据未来事件。",
+                "evidence_not_known": "势力行动必须依据所有行动者都已知晓的真实事件。",
+                "evidence_event_unresolved": "势力行动必须依据所有行动者都已知晓的真实事件。",
+                "group_source_evidence_required": "因缺少有效的知情前因，已拒绝该势力行动。",
+            }
+            warning = (
+                result.warnings[0] if result.warnings
+                else legacy_warning_by_code.get(
+                    result.reason_code or "", "势力行动未通过统一行动校验，已拒绝该行动。"
+                )
+            )
+            warnings.append(warning)
+            continue
+
+        candidate_state = result.candidate_state
+        context_state_dump = context.state.model_dump(mode="json")
+        candidate_state_dump = candidate_state.model_dump(mode="json")
+        for allowed_field in ("faction_states", "faction_relations"):
+            candidate_state_dump[allowed_field] = context_state_dump[allowed_field]
+        if candidate_state_dump != context_state_dump:
+            warnings.append("势力行动处理器返回了超出组织数值结算范围的候选状态，已拒绝该行动。")
+            continue
+
+        candidate_factions_by_id = {
+            item.faction_id: item for item in candidate_state.faction_states
+        }
+        candidate_actor_state = candidate_factions_by_id.get(faction_id)
+        candidate_target_state = (
+            candidate_factions_by_id.get(target_faction_id) if target_faction_id else None
+        )
+        candidate_relations_by_pair = {
+            tuple(sorted((item.faction_a_id, item.faction_b_id))): item
+            for item in candidate_state.faction_relations
+            if item.faction_a_id != item.faction_b_id
+        }
+        candidate_relation = (
+            candidate_relations_by_pair.get(relation_pair) if relation_pair else None
+        )
+        if (
+            candidate_actor_state is None
+            or (target_faction_id is not None and candidate_target_state is None)
+            or (relation_pair is not None and candidate_relation is None)
+        ):
+            warnings.append("势力行动候选状态缺少必要的权威记录，已拒绝该行动。")
             continue
 
         known_by = list(participant_ids)
@@ -697,29 +759,28 @@ def apply_state_delta(
         source_event_ids[proposal.id.strip()] = event_id
         source_event_ids[event_id] = event_id
 
-        faction_state.influence = new_influence
-        faction_state.cohesion = new_cohesion
-        for resource, resource_delta in resource_deltas.items():
-            faction_state.resource_levels[resource] += resource_delta
-        if target_faction_state is not None:
-            for resource, resource_delta in target_resource_deltas.items():
-                target_faction_state.resource_levels[resource] += resource_delta
-            if target_resource_deltas:
+        # Accept only the handler's faction numeric candidate. Keep the live
+        # FactionStateRecord / FactionRelationRecord objects stable so the facade
+        # indexes used by subsequent actions cannot become stale.
+        faction_state.influence = candidate_actor_state.influence
+        faction_state.cohesion = candidate_actor_state.cohesion
+        faction_state.resource_levels = dict(candidate_actor_state.resource_levels)
+        if target_faction_state is not None and candidate_target_state is not None:
+            target_faction_state.resource_levels = dict(candidate_target_state.resource_levels)
+            if proposal.target_resource_deltas:
                 target_faction_state.last_event_id = event_id
                 target_faction_state.last_updated_turn = turn_index
         faction_state.last_event_id = event_id
         faction_state.last_updated_turn = turn_index
 
-        if relation_pair is not None and target_faction_id:
+        if relation_pair is not None and target_faction_id and candidate_relation is not None:
             if relation_record is None:
-                relation_record = FactionRelationRecord(
-                    faction_a_id=relation_pair[0],
-                    faction_b_id=relation_pair[1],
-                )
+                relation_record = candidate_relation.model_copy(deep=True)
                 state.faction_relations.append(relation_record)
                 faction_relation_by_pair[relation_pair] = relation_record
-            relation_record.score = new_relation_score
-            relation_record.label = faction_relation_label(new_relation_score)
+            else:
+                relation_record.score = candidate_relation.score
+                relation_record.label = candidate_relation.label
             relation_record.last_event_id = event_id
             relation_record.last_updated_turn = turn_index
 

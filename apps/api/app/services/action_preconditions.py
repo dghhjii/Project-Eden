@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import Mapping
+from typing import Collection, Mapping
 
 from pydantic import ValidationError
 
@@ -52,6 +52,8 @@ class ActionValidationContext:
     locations_by_id: Mapping[str, WorldLocation]
     protagonist_character_ids: tuple[str, ...]
     npc_presence_by_id: Mapping[str, NPCPresenceRecord]
+    accepted_same_turn_event_ids: frozenset[str] = frozenset()
+    application_turn_index: int | None = None
 
 
 def _index_unique(items: list[object], key_getter, label: str) -> dict[str, object]:
@@ -69,8 +71,17 @@ def _index_unique(items: list[object], key_getter, label: str) -> dict[str, obje
 def build_action_validation_context(
     world: WorldDefinition,
     state: WorldState,
+    *,
+    accepted_same_turn_event_ids: Collection[str] = (),
+    application_turn_index: int | None = None,
 ) -> ActionValidationContext:
-    """Build detached lookup context without mutating the supplied world or state."""
+    """Build detached lookup context without mutating caller-owned inputs.
+
+    Only trusted internal facade callers may supply accepted_same_turn_event_ids.
+    Each ID must already exist in this detached snapshot and belong to the exact
+    application turn. The default empty scope preserves the ordinary future-event
+    rejection rule for external/current-snapshot validation.
+    """
     world_snapshot = world.model_copy(deep=True)
     state_snapshot = state.model_copy(deep=True)
 
@@ -90,6 +101,28 @@ def build_action_validation_context(
         lambda event: event.id,
         "event IDs",
     )
+    if isinstance(accepted_same_turn_event_ids, (str, bytes)):
+        raise ValueError("accepted same-turn evidence must be a collection of event IDs")
+    accepted_ids = tuple(accepted_same_turn_event_ids)
+    if len(accepted_ids) != len(set(accepted_ids)):
+        raise ValueError("accepted same-turn evidence IDs must be unique")
+    if any(
+        type(event_id) is not str or not event_id or event_id != event_id.strip()
+        for event_id in accepted_ids
+    ):
+        raise ValueError("accepted same-turn evidence IDs must be nonblank and trimmed")
+    trusted_same_turn_ids = frozenset(accepted_ids)
+    if trusted_same_turn_ids:
+        if type(application_turn_index) is not int or application_turn_index < state_snapshot.turn_index:
+            raise ValueError("accepted same-turn evidence requires a valid application turn")
+        if any(
+            event_id not in events_by_id
+            or events_by_id[event_id].turn_index != application_turn_index
+            for event_id in trusted_same_turn_ids
+        ):
+            raise ValueError("accepted same-turn evidence must reference existing events from the application turn")
+    else:
+        application_turn_index = None
     characters_by_id = _index_unique(
         world_snapshot.world_bible.characters,
         lambda character: character.id,
@@ -135,6 +168,8 @@ def build_action_validation_context(
         locations_by_id=MappingProxyType(locations_by_id),
         protagonist_character_ids=protagonist_character_ids,
         npc_presence_by_id=MappingProxyType(npc_presence_by_id),
+        accepted_same_turn_event_ids=trusted_same_turn_ids,
+        application_turn_index=application_turn_index,
     )
 
 
@@ -629,7 +664,11 @@ def _check_evidence_knowledge(
         if event is None:
             # F2.3-B already reports unresolved evidence references.
             continue
-        if event.turn_index > context.state.turn_index:
+        trusted_same_turn = (
+            event_id in context.accepted_same_turn_event_ids
+            and event.turn_index == context.application_turn_index
+        )
+        if event.turn_index > context.state.turn_index and not trusted_same_turn:
             _add_issue(
                 issues,
                 code="evidence_event_future",
