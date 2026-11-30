@@ -14,7 +14,9 @@ from app.services.group_resource_rules import (
     GroupResourceError,
     validate_group_resource_deltas,
 )
-from app.services.group_settlement_rules import GroupSocialError, calculate_group_social_values
+from app.services.group_settlement_rules import (
+    GroupSocialError, calculate_group_social_values, faction_relation_label,
+)
 from app.services.rule_engine import (
     RuleActionRequest, EntityState as MechanicsEntityState, MechanicsState, RuleError, RulePackage, execute_action,
 )
@@ -293,18 +295,6 @@ def _initial_faction_state_records(world: WorldDefinition) -> list[FactionStateR
         )
         for faction in world.world_bible.factions
     ]
-
-
-def _faction_relation_label(score: int) -> str:
-    if score >= 60:
-        return "稳定盟友"
-    if score >= 20:
-        return "合作倾向"
-    if score <= -60:
-        return "公开敌对"
-    if score <= -20:
-        return "关系紧张"
-    return "接触中" if score == 0 else "关系未明"
 
 
 def create_initial_world_state(
@@ -764,7 +754,7 @@ def apply_state_delta(
                 state.faction_relations.append(relation_record)
                 faction_relation_by_pair[relation_pair] = relation_record
             relation_record.score = new_relation_score
-            relation_record.label = _faction_relation_label(new_relation_score)
+            relation_record.label = faction_relation_label(new_relation_score)
             relation_record.last_event_id = event_id
             relation_record.last_updated_turn = turn_index
 

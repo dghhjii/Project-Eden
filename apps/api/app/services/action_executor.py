@@ -17,9 +17,13 @@ from app.domain.action_results import (
     ActionHandler,
     ActionPreconditionResult,
 )
-from app.domain.actions import ActionProposal, ActionRequest, RuleActionPayload
+from app.domain.actions import (
+    ActionProposal, ActionRequest, GroupOperationActionPayload, RuleActionPayload,
+)
 from app.domain.entities import EntityRef
-from app.schemas import NPCPresenceRecord, WorldDefinition, WorldState
+from app.schemas import FactionRelationRecord, NPCPresenceRecord, WorldDefinition, WorldState
+from app.services.group_resource_rules import GroupResourceError, validate_group_resource_deltas
+from app.services.group_settlement_rules import GroupSocialError, calculate_group_social_values, faction_relation_label
 from app.services.rule_engine import (
     EntityState as MechanicsEntityState,
     MechanicsState,
@@ -363,6 +367,121 @@ class RulePackageActionHandler:
         )
 
 
+class GroupOperationHandler:
+    """Apply only validated group effects to a private candidate snapshot."""
+
+    def handle(self, context: ActionExecutionContext, request: ActionRequest,
+               proposal: ActionProposal, precondition_result: ActionPreconditionResult
+               ) -> ActionExecutionResult:
+        # Avoid a module import cycle with the legacy facade in F2.4-D.
+        from app.services.action_preconditions import (
+            ActionValidationContext, validate_action_preconditions,
+        )
+
+        _validate_correlation(request, proposal, precondition_result)
+
+        def blocked(code, warning=None):
+            return _blocked_result(context, request, proposal, precondition_result,
+                                   code, warnings=(warning,) if warning else ())
+
+        if not precondition_result.is_valid:
+            return blocked(precondition_result.issues[0].code)
+        if not isinstance(proposal.payload, GroupOperationActionPayload):
+            return blocked("handler_payload_mismatch")
+        if request.requested_by != "group" or request.actor_ref.kind != "faction":
+            return blocked("action_source_mismatch")
+        if not isinstance(context, ActionValidationContext):
+            return blocked("group_validation_context_required")
+        checked = validate_action_preconditions(context, request, proposal)
+        if not checked.is_valid:
+            return blocked(checked.issues[0].code)
+
+        payload = proposal.payload
+        params = {item.key: item.value for item in payload.parameters}
+        if len(params) != len(payload.parameters) or set(params) - {
+            "legacy_proposal_id", "source_event_id", "influence_delta",
+            "cohesion_delta", "relation_delta",
+        }:
+            return blocked("group_parameters_unsupported")
+        legacy_id = params.get("legacy_proposal_id")
+        if legacy_id is not None and (
+            type(legacy_id) is not str or not legacy_id.strip() or len(legacy_id) > 64
+        ):
+            return blocked("group_parameters_invalid")
+        source_id = params.get("source_event_id")
+        # A legacy adapter supplies the exact selected source. A generic proposal
+        # can infer it only when the trusted request has exactly one evidence ID.
+        if source_id is None and len(request.evidence_event_ids) == 1:
+            source_id = request.evidence_event_ids[0]
+        if (type(source_id) is not str or source_id not in request.evidence_event_ids
+                or source_id not in context.events_by_id):
+            return blocked("group_source_evidence_required")
+        for key, bound in (("influence_delta", 10), ("cohesion_delta", 10), ("relation_delta", 15)):
+            value = params.get(key, 0)
+            if type(value) is not int or not -bound <= value <= bound:
+                return blocked("group_parameters_invalid")
+
+        candidate = context.state.model_copy(deep=True)
+        actor_id = request.actor_ref.id
+        actor = next((item for item in candidate.faction_states if item.faction_id == actor_id), None)
+        actor_definition = context.factions_by_id.get(actor_id)
+        target_id = next((ref.id for ref in request.target_refs if ref.kind == "faction"), None)
+        target = next((item for item in candidate.faction_states if item.faction_id == target_id), None)
+        target_definition = context.factions_by_id.get(target_id) if target_id else None
+        if actor is None or actor_definition is None:
+            return blocked("group_actor_state_missing")
+        if target_id and (target is None or target_definition is None):
+            return blocked("group_target_state_missing")
+        pair = tuple(sorted((actor_id, target_id))) if target_id else None
+        relation = next((
+            item for item in candidate.faction_relations
+            if tuple(sorted((item.faction_a_id, item.faction_b_id))) == pair
+        ), None) if pair else None
+        try:
+            changes, target_changes = validate_group_resource_deltas(
+                action_type=payload.operation_kind,
+                changes={item.resource_key: item.amount for item in payload.resource_deltas},
+                resources=actor_definition.resources,
+                balances=actor.resource_levels,
+                target_changes={item.resource_key: item.amount for item in payload.target_resource_deltas},
+                target_present=target_id is not None,
+                target_resources=target_definition.resources if target_definition else None,
+                target_balances=target.resource_levels if target else None,
+            )
+            influence, cohesion, score = calculate_group_social_values(
+                influence=actor.influence, cohesion=actor.cohesion,
+                influence_delta=params.get("influence_delta", 0),
+                cohesion_delta=params.get("cohesion_delta", 0),
+                target_present=target_id is not None,
+                relation_score=relation.score if relation else 0,
+                relation_delta=params.get("relation_delta", 0),
+            )
+        except GroupResourceError as exc:
+            return blocked("group_resource_invalid", str(exc))
+        except GroupSocialError as exc:
+            return blocked("group_social_invalid", str(exc))
+        actor.influence = influence
+        actor.cohesion = cohesion
+        for key, amount in changes.items():
+            actor.resource_levels[key] += amount
+        if target is not None:
+            for key, amount in target_changes.items():
+                target.resource_levels[key] += amount
+        if pair is not None:
+            if relation is None:
+                relation = FactionRelationRecord(faction_a_id=pair[0], faction_b_id=pair[1])
+                candidate.faction_relations.append(relation)
+            relation.score = score
+            relation.label = faction_relation_label(score)
+        # Event IDs, per-turn deduplication, last_updated_turn and memories
+        # belong to the acceptance layer, not this numeric candidate.
+        return ActionExecutionResult(
+            action_id=request.action_id, proposal_id=proposal.proposal_id,
+            precondition_result=precondition_result, status="accepted",
+            outcome="success", candidate_state=candidate,
+        )
+
+
 class ActionExecutor:
     """Dispatch typed payloads to explicitly registered deterministic handlers."""
 
@@ -373,7 +492,10 @@ class ActionExecutor:
         self._handlers: dict[str, ActionHandler] = (
             dict(handlers)
             if handlers is not None
-            else {_RULE_PAYLOAD_KIND: RulePackageActionHandler()}
+            else {
+                _RULE_PAYLOAD_KIND: RulePackageActionHandler(),
+                "group_operation": GroupOperationHandler(),
+            }
         )
 
     def execute(

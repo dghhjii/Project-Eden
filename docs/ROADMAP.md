@@ -6,7 +6,7 @@
 ## 当前状态
 
 - 当前阶段：**F2 — 通用行动 / 规则内核**
-- 当前子阶段：**F2.4-B — PR #63 未验收（账户计费阻塞；停止手动重跑）；允许 F2.4-C 在独立分支进行不依赖 B 未验收行为的开发，禁止绕过合并验收门槛**
+- 当前子阶段：**F2.4-C — 专有 handlers；#63 与 #64 已验收合并，group handler 开发中，计费阻塞已解除。**
 - F0 已完成：模块依赖图、状态所有权矩阵、行动路径和事务边界已审计；六项核心架构决策已由用户确认，详见 [FOUNDATION_CONTRACTS.md](FOUNDATION_CONTRACTS.md) 与 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md)。
 - F1 已完成：PR #43 落地扩展实体持久化与 WorldState v12 兼容迁移；PR #44 落地通用 Relationship / Resource 契约和只读旧数据适配器。SQLite schema 保持 v3。
 - 非阻塞的 PROPOSED / OPEN 建议单独管理；任何持久化格式升级都必须有版本迁移和兼容测试。
@@ -171,7 +171,7 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 - 最新 head CI [46433018274](https://github.com/dghhjii/Project-Eden/actions/runs/46433018274)：API 391 passed / 1 warning；Web / Windows 通过。合并后 main CI [46433880300](https://github.com/dghhjii/Project-Eden/actions/runs/46433880300) 通过。
 - 结果契约区分 accepted success / failure 与 blocked；candidate_state 明确为非权威、非持久化快照。
 
-### F2.4-B — RulePackage Handler（当前切片，等待精确 head CI）
+### F2.4-B — RulePackage Handler（已完成，PR #63；以下为历史验收记录）
 
 - PR [#63](https://github.com/dghhjii/Project-Eden/pull/63)，Draft / Open，base `main`，分支 `feature/f2-4-b-rulepackage-handler`，head `2ee90c7d5833ff429b0adc4667b2ef1fc7cb9d69`；compare 11 ahead / 0 behind。
 - 新增 `services/action_executor.py`：按 payload discriminator 分发；目前仅注册 RulePackage handler，其他 payload fail closed，留待 F2.4-C。
@@ -196,3 +196,7 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 
 - #63 merged at `1595163a6b8b6159e9d00da6b983dc4ddc8a65d2`; exact-head CI 46447345084 attempt 2 API 411 passed / 1 warning, Web and Windows passed; #62 superseded and closed. Previous billing gate recovered after public visibility change.
 - #64 continues F2.4-C only: integrate B baseline, preserve resource extraction, additionally extract pure influence/cohesion/relation numeric checks with original warnings and tests. Full integrated CI pending; C remains incomplete. Next: typed group handler with existing specialized rules and accepted-event boundary, then plan/interaction handlers.
+
+### F2.4-C — typed group handler（开发中）
+- #63 合并、#62 关闭；CI 恢复。#64 精确 head 6797fcfa 三项通过，API 437 passed / 1 warning；合并到 main `444fc6e7b22d22cb757a23026169ec52e4fa38f8`。
+- 分支 `feature/f2-4-c-group-operation-handler`：复用资源/数值检查、绑定真实 evidence、候选状态原子结算，不生成已接受事件。新测试尚未运行。下一项：精确 head CI 和审查，随后 NPC plan / interaction handler。

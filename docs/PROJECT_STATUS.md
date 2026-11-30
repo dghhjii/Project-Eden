@@ -7,7 +7,7 @@
 
 - 日期：2026-11-30
 - 仓库：dghhjii/Project-Eden
-- main 当前基线（PR #61 合并后）：`1be2ee5e4056093547f565bb1ee91f49031918f7`
+- main 当前基线（PR #64 合并后）：`444fc6e7b22d22cb757a23026169ec52e4fa38f8`
 - F0 文档分支：`docs/restore-project-history-and-foundation-roadmap`
 - F0 文档 PR：[#42](https://github.com/dghhjii/Project-Eden/pull/42)，已合并；merge commit：`459adde432204e2dc5f657356c1b219e881ef2fe`
 - F1.2 实现分支：`feature/f1-generic-domain-kernel`
@@ -17,8 +17,8 @@
 - F1.3 PR：[#44](https://github.com/dghhjii/Project-Eden/pull/44)，已合并至 `main`；merge commit：`c665d37b2537aef61df8a55de3d82b407d7ff4ab`
 - F1.3 PR head：`46989b5226941d10726cb6efbf8d0bf74c17f18b`；main merge commit：`c665d37b2537aef61df8a55de3d82b407d7ff4ab`
 - 当前阶段：**F2 — 通用行动 / 规则内核**
-- 当前子阶段：**F2.4-B — PR #63 未验收（账户计费阻塞；停止手动重跑）；允许 F2.4-C 在独立分支进行不依赖 B 未验收行为的开发，禁止绕过合并验收门槛**
-- 当前开发分支：`feature/f2-4-b-rulepackage-handler`，从 PR #61 合并后的 main `1be2ee5e4056093547f565bb1ee91f49031918f7` 创建。
+- 当前子阶段：**F2.4-C — group handler / NPC plan / interaction；#63 与 #64 已合并，正在验证 typed group handler。**
+- 当前开发分支：`feature/f2-4-c-group-operation-handler`，从 #64 合并后的 main 创建。
 - F2.1 PR：[#46](https://github.com/dghhjii/Project-Eden/pull/46)，已合并至 `main`；merge commit `1b6b942d4434b2930d710dee75bbbca19c56a9d1`。
 - F2.2 PR：[#47](https://github.com/dghhjii/Project-Eden/pull/47)，已合并至 `main`；merge commit `b6ee4751f041ceb4de352b2c5007c91b4507245e`。
 - F2.3-A PR：[#49](https://github.com/dghhjii/Project-Eden/pull/49)，已合并至 `main`；merge commit `010b80d0ab333a0029ba00fc811a33c94d59af4b`。
@@ -127,13 +127,10 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 
 ## 下一任务
 
-**当前 F2.4-B / #63 仍受账户计费阻塞；F2.4-C 独立规则抽取已启动 / #64。** 两个 PR 均为 Draft/Open，不代表验收通过。
+**F2.4-C — typed group handler**：已合并 #63（B）、关闭 #62；已合并 #64 的资源与组织数值规则抽取。账户计费阻塞已解除。
 
-- #63 最新测试修复提交 `d1aa5ec61911866e6c0d0f7fca29528bd17ca23e`：修正 catalog 导入和空状态默认值断言，保留 next-turn seed 修复。计费阻塞证据见本文件末尾最新记录。用户处理支付/消费限额前停止手动重跑；恢复后核验最新 head 全量 API、Web、Windows，满足审查和依赖条件再合并，随后关闭旧 #62。
-- #64：独立从 main 基线 `1be2ee5e4056093547f565bb1ee91f49031918f7` 抽取组织资源规则，head `982936fe8617dd7500a614cff6e728b72732203e`，新增纯函数和测试，本地 Linux 14 passed，实际上传 blob 与本地测试字节一致。尚需真实 StateEngine 集成回归、全量 API/Web/Windows 验收。
-- 计费阻塞期间下一项独立开发：审计并提取 NPC plan 或 interaction 的确定性校验/计算，避免事件链接和记忆副作用进入候选 helper。可在独立分支或有明确依赖的 stacked draft 工作，不以 B 合并为编写 C 的前提。依赖 B 的完整 handler 集成与最终验收仍须按实际契约推进。
-- 保留旧 apply_state_delta facade；不修改 SQLite、WorldState schema、DSL、Provider 或事件接受协议。F2.4-D/F3 后续阶段边界不变。F10/F11 仍在最后。
-- 完整 F2–F4 蓝图仍位于 Draft PR #48，任务表仅作细则，当前 main 契约优先。历史旧 head 的 404-pass 不能替代新 head 验收。
+- 当前分支 `feature/f2-4-c-group-operation-handler`：复用 F2.3 共享校验与 #64 两个纯计算函数，保留 adapter 指定的 source_event_id；仅修改非权威候选组织数值/关系。测试已编写但尚未验收。
+- 下一任务：精确 head 三项 CI、代码审查及合并；然后实现 NPC plan / interaction handler。每回合重复行动限制及 accepted event ID / last_updated_turn / memory 由后续 facade 和 F3 接受边界处理。
 
 ## 未验证事项
 
@@ -497,3 +494,10 @@ F2.3 — design and implement the shared action precondition validator against a
 - Active F2.4-C PR #64 branch `feature/f2-4-c-group-resource-rules`: preserve original resource extraction head `982936fe8617dd7500a614cff6e728b72732203e` and integrate merged B baseline without force-push. Add pure `group_settlement_rules.calculate_group_social_values` for influence/cohesion/relation bounds and missing-target rejection; legacy StateEngine delegates numeric calculation only. Keep resource application, accepted-event evidence, relation-record creation, memory, and timestamps at original acceptance point. Add 12 focused parametrized cases, including exact boundaries and legacy warning order, in `tests/test_group_settlement_rules.py`.
 - Original #64 pure resource tests: 14 passed in isolated Python environment as recorded earlier. New integrated head tests not yet run at time of commit; required full API, Web, Windows CI and review. No C handler registration, facade delegation, schema or persistence change. Do not mark C complete.
 - Next: validate integrated #64; then implement the typed group handler over extracted numeric rules with authoritative evidence checks and explicit candidate/accepted-event boundary; audit plan and interaction paths before registering them.
+
+## 2026-11-30 — F2.4-C typed group handler checkpoint
+
+- #63 merged at 1595163a6b8b6159e9d00da6b983dc4ddc8a65d2; exact head dc7607fc5c2fa2594159342b8b3b95c724aaaec2 CI 46447345084 attempt 2 passed API/Web/Windows; #62 closed unmerged. Main workflow 46451432284 all three passed. Billing blocker is historical, no current account changes.
+- #64 exact head 6797fcfa87b74ead2007724128d362491526f45d CI 46451779668 **437 passed, 1 warning**; Web/Windows success. Review and dependency checks satisfied. Merged to main at `444fc6e7b22d22cb757a23026169ec52e4fa38f8`.
+- Branch `feature/f2-4-c-group-operation-handler`: action_executor.py registers group_operation with shared preconditions, explicit source evidence and bounded typed parameters; applies resource/social values via existing pure helpers. legacy_actions.py preserves selected source_event_id; test_legacy_actions.py updates expected metadata. Label classification extracted unchanged into group_settlement_rules.py and reused by legacy state_engine.py. New test_group_operation_handler.py covers actual adapter pipeline, trade conservation, deterministic replay, strict parameters, ambiguous source, rollback, candidate isolation and no event/time mutation.
+- No authoritative events, memories, time stamps, SQLite, schema or provider changes. Existing per-turn dedup and accepted event linkage remain in legacy facade until F2.4-D/F3. Local full checkout unavailable (DNS blocked); new code/tests pending exact-head CI. C incomplete; next exact-head validation then NPC plan/interaction.
