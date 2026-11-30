@@ -25,11 +25,11 @@ JEV 是结构化判断模型，不是聊天或自然语言生成模型。
 当前适配器：
 
 - 独立 Command Code Provider SystemOne API 客户端；
-- 模型标识允许 \`typesafe/jev\` 和固定版本别名；
-- 支持 \`noul\`、\`choice\`、\`score\` 三类结构化问题；
+- 模型标识允许 `typesafe/jev` 和固定版本别名；
+- 支持 `noul`、`choice`、`score` 三类结构化问题；
 - 单次最多 100 个问题；
 - 当前客户端将共享 state 字符数限制为 24,000；
-- 默认由 \`JEV_ENABLED=false\` 控制关闭；
+- 默认由 `JEV_ENABLED=false` 控制关闭；
 - 当前 Provider 连通性和实际套餐权限尚未完成最终验收。
 
 JEV 的目标任务：
@@ -78,9 +78,9 @@ DeepSeek 的自然语言输出仍然只是提议或叙事内容，不能绕过 S
 
 ### 已实现
 
-- \`JevClient\` 独立 Provider API 适配器；
-- \`DecisionRouter\` 的简单玩家行动路由；
-- \`JevSimulation\` 的 NPC / 组织结构化社会模拟；
+- `JevClient` 独立 Provider API 适配器；
+- `DecisionRouter` 的简单玩家行动路由；
+- `JevSimulation` 的 NPC / 组织结构化社会模拟；
 - JEV 候选决策的证据、在场、成员、行动次数和冷却校验；
 - Token usage 和预算管理；
 - JEV 失败时回退主叙事路径。
