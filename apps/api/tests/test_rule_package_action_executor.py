@@ -114,6 +114,33 @@ def make_world(*, success_percent: int = 100) -> WorldDefinition:
                         ],
                         "minutes": 15,
                     },
+                    "donate": {
+                        "label": "Donate to faction",
+                        "requires_target": True,
+                        "success_effects": [
+                            {
+                                "role": "actor",
+                                "attribute": "energy",
+                                "op": "transfer",
+                                "value": 5,
+                            }
+                        ],
+                        "minutes": 10,
+                    },
+                    "self_focus": {
+                        "label": "Focus on self",
+                        "requires_target": True,
+                        "distinct_target": False,
+                        "success_effects": [
+                            {
+                                "role": "target",
+                                "attribute": "progress",
+                                "op": "add",
+                                "value": 5,
+                            }
+                        ],
+                        "minutes": 5,
+                    },
                 },
             },
         ),
@@ -135,6 +162,7 @@ def make_state(
         entity_attributes={
             "character:player": {"energy": energy, "progress": progress},
             "character:npc-1": {"energy": npc_energy},
+            "faction:guild": {"energy": 25},
         },
         # Deliberately stale: validation must resolve presence from schedule / travel.
         npc_presence=[
@@ -147,14 +175,22 @@ def make_state(
     )
 
 
-def make_request(rule_id: str, *, target: bool = False) -> ActionRequest:
+def make_request(
+    rule_id: str,
+    *,
+    target: bool = False,
+    target_ref: EntityRef | None = None,
+) -> ActionRequest:
+    target_refs = (
+        [target_ref]
+        if target_ref is not None
+        else ([EntityRef(kind="character", id="npc-1")] if target else [])
+    )
     return ActionRequest(
         action_id="action-003",
         intent=f"Execute rule {rule_id}",
         actor_ref=EntityRef(kind="character", id="player"),
-        target_refs=(
-            [EntityRef(kind="character", id="npc-1")] if target else []
-        ),
+        target_refs=target_refs,
         requested_by="player",
         expected_turn_index=3,
         rule_version=1,
@@ -299,6 +335,45 @@ def test_same_location_uses_authoritative_presence_not_cached_worldstate_presenc
     assert result.candidate_state.minute_of_day == original.minute_of_day
     assert original.entity_attributes["character:player"]["energy"] == 40
     assert original.entity_attributes["character:npc-1"]["energy"] == 30
+
+
+def test_rule_handler_can_target_a_faction_mechanics_entity() -> None:
+    world = make_world()
+    original = make_state()
+    request = make_request(
+        "donate",
+        target_ref=EntityRef(kind="faction", id="guild"),
+    )
+    proposal = make_proposal(request, "donate")
+    context, preconditions = make_validated_context(world, original, request, proposal)
+
+    result = ActionExecutor().execute(context, request, proposal, preconditions)
+
+    assert result.status == "accepted"
+    assert result.outcome == "success"
+    assert result.consumed_minutes == 10
+    assert result.candidate_state.entity_attributes["character:player"]["energy"] == 35
+    assert result.candidate_state.entity_attributes["faction:guild"]["energy"] == 30
+    assert original.entity_attributes["character:player"]["energy"] == 40
+    assert original.entity_attributes["faction:guild"]["energy"] == 25
+
+
+def test_rule_handler_honors_versioned_self_target_policy_from_preconditions() -> None:
+    world = make_world()
+    original = make_state()
+    request = make_request(
+        "self_focus",
+        target_ref=EntityRef(kind="character", id="player"),
+    )
+    proposal = make_proposal(request, "self_focus")
+    context, preconditions = make_validated_context(world, original, request, proposal)
+
+    result = ActionExecutor().execute(context, request, proposal, preconditions)
+
+    assert result.status == "accepted"
+    assert result.outcome == "success"
+    assert result.candidate_state.entity_attributes["character:player"]["progress"] == 5
+    assert original.entity_attributes["character:player"]["progress"] == 0
 
 
 def test_same_location_rule_fails_closed_without_authoritative_presence_context() -> None:
