@@ -501,7 +501,7 @@ class GroupOperationHandler:
 
 
 class NpcPlanStepHandler:
-    """Advance an NPC plan only on a private candidate state."""
+    """Advance a character-owned plan only on a private candidate state."""
 
     def handle(
         self, context: ActionExecutionContext, request: ActionRequest,
@@ -520,7 +520,7 @@ class NpcPlanStepHandler:
             return blocked(precondition_result.issues[0].code)
         if not isinstance(proposal.payload, PlanStepActionPayload):
             return blocked("handler_payload_mismatch")
-        if request.requested_by != "npc" or request.actor_ref.kind != "character":
+        if request.requested_by not in {"npc", "player"} or request.actor_ref.kind != "character":
             return blocked("action_source_mismatch")
         if not isinstance(context, ActionValidationContext):
             return blocked("npc_plan_validation_context_required")
