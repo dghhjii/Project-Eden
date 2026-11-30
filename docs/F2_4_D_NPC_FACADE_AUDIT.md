@@ -2,7 +2,7 @@
 
 **Date:** 2026-12-01  
 **Main baseline:** `0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6` (after PR #71).  
-**Current work:** PR [#72 — NPC interaction facade](https://github.com/dghhjii/Project-Eden/pull/72), Draft / Open. Not merged.
+**Current work:** PR [#72 — NPC interaction facade](https://github.com/dghhjii/Project-Eden/pull/72) is open and awaiting review. Not merged.
 
 ## Completed F2.4-D facade slices
 
