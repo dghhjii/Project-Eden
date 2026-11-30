@@ -647,6 +647,7 @@ def test_player_rule_action_adapter_rejects_whitespace_only_explicit_location() 
     request = make_request(
         actor_ref=EntityRef(kind="character", id="lyra"),
         requested_by="player",
+        rule_version=1,
     )
 
     with pytest.raises(ValueError, match="whitespace"):
