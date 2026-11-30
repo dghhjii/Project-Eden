@@ -1,5 +1,4 @@
 """NPC plan-step facade delegation and accepted-event boundary regressions."""
-from app.domain.actions import ActionRequest
 from app.domain.entities import EntityRef
 from app.schemas import (
     CharacterProfile,
@@ -293,9 +292,38 @@ def test_npc_plan_facade_fails_closed_at_travel_candidate_capacity():
         turn_index=4,
     )
 
-    assert len(result.npc_travel) == 100
-    assert result.npc_travel == initial.npc_travel
+    # The facade compacts accepted travel history to the latest journey per NPC.
+    assert len(result.npc_travel) == 1
+    assert result.npc_travel[0] == initial.npc_travel[-1]
     assert result.npc_plans == initial.npc_plans
     assert not any(item.id == "turn-4-npc-action-step-attempt" for item in result.events)
     assert any("上限" in warning for warning in warnings)
     assert initial.model_dump(mode="json") == before
+
+
+def test_protagonist_plan_step_uses_player_source_and_remains_executable(monkeypatch):
+    world, initial = make_case()
+    world.protagonist_name = "NPC"
+    calls = []
+    real_execute = ActionExecutor.execute
+
+    def capture(self, context, request, proposal, precondition_result):
+        result = real_execute(self, context, request, proposal, precondition_result)
+        calls.append((request, result))
+        return result
+
+    monkeypatch.setattr(ActionExecutor, "execute", capture)
+    result, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(time_advance_minutes=0, npc_actions=[make_action()]),
+        turn_index=4,
+    )
+
+    assert warnings == []
+    assert len(calls) == 1
+    request, execution = calls[0]
+    assert request.requested_by == "player"
+    assert request.actor_ref == EntityRef(kind="character", id="npc")
+    assert execution.status == "accepted"
+    assert result.npc_plans[0].steps[1].status == "completed"
