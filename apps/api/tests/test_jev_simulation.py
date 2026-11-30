@@ -776,7 +776,7 @@ def test_jev_faction_router_can_choose_targeted_diplomacy_and_trade(monkeypatch)
             resources=["资金", "情报"],
         )
     )
-    next(item for item in world.world_bible.characters if item.id == "mira").faction_ids = ["academy"]
+    next(item for item in world.world_bible.characters if item.id == "worker").faction_ids = ["academy"]
     previous = make_state(day=1)
     previous.last_jev_evaluation_day = 1
     next_state = make_state(day=2)
@@ -795,12 +795,12 @@ def test_jev_faction_router_can_choose_targeted_diplomacy_and_trade(monkeypatch)
         async def evaluate(self, payload, questions):
             criteria = questions["faction_guild"]["criteria"]
             assert "diplomacy__academy" in criteria
-            assert "trade__academy__资金" in criteria
+            assert "trade__academy__resource_0" in criteria
             return JevResult(
                 answers={
                     "faction_guild": {
                         "type": "choice",
-                        "choice": "trade__academy__资金",
+                        "choice": "trade__academy__resource_0",
                         "confidence": 0.94,
                     },
                     "npc_mira": {
@@ -835,7 +835,7 @@ def test_jev_intelligence_action_never_claims_unverified_intel(monkeypatch) -> N
     world.world_bible.factions.append(
         WorldFaction(id="academy", name="星辉学院", goal="研究知识。", resources=["资金"])
     )
-    next(item for item in world.world_bible.characters if item.id == "mira").faction_ids = ["academy"]
+    next(item for item in world.world_bible.characters if item.id == "worker").faction_ids = ["academy"]
     previous = make_state(day=1)
     previous.last_jev_evaluation_day = 1
     next_state = make_state(day=2)

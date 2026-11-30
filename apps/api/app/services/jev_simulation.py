@@ -265,14 +265,14 @@ def build_social_decision_batch(
                     .intersection(faction.resources)
                     .intersection(target_definition.resources)
                 )
-                for resource in common_resources[:2]:
+                for resource_index, resource in enumerate(common_resources[:2]):
                     if (
                         source_state.resource_levels.get(resource, 0) <= 0
                         or target_state.resource_levels.get(resource, 0) >= 100
                     ):
                         continue
                     action_candidates[
-                        f"trade__{safe_target}__{_safe_key(resource)}"
+                        f"trade__{safe_target}__resource_{resource_index}"
                     ] = {
                         "action_type": "trade",
                         "target_faction_id": target_id,
