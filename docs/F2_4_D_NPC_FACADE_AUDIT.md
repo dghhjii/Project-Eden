@@ -75,17 +75,6 @@ PR #72 code head `cd84358f3aaa6f51f2b273503a1a49565deff5b7`:
 - No persistence of candidate snapshots.
 - No F3 duplicate application of F2.4 candidate effects.
 
-## Next task
+## Current task: F2.4-E
 
-After PR #72 is reviewed and merged, proceed to F2.4-E: deterministic replay, atomic rollback, trusted-seed reproduction, and cross-genre legacy / new behavior equivalence. Do not start F3 or persist handler candidates directly.
-
-
-## F2.4-E deterministic replay / atomic rollback (current task)
-
-Scope is test-first. Do not modify production behavior unless a test exposes a concrete defect.
-
-- `test_action_executor.py`: deterministic handler dispatch, private nested candidate snapshots, invalid-precondition short-circuit, and rejection of blocked candidates that contain partial effects.
-- `test_rule_engine.py`: same trusted seed produces the same result from the same input; failed effects roll back paid costs; blocked transfer and genre-neutral rule mechanics leave the original input snapshot unchanged.
-- `test_state_engine.py`: full WorldState replay for NPC interactions, NPC plans, group operations and player RulePackage actions; original input snapshots remain unchanged; compare the player facade result to direct legacy RuleEngine execution across five genre settings and success / failure seed outcomes.
-- Acceptance requires exact-head API / Web / Windows CI, no unresolved review threads, and main CI after merge.
-- Next: read the next Task ID from the F2–F4 blueprint; do not skip this test gate or start F3 early.
+PR #72 is merged at `111d2da82fd759f6532383c4c465769f9d4d8ef6`. The active task is deterministic replay, atomic rollback, trusted-seed reproduction, and cross-genre legacy / new behavior equivalence. Keep the work test-first; do not start F3 or persist handler candidates directly.

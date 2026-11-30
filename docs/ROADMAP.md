@@ -13,6 +13,7 @@
 - 验收重点：同一初始状态 / delta / turn / trusted seed 得到完全相同的 WorldState、warnings、events、memories 和 clock；blocked / invalid handler candidate 不得部分提交；输入快照不被突变；跨五类题材的新 facade 结果与旧 RuleEngine 结果等价。
 - 完成 F2.4-E 后按 F2–F4 蓝图的下一个 Task ID 继续；不提前进入 F3。
 - 完整蓝图仍在 Draft PR #48 的旧分支，未合并进 main；仅用其 F2.4-E 任务表作细则参考，当前实现和状态以 main 为准。
+
 ## 已有基础（保留，不推倒重写）
 
 - Windows 本地运行、浏览器访问、简体中文 UI。
@@ -36,7 +37,7 @@
 | F3 | 权威状态 / 事件 / 持久化 | StateTransitionService、因果事件、知识分配、幂等、事务、恢复 | 拒绝提议不成为事实；失败无部分提交；重启恢复一致 |
 | F4 | 运行时协调 / 决策路由 | TurnCoordinator、EventDispatcher、有限 Scheduler、JEV / DeepSeek 接口、Mock Providers | 无真实 API 也能测试路由；复杂任务升级；模型不能绕过规则 |
 
-F1.1 / F1.2 / F1.3、F2.1 至 F2.3-E 以及 F2.4-A 均已按依赖顺序合并至 main（PR #46、#47、#49、#51、#53、#55、#59、#61）。当前推进 F2.4-B：仅为 RulePackage payload 建立 handler，复用现有 `execute_action()`；PR #63 的实现头 API 404 passed / 1 warning，Web / Windows 通过；状态与路线文档已完成整合，最终文档头须重新通过完整 CI。F0–F4 完成前，不新增大规模玩法系统，不开展真实模型成本验收，不制作正式美术资产。
+F1.1 / F1.2 / F1.3、F2.1 至 F2.3-E、F2.4-A 至 F2.4-D 均已按依赖顺序合并至 main。F2.4-D 的玩家 RulePackage、组织行动、NPC 计划和 NPC 互动四个 facade 切片均完成；当前推进 F2.4-E：ActionExecutor 确定性 dispatch、私有候选快照、blocked 原子回滚、RuleEngine trusted-seed 重放，以及 StateEngine 跨五类题材的新 facade / 旧 RuleEngine 行为等价。当前 PR 只增加测试与交接记录；除非测试揭示真实缺陷，不修改生产代码。F0–F4 完成前，不新增大规模玩法系统，不开展真实模型成本验收，不制作正式美术资产。
 
 
 ### F2.1 — ActionRequest / ActionProposal 基础契约（已完成，PR #46）
@@ -230,10 +231,9 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 - Facade 只接纳目标计划的状态 / 当前步骤、目标步骤的状态 / 进度，以及旅行时一条未接受的出发记录；事件、因果、记忆、接受元数据和时间仍由 facade 负责。
 - 合并到 main：`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`；main CI [46474779542](https://github.com/dghhjii/Project-Eden/actions/runs/46474779542) API 504 passed / 1 warning，Web / Windows success。
 
-### F2.4-D — NPC interaction facade delegation（PR #72，开发中）
-- PR [#72](https://github.com/dghhjii/Project-Eden/pull/72)，分支 `feature/f2-4-d-npc-interaction-facade`，base main `0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`。仅将非主角 NPC 发起的互动委派给 InteractionActionHandler；主角发起的互动保留玩家兼容路径。
-- Facade 将 cause alias 解析为规范事件 ID，再把后端验证后的因果 ID 作为可信 ActionRequest evidence。共享前置校验检查行动参与者是否知情。
-- Handler 只能返回未改变的候选快照；互动事件、因果、知情范围、NPC 记忆和回合元数据仍由 facade 接受。
-- 同回合证据仅允许本次 `apply_state_delta()` 中更早成功接纳、且 turn 精确匹配的事件；预先存在的未来事件拒绝。
-- 文档提交前代码 head 的 push CI [46475642886](https://github.com/dghhjii/Project-Eden/actions/runs/46475642886) API 510 passed / 1 warning，Web / Windows success；文档交接提交后需对新 exact head 重跑三项 CI。PR Open，等待用户审查；未合并。
-- 下一项 F2.4-E：确定性重放、原子回滚、可信 seed 复现和跨题材旧 / 新行为等价回归；依赖 PR #72 审查和合并。
+### F2.4-D — NPC interaction facade delegation（已合并，PR #72）
+- PR [#72](https://github.com/dghhjii/Project-Eden/pull/72) 已合并至 main：`111d2da82fd759f6532383c4c465769f9d4d8ef6`。
+- Exact-head CI [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734)：API 513 passed / 1 warning，Web / Windows 成功；main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项通过。
+- 非主角 NPC 委派给 InteractionActionHandler；主角仍为 player source。事件、因果、知情、记忆和回合元数据由 facade 接受。
+- 主角互动位置以 `WorldState.current_location_id` 为权威，只用于互动 actor / target / witness，不写入全局 NPC presence。
+- 同回合证据只允许本次调用中新接受且 turn 精确匹配的事件；预存未来事件拒绝。F2.4-D 完成。
