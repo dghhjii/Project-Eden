@@ -302,18 +302,15 @@ def test_npc_plan_facade_fails_closed_at_travel_candidate_capacity():
     assert initial.model_dump(mode="json") == before
 
 
-def test_protagonist_plan_step_uses_player_source_and_remains_executable(monkeypatch):
+
+def test_protagonist_plan_step_remains_on_legacy_player_path(monkeypatch):
     world, initial = make_case()
     world.protagonist_name = "NPC"
-    calls = []
-    real_execute = ActionExecutor.execute
 
-    def capture(self, context, request, proposal, precondition_result):
-        result = real_execute(self, context, request, proposal, precondition_result)
-        calls.append((request, result))
-        return result
+    def unexpected_executor_call(*args, **kwargs):
+        raise AssertionError("The protagonist plan must not be routed through the NPC executor")
 
-    monkeypatch.setattr(ActionExecutor, "execute", capture)
+    monkeypatch.setattr(ActionExecutor, "execute", unexpected_executor_call)
     result, warnings = apply_state_delta(
         world,
         initial,
@@ -322,9 +319,6 @@ def test_protagonist_plan_step_uses_player_source_and_remains_executable(monkeyp
     )
 
     assert warnings == []
-    assert len(calls) == 1
-    request, execution = calls[0]
-    assert request.requested_by == "player"
-    assert request.actor_ref == EntityRef(kind="character", id="npc")
-    assert execution.status == "accepted"
     assert result.npc_plans[0].steps[1].status == "completed"
+    assert result.npc_plans[0].steps[1].progress == 100
+    assert any(item.id == "turn-4-npc-action-step-attempt" for item in result.events)
