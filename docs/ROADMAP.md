@@ -6,7 +6,7 @@
 ## 当前状态
 
 - 当前阶段：**F2 — 通用行动 / 规则内核**
-- 当前子阶段：**F2.2 — 旧行动提议兼容适配器（代码与 CI 已通过；PR #47 Draft / Open，依赖 PR #46）**
+- 当前子阶段：**F2.3-A — ActionValidationContext / Issue / Result 契约与只读上下文构建器（原始分支 CI 已通过；PR #49 retarget main 后重新验收中）**
 - F0 已完成：模块依赖图、状态所有权矩阵、行动路径和事务边界已审计；六项核心架构决策已由用户确认，详见 [FOUNDATION_CONTRACTS.md](FOUNDATION_CONTRACTS.md) 与 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md)。
 - F1 已完成：PR #43 落地扩展实体持久化与 WorldState v12 兼容迁移；PR #44 落地通用 Relationship / Resource 契约和只读旧数据适配器。SQLite schema 保持 v3。
 - 非阻塞的 PROPOSED / OPEN 建议单独管理；任何持久化格式升级都必须有版本迁移和兼容测试。
@@ -35,7 +35,7 @@
 | F3 | 权威状态 / 事件 / 持久化 | StateTransitionService、因果事件、知识分配、幂等、事务、恢复 | 拒绝提议不成为事实；失败无部分提交；重启恢复一致 |
 | F4 | 运行时协调 / 决策路由 | TurnCoordinator、EventDispatcher、有限 Scheduler、JEV / DeepSeek 接口、Mock Providers | 无真实 API 也能测试路由；复杂任务升级；模型不能绕过规则 |
 
-F1.1 / F1.2 / F1.3 均已合并至 main。F2.1 已通过 PR #46 合并至 main（merge commit `1b6b942d4434b2930d710dee75bbbca19c56a9d1`），建立统一行动请求、非可信行动提案和严格类型化 payload；当前推进 F2.2：将现有玩家、NPC 和组织提议转换为通用 ActionProposal，仍不接入 StateEngine。F0–F4 完成前，不新增大规模玩法系统，不开展真实模型成本验收，不制作正式美术资产。
+F1.1 / F1.2 / F1.3 均已合并至 main。F2.1 / F2.2 已按顺序合并：PR #46 merge commit `1b6b942d4434b2930d710dee75bbbca19c56a9d1`，PR #47 merge commit `b6ee4751f041ceb4de352b2c5007c91b4507245e`。当前推进 F2.3-A：建立只读前置校验上下文，不接入执行或状态结算。F0–F4 完成前，不新增大规模玩法系统，不开展真实模型成本验收，不制作正式美术资产。
 
 
 ### F2.1 — ActionRequest / ActionProposal 基础契约（已完成，PR #46）
@@ -109,7 +109,7 @@ F1.1 / F1.2 / F1.3 均已合并至 main。F2.1 已通过 PR #46 合并至 main�
 **F2.2 验收结果（当前 head）：**
 - 分支 head：`75755a88e0d3b423de8bb9100fb753f556ccac4a`。
 - CI [46383502336](https://github.com/dghhjii/Project-Eden/actions/runs/46383502336)：API **241 passed，1 warning**；Web typecheck / production build 通过；Windows launcher / SQLite autosave / restart recovery 通过。
-- PR [#47](https://github.com/dghhjii/Project-Eden/pull/47) 为 Draft / Open，已在 PR #46 合并后 retarget 到 `main`。原分支 head `318156f06e476de28cc4a433f5b48c315ad00161`；分支 CI [46383921602](https://github.com/dghhjii/Project-Eden/actions/runs/46383921602) API 241 passed / 1 warning，Web / Windows 均通过。PR retarget CI 和 PR #46 post-merge main CI 尚待完成。
+- PR [#47](https://github.com/dghhjii/Project-Eden/pull/47) 已合并到 main；最新 retargeted CI [46426100004](https://github.com/dghhjii/Project-Eden/actions/runs/46426100004) API 241 passed / 1 warning，Web / Windows 通过；PR #46 与 #47 的 post-merge main CI 均通过。
 
 ## F5–F9：建立完整游戏系统
 
@@ -154,3 +154,10 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 - 无关玩家故事的组织持续模拟。
 - Eden 云端游戏服务器、账户、多人联机和运营后台。
 - V1 必须依赖 Live2D、语音、音乐或视频动画。
+
+### F2.3-A — ActionValidationContext / Issue / Result 契约与只读上下文构建器（当前切片）
+
+- PR [#49](https://github.com/dghhjii/Project-Eden/pull/49) 已从 F2.2 feature branch retarget 到 main；为解决重叠的 PROJECT_STATUS.md 变更，已在 F2.3-A branch 创建双父 merge commit，将最新 main 与本任务三文件合并，未 force-push。
+- 实现仅新增 ActionValidationContext、只读 detached snapshots / indexes、Issue / Result contracts 和对应测试；不修改 WorldState / SQLite schema，不执行行动，不产生事件。
+- 原始 PR head workflow [46396725198](https://github.com/dghhjii/Project-Eden/actions/runs/46396725198) 曾通过 API 247 passed / 1 warning、Web 和 Windows；这是 retarget 前的历史证据。
+- 当前合并冲突已通过保留 main 最新内容并将 F2.3-A 任务记录附加到状态档案的方式解决；最新 merge commit `ea33eda511c9923f40af50bf8b8ce1bda90b4ef3` 的全量 CI 尚待完成。
