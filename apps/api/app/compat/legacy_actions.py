@@ -300,6 +300,7 @@ def adapt_npc_interaction_proposal(
         payload=InteractionActionPayload(
             interaction_kind=proposal.interaction_type,
             summary=proposal.summary,
+            caused_by_event_ids=[event_id.strip() for event_id in proposal.caused_by_event_ids],
             parameters=[
                 _parameter("legacy_proposal_id", proposal.id),
                 _parameter("importance", proposal.importance),

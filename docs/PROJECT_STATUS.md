@@ -7,7 +7,7 @@
 
 - 日期：2026-11-30
 - 仓库：dghhjii/Project-Eden
-- main 当前基线（PR #65 合并后）：`0c56e1be17b5c207fe1b21c959fd5d4c3d1abe65`
+- main 当前基线（PR #66 合并后）：`8674ad6ab437a20d61d61b12721cdc56ae311f77`
 - F0 文档分支：`docs/restore-project-history-and-foundation-roadmap`
 - F0 文档 PR：[#42](https://github.com/dghhjii/Project-Eden/pull/42)，已合并；merge commit：`459adde432204e2dc5f657356c1b219e881ef2fe`
 - F1.2 实现分支：`feature/f1-generic-domain-kernel`
@@ -17,8 +17,8 @@
 - F1.3 PR：[#44](https://github.com/dghhjii/Project-Eden/pull/44)，已合并至 `main`；merge commit：`c665d37b2537aef61df8a55de3d82b407d7ff4ab`
 - F1.3 PR head：`46989b5226941d10726cb6efbf8d0bf74c17f18b`；main merge commit：`c665d37b2537aef61df8a55de3d82b407d7ff4ab`
 - 当前阶段：**F2 — 通用行动 / 规则内核**
-- 当前子阶段：**F2.4-C — 组织 Handler 已合并；NPC plan handler 开发验收中，interaction 待开发。**
-- 当前开发分支：`feature/f2-4-c-npc-plan-handler`，基于 #65 合并后的 main。
+- 当前子阶段：**F2.4-C — NPC 计划 Handler 已合并；互动 Handler 集成验收中。**
+- 当前开发分支：`feature/f2-4-c-npc-interaction-handler`，已整合 #66 的 main。
 - F2.1 PR：[#46](https://github.com/dghhjii/Project-Eden/pull/46)，已合并至 `main`；merge commit `1b6b942d4434b2930d710dee75bbbca19c56a9d1`。
 - F2.2 PR：[#47](https://github.com/dghhjii/Project-Eden/pull/47)，已合并至 `main`；merge commit `b6ee4751f041ceb4de352b2c5007c91b4507245e`。
 - F2.3-A PR：[#49](https://github.com/dghhjii/Project-Eden/pull/49)，已合并至 `main`；merge commit `010b80d0ab333a0029ba00fc811a33c94d59af4b`。
@@ -127,9 +127,9 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 
 ## 下一任务
 
-**F2.4-C — NPC plan step handler**。#65 组织 Handler 已验收合并；计费阻塞已解除。当前分支 `feature/f2-4-c-npc-plan-handler` 复用共享前置校验、旧计划进度和出发计算，候选状态独立，保留选定证据。不生成已接受事件或时钟、记忆、持久化副作用。旅行候选容量达到 100 时暂 fail closed；F2.4-D/E 需审计与旧引擎接受后压缩的等价性。当前新代码尚未经过 CI。
+**F2.4-C — interaction handler 集成验收**。#66 已通过全部 CI 并合并。#67 独立实现基于新 main 整合，默认 registry 注册全部四类 payload；精确选定的互动因果列表保留在类型化 payload，并受可信 request evidence 约束；已补充回归测试。新 head 必须完成三项 CI 与审查才能合并。
 
-下一任务：精确 head API/Web/Windows 全部通过并审查合并，再实现 NPC interaction handler。不得提前完成 F2.4-C 或进入 F2.4-D。
+随后进入 F2.4-D，先审计旧玩家 RulePackage 行动与统一 executor 的逐步委派，保留 facade 和接受事件/记忆/时钟顺序；F2.4-E 验证确定性、原子回滚、旧行为等价性。不扩大 F3 范围。
 
 ## 未验证事项
 
@@ -506,3 +506,9 @@ F2.3 — design and implement the shared action precondition validator against a
 - #65 exact head d60339c4d842c8421a1f13b51a87f2607dc5e440 passed [CI 46453780771](https://github.com/dghhjii/Project-Eden/actions/runs/46453780771): API 445 passed / 1 warning; Web/Windows success, real runner steps. Review threads empty, 1 ahead / 0 behind; main unprotected, rulesets empty. Marked ready and merged at `0c56e1be17b5c207fe1b21c959fd5d4c3d1abe65`. No active billing blocker.
 - New branch `feature/f2-4-c-npc-plan-handler`: action_executor registers NpcPlanStepHandler. New npc_plan_rules.py shares legacy step progress/completion and departure effects, with legacy state_engine assigning existing accepted metadata at original acceptance point. Legacy adapter preserves selected source_event_id. Handler rechecks trusted preconditions, selected source, summary, parameter constraints and actual step location, applies candidate progress or unaccepted journey; no authoritative time advancement, accepted events, memories, SQLite or schema changes. Test module covers real adapter/validator pipeline, deterministic isolated progress, completion, travel, dependency, evidence, invalid location, active journey and rollback.
 - Limits: candidate journey capacity 100 fails closed rather than bypass schema; legacy acceptance compaction equivalence remains for D/E. Deduplication, event IDs, departure metadata, accepted timestamps and arrival effects remain legacy/F3 responsibilities. New code not yet tested on exact head at commit time. Next: validate and merge this slice, then interaction handler. F2.4-C still partial.
+
+## F2.4-C interaction integration checkpoint
+
+- #66 exact head c707d62ca18675a36916bec913f28b04dc8cbc82 PR CI 46454977718 API 457 passed / 1 warning, Web/Windows success; no unresolved reviews or ruleset, merged at `8674ad6ab437a20d61d61b12721cdc56ae311f77`. #67 standalone head 5310217eb7893eeb134f80a99771c325a426df92 passed three checks on old baseline, not sufficient for integration.
+- #67 branch `feature/f2-4-c-npc-interaction-handler` integrates #66 main without rewriting history. Default executor registers all four kinds. Legacy adapter retains exact selected ordered causes in bounded InteractionActionPayload.caused_by_event_ids, never authorizes causes beyond request.evidence_event_ids. Shared validation rejects invalid/duplicate/untrusted causes even for forged green handler inputs. New regression covers optional empty selection, multi-evidence subsets, invalid wire data, strict shared knowledge and protagonist authoritative location; old unavailable-handler test uses explicit empty registry. No WorldState/save schema change, accepted effects or event creation.
+- F2.3 knowledge policy (all authorized evidence known to both actual NPC interaction participants) remains stricter than legacy any-participant causal filtering; protagonist current_location authoritative vs legacy schedule-only. D/E must audit parity, not silently weaken authorization. Exact-head CI pending. Next merge only after complete validation; then F2.4-D player rule facade slice.

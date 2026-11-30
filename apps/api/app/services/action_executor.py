@@ -25,6 +25,7 @@ from app.domain.entities import EntityRef
 from app.schemas import FactionRelationRecord, NPCPresenceRecord, WorldDefinition, WorldState
 from app.services.group_resource_rules import GroupResourceError, validate_group_resource_deltas
 from app.services.group_settlement_rules import GroupSocialError, calculate_group_social_values, faction_relation_label
+from app.services.npc_interaction_handler import InteractionActionHandler
 from app.services.npc_plan_rules import (
     apply_plan_departure, apply_plan_step_progress, build_plan_departure,
 )
@@ -590,6 +591,7 @@ class ActionExecutor:
                 _RULE_PAYLOAD_KIND: RulePackageActionHandler(),
                 "group_operation": GroupOperationHandler(),
                 "plan_step": NpcPlanStepHandler(),
+                "interaction": InteractionActionHandler(),
             }
         )
 

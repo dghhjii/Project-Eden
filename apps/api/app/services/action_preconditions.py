@@ -1171,6 +1171,20 @@ def validate_npc_interaction(
             field="request.location_ref",
             message="An NPC interaction must be bound to its trusted physical location.",
         )
+    causes = proposal.payload.caused_by_event_ids
+    if (
+        len(causes) > 8
+        or any(type(item) is not str or not item.strip() or item != item.strip() or len(item) > 96
+               for item in causes)
+        or len(set(causes)) != len(causes)
+        or not set(causes).issubset(request.evidence_event_ids)
+    ):
+        _add_issue(
+            output,
+            code="npc_interaction_causes_invalid",
+            field="proposal.payload.caused_by_event_ids",
+            message="Selected interaction causes must be unique and authorized by the trusted request.",
+        )
     if proposal.payload.interaction_kind not in _NPC_INTERACTION_KINDS:
         _add_issue(
             output,

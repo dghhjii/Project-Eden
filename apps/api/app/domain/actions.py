@@ -142,6 +142,8 @@ class InteractionActionPayload(DomainModel):
     kind: Literal["interaction"] = "interaction"
     interaction_kind: StrictStr = Field(min_length=1, max_length=64)
     summary: StrictStr = Field(min_length=1, max_length=500)
+    # Proposed causal subset, not authority; validate against trusted request evidence.
+    caused_by_event_ids: list[StrictStr] = Field(default_factory=list, max_length=8)
     parameters: list[ActionParameter] = Field(
         default_factory=list, max_length=_MAX_ACTION_PARAMETERS
     )
@@ -153,6 +155,11 @@ class InteractionActionPayload(DomainModel):
         )
         if not self.summary.strip():
             raise ValueError("interaction summary cannot be blank")
+        if any(not event_id.strip() or event_id != event_id.strip() or len(event_id) > _EVENT_ID_MAX_LENGTH
+               for event_id in self.caused_by_event_ids):
+            raise ValueError("interaction cause IDs must be nonblank, trimmed and at most 96 characters")
+        if len(set(self.caused_by_event_ids)) != len(self.caused_by_event_ids):
+            raise ValueError("interaction cause IDs must be unique")
         _validate_parameter_list(self.parameters)
         return self
 

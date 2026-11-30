@@ -342,6 +342,7 @@ def test_npc_interaction_adapter_preserves_actor_target_location_and_causes() ->
     assert adapted.location_ref == EntityRef(kind="location", id="harbor")
     assert adapted.payload.interaction_kind == "conversation"
     assert adapted.payload.summary == legacy.summary
+    assert adapted.payload.caused_by_event_ids == ["opening-event"]
     assert parameter_values(adapted.payload) == {
         "legacy_proposal_id": "lyra-mira-conversation",
         "importance": 4,
