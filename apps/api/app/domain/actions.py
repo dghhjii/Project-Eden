@@ -10,6 +10,7 @@ from app.domain.entities import DomainModel, EntityRef
 
 _ACTION_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,95}$")
 _ACTION_KIND_PATTERN = re.compile(r"^[a-z][a-z0-9_.-]{0,63}$")
+_RULE_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 _PARAMETER_KEY_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
 _EVENT_ID_MAX_LENGTH = 96
 _MAX_ACTION_PARAMETERS = 32
@@ -90,7 +91,7 @@ class RuleActionPayload(DomainModel):
 
     @model_validator(mode="after")
     def validate_payload(self) -> RuleActionPayload:
-        _validate_identifier(self.rule_id, _PARAMETER_KEY_PATTERN, "rule_id")
+        _validate_identifier(self.rule_id, _RULE_ID_PATTERN, "rule_id")
         _validate_parameter_list(self.parameters)
         return self
 
@@ -205,8 +206,14 @@ class ActionDecisionMetadata(DomainModel):
     """Non-diegetic routing metadata; never a world-state fact."""
 
     source: Literal["local_rule", "decision_model", "legacy_adapter"] | None = None
-    confidence: StrictFloat | None = Field(default=None, ge=0.0, le=1.0)
+    confidence: StrictInt | StrictFloat | None = Field(default=None, ge=0.0, le=1.0)
     route_reason: StrictStr = Field(default="", max_length=240)
+
+    @model_validator(mode="after")
+    def validate_confidence(self) -> ActionDecisionMetadata:
+        if type(self.confidence) is float and not math.isfinite(self.confidence):
+            raise ValueError("decision confidence must be finite")
+        return self
 
 
 class ActionProposal(DomainModel):
