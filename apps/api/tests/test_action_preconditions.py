@@ -1544,7 +1544,7 @@ def test_group_operation_validates_real_members_targets_and_operation_kind() -> 
     assert "group_target_faction_required" in issue_codes(missing_target)
 
     invalid_kind = validate_action_preconditions(
-        build_action_validation_context(world, make_state()),
+        build_action_validation_context(world, _make_group_state("guild", "rival")),
         _make_group_request(target_refs=[]),
         _make_group_proposal(target_refs=[], operation_kind="teleport"),
     )
