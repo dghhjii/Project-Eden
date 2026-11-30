@@ -560,7 +560,9 @@ F2.1 在 `app/domain/actions.py` 中实现了统一行动协议的第一层契�
 
 **强制信任边界**
 - ActionProposal 不包含 actor_ref、requested_by、evidence_event_ids、expected_turn_index 或 rule_version。
-- 提案的 action_id 必须与 ActionRequest 对应；提案不能把可信 actor 重新声明为 target 或 additional participant。
+- 提案的 action_id 必须与 ActionRequest 对应；提案不能把可信 actor 重新声明为 additional participant。默认情况下，提案也不得把可信 actor 作为 target。
+- 唯一的 actor-as-target 例外由后端提供不可序列化的 `ActionValidationPolicy`，且必须同时满足：可信来源为 player、actor 为 character、请求绑定当前 RulePackage version、payload 为 `player.rule`、rule_id 精确匹配、规则存在且 `requires_target=True`、`distinct_target=False`。浏览器和模型不能构造或选择该策略；仅有请求中的 self-target 不构成授权。
+- NPC plan step、NPC interaction、group operation 不继承该例外；actor-as-participant 始终禁止。RulePackage 执行器继续独立阻止 transfer-to-self。
 - 所有 EntityRef、知识、在场、权限、资源和 rule_version 仍须由后续领域校验器基于权威状态验证。
 - Payload 参数是有界的 ActionParameter 列表，只接受标量或 EntityRef；拒绝任意嵌套对象、数组、重复键、非有限浮点和未知字段。
 - 现有 `app.services.rule_engine.RuleActionRequest` 是 RulePackage 解释器内部的低层 actor / target 绑定。旧名称 `app.services.rule_engine.ActionRequest` 保留为兼容别名；新的通用请求类型为 `app.domain.actions.ActionRequest`。
@@ -793,3 +795,18 @@ F3 验收：拒绝的提议不能成为事实；失败回合不留下部分提�
 - \`apps/web/src/types.ts\`：第 1–498 行。
 
 源代码、自动化测试和 GitHub CI 是实现状态的证据；本文不代表真实 DeepSeek / JEV Provider 已经通过验收。
+
+### F2.3 — payload-specific action validation
+
+共享校验器在 request / proposal correlation、entity reference、trusted source / actor、presence、knowledge 与 evidence 之后，按 typed payload 分派专有校验器。各校验器只读取 detached WorldDefinition / WorldState，不应用效果、不结算成本、不创建事件。
+
+| Typed payload | Required authoritative checks |
+|---|---|
+| `rule` | RulePackage schema / version / rule ID、target cardinality、`distinct_target`、supported target kind、rule-specific `same_location` |
+| `plan_step` | plan ownership / active status、unique step、operation kind、dependency completion、status / progress monotonicity、exact target / location、travel destination / duration / active journey |
+| `interaction` | exactly one distinct character target、supported interaction kind、trusted location、no unsupported extra participants; shared presence / knowledge / evidence checks remain authoritative |
+| `group_operation` | canonical faction actor and initialized faction state、representative membership、operation allowlist、target faction / target-member binding |
+
+Membership authority remains `CharacterProfile.faction_ids`; an arbitrary extension organization must fail closed until a separately versioned membership contract exists. A faction is not itself a physically present character: only actual representatives are checked for presence when a location is declared.
+
+`ActionValidationPolicy` is a backend-only validation capability, not part of the serialized request / proposal contract. It scopes RulePackage self-targeting to one exact current rule and version. The RulePackage executor remains responsible for deterministic effect validation and atomic settlement; in particular, its existing self-transfer guard is not bypassed by allowing a rule to target its own actor.
