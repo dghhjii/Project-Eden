@@ -7,6 +7,7 @@ from app.schemas import (
     FactionActionProposal,
     NPCActionProposal,
     NPCInteractionProposal,
+    NPCRelationshipChangeProposal,
     SimulationDecisionRecord,
     StateDelta,
     WorldDefinition,
@@ -25,6 +26,8 @@ MIN_AUTONOMOUS_COMPLETION_CONFIDENCE = 0.90
 MIN_FACTION_ACTION_CONFIDENCE = 0.80
 MAX_AUTONOMOUS_NPC_ACTIONS_PER_CYCLE = 4
 MAX_AUTONOMOUS_NPC_INTERACTIONS_PER_CYCLE = 2
+MAX_NPC_RELATIONSHIP_DECISIONS_PER_CYCLE = 4
+MIN_NPC_RELATIONSHIP_CONFIDENCE = 0.75
 MAX_AUTONOMOUS_FACTION_ACTIONS_PER_CYCLE = 2
 _AUTONOMOUS_ACTION_TYPES = {"travel", "investigate", "prepare", "protect"}
 
@@ -342,6 +345,97 @@ def _eligible_npc_interactions(
             break
     return candidates
 
+
+
+def _build_npc_relationship_items(
+    world: WorldDefinition,
+    state: WorldState,
+    characters: dict[str, Any],
+) -> list[tuple[str, int, dict[str, Any], dict[str, Any]]]:
+    """Create one directional relationship evaluation per pair with unprocessed shared interaction evidence."""
+    existing_by_pair = {
+        (item.source_character_id, item.target_character_id): item
+        for item in state.npc_relationships
+    }
+    protagonist_ids = {
+        item.id for item in world.world_bible.characters
+        if item.name == world.protagonist_name
+    }
+    items: list[tuple[str, int, dict[str, Any], dict[str, Any]]] = []
+    for source in world.world_bible.characters:
+        if source.simulation_tier != "supporting" or source.id in protagonist_ids:
+            continue
+        for target in world.world_bible.characters:
+            if target.id == source.id or target.id in protagonist_ids:
+                continue
+            existing = existing_by_pair.get((source.id, target.id))
+            last_updated_turn = existing.last_updated_turn if existing else 0
+            pending_events = [
+                event for event in state.events
+                if event.event_type == "npc_interaction"
+                and source.id in event.participant_character_ids
+                and target.id in event.participant_character_ids
+                and source.id in event.known_by_character_ids
+                and target.id in event.known_by_character_ids
+                and event.turn_index > last_updated_turn
+            ]
+            if not pending_events:
+                continue
+            pending_events.sort(
+                key=lambda event: (
+                    event.turn_index, event.day_index, event.minute_of_day, event.id
+                )
+            )
+            evidence = pending_events[0]
+            current = {
+                "familiarity": existing.familiarity if existing else 0,
+                "affinity": existing.affinity if existing else 0,
+                "trust": existing.trust if existing else 0,
+                "respect": existing.respect if existing else 0,
+                "tension": existing.tension if existing else 0,
+            }
+            key = (
+                f"npc_rel_{_safe_key(source.id)[:20]}_"
+                f"{_safe_key(target.id)[:20]}"
+            )
+            criteria = {
+                "familiarity_increase": "这次互动让双方更加熟悉，但不必然代表信任或好感增加。",
+                "affinity_increase": "这次互动有明确依据使此人对对方的好感或亲近感增加。",
+                "affinity_decrease": "这次互动有明确依据使此人对对方的好感或亲近感降低。",
+                "trust_increase": "这次互动有明确依据使此人更加信任对方。",
+                "trust_decrease": "这次互动有明确依据使此人对对方的信任下降。",
+                "respect_increase": "这次互动有明确依据使此人更加尊重对方。",
+                "respect_decrease": "这次互动有明确依据使此人对对方的尊重下降。",
+                "tension_increase": "这次互动有明确依据使双方之间的紧张程度上升。",
+                "tension_decrease": "这次互动有明确依据使双方之间的紧张程度下降。",
+                "unchanged": "这次互动不足以证明任何关系维度发生实质变化，保持现状。",
+            }
+            question = {
+                "type": "choice",
+                "instructions": (
+                    f"你只评估人物“{source.name}”对“{target.name}”的主观关系，"
+                    f"依据仅限这次双方都参与且都知晓的互动：“{evidence.summary[:180]}”。"
+                    f"当前状态：熟悉度 {current['familiarity']}，好感 {current['affinity']}，"
+                    f"信任 {current['trust']}，尊重 {current['respect']}，紧张 {current['tension']}。"
+                    "选择这次互动造成的最明显、且有直接依据的一个维度变化；"
+                    "证据不足时必须选择 unchanged。关系是单向主观状态，不得推断对方的感受，"
+                    "不得把一次普通交流夸大为信任、好感或敌意。"
+                ),
+                "criteria": criteria,
+            }
+            metadata = {
+                "entity_type": "npc",
+                "entity_id": source.id,
+                "decision_type": "npc_relationship",
+                "source_event_ids": [evidence.id],
+                "relationship_target_id": target.id,
+                "relationship_event_id": evidence.id,
+            }
+            priority = evidence.importance * 10 + (5 if existing is None else 0)
+            items.append((key, priority, question, metadata))
+    items.sort(key=lambda item: (-item[1], item[0]))
+    return items
+
 def build_social_decision_batch(
     world: WorldDefinition,
     state: WorldState,
@@ -652,6 +746,27 @@ def build_social_decision_batch(
                 }
                 for candidate in autonomous_interactions.values()
             ],
+            "relationship_states": [
+                {
+                    "target_character_id": item.target_character_id,
+                    "target_name": characters[item.target_character_id].name,
+                    "familiarity": item.familiarity,
+                    "affinity": item.affinity,
+                    "trust": item.trust,
+                    "respect": item.respect,
+                    "tension": item.tension,
+                    "last_note": item.note,
+                }
+                for item in sorted(
+                    (
+                        relation for relation in state.npc_relationships
+                        if relation.source_character_id == character.id
+                        and relation.target_character_id in characters
+                    ),
+                    key=lambda relation: relation.last_updated_turn,
+                    reverse=True,
+                )[:6]
+            ],
         }
         key = "npc_" + _safe_key(character.id)
         priority = max((event["importance"] for event in known_events), default=0) * 10
@@ -726,6 +841,8 @@ def build_social_decision_batch(
             npc_metadata,
         ))
 
+    relationship_items = _build_npc_relationship_items(world, state, characters)
+
     faction_items.sort(key=lambda item: item[0])
     faction_offset = ((state.day_index - 1) * MAX_FACTION_DECISIONS) % max(1, len(faction_items))
     rotated_factions = faction_items[faction_offset:] + faction_items[:faction_offset]
@@ -733,12 +850,18 @@ def build_social_decision_batch(
     questions.update({key: question for key, question, _ in selected_factions})
     metadata.update({key: meta for key, _, meta in selected_factions})
     remaining = max(0, MAX_DECISIONS_PER_CYCLE - len(questions))
-    if npc_items and remaining:
+    reserved_relationship_slots = min(
+        MAX_NPC_RELATIONSHIP_DECISIONS_PER_CYCLE,
+        len(relationship_items),
+        remaining,
+    )
+    npc_capacity = max(0, remaining - reserved_relationship_slots)
+    if npc_items and npc_capacity:
         npc_items.sort(key=lambda item: (-item[1], item[0]))
-        offset = ((state.day_index - 1) * remaining) % len(npc_items)
+        offset = ((state.day_index - 1) * npc_capacity) % len(npc_items)
         rotated = npc_items[offset:] + npc_items[:offset]
         autonomous_budget = 0
-        for key, _, question, meta in rotated[:remaining]:
+        for key, _, question, meta in rotated[:npc_capacity]:
             if meta.get("autonomous_plan_action") or meta.get("autonomous_plan_completions"):
                 if autonomous_budget >= MAX_AUTONOMOUS_NPC_ACTIONS_PER_CYCLE:
                     # StateDelta intentionally caps NPC actions at four per turn.
@@ -755,6 +878,22 @@ def build_social_decision_batch(
                         entities[entity_key]["completion_evidence"] = []
                 else:
                     autonomous_budget += 1
+            questions[key] = question
+            metadata[key] = meta
+
+    remaining = max(0, MAX_DECISIONS_PER_CYCLE - len(questions))
+    if relationship_items and remaining:
+        relationship_slots = min(
+            MAX_NPC_RELATIONSHIP_DECISIONS_PER_CYCLE, remaining, len(relationship_items)
+        )
+        relationship_offset = (
+            (state.day_index - 1) * relationship_slots
+        ) % len(relationship_items)
+        rotated_relationships = (
+            relationship_items[relationship_offset:]
+            + relationship_items[:relationship_offset]
+        )
+        for key, _, question, meta in rotated_relationships[:relationship_slots]:
             questions[key] = question
             metadata[key] = meta
 
@@ -825,20 +964,21 @@ async def run_jev_social_simulation(
     state.last_jev_evaluation_day = state.day_index
     state.last_jev_evaluation_turn = turn_index
     if not questions:
-        state.schema_version = 8
+        state.schema_version = 9
         return state, []
 
     try:
         result = await client.evaluate(payload, questions)
     except Exception as error:
         logger.warning("JEV social simulation skipped (%s)", type(error).__name__)
-        state.schema_version = 8
+        state.schema_version = 9
         return state, ["JEV 背景决策暂不可用，本回合剧情和存档不受影响。"]
 
     decisions: list[SimulationDecisionRecord] = []
     autonomous_actions: list[NPCActionProposal] = []
     autonomous_interactions: list[NPCInteractionProposal] = []
     autonomous_faction_actions: list[FactionActionProposal] = []
+    npc_relationship_changes: list[NPCRelationshipChangeProposal] = []
     simulation_warnings: list[str] = []
     for key, meta in metadata.items():
         answer = result.answers.get(key, {})
@@ -859,8 +999,15 @@ async def run_jev_social_simulation(
             confidence = 0.0
         confidence = min(1.0, max(0.0, float(confidence)))
         entity_id = meta["entity_id"]
+        decision_id = f"jev-{turn_index}-{meta['entity_type']}-{_safe_key(entity_id)}"
+        if meta["decision_type"] == "npc_relationship":
+            decision_id = (
+                f"jev-{turn_index}-npc-rel-{_safe_key(entity_id)[:12]}-"
+                f"{_safe_key(meta['relationship_target_id'])[:12]}-"
+                f"{_safe_key(meta['relationship_event_id'])[:12]}"
+            )
         decisions.append(SimulationDecisionRecord(
-            id=f"jev-{turn_index}-{meta['entity_type']}-{_safe_key(entity_id)}"[:96],
+            id=decision_id[:96],
             entity_type=meta["entity_type"],
             entity_id=entity_id,
             decision_type=meta["decision_type"],
@@ -871,6 +1018,28 @@ async def run_jev_social_simulation(
             evaluated_day=state.day_index,
             evaluated_turn=turn_index,
         ))
+
+        if (
+            meta["decision_type"] == "npc_relationship"
+            and meta.get("relationship_target_id")
+            and meta.get("relationship_event_id")
+            and selected in {
+                "familiarity_increase",
+                "affinity_increase", "affinity_decrease",
+                "trust_increase", "trust_decrease",
+                "respect_increase", "respect_decrease",
+                "tension_increase", "tension_decrease",
+                "unchanged",
+            }
+            and confidence >= MIN_NPC_RELATIONSHIP_CONFIDENCE
+            and len(npc_relationship_changes) < 8
+        ):
+            npc_relationship_changes.append(NPCRelationshipChangeProposal(
+                source_character_id=entity_id,
+                target_character_id=meta["relationship_target_id"],
+                change=selected,
+                source_event_id=meta["relationship_event_id"],
+            ))
 
         faction_action = meta.get("autonomous_action")
         if (
@@ -1042,7 +1211,12 @@ async def run_jev_social_simulation(
         if len(accepted_interactions) >= MAX_AUTONOMOUS_NPC_INTERACTIONS_PER_CYCLE:
             break
 
-    if autonomous_actions or autonomous_faction_actions or accepted_interactions:
+    if (
+        autonomous_actions
+        or autonomous_faction_actions
+        or accepted_interactions
+        or npc_relationship_changes
+    ):
         # JEV selects bounded candidates; the local state engine validates presence,
         # participant identity, shared causal evidence, and idempotent event creation.
         state, action_warnings = apply_state_delta(
@@ -1053,9 +1227,11 @@ async def run_jev_social_simulation(
                 npc_actions=autonomous_actions,
                 npc_interactions=accepted_interactions,
                 faction_actions=autonomous_faction_actions,
+                npc_relationship_changes=npc_relationship_changes,
             ),
             turn_index,
+            allow_npc_relationship_changes=True,
         )
         simulation_warnings.extend(action_warnings)
-    state.schema_version = 8
+    state.schema_version = 9
     return state, simulation_warnings

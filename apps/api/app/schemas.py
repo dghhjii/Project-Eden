@@ -261,11 +261,38 @@ class RelationshipChange(BaseModel):
     note: str = Field(default="", max_length=240)
 
 
+class NPCRelationshipChangeProposal(BaseModel):
+    source_character_id: str = Field(min_length=1, max_length=64)
+    target_character_id: str = Field(min_length=1, max_length=64)
+    change: Literal[
+        "familiarity_increase",
+        "affinity_increase", "affinity_decrease",
+        "trust_increase", "trust_decrease",
+        "respect_increase", "respect_decrease",
+        "tension_increase", "tension_decrease",
+        "unchanged",
+    ]
+    source_event_id: str = Field(min_length=1, max_length=96)
+
+
 class RelationshipRecord(BaseModel):
     character_id: str
     score: int = Field(default=0, ge=-100, le=100)
     label: str = Field(default="", max_length=40)
     note: str = Field(default="", max_length=240)
+    last_updated_turn: int = Field(default=0, ge=0)
+
+
+class NPCRelationshipRecord(BaseModel):
+    source_character_id: str = Field(min_length=1, max_length=64)
+    target_character_id: str = Field(min_length=1, max_length=64)
+    familiarity: int = Field(default=0, ge=0, le=100)
+    affinity: int = Field(default=0, ge=-100, le=100)
+    trust: int = Field(default=0, ge=-100, le=100)
+    respect: int = Field(default=0, ge=-100, le=100)
+    tension: int = Field(default=0, ge=0, le=100)
+    note: str = Field(default="", max_length=240)
+    last_event_id: str = Field(default="", max_length=96)
     last_updated_turn: int = Field(default=0, ge=0)
 
 
@@ -470,7 +497,7 @@ class SimulationDecisionRecord(BaseModel):
     id: str = Field(min_length=1, max_length=96)
     entity_type: Literal["npc", "faction"]
     entity_id: str = Field(min_length=1, max_length=64)
-    decision_type: Literal["npc_intent", "faction_strategy"]
+    decision_type: Literal["npc_intent", "faction_strategy", "npc_relationship"]
     selected_option: str = Field(min_length=1, max_length=64)
     confidence: float = Field(default=0.0, ge=0.0, le=1.0)
     probabilities: dict[str, float] = Field(default_factory=dict, max_length=8)
@@ -480,7 +507,7 @@ class SimulationDecisionRecord(BaseModel):
 
 
 class WorldState(BaseModel):
-    schema_version: int = 8
+    schema_version: int = 9
     turn_index: int = Field(default=0, ge=0)
     world_time: str = Field(default="第 1 天 08:00", max_length=120)
     day_index: int = Field(default=1, ge=1)
@@ -500,6 +527,7 @@ class WorldState(BaseModel):
     last_jev_evaluation_turn: int = Field(default=0, ge=0)
     tasks: list[WorldTaskRecord] = Field(default_factory=list, max_length=100)
     relationships: list[RelationshipRecord] = Field(default_factory=list, max_length=100)
+    npc_relationships: list[NPCRelationshipRecord] = Field(default_factory=list, max_length=500)
     inventory: list[InventoryItem] = Field(default_factory=list, max_length=100)
     flags: dict[str, str] = Field(default_factory=dict)
     # Generic genre-specific stats, keyed by character:<id> / faction:<id>.
@@ -523,6 +551,7 @@ class StateDelta(BaseModel):
     faction_actions: list[FactionActionProposal] = Field(default_factory=list, max_length=4)
     task_updates: list[WorldTaskProposal] = Field(default_factory=list, max_length=8)
     relationship_changes: list[RelationshipChange] = Field(default_factory=list, max_length=8)
+    npc_relationship_changes: list[NPCRelationshipChangeProposal] = Field(default_factory=list, max_length=8)
     inventory_additions: list[InventoryAddition] = Field(default_factory=list, max_length=8)
     inventory_removals: list[str] = Field(default_factory=list, max_length=8)
     flags_set: list[WorldFlagUpdate] = Field(default_factory=list, max_length=8)

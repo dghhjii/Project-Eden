@@ -64,7 +64,7 @@ def make_world() -> WorldDefinition:
 
 def make_state(day: int = 2) -> WorldState:
     return WorldState(
-        schema_version=7,
+        schema_version=9,
         turn_index=4,
         world_time=f"第 {day} 天 09:00",
         day_index=day,
@@ -238,7 +238,7 @@ def test_jev_simulation_records_probabilistic_tendencies_only(monkeypatch) -> No
     )
 
     assert warnings == []
-    assert result.schema_version == 8
+    assert result.schema_version == 9
     assert result.last_jev_evaluation_day == 2
     assert result.last_jev_evaluation_turn == 5
     assert len(result.simulation_decisions) == 2
@@ -1121,3 +1121,62 @@ def test_jev_does_not_offer_npc_interaction_without_shared_knowledge_or_presence
     assert jev_simulation._eligible_npc_interactions(
         world, state, "mira", presence_by_id
     ) == {}
+
+
+
+def test_jev_evaluates_directional_npc_relationship_from_shared_interaction(monkeypatch) -> None:
+    world = make_world()
+    previous = make_state(day=1)
+    previous.last_jev_evaluation_day = 1
+    next_state = make_state(day=2)
+    next_state.turn_index = 5
+    next_state.events[0].event_type = "npc_interaction"
+    next_state.events[0].participant_character_ids = ["mira", "worker"]
+    next_state.events[0].known_by_character_ids = ["mira", "worker"]
+
+    class FakeJevClient:
+        configured = True
+        async def evaluate(self, payload, questions):
+            relation_key = next(key for key in questions if key.startswith("npc_rel_"))
+            assert relation_key == "npc_rel_mira_worker"
+            assert payload["entities"]["npc:mira"]["relationship_states"] == []
+            assert "信任 0" in questions[relation_key]["instructions"]
+            return JevResult(
+                answers={
+                    "faction_guild": {
+                        "type": "choice", "choice": "maintain_status_quo", "confidence": 0.9
+                    },
+                    relation_key: {
+                        "type": "choice", "choice": "trust_increase", "confidence": 0.94
+                    },
+                },
+                model="typesafe/jev",
+                usage={"input_tokens": 220, "output_tokens": 5},
+            )
+
+    monkeypatch.setattr(jev_simulation, "JevClient", FakeJevClient)
+    result, warnings = asyncio.run(
+        run_jev_social_simulation(world, previous, next_state, turn_index=5)
+    )
+    assert warnings == []
+    assert len(result.npc_relationships) == 1
+    relationship = result.npc_relationships[0]
+    assert relationship.source_character_id == "mira"
+    assert relationship.target_character_id == "worker"
+    assert relationship.trust == 3
+    assert relationship.last_event_id == "market-dispute"
+    decision = next(
+        item for item in result.simulation_decisions
+        if item.decision_type == "npc_relationship"
+    )
+    assert decision.selected_option == "trust_increase"
+
+
+def test_jev_does_not_evaluate_npc_relationship_without_mutual_interaction_knowledge() -> None:
+    world = make_world()
+    state = make_state(day=2)
+    state.events[0].event_type = "npc_interaction"
+    state.events[0].participant_character_ids = ["mira", "worker"]
+    state.events[0].known_by_character_ids = ["mira"]
+    _, questions, _ = build_social_decision_batch(world, state)
+    assert not any(key.startswith("npc_rel_") for key in questions)
