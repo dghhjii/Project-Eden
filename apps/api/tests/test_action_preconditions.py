@@ -889,3 +889,44 @@ def test_precondition_validation_does_not_mutate_world_or_state() -> None:
 
     assert world.model_dump(mode="json") == world_before
     assert state.model_dump(mode="json") == state_before
+
+
+
+def test_system_action_still_rejects_future_evidence_without_character_ownership() -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    state = make_state()
+    state.events[0].turn_index = state.turn_index + 1
+    context = build_action_validation_context(make_world(), state)
+    request = make_request(
+        actor_ref=EntityRef(kind="system", id="runtime"),
+        requested_by="system",
+        target_refs=[],
+    )
+
+    result = validate_action_preconditions(
+        context,
+        request,
+        make_proposal(target_refs=[]),
+    )
+
+    assert issue_codes(result) == {"evidence_event_future"}
+
+
+def test_group_evidence_requires_an_actual_representative_member() -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    context = build_action_validation_context(make_world(), make_state())
+    request = make_request(
+        actor_ref=EntityRef(kind="faction", id="guild"),
+        requested_by="group",
+        target_refs=[],
+    )
+
+    result = validate_action_preconditions(
+        context,
+        request,
+        make_proposal(target_refs=[]),
+    )
+
+    assert issue_codes(result) == {"group_evidence_representative_missing"}
