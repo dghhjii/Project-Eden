@@ -1,8 +1,8 @@
-"""Genre-neutral, deterministic action mechanics.
+"""Genre-neutral, deterministic RulePackage mechanics.
 
 Trusted world configuration defines rules; callers select a rule and bind roles.
-No arbitrary code, model calls, or mutation of the input snapshot.
-Integration with the existing WorldState is a separate step.
+No arbitrary code, model calls, or mutation of the input snapshot. StateEngine
+owns the compatibility integration with the existing WorldState.
 """
 from __future__ import annotations
 
@@ -141,10 +141,15 @@ class MechanicsState(StrictModel):
     entities: dict[str, EntityState] = Field(default_factory=dict, max_length=512)
 
 
-class ActionRequest(StrictModel):
+class RuleActionRequest(StrictModel):
     rule_id: str = Field(min_length=1, max_length=64)
     actor_id: str = Field(min_length=1, max_length=64)
     target_id: str | None = Field(default=None, max_length=64)
+
+
+# Backwards-compatible name for callers using the original mechanics API.
+# The generic request contract now lives in app.domain.actions.ActionRequest.
+ActionRequest = RuleActionRequest
 
 
 @dataclass(frozen=True)
@@ -158,7 +163,7 @@ class ActionResult:
 def execute_action(
     package: RulePackage,
     current: MechanicsState,
-    request: ActionRequest,
+    request: RuleActionRequest,
     *,
     seed: int,
 ) -> ActionResult:
