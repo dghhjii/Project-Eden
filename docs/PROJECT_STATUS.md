@@ -17,10 +17,11 @@
 - F1.3 PR：[#44](https://github.com/dghhjii/Project-Eden/pull/44)，已合并至 `main`；merge commit：`c665d37b2537aef61df8a55de3d82b407d7ff4ab`
 - F1.3 PR head：`46989b5226941d10726cb6efbf8d0bf74c17f18b`；main merge commit：`c665d37b2537aef61df8a55de3d82b407d7ff4ab`
 - 当前阶段：**F2 — 通用行动 / 规则内核**
-- 当前子阶段：**F2.2 — 旧行动提议兼容适配器（代码已实现，最终 CI 验收中）**
-- 当前开发分支：`feature/f2-2-legacy-action-adapters`，从 F2.1 分支 `feature/f2-1-action-contracts` 堆叠派生；PR base 应为 F2.1 分支。
+- 当前子阶段：**F2.2 — 旧行动提议兼容适配器（代码与 CI 已通过，等待 PR 审阅 / 合并）**
+- 当前开发分支：`feature/f2-2-legacy-action-adapters`，从 F2.1 分支 `feature/f2-1-action-contracts` 堆叠派生。
 - F2.1 PR：[#46](https://github.com/dghhjii/Project-Eden/pull/46)，Draft / Open，base `main`，未合并。
-- F2.2 PR：待创建；未经用户审阅不得合并。
+- F2.2 PR：[#47](https://github.com/dghhjii/Project-Eden/pull/47)，Draft / Open，base `feature/f2-1-action-contracts`，未合并。
+- PR #46 必须先合并；随后将 PR #47 的 base retarget 为 `main`。未经用户审阅不得合并。
 - F0 状态：已完成；六项核心架构决策已由用户确认并记录在 PROJECT_MASTER_PLAN.md §0.5
 
 ## 最近完成的工作
@@ -85,6 +86,7 @@
 
 - PR #45：原 F1 状态修正文档 PR，已由 PR #46 完整包含并关闭（superseded）。
 - PR #46：F2.1 ActionRequest / ActionProposal 契约，Draft / Open，base 为 main；等待用户审阅，未经授权不得合并。
+- PR #47：F2.2 Legacy Action Adapters，Draft / Open，base 为 `feature/f2-1-action-contracts`；等待 PR #46 合并后 retarget 到 main。
 - F2.2 开发分支 `feature/f2-2-legacy-action-adapters` 以 F2.1 分支为 base，保持 stacked PR 依赖，不将 F2.2 未审阅代码混入 main。
 - PR #42：文档总方案，已合并至 main（merge commit `459adde432204e2dc5f657356c1b219e881ef2fe`）。
 - PR #43：F1.1 / F1.2 实现，已重定向至 main 并合并（merge commit `ff10841da382d9955836f5be16c4f0064f57e568`）。
@@ -114,7 +116,7 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 
 ## 下一任务
 
-**F2.2 — 旧行动提议兼容适配器：实现已完成，等待最终 CI / PR 审阅。**
+**F2.2 — 旧行动提议兼容适配器：实现与 CI 已完成；PR #47 Draft / Open，等待用户审阅。**
 
 本阶段新增纯适配器，将玩家 RuleActionProposal、NPCActionProposal、NPCInteractionProposal、FactionActionProposal 转换为通用 ActionProposal。现有 JEV、StateDelta、StateEngine 执行路径保持不变。
 
@@ -321,8 +323,8 @@ F2.2 adapter work is recorded in the 2026-11-30 F2.2 implementation entry below;
 ### Validation
 
 - Initial F2.2 CI run [46382449899](https://github.com/dghhjii/Project-Eden/actions/runs/46382449899): API **238 passed, 1 warning**; Web typecheck / production build passed; Windows launcher / SQLite persistence passed.
-- A subsequent resource-key normalization test was added; final CI for the latest head is pending and must be checked before declaring F2.2 complete.
-- Do not claim F2.2 complete or create a ready-for-review PR until the latest branch head has all three CI jobs successful.
+- Final head: `75755a88e0d3b423de8bb9100fb753f556ccac4a`; workflow [46383502336](https://github.com/dghhjii/Project-Eden/actions/runs/46383502336) completed successfully: API **241 passed, 1 warning**; Web typecheck / production build passed; Windows launcher / SQLite persistence passed.
+- Draft PR [#47](https://github.com/dghhjii/Project-Eden/pull/47) is open and stacked on PR #46. Neither PR has been merged.
 
 ### Next task
 
