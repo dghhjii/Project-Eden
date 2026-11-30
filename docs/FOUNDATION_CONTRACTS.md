@@ -542,7 +542,7 @@ flowchart TD
 F2.1 在 `app/domain/actions.py` 中实现了统一行动协议的第一层契约。此处是请求与提案的数据边界，不代表统一执行生命周期已经接入。
 
 **ActionRequest（可信请求上下文）**
-- `action_id`：一次行动请求的稳定关联 ID。
+- `action_id`：一次行动请求的稳定关联 ID；F2.1 只建立关联字段，不声称已实现幂等去重，实际幂等处理属于 F3。
 - `intent`：请求意图文本。
 - `actor_ref`：由可信应用层从玩家身份 / NPC 调度 / 组织上下文中绑定。
 - `target_refs`、`participant_refs`：候选目标和额外参与者；角色互斥、引用存在性和权限仍须由后续校验器检查。
