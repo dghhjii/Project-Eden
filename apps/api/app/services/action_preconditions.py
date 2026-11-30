@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import re
-from typing import Literal
-
 from pydantic import Field, StrictBool, StrictStr, ValidationError, model_validator
 
 from app.compat.legacy_entities import (
@@ -704,6 +702,14 @@ def _validate_rule_action(
                 states_by_key,
                 add_issue,
             )
+        else:
+            _check_presence(
+                target,
+                effective_location,
+                states_by_key,
+                add_issue,
+                field="target_refs",
+            )
 
 
 def _validate_interaction(
@@ -767,6 +773,12 @@ def _validate_npc_plan_step(
             subject_ref=request.actor_ref,
         )
         return
+    if proposal.participant_refs:
+        add_issue(
+            "unexpected_participants",
+            "NPC plan steps cannot introduce extra participants.",
+            field="participant_refs",
+        )
 
     plan = next(
         (item for item in state.npc_plans if item.id == payload.plan_id),
@@ -958,6 +970,13 @@ def _validate_npc_plan_step(
                     field="actor_ref",
                     subject_ref=request.actor_ref,
                 )
+        elif proposal.target_refs and actor_location is not None:
+            _check_same_location(
+                request.actor_ref,
+                proposal.target_refs[0],
+                states_by_key,
+                add_issue,
+            )
 
 
 def _validate_group_operation(
