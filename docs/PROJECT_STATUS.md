@@ -390,3 +390,16 @@ F2.3 — design and implement the shared action precondition validator against a
 - Temporary validation PR #54 is closed and unmerged. Canonical PR #53 remains Draft / Open and stacked on PR #51. PRs #46, #47, #48, #49 and #51 remain Open / unmerged. Main remains `c665d37b2537aef61df8a55de3d82b407d7ff4ab`.
 - No ActionRequest / ActionProposal wire format, WorldState / SQLite schema, main.py, JEV, frontend, event / memory writes, execution, settlement, provider or visual-system code changed.
 - Next task: **F2.3-D — payload-specific validator entry points** for RulePackage, NPC plan step, NPC interaction and group operation. Reuse existing domain checks; do not duplicate resource settlement or alter execution paths.
+
+## F2.3-D preflight — architecture decision required (not implemented)
+
+- F2.3-D has **not started**. Preflight found a contract conflict; no D code or schema changes were made.
+- RulePackage v1 exposes `ActionRule.distinct_target=False`, and the existing `execute_action()` only rejects actor == target when that flag is true.
+- The generic F2.1 contract is stricter: `ActionRequest.validate_request()` calls `_validate_distinct_roles()`, which always rejects actor / target overlap; `ActionProposal.validate_for_request()` independently rejects the trusted actor in proposed targets / participants. Therefore a self-targeting RulePackage action cannot be represented through the generic ActionRequest / ActionProposal lifecycle, even when its rule explicitly permits it.
+- Required decision before F2.3-D implementation:
+  1. Preserve the generic distinct-role invariant and explicitly reject / mark unsupported RulePackage rules with `distinct_target=False`; or
+  2. Revise the F2.1 request / proposal role contract to permit self-target only for an explicitly authorized RulePackage payload, with tests proving other payloads remain protected.
+- The second option changes an earlier foundation contract and must not be implemented as a local validator workaround. Review the impact at high thinking effort before proceeding.
+- Secondary constraint: current faction membership is grounded in `CharacterProfile.faction_ids`; there is no formal versioned organization-membership component. Do not infer organization membership from arbitrary extension components or display text. Group operations for extension organizations must fail closed unless a separately approved membership contract is supplied.
+- Relevant source contracts: `apps/api/app/domain/actions.py` (`_validate_distinct_roles`, `ActionProposal.validate_for_request`); `apps/api/app/services/rule_engine.py` (`ActionRule.distinct_target`, `execute_action`); blueprint §4.7–4.8.
+- Current branch / next action: remain on `feature/f2-3-c-location-presence-knowledge`; await the architecture decision before creating an F2.3-D implementation branch.
