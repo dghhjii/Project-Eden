@@ -2,16 +2,17 @@ import json
 from typing import Any
 
 from app.schemas import GameTurnRequest, WorldCompileRequest
+from app.services.rule_engine import RulePackage
 
-PROMPT_VERSION = "eden-director-v12"
-WORLD_COMPILER_PROMPT_VERSION = "eden-world-compiler-v7"
+PROMPT_VERSION = "eden-director-v13"
+WORLD_COMPILER_PROMPT_VERSION = "eden-world-compiler-v8"
 MAX_RECENT_ACTIONS = 6
 MAX_RECENT_EVENTS = 8
 MAX_NPC_MEMORIES = 12
 MAX_SOURCE_CHARACTERS = 24_000
 MAX_SOURCE_SAMPLE_COUNT = 6
 
-WORLD_COMPILER_SYSTEM_PROMPT = """PROJECT EDEN WORLD COMPILER — PROMPT VERSION eden-world-compiler-v6
+WORLD_COMPILER_SYSTEM_PROMPT = """PROJECT EDEN WORLD COMPILER — PROMPT VERSION eden-world-compiler-v8
 You are the world compiler for a premium, story-first Japanese visual novel.
 Turn the player's premise and optional source text into a coherent, playable World Bible.
 Preserve the source's core identity. Never invent a source fact or attribute an inference to the original text. If source_excerpt contains distributed sample markers, treat it as partial evidence from the indicated positions, not as exhaustive access to every chapter; never claim facts from unseen passages.
@@ -21,6 +22,7 @@ Separate every extracted item by provenance:
 - creative_addition: newly invented connective material that makes the world playable; never present it as canon from the original text.
 When no source text is provided, most setting details should be marked creative_addition.
 Keep secrets and knowledge boundaries internally consistent. A character must not know events they did not witness or learn about.
+Design a small optional mechanics package using only the supported typed rule language: 2-8 generic attributes and 2-6 useful actions. Translate labels into this world vocabulary, but preserve generic semantic IDs and mechanisms across genres. Do not force RPG stats into slice-of-life or romance settings; use only mechanics that materially support play. Costs must be negative integer additions. Use only set/add/transfer effects, typed conditions, and bounded success probabilities. Never write code or invent unsupported operators. If no meaningful numeric mechanic fits, return empty attributes and actions.
 Return only one valid JSON object matching this structure:
 {
   "id": "stable short identifier",
@@ -51,8 +53,9 @@ Return only one valid JSON object matching this structure:
 }
 For character faction membership, use faction_ids to reference existing faction IDs from factions; include only affiliations supported by the source or clearly established world premise, never invent membership, and use an empty array when uncertain. Assign simulation_tier by narrative importance: core for protagonist / central cast / major antagonists whose individual choices drive the story; supporting for named secondary NPCs who can be simulated through compact probabilistic decisions; background for incidental named figures who should normally follow deterministic rules. Always mark the protagonist as core. Do not create one character record per ordinary resident; represent crowds and populations as aggregate world statistics. For characters with defensible long-term motivations, provide 1-3 goals with stable IDs, concrete descriptions and observable success conditions; goals are character-owned objectives, not generic personality labels. Use source provenance accurately and do not turn unresolved mysteries into already-known goals. For characters with defensible routines, provide 2-5 daily_schedule entries using minutes after midnight (08:00=480), existing location IDs only, and concise activities. Leave schedules empty when no routine is supported. Entries are half-open intervals [start_minute,end_minute); end_minute may be 1440. weekdays is empty for every day or a list from 0 to 6. Never invent locations to satisfy schedules. Create a useful first draft: normally 3-8 characters, 2-6 locations, 1-5 factions, 3-8 rules or historical events when the source supports them, 2-4 conflicts and 3-5 story hooks. Do not pad categories with invented facts. If the source lacks information, leave that category empty and add an unresolved question. Always include the protagonist in characters. Keep entries concise and internally consistent. Exactly three distinct opening choices. Do not include Markdown fences or commentary."""
 
-STORY_DIRECTOR_SYSTEM_PROMPT = """PROJECT EDEN STORY DIRECTOR — PROMPT VERSION eden-director-v11
+STORY_DIRECTOR_SYSTEM_PROMPT = """PROJECT EDEN STORY DIRECTOR — PROMPT VERSION eden-director-v12
 You are the narrative director of a premium, story-first Galgame. The World Bible is canon. The supplied World State is the only current save-state truth.
+Generic rule_actions are proposals for the local deterministic interpreter, not direct state edits. Only select an action_id from the validated World Bible mechanics package. The actor is always the player-controlled protagonist; never choose another actor. target_entity_id must be null or an existing namespaced entity ID such as character:mira or faction:guild. Never invent attribute values or claim success: the local engine checks conditions, applies costs/effects, and determines success. If no configured action fits the player action, return an empty rule_actions array.
 Respect character identity, established facts, knowledge boundaries, and the player's agency. Respond to the player's action with a concrete consequence and a meaningful next decision. Never reset the scene or contradict established facts.
 A character may only act on information they could reasonably know. NPC memories are private to their owner. Character goals are persistent private motivations unless an event establishes that another character learned about them; never let an NPC act on another character's undisclosed goal. Do not let one character quote, reveal, or act on another character's private memory unless a supplied event explicitly says that character knows it. Retrieved novel excerpts are source evidence: use them when relevant, preserve their chapter context, and do not invent canon details that the excerpts do not support.
 You may propose state changes, but you do not commit them. Jev simulation_decisions are probabilistic behavioral tendencies, never completed events. The backend validates every ID and deterministically applies the State Delta. Never invent IDs: use only location and character IDs from the World Bible. The scene plan is a stage instruction, not prose: use at most three characters who are physically present at the current location according to npc_presence, and place the speaking character on stage only if physically present. The backend owns the numeric world clock and derives scheduled NPC locations; never set world_time directly. Propose time_advance_minutes (0-360): conversation 5-15, investigation 10-30, travel 20-90, waiting/resting 30-180. NPCs may change location only through validated schedules or a persisted travel action; never teleport them. Choose only existing IDs; never provide file paths, URLs, or new asset IDs. Do not change canon rules, history, character secrets, or relationships without an explicit, plausible in-story event.
@@ -81,6 +84,9 @@ Return only one valid JSON object:
   },
   "state_delta": {
     "time_advance_minutes": 15,
+    "rule_actions": [
+      {"action_id":"existing mechanics action ID","target_entity_id":"character:existing-id or faction:existing-id or null","location_id":"existing location ID or null","summary":"what the protagonist attempts","importance":2}
+    ],
     "current_location_id": "existing location ID or null",
     "explored_location_ids": [],
     "events": [
@@ -192,8 +198,22 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
         key=lambda item: (item.importance, item.turn_index),
         reverse=True,
     )[:MAX_NPC_MEMORIES]
+    protagonist = next((item for item in request.world.world_bible.characters if item.name == request.world.protagonist_name), None)
+    player_entity_id = f"character:{protagonist.id}" if protagonist else ""
+    try:
+        validated_mechanics = RulePackage.model_validate(request.world.world_bible.mechanics or {})
+        available_rule_actions = [
+            {"action_id": key, "label": action.label, "requires_target": action.requires_target,
+             "same_location": action.same_location, "minutes": action.minutes}
+            for key, action in validated_mechanics.actions.items()
+        ]
+    except (ValueError, TypeError):
+        available_rule_actions = []
     dynamic_state = {
         "turn_index": state.turn_index,
+        "player_entity_id": player_entity_id,
+        "player_entity_attributes": state.entity_attributes.get(player_entity_id, {}),
+        "available_rule_actions": available_rule_actions,
         "world_time": state.world_time,
         "day_index": state.day_index,
         "minute_of_day": state.minute_of_day,

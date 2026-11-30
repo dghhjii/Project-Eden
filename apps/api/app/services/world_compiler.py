@@ -13,6 +13,7 @@ from app.schemas import (
     WorldLocation,
 )
 from app.services.llm_client import OpenAICompatibleClient, cache_metrics_from_usage, parse_json_content
+from app.services.rule_engine import RulePackage
 from app.services.prompt_builder import build_world_messages
 
 logger = logging.getLogger(__name__)
@@ -83,6 +84,11 @@ def normalize_world(world: WorldDefinition, source_text: str = "") -> WorldDefin
     bible.genre = bible.genre.strip() or "未明确"
     bible.era = bible.era.strip() or "未明确"
     bible.tone = bible.tone.strip() or "待由故事确定"
+    try:
+        bible.mechanics = RulePackage.model_validate(bible.mechanics or {}).model_dump(mode="json")
+    except (ValueError, TypeError):
+        bible.mechanics = {}
+        bible.unresolved_questions.append("通用行动规则未通过本地校验，已停用；不影响基础剧情。")
 
     collections = [
         (bible.rules, "rule", "title"),

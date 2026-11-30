@@ -265,14 +265,14 @@ async def run_jev_social_simulation(
     state.last_jev_evaluation_day = state.day_index
     state.last_jev_evaluation_turn = turn_index
     if not questions:
-        state.schema_version = 7
+        state.schema_version = 8
         return state, []
 
     try:
         result = await client.evaluate(payload, questions)
     except Exception as error:
         logger.warning("JEV social simulation skipped (%s)", type(error).__name__)
-        state.schema_version = 7
+        state.schema_version = 8
         return state, ["JEV 背景决策暂不可用，本回合剧情和存档不受影响。"]
 
     decisions: list[SimulationDecisionRecord] = []
@@ -307,5 +307,5 @@ async def run_jev_social_simulation(
 
     state.simulation_decisions.extend(decisions)
     state.simulation_decisions = state.simulation_decisions[-300:]
-    state.schema_version = 7
+    state.schema_version = 8
     return state, []
