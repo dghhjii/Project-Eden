@@ -308,3 +308,93 @@ def test_social_decision_batch_caps_questions_and_context_size() -> None:
     assert 0 < len(questions) <= 60
     assert len(questions) == len(metadata)
     assert len(json.dumps(payload, ensure_ascii=False, separators=(",", ":"))) <= 24_000
+
+ 
+def test_jev_router_uses_local_rule_for_explicit_unambiguous_action(monkeypatch) -> None:
+    from app.schemas import GameTurnRequest
+    from app.services.decision_router import route_player_action
+
+    world = make_world()
+    world.protagonist_name = "主角"
+    world.world_bible.mechanics = {
+        "version": 1,
+        "attributes": {"energy": {"label": "精力", "kind": "integer", "default": 50, "minimum": 0, "maximum": 100}},
+        "actions": {"rest": {"label": "休息", "minutes": 30}},
+    }
+    request = GameTurnRequest(
+        world=world,
+        world_state=WorldState(
+            schema_version=8,
+            current_location_id="room",
+            entity_attributes={"character:hero": {"energy": 40}},
+        ),
+        player_action="我想休息",
+    )
+
+    class FakeJev:
+        configured = True
+        async def evaluate(self, state, questions):
+            assert state["player_action"] == "我想休息"
+            assert "local_0" in questions["route"]["criteria"]
+            return JevResult(
+                answers={"route": {"type": "choice", "choice": "local_0", "confidence": 0.93}},
+                model="typesafe/jev",
+                usage={"input_tokens": 40, "output_tokens": 2},
+            )
+
+    monkeypatch.setattr("app.services.decision_router.JevClient", FakeJev)
+    route = asyncio.run(route_player_action(request))
+    assert route.mode == "local"
+    assert route.action_id == "rest"
+    assert route.confidence == 0.93
+
+
+def test_jev_router_escalates_ambiguous_or_low_confidence_actions(monkeypatch) -> None:
+    from app.schemas import GameTurnRequest
+    from app.services.decision_router import route_player_action
+
+    world = make_world()
+    world.protagonist_name = "主角"
+    world.world_bible.mechanics = {
+        "version": 1,
+        "attributes": {},
+        "actions": {"rest": {"label": "休息", "minutes": 30}},
+    }
+    request = GameTurnRequest(world=world, world_state=make_state(), player_action="我不想休息")
+    assert asyncio.run(route_player_action(request)).mode == "deepseek"
+
+    class FakeJev:
+        configured = True
+        async def evaluate(self, state, questions):
+            return JevResult(
+                answers={"route": {"type": "choice", "choice": "local_0", "confidence": 0.54}},
+                model="typesafe/jev",
+                usage={},
+            )
+
+    monkeypatch.setattr("app.services.decision_router.JevClient", FakeJev)
+    route = asyncio.run(route_player_action(request.model_copy(update={"player_action": "我想休息"})))
+    assert route.mode == "deepseek"
+    assert route.reason == "jev_low_confidence"
+
+
+def test_jev_unavailable_preserves_deepseek_fallback(monkeypatch) -> None:
+    from app.schemas import GameTurnRequest
+    from app.services.decision_router import route_player_action
+
+    world = make_world()
+    world.protagonist_name = "主角"
+    world.world_bible.mechanics = {
+        "version": 1,
+        "attributes": {},
+        "actions": {"rest": {"label": "休息", "minutes": 30}},
+    }
+    request = GameTurnRequest(world=world, world_state=make_state(), player_action="我想休息")
+
+    class DisabledJev:
+        configured = False
+
+    monkeypatch.setattr("app.services.decision_router.JevClient", DisabledJev)
+    route = asyncio.run(route_player_action(request))
+    assert route.mode == "deepseek"
+    assert route.reason == "jev_unavailable"
