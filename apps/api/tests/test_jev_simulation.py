@@ -398,3 +398,168 @@ def test_jev_unavailable_preserves_deepseek_fallback(monkeypatch) -> None:
     route = asyncio.run(route_player_action(request))
     assert route.mode == "deepseek"
     assert route.reason == "jev_unavailable"
+
+
+
+def test_jev_can_start_one_evidence_backed_low_risk_npc_plan_step(monkeypatch) -> None:
+    from app.schemas import (
+        NPCGoalDefinition, NPCGoalRecord, NPCPlanRecord, NPCPlanStepRecord,
+        NPCScheduleEntry, WorldLocation,
+    )
+
+    world = make_world()
+    world.world_bible.locations = [
+        WorldLocation(id="port", name="港口", description="商会的货运码头。")
+    ]
+    mira = next(item for item in world.world_bible.characters if item.id == "mira")
+    mira.goals = [
+        NPCGoalDefinition(
+            id="stabilize",
+            title="稳定货运",
+            description="查明货物运输受阻的原因。",
+            priority=4,
+        )
+    ]
+    mira.daily_schedule = [
+        NPCScheduleEntry(
+            id="port-duty",
+            start_minute=0,
+            end_minute=1440,
+            location_id="port",
+            activity="巡查港口",
+        )
+    ]
+
+    previous = make_state(day=1)
+    previous.last_jev_evaluation_day = 1
+    next_state = make_state(day=2)
+    next_state.turn_index = 5
+    next_state.npc_goals = [
+        NPCGoalRecord(
+            character_id="mira",
+            goal_id="stabilize",
+            status="active",
+            progress=0,
+            current_step="调查港口货运",
+        )
+    ]
+    next_state.npc_plans = [
+        NPCPlanRecord(
+            id="mira-plan",
+            character_id="mira",
+            goal_id="stabilize",
+            title="查明货运延误",
+            status="active",
+            steps=[
+                NPCPlanStepRecord(
+                    id="inspect",
+                    title="调查港口货运",
+                    description="核实货物延误的原因。",
+                    action_type="investigate",
+                    location_id="port",
+                    status="pending",
+                ),
+                NPCPlanStepRecord(
+                    id="report",
+                    title="整理调查结果",
+                    action_type="prepare",
+                    location_id="port",
+                    depends_on_step_ids=["inspect"],
+                    status="pending",
+                ),
+            ],
+            current_step_id="inspect",
+            last_event_id="market-dispute",
+            created_turn=3,
+            updated_turn=4,
+        )
+    ]
+
+    class FakeJevClient:
+        configured = True
+
+        async def evaluate(self, payload, questions):
+            assert "execute_current_step" in questions["npc_mira"]["criteria"]
+            assert payload["entities"]["npc:mira"]["current_plan_step"]["title"] == "调查港口货运"
+            return JevResult(
+                answers={
+                    "faction_guild": {
+                        "type": "choice",
+                        "choice": "trade",
+                        "confidence": 0.82,
+                    },
+                    "npc_mira": {
+                        "type": "choice",
+                        "choice": "execute_current_step",
+                        "confidence": 0.91,
+                    },
+                },
+                model="typesafe/jev",
+                usage={"input_tokens": 240, "output_tokens": 6},
+            )
+
+    monkeypatch.setattr(jev_simulation, "JevClient", FakeJevClient)
+    result, warnings = asyncio.run(
+        run_jev_social_simulation(world, previous, next_state, turn_index=5)
+    )
+
+    assert warnings == []
+    plan = result.npc_plans[0]
+    assert plan.current_step_id == "inspect"
+    assert plan.steps[0].status == "in_progress"
+    assert plan.steps[0].progress == 0
+    action_events = [
+        event for event in result.events
+        if event.event_type == "npc_action" and event.turn_index == 5
+    ]
+    assert len(action_events) == 1
+    assert "开始执行计划" in action_events[0].summary
+    assert "mira" in action_events[0].known_by_character_ids
+    assert any(
+        memory.character_id == "mira" and memory.source_event_id == action_events[0].id
+        for memory in result.npc_memories
+    )
+
+
+def test_jev_does_not_autonomously_start_social_or_remote_npc_plan_steps() -> None:
+    from app.schemas import (
+        NPCGoalDefinition, NPCGoalRecord, NPCPlanRecord, NPCPlanStepRecord,
+        NPCScheduleEntry, WorldLocation,
+    )
+
+    world = make_world()
+    world.world_bible.locations = [
+        WorldLocation(id="port", name="港口", description="商会的货运码头。"),
+        WorldLocation(id="office", name="办公室", description="商会办公室。"),
+    ]
+    mira = next(item for item in world.world_bible.characters if item.id == "mira")
+    mira.goals = [
+        NPCGoalDefinition(id="goal", title="处理争端", description="处理货运争端。")
+    ]
+    mira.daily_schedule = [
+        NPCScheduleEntry(
+            id="port-duty", start_minute=0, end_minute=1440,
+            location_id="port", activity="巡查港口",
+        )
+    ]
+    state = make_state()
+    state.npc_goals = [NPCGoalRecord(character_id="mira", goal_id="goal", status="active")]
+    state.npc_plans = [
+        NPCPlanRecord(
+            id="social-plan", character_id="mira", goal_id="goal", title="协商争端",
+            steps=[
+                NPCPlanStepRecord(
+                    id="talk", title="与雇员交谈", action_type="conversation",
+                    location_id="port", target_character_id="worker", status="pending",
+                ),
+                NPCPlanStepRecord(
+                    id="travel", title="前往办公室", action_type="travel",
+                    location_id="office", status="pending",
+                ),
+            ],
+            current_step_id="talk", last_event_id="market-dispute",
+        )
+    ]
+    payload, questions, metadata = build_social_decision_batch(world, state)
+    assert "execute_current_step" not in questions["npc_mira"]["criteria"]
+    assert "autonomous_plan_action" not in metadata["npc_mira"]
