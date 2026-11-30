@@ -140,6 +140,7 @@ def test_player_rule_action_adapter_resolves_unique_unqualified_target_id() -> N
     request = make_request(
         actor_ref=EntityRef(kind="character", id="lyra"),
         requested_by="player",
+        rule_version=1,
         target_refs=[EntityRef(kind="device", id="reactor")],
     )
 
@@ -161,6 +162,7 @@ def test_player_rule_action_adapter_rejects_ambiguous_or_unknown_targets() -> No
     request = make_request(
         actor_ref=EntityRef(kind="character", id="lyra"),
         requested_by="player",
+        rule_version=1,
         target_refs=[EntityRef(kind="device", id="shared")],
     )
     with pytest.raises(ValueError, match="ambiguous"):
@@ -198,6 +200,7 @@ def test_player_rule_action_adapter_rejects_wrong_source_actor_location_and_rule
             make_request(
                 actor_ref=actor,
                 requested_by="player",
+        rule_version=1,
                 location_ref=EntityRef(kind="location", id="harbor"),
             ),
             catalog,
