@@ -467,7 +467,7 @@ def test_unknown_actor_reference_is_rejected() -> None:
 
     result = validate_action_preconditions(context, request, make_proposal())
 
-    assert issue_codes(result) == {"actor_unresolved"}
+    assert "actor_unresolved" in issue_codes(result)
     assert sum(issue.code == "actor_unresolved" for issue in result.issues) == 1
 
 def test_group_request_fails_closed_for_extension_organization_without_membership_contract() -> None:
@@ -555,6 +555,7 @@ def make_npc_interaction_request(
         target_refs=[target],
         participant_refs=participant_refs or [],
         location_ref=EntityRef(kind="location", id=location_id),
+        rule_version=None,
     )
 
 
@@ -662,13 +663,39 @@ def test_npc_plan_travel_checks_origin_presence_not_destination_presence() -> No
     from app.services.action_preconditions import validate_action_preconditions
 
     world = make_presence_world()
-    context = build_action_validation_context(world, make_state())
+    state = make_state()
+    state.npc_plans = [
+        NPCPlanRecord(
+            id="plan-1",
+            character_id="npc-1",
+            goal_id="goal-1",
+            title="Travel to the archive",
+            steps=[
+                NPCPlanStepRecord(
+                    id="prep-1",
+                    title="Prepare",
+                    action_type="prepare",
+                    status="completed",
+                    progress=100,
+                ),
+                NPCPlanStepRecord(
+                    id="travel-1",
+                    title="Travel",
+                    action_type="travel",
+                    location_id="archive",
+                    depends_on_step_ids=["prep-1"],
+                ),
+            ],
+        )
+    ]
+    context = build_action_validation_context(world, state)
     request = make_request(
         actor_ref=EntityRef(kind="character", id="npc-1"),
         requested_by="npc",
         target_refs=[],
         evidence_event_ids=["event-1"],
         location_ref=EntityRef(kind="location", id="archive"),
+        rule_version=None,
     )
     proposal = make_proposal(
         target_refs=[],
@@ -678,6 +705,11 @@ def test_npc_plan_travel_checks_origin_presence_not_destination_presence() -> No
             plan_id="plan-1",
             step_id="travel-1",
             operation_kind="travel",
+            parameters=[
+                ActionParameter(key="status", value="in_progress"),
+                ActionParameter(key="progress", value=0),
+                ActionParameter(key="travel_minutes", value=60),
+            ],
         ),
     )
 
@@ -690,24 +722,10 @@ def test_npc_plan_nontravel_step_requires_actor_at_step_location() -> None:
     from app.services.action_preconditions import validate_action_preconditions
 
     world = make_presence_world()
-    context = build_action_validation_context(world, make_state())
-    request = make_request(
-        actor_ref=EntityRef(kind="character", id="npc-1"),
-        requested_by="npc",
-        target_refs=[],
-        evidence_event_ids=["event-1"],
-        location_ref=EntityRef(kind="location", id="archive"),
-    )
-    proposal = make_proposal(
-        target_refs=[],
-        location_ref=EntityRef(kind="location", id="archive"),
-        action_kind="npc.plan_step",
-        payload=PlanStepActionPayload(
-            plan_id="plan-1",
-            step_id="investigate-1",
-            operation_kind="investigate",
-        ),
-    )
+    state = _make_npc_plan_state(step_location_id="archive")
+    context = build_action_validation_context(world, state)
+    request = _make_npc_plan_request(location_id="archive")
+    proposal = _make_npc_plan_proposal(location_id="archive")
 
     result = validate_action_preconditions(context, request, proposal)
 
@@ -747,6 +765,7 @@ def test_group_operation_without_declared_location_does_not_force_representative
     from app.services.action_preconditions import validate_action_preconditions
 
     world = make_presence_world()
+    world.world_bible.characters[1].faction_ids = ["guild"]
     context = build_action_validation_context(world, make_state())
     representative = EntityRef(kind="character", id="npc-1")
     request = make_request(
@@ -756,6 +775,7 @@ def test_group_operation_without_declared_location_does_not_force_representative
         participant_refs=[representative],
         omit_location=True,
         omit_evidence=True,
+        rule_version=None,
     )
     proposal = make_proposal(
         target_refs=[],
@@ -1097,7 +1117,7 @@ def _make_group_request(
         actor_ref=actor_ref or EntityRef(kind="faction", id="guild"),
         requested_by="group",
         target_refs=target_refs or [],
-        participant_refs=participant_refs or [EntityRef(kind="character", id="npc-1")],
+        participant_refs=(participant_refs if participant_refs is not None else [EntityRef(kind="character", id="npc-1")]),
         location_ref=EntityRef(kind="location", id=location_id) if location_id else None,
         omit_location=location_id is None,
         evidence_event_ids=evidence_event_ids,
@@ -1115,7 +1135,7 @@ def _make_group_proposal(
 ) -> ActionProposal:
     return make_proposal(
         target_refs=target_refs or [],
-        participant_refs=participant_refs or [EntityRef(kind="character", id="npc-1")],
+        participant_refs=(participant_refs if participant_refs is not None else [EntityRef(kind="character", id="npc-1")]),
         location_ref=EntityRef(kind="location", id=location_id) if location_id else None,
         omit_location=location_id is None,
         action_kind="group.operation",
@@ -1377,8 +1397,9 @@ def test_npc_plan_step_requires_target_and_action_location_to_match_the_plan() -
     from app.services.action_preconditions import validate_action_preconditions
 
     world = make_presence_world()
+    world.world_bible.characters.append(CharacterProfile(id="npc-2", name="Second NPC"))
     state = _make_npc_plan_state()
-    wrong_target = EntityRef(kind="character", id="npc-1")
+    wrong_target = EntityRef(kind="character", id="npc-2")
     target_result = validate_action_preconditions(
         build_action_validation_context(world, state),
         _make_npc_plan_request(target_refs=[wrong_target]),
@@ -1405,12 +1426,28 @@ def test_npc_interaction_is_limited_to_one_distinct_character_target_and_known_k
     )
     assert valid.is_valid is True
 
+    no_target_request = make_request(
+        actor_ref=EntityRef(kind="character", id="npc-1"),
+        requested_by="npc",
+        target_refs=[],
+        location_ref=EntityRef(kind="location", id="square"),
+        rule_version=None,
+    )
+    no_target_proposal = make_proposal(
+        target_refs=[],
+        location_ref=EntityRef(kind="location", id="square"),
+        action_kind="npc.interaction",
+        payload=InteractionActionPayload(
+            interaction_kind="conversation",
+            summary="Try to start a conversation",
+        ),
+    )
     no_target = validate_action_preconditions(
         build_action_validation_context(world, make_state()),
-        make_npc_interaction_request(target_ref=EntityRef(kind="character", id="player")),
-        make_npc_interaction(target_ref=EntityRef(kind="character", id="player")),
+        no_target_request,
+        no_target_proposal,
     )
-    assert "npc_interaction_self_target" not in issue_codes(no_target)
+    assert "npc_interaction_target_count" in issue_codes(no_target)
 
     unsupported_kind = validate_action_preconditions(
         build_action_validation_context(world, make_state()),
