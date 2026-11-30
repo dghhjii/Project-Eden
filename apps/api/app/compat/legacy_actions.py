@@ -138,8 +138,12 @@ def _resolve_legacy_target(
 
 
 def _location_ref(location_id: str | None) -> EntityRef | None:
-    value = (location_id or "").strip()
-    return EntityRef(kind="location", id=value) if value else None
+    if location_id is None or location_id == "":
+        return None
+    value = location_id.strip()
+    if not value:
+        raise ValueError("legacy location IDs cannot contain only whitespace")
+    return EntityRef(kind="location", id=value)
 
 
 def _unique_legacy_ids(values: list[str]) -> list[str]:
