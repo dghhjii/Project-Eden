@@ -1,7 +1,7 @@
 # AI-Directed Galgame Scene Graph
 
 > 更新时间：2026-11-30。  
-> 当前定位：主体框架所需的最小场景数据与渲染接口。正式视觉资产和高级演出延期到最终阶段 ROADMAP F11。产品 / 架构总纲见 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md)。
+> 当前定位：主体框架所需的最小场景数据与渲染接口。正式视觉资产和高级演出延期到最终阶段 ROADMAP F11。产品 / 架构总纲见 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md)，当前进度见 [PROJECT_STATUS.md](PROJECT_STATUS.md)。产品 / 架构总纲见 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md)。
 
 ## 产品约束
 
