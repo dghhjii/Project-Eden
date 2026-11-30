@@ -1,7 +1,7 @@
 # Project Eden 本地运行与游戏架构
 
 > 更新时间：2026-11-30。  
-> 本文描述当前仓库中的实际技术架构。产品 / 架构原则以 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 为准，F0 模块依赖和状态所有权契约见 [FOUNDATION_CONTRACTS.md](FOUNDATION_CONTRACTS.md)，当前进度以 [PROJECT_STATUS.md](PROJECT_STATUS.md) 为准，开发顺序见 [ROADMAP.md](ROADMAP.md)。
+> 当前 SQLite schema 为 v3，当前 WorldState JSON schema 为 v12。本文描述本机运行和当前模块职责；产品 / 架构原则以 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 为准，F0 模块依赖和状态所有权契约见 [FOUNDATION_CONTRACTS.md](FOUNDATION_CONTRACTS.md)，F2–F4 详细执行任务见 [F2_F4_ARCHITECTURE_EXECUTION_BLUEPRINT.md](F2_F4_ARCHITECTURE_EXECUTION_BLUEPRINT.md)，当前进度以 [PROJECT_STATUS.md](PROJECT_STATUS.md) 为准。
 
 ## 1. 架构决策
 
@@ -52,7 +52,7 @@ Project Eden 是单用户、本机优先的 Windows 应用。玩家通过浏览�
 
 - 默认 SQLite：仓库根目录 .eden/data/eden.db。
 - 当前数据库 schema：v3。
-- 当前 WorldState JSON schema：v11。
+- 当前 WorldState JSON schema：v12。
 - SQLite 保存 worlds、game_sessions、session_turns，以及小说原文与索引相关表。
 - WorldBible 和动态 WorldState 以 JSON 快照保存在现有记录中；不要求把每个 NPC / 事件拆成独立关系表。
 - .eden、.venv、node_modules 和 .env 已加入 .gitignore。

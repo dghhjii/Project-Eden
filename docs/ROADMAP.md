@@ -6,11 +6,12 @@
 ## 当前状态
 
 - 当前阶段：**F2 — 通用行动 / 规则内核**
-- 当前子阶段：**F2.2 — 旧行动提议兼容适配器（代码与 CI 已通过；PR #47 Draft / Open，依赖 PR #46）**
+- 当前子阶段：**F2.2 已实现并通过 CI，等待 PR 审阅；F2.3 代码暂停，先审阅 F2–F4 架构执行蓝图**
 - F0 已完成：模块依赖图、状态所有权矩阵、行动路径和事务边界已审计；六项核心架构决策已由用户确认，详见 [FOUNDATION_CONTRACTS.md](FOUNDATION_CONTRACTS.md) 与 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md)。
 - F1 已完成：PR #43 落地扩展实体持久化与 WorldState v12 兼容迁移；PR #44 落地通用 Relationship / Resource 契约和只读旧数据适配器。SQLite schema 保持 v3。
 - 非阻塞的 PROPOSED / OPEN 建议单独管理；任何持久化格式升级都必须有版本迁移和兼容测试。
 - 当前代码事实见 [PROJECT_STATUS.md](PROJECT_STATUS.md) 和 [ARCHITECTURE_AUDIT_2026-11-30.md](ARCHITECTURE_AUDIT_2026-11-30.md)。
+- F2.3–F4 的任务包、接口、文件范围、依赖和验收以 [F2_F4_ARCHITECTURE_EXECUTION_BLUEPRINT.md](F2_F4_ARCHITECTURE_EXECUTION_BLUEPRINT.md) 为详细执行参考；Draft PR [#48](https://github.com/dghhjii/Project-Eden/pull/48) 等待用户审阅，批准后逐个 Task ID 执行。
 
 ## 已有基础（保留，不推倒重写）
 
@@ -35,7 +36,7 @@
 | F3 | 权威状态 / 事件 / 持久化 | StateTransitionService、因果事件、知识分配、幂等、事务、恢复 | 拒绝提议不成为事实；失败无部分提交；重启恢复一致 |
 | F4 | 运行时协调 / 决策路由 | TurnCoordinator、EventDispatcher、有限 Scheduler、JEV / DeepSeek 接口、Mock Providers | 无真实 API 也能测试路由；复杂任务升级；模型不能绕过规则 |
 
-F1.1 / F1.2 / F1.3 均已合并至 main。F2.1 已在 PR #46 建立统一行动请求、非可信行动提案和严格类型化 payload；当前推进 F2.2：将现有玩家、NPC 和组织提议转换为通用 ActionProposal，仍不接入 StateEngine。F0–F4 完成前，不新增大规模玩法系统，不开展真实模型成本验收，不制作正式美术资产。
+F1.1 / F1.2 / F1.3 均已合并至 main。F2.1 / F2.2 的代码和测试已完成，但 PR #46 / #47 仍未合并；蓝图文档 PR #48 依赖 PR #47。当前暂停 F2.3 功能代码，先审阅蓝图；经用户批准后按 #46 → #47 → #48 顺序集成，之后才从 F2.3-A 开始。F0–F4 完成前，不新增大规模玩法系统，不开展真实模型成本验收，不制作正式美术资产。
 
 
 ### F2.1 — ActionRequest / ActionProposal 基础契约（已完成，PR #46）
@@ -110,6 +111,15 @@ F1.1 / F1.2 / F1.3 均已合并至 main。F2.1 已在 PR #46 建立统一行动�
 - 分支 head：`75755a88e0d3b423de8bb9100fb753f556ccac4a`。
 - CI [46383502336](https://github.com/dghhjii/Project-Eden/actions/runs/46383502336)：API **241 passed，1 warning**；Web typecheck / production build 通过；Windows launcher / SQLite autosave / restart recovery 通过。
 - PR [#47](https://github.com/dghhjii/Project-Eden/pull/47) 为 Draft / Open，base 为 F2.1 分支 `feature/f2-1-action-contracts`；必须先集成 PR #46，再将 PR #47 retarget 到 main。
+
+## F2.3–F4：详细执行蓝图
+
+- **F2.3：** 共享前置校验，先建 context / issue / result，再逐步实现引用、来源、在场、知识、证据和 payload 专有校验；不执行、不写状态。
+- **F2.4：** 统一 ActionExecutor 外层生命周期，按 payload 使用不同 handler；保留 `apply_state_delta()` facade 和现有专有业务规则。
+- **F3：** StateTransitionService、Accepted Event、幂等、SQLite 事务、SessionRuntimeMetadata 独立持久化、叙事一致性和旧存档迁移。
+- **F4：** Provider Ports / Mock、DecisionRouter、EventDispatcher、RuntimeScheduler、TurnCoordinator 和薄 API endpoints。
+- 每项的文件范围、依赖、步骤、测试和退出标准见 [F2_F4_ARCHITECTURE_EXECUTION_BLUEPRINT.md](F2_F4_ARCHITECTURE_EXECUTION_BLUEPRINT.md)。
+- F2.3 临时分支 `feature/f2-3-action-precondition-validator` 未审查且无新增测试，不作为完成成果。
 
 ## F5–F9：建立完整游戏系统
 
