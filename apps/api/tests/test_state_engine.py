@@ -1202,6 +1202,10 @@ def test_npc_travel_arrival_completes_step_and_enables_cross_location_action() -
         if event.id == completed.npc_plans[0].steps[2].last_event_id
     )
     assert set(conversation_event.known_by_character_ids) >= {"lyra", "mira"}
+    from app.domain.entities import EntityRef
+    assert conversation_event.actor_ref == EntityRef(kind="character", id="lyra")
+    assert conversation_event.target_refs == [EntityRef(kind="character", id="mira")]
+    assert conversation_event.source_action_id is None
 
     resumed, warnings = apply_state_delta(
         world,
