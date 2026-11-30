@@ -220,6 +220,19 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 - PR #69 audit head `2a8ea80299b54df88add8fddd39948ddc2ee3576` API 491 passed / 1 warning, Web/Windows success; now integrating new main with a two-parent merge commit, no overlapping files. Keep Draft pending new exact-head checks.
 - Group migration must allow only events accepted earlier in this same apply call; do not weaken externally supplied future-event validation. Keep candidate settlement separate from accepted events, memories, timestamps and time; update live faction/relation indexes consistently.
 
-### F2.4-D — group facade delegation first slice
-- #69 audit tests/docs merged at `f72107b88467985e0e7071eb9dde4bfd59925ab8`, exact-head workflow 46461361428 API 494 passed / 1 warning, Web/Windows success.
-- New group facade slice delegates numeric candidate settlement through ActionExecutor while keeping accepted events/memories/time in the facade. Trusted same-turn evidence scope is default-empty and only includes newly appended events from the current apply call with exact application turn; external future evidence remains rejected. New tests cover executor invocation, candidate immutability, sequential trade/reform balances, blocked-then-valid same-faction behavior. Exact-head checks pending.
+### F2.4-D — group facade delegation first slice（已合并，PR #70）
+- PR [#69](https://github.com/dghhjii/Project-Eden/pull/69) audit tests/docs 已合并：`f72107b88467985e0e7071eb9dde4bfd59925ab8`。
+- PR [#70](https://github.com/dghhjii/Project-Eden/pull/70) 组织行动候选结算委派给 ActionExecutor，事件、记忆、时间和回合元数据仍由 facade 接受；同回合证据只允许本次调用中新接纳且回合精确匹配的事件。已合并到 main：`d181b7de82fe80640a7f5d71d4684f3503390ea0`，main CI [46467180934](https://github.com/dghhjii/Project-Eden/actions/runs/46467180934) 三项全部 success。
+
+### F2.4-D — NPC plan facade delegation（已合并，PR #71）
+- PR [#71](https://github.com/dghhjii/Project-Eden/pull/71) 将非主角 NPC 计划步骤委派给 NpcPlanStepHandler；主角自己的计划仍走玩家兼容路径，不伪装成 NPC。
+- Facade 只接纳目标计划的状态 / 当前步骤、目标步骤的状态 / 进度，以及旅行时一条未接受的出发记录；事件、因果、记忆、接受元数据和时间仍由 facade 负责。
+- 合并到 main：`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`；main CI [46474779542](https://github.com/dghhjii/Project-Eden/actions/runs/46474779542) API 504 passed / 1 warning，Web / Windows success。
+
+### F2.4-D — NPC interaction facade delegation（PR #72，开发中）
+- PR [#72](https://github.com/dghhjii/Project-Eden/pull/72)，分支 `feature/f2-4-d-npc-interaction-facade`，base main `0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`。仅将非主角 NPC 发起的互动委派给 InteractionActionHandler；主角发起的互动保留玩家兼容路径。
+- Facade 将 cause alias 解析为规范事件 ID，再把后端验证后的因果 ID 作为可信 ActionRequest evidence。共享前置校验检查行动参与者是否知情。
+- Handler 只能返回未改变的候选快照；互动事件、因果、知情范围、NPC 记忆和回合元数据仍由 facade 接受。
+- 同回合证据仅允许本次 `apply_state_delta()` 中更早成功接纳、且 turn 精确匹配的事件；预先存在的未来事件拒绝。
+- 文档提交前代码 head 的 push CI [46475642886](https://github.com/dghhjii/Project-Eden/actions/runs/46475642886) API 510 passed / 1 warning，Web / Windows success；文档交接提交后需对新 exact head 重跑三项 CI。PR 保持 Draft，等待用户审查。
+- 下一项 F2.4-E：确定性重放、原子回滚、可信 seed 复现和跨题材旧 / 新行为等价回归；依赖 PR #72 审查和合并。
