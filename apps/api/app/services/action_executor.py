@@ -22,10 +22,6 @@ from app.services.rule_engine import (
 )
 
 
-class UnsupportedActionHandlerError(ValueError):
-    """Raised only for programmer misuse of a handler, not an in-world block."""
-
-
 def _correlate(
     request: ActionRequest,
     proposal: ActionProposal,
