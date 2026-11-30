@@ -768,12 +768,14 @@ def _check_payload_action_binding(
     issues: list[ActionPreconditionIssue],
 ) -> None:
     expected = {
-        "rule": ("player.rule", "player"),
-        "plan_step": ("npc.plan_step", "npc"),
-        "interaction": ("npc.interaction", "npc"),
-        "group_operation": ("group.operation", "group"),
+        "rule": ("player.rule", {"player"}),
+        # A plan belongs to a character. The shared actor-role validator below
+        # distinguishes a protagonist-driven plan step from an NPC-driven one.
+        "plan_step": ("npc.plan_step", {"npc", "player"}),
+        "interaction": ("npc.interaction", {"npc"}),
+        "group_operation": ("group.operation", {"group"}),
     }[proposal.payload.kind]
-    expected_action_kind, expected_source = expected
+    expected_action_kind, expected_sources = expected
     if proposal.action_kind != expected_action_kind:
         _add_issue(
             issues,
@@ -781,7 +783,7 @@ def _check_payload_action_binding(
             field="proposal.action_kind",
             message="The action kind does not match the typed action payload.",
         )
-    if request.requested_by != expected_source:
+    if request.requested_by not in expected_sources:
         _add_issue(
             issues,
             code="action_source_mismatch",
