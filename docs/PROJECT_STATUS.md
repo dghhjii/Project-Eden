@@ -17,8 +17,8 @@
 - F1.3 PR：[#44](https://github.com/dghhjii/Project-Eden/pull/44)，已合并至 `main`；merge commit：`c665d37b2537aef61df8a55de3d82b407d7ff4ab`
 - F1.3 PR head：`46989b5226941d10726cb6efbf8d0bf74c17f18b`；main merge commit：`c665d37b2537aef61df8a55de3d82b407d7ff4ab`
 - 当前阶段：**F2 — 通用行动 / 规则内核**
-- 当前子阶段：**F2.4-D — 玩家 RulePackage facade 首片已合并；组织行动 Facade 审计与同回合证据边界实现中。**
-- 当前开发分支：`feature/f2-4-d-group-facade-audit`，PR #69 Draft；已将 #68 合并后的 main 纳入分支，等待新 exact-head CI。
+- 当前子阶段：**F2.4-D — 玩家 RulePackage facade 已合并；组织行动 Facade 委派实现与同回合证据边界验收中。**
+- 当前开发分支：`feature/f2-4-d-group-facade`，PR #69 审计测试已合并；组织行动 Handler 委派首片待创建 PR。
 - F2.1 PR：[#46](https://github.com/dghhjii/Project-Eden/pull/46)，已合并至 `main`；merge commit `1b6b942d4434b2930d710dee75bbbca19c56a9d1`。
 - F2.2 PR：[#47](https://github.com/dghhjii/Project-Eden/pull/47)，已合并至 `main`；merge commit `b6ee4751f041ceb4de352b2c5007c91b4507245e`。
 - F2.3-A PR：[#49](https://github.com/dghhjii/Project-Eden/pull/49)，已合并至 `main`；merge commit `010b80d0ab333a0029ba00fc811a33c94d59af4b`。
@@ -527,3 +527,10 @@ F2.3 — design and implement the shared action precondition validator against a
 - Main post-merge workflow 46460524134 on exact main SHA: API, Web and Windows all completed/success. No schema, SQLite, provider or persistence changes. Player RulePackage path delegates through adapter → shared preconditions → ActionExecutor → private candidate; facade retains event IDs, accepted-event creation, witness memories and clock acceptance. Seed parity and one-rule-action-per-StateDelta limit are covered.
 - PR #69 independent group-facade audit head `2a8ea80299b54df88add8fddd39948ddc2ee3576` passed API 491 / 1 warning, Web and Windows success in workflow 46459235541; no reviews or threads. It was 4 commits behind new main, so this branch is being integrated with #68 main via a two-parent merge commit without file overlap; new exact-head CI is required. Keep #69 Draft until revalidation and review.
 - Current next task: group-action facade delegation. Preserve the external future-evidence gate. Only events accepted earlier in the same `apply_state_delta` invocation may be admitted through a narrowly scoped trusted same-turn evidence set. Keep legacy event/memory/time acceptance in facade; apply only candidate faction numeric fields and update/rebuild live indexes to avoid stale balances. Do not alter schema or allow SQLite writes in handlers.
+
+## 2026-11-30 — F2.4-D group facade delegation implementation
+
+- PR #69 exact head `2061e9b2f1c5afd6411bfd629976d9c633b51334` passed workflow 46461361428: API **494 passed / 1 warning**, Web and Windows success; no reviews/threads, 2 ahead / 0 behind. Ready and merge-commit merged at `f72107b88467985e0e7071eb9dde4bfd59925ab8`.
+- New branch `feature/f2-4-d-group-facade`: shared context now has a default-empty trusted `accepted_same_turn_event_ids` scope plus exact `application_turn_index`; builder verifies each ID already exists in the detached snapshot and its turn exactly matches the application turn. Only the facade populates this scope from events newly appended since entry to this `apply_state_delta` call. Pre-existing future events remain rejected.
+- Group facade now adapts canonical source aliases into a trusted request, validates and delegates numeric settlement to GroupOperationHandler, then accepts only faction states/relations from the detached candidate. Live indexed record identities are preserved; events, memories, causal links, last-event metadata and time remain in the facade. New executor-spy tests cover same-turn evidence subsets, candidate immutability, sequential balances and blocked-then-valid same-faction behavior. Exact-head CI pending; D not complete.
+- Additional group parity hardening: GroupOperationHandler now matches legacy last-write-wins faction/relation indexes; relation-only action against a defined faction beyond the 50-state projection remains supported, while target resource transfer without an authoritative target balance is rejected. Added regressions. New exact head CI pending.

@@ -219,3 +219,7 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 - PR #68 exact head `f317120607ee954f95ab7a49fc44d8085226fa95` API 492 passed / 1 warning, Web/Windows success; merged at `152a2290f5e7f18d3db4e0795e1ceb138d57818d`. Main workflow 46460524134 all three jobs success.
 - PR #69 audit head `2a8ea80299b54df88add8fddd39948ddc2ee3576` API 491 passed / 1 warning, Web/Windows success; now integrating new main with a two-parent merge commit, no overlapping files. Keep Draft pending new exact-head checks.
 - Group migration must allow only events accepted earlier in this same apply call; do not weaken externally supplied future-event validation. Keep candidate settlement separate from accepted events, memories, timestamps and time; update live faction/relation indexes consistently.
+
+### F2.4-D — group facade delegation first slice
+- #69 audit tests/docs merged at `f72107b88467985e0e7071eb9dde4bfd59925ab8`, exact-head workflow 46461361428 API 494 passed / 1 warning, Web/Windows success.
+- New group facade slice delegates numeric candidate settlement through ActionExecutor while keeping accepted events/memories/time in the facade. Trusted same-turn evidence scope is default-empty and only includes newly appended events from the current apply call with exact application turn; external future evidence remains rejected. New tests cover executor invocation, candidate immutability, sequential trade/reform balances, blocked-then-valid same-faction behavior. Exact-head checks pending.

@@ -21,3 +21,12 @@ Next tests for integration: explicit executor delegation spy; blocked then valid
 - #68 merged: exact head f317120607ee954f95ab7a49fc44d8085226fa95, API 492 passed / 1 warning, Web/Windows success; merge SHA 152a2290f5e7f18d3db4e0795e1ceb138d57818d. Post-merge main workflow 46460524134 all three success.
 - #69 original audit head 2a8ea80299b54df88add8fddd39948ddc2ee3576 had API 491 passed / 1 warning, Web/Windows success; no reviews/threads. It is now integrated with the #68 main commit in a two-parent merge commit; rerun exact-head three-job CI before Ready/merge.
 - Next: implement a trusted accepted-same-turn evidence allowance in ActionValidationContext, default empty and restricted to existing events whose turn is exactly the application turn and whose IDs were accepted earlier in the current facade call. External contexts must continue rejecting future events. Then delegate group candidate settlement and preserve facade acceptance effects / index identity.
+
+## Production delegation checkpoint — PR #69 merged; group facade implementation started
+- #69 exact head 2061e9b2 passed API 494 / 1 warning, Web/Windows success and merged at f72107b88467985e0e7071eb9dde4bfd59925ab8.
+- Current branch `feature/f2-4-d-group-facade` adds a default-empty trusted same-turn evidence scope. Builder accepts only existing events whose turn equals the trusted application turn; StateEngine supplies only events appended since this apply call began. External future-event checks remain strict.
+- Group numeric settlement is delegated to GroupOperationHandler. Facade retains event/memory/time acceptance and copies only candidate faction numeric state/relations into stable live records, preserving lookup-index identity. Exact-head full API/Web/Windows validation pending.
+
+### Additional compatibility edge cases
+- The legacy facade's indexes use last-write-wins semantics for duplicate faction-state IDs and faction-relation pairs. GroupOperationHandler now mirrors this when selecting candidate records; the facade still updates the already-indexed live record rather than replacing its identity.
+- WorldState bounds faction_state projections to 50. A relation-only action against a defined target faction whose state record falls outside that bounded projection remains valid when no target resource delta is requested; target resource transfer still fails closed if its authoritative target balance is unavailable.

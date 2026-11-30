@@ -434,20 +434,27 @@ class GroupOperationHandler:
 
         candidate = context.state.model_copy(deep=True)
         actor_id = request.actor_ref.id
-        actor = next((item for item in candidate.faction_states if item.faction_id == actor_id), None)
+        candidate_factions_by_id = {
+            item.faction_id: item for item in candidate.faction_states
+        }
+        actor = candidate_factions_by_id.get(actor_id)
         actor_definition = context.factions_by_id.get(actor_id)
         target_id = next((ref.id for ref in request.target_refs if ref.kind == "faction"), None)
-        target = next((item for item in candidate.faction_states if item.faction_id == target_id), None)
+        target = candidate_factions_by_id.get(target_id) if target_id else None
         target_definition = context.factions_by_id.get(target_id) if target_id else None
         if actor is None or actor_definition is None:
             return blocked("group_actor_state_missing")
-        if target_id and (target is None or target_definition is None):
+        if target_id and target_definition is None:
+            return blocked("group_target_state_missing")
+        if target_id and target is None and payload.target_resource_deltas:
             return blocked("group_target_state_missing")
         pair = tuple(sorted((actor_id, target_id))) if target_id else None
-        relation = next((
-            item for item in candidate.faction_relations
-            if tuple(sorted((item.faction_a_id, item.faction_b_id))) == pair
-        ), None) if pair else None
+        candidate_relations_by_pair = {
+            tuple(sorted((item.faction_a_id, item.faction_b_id))): item
+            for item in candidate.faction_relations
+            if item.faction_a_id != item.faction_b_id
+        }
+        relation = candidate_relations_by_pair.get(pair) if pair else None
         try:
             changes, target_changes = validate_group_resource_deltas(
                 action_type=payload.operation_kind,
