@@ -6,7 +6,6 @@ import re
 from pydantic import ValidationError
 
 from app.compat.legacy_entities import (
-    build_legacy_entity_states,
     build_rule_mechanics_state as _build_mechanics_state,
     ensure_rule_entity_attributes as _ensure_entity_attributes,
     store_rule_mechanics_state as _store_mechanics_state,
