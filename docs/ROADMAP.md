@@ -237,3 +237,9 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 - 非主角 NPC 委派给 InteractionActionHandler；主角仍为 player source。事件、因果、知情、记忆和回合元数据由 facade 接受。
 - 主角互动位置以 `WorldState.current_location_id` 为权威，只用于互动 actor / target / witness，不写入全局 NPC presence。
 - 同回合证据只允许本次调用中新接受且 turn 精确匹配的事件；预存未来事件拒绝。F2.4-D 完成。
+
+### F2.4-E — replay, rollback and explicit compatibility boundary
+
+- PR [#73](https://github.com/dghhjii/Project-Eden/pull/73) 已合并：`3e487c0d0f201f9101580bbc3c90eafcdf808f61`；exact head `8b11428de0d6cc209584758692c3f19968178ec9`，PR CI [46481863380](https://github.com/dghhjii/Project-Eden/actions/runs/46481863380) API 517 passed / 1 warning，Web / Windows success；main CI [46483022877](https://github.com/dghhjii/Project-Eden/actions/runs/46483022877) 三项 success。同 SHA 后续 run 46533524308 cancelled，不计为通过。
+- F2.4-E 补充验收分支 `feature/f2-4-e-interaction-compatibility-replay`：测试提交 `223fd2275475e37bcd44d466b2d9b81f6d560f39`，仅扩展 `apps/api/tests/test_npc_interaction_facade_migration_audit.py` 和交接文档。12 个参数化用例明确比较主角兼容路径（任一参与者知情）与非主角 NPC 路径（双方知情），并验证双方均不知情、外部预存当回合及更远未来事件拒绝、完整快照及警告重放、输入不变、接受事件与记忆、拒绝无部分副作用。既有同调用精确 turn 证据测试保留。未改变生产代码。新 head CI 尚待验证；不得提前声明通过或合并。
+- 蓝图下一任务 **F3-A**：渐进提取 StateTransitionService，保留 apply_state_delta facade；必须在本补充验收满足门禁后开始，不引入 schema / SQLite / provider 变动。
