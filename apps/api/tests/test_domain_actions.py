@@ -342,3 +342,16 @@ def test_action_decision_metadata_is_separate_from_action_payload() -> None:
     assert proposal.decision_metadata.source == "decision_model"
     assert proposal.decision_metadata.confidence == 0.75
     assert "decision_metadata" not in proposal.payload.model_dump()
+
+
+
+def test_decision_confidence_accepts_json_integer_and_rejects_non_finite_values() -> None:
+    assert ActionDecisionMetadata(confidence=1).confidence == 1
+
+    with pytest.raises(ValidationError):
+        ActionDecisionMetadata(confidence=math.nan)
+
+
+def test_rule_action_payload_preserves_existing_rule_id_identifier_compatibility() -> None:
+    payload = RuleActionPayload(rule_id="LegacyAction_2")
+    assert payload.rule_id == "LegacyAction_2"
