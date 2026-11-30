@@ -5,8 +5,10 @@ import re
 
 from pydantic import ValidationError
 
+from app.compat.legacy_entities import build_legacy_entity_states
+from app.domain.entities import EntityRef
 from app.services.rule_engine import (
-    ActionRequest, EntityState, MechanicsState, RuleError, RulePackage, execute_action,
+    ActionRequest, EntityState as MechanicsEntityState, MechanicsState, RuleError, RulePackage, execute_action,
 )
 from app.schemas import (
     GameTurnRequest,
@@ -55,8 +57,14 @@ def _ensure_entity_attributes(
     """Initialize and sanitize generic attributes without replacing saved values."""
     warnings: list[str] = []
     valid_entities = {
-        *(f"character:{item.id}" for item in world.world_bible.characters),
-        *(f"faction:{item.id}" for item in world.world_bible.factions),
+        *(
+            EntityRef(kind="character", id=item.id).storage_key
+            for item in world.world_bible.characters
+        ),
+        *(
+            EntityRef(kind="faction", id=item.id).storage_key
+            for item in world.world_bible.factions
+        ),
     }
     retained: dict[str, dict[str, int | bool | str]] = {}
     for entity_id in sorted(valid_entities):
@@ -81,21 +89,18 @@ def _build_mechanics_state(
     state: WorldState,
     presence_by_id: dict[str, NPCPresenceRecord],
 ) -> MechanicsState:
-    protagonist_id = _character_id_by_name(world, world.protagonist_name)
-    entities: dict[str, EntityState] = {}
-    for character in world.world_bible.characters:
-        presence = presence_by_id.get(character.id)
-        location_id = (
-            state.current_location_id if character.id == protagonist_id
-            else presence.location_id if presence else None
-        )
-        entities[f"character:{character.id}"] = EntityState(
-            location_id=location_id,
-            attributes=state.entity_attributes.get(f"character:{character.id}", {}),
-        )
-    for faction in world.world_bible.factions:
-        entities[f"faction:{faction.id}"] = EntityState(
-            attributes=state.entity_attributes.get(f"faction:{faction.id}", {}),
+    generic_states = build_legacy_entity_states(world, state, presence_by_id)
+    entities: dict[str, MechanicsEntityState] = {}
+    for entity_state in generic_states:
+        if entity_state.ref.kind not in {"character", "faction"}:
+            continue
+        entities[entity_state.ref.storage_key] = MechanicsEntityState(
+            location_id=(
+                entity_state.location_ref.id
+                if entity_state.location_ref is not None
+                else None
+            ),
+            attributes=entity_state.attributes,
         )
     return MechanicsState(entities=entities)
 
