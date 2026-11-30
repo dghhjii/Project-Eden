@@ -15,7 +15,12 @@ from app.domain.entities import (
     LEGACY_ENTITY_KINDS,
 )
 from app.schemas import NPCPresenceRecord, WorldDefinition, WorldState
-from app.services.rule_engine import RulePackage
+from app.services.rule_engine import (
+    EntityState as MechanicsEntityState,
+    MechanicsState,
+    RuleError,
+    RulePackage,
+)
 
 
 def _component(type_id: str, data: dict[str, Any]) -> ComponentInstance:
