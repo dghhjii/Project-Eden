@@ -1998,7 +1998,7 @@ def apply_state_delta(
         ),
     )[-500:]
     state.model_usage = state.model_usage[-500:]
-    state.schema_version = 11
+    state.schema_version = CURRENT_WORLD_STATE_SCHEMA_VERSION
     state.inventory = state.inventory[:MAX_INVENTORY_ITEMS]
     if len(state.flags) > MAX_WORLD_FLAGS:
         state.flags = dict(list(state.flags.items())[-MAX_WORLD_FLAGS:])
