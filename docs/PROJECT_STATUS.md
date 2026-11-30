@@ -11,8 +11,8 @@
 - F0 文档分支：`docs/restore-project-history-and-foundation-roadmap`
 - F0 文档 PR：[#42](https://github.com/dghhjii/Project-Eden/pull/42)，Open，尚未合并
 - F1 实现分支：`feature/f1-generic-domain-kernel`
-- F1 实现 PR：[#43](https://github.com/dghhjii/Project-Eden/pull/43)，Open；当前以 PR #42 分支为 base
-- F1 代码提交：`ff80cbeff39080fd8904fc0d354f2d790d42322e`
+- F1 实现 PR：[#43](https://github.com/dghhjii/Project-Eden/pull/43)，Open；依赖 PR #42
+- 最近完整验证的 F1 代码快照：`5bf3be71a28d3c8a9bda1b5440029ffe81db8714`
 - 当前阶段：**F1 — 通用领域 / 数据内核**
 - F0 状态：已完成；六项核心架构决策已由用户确认并记录在 [PROJECT_MASTER_PLAN.md §0.5](PROJECT_MASTER_PLAN.md)
 
@@ -25,8 +25,9 @@ F0 已关闭，正式进入 F1。F1 第一批代码已经提交到 PR #43：
 1. 新增 `app/domain/entities.py`：EntityRef、AttributeDefinition、ComponentInstance、EntityDefinition、EntityState、EntityCatalog 和状态物化校验。
 2. 新增 `app/compat/legacy_entities.py`：将现有 WorldBible 的 character / faction / location 映射为通用实体目录；将 WorldState v11 的属性、人物位置 / presence 和 faction state 投影为通用 EntityState。
 3. `state_engine.py` 的 RuleEngine mechanics-state builder 已通过通用实体投影构造规则执行状态。
-4. 新增 `test_domain_entities.py`，覆盖身份隔离、属性类型 / 范围 / 枚举、组件 JSON 安全、目录唯一性、旧结构适配、无副作用投影和规则引擎集成。
-5. 第一批实现保持现有 WorldBible / WorldState v11 JSON wire format 不变，没有修改 SQLite schema，也没有迁移或删除旧字段。
+4. 新增 `test_domain_entities.py`，包含 11 个测试函数，覆盖类型化身份、属性类型 / 范围 / 枚举、组件 JSON 安全、目录唯一性、实体 / 地点引用校验、旧结构适配、无副作用投影和规则引擎集成。
+5. 组件 JSON 数据有深度、节点数、数组长度和字符串长度上限。
+6. 第一批实现保持现有 WorldBible / WorldState v11 JSON wire format 不变，没有修改 SQLite schema，也没有迁移或删除旧字段。
 
 ## 已有基础（main 审计基线）
 
@@ -53,13 +54,13 @@ F0 已关闭，正式进入 F1。F1 第一批代码已经提交到 PR #43：
 
 ## CI 验证
 
-PR #43 当前代码提交 `ff80cbeff39080fd8904fc0d354f2d790d42322e` 对应 workflow run [46362090407](https://github.com/dghhjii/Project-Eden/actions/runs/46362090407)：
+F1 代码快照 `5bf3be71a28d3c8a9bda1b5440029ffe81db8714` 对应 workflow run [46362812762](https://github.com/dghhjii/Project-Eden/actions/runs/46362812762)，三项检查均通过：
 
 - API tests：通过。
 - Web typecheck / production build：通过。
 - Windows launcher / save persistence：通过。
 
-以上结果只证明该提交的 CI 检查通过；不代表真实 JEV / DeepSeek 服务商已验收。
+后续若为保持 PR #43 依赖关系而刷新分支基线，会生成新的提交并重新触发 CI；以 PR #43 页面最新检查为准。以上结果不代表真实 JEV / DeepSeek 服务商已验收。
 
 ## 当前 F1 的下一任务
 
