@@ -4,6 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.domain.actions import (
+    ActionDecisionMetadata,
     ActionParameter,
     ActionProposal,
     ActionRequest,
@@ -46,7 +47,11 @@ def make_proposal(**overrides) -> ActionProposal:
             "parameters": [{"key": "depth", "value": 2}],
         },
         "rationale": "检查目标设备的状态。",
-        "confidence": 0.92,
+        "decision_metadata": {
+            "source": "decision_model",
+            "confidence": 0.92,
+            "route_reason": "structured candidate",
+        },
     }
     data.update(overrides)
     return ActionProposal.model_validate(data)
@@ -264,7 +269,7 @@ def test_action_proposal_correlation_and_actor_binding_are_checked() -> None:
         actor_spoof.validate_for_request(request)
 
 
-def test_action_proposal_validates_action_kind_location_and_confidence() -> None:
+def test_action_proposal_validates_action_kind_location_and_decision_metadata() -> None:
     with pytest.raises(ValidationError, match="action_kind"):
         make_proposal(action_kind="Rule.Execute")
 
@@ -272,10 +277,10 @@ def test_action_proposal_validates_action_kind_location_and_confidence() -> None
         make_proposal(location_ref={"kind": "device", "id": "reactor"})
 
     with pytest.raises(ValidationError):
-        make_proposal(confidence=1.1)
+        make_proposal(decision_metadata={"confidence": 1.1})
 
     with pytest.raises(ValidationError):
-        make_proposal(confidence=-0.1)
+        make_proposal(decision_metadata={"confidence": -0.1})
 
 
 def test_action_parameters_are_bounded_typed_and_unique() -> None:
@@ -323,3 +328,17 @@ def test_action_proposal_rejects_duplicate_target_and_participant_refs() -> None
         make_proposal(
             participant_refs=[{"kind": "device", "id": "reactor"}]
         )
+
+
+
+def test_action_decision_metadata_is_separate_from_action_payload() -> None:
+    metadata = ActionDecisionMetadata(
+        source="decision_model",
+        confidence=0.75,
+        route_reason="ambiguous intent requires structured interpretation",
+    )
+    proposal = make_proposal(decision_metadata=metadata.model_dump())
+
+    assert proposal.decision_metadata.source == "decision_model"
+    assert proposal.decision_metadata.confidence == 0.75
+    assert "decision_metadata" not in proposal.payload.model_dump()
