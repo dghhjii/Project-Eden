@@ -216,3 +216,23 @@ def test_normalizer_keeps_only_valid_unique_character_faction_affiliations() -> 
     )
     normalized = normalize_world(world)
     assert normalized.world_bible.characters[0].faction_ids == ["archive-guild"]
+
+
+def test_world_mechanics_are_validated_and_invalid_rules_are_disabled() -> None:
+    world = build_fallback_world(WorldCompileRequest(prompt="一个校园恋爱世界"))
+    world.world_bible.mechanics = {
+        "version": 1,
+        "attributes": {"affinity": {"label": "好感", "kind": "integer", "default": 0, "minimum": -100, "maximum": 100}},
+        "actions": {"talk": {"label": "交谈", "success_percent": 100, "minutes": 10}},
+    }
+    normalized = normalize_world(world)
+    assert normalized.world_bible.mechanics["actions"]["talk"]["label"] == "交谈"
+
+    world.world_bible.mechanics = {
+        "version": 1,
+        "attributes": {"affinity": {"label": "好感", "kind": "integer", "default": 0, "minimum": -100, "maximum": 100}},
+        "actions": {"talk": {"label": "交谈", "costs": [{"attribute": "missing", "op": "add", "value": -1}]}},
+    }
+    normalized = normalize_world(world)
+    assert normalized.world_bible.mechanics == {}
+    assert any("通用行动规则" in item for item in normalized.world_bible.unresolved_questions)

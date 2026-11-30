@@ -295,3 +295,35 @@ def test_world_compiler_prompt_requires_existing_evidence_based_faction_membersh
     compiler_prompt = messages[0]["content"]
     assert '"faction_ids"' in compiler_prompt
     assert "never invent membership" in compiler_prompt
+
+
+def test_story_prompt_exposes_validated_player_actions_and_mechanics_state() -> None:
+    from app.schemas import CharacterProfile
+
+    request = make_request("尝试练习")
+    request.world.world_bible.characters = [CharacterProfile(id="lyra", name="莉雅")]
+    protagonist = request.world.world_bible.characters[0]
+    protagonist.id = "lyra"
+    request.world.world_bible.mechanics = {
+        "version": 1,
+        "attributes": {"energy": {"label": "精力", "kind": "integer", "default": 50, "minimum": 0, "maximum": 100}},
+        "actions": {"practice": {"label": "练习", "minutes": 30}},
+    }
+    request.world_state.entity_attributes = {"character:lyra": {"energy": 35}}
+    messages = build_story_messages(request)
+    dynamic = messages[2]["content"]
+    assert '"action_id":"practice"' in dynamic
+    assert '"player_entity_attributes":{"energy":35}' in dynamic
+    assert '"rule_actions"' in STORY_DIRECTOR_SYSTEM_PROMPT
+
+
+def test_world_compiler_prompt_includes_safe_generic_mechanics_schema() -> None:
+    assert '"mechanics"' in WORLD_COMPILER_SYSTEM_PROMPT
+    assert '"success_effects"' in WORLD_COMPILER_SYSTEM_PROMPT
+    assert "Never write code" in WORLD_COMPILER_SYSTEM_PROMPT
+
+
+def test_world_compiler_prompt_includes_safe_generic_mechanics_schema() -> None:
+    assert '"mechanics"' in WORLD_COMPILER_SYSTEM_PROMPT
+    assert '"success_effects"' in WORLD_COMPILER_SYSTEM_PROMPT
+    assert "Never write code" in WORLD_COMPILER_SYSTEM_PROMPT

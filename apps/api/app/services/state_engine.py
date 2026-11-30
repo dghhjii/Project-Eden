@@ -1,7 +1,13 @@
 from __future__ import annotations
 
+import hashlib
 import re
 
+from pydantic import ValidationError
+
+from app.services.rule_engine import (
+    ActionRequest, EntityState, MechanicsState, RuleError, RulePackage, execute_action,
+)
 from app.schemas import (
     GameTurnRequest,
     FactionRelationRecord,
@@ -32,6 +38,78 @@ _ID_PATTERN = re.compile(r"[^a-zA-Z0-9_-]+")
 
 def _safe_id(value: str) -> str:
     return _ID_PATTERN.sub("-", value.strip()).strip("-_")[:64]
+
+
+
+def _validated_rule_package(world: WorldDefinition) -> RulePackage | None:
+    try:
+        return RulePackage.model_validate(world.world_bible.mechanics or {})
+    except (ValidationError, ValueError, TypeError):
+        return None
+
+
+def _ensure_entity_attributes(
+    state: WorldState, world: WorldDefinition, package: RulePackage
+) -> list[str]:
+    """Initialize and sanitize generic attributes without replacing saved values."""
+    warnings: list[str] = []
+    valid_entities = {
+        *(f"character:{item.id}" for item in world.world_bible.characters),
+        *(f"faction:{item.id}" for item in world.world_bible.factions),
+    }
+    retained: dict[str, dict[str, int | bool | str]] = {}
+    for entity_id in sorted(valid_entities):
+        current = state.entity_attributes.get(entity_id, {})
+        values: dict[str, int | bool | str] = {}
+        for attribute_id, spec in package.attributes.items():
+            value = current.get(attribute_id, spec.default)
+            try:
+                spec.check(value)
+            except RuleError:
+                value = spec.default
+                warnings.append(f"实体 {entity_id} 的属性 {attribute_id} 无效，已恢复默认值。")
+            values[attribute_id] = value
+        if values:
+            retained[entity_id] = values
+    state.entity_attributes = retained
+    return warnings[:20]
+
+
+def _build_mechanics_state(
+    world: WorldDefinition,
+    state: WorldState,
+    presence_by_id: dict[str, NPCPresenceRecord],
+) -> MechanicsState:
+    protagonist_id = _character_id_by_name(world, world.protagonist_name)
+    entities: dict[str, EntityState] = {}
+    for character in world.world_bible.characters:
+        presence = presence_by_id.get(character.id)
+        location_id = (
+            state.current_location_id if character.id == protagonist_id
+            else presence.location_id if presence else None
+        )
+        entities[f"character:{character.id}"] = EntityState(
+            location_id=location_id,
+            attributes=state.entity_attributes.get(f"character:{character.id}", {}),
+        )
+    for faction in world.world_bible.factions:
+        entities[f"faction:{faction.id}"] = EntityState(
+            attributes=state.entity_attributes.get(f"faction:{faction.id}", {}),
+        )
+    return MechanicsState(entities=entities)
+
+
+def _store_mechanics_state(
+    state: WorldState, mechanics: MechanicsState, package: RulePackage
+) -> None:
+    state.entity_attributes = {
+        entity_id: {
+            key: value for key, value in entity.attributes.items()
+            if key in package.attributes
+        }
+        for entity_id, entity in mechanics.entities.items()
+        if entity.attributes
+    }
 
 
 def _character_id_by_name(world: WorldDefinition, name: str) -> str | None:
@@ -190,7 +268,7 @@ def create_initial_world_state(
         world.world_bible.locations[0].id if world.world_bible.locations else None
     )
     state = WorldState(
-        schema_version=7,
+        schema_version=8,
         npc_goals=_initial_npc_goal_records(world),
         faction_states=_initial_faction_state_records(world),
         day_index=1,
@@ -200,6 +278,10 @@ def create_initial_world_state(
         current_location_id=first_location_id,
         explored_location_ids=[first_location_id] if first_location_id else [],
     )
+
+    package = _validated_rule_package(world)
+    if package is not None:
+        _ensure_entity_attributes(state, world, package)
 
     if opening_turn is None:
         return state
@@ -244,6 +326,12 @@ def apply_state_delta(
     """Validate model-proposed state changes, then apply them deterministically."""
     state = current_state.model_copy(deep=True)
     warnings: list[str] = []
+    rule_package = _validated_rule_package(world)
+    if rule_package is None:
+        warnings.append("世界规则包格式无效，本回合已停用通用规则行动。")
+    else:
+        warnings.extend(_ensure_entity_attributes(state, world, rule_package))
+    rule_action_elapsed = 0
     location_ids = {item.id for item in world.world_bible.locations}
     character_ids = {item.id for item in world.world_bible.characters}
     faction_definitions = {item.id: item for item in world.world_bible.factions}
@@ -649,13 +737,107 @@ def apply_state_delta(
             existing_memory_keys.add(memory_key)
         processed_faction_ids.add(faction_id)
 
+
+    # Only the player-controlled protagonist may initiate this first integrated action type.
+    if delta.rule_actions:
+        protagonist_id = _character_id_by_name(world, world.protagonist_name)
+        if rule_package is None or not rule_package.actions:
+            warnings.append("当前世界没有可执行的通用行动规则。")
+        elif protagonist_id is None:
+            warnings.append("找不到玩家控制的主角，已拒绝通用行动。")
+        else:
+            mechanics = _build_mechanics_state(world, state, start_presence_by_id)
+            known_entity_ids = set(mechanics.entities)
+            for proposal in delta.rule_actions:
+                if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", proposal.action_id):
+                    warnings.append("通用行动 ID 格式无效。")
+                    continue
+                target_id = proposal.target_entity_id.strip() if proposal.target_entity_id else None
+                if target_id == "":
+                    target_id = None
+                if target_id is not None and target_id not in known_entity_ids:
+                    warnings.append("通用行动引用了不存在的人物或势力。")
+                    continue
+                actor_entity_id = f"character:{protagonist_id}"
+                actor_location_id = mechanics.entities[actor_entity_id].location_id
+                if proposal.location_id and proposal.location_id not in location_ids:
+                    warnings.append("通用行动引用了不存在的地点。")
+                    continue
+                if proposal.location_id and proposal.location_id != actor_location_id:
+                    warnings.append("玩家必须位于通用行动指定的地点。")
+                    continue
+                event_id = f"turn-{turn_index}-rule-{_safe_id(proposal.action_id)}"[:96]
+                if event_id in existing_event_ids:
+                    warnings.append("重复的通用行动事件已被忽略。")
+                    continue
+                seed_material = f"{world.id}:{turn_index}:{proposal.action_id}".encode("utf-8")
+                seed = int.from_bytes(hashlib.sha256(seed_material).digest()[:8], "big")
+                result = execute_action(
+                    rule_package,
+                    mechanics,
+                    ActionRequest(rule_id=proposal.action_id, actor_id=actor_entity_id, target_id=target_id),
+                    seed=seed,
+                )
+                if result.status == "blocked":
+                    warnings.append(f"通用行动未执行：{result.reason[:120]}。")
+                    continue
+                mechanics = result.state
+                _store_mechanics_state(state, mechanics, rule_package)
+                rule_action_elapsed = max(rule_action_elapsed, result.minutes)
+
+                actor = characters_by_id[protagonist_id]
+                target_character_id = target_id.removeprefix("character:") if target_id and target_id.startswith("character:") else None
+                target_faction_id = target_id.removeprefix("faction:") if target_id and target_id.startswith("faction:") else None
+                participants = [protagonist_id]
+                if target_character_id and target_character_id in character_ids:
+                    participants.append(target_character_id)
+                event_location_id = proposal.location_id or actor_location_id
+                known_by = list(participants)
+                if event_location_id:
+                    known_by.extend(item.character_id for item in start_presence if item.location_id == event_location_id)
+                known_by = list(dict.fromkeys(known_by))[:12]
+                target_name = (
+                    characters_by_id[target_character_id].name if target_character_id in characters_by_id else
+                    faction_definitions[target_faction_id].name if target_faction_id in faction_definitions else ""
+                )
+                result_label = "行动成功" if result.status == "success" else "行动未达成预期"
+                summary = f"{actor.name}尝试{proposal.summary.strip()[:240]}"
+                if target_name:
+                    summary += f"（目标：{target_name}）"
+                summary += f"，{result_label}。"
+                state.events.append(WorldEventRecord(
+                    id=event_id, turn_index=turn_index, summary=summary[:500],
+                    location_id=event_location_id, participant_character_ids=participants,
+                    known_by_character_ids=known_by, event_type="rule_action",
+                    world_time=current_state.world_time, day_index=current_state.day_index,
+                    minute_of_day=current_state.minute_of_day, importance=proposal.importance,
+                ))
+                existing_event_ids.add(event_id)
+                source_event_ids[event_id] = event_id
+                for witness_id in known_by:
+                    memory_text = (
+                        f"我尝试{proposal.summary.strip()[:220]}，{result_label}。"
+                        if witness_id == protagonist_id else
+                        f"我目睹了{actor.name}尝试{proposal.summary.strip()[:220]}，{result_label}。"
+                    )
+                    memory_key = (witness_id, event_id, memory_text[:500])
+                    if memory_key in existing_memory_keys:
+                        continue
+                    state.npc_memories.append(NPCMemoryRecord(
+                        id=f"memory-{turn_index}-{_safe_id(witness_id)}-rule-{len(state.npc_memories) + 1}"[:96],
+                        character_id=witness_id, content=memory_text[:500], source_event_id=event_id,
+                        turn_index=turn_index, importance=proposal.importance,
+                    ))
+                    existing_memory_keys.add(memory_key)
+
     previous_absolute_minutes = (state.day_index - 1) * 1440 + state.minute_of_day
-    elapsed = max(0, min(delta.time_advance_minutes, 720))
+    requested_elapsed = max(0, min(delta.time_advance_minutes, 720))
+    elapsed = max(requested_elapsed, min(rule_action_elapsed, 720))
     absolute_minutes = previous_absolute_minutes + elapsed
     state.day_index = absolute_minutes // 1440 + 1
     state.minute_of_day = absolute_minutes % 1440
     state.world_time = _format_world_time(state.day_index, state.minute_of_day)
-    state.schema_version = 7
+    state.schema_version = 8
 
     # Generate small, deterministic off-screen events when NPCs begin scheduled work.
     # Witnesses are resolved at the exact event time; only they receive private memories.
@@ -1609,7 +1791,7 @@ def apply_state_delta(
         if relation.last_event_id and relation.last_event_id not in retained_event_ids:
             relation.last_event_id = ""
     state.faction_states = state.faction_states[-50:]
-    state.schema_version = 7
+    state.schema_version = 8
     state.inventory = state.inventory[:MAX_INVENTORY_ITEMS]
     if len(state.flags) > MAX_WORLD_FLAGS:
         state.flags = dict(list(state.flags.items())[-MAX_WORLD_FLAGS:])

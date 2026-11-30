@@ -164,7 +164,7 @@ def test_world_clock_advances_across_midnight() -> None:
     assert result.day_index == 2
     assert result.minute_of_day == 20
     assert result.world_time == "第 2 天 00:20"
-    assert result.schema_version == 7
+    assert result.schema_version == 8
     assert warnings == []
 
 
@@ -354,7 +354,7 @@ def test_npc_interaction_requires_same_location_and_creates_private_causal_memor
     assert not any(memory.character_id == "sora" and memory.source_event_id == interaction.id
                    for memory in result.npc_memories)
     assert result.world_time == "第 1 天 08:15"
-    assert result.schema_version == 7
+    assert result.schema_version == 8
     assert warnings == []
 
 
@@ -507,7 +507,7 @@ def test_old_world_event_json_gets_safe_causality_defaults() -> None:
     upgraded, _ = apply_state_delta(
         make_world(), legacy, StateDelta(time_advance_minutes=0), turn_index=2
     )
-    assert upgraded.schema_version == 7
+    assert upgraded.schema_version == 8
 
 
 def _add_test_goals(world: WorldDefinition) -> None:
@@ -539,7 +539,7 @@ def test_character_goals_initialize_and_legacy_world_state_upgrades_additively()
     world = make_world()
     _add_test_goals(world)
     initial = create_initial_world_state(world, make_opening())
-    assert initial.schema_version == 7
+    assert initial.schema_version == 8
     assert {(item.character_id, item.goal_id) for item in initial.npc_goals} == {
         ("lyra", "recover-map"),
         ("mira", "audit-records"),
@@ -558,7 +558,7 @@ def test_character_goals_initialize_and_legacy_world_state_upgrades_additively()
     upgraded, warnings = apply_state_delta(
         world, legacy, StateDelta(time_advance_minutes=0), turn_index=1
     )
-    assert upgraded.schema_version == 7
+    assert upgraded.schema_version == 8
     assert upgraded.npc_plans == []
     assert upgraded.npc_travel == []
     assert {(item.character_id, item.goal_id) for item in upgraded.npc_goals} == {
@@ -1457,7 +1457,7 @@ def test_faction_state_initializes_from_world_bible_and_upgrades_legacy_saves() 
 
     world = make_faction_world()
     initial = create_initial_world_state(world, make_opening())
-    assert initial.schema_version == 7
+    assert initial.schema_version == 8
     states = {item.faction_id: item for item in initial.faction_states}
     assert states["archive-guild"].member_character_ids == ["lyra"]
     assert states["harbor-union"].member_character_ids == ["mira"]
@@ -1476,7 +1476,7 @@ def test_faction_state_initializes_from_world_bible_and_upgrades_legacy_saves() 
     upgraded, warnings = apply_state_delta(
         world, legacy, StateDelta(time_advance_minutes=0), turn_index=1
     )
-    assert upgraded.schema_version == 7
+    assert upgraded.schema_version == 8
     assert {item.faction_id for item in upgraded.faction_states} == {
         "archive-guild", "harbor-union"
     }
@@ -1657,3 +1657,117 @@ def test_faction_action_requires_all_named_location_participants_to_be_present()
     )
     assert not any(event.event_type == "faction_action" for event in result.events)
     assert any("所有现场参与者必须同时位于指定地点" in warning for warning in warnings)
+
+
+def test_generic_rule_action_updates_existing_world_state_and_clock() -> None:
+    world = make_world()
+    world.world_bible.mechanics = {
+        "version": 1,
+        "attributes": {
+            "energy": {"label": "精力", "kind": "integer", "default": 40, "minimum": 0, "maximum": 100},
+            "progress": {"label": "熟练度", "kind": "integer", "default": 0, "minimum": 0, "maximum": 100},
+        },
+        "actions": {
+            "practice": {
+                "label": "练习",
+                "conditions": [{"attribute": "energy", "op": "gte", "value": 20}],
+                "costs": [{"attribute": "energy", "op": "add", "value": -20}],
+                "success_effects": [{"attribute": "progress", "op": "add", "value": 10}],
+                "minutes": 30,
+            }
+        },
+    }
+    initial = create_initial_world_state(world, make_opening())
+    assert initial.entity_attributes["character:lyra"] == {"energy": 40, "progress": 0}
+    result, warnings = apply_state_delta(
+        world, initial,
+        StateDelta(time_advance_minutes=15, rule_actions=[{
+            "action_id": "practice", "summary": "练习魔法", "importance": 3,
+        }]),
+        turn_index=1,
+    )
+    assert warnings == []
+    assert result.entity_attributes["character:lyra"] == {"energy": 20, "progress": 10}
+    assert result.minute_of_day == 510
+    action_events = [event for event in result.events if event.event_type == "rule_action"]
+    assert len(action_events) == 1
+    assert "行动成功" in action_events[0].summary
+    assert "lyra" in action_events[0].known_by_character_ids
+    assert initial.entity_attributes["character:lyra"]["energy"] == 40
+    assert result.schema_version == 8
+
+
+def test_generic_rule_action_rejects_unknown_targets_and_unaffordable_actions() -> None:
+    world = make_world()
+    world.world_bible.mechanics = {
+        "version": 1,
+        "attributes": {"energy": {"label": "精力", "kind": "integer", "default": 5, "minimum": 0, "maximum": 100}},
+        "actions": {"rest": {"label": "休息", "conditions": [{"attribute": "energy", "op": "gte", "value": 20}], "minutes": 30}},
+    }
+    initial = create_initial_world_state(world, make_opening())
+    bad_target, warnings = apply_state_delta(
+        world, initial,
+        StateDelta(time_advance_minutes=0, rule_actions=[{
+            "action_id": "rest", "target_entity_id": "character:ghost", "summary": "休息",
+        }]),
+        turn_index=1,
+    )
+    assert bad_target.entity_attributes == initial.entity_attributes
+    assert not any(event.event_type == "rule_action" for event in bad_target.events)
+    assert any("不存在" in warning for warning in warnings)
+
+    blocked, warnings = apply_state_delta(
+        world, initial,
+        StateDelta(time_advance_minutes=0, rule_actions=[{
+            "action_id": "rest", "summary": "尝试休息",
+        }]),
+        turn_index=1,
+    )
+    assert blocked.entity_attributes == initial.entity_attributes
+    assert blocked.minute_of_day == initial.minute_of_day
+    assert not any(event.event_type == "rule_action" for event in blocked.events)
+    assert any("未执行" in warning for warning in warnings)
+
+
+def test_legacy_world_state_initializes_generic_attributes_without_losing_old_state() -> None:
+    from app.schemas import WorldState
+
+    world = make_world()
+    world.world_bible.mechanics = {
+        "version": 1,
+        "attributes": {"focus": {"label": "专注", "kind": "integer", "default": 50, "minimum": 0, "maximum": 100}},
+        "actions": {},
+    }
+    legacy = WorldState.model_validate({"schema_version": 7, "turn_index": 4, "flags": {"clue": "known"}})
+    result, warnings = apply_state_delta(world, legacy, StateDelta(time_advance_minutes=0), turn_index=5)
+    assert result.turn_index == 5
+    assert result.flags == {"clue": "known"}
+    assert result.entity_attributes["character:lyra"] == {"focus": 50}
+    assert result.schema_version == 8
+    assert warnings == []
+
+
+def test_duplicate_generic_action_is_rejected_before_spending_resources() -> None:
+    from app.schemas import WorldEventRecord
+
+    world = make_world()
+    world.world_bible.mechanics = {
+        "version": 1,
+        "attributes": {"energy": {"label": "精力", "kind": "integer", "default": 40, "minimum": 0, "maximum": 100}},
+        "actions": {"practice": {"label": "练习", "costs": [{"attribute": "energy", "op": "add", "value": -10}], "minutes": 20}},
+    }
+    initial = create_initial_world_state(world, make_opening())
+    initial.events.append(WorldEventRecord(
+        id="turn-1-rule-practice", turn_index=1, summary="已结算",
+        event_type="rule_action", day_index=1, minute_of_day=480,
+    ))
+    result, warnings = apply_state_delta(
+        world, initial,
+        StateDelta(time_advance_minutes=0, rule_actions=[{
+            "action_id": "practice", "summary": "重复练习",
+        }]),
+        turn_index=1,
+    )
+    assert result.entity_attributes["character:lyra"]["energy"] == 40
+    assert result.minute_of_day == 480
+    assert any("重复" in warning for warning in warnings)

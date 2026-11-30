@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import BaseModel, Field, SecretStr
+from pydantic import BaseModel, Field, SecretStr, StrictBool, StrictInt, StrictStr
 
 
 SourceKind = Literal["source_fact", "inference", "creative_addition"]
@@ -129,6 +129,8 @@ class WorldBible(BaseModel):
     characters: list[CharacterProfile] = Field(default_factory=list)
     conflicts: list[WorldConflict] = Field(default_factory=list)
     story_hooks: list[StoryHook] = Field(default_factory=list)
+    # Strictly validated by the local rule interpreter; never executable code.
+    mechanics: dict[str, Any] = Field(default_factory=dict)
     unresolved_questions: list[str] = Field(default_factory=list)
 
 
@@ -227,7 +229,7 @@ class WorldEventRecord(BaseModel):
     known_by_character_ids: list[str] = Field(default_factory=list)
     event_type: Literal[
         "opening_scene", "npc_schedule", "npc_interaction", "npc_action",
-        "npc_arrival", "faction_action", "story_event"
+        "npc_arrival", "faction_action", "story_event", "rule_action"
     ] = "story_event"
     world_time: str = Field(default="", max_length=120)
     day_index: int = Field(default=1, ge=1)
@@ -285,6 +287,14 @@ class InventoryItem(BaseModel):
 class WorldFlagUpdate(BaseModel):
     key: str = Field(min_length=1, max_length=64)
     value: str = Field(max_length=300)
+
+
+class RuleActionProposal(BaseModel):
+    action_id: str = Field(min_length=1, max_length=64)
+    target_entity_id: str | None = Field(default=None, max_length=80)
+    location_id: str | None = Field(default=None, max_length=64)
+    summary: str = Field(min_length=1, max_length=300)
+    importance: int = Field(default=2, ge=1, le=5)
 
 
 class NPCGoalRecord(BaseModel):
@@ -469,7 +479,7 @@ class SimulationDecisionRecord(BaseModel):
 
 
 class WorldState(BaseModel):
-    schema_version: int = 7
+    schema_version: int = 8
     turn_index: int = Field(default=0, ge=0)
     world_time: str = Field(default="第 1 天 08:00", max_length=120)
     day_index: int = Field(default=1, ge=1)
@@ -491,6 +501,10 @@ class WorldState(BaseModel):
     relationships: list[RelationshipRecord] = Field(default_factory=list, max_length=100)
     inventory: list[InventoryItem] = Field(default_factory=list, max_length=100)
     flags: dict[str, str] = Field(default_factory=dict)
+    # Generic genre-specific stats, keyed by character:<id> / faction:<id>.
+    entity_attributes: dict[str, dict[str, StrictInt | StrictBool | StrictStr]] = Field(
+        default_factory=dict, max_length=512
+    )
 
 
 class StateDelta(BaseModel):
@@ -512,6 +526,7 @@ class StateDelta(BaseModel):
     inventory_removals: list[str] = Field(default_factory=list, max_length=8)
     flags_set: list[WorldFlagUpdate] = Field(default_factory=list, max_length=8)
     flags_remove: list[str] = Field(default_factory=list, max_length=8)
+    rule_actions: list[RuleActionProposal] = Field(default_factory=list, max_length=1)
 
 
 class StoryDirectorOutput(BaseModel):
