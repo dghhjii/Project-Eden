@@ -162,77 +162,105 @@ Keep the no-API-key demo requirement, but separate demo fixtures from the author
 
 The module docstring in `rule_engine.py` still describes integration with WorldState as a separate step, while PR #31 has integrated player rule actions into StateEngine. Update the comment when this area is next modified.
 
-## 4. Recommended bottom-up development sequence
+## 4. Foundation contracts and bottom-up development sequence
 
-The user has explicitly changed the priority: stabilize the lower-level framework before building higher-level gameplay. The following is a proposed sequence derived from the audit.
+The detailed F0 code-level contract is now documented in [FOUNDATION_CONTRACTS.md](FOUNDATION_CONTRACTS.md). It covers current import dependencies, module responsibilities, WorldBible / WorldState ownership, player / NPC / organization action paths, SQLite transaction boundaries, and the proposed target interfaces.
 
 ### F0 — Architecture contract and dependency audit
 
-- Map current module ownership and imports.
-- Define authoritative state ownership and forbidden dependency directions.
-- Separate confirmed product invariants from implementation proposals.
-- Decide which existing modules need extraction and which should remain together.
-- Record migration and compatibility constraints.
-- Do not add gameplay features during this phase.
+- Static source audit is complete for the 2026-11-30 main baseline.
+- The first module dependency graph and state ownership matrix are documented.
+- The persistent and stateless turn paths are compared.
+- The NPC / faction simulation and RulePackage action paths are documented.
+- SQLite creation, turn commit, optimistic concurrency and backup boundaries are documented.
+- Proposed defaults and unresolved architecture decisions are explicitly marked.
+- **F0 is not closed until the user reviews and freezes the proposed decisions.**
+- Do not add gameplay features or perform destructive schema migrations during this review.
 
-### F1 — Generic domain/data kernel
+### F1 — Generic domain / data kernel
 
-- Define stable IDs and first-class generic entity types.
-- Define typed attributes/components and optional extensions.
-- Define location, time, resource, relationship, knowledge, memory, goal, task, and event contracts.
-- Keep genre-specific mechanics optional.
-- Separate game-world facts from technical usage/budget telemetry.
-- Version the schemas and provide migrations for existing WorldState v11 saves.
+- Define stable Entity IDs, EntityRef, entity definitions and entity state.
+- Define typed attributes and optional components.
+- Define location, time, resources, relationships, knowledge, memory, goals, plans, tasks, groups and events.
+- Keep WorldBible static definitions separate from WorldState dynamic facts.
+- Preserve the existing WorldState v11 wire format through compatibility adapters while introducing versioned migrations.
+- Decide and migrate technical usage / budget telemetry out of diegetic world facts.
 
 ### F2 — Universal action and rule kernel
 
-- Define a common action envelope and lifecycle for player, NPC, and group actions.
-- Extend the safe DSL only with explicitly specified, tested operations.
-- Support actor/target bindings, multi-entity validation where needed, preconditions, permissions, costs, outcomes, effects, and causal events.
-- Preserve atomic rollback and deterministic replay.
-- Keep domain-specific validators where semantics differ.
+- Define a common ActionEnvelope with typed action payloads.
+- Reuse common actor, target, participant, location, permission, knowledge, evidence and version validation.
+- Keep domain-specific validators for NPC plans, group membership, trade conservation and relationship direction.
+- Extend the restricted RulePackage DSL only with explicitly specified and tested operations.
+- Preserve atomic action rollback and deterministic replay.
+- Keep a compatibility facade while existing StateDelta callers migrate.
 
 ### F3 — State-transition and persistence runtime
 
-- Establish one application service for validated state transitions.
-- Define event creation, idempotency, causal links, and post-transition side effects.
-- Ensure memory, knowledge, relationships, goals, and tasks update only from accepted events.
-- Keep state snapshot, turn history, and source references transactionally consistent.
-- Reconcile narration with accepted state changes.
-- Add schema migration, recovery, concurrency, and rollback tests.
+- Establish one StateTransitionService for accepted game facts.
+- Make JEV Simulation and StoryDirector return proposals rather than directly applying state.
+- Define accepted event IDs, causal references, knowledge scope and idempotency.
+- Keep the WorldState snapshot, turn record, history and current turn transactionally consistent.
+- Add request idempotency and concurrent turn submission tests.
+- Ensure narration cannot contradict a blocked or rejected state proposal.
+- Preserve SQLite and local-save compatibility.
 
-### F4 — Runtime scheduling and decision orchestration
+### F4 — Runtime coordination and decision routing
 
-- Separate local deterministic pre-filtering from model-based judgment.
-- Define JEV as the low-cost structured decision/router layer for eligible tasks.
-- Define DeepSeek escalation for complex reasoning, high-value dialogue, and major plot decisions.
-- Batch related decisions; never create one model call per NPC by default.
-- Define scheduler triggers and budgets without running a continuous whole-world simulation.
-- Use mock providers and deterministic test fixtures; do not perform live-provider acceptance yet.
+- Introduce TurnCoordinator and remove duplicated business orchestration from the two turn endpoints.
+- Separate local deterministic pre-filtering, JEV structured decisions and DeepSeek escalation.
+- Define Provider Ports and mock clients so routing can be verified without real credentials.
+- Keep event scheduling bounded and story-relevant.
+- Batch related decisions; do not create one model call per NPC by default.
 
-### F5 — Higher-level world and character systems
+### F5 — World compilation and genre profiles
 
-Build on the stable kernel: character cognition, schedules, memory, relationships, inventory, movement, groups, tasks, and optional genre-specific systems.
+- Improve chapter-level extraction, entity resolution, event timelines and provenance.
+- Define versioned World Profiles and optional genre RulePackages.
+- Distinguish source facts, inference, creative additions and unresolved questions.
+- Keep all genres on the same domain contracts.
 
-### F6 — Story and narrative systems
+### F6 — Character continuity and bounded groups
 
-Define persistent story progression, hooks, conflicts, branches, conditions, endings, and the separation between world director, narrative generation, and scene direction.
+- Build personality, goals, knowledge, memory, beliefs, schedules, plans and relationships on the shared domain kernel.
+- Reuse the common action lifecycle for NPC and group actions.
+- Wake only story-relevant characters and groups.
+- Keep organization simulation bounded; do not create whole-world population or macroeconomic simulation.
 
-### F7 — Player-facing game integration
+### F7 — Story graph and narrative consistency
 
-Complete world entry, protagonist selection, exploration, interaction, free-form action, turn presentation, save/resume, and a coherent playable vertical slice.
+- Define StoryGraph, nodes, branches, prerequisites, conflicts, hooks and endings.
+- Tie plot progression to accepted events and WorldState.
+- Enforce character knowledge boundaries.
+- Ensure narration is consistent with accepted state transitions.
 
-### F8 — Cross-genre and long-run verification
+### F8 — Player-facing game integration
 
-Use at least five distinct genres. Verify identical core semantics, optional rule packages, causal consistency, NPC knowledge boundaries, save migration, and 10–20+ turn continuity.
+- Complete world creation, review, protagonist / entry selection, exploration, dialogue, contextual choices and free-form actions.
+- Complete save, resume, delete, backup and restore flows.
+- Keep a complete deterministic local demo without real model credentials or formal art assets.
 
-### Final stages
+### F9 — Cross-genre and long-run verification
 
-- **Real model acceptance:** verify actual DeepSeek and JEV endpoints, usage, cache telemetry, latency, cost, fallback, and routing distribution only after the framework is stable.
-- **Visual completion:** produce formal 16:9 backgrounds, static character art, expressions, CG, and presentation polish only after the game framework is stable. Keep the V1 no-voice constraint.
+- Verify at least five materially different genres using the same kernel.
+- Run 10–20+ continuous turns per genre.
+- Test state invariants, knowledge boundaries, causal links, action failures, migration, backup and restore.
+- Verify there are no genre-specific assumptions in the generic core.
+
+### F10 — Real model acceptance (final stage)
+
+- Verify actual DeepSeek and JEV endpoints, model IDs, permissions and response protocols.
+- Measure real usage, cached input tokens, latency, routing distribution and provider bills.
+- Test rate limits, malformed responses, timeout, network loss and fallback.
+- Do not treat historical JEV coverage targets as measured results.
+
+### F11 — Visual system completion (final stage)
+
+- Complete formal 16:9 backgrounds, static character art, expression variants, CG and scene transitions.
+- Keep V1 independent of Live2D, voice, music and video animation unless the user changes the product scope.
 
 ## 5. Audit conclusion
 
 The repository already has valuable code for local operation, SQLite persistence, WorldBible, source indexing, WorldState, deterministic validation, JEV batching, and scene presentation. The problem is not an absence of code. The main architectural debt is that the generic domain kernel, common action lifecycle, and runtime orchestration are not yet fully unified.
 
-The next task should be F0, followed by F1–F3. Do not resume feature expansion until those contracts are clear. Do not rewrite the repository wholesale; preserve working behavior and tests while extracting and strengthening boundaries.
+The first-round F0 audit is now documented in [FOUNDATION_CONTRACTS.md](FOUNDATION_CONTRACTS.md). F0 remains pending user review and freeze of the proposed decisions; after that, proceed to F1–F3. Do not resume feature expansion until those contracts are clear. Do not rewrite the repository wholesale; preserve working behavior and tests while extracting and strengthening boundaries.
