@@ -247,6 +247,8 @@ def test_provider_connection_test_returns_usage_without_exposing_response(monkey
                 model="test/deepseek-flash",
                 usage={
                     "prompt_tokens": 100,
+                    "completion_tokens": 20,
+                    "total_tokens": 120,
                     "prompt_tokens_details": {"cached_tokens": 60},
                 },
             )
@@ -258,5 +260,7 @@ def test_provider_connection_test_returns_usage_without_exposing_response(monkey
     assert payload["ok"] is True
     assert payload["model"] == "test/deepseek-flash"
     assert payload["cache"]["input_tokens"] == 100
+    assert payload["cache"]["output_tokens"] == 20
+    assert payload["cache"]["total_tokens"] == 120
     assert payload["cache"]["cached_input_tokens"] == 60
     assert "OK" not in response.text

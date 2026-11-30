@@ -64,7 +64,7 @@ def make_world() -> WorldDefinition:
 
 def make_state(day: int = 2) -> WorldState:
     return WorldState(
-        schema_version=9,
+        schema_version=10,
         turn_index=4,
         world_time=f"第 {day} 天 09:00",
         day_index=day,
@@ -238,7 +238,7 @@ def test_jev_simulation_records_probabilistic_tendencies_only(monkeypatch) -> No
     )
 
     assert warnings == []
-    assert result.schema_version == 9
+    assert result.schema_version == 10
     assert result.last_jev_evaluation_day == 2
     assert result.last_jev_evaluation_turn == 5
     assert len(result.simulation_decisions) == 2
@@ -1170,6 +1170,12 @@ def test_jev_evaluates_directional_npc_relationship_from_shared_interaction(monk
         if item.decision_type == "npc_relationship"
     )
     assert decision.selected_option == "trust_increase"
+    usage = next(item for item in result.model_usage if item.task_type == "social_simulation")
+    assert usage.provider == "jev"
+    assert usage.model == "typesafe/jev"
+    assert usage.input_tokens == 220
+    assert usage.output_tokens == 5
+    assert usage.total_tokens == 225
 
 
 def test_jev_does_not_evaluate_npc_relationship_without_mutual_interaction_knowledge() -> None:

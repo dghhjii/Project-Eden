@@ -15,6 +15,7 @@ from app.schemas import (
 )
 from app.services.jev_client import JevClient
 from app.services.state_engine import apply_state_delta, resolve_npc_presence
+from app.services.usage_tracking import append_model_usage
 
 logger = logging.getLogger(__name__)
 
@@ -964,14 +965,22 @@ async def run_jev_social_simulation(
     state.last_jev_evaluation_day = state.day_index
     state.last_jev_evaluation_turn = turn_index
     if not questions:
-        state.schema_version = 9
+        state.schema_version = 10
         return state, []
 
     try:
         result = await client.evaluate(payload, questions)
+        append_model_usage(
+            state,
+            turn_index=turn_index,
+            provider="jev",
+            task_type="social_simulation",
+            model=result.model,
+            usage=result.usage,
+        )
     except Exception as error:
         logger.warning("JEV social simulation skipped (%s)", type(error).__name__)
-        state.schema_version = 9
+        state.schema_version = 10
         return state, ["JEV 背景决策暂不可用，本回合剧情和存档不受影响。"]
 
     decisions: list[SimulationDecisionRecord] = []
@@ -1233,5 +1242,5 @@ async def run_jev_social_simulation(
             allow_npc_relationship_changes=True,
         )
         simulation_warnings.extend(action_warnings)
-    state.schema_version = 9
+    state.schema_version = 10
     return state, simulation_warnings

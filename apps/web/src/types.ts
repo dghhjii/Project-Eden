@@ -312,6 +312,19 @@ export interface FactionRelationState {
   last_updated_turn: number;
 }
 
+export interface ModelUsageState {
+  id: string;
+  turn_index: number;
+  provider: "primary" | "jev";
+  task_type: "story_turn" | "action_routing" | "social_simulation";
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  cached_input_tokens: number;
+  usage_reported: boolean;
+}
+
 export interface WorldState {
   schema_version: number;
   turn_index: number;
@@ -334,6 +347,7 @@ export interface WorldState {
   tasks?: WorldTaskState[];
   relationships: RelationshipState[];
   npc_relationships?: NPCRelationshipState[];
+  model_usage?: ModelUsageState[];
   inventory: InventoryItemState[];
   flags: Record<string, string>;
 }
@@ -442,6 +456,8 @@ export interface ProviderTestResult {
   message: string;
   cache: {
     input_tokens: number;
+    output_tokens: number;
+    total_tokens: number;
     cached_input_tokens: number;
     cache_hit_ratio: number;
   };

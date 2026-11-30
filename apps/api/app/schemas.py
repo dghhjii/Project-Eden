@@ -181,8 +181,23 @@ class StoryTurn(BaseModel):
 
 class CacheMetrics(BaseModel):
     input_tokens: int = 0
+    output_tokens: int = 0
+    total_tokens: int = 0
     cached_input_tokens: int = 0
     cache_hit_ratio: float = 0.0
+
+
+class ModelUsageRecord(BaseModel):
+    id: str = Field(min_length=1, max_length=96)
+    turn_index: int = Field(ge=0)
+    provider: Literal["primary", "jev"]
+    task_type: Literal["story_turn", "action_routing", "social_simulation"]
+    model: str = Field(default="unknown", max_length=120)
+    input_tokens: int = Field(default=0, ge=0)
+    output_tokens: int = Field(default=0, ge=0)
+    total_tokens: int = Field(default=0, ge=0)
+    cached_input_tokens: int = Field(default=0, ge=0)
+    usage_reported: bool = True
 
 
 class WorldCompileRequest(BaseModel):
@@ -507,7 +522,7 @@ class SimulationDecisionRecord(BaseModel):
 
 
 class WorldState(BaseModel):
-    schema_version: int = 9
+    schema_version: int = 10
     turn_index: int = Field(default=0, ge=0)
     world_time: str = Field(default="第 1 天 08:00", max_length=120)
     day_index: int = Field(default=1, ge=1)
@@ -528,6 +543,7 @@ class WorldState(BaseModel):
     tasks: list[WorldTaskRecord] = Field(default_factory=list, max_length=100)
     relationships: list[RelationshipRecord] = Field(default_factory=list, max_length=100)
     npc_relationships: list[NPCRelationshipRecord] = Field(default_factory=list, max_length=500)
+    model_usage: list[ModelUsageRecord] = Field(default_factory=list, max_length=500)
     inventory: list[InventoryItem] = Field(default_factory=list, max_length=100)
     flags: dict[str, str] = Field(default_factory=dict)
     # Generic genre-specific stats, keyed by character:<id> / faction:<id>.

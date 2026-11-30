@@ -87,9 +87,16 @@ def parse_json_content(content: str) -> dict[str, Any]:
 def cache_metrics_from_usage(usage: dict[str, Any]) -> dict[str, int | float]:
     prompt_tokens = int(usage.get("prompt_tokens") or usage.get("input_tokens") or 0)
     details = usage.get("prompt_tokens_details") or usage.get("input_tokens_details") or {}
+    completion_tokens = int(
+        usage.get("completion_tokens")
+        or usage.get("output_tokens")
+        or usage.get("output_token_count")
+        or 0
+    )
     cached_tokens = int(
         details.get("cached_tokens")
         or details.get("cache_read_input_tokens")
+        or usage.get("cached_input_tokens")
         or usage.get("prompt_cache_hit_tokens")
         or usage.get("cache_read_input_tokens")
         or 0
@@ -98,6 +105,8 @@ def cache_metrics_from_usage(usage: dict[str, Any]) -> dict[str, int | float]:
     ratio = round(cached_tokens / prompt_tokens, 4) if prompt_tokens > 0 else 0.0
     return {
         "input_tokens": prompt_tokens,
+        "output_tokens": completion_tokens,
+        "total_tokens": int(usage.get("total_tokens") or usage.get("total_token_count") or (prompt_tokens + completion_tokens)),
         "cached_input_tokens": cached_tokens,
         "cache_hit_ratio": ratio,
     }

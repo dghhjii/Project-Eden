@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import re
 from dataclasses import dataclass
+from typing import Any
 
 from app.schemas import (
     Choice,
@@ -29,6 +30,7 @@ class ActionRoute:
     action_label: str = ""
     confidence: float = 0.0
     model: str = "typesafe/jev"
+    usage: dict[str, Any] | None = None
 
 
 def _eligible_actions(request: GameTurnRequest) -> list[tuple[str, str, int]]:
@@ -140,6 +142,7 @@ async def route_player_action(request: GameTurnRequest) -> ActionRoute:
             reason="jev_escalated" if selected == "deepseek" else "jev_low_confidence",
             confidence=confidence,
             model=result.model,
+            usage=result.usage,
         )
     action_id, label, _minutes = action_map[selected]
     return ActionRoute(
@@ -149,6 +152,7 @@ async def route_player_action(request: GameTurnRequest) -> ActionRoute:
         action_label=label,
         confidence=confidence,
         model=result.model,
+        usage=result.usage,
     )
 
 
