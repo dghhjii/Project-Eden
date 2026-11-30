@@ -41,8 +41,16 @@ def create_session(
             "SELECT world_json FROM worlds WHERE id = ?",
             (world_record_id,),
         ).fetchone()
-        if existing is not None and existing["world_json"] != world_json:
-            world_record_id = world.id + "-" + uuid.uuid4().hex[:8]
+        if existing is not None:
+            try:
+                existing_world = WorldDefinition.model_validate(
+                    json.loads(existing["world_json"])
+                )
+                existing_canonical_json = _json(existing_world.model_dump(mode="json"))
+            except (TypeError, ValueError):
+                existing_canonical_json = existing["world_json"]
+            if existing_canonical_json != world_json:
+                world_record_id = world.id + "-" + uuid.uuid4().hex[:8]
 
         connection.execute(
             """

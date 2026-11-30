@@ -136,3 +136,32 @@ def test_extension_entities_and_dynamic_states_survive_session_and_backup_restor
         "fuel": "deuterium"
     }
     assert restored["turn_count"] == 1
+
+
+def test_legacy_world_json_without_extension_field_does_not_create_duplicate_world(
+    tmp_path, monkeypatch
+) -> None:
+    import json
+
+    monkeypatch.setenv("EDEN_DATABASE_PATH", str(tmp_path / "legacy-world.db"))
+    world = make_extension_world()
+    world.world_bible.entities = []
+    first = create_session(world, make_turn("第一次进入。"))
+
+    with get_connection() as connection:
+        row = connection.execute(
+            "SELECT world_json FROM worlds WHERE id = ?",
+            (first["world_id"],),
+        ).fetchone()
+        legacy_world = json.loads(row["world_json"])
+        legacy_world["world_bible"].pop("entities", None)
+        connection.execute(
+            "UPDATE worlds SET world_json = ? WHERE id = ?",
+            (json.dumps(legacy_world, ensure_ascii=False), first["world_id"]),
+        )
+
+    second = create_session(world, make_turn("再次进入。"))
+    assert second["world_id"] == first["world_id"]
+    with get_connection() as connection:
+        world_count = connection.execute("SELECT COUNT(*) FROM worlds").fetchone()[0]
+    assert world_count == 1
