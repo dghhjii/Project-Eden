@@ -250,6 +250,12 @@ def test_action_proposal_rejects_trusted_fields_from_model_output() -> None:
     with pytest.raises(ValidationError, match="requested_by"):
         make_proposal(requested_by="player")
 
+    with pytest.raises(ValidationError, match="expected_turn_index"):
+        make_proposal(expected_turn_index=7)
+
+    with pytest.raises(ValidationError, match="rule_version"):
+        make_proposal(rule_version=1)
+
 
 def test_action_proposal_correlation_and_actor_binding_are_checked() -> None:
     request = make_request()
