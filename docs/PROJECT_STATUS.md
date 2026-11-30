@@ -17,7 +17,7 @@
 - F1.3 PR：[#44](https://github.com/dghhjii/Project-Eden/pull/44)，已合并至 `main`；merge commit：`c665d37b2537aef61df8a55de3d82b407d7ff4ab`
 - F1.3 PR head：`46989b5226941d10726cb6efbf8d0bf74c17f18b`；main merge commit：`c665d37b2537aef61df8a55de3d82b407d7ff4ab`
 - 当前阶段：**F2 — 通用行动 / 规则内核**
-- 当前子阶段：**F2.4-B — RulePackage Handler（PR #61 已合并；RulePackage handler 与统一 executor 已实现，最新 API / Web / Windows CI 全部通过；正在更新交接档案并进行最终 PR 验收）**
+- 当前子阶段：**F2.4-B — RulePackage Handler（PR #61 已合并；RulePackage handler 与统一 executor 已实现；实现头全量 CI 已通过，交接档案已更新，最终 PR head 的全量 CI 正在重新验收）**
 - 当前开发分支：`feature/f2-4-b-rulepackage-handler`，从 PR #61 合并后的 main `1be2ee5e4056093547f565bb1ee91f49031918f7` 创建。
 - F2.1 PR：[#46](https://github.com/dghhjii/Project-Eden/pull/46)，已合并至 `main`；merge commit `1b6b942d4434b2930d710dee75bbbca19c56a9d1`。
 - F2.2 PR：[#47](https://github.com/dghhjii/Project-Eden/pull/47)，已合并至 `main`；merge commit `b6ee4751f041ceb4de352b2c5007c91b4507245e`。
@@ -151,7 +151,7 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 2. 再读 docs/PROJECT_MASTER_PLAN.md、docs/PROJECT_STATUS.md、docs/ROADMAP.md 和 docs/FOUNDATION_CONTRACTS.md。
 3. 检查 main、PR #42、PR #43、PR #44、最新 commits、CI 和 open issues。
 4. 检查当前代码与测试，不把尚未合并的 PR 当作 main 已有能力。
-5. PR #42、#43、#44、#46、#47、#49、#51、#53、#55、#59 已按依赖顺序合并；当前 F2.4-A / PR #61 retarget 到 main 后正在重新验收。PR #48 是独立文档 PR，不属于本次用户指定的代码依赖链，未合并。
+5. PR #42、#43、#44、#46、#47、#49、#51、#53、#55、#59、#61 已按依赖顺序合并；当前推进 F2.4-B / PR #63（Draft / Open），实现头 CI 已通过，交接档案更新后正在进行最终 head CI。PR #48 是独立文档 PR，不属于本次用户指定的代码依赖链，未合并。
 
 ## 2026-11-30 — PR #42 → #43 → #44 dependency integration audit
 
@@ -459,14 +459,14 @@ F2.3 — design and implement the shared action precondition validator against a
 
 - Task: **F2.4-B — establish the RulePackage handler and reuse the existing `execute_action()` interpreter**.
 - Branch: `feature/f2-4-b-rulepackage-handler`, created from post-PR #61 main `1be2ee5e4056093547f565bb1ee91f49031918f7`.
-- Draft PR: [#63](https://github.com/dghhjii/Project-Eden/pull/63), base `main`; current source / test head before handoff-document update: `112b4b4bd48f1d4d5191ff44c8880264581ac77d`.
+- Draft PR: [#63](https://github.com/dghhjii/Project-Eden/pull/63), base `main`; implementation head `112b4b4bd48f1d4d5191ff44c8880264581ac77d`; the status / roadmap handoff updates are the final documentation-only changes, and the exact latest PR head must pass a fresh full CI before merge.
 - New `apps/api/app/services/action_executor.py`: typed `ActionExecutor` dispatches by payload discriminator; `RulePackageActionHandler` is the only registered default handler. Other payload kinds fail closed as `handler_unavailable` until F2.4-C.
 - Reuses `RulePackage`, `RuleActionRequest` and existing `execute_action()` unchanged. The deterministic seed preserves the old StateEngine contract: world ID + expected turn + rule ID.
 - Actor / target bind from trusted `ActionRequest`; RulePackage version and typed payload are checked. Same-location rules require the authoritative `npc_presence_by_id` from the validation context; stale cached `WorldState.npc_presence` is cleared from the mechanics projection.
 - Success and failure both return accepted results with the existing interpreter's atomic costs / effects; failure consumes the configured time. Blocked results return an unchanged deep copy, stable reason code and zero minutes.
 - Candidate state is private and in-memory. Only generic character / faction `entity_attributes` are changed. `consumed_minutes` is returned separately; the handler does not advance world time, create events / memories, mutate the supplied snapshot, write SQLite or alter WorldState schema / save format.
 - Added 13 focused tests: success, failure with costs / time, condition block, atomic rollback, authoritative NPC presence, faction targets, versioned self-target, missing presence context, precondition block, unsupported payload, deterministic replay, request correlation and handler-result correlation.
-- Full workflow [46435312095](https://github.com/dghhjii/Project-Eden/actions/runs/46435312095) passed all three jobs on head `112b4b4bd48f1d4d5191ff44c8880264581ac77d`: API **404 passed / 1 warning**; Web typecheck / production build passed; Windows PowerShell 5.1 compatibility / safe process identity, local API + Web startup, SQLite autosave, backup / restore, restart recovery and shutdown passed.
+- Full workflow [46435312095](https://github.com/dghhjii/Project-Eden/actions/runs/46435312095) passed all three jobs on implementation head `112b4b4bd48f1d4d5191ff44c8880264581ac77d`: API **404 passed / 1 warning**; Web typecheck / production build passed; Windows PowerShell 5.1 compatibility / safe process identity, local API + Web startup, SQLite autosave, backup / restore, restart recovery and shutdown passed. A fresh full workflow is required on the final documentation-updated PR head.
 - `rule_engine.py` and `state_engine.py` are intentionally unchanged: the verified interpreter is reused, and F2.4-B does not delegate or rewrite StateEngine.
 - Next: update the final handoff snapshot, rerun all three CI jobs on the final PR head, then merge PR #63 only after exact-head acceptance. After F2.4-B, proceed to **F2.4-C — NPC / interaction / group handlers**.
 
