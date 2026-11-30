@@ -154,3 +154,15 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 - 无关玩家故事的组织持续模拟。
 - Eden 云端游戏服务器、账户、多人联机和运营后台。
 - V1 必须依赖 Live2D、语音、音乐或视频动画。
+
+### F2.3-A 验收结果
+
+- PR [#49](https://github.com/dghhjii/Project-Eden/pull/49) 已合并至 main；merge commit `010b80d0ab333a0029ba00fc811a33c94d59af4b`。
+- 最新 PR CI [46427357444](https://github.com/dghhjii/Project-Eden/actions/runs/46427357444)：API 247 passed / 1 warning；Web typecheck / production build 通过；Windows launcher / SQLite persistence 通过。
+
+### F2.3-B — 请求引用、来源与 actor identity 校验（当前切片）
+
+- PR [#51](https://github.com/dghhjii/Project-Eden/pull/51) 已从 F2.3-A branch retarget 到 main；原始 head `2fb0b77ca12b3fc9812885a0b3aee33647259c8a`。
+- 原始最新分支 CI [46398518212](https://github.com/dghhjii/Project-Eden/actions/runs/46398518212) 全部通过；API 261 passed / 1 warning，Web / Windows 通过。该 run 是 retarget 前证据。
+- 实现覆盖 WorldState schema / expected-turn guard、proposal/request correlation、actor / target / participant / location 引用、evidence event existence、唯一 protagonist、NPC actor、faction / organization actor 和 reserved `system:runtime`。
+- 当前 retarget 需把 main 合并到 feature branch，并解决 handoff 文档重叠；不得 force-push。最新 PR head 的全量 CI 尚未完成。
