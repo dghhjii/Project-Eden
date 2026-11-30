@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 import re
 from dataclasses import dataclass
@@ -14,6 +15,7 @@ from app.schemas import (
 )
 from app.services.jev_client import JevClient
 from app.services.rule_engine import RulePackage
+from app.services.budget_manager import check_budget
 
 logger = logging.getLogger(__name__)
 
@@ -31,6 +33,7 @@ class ActionRoute:
     confidence: float = 0.0
     model: str = "typesafe/jev"
     usage: dict[str, Any] | None = None
+    estimated_cost_usd: float | None = None
 
 
 def _eligible_actions(request: GameTurnRequest) -> list[tuple[str, str, int]]:
@@ -108,24 +111,35 @@ async def route_player_action(request: GameTurnRequest) -> ActionRoute:
             "不确定时选择 deepseek；本路由不修改世界状态。",
         ],
     }
+    questions = {
+        "route": {
+            "type": "choice",
+            "instructions": (
+                "判断当前玩家输入能否安全地直接映射到一个候选本地行动。"
+                "只有明确、单一、无需目标人物的行动才选对应 local_*；"
+                "所有复杂、含糊、否定或需要叙事推理的情况选 deepseek。"
+            ),
+            "criteria": criteria,
+        }
+    }
+    budget_decision = check_budget(
+        request.world_state,
+        "jev",
+        json.dumps({"state": state, "questions": questions}, ensure_ascii=False, separators=(",", ":")),
+        24,
+    )
+    if not budget_decision.allowed:
+        return ActionRoute(mode="deepseek", reason="budget_skipped_jev")
     try:
-        result = await client.evaluate(
-            state,
-            {
-                "route": {
-                    "type": "choice",
-                    "instructions": (
-                        "判断当前玩家输入能否安全地直接映射到一个候选本地行动。"
-                        "只有明确、单一、无需目标人物的行动才选对应 local_*；"
-                        "所有复杂、含糊、否定或需要叙事推理的情况选 deepseek。"
-                    ),
-                    "criteria": criteria,
-                }
-            },
-        )
+        result = await client.evaluate(state, questions)
     except Exception as error:
         logger.warning("JEV player-action routing skipped (%s)", type(error).__name__)
-        return ActionRoute(mode="deepseek", reason="jev_request_failed")
+        return ActionRoute(
+            mode="deepseek",
+            reason="jev_request_failed",
+            model=client.model,
+            estimated_cost_usd=budget_decision.estimated_cost_usd,
+        )
 
     answer = result.answers.get("route", {})
     selected = answer.get("choice")
@@ -143,6 +157,7 @@ async def route_player_action(request: GameTurnRequest) -> ActionRoute:
             confidence=confidence,
             model=result.model,
             usage=result.usage,
+            estimated_cost_usd=budget_decision.estimated_cost_usd,
         )
     action_id, label, _minutes = action_map[selected]
     return ActionRoute(
@@ -153,6 +168,7 @@ async def route_player_action(request: GameTurnRequest) -> ActionRoute:
         confidence=confidence,
         model=result.model,
         usage=result.usage,
+        estimated_cost_usd=budget_decision.estimated_cost_usd,
     )
 
 

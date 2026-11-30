@@ -64,7 +64,7 @@ def make_world() -> WorldDefinition:
 
 def make_state(day: int = 2) -> WorldState:
     return WorldState(
-        schema_version=10,
+        schema_version=11,
         turn_index=4,
         world_time=f"第 {day} 天 09:00",
         day_index=day,
@@ -238,7 +238,7 @@ def test_jev_simulation_records_probabilistic_tendencies_only(monkeypatch) -> No
     )
 
     assert warnings == []
-    assert result.schema_version == 10
+    assert result.schema_version == 11
     assert result.last_jev_evaluation_day == 2
     assert result.last_jev_evaluation_turn == 5
     assert len(result.simulation_decisions) == 2
@@ -1220,3 +1220,68 @@ def test_action_router_preserves_jev_usage_when_escalating(monkeypatch) -> None:
     route = asyncio.run(decision_router.route_player_action(request))
     assert route.mode == "deepseek"
     assert route.usage == {"input_tokens": 35, "output_tokens": 4}
+
+
+
+def test_action_router_skips_jev_when_jev_price_is_unknown_under_budget(monkeypatch) -> None:
+    from app.schemas import GameTurnRequest
+    from app.services import decision_router
+
+    monkeypatch.setenv("EDEN_BUDGET_ENABLED", "true")
+    monkeypatch.setenv("EDEN_SESSION_BUDGET_USD", "1")
+    monkeypatch.setenv("EDEN_PRIMARY_INPUT_USD_PER_MILLION", "1")
+    monkeypatch.setenv("EDEN_PRIMARY_OUTPUT_USD_PER_MILLION", "2")
+    monkeypatch.setenv("EDEN_JEV_INPUT_USD_PER_MILLION", "")
+    monkeypatch.setenv("EDEN_JEV_OUTPUT_USD_PER_MILLION", "")
+    world = make_world()
+    world.world_bible.mechanics = {
+        "version": 1,
+        "attributes": {},
+        "actions": {"rest": {"label": "休息", "minutes": 30}},
+    }
+    state = make_state(day=2)
+    state.budget_enabled = True
+    state.budget_limit_usd = 1
+    state.budget_tracking_started_turn = 1
+
+    class FakeJevClient:
+        configured = True
+        async def evaluate(self, state, questions):
+            raise AssertionError("JEV must not be called without a configured price")
+
+    monkeypatch.setattr(decision_router, "JevClient", FakeJevClient)
+    route = asyncio.run(decision_router.route_player_action(GameTurnRequest(
+        world=world,
+        world_state=state,
+        player_action="休息",
+    )))
+    assert route.mode == "deepseek"
+    assert route.reason == "budget_skipped_jev"
+
+
+
+def test_story_director_uses_local_fallback_when_primary_budget_is_exhausted(monkeypatch) -> None:
+    from app.schemas import GameTurnRequest
+    from app.services import story_director
+
+    monkeypatch.setenv("EDEN_BUDGET_ENABLED", "true")
+    monkeypatch.setenv("EDEN_SESSION_BUDGET_USD", "0.000001")
+    monkeypatch.setenv("EDEN_PRIMARY_INPUT_USD_PER_MILLION", "1")
+    monkeypatch.setenv("EDEN_PRIMARY_OUTPUT_USD_PER_MILLION", "2")
+    world = make_world()
+    state = make_state(day=2)
+    state.budget_enabled = True
+    state.budget_limit_usd = 0.000001
+    state.budget_tracking_started_turn = 1
+
+    class FakePrimaryClient:
+        configured = True
+        async def complete(self, messages, **kwargs):
+            raise AssertionError("primary model must be blocked before network call")
+
+    monkeypatch.setattr(story_director, "OpenAICompatibleClient", FakePrimaryClient)
+    _turn, _delta, model, cache = asyncio.run(story_director.direct_story_turn(
+        GameTurnRequest(world=world, world_state=state, player_action="继续调查档案馆")
+    ))
+    assert model == "budget-fallback"
+    assert cache.budget_blocked is True

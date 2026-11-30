@@ -1,4 +1,4 @@
-import type { JevSettings, JevSettingsInput, JevTestResult, ProviderSettings, ProviderSettingsInput, ProviderTestResult, SessionCreateResult, SessionDetail, SessionSummary, SessionTurnResult, StoryTurn, WorldDefinition, WorldState } from "../types";
+import type { BudgetSettings, BudgetSettingsInput, JevSettings, JevSettingsInput, JevTestResult, ProviderSettings, ProviderSettingsInput, ProviderTestResult, SessionCreateResult, SessionDetail, SessionSummary, SessionTurnResult, StoryTurn, WorldDefinition, WorldState } from "../types";
 import { advanceLocally, createOpeningTurn } from "./localRuntime";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
@@ -63,7 +63,7 @@ export function createLocalInitialWorldState(
   );
   const eventId = "opening-scene";
   return {
-    schema_version: 10,
+    schema_version: 11,
     turn_index: 0,
     world_time: "故事开始",
     current_location_id: location?.id || null,
@@ -310,6 +310,29 @@ export async function testJevConnection(): Promise<JevTestResult> {
     throw new Error(payload.detail || "JEV 连接测试失败。");
   }
   return (await response.json()) as JevTestResult;
+}
+
+
+export async function getBudgetSettings(): Promise<BudgetSettings> {
+  const response = await fetch(apiUrl("/api/settings/budget"));
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    throw new Error(payload.detail || "读取模型预算设置失败。");
+  }
+  return (await response.json()) as BudgetSettings;
+}
+
+export async function saveBudgetSettings(settings: BudgetSettingsInput): Promise<BudgetSettings> {
+  const response = await fetch(apiUrl("/api/settings/budget"), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(settings)
+  });
+  if (!response.ok) {
+    const payload = await response.json().catch(() => ({}));
+    throw new Error(payload.detail || "保存模型预算设置失败。");
+  }
+  return (await response.json()) as BudgetSettings;
 }
 
 

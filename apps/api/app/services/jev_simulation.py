@@ -16,6 +16,7 @@ from app.schemas import (
 from app.services.jev_client import JevClient
 from app.services.state_engine import apply_state_delta, resolve_npc_presence
 from app.services.usage_tracking import append_model_usage
+from app.services.budget_manager import check_budget
 
 logger = logging.getLogger(__name__)
 
@@ -965,23 +966,45 @@ async def run_jev_social_simulation(
     state.last_jev_evaluation_day = state.day_index
     state.last_jev_evaluation_turn = turn_index
     if not questions:
-        state.schema_version = 10
+        state.schema_version = 11
         return state, []
+
+    budget_decision = check_budget(
+        state,
+        "jev",
+        json.dumps({"state": payload, "questions": questions}, ensure_ascii=False, separators=(",", ":")),
+        64 + len(questions) * 32,
+        reserve_story_budget=True,
+    )
+    if not budget_decision.allowed:
+        state.schema_version = 11
+        return state, ["预算保护已跳过本轮 JEV 后台社会模拟，优先保留预算用于玩家剧情。"]
 
     try:
         result = await client.evaluate(payload, questions)
+    except Exception as error:
         append_model_usage(
             state,
             turn_index=turn_index,
             provider="jev",
             task_type="social_simulation",
-            model=result.model,
-            usage=result.usage,
+            model=client.model,
+            usage=None,
+            estimated_cost_usd=budget_decision.estimated_cost_usd,
         )
-    except Exception as error:
         logger.warning("JEV social simulation skipped (%s)", type(error).__name__)
-        state.schema_version = 10
+        state.schema_version = 11
         return state, ["JEV 背景决策暂不可用，本回合剧情和存档不受影响。"]
+
+    append_model_usage(
+        state,
+        turn_index=turn_index,
+        provider="jev",
+        task_type="social_simulation",
+        model=result.model,
+        usage=result.usage,
+        estimated_cost_usd=budget_decision.estimated_cost_usd,
+    )
 
     decisions: list[SimulationDecisionRecord] = []
     autonomous_actions: list[NPCActionProposal] = []
@@ -1242,5 +1265,5 @@ async def run_jev_social_simulation(
             allow_npc_relationship_changes=True,
         )
         simulation_warnings.extend(action_warnings)
-    state.schema_version = 10
+    state.schema_version = 11
     return state, simulation_warnings

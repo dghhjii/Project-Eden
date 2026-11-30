@@ -1,6 +1,8 @@
+import json
 import logging
 
 from app.schemas import CacheMetrics, Choice, GameTurnRequest, ScenePlan, StateDelta, StoryTurn, StoryDirectorOutput
+from app.services.budget_manager import check_budget, load_budget_config, estimate_usage_cost
 from app.services.llm_client import OpenAICompatibleClient, cache_metrics_from_usage, parse_json_content
 from app.services.prompt_builder import build_story_messages
 from app.services.state_engine import build_fallback_state_delta
@@ -14,8 +16,35 @@ async def direct_story_turn(
 ) -> tuple[StoryTurn, StateDelta, str, CacheMetrics]:
     client = OpenAICompatibleClient()
     if client.configured:
+        messages = build_story_messages(request)
+        budget_config = load_budget_config()
+        budget_decision = check_budget(
+            request.world_state,
+            "primary",
+            json.dumps(messages, ensure_ascii=False, separators=(",", ":")),
+            budget_config.max_primary_output_tokens,
+        )
+        if not budget_decision.allowed:
+            logger.info("Primary story call skipped by session budget guard")
+            fallback_turn = normalize_scene_plan(
+                request.world, request.world_state, build_fallback_turn(request)
+            )
+            return (
+                fallback_turn,
+                build_fallback_state_delta(request),
+                "budget-fallback",
+                CacheMetrics(
+                    budget_blocked=True,
+                    estimated_cost_usd=budget_decision.estimated_cost_usd,
+                ),
+            )
         try:
-            result = await client.complete(build_story_messages(request))
+            if request.world_state.budget_enabled:
+                result = await client.complete(
+                    messages, max_tokens=budget_config.max_primary_output_tokens
+                )
+            else:
+                result = await client.complete(messages)
             payload = parse_json_content(result.content)
             if isinstance(payload.get("turn"), dict):
                 output = StoryDirectorOutput.model_validate(payload)
@@ -29,11 +58,17 @@ async def direct_story_turn(
                 request.world_state,
                 output.turn,
             )
+            actual_cost = estimate_usage_cost("primary", result.usage)
+            if actual_cost is None:
+                actual_cost = budget_decision.estimated_cost_usd
             return (
                 normalized_turn,
                 output.state_delta,
                 result.model,
-                CacheMetrics(**cache_metrics_from_usage(result.usage)),
+                CacheMetrics(
+                    **cache_metrics_from_usage(result.usage),
+                    estimated_cost_usd=actual_cost,
+                ),
             )
         except Exception as error:
             logger.warning("Story direction fell back to local turn (%s)", type(error).__name__)
