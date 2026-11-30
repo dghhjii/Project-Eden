@@ -7,7 +7,7 @@
 
 - 日期：2026-11-30
 - 仓库：dghhjii/Project-Eden
-- main 当前基线（PR #47 合并后）：`b6ee4751f041ceb4de352b2c5007c91b4507245e`
+- main 当前基线（PR #49 合并后）：`010b80d0ab333a0029ba00fc811a33c94d59af4b`
 - F0 文档分支：`docs/restore-project-history-and-foundation-roadmap`
 - F0 文档 PR：[#42](https://github.com/dghhjii/Project-Eden/pull/42)，已合并；merge commit：`459adde432204e2dc5f657356c1b219e881ef2fe`
 - F1.2 实现分支：`feature/f1-generic-domain-kernel`
@@ -17,12 +17,13 @@
 - F1.3 PR：[#44](https://github.com/dghhjii/Project-Eden/pull/44)，已合并至 `main`；merge commit：`c665d37b2537aef61df8a55de3d82b407d7ff4ab`
 - F1.3 PR head：`46989b5226941d10726cb6efbf8d0bf74c17f18b`；main merge commit：`c665d37b2537aef61df8a55de3d82b407d7ff4ab`
 - 当前阶段：**F2 — 通用行动 / 规则内核**
-- 当前子阶段：**F2.3-A — ActionValidationContext / Issue / Result 契约与只读上下文构建器（原始分支 CI 已通过；PR #49 retarget main 后正在解决进度文档冲突并重新验收）**
-- 当前开发分支：`feature/f2-3-a-validation-context`，原始基于 F2.2 分支，PR #49 已 retarget 到 main。
+- 当前子阶段：**F2.3-B — ActionRequest 引用、source 与 actor identity 校验（原始分支 CI 已通过；PR #51 retarget main 后正在解决交接文档冲突并重新验收）**
+- 当前开发分支：`feature/f2-3-b-reference-identity-validation`，原始基于 F2.3-A 分支，PR #51 已 retarget 到 main。
 - F2.1 PR：[#46](https://github.com/dghhjii/Project-Eden/pull/46)，已合并至 `main`；merge commit `1b6b942d4434b2930d710dee75bbbca19c56a9d1`。
 - F2.2 PR：[#47](https://github.com/dghhjii/Project-Eden/pull/47)，已合并至 `main`；merge commit `b6ee4751f041ceb4de352b2c5007c91b4507245e`。
-- F2.3-A PR：[#49](https://github.com/dghhjii/Project-Eden/pull/49)，Draft / Open，base `main`，head `7cb8288daae1255e4d26cc21e85893519ae9ab48`；retarget 后发现 `PROJECT_STATUS.md` 冲突，正在安全解决。
-- PR #46、#47 已按 merge-commit 方式依次合并；PR #49 正在按新 main 基线解决文档冲突并重新验收。用户已明确授权本轮按依赖顺序完成验收与必要合并。
+- F2.3-A PR：[#49](https://github.com/dghhjii/Project-Eden/pull/49)，已合并至 `main`；merge commit `010b80d0ab333a0029ba00fc811a33c94d59af4b`。
+- F2.3-B PR：[#51](https://github.com/dghhjii/Project-Eden/pull/51)，Draft / Open，base 已 retarget 为 `main`；正在合并最新 main 并解决状态文档冲突。
+- PR #46、#47、#49 已按 merge-commit 方式依次合并；PR #51 正在按新 main 基线解决文档冲突并重新验收。用户已明确授权本轮按依赖顺序完成验收与必要合并。
 - F0 状态：已完成；六项核心架构决策已由用户确认并记录在 PROJECT_MASTER_PLAN.md §0.5
 
 ## 最近完成的工作
@@ -88,6 +89,7 @@
 - PR #45：原 F1 状态修正文档 PR，已由 PR #46 完整包含并关闭（superseded）。
 - PR #46：F2.1 ActionRequest / ActionProposal 契约，已合并至 main；merge commit `1b6b942d4434b2930d710dee75bbbca19c56a9d1`。
 - PR #47：F2.2 Legacy Action Adapters，已合并；merge commit `b6ee4751f041ceb4de352b2c5007c91b4507245e`。
+- PR #49：F2.3-A Validation Context，已合并；merge commit `010b80d0ab333a0029ba00fc811a33c94d59af4b`。
 - F2.2 开发分支 `feature/f2-2-legacy-action-adapters` 保留原始堆叠历史；PR #47 retarget main 后经 CI 验收合并。
 - PR #42：文档总方案，已合并至 main（merge commit `459adde432204e2dc5f657356c1b219e881ef2fe`）。
 - PR #43：F1.1 / F1.2 实现，已重定向至 main 并合并（merge commit `ff10841da382d9955836f5be16c4f0064f57e568`）。
@@ -117,11 +119,11 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 
 ## 下一任务
 
-**F2.3-A — 共享行动前置校验上下文：原始分支 CI 已通过；PR #49 retarget main 后须重新通过 CI 才能合并。**
+**F2.3-B — ActionRequest 引用、来源与 actor identity 校验：原始分支 CI 已通过；PR #51 retarget main 后须重新通过 CI 才能合并。**
 
 本阶段新增纯适配器，将玩家 RuleActionProposal、NPCActionProposal、NPCInteractionProposal、FactionActionProposal 转换为通用 ActionProposal。现有 JEV、StateDelta、StateEngine 执行路径保持不变。
 
-**F2.3-A 完成后唯一下一项：F2.3-B — ActionRequest 引用与 actor identity 校验。**
+**F2.3-B 完成后唯一下一项：F2.3-C — 地点、NPC 在场、知识与证据校验。**
 
 - 在权威 WorldState 上统一校验 actor、target、participants、location、permission、presence、knowledge、evidence 和 rule_version。
 - 保留 NPC 计划依赖、组织成员资格、贸易守恒、资源上限等专有业务校验。
@@ -142,7 +144,7 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 2. 再读 docs/PROJECT_MASTER_PLAN.md、docs/PROJECT_STATUS.md、docs/ROADMAP.md 和 docs/FOUNDATION_CONTRACTS.md。
 3. 检查 main、PR #42、PR #43、PR #44、最新 commits、CI 和 open issues。
 4. 检查当前代码与测试，不把尚未合并的 PR 当作 main 已有能力。
-5. PR #42、#43、#44、#46、#47 已按依赖顺序合并；当前 F2.3-A / PR #49 retarget 到 main 后正在重新验收。不要把未合并的 #48 文档 PR 或后续 PR 当成 main 已有能力。
+5. PR #42、#43、#44、#46、#47、#49 已按依赖顺序合并；当前 F2.3-B / PR #51 retarget 到 main 后正在重新验收。PR #48 是独立文档 PR，不属于本次用户指定的代码依赖链，未合并。
 
 ## 2026-11-30 — PR #42 → #43 → #44 dependency integration audit
 
@@ -343,12 +345,28 @@ F2.3 — design and implement the shared action precondition validator against a
 ## 2026-11-30 — F2.3-A validation context
 
 - Task: **F2.3-A — define the shared action validation context, issue/result contracts, and read-only context builder**.
-- Implementation branch: `feature/f2-3-a-validation-context`; originally stacked on F2.2, now PR #49 retargeted to `main` after F2.2 merged.
-- PR: [#49](https://github.com/dghhjii/Project-Eden/pull/49), Draft / Open; head `7cb8288daae1255e4d26cc21e85893519ae9ab48`.
+- Implementation branch: `feature/f2-3-a-validation-context`; originally stacked on F2.2, retargeted to main after F2.2 merged.
+- PR: [#49](https://github.com/dghhjii/Project-Eden/pull/49), merged; final PR head `55d2ce59277436712dfc7ca27252f3e03ac0dd32`; merge commit `010b80d0ab333a0029ba00fc811a33c94d59af4b`.
 - Added `apps/api/app/services/action_preconditions.py`: detached WorldDefinition / WorldState snapshots, shared legacy + extension EntityCatalog projection, read-only lookup maps, event / entity / character / faction / location indexes, protagonist-name match collection, and serializable issue/result contracts with derived validity.
 - Added `apps/api/tests/test_action_preconditions.py`: entity/index coverage, caller-input non-mutation, read-only map behavior, duplicate event rejection, invalid extension-state reference rejection, ambiguous protagonist preservation, and result serialization.
 - No ActionRequest / ActionProposal wire format, WorldState / SQLite schema, runtime execution, cost/effect, event, API route, JEV, frontend, provider, or visual-system changes.
 - Commits: test-first `06f86939ad8962166b089ae76370cc4a835d83e0`; implementation `3edbd57793845dc1380d80c4a13681019985b6bb`.
-- Original exact-head PR CI [46396725198](https://github.com/dghhjii/Project-Eden/actions/runs/46396725198) passed: API 247 passed / 1 warning; Web typecheck / build passed; Windows launcher / persistence passed. This is historical pre-retarget evidence only; the latest retargeted head must pass CI again.
-- Retargeting PR #49 exposed a GitHub merge conflict (`mergeable_state=dirty`) in the handoff documentation after PR #47 updated the same file. The conflict is being resolved by carrying forward the latest main handoff document and reappending this task's factual implementation record; no production code is being rewritten.
-- Next: resolve the handoff doc conflict, run all three CI jobs on the new head, then continue F2.3-B only after #49 is accepted.
+- Original exact-head PR CI [46396725198](https://github.com/dghhjii/Project-Eden/actions/runs/46396725198) passed: API 247 passed / 1 warning; Web typecheck / build passed; Windows launcher / persistence passed.
+- After retarget, the handoff conflict was resolved by a non-force two-parent merge commit. Latest PR workflow [46427357444](https://github.com/dghhjii/Project-Eden/actions/runs/46427357444) passed on final PR head `55d2ce59277436712dfc7ca27252f3e03ac0dd32`: API 247 passed / 1 warning; Web typecheck / build and Windows launcher / persistence passed.
+- Post-merge main CI is recorded in workflow [46427744849](https://github.com/dghhjii/Project-Eden/actions/runs/46427744849); verify all three jobs before accepting the next dependent PR.
+
+## 2026-11-30 — F2.3-B request / reference / actor validation
+
+- Task: **F2.3-B — request correlation, EntityCatalog reference checks, trusted source and actor-role binding**.
+- Implementation branch: `feature/f2-3-b-reference-identity-validation`, originally based on F2.3-A; PR #51 retargeted to main after PR #49 merged.
+- Draft PR: [#51](https://github.com/dghhjii/Project-Eden/pull/51), retargeted to `main`; depends on merged F2.3-A PR #49, F2.2 PR #47 and F2.1 PR #46.
+- Production implementation remains in `apps/api/app/services/action_preconditions.py`; tests remain in `apps/api/tests/test_action_preconditions.py`.
+- Implemented current WorldState schema / expected-turn guards; proposal-to-request correlation via `ActionProposal.validate_for_request()`; entity resolution for actor, targets, participants and locations; evidence event existence; unique protagonist binding; non-player NPC actor; faction / organization group actor; reserved `system:runtime` actor.
+- Issues use stable codes and deterministic order; duplicate issues are deduplicated. Presence, evidence future-time / knowledge ownership, permission and payload-specific validators remain later F2.3 tasks.
+- Test-first commit: `88cb51292e51eb157af266d498a91d8a11e68aca`. Implementation / correction commits: `5caba3eeb9789b5ae431e0a4ae0aad9fe2f3870d`, `e7f10b31f6981cda44dc87f43eafb1e3bff8f0ee`, `cab3dcd74b3d27ee156528f31c8f587048b9e440`, `14fa010292f4c7f6cc40d0c953c7416413563ac0`, organization actor test `0ec2c6e0ff813b8590dfc42385332d3d4e7b5604`.
+- Validation: temporary CI-only PR #52 was closed without merging after final workflow [46398177606](https://github.com/dghhjii/Project-Eden/actions/runs/46398177606) completed successfully on the exact latest source head `0ec2c6e0ff813b8590dfc42385332d3d4e7b5604`. API: **261 passed, 1 warning**; Web typecheck / production build passed; Windows launcher, PowerShell 5.1 safety, local startup, SQLite autosave, backup / restore, restart recovery and shutdown passed. Earlier workflow [46397602578](https://github.com/dghhjii/Project-Eden/actions/runs/46397602578) passed the preceding source head with 260 API tests; the final run adds explicit coverage for extension-organization actors.
+- Earlier F2.3-B CI run [46397244610](https://github.com/dghhjii/Project-Eden/actions/runs/46397244610) exposed two negative-test fixture errors (actor duplicated as target). Fixtures were corrected; the subsequent run and final latest-head run passed. A duplicate actor-unresolved issue path was also removed and covered by an explicit deduplication assertion.
+- F2.3-A PR [#49](https://github.com/dghhjii/Project-Eden/pull/49) is merged into main at `010b80d0ab333a0029ba00fc811a33c94d59af4b`; final PR CI [46427357444](https://github.com/dghhjii/Project-Eden/actions/runs/46427357444) passed all three jobs (API 247 passed / 1 warning; Web and Windows passed).
+- Temporary validation PRs #50 and #52 are closed and unmerged. PRs #46, #47 and #49 are merged in order. PR #48 remains a separate documentation-only Draft / Open PR and is not part of the user's requested integration chain. PR #51 remains open pending retargeted CI.
+- No WorldState / SQLite schema, ActionRequest / ActionProposal wire format, main.py, JEV, frontend, execution, cost/effect, event, provider or visual-system changes were made.
+- Next task: **F2.3-C — location semantics, NPC presence, knowledge and evidence ownership / future-event checks**, reusing `resolve_npc_presence()` and the existing WorldState evidence fields. Preserve the blueprint's action-specific presence semantics; do not introduce generic same-location rules.
