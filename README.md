@@ -10,8 +10,9 @@ Project Eden 是一款 Windows 本地运行、通过浏览器访问的 AI 原生
 2. [当前进度与聊天交接状态](docs/PROJECT_STATUS.md)
 3. [开发路线](docs/ROADMAP.md)
 4. [当前架构审计](docs/ARCHITECTURE_AUDIT_2026-11-30.md)
-5. [历史讨论与决策摘要](docs/PROJECT_HISTORY_AND_DECISIONS.md)
-6. [工程规则与强制连续性协议](AGENTS.md)
+5. [F0 基础架构契约与模块依赖审计](docs/FOUNDATION_CONTRACTS.md)
+6. [历史讨论与决策摘要](docs/PROJECT_HISTORY_AND_DECISIONS.md)
+7. [工程规则与强制连续性协议](AGENTS.md)
 
 **新聊天窗口必须先读取上述文档，再检查 GitHub 当前状态，最后从 PROJECT_STATUS.md 记录的下一任务继续。不得凭聊天记忆重新设计项目。**
 
