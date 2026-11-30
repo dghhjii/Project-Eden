@@ -1810,3 +1810,59 @@ def test_five_genre_matrix_rejects_unknown_evidence_and_unknown_rule_version(
         proposal,
     )
     assert "rule_version_mismatch" in issue_codes(wrong_version)
+
+
+@pytest.mark.parametrize("genre", [item[0] for item in GENRE_CASES])
+@pytest.mark.parametrize(
+    ("boundary", "expected_code"),
+    [
+        ("source", "action_source_mismatch"),
+        ("target", "target_unresolved"),
+        ("participant", "participant_unresolved"),
+        ("location", "location_unresolved"),
+        ("knowledge", "evidence_not_known"),
+        ("evidence", "evidence_event_unresolved"),
+        ("rule_version", "rule_version_mismatch"),
+    ],
+)
+def test_five_genre_shared_boundary_negative_matrix(
+    genre: str,
+    boundary: str,
+    expected_code: str,
+) -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    _, world, state, context, request, proposal = _make_genre_action_case(genre, "rule")
+    if boundary == "source":
+        request = request.model_copy(
+            update={
+                "actor_ref": EntityRef(kind="character", id="npc-1"),
+                "requested_by": "npc",
+            }
+        )
+    elif boundary == "target":
+        missing = EntityRef(kind="character", id="missing-target")
+        request = request.model_copy(update={"target_refs": [missing]})
+        proposal = proposal.model_copy(update={"target_refs": [missing]})
+    elif boundary == "participant":
+        missing = EntityRef(kind="character", id="missing-participant")
+        request = request.model_copy(update={"participant_refs": [missing]})
+        proposal = proposal.model_copy(update={"participant_refs": [missing]})
+    elif boundary == "location":
+        missing = EntityRef(kind="location", id="missing-location")
+        request = request.model_copy(update={"location_ref": missing})
+        proposal = proposal.model_copy(update={"location_ref": missing})
+    elif boundary == "knowledge":
+        state.events[0].known_by_character_ids = []
+        context = build_action_validation_context(world, state)
+    elif boundary == "evidence":
+        request = request.model_copy(update={"evidence_event_ids": ["missing-evidence"]})
+    elif boundary == "rule_version":
+        request = request.model_copy(update={"rule_version": 999})
+    else:
+        raise AssertionError(f"Unknown boundary: {boundary}")
+
+    result = validate_action_preconditions(context, request, proposal)
+
+    assert result.is_valid is False, (genre, boundary, result.model_dump(mode="json"))
+    assert expected_code in issue_codes(result)
