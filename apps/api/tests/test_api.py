@@ -331,3 +331,57 @@ def test_model_usage_records_store_token_counts_but_not_prompt_content() -> None
     assert state.model_usage[1].usage_reported is False
     assert not hasattr(state.model_usage[0], "prompt")
     assert not hasattr(state.model_usage[0], "completion")
+
+
+
+def test_budget_settings_are_saved_locally_and_prices_are_returned(tmp_path, monkeypatch) -> None:
+    from app import main as main_module
+
+    env_path = tmp_path / ".env"
+    monkeypatch.setattr(main_module, "ENV_PATH", env_path)
+    response = client.put(
+        "/api/settings/budget",
+        json={
+            "enabled": True,
+            "session_budget_usd": 2.5,
+            "max_primary_output_tokens": 1600,
+            "story_reserve_ratio": 0.25,
+            "primary": {
+                "input_usd_per_million": 0.2,
+                "cached_input_usd_per_million": 0.05,
+                "output_usd_per_million": 0.8,
+            },
+            "jev": {
+                "input_usd_per_million": 0.042,
+                "cached_input_usd_per_million": None,
+                "output_usd_per_million": 0,
+            },
+        },
+    )
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["enabled"] is True
+    assert payload["session_budget_usd"] == 2.5
+    assert payload["primary_pricing_complete"] is True
+    assert payload["jev_pricing_complete"] is True
+    assert payload["primary"]["cached_input_usd_per_million"] == 0.05
+    assert "EDEN_SESSION_BUDGET_USD" in env_path.read_text(encoding="utf-8")
+
+    loaded = client.get("/api/settings/budget")
+    assert loaded.status_code == 200
+    assert loaded.json()["max_primary_output_tokens"] == 1600
+
+
+def test_budget_cannot_be_enabled_without_primary_prices() -> None:
+    response = client.put(
+        "/api/settings/budget",
+        json={
+            "enabled": True,
+            "session_budget_usd": 1,
+            "primary": {
+                "input_usd_per_million": None,
+                "output_usd_per_million": None,
+            },
+        },
+    )
+    assert response.status_code == 422
