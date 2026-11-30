@@ -1027,3 +1027,97 @@ def test_jev_does_not_offer_npc_plan_completion_without_new_known_evidence() -> 
     assert jev_simulation._eligible_autonomous_plan_completion(
         world, state, "mira", presence_by_id
     ) is None
+
+
+
+def test_jev_can_schedule_one_co_located_npc_interaction_from_shared_evidence(monkeypatch) -> None:
+    from app.schemas import NPCScheduleEntry, WorldLocation
+
+    world = make_world()
+    world.world_bible.locations = [
+        WorldLocation(id="port", name="港口", description="货运码头。")
+    ]
+    mira = next(item for item in world.world_bible.characters if item.id == "mira")
+    worker = next(item for item in world.world_bible.characters if item.id == "worker")
+    worker.simulation_tier = "supporting"
+    for character, schedule_id in ((mira, "mira-port"), (worker, "worker-port")):
+        character.daily_schedule = [
+            NPCScheduleEntry(
+                id=schedule_id, start_minute=0, end_minute=1440,
+                location_id="port", activity="在港口工作",
+            )
+        ]
+    previous = make_state(day=1)
+    previous.last_jev_evaluation_day = 1
+    next_state = make_state(day=2)
+    next_state.turn_index = 5
+    next_state.events[0].known_by_character_ids = ["mira", "worker"]
+
+    class FakeJevClient:
+        configured = True
+        async def evaluate(self, payload, questions):
+            criteria = questions["npc_mira"]["criteria"]
+            option = next(key for key in criteria if key.endswith("_talk"))
+            assert payload["entities"]["npc:mira"]["possible_interactions"][0]["target"] == "普通雇员"
+            assert payload["entities"]["npc:mira"]["possible_interactions"][0]["shared_event"] == "商会的货物运输受到阻碍。"
+            assert not any(key.endswith("_talk") for key in questions["npc_worker"]["criteria"])
+            return JevResult(
+                answers={
+                    "faction_guild": {
+                        "type": "choice", "choice": "maintain_status_quo", "confidence": 0.9
+                    },
+                    "npc_mira": {"type": "choice", "choice": option, "confidence": 0.92},
+                    "npc_worker": {
+                        "type": "choice", "choice": "continue_routine", "confidence": 0.85
+                    },
+                },
+                model="typesafe/jev",
+                usage={"input_tokens": 220, "output_tokens": 5},
+            )
+
+    monkeypatch.setattr(jev_simulation, "JevClient", FakeJevClient)
+    result, warnings = asyncio.run(
+        run_jev_social_simulation(world, previous, next_state, turn_index=5)
+    )
+    assert warnings == []
+    interactions = [
+        event for event in result.events
+        if event.event_type == "npc_interaction" and event.turn_index == 5
+    ]
+    assert len(interactions) == 1
+    assert set(interactions[0].participant_character_ids) == {"mira", "worker"}
+    assert interactions[0].caused_by_event_ids == ["market-dispute"]
+    assert any(
+        memory.character_id == "mira" and memory.source_event_id == interactions[0].id
+        for memory in result.npc_memories
+    )
+    assert any(
+        memory.character_id == "worker" and memory.source_event_id == interactions[0].id
+        for memory in result.npc_memories
+    )
+
+
+def test_jev_does_not_offer_npc_interaction_without_shared_knowledge_or_presence() -> None:
+    from app.schemas import NPCScheduleEntry, WorldLocation
+    from app.services.state_engine import resolve_npc_presence
+
+    world = make_world()
+    world.world_bible.locations = [
+        WorldLocation(id="port", name="港口", description="货运码头。"),
+        WorldLocation(id="archive", name="档案馆", description="保存档案。"),
+    ]
+    mira = next(item for item in world.world_bible.characters if item.id == "mira")
+    worker = next(item for item in world.world_bible.characters if item.id == "worker")
+    worker.simulation_tier = "supporting"
+    mira.daily_schedule = [
+        NPCScheduleEntry(id="mira-port", start_minute=0, end_minute=1440, location_id="port", activity="工作")
+    ]
+    worker.daily_schedule = [
+        NPCScheduleEntry(id="worker-archive", start_minute=0, end_minute=1440, location_id="archive", activity="工作")
+    ]
+    state = make_state(day=2)
+    presence = resolve_npc_presence(world, state.day_index, state.minute_of_day, state.npc_travel)
+    presence_by_id = {item.character_id: item for item in presence}
+    assert jev_simulation._eligible_npc_interactions(
+        world, state, "mira", presence_by_id
+    ) == {}
