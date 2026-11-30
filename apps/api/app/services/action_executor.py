@@ -155,9 +155,9 @@ def _store_mechanics_state(
     }
 
 
-def _derive_rule_seed(world_id: str, turn_index: int, rule_id: str) -> int:
-    """Preserve the existing StateEngine seed contract for RulePackage v1."""
-    material = f"{world_id}:{turn_index}:{rule_id}".encode("utf-8")
+def _derive_rule_seed(world_id: str, execution_turn_index: int, rule_id: str) -> int:
+    """Preserve the legacy seed contract using the turn being applied."""
+    material = f"{world_id}:{execution_turn_index}:{rule_id}".encode("utf-8")
     return int.from_bytes(hashlib.sha256(material).digest()[:8], "big")
 
 
@@ -308,9 +308,11 @@ class RulePackageActionHandler:
                 warnings=(str(exc)[:240],),
             )
 
+        # expected_turn_index identifies the input snapshot. The legacy
+        # StateEngine seeded the action with the next turn index it was applying.
         seed = _derive_rule_seed(
             context.world.id,
-            request.expected_turn_index,
+            request.expected_turn_index + 1,
             proposal.payload.rule_id,
         )
         try:
