@@ -221,6 +221,10 @@ def adapt_rule_action_proposal(
         rationale=proposal.summary,
         decision_metadata=_metadata("player_rule", legacy_id),
     )
+    if target_ref is not None and target_ref == request.actor_ref:
+        # This is only a candidate conversion. The shared F2.3 validator must
+        # authorize self-targeting against the actual trusted RulePackage.
+        return result
     return result.validate_for_request(request)
 
 
