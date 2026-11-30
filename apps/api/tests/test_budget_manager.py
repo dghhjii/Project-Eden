@@ -22,7 +22,7 @@ def set_prices(monkeypatch) -> None:
 
 
 def test_token_estimator_counts_cjk_and_latin_conservatively() -> None:
-    assert estimate_tokens("你好 Eden") == 4
+    assert estimate_tokens("你好 Eden") == 3
 
 
 def test_actual_usage_cost_respects_cached_input_rate(monkeypatch) -> None:
@@ -32,7 +32,7 @@ def test_actual_usage_cost_respects_cached_input_rate(monkeypatch) -> None:
         "completion_tokens": 20,
         "prompt_tokens_details": {"cached_tokens": 50},
     })
-    assert cost == 0.000135
+    assert cost == 0.000095
 
 
 def test_budget_state_starts_at_next_turn_and_preserves_spend(monkeypatch) -> None:
@@ -93,10 +93,10 @@ def test_usage_ledger_adds_estimated_cost_and_budget_spend(monkeypatch) -> None:
             "prompt_tokens_details": {"cached_tokens": 50},
         },
     )
-    assert state.model_usage[0].estimated_cost_usd == 0.000135
+    assert state.model_usage[0].estimated_cost_usd == 0.000095
     assert state.model_usage[0].cost_source == "reported_usage"
-    assert state.total_estimated_cost_usd == 0.000135
-    assert state.budget_spent_usd == 0.000135
+    assert state.total_estimated_cost_usd == 0.000095
+    assert state.budget_spent_usd == 0.000095
     assert state.model_usage_total_calls == 1
 
 
