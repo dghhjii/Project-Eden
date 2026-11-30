@@ -5,10 +5,10 @@
 
 ## 当前状态
 
-- 当前阶段：**F0 — 架构审计与契约冻结**
-- 静态代码与历史 PR 审计第一轮已完成。
-- F0 的模块依赖图、状态所有权矩阵、行动路径、事务边界和目标模块契约已形成草案，详见 [FOUNDATION_CONTRACTS.md](FOUNDATION_CONTRACTS.md)。
-- F0 仍待用户审阅并冻结其中的 PROPOSED / OPEN 决策；未冻结前不启动破坏性 schema 迁移。
+- 当前阶段：**F1 — 通用领域 / 数据内核**
+- F0 已完成：模块依赖图、状态所有权矩阵、行动路径和事务边界已审计；六项核心架构决策已由用户确认，详见 [FOUNDATION_CONTRACTS.md](FOUNDATION_CONTRACTS.md) 与 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md)。
+- F1 第一批领域模型、旧结构兼容适配和 RuleEngine 集成已提交 PR #43；保持 WorldState v11 wire format 不变。
+- 非阻塞的 PROPOSED / OPEN 建议单独管理；任何持久化格式升级都必须有版本迁移和兼容测试。
 - 当前代码事实见 [PROJECT_STATUS.md](PROJECT_STATUS.md) 和 [ARCHITECTURE_AUDIT_2026-11-30.md](ARCHITECTURE_AUDIT_2026-11-30.md)。
 
 ## 已有基础（保留，不推倒重写）

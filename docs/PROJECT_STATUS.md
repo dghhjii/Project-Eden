@@ -7,31 +7,28 @@
 
 - 日期：2026-11-30
 - 仓库：`dghhjii/Project-Eden`
-- 主分支基线：`6fc82ed63cc2892ecc966b9bc9cb2622e98dfcb3`
-- 当前文档整合分支：`docs/restore-project-history-and-foundation-roadmap`
-- 当前 PR：[#42](https://github.com/dghhjii/Project-Eden/pull/42)
-- PR #42 状态：Open、可合并；当前仍是文档 PR，尚未合并
+- main 基线：`6fc82ed63cc2892ecc966b9bc9cb2622e98dfcb3`
+- F0 文档分支：`docs/restore-project-history-and-foundation-roadmap`
+- F0 文档 PR：[#42](https://github.com/dghhjii/Project-Eden/pull/42)，Open，尚未合并
+- F1 实现分支：`feature/f1-generic-domain-kernel`
+- F1 实现 PR：[#43](https://github.com/dghhjii/Project-Eden/pull/43)，Open；当前以 PR #42 分支为 base
+- F1 代码提交：`ff80cbeff39080fd8904fc0d354f2d790d42322e`
 - 当前阶段：**F1 — 通用领域 / 数据内核**
-- F0 状态：已完成；六项核心架构决策已由用户确认并记录在 PROJECT_MASTER_PLAN.md §0.5
-- F1 实现分支：待创建；代码变更将与 PR #42 文档变更保持独立，通过依赖 PR 进行审阅
+- F0 状态：已完成；六项核心架构决策已由用户确认并记录在 [PROJECT_MASTER_PLAN.md §0.5](PROJECT_MASTER_PLAN.md)
 
 ## 最近完成的工作
 
-本轮用户明确接受六项基础架构决策：模块化单体；事件暂留 WorldState 快照；session_turns 为权威回合记录、history_json 为派生缓存；usage / budget 逐步迁出 WorldState；单行动原子结算与整回合原子持久化；StateEngine 渐进拆分并保留兼容 Facade。已同步到 PROJECT_MASTER_PLAN.md §0.5，F0 关闭，正式进入 F1。
+用户已接受六项基础架构决策：模块化单体；事件暂留 WorldState 快照；session_turns 为权威回合记录、history_json 为派生缓存；usage / budget 逐步迁出 WorldState；单行动原子结算与整回合原子持久化；StateEngine 渐进拆分并保留兼容 Facade。
 
-本次文档整合分支目前包含项目总方案、动态交接状态、F0–F11 路线、强制连续性协议、JEV 主导路由说明、架构审计和 F0 基础架构契约。分支内容仅为文档修改，未更改应用运行时代码。
+F0 已关闭，正式进入 F1。F1 第一批代码已经提交到 PR #43：
 
-1. 检索并恢复早期产品设计、galme、JEV 主导架构设计和 GitHub 工作流中的关键决策。
-2. 确认产品是任意题材 AI 2D Galgame，不是全世界宏观模拟器。
-3. 恢复 JEV 从“次要 NPC / 组织模型”演进为“常规结构化决策与路由层”的历史。
-4. 检查 main 的源代码、文档、测试目录、Git 提交和 PR #2–#41。
-5. 确认 PR #2–#41 均已合并；PR #42 是文档整合 PR。
-6. 建立第一轮静态架构审计，记录通用实体、规则、行动执行、事件运行时和 JEV 路由缺口。
-7. 提出 F0–F11 自底向上的开发顺序。
-8. 新增 `docs/FOUNDATION_CONTRACTS.md`（约 691 行）：记录模块依赖图、状态所有权矩阵、玩家 / NPC / 组织 / RulePackage 行动路径、SQLite 事务和并发边界、目标模块契约、ActionEnvelope 草案、重构顺序及测试缺口。
-9. 修正架构审计文档中的旧 F0–F8 阶段编号，使其与 F0–F11 总路线一致。
+1. 新增 `app/domain/entities.py`：EntityRef、AttributeDefinition、ComponentInstance、EntityDefinition、EntityState、EntityCatalog 和状态物化校验。
+2. 新增 `app/compat/legacy_entities.py`：将现有 WorldBible 的 character / faction / location 映射为通用实体目录；将 WorldState v11 的属性、人物位置 / presence 和 faction state 投影为通用 EntityState。
+3. `state_engine.py` 的 RuleEngine mechanics-state builder 已通过通用实体投影构造规则执行状态。
+4. 新增 `test_domain_entities.py`，覆盖身份隔离、属性类型 / 范围 / 枚举、组件 JSON 安全、目录唯一性、旧结构适配、无副作用投影和规则引擎集成。
+5. 第一批实现保持现有 WorldBible / WorldState v11 JSON wire format 不变，没有修改 SQLite schema，也没有迁移或删除旧字段。
 
-## 已实现能力（以当前 main 审计基线为准）
+## 已有基础（main 审计基线）
 
 - Windows 本地启动 / 停止、浏览器访问和简体中文界面。
 - FastAPI、React、TypeScript、PixiJS。
@@ -45,56 +42,51 @@
 - 模型 Token / cache usage 账本和单存档预算。
 - ScenePlan 和最小 PixiJS 舞台。
 
-## 当前主要缺口
+## F1 当前边界与未完成项
 
-- 通用 Entity 尚未覆盖任意实体类型。
-- RulePackage v1 的原语和行动类型有限。
-- 玩家、NPC、组织行动仍存在不同执行路径。
-- StateEngine、main.py 和前端主组件职责集中。
-- 缺少统一 TurnCoordinator / EventDispatcher / RuntimeScheduler 契约。
-- StoryDirector 叙事与后续状态验证之间可能出现结果不一致。
-- StoryGraph 尚未完整建立。
-- JEV 还未达到后续设计中的主要结构化决策路由目标。
-- 真实模型连通、缓存命中、成本校准尚未验收。
-- 正式视觉资产尚未完善。
+- 当前 EntityCatalog 是旧 WorldBible 的兼容投影；尚未建立可持久化的任意扩展实体目录。
+- 新的 item / device / building 等实体可由领域模型表达，但尚未进入权威 WorldBible 持久化格式。
+- EntityState 的通用状态模型已建立；尚未把所有 NPC / faction 专有状态迁移为通用组件。
+- 旧 WorldState v11 格式保持不变；未来任何持久化升级必须有显式版本迁移、备份和恢复测试。
+- usage / budget 迁出 WorldState 已确认，但本轮只记录所有权决策，尚未实施 SessionRuntimeMetadata 持久化迁移。
+- StateEngine 仅将 RuleEngine mechanics-state builder 接入通用投影；没有进行大规模拆分。
 
-## 当前阶段 F0 的下一任务
+## CI 验证
 
-**审阅并冻结 `docs/FOUNDATION_CONTRACTS.md` 中的架构建议。**
+PR #43 当前代码提交 `ff80cbeff39080fd8904fc0d354f2d790d42322e` 对应 workflow run [46362090407](https://github.com/dghhjii/Project-Eden/actions/runs/46362090407)：
 
-第一轮审计已覆盖模块职责和 import 依赖、状态所有权、玩家 / NPC / 组织 / RulePackage 行动路径、SQLite 事务边界和最小重构顺序。当前仍需用户审阅以下建议：
+- API tests：通过。
+- Web typecheck / production build：通过。
+- Windows launcher / save persistence：通过。
 
-1. V1 保持模块化单体，不拆微服务；
-2. Event 暂留在 WorldState 快照，不立即新增事件表；
-3. `session_turns` 作为持久回合记录，`history_json` 作为派生的有界上下文缓存；
-4. 技术 usage / budget 未来迁移到独立 SessionRuntimeMetadata；
-5. 单个 ActionEnvelope 原子结算，一个回合整体原子持久化；
-6. 以兼容 Facade 渐进拆分 StateEngine，不推倒重写。
+以上结果只证明该提交的 CI 检查通过；不代表真实 JEV / DeepSeek 服务商已验收。
 
-冻结这些原则后，进入 F1 通用领域 / 数据内核，首先设计通用 Entity / Attribute / Component / WorldState 契约和 WorldState v11 兼容迁移方案。未确认前不执行破坏性 schema 迁移。
+## 当前 F1 的下一任务
 
-## GitHub Issue 状态解释
+**完成第一批领域内核的审阅与边界收敛，然后实现 F1.2。**
 
-- #3：真实 Command Gateway / DeepSeek 与缓存验收，按用户决定延期到 F10。
-- #6：SQLite 持久化已有 PR #7、#19；该 Issue 需要核对并标记为历史遗留。
-- #15：TXT / Markdown 首期索引已有 PR #16；后续工作是完整性和检索质量，不是从零实现索引。
+F1.2 的顺序：
 
-## 已验证的文档 PR 检查
+1. 评估 generic EntityCatalog 如何承载 character / faction / location 之外的实体，同时避免与现有 WorldBible 字段形成两个事实源。
+2. 明确 WorldBible 静态定义与 WorldState 动态 EntityState 的持久化边界；只有确定迁移策略后才增加版本化字段。
+3. 设计 SessionRuntimeMetadata / UsageLedger 的数据模型与兼容投影；持久化迁移必须有旧 WorldState v11 读取、备份、恢复和回滚测试。
+4. 为新增扩展实体增加跨题材测试，证明核心模型不依赖 fantasy / sci-fi / modern 等题材名称。
+5. 继续保持单机模块化单体，不提前引入微服务、真实模型验收或正式视觉资产。
 
-在 PR #42 的提交 `55db195d4028acfe98661f858228d362aa386f88` 上，GitHub Actions 的 API tests、Web typecheck / production build、Windows launcher / save persistence 三项检查均已通过（workflow run `46354769294`）。本轮新增 F0 契约文档后会触发新一轮检查，以 PR 页面实时状态为准。
+PR #42 合并后，应将 PR #43 的 base 从文档分支改为 main；未经用户明确批准，不自动合并任一 PR。
 
 ## 未验证事项
 
-- F1 代码尚未开始；新领域模型、LegacyWorldAdapter 和旧存档兼容测试尚待实现。
+- F1.2 的通用扩展实体持久化方案尚未确定。
+- SessionRuntimeMetadata / UsageLedger 的持久化迁移尚未实施。
 - 真实 DeepSeek / JEV API 连通性、模型权限、缓存命中和真实账单未验证。
 - 真实多题材长回合游戏尚未完成端到端验收。
-- 当前文档中描述的代码规模和模块边界来自静态审计，不等同于运行时性能测量。
+- 正式视觉资产尚未完善。
 
 ## 下一聊天窗口启动步骤
 
 1. 先读 `AGENTS.md`。
-2. 再读 `docs/PROJECT_MASTER_PLAN.md`。
-3. 再读本文件和 `docs/ROADMAP.md`。
-4. 检查 main 最新 commit、PR #42、其他开放 PR / Issue。
-5. 对照最新代码核验本状态。
-6. 从 F1 的通用 Entity / Attribute / Component 模型与 LegacyWorldAdapter 开始，不重新设计产品方向。
+2. 再读 `docs/PROJECT_MASTER_PLAN.md`、`docs/PROJECT_STATUS.md`、`docs/ROADMAP.md` 和 `docs/FOUNDATION_CONTRACTS.md`。
+3. 检查 main、PR #42、PR #43、最新 commits、CI 和 open issues。
+4. 检查 F1 当前代码与测试，不把尚未合并的 PR 当作 main 已有能力。
+5. 从 F1.2 的通用扩展实体持久化边界继续，不重新设计产品方向。
