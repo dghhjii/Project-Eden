@@ -46,12 +46,14 @@ def state(resource=40, target_resource=30, target_location="room"):
 ])
 def test_one_mechanism_five_genres(label, resource, progress):
     initial = state()
+    before = initial.model_dump(mode="json")
     result = execute_action(package(label, resource, progress), initial,
                             ActionRequest(rule_id="advance", actor_id="a"), seed=7)
     assert result.status == "success"
     assert result.minutes == 60
     assert result.state.entities["a"].attributes == {"resource": 20, "progress": 10}
-    assert initial.entities["a"].attributes == {"resource": 40}
+    assert result.state is not initial
+    assert initial.model_dump(mode="json") == before
 
 
 def test_insufficient_resource_blocks_without_mutation():
@@ -75,10 +77,13 @@ def test_transfer_conserves_balance():
 
 @pytest.mark.parametrize("initial", [state(target_resource=95), state(target_location="away")])
 def test_transfer_block_is_atomic(initial):
+    before = initial.model_dump(mode="json")
     result = execute_action(package(), initial,
                             ActionRequest(rule_id="exchange", actor_id="a", target_id="b"), seed=1)
     assert result.status == "blocked"
     assert result.state == initial
+    assert result.state is not initial
+    assert initial.model_dump(mode="json") == before
 
 
 def test_self_transfer_and_unknown_target_block():
@@ -104,7 +109,16 @@ def test_seed_replays_same_outcome():
     data["actions"]["advance"]["success_percent"] = 50
     rule_package = RulePackage.model_validate(data)
     request = ActionRequest(rule_id="advance", actor_id="a")
-    assert execute_action(rule_package, state(), request, seed=42) == execute_action(rule_package, state(), request, seed=42)
+    initial = state()
+    before = initial.model_dump(mode="json")
+
+    first = execute_action(rule_package, initial, request, seed=42)
+    second = execute_action(rule_package, initial, request, seed=42)
+
+    assert first == second
+    assert first.state is not initial
+    assert second.state is not initial
+    assert initial.model_dump(mode="json") == before
 
 
 @pytest.mark.parametrize("change", ["unknown_attribute", "boolean_arithmetic", "arbitrary_code", "positive_cost"])
@@ -126,9 +140,12 @@ def test_reject_invalid_config(change):
 def test_failed_effect_rolls_back_paid_cost():
     initial = state()
     initial.entities["a"].attributes["progress"] = 95
+    before = initial.model_dump(mode="json")
     result = execute_action(package(), initial, ActionRequest(rule_id="advance", actor_id="a"), seed=1)
     assert result.status == "blocked"
     assert result.state == initial
+    assert result.state is not initial
+    assert initial.model_dump(mode="json") == before
     assert result.minutes == 0
 
 

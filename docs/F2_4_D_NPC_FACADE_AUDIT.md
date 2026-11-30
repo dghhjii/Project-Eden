@@ -1,8 +1,8 @@
 # F2.4-D NPC Facade Migration Audit
 
 **Date:** 2026-12-01  
-**Main baseline:** `0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6` (after PR #71).  
-**Current work:** PR [#72 — NPC interaction facade](https://github.com/dghhjii/Project-Eden/pull/72) is open and awaiting review. Not merged.
+**Main baseline:** `111d2da82fd759f6532383c4c465769f9d4d8ef6` (after PR #72).  
+**Status:** F2.4-D facade migration is complete and merged. Current task is F2.4-E deterministic replay / atomicity tests.
 
 ## Completed F2.4-D facade slices
 
@@ -22,7 +22,9 @@ PR #71 intentionally contains only NPC plan delegation. Its final commit `0e084d
 
 PR #71 merge CI [46474779542](https://github.com/dghhjii/Project-Eden/actions/runs/46474779542): API 504 passed / 1 warning; Web and Windows succeeded.
 
-## NPC interaction facade boundary (PR #72)
+PR #72 merged at `111d2da82fd759f6532383c4c465769f9d4d8ef6`. Exact PR CI [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734): API 513 passed / 1 warning; Web and Windows succeeded. Post-merge main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) passed all three jobs.
+
+## NPC interaction facade boundary (PR #72, merged)
 
 - Only non-protagonist NPC actors are delegated to `ActionExecutor` / `InteractionActionHandler`.
 - Protagonist-initiated interactions remain on the player compatibility path.
@@ -55,7 +57,7 @@ Pre-existing future events are rejected before cause resolution and are never ad
 - `test_group_facade_migration_audit.py`: group causal-chain audit now includes the delegated interaction as the first accepted event.
 - Existing interaction and plan handler unit tests remain unchanged.
 
-## Validation before documentation handoff
+## Historical validation before documentation handoff
 
 PR #72 code head `cd84358f3aaa6f51f2b273503a1a49565deff5b7`:
 
@@ -73,6 +75,6 @@ PR #72 code head `cd84358f3aaa6f51f2b273503a1a49565deff5b7`:
 - No persistence of candidate snapshots.
 - No F3 duplicate application of F2.4 candidate effects.
 
-## Next task
+## Current task: F2.4-E
 
-After PR #72 is reviewed and merged, proceed to F2.4-E: deterministic replay, atomic rollback, trusted-seed reproduction, and cross-genre legacy / new behavior equivalence. Do not start F3 or persist handler candidates directly.
+PR #72 is merged at `111d2da82fd759f6532383c4c465769f9d4d8ef6`. The active task is deterministic replay, atomic rollback, trusted-seed reproduction, and cross-genre legacy / new behavior equivalence. Keep the work test-first; do not start F3 or persist handler candidates directly.
