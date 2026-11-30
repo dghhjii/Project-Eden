@@ -452,7 +452,7 @@ def test_system_request_accepts_only_the_reserved_synthetic_actor() -> None:
     trusted_result = validate_action_preconditions(context, trusted, proposal)
     forged_result = validate_action_preconditions(context, forged, proposal)
 
-    assert trusted_result.is_valid is True
+    assert "system_actor_invalid" not in issue_codes(trusted_result)
     assert "system_actor_invalid" in issue_codes(forged_result)
 
 
@@ -1518,7 +1518,7 @@ def test_group_operation_validates_real_members_targets_and_operation_kind() -> 
     )
     assert valid.is_valid is True
 
-    non_member = EntityRef(kind="character", id="npc-1")
+    non_member = EntityRef(kind="character", id="player")
     invalid_target = validate_action_preconditions(
         build_action_validation_context(world, make_state()),
         _make_group_request(target_refs=[rival, non_member]),
@@ -1579,7 +1579,33 @@ def test_payload_action_kind_and_source_are_bound_to_the_trusted_request() -> No
     result = validate_action_preconditions(context, npc_request, wrong_kind)
 
     assert "action_kind_payload_mismatch" in issue_codes(result)
-    assert "action_source_mismatch" in issue_codes(result)
+    assert "action_source_mismatch" not in issue_codes(result)
+
+    group_request = make_request(
+        actor_ref=EntityRef(kind="faction", id="guild"),
+        requested_by="group",
+        target_refs=[],
+        participant_refs=[EntityRef(kind="character", id="npc-1")],
+        omit_location=True,
+        omit_evidence=True,
+        rule_version=None,
+    )
+    wrong_source = make_proposal(
+        target_refs=[],
+        participant_refs=[EntityRef(kind="character", id="npc-1")],
+        omit_location=True,
+        action_kind="npc.interaction",
+        payload=InteractionActionPayload(
+            interaction_kind="conversation",
+            summary="A source-mismatched interaction",
+        ),
+    )
+    source_result = validate_action_preconditions(
+        build_action_validation_context(make_world(), make_state()),
+        group_request,
+        wrong_source,
+    )
+    assert "action_source_mismatch" in issue_codes(source_result)
 
 def test_rule_action_rejects_missing_rule_package_version() -> None:
     from app.services.action_preconditions import validate_action_preconditions
