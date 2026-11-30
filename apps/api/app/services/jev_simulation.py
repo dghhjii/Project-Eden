@@ -690,6 +690,7 @@ def build_social_decision_batch(
         npc_metadata = {
             "entity_type": "npc",
             "entity_id": character.id,
+            "entity_name": character.name,
             "decision_type": "npc_intent",
             "source_event_ids": [event["id"] for event in known_events][:8],
         }
@@ -939,13 +940,13 @@ async def run_jev_social_simulation(
             interaction_type = candidate["interaction_type"]
             if interaction_type == "conversation":
                 summary = (
-                    f"{world_character_names[entity_id]}与{candidate['target_name']}在"
+                    f"{meta['entity_name']}与{candidate['target_name']}在"
                     f"{candidate['location_name']}围绕双方共同知晓的事件"
                     f"“{candidate['source_event_summary']}”进行了交流。"
                 )
             else:
                 summary = (
-                    f"{world_character_names[entity_id]}与{candidate['target_name']}在"
+                    f"{meta['entity_name']}与{candidate['target_name']}在"
                     f"{candidate['location_name']}就双方共同知晓的事件"
                     f"“{candidate['source_event_summary']}”商量协作处理。"
                 )
@@ -1026,7 +1027,9 @@ async def run_jev_social_simulation(
     reserved_character_ids.update(
         character_id
         for action in autonomous_faction_actions
-        for character_id in action.actor_character_ids
+        for character_id in (
+            action.actor_character_ids + action.target_character_ids
+        )
     )
     accepted_interactions: list[NPCInteractionProposal] = []
     interaction_participants: set[str] = set(reserved_character_ids)
