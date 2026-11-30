@@ -6,7 +6,7 @@
 ## 当前状态
 
 - 当前阶段：**F2 — 通用行动 / 规则内核**
-- 当前子阶段：**F2.4-A — 统一行动执行结果契约与最小 Handler Protocol（代码与 CI 已通过；PR #61 Draft / Open，堆叠在 F2.3-E / PR #59 之上）**
+- 当前子阶段：**F2.4-A — 统一行动执行结果契约与最小 Handler Protocol（原始分支 CI 已通过；PR #61 retarget main 后重新验收中）**
 - F0 已完成：模块依赖图、状态所有权矩阵、行动路径和事务边界已审计；六项核心架构决策已由用户确认，详见 [FOUNDATION_CONTRACTS.md](FOUNDATION_CONTRACTS.md) 与 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md)。
 - F1 已完成：PR #43 落地扩展实体持久化与 WorldState v12 兼容迁移；PR #44 落地通用 Relationship / Resource 契约和只读旧数据适配器。SQLite schema 保持 v3。
 - 非阻塞的 PROPOSED / OPEN 建议单独管理；任何持久化格式升级都必须有版本迁移和兼容测试。
@@ -156,18 +156,18 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 - V1 必须依赖 Live2D、语音、音乐或视频动画。
 
 
-### F2.3-E — 五题材矩阵与纯函数回归（实现及 CI 验收通过；PR #59 待审阅）
+### F2.3-E — 五题材矩阵与纯函数回归（已合并到 main）
 
 - 分支：`feature/f2-3-e-five-genre-validation`，堆叠在 F2.3-D / PR #55 之上；PR base 必须为 `feature/f2-3-d-payload-specific-validators`。
 - 当前只扩展 `apps/api/tests/test_action_preconditions.py`，不修改生产执行流程和持久化契约。
 - 覆盖奇幻、科幻、现代、校园 / 恋爱、生存五种设置；四类 payload 的有效行动与未知 actor 负向矩阵；source / target / participant / location / knowledge / evidence / rule_version 共享边界。
 - 验证输出重复调用稳定、Issue Code 顺序稳定、结果 JSON 可序列化、WorldDefinition / WorldState / detached snapshot 无突变。
-- 全量 CI [46414982572](https://github.com/dghhjii/Project-Eden/actions/runs/46414982572) 在代码 / 测试 head `6d47ec734d263c36b33658f980f29061dc5ec9e9` 通过：API 379 passed / 1 warning；Web typecheck / production build 通过；Windows 启动、SQLite 持久化、备份 / 恢复和重启恢复通过。临时验证 PR #60 已关闭且未合并；正式 PR #59 保持 Draft / Open，等待审阅。
+- 最新 retargeted CI [46430645739](https://github.com/dghhjii/Project-Eden/actions/runs/46430645739) 在 head `668f970095230233e3f05aca5e0421a16463d540` 通过：API 379 passed / 1 warning；Web / Windows 通过。PR #59 已合并到 main，merge commit `72534e8ded79c1b04d1c0396a3da22ece1912462`。
 
 
 ### F2.4-A — 统一行动执行结果契约与最小 Handler Protocol（进行中）
 
-- 分支：`feature/f2-4-a-execution-result-contract`；base 为 F2.3-E 分支 `feature/f2-3-e-five-genre-validation`。F2.3-E / PR #59 仍为 Draft / Open；不合并任何前置 PR。
+- 分支：`feature/f2-4-a-execution-result-contract`；原始 base 为 F2.3-E 分支 `feature/f2-3-e-five-genre-validation`。PR #59 / F2.3-E 已合并到 main。PR #61 已 retarget 到 main。
 - 新增 `apps/api/app/domain/action_results.py`：`ActionExecutionResult`、`ActionExecutionContext`、`ActionHandler` Protocol。
 - 结果契约区分 `accepted + success/failure` 与 `blocked`；blocked 不允许 outcome / 时间消耗，accepted 必须具有有效的 precondition result；candidate_state 仅是私有候选快照，不是已提交事实。
 - 将前置校验结果模型归入 domain result contracts；服务层继续从原模块导出相同名称，保持现有调用兼容。
