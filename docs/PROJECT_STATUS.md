@@ -6,9 +6,9 @@
 ## 当前快照
 
 - 日期：2026-11-30
-- 仓库：\`dghhjii/Project-Eden\`
-- 主分支基线：\`6fc82ed63cc2892ecc966b9bc9cb2622e98dfcb3\`
-- 当前文档整合分支：\`docs/restore-project-history-and-foundation-roadmap\`
+- 仓库：`dghhjii/Project-Eden`
+- 主分支基线：`6fc82ed63cc2892ecc966b9bc9cb2622e98dfcb3`
+- 当前文档整合分支：`docs/restore-project-history-and-foundation-roadmap`
 - 当前 PR：[#42](https://github.com/dghhjii/Project-Eden/pull/42)
 - PR 状态：Open；本次扩展仍待审阅和合并
 - 当前阶段：**F0 — 架构审计与契约冻结**
@@ -82,9 +82,9 @@
 
 ## 下一聊天窗口启动步骤
 
-1. 先读 \`AGENTS.md\`。
-2. 再读 \`docs/PROJECT_MASTER_PLAN.md\`。
-3. 再读本文件和 \`docs/ROADMAP.md\`。
+1. 先读 `AGENTS.md`。
+2. 再读 `docs/PROJECT_MASTER_PLAN.md`。
+3. 再读本文件和 `docs/ROADMAP.md`。
 4. 检查 main 最新 commit、PR #42、其他开放 PR / Issue。
 5. 对照最新代码核验本状态。
 6. 从 F0 的“架构契约矩阵和模块依赖图”继续，不重新设计产品方向。
