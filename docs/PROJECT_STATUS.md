@@ -22,7 +22,7 @@
 - F2.1 PR：[#46](https://github.com/dghhjii/Project-Eden/pull/46)，Draft / Open，base `main`，未合并。
 - F2.2 PR：[#47](https://github.com/dghhjii/Project-Eden/pull/47)，Draft / Open，base `feature/f2-1-action-contracts`，未合并。
 - F2.3 临时分支：`feature/f2-3-action-precondition-validator`，head `90317ffad34461c3770afa80e1b3922f73ccbc56`；只包含未审查草案 `action_preconditions.py`，无对应新测试，不代表 F2.3 完成。
-- 当前架构文档分支：`docs/f2-f4-architecture-execution-blueprint`；Draft PR [#48](https://github.com/dghhjii/Project-Eden/pull/48)，base 为 `feature/f2-2-legacy-action-adapters`，head `5e7ca44edf05a24d294d5280b148a180f342abac`；仅包含文档变更，不包含 F2.3 代码草案。PR #48 依赖 PR #47，不能独立合并。
+- 当前架构文档分支：`docs/f2-f4-architecture-execution-blueprint`；Draft PR [#48](https://github.com/dghhjii/Project-Eden/pull/48)，base 为 `feature/f2-2-legacy-action-adapters`；仅包含文档变更，不包含 F2.3 代码草案。以 GitHub PR 实时 head 为准。PR #48 依赖 PR #47，不能独立合并。
 - PR #46 必须先合并；随后将 PR #47 的 base retarget 为 `main`。未经用户审阅不得合并。
 - F0 状态：已完成；六项核心架构决策已由用户确认并记录在 PROJECT_MASTER_PLAN.md §0.5
 
@@ -353,7 +353,7 @@ Review the F2–F4 architecture execution blueprint. After user approval, start 
 - Blueprint covers F2.3 shared validation, F2.4 action execution, F3 state transition / accepted events / idempotency / persistence, and F4 provider ports / routing / dispatch / scheduler / TurnCoordinator.
 - Includes task IDs, dependencies, allowed file ranges, non-goals, tests, CI gates and a low-thinking execution prompt.
 - This is documentation planning only; no functional code was changed in this branch.
-- Documentation branch: `docs/f2-f4-architecture-execution-blueprint`; Draft PR [#48](https://github.com/dghhjii/Project-Eden/pull/48), base `feature/f2-2-legacy-action-adapters`, latest head `5e7ca44edf05a24d294d5280b148a180f342abac). PR #48 is documentation-only and stacked on PR #47; it must not be merged independently of its base.
+- Documentation branch: `docs/f2-f4-architecture-execution-blueprint`; Draft PR [#48](https://github.com/dghhjii/Project-Eden/pull/48), base `feature/f2-2-legacy-action-adapters`. PR #48 is documentation-only and stacked on PR #47; use live GitHub metadata for its current head, and do not merge independently of its base.
 
 ### Next
 
