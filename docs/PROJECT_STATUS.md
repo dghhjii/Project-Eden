@@ -401,10 +401,10 @@ F2.3 — design and implement the shared action precondition validator against a
 - At the time of this preflight, F2.3-D had **not started**. The conflict was subsequently resolved and implemented in the F2.3-D record below.
 - RulePackage v1 exposes `ActionRule.distinct_target=False`, and the existing `execute_action()` only rejects actor == target when that flag is true.
 - The generic F2.1 contract is stricter: `ActionRequest.validate_request()` calls `_validate_distinct_roles()`, which always rejects actor / target overlap; `ActionProposal.validate_for_request()` independently rejects the trusted actor in proposed targets / participants. Therefore a self-targeting RulePackage action cannot be represented through the generic ActionRequest / ActionProposal lifecycle, even when its rule explicitly permits it.
-- Required decision before F2.3-D implementation:
+- Decision question at preflight time (resolved in the implementation record below):
   1. Preserve the generic distinct-role invariant and explicitly reject / mark unsupported RulePackage rules with `distinct_target=False`; or
-  2. Revise the F2.1 request / proposal role contract to permit self-target only for an explicitly authorized RulePackage payload, with tests proving other payloads remain protected.
-- The second option changes an earlier foundation contract and must not be implemented as a local validator workaround. Review the impact at high thinking effort before proceeding.
+  2. Permit a versioned player self-target request as a candidate shape, while requiring an exact, non-serialized backend RulePackage policy before proposal binding can pass.
+- The second option was selected in this narrow form. `ActionProposal.validate_for_request()` still rejects self-target by default; the legacy adapter's candidate-only binding method validates all other request bindings but grants no authority. Only the shared F2.3 validator can derive the exception from the current trusted RulePackage.
 - Secondary constraint: current faction membership is grounded in `CharacterProfile.faction_ids`; there is no formal versioned organization-membership component. Do not infer organization membership from arbitrary extension components or display text. Group operations for extension organizations must fail closed unless a separately approved membership contract is supplied.
 - Relevant source contracts: `apps/api/app/domain/actions.py` (`_validate_distinct_roles`, `ActionProposal.validate_for_request`); `apps/api/app/services/rule_engine.py` (`ActionRule.distinct_target`, `execute_action`); blueprint §4.7–4.8.
 - Historical next action at preflight time: await the architecture decision. Superseded by the implementation and validation record below.
