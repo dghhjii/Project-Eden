@@ -12,7 +12,7 @@
 - F0 文档 PR：[#42](https://github.com/dghhjii/Project-Eden/pull/42)，Open，尚未合并
 - F1 实现分支：`feature/f1-generic-domain-kernel`
 - F1 实现 PR：[#43](https://github.com/dghhjii/Project-Eden/pull/43)，Open；依赖 PR #42
-- 最近完整验证的 F1 代码快照：`5bf3be71a28d3c8a9bda1b5440029ffe81db8714`
+- 最近完整验证的 F1 代码快照：`4fb94d4e9aeec30d87dada2856620a59b8ec2021`
 - 当前阶段：**F1 — 通用领域 / 数据内核**
 - F0 状态：已完成；六项核心架构决策已由用户确认并记录在 [PROJECT_MASTER_PLAN.md §0.5](PROJECT_MASTER_PLAN.md)
 
@@ -54,7 +54,7 @@ F0 已关闭，正式进入 F1。F1 第一批代码已经提交到 PR #43：
 
 ## CI 验证
 
-F1 代码快照 `5bf3be71a28d3c8a9bda1b5440029ffe81db8714` 对应 workflow run [46362812762](https://github.com/dghhjii/Project-Eden/actions/runs/46362812762)，三项检查均通过：
+F1 代码快照 `4fb94d4e9aeec30d87dada2856620a59b8ec2021` 对应 workflow run [46363119039](https://github.com/dghhjii/Project-Eden/actions/runs/46363119039)，三项检查均通过：
 
 - API tests：通过。
 - Web typecheck / production build：通过。
