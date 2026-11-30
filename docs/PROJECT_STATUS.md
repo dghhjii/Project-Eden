@@ -18,7 +18,7 @@
 - F1.3 PR head：`46989b5226941d10726cb6efbf8d0bf74c17f18b`；main merge commit：`c665d37b2537aef61df8a55de3d82b407d7ff4ab`
 - 当前阶段：**F2 — 通用行动 / 规则内核**
 - 当前子阶段：**F2.4-D — 玩家规则、组织行动和 NPC 计划 Facade 已合并；NPC 互动 Facade 委派 PR #72 开发与验收中。**
-- 当前开发分支：`feature/f2-4-d-npc-interaction-facade`，PR #72 Open / Draft；NPC 互动委派代码已通过代码 head 三项 CI，文档交接提交后的新 head 待复验。
+- 当前开发分支：`feature/f2-4-d-npc-interaction-facade`，PR #72 Open，验收完成，等待审查；NPC 互动委派代码已通过代码 head 三项 CI，文档交接提交后的新 head 待复验。
 - F2.4-D PR #70：组织行动 Facade 已合并至 `main`，merge commit `d181b7de82fe80640a7f5d71d4684f3503390ea0`；main CI [46467180934](https://github.com/dghhjii/Project-Eden/actions/runs/46467180934) API 498 passed / 1 warning，Web / Windows 全部成功。
 - F2.4-D PR #71：NPC 计划 Facade 已合并至 `main`，merge commit `0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`；main CI [46474779542](https://github.com/dghhjii/Project-Eden/actions/runs/46474779542) API 504 passed / 1 warning，Web / Windows 全部成功。
 - F2.4-D PR #72：NPC 互动 Facade 独立分支 `feature/f2-4-d-npc-interaction-facade`；文档提交前代码 head `cd84358f3aaa6f51f2b273503a1a49565deff5b7` 的 push CI [46475642886](https://github.com/dghhjii/Project-Eden/actions/runs/46475642886) API 510 passed / 1 warning，Web / Windows 成功。文档提交会产生新 head，必须重跑完整 CI。
@@ -548,5 +548,5 @@ F2.3 — design and implement the shared action precondition validator against a
 - PR #72 仅委派非主角 NPC 发起的互动；主角发起的互动保留玩家兼容路径。NPC 互动由后端解析 cause alias 为规范事件 ID，并以可信 evidence 交给 ActionExecutor；双方知情条件由共享前置校验再次验证。
 - InteractionActionHandler 不得改变候选 WorldState；事件、因果、参与者知情范围、目击者记忆和回合元数据继续由 facade 接受。
 - 同回合证据只允许本次 `apply_state_delta()` 中更早成功接纳、且 turn 精确匹配的事件；预先存在的未来事件始终拒绝。相关测试同时覆盖 player path 与 NPC path。
-- PR #72 文档交接前代码 head API 510 passed / 1 warning，Web / Windows 全部成功；包含状态 / 路线 / 审计文档的新 head 必须重跑三项 CI。PR 仍为 Draft，等待用户审查。
+- PR #72 文档交接前代码 head API 510 passed / 1 warning，Web / Windows 全部成功；包含状态 / 路线 / 审计文档的新 head 必须重跑三项 CI。PR Open，等待用户审查；未合并。
 - 下一项 F2.4-E：确定性重放、原子回滚、可信 seed 复现及跨题材旧 / 新行为等价；依赖 PR #72 审查和合并。
