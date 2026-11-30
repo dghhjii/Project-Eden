@@ -1035,6 +1035,17 @@ F0–F9 是主体框架和稳定性工作。F10 真实模型接入验收、F11 �
 - 随机结果可通过种子复现；
 - 不执行任意模型生成代码。
 
+### F2 子阶段拆分（执行细化）
+
+为保持渐进迁移，F2 按以下顺序实施，不一次性替换现有行动路径：
+
+- **F2.1 — ActionRequest / ActionProposal 基础契约：** 建立可信请求上下文、非可信提案和严格类型化 payload。
+- **F2.2 — 旧行动提议兼容适配器：** 将玩家 RuleActionProposal、NPCActionProposal / NPCInteractionProposal、FactionActionProposal 转换为通用 ActionProposal；仅做纯转换和上下文绑定，不改变旧执行路径。
+- **F2.3 — 共享行动前置校验：** 在权威 WorldState 上统一校验 actor、targets、participants、location、permission、presence、knowledge、evidence 和 rule_version；保留 NPC 计划依赖、组织成员资格、贸易守恒等领域专有校验。
+- **F2.4 — 统一规则结算接入：** 渐进接入成本、时间、成功 / 失败 / blocked、效果计算和原子状态应用；保留 `apply_state_delta()` 兼容 Facade，并以确定性测试证明旧行为不回归。
+
+F2.1 / F2.2 的完成只代表协议和适配层具备可复用性，不代表旧玩家、NPC 或组织执行路径已经共享统一结算生命周期。F2.3 / F2.4 完成前，不得把适配结果直接写入 WorldState 或当作 Accepted Event。
+
 ### F3 — 权威状态、事件和持久化运行时
 
 **目标：** 让每一次事实变化可验证、可追踪、可原子提交。
