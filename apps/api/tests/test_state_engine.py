@@ -2412,3 +2412,113 @@ def test_legacy_event_evidence_uses_authoritative_turn_boundary(
         assert result.npc_goals == initial.npc_goals
         assert result.tasks == initial.tasks
         assert result.npc_relationships == initial.npc_relationships
+
+
+def test_state_transition_service_facade_delegates_once(monkeypatch):
+    from app.services.state_transition import StateTransitionService
+
+    world = make_world()
+    initial = create_initial_world_state(world, make_opening())
+    delta = StateDelta(time_advance_minutes=0)
+    actual = StateTransitionService.apply_legacy_delta
+    calls = []
+
+    def capture(world_arg, current_state, delta_arg, turn_index, allow_npc_relationship_changes=False):
+        calls.append((world_arg, current_state, delta_arg, turn_index, allow_npc_relationship_changes))
+        return actual(world_arg, current_state, delta_arg, turn_index, allow_npc_relationship_changes)
+
+    monkeypatch.setattr(StateTransitionService, "apply_legacy_delta", staticmethod(capture))
+    result, warnings = apply_state_delta(
+        world, initial, delta, turn_index=1, allow_npc_relationship_changes=True,
+    )
+    assert len(calls) == 1
+    assert calls[0][0] is world
+    assert calls[0][1] is initial
+    assert calls[0][2] is delta
+    assert calls[0][3:] == (1, True)
+    assert result.turn_index == 1
+    assert result is not initial
+    assert warnings == []
+
+
+@pytest.mark.parametrize("with_external_future", [False, True])
+def test_state_transition_service_keeps_candidate_effects_and_causal_acceptance_single(
+    with_external_future,
+):
+    from app.services.state_transition import StateTransitionService
+
+    world = make_world()
+    world.world_bible.mechanics = {
+        "version": 1,
+        "attributes": {
+            "energy": {
+                "label": "Energy", "kind": "integer",
+                "default": 40, "minimum": 0, "maximum": 100,
+            },
+        },
+        "actions": {
+            "practice": {
+                "label": "Practice",
+                "costs": [{"attribute": "energy", "op": "add", "value": -10}],
+                "minutes": 20,
+            },
+        },
+    }
+    initial = create_initial_world_state(world, make_opening())
+    if with_external_future:
+        initial.events.append(WorldEventRecord(
+            id="external-future", turn_index=1, summary="Unaccepted future evidence",
+            participant_character_ids=["lyra"], known_by_character_ids=["lyra"],
+        ))
+    delta = StateDelta(
+        time_advance_minutes=0,
+        rule_actions=[{"action_id": "practice", "summary": "Practice"}],
+        events=[
+            {
+                "id": "source", "summary": "A new accepted observation",
+                "participant_character_ids": ["lyra"],
+                "known_by_character_ids": ["lyra"],
+                "caused_by_event_ids": [
+                    "external-future" if with_external_future else "opening-scene"
+                ],
+            },
+            {
+                "id": "follow-up", "summary": "An observation based on the source",
+                "participant_character_ids": ["lyra"],
+                "known_by_character_ids": ["lyra"],
+                "caused_by_event_ids": ["source"],
+            },
+        ],
+        npc_memories=[{
+            "character_id": "lyra", "content": "Remember the accepted source",
+            "source_event_id": "source",
+        }],
+    )
+    before = initial.model_dump(mode="json")
+    before_delta = delta.model_dump(mode="json")
+    before_world = world.model_dump(mode="json")
+    result, warnings = StateTransitionService.apply_legacy_delta(world, initial, delta, 1)
+    replay, replay_warnings = apply_state_delta(world, initial, delta, 1)
+    assert result.model_dump(mode="json") == replay.model_dump(mode="json")
+    assert warnings == replay_warnings
+    assert initial.model_dump(mode="json") == before
+    assert delta.model_dump(mode="json") == before_delta
+    assert world.model_dump(mode="json") == before_world
+    assert result.entity_attributes["character:lyra"]["energy"] == 30
+    assert result.minute_of_day == initial.minute_of_day + 20
+    assert len([event for event in result.events if event.id == "turn-1-rule-practice"]) == 1
+    events = {event.id: event for event in result.events}
+    assert events["turn-1-source"].caused_by_event_ids == (
+        [] if with_external_future else ["opening-scene"]
+    )
+    assert events["turn-1-follow-up"].caused_by_event_ids == ["turn-1-source"]
+    assert len([
+        memory for memory in result.npc_memories
+        if memory.source_event_id == "turn-1-source"
+        and memory.content == "Remember the accepted source"
+    ]) == 1
+    assert any("未来" in warning for warning in warnings) == with_external_future
+    # Returned mutable records are detached from the authoritative input.
+    result.entity_attributes["character:lyra"]["energy"] = 0
+    result.events[0].summary = "changed only in result"
+    assert initial.model_dump(mode="json") == before

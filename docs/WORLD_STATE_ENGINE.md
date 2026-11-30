@@ -146,3 +146,7 @@ JEV 的输出仍然只是候选提议。后端必须重新验证主体、目标�
 - 战术级战争、文明演化和大战略系统。
 - 每个 NPC 单独调用聊天模型。
 - 真实服务商成本和缓存验收（留到最后阶段）。
+
+## F3-A: StateTransitionService migration seam
+
+The F2.4-E gate completed with #75; exact-head 534 tests passed / 1 warning and post-merge API, Web, Windows passed. F3-A moves the existing deterministic state-acceptance implementation into `services/state_transition.py::StateTransitionService.apply_legacy_delta`, preserving the signature and tuple result of `state_engine.apply_state_delta` as a single-delegation compatibility facade. Shared helpers and constants retain their old import paths, initial-state construction and deterministic fallback remain in state_engine. This slice neither introduces a typed direct candidate-commit API nor changes existing accepted-event ownership, effect application, evidence eligibility, player/NPC compatibility, timing, memory, persistence, or schemas. The existing method body is mechanically identical after undoing indentation and name changes. PR #76 is pending exact-head CI; the final typed transition command/result contract and event acceptance consolidation remain later work, and the existing WorldState schema remains v12 and SQLite v3. F3-B will address additive event-reference migration; F3-C will consolidate accepted events and causal/knowledge scope.
