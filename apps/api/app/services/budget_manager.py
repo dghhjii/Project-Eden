@@ -6,6 +6,10 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Literal
 
+from app.compat.legacy_runtime import (
+    project_runtime_metadata_to_legacy_state,
+    runtime_metadata_from_legacy_state,
+)
 from app.schemas import WorldState
 from app.services.llm_client import cache_metrics_from_usage
 
@@ -101,16 +105,16 @@ def load_budget_config() -> BudgetConfig:
 
 
 def prepare_budget_state(state: WorldState) -> WorldState:
-    """Snapshot the active session budget without resetting an existing session's spend."""
+    """Snapshot the active budget through runtime metadata without resetting spend."""
     config = load_budget_config()
-    prepared = state.model_copy(deep=True)
-    prepared.budget_enabled = config.enabled and config.session_budget_usd > 0
-    prepared.budget_limit_usd = (
-        float(config.session_budget_usd) if prepared.budget_enabled else None
+    metadata = runtime_metadata_from_legacy_state(state)
+    metadata.budget.enabled = config.enabled and config.session_budget_usd > 0
+    metadata.budget.limit_usd = (
+        float(config.session_budget_usd) if metadata.budget.enabled else None
     )
-    if prepared.budget_enabled and prepared.budget_tracking_started_turn is None:
-        prepared.budget_tracking_started_turn = prepared.turn_index + 1
-    return prepared
+    if metadata.budget.enabled and metadata.budget.tracking_started_turn is None:
+        metadata.budget.tracking_started_turn = state.turn_index + 1
+    return project_runtime_metadata_to_legacy_state(state, metadata)
 
 
 def estimate_tokens(text: str) -> int:
