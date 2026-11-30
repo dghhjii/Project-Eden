@@ -2,7 +2,11 @@ from dataclasses import dataclass
 
 import pytest
 
-from app.domain.action_results import ActionPreconditionIssue, ActionPreconditionResult
+from app.domain.action_results import (
+    ActionExecutionResult,
+    ActionPreconditionIssue,
+    ActionPreconditionResult,
+)
 from app.domain.actions import ActionProposal, ActionRequest
 from app.domain.entities import EntityRef
 from app.schemas import (
@@ -410,3 +414,32 @@ def test_executor_rejects_cross_request_proposal_correlation() -> None:
 
     with pytest.raises(ValueError, match="action_id"):
         ActionExecutor().execute(context, request, proposal, preconditions)
+
+
+
+class WrongCorrelationHandler:
+    def handle(self, context, request, proposal, precondition_result):
+        wrong_preconditions = ActionPreconditionResult(
+            action_id="wrong-action",
+            proposal_id="wrong-proposal",
+        )
+        return ActionExecutionResult(
+            action_id="wrong-action",
+            proposal_id="wrong-proposal",
+            precondition_result=wrong_preconditions,
+            status="blocked",
+            reason_code="handler_blocked",
+            candidate_state=context.state.model_copy(deep=True),
+        )
+
+
+def test_executor_rejects_handler_result_with_wrong_correlation() -> None:
+    world = make_world()
+    state = make_state()
+    request = make_request("study")
+    proposal = make_proposal(request, "study")
+    context, preconditions = make_validated_context(world, state, request, proposal)
+    executor = ActionExecutor(handlers={"rule": WrongCorrelationHandler()})
+
+    with pytest.raises(ValueError, match="handler result action_id"):
+        executor.execute(context, request, proposal, preconditions)
