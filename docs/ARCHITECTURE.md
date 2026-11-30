@@ -1,7 +1,7 @@
 # Project Eden 本地运行与游戏架构
 
 > 更新时间：2026-11-30。  
-> 本文描述当前仓库中的实际技术架构。产品目标见 [CORE_GAMEPLAY_FRAMEWORK.md](CORE_GAMEPLAY_FRAMEWORK.md)，开发顺序见 [ROADMAP.md](ROADMAP.md)。
+> 本文描述当前仓库中的实际技术架构。产品 / 架构原则以 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 为准，F0 模块依赖和状态所有权契约见 [FOUNDATION_CONTRACTS.md](FOUNDATION_CONTRACTS.md)，当前进度以 [PROJECT_STATUS.md](PROJECT_STATUS.md) 为准，开发顺序见 [ROADMAP.md](ROADMAP.md)。
 
 ## 1. 架构决策
 
@@ -138,11 +138,11 @@ JEV 的代码路径已实现批量结构化判断、玩家简单行动路由、�
 - JEV 使用独立配置，默认关闭。
 - API Key 不得进入 React 构建产物、localStorage、SQLite、Git 或聊天消息。
 - 未配置模型时，Eden 使用本地确定性回退，保证游戏流程可测试。
-- 模型服务商真实协议、套餐、缓存、Token 用量和账单验收属于 ROADMAP 的 P8，主体框架完成前不作为阻塞。
+- 模型服务商真实协议、套餐、缓存、Token 用量和账单验收属于 ROADMAP 的 F10，主体框架完成前不作为阻塞。
 
 ## 9. 视觉系统边界
 
-ScenePlan、SceneStage 和 PixiJS 背景骨架已经存在，当前用于承载场景位置、人物槽位、情绪氛围和转场信息。主体框架阶段只保留可读、稳定的基础舞台；正式背景、立绘、表情差分、CG 和高级镜头编排属于最后阶段 P9。
+ScenePlan、SceneStage 和 PixiJS 背景骨架已经存在，当前用于承载场景位置、人物槽位、情绪氛围和转场信息。主体框架阶段只保留可读、稳定的基础舞台；正式背景、立绘、表情差分、CG 和高级镜头编排属于最后阶段 F11。
 
 ## 10. 安全与非目标
 

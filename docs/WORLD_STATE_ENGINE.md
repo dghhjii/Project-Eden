@@ -2,7 +2,7 @@
 
 > 更新时间：2026-11-30。  
 > 当前数据库 schema：v3；当前 WorldState JSON schema：v11。  
-> 本文描述当前代码能力和主体框架的下一步，不把模型提议等同于已发生事实。
+> 本文描述当前代码能力和状态系统细节；产品 / 架构原则以 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 为准，当前任务以 [PROJECT_STATUS.md](PROJECT_STATUS.md) 为准。模型提议不等同于已发生事实。
 
 ## 1. 目标
 

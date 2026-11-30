@@ -1,43 +1,137 @@
 # Project Eden — Engineering Rules
 
-## Product invariants
+## 1. Mandatory project continuity protocol
 
-- The product is a story-first, AI-native Galgame/world experience, not a grand-strategy simulator.
+This repository is the long-term source of truth for Project Eden. Chat-window memory is not a substitute for repository documentation.
+
+Before any design, code, refactor, or documentation work:
+
+1. Read `docs/PROJECT_MASTER_PLAN.md` in full.
+2. Read `docs/PROJECT_STATUS.md`.
+3. Read this file (`AGENTS.md`) and `docs/ROADMAP.md`.
+4. Read `docs/ARCHITECTURE_AUDIT_2026-11-30.md`, `docs/FOUNDATION_CONTRACTS.md` while F1–F3 domain / state / persistence work is active, and the subsystem documents relevant to the task.
+5. Inspect the latest `main` commit, recent Git history, open PRs, open issues, and the active work branch.
+6. Compare the documented status with current source code and tests.
+7. Resume from the exact phase and next task recorded in `PROJECT_STATUS.md`.
+
+At the start of a new chat window, briefly report the current phase, what is already implemented, what remains, and the single next task. Do not redesign the project from memory.
+
+### Authority and change control
+
+- `PROJECT_MASTER_PLAN.md` is authoritative for product scope, architecture principles, non-goals, and phase order.
+- `PROJECT_STATUS.md` is authoritative for the current work position and handoff.
+- `ROADMAP.md` is the execution view of the master plan; it cannot independently change priorities.
+- Source code, tests, Git history, and CI are the evidence for implementation status.
+- If a new explicit user decision conflicts with the master plan, explain the change, record it in the master plan / decision history and update dependent documents before implementing it.
+- Do not treat an assistant proposal, a historical chat summary, a mock, or a documentation statement as a user-approved decision or implemented capability.
+- Do not silently skip phases, change the product, or add large systems outside the agreed scope.
+
+### End-of-session handoff — required
+
+Before ending a project work session, update `docs/PROJECT_STATUS.md` with:
+
+- date and main baseline commit;
+- current phase and task;
+- work actually completed and changed files;
+- branch, PR, and commit references;
+- tests run and exact results, or why they were not run;
+- implementation facts versus unverified assumptions;
+- risks, blockers, and unresolved decisions;
+- the single next recommended task.
+
+If product or architecture decisions change, also update the master plan and relevant subsystem documents. Never claim a write, test, merge, or runtime verification succeeded unless the tool result confirms it.
+
+## 2. Product invariants
+
+- Project Eden is a story-first, AI-native 2D Galgame for arbitrary novel / world settings.
+- It is not a Crusader Kings-style whole-world or grand-strategy simulator.
+- Simulate only story-relevant characters, locations, events, and groups.
+- The same genre-neutral core must support fantasy, science fiction, modern, campus romance, survival, and mixed settings.
+- The player can use both contextual choices and free-form actions.
 - V1 presentation is premium and widescreen (16:9).
-- Character artwork is static in V1. Do not add skeletal animation, live2D, or video animation without a product decision.
+- Character artwork is static in V1. Do not add skeletal animation, Live2D, or video animation without a product decision.
 - V1 has no voice or audio dependency.
-- The player can begin with an original world premise or import a text/Markdown source.
 - A playable demo must remain available without an API key.
+- Real model acceptance and formal visual asset completion are final-stage work.
 
-## Architecture boundaries
+## 3. Architecture boundaries
 
+- WorldBible stores relatively stable world definitions and source provenance.
+- WorldState is the single authoritative dynamic state for one save.
+- Accepted events provide causal history and knowledge evidence; they are not a second conflicting source of truth.
+- AI models propose actions and narrative; trusted backend code validates and applies all world-state changes.
 - React owns navigation, forms, dialogue UI, choices, and accessibility.
 - PixiJS owns the atmospheric 2D stage layer and future scene composition; it does not own story state.
-- The API owns world compilation, story direction, prompt construction, and model-provider integration.
-- Provider credentials are backend-only environment variables. Never expose them through Vite variables, source files, fixtures, or logs.
-- Validate every model-produced object against Pydantic schemas before returning it to the client.
+- The API owns world compilation, story direction, prompt construction, rule/state execution, and model-provider integration.
+- Provider credentials are backend-only environment variables. Never expose them through Vite variables, source files, fixtures, logs, or browser storage.
+- Validate every model-produced object against Pydantic schemas and world-state rules before accepting it.
 - Keep a deterministic local fallback so UI and game flow remain testable without a model provider.
+- Do not create one LLM agent or one chat-model call per NPC by default.
+- Use event-driven and bounded simulation; do not add an always-running whole-world scheduler.
 
-## Model-cost rules
+## 4. Model roles and cost rules
 
+- Local deterministic rules should resolve fully specified actions without a model.
+- JEV is the intended low-cost structured decision and routing layer for eligible routine decisions; it does not generate dialogue or narration.
+- DeepSeek is the higher-capability escalation and narrative model for complex, ambiguous, high-impact, or natural-language tasks.
+- The historical 80%+ JEV share is a target for eligible structured decisions, not a measured result or a fixed share of all requests.
 - Keep system prompts versioned and byte-stable between calls.
 - Put invariant instructions first, stable world context second, and changing player state/action last.
 - Bound recent history; do not resend the full transcript by default.
 - Avoid timestamps, random IDs, or per-turn formatting changes inside cacheable prompt prefixes.
 - Treat provider cache fields as optional telemetry. Do not claim a cache hit unless the provider reports it.
 - Do not add undocumented cache-control parameters.
+- Use mock providers for foundation work. Live provider validation is deferred to F10.
 
-## Quality gates
+## 5. Development order and scope discipline
+
+Follow F0–F11 in `docs/PROJECT_MASTER_PLAN.md` and `docs/ROADMAP.md`. The current order is bottom-up:
+
+- F0 architecture contracts;
+- F1 generic domain/data kernel;
+- F2 common action/rule kernel;
+- F3 authoritative state/event/persistence runtime;
+- F4 runtime coordination and mock decision routing;
+- F5 world compiler and genre profiles;
+- F6 character and bounded group systems;
+- F7 story graph and narrative consistency;
+- F8 player-facing game integration;
+- F9 cross-genre and long-run verification;
+- F10 real model acceptance (final stage);
+- F11 visual system completion (final stage).
+
+Do not prioritize a playable vertical slice or new gameplay feature while its lower-level contracts are unstable. Do not add abstractions without a concrete consumer, ownership boundary, and test. Preserve working code and old-save compatibility; do not rewrite the repository wholesale.
+
+## 6. GitHub workflow and review
+
+- Daily project direction and development should continue in the current ChatGPT chat mode against `dghhjii/Project-Eden`.
+- Do not silently switch the main development workflow to Work, Codex, or another environment. Codex may be used for later verification when the user chooses.
+- Use small, reviewable branches and pull requests.
+- Do not push feature implementation directly to `main`.
+- PR descriptions must state the master-plan phase, scope, acceptance criteria, and test evidence.
+- Do not automatically merge major architecture changes that the user has not reviewed.
+- Never commit generated binaries, user novels, secrets, API keys, or private source material.
+
+## 7. Quality gates
 
 - Frontend changes must pass TypeScript typecheck and production build.
 - Backend changes must pass pytest.
+- Windows runtime / persistence changes must pass the relevant Windows integration checks.
 - Add tests for prompt-prefix stability and cache-usage parsing when changing AI infrastructure.
-- Keep UI copy in Chinese unless the user requests otherwise; keep code identifiers and technical docs in English.
-- Prefer small, reviewable feature branches and pull requests. Do not push feature work directly to main.
-
-## Scope discipline
-
+- Add migration and old-save compatibility tests when changing WorldState or persistence schemas.
+- Keep UI copy in Simplified Chinese unless the user requests otherwise; code identifiers and technical implementation docs remain in English.
 - Mark mock behavior clearly; never present deterministic fallback as a live LLM response.
-- Do not claim a cloud deployment is live unless a deployment target and successful deployment are verified.
-- Novel ingestion in the first slice is TXT/Markdown only. Full-book chunking, EPUB/PDF/DOCX parsing, retrieval, and chapter indexing are later milestones.
-- Do not commit generated binaries, user novels, secrets, or private source material.
+- Do not claim a cloud deployment is live; Eden is local-first and has no approved cloud game server.
+
+## 8. Conflict-resolution checklist
+
+Before implementing a task, verify:
+
+1. Which F0–F11 phase owns it?
+2. Are its prerequisite contracts stable?
+3. Does it preserve genre neutrality and bounded story simulation?
+4. Does it reuse the authoritative WorldState and common action lifecycle?
+5. Does it avoid unnecessary NPCs, model calls, and macro-simulation?
+6. What exact test proves completion?
+
+If these cannot be answered, audit or clarify first; do not start coding.

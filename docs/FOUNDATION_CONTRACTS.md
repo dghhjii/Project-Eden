@@ -1,0 +1,705 @@
+# Project Eden 基础架构契约与模块依赖审计（F0）
+
+> **状态：** F0 第一轮审计已完成；六项核心决策已由用户确认（2026-11-30）；其余建议仍按 PROPOSED / OPEN 管理  
+> **审计基线：** \`main\` @ \`6fc82ed63cc2892ecc966b9bc9cb2622e98dfcb3\`  
+> **审计日期：** 2026-11-30  
+> **适用项目：** [Project Master Plan](PROJECT_MASTER_PLAN.md)  
+> **当前进度：** [Project Status](PROJECT_STATUS.md)  
+> **开发顺序：** [Roadmap](ROADMAP.md)
+
+本文是对当前仓库源代码的静态审计和目标架构契约草案。它区分“当前实现事实”与“目标约束 / 建议”，不把建议描述成已经实现的能力。除非用户明确批准，本文中的待决建议不得直接转化为破坏性数据迁移或大规模重构。
+
+---
+
+## 1. 审计结论
+
+Project Eden 已经具备可保留的本地游戏基础：WorldBible、WorldState、SQLite 存档、小说索引、规则执行、NPC 计划和记忆、有限组织模拟、JEV 结构化决策、成本预算和最小场景舞台。
+
+当前最重要的架构债务集中在四个地方：
+
+1. **状态转移逻辑过度集中。** \`state_engine.py\` 有 2,060 行，\`apply_state_delta()\` 从第 321 行延伸到第 1,965 行，承载多种不同领域的校验、事件创建、状态副作用和清理逻辑。
+2. **应用协调层缺失。** FastAPI 路由文件 \`main.py\` 直接编排玩家回合、模型、JEV、预算、状态转移和持久化；无独立 TurnCoordinator。两个回合入口存在不同执行顺序。
+3. **依赖方向存在倒置。** Repository 调用 Service；部分 Service 又直接调用 StateEngine；持久化、应用编排、领域规则尚未形成清楚边界。
+4. **行动协议尚未统一。** 玩家规则行动、NPC 计划行动、NPC 社交互动、组织行动有各自的提议结构和专门校验逻辑，尚未形成共享的 ActionEnvelope / Transition 生命周期。
+
+因此，下一步不应继续扩展玩法，也不应一次性拆分所有文件。应先冻结状态所有权、模块依赖、行动边界和事务契约，再以兼容适配器逐步重构。
+
+### 1.1 当前必须保留的设计优势
+
+- \`rule_engine.py\` 基本独立于数据库、FastAPI 和模型服务，规则执行是确定性的。
+- \`apply_state_delta()\` 先深拷贝输入 WorldState，再在副本上结算；不会直接改写调用方持有的原始快照。
+- 模型输出是结构化 StateDelta 提议，后端仍会验证实体、地点、知情范围、成员资格、资源范围和重复事件。
+- 单个 RulePackage 行动在规则执行层具有原子回滚语义。
+- SQLite 回合保存采用 \`BEGIN IMMEDIATE\` 和 \`turn_count\` 条件更新，避免两个并发回合覆盖同一份存档。
+- 玩家回合的模型调用和模拟计算发生在数据库写事务之外，避免把网络等待放进 SQLite 事务。
+- 现有测试已覆盖大量状态不变量、NPC 知识边界、组织成员资格、规则回滚和存档恢复。
+
+### 1.2 当前不能误判的事实
+
+- “RulePackage v1 已存在”不等于“任意实体和任意行动已通用”。
+- “NPC / 组织行动均调用 StateEngine”不等于“它们已共享同一个 Action 协议”。
+- “JEV 已接入”不等于“JEV 主导所有常规结构化决策的目标已完成”。
+- “append_turn 有并发保护”不等于“重复请求有幂等键或并发行为已被专门测试”。
+- “WorldState 是 JSON 快照”不等于“所有游戏和技术数据都已经有合理的所有权分离”。
+
+---
+
+## 2. 当前模块清单与职责
+
+以下行数来自审计基线的 GitHub 文件内容，不代表运行时性能或模块复杂度的唯一指标。
+
+| 当前模块 | 规模 | 当前职责 | 当前主要问题 |
+|---|---:|---|---|
+| \`app/main.py\` | 590 行 | FastAPI 路由、设置接口、世界构筑、游戏回合编排、存档端点 | API 与应用协调职责混合 |
+| \`app/schemas.py\` | 749 行 | WorldBible、WorldState、StateDelta、NPC / 组织提议、API 请求响应 | 领域模型和传输 DTO 混在一个文件 |
+| \`app/database.py\` | 247 行 | SQLite 路径、schema 迁移、连接、备份、恢复 | 同时承担数据库生命周期和迁移 |
+| \`repositories/sessions.py\` | 208 行 | 世界 / 存档读写、创建、推进、删除 | 反向依赖 StateEngine 和 SourceRepository |
+| \`repositories/sources.py\` | 176 行 | 小说原文、chunk 持久化与检索 | Repository 同时执行文本切块和检索评分 |
+| \`services/state_engine.py\` | 2,060 行 | 初始状态、在场解析、StateDelta 校验和状态转移 | 多个领域子系统集中在一个函数中 |
+| \`services/rule_engine.py\` | 245 行 | 规则包校验、条件、成本、效果和确定性结算 | 已接入玩家规则行动，但实体映射范围有限 |
+| \`services/decision_router.py\` | 231 行 | JEV 玩家行动路由、低风险规则动作快路径 | 当前只覆盖狭窄的明确动作集合 |
+| \`services/jev_simulation.py\` | 1,270 行 | JEV 批量 NPC / 组织决策、候选行动构造和提议 | 决策构造、模型调用、提议生成和状态执行混合 |
+| \`services/story_director.py\` | 155 行 | 主叙事模型调用、结构化回合解析和本地回退 | 直接依赖 StateEngine 的 fallback helper |
+| \`services/world_compiler.py\` | 257 行 | 世界构筑模型调用、WorldBible 归一化 | 模型适配与世界构筑用例混合 |
+| \`services/prompt_builder.py\` | 345 行 | 世界构筑与剧情提示词 | 需继续保持稳定前缀和最小上下文 |
+| \`services/jev_client.py\` | 153 行 | JEV HTTP 请求与响应解析 | 应保持为 Provider Adapter |
+| \`services/llm_client.py\` | 145 行 | 主模型 HTTP 请求、JSON 和 usage 解析 | 应保持为 Provider Adapter |
+| \`services/budget_manager.py\` | 250 行 | 价格、Token 估算、预算检查 | 当前技术预算状态与 WorldState 混合 |
+| \`services/usage_tracking.py\` | 65 行 | 模型调用 usage 记录 | 当前写入 WorldState |
+| \`services/source_indexer.py\` | 176 行 | 纯文本分章、切块和偏移计算 | 算法纯净，但被 Repository 直接调用 |
+| \`services/scene_director.py\` | 111 行 | ScenePlan 规范化 | 边界相对清晰 |
+| \`apps/web/src/App.tsx\` | 1,634 行 | 首页、建世界、设置、存档、游戏视图和 UI 状态 | 前端应用组件过度集中 |
+| \`apps/web/src/lib/worldClient.ts\` | 380 行 | API 请求、错误处理、本地回退和本地状态初始化 | API Adapter 与本地 Runtime 混合 |
+| \`apps/web/src/types.ts\` | 498 行 | 前端领域和 API 类型 | 与 Pydantic schemas 手工双份维护 |
+| \`apps/web/src/components/SceneStage.tsx\` | 95 行 | PixiJS 场景舞台组合 | 边界较清晰 |
+
+当前 API 包内没有独立的 \`domain/\` 或 \`application/\` 目录。当前结构以 \`main.py + repositories + services + schemas.py\` 为主。
+
+### 2.1 前端职责现状
+
+- \`App.tsx\` 调用 \`worldClient.ts\`，并持有世界创建、存档、设置和游戏视图的主要 UI 状态。
+- \`worldClient.ts\` 通过本地 API 请求后端；关闭本地 API 时又调用 \`localRuntime.ts\` 提供确定性回退。
+- \`SceneStage.tsx\` 负责把 ScenePlan、WorldState 位置和素材清单组合为 PixiJS 舞台。
+- 前端只应消费 API 返回的权威 WorldState；不应自行决定 NPC 行动、规则结算或事实事件。
+
+---
+
+## 3. 当前直接依赖图
+
+以下是源代码 import 关系的简化视图，不是未来架构图。
+
+\`\`\`mermaid
+flowchart TD
+    UI["React App.tsx"] --> CLIENT["worldClient.ts"]
+    CLIENT --> LOCAL["localRuntime.ts"]
+    CLIENT --> API["FastAPI main.py"]
+    UI --> STAGE["SceneStage / PixiJS"]
+
+    API --> SCHEMAS["schemas.py"]
+    API --> DB["database.py"]
+    API --> SESSION_REPO["repositories.sessions"]
+    API --> SOURCE_REPO["repositories.sources"]
+    API --> STORY["story_director"]
+    API --> ROUTER["decision_router"]
+    API --> SIM["jev_simulation"]
+    API --> COMPILER["world_compiler"]
+    API --> STATE["state_engine"]
+    API --> PROVIDERS["llm_client / jev_client"]
+
+    SESSION_REPO --> DB
+    SESSION_REPO --> SCHEMAS
+    SESSION_REPO --> STATE
+    SESSION_REPO --> SOURCE_REPO
+    SOURCE_REPO --> DB
+    SOURCE_REPO --> SCHEMAS
+    SOURCE_REPO --> INDEXER["source_indexer"]
+
+    STORY --> PROMPT["prompt_builder"]
+    STORY --> BUDGET["budget_manager"]
+    STORY --> STATE
+    STORY --> LLM["llm_client"]
+    STORY --> SCENE["scene_director"]
+
+    ROUTER --> JEV["jev_client"]
+    ROUTER --> RULE["rule_engine"]
+    ROUTER --> BUDGET
+
+    SIM --> JEV
+    SIM --> STATE
+    SIM --> USAGE["usage_tracking"]
+    SIM --> BUDGET
+
+    COMPILER --> LLM
+    COMPILER --> PROMPT
+    COMPILER --> RULE
+
+    STATE --> RULE
+    STATE --> SCHEMAS
+    PROMPT --> SCHEMAS
+    PROMPT --> RULE
+    BUDGET --> LLM
+    USAGE --> LLM
+    USAGE --> BUDGET
+\`\`\`
+
+### 3.1 直接依赖审计
+
+| 依赖关系 | 现状 | 判断 |
+|---|---|---|
+| API → Repositories / Services | main.py 直接调用大量模块 | API 组合职责过重，需引入 Application Use Cases |
+| SessionRepository → StateEngine | Repository 创建存档时调用 create_initial_world_state | 依赖方向倒置；状态工厂应由应用层调用后传入 Repository |
+| SessionRepository → SourceRepository | 创建存档时直接调用 source 文档写入 | 同一数据库事务有价值，但应用用例应负责组合两个 Repository |
+| SourceRepository → SourceIndexer | Repository 内部切块并评分 | 纯索引算法应由 SourceIndexing Use Case 调用，Repository 只负责读写 |
+| StoryDirector → StateEngine | 直接调用 fallback state delta builder | 叙事生成与状态转换服务耦合 |
+| JEV Simulation → StateEngine | 生成提议后直接调用 apply_state_delta | 决策层越过统一应用协调层执行状态转移 |
+| DecisionRouter → JEV / Rule / Budget | 负责低风险路由 | 方向合理，但职责范围尚窄 |
+| StateEngine → RuleEngine | 状态执行调用确定性规则解释器 | 方向合理，应保留 |
+| RuleEngine → Pydantic | 无 DB / Provider / FastAPI 依赖 | 良好的纯规则内核边界，应保留 |
+
+### 3.2 需要遵守的依赖方向
+
+目标依赖方向：
+
+\`\`\`text
+Presentation
+    ↓
+API / Transport
+    ↓
+Application Use Cases / Coordinators
+    ↓
+Domain Contracts + Domain Services
+    ↑
+Infrastructure Adapters (Repositories / Providers / SQLite / HTTP)
+\`\`\`
+
+具体规则：
+
+1. Domain 不得依赖 FastAPI、React、PixiJS、SQLite、HTTPX 或模型 SDK。
+2. Rule Engine 不得调用模型、数据库或网络。
+3. Application 可以依赖 Domain、Repository 接口和 Provider 接口。
+4. Repository 只负责持久化和查询，不负责世界规则、NPC 决策或叙事。
+5. Provider Adapter 只负责请求、响应解析、超时、错误和 usage 归一化，不得写 WorldState。
+6. StoryDirector / DecisionRouter / JEV Simulation 只产生叙事或结构化提议；不能直接提交权威状态。
+7. 只有统一 StateTransition / StateEngine 可以接受游戏事实变化。
+8. API 路由只做 HTTP 输入输出、鉴权 / 本地安全校验和 Use Case 调用，不直接编排一个完整回合。
+
+---
+
+## 4. 权威数据与状态所有权矩阵
+
+### 4.1 当前存储位置
+
+SQLite schema 当前为 v3，核心表如下：
+
+| 表 | 当前内容 | 关系 |
+|---|---|---|
+| \`worlds\` | \`world_json\`、标题和时间戳 | 静态 WorldDefinition / WorldBible |
+| \`game_sessions\` | 当前 StoryTurn、history、turn_count、完整 \`world_state_json\` | 单个游戏存档 |
+| \`session_turns\` | 每回合玩家输入和对应 StoryTurn | \`UNIQUE(session_id, turn_index)\` |
+| \`source_documents\` | 小说原文、来源名、索引统计 | 每个 session 最多一个源文档 |
+| \`source_chunks\` | 章节、字符偏移和 chunk 内容 | 外键关联 source_documents |
+
+当前没有独立的关系数据库 Event 表。WorldEventRecord、NPCMemoryRecord、NPCGoalRecord、NPCPlanRecord、FactionStateRecord 等都保存在 \`game_sessions.world_state_json\` 的 WorldState 快照中。
+
+### 4.2 当前与目标状态所有权
+
+| 数据对象 | 当前权威位置 | 当前写入路径 | 目标唯一写入者 |
+|---|---|---|---|
+| WorldDefinition / WorldBible | \`worlds.world_json\` | WorldCompiler + SessionRepository | WorldCompiler / WorldEditor Use Case → WorldRepository |
+| WorldState 游戏事实 | `game_sessions.world_state_json` | StateEngine、JEV Simulation 修改；SessionRepository 保存；扩展实体动态状态位于 `entity_states` | StateTransitionService |
+| StateDelta | 模型 / 本地构造的临时对象 | StoryDirector、JEV Simulation、DecisionRouter | 只作为未接受提议，不作为权威状态 |
+| WorldEventRecord | \`WorldState.events\` | StateEngine 生成并校验 | StateTransitionService |
+| NPC Memory / Goal / Plan / Task | WorldState 对应数组 | StateEngine 和 JEV Simulation 提议 | StateTransitionService 根据已接受事件更新 |
+| RulePackage | \`WorldBible.mechanics\` | WorldCompiler 归一化、RuleEngine 校验 | WorldDefinition / RulePackage 版本化配置 |
+| 小说原文与 chunks | source_documents / source_chunks | SourceRepository | SourceIngestion Use Case → SourceRepository |
+| 当前 StoryTurn | \`game_sessions.current_turn_json\`，同时存在 session_turns | append_turn 同一事务更新 | TurnCoordinator 产生，SessionRepository 原子保存 |
+| 玩家历史 | \`game_sessions.history_json\`，同时 session_turns 记录每轮输入 | append_turn 同一事务更新 | session_turns 作为持久记录；history_json 仅作为派生的有界上下文缓存 |
+| 模型 usage / 预算 | 当前仍兼容保存在 WorldState v12 旧字段 | usage_tracking / budget_manager 通过 SessionRuntimeMetadata 领域模型计算，再投影回旧字段 | 后续迁移到独立 SessionRuntimeMetadata / UsageLedger 持久化，不属于世界内事实 |
+| Provider Settings | 本机 \`.env\` | Settings API | Settings Use Case / 本地配置 Adapter |
+| 前端视图状态 | React 内存 | App.tsx | Presentation；不得成为世界事实来源 |
+
+### 4.3 核心所有权规则
+
+- 一个存档只有一个权威动态 WorldState。
+- WorldBible 是相对稳定的世界定义；WorldState 是当前游戏存档中的动态事实。
+- StateDelta 是模型或规则产生的提议，不是事实。
+- Event 只有通过 StateTransition 接受后才成为事实。
+- Memory 必须引用真实事件，并满足角色知情范围。
+- 叙事文本、UI 状态、模型上下文和缓存都只是派生内容，不能覆盖 WorldState。
+- Repository 可以保存新的快照，但不能在持久化层内自行改变游戏语义。
+- Provider 不拥有任何游戏事实的写入权。
+
+### 4.4 技术数据与世界事实分离（已确认）
+
+当前 WorldState v12 仍保留以下兼容字段：
+
+- model_usage、model_usage_total_calls；
+- total_estimated_cost_usd、unpriced_model_calls；
+- budget_enabled、budget_limit_usd、budget_spent_usd；
+- budget_tracking_started_turn、budget_unpriced_calls。
+
+这些字段不属于角色能观察到的世界事实。用户已确认将它们逐步迁移到独立的 SessionRuntimeMetadata / UsageLedger。F1.2 已建立领域模型和旧字段双向兼容投影，并让 usage_tracking / budget_manager 使用该模型；当前仍通过投影写回 WorldState，尚未创建独立数据库表。独立持久化迁移应在明确事务边界、备份、恢复和回滚测试后实施。
+
+### 4.5 扩展实体持久化边界（F1.2）
+
+- worlds.world_json 中的 WorldBible.entities 保存 character / faction / location 之外的静态扩展实体定义。
+- game_sessions.world_state_json 中的 WorldState.entity_states 只保存上述扩展实体的动态属性、组件和位置引用。
+- 既有 character / faction / location 继续由原 WorldBible 字段和原 WorldState 专用字段作为唯一事实来源；不把旧数据复制到扩展集合。
+- EntityCatalog 将 legacy 记录与扩展实体组合成运行时目录；旧结构通过兼容适配器投影，不改变原存档的语义。
+- WorldState 当前版本为 v12。读取 v11 及更早 JSON 快照时执行幂等迁移，并在现有 SQLite 写事务中更新快照；SQLite schema 仍为 v3，无需新增表。
+- EntityState.location_ref 必须指向当前世界中存在的 location 实体；未知实体、重复引用、legacy 类型写入扩展状态集合均拒绝。
+- 扩展实体和动态状态已经覆盖 session round-trip 与数据库备份 / 恢复测试；独立 SessionRuntimeMetadata 表和通用 Action 协议仍未实现。
+
+---
+
+## 5. 当前行动路径
+
+### 5.1 玩家持久化回合
+
+入口：\`POST /api/sessions/{session_id}/turns\`
+
+当前顺序：
+
+1. SessionRepository 读取存档快照。
+2. SourceRepository 检索当前行动相关的小说片段。
+3. Budget Manager 准备当前存档预算状态。
+4. DecisionRouter 判断是否可由 JEV 映射为明确、低风险的本地规则动作。
+5. 若 JEV 确认且置信度达到当前阈值，则构造本地动作回合；否则调用 StoryDirector / 主叙事模型。
+6. StateEngine 执行 \`apply_state_delta()\`，校验并应用状态提议。
+7. 若为本地规则动作，DecisionRouter 完成行动事件和最终结果处理。
+8. Usage Tracking 记录主模型调用信息。
+9. JEV Simulation 根据时间边界或重大事件，执行相关 NPC / 组织批量决策。
+10. SceneDirector 规范化场景计划。
+11. SessionRepository 调用 \`append_turn()\`，持久化完整 WorldState、当前 StoryTurn、history 和 session_turns 记录。
+
+注意：第 1–10 步均发生在最终存档写事务之前。最终提交使用存档读取时的 \`turn_count\` 作为乐观并发条件。
+
+### 5.2 非持久化回合
+
+入口：\`POST /api/game/turn\`
+
+当前顺序：
+
+1. 准备或初始化 WorldState。
+2. 准备预算。
+3. 直接调用 StoryDirector。
+4. StateEngine 应用 StateDelta。
+5. Usage Tracking 记录主模型 usage。
+6. JEV Simulation 处理相关后台决策。
+7. SceneDirector 规范化场景。
+8. 直接返回 WorldState，不写入 session。
+
+**差异：** 此路径不经过玩家 JEV ActionRouter，且没有 SessionRepository 持久化。它与持久化回合存在重复的业务编排。后续应由同一个 TurnCoordinator 支持不同的 Persistence Policy，而不是维护两套业务流程。
+
+### 5.3 NPC / 组织自主行动
+
+当前触发条件：
+
+- 世界日期跨日且当日尚未评估；或
+- 当前回合出现重要程度至少为 4 的新事件，且满足 JEV 冷却间隔。
+
+当前执行：
+
+1. JEV Simulation 组装当前故事相关的候选问题和证据。
+2. 对 NPC / 组织进行批量结构化判断。
+3. 解析候选选项、置信度和来源事件。
+4. 构造 NPCActionProposal、NPCInteractionProposal、FactionActionProposal、NPCRelationshipChangeProposal。
+5. 通过 StateEngine 的 \`apply_state_delta()\` 校验成员资格、地点、在场、知情事件、资源范围、重复 ID、计划步骤和行动上限。
+6. 返回新的内存 WorldState；最终由玩家回合的 append_turn 一并保存。
+
+当前测试明确限制社会决策批次不把 core / background NPC 纳入普通批量自主决策；模拟保持有限范围。
+
+### 5.4 RulePackage 玩家规则行动
+
+当前实现：
+
+- \`StateDelta.rule_actions\` 最多允许一个动作。
+- 只允许玩家控制的 protagonist 发起该类集成行动。
+- \`_build_mechanics_state()\` 当前只把 WorldBible 中的 character 和 faction 映射为 MechanicsState 实体。
+- RuleEngine 校验规则包、actor / target、位置、条件、成本、效果和成功概率。
+- 规则执行在副本上完成；blocked 时返回原始 MechanicsState 的副本，不应用成本和时间。
+- 结果由 StateEngine 写回 WorldState.entity_attributes，并创建 rule_action 事件。
+
+**关键差距：** NPC / faction 行动没有统一转换为相同的 ActionRequest / ActionResult；通用规则引擎尚未成为所有行动类型的共同执行内核。
+
+---
+
+## 6. StateEngine 当前处理范围
+
+\`apply_state_delta()\` 当前负责的职责包括：
+
+1. 深拷贝输入 WorldState，初始化或校验 RulePackage 属性。
+2. 归一化 faction state、成员和资源。
+3. 校验 NPC-NPC 互动、在场和共同知情前因，创建事件与私人记忆。
+4. 校验 faction 行动者成员资格、目标、证据、资源守恒和关系变化。
+5. 执行 protagonist 的 RulePackage 行动。
+6. 根据时间推进生成 NPC 日程事件和目击者记忆。
+7. 处理 NPC 旅行抵达。
+8. 更新玩家地点、探索地点和世界时钟。
+9. 校验普通事件提议。
+10. 校验 NPC 计划状态、计划创建和步骤依赖。
+11. 校验 NPC 行动、旅行、在场、目标、计划和因果证据。
+12. 校验 NPC 记忆来源和角色知情范围。
+13. 更新 NPC 目标与任务状态。
+14. 更新玩家关系和 JEV 许可的 NPC-NPC 方向性关系。
+15. 处理物品、世界标记和状态集合的上限清理。
+16. 修剪过期事件引用、记忆、计划、旅行和模型 usage 明细。
+
+这是一种“多领域提议校验与状态转移”的聚合函数。它对输入状态使用深拷贝，但对一个 StateDelta 内不同提议采用逐项验证：无效提议通常被跳过并加入 warnings，其他有效提议仍可应用。因此：
+
+- **单个行动内部**必须具有原子效果语义；
+- **一个回合的已接受状态**必须在持久化时整体原子提交；
+- 不能把“整个 StateDelta 所有项目全有或全无”误认为当前实现。
+
+后续拆分应先提取纯校验器和领域处理器，再由一个 StateTransitionService 管理处理顺序、事件和副作用。不能把 1,645 行函数简单切成多个文件，却继续允许各模块各自写 WorldState。
+
+---
+
+## 7. SQLite 事务与一致性边界
+
+### 7.1 当前数据库连接
+
+\`database.py\` 当前：
+
+- SQLite schema version：3；
+- 使用 WAL journal mode；
+- 启用 foreign_keys；
+- 设置 busy_timeout；
+- 使用进程内 \`DATABASE_LOCK = threading.RLock()\` 串行化连接生命周期；
+- \`get_connection()\` 在退出上下文时 commit，异常时 rollback；
+- schema migration 在获取连接时检查和执行。
+
+数据库锁的作用范围包括连接上下文的整个生命周期，但玩家回合的模型网络请求发生在 Repository 连接关闭之后，不会持有数据库连接等待模型响应。
+
+### 7.2 创建存档事务
+
+\`create_session()\` 在同一个 get_connection 上下文中：
+
+1. 插入或复用 World；
+2. 创建 game_session；
+3. 生成初始 WorldState；
+4. 保存 WorldState JSON；
+5. 写入小说 source_document 和 source_chunks。
+
+当前创建流程可以把世界、存档和小说索引保持在同一数据库提交边界内。目标是保留这一原子性，但将状态初始化和 SourceIndexing / Retrieval 算法从 Repository 内移到 Application Use Case。Application 应通过 Unit of Work 或显式事务上下文，把同一个 SQLite 连接传给 WorldRepository、SessionRepository 和 SourceRepository；不能为了拆 Repository 而把原本一个事务拆成多个独立提交。
+
+### 7.3 推进回合事务
+
+\`append_turn()\` 当前使用：
+
+\`\`\`sql
+BEGIN IMMEDIATE;
+
+UPDATE game_sessions
+SET current_turn_json = ?,
+    history_json = ?,
+    turn_count = ?,
+    world_state_json = ?,
+    updated_at = ?
+WHERE id = ?
+  AND turn_count = ?;
+
+INSERT INTO session_turns (...);
+
+COMMIT;
+\`\`\`
+
+- \`WHERE turn_count = expected_turn_count\` 是乐观并发条件。
+- 如果 UPDATE 影响行数不是 1，则返回冲突；API 返回 HTTP 409，要求重新载入存档。
+- 当前 StoryTurn、history、turn_count、WorldState 快照和 session_turns 记录在同一事务提交。
+- \`session_turns\` 有 \`UNIQUE(session_id, turn_index)\` 约束。
+- 模型调用、JEV 调用、状态计算均在此写事务之前完成。
+
+### 7.4 当前一致性风险与缺口
+
+1. 两个客户端可以同时读取同一个 turn_count，并各自完成模型调用；只有最终写入时一个能成功，另一个返回 409。不会覆盖已提交回合，但可能浪费模型调用。
+2. 当前没有独立 request id / idempotency key；重复提交同一玩家请求可能重复触发模型计算，最后依赖 turn_count 冲突阻止重复提交。
+3. \`history_json\` 与 \`session_turns\` 都保存玩家行动历史；\`current_turn_json\` 与最后一条 session_turns 也存在有意的冗余。
+4. Event、Memory、Goal、Plan 等记录只存在 WorldState JSON 快照中，无法直接通过 SQL 做细粒度查询。
+5. 模型 usage / budget 与游戏事实存储在同一个 WorldState JSON 中。
+6. 当前测试覆盖存档跨请求持久化、备份恢复和旧 schema 迁移，但没有发现专门验证两个并发 session-turn 请求的测试。
+
+### 7.5 建议保留的 V1 持久化原则
+
+- 继续使用本地 SQLite；不引入云数据库或微服务。
+- \`worlds.world_json\` 保存静态世界定义。
+- \`game_sessions.world_state_json\` 继续作为单个存档的权威快照。
+- \`session_turns\` 保存已提交的回合记录。
+- 暂不为所有 WorldEventRecord 增加单独事件表；只有出现查询、审计或性能上的明确需求时才评估。
+- \`history_json\` 明确为派生的有界提示词历史，不得与 session_turns 形成两个相互独立的权威记录。
+- 在 F3 增加 request id / 幂等保护和并发测试；不要把它混入 F0 的纯文档审计。
+
+---
+
+## 8. 目标模块契约
+
+V1 保持**单机模块化单体**，不拆成微服务。逻辑模块可以先通过接口和兼容 Facade 分离，不要求一次性搬动全部文件。
+
+| 目标模块 | 唯一职责 | 输入 | 输出 / 副作用 | 禁止事项 |
+|---|---|---|---|---|
+| Domain Contracts | 定义 WorldBible、WorldState、Entity、Action、Event 等类型 | 业务数据 | 严格类型与不变量 | 不调用 DB / HTTP / 模型 |
+| Rule Engine | 纯确定性规则校验和结算 | RulePackage + Action + Mechanics Snapshot | RuleOutcome | 不读写数据库、不调用模型 |
+| State Transition | 验证提议并应用已接受的游戏事实变化 | 当前 WorldState + 已验证行动 / 提议 | TransitionResult + 新 WorldState | 不调用外部模型、不直接持久化 |
+| Repositories | 读取 / 写入 / 迁移持久化数据 | 已构造的数据对象 | 数据对象或提交结果 | 不初始化游戏语义、不做 NPC 决策 |
+| Source Indexing / Retrieval | 文本解析、分章、切块、检索评分 | 原文和检索查询 | Chunk / Excerpt | 不直接打开 SQLite |
+| Provider Adapters | JEV / DeepSeek 请求与响应归一化 | 结构化请求 | 结构化模型结果与 usage | 不写 WorldState |
+| Decision Router | 判断本地 / JEV / DeepSeek 的任务路由 | 当前任务、候选动作和预算 | RouteDecision | 不结算事实 |
+| Story Director | 生成叙事文本和结构化行动提议 | 已知世界上下文和玩家输入 | StoryProposal | 不提交 WorldState |
+| World Compiler | 从原著和原创设定构建 WorldBible | Source / User Input | WorldBible + Provenance | 不创建游戏回合事实 |
+| Turn Coordinator | 编排一个完整回合的调用顺序 | Session + Player Action | TurnResult | 不自行实现规则细节 |
+| API / Transport | HTTP 验证、状态码和序列化 | HTTP Request | HTTP Response | 不直接编排领域工作流 |
+| Presentation | 交互、选项、场景显示和视图状态 | API DTO | UI | 不成为游戏事实来源 |
+
+### 8.1 目标依赖方向
+
+\`\`\`text
+React / PixiJS
+      ↓
+FastAPI Routers
+      ↓
+Application Use Cases
+      ├── TurnCoordinator
+      ├── WorldCompilation
+      └── SourceIngestion
+      ↓
+Domain Services / Contracts
+      ├── RuleEngine
+      └── StateTransition
+      ↑
+Infrastructure Adapters
+      ├── SQLite Repositories
+      ├── JEV Provider
+      ├── DeepSeek Provider
+      └── Local Source Storage
+\`\`\`
+
+Infrastructure 实现 Application 所需的 Repository / Provider Port；Domain 不依赖 Infrastructure。模块化单体不要求引入 DI 框架或复杂容器，普通构造函数注入即可。
+
+---
+
+## 9. 统一行动协议草案
+
+这是 F2 的目标接口草案，不是当前已经实现的代码契约。
+
+### 9.1 通用外层 ActionEnvelope
+
+建议所有行动共享以下外层字段：
+
+- \`action_id\`：稳定、可幂等识别的行动 ID；
+- \`action_kind\`：动作类型；
+- \`actor_ref\`：行动主体 EntityRef；
+- \`target_refs\`：目标实体列表；
+- \`participant_refs\`：参与者；
+- \`location_ref\`：行动地点（如适用）；
+- \`requested_by\`：player / npc / group / system；
+- \`evidence_event_ids\`：行动者能够获知的证据；
+- \`expected_turn_index\`：行动所依据的存档版本；
+- \`payload\`：按 action_kind 区分的严格类型化数据；
+- \`decision_metadata\`：模型来源、置信度和路由理由等技术元数据，不进入世界事实。
+
+不能把所有行动简化成一个无约束的 dict。通用外层负责身份、参与者、位置、证据、版本和生命周期；具体行动仍使用 discriminated union 或专门的类型化 payload。
+
+### 9.2 统一生命周期
+
+\`\`\`mermaid
+flowchart TD
+    A["Action Intent / Model Proposal"] --> B["Parse into Typed ActionEnvelope"]
+    B --> C["Check Idempotency + Expected Turn"]
+    C --> D["Validate Actor / Permission / Target"]
+    D --> E["Validate Presence / Knowledge / Evidence"]
+    E --> F["Resolve RulePackage / Preconditions / Cost"]
+    F --> G["Calculate Outcome + Effects"]
+    G --> H["Apply to Isolated State Copy"]
+    H --> I["Create Accepted Event + Causal Links"]
+    I --> J["Apply Derived Memory / Goal / Relation Updates"]
+    J --> K["Return TransitionResult"]
+    K --> L["TurnCoordinator persists whole turn atomically"]
+\`\`\`
+
+### 9.3 原子性约定
+
+建议明确两层原子性：
+
+- **单个行动原子性：** 一个 ActionEnvelope 的条件、成本、效果和事件要么全部接受，要么全部不接受。Blocked 不扣成本、不推进时间、不留下部分效果。
+- **回合持久化原子性：** 一个回合内已接受的所有状态变化、StoryTurn、history、turn_count 和 session_turns 必须在同一个 SQLite 写事务中提交。
+
+同一个回合可以包含多个独立行动提议；一个提议被拒绝不必然使其他独立提议失败，但每个提议必须有明确结果和 warning。不能让无效行动留下部分资源变化。
+
+### 9.4 模型职责
+
+- JEV / DeepSeek 只能输出 ActionEnvelope 或具体类型化提议。
+- 模型置信度用于路由和风险判断，不代表规则验证通过。
+- 模型不能自行设置权威 actor identity、knowledge ownership 或已接受 event ID；这些由后端从当前状态校验。
+- 所有模型输出都必须通过 Domain Schema 和 StateTransition。
+- JEV 的结构化判断不直接写入 WorldState。
+- StoryDirector 叙事必须与 TransitionResult 一致；若状态提议被拒绝，不能仍把成功后果写成既成事实。
+
+---
+
+## 10. 逐步重构顺序（不推倒重写）
+
+### F0 — 完成架构契约冻结
+
+- 本文完成模块依赖、状态所有权、行动路径和事务边界第一轮审计。
+- 用户已确认六项核心架构决策，见 [PROJECT_MASTER_PLAN.md §0.5](PROJECT_MASTER_PLAN.md)。
+- 其余非阻塞建议（例如 current_turn_json 是否作为物化视图、前端何时拆分 App.tsx）继续标记为 PROPOSED，不阻塞 F1。
+- 不新增玩法，不做无必要代码拆分。
+
+### F1 — 通用领域 / 数据内核
+
+建议顺序：
+
+1. 在不改变现有 JSON wire format 的前提下，建立独立的 Domain Model 模块。
+2. 把 \`schemas.py\` 中稳定的世界定义、实体、WorldState 和事件模型逐步拆出；保留旧 \`app.schemas\` 作为 re-export 兼容层。
+3. 定义通用 EntityRef / EntityDefinition / EntityState；先让 character、faction 通过适配器映射到通用实体。
+4. 明确可选组件和题材 Profile，不能要求每个世界启用所有机制。
+5. 为 WorldState v11 建立明确的版本化迁移入口；不直接改写旧存档。
+6. 已确认 ModelUsage / Budget 逐步迁移到独立 SessionRuntimeMetadata / UsageLedger；F1 先建立领域边界和旧数据兼容投影，实际持久化迁移在有备份、迁移和恢复测试后实施。
+
+F1 验收：新增物品、设备、建筑或其他世界实体不需要在 RuleEngine / StateTransition 中添加题材专用 if/else；旧 WorldState v11 可安全读取和迁移。
+
+### F2 — 统一行动与规则内核
+
+1. 定义 ActionEnvelope 和类型化 payload。
+2. 把玩家、NPC、组织行动适配为同一个外层协议。
+3. 把共同验证（实体、权限、位置、知情、证据、版本）提取为共享服务。
+4. 保留各领域专有校验器，例如贸易资源守恒、NPC 计划依赖、关系方向性。
+5. 把 RulePackage v1 扩展为版本化、受限 DSL；每个新操作先有输入输出、权限、失败语义和测试。
+6. 保留 \`apply_state_delta()\` 作为兼容 Facade，逐步委派给独立处理器，待调用方迁移完成后再移除。
+
+F2 验收：玩家、NPC 和组织的行动具有一致的身份、证据、权限和原子结算保证；没有模型生成代码执行路径。
+
+### F3 — 权威状态与持久化运行时
+
+1. 建立唯一 StateTransitionService。
+2. 把 JEV Simulation 从“生成提议并直接调用 StateEngine”改为“只返回提议，由 TurnCoordinator 提交”。
+3. 定义事件 ID、因果链接、知情范围和幂等语义。
+4. 为回合请求增加 request id / idempotency protection。
+5. 明确 WorldState 快照、turn history 和事件记录的持久化一致性。
+6. 增加并发提交、重复请求、回滚、崩溃恢复和旧存档迁移测试。
+7. 解决叙事文本与已接受状态不一致的问题。
+
+F3 验收：拒绝的提议不能成为事实；失败回合不留下部分提交；同一 request 重放不会重复结算；重启恢复同一权威状态。
+
+### F4 — 运行时协调与决策路由
+
+1. 引入 TurnCoordinator，统一持久化和非持久化游戏回合的业务流程。
+2. API 只调用 TurnCoordinator，不重复编排 JEV、StoryDirector 和 StateEngine。
+3. 定义 Provider Port 与 MockJevClient / MockDeepSeekClient。
+4. JEV 处理适合结构化候选判断的常规任务；复杂、含糊、高影响任务升级 DeepSeek。
+5. 事件调度只唤醒与当前故事相关的人物和组织。
+6. 真实服务商连接仍延期到 F10。
+
+---
+
+## 11. 当前测试基线与需要补充的测试
+
+审计基线中有 13 个 Python 测试文件，源码中约 149 个 \`test_*\` 函数定义（参数化测试会扩展实际用例数）。
+
+| 测试文件 | 测试函数数 | 主要覆盖 |
+|---|---:|---|
+| test_api.py | 13 | API、无模型回退、存档生命周期、配置安全、usage |
+| test_backup_restore.py | 4 | 备份恢复、损坏文件、版本和大小限制 |
+| test_budget_manager.py | 9 | Token / 成本估算、预算、回退 |
+| test_database_migrations.py | 1 | v1 数据库迁移至当前 schema |
+| test_jev_settings.py | 4 | JEV 配置和连接响应 |
+| test_jev_simulation.py | 28 | JEV 路由、批量决策、证据、组织和 NPC 行为 |
+| test_prompt_builder.py | 18 | 缓存前缀、历史边界、知识隔离和提示词结构 |
+| test_rule_engine.py | 9 | 多题材规则、资源、原子回滚和随机复现 |
+| test_scene_director.py | 4 | 场景计划归一化 |
+| test_source_indexer.py | 4 | 章节、chunk 和原文偏移 |
+| test_sources.py | 2 | 索引检索和删除级联 |
+| test_state_engine.py | 44 | 时间、事件、记忆、计划、关系、组织、规则和状态不变量 |
+| test_world_bible.py | 9 | WorldBible 来源可信度、归一化和规则包 |
+
+### 11.1 已有测试应继续保留
+
+- 原子规则回滚和确定性随机结果；
+- NPC 私人记忆、共同知情和在场；
+- NPC 计划步骤、旅行和因果证据；
+- faction 成员资格、资源上限和贸易守恒；
+- 旧 WorldState 的兼容读取；
+- Prompt 稳定前缀和知识隔离；
+- 存档持久化、备份恢复和删除级联；
+- 无真实模型凭证时的本地回退。
+
+### 11.2 当前未发现的关键测试
+
+1. 两个并发请求基于同一个 turn_count 推进同一存档，必须只有一个成功，另一个得到明确 409。
+2. 相同 request id 重试不得重复执行模型提议、状态转移和事件创建。
+3. \`current_turn_json\`、\`history_json\`、\`turn_count\` 和 \`session_turns\` 在异常中断后仍保持一致。
+4. 同一个 ActionEnvelope 通过玩家、NPC、组织三个入口执行时，必须遵守相同基础校验和原子性。
+5. StoryDirector 叙事与 StateTransition 拒绝 / 失败结果的一致性测试。
+6. 五种以上题材的连续多回合状态不变量测试。
+7. StateTransition 各处理器之间的事件幂等、因果链和状态副作用测试。
+8. 从 WorldState v11 到后续新版本的迁移、备份和恢复测试。
+
+测试数量不是目标；每个核心契约都必须有可复现的正向、失败和边界测试。
+
+---
+
+## 12. 已确认决策与剩余建议
+
+### 12.1 已确认（CONFIRMED，2026-11-30）
+
+1. V1 保持单机模块化单体，不拆微服务。
+2. Event 暂时继续保存在 WorldState 快照中，不立即新增独立事件表。
+3. `session_turns` 是持久回合记录；`history_json` 是派生的有界提示词上下文缓存。
+4. 模型 usage / budget 逐步迁移到独立 SessionRuntimeMetadata / UsageLedger，并兼容旧 WorldState v11。
+5. 单个行动原子结算；整个回合在单个 SQLite 事务中原子持久化。
+6. StateEngine 渐进拆分，保留兼容 Facade，不推倒重写。
+
+### 12.2 仍为 PROPOSED / OPEN 的非阻塞建议
+
+以下建议尚未单独获得用户确认，不得提前当成强制约束：
+
+| 问题 | 建议默认方案 | 原因 |
+|---|---|---|
+| `current_turn_json` | 作为最新回合物化视图，与 session_turns 在同一事务更新 | 兼顾快速恢复和回合记录 |
+| 前端重构 | F0–F4 先冻结 API DTO 和领域契约，随后渐进拆分 App.tsx | 避免前后端同时大规模变更 |
+
+其余建议在对应实施阶段再审阅；涉及存档 schema 和 WorldState 持久化格式迁移的具体方案，仍必须在代码实施前明确兼容路径、备份和测试。
+
+---
+
+## 13. F0 完成标准
+
+只有满足以下条件，才将 F0 标记为完成：
+
+- [x] 审计 main 当前模块和直接依赖关系。
+- [x] 识别 Repository → Service 依赖倒置。
+- [x] 识别 main.py 中重复回合编排。
+- [x] 识别 StateEngine 聚合函数和多领域职责集中。
+- [x] 梳理 WorldBible、WorldState、StateDelta、Event、Usage 的当前所有权。
+- [x] 梳理玩家、NPC、组织和 RulePackage 四条行动路径。
+- [x] 梳理 SQLite 创建存档、推进回合、并发检查和恢复边界。
+- [x] 形成目标模块职责和依赖规则。
+- [x] 形成 F1–F4 最小重构顺序和测试缺口。
+- [x] 用户审阅并确认六项核心架构建议。
+- [x] 将确认后的决定同步到 PROJECT_MASTER_PLAN.md §0.5。
+
+**当前判断：** F0 已完成。非阻塞建议仍可在对应阶段再审阅；F1 已启动。下一步是建立通用实体、属性、组件模型和旧 WorldBible / WorldState 兼容适配，不立即把 2,060 行 StateEngine 拆成大量文件。
+
+---
+
+## 14. 本文使用的源代码证据
+
+审计基线为 \`main\` @ \`6fc82ed63cc2892ecc966b9bc9cb2622e98dfcb3\`：
+
+- \`apps/api/app/main.py\`：第 1–590 行；回合入口约第 396–588 行。
+- \`apps/api/app/database.py\`：第 1–247 行；连接生命周期约第 119–140 行；备份和恢复约第 142–246 行。
+- \`apps/api/app/schemas.py\`：第 1–749 行；WorldState 第 529–567 行；StateDelta 第 568–590 行。
+- \`apps/api/app/repositories/sessions.py\`：第 1–208 行；创建存档约第 24–90 行；推进回合约第 139–187 行。
+- \`apps/api/app/repositories/sources.py\`：第 1–176 行。
+- \`apps/api/app/services/state_engine.py\`：第 1–2,060 行；apply_state_delta 第 321–1,965 行。
+- \`apps/api/app/services/rule_engine.py\`：第 1–245 行。
+- \`apps/api/app/services/decision_router.py\`：第 1–231 行。
+- \`apps/api/app/services/jev_simulation.py\`：第 1–1,270 行。
+- \`apps/api/app/services/story_director.py\`：第 1–155 行。
+- \`apps/api/app/services/world_compiler.py\`：第 1–257 行。
+- \`apps/api/app/services/prompt_builder.py\`：第 1–345 行。
+- \`apps/web/src/App.tsx\`：第 1–1,634 行。
+- \`apps/web/src/lib/worldClient.ts\`：第 1–380 行。
+- \`apps/web/src/types.ts\`：第 1–498 行。
+
+源代码、自动化测试和 GitHub CI 是实现状态的证据；本文不代表真实 DeepSeek / JEV Provider 已经通过验收。
