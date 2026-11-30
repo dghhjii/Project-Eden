@@ -2553,6 +2553,7 @@ def test_non_protagonist_npc_interaction_binds_only_accepted_request_roles() -> 
     from app.schemas import NPCScheduleEntry, WorldEventRecord
 
     world = make_world()
+    world.world_bible.characters.append(CharacterProfile(id="noah", name="诺亚"))
     for character in world.world_bible.characters:
         character.daily_schedule = [
             NPCScheduleEntry(
@@ -2567,10 +2568,10 @@ def test_non_protagonist_npc_interaction_binds_only_accepted_request_roles() -> 
     initial.events.append(WorldEventRecord(
         id="shared-clue",
         turn_index=0,
-        summary="莉雅和米拉共同核实了一条线索。",
+        summary="米拉和诺亚共同核实了一条线索。",
         location_id="harbor",
-        participant_character_ids=["lyra", "mira"],
-        known_by_character_ids=["lyra", "mira"],
+        participant_character_ids=["mira", "noah"],
+        known_by_character_ids=["mira", "noah"],
         event_type="story_event",
         world_time=initial.world_time,
         day_index=initial.day_index,
@@ -2583,10 +2584,10 @@ def test_non_protagonist_npc_interaction_binds_only_accepted_request_roles() -> 
         StateDelta(time_advance_minutes=0, npc_interactions=[{
             "id": "mira-speaks-to-lyra",
             "actor_character_id": "mira",
-            "target_character_id": "lyra",
+            "target_character_id": "noah",
             "location_id": "harbor",
             "interaction_type": "conversation",
-            "summary": "米拉向莉雅说明共同发现的线索。",
+            "summary": "米拉向诺亚说明共同发现的线索。",
             "caused_by_event_ids": ["shared-clue"],
         }]),
         turn_index=1,
@@ -2595,11 +2596,11 @@ def test_non_protagonist_npc_interaction_binds_only_accepted_request_roles() -> 
     event = next(item for item in result.events if item.event_type == "npc_interaction")
     assert warnings == []
     assert event.actor_ref == EntityRef(kind="character", id="mira")
-    assert event.target_refs == [EntityRef(kind="character", id="lyra")]
+    assert event.target_refs == [EntityRef(kind="character", id="noah")]
     assert event.source_action_id == event.id
     assert event.participant_refs == [
         EntityRef(kind="character", id="mira"),
-        EntityRef(kind="character", id="lyra"),
+        EntityRef(kind="character", id="noah"),
     ]
 
 
@@ -2735,7 +2736,6 @@ def test_schedule_derived_event_uses_world_defined_actor_without_action_id() -> 
 
 
 def test_untrusted_story_and_legacy_event_fields_never_create_action_roles() -> None:
-    from app.domain.entities import EntityRef
     from app.schemas import WorldEventRecord
     from app.services.state_transition import migrate_world_state
 
