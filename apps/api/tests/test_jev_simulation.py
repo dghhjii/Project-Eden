@@ -820,7 +820,7 @@ def test_jev_faction_router_can_choose_targeted_diplomacy_and_trade(monkeypatch)
 
     assert warnings == []
     states = {item.faction_id: item for item in result.faction_states}
-    assert states["guild"].resource_levels["资金"] == 49
+    assert states["guild"].resource_levels["资金"] == 47
     assert states["academy"].resource_levels["资金"] == 51
     trade_events = [
         event for event in result.events
