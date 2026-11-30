@@ -657,7 +657,7 @@ function SettingsView({ onBack, onRestored }: SettingsViewProps) {
               <strong>{testResult.message}</strong>
               <span>实际响应模型：{testResult.model}</span>
               {testResult.cache.input_tokens > 0 ? (
-                <span>输入 Token：{testResult.cache.input_tokens} · 缓存 Token：{testResult.cache.cached_input_tokens} · 命中率：{(testResult.cache.cache_hit_ratio * 100).toFixed(1)}%</span>
+                <span>输入 Token：{testResult.cache.input_tokens} · 输出 Token：{testResult.cache.output_tokens} · 缓存 Token：{testResult.cache.cached_input_tokens} · 命中率：{(testResult.cache.cache_hit_ratio * 100).toFixed(1)}%</span>
               ) : (
                 <span>本次响应未提供可识别的 Token / 缓存统计字段。</span>
               )}
@@ -1009,6 +1009,22 @@ interface GameViewProps {
 
 function GameView(props: GameViewProps) {
   const apiConfigured = import.meta.env.VITE_USE_LOCAL_API !== "false";
+  const modelUsage = props.worldState?.model_usage ?? [];
+  const modelUsageSummary = modelUsage.reduce((totals, record) => ({
+    input: totals.input + record.input_tokens,
+    output: totals.output + record.output_tokens,
+    primaryInput: totals.primaryInput + (record.provider === "primary" ? record.input_tokens : 0),
+    primaryOutput: totals.primaryOutput + (record.provider === "primary" ? record.output_tokens : 0),
+    primaryCached: totals.primaryCached + (record.provider === "primary" ? record.cached_input_tokens : 0),
+    jevInput: totals.jevInput + (record.provider === "jev" ? record.input_tokens : 0),
+    jevOutput: totals.jevOutput + (record.provider === "jev" ? record.output_tokens : 0),
+  }), {
+    input: 0, output: 0, primaryInput: 0, primaryOutput: 0,
+    primaryCached: 0, jevInput: 0, jevOutput: 0,
+  });
+  const modelCacheRatio = modelUsageSummary.primaryInput > 0
+    ? Math.round(modelUsageSummary.primaryCached / modelUsageSummary.primaryInput * 100)
+    : 0;
   const currentLocation = props.worldState?.current_location_id
     ? props.world.world_bible.locations.find((location) => location.id === props.worldState?.current_location_id)
     : undefined;
@@ -1096,6 +1112,7 @@ function GameView(props: GameViewProps) {
               || (props.worldState.npc_plans?.length ?? 0) > 0
               || (props.worldState.faction_states?.length ?? 0) > 0
               || (props.worldState.npc_relationships?.length ?? 0) > 0
+              || modelUsage.length > 0
               || (props.worldState.simulation_decisions?.length ?? 0) > 0) && (
             <div className="world-goal-task-board">
               {(props.worldState.simulation_decisions ?? []).length > 0 && (
@@ -1142,6 +1159,36 @@ function GameView(props: GameViewProps) {
                         </div>
                         <strong>{optionLabels[decision.selected_option] || decision.selected_option}</strong>
                         <small>置信度 {(decision.confidence * 100).toFixed(0)}% · 第 {decision.evaluated_day} 天</small>
+                      </div>;
+                    })}
+                </div>
+              )}
+              {modelUsage.length > 0 && (
+                <div className="world-model-usage">
+                  <b>模型消耗 · 最近 500 次</b>
+                  <div className="world-model-usage-summary">
+                    <span>{modelUsage.length} 次调用</span>
+                    <span>总输入 {modelUsageSummary.input.toLocaleString()}</span>
+                    <span>总输出 {modelUsageSummary.output.toLocaleString()}</span>
+                    <span>主模型 {modelUsageSummary.primaryInput.toLocaleString()} / {modelUsageSummary.primaryOutput.toLocaleString()}</span>
+                    <span>JEV {modelUsageSummary.jevInput.toLocaleString()} / {modelUsageSummary.jevOutput.toLocaleString()}</span>
+                    <span>主模型缓存 {modelUsageSummary.primaryCached.toLocaleString()} · 命中 {modelCacheRatio}%</span>
+                  </div>
+                  {[...modelUsage]
+                    .sort((left, right) => right.turn_index - left.turn_index)
+                    .slice(0, 5)
+                    .map((record) => {
+                      const taskLabel = record.task_type === "story_turn"
+                        ? "主叙事"
+                        : record.task_type === "action_routing" ? "行动路由" : "社会模拟";
+                      return <div className="world-model-usage-row" key={record.id}>
+                        <div>
+                          <b>{record.provider === "jev" ? "JEV" : "主模型"} · {taskLabel}</b>
+                          <small>第 {record.turn_index} 回合</small>
+                        </div>
+                        <p>{record.model} · {record.usage_reported
+                          ? ("输入 " + record.input_tokens.toLocaleString() + " / 输出 " + record.output_tokens.toLocaleString())
+                          : "服务商未返回 Token 用量"}</p>
                       </div>;
                     })}
                 </div>

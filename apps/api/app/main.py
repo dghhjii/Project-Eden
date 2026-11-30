@@ -47,6 +47,7 @@ from app.services.decision_router import (
     build_local_action_turn, finalize_local_action_turn, route_player_action,
 )
 from app.services.llm_client import OpenAICompatibleClient, cache_metrics_from_usage
+from app.services.usage_tracking import append_model_usage
 from app.services.jev_client import JEV_ENDPOINT, JevClient
 from app.services.jev_simulation import run_jev_social_simulation
 from app.services.world_compiler import compile_world
@@ -309,12 +310,13 @@ async def test_jev_connection_endpoint() -> JevTestResponse:
             detail=f"JEV 连接测试失败（{type(error).__name__}）。请检查 Command Code API Key 和套餐 API 权限。",
         ) from None
 
+    usage_metrics = cache_metrics_from_usage(result.usage)
     return JevTestResponse(
         ok=True,
         model=result.model,
         message="JEV 连接成功，结构化概率判断已返回。",
-        input_tokens=int(result.usage.get("input_tokens") or 0),
-        output_tokens=int(result.usage.get("output_tokens") or 0),
+        input_tokens=usage_metrics["input_tokens"],
+        output_tokens=usage_metrics["output_tokens"],
     )
 
 
@@ -346,6 +348,15 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
         request.world, current_state, next_state, turn_index
     )
     warnings.extend(jev_warnings)
+    if model != "local-fallback":
+        append_model_usage(
+            next_state,
+            turn_index=turn_index,
+            provider="primary",
+            task_type="story_turn",
+            model=model,
+            usage=cache.model_dump(),
+        )
     turn = normalize_scene_plan(request.world, next_state, turn)
     return GameTurnResponse(
         turn=turn,
@@ -439,6 +450,24 @@ async def create_session_turn_endpoint(
         session["world"], session["world_state"], next_state, turn_index
     )
     warnings.extend(jev_warnings)
+    if route.usage is not None:
+        append_model_usage(
+            next_state,
+            turn_index=turn_index,
+            provider="jev",
+            task_type="action_routing",
+            model=route.model,
+            usage=route.usage,
+        )
+    if route.mode != "local" and model != "local-fallback":
+        append_model_usage(
+            next_state,
+            turn_index=turn_index,
+            provider="primary",
+            task_type="story_turn",
+            model=model,
+            usage=cache.model_dump(),
+        )
     turn = normalize_scene_plan(session["world"], next_state, turn)
     next_history = [*session["history"], request.player_action]
     turn_index = append_turn(

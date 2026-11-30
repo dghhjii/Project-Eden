@@ -64,7 +64,7 @@ def make_world() -> WorldDefinition:
 
 def make_state(day: int = 2) -> WorldState:
     return WorldState(
-        schema_version=9,
+        schema_version=10,
         turn_index=4,
         world_time=f"第 {day} 天 09:00",
         day_index=day,
@@ -238,7 +238,7 @@ def test_jev_simulation_records_probabilistic_tendencies_only(monkeypatch) -> No
     )
 
     assert warnings == []
-    assert result.schema_version == 9
+    assert result.schema_version == 10
     assert result.last_jev_evaluation_day == 2
     assert result.last_jev_evaluation_turn == 5
     assert len(result.simulation_decisions) == 2
@@ -1170,6 +1170,12 @@ def test_jev_evaluates_directional_npc_relationship_from_shared_interaction(monk
         if item.decision_type == "npc_relationship"
     )
     assert decision.selected_option == "trust_increase"
+    usage = next(item for item in result.model_usage if item.task_type == "social_simulation")
+    assert usage.provider == "jev"
+    assert usage.model == "typesafe/jev"
+    assert usage.input_tokens == 220
+    assert usage.output_tokens == 5
+    assert usage.total_tokens == 225
 
 
 def test_jev_does_not_evaluate_npc_relationship_without_mutual_interaction_knowledge() -> None:
@@ -1180,3 +1186,37 @@ def test_jev_does_not_evaluate_npc_relationship_without_mutual_interaction_knowl
     state.events[0].known_by_character_ids = ["mira"]
     _, questions, _ = build_social_decision_batch(world, state)
     assert not any(key.startswith("npc_rel_") for key in questions)
+
+
+
+def test_action_router_preserves_jev_usage_when_escalating(monkeypatch) -> None:
+    from app.schemas import GameTurnRequest
+    from app.services import decision_router
+
+    world = make_world()
+    world.world_bible.mechanics = {
+        "version": 1,
+        "attributes": {},
+        "actions": {"rest": {"label": "休息", "minutes": 30}},
+    }
+    request = GameTurnRequest(
+        world=world,
+        world_state=make_state(day=2),
+        player_action="休息",
+    )
+
+    class FakeJevClient:
+        configured = True
+        async def evaluate(self, state, questions):
+            return JevResult(
+                answers={
+                    "route": {"type": "choice", "choice": "deepseek", "confidence": 0.95}
+                },
+                model="typesafe/jev",
+                usage={"input_tokens": 35, "output_tokens": 4},
+            )
+
+    monkeypatch.setattr(decision_router, "JevClient", FakeJevClient)
+    route = asyncio.run(decision_router.route_player_action(request))
+    assert route.mode == "deepseek"
+    assert route.usage == {"input_tokens": 35, "output_tokens": 4}

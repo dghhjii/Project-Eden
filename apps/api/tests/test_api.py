@@ -247,6 +247,8 @@ def test_provider_connection_test_returns_usage_without_exposing_response(monkey
                 model="test/deepseek-flash",
                 usage={
                     "prompt_tokens": 100,
+                    "completion_tokens": 20,
+                    "total_tokens": 120,
                     "prompt_tokens_details": {"cached_tokens": 60},
                 },
             )
@@ -258,5 +260,74 @@ def test_provider_connection_test_returns_usage_without_exposing_response(monkey
     assert payload["ok"] is True
     assert payload["model"] == "test/deepseek-flash"
     assert payload["cache"]["input_tokens"] == 100
+    assert payload["cache"]["output_tokens"] == 20
+    assert payload["cache"]["total_tokens"] == 120
     assert payload["cache"]["cached_input_tokens"] == 60
     assert "OK" not in response.text
+
+
+
+def test_cache_metrics_accepts_alternate_usage_fields_and_ignores_malformed_counts() -> None:
+    from app.services.llm_client import cache_metrics_from_usage
+
+    metrics = cache_metrics_from_usage({
+        "input_tokens": "80",
+        "output_tokens": "12",
+        "cached_input_tokens": "30",
+        "total_tokens": "92",
+    })
+    assert metrics == {
+        "input_tokens": 80,
+        "output_tokens": 12,
+        "total_tokens": 92,
+        "cached_input_tokens": 30,
+        "cache_hit_ratio": 0.375,
+        "usage_reported": True,
+    }
+    malformed = cache_metrics_from_usage({
+        "prompt_tokens": "not-a-number",
+        "completion_tokens": None,
+    })
+    assert malformed["input_tokens"] == 0
+    assert malformed["output_tokens"] == 0
+    assert malformed["total_tokens"] == 0
+    assert malformed["usage_reported"] is True
+    assert cache_metrics_from_usage({})["usage_reported"] is False
+
+
+
+def test_model_usage_records_store_token_counts_but_not_prompt_content() -> None:
+    from app.schemas import WorldState
+    from app.services.usage_tracking import append_model_usage
+
+    state = WorldState()
+    append_model_usage(
+        state,
+        turn_index=4,
+        provider="primary",
+        task_type="story_turn",
+        model="test/deepseek",
+        usage={
+            "prompt_tokens": 20,
+            "completion_tokens": 5,
+            "total_tokens": 25,
+            "prompt_tokens_details": {"cached_tokens": 10},
+        },
+    )
+    append_model_usage(
+        state,
+        turn_index=4,
+        provider="jev",
+        task_type="action_routing",
+        model="typesafe/jev",
+        usage=None,
+    )
+    assert len(state.model_usage) == 2
+    assert state.model_usage[0].input_tokens == 20
+    assert state.model_usage[0].output_tokens == 5
+    assert state.model_usage[0].total_tokens == 25
+    assert state.model_usage[0].cached_input_tokens == 10
+    assert state.model_usage[0].usage_reported is True
+    assert state.model_usage[1].usage_reported is False
+    assert not hasattr(state.model_usage[0], "prompt")
+    assert not hasattr(state.model_usage[0], "completion")
