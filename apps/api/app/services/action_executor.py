@@ -216,10 +216,17 @@ class RulePackageActionHandler:
             return _blocked_result(
                 context, request, proposal, precondition_result, "handler_payload_mismatch"
             )
-        if proposal.payload.parameters:
+        if proposal.payload.parameters and not (
+            len(proposal.payload.parameters) == 1
+            and proposal.payload.parameters[0].key == "importance"
+            and type(proposal.payload.parameters[0].value) is int
+            and 1 <= proposal.payload.parameters[0].value <= 5
+        ):
             return _blocked_result(
                 context, request, proposal, precondition_result, "rule_parameters_unsupported"
             )
+        # The legacy player-rule adapter carries importance as a bounded hint.
+        # It is preserved for the downstream transition layer, not applied as a DSL input.
         if request.participant_refs or proposal.participant_refs:
             return _blocked_result(
                 context, request, proposal, precondition_result, "rule_participants_unsupported"

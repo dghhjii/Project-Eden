@@ -7,8 +7,9 @@ from app.domain.action_results import (
     ActionPreconditionIssue,
     ActionPreconditionResult,
 )
+from app.compat.legacy_actions import adapt_rule_action_proposal
 from app.domain.actions import ActionParameter, ActionProposal, ActionRequest, RuleActionPayload
-from app.domain.entities import EntityRef
+from app.domain.entities import EntityRef, build_legacy_entity_catalog
 from app.schemas import (
     CharacterProfile,
     NPCPresenceRecord,
@@ -18,6 +19,7 @@ from app.schemas import (
     WorldFaction,
     WorldLocation,
     WorldState,
+    RuleActionProposal,
 )
 from app.services.action_executor import ActionExecutor, RulePackageActionHandler
 from app.services.action_preconditions import (
@@ -521,11 +523,32 @@ def test_executor_rejects_handler_result_with_wrong_correlation() -> None:
 
 
 
-def test_rule_package_v1_rejects_undefined_payload_parameters() -> None:
+def test_rule_package_v1_preserves_legacy_importance_and_rejects_undefined_parameters() -> None:
     world = make_world()
     state = make_state()
     request = make_request("study")
-    proposal = make_proposal(request, "study").model_copy(
+    legacy = RuleActionProposal(
+        action_id="study",
+        summary="按既有玩家规则执行学习行动。",
+        importance=4,
+    )
+    proposal = adapt_rule_action_proposal(
+        legacy, request, build_legacy_entity_catalog(world)
+    )
+    assert isinstance(proposal.payload, RuleActionPayload)
+    assert proposal.payload.parameters == [ActionParameter(key="importance", value=4)]
+    context, preconditions = make_validated_context(world, state, request, proposal)
+
+    accepted = ActionExecutor().execute(context, request, proposal, preconditions)
+
+    assert accepted.status == "accepted"
+    assert accepted.outcome == "success"
+    assert accepted.candidate_state.entity_attributes["character:player"] == {
+        "energy": 20,
+        "progress": 10,
+    }
+
+    unsupported = make_proposal(request, "study").model_copy(
         update={
             "payload": RuleActionPayload(
                 rule_id="study",
@@ -533,18 +556,19 @@ def test_rule_package_v1_rejects_undefined_payload_parameters() -> None:
             )
         }
     )
-    context = build_action_validation_context(world, state)
-    preconditions = ActionPreconditionResult(
+    unsupported_context = build_action_validation_context(world, state)
+    unsupported_preconditions = ActionPreconditionResult(
         action_id=request.action_id,
-        proposal_id=proposal.proposal_id,
+        proposal_id=unsupported.proposal_id,
+    )
+    blocked = ActionExecutor().execute(
+        unsupported_context, request, unsupported, unsupported_preconditions
     )
 
-    result = ActionExecutor().execute(context, request, proposal, preconditions)
-
-    assert result.status == "blocked"
-    assert result.reason_code == "rule_parameters_unsupported"
-    assert result.candidate_state.model_dump(mode="json") == context.state.model_dump(
-        mode="json"
+    assert blocked.status == "blocked"
+    assert blocked.reason_code == "rule_parameters_unsupported"
+    assert blocked.candidate_state.model_dump(mode="json") == (
+        unsupported_context.state.model_dump(mode="json")
     )
 
 
