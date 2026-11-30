@@ -221,7 +221,8 @@ class ActionProposal(DomainModel):
 
     Actor identity, evidence ownership, request source, expected turn, and rule
     version are deliberately absent. The application layer must bind those from
-    ActionRequest and validate every proposed reference before execution.
+    ActionRequest and validate every proposed reference before execution. Decision metadata
+    is diagnostic only and must be normalized by the trusted runtime.
     """
 
     proposal_id: StrictStr = Field(min_length=1, max_length=96)
