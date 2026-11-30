@@ -624,3 +624,28 @@ def test_player_rule_action_adapter_rejects_whitespace_only_explicit_location() 
 
     with pytest.raises(ValueError, match="whitespace"):
         adapt_rule_action_proposal(legacy, request, catalog)
+
+
+
+def test_faction_adapter_preserves_blank_optional_location_as_unset() -> None:
+    catalog = make_catalog()
+    legacy = FactionActionProposal(
+        id="archive-internal-reform",
+        faction_id="archive-guild",
+        action_type="internal_reform",
+        actor_character_ids=["lyra"],
+        location_id=" ",
+        summary="调整内部职责。",
+        source_event_id="reform-trigger",
+    )
+    request = make_request(
+        actor_ref=EntityRef(kind="faction", id="archive-guild"),
+        requested_by="group",
+        participant_refs=[EntityRef(kind="character", id="lyra")],
+        location_ref=None,
+        evidence_event_ids=["reform-trigger"],
+    )
+
+    adapted = adapt_faction_action_proposal(legacy, request, catalog)
+
+    assert adapted.location_ref is None
