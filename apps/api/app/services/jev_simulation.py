@@ -231,6 +231,92 @@ def build_social_decision_batch(
             fresh_evidence_by_member[action_actor_id][0].id
             if action_actor_id else ""
         )
+        action_candidates: dict[str, dict[str, Any]] = {}
+        if action_actor_id:
+            source_state = faction_state
+            source_member = characters[action_actor_id]
+            for target_id, target_definition in faction_definitions.items():
+                if target_id == faction_id:
+                    continue
+                target_state = faction_states.get(target_id)
+                target_members = [
+                    item for item in world.world_bible.characters
+                    if target_id in item.faction_ids and item.id != world.protagonist_name
+                ]
+                if target_state is None or not target_members:
+                    continue
+                target_rep = target_members[0]
+                safe_target = _safe_key(target_id)
+                action_candidates[f"diplomacy__{safe_target}"] = {
+                    "action_type": "diplomacy",
+                    "target_faction_id": target_id,
+                    "target_character_ids": [target_rep.id],
+                    "summary": (
+                        f"{faction.name}由{source_member.name}代表，向"
+                        f"{target_definition.name}提出沟通与合作倡议。"
+                    ),
+                    "relation_delta": 4,
+                    "influence_delta": 1,
+                    "cohesion_delta": 0,
+                }
+                common_resources = list(dict.fromkeys(
+                    resource for resource in faction.resources
+                    if (
+                        resource in source_state.resource_levels
+                        and resource in target_state.resource_levels
+                        and resource in target_definition.resources
+                    )
+                ))
+                trade_index = 0
+                for give_resource in common_resources:
+                    for receive_resource in common_resources:
+                        if give_resource == receive_resource:
+                            continue
+                        if (
+                            source_state.resource_levels.get(give_resource, 0) <= 0
+                            or source_state.resource_levels.get(receive_resource, 100) >= 100
+                            or target_state.resource_levels.get(receive_resource, 0) <= 0
+                            or target_state.resource_levels.get(give_resource, 100) >= 100
+                        ):
+                            continue
+                        action_candidates[
+                            f"trade__{safe_target}__exchange_{trade_index}"
+                        ] = {
+                            "action_type": "trade",
+                            "target_faction_id": target_id,
+                            "target_character_ids": [target_rep.id],
+                            "summary": (
+                                f"{faction.name}与{target_definition.name}开始以一单位"
+                                f"{give_resource}交换一单位{receive_resource}。"
+                            ),
+                            "resource_deltas": {
+                                give_resource: -1,
+                                receive_resource: 1,
+                            },
+                            "target_resource_deltas": {
+                                give_resource: 1,
+                                receive_resource: -1,
+                            },
+                            "resource_exchange_label": f"{give_resource} ↔ {receive_resource}",
+                            "influence_delta": 1,
+                            "cohesion_delta": 0,
+                        }
+                        trade_index += 1
+                        if trade_index >= 2:
+                            break
+                    if trade_index >= 2:
+                        break
+                action_candidates[f"intelligence__{safe_target}"] = {
+                    "action_type": "intelligence",
+                    "target_faction_id": target_id,
+                    "target_character_ids": [],
+                    "summary": (
+                        f"{faction.name}由{source_member.name}发起对"
+                        f"{target_definition.name}的情报观察行动；尚未获得可确认的新情报。"
+                    ),
+                    "influence_delta": 0,
+                    "cohesion_delta": 0,
+                }
         entity_key = "faction:" + faction_id
         entities[entity_key] = {
             "name": faction.name,
@@ -266,12 +352,26 @@ def build_social_decision_batch(
                 ),
                 "criteria": {
                     "maintain_status_quo": "维持现状，暂不采取新的组织行动",
-                    "diplomacy": "通过谈判、结盟或改善关系处理局势",
-                    "trade": "优先开展交易、资源交换或经济合作",
-                    "intelligence": "优先收集情报、观察其他势力",
+                    "diplomacy": "倾向通过外交处理局势，但尚未选择目标或发起实际谈判",
+                    "trade": "倾向通过贸易改善局势，但尚未选择目标或执行资源交换",
+                    "intelligence": "倾向收集情报，但尚未选择目标或开始具体行动",
                     "mobilization": "动员成员、加强内部准备或防御",
                     "internal_reform": "调整组织内部制度、分工或资源配置",
-                    "conflict": "采取对抗性策略，争夺利益或施加压力",
+                    "conflict": "采取对抗性策略，争夺利益或施加压力；这里只记录倾向，不自动发动冲突",
+                    **{
+                        option: (
+                            f"对{faction_definitions[candidate['target_faction_id']].name}执行"
+                            + {
+                                "diplomacy": "一次有限的外交沟通",
+                                "trade": (
+                                    "一次双边以物易物交换："
+                                    + candidate.get("resource_exchange_label", "资源交换")
+                                ),
+                                "intelligence": "一次观察/情报收集行动（不代表已获得情报）",
+                            }[candidate["action_type"]]
+                        )
+                        for option, candidate in action_candidates.items()
+                    },
                 },
             },
             {
@@ -285,6 +385,7 @@ def build_social_decision_batch(
                         "source_event_id": action_source_event_id,
                         "actor_name": characters[action_actor_id].name,
                         "faction_name": faction.name,
+                        "candidates": action_candidates,
                     }
                     if action_actor_id else None
                 ),
@@ -548,6 +649,30 @@ async def run_jev_social_simulation(
                 source_event_id=faction_action["source_event_id"],
                 influence_delta=influence_delta,
                 cohesion_delta=cohesion_delta,
+            ))
+
+        if (
+            meta["entity_type"] == "faction"
+            and faction_action
+            and selected in faction_action.get("candidates", {})
+            and len(autonomous_faction_actions) < MAX_AUTONOMOUS_FACTION_ACTIONS_PER_CYCLE
+            and confidence >= MIN_FACTION_ACTION_CONFIDENCE
+        ):
+            candidate = faction_action["candidates"][selected]
+            autonomous_faction_actions.append(FactionActionProposal(
+                id=f"jev-{_safe_key(entity_id)}-{turn_index}"[:64],
+                faction_id=entity_id,
+                target_faction_id=candidate["target_faction_id"],
+                action_type=candidate["action_type"],
+                actor_character_ids=[faction_action["actor_character_id"]],
+                target_character_ids=candidate["target_character_ids"],
+                summary=candidate["summary"],
+                source_event_id=faction_action["source_event_id"],
+                influence_delta=candidate.get("influence_delta", 0),
+                cohesion_delta=candidate.get("cohesion_delta", 0),
+                resource_deltas=candidate.get("resource_deltas", {}),
+                target_resource_deltas=candidate.get("target_resource_deltas", {}),
+                relation_delta=candidate.get("relation_delta", 0),
             ))
 
         action = meta.get("autonomous_plan_action")
