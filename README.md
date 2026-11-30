@@ -2,21 +2,29 @@
 
 Project Eden 是一款 Windows 本地运行、通过浏览器访问的 AI 原生 Galgame。玩家可以导入小说或输入原创世界设定，进入其中的故事，通过选项和自由行动与人物互动，持续推动剧情。
 
-**当前开发重点：先完成游戏主体框架。** Eden 不绑定中世纪或任何单一题材，也不是全世界宏观社会模拟器。奇幻、科幻、现代、校园恋爱、生存冒险等世界应共享同一套通用游戏内核，并按需启用题材规则。
+**当前开发重点：先完善底层框架，再向上构建游戏系统。** Eden 不绑定中世纪或任何单一题材，也不是全世界宏观社会模拟器。奇幻、科幻、现代、校园恋爱、生存冒险等世界应共享同一套通用游戏内核，并按需启用题材规则。
 
 ## 当前开发优先级
 
-1. 完整游戏回合闭环：创建世界、确认身份与入口、行动、结算、人物响应、叙事、自动保存和继续。
-2. 通用规则内核与行动结算。
-3. NPC 人物连续性和相关组织响应。
-4. 任务、剧情分支、选择后果和结局。
-5. 多题材连续游戏测试和主体框架稳定。
-6. **最后阶段：真实模型接入验收。**
-7. **最后阶段：视觉系统与正式美术资产完善。**
+1. 架构审计与模块边界。
+2. 通用世界数据内核。
+3. 通用行动与规则执行引擎。
+4. 状态转移、事件和持久化运行时。
+5. JEV 决策路由与 DeepSeek 升级接口（先使用测试替身）。
+6. 人物、关系、物品、任务、组织等上层系统。
+7. 剧情与叙事系统。
+8. 玩家可玩流程集成与多题材压力测试。
+9. **最后阶段：真实模型接入验收。**
+10. **最后阶段：视觉系统与正式美术资产完善。**
 
-真实模型客户端、设置和本地回退代码已经存在，但服务商真实调用验证延期。ScenePlan 和基础舞台也已存在，正式立绘、背景和 CG 延期。两者都不应阻塞主体框架。
+## Project continuity and architecture
 
-## 技术架构
+- [Project origin and decisions](docs/PROJECT_HISTORY_AND_DECISIONS.md)
+- [Architecture audit](docs/ARCHITECTURE_AUDIT_2026-11-30.md)
+- [Foundation-first roadmap](docs/ROADMAP.md)
+- [Core gameplay framework](docs/CORE_GAMEPLAY_FRAMEWORK.md)
+
+## Technical architecture
 
 - **运行位置：** Windows 本机，不部署 Eden 云服务器。
 - **访问方式：** Chrome / Edge 访问 http://127.0.0.1:5173/。
@@ -46,15 +54,14 @@ Eden 使用 SQLite 在本机保存世界资料和游戏会话。成功推进剧�
 
 首次启动会从 .env.example 创建仓库根目录的 .env。模型设置保留为可选功能。API Key 只保存在本机后端环境文件，不进入浏览器代码或 Git。真实模型服务商验收属于最后阶段；未配置模型时仍可使用本地回退流程。
 
-## 文档入口
+## Technical documentation
 
-- [产品说明](docs/PRODUCT_BRIEF.md)
-- [游戏主体框架](docs/CORE_GAMEPLAY_FRAMEWORK.md)
-- [开发路线与优先级](docs/ROADMAP.md)
-- [本地运行架构](docs/ARCHITECTURE.md)
-- [通用规则引擎与跨题材架构](docs/GENRE_NEUTRAL_ENGINE.md)
-- [世界状态与 NPC 模拟](docs/WORLD_STATE_ENGINE.md)
-- [Galgame Scene Graph](docs/SCENE_GRAPH.md)
-- [小说导入与检索](docs/NOVEL_SOURCE_INDEX.md)
-- [AI 成本与缓存策略](docs/AI_COST_AND_CACHE.md)
-- [Windows 启动指南](docs/LOCAL_WINDOWS.md)
+- [Product brief](docs/PRODUCT_BRIEF.md)
+- [Core gameplay framework](docs/CORE_GAMEPLAY_FRAMEWORK.md)
+- [Local architecture](docs/ARCHITECTURE.md)
+- [Genre-neutral rule engine](docs/GENRE_NEUTRAL_ENGINE.md)
+- [World state and NPC simulation](docs/WORLD_STATE_ENGINE.md)
+- [Scene graph](docs/SCENE_GRAPH.md)
+- [Novel source index](docs/NOVEL_SOURCE_INDEX.md)
+- [AI cost and cache](docs/AI_COST_AND_CACHE.md)
+- [Windows local setup](docs/LOCAL_WINDOWS.md)
