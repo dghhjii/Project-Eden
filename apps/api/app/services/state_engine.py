@@ -10,6 +10,10 @@ from app.compat.legacy_entities import (
     validate_extension_entity_states,
 )
 from app.domain.entities import EntityRef
+from app.services.group_resource_rules import (
+    GroupResourceError,
+    validate_group_resource_deltas,
+)
 from app.services.rule_engine import (
     RuleActionRequest, EntityState as MechanicsEntityState, MechanicsState, RuleError, RulePackage, execute_action,
 )
@@ -654,76 +658,27 @@ def apply_state_delta(
             warnings.append("忽略了内容为空的势力行动。")
             continue
 
-        resource_deltas: dict[str, int] = {}
-        invalid_resource_change = False
-        for resource_name, raw_delta in proposal.resource_deltas.items():
-            resource = resource_name.strip()
-            if (
-                resource not in faction.resources
-                or resource not in faction_state.resource_levels
-                or not isinstance(raw_delta, int)
-                or isinstance(raw_delta, bool)
-                or abs(raw_delta) > 20
-            ):
-                invalid_resource_change = True
-                break
-            new_value = faction_state.resource_levels[resource] + raw_delta
-            if not 0 <= new_value <= 100:
-                invalid_resource_change = True
-                break
-            resource_deltas[resource] = raw_delta
-        if invalid_resource_change:
-            warnings.append("势力行动的资源名称或变化幅度无效，已拒绝整个行动。")
-            continue
-
-        target_resource_deltas: dict[str, int] = {}
         target_faction_state = (
             faction_states_by_id.get(target_faction_id) if target_faction_id else None
         )
         target_faction = (
             faction_definitions.get(target_faction_id) if target_faction_id else None
         )
-        invalid_target_resource_change = False
-        for resource_name, raw_delta in proposal.target_resource_deltas.items():
-            resource = resource_name.strip()
-            if (
-                target_faction is None
-                or target_faction_state is None
-                or resource not in target_faction.resources
-                or resource not in target_faction_state.resource_levels
-                or not isinstance(raw_delta, int)
-                or isinstance(raw_delta, bool)
-                or abs(raw_delta) > 20
-            ):
-                invalid_target_resource_change = True
-                break
-            new_value = target_faction_state.resource_levels[resource] + raw_delta
-            if not 0 <= new_value <= 100:
-                invalid_target_resource_change = True
-                break
-            target_resource_deltas[resource] = raw_delta
-        if invalid_target_resource_change:
-            warnings.append("目标势力的资源名称或变化幅度无效，已拒绝整个行动。")
-            continue
-        if proposal.action_type == "trade":
-            all_trade_resources = set(resource_deltas) | set(target_resource_deltas)
-            if (
-                not target_faction_id
-                or len(resource_deltas) < 2
-                or len(target_resource_deltas) < 2
-                or set(resource_deltas) != set(target_resource_deltas)
-                or sum(resource_deltas.values()) != 0
-                or sum(target_resource_deltas.values()) != 0
-                or any(
-                    resource_deltas.get(resource, 0)
-                    + target_resource_deltas.get(resource, 0) != 0
-                    for resource in all_trade_resources
-                )
-            ):
-                warnings.append("贸易必须是双方真实可承受的双向资源交换，并保持逐项数量守恒。")
-                continue
-        elif target_resource_deltas:
-            warnings.append("只有贸易行动可以改变目标势力的资源。")
+        try:
+            resource_deltas, target_resource_deltas = validate_group_resource_deltas(
+                action_type=proposal.action_type,
+                changes=proposal.resource_deltas,
+                resources=faction.resources,
+                balances=faction_state.resource_levels,
+                target_changes=proposal.target_resource_deltas,
+                target_present=target_faction_id is not None,
+                target_resources=target_faction.resources if target_faction else None,
+                target_balances=(
+                    target_faction_state.resource_levels if target_faction_state else None
+                ),
+            )
+        except GroupResourceError as exc:
+            warnings.append(str(exc))
             continue
 
         new_influence = faction_state.influence + proposal.influence_delta
