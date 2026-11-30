@@ -1,216 +1,212 @@
-# Project Eden 开发路线与优先级
+# Project Eden Roadmap — Foundation First
 
-> 更新时间：2026-11-30。  
-> **当前开发目标：优先完成游戏主体框架。** 真实模型接入验收和视觉系统完善明确放在最后阶段。  
-> 产品与主体框架定义见 [CORE_GAMEPLAY_FRAMEWORK.md](CORE_GAMEPLAY_FRAMEWORK.md)；通用规则细节见 [GENRE_NEUTRAL_ENGINE.md](GENRE_NEUTRAL_ENGINE.md)。
+> Updated: 2026-11-30.
+> Current priority: complete and stabilize the lower-level architecture before expanding gameplay.
+> Product invariants: see [PROJECT_HISTORY_AND_DECISIONS.md](PROJECT_HISTORY_AND_DECISIONS.md).
+> Source audit: see [ARCHITECTURE_AUDIT_2026-11-30.md](ARCHITECTURE_AUDIT_2026-11-30.md).
 
-## 一、开发总原则
+## 1. Development rule
 
-Project Eden 是一款允许玩家进入任意题材小说 / 原创世界并持续参与故事的 AI Galgame，不是中世纪模拟器，也不是全世界宏观社会模拟器。
+Project Eden is a genre-neutral, AI-native Galgame framework, not a whole-world grand-strategy simulator.
 
-开发顺序必须遵循：
+The current order is bottom-up:
 
-1. 先完成可玩的游戏回合闭环。
-2. 再完成跨题材通用规则与行动结算。
-3. 再完善 NPC、组织、剧情推进和玩家自主性。
-4. 再做多题材连续游戏测试和主体框架稳定性。
-5. 最后才进行真实模型服务商验收。
-6. 最后才完善正式视觉资产和高级演出。
+1. technical and architectural foundations;
+2. generic domain/data kernel;
+3. rule and action execution kernel;
+4. state-transition and persistence runtime;
+5. runtime scheduling and decision orchestration interfaces;
+6. higher-level character and world systems;
+7. story and narrative systems;
+8. player-facing game integration;
+9. cross-genre and long-run verification;
+10. real provider acceptance and visual completion last.
 
-现有 JEV、DeepSeek 适配器、模型设置、ScenePlan 和舞台渲染骨架保留，不因为延后验收或美术工作而删除。主体开发阶段优先使用本地规则、确定性回退和测试替身验证逻辑。
+Do not prioritize a playable vertical slice over unstable domain and execution contracts. Do not add abstractions without a concrete consumer and test.
 
-## 二、已完成的基础阶段
+## 2. Existing foundation (preserve; do not rewrite wholesale)
 
-### P0 — 本机运行与中文体验
+- Windows local launch/stop and browser access.
+- React + TypeScript + PixiJS frontend.
+- FastAPI + Pydantic backend.
+- SQLite schema v3, WorldState v11, local source storage and session snapshots.
+- WorldBible and provenance-aware world compilation.
+- TXT/Markdown chunking and local retrieval.
+- RulePackage v1 and player action integration.
+- NPC schedules, presence, memories, goals, plans, tasks, travel, relationships, and bounded group actions.
+- JEV adapter, player action router, social simulation, usage tracking, and budget controls.
+- ScenePlan and a minimal PixiJS stage.
+- Existing automated tests and Windows CI.
 
-**状态：已完成。**
+The current implementation status and gaps are documented in ARCHITECTURE_AUDIT_2026-11-30.md.
 
-- Windows 一键启动 / 停止。
-- 自动创建 Python 虚拟环境并安装前后端依赖。
-- 本机 FastAPI + Vite，绑定 127.0.0.1。
-- 简体中文用户界面和 Windows 使用文档。
-- PowerShell 5.1 / 7 兼容、UTF-8 编码。
-- 停止脚本核验项目路径、PID、可执行文件、启动时间和命令行；核验失败时拒绝终止。
-- Windows CI 覆盖实际启动、健康检查和安全停止。
+## 3. Foundation work — current priority
 
-### P1 — 本地存档与运行可靠性
+### F0 — Architecture contract and dependency audit
 
-**状态：已完成首版。**
+**Status: first task; not yet complete.**
 
-- SQLite 保存世界档案、游戏会话、当前场景和行动历史。
-- 自动保存、存档列表、继续和删除。
-- 浏览器刷新、停止服务、重新启动后恢复进度。
-- 并发推进使用预期回合数校验，避免覆盖较新的存档。
-- 本机 SQLite 备份 / 恢复，恢复前进行完整性和版本检查。
-- API Key 不进入存档数据库或备份。
+Deliverables:
 
-### P2 — 世界构筑与原著资料基础
+- module ownership map and dependency direction;
+- authoritative state ownership rules;
+- domain / application / provider / presentation boundaries;
+- existing code reuse vs extraction decisions;
+- schema versioning and save compatibility policy;
+- a list of architectural invariants and testable contracts.
 
-**状态：首版已进入 main，仍有能力边界。**
+Acceptance:
 
-- 结构化 WorldBible：世界设定、规则、历史、地点、人物、组织、冲突和故事钩子。
-- 原著事实、合理推断和创作补充的来源标记。
-- 世界构筑预览与确认流程。
-- TXT / Markdown 导入、章节识别、分块、原文偏移和本机 SQLite 索引。
-- 跨全文分布式抽样；每回合最多检索少量相关原文片段。
-- 当前不支持 EPUB / PDF / DOCX；当前检索是本地词项检索，不是向量语义检索。
+- every current module has a clear owner and allowed dependencies;
+- no second source of world truth;
+- no model/provider code writes world state directly;
+- existing behavior and tests remain intact.
 
-## 三、当前优先开发阶段
+### F1 — Generic domain/data kernel
 
-### P3 — 完整游戏回合闭环
+**Status: partially implemented; requires a stable contract.**
 
-**状态：当前优先级最高；现有组件已具备，但需要端到端补齐和验收。**
+Deliverables:
 
-目标：玩家可以进入一个世界，持续采取行动，看到可信后果，并能随时保存和继续。
+- first-class generic entity identity beyond only characters and factions;
+- typed attributes and optional components;
+- location, time, resource, relationship, knowledge, memory, goal, task, and event contracts;
+- optional genre-specific extensions rather than mandatory genre fields;
+- separation of world facts from model usage/budget telemetry;
+- schema migrations from existing WorldState v11 saves.
 
-必须完成：
+Acceptance:
 
-- 世界创建 / 小说导入 → 世界档案预览 → 玩家身份与故事入口确认 → 创建存档 → 进入游戏。
-- 选择行动和自由输入使用同一套游戏回合入口。
-- 明确当前玩家、地点、时间、可见人物、可交互目标和当前剧情上下文。
-- 每次行动都得到明确结果：成功、失败、受阻、需要澄清或转交剧情处理。
-- 结果与 WorldState 更新一致；不能只生成一段文本而没有对应状态。
-- 重要行动有事件记录；人物记忆、任务、关系和时间变化与事件保持一致。
-- 成功推进后自动保存；刷新或重启后能继续同一回合状态。
-- 没有模型配置时仍可通过本地演示流程完成上述闭环。
+- one generic entity can participate in state and rules without adding a genre-specific branch to the core;
+- optional systems can be absent without creating fake factions, resources, or relationships;
+- old saves remain readable and writable.
 
-**验收：** 至少一个完整可玩的本地纵向切片，从新建世界到连续推进 10 个以上回合，再关闭 / 重启服务并继续游戏。
+### F2 — Universal action and rule kernel
 
-### P4 — 通用规则内核与统一行动结算
+**Status: RulePackage v1 exists; the common action lifecycle is incomplete.**
 
-**状态：通用规则首版和玩家行动接入已完成；主体能力仍需扩展。**
+Deliverables:
 
-目标：同一套规则结构能够承载不同题材，不让核心代码绑定某个世界观。
+- a shared action envelope for player, NPC, and group proposals;
+- actor, target(s), permissions, presence, knowledge, preconditions, costs, outcome, effects, and causal event references;
+- explicitly specified safe DSL operations;
+- atomic rollback, deterministic replay, idempotency, and validation errors;
+- adapters from existing NPC and group proposals into the common execution lifecycle.
 
-必须完成：
+Acceptance:
 
-- 稳定语义 ID 与题材显示名称分离。
-- 明确 WorldBible.mechanics 的版本、默认值、验证、启用条件和兼容策略。
-- 扩展通用实体、属性、状态、位置、时间、资源、关系、行动、条件、成本、效果和事件映射。
-- 完善目标绑定、行动权限、同地点要求、资源转移、失败效果和时间成本。
-- 建立玩家 / NPC / 组织可共用的行动提议与结算契约；保留各类行动必要的专门验证，不强行把不同语义塞进同一个结构。
-- 规则结算、事件、时间、记忆和状态写入复用现有 WorldState 与 SQLite 事务。
-- 规则包只使用受限 DSL，不允许执行任意模型代码。
-- 为规则配置建立版本化测试和旧存档兼容。
+- the same core action semantics work across at least five genres;
+- player/NPC/group actions share common validation and commit guarantees;
+- no arbitrary model-generated code is executable.
 
-**当前实现说明：** RulePackage v1 已支持类型化属性、条件、成本、成功 / 失败效果、资源转移、同地点校验和可复现概率结算；StateEngine 已将玩家 rule_actions 接入 WorldState.entity_attributes。NPC 与势力行动目前仍有专门的验证和应用路径，尚未全部统一到通用规则结算器。
+### F3 — State-transition and persistence runtime
 
-**验收：** 同一组通用动作模板在至少五种题材中工作；改变的是规则配置和世界名称，而不是核心引擎代码。
+**Status: state validation and SQLite transaction primitives exist; runtime boundaries need consolidation.**
 
-### P5 — NPC 人物连续性与相关社会响应
+Deliverables:
 
-**状态：第一版能力已进入 main；当前任务是补齐一致性和可玩性，不是扩大模拟规模。**
+- one application service for validated state transitions;
+- a clear event creation/dispatch contract;
+- accepted-state side effects for memory, knowledge, relationships, goals, and tasks;
+- consistent state snapshot, turn history, and source references in one transaction;
+- narrative output reconciled with accepted state;
+- migration, concurrency, recovery, and rollback tests.
 
-目标：人物像持续生活在故事中的角色，而不是每回合重新生成的临时对白。
+Acceptance:
 
-必须完成：
+- rejected proposals cannot appear as completed world facts in narration;
+- a failed action cannot partially mutate state;
+- one accepted transition has one traceable causal record;
+- restart and recovery preserve the same authoritative state.
 
-- 核心 / 次要 / 背景人物层级有可靠的归一化规则。
-- 人物目标、计划、日程、位置、旅行、记忆和关系互相一致。
-- NPC 只使用自己知道的事件；私人信息不能跨人物泄漏。
-- NPC 互动必须满足共同在场和证据条件。
-- 计划完成必须有新证据；同一旧事件不能反复触发行动。
-- NPC / 组织只在相关事件、时间边界或剧情需要时被唤醒。
-- 控制每轮行动数量和优先级，避免模拟压过玩家行动。
-- 组织只模拟剧情相关的成员、目标、资源、关系和计划；不扩张为完整经济或国家模拟。
-- 对 NPC 行为建立可解释日志，便于定位重复、矛盾和无动机行动。
+### F4 — Runtime scheduling and decision orchestration
 
-**当前实现说明：** 已有日程、在场、事件知情、私人记忆、目标、任务、计划、旅行、NPC 互动、有方向关系，以及 JEV 低频社会决策与证据约束行动代码。真实 JEV 调用尚未验收，主体逻辑必须可以由本地测试替身验证。
+**Status: first JEV routing and batch simulation paths exist; the later JEV-led routing design is incomplete.**
 
-### P6 — 剧情推进、任务和玩家自主性
+Deliverables:
 
-**状态：部分基础已实现，作为主体框架的后续重点。**
+- local deterministic pre-filter;
+- JEV structured decision and routing contract for eligible low-cost tasks;
+- DeepSeek escalation contract for complex reasoning, high-value dialogue, and major plot decisions;
+- batch scheduling, cooldowns, action caps, escalation reasons, and fallback behavior;
+- mock-provider tests and routing telemetry schema.
 
-目标：玩家不仅能进行零散互动，还能推动有连续目标、选择后果和分支的故事。
+The user's historical 80%+ JEV decision share is a design target to evaluate, not a measured acceptance criterion. Do not hard-code a percentage before real task-distribution measurements.
 
-必须完成：
+Acceptance:
 
-- 把 WorldBible 中的 story_hooks、conflicts 与游戏章节 / 剧情线关联起来。
-- 任务、人物目标和剧情目标之间建立清晰关系，避免重复任务和无归属任务。
-- 关键选择可以设置持久化剧情标记，并通过条件影响后续场景。
-- 支持多种解决方式：交涉、调查、探索、资源交换、回避、冲突或题材专属行动。
-- 失败和受阻也应推动故事，而不是简单结束回合或伪装成成功。
-- 建立剧情阶段推进、分支条件、重要事件回收和结局触发的最小机制。
-- 自由输入超出已配置规则时，明确走剧情理解 / 澄清 / 安全回退路径，不编造规则效果。
+- routing is testable without live API access;
+- every escalation has a reason;
+- no default one-call-per-NPC behavior;
+- model outputs remain proposals and pass through F2/F3.
 
-**验收：** 至少一条有多个关键选择、可追踪任务、不同后果和可达结局的完整短篇故事。
+## 4. Higher-level systems — after F0–F4
 
-### P7 — 多题材回归与主体框架稳定
+### F5 — Character and world systems
 
-**状态：待系统性验收。**
+Build and refine character cognition, schedules, presence, memory, knowledge, goals, plans, relationships, inventory, movement, and optional organizations on the stable kernel.
 
-至少建立五种差异明显的测试世界：
+Do not build full population or country-scale simulation. NPC and group activity must be bounded and relevant to the player's story.
 
-1. 奇幻 / 魔法。
-2. 科幻 / 太空。
-3. 现代都市。
-4. 校园 / 恋爱。
-5. 生存 / 冒险。
+### F6 — Story and narrative systems
 
-每种题材至少连续测试 10 个回合，覆盖玩家选择、自由行动、人物互动、规则成功 / 失败、任务推进、状态保存和继续游戏。
+Build persistent story progression, story hooks, conflicts, chapter/branch conditions, choices, tasks, consequences, and endings. Separate world-state decisions from narrative expression so the narrator cannot invent accepted facts.
 
-重点检查：
+### F7 — Player-facing game integration
 
-- 是否出现题材专属硬编码污染通用内核。
-- 行动结果与 WorldState 是否一致。
-- 人物知识、在场、日程和记忆是否正确。
-- NPC 是否重复行动或无动机行动。
-- 事件因果、任务和关系是否可追溯。
-- 长回合后状态是否膨胀、冲突或丢失。
-- 异常请求、非法规则和并发请求是否安全回退。
-- 旧存档是否能读取并持续保存。
+Complete the playable flow:
 
-**主体框架完成定义：** P3–P7 的核心验收通过。达到此门槛前，不以真实模型服务商测试或美术资产完成度阻塞开发。
+- import or describe a world;
+- preview the WorldBible and resolve uncertainties;
+- choose or create the player character and entry point;
+- explore locations and inspect relevant characters;
+- interact through choices and free-form actions;
+- see validated outcomes and character responses;
+- save, close, resume, and continue.
 
-## 四、最后阶段（明确延期）
+A full playable vertical slice is an integration milestone after the lower-level foundations, not the first architecture task.
 
-### P8 — 真实模型接入验收
+### F8 — Cross-genre and long-run verification
 
-**状态：代码适配与设置入口已存在；真实服务商验收延期到主体框架完成之后。**
+Use at least five distinct test worlds:
 
-最后阶段再处理：
+1. fantasy / magic;
+2. science fiction / space;
+3. modern urban;
+4. campus / romance;
+5. survival / adventure.
 
-- Command Gateway 的真实 Base URL、模型 ID 和协议核实。
-- DeepSeek 真实世界构筑和连续剧情回合。
-- JEV 真实 API 权限、批量决策、失败降级和稳定性。
-- 服务商 usage、缓存命中、延迟和真实费用对照。
-- 按真实游戏输入分布校准模型路由、预算和调用频率。
+Run at least 10–20 continuous turns per world, including free-form actions, blocked and successful actions, NPC interaction, plot consequences, save/reload, and migration.
 
-当前不要求用户提供 API Key，不把模型连通性作为主体开发的阻塞条件。
+Acceptance:
 
-### P9 — 视觉系统完善
+- no genre-specific assumptions leak into the core;
+- optional mechanics work only when enabled;
+- causal, knowledge, presence, and resource invariants hold;
+- long-running state remains bounded and recoverable.
 
-**状态：最小 ScenePlan 和舞台渲染骨架已存在；正式视觉制作延期到最后阶段。**
+## 5. Final stages
 
-最后阶段再处理：
+### F9 — Real model-provider acceptance
 
-- 正式环境背景和地点差分。
-- 多人物立绘、表情差分和角色素材管理。
-- CG、镜头构图模板、前景层和复杂场景编排。
-- 更精细的转场、动效和视觉反馈。
-- 16:9 视觉一致性和整体美术质量。
+Deferred until F0–F8 are complete. Verify actual Command Gateway / DeepSeek and JEV endpoints, plan permissions, structured response formats, timeouts, fallback, cache telemetry, token usage, routing distribution, and real billing.
 
-当前保留现有占位素材、基础舞台和可读的中文交互。不要为了视觉资产提前阻塞游戏规则、剧情和存档开发。
+Do not ask the user to provide credentials during foundation work. Keep credentials backend-only.
 
-## 五、暂不开发
+### F10 — Visual system completion
 
-- 云服务器、公开网站、云数据库、账户系统和云同步。
-- 多人游戏、支付和运营后台。
-- 全人口、全地图、全时间的后台模拟。
-- 完整财政、产业链、领土控制、文明演化和战术级战争模拟。
-- 所有 NPC 每回合独立调用大模型。
-- Live2D、语音、音乐、视频生成和大型美术资产流水线（留到 P9）。
+Deferred until F0–F8 are complete and placed at the final product-polish stage. Preserve the V1 visual target: premium 16:9 presentation, static character artwork, no voice/audio dependency. Formal backgrounds, character art, expression variants, CG, transitions, and polish are not current blockers.
 
-## 六、当前开发顺序
+## 6. Explicit non-goals
 
-接下来的实际开发按以下顺序执行：
+- Eden cloud hosting, public accounts, multiplayer, payment, or an operations backend.
+- Full population simulation or every NPC running continuously.
+- Full national governance, macro-economics, supply chains, territory control, or civilization simulation.
+- One independent LLM call per NPC per turn.
+- Live2D, voice, music, or video animation in V1.
 
-1. 以 P3 为主线，打通并验证完整可玩回合闭环。
-2. 推进 P4：完善通用规则配置和统一行动结算边界。
-3. 推进 P5：修复人物连续性、知识、在场和自主行动问题。
-4. 推进 P6：完成任务、剧情分支、选择后果和结局机制。
-5. 推进 P7：用多题材连续游戏测试主体框架。
-6. 最后进行 P8 真实模型接入验收。
-7. 最后进行 P9 视觉系统完善。
+## 7. Immediate next task
 
-任何新功能都必须说明它解决了哪个玩家体验或主体框架问题。若不能直接改善游戏闭环、多题材适配、人物连续性、剧情推进或可靠性，暂不加入当前路线。
+Start F0. Inspect and document the dependency graph, state ownership, action lifecycle, and persistence boundaries. Then propose the smallest refactoring plan that unlocks F1–F3 without breaking current behavior.
+
+Do not start another gameplay feature, real provider acceptance, or formal art production before the foundation contracts are agreed and tested.
