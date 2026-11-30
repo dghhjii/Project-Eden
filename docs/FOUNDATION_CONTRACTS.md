@@ -544,7 +544,7 @@ flowchart TD
 3. 定义通用 EntityRef / EntityDefinition / EntityState；先让 character、faction 通过适配器映射到通用实体。
 4. 明确可选组件和题材 Profile，不能要求每个世界启用所有机制。
 5. 为 WorldState v11 建立明确的版本化迁移入口；不直接改写旧存档。
-6. 决定 ModelUsage / Budget 是否迁移到独立 SessionRuntimeMetadata；迁移必须有旧存档兼容测试。
+6. 已确认 ModelUsage / Budget 逐步迁移到独立 SessionRuntimeMetadata / UsageLedger；F1 先建立领域边界和旧数据兼容投影，实际持久化迁移在有备份、迁移和恢复测试后实施。
 
 F1 验收：新增物品、设备、建筑或其他世界实体不需要在 RuleEngine / StateTransition 中添加题材专用 if/else；旧 WorldState v11 可安全读取和迁移。
 
