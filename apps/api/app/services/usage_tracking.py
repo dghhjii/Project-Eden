@@ -2,7 +2,12 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from app.schemas import ModelUsageRecord, WorldState
+from app.compat.legacy_runtime import (
+    project_runtime_metadata_to_legacy_state,
+    runtime_metadata_from_legacy_state,
+)
+from app.domain.runtime import UsageLedgerEntry
+from app.schemas import WorldState
 from app.services.llm_client import cache_metrics_from_usage
 from app.services.budget_manager import estimate_usage_cost
 
@@ -17,7 +22,7 @@ def append_model_usage(
     usage: dict[str, Any] | None,
     estimated_cost_usd: float | None = None,
 ) -> None:
-    """Persist token usage without storing prompts, completions, or credentials."""
+    """Update runtime telemetry through its domain model, then project to legacy fields."""
     raw_usage = usage if isinstance(usage, dict) else {}
     metrics = cache_metrics_from_usage(raw_usage)
     usage_reported = (
@@ -33,7 +38,9 @@ def append_model_usage(
         else "preflight_estimate" if cost is not None
         else "unavailable"
     )
-    state.model_usage.append(ModelUsageRecord(
+
+    metadata = runtime_metadata_from_legacy_state(state)
+    entry = UsageLedgerEntry(
         id=f"usage-{turn_index}-{task_type}",
         turn_index=turn_index,
         provider=provider,
@@ -46,19 +53,41 @@ def append_model_usage(
         usage_reported=usage_reported,
         estimated_cost_usd=cost,
         cost_source=cost_source,
-    ))
-    state.model_usage_total_calls += 1
+    )
+    metadata.usage_ledger = (metadata.usage_ledger + [entry])[-500:]
+    metadata.total_calls += 1
+
     if cost is None:
-        state.unpriced_model_calls += 1
+        metadata.unpriced_calls += 1
     else:
-        state.total_estimated_cost_usd = round(state.total_estimated_cost_usd + cost, 8)
+        metadata.total_estimated_cost_usd = round(
+            float(metadata.total_estimated_cost_usd) + cost,
+            8,
+        )
+
     if (
-        state.budget_enabled
-        and state.budget_tracking_started_turn is not None
-        and turn_index >= state.budget_tracking_started_turn
+        metadata.budget.enabled
+        and metadata.budget.tracking_started_turn is not None
+        and turn_index >= metadata.budget.tracking_started_turn
     ):
         if cost is None:
-            state.budget_unpriced_calls += 1
+            metadata.budget.unpriced_calls += 1
         else:
-            state.budget_spent_usd = round(state.budget_spent_usd + cost, 8)
-    state.model_usage = state.model_usage[-500:]
+            metadata.budget.spent_usd = round(
+                float(metadata.budget.spent_usd) + cost,
+                8,
+            )
+
+    projected = project_runtime_metadata_to_legacy_state(state, metadata)
+    for field in (
+        "model_usage",
+        "model_usage_total_calls",
+        "total_estimated_cost_usd",
+        "unpriced_model_calls",
+        "budget_enabled",
+        "budget_limit_usd",
+        "budget_tracking_started_turn",
+        "budget_spent_usd",
+        "budget_unpriced_calls",
+    ):
+        setattr(state, field, getattr(projected, field))
