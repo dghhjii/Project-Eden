@@ -191,8 +191,8 @@ def adapt_rule_action_proposal(
     _require_actor(
         request, catalog, requested_by="player", expected_actor_kind="character"
     )
-    if request.rule_version not in (None, 1):
-        raise ValueError("the legacy RulePackage adapter only supports rule version 1")
+    if request.rule_version != 1:
+        raise ValueError("player RulePackage actions require explicit rule version 1")
 
     target_ref = _resolve_legacy_target(proposal.target_entity_id, catalog)
     expected_targets = [target_ref] if target_ref is not None else []
