@@ -329,9 +329,14 @@ def test_player_request_cannot_bind_another_character_as_actor() -> None:
     from app.services.action_preconditions import validate_action_preconditions
 
     context = build_action_validation_context(make_world(), make_state())
-    request = make_request(actor_ref=EntityRef(kind="character", id="npc-1"))
+    request = make_request(
+        actor_ref=EntityRef(kind="character", id="npc-1"),
+        target_refs=[],
+    )
 
-    result = validate_action_preconditions(context, request, make_proposal())
+    result = validate_action_preconditions(
+        context, request, make_proposal(target_refs=[])
+    )
 
     assert "actor_not_player" in issue_codes(result)
 
@@ -372,9 +377,12 @@ def test_group_request_rejects_character_actor() -> None:
     request = make_request(
         actor_ref=EntityRef(kind="character", id="npc-1"),
         requested_by="group",
+        target_refs=[],
     )
 
-    result = validate_action_preconditions(context, request, make_proposal())
+    result = validate_action_preconditions(
+        context, request, make_proposal(target_refs=[])
+    )
 
     assert "actor_kind_mismatch" in issue_codes(result)
 
