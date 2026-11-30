@@ -10,7 +10,7 @@
 - 主分支基线：`6fc82ed63cc2892ecc966b9bc9cb2622e98dfcb3`
 - 当前文档整合分支：`docs/restore-project-history-and-foundation-roadmap`
 - 当前 PR：[#42](https://github.com/dghhjii/Project-Eden/pull/42)
-- PR 状态：Open；已扩展为完整总方案和连续性协议，等待 CI 与用户审阅后合并
+- PR 状态：Open、可合并；15 个变更文件均为文档，没有修改应用运行时代码；等待用户审阅后合并
 - 当前阶段：**F0 — 架构审计与契约冻结**
 - F0 状态：静态代码与历史 PR 审计已完成第一轮；模块依赖图、所有权矩阵、行动生命周期和事务边界契约尚未完成
 - 本次没有修改应用运行时代码
@@ -75,9 +75,12 @@
 - #6：SQLite 持久化已有 PR #7、#19；该 Issue 需要核对并标记为历史遗留。
 - #15：TXT / Markdown 首期索引已有 PR #16；后续工作是完整性和检索质量，不是从零实现索引。
 
+## 已验证的文档 PR 检查
+
+在 PR #42 的提交 `5613d57d249fe7342b1a21e409a6cf84b2e515c6` 上，GitHub Actions 的 API tests、Web typecheck / production build、Windows launcher / save persistence 三项检查均已通过（workflow run `46354554956`）。后续新提交会触发新的检查，以 PR 页面实时状态为准。
+
 ## 未验证事项
 
-- PR #42 的 CI 状态须在 GitHub PR 页面核对。
 - 真实 DeepSeek / JEV API 连通性、模型权限、缓存命中和真实账单未验证。
 - 真实多题材长回合游戏尚未完成端到端验收。
 - 当前文档中描述的代码规模和模块边界来自静态审计，不等同于运行时性能测量。
