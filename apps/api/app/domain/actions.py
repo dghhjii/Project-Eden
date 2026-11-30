@@ -1,0 +1,241 @@
+from __future__ import annotations
+
+import math
+import re
+from typing import Annotated, Literal
+
+from pydantic import Field, StrictBool, StrictFloat, StrictInt, StrictStr, model_validator
+
+from app.domain.entities import DomainModel, EntityRef
+
+_ACTION_ID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,95}$")
+_ACTION_KIND_PATTERN = re.compile(r"^[a-z][a-z0-9_.-]{0,63}$")
+_PARAMETER_KEY_PATTERN = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
+_EVENT_ID_MAX_LENGTH = 96
+_MAX_ACTION_PARAMETERS = 32
+
+ActionParameterValue = StrictBool | StrictInt | StrictFloat | StrictStr | EntityRef
+
+
+def _validate_identifier(value: str, pattern: re.Pattern[str], label: str) -> None:
+    if not pattern.fullmatch(value):
+        raise ValueError(f"{label} must be a lowercase or stable ASCII identifier")
+
+
+def _validate_parameter_list(parameters: list[ActionParameter]) -> None:
+    keys = [parameter.key for parameter in parameters]
+    if len(keys) != len(set(keys)):
+        raise ValueError("action parameter keys must be unique")
+
+
+def _validate_location_ref(location_ref: EntityRef | None) -> None:
+    if location_ref is not None and location_ref.kind != "location":
+        raise ValueError("location_ref must reference a location entity")
+
+
+def _validate_distinct_roles(
+    actor_ref: EntityRef,
+    target_refs: list[EntityRef],
+    participant_refs: list[EntityRef],
+) -> None:
+    # Participants are additional entities: the actor and explicit targets are
+    # not repeated in participant_refs.
+    keys = [
+        actor_ref.storage_key,
+        *(item.storage_key for item in target_refs),
+        *(item.storage_key for item in participant_refs),
+    ]
+    if len(keys) != len(set(keys)):
+        raise ValueError("actor, targets, and additional participants must be distinct")
+
+
+def _validate_proposal_roles(
+    target_refs: list[EntityRef],
+    participant_refs: list[EntityRef],
+) -> None:
+    keys = [
+        *(item.storage_key for item in target_refs),
+        *(item.storage_key for item in participant_refs),
+    ]
+    if len(keys) != len(set(keys)):
+        raise ValueError("targets and additional participants must be distinct")
+
+
+class ActionParameter(DomainModel):
+    """One bounded, typed parameter; arbitrary nested JSON is not accepted."""
+
+    key: StrictStr = Field(min_length=1, max_length=64)
+    value: ActionParameterValue
+
+    @model_validator(mode="after")
+    def validate_parameter(self) -> ActionParameter:
+        _validate_identifier(self.key, _PARAMETER_KEY_PATTERN, "parameter key")
+        if type(self.value) is float and not math.isfinite(self.value):
+            raise ValueError("floating-point action parameters must be finite")
+        if type(self.value) is str and (
+            not self.value.strip() or len(self.value) > 256
+        ):
+            raise ValueError("string action parameters must contain 1 to 256 characters")
+        return self
+
+
+class RuleActionPayload(DomainModel):
+    """Payload for a world-configured RulePackage action."""
+
+    kind: Literal["rule"] = "rule"
+    rule_id: StrictStr = Field(min_length=1, max_length=64)
+    parameters: list[ActionParameter] = Field(
+        default_factory=list, max_length=_MAX_ACTION_PARAMETERS
+    )
+
+    @model_validator(mode="after")
+    def validate_payload(self) -> RuleActionPayload:
+        _validate_identifier(self.rule_id, _PARAMETER_KEY_PATTERN, "rule_id")
+        _validate_parameter_list(self.parameters)
+        return self
+
+
+class InteractionActionPayload(DomainModel):
+    """Payload for a social or object interaction without fixed genre semantics."""
+
+    kind: Literal["interaction"] = "interaction"
+    interaction_kind: StrictStr = Field(min_length=1, max_length=64)
+    summary: StrictStr = Field(min_length=1, max_length=500)
+    parameters: list[ActionParameter] = Field(
+        default_factory=list, max_length=_MAX_ACTION_PARAMETERS
+    )
+
+    @model_validator(mode="after")
+    def validate_payload(self) -> InteractionActionPayload:
+        _validate_identifier(
+            self.interaction_kind, _PARAMETER_KEY_PATTERN, "interaction_kind"
+        )
+        if not self.summary.strip():
+            raise ValueError("interaction summary cannot be blank")
+        _validate_parameter_list(self.parameters)
+        return self
+
+
+class PlanStepActionPayload(DomainModel):
+    """Payload for advancing one step in an entity's existing plan."""
+
+    kind: Literal["plan_step"] = "plan_step"
+    plan_id: StrictStr = Field(min_length=1, max_length=96)
+    step_id: StrictStr = Field(min_length=1, max_length=96)
+    operation_kind: StrictStr = Field(min_length=1, max_length=64)
+    parameters: list[ActionParameter] = Field(
+        default_factory=list, max_length=_MAX_ACTION_PARAMETERS
+    )
+
+    @model_validator(mode="after")
+    def validate_payload(self) -> PlanStepActionPayload:
+        _validate_identifier(self.operation_kind, _PARAMETER_KEY_PATTERN, "operation_kind")
+        if not self.plan_id.strip() or not self.step_id.strip():
+            raise ValueError("plan_id and step_id cannot be blank")
+        _validate_parameter_list(self.parameters)
+        return self
+
+
+class GroupOperationActionPayload(DomainModel):
+    """Payload for a bounded operation initiated by a group entity."""
+
+    kind: Literal["group_operation"] = "group_operation"
+    operation_kind: StrictStr = Field(min_length=1, max_length=64)
+    summary: StrictStr = Field(min_length=1, max_length=500)
+    parameters: list[ActionParameter] = Field(
+        default_factory=list, max_length=_MAX_ACTION_PARAMETERS
+    )
+
+    @model_validator(mode="after")
+    def validate_payload(self) -> GroupOperationActionPayload:
+        _validate_identifier(self.operation_kind, _PARAMETER_KEY_PATTERN, "operation_kind")
+        if not self.summary.strip():
+            raise ValueError("group operation summary cannot be blank")
+        _validate_parameter_list(self.parameters)
+        return self
+
+
+ActionPayload = Annotated[
+    RuleActionPayload
+    | InteractionActionPayload
+    | PlanStepActionPayload
+    | GroupOperationActionPayload,
+    Field(discriminator="kind"),
+]
+
+
+class ActionRequest(DomainModel):
+    """Trusted action context assembled by the application layer.
+
+    The actor, evidence, current location, and expected turn must be derived from
+    authoritative session state. Target and participant references remain subject
+    to validation; this request is not itself an accepted world-state change.
+    """
+
+    action_id: StrictStr = Field(min_length=1, max_length=96)
+    intent: StrictStr = Field(min_length=1, max_length=1_000)
+    actor_ref: EntityRef
+    target_refs: list[EntityRef] = Field(default_factory=list, max_length=8)
+    participant_refs: list[EntityRef] = Field(default_factory=list, max_length=12)
+    location_ref: EntityRef | None = None
+    requested_by: Literal["player", "npc", "group", "system"]
+    evidence_event_ids: list[StrictStr] = Field(default_factory=list, max_length=16)
+    expected_turn_index: StrictInt = Field(ge=0)
+    rule_version: StrictInt | None = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def validate_request(self) -> ActionRequest:
+        _validate_identifier(self.action_id, _ACTION_ID_PATTERN, "action_id")
+        if not self.intent.strip():
+            raise ValueError("action intent cannot be blank")
+        _validate_location_ref(self.location_ref)
+        _validate_distinct_roles(
+            self.actor_ref, self.target_refs, self.participant_refs
+        )
+
+        for event_id in self.evidence_event_ids:
+            if not event_id.strip() or len(event_id) > _EVENT_ID_MAX_LENGTH:
+                raise ValueError("evidence event IDs must contain 1 to 96 characters")
+        if len(self.evidence_event_ids) != len(set(self.evidence_event_ids)):
+            raise ValueError("evidence event IDs must be unique")
+        return self
+
+
+class ActionProposal(DomainModel):
+    """Untrusted structured candidate returned by a decision layer.
+
+    Actor identity, evidence ownership, request source, expected turn, and rule
+    version are deliberately absent. The application layer must bind those from
+    ActionRequest and validate every proposed reference before execution.
+    """
+
+    proposal_id: StrictStr = Field(min_length=1, max_length=96)
+    action_id: StrictStr = Field(min_length=1, max_length=96)
+    action_kind: StrictStr = Field(min_length=1, max_length=64)
+    target_refs: list[EntityRef] = Field(default_factory=list, max_length=8)
+    participant_refs: list[EntityRef] = Field(default_factory=list, max_length=12)
+    location_ref: EntityRef | None = None
+    payload: ActionPayload
+    rationale: StrictStr = Field(default="", max_length=500)
+    confidence: StrictFloat | None = Field(default=None, ge=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def validate_proposal(self) -> ActionProposal:
+        _validate_identifier(self.proposal_id, _ACTION_ID_PATTERN, "proposal_id")
+        _validate_identifier(self.action_id, _ACTION_ID_PATTERN, "action_id")
+        _validate_identifier(self.action_kind, _ACTION_KIND_PATTERN, "action_kind")
+        _validate_location_ref(self.location_ref)
+        _validate_proposal_roles(self.target_refs, self.participant_refs)
+        return self
+
+    def validate_for_request(self, request: ActionRequest) -> ActionProposal:
+        """Check correlation and prevent a proposal from targeting its trusted actor."""
+        if self.action_id != request.action_id:
+            raise ValueError("action proposal does not match the request action_id")
+        actor_key = request.actor_ref.storage_key
+        proposed_refs = {
+            item.storage_key for item in [*self.target_refs, *self.participant_refs]
+        }
+        if actor_key in proposed_refs:
+            raise ValueError("an action proposal cannot reassign the trusted actor")
+        return self
