@@ -154,3 +154,16 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 - 无关玩家故事的组织持续模拟。
 - Eden 云端游戏服务器、账户、多人联机和运营后台。
 - V1 必须依赖 Live2D、语音、音乐或视频动画。
+
+### F2.3-C 验收结果
+
+- PR [#53](https://github.com/dghhjii/Project-Eden/pull/53) 已合并到 main；merge commit `6111c5478636d1248cc6f9068549321ff223e1df`。
+- 最新 retargeted PR CI [46429062185](https://github.com/dghhjii/Project-Eden/actions/runs/46429062185)：API 280 passed / 1 warning；Web / Windows 通过。
+
+### F2.3-D — 四类 Payload 专有前置校验（当前切片）
+
+- PR [#55](https://github.com/dghhjii/Project-Eden/pull/55) 已从 F2.3-C branch retarget 到 main；原始 code head `c63adfe8585b2508328f58bba3dad2ef38a3aae9`。
+- 已实现 RulePackage / NPC plan step / NPC interaction / group operation 专有前置校验，并复用现有 RulePackage、NPC 计划、互动、组织成员规则。
+- 已解决 RulePackage `distinct_target=False` 与通用 actor-target 契约冲突：仅允许版本化 player RulePackage candidate；真实授权由可信后端 `ActionValidationPolicy` 精确绑定当前 package version 与 rule_id；actor-as-participant 仍禁止，self-transfer 仍由现有 executor 拒绝。
+- Extension organization membership 无正式版本化契约，继续 fail closed；不推断 membership。
+- 原始完整 CI [46409746587](https://github.com/dghhjii/Project-Eden/actions/runs/46409746587)：API 299 passed / 1 warning，Web / Windows 全部通过；这是 retarget 前证据。PR #55 retarget 后的最新 head 需要重新跑全量 CI。
