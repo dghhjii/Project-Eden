@@ -358,3 +358,35 @@ F2.3 — design and implement the shared action precondition validator against a
 - Temporary validation PRs #50 and #52 are closed and unmerged. PRs #46, #47, #48, #49 and #51 remain open / unmerged; no integration or merge was performed.
 - No WorldState / SQLite schema, ActionRequest / ActionProposal wire format, main.py, JEV, frontend, execution, cost/effect, event, provider or visual-system changes were made.
 - Next task: **F2.3-C — location semantics, NPC presence, knowledge and evidence ownership / future-event checks**, reusing `resolve_npc_presence()` and the existing WorldState evidence fields. Preserve the blueprint's action-specific presence semantics; do not introduce generic same-location rules.
+
+## 2026-11-30 — F2.3-C location, presence, knowledge and evidence validation
+
+- Task: **F2.3-C — action-specific location semantics, NPC presence, knowledge and evidence ownership / future-event checks**.
+- Implementation branch: `feature/f2-3-c-location-presence-knowledge`, stacked on `feature/f2-3-b-reference-identity-validation` (PR #51).
+- Draft PR: [#53](https://github.com/dghhjii/Project-Eden/pull/53), base `feature/f2-3-b-reference-identity-validation`; depends on PR #51, #49, #47 and #46. No PR was merged.
+- Allowed files only:
+  - `apps/api/app/services/action_preconditions.py`
+  - `apps/api/tests/test_action_preconditions.py`
+- Presence resolution reuses `resolve_npc_presence(world, day_index, minute_of_day, npc_travel)`; the cached `WorldState.npc_presence` is not treated as authoritative for current presence. Player position comes from `WorldState.current_location_id`; extension entity position comes from `WorldState.entity_states[].location_ref`.
+- Presence semantics are action-specific:
+  - NPC interaction requires actor, proposed targets and additional participants at the declared action location.
+  - NPC plan travel requires a resolved current origin but does not require the actor to be at the destination.
+  - Non-travel NPC plan steps require the actor and referenced participants at the step location (or the actor's current location when no location is declared).
+  - Group operations check character representatives / target characters only when a location is declared; an abstract faction / organization is never treated as a physically present character.
+  - RulePackage `same_location` remains in the F2.3-D payload-specific validator. No blanket same-location rule was added to player actions.
+- Evidence rules:
+  - Evidence must resolve to an existing event (F2.3-B) and its `turn_index` must not exceed the current WorldState turn.
+  - Player / NPC character actors must be recorded in `WorldEventRecord.known_by_character_ids`.
+  - NPC interactions require actor, target and each proposed character participant to know every evidence event.
+  - Group evidence is bound to actual representative members in `proposal.participant_refs`; each representative must know the evidence. The abstract group actor itself is not treated as an omniscient knowledge owner.
+  - Trusted system actions have no diegetic character knowledge owner, but future evidence is still rejected.
+  - Presence, event participation, relationship, and free-form NPC memory text do not imply event knowledge.
+  - F1 extension entities do not currently define a formal versioned knowledge-component schema. The validator fails closed with `evidence_knowledge_unavailable`; it does not invent or interpret an undocumented component payload.
+- Tests cover: scheduled presence; stale cached presence rejection; NPC in-transit absence; interaction co-presence; NPC travel origin vs destination; non-travel plan-step location; group representative location and evidence; extension entity location; future evidence including trusted system actions; private / shared knowledge; unsupported extension knowledge; no blanket player same-location rule; and input WorldDefinition / WorldState non-mutation.
+- Test-first / correction commits: `84e27f1052cd1c8335803fa94479fbb618bec105`, `9b8f09c6abd3d075e1fdfb90d24a896eebdd9cff`, `5bb5072b322f20069ff8667f06b9febfbd18b029`, `d4430c309664df2a9a783614b107dc19ae65e394`.
+- Implementation / correction commits: `6647f7bc311480773c51311f2634419bc9118ab9`, `f5b14a50619a4c461a07e5a29f4aea7b60a08d36`, final tested code head `ae2d032703509fda7e3089e94d7aea3de8bc8c5e`.
+- Validation: temporary CI-only PR #54 was closed without merging after workflow [46401122478](https://github.com/dghhjii/Project-Eden/actions/runs/46401122478) completed successfully on exact code head `ae2d032703509fda7e3089e94d7aea3de8bc8c5e`. API: **280 passed, 1 warning**; Web typecheck and production build passed; Windows PowerShell 5.1 compatibility / process identity, local API and web startup, SQLite autosave, backup / restore, restart recovery and shutdown passed.
+- Earlier CI [46400618706](https://github.com/dghhjii/Project-Eden/actions/runs/46400618706) exposed three test-fixture / duplicate-issue problems; corrected without weakening production checks. Intermediate workflow [46400823415](https://github.com/dghhjii/Project-Eden/actions/runs/46400823415) passed 278 API tests and all three jobs; final latest-head workflow 46401122478 adds the system-future-evidence and missing-group-representative regression tests and passes all three jobs.
+- Temporary validation PR #54 is closed and unmerged. Canonical PR #53 remains Draft / Open and stacked on PR #51. PRs #46, #47, #48, #49 and #51 remain Open / unmerged. Main remains `c665d37b2537aef61df8a55de3d82b407d7ff4ab`.
+- No ActionRequest / ActionProposal wire format, WorldState / SQLite schema, main.py, JEV, frontend, event / memory writes, execution, settlement, provider or visual-system code changed.
+- Next task: **F2.3-D — payload-specific validator entry points** for RulePackage, NPC plan step, NPC interaction and group operation. Reuse existing domain checks; do not duplicate resource settlement or alter execution paths.
