@@ -164,15 +164,10 @@ def build_legacy_entity_catalog(world: WorldDefinition) -> EntityCatalog:
     return EntityCatalog(definitions=definitions)
 
 
-def validate_extension_entity_states(
-    world: WorldDefinition,
+def _validate_extension_states_against_catalog(
+    catalog: EntityCatalog,
     state: WorldState,
 ) -> list[EntityState]:
-    """Validate only extension state records; legacy state remains in legacy fields."""
-    if not world.world_bible.entities and not state.entity_states:
-        return []
-
-    catalog = build_legacy_entity_catalog(world)
     extension_keys = {
         definition.ref.storage_key
         for definition in catalog.definitions
@@ -190,6 +185,19 @@ def validate_extension_entity_states(
     return catalog.validate_states(state.entity_states)
 
 
+def validate_extension_entity_states(
+    world: WorldDefinition,
+    state: WorldState,
+) -> list[EntityState]:
+    """Validate only extension state records; legacy state remains in legacy fields."""
+    if not world.world_bible.entities and not state.entity_states:
+        return []
+    return _validate_extension_states_against_catalog(
+        build_legacy_entity_catalog(world),
+        state,
+    )
+
+
 def build_legacy_entity_states(
     world: WorldDefinition,
     state: WorldState,
@@ -201,7 +209,7 @@ def build_legacy_entity_states(
     fields. Extension entity state is sourced only from WorldState.entity_states.
     """
     catalog = build_legacy_entity_catalog(world)
-    validated_extension_states = validate_extension_entity_states(world, state)
+    validated_extension_states = _validate_extension_states_against_catalog(catalog, state)
     extension_state_by_key = {
         item.ref.storage_key: item for item in validated_extension_states
     }

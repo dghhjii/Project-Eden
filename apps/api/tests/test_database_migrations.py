@@ -163,6 +163,30 @@ def test_v11_world_state_migrates_on_load_and_preserves_legacy_fields(tmp_path, 
         "minute_of_day": 540,
         "flags": {"clue": "old-save-value"},
         "entity_attributes": {"character:hero": {"energy": 12}},
+        "model_usage": [
+            {
+                "id": "legacy-usage",
+                "turn_index": 7,
+                "provider": "primary",
+                "task_type": "story_turn",
+                "model": "legacy-model",
+                "input_tokens": 100,
+                "output_tokens": 20,
+                "total_tokens": 120,
+                "cached_input_tokens": 40,
+                "usage_reported": True,
+                "estimated_cost_usd": 0.0125,
+                "cost_source": "reported_usage",
+            }
+        ],
+        "model_usage_total_calls": 1,
+        "total_estimated_cost_usd": 0.0125,
+        "unpriced_model_calls": 0,
+        "budget_enabled": True,
+        "budget_limit_usd": 1.0,
+        "budget_tracking_started_turn": 5,
+        "budget_spent_usd": 0.0125,
+        "budget_unpriced_calls": 0,
     }
     legacy_json = json.dumps(legacy_snapshot, ensure_ascii=False, separators=(",", ":"))
     with get_connection() as connection:
@@ -181,6 +205,11 @@ def test_v11_world_state_migrates_on_load_and_preserves_legacy_fields(tmp_path, 
     assert loaded["world_state"].entity_attributes == {
         "character:hero": {"energy": 12}
     }
+    assert loaded["world_state"].model_usage_total_calls == 1
+    assert loaded["world_state"].model_usage[0].id == "legacy-usage"
+    assert loaded["world_state"].total_estimated_cost_usd == 0.0125
+    assert loaded["world_state"].budget_enabled is True
+    assert loaded["world_state"].budget_spent_usd == 0.0125
 
     with get_connection() as connection:
         persisted = json.loads(connection.execute(
