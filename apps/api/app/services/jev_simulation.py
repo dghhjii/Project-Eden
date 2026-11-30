@@ -259,12 +259,14 @@ def build_social_decision_batch(
                     "influence_delta": 1,
                     "cohesion_delta": 0,
                 }
-                common_resources = sorted(
-                    set(source_state.resource_levels)
-                    .intersection(target_state.resource_levels)
-                    .intersection(faction.resources)
-                    .intersection(target_definition.resources)
-                )
+                common_resources = list(dict.fromkeys(
+                    resource for resource in faction.resources
+                    if (
+                        resource in source_state.resource_levels
+                        and resource in target_state.resource_levels
+                        and resource in target_definition.resources
+                    )
+                ))
                 trade_index = 0
                 for give_resource in common_resources:
                     for receive_resource in common_resources:
