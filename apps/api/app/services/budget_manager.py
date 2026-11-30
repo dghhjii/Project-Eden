@@ -166,6 +166,10 @@ def estimate_usage_cost(provider: ProviderName, usage: dict[str, Any] | None) ->
     raw = usage if isinstance(usage, dict) else {}
     if "usage_reported" in raw and not bool(raw["usage_reported"]):
         return None
+    has_input_count = any(key in raw for key in ("prompt_tokens", "input_tokens", "input_token_count"))
+    has_output_count = any(key in raw for key in ("completion_tokens", "output_tokens", "output_token_count"))
+    if not has_input_count or not has_output_count:
+        return None
     metrics = cache_metrics_from_usage(raw)
     if not metrics["usage_reported"]:
         return None

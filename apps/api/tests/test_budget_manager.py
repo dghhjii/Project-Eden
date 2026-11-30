@@ -119,3 +119,9 @@ def test_missing_usage_uses_preflight_estimate_instead_of_false_zero(monkeypatch
     assert state.model_usage[0].estimated_cost_usd == 0.0004
     assert state.model_usage[0].cost_source == "preflight_estimate"
     assert state.budget_spent_usd == 0.0004
+
+
+
+def test_total_only_usage_does_not_masquerade_as_zero_cost(monkeypatch) -> None:
+    set_prices(monkeypatch)
+    assert estimate_usage_cost("primary", {"total_tokens": 120}) is None

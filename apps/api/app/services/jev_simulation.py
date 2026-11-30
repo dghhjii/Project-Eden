@@ -973,7 +973,7 @@ async def run_jev_social_simulation(
         state,
         "jev",
         json.dumps({"state": payload, "questions": questions}, ensure_ascii=False, separators=(",", ":")),
-        max(24, len(questions) * 8),
+        64 + len(questions) * 32,
         reserve_story_budget=True,
     )
     if not budget_decision.allowed:

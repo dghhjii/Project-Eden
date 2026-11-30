@@ -1257,3 +1257,31 @@ def test_action_router_skips_jev_when_jev_price_is_unknown_under_budget(monkeypa
     )))
     assert route.mode == "deepseek"
     assert route.reason == "budget_skipped_jev"
+
+
+
+def test_story_director_uses_local_fallback_when_primary_budget_is_exhausted(monkeypatch) -> None:
+    from app.schemas import GameTurnRequest
+    from app.services import story_director
+
+    monkeypatch.setenv("EDEN_BUDGET_ENABLED", "true")
+    monkeypatch.setenv("EDEN_SESSION_BUDGET_USD", "0.000001")
+    monkeypatch.setenv("EDEN_PRIMARY_INPUT_USD_PER_MILLION", "1")
+    monkeypatch.setenv("EDEN_PRIMARY_OUTPUT_USD_PER_MILLION", "2")
+    world = make_world()
+    state = make_state(day=2)
+    state.budget_enabled = True
+    state.budget_limit_usd = 0.000001
+    state.budget_tracking_started_turn = 1
+
+    class FakePrimaryClient:
+        configured = True
+        async def complete(self, messages, **kwargs):
+            raise AssertionError("primary model must be blocked before network call")
+
+    monkeypatch.setattr(story_director, "OpenAICompatibleClient", FakePrimaryClient)
+    _turn, _delta, model, cache = asyncio.run(story_director.direct_story_turn(
+        GameTurnRequest(world=world, world_state=state, player_action="继续调查档案馆")
+    ))
+    assert model == "budget-fallback"
+    assert cache.budget_blocked is True
