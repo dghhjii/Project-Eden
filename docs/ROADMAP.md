@@ -37,7 +37,7 @@
 | F3 | 权威状态 / 事件 / 持久化 | StateTransitionService、因果事件、知识分配、幂等、事务、恢复 | 拒绝提议不成为事实；失败无部分提交；重启恢复一致 |
 | F4 | 运行时协调 / 决策路由 | TurnCoordinator、EventDispatcher、有限 Scheduler、JEV / DeepSeek 接口、Mock Providers | 无真实 API 也能测试路由；复杂任务升级；模型不能绕过规则 |
 
-F1.1 / F1.2 / F1.3、F2.1 至 F2.3-E、F2.4-A 至 F2.4-D 均已按依赖顺序合并至 main。F2.4-D 的玩家 RulePackage、组织行动、NPC 计划和 NPC 互动四个 facade 切片均完成；当前推进 F2.4-E：ActionExecutor 确定性 dispatch、私有候选快照、blocked 原子回滚、RuleEngine trusted-seed 重放，以及 StateEngine 跨五类题材的新 facade / 旧 RuleEngine 行为等价。当前 PR [#73](https://github.com/dghhjii/Project-Eden/pull/73) 只增加测试与交接记录；除非测试揭示真实缺陷，不修改生产代码。F0–F4 完成前，不新增大规模玩法系统，不开展真实模型成本验收，不制作正式美术资产。
+F1.1–F1.3、F2.1–F2.4-E 已按依赖顺序合并；F2.4-E 最终合并 #75，main CI 三项通过。当前 F3-A，渐进提取 StateTransitionService，保留旧调用兼容 Facade。F0–F4 完成前不新增大规模玩法、真实模型验收或正式美术。
 
 
 ### F2.1 — ActionRequest / ActionProposal 基础契约（已完成，PR #46）
@@ -249,3 +249,10 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 - PR [#74](https://github.com/dghhjii/Project-Eden/pull/74) 已合并至 main：`14b4f58cb2d5868688f1ab14c49fa7c6a1c8461c`；exact head `8832c1f9566feebde1326d297f48f63b940d4ea6`，PR CI [46533752117](https://github.com/dghhjii/Project-Eden/actions/runs/46533752117) API 529 passed / 1 warning，Web / Windows success；main CI [46534035142](https://github.com/dghhjii/Project-Eden/actions/runs/46534035142) 三项 success。主角任一参与者知情兼容规则与非主角 NPC 全参与者知情规则均有 12 个参数化重放用例。
 - 独立 PR [#75](https://github.com/dghhjii/Project-Eden/pull/75)，Draft/Open，分支 `feature/f2-4-e-legacy-evidence-turn-boundary`：F2.4-E 发现并修复旧版直接 StateDelta 证据校验缺口。Test-only head `f1ea3690d77fc53b401098df4af71ea379de5833` 的 PR CI [46534576662](https://github.com/dghhjii/Project-Eden/actions/runs/46534576662) API 3 failed / 531 passed / 1 warning，三项失败均实际复现预存未来事件被保留为普通事件因果来源。修复提交 `e494370c75e05d8f23bc860941b7a95485a0fd21` 增加可信回合判断：初始存在的事件仅在 turn <= 输入权威 turn 时可作证据；本调用新接受事件必须 turn 精确匹配 application turn。普通事件只剔除无效因果引用，保留既有无效引用处理语义；计划状态 / 创建、记忆、目标、任务、NPC 关系直接来源不接受不可信未来事件。旧测试的真实历史事件夹具补齐权威 turn，不删除测试；保留四类 typed facade、主角知识差异、正常回合结算、schema / SQLite / provider 边界。最新 code+doc head 尚待完整 CI 验收，不声明已合并。
 - 下一项 **F3-A**：#75 精确 head 三项成功、审查合并、main 验证后再渐进提取 StateTransitionService，保留 apply_state_delta 兼容 facade。F3-C 仍负责统一事件 ID / 因果、knowledge scope、接受后副作用及损坏快照中内部 travel/event ID 冲突等未覆盖边界，不把本修复视为 F3-C 完成。
+
+### F3-A — StateTransitionService compatibility extraction
+
+- PR [#75](https://github.com/dghhjii/Project-Eden/pull/75) 已合并至 main：`b508923b2cdfca78808d2dc8c954efa2e1fe6f37`；exact head `cb29ddd6c75fa5ef09c599f9bde258dd04abd8ba`，PR CI [46534962384](https://github.com/dghhjii/Project-Eden/actions/runs/46534962384) API 534 passed / 1 warning、Web / Windows success；合并后 main CI [46535216244](https://github.com/dghhjii/Project-Eden/actions/runs/46535216244) 三项 success。F2.4-E 验收完成。
+- 当前 F3-A：独立 PR [#76](https://github.com/dghhjii/Project-Eden/pull/76)，Draft / Open，分支 `feature/f3-a-state-transition-service`，代码提交 `a0b4ad53ba66ba3fd559d64cd4915b34a83360f7`。新增 `apps/api/app/services/state_transition.py`，StateTransitionService.apply_legacy_delta 持有原先完整的结算、事件接受与状态验证实现；`state_engine.apply_state_delta` 保留签名与 tuple 返回值并单次委派。机械移动校验：还原方法名称和类缩进后，原 2018 行结算函数逐字符一致。初始化和 fallback 保留在原模块，共用辅助函数和常量旧 import 路径兼容。没有新增候选状态提交入口、改变权限、规则、结算顺序、事件、因果、时间、记忆、schema 或 SQLite / provider 边界。
+- 新增 `test_state_engine.py` 三个实际用例（一次委派及可信布尔参数传递；包含 / 不包含预存未来事件时的完整重放、一次成本/时间/事件/记忆效果、输入和返回快照隔离）。旧 F2.4-E 回归全部保留；最终 head 尚待 API/Web/Windows 三项 CI 与精确差异审查。此为 F3-A 兼容迁移切片，不宣称蓝图最终 typed TransitionCommand / TransitionResult 和统一事件接纳接口已实现。
+- 下一项：#76 完整验收并合并，核对 main CI；随后 **F3-B**（WorldEventRecord 通用引用与 v12 → v13 迁移）；F3-C 负责事件/因果/knowledge scope、副作用与已识别的异常快照边界。
