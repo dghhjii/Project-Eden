@@ -215,15 +215,6 @@ def _check_actor_source_and_role(
             )
         return
 
-    if actor.storage_key not in context.entities_by_key:
-        _add_issue(
-            issues,
-            code="actor_unresolved",
-            field="request.actor_ref",
-            subject_ref=actor,
-            message="The action actor does not exist in the current world.",
-        )
-
     if request.requested_by == "player":
         if actor.kind != "character":
             _add_issue(
