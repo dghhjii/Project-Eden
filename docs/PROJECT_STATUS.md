@@ -127,28 +127,13 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 
 ## 下一任务
 
-**F2.4-B — RulePackage Handler：实现与回归测试已硬化；当前分支 `feature/f2-4-b-rulepackage-handler`，Draft PR [#63](https://github.com/dghhjii/Project-Eden/pull/63)，最后一次核验 PR head `07f5e8c67e422a2388fef9859a01a260f90f2aad`。任务尚未验收完成：该 head 的 push workflow [46442186883](https://github.com/dghhjii/Project-Eden/actions/runs/46442186883) 和 PR workflow [46442202621](https://github.com/dghhjii/Project-Eden/actions/runs/46442202621) 第 2 次尝试中，API、Web、Windows 三个 job 均在 runner 分配前失败（`runner_id=0`、`steps=[]`），没有任何测试步骤执行。此前代码 head 的 runs [46439087712](https://github.com/dghhjii/Project-Eden/actions/runs/46439087712)、[46439886083](https://github.com/dghhjii/Project-Eden/actions/runs/46439886083) 及对应 PR runs 也相同。必须在可执行 runner 恢复后，对新的精确 PR head 重新通过三项 CI，才可合并。**
+**当前 F2.4-B / #63 仍受账户计费阻塞；F2.4-C 独立规则抽取已启动 / #64。** 两个 PR 均为 Draft/Open，不代表验收通过。
 
-此前实现头 `112b4b4bd48f1d4d5191ff44c8880264581ac77d` 的完整 CI [46435312095](https://github.com/dghhjii/Project-Eden/actions/runs/46435312095) 已真实通过：API **404 passed / 1 warning**；Web typecheck / production build 通过；Windows launcher / SQLite autosave、backup / restore、restart recovery、shutdown 通过。该结果证明旧实现头的 Windows 验收已完成，但不能替代当前硬化后 head 的最终 CI。
-
-当前代码改动（commit `2ee90c7d5833ff429b0adc4667b2ef1fc7cb9d69`）：
-- 将 RuleActionRequest actor / target storage-key 上限扩展到 145，与 EntityRef 的最大 type-qualified key 一致。
-- RulePackage v1 对未支持的 payload parameters 和额外 participants 明确 fail closed。
-- 在候选副本上复用旧 StateEngine 的 RulePackage 属性默认初始化 / 无效值修复语义；不修改输入快照。
-- ActionExecutor 校验 handler 不得突变输入 context；blocked 结果必须返回与输入值相同的独立候选副本。
-- 新增 7 个回归测试，覆盖参数 / 参与者拒绝、非法属性恢复、默认属性物化、最大 storage key、输入快照不变和 blocked 快照不变。
-
-PR #62（分支 `feature/f2-4-b-rule-package-handler`）是旧的堆叠实现，base 仍指向已合并前的 F2.4-A 分支且当前 `mergeable=false`；PR #63 是唯一活动实现分支。暂不合并或关闭 #62，待 #63 完成验收并合并后再将 #62 标记为 superseded 并关闭。
-
-架构文档状态：完整 F2–F4 蓝图目前只存在于 Draft PR [#48](https://github.com/dghhjii/Project-Eden/pull/48) 的分支 `docs/f2-f4-architecture-execution-blueprint`，并未进入 main。PR #48 base 仍是旧分支 `feature/f2-2-legacy-action-adapters`，相对 main 为 18 ahead / 103 behind，GitHub 报告 `mergeable=false`；其描述仍错误声称 PR #46 / #47 未合并，不能将该 PR 的旧基线当作当前事实。蓝图 F2.4 任务表和限制可作为执行细则参考；任何与 main 上 `PROJECT_MASTER_PLAN.md`、`PROJECT_STATUS.md`、`ROADMAP.md` 和源代码冲突的内容，以 main 当前事实为准。PR #48 不在本次依赖链内，不自动合并。
-
-`ARCHITECTURE_AUDIT_2026-11-30.md`、`FOUNDATION_CONTRACTS.md`、`WORLD_STATE_ENGINE.md` 中仍有基于旧审计快照的 WorldState v11 / 旧 PR 状态描述；当前 main 已为 WorldState v12，读取这些文档时必须区分静态历史审计与当前状态。
-
-**F2.4-B 完成后唯一下一项：F2.4-C — NPC / interaction / group handlers，逐项委派既有专有规则。**
-
-- 保留 `apply_state_delta()` 兼容 Facade；F2.4-B 不修改 StateEngine 执行路径，不改 WorldState schema / save format。
-- 不新增 DSL，不接入真实模型，不实现事件接受与持久化；这些仍按 F2.4-D / F3 的既定顺序推进。
-- F10 真实模型接入验收和 F11 视觉系统完善仍放在最后。
+- #63 最新测试修复提交 `d1aa5ec61911866e6c0d0f7fca29528bd17ca23e`：修正 catalog 导入和空状态默认值断言，保留 next-turn seed 修复。计费阻塞证据见本文件末尾最新记录。用户处理支付/消费限额前停止手动重跑；恢复后核验最新 head 全量 API、Web、Windows，满足审查和依赖条件再合并，随后关闭旧 #62。
+- #64：独立从 main 基线 `1be2ee5e4056093547f565bb1ee91f49031918f7` 抽取组织资源规则，head `982936fe8617dd7500a614cff6e728b72732203e`，新增纯函数和测试，本地 Linux 14 passed，实际上传 blob 与本地测试字节一致。尚需真实 StateEngine 集成回归、全量 API/Web/Windows 验收。
+- 计费阻塞期间下一项独立开发：审计并提取 NPC plan 或 interaction 的确定性校验/计算，避免事件链接和记忆副作用进入候选 helper。可在独立分支或有明确依赖的 stacked draft 工作，不以 B 合并为编写 C 的前提。依赖 B 的完整 handler 集成与最终验收仍须按实际契约推进。
+- 保留旧 apply_state_delta facade；不修改 SQLite、WorldState schema、DSL、Provider 或事件接受协议。F2.4-D/F3 后续阶段边界不变。F10/F11 仍在最后。
+- 完整 F2–F4 蓝图仍位于 Draft PR #48，任务表仅作细则，当前 main 契约优先。历史旧 head 的 404-pass 不能替代新 head 验收。
 
 ## 未验证事项
 
@@ -164,7 +149,7 @@ PR #62（分支 `feature/f2-4-b-rule-package-handler`）是旧的堆叠实现，
 2. 再读 docs/PROJECT_MASTER_PLAN.md、docs/PROJECT_STATUS.md、docs/ROADMAP.md 和 docs/FOUNDATION_CONTRACTS.md。
 3. 检查 main、PR #42、PR #43、PR #44、最新 commits、CI 和 open issues。
 4. 检查当前代码与测试，不把尚未合并的 PR 当作 main 已有能力。
-5. PR #42、#43、#44、#46、#47、#49、#51、#53、#55、#59、#61 已按依赖顺序合并；当前推进 F2.4-B / PR #63（Draft / Open），实现头 CI 已通过，交接档案更新后正在进行最终 head CI。PR #48 是独立文档 PR，不属于本次用户指定的代码依赖链，未合并。
+5. PR #42、#43、#44、#46、#47、#49、#51、#53、#55、#59、#61 已按依赖顺序合并；当前推进 F2.4-B / PR #63（Draft / Open），当前 head 尚未验收（账户计费阻塞）；独立 F2.4-C 见 PR #64。PR #48 是独立文档 PR，不属于本次用户指定的代码依赖链，未合并。
 
 ## 2026-11-30 — PR #42 → #43 → #44 dependency integration audit
 
@@ -498,3 +483,10 @@ F2.3 — design and implement the shared action precondition validator against a
 - Extraction inventory: NPC plan step loop state_engine.py ~1340–1592 (owned plan, dependencies, progress, departure/travel, authoritative presence, event evidence); interaction ~457–556 (distinct co-present members, causal knowledge, deduplication; event/memory side effects deferred); faction/group ~569–835 (membership, evidence, resource bounds, both-sided trade conservation, influence/cohesion/relations). Use existing F2.3 validators and F2.2 adapters, maintain legacy semantics, preserve start-of-turn vs post-clock order. Group resource settlement validation is separable from event and persistence, suitable for the first independent extraction. Test both accepted/rejected resource deltas, no input mutation, exact legacy warnings, trade conservation and negative balances. Existing test_state_engine.py plan, interaction and faction/trade regressions remain required. Plan/travel event-linked fields and actual source-evidence subset must be audited before full candidate handler integration; do not fabricate accepted event IDs.
 - Next: independent C resource-rule extraction and tests, while billing blocks hosted CI. Full C executor integration/merge remains gated by actual B contracts and verification; neither B nor C marked completed without evidence.
 
+### F2.4-C independent group-resource extraction — implementation checkpoint
+
+- Draft [PR #64](https://github.com/dghhjii/Project-Eden/pull/64), branch `feature/f2-4-c-group-resource-rules`, commit `982936fe8617dd7500a614cff6e728b72732203e`, from merged main, no dependency on B implementation.
+- New `apps/api/app/services/group_resource_rules.py`: pure validation of actor/target resources, integer changes, bounds, bilateral conservation and non-trade restriction; preserves legacy messages. `state_engine.py` delegates only its existing validation block; acceptance/effects/event/memory code stays in place. New `apps/api/tests/test_group_resource_rules.py`.
+- Actual local test: Python 3.13.5, pytest 9.0.2, PYTHONPATH=. python -m pytest -q tests/test_group_resource_rules.py => **14 passed in 0.08s**. Git blob SHA of local tested helper and test files matches uploaded bytes: 5a3476c303ec598ede85f5cde334da231d2f1618 / 53b3ea73bdd22df8bdd114de0843cf793bfbeab1.
+- Limits: local isolated source only, no full private repo checkout, no Windows PowerShell runner. Existing faction/trade integration tests, full API pytest, Web build and Windows remain pending. #63 fixture corrections also not executed. Billing restriction still applies; no further manual CI retry. Push/PR events may automatically create workflows; do not modify workflow triggers or billing settings to avoid them.
+- Next: independent NPC/interaction extraction after evidence/accepted-event boundary audit, or resume exact-head B/C validation when billing restored. C is partial, neither PR merged.
