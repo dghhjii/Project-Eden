@@ -238,12 +238,12 @@ flowchart TD
 
 1. **快照和回合：** WorldState 已经迁移到当前 schema；request.expected_turn_index 必须等于 state.turn_index。
 2. **请求关联：** `proposal.validate_for_request(request)` 必须通过；action_id 一致；proposal 不得增加未请求的 actor / target / participant / location。
-3. **引用存在：** actor、target、participant、location、evidence 引用必须能在当前 WorldBible / EntityCatalog / WorldState 中解析。
+3. **引用存在：** target、participant、location 和所有 evidence_event_ids 必须能在当前 WorldBible / EntityCatalog / WorldState 中解析；普通 actor 也必须解析。唯一例外是第 4 步定义的可信 system synthetic actor。
 4. **来源与角色：**
-   - `requested_by=player`：actor 必须是当前唯一玩家角色。
+   - `requested_by=player`：actor 必须是当前唯一玩家角色。当前代码以 `WorldDefinition.protagonist_name` 匹配 `WorldBible.characters[].name`；F2.3 必须要求恰好一个匹配。0 个匹配返回 `player_actor_unresolved`，多个匹配返回 `player_actor_ambiguous`，不得静默选取第一条。
    - `requested_by=npc`：actor 必须是非玩家 character。
-   - `requested_by=group`：actor 必须是 faction / organization。
-   - `requested_by=system`：只允许可信内部 Application 创建，绝不允许模型输出自行声明 system 来源。
+   - `requested_by=group`：actor 必须是 faction / organization；代表成员另行验证。
+   - `requested_by=system`：仅可信内部 Application 可构造保留的 synthetic ref（例如 `EntityRef(kind="system", id="runtime")`）；该 ref 不要求出现在 WorldBible / EntityCatalog 中。模型和浏览器绝不能声明或提升为 system 来源。
 5. **权限：** 先验证来源与角色绑定，再运行已有领域授权规则。不得把 `requested_by` 本身当作全部权限证明。
 6. **地点与在场：** 按行动语义决定是否要求在场，不得对所有行动无差别强制同地点。
 7. **知识与证据：** 证据必须存在、未发生在未来，并且行动主体实际知晓；需要共同知识的互动必须逐个验证相关参与者。
@@ -256,7 +256,8 @@ flowchart TD
 - 通过 `build_legacy_entity_catalog()` 组合旧人物、势力、地点和扩展实体目录；不创建第二份实体事实。
 - 不允许未知引用静默忽略。
 - 不允许把 actor 伪装成 target 或 participant。
-- `FactionStateRecord.member_character_ids` 是兼容状态投影；成员定义仍以 WorldBible 中 CharacterProfile.faction_ids 为准，沿用现有 StateEngine 的权威规则。
+- 当前没有独立的 `player_character_id` 持久化字段；F2.3 只能使用上述主角名称绑定规则。不得在本阶段顺带新增玩家身份字段或改变存档结构。
+- `FactionStateRecord.member_character_ids` 是兼容状态投影；当前 StateEngine 每轮会根据 WorldBible 中 CharacterProfile.faction_ids 重新构建成员集合。F2.3 应复用该现有权威规则，不把模型提案或旧快照中的成员列表当作可自由修改的成员事实。
 - 当前 WorldBible / WorldState 没有通用 RBAC / permission-grant 注册表。**F2.3 不得擅自新增通用角色权限数据库或 permission component。** 当前默认通过可信来源角色绑定、RulePackage 条件和现有领域授权规则完成权限验证。若后续确实需要通用授权模型，另立设计任务并向用户说明。
 - system 来源必须由后端内部调用者构造；不能让 JEV / DeepSeek 通过返回字段提升权限。
 
@@ -362,8 +363,9 @@ F2.3 只判断“能不能执行”。F2.4 建立一个统一执行入口，但*
 注意：
 
 - `failure` 与 `blocked` 不同：规则允许尝试但结果失败时，可以按 RulePackage 定义消耗成本 / 时间；blocked 必须不产生效果、不扣成本、不耗时间。
-- `accepted` 表示本次行动已应用到候选快照，不代表数据库已经提交。
-- 候选快照只有经过 F3 StateTransition 和 Repository 提交后，才成为存档事实。
+- `accepted` 表示本次行动已应用到私有候选快照，不代表数据库已经提交，也不代表它已成为权威事实。
+- 候选快照只能交给 F3 StateTransitionService 做最终不变量验证和接受；只有该服务返回的 TransitionResult 才能交给 Repository 持久化。
+- F3 不得把同一行动效果重复应用一次：它验证并接受 F2.4 handler 产生的候选快照，统一补齐 Accepted Event / 因果 / 知情范围和接受后副作用。
 - 不允许用叙事文本、模型置信度或模型自报 status 覆盖后端结算结果。
 
 ### 5.3 handler 协议
@@ -377,7 +379,7 @@ F2.3 只判断“能不能执行”。F2.4 建立一个统一执行入口，但*
 
 统一 executor 根据 payload discriminator 选择 handler。handler 接收可信上下文和只读当前状态，返回 typed result；不能访问 SQLite，也不能直接调用 Provider。
 
-**F2.4 的渐进实现方式：** 初期 handler 复用 / 提取当前 `state_engine.py` 中已经确定性验证的领域处理函数，在深拷贝 WorldState 上生成 candidate_state；不得递归调用公开的 `apply_state_delta()` facade。逐个 handler 抽取，不允许一次搬迁整个 StateEngine。F3-A 再把这些内部处理函数迁入 `StateTransitionService`，保持 ActionExecutionResult 外部契约不变。这样 F2.4 可以先建立统一入口，F3 再统一唯一事实写入者，不要求低思考强度执行模型一次性完成两个阶段。
+**F2.4 的渐进实现方式：** 初期 handler 复用 / 提取当前 `state_engine.py` 中已经确定性验证的领域处理函数，在深拷贝 WorldState 上生成 candidate_state；不得递归调用公开的 `apply_state_delta()` facade。逐个 handler 抽取，不允许一次搬迁整个 StateEngine。F3-A 再把候选状态的最终不变量验证、Accepted Event、因果 / 知情范围和接受后副作用统一封装进 `StateTransitionService`。该服务消费一次 handler 结果，不重复应用同一成本 / 效果；它是唯一返回“已接受 WorldState”的边界，Repository 只持久化其返回值。这样 F2.4 可以先建立统一入口，F3 再统一唯一接受边界，不要求低思考强度执行模型一次性完成两个阶段。
 
 ### 5.4 F2.4 任务包
 
@@ -438,8 +440,9 @@ F3 不新增玩法，不拆微服务，不建立独立 Event 表。
 
 规则：
 
-- 只接受 F2.4 已经验证的 ActionExecutionResult / TransitionCommand。
-- 不接受未经校验的原始模型 JSON。
+- 只接受 F2.4 ActionExecutor 产生的 ActionExecutionResult / TransitionCommand；不接受未经校验的原始模型 JSON。
+- F2.4 handler 产生的 candidate_state 是不可持久化的临时候选副本。StateTransitionService 对该副本执行最终状态不变量验证，统一生成 Accepted Events、因果 / 知情范围和接受后副作用，然后返回唯一可供 Repository 保存的 TransitionResult.new_state。
+- StateTransitionService 不得再次执行同一行动的成本和效果；它负责最终验证与接受，不做双重结算。
 - 任何一个行动的成本、效果、事件和副作用必须一起接受或一起拒绝。
 - 一个回合可包含多个独立行动；每个行动分别满足原子性，但最终回合快照必须整体持久化。
 - StateTransitionService 不导入 SQLite、FastAPI、JEV 或 DeepSeek。
@@ -471,6 +474,7 @@ F3 不新增玩法，不拆微服务，不建立独立 Event 表。
 ### 6.4 Event ID、因果和副作用
 
 - Event ID 由可信 StateTransition 生成，不接受模型提供的任意 ID 作为最终 ID。
+- 持久化回合的事件 ID 使用稳定输入组合生成（例如 UUIDv5）：`session_id + request_id + action_id + event_ordinal`；同一请求重试必须得到相同 ID。ephemeral 回合使用本次执行的 execution_id 作为作用域，不承诺跨独立请求去重。
 - 同一存档、同一回合、同一 action_id 和事件序号必须得到确定性唯一 ID。
 - caused_by_event_ids 必须引用当前或更早已存在的事件；拒绝未知事件、未来事件和循环引用。
 - 记忆必须引用 Accepted Event；记忆所属实体必须在该事件的知情范围内。
@@ -491,16 +495,16 @@ F3 不新增玩法，不拆微服务，不建立独立 Event 表。
 
 **F3 幂等默认方案（PROPOSED DEFAULT）：**
 
-1. SessionTurnRequest 增加 `request_id`；前端每次新提交生成一个 ID，并在同一请求重试时复用。
-2. `session_turns` 增加 `request_id`、`request_hash`，并建立 `UNIQUE(session_id, request_id)`。
-3. 服务端对 request body 规范化后计算 request_hash。
-4. 相同 request_id + 相同 hash：识别为已处理请求，返回明确的 duplicate / already-committed 结果并要求客户端重新读取存档；不得再次执行状态转移。
-5. 相同 request_id + 不同 hash：返回 409 idempotency conflict。
-6. 两个并发相同 request_id 的请求即使同时通过预检查，最终也必须由唯一索引保证最多只有一个状态提交成功。
-7. expected_turn_count 乐观并发检查继续保留；request_id 不替代 turn_count。
-8. 旧客户端不提供 request_id 时，服务端可生成临时 ID 维持兼容；新前端必须发送稳定 request_id。
+1. SessionTurnRequest 增加 `request_id`；前端每次新玩家提交生成一个 ID，只有开始一条新玩家行动时才生成新 ID；网络重试必须复用原 ID。
+2. `session_turns` 增加可空的 `request_id`、`request_hash` 列；旧回合保持 NULL，不回填伪造 ID；建立 `UNIQUE(session_id, request_id)`，SQLite 对 NULL 的多行行为可保留旧记录。
+3. 服务端对规范化后的 `player_action + 相关请求选项` 计算 request_hash；不把 request_id 本身纳入 hash。
+4. 模型调用前先做只读重复请求预检查，减少重复计费；此时不得持有 SQLite connection 或 `DATABASE_LOCK`。
+5. 最终写入时在短事务 `BEGIN IMMEDIATE` 内再次检查 request_id：相同 ID + 相同 hash 返回 duplicate / already-committed 并要求客户端重载当前存档；相同 ID + 不同 hash 返回 409 idempotency conflict；只有不存在的 ID 才继续 expected_turn_count 检查、UPDATE 和 INSERT。
+6. 两个并发相同 request_id 的请求即使同时通过预检查，最终也由事务内二次检查和唯一索引保证最多只有一个事实提交成功。
+7. expected_turn_count 乐观并发检查继续保留；request_id 不替代 turn_count。不同 request_id 的过期回合仍返回 409。
+8. 旧客户端不提供 request_id 时，服务端可生成临时 ID 维持 wire compatibility，但无法为旧客户端的跨请求重试提供完整去重保证；新前端必须发送稳定 request_id。
 
-**保证边界：** F3 保证同一 request_id 不会重复提交世界事实；外部模型网络调用在崩溃或并发竞态下不承诺 exactly-once 计费。必须在昂贵模型调用前做重复请求预检查，尽量减少重复调用；最终事实提交仍由唯一约束和事务保证。
+**保证边界：** F3 保证同一 request_id 不会重复提交世界事实；外部模型网络调用在崩溃或并发竞态下不承诺 exactly-once 计费。持久化回合先读取快照并关闭只读连接，再进行模型调用 / 状态计算；不得持有 SQLite connection 或 `DATABASE_LOCK` 等待网络。只有所有结果准备完成后才打开短写事务提交。
 
 该方案需要 SQLite schema v3 → v4 迁移；不得删除旧回合数据。
 
@@ -538,10 +542,12 @@ F1.2 已建立 `SessionRuntimeMetadata`、`SessionBudgetMetadata` 和 `UsageLedg
 | F3-A | 从 StateEngine 提取 StateTransitionService，保留 facade | 新增 `services/state_transition.py`；`state_engine.py`；state tests | F2.4 |
 | F3-B | 扩展通用 Accepted Event 字段和 v12 → v13 迁移 | `schemas.py` 或新 `domain/events.py`；`state_engine.py`；migration tests | F3-A |
 | F3-C | 统一 Event ID、因果、knowledge scope 和接受后副作用 | `state_transition.py`；event tests；memory / relationship tests | F3-B |
-| F3-D | request_id / request_hash 幂等和 SQLite v3 → v4 迁移 | `schemas.py`、`database.py`、`repositories/sessions.py`、`main.py`、web request client、migration tests | F3-C |
-| F3-E | SessionRuntimeMetadata 独立持久化和 SQLite v4 → v5 迁移 | `domain/runtime.py`、`compat/legacy_runtime.py`、`database.py`、`repositories/sessions.py`、usage tests | F3-D |
+| F3-D1 | SQLite schema v3 → v4：增加 nullable request_id / request_hash 列和唯一索引，旧记录保持 NULL | `database.py`、`test_database_migrations.py`、backup / restore migration tests | F3-C |
+| F3-D2 | Repository / API 幂等：事务内二次检查、hash 冲突、duplicate 响应和 expected_turn_count 并发保护 | `schemas.py`、`repositories/sessions.py`、`main.py`、API / repository tests | F3-D1 |
+| F3-D3 | 前端稳定 request_id：新行动生成一次、同一请求重试复用、成功后清除 pending ID | `apps/web/src/lib/worldClient.ts`、实际调用组件、前端 tests | F3-D2 |
+| F3-E | SessionRuntimeMetadata 独立持久化和 SQLite v4 → v5 迁移 | `domain/runtime.py`、`compat/legacy_runtime.py`、`database.py`、`repositories/sessions.py`、usage tests | F3-D3 |
 | F3-F | 新增 outcome-first narrative contract，保留旧输出 adapter | `story_director.py`、`schemas.py`、narrative tests | F3-A |
-| F3-G | 事务、并发、幂等、恢复、备份和旧存档完整回归 | `test_database_migrations.py`、`test_backup_restore.py`、`test_api.py`、Windows CI | F3-D / F3-E / F3-F |
+| F3-G | 事务、并发、幂等、恢复、备份和旧存档完整回归 | `test_database_migrations.py`、`test_backup_restore.py`、`test_api.py`、Windows CI | F3-D3 / F3-E / F3-F |
 
 ### 6.9 F3 退出标准
 
@@ -609,7 +615,8 @@ F4 将 F2 的行动协议、F3 的状态转移和现有 JEV / DeepSeek 客户端
 - 输入只能是 F3 StateTransition 已接受的事件。
 - 根据 event participants、targets、location、causal links、active plans 和当前故事上下文筛选潜在响应对象。
 - 按 simulation_tier 和知识边界过滤。
-- 同一 event_id 不得重复分发；需要保存消费记录或使用现有 evaluation turn / cooldown 字段时，必须明确幂等语义。
+- 在一次 TurnCoordinator 调用内，以 `event_id + entity_ref + task_kind` 作为稳定去重键；同一事件 / 实体 / 任务不得重复调度。
+- F4 V1 不建立持久化事件队列或独立 dispatch ledger：调度任务必须在当前回合中有界处理，并与该回合一起提交。进程在提交前崩溃时，整个回合不成为事实；重试由 F3 request_id 保护。若未来确实需要跨回合延迟任务，再单独提出持久化队列设计和迁移。
 - 不执行行动，不写 WorldState；只产生有限的 ScheduledDecisionTask。
 
 **RuntimeScheduler：**
@@ -633,8 +640,9 @@ TurnCoordinator 是 F4 的核心应用服务，统一持久化与无存档回合
 
 **持久化回合步骤：**
 
-1. 通过 SessionRepository 读取存档快照和 expected turn_count。
+1. 通过 SessionRepository 读取存档快照和 expected turn_count，完成后关闭只读连接。
 2. 预检查 request_id / request_hash，拒绝已提交的重复请求。
+3. 模型调用、JEV / DeepSeek 请求、规则计算和候选状态构造期间不得持有 SQLite connection、写事务或 `DATABASE_LOCK`；只在最终提交阶段打开短写事务。
 3. 从可信存档构造 ActionRequest；模型不能指定 actor、source、evidence ownership 或 expected turn。
 4. 构造模型所需的最小上下文；只注入角色已知信息和相关原著证据。
 5. DecisionRouter 决定 local / JEV / DeepSeek 路径。
@@ -670,12 +678,13 @@ F4 完成后：
 
 | Task ID | 目标 | 主要文件 | 依赖 |
 |---|---|---|---|
-| F4-A | Provider Ports、typed ProviderCallResult 和 Mock clients | 新增 `app/ports/*` 或明确的 `app/providers/contracts.py`；provider tests | F3 |
+| F4-A | Provider Ports 和 typed ProviderCallResult | 新增 `app/ports/__init__.py`、`app/ports/providers.py`、`tests/test_provider_ports.py`；测试替身只放测试代码，不新增生产 Mock 服务 | F3 |
 | F4-B | DecisionRouter 注入 provider、分类任务、置信度和升级原因 | `decision_router.py`、router tests | F4-A |
-| F4-C | EventDispatcher：只分发 Accepted Events 并去重 | 新增 `services/event_dispatcher.py`；dispatcher tests | F3 / F4-A |
+| F4-C | EventDispatcher：只分发 Accepted Events 并在单回合内去重 | 新增 `services/event_dispatcher.py`；dispatcher tests | F3 / F4-A |
 | F4-D | RuntimeScheduler：事件驱动、故事相关、有界批处理 | 新增 `services/runtime_scheduler.py`；scheduler tests；复用 JEV caps | F4-C |
-| F4-E | TurnCoordinator：先实现 session / ephemeral 的纯编排服务 | 新增 `services/turn_coordinator.py`；coordinator tests | F4-B / F4-D |
-| F4-F | 两个 API turn endpoints 改为薄 facade，移除重复编排 | `main.py`、`repositories/sessions.py`、API tests | F4-E |
+| F4-E1 | TurnCoordinator 持久化 session turn 编排 | 新增 `services/turn_coordinator.py`；session coordinator tests | F4-B / F4-D |
+| F4-E2 | TurnCoordinator ephemeral turn 编排，复用同一业务服务 | `turn_coordinator.py`；ephemeral coordinator tests | F4-E1 |
+| F4-F | 两个 API turn endpoints 改为薄 facade，移除重复编排 | `main.py`、`repositories/sessions.py`、API tests | F4-E2 |
 | F4-G | 五题材、Mock provider、失败回退、预算、重复请求和持久化端到端测试 | API / integration tests、必要的 test fixtures | F4-F |
 
 ### 7.8 F4 退出标准
@@ -808,7 +817,7 @@ F4-A → F4-B
           └─────────────── F4-E → F4-F → F4-G
 ```
 
-其中 F3-F 可在 F3-D / F3-E 之前独立实现，但必须在 F3-G 总验收前完成。为了便于低思考强度执行，默认仍按表格顺序执行，不并行开发共享 schema / StateEngine 文件。
+其中 F3-F 可在 F3-D / F3-E 之前独立实现，但必须在 F3-G 总验收前完成。为了便于低思考强度执行，默认仍按表格顺序执行，不并行开发共享 schema / StateEngine 文件。F3-D1 → D2 → D3 必须顺序执行；F4-E1 → E2 也必须顺序执行。
 
 ### 推荐 PR 粒度
 
