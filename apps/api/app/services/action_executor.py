@@ -2,7 +2,11 @@ from __future__ import annotations
 
 from pydantic import ValidationError
 
-from app.compat.legacy_entities import build_legacy_entity_states
+from app.compat.legacy_entities import (
+    build_rule_mechanics_state,
+    ensure_rule_entity_attributes,
+    store_rule_mechanics_state,
+)
 from app.domain.action_results import (
     ActionExecutionContext,
     ActionExecutionResult,
@@ -10,16 +14,7 @@ from app.domain.action_results import (
     ActionPreconditionResult,
 )
 from app.domain.actions import ActionProposal, ActionRequest, RuleActionPayload
-from app.domain.entities import EntityRef
-from app.schemas import WorldDefinition, WorldState
-from app.services.rule_engine import (
-    EntityState as MechanicsEntityState,
-    MechanicsState,
-    RuleActionRequest,
-    RuleError,
-    RulePackage,
-    execute_action,
-)
+from app.services.rule_engine import RuleActionRequest, RuleError, RulePackage, execute_action
 
 
 def _correlate(
@@ -87,89 +82,6 @@ def _rule_reason_code(reason: str) -> str:
     if "invalid value" in reason:
         return "attribute_invalid_value"
     return "rule_execution_blocked"
-
-
-def _initialize_rule_attributes(
-    state: WorldState,
-    world: WorldDefinition,
-    package: RulePackage,
-) -> list[str]:
-    """Preserve the existing StateEngine defaults / sanitization behavior."""
-    warnings: list[str] = []
-    valid_entities = {
-        *(
-            EntityRef(kind="character", id=item.id).storage_key
-            for item in world.world_bible.characters
-            if item.id
-        ),
-        *(
-            EntityRef(kind="faction", id=item.id).storage_key
-            for item in world.world_bible.factions
-            if item.id
-        ),
-    }
-    retained: dict[str, dict[str, int | bool | str]] = {}
-
-    for entity_id in sorted(valid_entities):
-        current = state.entity_attributes.get(entity_id, {})
-        values: dict[str, int | bool | str] = {}
-        for attribute_id, spec in package.attributes.items():
-            value = current.get(attribute_id, spec.default)
-            try:
-                spec.check(value)
-            except RuleError:
-                value = spec.default
-                warnings.append(
-                    f"实体 {entity_id} 的属性 {attribute_id} 无效，已恢复默认值。"
-                )
-            values[attribute_id] = value
-        if values:
-            retained[entity_id] = values
-
-    state.entity_attributes = retained
-    return warnings[:20]
-
-
-def _build_mechanics_state(
-    world: WorldDefinition,
-    state: WorldState,
-) -> MechanicsState:
-    presence_by_id = {
-        item.character_id: item
-        for item in state.npc_presence
-    }
-    generic_states = build_legacy_entity_states(world, state, presence_by_id)
-    entities: dict[str, MechanicsEntityState] = {}
-
-    for entity_state in generic_states:
-        if entity_state.ref.kind not in {"character", "faction"}:
-            continue
-        entities[entity_state.ref.storage_key] = MechanicsEntityState(
-            location_id=(
-                entity_state.location_ref.id
-                if entity_state.location_ref is not None
-                else None
-            ),
-            attributes=entity_state.attributes,
-        )
-
-    return MechanicsState(entities=entities)
-
-
-def _store_mechanics_state(
-    state: WorldState,
-    mechanics: MechanicsState,
-    package: RulePackage,
-) -> None:
-    state.entity_attributes = {
-        entity_id: {
-            key: value
-            for key, value in entity.attributes.items()
-            if key in package.attributes
-        }
-        for entity_id, entity in mechanics.entities.items()
-        if entity.attributes
-    }
 
 
 class RulePackageActionHandler:
@@ -263,8 +175,8 @@ class RulePackageActionHandler:
 
         candidate = context.state.model_copy(deep=True)
         try:
-            warnings = _initialize_rule_attributes(candidate, context.world, package)
-            mechanics = _build_mechanics_state(context.world, candidate)
+            warnings = ensure_rule_entity_attributes(candidate, context.world, package)
+            mechanics = build_rule_mechanics_state(context.world, candidate)
         except (ValidationError, ValueError, TypeError, RuleError) as exc:
             return _blocked(
                 context,
@@ -308,7 +220,7 @@ class RulePackageActionHandler:
             )
 
         try:
-            _store_mechanics_state(candidate, result.state, package)
+            store_rule_mechanics_state(candidate, result.state, package)
         except (ValidationError, ValueError, TypeError) as exc:
             return _blocked(
                 context,
@@ -359,9 +271,8 @@ class ActionExecutor:
             )
 
         if isinstance(proposal.payload, RuleActionPayload):
-            return RulePackageActionHandler(seed=seed).handle(
-                context, request, proposal, precondition_result
-            )
+            handler: ActionHandler = RulePackageActionHandler(seed=seed)
+            return handler.handle(context, request, proposal, precondition_result)
 
         return _blocked(
             context,
