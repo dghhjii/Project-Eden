@@ -1,212 +1,80 @@
-# Project Eden Roadmap — Foundation First
+# Project Eden 开发路线（Foundation First）
 
-> Updated: 2026-11-30.
-> Current priority: complete and stabilize the lower-level architecture before expanding gameplay.
-> Product invariants: see [PROJECT_HISTORY_AND_DECISIONS.md](PROJECT_HISTORY_AND_DECISIONS.md).
-> Source audit: see [ARCHITECTURE_AUDIT_2026-11-30.md](ARCHITECTURE_AUDIT_2026-11-30.md).
+> 本文件是 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 的执行摘要，不得覆盖总方案。  
+> 当前原则：先完善底层，再向上构建游戏系统。真实模型接入验收和视觉系统完善放在最后。
 
-## 1. Development rule
+## 当前状态
 
-Project Eden is a genre-neutral, AI-native Galgame framework, not a whole-world grand-strategy simulator.
+- 当前阶段：**F0 — 架构审计与契约冻结**
+- 静态代码与历史 PR 审计已完成第一轮。
+- 模块依赖图、状态所有权矩阵、统一行动生命周期和事务边界契约仍待完成。
+- 当前代码事实见 [PROJECT_STATUS.md](PROJECT_STATUS.md) 和 [ARCHITECTURE_AUDIT_2026-11-30.md](ARCHITECTURE_AUDIT_2026-11-30.md)。
 
-The current order is bottom-up:
+## 已有基础（保留，不推倒重写）
 
-1. technical and architectural foundations;
-2. generic domain/data kernel;
-3. rule and action execution kernel;
-4. state-transition and persistence runtime;
-5. runtime scheduling and decision orchestration interfaces;
-6. higher-level character and world systems;
-7. story and narrative systems;
-8. player-facing game integration;
-9. cross-genre and long-run verification;
-10. real provider acceptance and visual completion last.
+- Windows 本地运行、浏览器访问、简体中文 UI。
+- React + TypeScript + PixiJS 8；FastAPI + Pydantic。
+- SQLite schema v3、本地世界 / 存档、自动保存、继续、备份和恢复。
+- WorldBible、来源可信度、TXT / Markdown 导入、章节索引和本地检索。
+- WorldState v11、NPC 时间 / 日程 / 记忆 / 目标 / 计划 / 旅行 / 关系。
+- 有限组织状态和证据约束行动。
+- RulePackage v1、玩家规则行动接入 StateEngine。
+- JEV SystemOne 客户端、简单玩家行动路由和社会模拟路径。
+- Token / cache usage 账本和单存档预算。
+- ScenePlan 和最小 PixiJS 舞台。
 
-Do not prioritize a playable vertical slice over unstable domain and execution contracts. Do not add abstractions without a concrete consumer and test.
+## F0–F4：底层框架（当前最高优先级）
 
-## 2. Existing foundation (preserve; do not rewrite wholesale)
+| 阶段 | 目标 | 主要交付物 | 退出标准 |
+|---|---|---|---|
+| F0 | 架构契约与依赖审计 | 模块图、所有权矩阵、依赖规则、行动路径、事务边界、迁移策略 | 模块职责清楚；无第二事实源；形成最小重构清单 |
+| F1 | 通用领域 / 数据内核 | 通用 Entity、类型化属性、Location、Resource、Relationship、Knowledge、Memory、Goal、Task、Event | 新实体不需要题材专用核心分支；旧 WorldState v11 可迁移 |
+| F2 | 通用行动 / 规则内核 | Action 协议、通用校验、成本、效果、失败 / 阻断、原子回滚、DSL 扩展 | 玩家 / NPC / 组织共享结算保证；不执行任意模型代码 |
+| F3 | 权威状态 / 事件 / 持久化 | StateTransitionService、因果事件、知识分配、幂等、事务、恢复 | 拒绝提议不成为事实；失败无部分提交；重启恢复一致 |
+| F4 | 运行时协调 / 决策路由 | TurnCoordinator、EventDispatcher、有限 Scheduler、JEV / DeepSeek 接口、Mock Providers | 无真实 API 也能测试路由；复杂任务升级；模型不能绕过规则 |
 
-- Windows local launch/stop and browser access.
-- React + TypeScript + PixiJS frontend.
-- FastAPI + Pydantic backend.
-- SQLite schema v3, WorldState v11, local source storage and session snapshots.
-- WorldBible and provenance-aware world compilation.
-- TXT/Markdown chunking and local retrieval.
-- RulePackage v1 and player action integration.
-- NPC schedules, presence, memories, goals, plans, tasks, travel, relationships, and bounded group actions.
-- JEV adapter, player action router, social simulation, usage tracking, and budget controls.
-- ScenePlan and a minimal PixiJS stage.
-- Existing automated tests and Windows CI.
+F0–F4 完成前，不新增大规模玩法系统，不开展真实模型成本验收，不制作正式美术资产。
 
-The current implementation status and gaps are documented in ARCHITECTURE_AUDIT_2026-11-30.md.
+## F5–F9：建立完整游戏系统
 
-## 3. Foundation work — current priority
+| 阶段 | 目标 | 主要交付物 | 退出标准 |
+|---|---|---|---|
+| F5 | 世界构筑与题材 Profile | WorldCompiler、WorldBible 来源证据、规则 Profile、题材机制启用 | 原著事实可追溯；推断与创作明确区分；不同题材输出同一契约 |
+| F6 | 人物与有限组织系统 | 人格、知识、记忆、目标、计划、关系、日程、组织状态和有界自主行动 | NPC 有证据、有动机、有知识边界；组织模拟不膨胀为宏观模拟 |
+| F7 | 剧情图谱与叙事一致性 | StoryGraph、章节、分支、冲突、选择后果、结局条件 | 剧情可跨回合推进；叙事不与已提交事实冲突 |
+| F8 | 玩家可玩流程集成 | 世界创建、预览、身份 / 入口、探索、对话、自由行动、结果、存档继续 | 无真实模型、无正式美术也可完成完整确定性流程 |
+| F9 | 多题材与长回合验收 | 至少五类世界，每类 10–20+ 连续回合；迁移、恢复、因果和知识测试 | 同一内核跨题材；长回合可追溯、可恢复、无关键不变量破坏 |
 
-### F0 — Architecture contract and dependency audit
+## F10–F11：最终阶段
 
-**Status: first task; not yet complete.**
+### F10 — 真实模型接入验收
 
-Deliverables:
+- 验证 Command Gateway / DeepSeek 和 JEV SystemOne 的真实 API。
+- 核实模型权限、协议、结构化响应和错误处理。
+- 测量缓存命中、Token、延迟、费用和 JEV 路由分布。
+- 核对本地成本估算与服务商账单。
+- 验证超时、限额、断网和无效响应回退。
 
-- module ownership map and dependency direction;
-- authoritative state ownership rules;
-- domain / application / provider / presentation boundaries;
-- existing code reuse vs extraction decisions;
-- schema versioning and save compatibility policy;
-- a list of architectural invariants and testable contracts.
+不得把历史 80%+ JEV 目标写成已实现结果；以真实任务分布测量为准。
 
-Acceptance:
+### F11 — 视觉系统完善
 
-- every current module has a clear owner and allowed dependencies;
-- no second source of world truth;
-- no model/provider code writes world state directly;
-- existing behavior and tests remain intact.
+- 正式背景、静态人物立绘、表情差分、CG。
+- 16:9 场景组合、转场和高级镜头。
+- 统一素材清单、角色 ID 与资源校验。
 
-### F1 — Generic domain/data kernel
+V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定。
 
-**Status: partially implemented; requires a stable contract.**
+## 依赖顺序
 
-Deliverables:
+\`F0 → F1 → F2 → F3 → F4 → F5 → F6 → F7 → F8 → F9 → F10 → F11\`
 
-- first-class generic entity identity beyond only characters and factions;
-- typed attributes and optional components;
-- location, time, resource, relationship, knowledge, memory, goal, task, and event contracts;
-- optional genre-specific extensions rather than mandatory genre fields;
-- separation of world facts from model usage/budget telemetry;
-- schema migrations from existing WorldState v11 saves.
+如果某项工作有独立性，可以提前做不改变契约的研究或测试夹具；不能提前把上层功能接入不稳定的底层接口。
 
-Acceptance:
+## 明确不做
 
-- one generic entity can participate in state and rules without adding a genre-specific branch to the core;
-- optional systems can be absent without creating fake factions, resources, or relationships;
-- old saves remain readable and writable.
-
-### F2 — Universal action and rule kernel
-
-**Status: RulePackage v1 exists; the common action lifecycle is incomplete.**
-
-Deliverables:
-
-- a shared action envelope for player, NPC, and group proposals;
-- actor, target(s), permissions, presence, knowledge, preconditions, costs, outcome, effects, and causal event references;
-- explicitly specified safe DSL operations;
-- atomic rollback, deterministic replay, idempotency, and validation errors;
-- adapters from existing NPC and group proposals into the common execution lifecycle.
-
-Acceptance:
-
-- the same core action semantics work across at least five genres;
-- player/NPC/group actions share common validation and commit guarantees;
-- no arbitrary model-generated code is executable.
-
-### F3 — State-transition and persistence runtime
-
-**Status: state validation and SQLite transaction primitives exist; runtime boundaries need consolidation.**
-
-Deliverables:
-
-- one application service for validated state transitions;
-- a clear event creation/dispatch contract;
-- accepted-state side effects for memory, knowledge, relationships, goals, and tasks;
-- consistent state snapshot, turn history, and source references in one transaction;
-- narrative output reconciled with accepted state;
-- migration, concurrency, recovery, and rollback tests.
-
-Acceptance:
-
-- rejected proposals cannot appear as completed world facts in narration;
-- a failed action cannot partially mutate state;
-- one accepted transition has one traceable causal record;
-- restart and recovery preserve the same authoritative state.
-
-### F4 — Runtime scheduling and decision orchestration
-
-**Status: first JEV routing and batch simulation paths exist; the later JEV-led routing design is incomplete.**
-
-Deliverables:
-
-- local deterministic pre-filter;
-- JEV structured decision and routing contract for eligible low-cost tasks;
-- DeepSeek escalation contract for complex reasoning, high-value dialogue, and major plot decisions;
-- batch scheduling, cooldowns, action caps, escalation reasons, and fallback behavior;
-- mock-provider tests and routing telemetry schema.
-
-The user's historical 80%+ JEV decision share is a design target to evaluate, not a measured acceptance criterion. Do not hard-code a percentage before real task-distribution measurements.
-
-Acceptance:
-
-- routing is testable without live API access;
-- every escalation has a reason;
-- no default one-call-per-NPC behavior;
-- model outputs remain proposals and pass through F2/F3.
-
-## 4. Higher-level systems — after F0–F4
-
-### F5 — Character and world systems
-
-Build and refine character cognition, schedules, presence, memory, knowledge, goals, plans, relationships, inventory, movement, and optional organizations on the stable kernel.
-
-Do not build full population or country-scale simulation. NPC and group activity must be bounded and relevant to the player's story.
-
-### F6 — Story and narrative systems
-
-Build persistent story progression, story hooks, conflicts, chapter/branch conditions, choices, tasks, consequences, and endings. Separate world-state decisions from narrative expression so the narrator cannot invent accepted facts.
-
-### F7 — Player-facing game integration
-
-Complete the playable flow:
-
-- import or describe a world;
-- preview the WorldBible and resolve uncertainties;
-- choose or create the player character and entry point;
-- explore locations and inspect relevant characters;
-- interact through choices and free-form actions;
-- see validated outcomes and character responses;
-- save, close, resume, and continue.
-
-A full playable vertical slice is an integration milestone after the lower-level foundations, not the first architecture task.
-
-### F8 — Cross-genre and long-run verification
-
-Use at least five distinct test worlds:
-
-1. fantasy / magic;
-2. science fiction / space;
-3. modern urban;
-4. campus / romance;
-5. survival / adventure.
-
-Run at least 10–20 continuous turns per world, including free-form actions, blocked and successful actions, NPC interaction, plot consequences, save/reload, and migration.
-
-Acceptance:
-
-- no genre-specific assumptions leak into the core;
-- optional mechanics work only when enabled;
-- causal, knowledge, presence, and resource invariants hold;
-- long-running state remains bounded and recoverable.
-
-## 5. Final stages
-
-### F9 — Real model-provider acceptance
-
-Deferred until F0–F8 are complete. Verify actual Command Gateway / DeepSeek and JEV endpoints, plan permissions, structured response formats, timeouts, fallback, cache telemetry, token usage, routing distribution, and real billing.
-
-Do not ask the user to provide credentials during foundation work. Keep credentials backend-only.
-
-### F10 — Visual system completion
-
-Deferred until F0–F8 are complete and placed at the final product-polish stage. Preserve the V1 visual target: premium 16:9 presentation, static character artwork, no voice/audio dependency. Formal backgrounds, character art, expression variants, CG, transitions, and polish are not current blockers.
-
-## 6. Explicit non-goals
-
-- Eden cloud hosting, public accounts, multiplayer, payment, or an operations backend.
-- Full population simulation or every NPC running continuously.
-- Full national governance, macro-economics, supply chains, territory control, or civilization simulation.
-- One independent LLM call per NPC per turn.
-- Live2D, voice, music, or video animation in V1.
-
-## 7. Immediate next task
-
-Start F0. Inspect and document the dependency graph, state ownership, action lifecycle, and persistence boundaries. Then propose the smallest refactoring plan that unlocks F1–F3 without breaking current behavior.
-
-Do not start another gameplay feature, real provider acceptance, or formal art production before the foundation contracts are agreed and tested.
+- 全世界人口、国家治理、宏观经济、产业链和文明模拟。
+- 每个 NPC 每回合独立调用聊天模型。
+- 无关玩家故事的组织持续模拟。
+- Eden 云端游戏服务器、账户、多人联机和运营后台。
+- V1 必须依赖 Live2D、语音、音乐或视频动画。
