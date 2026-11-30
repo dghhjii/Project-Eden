@@ -457,7 +457,7 @@ def test_group_request_accepts_an_extension_organization_actor() -> None:
         actor_ref=EntityRef(kind="organization", id="club"),
         requested_by="group",
         target_refs=[],
-        evidence_event_ids=[],
+        omit_evidence=True,
     )
     proposal = make_proposal(target_refs=[])
 
