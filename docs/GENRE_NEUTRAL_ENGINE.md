@@ -1,7 +1,7 @@
 # Project Eden 通用规则引擎与跨题材架构
 
 > 更新时间：2026-11-30。  
-> 本文是通用规则内核的技术规格；游戏目标和主体验收以 [CORE_GAMEPLAY_FRAMEWORK.md](CORE_GAMEPLAY_FRAMEWORK.md) 为准，开发先后以 [ROADMAP.md](ROADMAP.md) 为准。
+> 本文是通用规则内核的技术规格；产品与架构边界以 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 为准，当前阶段以 [PROJECT_STATUS.md](PROJECT_STATUS.md) 为准，开发先后以 [ROADMAP.md](ROADMAP.md) 为准。
 
 ## 1. 设计目标
 
