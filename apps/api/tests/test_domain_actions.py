@@ -408,6 +408,15 @@ def test_action_proposal_self_target_requires_an_exact_trusted_rule_policy() -> 
         self_target_rule_id="self_check",
     )
     assert proposal.validate_for_request(request, policy=policy) is proposal
+    assert proposal.validate_candidate_for_request(request) is proposal
+
+    unrequested_target_request = make_request(
+        actor_ref={"kind": "character", "id": "pilot"},
+        target_refs=[],
+        participant_refs=[],
+    )
+    with pytest.raises(ValueError, match="unrequested target"):
+        proposal.validate_candidate_for_request(unrequested_target_request)
 
     wrong_rule = make_proposal(
         action_kind="player.rule",
