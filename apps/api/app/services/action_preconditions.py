@@ -1083,7 +1083,6 @@ def validate_npc_plan_step(
         now_absolute = (context.state.day_index - 1) * 1440 + context.state.minute_of_day
         if any(
             item.character_id == actor_id
-            and item.status == "traveling"
             and item.departure_absolute_minute <= now_absolute < item.arrival_absolute_minute
             for item in context.state.npc_travel
         ):
