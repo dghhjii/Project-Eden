@@ -462,6 +462,7 @@ class FactionActionProposal(BaseModel):
     influence_delta: int = Field(default=0, ge=-10, le=10)
     cohesion_delta: int = Field(default=0, ge=-10, le=10)
     resource_deltas: dict[str, int] = Field(default_factory=dict, max_length=8)
+    target_resource_deltas: dict[str, int] = Field(default_factory=dict, max_length=8)
     relation_delta: int = Field(default=0, ge=-15, le=15)
 
 

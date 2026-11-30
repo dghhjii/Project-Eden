@@ -633,6 +633,48 @@ def apply_state_delta(
             warnings.append("势力行动的资源名称或变化幅度无效，已拒绝整个行动。")
             continue
 
+        target_resource_deltas: dict[str, int] = {}
+        target_faction_state = (
+            faction_states_by_id.get(target_faction_id) if target_faction_id else None
+        )
+        target_faction = (
+            faction_definitions.get(target_faction_id) if target_faction_id else None
+        )
+        invalid_target_resource_change = False
+        for resource_name, raw_delta in proposal.target_resource_deltas.items():
+            resource = resource_name.strip()
+            if (
+                target_faction is None
+                or target_faction_state is None
+                or resource not in target_faction.resources
+                or resource not in target_faction_state.resource_levels
+                or not isinstance(raw_delta, int)
+                or isinstance(raw_delta, bool)
+                or abs(raw_delta) > 20
+            ):
+                invalid_target_resource_change = True
+                break
+            new_value = target_faction_state.resource_levels[resource] + raw_delta
+            if not 0 <= new_value <= 100:
+                invalid_target_resource_change = True
+                break
+            target_resource_deltas[resource] = raw_delta
+        if invalid_target_resource_change:
+            warnings.append("目标势力的资源名称或变化幅度无效，已拒绝整个行动。")
+            continue
+        if proposal.action_type == "trade":
+            if (
+                not target_faction_id
+                or not resource_deltas
+                or not target_resource_deltas
+                or sum(resource_deltas.values()) + sum(target_resource_deltas.values()) != 0
+            ):
+                warnings.append("贸易必须指定目标势力，并保持双方资源转移数量守恒。")
+                continue
+        elif target_resource_deltas:
+            warnings.append("只有贸易行动可以改变目标势力的资源。")
+            continue
+
         new_influence = faction_state.influence + proposal.influence_delta
         new_cohesion = faction_state.cohesion + proposal.cohesion_delta
         if not (0 <= new_influence <= 100 and 0 <= new_cohesion <= 100):
@@ -699,6 +741,12 @@ def apply_state_delta(
         faction_state.cohesion = new_cohesion
         for resource, resource_delta in resource_deltas.items():
             faction_state.resource_levels[resource] += resource_delta
+        if target_faction_state is not None:
+            for resource, resource_delta in target_resource_deltas.items():
+                target_faction_state.resource_levels[resource] += resource_delta
+            if target_resource_deltas:
+                target_faction_state.last_event_id = event_id
+                target_faction_state.last_updated_turn = turn_index
         faction_state.last_event_id = event_id
         faction_state.last_updated_turn = turn_index
 

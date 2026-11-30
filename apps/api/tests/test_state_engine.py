@@ -1771,3 +1771,62 @@ def test_duplicate_generic_action_is_rejected_before_spending_resources() -> Non
     assert result.entity_attributes["character:lyra"]["energy"] == 40
     assert result.minute_of_day == 480
     assert any("重复" in warning for warning in warnings)
+
+
+
+def test_faction_trade_transfers_resources_atomically_between_two_factions() -> None:
+    world = make_faction_world()
+    initial = create_initial_world_state(world, make_opening())
+    result, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(
+            time_advance_minutes=0,
+            faction_actions=[{
+                "id": "trade-funds",
+                "faction_id": "archive-guild",
+                "target_faction_id": "harbor-union",
+                "action_type": "trade",
+                "actor_character_ids": ["lyra"],
+                "target_character_ids": ["mira"],
+                "summary": "双方交换一单位资金。",
+                "source_event_id": "opening-scene",
+                "resource_deltas": {"资金": -1},
+                "target_resource_deltas": {"资金": 1},
+            }],
+        ),
+        turn_index=1,
+    )
+    assert warnings == []
+    states = {item.faction_id: item for item in result.faction_states}
+    assert states["archive-guild"].resource_levels["资金"] == 49
+    assert states["harbor-union"].resource_levels["资金"] == 51
+    assert states["harbor-union"].last_updated_turn == 1
+    assert len([event for event in result.events if event.event_type == "faction_action"]) == 1
+
+
+def test_faction_trade_rejects_non_conserving_or_invalid_target_transfer() -> None:
+    world = make_faction_world()
+    initial = create_initial_world_state(world, make_opening())
+    result, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(
+            time_advance_minutes=0,
+            faction_actions=[{
+                "id": "bad-trade",
+                "faction_id": "archive-guild",
+                "target_faction_id": "harbor-union",
+                "action_type": "trade",
+                "actor_character_ids": ["lyra"],
+                "summary": "无中生有的资源交易。",
+                "source_event_id": "opening-scene",
+                "resource_deltas": {"资金": -2},
+                "target_resource_deltas": {"资金": 1},
+            }],
+        ),
+        turn_index=1,
+    )
+    assert result.faction_states == initial.faction_states
+    assert not any(event.event_type == "faction_action" for event in result.events)
+    assert any("资源转移数量守恒" in warning for warning in warnings)

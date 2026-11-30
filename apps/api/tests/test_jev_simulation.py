@@ -763,3 +763,114 @@ def test_faction_autonomy_requires_evidence_newer_than_last_action(monkeypatch) 
         for event in result.events
     )
     assert result.faction_states[0].cohesion == 62
+
+
+
+def test_jev_faction_router_can_choose_targeted_diplomacy_and_trade(monkeypatch) -> None:
+    world = make_world()
+    world.world_bible.factions.append(
+        WorldFaction(
+            id="academy",
+            name="星辉学院",
+            goal="研究并保存知识。",
+            resources=["资金", "情报"],
+        )
+    )
+    next(item for item in world.world_bible.characters if item.id == "mira").faction_ids = ["academy"]
+    previous = make_state(day=1)
+    previous.last_jev_evaluation_day = 1
+    next_state = make_state(day=2)
+    next_state.turn_index = 5
+    next_state.faction_states.append(FactionStateRecord(
+        faction_id="academy",
+        member_character_ids=["mira"],
+        influence=50,
+        cohesion=50,
+        resource_levels={"资金": 50, "情报": 50},
+    ))
+
+    class FakeJevClient:
+        configured = True
+
+        async def evaluate(self, payload, questions):
+            criteria = questions["faction_guild"]["criteria"]
+            assert "diplomacy__academy" in criteria
+            assert "trade__academy__资金" in criteria
+            return JevResult(
+                answers={
+                    "faction_guild": {
+                        "type": "choice",
+                        "choice": "trade__academy__资金",
+                        "confidence": 0.94,
+                    },
+                    "npc_mira": {
+                        "type": "choice",
+                        "choice": "avoid_risk",
+                        "confidence": 0.88,
+                    },
+                },
+                model="typesafe/jev",
+                usage={"input_tokens": 180, "output_tokens": 5},
+            )
+
+    monkeypatch.setattr(jev_simulation, "JevClient", FakeJevClient)
+    result, warnings = asyncio.run(
+        run_jev_social_simulation(world, previous, next_state, turn_index=5)
+    )
+
+    assert warnings == []
+    states = {item.faction_id: item for item in result.faction_states}
+    assert states["guild"].resource_levels["资金"] == 49
+    assert states["academy"].resource_levels["资金"] == 51
+    trade_events = [
+        event for event in result.events
+        if event.event_type == "faction_action" and event.turn_index == 5
+    ]
+    assert len(trade_events) == 1
+    assert "交换一单位资金" in trade_events[0].summary
+
+
+def test_jev_intelligence_action_never_claims_unverified_intel(monkeypatch) -> None:
+    world = make_world()
+    world.world_bible.factions.append(
+        WorldFaction(id="academy", name="星辉学院", goal="研究知识。", resources=["资金"])
+    )
+    next(item for item in world.world_bible.characters if item.id == "mira").faction_ids = ["academy"]
+    previous = make_state(day=1)
+    previous.last_jev_evaluation_day = 1
+    next_state = make_state(day=2)
+    next_state.turn_index = 5
+    next_state.faction_states.append(FactionStateRecord(
+        faction_id="academy",
+        member_character_ids=["mira"],
+        resource_levels={"资金": 50},
+    ))
+
+    class FakeJevClient:
+        configured = True
+        async def evaluate(self, payload, questions):
+            assert "intelligence__academy" in questions["faction_guild"]["criteria"]
+            return JevResult(
+                answers={
+                    "faction_guild": {
+                        "type": "choice",
+                        "choice": "intelligence__academy",
+                        "confidence": 0.91,
+                    },
+                    "npc_mira": {"type": "choice", "choice": "avoid_risk", "confidence": 0.9},
+                },
+                model="typesafe/jev",
+                usage={},
+            )
+
+    monkeypatch.setattr(jev_simulation, "JevClient", FakeJevClient)
+    result, warnings = asyncio.run(
+        run_jev_social_simulation(world, previous, next_state, turn_index=5)
+    )
+    assert warnings == []
+    event = next(
+        event for event in result.events
+        if event.event_type == "faction_action" and event.turn_index == 5
+    )
+    assert "尚未获得可确认的新情报" in event.summary
+    assert "发现了" not in event.summary
