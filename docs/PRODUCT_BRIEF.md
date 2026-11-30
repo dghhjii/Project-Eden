@@ -1,5 +1,7 @@
 # Project Eden 产品说明
 
+> 本文是产品摘要。完整产品边界、架构决策、历史纠偏和开发顺序以 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 为准；当前进度以 [PROJECT_STATUS.md](PROJECT_STATUS.md) 为准。
+
 ## 1. 产品定位
 
 Project Eden 是一款 Windows 本地运行、通过浏览器访问的 AI 原生 Galgame。玩家可以导入小说或输入原创设定，进入其中一个角色的视角，通过选择和自由行动参与故事。
