@@ -1,0 +1,19 @@
+# F2.4-C — independent NPC interaction handler handoff
+
+Date: 2026-11-30. Baseline main: `0c56e1be17b5c207fe1b21c959fd5d4c3d1abe65` (#65). PR #66 exact head c707d62ca18675a36916bec913f28b04dc8cbc82: API/Web/Windows all success in PR workflow 46454977718, including Windows check 141975367472; still Draft/Open and unmerged by user direction. This slice deliberately does not modify any of #66's eight changed files.
+
+## Dependency audit
+- F2.4-A/B and group handler are merged. Interaction depends only on ActionHandler, ActionExecutionResult, existing ActionExecutor custom registry, F2.2 legacy adapter and F2.3 shared validator, all on main. No dependency on new plan logic.
+- Legacy state_engine.py interaction loop checks actor/target, same-location schedule presence, ID/dedup, known causes and summary; then constructs accepted WorldEventRecord and private memories. There are no independent resource, relationship, or clock effects in this loop. Candidate handler therefore returns an unchanged deep copy on acceptance and never fabricates event, memory or time effects. Actual acceptance belongs to F3; relationship changes use a separate existing path.
+- F2.3 requires each actual participant to know every authorized evidence event. Legacy causal filtering permits at least one participant to know a cause. Do not relax merged F2.3 policy silently; D/E parity audit must document the difference and preserve authority. Likewise F2.3 resolves protagonist from current_location_id rather than only schedules; verify intended behavior when migrating legacy facade.
+- The legacy adapter currently verifies selected caused_by_event_ids are a subset of trusted request evidence, but does not serialize that selected subset. Do not infer that every authorized evidence ID is a selected cause (even one may have been optional). Before F2.4-D/F3 integration, preserve exact selected cause list or explicitly bind trusted request evidence to exact selected causes, with empty-list and multi-evidence tests. Keep acceptance ID/dedup and witness/knowledge distribution separate. No new result contract or persistence schema in this slice.
+
+## Implemented
+- apps/api/app/services/npc_interaction_handler.py: standalone InteractionActionHandler; reuses validate_action_preconditions on the detached context, checks legacy metadata importance 1–5 and valid ID, fails closed for unknown parameters/blank summary, returns independent candidate; no default registration.
+- apps/api/tests/test_npc_interaction_handler.py: 17 cases through actual legacy adapter and ActionExecutor explicit registry. Six interaction types, optional no cause, authority over stale cache, traveling target, shared evidence, forged green preconditions, metadata injection/invalid values, invalid summary, unknown evidence, repeatability, nested copy isolation and no state/event/memory/clock effect.
+- CI pending on exact head at commit time. Full API/Web/Windows required; no claim of pass until confirmed.
+
+## Integration order
+1. Recheck #66 exact head and review; user requested no premature merge. When authorized/eligible, merge #66 with SHA guard.
+2. Verify this independent branch is nonoverlapping. Integrate #66 baseline into it without force-push; only then register interaction in default ActionExecutor registry and update existing handler_unavailable interaction regression (it should exercise explicit empty registry or an unsupported binding, not expect a now implemented handler to be unavailable). Update PROJECT_STATUS.md/ROADMAP.md on integrated branch to record both slices. Preserve exact chosen causes before event acceptance. Re-run three-job exact-head checks.
+3. Merge integrated C only after full review and validation. F2.4-D facade delegation and F2.4-E replay/parity remain pending; F3 owns actual event/memory/time acceptance and idempotency. No provider, database, schema or broad architectural changes.
