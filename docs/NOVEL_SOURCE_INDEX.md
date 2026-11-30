@@ -1,5 +1,7 @@
 # Novel Source Import and Retrieval
 
+> This document describes the current local indexing implementation. Product scope and architecture decisions are governed by [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md); current progress is tracked in [PROJECT_STATUS.md](PROJECT_STATUS.md).
+
 ## Scope
 
 The first novel-ingestion slice supports local TXT and Markdown files up to 2 MB. The browser decodes UTF-8 first and falls back to GB18030 for common mainland Chinese text files.
