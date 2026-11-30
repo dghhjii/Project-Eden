@@ -142,6 +142,8 @@ class MechanicsState(StrictModel):
 
 
 class RuleActionRequest(StrictModel):
+    """Low-level RulePackage actor/target binding, not the generic domain request."""
+
     rule_id: str = Field(min_length=1, max_length=64)
     actor_id: str = Field(min_length=1, max_length=64)
     target_id: str | None = Field(default=None, max_length=64)
