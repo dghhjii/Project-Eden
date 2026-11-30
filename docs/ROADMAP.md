@@ -6,7 +6,7 @@
 ## 当前状态
 
 - 当前阶段：**F2 — 通用行动 / 规则内核**
-- 当前子阶段：**F2.1 — ActionRequest / ActionProposal 基础契约（实现中）**
+- 当前子阶段：**F2.1 — ActionRequest / ActionProposal 基础契约（代码与 CI 已完成，待 PR 审阅 / 合并）**
 - F0 已完成：模块依赖图、状态所有权矩阵、行动路径和事务边界已审计；六项核心架构决策已由用户确认，详见 [FOUNDATION_CONTRACTS.md](FOUNDATION_CONTRACTS.md) 与 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md)。
 - F1 已完成：PR #43 落地扩展实体持久化与 WorldState v12 兼容迁移；PR #44 落地通用 Relationship / Resource 契约和只读旧数据适配器。SQLite schema 保持 v3。
 - 非阻塞的 PROPOSED / OPEN 建议单独管理；任何持久化格式升级都必须有版本迁移和兼容测试。
@@ -60,6 +60,12 @@ F1.1 / F1.2 / F1.3 均已合并至 main。当前推进 F2.1：建立统一行动
 - Payload 按 discriminator 解析，未知类型、额外字段、重复引用和非法参数被拒绝。
 - 多题材 EntityRef 可复用同一契约。
 - 现有 RulePackage 行为和旧导入路径保持兼容。
+
+### F2.1 验收结果
+
+- 代码与测试已完成；API 222 passed、Web typecheck / production build 通过、Windows 启动 / SQLite 自动保存 / 重启恢复通过。
+- 当前分支 CI：`46379139361`，head `1cf9cada0a982f3573416bb190378ee374b4fa59`，三项 job 全部 success。
+- F2.1 不改变现有行动执行路径；下一项为 F2.2：对现有玩家 / NPC / 组织提议结构设计兼容适配器。
 
 ## F5–F9：建立完整游戏系统
 
