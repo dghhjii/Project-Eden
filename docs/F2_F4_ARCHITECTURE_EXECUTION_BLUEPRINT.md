@@ -357,7 +357,7 @@ F2.3 只判断“能不能执行”。F2.4 建立一个统一执行入口，但*
 - 可选 outcome：`success` / `failure`；
 - reason_code 和 warnings；
 - consumed_minutes；
-- 候选 WorldState 或等价 typed effect result（只在内存中，尚未持久化）。
+- `candidate_state: WorldState`：只对输入快照的深拷贝应用结果；不得修改调用方传入的 current_state，也不得持久化。
 
 注意：
 
@@ -377,6 +377,8 @@ F2.3 只判断“能不能执行”。F2.4 建立一个统一执行入口，但*
 
 统一 executor 根据 payload discriminator 选择 handler。handler 接收可信上下文和只读当前状态，返回 typed result；不能访问 SQLite，也不能直接调用 Provider。
 
+**F2.4 的渐进实现方式：** 初期 handler 复用 / 提取当前 `state_engine.py` 中已经确定性验证的领域处理函数，在深拷贝 WorldState 上生成 candidate_state；不得递归调用公开的 `apply_state_delta()` facade。逐个 handler 抽取，不允许一次搬迁整个 StateEngine。F3-A 再把这些内部处理函数迁入 `StateTransitionService`，保持 ActionExecutionResult 外部契约不变。这样 F2.4 可以先建立统一入口，F3 再统一唯一事实写入者，不要求低思考强度执行模型一次性完成两个阶段。
+
 ### 5.4 F2.4 任务包
 
 | Task ID | 目标 | 主要文件 | 依赖 |
@@ -394,6 +396,8 @@ F2.3 只判断“能不能执行”。F2.4 建立一个统一执行入口，但*
 - 不把 NPC 计划、社交互动、组织贸易全部改写成 RulePackage DSL。
 - 不在 F2.4 新增未经定义的 DSL 操作。
 - 不在 F2.4 持久化 WorldState 或直接操作 SQLite。
+- candidate_state 只能是独立深拷贝；原始输入状态在函数调用前后必须完全相同。
+- F2.4 的原子性只验证内存候选快照；SQLite 整回合事务仍由 F3 / Repository 负责。
 - 迁移时必须逐项对照旧行为和现有测试。
 
 **F2.4 退出标准：**
