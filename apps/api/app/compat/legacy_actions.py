@@ -231,7 +231,7 @@ def adapt_npc_action_proposal(
     request: ActionRequest,
     catalog: EntityCatalog,
 ) -> ActionProposal:
-    """Convert an NPC plan-step proposal using trusted actor / evidence context.
+    """Convert a character plan-step proposal using trusted actor / evidence context.
 
     Target and location references come from the trusted request, which the
     application layer must build from the current plan step and authoritative state.
