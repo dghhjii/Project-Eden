@@ -154,3 +154,12 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 - 无关玩家故事的组织持续模拟。
 - Eden 云端游戏服务器、账户、多人联机和运营后台。
 - V1 必须依赖 Live2D、语音、音乐或视频动画。
+
+
+### F2.3-E — 五题材矩阵与纯函数回归（进行中）
+
+- 分支：`feature/f2-3-e-five-genre-validation`，堆叠在 F2.3-D / PR #55 之上；PR base 必须为 `feature/f2-3-d-payload-specific-validators`。
+- 当前只扩展 `apps/api/tests/test_action_preconditions.py`，不修改生产执行流程和持久化契约。
+- 覆盖奇幻、科幻、现代、校园 / 恋爱、生存五种设置；四类 payload 的有效行动与未知 actor 负向矩阵；source / target / participant / location / knowledge / evidence / rule_version 共享边界。
+- 验证输出重复调用稳定、Issue Code 顺序稳定、结果 JSON 可序列化、WorldDefinition / WorldState / detached snapshot 无突变。
+- 完成状态以该分支最新 head 的全量 CI 为准；CI 尚未通过前不得标记 F2.3-E 完成。
