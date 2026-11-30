@@ -191,8 +191,8 @@ def adapt_rule_action_proposal(
     _require_actor(
         request, catalog, requested_by="player", expected_actor_kind="character"
     )
-    if request.rule_version not in (None, 1):
-        raise ValueError("the legacy RulePackage adapter only supports rule version 1")
+    if request.rule_version != 1:
+        raise ValueError("player RulePackage actions require explicit rule version 1")
 
     target_ref = _resolve_legacy_target(proposal.target_entity_id, catalog)
     expected_targets = [target_ref] if target_ref is not None else []
@@ -221,7 +221,9 @@ def adapt_rule_action_proposal(
         rationale=proposal.summary,
         decision_metadata=_metadata("player_rule", legacy_id),
     )
-    return result.validate_for_request(request)
+    # Conversion validates correlation / requested bindings but does not
+    # authorize a self-target. F2.3 must resolve the real RulePackage.
+    return result.validate_candidate_for_request(request)
 
 
 def adapt_npc_action_proposal(

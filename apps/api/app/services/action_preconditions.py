@@ -4,10 +4,18 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Mapping
 
-from pydantic import ConfigDict, Field, StrictStr, computed_field
+from pydantic import ConfigDict, Field, StrictStr, ValidationError, computed_field
 
 from app.compat.legacy_entities import build_legacy_entity_catalog
-from app.domain.actions import ActionProposal, ActionRequest
+from app.domain.actions import (
+    ActionProposal,
+    ActionRequest,
+    ActionValidationPolicy,
+    GroupOperationActionPayload,
+    InteractionActionPayload,
+    PlanStepActionPayload,
+    RuleActionPayload,
+)
 from app.domain.entities import DomainModel, EntityCatalog, EntityDefinition, EntityRef, EntityState
 from app.services.state_engine import CURRENT_WORLD_STATE_SCHEMA_VERSION
 from app.schemas import (
@@ -20,6 +28,7 @@ from app.schemas import (
     WorldState,
 )
 from app.services.state_engine import resolve_npc_presence
+from app.services.rule_engine import RulePackage
 
 
 class ActionPreconditionIssue(DomainModel):
@@ -300,11 +309,11 @@ def validate_action_preconditions(
     request: ActionRequest,
     proposal: ActionProposal,
 ) -> ActionPreconditionResult:
-    """Validate request binding, entity references and trusted actor role.
+    """Run shared and payload-specific preconditions against detached snapshots.
 
-    This F2.3-B slice intentionally does not validate presence, knowledge,
-    evidence ownership, permissions or payload-specific business rules; those
-    are handled by the subsequent F2.3 tasks.
+    The validator is read-only: it validates trusted request binding, references,
+    source / role, presence, knowledge, evidence and the four typed payload
+    contracts. It never settles costs, applies effects or mutates world state.
     """
     issues: list[ActionPreconditionIssue] = []
 
@@ -334,8 +343,16 @@ def validate_action_preconditions(
             issues=issues,
         )
 
+    rule_package = (
+        _validated_rule_package(context)
+        if isinstance(proposal.payload, RuleActionPayload)
+        else None
+    )
+    policy = _build_action_validation_policy(
+        request, proposal, rule_package
+    )
     try:
-        proposal.validate_for_request(request)
+        proposal.validate_for_request(request, policy=policy)
     except ValueError:
         _add_issue(
             issues,
@@ -391,6 +408,16 @@ def validate_action_preconditions(
     _check_actor_source_and_role(context, request, issues)
     _check_action_presence(context, request, proposal, issues)
     _check_evidence_knowledge(context, request, proposal, issues)
+    _check_payload_action_binding(request, proposal, issues)
+
+    if isinstance(proposal.payload, RuleActionPayload):
+        validate_rule_action(context, request, proposal, issues, rule_package)
+    elif isinstance(proposal.payload, PlanStepActionPayload):
+        validate_npc_plan_step(context, request, proposal, issues)
+    elif isinstance(proposal.payload, InteractionActionPayload):
+        validate_npc_interaction(context, request, proposal, issues)
+    elif isinstance(proposal.payload, GroupOperationActionPayload):
+        validate_group_operation(context, request, proposal, issues)
 
     return ActionPreconditionResult(
         action_id=request.action_id,
@@ -665,5 +692,688 @@ def _check_evidence_knowledge(
                 message="The action participant is not recorded as knowing this evidence event.",
             )
 
+_MISSING_PARAMETER = object()
+_GROUP_OPERATION_KINDS = {
+    "diplomacy",
+    "trade",
+    "intelligence",
+    "sabotage",
+    "mobilization",
+    "conflict",
+    "internal_reform",
+    "other",
+}
+_GROUP_OPERATIONS_REQUIRING_TARGET = {
+    "diplomacy",
+    "trade",
+    "intelligence",
+    "sabotage",
+    "conflict",
+}
+_NPC_INTERACTION_KINDS = {
+    "conversation",
+    "cooperation",
+    "conflict",
+    "exchange",
+    "support",
+    "other",
+}
+
+
+def _validated_rule_package(context: ActionValidationContext) -> RulePackage | None:
+    try:
+        return RulePackage.model_validate(context.world.world_bible.mechanics or {})
+    except (ValidationError, ValueError, TypeError):
+        return None
+
+
+def _build_action_validation_policy(
+    request: ActionRequest,
+    proposal: ActionProposal,
+    rule_package: RulePackage | None,
+) -> ActionValidationPolicy | None:
+    """Derive the only self-target exception from the trusted world rule package."""
+    if (
+        request.requested_by != "player"
+        or proposal.action_kind != "player.rule"
+        or not isinstance(proposal.payload, RuleActionPayload)
+        or rule_package is None
+        or request.rule_version != rule_package.version
+    ):
+        return None
+    rule = rule_package.actions.get(proposal.payload.rule_id)
+    if rule is None or not rule.requires_target or rule.distinct_target:
+        return None
+    return ActionValidationPolicy(
+        rule_package_version=rule_package.version,
+        self_target_rule_id=proposal.payload.rule_id,
+    )
+
+
+def _check_payload_action_binding(
+    request: ActionRequest,
+    proposal: ActionProposal,
+    issues: list[ActionPreconditionIssue],
+) -> None:
+    expected = {
+        "rule": ("player.rule", "player"),
+        "plan_step": ("npc.plan_step", "npc"),
+        "interaction": ("npc.interaction", "npc"),
+        "group_operation": ("group.operation", "group"),
+    }[proposal.payload.kind]
+    expected_action_kind, expected_source = expected
+    if proposal.action_kind != expected_action_kind:
+        _add_issue(
+            issues,
+            code="action_kind_payload_mismatch",
+            field="proposal.action_kind",
+            message="The action kind does not match the typed action payload.",
+        )
+    if request.requested_by != expected_source:
+        _add_issue(
+            issues,
+            code="action_source_mismatch",
+            field="request.requested_by",
+            message="The trusted request source is not authorized for this payload type.",
+        )
+
+
+def validate_rule_action(
+    context: ActionValidationContext,
+    request: ActionRequest,
+    proposal: ActionProposal,
+    issues: list[ActionPreconditionIssue] | None = None,
+    rule_package: RulePackage | None = None,
+) -> list[ActionPreconditionIssue]:
+    """Validate RulePackage identity, version, target cardinality and location policy."""
+    output = issues if issues is not None else []
+    if not isinstance(proposal.payload, RuleActionPayload):
+        return output
+
+    package = rule_package if rule_package is not None else _validated_rule_package(context)
+    if package is None:
+        _add_issue(
+            output,
+            code="rule_package_invalid",
+            field="world.world_bible.mechanics",
+            message="The current WorldBible RulePackage is invalid.",
+        )
+        return output
+
+    if request.rule_version is None:
+        _add_issue(
+            output,
+            code="rule_version_missing",
+            field="request.rule_version",
+            message="RulePackage actions must be bound to an explicit rule package version.",
+        )
+    elif request.rule_version != package.version:
+        _add_issue(
+            output,
+            code="rule_version_mismatch",
+            field="request.rule_version",
+            message="The requested RulePackage version does not match the current world rules.",
+        )
+
+    rule = package.actions.get(proposal.payload.rule_id)
+    if rule is None:
+        _add_issue(
+            output,
+            code="rule_not_found",
+            field="proposal.payload.rule_id",
+            message="The requested action rule does not exist in the current RulePackage.",
+        )
+        return output
+
+    if rule.requires_target:
+        if len(request.target_refs) != 1 or len(proposal.target_refs) != 1:
+            _add_issue(
+                output,
+                code="rule_target_required",
+                field="proposal.target_refs",
+                message="This rule requires exactly one requested and proposed target.",
+            )
+    elif request.target_refs or proposal.target_refs:
+        _add_issue(
+            output,
+            code="rule_target_unexpected",
+            field="proposal.target_refs",
+            message="This rule does not accept a target.",
+        )
+
+    actor_key = request.actor_ref.storage_key
+    for index, target_ref in enumerate(proposal.target_refs):
+        if rule.distinct_target and target_ref.storage_key == actor_key:
+            _add_issue(
+                output,
+                code="rule_target_must_be_distinct",
+                field=f"proposal.target_refs[{index}]",
+                subject_ref=target_ref,
+                message="This RulePackage action requires a target distinct from its actor.",
+            )
+        if target_ref.kind not in {"character", "faction"}:
+            _add_issue(
+                output,
+                code="rule_target_kind_unsupported",
+                field=f"proposal.target_refs[{index}].kind",
+                subject_ref=target_ref,
+                message="RulePackage v1 can target only character or faction mechanics entities.",
+            )
+
+    if rule.same_location and len(proposal.target_refs) == 1:
+        actor_location_id = _current_location_for_ref(context, request.actor_ref)
+        target_location_id = _current_location_for_ref(
+            context, proposal.target_refs[0]
+        )
+        if (
+            actor_location_id is None
+            or target_location_id is None
+            or actor_location_id != target_location_id
+        ):
+            _add_issue(
+                output,
+                code="rule_same_location_required",
+                field="proposal.target_refs[0]",
+                subject_ref=proposal.target_refs[0],
+                message="This RulePackage action requires actor and target to share a resolved location.",
+            )
+    return output
+
+
+def _payload_parameter_value(payload, key: str):
+    return next(
+        (item.value for item in payload.parameters if item.key == key),
+        _MISSING_PARAMETER,
+    )
+
+
+def _same_refs(left: list[EntityRef], right: list[EntityRef]) -> bool:
+    return (
+        len(left) == len(right)
+        and {item.storage_key for item in left}
+        == {item.storage_key for item in right}
+    )
+
+
+def validate_npc_plan_step(
+    context: ActionValidationContext,
+    request: ActionRequest,
+    proposal: ActionProposal,
+    issues: list[ActionPreconditionIssue] | None = None,
+) -> list[ActionPreconditionIssue]:
+    """Validate an NPC plan step against the authoritative plan and current state."""
+    output = issues if issues is not None else []
+    if not isinstance(proposal.payload, PlanStepActionPayload):
+        return output
+
+    actor_id = request.actor_ref.id if request.actor_ref.kind == "character" else ""
+    plan_matches = [
+        plan for plan in context.state.npc_plans
+        if plan.id == proposal.payload.plan_id
+    ]
+    if len(plan_matches) != 1:
+        _add_issue(
+            output,
+            code="npc_plan_not_found",
+            field="proposal.payload.plan_id",
+            message="The referenced NPC plan does not exist uniquely in the current WorldState.",
+        )
+        return output
+    plan = plan_matches[0]
+    if plan.character_id != actor_id:
+        _add_issue(
+            output,
+            code="npc_plan_actor_mismatch",
+            field="proposal.payload.plan_id",
+            subject_ref=request.actor_ref,
+            message="An NPC may advance only a plan owned by that same character.",
+        )
+    if plan.status != "active":
+        _add_issue(
+            output,
+            code="npc_plan_not_active",
+            field="proposal.payload.plan_id",
+            message="Only an active NPC plan can be advanced.",
+        )
+
+    step_matches = [
+        step for step in plan.steps if step.id == proposal.payload.step_id
+    ]
+    if len(step_matches) != 1:
+        _add_issue(
+            output,
+            code="npc_plan_step_not_found",
+            field="proposal.payload.step_id",
+            message="The referenced plan step does not exist uniquely in the plan.",
+        )
+        return output
+    step = step_matches[0]
+    if step.status in {"completed", "cancelled"}:
+        _add_issue(
+            output,
+            code="npc_plan_step_closed",
+            field="proposal.payload.step_id",
+            message="A completed or cancelled NPC plan step cannot be advanced again.",
+        )
+    if step.action_type != proposal.payload.operation_kind:
+        _add_issue(
+            output,
+            code="npc_plan_action_type_mismatch",
+            field="proposal.payload.operation_kind",
+            message="The proposed operation type does not match the authoritative plan step.",
+        )
+
+    steps_by_id = {item.id: item for item in plan.steps}
+    for dependency_id in step.depends_on_step_ids:
+        dependency = steps_by_id.get(dependency_id)
+        if dependency is None:
+            _add_issue(
+                output,
+                code="npc_plan_dependency_missing",
+                field="proposal.payload.step_id",
+                message="The plan step references a dependency that does not exist.",
+            )
+        elif dependency.status != "completed":
+            _add_issue(
+                output,
+                code="npc_plan_dependency_incomplete",
+                field="proposal.payload.step_id",
+                subject_ref=request.actor_ref,
+                message="Every dependency step must be completed before this step can advance.",
+            )
+
+    status = _payload_parameter_value(proposal.payload, "status")
+    progress = _payload_parameter_value(proposal.payload, "progress")
+    travel_minutes = _payload_parameter_value(proposal.payload, "travel_minutes")
+    if status is _MISSING_PARAMETER or not isinstance(status, str):
+        _add_issue(
+            output,
+            code="npc_plan_status_missing",
+            field="proposal.payload.parameters.status",
+            message="An NPC plan-step proposal must declare a valid status.",
+        )
+    elif status not in {"in_progress", "blocked", "completed"}:
+        _add_issue(
+            output,
+            code="npc_plan_status_invalid",
+            field="proposal.payload.parameters.status",
+            message="The proposed NPC plan-step status is unsupported.",
+        )
+    if type(progress) is not int or not 0 <= progress <= 100:
+        _add_issue(
+            output,
+            code="npc_plan_progress_invalid",
+            field="proposal.payload.parameters.progress",
+            message="NPC plan-step progress must be an integer from 0 to 100.",
+        )
+    else:
+        if progress < step.progress:
+            _add_issue(
+                output,
+                code="npc_plan_progress_regression",
+                field="proposal.payload.parameters.progress",
+                message="NPC plan-step progress cannot move backwards.",
+            )
+        if status == "completed" and progress != 100:
+            _add_issue(
+                output,
+                code="npc_plan_completion_inconsistent",
+                field="proposal.payload.parameters.progress",
+                message="A completed NPC plan step must have 100 percent progress.",
+            )
+        if progress == 100 and status != "completed":
+            _add_issue(
+                output,
+                code="npc_plan_completion_inconsistent",
+                field="proposal.payload.parameters.status",
+                message="A plan step at 100 percent progress must be marked completed.",
+            )
+
+    if proposal.payload.operation_kind == "travel":
+        if status != "in_progress" or progress != 0:
+            _add_issue(
+                output,
+                code="npc_travel_status_invalid",
+                field="proposal.payload.parameters",
+                message="A travel step may only begin as in_progress with zero progress.",
+            )
+        destination_id = step.location_id
+        if not destination_id or destination_id not in context.locations_by_id:
+            _add_issue(
+                output,
+                code="npc_travel_destination_invalid",
+                field="proposal.payload.step_id",
+                message="A travel step must declare an existing destination location.",
+            )
+        if (
+            request.location_ref is None
+            or request.location_ref.kind != "location"
+            or request.location_ref.id != destination_id
+            or proposal.location_ref != request.location_ref
+        ):
+            _add_issue(
+                output,
+                code="npc_plan_location_mismatch",
+                field="request.location_ref",
+                message="The trusted travel destination must match the plan step destination.",
+            )
+        if request.target_refs or proposal.target_refs:
+            _add_issue(
+                output,
+                code="npc_plan_target_mismatch",
+                field="proposal.target_refs",
+                message="NPC travel steps do not accept character targets.",
+            )
+        if type(travel_minutes) is not int or not 15 <= travel_minutes <= 360:
+            _add_issue(
+                output,
+                code="npc_travel_duration_invalid",
+                field="proposal.payload.parameters.travel_minutes",
+                message="NPC travel duration must be an integer from 15 to 360 minutes.",
+            )
+        presence = context.npc_presence_by_id.get(actor_id)
+        if presence is not None and destination_id == presence.location_id:
+            _add_issue(
+                output,
+                code="npc_travel_already_at_destination",
+                field="proposal.payload.step_id",
+                subject_ref=request.actor_ref,
+                message="An NPC already at the destination cannot start another journey there.",
+            )
+        now_absolute = (context.state.day_index - 1) * 1440 + context.state.minute_of_day
+        if any(
+            item.character_id == actor_id
+            and item.departure_absolute_minute <= now_absolute < item.arrival_absolute_minute
+            for item in context.state.npc_travel
+        ):
+            _add_issue(
+                output,
+                code="npc_already_traveling",
+                field="request.actor_ref",
+                subject_ref=request.actor_ref,
+                message="An NPC already in transit cannot start another journey.",
+            )
+    else:
+        if step.location_id and step.location_id not in context.locations_by_id:
+            _add_issue(
+                output,
+                code="npc_plan_location_invalid",
+                field="proposal.payload.step_id",
+                message="The plan step references a location that does not exist.",
+            )
+        actor_location_id = _current_location_for_ref(context, request.actor_ref)
+        expected_location_id = step.location_id or actor_location_id
+        if (
+            expected_location_id is None
+            or (request.location_ref is not None and request.location_ref.id != expected_location_id)
+            or proposal.location_ref != request.location_ref
+        ):
+            _add_issue(
+                output,
+                code="npc_plan_location_mismatch",
+                field="request.location_ref",
+                message="The action location must match the authoritative plan step location.",
+            )
+
+        expected_target_refs = (
+            [EntityRef(kind="character", id=step.target_character_id)]
+            if step.target_character_id
+            else []
+        )
+        if (
+            step.target_character_id == actor_id
+            or not _same_refs(request.target_refs, expected_target_refs)
+            or not _same_refs(proposal.target_refs, expected_target_refs)
+        ):
+            _add_issue(
+                output,
+                code="npc_plan_target_mismatch",
+                field="proposal.target_refs",
+                message="The proposed target must exactly match the plan step target.",
+            )
+        if step.target_character_id and step.target_character_id not in context.characters_by_id:
+            _add_issue(
+                output,
+                code="npc_plan_target_unresolved",
+                field="proposal.payload.step_id",
+                message="The plan step target character does not exist in the WorldBible.",
+            )
+    if request.participant_refs or proposal.participant_refs:
+        _add_issue(
+            output,
+            code="npc_plan_participants_unsupported",
+            field="proposal.participant_refs",
+            message="NPC plan-step actions do not accept additional participants.",
+        )
+    return output
+
+
+def validate_npc_interaction(
+    context: ActionValidationContext,
+    request: ActionRequest,
+    proposal: ActionProposal,
+    issues: list[ActionPreconditionIssue] | None = None,
+) -> list[ActionPreconditionIssue]:
+    """Validate a social interaction as one distinct, co-present character pair."""
+    output = issues if issues is not None else []
+    if not isinstance(proposal.payload, InteractionActionPayload):
+        return output
+
+    if (
+        len(request.target_refs) != 1
+        or len(proposal.target_refs) != 1
+        or not _same_refs(request.target_refs, proposal.target_refs)
+    ):
+        _add_issue(
+            output,
+            code="npc_interaction_target_count",
+            field="proposal.target_refs",
+            message="An NPC interaction must bind exactly one requested character target.",
+        )
+    for index, target_ref in enumerate(proposal.target_refs):
+        if target_ref.kind != "character":
+            _add_issue(
+                output,
+                code="npc_interaction_target_kind_invalid",
+                field=f"proposal.target_refs[{index}].kind",
+                subject_ref=target_ref,
+                message="NPC social interactions can target only another character.",
+            )
+        if target_ref == request.actor_ref:
+            _add_issue(
+                output,
+                code="npc_interaction_self_target",
+                field=f"proposal.target_refs[{index}]",
+                subject_ref=target_ref,
+                message="An NPC social interaction requires a distinct character target.",
+            )
+    if request.participant_refs or proposal.participant_refs:
+        _add_issue(
+            output,
+            code="npc_interaction_participants_unsupported",
+            field="proposal.participant_refs",
+            message="The current NPC interaction contract supports one actor and one target only.",
+        )
+    if request.location_ref is None or proposal.location_ref != request.location_ref:
+        _add_issue(
+            output,
+            code="npc_interaction_location_required",
+            field="request.location_ref",
+            message="An NPC interaction must be bound to its trusted physical location.",
+        )
+    if proposal.payload.interaction_kind not in _NPC_INTERACTION_KINDS:
+        _add_issue(
+            output,
+            code="npc_interaction_kind_unsupported",
+            field="proposal.payload.interaction_kind",
+            message="The interaction kind is not supported by the current NPC interaction contract.",
+        )
+    return output
+
+
+def validate_group_operation(
+    context: ActionValidationContext,
+    request: ActionRequest,
+    proposal: ActionProposal,
+    issues: list[ActionPreconditionIssue] | None = None,
+) -> list[ActionPreconditionIssue]:
+    """Validate group operations through canonical faction membership records."""
+    output = issues if issues is not None else []
+    if not isinstance(proposal.payload, GroupOperationActionPayload):
+        return output
+
+    actor_ref = request.actor_ref
+    if actor_ref.kind == "organization":
+        _add_issue(
+            output,
+            code="group_membership_unavailable",
+            field="request.actor_ref",
+            subject_ref=actor_ref,
+            message="Extension organizations cannot act until a versioned membership contract exists.",
+        )
+        return output
+    if actor_ref.kind != "faction":
+        _add_issue(
+            output,
+            code="group_actor_kind_invalid",
+            field="request.actor_ref.kind",
+            subject_ref=actor_ref,
+            message="Group operations currently require a canonical faction actor.",
+        )
+        return output
+    faction = context.factions_by_id.get(actor_ref.id)
+    if faction is None:
+        # The shared reference validator already reports an unresolved actor.
+        return output
+    if not any(
+        item.faction_id == actor_ref.id for item in context.state.faction_states
+    ):
+        _add_issue(
+            output,
+            code="group_actor_state_missing",
+            field="state.faction_states",
+            subject_ref=actor_ref,
+            message="A group action requires an initialized authoritative faction state.",
+        )
+        return output
+
+    operation_kind = proposal.payload.operation_kind
+    if operation_kind not in _GROUP_OPERATION_KINDS:
+        _add_issue(
+            output,
+            code="group_operation_kind_unsupported",
+            field="proposal.payload.operation_kind",
+            message="The group operation kind is not supported by the current faction contract.",
+        )
+
+    if (
+        not proposal.participant_refs
+        or len(proposal.participant_refs) > 4
+        or not _same_refs(request.participant_refs, proposal.participant_refs)
+    ):
+        _add_issue(
+            output,
+            code="group_representative_missing",
+            field="proposal.participant_refs",
+            message="A group operation must bind one to four trusted representative members.",
+        )
+    for index, member_ref in enumerate(proposal.participant_refs):
+        if member_ref.kind != "character":
+            _add_issue(
+                output,
+                code="group_representative_kind_invalid",
+                field=f"proposal.participant_refs[{index}].kind",
+                subject_ref=member_ref,
+                message="A faction representative must be a character.",
+            )
+            continue
+        member = context.characters_by_id.get(member_ref.id)
+        if member is not None and actor_ref.id not in member.faction_ids:
+            _add_issue(
+                output,
+                code="group_representative_not_member",
+                field=f"proposal.participant_refs[{index}]",
+                subject_ref=member_ref,
+                message="A faction action representative must belong to the acting faction.",
+            )
+
+    target_factions = [ref for ref in proposal.target_refs if ref.kind == "faction"]
+    target_characters = [ref for ref in proposal.target_refs if ref.kind == "character"]
+    unsupported_targets = [
+        ref for ref in proposal.target_refs
+        if ref.kind not in {"faction", "character"}
+    ]
+    if unsupported_targets:
+        _add_issue(
+            output,
+            code="group_target_kind_unsupported",
+            field="proposal.target_refs",
+            subject_ref=unsupported_targets[0],
+            message="Faction operations may target only another faction and its members.",
+        )
+    if len(target_factions) > 1:
+        _add_issue(
+            output,
+            code="group_target_faction_cardinality",
+            field="proposal.target_refs",
+            message="A faction operation may target at most one other faction.",
+        )
+    target_faction_ref = target_factions[0] if len(target_factions) == 1 else None
+    if operation_kind in _GROUP_OPERATIONS_REQUIRING_TARGET and target_faction_ref is None:
+        _add_issue(
+            output,
+            code="group_target_faction_required",
+            field="proposal.target_refs",
+            message="This group operation requires exactly one target faction.",
+        )
+    if target_faction_ref is not None:
+        if target_faction_ref.id == actor_ref.id:
+            _add_issue(
+                output,
+                code="group_target_faction_self",
+                field="proposal.target_refs",
+                subject_ref=target_faction_ref,
+                message="A faction cannot direct an inter-faction operation at itself.",
+            )
+        elif target_faction_ref.id not in context.factions_by_id:
+            # The shared reference validator already reports an unresolved target.
+            pass
+    if target_characters and target_faction_ref is None:
+        _add_issue(
+            output,
+            code="group_target_member_requires_target_faction",
+            field="proposal.target_refs",
+            message="Target characters must be bound to an explicit target faction.",
+        )
+    elif (
+        target_faction_ref is not None
+        and target_faction_ref.id in context.factions_by_id
+        and target_faction_ref.id != actor_ref.id
+    ):
+        for index, member_ref in enumerate(target_characters):
+            member = context.characters_by_id.get(member_ref.id)
+            if member is not None and target_faction_ref.id not in member.faction_ids:
+                _add_issue(
+                    output,
+                    code="group_target_member_not_in_target_faction",
+                    field=f"proposal.target_refs[{index}]",
+                    subject_ref=member_ref,
+                    message="A target character must belong to the explicitly targeted faction.",
+                )
+    if len(target_characters) > 4:
+        _add_issue(
+            output,
+            code="group_target_member_limit",
+            field="proposal.target_refs",
+            message="A group operation may target at most four individual characters.",
+        )
+    if not _same_refs(request.target_refs, proposal.target_refs):
+        _add_issue(
+            output,
+            code="group_target_binding_mismatch",
+            field="proposal.target_refs",
+            message="Group operation targets must exactly match the trusted request.",
+        )
+    return output
 
 

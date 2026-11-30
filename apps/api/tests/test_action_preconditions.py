@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 from app.domain.actions import (
+    ActionParameter,
     ActionProposal,
     ActionRequest,
     GroupOperationActionPayload,
@@ -13,8 +14,11 @@ from app.domain.actions import (
 from app.domain.entities import EntityDefinition, EntityRef, EntityState
 from app.schemas import (
     CharacterProfile,
+    NPCPlanRecord,
+    NPCPlanStepRecord,
     NPCScheduleEntry,
     NPCTravelRecord,
+    FactionStateRecord,
     WorldDefinition,
     WorldEventRecord,
     WorldFaction,
@@ -47,6 +51,15 @@ def make_world() -> WorldDefinition:
             ],
             factions=[WorldFaction(id="guild", name="Guild", goal="Protect members")],
             locations=[WorldLocation(id="square", name="Square", description="Town square")],
+            mechanics={
+                "version": 1,
+                "actions": {
+                    "inspect": {
+                        "label": "Inspect",
+                        "requires_target": True,
+                    }
+                },
+            },
             entities=[
                 EntityDefinition(
                     ref=EntityRef(kind="artifact", id="orb"),
@@ -191,6 +204,7 @@ def make_request(
     expected_turn_index: int = 3,
     omit_location: bool = False,
     omit_evidence: bool = False,
+    rule_version: int | None = 1,
 ) -> ActionRequest:
     return ActionRequest(
         action_id="action-1",
@@ -204,6 +218,7 @@ def make_request(
         requested_by=requested_by,
         evidence_event_ids=([] if omit_evidence else (evidence_event_ids or ["event-1"])),
         expected_turn_index=expected_turn_index,
+        rule_version=rule_version,
     )
 
 
@@ -366,18 +381,32 @@ def test_npc_request_requires_a_non_player_character_actor() -> None:
     assert "npc_actor_is_player" in issue_codes(result)
 
 
-def test_group_request_requires_an_existing_faction_or_organization_actor() -> None:
+def test_group_request_requires_an_existing_faction_actor_and_a_real_representative() -> None:
     from app.services.action_preconditions import validate_action_preconditions
 
-    context = build_action_validation_context(make_world(), make_state())
+    world = make_world()
+    world.world_bible.characters[1].faction_ids = ["guild"]
+    context = build_action_validation_context(world, _make_group_state("guild"))
+    representative = EntityRef(kind="character", id="npc-1")
     request = make_request(
         actor_ref=EntityRef(kind="faction", id="guild"),
         requested_by="group",
         target_refs=[],
+        participant_refs=[representative],
         omit_location=True,
         omit_evidence=True,
+        rule_version=None,
     )
-    proposal = make_proposal(target_refs=[], omit_location=True)
+    proposal = make_proposal(
+        target_refs=[],
+        participant_refs=[representative],
+        action_kind="group.operation",
+        payload=GroupOperationActionPayload(
+            operation_kind="internal_reform",
+            summary="Reorganize the guild",
+        ),
+        omit_location=True,
+    )
 
     result = validate_action_preconditions(context, request, proposal)
 
@@ -424,7 +453,7 @@ def test_system_request_accepts_only_the_reserved_synthetic_actor() -> None:
     trusted_result = validate_action_preconditions(context, trusted, proposal)
     forged_result = validate_action_preconditions(context, forged, proposal)
 
-    assert trusted_result.is_valid is True
+    assert "system_actor_invalid" not in issue_codes(trusted_result)
     assert "system_actor_invalid" in issue_codes(forged_result)
 
 
@@ -439,10 +468,10 @@ def test_unknown_actor_reference_is_rejected() -> None:
 
     result = validate_action_preconditions(context, request, make_proposal())
 
-    assert issue_codes(result) == {"actor_unresolved"}
+    assert "actor_unresolved" in issue_codes(result)
     assert sum(issue.code == "actor_unresolved" for issue in result.issues) == 1
 
-def test_group_request_accepts_an_extension_organization_actor() -> None:
+def test_group_request_fails_closed_for_extension_organization_without_membership_contract() -> None:
     from app.services.action_preconditions import validate_action_preconditions
 
     world = make_world()
@@ -453,17 +482,28 @@ def test_group_request_accepts_an_extension_organization_actor() -> None:
         )
     )
     context = build_action_validation_context(world, make_state())
+    representative = EntityRef(kind="character", id="npc-1")
     request = make_request(
         actor_ref=EntityRef(kind="organization", id="club"),
         requested_by="group",
         target_refs=[],
+        participant_refs=[representative],
         omit_evidence=True,
+        rule_version=None,
     )
-    proposal = make_proposal(target_refs=[])
+    proposal = make_proposal(
+        target_refs=[],
+        participant_refs=[representative],
+        action_kind="group.operation",
+        payload=GroupOperationActionPayload(
+            operation_kind="internal_reform",
+            summary="Coordinate the club",
+        ),
+    )
 
     result = validate_action_preconditions(context, request, proposal)
 
-    assert result.is_valid is True
+    assert "group_membership_unavailable" in issue_codes(result)
 
 
 
@@ -516,6 +556,7 @@ def make_npc_interaction_request(
         target_refs=[target],
         participant_refs=participant_refs or [],
         location_ref=EntityRef(kind="location", id=location_id),
+        rule_version=None,
     )
 
 
@@ -623,13 +664,39 @@ def test_npc_plan_travel_checks_origin_presence_not_destination_presence() -> No
     from app.services.action_preconditions import validate_action_preconditions
 
     world = make_presence_world()
-    context = build_action_validation_context(world, make_state())
+    state = make_state()
+    state.npc_plans = [
+        NPCPlanRecord(
+            id="plan-1",
+            character_id="npc-1",
+            goal_id="goal-1",
+            title="Travel to the archive",
+            steps=[
+                NPCPlanStepRecord(
+                    id="prep-1",
+                    title="Prepare",
+                    action_type="prepare",
+                    status="completed",
+                    progress=100,
+                ),
+                NPCPlanStepRecord(
+                    id="travel-1",
+                    title="Travel",
+                    action_type="travel",
+                    location_id="archive",
+                    depends_on_step_ids=["prep-1"],
+                ),
+            ],
+        )
+    ]
+    context = build_action_validation_context(world, state)
     request = make_request(
         actor_ref=EntityRef(kind="character", id="npc-1"),
         requested_by="npc",
         target_refs=[],
         evidence_event_ids=["event-1"],
         location_ref=EntityRef(kind="location", id="archive"),
+        rule_version=None,
     )
     proposal = make_proposal(
         target_refs=[],
@@ -639,6 +706,11 @@ def test_npc_plan_travel_checks_origin_presence_not_destination_presence() -> No
             plan_id="plan-1",
             step_id="travel-1",
             operation_kind="travel",
+            parameters=[
+                ActionParameter(key="status", value="in_progress"),
+                ActionParameter(key="progress", value=0),
+                ActionParameter(key="travel_minutes", value=60),
+            ],
         ),
     )
 
@@ -651,24 +723,10 @@ def test_npc_plan_nontravel_step_requires_actor_at_step_location() -> None:
     from app.services.action_preconditions import validate_action_preconditions
 
     world = make_presence_world()
-    context = build_action_validation_context(world, make_state())
-    request = make_request(
-        actor_ref=EntityRef(kind="character", id="npc-1"),
-        requested_by="npc",
-        target_refs=[],
-        evidence_event_ids=["event-1"],
-        location_ref=EntityRef(kind="location", id="archive"),
-    )
-    proposal = make_proposal(
-        target_refs=[],
-        location_ref=EntityRef(kind="location", id="archive"),
-        action_kind="npc.plan_step",
-        payload=PlanStepActionPayload(
-            plan_id="plan-1",
-            step_id="investigate-1",
-            operation_kind="investigate",
-        ),
-    )
+    state = _make_npc_plan_state(step_location_id="archive")
+    context = build_action_validation_context(world, state)
+    request = _make_npc_plan_request(location_id="archive")
+    proposal = _make_npc_plan_proposal(location_id="archive")
 
     result = validate_action_preconditions(context, request, proposal)
 
@@ -679,7 +737,8 @@ def test_group_operation_requires_each_character_representative_at_declared_loca
     from app.services.action_preconditions import validate_action_preconditions
 
     world = make_presence_world()
-    context = build_action_validation_context(world, make_state())
+    world.world_bible.characters[1].faction_ids = ["guild"]
+    context = build_action_validation_context(world, _make_group_state("guild"))
     representative = EntityRef(kind="character", id="npc-1")
     request = make_request(
         actor_ref=EntityRef(kind="faction", id="guild"),
@@ -708,7 +767,8 @@ def test_group_operation_without_declared_location_does_not_force_representative
     from app.services.action_preconditions import validate_action_preconditions
 
     world = make_presence_world()
-    context = build_action_validation_context(world, make_state())
+    world.world_bible.characters[1].faction_ids = ["guild"]
+    context = build_action_validation_context(world, _make_group_state("guild"))
     representative = EntityRef(kind="character", id="npc-1")
     request = make_request(
         actor_ref=EntityRef(kind="faction", id="guild"),
@@ -717,6 +777,7 @@ def test_group_operation_without_declared_location_does_not_force_representative
         participant_refs=[representative],
         omit_location=True,
         omit_evidence=True,
+        rule_version=None,
     )
     proposal = make_proposal(
         target_refs=[],
@@ -910,23 +971,679 @@ def test_system_action_still_rejects_future_evidence_without_character_ownership
         make_proposal(target_refs=[]),
     )
 
-    assert issue_codes(result) == {"evidence_event_future"}
+    assert "evidence_event_future" in issue_codes(result)
+    assert "action_source_mismatch" in issue_codes(result)
 
 
 def test_group_evidence_requires_an_actual_representative_member() -> None:
     from app.services.action_preconditions import validate_action_preconditions
 
-    context = build_action_validation_context(make_world(), make_state())
+    context = build_action_validation_context(make_world(), _make_group_state("guild"))
     request = make_request(
         actor_ref=EntityRef(kind="faction", id="guild"),
         requested_by="group",
         target_refs=[],
+        rule_version=None,
     )
 
     result = validate_action_preconditions(
         context,
         request,
-        make_proposal(target_refs=[]),
+        make_proposal(
+            target_refs=[],
+            action_kind="group.operation",
+            payload=GroupOperationActionPayload(
+                operation_kind="internal_reform",
+                summary="Coordinate the guild",
+            ),
+        ),
     )
 
-    assert issue_codes(result) == {"group_evidence_representative_missing"}
+    assert "group_evidence_representative_missing" in issue_codes(result)
+    assert "group_representative_missing" in issue_codes(result)
+
+def _make_npc_plan_state(
+    *,
+    step_action_type: str = "investigate",
+    step_location_id: str | None = "square",
+    step_target_character_id: str | None = "player",
+    dependency_status: str = "completed",
+    step_status: str = "pending",
+    step_progress: int = 0,
+    plan_status: str = "active",
+) -> WorldState:
+    state = make_state()
+    state.npc_plans = [
+        NPCPlanRecord(
+            id="plan-1",
+            character_id="npc-1",
+            goal_id="goal-1",
+            title="Investigate the archive",
+            status=plan_status,
+            current_step_id="step-1",
+            steps=[
+                NPCPlanStepRecord(
+                    id="prep-1",
+                    title="Prepare",
+                    action_type="prepare",
+                    status=dependency_status,
+                    progress=100 if dependency_status == "completed" else 0,
+                ),
+                NPCPlanStepRecord(
+                    id="step-1",
+                    title="Current step",
+                    action_type=step_action_type,
+                    location_id=step_location_id,
+                    target_character_id=step_target_character_id,
+                    depends_on_step_ids=["prep-1"],
+                    status=step_status,
+                    progress=step_progress,
+                ),
+            ],
+        )
+    ]
+    return state
+
+
+def _make_npc_plan_request(
+    *,
+    location_id: str | None = "square",
+    target_refs: list[EntityRef] | None = None,
+) -> ActionRequest:
+    return make_request(
+        actor_ref=EntityRef(kind="character", id="npc-1"),
+        requested_by="npc",
+        target_refs=target_refs if target_refs is not None else [
+            EntityRef(kind="character", id="player")
+        ],
+        location_ref=(
+            EntityRef(kind="location", id=location_id) if location_id else None
+        ),
+        omit_location=location_id is None,
+        rule_version=None,
+    )
+
+
+def _make_npc_plan_proposal(
+    *,
+    operation_kind: str = "investigate",
+    location_id: str | None = "square",
+    target_refs: list[EntityRef] | None = None,
+    status: str = "in_progress",
+    progress: int = 0,
+    travel_minutes: int = 60,
+) -> ActionProposal:
+    return make_proposal(
+        target_refs=target_refs if target_refs is not None else [
+            EntityRef(kind="character", id="player")
+        ],
+        location_ref=(
+            EntityRef(kind="location", id=location_id) if location_id else None
+        ),
+        omit_location=location_id is None,
+        action_kind="npc.plan_step",
+        payload=PlanStepActionPayload(
+            plan_id="plan-1",
+            step_id="step-1",
+            operation_kind=operation_kind,
+            parameters=[
+                ActionParameter(key="status", value=status),
+                ActionParameter(key="progress", value=progress),
+                ActionParameter(key="travel_minutes", value=travel_minutes),
+            ],
+        ),
+    )
+
+
+def _make_group_world() -> WorldDefinition:
+    world = make_presence_world()
+    world.world_bible.characters[1].faction_ids = ["guild"]
+    world.world_bible.factions.append(
+        WorldFaction(id="rival", name="Rival Guild", goal="Compete")
+    )
+    world.world_bible.characters.append(
+        CharacterProfile(id="rival-member", name="Rival Member", faction_ids=["rival"])
+    )
+    return world
+
+
+def _make_group_state(*faction_ids: str) -> WorldState:
+    state = make_state()
+    state.faction_states = [
+        FactionStateRecord(faction_id=faction_id)
+        for faction_id in faction_ids
+    ]
+    return state
+
+
+def _make_group_request(
+    *,
+    target_refs: list[EntityRef] | None = None,
+    participant_refs: list[EntityRef] | None = None,
+    location_id: str | None = None,
+    evidence_event_ids: list[str] | None = None,
+    actor_ref: EntityRef | None = None,
+) -> ActionRequest:
+    return make_request(
+        actor_ref=actor_ref or EntityRef(kind="faction", id="guild"),
+        requested_by="group",
+        target_refs=target_refs or [],
+        participant_refs=(participant_refs if participant_refs is not None else [EntityRef(kind="character", id="npc-1")]),
+        location_ref=EntityRef(kind="location", id=location_id) if location_id else None,
+        omit_location=location_id is None,
+        evidence_event_ids=evidence_event_ids,
+        omit_evidence=evidence_event_ids == [],
+        rule_version=None,
+    )
+
+
+def _make_group_proposal(
+    *,
+    target_refs: list[EntityRef] | None = None,
+    participant_refs: list[EntityRef] | None = None,
+    location_id: str | None = None,
+    operation_kind: str = "diplomacy",
+) -> ActionProposal:
+    return make_proposal(
+        target_refs=target_refs or [],
+        participant_refs=(participant_refs if participant_refs is not None else [EntityRef(kind="character", id="npc-1")]),
+        location_ref=EntityRef(kind="location", id=location_id) if location_id else None,
+        omit_location=location_id is None,
+        action_kind="group.operation",
+        payload=GroupOperationActionPayload(
+            operation_kind=operation_kind,
+            summary="Coordinate a group action",
+        ),
+    )
+
+
+def test_rule_action_accepts_self_target_only_when_the_versioned_rule_allows_it() -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    world = make_world()
+    world.world_bible.mechanics = {
+        "version": 1,
+        "actions": {
+            "self_check": {
+                "label": "Self check",
+                "requires_target": True,
+                "distinct_target": False,
+            }
+        },
+    }
+    context = build_action_validation_context(world, make_state())
+    actor = EntityRef(kind="character", id="player")
+    request = make_request(actor_ref=actor, target_refs=[actor], participant_refs=[])
+    proposal = make_proposal(
+        target_refs=[actor],
+        participant_refs=[],
+        action_kind="player.rule",
+        payload=RuleActionPayload(rule_id="self_check"),
+    )
+
+    result = validate_action_preconditions(context, request, proposal)
+
+    assert result.is_valid is True
+    assert result.issues == []
+
+
+def test_rule_action_rejects_self_target_when_rule_requires_distinct_target() -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    context = build_action_validation_context(make_world(), make_state())
+    actor = EntityRef(kind="character", id="player")
+    request = make_request(actor_ref=actor, target_refs=[actor], participant_refs=[])
+    proposal = make_proposal(
+        target_refs=[actor],
+        participant_refs=[],
+        action_kind="player.rule",
+        payload=RuleActionPayload(rule_id="inspect"),
+    )
+
+    result = validate_action_preconditions(context, request, proposal)
+
+    assert "rule_target_must_be_distinct" in issue_codes(result)
+    assert "proposal_request_invalid" in issue_codes(result)
+
+
+def test_rule_action_requires_the_current_rule_package_version() -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    context = build_action_validation_context(make_world(), make_state())
+    request = make_request(rule_version=2)
+    result = validate_action_preconditions(context, request, make_proposal())
+
+    assert "rule_version_mismatch" in issue_codes(result)
+
+
+def test_rule_action_rejects_unknown_rule_and_invalid_rule_package() -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    context = build_action_validation_context(make_world(), make_state())
+    unknown = validate_action_preconditions(
+        context,
+        make_request(),
+        make_proposal(payload=RuleActionPayload(rule_id="missing_rule")),
+    )
+    assert "rule_not_found" in issue_codes(unknown)
+
+    world = make_world()
+    world.world_bible.mechanics = {"version": 2, "actions": {}}
+    invalid_context = build_action_validation_context(world, make_state())
+    invalid = validate_action_preconditions(invalid_context, make_request(), make_proposal())
+    assert "rule_package_invalid" in issue_codes(invalid)
+
+
+def test_rule_action_enforces_target_cardinality_and_supported_entity_kinds() -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    world = make_world()
+    world.world_bible.mechanics["actions"]["self_only"] = {
+        "label": "Self only",
+        "requires_target": False,
+    }
+    context = build_action_validation_context(world, make_state())
+    actor = EntityRef(kind="character", id="player")
+    unexpected = validate_action_preconditions(
+        context,
+        make_request(target_refs=[actor]),
+        make_proposal(
+            target_refs=[actor],
+            action_kind="player.rule",
+            payload=RuleActionPayload(rule_id="self_only"),
+        ),
+    )
+    assert "rule_target_unexpected" in issue_codes(unexpected)
+
+    unsupported_target = EntityRef(kind="artifact", id="orb")
+    unsupported = validate_action_preconditions(
+        context,
+        make_request(target_refs=[unsupported_target]),
+        make_proposal(
+            target_refs=[unsupported_target],
+            action_kind="player.rule",
+            payload=RuleActionPayload(rule_id="inspect"),
+        ),
+    )
+    assert "rule_target_kind_unsupported" in issue_codes(unsupported)
+
+
+def test_rule_action_same_location_is_rule_specific_not_a_global_player_constraint() -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    world = make_presence_world()
+    world.world_bible.mechanics["actions"]["inspect"]["same_location"] = True
+    world.world_bible.characters[1].daily_schedule[0].location_id = "archive"
+    context = build_action_validation_context(world, make_state())
+    request = make_request(location_ref=None, omit_location=True)
+    proposal = make_proposal(location_ref=None, omit_location=True)
+
+    result = validate_action_preconditions(context, request, proposal)
+
+    assert "rule_same_location_required" in issue_codes(result)
+
+
+def test_npc_plan_step_validates_plan_ownership_status_and_action_type() -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    world = make_presence_world()
+    context = build_action_validation_context(world, _make_npc_plan_state())
+    wrong_owner_state = _make_npc_plan_state()
+    wrong_owner_state.npc_plans[0].character_id = "player"
+    wrong_owner = validate_action_preconditions(
+        build_action_validation_context(world, wrong_owner_state),
+        _make_npc_plan_request(),
+        _make_npc_plan_proposal(),
+    )
+    assert "npc_plan_actor_mismatch" in issue_codes(wrong_owner)
+
+    valid = validate_action_preconditions(
+        context,
+        _make_npc_plan_request(),
+        _make_npc_plan_proposal(),
+    )
+    assert valid.is_valid is True
+
+    state = _make_npc_plan_state(plan_status="paused")
+    paused = validate_action_preconditions(
+        build_action_validation_context(world, state),
+        _make_npc_plan_request(),
+        _make_npc_plan_proposal(),
+    )
+    assert "npc_plan_not_active" in issue_codes(paused)
+
+    wrong_action = validate_action_preconditions(
+        build_action_validation_context(world, _make_npc_plan_state()),
+        _make_npc_plan_request(),
+        _make_npc_plan_proposal(operation_kind="conversation"),
+    )
+    assert "npc_plan_action_type_mismatch" in issue_codes(wrong_action)
+
+
+def test_npc_plan_step_requires_completed_dependencies_and_monotonic_progress() -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    world = make_presence_world()
+    pending_dependency = validate_action_preconditions(
+        build_action_validation_context(
+            world,
+            _make_npc_plan_state(dependency_status="pending"),
+        ),
+        _make_npc_plan_request(),
+        _make_npc_plan_proposal(),
+    )
+    assert "npc_plan_dependency_incomplete" in issue_codes(pending_dependency)
+
+    progressed_state = _make_npc_plan_state(step_progress=40)
+    rollback = validate_action_preconditions(
+        build_action_validation_context(world, progressed_state),
+        _make_npc_plan_request(),
+        _make_npc_plan_proposal(progress=20),
+    )
+    assert "npc_plan_progress_regression" in issue_codes(rollback)
+
+
+def test_npc_plan_step_travel_checks_destination_status_time_and_active_journey() -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    world = make_presence_world()
+    travel_state = _make_npc_plan_state(
+        step_action_type="travel",
+        step_location_id="archive",
+        step_target_character_id=None,
+    )
+    valid_request = _make_npc_plan_request(location_id="archive", target_refs=[])
+    valid_proposal = _make_npc_plan_proposal(
+        operation_kind="travel",
+        location_id="archive",
+        target_refs=[],
+        status="in_progress",
+        progress=0,
+        travel_minutes=90,
+    )
+    valid = validate_action_preconditions(
+        build_action_validation_context(world, travel_state),
+        valid_request,
+        valid_proposal,
+    )
+    assert valid.is_valid is True
+
+    invalid_status = validate_action_preconditions(
+        build_action_validation_context(world, travel_state),
+        valid_request,
+        _make_npc_plan_proposal(
+            operation_kind="travel",
+            location_id="archive",
+            target_refs=[],
+            status="completed",
+            progress=100,
+        ),
+    )
+    assert "npc_travel_status_invalid" in issue_codes(invalid_status)
+
+    invalid_minutes = validate_action_preconditions(
+        build_action_validation_context(world, travel_state),
+        valid_request,
+        _make_npc_plan_proposal(
+            operation_kind="travel",
+            location_id="archive",
+            target_refs=[],
+            travel_minutes=500,
+        ),
+    )
+    assert "npc_travel_duration_invalid" in issue_codes(invalid_minutes)
+
+    active = travel_state.model_copy(deep=True)
+    active.npc_travel = [
+        NPCTravelRecord(
+            character_id="npc-1",
+            plan_id="plan-1",
+            step_id="step-1",
+            from_location_id="square",
+            to_location_id="archive",
+            departure_absolute_minute=480,
+            arrival_absolute_minute=600,
+        )
+    ]
+    already_traveling = validate_action_preconditions(
+        build_action_validation_context(world, active),
+        valid_request,
+        valid_proposal,
+    )
+    assert "npc_already_traveling" in issue_codes(already_traveling)
+
+
+def test_npc_plan_step_requires_target_and_action_location_to_match_the_plan() -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    world = make_presence_world()
+    world.world_bible.characters.append(CharacterProfile(id="npc-2", name="Second NPC"))
+    state = _make_npc_plan_state()
+    wrong_target = EntityRef(kind="character", id="npc-2")
+    target_result = validate_action_preconditions(
+        build_action_validation_context(world, state),
+        _make_npc_plan_request(target_refs=[wrong_target]),
+        _make_npc_plan_proposal(target_refs=[wrong_target]),
+    )
+    assert "npc_plan_target_mismatch" in issue_codes(target_result)
+
+    wrong_location = validate_action_preconditions(
+        build_action_validation_context(world, state),
+        _make_npc_plan_request(location_id="archive"),
+        _make_npc_plan_proposal(location_id="archive"),
+    )
+    assert "npc_plan_location_mismatch" in issue_codes(wrong_location)
+
+
+def test_npc_interaction_is_limited_to_one_distinct_character_target_and_known_kinds() -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    world = make_presence_world()
+    valid = validate_action_preconditions(
+        build_action_validation_context(world, make_state()),
+        make_npc_interaction_request(),
+        make_npc_interaction(),
+    )
+    assert valid.is_valid is True
+
+    no_target_request = make_request(
+        actor_ref=EntityRef(kind="character", id="npc-1"),
+        requested_by="npc",
+        target_refs=[],
+        location_ref=EntityRef(kind="location", id="square"),
+        rule_version=None,
+    )
+    no_target_proposal = make_proposal(
+        target_refs=[],
+        location_ref=EntityRef(kind="location", id="square"),
+        action_kind="npc.interaction",
+        payload=InteractionActionPayload(
+            interaction_kind="conversation",
+            summary="Try to start a conversation",
+        ),
+    )
+    no_target = validate_action_preconditions(
+        build_action_validation_context(world, make_state()),
+        no_target_request,
+        no_target_proposal,
+    )
+    assert "npc_interaction_target_count" in issue_codes(no_target)
+
+    self_target = validate_action_preconditions(
+        build_action_validation_context(world, make_state()),
+        make_npc_interaction_request(),
+        make_npc_interaction(target_ref=EntityRef(kind="character", id="npc-1")),
+    )
+    assert "npc_interaction_self_target" in issue_codes(self_target)
+
+    unsupported_kind = validate_action_preconditions(
+        build_action_validation_context(world, make_state()),
+        make_npc_interaction_request(),
+        make_proposal(
+            target_refs=[EntityRef(kind="character", id="player")],
+            location_ref=EntityRef(kind="location", id="square"),
+            action_kind="npc.interaction",
+            payload=InteractionActionPayload(
+                interaction_kind="teleport",
+                summary="Teleport the target",
+            ),
+        ),
+    )
+    assert "npc_interaction_kind_unsupported" in issue_codes(unsupported_kind)
+
+
+def test_npc_interaction_rejects_extra_participants_and_non_character_targets() -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    world = make_presence_world()
+    world.world_bible.characters.append(CharacterProfile(id="npc-2", name="Second NPC"))
+    participant = EntityRef(kind="character", id="npc-2")
+    extra = validate_action_preconditions(
+        build_action_validation_context(world, make_state()),
+        make_npc_interaction_request(participant_refs=[participant]),
+        make_npc_interaction(participant_refs=[participant]),
+    )
+    assert "npc_interaction_participants_unsupported" in issue_codes(extra)
+
+    artifact = EntityRef(kind="artifact", id="orb")
+    invalid_target = validate_action_preconditions(
+        build_action_validation_context(world, make_state()),
+        make_npc_interaction_request(target_ref=artifact),
+        make_npc_interaction(target_ref=artifact),
+    )
+    assert "npc_interaction_target_kind_invalid" in issue_codes(invalid_target)
+
+
+def test_group_operation_validates_real_members_targets_and_operation_kind() -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    world = _make_group_world()
+    representative = EntityRef(kind="character", id="npc-1")
+    rival = EntityRef(kind="faction", id="rival")
+    rival_member = EntityRef(kind="character", id="rival-member")
+    valid = validate_action_preconditions(
+        build_action_validation_context(world, _make_group_state("guild", "rival")),
+        _make_group_request(target_refs=[rival, rival_member]),
+        _make_group_proposal(target_refs=[rival, rival_member]),
+    )
+    assert valid.is_valid is True
+
+    non_member = EntityRef(kind="character", id="player")
+    invalid_target = validate_action_preconditions(
+        build_action_validation_context(world, _make_group_state("guild", "rival")),
+        _make_group_request(target_refs=[rival, non_member]),
+        _make_group_proposal(target_refs=[rival, non_member]),
+    )
+    assert "group_target_member_not_in_target_faction" in issue_codes(invalid_target)
+
+    missing_target = validate_action_preconditions(
+        build_action_validation_context(world, _make_group_state("guild", "rival")),
+        _make_group_request(target_refs=[]),
+        _make_group_proposal(target_refs=[], operation_kind="diplomacy"),
+    )
+    assert "group_target_faction_required" in issue_codes(missing_target)
+
+    invalid_kind = validate_action_preconditions(
+        build_action_validation_context(world, _make_group_state("guild", "rival")),
+        _make_group_request(target_refs=[]),
+        _make_group_proposal(target_refs=[], operation_kind="teleport"),
+    )
+    assert "group_operation_kind_unsupported" in issue_codes(invalid_kind)
+
+
+def test_group_operation_rejects_unqualified_representatives_and_memberless_targets() -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    world = _make_group_world()
+    non_member = EntityRef(kind="character", id="rival-member")
+    invalid_representative = validate_action_preconditions(
+        build_action_validation_context(world, _make_group_state("guild", "rival")),
+        _make_group_request(participant_refs=[non_member]),
+        _make_group_proposal(participant_refs=[non_member], operation_kind="internal_reform"),
+    )
+    assert "group_representative_not_member" in issue_codes(invalid_representative)
+
+    character_without_faction = EntityRef(kind="character", id="player")
+    missing_target_faction = validate_action_preconditions(
+        build_action_validation_context(world, _make_group_state("guild", "rival")),
+        _make_group_request(target_refs=[character_without_faction]),
+        _make_group_proposal(target_refs=[character_without_faction]),
+    )
+    assert "group_target_member_requires_target_faction" in issue_codes(missing_target_faction)
+
+
+def test_payload_action_kind_and_source_are_bound_to_the_trusted_request() -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    context = build_action_validation_context(make_world(), make_state())
+    npc_request = make_npc_interaction_request()
+    wrong_kind = make_proposal(
+        target_refs=[EntityRef(kind="character", id="player")],
+        location_ref=EntityRef(kind="location", id="square"),
+        action_kind="player.rule",
+        payload=InteractionActionPayload(
+            interaction_kind="conversation",
+            summary="A mismatched action",
+        ),
+    )
+    result = validate_action_preconditions(context, npc_request, wrong_kind)
+
+    assert "action_kind_payload_mismatch" in issue_codes(result)
+    assert "action_source_mismatch" not in issue_codes(result)
+
+    group_request = make_request(
+        actor_ref=EntityRef(kind="faction", id="guild"),
+        requested_by="group",
+        target_refs=[],
+        participant_refs=[EntityRef(kind="character", id="npc-1")],
+        omit_location=True,
+        omit_evidence=True,
+        rule_version=None,
+    )
+    wrong_source = make_proposal(
+        target_refs=[],
+        participant_refs=[EntityRef(kind="character", id="npc-1")],
+        omit_location=True,
+        action_kind="npc.interaction",
+        payload=InteractionActionPayload(
+            interaction_kind="conversation",
+            summary="A source-mismatched interaction",
+        ),
+    )
+    source_result = validate_action_preconditions(
+        build_action_validation_context(make_world(), make_state()),
+        group_request,
+        wrong_source,
+    )
+    assert "action_source_mismatch" in issue_codes(source_result)
+
+def test_rule_action_rejects_missing_rule_package_version() -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    context = build_action_validation_context(make_world(), make_state())
+    request = make_request(rule_version=None)
+    result = validate_action_preconditions(context, request, make_proposal())
+
+    assert "rule_version_missing" in issue_codes(result)
+
+def test_group_operation_requires_initialized_faction_state() -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    world = make_world()
+    world.world_bible.characters[1].faction_ids = ["guild"]
+    request = _make_group_request(
+        participant_refs=[EntityRef(kind="character", id="npc-1")],
+        evidence_event_ids=[],
+    )
+    proposal = _make_group_proposal(
+        participant_refs=[EntityRef(kind="character", id="npc-1")],
+        operation_kind="internal_reform",
+    )
+
+    result = validate_action_preconditions(
+        build_action_validation_context(world, make_state()),
+        request,
+        proposal,
+    )
+
+    assert "group_actor_state_missing" in issue_codes(result)

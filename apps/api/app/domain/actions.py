@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import re
+from dataclasses import dataclass
 from typing import Annotated, Literal
 
 from pydantic import Field, StrictBool, StrictFloat, StrictInt, StrictStr, model_validator
@@ -44,15 +45,19 @@ def _validate_distinct_roles(
     actor_ref: EntityRef,
     target_refs: list[EntityRef],
     participant_refs: list[EntityRef],
+    *,
+    allow_actor_target: bool = False,
 ) -> None:
-    # Participants are additional entities: the actor and explicit targets are
-    # not repeated in participant_refs.
-    keys = [
-        actor_ref.storage_key,
-        *(item.storage_key for item in target_refs),
-        *(item.storage_key for item in participant_refs),
-    ]
-    if len(keys) != len(set(keys)):
+    # Targets and additional participants are always distinct. The actor can
+    # occupy the target role only for a versioned player request; the proposal
+    # binding layer still requires a trusted payload-specific policy.
+    target_keys = [item.storage_key for item in target_refs]
+    participant_keys = [item.storage_key for item in participant_refs]
+    if (
+        len(target_keys + participant_keys) != len(set(target_keys + participant_keys))
+        or actor_ref.storage_key in participant_keys
+        or (not allow_actor_target and actor_ref.storage_key in target_keys)
+    ):
         raise ValueError("actor, targets, and additional participants must be distinct")
 
 
@@ -100,6 +105,35 @@ class RuleActionPayload(DomainModel):
         _validate_identifier(self.rule_id, _RULE_ID_PATTERN, "rule_id")
         _validate_parameter_list(self.parameters)
         return self
+
+
+@dataclass(frozen=True, slots=True)
+class ActionValidationPolicy:
+    """Trusted, non-serialized policy derived by the backend from world rules.
+
+    This type is deliberately not part of ActionRequest / ActionProposal wire
+    data. A self-target exception is bound to one validated RulePackage version
+    and one rule ID; it cannot be declared by a model proposal or browser input.
+    """
+
+    rule_package_version: int | None = None
+    self_target_rule_id: str | None = None
+
+    def allows_self_target(
+        self,
+        request: ActionRequest,
+        proposal: ActionProposal,
+    ) -> bool:
+        return (
+            self.rule_package_version is not None
+            and request.requested_by == "player"
+            and request.actor_ref.kind == "character"
+            and request.rule_version == self.rule_package_version
+            and self.self_target_rule_id is not None
+            and proposal.action_kind == "player.rule"
+            and isinstance(proposal.payload, RuleActionPayload)
+            and proposal.payload.rule_id == self.self_target_rule_id
+        )
 
 
 class InteractionActionPayload(DomainModel):
@@ -214,7 +248,10 @@ class ActionRequest(DomainModel):
             raise ValueError("action intent cannot be blank")
         _validate_location_ref(self.location_ref)
         _validate_distinct_roles(
-            self.actor_ref, self.target_refs, self.participant_refs
+            self.actor_ref,
+            self.target_refs,
+            self.participant_refs,
+            allow_actor_target=(self.requested_by == "player" and self.rule_version is not None),
         )
 
         for event_id in self.evidence_event_ids:
@@ -267,14 +304,60 @@ class ActionProposal(DomainModel):
         _validate_proposal_roles(self.target_refs, self.participant_refs)
         return self
 
-    def validate_for_request(self, request: ActionRequest) -> ActionProposal:
-        """Check correlation and prevent a proposal from targeting its trusted actor."""
+    def validate_for_request(
+        self,
+        request: ActionRequest,
+        *,
+        policy: ActionValidationPolicy | None = None,
+    ) -> ActionProposal:
+        """Bind a proposal to trusted context and an optional backend policy."""
+        return self._validate_for_request(request, policy=policy)
+
+    def validate_candidate_for_request(
+        self,
+        request: ActionRequest,
+    ) -> ActionProposal:
+        """Validate adapter binding for a candidate; this does not authorize it.
+
+        The only structural exception is a versioned player RulePackage
+        self-target candidate. The shared precondition validator must still
+        resolve the real RulePackage and supply its exact backend policy.
+        """
+        return self._validate_for_request(
+            request,
+            allow_self_target_candidate=True,
+        )
+
+    def _validate_for_request(
+        self,
+        request: ActionRequest,
+        *,
+        policy: ActionValidationPolicy | None = None,
+        allow_self_target_candidate: bool = False,
+    ) -> ActionProposal:
         if self.action_id != request.action_id:
             raise ValueError("action proposal does not match the request action_id")
         actor_key = request.actor_ref.storage_key
         proposed_target_keys = {item.storage_key for item in self.target_refs}
         proposed_participant_keys = {item.storage_key for item in self.participant_refs}
-        if actor_key in proposed_target_keys | proposed_participant_keys:
+        actor_is_target = actor_key in proposed_target_keys
+        actor_is_participant = actor_key in proposed_participant_keys
+        self_target_authorized = (
+            policy is not None and policy.allows_self_target(request, self)
+        )
+        self_target_candidate = (
+            allow_self_target_candidate
+            and request.requested_by == "player"
+            and request.actor_ref.kind == "character"
+            and request.rule_version is not None
+            and self.action_kind == "player.rule"
+            and isinstance(self.payload, RuleActionPayload)
+        )
+        if actor_is_participant or (
+            actor_is_target
+            and not self_target_authorized
+            and not self_target_candidate
+        ):
             raise ValueError("an action proposal cannot reassign the trusted actor")
 
         allowed_target_keys = {item.storage_key for item in request.target_refs}
