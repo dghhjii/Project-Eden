@@ -310,12 +310,13 @@ async def test_jev_connection_endpoint() -> JevTestResponse:
             detail=f"JEV 连接测试失败（{type(error).__name__}）。请检查 Command Code API Key 和套餐 API 权限。",
         ) from None
 
+    usage_metrics = cache_metrics_from_usage(result.usage)
     return JevTestResponse(
         ok=True,
         model=result.model,
         message="JEV 连接成功，结构化概率判断已返回。",
-        input_tokens=int(result.usage.get("input_tokens") or 0),
-        output_tokens=int(result.usage.get("output_tokens") or 0),
+        input_tokens=usage_metrics["input_tokens"],
+        output_tokens=usage_metrics["output_tokens"],
     )
 
 
