@@ -768,7 +768,7 @@ def test_group_operation_without_declared_location_does_not_force_representative
 
     world = make_presence_world()
     world.world_bible.characters[1].faction_ids = ["guild"]
-    context = build_action_validation_context(world, make_state())
+    context = build_action_validation_context(world, _make_group_state("guild"))
     representative = EntityRef(kind="character", id="npc-1")
     request = make_request(
         actor_ref=EntityRef(kind="faction", id="guild"),
