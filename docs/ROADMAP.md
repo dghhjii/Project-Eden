@@ -6,7 +6,7 @@
 ## 当前状态
 
 - 当前阶段：**F2 — 通用行动 / 规则内核**
-- 当前子阶段：**F2.4-A — 统一行动执行结果契约与最小 Handler Protocol（PR #61 已 retarget main；分叉历史已通过双父提交 `5416ed6f97e10edf5df5010064f1dd9a61935e33` 非强推整合，compare 15 ahead / 0 behind；等待整合后 head 完整 CI）**
+- 当前子阶段：**F2.4-B — PR #63 未验收（账户计费阻塞；停止手动重跑）；允许 F2.4-C 在独立分支进行不依赖 B 未验收行为的开发，禁止绕过合并验收门槛**
 - F0 已完成：模块依赖图、状态所有权矩阵、行动路径和事务边界已审计；六项核心架构决策已由用户确认，详见 [FOUNDATION_CONTRACTS.md](FOUNDATION_CONTRACTS.md) 与 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md)。
 - F1 已完成：PR #43 落地扩展实体持久化与 WorldState v12 兼容迁移；PR #44 落地通用 Relationship / Resource 契约和只读旧数据适配器。SQLite schema 保持 v3。
 - 非阻塞的 PROPOSED / OPEN 建议单独管理；任何持久化格式升级都必须有版本迁移和兼容测试。
@@ -35,7 +35,7 @@
 | F3 | 权威状态 / 事件 / 持久化 | StateTransitionService、因果事件、知识分配、幂等、事务、恢复 | 拒绝提议不成为事实；失败无部分提交；重启恢复一致 |
 | F4 | 运行时协调 / 决策路由 | TurnCoordinator、EventDispatcher、有限 Scheduler、JEV / DeepSeek 接口、Mock Providers | 无真实 API 也能测试路由；复杂任务升级；模型不能绕过规则 |
 
-F1.1 / F1.2 / F1.3 以及 F2.1 / F2.2 / F2.3-A 至 F2.3-E 均已按依赖顺序合并至 main（PR #46、#47、#49、#51、#53、#55、#59）。当前推进 F2.4-A：定义统一执行结果契约与最小 Handler Protocol；最新 retargeted head CI 已通过，正在完成 PR #61 历史整合。F0–F4 完成前，不新增大规模玩法系统，不开展真实模型成本验收，不制作正式美术资产。
+F1.1 / F1.2 / F1.3、F2.1 至 F2.3-E 以及 F2.4-A 均已按依赖顺序合并至 main（PR #46、#47、#49、#51、#53、#55、#59、#61）。当前推进 F2.4-B：仅为 RulePackage payload 建立 handler，复用现有 `execute_action()`；PR #63 的实现头 API 404 passed / 1 warning，Web / Windows 通过；状态与路线文档已完成整合，最终文档头须重新通过完整 CI。F0–F4 完成前，不新增大规模玩法系统，不开展真实模型成本验收，不制作正式美术资产。
 
 
 ### F2.1 — ActionRequest / ActionProposal 基础契约（已完成，PR #46）
@@ -65,11 +65,11 @@ F1.1 / F1.2 / F1.3 以及 F2.1 / F2.2 / F2.3-A 至 F2.3-E 均已按依赖顺序�
 
 - 代码与测试已完成；API 222 passed、Web typecheck / production build 通过、Windows 启动 / SQLite 自动保存 / 重启恢复通过。
 - 最终分支 head：`2cf71dde4a6181959b1ec2734f0b5c41b4dcff66`；push CI [46379397881](https://github.com/dghhjii/Project-Eden/actions/runs/46379397881) 与 PR CI [46379632395](https://github.com/dghhjii/Project-Eden/actions/runs/46379632395) 均三项 job 全部 success。
-- F2.1 不改变现有行动执行路径；PR #46 仍为 Draft / Open，F2.2 通过堆叠分支依赖 F2.1。
+- F2.1 不改变现有行动执行路径；PR [#46](https://github.com/dghhjii/Project-Eden/pull/46) 已合并到 main，merge commit `1b6b942d4434b2930d710dee75bbbca19c56a9d1`。
 
 
 
-### F2.2 — 旧行动提议兼容适配器（当前切片）
+### F2.2 — 旧行动提议兼容适配器（已完成，PR #47）
 
 **目标：** 将现有四类 legacy proposal 转换为 F2.1 的通用 ActionProposal，同时保留原有 StateDelta / StateEngine 执行路径不变。
 
@@ -109,7 +109,7 @@ F1.1 / F1.2 / F1.3 以及 F2.1 / F2.2 / F2.3-A 至 F2.3-E 均已按依赖顺序�
 **F2.2 验收结果（当前 head）：**
 - 分支 head：`75755a88e0d3b423de8bb9100fb753f556ccac4a`。
 - CI [46383502336](https://github.com/dghhjii/Project-Eden/actions/runs/46383502336)：API **241 passed，1 warning**；Web typecheck / production build 通过；Windows launcher / SQLite autosave / restart recovery 通过。
-- PR [#47](https://github.com/dghhjii/Project-Eden/pull/47) 为 Draft / Open，base 为 F2.1 分支 `feature/f2-1-action-contracts`；必须先集成 PR #46，再将 PR #47 retarget 到 main。
+- PR [#47](https://github.com/dghhjii/Project-Eden/pull/47) 已合并到 main，merge commit `b6ee4751f041ceb4de352b2c5007c91b4507245e`；F2.1 / PR #46 已先行合并，依赖顺序满足。
 
 ## F5–F9：建立完整游戏系统
 
@@ -165,22 +165,34 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 - 最新 retargeted CI [46430645739](https://github.com/dghhjii/Project-Eden/actions/runs/46430645739) 在 head `668f970095230233e3f05aca5e0421a16463d540` 通过：API 379 passed / 1 warning；Web / Windows 通过。PR #59 已合并到 main，merge commit `72534e8ded79c1b04d1c0396a3da22ece1912462`。
 
 
-### F2.4-A — 统一行动执行结果契约与最小 Handler Protocol（进行中）
+### F2.4-A — 统一行动执行结果契约与最小 Handler Protocol（已完成，PR #61）
 
-- 分支：`feature/f2-4-a-execution-result-contract`；原始 base 为 F2.3-E 分支 `feature/f2-3-e-five-genre-validation`。PR #59 / F2.3-E 已合并到 main。PR #61 已 retarget 到 main。
-- 新增 `apps/api/app/domain/action_results.py`：`ActionExecutionResult`、`ActionExecutionContext`、`ActionHandler` Protocol。
-- 结果契约区分 `accepted + success/failure` 与 `blocked`；blocked 不允许 outcome / 时间消耗，accepted 必须具有有效的 precondition result；candidate_state 仅是私有候选快照，不是已提交事实。
-- 将前置校验结果模型归入 domain result contracts；服务层继续从原模块导出相同名称，保持现有调用兼容。
-- 新增 `apps/api/tests/test_action_executor.py`，覆盖状态不变量、严格类型、身份绑定、JSON 往返、Protocol 结构兼容和候选状态无别名。
-- 首轮 CI 发现并已修复 computed-field JSON 往返问题。原始最新头 CI [46417844891](https://github.com/dghhjii/Project-Eden/actions/runs/46417844891) 三项全部通过；PR #59 合并后 retarget 到 main 的最新精确 head `7a980ca4f12e083af41d657e850191243c5e4ca5`，push workflow [46431372176](https://github.com/dghhjii/Project-Eden/actions/runs/46431372176) 三项全部通过：API **391 passed / 1 warning**；Web typecheck / production build 通过；Windows PowerShell、启动、SQLite autosave、备份 / 恢复、重启恢复与 shutdown 通过。PR [#61](https://github.com/dghhjii/Project-Eden/pull/61) 已 retarget 到 main，仍待非强推历史整合与新头 CI。
-- 本任务不实现 executor、不委派 StateEngine、不结算成本 / 效果、不创建事件，不修改 SQLite / WorldState / 存档、main.py、前端、JEV 或 Provider。下一任务 F2.4-B 才建立 RulePackage handler。
+- PR [#61](https://github.com/dghhjii/Project-Eden/pull/61) 已合并到 main；merge commit `1be2ee5e4056093547f565bb1ee91f49031918f7`。
+- 最新 head CI [46433018274](https://github.com/dghhjii/Project-Eden/actions/runs/46433018274)：API 391 passed / 1 warning；Web / Windows 通过。合并后 main CI [46433880300](https://github.com/dghhjii/Project-Eden/actions/runs/46433880300) 通过。
+- 结果契约区分 accepted success / failure 与 blocked；candidate_state 明确为非权威、非持久化快照。
 
+### F2.4-B — RulePackage Handler（当前切片，等待精确 head CI）
 
-### F2.4-A — 统一行动执行结果契约与最小 Handler Protocol（当前切片）
+- PR [#63](https://github.com/dghhjii/Project-Eden/pull/63)，Draft / Open，base `main`，分支 `feature/f2-4-b-rulepackage-handler`，head `2ee90c7d5833ff429b0adc4667b2ef1fc7cb9d69`；compare 11 ahead / 0 behind。
+- 新增 `services/action_executor.py`：按 payload discriminator 分发；目前仅注册 RulePackage handler，其他 payload fail closed，留待 F2.4-C。
+- 直接复用现有 `rule_engine.execute_action()`，不重写 RulePackage DSL / 成本 / 效果；保留旧 StateEngine deterministic seed 规则。
+- 硬化后：actor / target storage key 上限 145；仅允许旧 F2.2 adapter 的 importance 1–5 hint，其他 RulePackage v1 parameters / participants 明确拒绝；候选副本先执行旧语义的属性默认初始化和非法值修复；统一 executor 检查输入 context 不被突变、blocked 候选状态不发生变化。
+- 新增 7 个回归测试；focused test module 有 20 个 test functions（不含参数化展开）。
+- 在权威 validation context 上解析 NPC presence；候选 WorldState 深拷贝只承载规则属性效果，消耗时间单独返回。blocked 不扣成本、不耗时间、不部分提交。
+- 不推进 WorldState 时间、不创建事件 / 记忆、不操作 SQLite、不修改 WorldState schema / save format、不委派或重写 StateEngine。
+- 历史实现头 `112b4b4bd48f1d4d5191ff44c8880264581ac77d` 的完整 CI [46435312095](https://github.com/dghhjii/Project-Eden/actions/runs/46435312095) 三项全部通过：API 404 passed / 1 warning；Web / Windows 通过。Windows 任务明确通过 PowerShell 5.1 兼容、安全进程身份、本地 API / Web 启动、SQLite 自动保存、备份 / 恢复、重启恢复和关闭测试。
+- 在最后核验的 PR head `07f5e8c67e422a2388fef9859a01a260f90f2aad` 上，push [46442186883](https://github.com/dghhjii/Project-Eden/actions/runs/46442186883) 与 PR [46442202621](https://github.com/dghhjii/Project-Eden/actions/runs/46442202621)（含 retry attempt 2）均未真正执行测试：API / Web / Windows job 在 runner 分配前结束，`runner_id=0`、`steps=[]`、无 job logs；更早代码 / 文档 heads 的 runs [46439087712](https://github.com/dghhjii/Project-Eden/actions/runs/46439087712)、[46439886083](https://github.com/dghhjii/Project-Eden/actions/runs/46439886083) 及对应 PR runs 也相同。GitHub Status 2026-11-30 显示 Actions Operational、当日无公开 incident，但无法据此确认账号 / 仓库级原因。必须在 runner 可用后对新的精确 head 重新跑三项 CI，再决定合并。
+- PR #62 是旧堆叠分支，base 仍指向旧 F2.4-A 分支且不可合并；#63 是唯一活动实现。#63 合并后再关闭 #62 为 superseded。
+- 完整 F2–F4 蓝图仅在 PR #48 分支，PR #48 为 18 ahead / 103 behind main、mergeable=false，描述仍含 #46 / #47 未合并的过期基线；仅将其 F2.4 任务表作细则参考，当前状态以 main 文档和代码为准。
+- 下一项：**F2.4-C — NPC / interaction / group handlers，逐个委派既有专有规则**；允许在 B 验收期间独立抽取已在 main 的专有规则；依赖 B 的集成与合并须保留验收门槛。
 
-- PR [#61](https://github.com/dghhjii/Project-Eden/pull/61) 基于已合并的 F2.3-E / PR #59，已 retarget 到 `main`。
-- 新增 `ActionExecutionResult`、`ActionExecutionContext` 和 `ActionHandler` Protocol；将前置校验结果模型迁入 domain result contract，并保留 service 层兼容导入。
-- 历史整合前 retargeted head `7a980ca4f12e083af41d657e850191243c5e4ca5` 的 CI [46431372176](https://github.com/dghhjii/Project-Eden/actions/runs/46431372176) 全部通过：API 391 passed / 1 warning；Web / Windows 通过。
-- 分叉历史已用非强推双父提交 `5416ed6f97e10edf5df5010064f1dd9a61935e33` 整合，第二父为 main `72534e8ded79c1b04d1c0396a3da22ece1912462`；compare 15 ahead / 0 behind，GitHub mergeable=true。合并提交后的新 head 必须重新通过三项 CI 才能合并 PR。
-- 当前只完成结果契约，不包含 executor、RulePackage settlement、StateEngine 委派、事件创建或 SQLite / WorldState 持久化。
-- 下一项：**F2.4-B — RulePackage Handler，复用现有 `execute_action()`**；必须在 PR #61 合并后从统一 main 基线新建分支。
+### F2.4-C independent work / billing gate
+
+- Account billing blocker: exact head `1c58e9ecc605cbab535a7773bc4537298eb86d30` API check 141944190778 has one annotation; user reported payment failure/spending-limit warning, all jobs have no runner and no steps. Stop manual retries until billing resolved. New changes remain unverified until required tests run.
+- Independent extraction of existing group resource checks from main is allowed while B waits. Keep candidate effects separate from accepted event IDs, SQLite and time advancement. See latest PROJECT_STATUS.md for extraction boundaries and tests. Do not declare C complete or merge dependent work prematurely.
+- Implemented first independent C extraction in [#64](https://github.com/dghhjii/Project-Eden/pull/64), commit `982936fe8617dd7500a614cff6e728b72732203e`: group resource/dual trade validation; old StateEngine delegates only validation. Local exact-file focused tests 14 passed; full integration/API/Web/Windows pending. Next independent NPC/interaction extraction, with event boundaries audited. B/C remain Draft/Open and unmerged.
+
+### F2.4-B acceptance / F2.4-C integration checkpoint
+
+- #63 merged at `1595163a6b8b6159e9d00da6b983dc4ddc8a65d2`; exact-head CI 46447345084 attempt 2 API 411 passed / 1 warning, Web and Windows passed; #62 superseded and closed. Previous billing gate recovered after public visibility change.
+- #64 continues F2.4-C only: integrate B baseline, preserve resource extraction, additionally extract pure influence/cohesion/relation numeric checks with original warnings and tests. Full integrated CI pending; C remains incomplete. Next: typed group handler with existing specialized rules and accepted-event boundary, then plan/interaction handlers.

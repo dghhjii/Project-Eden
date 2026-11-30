@@ -14,6 +14,7 @@ from app.services.group_resource_rules import (
     GroupResourceError,
     validate_group_resource_deltas,
 )
+from app.services.group_settlement_rules import GroupSocialError, calculate_group_social_values
 from app.services.rule_engine import (
     RuleActionRequest, EntityState as MechanicsEntityState, MechanicsState, RuleError, RulePackage, execute_action,
 )
@@ -681,25 +682,23 @@ def apply_state_delta(
             warnings.append(str(exc))
             continue
 
-        new_influence = faction_state.influence + proposal.influence_delta
-        new_cohesion = faction_state.cohesion + proposal.cohesion_delta
-        if not (0 <= new_influence <= 100 and 0 <= new_cohesion <= 100):
-            warnings.append("势力影响力或凝聚力变化超出有效范围。")
-            continue
-
         relation_record = None
         relation_pair: tuple[str, str] | None = None
-        new_relation_score = 0
         if target_faction_id:
             relation_pair = tuple(sorted((faction_id, target_faction_id)))
             relation_record = faction_relation_by_pair.get(relation_pair)
-            current_score = relation_record.score if relation_record else 0
-            new_relation_score = current_score + proposal.relation_delta
-            if not -100 <= new_relation_score <= 100:
-                warnings.append("势力关系变化超出有效范围。")
-                continue
-        elif proposal.relation_delta != 0:
-            warnings.append("没有目标势力时不能更新势力间关系。")
+        try:
+            new_influence, new_cohesion, new_relation_score = calculate_group_social_values(
+                influence=faction_state.influence,
+                cohesion=faction_state.cohesion,
+                influence_delta=proposal.influence_delta,
+                cohesion_delta=proposal.cohesion_delta,
+                target_present=target_faction_id is not None,
+                relation_score=relation_record.score if relation_record else 0,
+                relation_delta=proposal.relation_delta,
+            )
+        except GroupSocialError as exc:
+            warnings.append(str(exc))
             continue
 
         cause_event_ids = _resolve_causal_event_ids(
