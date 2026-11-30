@@ -309,11 +309,11 @@ def validate_action_preconditions(
     request: ActionRequest,
     proposal: ActionProposal,
 ) -> ActionPreconditionResult:
-    """Validate request binding, entity references and trusted actor role.
+    """Run shared and payload-specific preconditions against detached snapshots.
 
-    This F2.3-B slice intentionally does not validate presence, knowledge,
-    evidence ownership, permissions or payload-specific business rules; those
-    are handled by the subsequent F2.3 tasks.
+    The validator is read-only: it validates trusted request binding, references,
+    source / role, presence, knowledge, evidence and the four typed payload
+    contracts. It never settles costs, applies effects or mutates world state.
     """
     issues: list[ActionPreconditionIssue] = []
 
