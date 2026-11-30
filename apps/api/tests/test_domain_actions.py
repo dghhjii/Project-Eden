@@ -411,7 +411,7 @@ def test_action_proposal_self_target_requires_an_exact_trusted_rule_policy() -> 
 
     wrong_rule = make_proposal(
         action_kind="player.rule",
-        target_refs=[{"kind": "crew_member", "id": "pilot"}],
+        target_refs=[{"kind": "character", "id": "pilot"}],
         participant_refs=[],
         payload={"kind": "rule", "rule_id": "other_rule"},
     )
