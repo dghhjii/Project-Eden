@@ -736,6 +736,7 @@ def test_group_operation_requires_each_character_representative_at_declared_loca
     from app.services.action_preconditions import validate_action_preconditions
 
     world = make_presence_world()
+    world.world_bible.characters[1].faction_ids = ["guild"]
     context = build_action_validation_context(world, make_state())
     representative = EntityRef(kind="character", id="npc-1")
     request = make_request(
@@ -1277,6 +1278,15 @@ def test_npc_plan_step_validates_plan_ownership_status_and_action_type() -> None
 
     world = make_presence_world()
     context = build_action_validation_context(world, _make_npc_plan_state())
+    wrong_owner_state = _make_npc_plan_state()
+    wrong_owner_state.npc_plans[0].character_id = "player"
+    wrong_owner = validate_action_preconditions(
+        build_action_validation_context(world, wrong_owner_state),
+        _make_npc_plan_request(),
+        _make_npc_plan_proposal(),
+    )
+    assert "npc_plan_actor_mismatch" in issue_codes(wrong_owner)
+
     valid = validate_action_preconditions(
         context,
         _make_npc_plan_request(),
@@ -1449,6 +1459,13 @@ def test_npc_interaction_is_limited_to_one_distinct_character_target_and_known_k
     )
     assert "npc_interaction_target_count" in issue_codes(no_target)
 
+    self_target = validate_action_preconditions(
+        build_action_validation_context(world, make_state()),
+        make_npc_interaction_request(),
+        make_npc_interaction(target_ref=EntityRef(kind="character", id="npc-1")),
+    )
+    assert "npc_interaction_self_target" in issue_codes(self_target)
+
     unsupported_kind = validate_action_preconditions(
         build_action_validation_context(world, make_state()),
         make_npc_interaction_request(),
@@ -1563,3 +1580,12 @@ def test_payload_action_kind_and_source_are_bound_to_the_trusted_request() -> No
 
     assert "action_kind_payload_mismatch" in issue_codes(result)
     assert "action_source_mismatch" in issue_codes(result)
+
+def test_rule_action_rejects_missing_rule_package_version() -> None:
+    from app.services.action_preconditions import validate_action_preconditions
+
+    context = build_action_validation_context(make_world(), make_state())
+    request = make_request(rule_version=None)
+    result = validate_action_preconditions(context, request, make_proposal())
+
+    assert "rule_version_missing" in issue_codes(result)
