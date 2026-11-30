@@ -2,7 +2,7 @@
 
 > **版本：** 1.0.0  
 > **整理日期：** 2026-11-30  
-> **适用仓库：** \`dghhjii/Project-Eden\`  
+> **适用仓库：** `dghhjii/Project-Eden`  
 > **状态：** 历史讨论重建版；供用户审阅，合并后成为项目产品目标、架构原则与开发路线的唯一权威总纲。  
 > **依据：** 早期产品设计、GitHub AI 游戏项目设计、galme、JEV 主导架构设计、GitHub 开发工作流等历史讨论，以及当前仓库代码、测试、已合并 PR 和现有技术文档。
 
@@ -28,10 +28,10 @@
 发生冲突时，按以下规则处理：
 
 1. **用户在当前对话中明确作出的最新决定**：可以修改旧决定，但必须先记录变更，不得默默改变。
-2. **本文件 \`PROJECT_MASTER_PLAN.md\`**：产品目标、范围边界、架构原则、关键设计和总开发顺序的权威来源。
-3. **\`PROJECT_STATUS.md\`**：当前阶段、最近完成内容、证据、阻塞项和下一任务的权威快照。
-4. **\`ROADMAP.md\`**：本文件的阶段执行版，不得自行改变本文件的目标和顺序。
-5. **\`ARCHITECTURE_AUDIT_2026-11-30.md\` 与各子系统文档**：解释某一审计时点的代码事实和具体技术细节。
+2. **本文件 `PROJECT_MASTER_PLAN.md`**：产品目标、范围边界、架构原则、关键设计和总开发顺序的权威来源。
+3. **`PROJECT_STATUS.md`**：当前阶段、最近完成内容、证据、阻塞项和下一任务的权威快照。
+4. **`ROADMAP.md`**：本文件的阶段执行版，不得自行改变本文件的目标和顺序。
+5. **`ARCHITECTURE_AUDIT_2026-11-30.md` 与各子系统文档**：解释某一审计时点的代码事实和具体技术细节。
 6. **源代码、自动化测试、Git 历史和 CI 结果**：当前实现事实的最终证据。
 7. **历史聊天摘要**：用于恢复设计背景；不能覆盖更新的用户决定，也不能把助手建议当成用户批准。
 
@@ -353,7 +353,7 @@ V1 应保持**单机模块化单体（modular monolith）**，不拆成微服务
 - Repository 负责持久化，不负责解释模型意图或决定剧情；
 - 所有状态提交只能由受信任的应用服务通过 State Transition 完成。
 
-\`\`\`mermaid
+```mermaid
 flowchart TD
     UI["React + PixiJS"] --> API["FastAPI / Application"]
     API --> TURN["Turn Coordinator"]
@@ -369,7 +369,7 @@ flowchart TD
     STATE --> EVENT["Accepted Events / WorldState"]
     RULE --> DOMAIN
     STATE --> DOMAIN
-\`\`\`
+```
 
 模型调用流程与事实提交流程必须分离：模型可以提供候选行动和叙事内容，但只有 State Transition 接受并提交的结果才是世界事实。
 
@@ -423,7 +423,7 @@ WorldState 保存“当前这次游戏中已经发生了什么”，包括时间
 
 这些是通用结构，不代表每个世界都必须启用全部系统。
 
-**当前缺口：** WorldState 的 \`entity_attributes\` 虽然是通用属性入口，但目前只桥接人物和势力两类实体；任意物品、设备、建筑、交通工具等尚未成为完整的一等规则实体。
+**当前缺口：** WorldState 的 `entity_attributes` 虽然是通用属性入口，但目前只桥接人物和势力两类实体；任意物品、设备、建筑、交通工具等尚未成为完整的一等规则实体。
 
 ### 7.4 事实、认知、记忆和信念
 
@@ -484,13 +484,13 @@ WorldState 保存“当前这次游戏中已经发生了什么”，包括时间
 - 阻断时不扣成本、不耗时间、不应用效果；
 - 效果越界或转移非法时原子回滚。
 
-目前 \`RulePackage v1\` 已接入 WorldBible.mechanics、WorldState.entity_attributes 和玩家行动结算，但不是完整的通用行动系统。
+目前 `RulePackage v1` 已接入 WorldBible.mechanics、WorldState.entity_attributes 和玩家行动结算，但不是完整的通用行动系统。
 
 ### 8.4 候选通用原子操作
 
 早期讨论曾提出以下操作词汇，作为通用规则能力的候选设计：
 
-\`CHECK\`、\`ADD\`、\`SUBTRACT\`、\`SET\`、\`TRANSFER\`、\`MOVE\`、\`COMPARE\`、\`CHANCE\`、\`UNLOCK\`、\`JOIN\`、\`LEAVE\`、\`RELATE\`、\`LEARN\`、\`REVEAL\`、\`TRIGGER\`、\`SCHEDULE\`、\`CREATE\`、\`REMOVE\`。
+`CHECK`、`ADD`、`SUBTRACT`、`SET`、`TRANSFER`、`MOVE`、`COMPARE`、`CHANCE`、`UNLOCK`、`JOIN`、`LEAVE`、`RELATE`、`LEARN`、`REVEAL`、`TRIGGER`、`SCHEDULE`、`CREATE`、`REMOVE`。
 
 **注意：这份列表是设计候选词汇，不是已批准且已全部实现的 DSL 规范。** 每个操作必须先定义类型、权限、输入输出、事务语义、错误和跨题材测试，再决定是否进入正式规则包。
 
@@ -524,7 +524,7 @@ WorldState 保存“当前这次游戏中已经发生了什么”，包括时间
 
 ### 9.1 当前行动路径差异
 
-- 玩家 \`rule_actions\` 已进入 RulePackage 和 StateEngine。
+- 玩家 `rule_actions` 已进入 RulePackage 和 StateEngine。
 - NPC 计划、NPC 社交互动、关系演变和组织行动仍存在专门的结构化提议与校验路径。
 - 这些专门校验不必被粗暴删除，但应逐步复用通用行动生命周期、事务和事件机制。
 - 不允许玩家行动、NPC 行动和组织行动在相同语义上产生不同的事实规则。
@@ -693,9 +693,9 @@ JEV 是结构化决策模型，不是自然语言聊天模型。
 
 历史讨论和当前代码中的接口信息：
 
-- 模型标识：\`typesafe/jev\`（代码还允许固定版本别名）；
-- 专用 Command Code Provider SystemOne 路径：\`https://api.commandcode.ai/provider/v1/systemone\`；
-- 问题类型：\`noul\`、\`choice\`、\`score\`；
+- 模型标识：`typesafe/jev`（代码还允许固定版本别名）；
+- 专用 Command Code Provider SystemOne 路径：`https://api.commandcode.ai/provider/v1/systemone`；
+- 问题类型：`noul`、`choice`、`score`；
 - 当前适配器每次请求最多 100 个问题；
 - 当前适配器把共享 state 字符数保守限制为 24,000；
 - 返回结构化答案和 usage（若服务商提供）。
@@ -714,9 +714,9 @@ JEV 不负责：
 
 当前代码已有：
 
-- 独立 \`JevClient\`；
-- 玩家行动 \`DecisionRouter\`；
-- NPC / 组织 \`JevSimulation\`；
+- 独立 `JevClient`；
+- 玩家行动 `DecisionRouter`；
+- NPC / 组织 `JevSimulation`；
 - 预算检查和 usage 记录。
 
 但当前玩家行动路由仍是保守快路径：
@@ -778,7 +778,7 @@ DeepSeek 也不能直接成为世界事实的裁判；最终事实仍由本地�
 - 多个相关的 JEV 问题尽量共享状态并批量请求。
 - 仅在新事件、时间边界、任务步骤或玩家行动需要时触发。
 - 避免每个 NPC 每回合一次模型调用。
-- 缓存键可考虑 \`NPC_ID + relevant_state_hash + decision_type\`，但必须确保状态变化和知识变化能正确失效；这属于实现方案，不能牺牲正确性。
+- 缓存键可考虑 `NPC_ID + relevant_state_hash + decision_type`，但必须确保状态变化和知识变化能正确失效；这属于实现方案，不能牺牲正确性。
 
 ### 17.4 成本账本
 
@@ -849,8 +849,8 @@ PR #17 已加入 ScenePlan 和静态舞台基础；正式人物立绘、背景�
 **已确认部署方案：**
 
 - Windows 本地运行；
-- 浏览器访问，默认前端 \`127.0.0.1:5173\`；
-- 本机 FastAPI，默认 \`127.0.0.1:8000\`；
+- 浏览器访问，默认前端 `127.0.0.1:5173`；
+- 本机 FastAPI，默认 `127.0.0.1:8000`；
 - React + TypeScript + Vite + PixiJS 8；
 - FastAPI + Pydantic；
 - SQLite + 本地文件；
@@ -874,15 +874,15 @@ PR #17 已加入 ScenePlan 和静态舞台基础；正式人物立绘、背景�
 
 本次静态审计基线：
 
-- 仓库：\`dghhjii/Project-Eden\`
-- 主分支：\`main\`
-- 审计提交：\`6fc82ed63cc2892ecc966b9bc9cb2622e98dfcb3\`
+- 仓库：`dghhjii/Project-Eden`
+- 主分支：`main`
+- 审计提交：`6fc82ed63cc2892ecc966b9bc9cb2622e98dfcb3`
 - SQLite schema：v3
 - WorldState JSON schema：v11
 - PR #2–#41 均已合并
 - PR #42 是当前文档整合 PR，尚未合并。
 
-此处是 2026-11-30 的代码快照；未来会由 \`PROJECT_STATUS.md\` 更新。
+此处是 2026-11-30 的代码快照；未来会由 `PROJECT_STATUS.md` 更新。
 
 ## 22. 已进入 main 的主要能力
 
@@ -925,7 +925,7 @@ PR #17 已加入 ScenePlan 和静态舞台基础；正式人物立绘、背景�
 10. 本地回退包含固定 demo 场景和人物，不能代表任意导入世界的通用模拟。
 11. 模型用量 / 预算遥测当前部分保存在 WorldState 中，后续需评估技术运行元数据与游戏事实的边界。
 
-详细代码证据见 \`ARCHITECTURE_AUDIT_2026-11-30.md\`。
+详细代码证据见 `ARCHITECTURE_AUDIT_2026-11-30.md`。
 
 ## 24. 当前 GitHub 状态注意事项
 
@@ -942,7 +942,7 @@ PR #17 已加入 ScenePlan 和静态舞台基础；正式人物立绘、背景�
 
 当前开发顺序必须是：
 
-\`F0 → F1 → F2 → F3 → F4 → F5 → F6 → F7 → F8 → F9 → F10 → F11\`
+`F0 → F1 → F2 → F3 → F4 → F5 → F6 → F7 → F8 → F9 → F10 → F11`
 
 F0–F9 是主体框架和稳定性工作。F10 真实模型接入验收、F11 视觉系统完善，明确放在最后。
 
@@ -1306,15 +1306,15 @@ V1 不以 Live2D、语音、音乐或视频动画为必要条件，除非用户�
 
 在任何代码修改或新方案设计之前，必须：
 
-1. 读取本文件 \`docs/PROJECT_MASTER_PLAN.md\`；
-2. 读取 \`AGENTS.md\`；
-3. 读取 \`docs/PROJECT_STATUS.md\`；
-4. 读取 \`docs/ROADMAP.md\`；
-5. 读取最新的 \`docs/ARCHITECTURE_AUDIT_2026-11-30.md\`；
+1. 读取本文件 `docs/PROJECT_MASTER_PLAN.md`；
+2. 读取 `AGENTS.md`；
+3. 读取 `docs/PROJECT_STATUS.md`；
+4. 读取 `docs/ROADMAP.md`；
+5. 读取最新的 `docs/ARCHITECTURE_AUDIT_2026-11-30.md`；
 6. 读取与当前任务相关的子系统文档；
 7. 检查 GitHub 当前 main commit、最新提交、开放 PR、开放 Issue 和工作分支；
 8. 对照当前代码和测试，确认文档所述状态是否仍然成立；
-9. 从 \`PROJECT_STATUS.md\` 恢复当前阶段、最近完成事项和下一项任务；
+9. 从 `PROJECT_STATUS.md` 恢复当前阶段、最近完成事项和下一项任务；
 10. 用简短中文向用户报告“当前阶段、已完成、当前缺口、下一步”，不得重新发明项目路线。
 
 如果历史聊天摘要与仓库方案冲突，先遵循仓库方案；如果用户在新聊天中明确作出新决定，则记录变更后执行。
@@ -1332,7 +1332,7 @@ V1 不以 Live2D、语音、音乐或视频动画为必要条件，除非用户�
 
 ### 29.3 每次工作结束时
 
-必须更新 \`docs/PROJECT_STATUS.md\`，至少记录：
+必须更新 `docs/PROJECT_STATUS.md`，至少记录：
 
 - 当前日期和 main 基线；
 - 当前阶段和任务编号；
@@ -1349,7 +1349,7 @@ V1 不以 Live2D、语音、音乐或视频动画为必要条件，除非用户�
 ### 29.4 GitHub 开发工作流
 
 - 日常项目指挥和开发默认在 ChatGPT 当前聊天模式中完成。
-- 直接围绕 \`dghhjii/Project-Eden\` GitHub 仓库推进。
+- 直接围绕 `dghhjii/Project-Eden` GitHub 仓库推进。
 - 不擅自切换到 Work、Codex 或其他环境作为主要开发方式；Codex 只在用户选择的后期验证阶段使用。
 - 按仓库规则使用独立分支和 PR，不直接向 main 推送功能实现。
 - PR 必须写清变更范围、阶段、验收标准和测试证据。
