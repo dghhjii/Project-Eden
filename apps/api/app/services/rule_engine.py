@@ -1,8 +1,9 @@
 """Genre-neutral, deterministic RulePackage mechanics.
 
 Trusted world configuration defines rules; callers select a rule and bind roles.
-No arbitrary code, model calls, or mutation of the input snapshot. StateEngine
-owns the compatibility integration with the existing WorldState.
+No arbitrary code, model calls, or mutation of the input snapshot. The typed
+ActionExecutor and the legacy StateEngine facade adapt this pure mechanics layer
+to WorldState without moving persistence into the rule engine.
 """
 from __future__ import annotations
 
@@ -145,8 +146,10 @@ class RuleActionRequest(StrictModel):
     """Low-level RulePackage actor/target binding, not the generic domain request."""
 
     rule_id: str = Field(min_length=1, max_length=64)
-    actor_id: str = Field(min_length=1, max_length=64)
-    target_id: str | None = Field(default=None, max_length=64)
+    # Type-qualified EntityRef.storage_key can be up to 145 characters
+    # (48-character kind + ":" + 96-character ID).
+    actor_id: str = Field(min_length=1, max_length=145)
+    target_id: str | None = Field(default=None, max_length=145)
 
 
 # Backwards-compatible name for callers using the original mechanics API.
