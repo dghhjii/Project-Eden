@@ -315,4 +315,12 @@ class ActionExecutor:
             return _blocked_result(
                 context, request, proposal, precondition_result, "handler_unavailable"
             )
-        return handler.handle(context, request, proposal, precondition_result)
+
+        result = handler.handle(context, request, proposal, precondition_result)
+        if result.action_id != request.action_id:
+            raise ValueError("handler result action_id does not match trusted request")
+        if result.proposal_id != proposal.proposal_id:
+            raise ValueError("handler result proposal_id does not match proposal")
+        if result.precondition_result != precondition_result:
+            raise ValueError("handler result precondition result does not match validated result")
+        return result
