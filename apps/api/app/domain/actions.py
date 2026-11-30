@@ -201,6 +201,14 @@ class ActionRequest(DomainModel):
         return self
 
 
+class ActionDecisionMetadata(DomainModel):
+    """Non-diegetic routing metadata; never a world-state fact."""
+
+    source: Literal["local_rule", "decision_model", "legacy_adapter"] | None = None
+    confidence: StrictFloat | None = Field(default=None, ge=0.0, le=1.0)
+    route_reason: StrictStr = Field(default="", max_length=240)
+
+
 class ActionProposal(DomainModel):
     """Untrusted structured candidate returned by a decision layer.
 
@@ -217,7 +225,7 @@ class ActionProposal(DomainModel):
     location_ref: EntityRef | None = None
     payload: ActionPayload
     rationale: StrictStr = Field(default="", max_length=500)
-    confidence: StrictFloat | None = Field(default=None, ge=0.0, le=1.0)
+    decision_metadata: ActionDecisionMetadata = Field(default_factory=ActionDecisionMetadata)
 
     @model_validator(mode="after")
     def validate_proposal(self) -> ActionProposal:
