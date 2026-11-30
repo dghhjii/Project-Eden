@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 
 from pydantic import ValidationError
 
@@ -202,8 +203,10 @@ def _resolve_causal_event_ids(
     events: list[WorldEventRecord],
     participant_ids: list[str],
     warnings: list[str],
+    *,
+    evidence_is_trusted: Callable[[WorldEventRecord], bool] | None = None,
 ) -> list[str]:
-    """Keep only existing causes known by at least one participant."""
+    """Keep only existing, eligible causes known by at least one participant."""
     events_by_id = {event.id: event for event in events}
     participants = set(participant_ids)
     resolved: list[str] = []
@@ -213,6 +216,9 @@ def _resolve_causal_event_ids(
         source = events_by_id.get(event_id) if event_id else None
         if source is None:
             warnings.append("忽略了不存在的因果来源事件。")
+            continue
+        if evidence_is_trusted is not None and not evidence_is_trusted(source):
+            warnings.append("忽略了未来事件或非本次回合接纳的因果来源事件。")
             continue
         if not participants.intersection(source.known_by_character_ids):
             warnings.append("忽略了参与人物均不知情的因果来源事件。")
@@ -389,6 +395,21 @@ def apply_state_delta(
     source_event_ids: dict[str, str] = {event.id: event.id for event in state.events}
     existing_event_ids = {event.id for event in state.events}
     initial_event_ids = set(existing_event_ids)
+
+    def is_trusted_evidence(event: WorldEventRecord) -> bool:
+        # Historical evidence belongs to the authoritative input snapshot.
+        # Only events newly accepted by this invocation may use the exact
+        # application-turn exception. An external future record is not evidence.
+        if event.id in initial_event_ids:
+            return event.turn_index <= current_state.turn_index
+        return event.turn_index == turn_index
+
+    def reject_untrusted_evidence(event: WorldEventRecord | None) -> bool:
+        if event is not None and not is_trusted_evidence(event):
+            warnings.append("忽略了未来事件或非本次回合接纳的事件证据。")
+            return True
+        return False
+
     existing_memory_keys = {
         (memory.character_id, memory.source_event_id, memory.content)
         for memory in state.npc_memories
@@ -1294,6 +1315,7 @@ def apply_state_delta(
             state.events,
             participants,
             warnings,
+            evidence_is_trusted=is_trusted_evidence,
         )
         record_id = f"turn-{turn_index}-{safe_id}"[:96]
         suffix = 2
@@ -1333,6 +1355,8 @@ def apply_state_delta(
             (event for event in state.events if event.id == source_event_id),
             None,
         )
+        if reject_untrusted_evidence(source_event):
+            continue
         if source_event is None or plan.character_id not in source_event.known_by_character_ids:
             warnings.append("NPC 计划状态只能由计划所有者已知的事件支持。")
             continue
@@ -1390,6 +1414,8 @@ def apply_state_delta(
             (event for event in state.events if event.id == source_event_id),
             None,
         )
+        if reject_untrusted_evidence(source_event):
+            continue
         if source_event is None or character_id not in source_event.known_by_character_ids:
             warnings.append("忽略了人物并不知情的 NPC 计划证据。")
             continue
@@ -1902,6 +1928,8 @@ def apply_state_delta(
             (event for event in state.events if event.id == source_event_id),
             None,
         )
+        if reject_untrusted_evidence(source_event):
+            continue
         if source_event is None or character_id not in source_event.known_by_character_ids:
             warnings.append("忽略了人物并不知情的事件记忆，避免 NPC 获得全知信息。")
             continue
@@ -1940,6 +1968,8 @@ def apply_state_delta(
         proposed_event_id = proposal.source_event_id.strip()
         source_event_id = source_event_ids.get(proposed_event_id, proposed_event_id)
         source_event = events_by_id.get(source_event_id)
+        if reject_untrusted_evidence(source_event):
+            continue
         if source_event is None or character_id not in source_event.known_by_character_ids:
             warnings.append("忽略了人物并不知情的目标进度证据。")
             continue
@@ -2000,6 +2030,8 @@ def apply_state_delta(
         proposed_event_id = proposal.source_event_id.strip()
         source_event_id = source_event_ids.get(proposed_event_id, proposed_event_id)
         source_event = events_by_id.get(source_event_id)
+        if reject_untrusted_evidence(source_event):
+            continue
         if source_event is None or not set(owners).issubset(source_event.known_by_character_ids):
             warnings.append("忽略了并非所有任务负责人都知情的任务证据。")
             continue
@@ -2107,6 +2139,8 @@ def apply_state_delta(
             ),
             None,
         )
+        if reject_untrusted_evidence(source_event):
+            continue
         if (
             source_event is None
             or source_event.event_type != "npc_interaction"

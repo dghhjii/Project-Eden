@@ -1,3 +1,5 @@
+import pytest
+
 from app.schemas import (
     CharacterProfile,
     RelationshipRecord,
@@ -1849,6 +1851,8 @@ def test_npc_relationship_changes_are_directional_and_evidence_bound() -> None:
         CharacterProfile(id="worker", name="雇员", simulation_tier="background")
     )
     initial = create_initial_world_state(world, make_opening())
+    # The seeded historical event(s) are already accepted in this snapshot.
+    initial.turn_index = 1
     initial.events.append(WorldEventRecord(
         id="mira-worker-talk",
         turn_index=1,
@@ -1912,6 +1916,8 @@ def test_npc_relationship_changes_reject_private_or_non_interaction_evidence() -
         CharacterProfile(id="worker", name="雇员", simulation_tier="background")
     )
     initial = create_initial_world_state(world, make_opening())
+    # The seeded historical event(s) are already accepted in this snapshot.
+    initial.turn_index = 2
     initial.events.extend([
         WorldEventRecord(
             id="public-news",
@@ -1962,6 +1968,8 @@ def test_story_director_cannot_directly_change_npc_relationships() -> None:
         CharacterProfile(id="worker", name="雇员", simulation_tier="background")
     )
     initial = create_initial_world_state(world, make_opening())
+    # The seeded historical event(s) are already accepted in this snapshot.
+    initial.turn_index = 1
     initial.events.append(WorldEventRecord(
         id="mira-worker-talk",
         turn_index=1,
@@ -2276,3 +2284,131 @@ def test_player_rule_facade_matches_legacy_rule_engine_across_genres_and_seeded_
             rule_events = [event for event in actual.events if event.event_type == "rule_action"]
             assert len(rule_events) == 1
             assert ("行动成功" in rule_events[0].summary) == (expected.status == "success")
+
+
+@pytest.mark.parametrize(
+    "source_turn,application_turn,accepted",
+    [
+        (1, 2, True),   # history already accepted by the input snapshot
+        (2, 2, False),  # externally pre-existing event at application turn
+        (3, 2, False),  # externally pre-existing later event
+        (2, 3, False),  # future relative to input, even before application turn
+        (None, 2, True),  # event accepted earlier in this invocation
+    ],
+)
+def test_legacy_event_evidence_uses_authoritative_turn_boundary(
+    source_turn, application_turn, accepted,
+):
+    world = make_world()
+    _add_test_goals(world)
+    world.world_bible.characters[1].simulation_tier = "supporting"
+    world.world_bible.characters.append(
+        CharacterProfile(id="worker", name="雇员", simulation_tier="background")
+    )
+    for character in world.world_bible.characters[1:]:
+        character.daily_schedule = [
+            NPCScheduleEntry(
+                id=f"{character.id}-morning", start_minute=480, end_minute=720,
+                location_id="harbor", activity="整理档案",
+            )
+        ]
+    initial, setup_warnings = apply_state_delta(
+        world, create_initial_world_state(world, make_opening()),
+        StateDelta(time_advance_minutes=0, npc_plan_creations=[_make_plan()]),
+        turn_index=1,
+    )
+    assert setup_warnings == []
+    assert initial.turn_index == 1
+    interactions = []
+    if source_turn is None:
+        evidence_id = f"turn-{application_turn}-npc-interaction-source"
+        interactions = [{
+            "id": "source", "actor_character_id": "mira",
+            "target_character_id": "worker", "location_id": "harbor",
+            "summary": "共同核对记录。",
+        }]
+    else:
+        evidence_id = "external-evidence"
+        initial.events.append(WorldEventRecord(
+            id=evidence_id, turn_index=source_turn, summary="共同核对记录。",
+            participant_character_ids=["mira", "worker"],
+            known_by_character_ids=["mira", "worker", "lyra"],
+            event_type="npc_interaction", importance=2,
+        ))
+
+    new_plan = _make_plan("mira-evidence-plan")
+    new_plan.update(
+        character_id="mira", goal_id="audit-records", source_event_id=evidence_id,
+    )
+    new_plan["steps"][2]["target_character_id"] = "lyra"
+    delta = StateDelta(
+        time_advance_minutes=0,
+        npc_interactions=interactions,
+        events=[{
+            "id": "follow-up", "summary": "后续记录。",
+            "participant_character_ids": ["lyra"],
+            "known_by_character_ids": ["lyra"],
+            "caused_by_event_ids": [evidence_id],
+        }],
+        npc_plan_status_updates=[{
+            "plan_id": "lyra-map-plan", "status": "paused",
+            "reason": "重新核对证据", "source_event_id": evidence_id,
+        }],
+        npc_plan_creations=[new_plan],
+        npc_memories=[{
+            "character_id": "lyra", "content": "我记得这条证据。",
+            "source_event_id": evidence_id,
+        }],
+        npc_goal_updates=[{
+            "character_id": "mira", "goal_id": "audit-records",
+            "status": "active", "progress": 25, "source_event_id": evidence_id,
+        }],
+        task_updates=[{
+            "id": "evidence-task", "title": "核对证据",
+            "owner_character_ids": ["lyra", "mira"],
+            "status": "open", "progress": 0, "source_event_id": evidence_id,
+        }],
+        npc_relationship_changes=[{
+            "source_character_id": "mira", "target_character_id": "worker",
+            "change": "trust_increase", "source_event_id": evidence_id,
+        }],
+    )
+    original = initial.model_dump(mode="json")
+    result, warnings = apply_state_delta(
+        world, initial, delta, turn_index=application_turn,
+        allow_npc_relationship_changes=True,
+    )
+    replay, replay_warnings = apply_state_delta(
+        world, initial, delta, turn_index=application_turn,
+        allow_npc_relationship_changes=True,
+    )
+    assert initial.model_dump(mode="json") == original
+    assert result.model_dump(mode="json") == replay.model_dump(mode="json")
+    assert warnings == replay_warnings
+    assert result.minute_of_day == initial.minute_of_day
+    follow_up = next(event for event in result.events if event.id == f"turn-{application_turn}-follow-up")
+    assert follow_up.caused_by_event_ids == ([evidence_id] if accepted else [])
+    old_plan = next(plan for plan in result.npc_plans if plan.id == "lyra-map-plan")
+    assert old_plan.status == ("paused" if accepted else "active")
+    assert any(plan.id == "mira-evidence-plan" for plan in result.npc_plans) == accepted
+    assert any(
+        memory.content == "我记得这条证据。" and memory.source_event_id == evidence_id
+        for memory in result.npc_memories
+    ) == accepted
+    goal = next(goal for goal in result.npc_goals if goal.character_id == "mira")
+    assert goal.progress == (25 if accepted else 0)
+    assert any(task.id == "evidence-task" for task in result.tasks) == accepted
+    assert any(
+        relation.source_character_id == "mira" and relation.target_character_id == "worker"
+        and relation.last_event_id == evidence_id and relation.trust == 3
+        for relation in result.npc_relationships
+    ) == accepted
+    if accepted:
+        assert warnings == []
+    else:
+        assert any("未来" in warning for warning in warnings)
+        assert result.npc_plans == initial.npc_plans
+        assert result.npc_memories == initial.npc_memories
+        assert result.npc_goals == initial.npc_goals
+        assert result.tasks == initial.tasks
+        assert result.npc_relationships == initial.npc_relationships
