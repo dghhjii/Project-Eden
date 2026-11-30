@@ -1,58 +1,69 @@
 # AI-Directed Galgame Scene Graph
 
-## Product constraints
+> 更新时间：2026-11-30。  
+> 当前定位：主体框架所需的最小场景数据与渲染接口。正式视觉资产和高级演出延期到 ROADMAP P9。
 
-The V1 presentation is a premium 16:9 Galgame stage with static character artwork and no voice or audio dependency. The AI chooses stage composition, but it cannot invent asset paths or bypass the local asset registry.
+## 产品约束
 
-## ScenePlan data contract
+Project Eden 的主体框架必须能用基础舞台清楚呈现地点、人物、旁白、对白和行动选项。当前阶段不要求高品质背景、完整角色立绘、CG 或复杂镜头。没有素材时必须使用明确的中性占位，不得错误复用其他人物的图片。
 
-Each StoryTurn may include a ScenePlan:
+## ScenePlan 数据契约
 
-- background_location_id: a location ID from the current World Bible.
-- mood: one of mystery, warm, tension, somber, or serene.
-- transition: cut, fade, or dissolve.
-- characters: at most three characters, each with a World Bible character ID, a left / center / right slot, an expression key, and an emphasis flag.
+每个 StoryTurn 可以包含 ScenePlan：
 
-StoryTurn has a default empty ScenePlan, so older saved turns without this field remain readable.
+- background_location_id：当前 WorldBible 中的地点 ID。
+- mood：mystery、warm、tension、somber 或 serene。
+- transition：cut、fade 或 dissolve。
+- characters：最多三名角色；每名角色使用 WorldBible character ID、left / center / right 槽位、expression 和 emphasis。
 
-## AI director and validation
+旧存档缺少 scene 字段时，使用默认空 ScenePlan，保持兼容。
 
-The Story Director receives the current World Bible, World State, recent novel evidence, and player action. It returns the narrative turn, state delta, and scene plan.
+## AI 演出导演与后端验证
 
-The backend normalizes the plan before returning it:
+StoryDirector 根据 WorldBible、WorldState、近期原文证据和玩家行动提出叙事与 ScenePlan。
 
-- Unknown location IDs are replaced with the current valid location, or the first known location.
-- Unknown character IDs are removed.
-- Duplicate character IDs and duplicate stage slots are removed.
-- The current speaker is marked as emphasized when present.
-- If the current speaker exists in the World Bible but was omitted, the backend adds them to an available slot. When all slots are occupied, a non-emphasized slot is replaced.
-- No arbitrary image URL, local path, or model-generated asset path is accepted.
+后端在返回前进行规范化：
 
-This makes the model a stage director rather than a trusted asset loader.
+- 未知地点替换为当前有效地点或第一个有效地点。
+- 删除未知人物。
+- 删除重复人物和重复槽位。
+- 当前发言人物存在时设置为强调人物。
+- 当前发言人物在 WorldBible 中存在但未进入场景时，加入可用槽位；槽位已满时替换一个非强调人物。
+- 不接受任意图片 URL、本机路径或模型生成的资产路径。
 
-## React stage renderer
+模型是场景导演，不是可信的素材加载器。素材只能由本机资产清单解析。
 
-The SceneStage component renders:
+## 当前最小渲染器
 
-- The current location label.
-- Mood-specific atmospheric gradients.
-- The PixiJS ambient backdrop.
-- Static character art in left / center / right slots.
-- A subtle visual emphasis for the speaking character.
-- Scene-level cut / fade / dissolve transitions.
+React SceneStage 当前负责：
 
-Character artwork is resolved through the local asset manifest. The current manifest maps Lyra to the existing static Lyra SVG. Characters without a registered sprite use a neutral placeholder; the renderer does not silently reuse the wrong person's portrait.
+- 显示当前地点。
+- 按 mood 显示基础氛围渐变。
+- 使用 PixiJS 绘制氛围背景。
+- 在 left / center / right 槽位显示静态人物素材或中性占位。
+- 突出当前发言人物。
+- 执行 cut / fade / dissolve 场景转场。
 
-The expression field is preserved in the scene plan and exposed as a data attribute so a future asset manifest can map expressions to static sprite variants. The current Lyra asset has no expression variants yet.
+素材通过本地 asset manifest 解析。目前只有莉雅的一份静态 SVG 角色素材；其他人物使用中性占位，不会错误复用莉雅立绘。
 
-## Cache layout
+expression 字段已经保留并作为数据属性暴露，未来可由资产清单映射到表情差分；当前素材没有表情变体。
 
-ScenePlan is part of the dynamic StoryTurn output. It does not alter the stable Story Director prompt prefix or World Bible prefix. The current turn and scene evidence remain after the cacheable prefix.
+## 当前阶段要求
 
-## Current limitations
+- 保持 ScenePlan 数据契约稳定，确保剧情回合可以表达当前场景。
+- 保证没有素材时，人物姓名、对白、旁白和行动选项仍然清楚可用。
+- 不为缺失的美术资产伪造图片或随机使用其他角色立绘。
+- 不因 ScenePlan 或素材缺失阻塞状态更新、存档和剧情推进。
+- 视觉占位必须轻量、稳定，不在当前阶段引入复杂渲染依赖。
 
-- Only the existing Lyra SVG is registered as a character asset.
-- No authored environment background images or CGs are included yet; the current stage uses CSS atmosphere and the PixiJS ambient layer.
-- No Live2D, skeletal character animation, voice, music, or video.
-- Expression keys are structured but do not yet switch between multiple artwork variants.
-- The current renderer supports one to three static character slots; complex CG composition, camera templates, foreground layers, and UI overlays remain later work.
+## 延期到 P9 的视觉工作
+
+- 正式环境背景和地点差分。
+- 更多人物立绘、表情差分和角色资产管理。
+- CG、前景层、镜头构图模板和复杂多人物场景。
+- 更丰富的转场、动效和视觉反馈。
+- 统一美术风格和完整 16:9 视觉质量验收。
+
+## 非目标
+
+当前不开发 Live2D、骨骼动画、语音、音乐、视频生成或自动生成整套美术资产的流水线。
