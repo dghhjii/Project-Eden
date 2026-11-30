@@ -6,7 +6,7 @@
 ## 当前状态
 
 - 当前阶段：**F2 — 通用行动 / 规则内核**
-- 当前子阶段：**F2.2 — 旧行动提议兼容适配器（实现与 CI 验收中；PR #47 待创建）**
+- 当前子阶段：**F2.2 — 旧行动提议兼容适配器（代码与 CI 已通过；PR #47 Draft / Open，依赖 PR #46）**
 - F0 已完成：模块依赖图、状态所有权矩阵、行动路径和事务边界已审计；六项核心架构决策已由用户确认，详见 [FOUNDATION_CONTRACTS.md](FOUNDATION_CONTRACTS.md) 与 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md)。
 - F1 已完成：PR #43 落地扩展实体持久化与 WorldState v12 兼容迁移；PR #44 落地通用 Relationship / Resource 契约和只读旧数据适配器。SQLite schema 保持 v3。
 - 非阻塞的 PROPOSED / OPEN 建议单独管理；任何持久化格式升级都必须有版本迁移和兼容测试。
@@ -104,6 +104,12 @@ F1.1 / F1.2 / F1.3 均已合并至 main。F2.1 已在 PR #46 建立统一行动�
 - 资源变化、旧提议 ID、计划状态和因果证据无损保留。
 - 转换确定性、纯函数行为和跨题材 EntityRef 由测试覆盖。
 - 原有 StateEngine / JEV / Web / Windows 检查全部通过。
+
+
+**F2.2 验收结果（当前 head）：**
+- 分支 head：`75755a88e0d3b423de8bb9100fb753f556ccac4a`。
+- CI [46383502336](https://github.com/dghhjii/Project-Eden/actions/runs/46383502336)：API **241 passed，1 warning**；Web typecheck / production build 通过；Windows launcher / SQLite autosave / restart recovery 通过。
+- PR [#47](https://github.com/dghhjii/Project-Eden/pull/47) 为 Draft / Open，base 为 F2.1 分支 `feature/f2-1-action-contracts`；必须先集成 PR #46，再将 PR #47 retarget 到 main。
 
 ## F5–F9：建立完整游戏系统
 
