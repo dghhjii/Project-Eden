@@ -6,7 +6,7 @@
 ## 当前状态
 
 - 当前阶段：**F2 — 通用行动 / 规则内核**
-- 当前子阶段：**F2.1 — ActionRequest / ActionProposal 基础契约（代码与 CI 已完成；PR #46 Draft，等待审阅 / 合并）**
+- 当前子阶段：**F2.2 — 旧行动提议兼容适配器（代码与 CI 已通过；PR #47 Draft / Open，依赖 PR #46）**
 - F0 已完成：模块依赖图、状态所有权矩阵、行动路径和事务边界已审计；六项核心架构决策已由用户确认，详见 [FOUNDATION_CONTRACTS.md](FOUNDATION_CONTRACTS.md) 与 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md)。
 - F1 已完成：PR #43 落地扩展实体持久化与 WorldState v12 兼容迁移；PR #44 落地通用 Relationship / Resource 契约和只读旧数据适配器。SQLite schema 保持 v3。
 - 非阻塞的 PROPOSED / OPEN 建议单独管理；任何持久化格式升级都必须有版本迁移和兼容测试。
@@ -35,10 +35,10 @@
 | F3 | 权威状态 / 事件 / 持久化 | StateTransitionService、因果事件、知识分配、幂等、事务、恢复 | 拒绝提议不成为事实；失败无部分提交；重启恢复一致 |
 | F4 | 运行时协调 / 决策路由 | TurnCoordinator、EventDispatcher、有限 Scheduler、JEV / DeepSeek 接口、Mock Providers | 无真实 API 也能测试路由；复杂任务升级；模型不能绕过规则 |
 
-F1.1 / F1.2 / F1.3 均已合并至 main。当前推进 F2.1：建立统一行动请求、非可信行动提案和严格类型化 payload；本切片暂不接入 StateEngine。F0–F4 完成前，不新增大规模玩法系统，不开展真实模型成本验收，不制作正式美术资产。
+F1.1 / F1.2 / F1.3 均已合并至 main。F2.1 已通过 PR #46 合并至 main（merge commit `1b6b942d4434b2930d710dee75bbbca19c56a9d1`），建立统一行动请求、非可信行动提案和严格类型化 payload；当前推进 F2.2：将现有玩家、NPC 和组织提议转换为通用 ActionProposal，仍不接入 StateEngine。F0–F4 完成前，不新增大规模玩法系统，不开展真实模型成本验收，不制作正式美术资产。
 
 
-### F2.1 — ActionRequest / ActionProposal 基础契约（当前切片）
+### F2.1 — ActionRequest / ActionProposal 基础契约（已完成，PR #46）
 
 **目标：** 在不改变现有游戏执行路径的前提下，建立玩家、NPC、组织和系统行动可共同使用的严格类型化请求 / 提案边界。
 
@@ -65,7 +65,51 @@ F1.1 / F1.2 / F1.3 均已合并至 main。当前推进 F2.1：建立统一行动
 
 - 代码与测试已完成；API 222 passed、Web typecheck / production build 通过、Windows 启动 / SQLite 自动保存 / 重启恢复通过。
 - 最终分支 head：`2cf71dde4a6181959b1ec2734f0b5c41b4dcff66`；push CI [46379397881](https://github.com/dghhjii/Project-Eden/actions/runs/46379397881) 与 PR CI [46379632395](https://github.com/dghhjii/Project-Eden/actions/runs/46379632395) 均三项 job 全部 success。
-- F2.1 不改变现有行动执行路径；下一项为 F2.2：对现有玩家 / NPC / 组织提议结构设计兼容适配器。
+- F2.1 不改变现有行动执行路径；PR #46 已合并至 main。
+
+
+
+### F2.2 — 旧行动提议兼容适配器（当前切片）
+
+**目标：** 将现有四类 legacy proposal 转换为 F2.1 的通用 ActionProposal，同时保留原有 StateDelta / StateEngine 执行路径不变。
+
+实现位置：`app/compat/legacy_actions.py`。
+
+| Legacy proposal | 通用 action_kind / payload | 关键映射 |
+|---|---|---|
+| RuleActionProposal | `player.rule` / RuleActionPayload | 旧 `action_id` 是 RulePackage rule_id；通用 action_id 使用可信 ActionRequest.action_id；target_entity_id 必须解析为唯一 EntityRef |
+| NPCActionProposal | `npc.plan_step` / PlanStepActionPayload | actor 从可信请求绑定；plan / step / status / progress / travel_minutes 保留为类型化数据；目标与地点从可信请求上下文取得 |
+| NPCInteractionProposal | `npc.interaction` / InteractionActionPayload | actor、target、location 必须与可信请求一致；caused_by_event_ids 必须包含在请求证据中 |
+| FactionActionProposal | `group.operation` / GroupOperationActionPayload | faction 是 actor；行动成员是 participant_refs；目标势力和目标人物是 target_refs；资源变化使用 ActionResourceDelta |
+
+**统一适配规则：**
+- 每个适配器均要求可信 ActionRequest 和 EntityCatalog；actor、requested_by、target、participant、location、evidence 必须与可信上下文一致。
+- 所有请求引用必须存在于当前世界 EntityCatalog；未知或歧义的裸实体 ID 被拒绝。
+- 旧提议 ID 通过 request action_id + legacy ID 确定性派生为 proposal_id；不会覆盖 request 的 action_id。
+- `ActionProposal.validate_for_request()` 现在还会拒绝请求之外的 target、participant 和 location。
+- `decision_metadata.source` 固定标记为 `legacy_adapter`；不从旧数据推断模型置信度。
+- Faction 资源 delta 使用有界、严格类型化的 `ActionResourceDelta` 列表；资源键允许中文，不使用任意嵌套 JSON。
+
+**明确不在 F2.2 内完成：**
+- 不把 adapter 接入 main.py、JEV simulation 或 StateEngine。
+- 不执行成本、效果、资源转移或计划步骤。
+- 不把 status=completed、资源变化或社交互动提议视为已接受事实。
+- 不改变 StateDelta、WorldState v12、SQLite schema v3 或存档格式。
+- 不移除任何 legacy proposal schema 或兼容路径。
+- 不调用真实 JEV / DeepSeek。
+
+**退出标准：**
+- 四类旧提议均可转换为通用 ActionProposal。
+- actor / source / evidence / roles / location 不匹配时明确拒绝。
+- 资源变化、旧提议 ID、计划状态和因果证据无损保留。
+- 转换确定性、纯函数行为和跨题材 EntityRef 由测试覆盖。
+- 原有 StateEngine / JEV / Web / Windows 检查全部通过。
+
+
+**F2.2 验收结果（当前 head）：**
+- 分支 head：`75755a88e0d3b423de8bb9100fb753f556ccac4a`。
+- CI [46383502336](https://github.com/dghhjii/Project-Eden/actions/runs/46383502336)：API **241 passed，1 warning**；Web typecheck / production build 通过；Windows launcher / SQLite autosave / restart recovery 通过。
+- PR [#47](https://github.com/dghhjii/Project-Eden/pull/47) 为 Draft / Open，已在 PR #46 合并后 retarget 到 `main`。原分支 head `318156f06e476de28cc4a433f5b48c315ad00161`；分支 CI [46383921602](https://github.com/dghhjii/Project-Eden/actions/runs/46383921602) API 241 passed / 1 warning，Web / Windows 均通过。PR retarget CI 和 PR #46 post-merge main CI 尚待完成。
 
 ## F5–F9：建立完整游戏系统
 

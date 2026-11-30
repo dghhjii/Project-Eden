@@ -17,9 +17,11 @@
 - F1.3 PR：[#44](https://github.com/dghhjii/Project-Eden/pull/44)，已合并至 `main`；merge commit：`c665d37b2537aef61df8a55de3d82b407d7ff4ab`
 - F1.3 PR head：`46989b5226941d10726cb6efbf8d0bf74c17f18b`；main merge commit：`c665d37b2537aef61df8a55de3d82b407d7ff4ab`
 - 当前阶段：**F2 — 通用行动 / 规则内核**
-- 当前子阶段：**F2.1 — ActionRequest / ActionProposal 基础契约（代码与 CI 已完成，待 PR 审阅 / 合并）**
-- 当前开发分支：`feature/f2-1-action-contracts`（从 PR #45 的文档校正提交派生；最终 PR 目标为 main）
-- F2.1 PR：[#46](https://github.com/dghhjii/Project-Eden/pull/46)，Draft / Open；未合并，等待用户审阅。
+- 当前子阶段：**F2.2 — 旧行动提议兼容适配器（代码与 CI 已通过；PR #47 已 retarget 到 main，等待最新 CI 后合并）**
+- 当前开发分支：`feature/f2-2-legacy-action-adapters`，从 F2.1 分支 `feature/f2-1-action-contracts` 堆叠派生。
+- F2.1 PR：[#46](https://github.com/dghhjii/Project-Eden/pull/46)，已合并至 `main`；merge commit `1b6b942d4434b2930d710dee75bbbca19c56a9d1`。
+- F2.2 PR：[#47](https://github.com/dghhjii/Project-Eden/pull/47)，Draft / Open，base 已 retarget 为 `main`，等待 retarget 后 CI。
+- PR #46 已按 merge-commit 方式合并；PR #47 已 retarget 到 `main`。用户已明确授权本轮按依赖顺序完成验收与必要合并。
 - F0 状态：已完成；六项核心架构决策已由用户确认并记录在 PROJECT_MASTER_PLAN.md §0.5
 
 ## 最近完成的工作
@@ -83,7 +85,9 @@
 ## GitHub 依赖与分支注意事项
 
 - PR #45：原 F1 状态修正文档 PR，已由 PR #46 完整包含并关闭（superseded）。
-- PR #46：F2.1 ActionRequest / ActionProposal 契约，Draft / Open，base 为 main；等待用户审阅，未经授权不得合并。
+- PR #46：F2.1 ActionRequest / ActionProposal 契约，已合并至 main；merge commit `1b6b942d4434b2930d710dee75bbbca19c56a9d1`。
+- PR #47：F2.2 Legacy Action Adapters，Draft / Open，base 已 retarget 到 `main`；待 retarget 后 CI 完成再合并。
+- F2.2 开发分支 `feature/f2-2-legacy-action-adapters` 保留从 F2.1 分支派生的历史；PR retarget 后 GitHub compare 显示 17 个 F2.2 增量提交，behind 1（仅 #46 merge commit），mergeable=true。
 - PR #42：文档总方案，已合并至 main（merge commit `459adde432204e2dc5f657356c1b219e881ef2fe`）。
 - PR #43：F1.1 / F1.2 实现，已重定向至 main 并合并（merge commit `ff10841da382d9955836f5be16c4f0064f57e568`）。
 - PR #44：F1.3 实现，已合并至 main（merge commit `c665d37b2537aef61df8a55de3d82b407d7ff4ab`）。
@@ -112,12 +116,16 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 
 ## 下一任务
 
-**F1 已完成。当前唯一下一项：F2.1 — 统一 ActionRequest / ActionProposal 的基础契约。**
+**F2.2 — 旧行动提议兼容适配器：实现与分支 CI 已完成；PR #47 已 retarget main，等待 PR CI / main CI 后合并。**
 
-- 用户已明确授权按依赖顺序合并 PR #42、#43、#44；三个 PR 均已按顺序合并。
-- PR #44 已在 PR #43 合并后重新设置 base 为 main，最新 PR head CI 全绿后合并；main 合并后 CI 也全绿。
-- F1.3 已进入 main；F1.1、F1.2、F1.3 领域内核阶段完成。
-- 下一阶段从 F2.1 开始：统一 ActionRequest / ActionProposal 的基础契约；真实模型接入验收和正式视觉系统仍放在最后。
+本阶段新增纯适配器，将玩家 RuleActionProposal、NPCActionProposal、NPCInteractionProposal、FactionActionProposal 转换为通用 ActionProposal。现有 JEV、StateDelta、StateEngine 执行路径保持不变。
+
+**F2.2 完成后唯一下一项：F2.3 — 共享行动前置校验。**
+
+- 在权威 WorldState 上统一校验 actor、target、participants、location、permission、presence、knowledge、evidence 和 rule_version。
+- 保留 NPC 计划依赖、组织成员资格、贸易守恒、资源上限等专有业务校验。
+- 在 F2.3 设计和测试审阅前，不接入统一状态结算，不修改现有执行路径。
+- F10 真实模型接入验收和 F11 视觉系统完善仍放在最后。
 
 ## 未验证事项
 
@@ -133,7 +141,7 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 2. 再读 docs/PROJECT_MASTER_PLAN.md、docs/PROJECT_STATUS.md、docs/ROADMAP.md 和 docs/FOUNDATION_CONTRACTS.md。
 3. 检查 main、PR #42、PR #43、PR #44、最新 commits、CI 和 open issues。
 4. 检查当前代码与测试，不把尚未合并的 PR 当作 main 已有能力。
-5. PR #42、#43、#44 已合并；F1.3 已进入 main。先复核当前代码和测试，再开始 F2.1；不得重复实现 F1.3。
+5. PR #42、#43、#44 已合并；PR #46 的 F2.1 仍为 Draft / Open，F2.2 从 F2.1 分支堆叠开发。先复核两个分支、PR 和 CI；不得把未合并分支误当成 main。当前 F2.2 已实现四类 legacy proposal adapters；下一项为 F2.3 共享前置校验。
 
 ## 2026-11-30 — PR #42 → #43 → #44 dependency integration audit
 
@@ -266,7 +274,7 @@ No StateEngine / StateDelta integration, no WorldState or SQLite schema changes,
 
 ### Next task after F2.1
 
-F2.2 should begin with a code audit and design for compatibility adapters from the existing player RuleActionProposal, NPCActionProposal / NPCInteractionProposal, and FactionActionProposal into the new generic action contracts. Do not change their execution paths until the adapter contract and tests are reviewed.
+F2.2 adapter work is recorded below and PR #47 has since been retargeted to main; continue F2.3 only after #47 merges.
 
 
 ### Final F2.1 validation result
@@ -278,3 +286,55 @@ F2.2 should begin with a code audit and design for compatibility adapters from t
 - Web typecheck and production build: **passed**.
 - Windows launcher, SQLite autosave, backup / restore, restart recovery, and shutdown: **passed**.
 - This run validates the implementation commit before the final status-only documentation snapshot. The latest branch head must also pass CI before the PR is considered ready.
+
+
+## 2026-11-30 — F2.2 Legacy action proposal adapters
+
+### Baseline and branch
+
+- Main baseline remains `c665d37b2537aef61df8a55de3d82b407d7ff4ab`.
+- F2.1 branch head before merge: `454a100cb279b35b5dbcf58a6102bbf434af692d`; PR #46 merged to main at `1b6b942d4434b2930d710dee75bbbca19c56a9d1`.
+- F2.2 branch: `feature/f2-2-legacy-action-adapters`, original parent is F2.1 head; PR #47 retargeted to main after #46 merged.
+
+### Implemented
+
+- Added `app/compat/legacy_actions.py` with pure adapters:
+  - `adapt_rule_action_proposal`
+  - `adapt_npc_action_proposal`
+  - `adapt_npc_interaction_proposal`
+  - `adapt_faction_action_proposal`
+- Player rule adapter preserves legacy rule_id separately from trusted request action_id; resolves type-qualified targets and rejects unknown / ambiguous bare IDs.
+- NPC plan-step adapter binds the actor from trusted request context, requires source evidence, and preserves plan / step / status / progress / travel duration.
+- NPC interaction adapter binds actor / target / location exactly and requires all causal event IDs in trusted request evidence.
+- Faction adapter keeps faction actor separate from member participants; target faction / characters become target_refs; preserves numeric deltas and both sides' resource deltas.
+- Added strict `ActionResourceDelta` entries to `GroupOperationActionPayload` so Chinese resource keys and integer changes remain typed, bounded and round-trippable.
+- Strengthened `ActionProposal.validate_for_request()` to reject unrequested targets, participants and locations.
+- Added `apps/api/tests/test_legacy_actions.py` for all four adapters, actor/source/evidence/role/location mismatch, catalog resolution, deterministic IDs, no mutation, resource preservation and injection rejection.
+- Updated `PROJECT_MASTER_PLAN.md`, `ROADMAP.md`, and `FOUNDATION_CONTRACTS.md` with F2.1–F2.4 decomposition and F2.2 trust boundaries.
+
+### Deliberately unchanged
+
+- No adapter integration into `main.py`, `jev_simulation.py`, `StateDelta` or `StateEngine`.
+- No costs, effects, status completion, resource movement, event creation or state commit.
+- No WorldState v12, SQLite schema v3, save format or migration changes.
+- No live JEV / DeepSeek calls; no visual-system work.
+
+### Validation
+
+- Initial F2.2 CI run [46382449899](https://github.com/dghhjii/Project-Eden/actions/runs/46382449899): API **238 passed, 1 warning**; Web typecheck / production build passed; Windows launcher / SQLite persistence passed.
+- Final head: `75755a88e0d3b423de8bb9100fb753f556ccac4a`; workflow [46383502336](https://github.com/dghhjii/Project-Eden/actions/runs/46383502336) completed successfully: API **241 passed, 1 warning**; Web typecheck / production build passed; Windows launcher / SQLite persistence passed.
+- PR [#47](https://github.com/dghhjii/Project-Eden/pull/47) remains Draft / Open, retargeted to main after #46 merged. Latest branch CI [46383921602](https://github.com/dghhjii/Project-Eden/actions/runs/46383921602): API 241 passed / 1 warning; Web and Windows jobs passed. Retargeted PR CI and post-merge main CI are being checked.
+
+### Next task
+
+F2.3 — design and implement the shared action precondition validator against authoritative WorldState, retaining specialized business validators and keeping execution / settlement integration out of scope until separately reviewed.
+
+
+## 2026-11-30 — F2 dependency integration (in progress)
+
+- User explicitly authorized autonomous, ordered review and merging of PRs #46 → #47 → #49 → #51 → #53 → #55 → #59 → #61, provided each passes project review and CI gates.
+- PR #46 / F2.1 reviewed: no submitted reviews or inline comments; no merge conflict; 9 expected files; branch head `454a100cb279b35b5dbcf58a6102bbf434af692d`; API 222 passed / 1 warning, Web typecheck / build passed, Windows launcher / SQLite persistence passed (PR workflow [46379632395](https://github.com/dghhjii/Project-Eden/actions/runs/46379632395)). Merged using merge commit `1b6b942d4434b2930d710dee75bbbca19c56a9d1`.
+- Post-merge main workflow [46425663038](https://github.com/dghhjii/Project-Eden/actions/runs/46425663038) was still running at this checkpoint; API and Web succeeded, Windows startup / persistence job remained in progress.
+- PR #47 / F2.2 reviewed: no submitted reviews or inline comments; 8 expected files, only adapter/domain contract/tests/docs; no WorldState / SQLite / save / execution-path mutation; branch head `318156f06e476de28cc4a433f5b48c315ad00161); branch workflow [46383921602](https://github.com/dghhjii/Project-Eden/actions/runs/46383921602) all 3 jobs passed, API 241 passed / 1 warning. Retargeted PR #47 base from `feature/f2-1-action-contracts` to `main`; compare is 17 commits ahead / 1 behind (the #46 merge commit only), mergeable=true.
+- GitHub branch-protection read returned 403 Resource not accessible by integration; no claim is made about protected-branch settings. Repo metadata confirms merge commits are allowed; historical F1 integration used merge commits.
+- Next: wait for #46 post-merge main CI and #47 retargeted PR checks; then merge #47 with merge commit, run post-merge main CI, and continue #49 in order. No PR is merged out of dependency order.

@@ -29,6 +29,12 @@ def _validate_parameter_list(parameters: list[ActionParameter]) -> None:
         raise ValueError("action parameter keys must be unique")
 
 
+def _validate_resource_delta_list(deltas: list[ActionResourceDelta]) -> None:
+    keys = [delta.resource_key for delta in deltas]
+    if len(keys) != len(set(keys)):
+        raise ValueError("resource delta keys must be unique")
+
+
 def _validate_location_ref(location_ref: EntityRef | None) -> None:
     if location_ref is not None and location_ref.kind != "location":
         raise ValueError("location_ref must reference a location entity")
@@ -137,6 +143,19 @@ class PlanStepActionPayload(DomainModel):
         return self
 
 
+class ActionResourceDelta(DomainModel):
+    """A typed resource change proposed by a group operation, not an applied fact."""
+
+    resource_key: StrictStr = Field(min_length=1, max_length=80)
+    amount: StrictInt
+
+    @model_validator(mode="after")
+    def validate_resource_delta(self) -> ActionResourceDelta:
+        if not self.resource_key.strip() or self.resource_key != self.resource_key.strip():
+            raise ValueError("resource delta key must be non-blank and trimmed")
+        return self
+
+
 class GroupOperationActionPayload(DomainModel):
     """Payload for a bounded operation initiated by a group entity."""
 
@@ -146,6 +165,8 @@ class GroupOperationActionPayload(DomainModel):
     parameters: list[ActionParameter] = Field(
         default_factory=list, max_length=_MAX_ACTION_PARAMETERS
     )
+    resource_deltas: list[ActionResourceDelta] = Field(default_factory=list, max_length=8)
+    target_resource_deltas: list[ActionResourceDelta] = Field(default_factory=list, max_length=8)
 
     @model_validator(mode="after")
     def validate_payload(self) -> GroupOperationActionPayload:
@@ -153,6 +174,8 @@ class GroupOperationActionPayload(DomainModel):
         if not self.summary.strip():
             raise ValueError("group operation summary cannot be blank")
         _validate_parameter_list(self.parameters)
+        _validate_resource_delta_list(self.resource_deltas)
+        _validate_resource_delta_list(self.target_resource_deltas)
         return self
 
 
@@ -249,9 +272,17 @@ class ActionProposal(DomainModel):
         if self.action_id != request.action_id:
             raise ValueError("action proposal does not match the request action_id")
         actor_key = request.actor_ref.storage_key
-        proposed_refs = {
-            item.storage_key for item in [*self.target_refs, *self.participant_refs]
-        }
-        if actor_key in proposed_refs:
+        proposed_target_keys = {item.storage_key for item in self.target_refs}
+        proposed_participant_keys = {item.storage_key for item in self.participant_refs}
+        if actor_key in proposed_target_keys | proposed_participant_keys:
             raise ValueError("an action proposal cannot reassign the trusted actor")
+
+        allowed_target_keys = {item.storage_key for item in request.target_refs}
+        allowed_participant_keys = {item.storage_key for item in request.participant_refs}
+        if not proposed_target_keys.issubset(allowed_target_keys):
+            raise ValueError("an action proposal cannot introduce an unrequested target")
+        if not proposed_participant_keys.issubset(allowed_participant_keys):
+            raise ValueError("an action proposal cannot introduce an unrequested participant")
+        if self.location_ref is not None and self.location_ref != request.location_ref:
+            raise ValueError("an action proposal cannot introduce an unrequested location")
         return self
