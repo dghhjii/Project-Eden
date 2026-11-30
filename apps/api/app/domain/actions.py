@@ -162,7 +162,9 @@ class GroupOperationActionPayload(DomainModel):
     kind: Literal["group_operation"] = "group_operation"
     operation_kind: StrictStr = Field(min_length=1, max_length=64)
     summary: StrictStr = Field(min_length=1, max_length=500)
-    parameters: list[ActionParameter] = Field(\n        default_factory=list, max_length=_MAX_ACTION_PARAMETERS\n    )
+    parameters: list[ActionParameter] = Field(
+        default_factory=list, max_length=_MAX_ACTION_PARAMETERS
+    )
     resource_deltas: list[ActionResourceDelta] = Field(default_factory=list, max_length=8)
     target_resource_deltas: list[ActionResourceDelta] = Field(default_factory=list, max_length=8)
 
