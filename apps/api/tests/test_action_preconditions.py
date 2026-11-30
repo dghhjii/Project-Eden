@@ -425,4 +425,5 @@ def test_unknown_actor_reference_is_rejected() -> None:
 
     result = validate_action_preconditions(context, request, make_proposal())
 
-    assert "actor_unresolved" in issue_codes(result)
+    assert issue_codes(result) == {"actor_unresolved"}
+    assert sum(issue.code == "actor_unresolved" for issue in result.issues) == 1
