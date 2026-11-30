@@ -4,17 +4,23 @@ import re
 from typing import Any
 
 from app.schemas import (
+    NPCActionProposal,
     SimulationDecisionRecord,
+    StateDelta,
     WorldDefinition,
     WorldState,
 )
 from app.services.jev_client import JevClient
+from app.services.state_engine import apply_state_delta, resolve_npc_presence
 
 logger = logging.getLogger(__name__)
 
 MAX_DECISIONS_PER_CYCLE = 60
 MAX_FACTION_DECISIONS = 30
 MAX_ENTITY_EVENTS = 2
+MIN_AUTONOMOUS_ACTION_CONFIDENCE = 0.75
+MAX_AUTONOMOUS_NPC_ACTIONS_PER_CYCLE = 4
+_AUTONOMOUS_ACTION_TYPES = {"travel", "investigate", "prepare", "protect"}
 
 
 def _safe_key(value: str) -> str:
@@ -39,6 +45,115 @@ def _known_events(state: WorldState, character_id: str) -> list[dict[str, Any]]:
         }
         for event in events[:MAX_ENTITY_EVENTS]
     ]
+
+
+
+
+def _eligible_autonomous_plan_action(
+    world: WorldDefinition,
+    state: WorldState,
+    character_id: str,
+    presence_by_id: dict[str, Any],
+) -> dict[str, Any] | None:
+    """Return one low-risk, evidence-backed pending plan step for autonomous execution."""
+    character = next(
+        (item for item in world.world_bible.characters if item.id == character_id),
+        None,
+    )
+    if character is None or character.simulation_tier != "supporting":
+        return None
+    presence = presence_by_id.get(character_id)
+    if presence is None:
+        return None
+
+    active_goal_ids = {
+        item.goal_id for item in state.npc_goals
+        if item.character_id == character_id and item.status == "active"
+    }
+    events_by_id = {item.id: item for item in state.events}
+    known_event_ids = {
+        item.id for item in state.events
+        if character_id in item.known_by_character_ids
+    }
+    locations_by_id = {item.id: item for item in world.world_bible.locations}
+
+    plans = sorted(
+        (
+            plan for plan in state.npc_plans
+            if plan.character_id == character_id
+            and plan.status == "active"
+            and plan.goal_id in active_goal_ids
+        ),
+        key=lambda item: (item.created_turn, item.id),
+    )
+    for plan in plans:
+        step = next(
+            (item for item in plan.steps if item.id == plan.current_step_id),
+            None,
+        )
+        if (
+            step is None
+            or step.status != "pending"
+            or step.action_type not in _AUTONOMOUS_ACTION_TYPES
+            or step.target_character_id
+        ):
+            continue
+        if any(
+            next((item for item in plan.steps if item.id == dependency), None) is None
+            or next(item for item in plan.steps if item.id == dependency).status != "completed"
+            for dependency in step.depends_on_step_ids
+        ):
+            continue
+        if step.action_type == "travel":
+            if (
+                not step.location_id
+                or step.location_id not in locations_by_id
+                or step.location_id == presence.location_id
+            ):
+                continue
+        elif step.location_id and step.location_id != presence.location_id:
+            # Travel is a separate validated step; never teleport an NPC.
+            continue
+
+        source_event_id = plan.last_event_id or step.last_event_id
+        if source_event_id not in known_event_ids:
+            source_event_id = next(
+                (
+                    event["id"] for event in _known_events(state, character_id)
+                    if event["id"] in known_event_ids
+                ),
+                "",
+            )
+        source_event = events_by_id.get(source_event_id)
+        if source_event is None or character_id not in source_event.known_by_character_ids:
+            continue
+
+        destination_name = (
+            locations_by_id[step.location_id].name
+            if step.location_id in locations_by_id else ""
+        )
+        if step.action_type == "travel":
+            summary = (
+                f"{character.name}开始执行计划“{plan.title}”："
+                f"前往{destination_name}，以完成“{step.title}”。"
+            )
+        else:
+            summary = (
+                f"{character.name}开始执行计划“{plan.title}”中的步骤“{step.title}”。"
+            )
+            if step.description:
+                summary += f"当前行动：{step.description.strip()[:180]}"
+
+        return {
+            "plan_id": plan.id,
+            "step_id": step.id,
+            "action_type": step.action_type,
+            "summary": summary[:480],
+            "source_event_id": source_event_id,
+            "travel_minutes": 60,
+            "step_title": step.title,
+        }
+    return None
 
 
 def build_social_decision_batch(
@@ -126,6 +241,10 @@ def build_social_decision_batch(
             {"entity_type": "faction", "entity_id": faction_id, "decision_type": "faction_strategy", "source_event_ids": source_ids},
         ))
 
+    current_presence = resolve_npc_presence(
+        world, state.day_index, state.minute_of_day, state.npc_travel
+    )
+    presence_by_id = {item.character_id: item for item in current_presence}
     npc_items: list[tuple[str, int, dict[str, Any], dict[str, Any]]] = []
     for character in world.world_bible.characters:
         if character.simulation_tier != "supporting" or character.name == world.protagonist_name:
@@ -149,6 +268,9 @@ def build_social_decision_batch(
             }
             for goal in goals if goal.goal_id in goal_definitions
         ][:2]
+        autonomous_action = _eligible_autonomous_plan_action(
+            world, state, character.id, presence_by_id
+        )
         entity_key = "npc:" + character.id
         entities[entity_key] = {
             "name": character.name,
@@ -158,10 +280,39 @@ def build_social_decision_batch(
             "faction_ids": character.faction_ids,
             "known_events": known_events,
             "own_goals": own_goals,
+            "current_plan_step": (
+                {
+                    "title": autonomous_action["step_title"],
+                    "action_type": autonomous_action["action_type"],
+                    "summary": autonomous_action["summary"],
+                }
+                if autonomous_action else None
+            ),
         }
         key = "npc_" + _safe_key(character.id)
         priority = max((event["importance"] for event in known_events), default=0) * 10
         priority += max((goal.priority for goal in character.goals), default=0) * 3
+        criteria = {
+            "continue_routine": "继续当前日常安排，不主动改变局势",
+            "advance_goal": "在现有能力和已知信息范围内推进自己的长期目标",
+            "seek_information": "针对自己已知的事件进一步调查或收集信息",
+            "strengthen_relationship": "尝试改善与已认识人物的关系",
+            "support_faction": "在自身职责和已知信息范围内支持所属势力",
+            "avoid_risk": "暂时回避风险，保护自身利益或安全",
+        }
+        if autonomous_action:
+            criteria["execute_current_step"] = (
+                "执行当前计划中已经满足前置条件、无需与其他人物互动的单一步骤。"
+                "这只表示开始该步骤，不代表已经完成或取得调查结果。"
+            )
+        npc_metadata = {
+            "entity_type": "npc",
+            "entity_id": character.id,
+            "decision_type": "npc_intent",
+            "source_event_ids": [event["id"] for event in known_events][:8],
+        }
+        if autonomous_action:
+            npc_metadata["autonomous_plan_action"] = autonomous_action
         npc_items.append((
             key,
             priority,
@@ -170,17 +321,11 @@ def build_social_decision_batch(
                 "instructions": (
                     f"只根据 state.entities['{entity_key}'] 中该人物自己知道的事件和目标，"
                     "判断此人当前最合理的行为倾向。不要使用其他人物的私人信息；所选倾向不是已发生的行动。"
+                    "若选择 execute_current_step，只能表示开始所提供的当前步骤，不得虚构完成结果。"
                 ),
-                "criteria": {
-                    "continue_routine": "继续当前日常安排，不主动改变局势",
-                    "advance_goal": "在现有能力和已知信息范围内推进自己的长期目标",
-                    "seek_information": "针对自己已知的事件进一步调查或收集信息",
-                    "strengthen_relationship": "尝试改善与已认识人物的关系",
-                    "support_faction": "在自身职责和已知信息范围内支持所属势力",
-                    "avoid_risk": "暂时回避风险，保护自身利益或安全",
-                },
+                "criteria": criteria,
             },
-            {"entity_type": "npc", "entity_id": character.id, "decision_type": "npc_intent", "source_event_ids": [event["id"] for event in known_events][:8]},
+            npc_metadata,
         ))
 
     faction_items.sort(key=lambda item: item[0])
@@ -194,7 +339,19 @@ def build_social_decision_batch(
         npc_items.sort(key=lambda item: (-item[1], item[0]))
         offset = ((state.day_index - 1) * remaining) % len(npc_items)
         rotated = npc_items[offset:] + npc_items[:offset]
+        autonomous_budget = 0
         for key, _, question, meta in rotated[:remaining]:
+            if meta.get("autonomous_plan_action"):
+                if autonomous_budget >= MAX_AUTONOMOUS_NPC_ACTIONS_PER_CYCLE:
+                    # StateDelta intentionally caps NPC actions at four per turn.
+                    # Do not expose an action choice that the backend cannot apply.
+                    meta.pop("autonomous_plan_action", None)
+                    question["criteria"].pop("execute_current_step", None)
+                    entity_key = "npc:" + meta["entity_id"]
+                    if entity_key in entities:
+                        entities[entity_key]["current_plan_step"] = None
+                else:
+                    autonomous_budget += 1
             questions[key] = question
             metadata[key] = meta
 
@@ -276,10 +433,13 @@ async def run_jev_social_simulation(
         return state, ["JEV 背景决策暂不可用，本回合剧情和存档不受影响。"]
 
     decisions: list[SimulationDecisionRecord] = []
+    autonomous_actions: list[NPCActionProposal] = []
+    simulation_warnings: list[str] = []
     for key, meta in metadata.items():
         answer = result.answers.get(key, {})
         selected = answer.get("choice")
-        if not isinstance(selected, str) or not selected:
+        allowed_options = questions.get(key, {}).get("criteria", {})
+        if not isinstance(selected, str) or selected not in allowed_options:
             continue
         raw_probabilities = answer.get("probabilities") or {}
         probabilities: dict[str, float] = {}
@@ -290,6 +450,8 @@ async def run_jev_social_simulation(
         confidence = answer.get("confidence")
         if not isinstance(confidence, (int, float)) or isinstance(confidence, bool):
             confidence = probabilities.get(selected, 0.0)
+        if not isinstance(confidence, (int, float)) or isinstance(confidence, bool):
+            confidence = 0.0
         confidence = min(1.0, max(0.0, float(confidence)))
         entity_id = meta["entity_id"]
         decisions.append(SimulationDecisionRecord(
@@ -305,7 +467,42 @@ async def run_jev_social_simulation(
             evaluated_turn=turn_index,
         ))
 
+        action = meta.get("autonomous_plan_action")
+        if (
+            meta["entity_type"] == "npc"
+            and selected == "execute_current_step"
+            and action
+            and len(autonomous_actions) < MAX_AUTONOMOUS_NPC_ACTIONS_PER_CYCLE
+            and confidence >= MIN_AUTONOMOUS_ACTION_CONFIDENCE
+        ):
+            action_id = (
+                f"jev-{_safe_key(entity_id)}-{_safe_key(action['plan_id'])}-"
+                f"{_safe_key(action['step_id'])}"
+            )[:64]
+            autonomous_actions.append(NPCActionProposal(
+                id=action_id,
+                character_id=entity_id,
+                plan_id=action["plan_id"],
+                step_id=action["step_id"],
+                action_type=action["action_type"],
+                status="in_progress",
+                progress=0,
+                summary=action["summary"],
+                source_event_id=action["source_event_id"],
+                travel_minutes=action["travel_minutes"],
+            ))
+
     state.simulation_decisions.extend(decisions)
     state.simulation_decisions = state.simulation_decisions[-300:]
+    if autonomous_actions:
+        # Reuse the same strict backend validation used for Story Director proposals.
+        # JEV selects an eligible step; it never edits NPC state directly.
+        state, action_warnings = apply_state_delta(
+            world,
+            state,
+            StateDelta(time_advance_minutes=0, npc_actions=autonomous_actions),
+            turn_index,
+        )
+        simulation_warnings.extend(action_warnings)
     state.schema_version = 8
-    return state, []
+    return state, simulation_warnings
