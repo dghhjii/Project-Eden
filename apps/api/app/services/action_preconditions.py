@@ -596,6 +596,8 @@ def _check_evidence_knowledge(
         return
 
     if request.requested_by == "group":
+        if request.actor_ref.kind not in {"faction", "organization"}:
+            return
         knowledge_refs = list(proposal.participant_refs)
         if not knowledge_refs:
             _add_issue(
@@ -629,6 +631,9 @@ def _check_evidence_knowledge(
             continue
 
         for ref_index, ref in enumerate(knowledge_refs):
+            if ref.storage_key not in context.entities_by_key:
+                # Unresolved refs are already reported by the F2.3-B reference checks.
+                continue
             known = _is_known_event_by(context, ref, event_id)
             if known is True:
                 continue
