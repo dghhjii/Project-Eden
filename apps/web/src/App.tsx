@@ -1013,10 +1013,15 @@ function GameView(props: GameViewProps) {
   const modelUsageSummary = modelUsage.reduce((totals, record) => ({
     input: totals.input + record.input_tokens,
     output: totals.output + record.output_tokens,
-    cached: totals.cached + record.cached_input_tokens,
     primaryInput: totals.primaryInput + (record.provider === "primary" ? record.input_tokens : 0),
+    primaryOutput: totals.primaryOutput + (record.provider === "primary" ? record.output_tokens : 0),
     primaryCached: totals.primaryCached + (record.provider === "primary" ? record.cached_input_tokens : 0),
-  }), { input: 0, output: 0, cached: 0, primaryInput: 0, primaryCached: 0 });
+    jevInput: totals.jevInput + (record.provider === "jev" ? record.input_tokens : 0),
+    jevOutput: totals.jevOutput + (record.provider === "jev" ? record.output_tokens : 0),
+  }), {
+    input: 0, output: 0, primaryInput: 0, primaryOutput: 0,
+    primaryCached: 0, jevInput: 0, jevOutput: 0,
+  });
   const modelCacheRatio = modelUsageSummary.primaryInput > 0
     ? Math.round(modelUsageSummary.primaryCached / modelUsageSummary.primaryInput * 100)
     : 0;
@@ -1163,9 +1168,11 @@ function GameView(props: GameViewProps) {
                   <b>模型消耗 · 最近 500 次</b>
                   <div className="world-model-usage-summary">
                     <span>{modelUsage.length} 次调用</span>
-                    <span>输入 {modelUsageSummary.input.toLocaleString()}</span>
-                    <span>输出 {modelUsageSummary.output.toLocaleString()}</span>
-                    <span>主模型缓存命中 {modelCacheRatio}%</span>
+                    <span>总输入 {modelUsageSummary.input.toLocaleString()}</span>
+                    <span>总输出 {modelUsageSummary.output.toLocaleString()}</span>
+                    <span>主模型 {modelUsageSummary.primaryInput.toLocaleString()} / {modelUsageSummary.primaryOutput.toLocaleString()}</span>
+                    <span>JEV {modelUsageSummary.jevInput.toLocaleString()} / {modelUsageSummary.jevOutput.toLocaleString()}</span>
+                    <span>主模型缓存 {modelUsageSummary.primaryCached.toLocaleString()} · 命中 {modelCacheRatio}%</span>
                   </div>
                   {[...modelUsage]
                     .sort((left, right) => right.turn_index - left.turn_index)
