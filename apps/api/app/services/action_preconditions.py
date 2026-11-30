@@ -338,10 +338,11 @@ def validate_action_preconditions(
             message="The proposal does not match the trusted action request.",
         )
 
-    _check_entity_reference(
-        context, issues, request.actor_ref,
-        code="actor_unresolved", field="request.actor_ref",
-    )
+    if request.requested_by != "system":
+        _check_entity_reference(
+            context, issues, request.actor_ref,
+            code="actor_unresolved", field="request.actor_ref",
+        )
     for index, ref in enumerate(request.target_refs):
         _check_entity_reference(
             context, issues, ref,
