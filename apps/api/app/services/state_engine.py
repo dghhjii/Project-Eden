@@ -10,6 +10,9 @@ from app.compat.legacy_entities import (
     validate_extension_entity_states,
 )
 from app.domain.entities import EntityRef
+from app.services.npc_plan_rules import (
+    apply_plan_departure, apply_plan_step_progress, build_plan_departure,
+)
 from app.services.group_resource_rules import (
     GroupResourceError,
     validate_group_resource_deltas,
@@ -1399,26 +1402,18 @@ def apply_state_delta(
             source_event_ids[proposal.id] = event_id
             source_event_ids[event_id] = event_id
             action_events_by_id[event_id] = action_event
-            arrival_absolute = now_absolute + proposal.travel_minutes
-            state.npc_travel.append(NPCTravelRecord(
-                character_id=character_id,
-                plan_id=plan.id,
-                step_id=step.id,
-                from_location_id=actor_presence.location_id,
-                to_location_id=destination_id,
-                departure_absolute_minute=now_absolute,
-                arrival_absolute_minute=arrival_absolute,
-                status="traveling",
-                departure_event_id=event_id,
-                created_turn=turn_index,
-            ))
-            step.status = "in_progress"
-            step.progress = 0
+            departure = build_plan_departure(
+                plan, step, actor_presence.location_id, destination_id,
+                now_absolute, proposal.travel_minutes,
+            )
+            departure.departure_event_id = event_id
+            departure.created_turn = turn_index
+            state.npc_travel.append(departure)
+            apply_plan_departure(plan, step)
             step.last_event_id = event_id
             step.updated_turn = turn_index
             plan.last_event_id = event_id
             plan.updated_turn = turn_index
-            plan.current_step_id = step.id
             for witness_id in known_by[:12]:
                 if witness_id == character_id:
                     memory_text = (
@@ -1496,23 +1491,11 @@ def apply_state_delta(
         source_event_ids[event_id] = event_id
         action_events_by_id[event_id] = action_event
 
-        step.status = proposal.status
-        step.progress = proposal.progress
+        apply_plan_step_progress(plan, step, proposal.status, proposal.progress)
         step.last_event_id = event_id
         step.updated_turn = turn_index
         plan.last_event_id = event_id
         plan.updated_turn = turn_index
-        if all(item.status == "completed" for item in plan.steps):
-            plan.status = "completed"
-            plan.current_step_id = ""
-        else:
-            plan.current_step_id = next(
-                (
-                    item.id for item in plan.steps
-                    if item.status not in {"completed", "cancelled"}
-                ),
-                "",
-            )
 
         for witness_id in known_by:
             if witness_id == character_id:

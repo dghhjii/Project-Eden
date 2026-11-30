@@ -6,6 +6,7 @@ kind and does not persist, create accepted events, or advance authoritative time
 from __future__ import annotations
 
 import hashlib
+import re
 from collections.abc import Mapping
 
 from pydantic import ValidationError
@@ -18,12 +19,15 @@ from app.domain.action_results import (
     ActionPreconditionResult,
 )
 from app.domain.actions import (
-    ActionProposal, ActionRequest, GroupOperationActionPayload, RuleActionPayload,
+    ActionProposal, ActionRequest, GroupOperationActionPayload, PlanStepActionPayload, RuleActionPayload,
 )
 from app.domain.entities import EntityRef
 from app.schemas import FactionRelationRecord, NPCPresenceRecord, WorldDefinition, WorldState
 from app.services.group_resource_rules import GroupResourceError, validate_group_resource_deltas
 from app.services.group_settlement_rules import GroupSocialError, calculate_group_social_values, faction_relation_label
+from app.services.npc_plan_rules import (
+    apply_plan_departure, apply_plan_step_progress, build_plan_departure,
+)
 from app.services.rule_engine import (
     EntityState as MechanicsEntityState,
     MechanicsState,
@@ -482,6 +486,96 @@ class GroupOperationHandler:
         )
 
 
+class NpcPlanStepHandler:
+    """Advance an NPC plan only on a private candidate state."""
+
+    def handle(
+        self, context: ActionExecutionContext, request: ActionRequest,
+        proposal: ActionProposal, precondition_result: ActionPreconditionResult,
+    ) -> ActionExecutionResult:
+        from app.services.action_preconditions import (
+            ActionValidationContext, validate_action_preconditions,
+        )
+
+        _validate_correlation(request, proposal, precondition_result)
+
+        def blocked(code: str) -> ActionExecutionResult:
+            return _blocked_result(context, request, proposal, precondition_result, code)
+
+        if not precondition_result.is_valid:
+            return blocked(precondition_result.issues[0].code)
+        if not isinstance(proposal.payload, PlanStepActionPayload):
+            return blocked("handler_payload_mismatch")
+        if request.requested_by != "npc" or request.actor_ref.kind != "character":
+            return blocked("action_source_mismatch")
+        if not isinstance(context, ActionValidationContext):
+            return blocked("npc_plan_validation_context_required")
+        checked = validate_action_preconditions(context, request, proposal)
+        if not checked.is_valid:
+            return blocked(checked.issues[0].code)
+
+        payload = proposal.payload
+        params = {item.key: item.value for item in payload.parameters}
+        if len(params) != len(payload.parameters) or set(params) - {
+            "legacy_proposal_id", "source_event_id", "status", "progress", "travel_minutes",
+        }:
+            return blocked("npc_plan_parameters_unsupported")
+        legacy_id = params.get("legacy_proposal_id")
+        if legacy_id is not None and (
+            type(legacy_id) is not str or not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", legacy_id.strip())
+            or legacy_id.strip() != legacy_id or legacy_id.startswith(("-", "_"))
+            or legacy_id.endswith(("-", "_"))
+        ):
+            return blocked("npc_plan_parameters_invalid")
+        if not proposal.rationale.strip():
+            return blocked("npc_plan_summary_required")
+        source_id = params.get("source_event_id")
+        if source_id is None and len(request.evidence_event_ids) == 1:
+            source_id = request.evidence_event_ids[0]
+        if (type(source_id) is not str or source_id not in request.evidence_event_ids
+                or source_id not in context.events_by_id):
+            return blocked("npc_plan_source_evidence_required")
+        # Shared preconditions already validate ownership, dependencies, progress,
+        # completion, and travel duration, as well as knowledge of each evidence.
+        actor_id = request.actor_ref.id
+        if actor_id not in context.events_by_id[source_id].known_by_character_ids:
+            return blocked("npc_plan_source_evidence_required")
+        candidate = context.state.model_copy(deep=True)
+        plan = next(item for item in candidate.npc_plans if item.id == payload.plan_id)
+        step = next(item for item in plan.steps if item.id == payload.step_id)
+        presence = context.npc_presence_by_id.get(actor_id)
+        if presence is None or presence.location_id not in context.locations_by_id:
+            return blocked("npc_plan_actor_not_present")
+        if payload.operation_kind == "travel":
+            # The old engine appends then compacts its accepted journey history.
+            # Do not exceed the candidate schema bound before that acceptance.
+            if len(candidate.npc_travel) >= 100:
+                return blocked("npc_travel_candidate_capacity")
+            departure = build_plan_departure(
+                plan, step, presence.location_id, step.location_id,
+                (candidate.day_index - 1) * 1440 + candidate.minute_of_day,
+                params["travel_minutes"],
+            )
+            candidate.npc_travel.append(departure)
+            apply_plan_departure(plan, step)
+        else:
+            # A missing request location must not bypass the actual step location.
+            if step.location_id and presence.location_id != step.location_id:
+                return blocked("npc_plan_location_mismatch")
+            duration = params.get("travel_minutes", 60)
+            if type(duration) is not int or not 15 <= duration <= 360:
+                return blocked("npc_plan_parameters_invalid")
+            apply_plan_step_progress(plan, step, params["status"], params["progress"])
+        return ActionExecutionResult(
+            action_id=request.action_id,
+            proposal_id=proposal.proposal_id,
+            precondition_result=precondition_result,
+            status="accepted",
+            outcome="success",
+            candidate_state=candidate,
+        )
+
+
 class ActionExecutor:
     """Dispatch typed payloads to explicitly registered deterministic handlers."""
 
@@ -495,6 +589,7 @@ class ActionExecutor:
             else {
                 _RULE_PAYLOAD_KIND: RulePackageActionHandler(),
                 "group_operation": GroupOperationHandler(),
+                "plan_step": NpcPlanStepHandler(),
             }
         )
 

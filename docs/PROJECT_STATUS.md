@@ -7,7 +7,7 @@
 
 - 日期：2026-11-30
 - 仓库：dghhjii/Project-Eden
-- main 当前基线（PR #64 合并后）：`444fc6e7b22d22cb757a23026169ec52e4fa38f8`
+- main 当前基线（PR #65 合并后）：`0c56e1be17b5c207fe1b21c959fd5d4c3d1abe65`
 - F0 文档分支：`docs/restore-project-history-and-foundation-roadmap`
 - F0 文档 PR：[#42](https://github.com/dghhjii/Project-Eden/pull/42)，已合并；merge commit：`459adde432204e2dc5f657356c1b219e881ef2fe`
 - F1.2 实现分支：`feature/f1-generic-domain-kernel`
@@ -17,8 +17,8 @@
 - F1.3 PR：[#44](https://github.com/dghhjii/Project-Eden/pull/44)，已合并至 `main`；merge commit：`c665d37b2537aef61df8a55de3d82b407d7ff4ab`
 - F1.3 PR head：`46989b5226941d10726cb6efbf8d0bf74c17f18b`；main merge commit：`c665d37b2537aef61df8a55de3d82b407d7ff4ab`
 - 当前阶段：**F2 — 通用行动 / 规则内核**
-- 当前子阶段：**F2.4-C — group handler / NPC plan / interaction；#63 与 #64 已合并，正在验证 typed group handler。**
-- 当前开发分支：`feature/f2-4-c-group-operation-handler`，从 #64 合并后的 main 创建。
+- 当前子阶段：**F2.4-C — 组织 Handler 已合并；NPC plan handler 开发验收中，interaction 待开发。**
+- 当前开发分支：`feature/f2-4-c-npc-plan-handler`，基于 #65 合并后的 main。
 - F2.1 PR：[#46](https://github.com/dghhjii/Project-Eden/pull/46)，已合并至 `main`；merge commit `1b6b942d4434b2930d710dee75bbbca19c56a9d1`。
 - F2.2 PR：[#47](https://github.com/dghhjii/Project-Eden/pull/47)，已合并至 `main`；merge commit `b6ee4751f041ceb4de352b2c5007c91b4507245e`。
 - F2.3-A PR：[#49](https://github.com/dghhjii/Project-Eden/pull/49)，已合并至 `main`；merge commit `010b80d0ab333a0029ba00fc811a33c94d59af4b`。
@@ -127,10 +127,9 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 
 ## 下一任务
 
-**F2.4-C — typed group handler**：已合并 #63（B）、关闭 #62；已合并 #64 的资源与组织数值规则抽取。账户计费阻塞已解除。
+**F2.4-C — NPC plan step handler**。#65 组织 Handler 已验收合并；计费阻塞已解除。当前分支 `feature/f2-4-c-npc-plan-handler` 复用共享前置校验、旧计划进度和出发计算，候选状态独立，保留选定证据。不生成已接受事件或时钟、记忆、持久化副作用。旅行候选容量达到 100 时暂 fail closed；F2.4-D/E 需审计与旧引擎接受后压缩的等价性。当前新代码尚未经过 CI。
 
-- 当前分支 `feature/f2-4-c-group-operation-handler`：复用 F2.3 共享校验与 #64 两个纯计算函数，保留 adapter 指定的 source_event_id；仅修改非权威候选组织数值/关系。测试已编写但尚未验收。
-- 下一任务：精确 head 三项 CI、代码审查及合并；然后实现 NPC plan / interaction handler。每回合重复行动限制及 accepted event ID / last_updated_turn / memory 由后续 facade 和 F3 接受边界处理。
+下一任务：精确 head API/Web/Windows 全部通过并审查合并，再实现 NPC interaction handler。不得提前完成 F2.4-C 或进入 F2.4-D。
 
 ## 未验证事项
 
@@ -501,3 +500,9 @@ F2.3 — design and implement the shared action precondition validator against a
 - #64 exact head 6797fcfa87b74ead2007724128d362491526f45d CI 46451779668 **437 passed, 1 warning**; Web/Windows success. Review and dependency checks satisfied. Merged to main at `444fc6e7b22d22cb757a23026169ec52e4fa38f8`.
 - Branch `feature/f2-4-c-group-operation-handler`: action_executor.py registers group_operation with shared preconditions, explicit source evidence and bounded typed parameters; applies resource/social values via existing pure helpers. legacy_actions.py preserves selected source_event_id; test_legacy_actions.py updates expected metadata. Label classification extracted unchanged into group_settlement_rules.py and reused by legacy state_engine.py. New test_group_operation_handler.py covers actual adapter pipeline, trade conservation, deterministic replay, strict parameters, ambiguous source, rollback, candidate isolation and no event/time mutation.
 - No authoritative events, memories, time stamps, SQLite, schema or provider changes. Existing per-turn dedup and accepted event linkage remain in legacy facade until F2.4-D/F3. Local full checkout unavailable (DNS blocked); new code/tests pending exact-head CI. C incomplete; next exact-head validation then NPC plan/interaction.
+
+## 2026-11-30 — F2.4-C NPC plan handler checkpoint
+
+- #65 exact head d60339c4d842c8421a1f13b51a87f2607dc5e440 passed [CI 46453780771](https://github.com/dghhjii/Project-Eden/actions/runs/46453780771): API 445 passed / 1 warning; Web/Windows success, real runner steps. Review threads empty, 1 ahead / 0 behind; main unprotected, rulesets empty. Marked ready and merged at `0c56e1be17b5c207fe1b21c959fd5d4c3d1abe65`. No active billing blocker.
+- New branch `feature/f2-4-c-npc-plan-handler`: action_executor registers NpcPlanStepHandler. New npc_plan_rules.py shares legacy step progress/completion and departure effects, with legacy state_engine assigning existing accepted metadata at original acceptance point. Legacy adapter preserves selected source_event_id. Handler rechecks trusted preconditions, selected source, summary, parameter constraints and actual step location, applies candidate progress or unaccepted journey; no authoritative time advancement, accepted events, memories, SQLite or schema changes. Test module covers real adapter/validator pipeline, deterministic isolated progress, completion, travel, dependency, evidence, invalid location, active journey and rollback.
+- Limits: candidate journey capacity 100 fails closed rather than bypass schema; legacy acceptance compaction equivalence remains for D/E. Deduplication, event IDs, departure metadata, accepted timestamps and arrival effects remain legacy/F3 responsibilities. New code not yet tested on exact head at commit time. Next: validate and merge this slice, then interaction handler. F2.4-C still partial.
