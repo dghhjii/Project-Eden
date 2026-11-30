@@ -1504,19 +1504,16 @@ def apply_state_delta(
                 item for item in candidate_plan.steps if item.id == step.id
             )
             if is_travel:
+                now_absolute = (state.day_index - 1) * 1440 + state.minute_of_day
                 departure = build_plan_departure(
-                    state, character_id, plan.id, step.id,
-                    actor_presence.location_id, destination_id, proposal.travel_minutes,
+                    candidate_plan, candidate_step, actor_presence.location_id,
+                    destination_id, now_absolute, proposal.travel_minutes,
                 )
-                if departure is None:
-                    warnings.append("NPC 旅行记录无法构建，已拒绝该行动。")
-                    continue
                 apply_plan_departure(candidate_plan, candidate_step)
-            elif not apply_plan_step_progress(
-                candidate_plan, candidate_step, proposal.status, proposal.progress
-            ):
-                warnings.append("NPC 计划步骤状态无效，已拒绝该行动。")
-                continue
+            else:
+                apply_plan_step_progress(
+                    candidate_plan, candidate_step, proposal.status, proposal.progress,
+                )
         else:
             try:
                 context = build_action_validation_context(
