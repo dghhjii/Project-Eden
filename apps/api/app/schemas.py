@@ -146,10 +146,11 @@ class WorldBible(BaseModel):
             ("location", self.locations),
         )
         for kind, records in legacy_groups:
-            ids = [record.id for record in records if record.id]
-            if len(ids) != len(set(ids)):
-                raise ValueError(f"WorldBible contains duplicate {kind} IDs")
-            seen.update(f"{kind}:{entity_id}" for entity_id in ids)
+            # Preserve legacy WorldBible readability; the compatibility catalog
+            # reports ambiguous duplicate IDs when a typed entity view is required.
+            seen.update(
+                f"{kind}:{record.id}" for record in records if record.id
+            )
 
         for entity in self.entities:
             if entity.ref.kind in LEGACY_ENTITY_KINDS:

@@ -456,11 +456,39 @@ def test_world_bible_accepts_cross_genre_extension_entities_without_special_case
 def test_world_bible_rejects_duplicate_or_legacy_extension_entity_definitions() -> None:
     from app.schemas import WorldBible
 
+    # Existing legacy records remain readable; the adapter detects ambiguity
+    # when a generic entity projection is requested.
+    legacy = WorldBible.model_validate({
+        "characters": [
+            {"id": "same", "name": "甲"},
+            {"id": "same", "name": "乙"},
+        ]
+    })
+    with pytest.raises(ValidationError):
+        build_legacy_entity_catalog(WorldDefinition(
+            id="duplicate-legacy",
+            title="重复旧实体",
+            tagline="测试",
+            premise="测试",
+            setting="测试",
+            protagonist_name="甲",
+            protagonist_role="角色",
+            opening_narration="",
+            opening_line="",
+            world_bible=legacy,
+        ))
+
     with pytest.raises(ValidationError):
         WorldBible.model_validate({
-            "characters": [
-                {"id": "same", "name": "甲"},
-                {"id": "same", "name": "乙"},
+            "entities": [
+                {
+                    "ref": {"kind": "item", "id": "same"},
+                    "name": "甲",
+                },
+                {
+                    "ref": {"kind": "item", "id": "same"},
+                    "name": "乙",
+                },
             ]
         })
 
