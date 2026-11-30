@@ -206,7 +206,7 @@ SQLite schema 当前为 v3，核心表如下：
 | 数据对象 | 当前权威位置 | 当前写入路径 | 目标唯一写入者 |
 |---|---|---|---|
 | WorldDefinition / WorldBible | \`worlds.world_json\` | WorldCompiler + SessionRepository | WorldCompiler / WorldEditor Use Case → WorldRepository |
-| WorldState 游戏事实 | \`game_sessions.world_state_json\` | StateEngine、JEV Simulation、usage / budget helpers 在内存中修改，SessionRepository 保存 | StateTransitionService |
+| WorldState 游戏事实 | `game_sessions.world_state_json` | StateEngine、JEV Simulation 修改；SessionRepository 保存；扩展实体动态状态位于 `entity_states` | StateTransitionService |
 | StateDelta | 模型 / 本地构造的临时对象 | StoryDirector、JEV Simulation、DecisionRouter | 只作为未接受提议，不作为权威状态 |
 | WorldEventRecord | \`WorldState.events\` | StateEngine 生成并校验 | StateTransitionService |
 | NPC Memory / Goal / Plan / Task | WorldState 对应数组 | StateEngine 和 JEV Simulation 提议 | StateTransitionService 根据已接受事件更新 |
@@ -214,7 +214,7 @@ SQLite schema 当前为 v3，核心表如下：
 | 小说原文与 chunks | source_documents / source_chunks | SourceRepository | SourceIngestion Use Case → SourceRepository |
 | 当前 StoryTurn | \`game_sessions.current_turn_json\`，同时存在 session_turns | append_turn 同一事务更新 | TurnCoordinator 产生，SessionRepository 原子保存 |
 | 玩家历史 | \`game_sessions.history_json\`，同时 session_turns 记录每轮输入 | append_turn 同一事务更新 | session_turns 作为持久记录；history_json 仅作为派生的有界上下文缓存 |
-| 模型 usage / 预算 | 当前位于 WorldState | usage_tracking / budget_manager | 建议转为 SessionRuntimeMetadata / Telemetry，不属于世界内事实 |
+| 模型 usage / 预算 | 当前仍兼容保存在 WorldState v12 旧字段 | usage_tracking / budget_manager 通过 SessionRuntimeMetadata 领域模型计算，再投影回旧字段 | 后续迁移到独立 SessionRuntimeMetadata / UsageLedger 持久化，不属于世界内事实 |
 | Provider Settings | 本机 \`.env\` | Settings API | Settings Use Case / 本地配置 Adapter |
 | 前端视图状态 | React 内存 | App.tsx | Presentation；不得成为世界事实来源 |
 
@@ -229,16 +229,26 @@ SQLite schema 当前为 v3，核心表如下：
 - Repository 可以保存新的快照，但不能在持久化层内自行改变游戏语义。
 - Provider 不拥有任何游戏事实的写入权。
 
-### 4.4 技术数据与世界事实分离
+### 4.4 技术数据与世界事实分离（已确认）
 
-当前 \`WorldState\` 同时保存游戏内状态和技术运行信息，例如：
+当前 WorldState v12 仍保留以下兼容字段：
 
-- \`model_usage\`、\`model_usage_total_calls\`；
-- \`total_estimated_cost_usd\`、\`unpriced_model_calls\`；
-- \`budget_enabled\`、\`budget_limit_usd\`、\`budget_spent_usd\`；
-- \`budget_tracking_started_turn\`、\`budget_unpriced_calls\`。
+- model_usage、model_usage_total_calls；
+- total_estimated_cost_usd、unpriced_model_calls；
+- budget_enabled、budget_limit_usd、budget_spent_usd；
+- budget_tracking_started_turn、budget_unpriced_calls。
 
-这些字段不属于角色能观察到的世界事实。建议在后续版本中迁移到独立的 SessionRuntimeMetadata / UsageLedger，并在迁移完成前继续兼容读取旧 WorldState v11。该迁移属于待批准的架构方案，不得在本审计文档阶段直接修改旧存档格式。
+这些字段不属于角色能观察到的世界事实。用户已确认将它们逐步迁移到独立的 SessionRuntimeMetadata / UsageLedger。F1.2 已建立领域模型和旧字段双向兼容投影，并让 usage_tracking / budget_manager 使用该模型；当前仍通过投影写回 WorldState，尚未创建独立数据库表。独立持久化迁移应在明确事务边界、备份、恢复和回滚测试后实施。
+
+### 4.5 扩展实体持久化边界（F1.2）
+
+- worlds.world_json 中的 WorldBible.entities 保存 character / faction / location 之外的静态扩展实体定义。
+- game_sessions.world_state_json 中的 WorldState.entity_states 只保存上述扩展实体的动态属性、组件和位置引用。
+- 既有 character / faction / location 继续由原 WorldBible 字段和原 WorldState 专用字段作为唯一事实来源；不把旧数据复制到扩展集合。
+- EntityCatalog 将 legacy 记录与扩展实体组合成运行时目录；旧结构通过兼容适配器投影，不改变原存档的语义。
+- WorldState 当前版本为 v12。读取 v11 及更早 JSON 快照时执行幂等迁移，并在现有 SQLite 写事务中更新快照；SQLite schema 仍为 v3，无需新增表。
+- EntityState.location_ref 必须指向当前世界中存在的 location 实体；未知实体、重复引用、legacy 类型写入扩展状态集合均拒绝。
+- 扩展实体和动态状态已经覆盖 session round-trip 与数据库备份 / 恢复测试；独立 SessionRuntimeMetadata 表和通用 Action 协议仍未实现。
 
 ---
 

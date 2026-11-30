@@ -437,7 +437,7 @@ WorldState 保存“当前这次游戏中已经发生了什么”，包括时间
 
 这些是通用结构，不代表每个世界都必须启用全部系统。
 
-**当前缺口：** WorldState 的 `entity_attributes` 虽然是通用属性入口，但目前只桥接人物和势力两类实体；任意物品、设备、建筑、交通工具等尚未成为完整的一等规则实体。
+**当前进度与缺口：** F1.2 已通过 `WorldBible.entities` 和 `WorldState.entity_states` 将任意非 legacy 实体纳入静态定义与动态存档；人物、势力、地点继续使用既有规范字段。扩展实体尚未接入统一 Action / Rule 执行协议，关系、资源、知识等跨实体原语仍待 F1.3 / F2 完成。
 
 ### 7.4 事实、认知、记忆和信念
 
@@ -998,6 +998,8 @@ F0–F9 是主体框架和稳定性工作。F10 真实模型接入验收、F11 �
 - 可选组件与题材配置；
 - 旧角色 / 组织 / 地点结构到通用实体模型的兼容适配层；
 - 运行时实体目录、EntityRef、类型化 AttributeDefinition、可选 Component；
+- `WorldBible.entities` 与 `WorldState.entity_states` 的扩展实体持久化边界；
+- WorldState v11 → v12 显式兼容迁移、备份 / 恢复测试；
 - 数据版本、校验和迁移；
 - SessionRuntimeMetadata 的领域边界与旧 usage / budget 字段兼容投影。
 
@@ -1006,8 +1008,10 @@ F0–F9 是主体框架和稳定性工作。F10 真实模型接入验收、F11 �
 - 新增一种实体不需要在核心逻辑中增加题材专用分支；
 - 不存在的系统可以完全不启用；
 - 属性类型、引用、范围和默认值可验证；
-- 旧 WorldState v11 存档能够安全读取；任何持久化格式升级均有显式版本迁移和备份 / 恢复测试；
+- 旧 WorldState v11 存档能够安全迁移到 v12；任何持久化格式升级均有显式版本迁移和备份 / 恢复测试；
 - 信任、好感、尊重等语义不被错误合并。
+
+**F1.2 已落地边界（2026-11-30）：** `WorldBible.entities` 仅存储 character / faction / location 之外的扩展静态定义；`WorldState.entity_states` 仅存储这些扩展实体的动态状态。既有三类实体继续以旧字段为唯一事实源。WorldState v12 在读取旧 v11 及更早存档时幂等迁移，SQLite schema 仍为 v3。SessionRuntimeMetadata 已进入领域模型并由 usage / budget 服务使用，但独立数据库持久化迁移仍留待后续阶段。扩展实体尚未成为可执行通用行动目标。
 
 ### F2 — 通用行动协议与规则内核
 

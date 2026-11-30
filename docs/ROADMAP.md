@@ -7,7 +7,7 @@
 
 - 当前阶段：**F1 — 通用领域 / 数据内核**
 - F0 已完成：模块依赖图、状态所有权矩阵、行动路径和事务边界已审计；六项核心架构决策已由用户确认，详见 [FOUNDATION_CONTRACTS.md](FOUNDATION_CONTRACTS.md) 与 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md)。
-- F1 第一批领域模型、旧结构兼容适配和 RuleEngine 集成已提交 PR #43；保持 WorldState v11 wire format 不变。
+- F1.2 已提交 PR #43：扩展实体进入 WorldBible / WorldState v12，旧 v11 快照幂等迁移；SessionRuntimeMetadata 已建立兼容领域边界。SQLite schema 保持 v3。
 - 非阻塞的 PROPOSED / OPEN 建议单独管理；任何持久化格式升级都必须有版本迁移和兼容测试。
 - 当前代码事实见 [PROJECT_STATUS.md](PROJECT_STATUS.md) 和 [ARCHITECTURE_AUDIT_2026-11-30.md](ARCHITECTURE_AUDIT_2026-11-30.md)。
 
@@ -17,7 +17,7 @@
 - React + TypeScript + PixiJS 8；FastAPI + Pydantic。
 - SQLite schema v3、本地世界 / 存档、自动保存、继续、备份和恢复。
 - WorldBible、来源可信度、TXT / Markdown 导入、章节索引和本地检索。
-- WorldState v11、NPC 时间 / 日程 / 记忆 / 目标 / 计划 / 旅行 / 关系。
+- WorldState v12（兼容迁移 v11 及更早存档）、NPC 时间 / 日程 / 记忆 / 目标 / 计划 / 旅行 / 关系。
 - 有限组织状态和证据约束行动。
 - RulePackage v1、玩家规则行动接入 StateEngine。
 - JEV SystemOne 客户端、简单玩家行动路由和社会模拟路径。
@@ -29,12 +29,12 @@
 | 阶段 | 目标 | 主要交付物 | 退出标准 |
 |---|---|---|---|
 | F0 | 架构契约与依赖审计 | 模块图、所有权矩阵、依赖规则、行动路径、事务边界、迁移策略 | 已完成；六项核心决策已确认，非阻塞建议单独管理 |
-| F1 | 通用领域 / 数据内核 | EntityRef、EntityDefinition、EntityState、类型化 Attribute、可选 Component、旧结构兼容适配、版本化状态边界 | 新实体不需要题材专用核心分支；旧 WorldState v11 可安全读取；无重复事实源 |
+| F1 | 通用领域 / 数据内核 | EntityRef、EntityDefinition、EntityState、类型化 Attribute / Component、WorldBible.entities、WorldState v12、旧结构适配、SessionRuntimeMetadata 兼容边界 | 扩展实体可持久化；旧 WorldState v11 安全迁移；无重复事实源；核心不依赖题材 |
 | F2 | 通用行动 / 规则内核 | Action 协议、通用校验、成本、效果、失败 / 阻断、原子回滚、DSL 扩展 | 玩家 / NPC / 组织共享结算保证；不执行任意模型代码 |
 | F3 | 权威状态 / 事件 / 持久化 | StateTransitionService、因果事件、知识分配、幂等、事务、恢复 | 拒绝提议不成为事实；失败无部分提交；重启恢复一致 |
 | F4 | 运行时协调 / 决策路由 | TurnCoordinator、EventDispatcher、有限 Scheduler、JEV / DeepSeek 接口、Mock Providers | 无真实 API 也能测试路由；复杂任务升级；模型不能绕过规则 |
 
-F0–F4 完成前，不新增大规模玩法系统，不开展真实模型成本验收，不制作正式美术资产。
+F1.2 已完成；F1.3 继续统一 Relationship / Resource 等跨实体领域原语。F0–F4 完成前，不新增大规模玩法系统，不开展真实模型成本验收，不制作正式美术资产。
 
 ## F5–F9：建立完整游戏系统
 

@@ -1,33 +1,41 @@
 # Project Eden 当前进度与聊天交接状态
 
-> 本文件是动态状态快照。每次项目工作结束时必须更新。  
-> 产品和架构目标以 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 为准。
+> 本文件是动态状态快照。每次项目工作结束时必须更新。
+> 产品和架构目标以 PROJECT_MASTER_PLAN.md 为准。
 
 ## 当前快照
 
 - 日期：2026-11-30
-- 仓库：`dghhjii/Project-Eden`
-- main 基线：`6fc82ed63cc2892ecc966b9bc9cb2622e98dfcb3`
-- F0 文档分支：`docs/restore-project-history-and-foundation-roadmap`
+- 仓库：dghhjii/Project-Eden
+- main 基线：6fc82ed63cc2892ecc966b9bc9cb2622e98dfcb3
+- F0 文档分支：docs/restore-project-history-and-foundation-roadmap
 - F0 文档 PR：[#42](https://github.com/dghhjii/Project-Eden/pull/42)，Open，尚未合并
-- F1 实现分支：`feature/f1-generic-domain-kernel`
+- F1 实现分支：feature/f1-generic-domain-kernel
 - F1 实现 PR：[#43](https://github.com/dghhjii/Project-Eden/pull/43)，Open；依赖 PR #42
-- 最近完整验证的 F1 代码快照：`4fb94d4e9aeec30d87dada2856620a59b8ec2021`
+- F1 最近完整验证提交：152226a76bb76dc533f35861be8c12c4c3a765b7
 - 当前阶段：**F1 — 通用领域 / 数据内核**
-- F0 状态：已完成；六项核心架构决策已由用户确认并记录在 [PROJECT_MASTER_PLAN.md §0.5](PROJECT_MASTER_PLAN.md)
+- F0 状态：已完成；六项核心架构决策已由用户确认并记录在 PROJECT_MASTER_PLAN.md §0.5
 
 ## 最近完成的工作
 
 用户已接受六项基础架构决策：模块化单体；事件暂留 WorldState 快照；session_turns 为权威回合记录、history_json 为派生缓存；usage / budget 逐步迁出 WorldState；单行动原子结算与整回合原子持久化；StateEngine 渐进拆分并保留兼容 Facade。
 
-F0 已关闭，正式进入 F1。F1 第一批代码已经提交到 PR #43：
+### F1.1 — 通用实体基础模型
 
-1. 新增 `app/domain/entities.py`：EntityRef、AttributeDefinition、ComponentInstance、EntityDefinition、EntityState、EntityCatalog 和状态物化校验。
-2. 新增 `app/compat/legacy_entities.py`：将现有 WorldBible 的 character / faction / location 映射为通用实体目录；将 WorldState v11 的属性、人物位置 / presence 和 faction state 投影为通用 EntityState。
-3. `state_engine.py` 的 RuleEngine mechanics-state builder 已通过通用实体投影构造规则执行状态。
-4. 新增 `test_domain_entities.py`，包含 11 个测试函数，覆盖类型化身份、属性类型 / 范围 / 枚举、组件 JSON 安全、目录唯一性、实体 / 地点引用校验、旧结构适配、无副作用投影和规则引擎集成。
-5. 组件 JSON 数据有深度、节点数、数组长度和字符串长度上限。
-6. 第一批实现保持现有 WorldBible / WorldState v11 JSON wire format 不变，没有修改 SQLite schema，也没有迁移或删除旧字段。
+1. 新增 app/domain/entities.py：EntityRef、AttributeDefinition、EntityProvenance、ComponentInstance、EntityDefinition、EntityState、EntityCatalog。
+2. 新增 app/compat/legacy_entities.py：将既有人物、势力、地点适配为通用实体目录和状态视图。
+3. RuleEngine mechanics-state builder 已通过通用实体投影构造现有人物 / 势力规则状态。
+4. 组件 JSON 数据有深度、节点数、数组长度和字符串长度上限。
+
+### F1.2 — 扩展实体持久化与运行时元数据边界
+
+1. WorldBible.entities 保存 character / faction / location 以外的静态扩展实体；三个既有类别仍由原字段作为唯一事实来源。
+2. WorldState.entity_states 保存扩展实体的动态属性、组件和位置引用；既有角色 / 势力状态继续留在原有字段，不双写。
+3. WorldState 升级到 v12；读取旧 v11 及更早存档时执行幂等迁移，保留原有游戏状态、usage 和 budget 数据。
+4. 迁移写入沿用 game_sessions.world_state_json；静态定义继续保存在 worlds.world_json。SQLite schema 仍为 v3，没有新增表。
+5. 对旧 WorldDefinition JSON 做默认值规范化比较，避免新增空的 entities 字段后为同一世界创建重复记录。
+6. 新增 SessionRuntimeMetadata、SessionBudgetMetadata、UsageLedgerEntry 领域模型；usage tracking 和 budget 初始化通过新模型处理，再投影到旧 WorldState 字段，独立数据库持久化暂缓。
+7. 新增跨题材实体、状态持久化、WorldState v11 迁移、备份 / 恢复及运行时元数据兼容测试。
 
 ## 已有基础（main 审计基线）
 
@@ -35,7 +43,7 @@ F0 已关闭，正式进入 F1。F1 第一批代码已经提交到 PR #43：
 - FastAPI、React、TypeScript、PixiJS。
 - SQLite schema v3、本地世界和存档、自动保存、继续、备份和恢复。
 - WorldBible、来源可信度、TXT / Markdown 小说索引和按需检索。
-- WorldState v11。
+- WorldState v12；兼容读取和迁移旧 v11 及更早快照。
 - NPC 时间、日程、离屏活动、记忆、目标、计划、旅行和互动。
 - 关系与有限组织状态 / 行动。
 - RulePackage v1；玩家规则行动已接入 StateEngine。
@@ -45,49 +53,49 @@ F0 已关闭，正式进入 F1。F1 第一批代码已经提交到 PR #43：
 
 ## F1 当前边界与未完成项
 
-- 当前 EntityCatalog 是旧 WorldBible 的兼容投影；尚未建立可持久化的任意扩展实体目录。
-- 新的 item / device / building 等实体可由领域模型表达，但尚未进入权威 WorldBible 持久化格式。
-- EntityState 的通用状态模型已建立；尚未把所有 NPC / faction 专有状态迁移为通用组件。
-- 旧 WorldState v11 格式保持不变；未来任何持久化升级必须有显式版本迁移、备份和恢复测试。
-- usage / budget 迁出 WorldState 已确认，但本轮只记录所有权决策，尚未实施 SessionRuntimeMetadata 持久化迁移。
-- StateEngine 仅将 RuleEngine mechanics-state builder 接入通用投影；没有进行大规模拆分。
+- 扩展实体已经可以进入 WorldBible 和存档，但尚未接入通用 Action 协议；当前 RuleEngine mechanics state 仍只把人物 / 势力作为可执行规则实体。
+- 既有人物、势力、地点的动态状态仍保留在旧字段；尚未统一迁移为通用组件。
+- 通用 Relationship、Resource、Knowledge、Goal、Plan、Task 等领域原语仍需进一步统一；现有系统继续通过兼容模型运行。
+- SessionRuntimeMetadata 已建立领域模型并用于 usage / budget 计算，但当前仍通过兼容投影保存在 WorldState；独立表 / UsageLedger 持久化迁移尚未实施。
+- WorldState v11 → v12 迁移已覆盖旧字段保留、幂等读取和备份 / 恢复测试；SQLite schema 未升级。
+- StateEngine 只完成渐进式通用状态接入，没有进行大规模拆分。
 
 ## CI 验证
 
-F1 代码快照 `4fb94d4e9aeec30d87dada2856620a59b8ec2021` 对应 workflow run [46363119039](https://github.com/dghhjii/Project-Eden/actions/runs/46363119039)，三项检查均通过：
+F1 提交 152226a76bb76dc533f35861be8c12c4c3a765b7 对应 workflow run [46366495984](https://github.com/dghhjii/Project-Eden/actions/runs/46366495984)，三项检查全部通过：
 
-- API tests：通过。
+- API tests：174 passed。
 - Web typecheck / production build：通过。
 - Windows launcher / save persistence：通过。
 
-后续若为保持 PR #43 依赖关系而刷新分支基线，会生成新的提交并重新触发 CI；以 PR #43 页面最新检查为准。以上结果不代表真实 JEV / DeepSeek 服务商已验收。
+以上结果不代表真实 JEV / DeepSeek 服务商已验收。
 
-## 当前 F1 的下一任务
+## 下一任务：F1.3
 
-**完成第一批领域内核的审阅与边界收敛，然后实现 F1.2。**
+**统一通用实体之间的关系、资源与引用语义，为 F2 行动协议提供稳定领域基础。**
 
-F1.2 的顺序：
+建议顺序：
 
-1. 评估 generic EntityCatalog 如何承载 character / faction / location 之外的实体，同时避免与现有 WorldBible 字段形成两个事实源。
-2. 明确 WorldBible 静态定义与 WorldState 动态 EntityState 的持久化边界；只有确定迁移策略后才增加版本化字段。
-3. 设计 SessionRuntimeMetadata / UsageLedger 的数据模型与兼容投影；持久化迁移必须有旧 WorldState v11 读取、备份、恢复和回滚测试。
-4. 为新增扩展实体增加跨题材测试，证明核心模型不依赖 fantasy / sci-fi / modern 等题材名称。
-5. 继续保持单机模块化单体，不提前引入微服务、真实模型验收或正式视觉资产。
+1. 建立使用 EntityRef 的通用 Relationship 定义，明确有向 / 无向关系、关系类型、强度和来源证据；不把信任、好感、尊重等语义合并。
+2. 建立通用 Resource / ResourceBalance 表达，明确实体所有权、可用量、预留量和转移边界。
+3. 为现有 NPCRelationshipRecord、FactionRelationRecord、InventoryItem / resource_levels 建立只读兼容投影，暂不双写或删除旧字段。
+4. 增加跨题材测试，验证人物、组织、物品、地点之间的引用关系不依赖具体题材。
+5. F1 完成后进入 F2，统一玩家、NPC、组织的 ActionRequest / ActionProposal 和原子结算语义。
 
 PR #42 合并后，应将 PR #43 的 base 从文档分支改为 main；未经用户明确批准，不自动合并任一 PR。
 
 ## 未验证事项
 
-- F1.2 的通用扩展实体持久化方案尚未确定。
-- SessionRuntimeMetadata / UsageLedger 的持久化迁移尚未实施。
+- 通用 Relationship / Resource 领域原语尚未实现。
+- SessionRuntimeMetadata / UsageLedger 独立数据库持久化迁移尚未实施。
 - 真实 DeepSeek / JEV API 连通性、模型权限、缓存命中和真实账单未验证。
 - 真实多题材长回合游戏尚未完成端到端验收。
 - 正式视觉资产尚未完善。
 
 ## 下一聊天窗口启动步骤
 
-1. 先读 `AGENTS.md`。
-2. 再读 `docs/PROJECT_MASTER_PLAN.md`、`docs/PROJECT_STATUS.md`、`docs/ROADMAP.md` 和 `docs/FOUNDATION_CONTRACTS.md`。
+1. 先读 AGENTS.md。
+2. 再读 docs/PROJECT_MASTER_PLAN.md、docs/PROJECT_STATUS.md、docs/ROADMAP.md 和 docs/FOUNDATION_CONTRACTS.md。
 3. 检查 main、PR #42、PR #43、最新 commits、CI 和 open issues。
 4. 检查 F1 当前代码与测试，不把尚未合并的 PR 当作 main 已有能力。
-5. 从 F1.2 的通用扩展实体持久化边界继续，不重新设计产品方向。
+5. 从 F1.3 的通用 Relationship / Resource 契约继续，不重新设计产品方向。
