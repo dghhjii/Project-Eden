@@ -1543,10 +1543,10 @@ def test_faction_action_updates_bounded_state_relations_and_private_evidence() -
     assert event.caused_by_event_ids == ["opening-scene"]
     from app.domain.entities import EntityRef
     assert event.actor_ref == EntityRef(kind="faction", id="archive-guild")
-    assert set(event.target_refs) == {
+    assert event.target_refs == [
         EntityRef(kind="faction", id="harbor-union"),
         EntityRef(kind="character", id="mira"),
-    }
+    ]
     assert event.source_action_id == event.id
     assert any(memory.character_id == "lyra" and memory.source_event_id == event.id
                for memory in result.npc_memories)
