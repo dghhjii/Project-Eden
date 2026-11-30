@@ -785,10 +785,6 @@ def apply_state_delta(
                 _store_mechanics_state(state, mechanics, rule_package)
                 rule_action_elapsed = max(rule_action_elapsed, result.minutes)
 
-                event_id = f"turn-{turn_index}-rule-{_safe_id(proposal.action_id)}"[:96]
-                if event_id in existing_event_ids:
-                    warnings.append("重复的通用行动事件已被忽略。")
-                    continue
                 actor = characters_by_id[protagonist_id]
                 target_character_id = target_id.removeprefix("character:") if target_id and target_id.startswith("character:") else None
                 target_faction_id = target_id.removeprefix("faction:") if target_id and target_id.startswith("faction:") else None

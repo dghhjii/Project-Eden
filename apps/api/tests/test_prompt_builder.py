@@ -318,3 +318,9 @@ def test_world_compiler_prompt_includes_safe_generic_mechanics_schema() -> None:
     assert '"mechanics"' in WORLD_COMPILER_SYSTEM_PROMPT
     assert '"success_effects"' in WORLD_COMPILER_SYSTEM_PROMPT
     assert "Never write code" in WORLD_COMPILER_SYSTEM_PROMPT
+
+
+def test_world_compiler_prompt_includes_safe_generic_mechanics_schema() -> None:
+    assert '"mechanics"' in WORLD_COMPILER_SYSTEM_PROMPT
+    assert '"success_effects"' in WORLD_COMPILER_SYSTEM_PROMPT
+    assert "Never write code" in WORLD_COMPILER_SYSTEM_PROMPT
