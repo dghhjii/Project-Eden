@@ -125,3 +125,12 @@ def test_missing_usage_uses_preflight_estimate_instead_of_false_zero(monkeypatch
 def test_total_only_usage_does_not_masquerade_as_zero_cost(monkeypatch) -> None:
     set_prices(monkeypatch)
     assert estimate_usage_cost("primary", {"total_tokens": 120}) is None
+
+
+
+def test_malformed_split_usage_does_not_become_zero_cost(monkeypatch) -> None:
+    set_prices(monkeypatch)
+    assert estimate_usage_cost("primary", {
+        "prompt_tokens": "not-a-number",
+        "completion_tokens": None,
+    }) is None

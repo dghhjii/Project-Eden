@@ -166,8 +166,19 @@ def estimate_usage_cost(provider: ProviderName, usage: dict[str, Any] | None) ->
     raw = usage if isinstance(usage, dict) else {}
     if "usage_reported" in raw and not bool(raw["usage_reported"]):
         return None
-    has_input_count = any(key in raw for key in ("prompt_tokens", "input_tokens", "input_token_count"))
-    has_output_count = any(key in raw for key in ("completion_tokens", "output_tokens", "output_token_count"))
+    def has_valid_count(keys: tuple[str, ...]) -> bool:
+        for key in keys:
+            if key not in raw:
+                continue
+            try:
+                if int(raw[key]) >= 0:
+                    return True
+            except (TypeError, ValueError, OverflowError):
+                continue
+        return False
+
+    has_input_count = has_valid_count(("prompt_tokens", "input_tokens", "input_token_count"))
+    has_output_count = has_valid_count(("completion_tokens", "output_tokens", "output_token_count"))
     if not has_input_count or not has_output_count:
         return None
     metrics = cache_metrics_from_usage(raw)
