@@ -133,10 +133,10 @@ def test_npc_interaction_facade_delegates_validation_without_candidate_side_effe
     assert event.event_type == "npc_interaction"
     assert event.caused_by_event_ids == ["cause"]
     assert event.participant_character_ids == ["a", "b"]
-    assert set(event.known_by_character_ids) == {"a", "b", "witness"}
+    assert set(event.known_by_character_ids) == {"a", "b", "witness", "player"}
     assert event.importance == 3
     assert {item.character_id for item in result.npc_memories if item.source_event_id == event_id} == {
-        "a", "b", "witness",
+        "a", "b", "witness", "player",
     }
     assert result.minute_of_day == initial.minute_of_day
     assert initial.model_dump(mode="json") == original
