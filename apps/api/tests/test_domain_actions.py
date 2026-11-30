@@ -355,3 +355,10 @@ def test_decision_confidence_accepts_json_integer_and_rejects_non_finite_values(
 def test_rule_action_payload_preserves_existing_rule_id_identifier_compatibility() -> None:
     payload = RuleActionPayload(rule_id="LegacyAction_2")
     assert payload.rule_id == "LegacyAction_2"
+
+
+
+def test_domain_action_request_is_distinct_from_rule_mechanics_request() -> None:
+    from app.services.rule_engine import ActionRequest as RuleMechanicsRequest
+
+    assert ActionRequest is not RuleMechanicsRequest
