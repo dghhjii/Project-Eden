@@ -281,3 +281,85 @@ def build_legacy_entity_states(
         result.append(entity_state)
 
     return catalog.validate_states(result)
+
+
+def ensure_rule_entity_attributes(
+    state: WorldState,
+    world: WorldDefinition,
+    package: RulePackage,
+) -> list[str]:
+    """Initialize / sanitize legacy RulePackage attributes on a caller-owned snapshot."""
+    warnings: list[str] = []
+    valid_entities = {
+        *(
+            EntityRef(kind="character", id=item.id).storage_key
+            for item in world.world_bible.characters
+            if item.id
+        ),
+        *(
+            EntityRef(kind="faction", id=item.id).storage_key
+            for item in world.world_bible.factions
+            if item.id
+        ),
+    }
+    retained: dict[str, dict[str, int | bool | str]] = {}
+
+    for entity_id in sorted(valid_entities):
+        current = state.entity_attributes.get(entity_id, {})
+        values: dict[str, int | bool | str] = {}
+        for attribute_id, spec in package.attributes.items():
+            value = current.get(attribute_id, spec.default)
+            try:
+                spec.check(value)
+            except RuleError:
+                value = spec.default
+                warnings.append(
+                    f"实体 {entity_id} 的属性 {attribute_id} 无效，已恢复默认值。"
+                )
+            values[attribute_id] = value
+        if values:
+            retained[entity_id] = values
+
+    state.entity_attributes = retained
+    return warnings[:20]
+
+
+def build_rule_mechanics_state(
+    world: WorldDefinition,
+    state: WorldState,
+    presence_by_id: dict[str, NPCPresenceRecord] | None = None,
+) -> MechanicsState:
+    """Project legacy character / faction records into the pure RulePackage state."""
+    generic_states = build_legacy_entity_states(world, state, presence_by_id)
+    entities: dict[str, MechanicsEntityState] = {}
+
+    for entity_state in generic_states:
+        if entity_state.ref.kind not in {"character", "faction"}:
+            continue
+        entities[entity_state.ref.storage_key] = MechanicsEntityState(
+            location_id=(
+                entity_state.location_ref.id
+                if entity_state.location_ref is not None
+                else None
+            ),
+            attributes=entity_state.attributes,
+        )
+
+    return MechanicsState(entities=entities)
+
+
+def store_rule_mechanics_state(
+    state: WorldState,
+    mechanics: MechanicsState,
+    package: RulePackage,
+) -> None:
+    """Project settled RulePackage attributes back to their legacy WorldState owner."""
+    state.entity_attributes = {
+        entity_id: {
+            key: value
+            for key, value in entity.attributes.items()
+            if key in package.attributes
+        }
+        for entity_id, entity in mechanics.entities.items()
+        if entity.attributes
+    }
