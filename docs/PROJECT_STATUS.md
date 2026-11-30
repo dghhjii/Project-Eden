@@ -16,6 +16,7 @@
 - F2.4-E 覆盖：ActionExecutor dispatch / detached candidate / blocked rollback；RuleEngine 同 seed 重放与失败效果原子回滚；StateEngine 互动、计划、组织行动、玩家规则完整 WorldState 重放；五类题材下新 facade 与旧 RuleEngine 结果等价。
 - F2–F4 执行蓝图 `docs/F2_F4_ARCHITECTURE_EXECUTION_BLUEPRINT.md` 仍位于 Draft PR #48 的旧分支，未进入 main；本阶段只把其中 F2.4-E 任务表作为细则参考，当前状态以 main 代码、测试和本文件为准。
 - F2.4-E 完成后，按蓝图的下一个 Task ID 推进；在本任务验收前不提前进入 F3 或修改持久化架构。
+
 ## 最近完成的工作
 
 用户已接受六项基础架构决策：模块化单体；事件暂留 WorldState 快照；session_turns 为权威回合记录、history_json 为派生缓存；usage / budget 逐步迁出 WorldState；单行动原子结算与整回合原子持久化；StateEngine 渐进拆分并保留兼容 Facade。

@@ -253,14 +253,14 @@ class NeverCalledFakeHandler:
 class NestedCopyingFakeHandler(CopyingFakeHandler):
     def handle(self, context, request, proposal, precondition_result):
         result = super().handle(context, request, proposal, precondition_result)
-        result.candidate_state.flags["nested_candidate"] = "private"
+        result.candidate_state.entity_attributes["nested_candidate"] = {"value": "private"}
         return result
 
 
 class MutatingBlockedFakeHandler:
     def handle(self, context, request, proposal, precondition_result):
         candidate = context.state.model_copy(deep=True)
-        candidate.flags["partial_effect"] = "must not escape"
+        candidate.entity_attributes["partial_effect"] = {"value": "must not escape"}
         return ActionExecutionResult(
             action_id=request.action_id,
             proposal_id=proposal.proposal_id,
@@ -284,11 +284,12 @@ def test_action_executor_replays_deterministically_and_keeps_nested_candidate_pr
 
     assert first.model_dump(mode="json") == second.model_dump(mode="json")
     assert first.status == "accepted"
-    assert first.candidate_state.flags == {"nested_candidate": "private"}
+    assert first.candidate_state.entity_attributes == {"nested_candidate": {"value": "private"}}
     assert initial.model_dump(mode="json") == before
 
-    first.candidate_state.flags["nested_candidate"] = "mutated after return"
-    assert second.candidate_state.flags == {"nested_candidate": "private"}
+    first.candidate_state.entity_attributes["nested_candidate"]["value"] = "mutated after return"
+    assert second.candidate_state.entity_attributes == {"nested_candidate": {"value": "private"}}
+    assert initial.entity_attributes == {}
     assert initial.model_dump(mode="json") == before
 
 
