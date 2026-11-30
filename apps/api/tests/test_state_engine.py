@@ -1851,6 +1851,8 @@ def test_npc_relationship_changes_are_directional_and_evidence_bound() -> None:
         CharacterProfile(id="worker", name="雇员", simulation_tier="background")
     )
     initial = create_initial_world_state(world, make_opening())
+    # The seeded historical event(s) are already accepted in this snapshot.
+    initial.turn_index = 1
     initial.events.append(WorldEventRecord(
         id="mira-worker-talk",
         turn_index=1,
@@ -1914,6 +1916,8 @@ def test_npc_relationship_changes_reject_private_or_non_interaction_evidence() -
         CharacterProfile(id="worker", name="雇员", simulation_tier="background")
     )
     initial = create_initial_world_state(world, make_opening())
+    # The seeded historical event(s) are already accepted in this snapshot.
+    initial.turn_index = 2
     initial.events.extend([
         WorldEventRecord(
             id="public-news",
@@ -1964,6 +1968,8 @@ def test_story_director_cannot_directly_change_npc_relationships() -> None:
         CharacterProfile(id="worker", name="雇员", simulation_tier="background")
     )
     initial = create_initial_world_state(world, make_opening())
+    # The seeded historical event(s) are already accepted in this snapshot.
+    initial.turn_index = 1
     initial.events.append(WorldEventRecord(
         id="mira-worker-talk",
         turn_index=1,
