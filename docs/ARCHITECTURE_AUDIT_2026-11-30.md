@@ -3,6 +3,7 @@
 > Audit baseline: `main` at commit `6fc82ed63cc2892ecc966b9bc9cb2622e98dfcb3`.
 > Scope: source tree, schemas, services, persistence, frontend, tests, repository guidance, and recent merged pull requests.
 > This is a static repository audit. It does not claim that real model providers or a complete game have been runtime-verified.
+> Product and architecture decisions are governed by [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md); the live handoff state is [PROJECT_STATUS.md](PROJECT_STATUS.md).
 
 ## 1. Repository inventory
 
