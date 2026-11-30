@@ -192,6 +192,11 @@ def _rule_block_reason_code(reason: str) -> str:
 class RulePackageActionHandler:
     """Execute only the player RulePackage payload using the existing interpreter."""
 
+    def __init__(self, *, execution_turn_index: int | None = None) -> None:
+        # Trusted legacy facade may explicitly name its execution turn.
+        # This is never read from model parameters or the action proposal.
+        self._execution_turn_index = execution_turn_index
+
     def handle(
         self,
         context: ActionExecutionContext,
@@ -321,7 +326,8 @@ class RulePackageActionHandler:
         # StateEngine seeded the action with the next turn index it was applying.
         seed = _derive_rule_seed(
             context.world.id,
-            request.expected_turn_index + 1,
+            (request.expected_turn_index + 1 if self._execution_turn_index is None
+             else self._execution_turn_index),
             proposal.payload.rule_id,
         )
         try:
