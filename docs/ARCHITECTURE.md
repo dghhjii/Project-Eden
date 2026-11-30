@@ -1,56 +1,117 @@
-# 本地运行架构
+# Project Eden 本地运行与游戏架构
+
+> 更新时间：2026-11-30。  
+> 本文描述当前仓库中的实际技术架构。产品目标见 [CORE_GAMEPLAY_FRAMEWORK.md](CORE_GAMEPLAY_FRAMEWORK.md)，开发顺序见 [ROADMAP.md](ROADMAP.md)。
 
 ## 1. 架构决策
 
-Project Eden 是单用户、本机优先的 Windows 应用。玩家通过浏览器访问本机前端；业务逻辑、模型凭证、世界状态和存档由本机 API 管理。Project Eden 不需要云服务器或公开部署。
+Project Eden 是单用户、本机优先的 Windows 应用。玩家通过浏览器访问本机前端；业务逻辑、模型凭证、世界状态和存档由本机 API 管理。Eden 不需要云服务器或公开部署。
 
-需要区分两件事：**应用在本机运行，模型可以通过互联网 API 调用**。DeepSeek / Command Gateway 是外部模型服务，不代表 Eden 本身运行在云端。
+必须区分：应用在本机运行；如果用户启用外部模型，只有模型请求会通过互联网发送到用户配置的服务商。
 
-## 2. 组件
+- 操作系统：Windows 10 / 11。
+- 前端：React + TypeScript + Vite，PixiJS 8 提供 2D 舞台基础。
+- 后端：FastAPI + Pydantic。
+- 数据：SQLite 与本机文件。
+- 数据库默认路径：.eden/data/eden.db。
+- 浏览器地址：http://127.0.0.1:5173/。
+- API 地址：http://127.0.0.1:8000/。
+- 界面语言：简体中文。
+
+## 2. 系统组件
 
 ### 浏览器界面 — apps/web
 
-- React + TypeScript：页面、导航、世界创建、对话、选择和自由输入。
-- PixiJS 8：2D 舞台、背景氛围与图层。
-- Vite 开发服务器绑定 127.0.0.1:5173。
-- Vite 将浏览器的 /api/* 请求代理到 127.0.0.1:8000。
-- 首页读取本机存档列表，支持继续和删除；每次成功剧情推进后自动保存。
-- 默认启用本机 API；API 不可用时，保留确定性本地剧情回退。
+负责：
+
+- 世界创建、小说导入和档案预览。
+- 游戏首页、存档列表、继续和删除。
+- 当前剧情、人物对白、行动选项和自由输入。
+- 当前地点、时间、事件、人物关系、任务、NPC 计划、组织状态和模型用量摘要。
+- 模型设置、JEV 设置、预算设置和存档备份 / 恢复入口。
+- ScenePlan 的最小舞台渲染。
+
+前端不负责决定世界事实，不直接持有模型 API Key，也不独立保存权威 WorldState。
 
 ### 本机后端 — apps/api
 
-- FastAPI 绑定本机回环地址 127.0.0.1:8000。
-- Pydantic 定义世界、剧情场景和存档 API 契约。
-- WorldCompiler：将玩家设定或小说资料转成世界草稿。
-- StoryDirector：结合世界档案、状态摘要、近期行动与玩家输入生成下一回合。
-- SQLite repository：保存世界 JSON、游戏会话、当前场景和玩家行动历史。
-- OpenAICompatibleClient：由本机后端向配置的 Command Gateway 发起请求。
-- 根目录 .env 由本机 Python 后端读取；密钥不得进入浏览器构建产物或 Git。
+主要职责：
+
+- FastAPI：本机 API 和请求生命周期。
+- schemas.py：WorldBible、StoryTurn、WorldState、StateDelta、ScenePlan、存档和设置契约。
+- WorldCompiler：把原创设定或原著资料整理为结构化世界草稿。
+- StoryDirector：根据世界、当前状态、近期行动和原文证据提出剧情回合与状态变化。
+- state_engine.py：确定性校验和应用状态变化。
+- rule_engine.py：受限通用行动规则解释器。
+- jev_client.py / jev_simulation.py：可选 JEV 结构化决策和相关 NPC / 组织社会模拟。
+- decision_router.py：对符合条件的简单玩家行动进行结构化路由。
+- budget_manager.py / usage tracking：模型用量、估算费用和单存档预算。
+- repositories：SQLite 存档、回合和原著资料读写。
 
 ### 本机数据层
 
-- 默认数据库：仓库根目录 .eden/data/eden.db。
-- SQLite 表：worlds、game_sessions、session_turns。
-- SQLite 启用外键约束、WAL 和 busy timeout。
-- 数据库路径可通过本机 .env 中的 EDEN_DATABASE_PATH 覆盖；相对路径以仓库根目录为基准。
-- 原始小说、导入资料、图片资产、生成素材和备份存放在本机文件目录。
-- .eden 已加入 .gitignore，不会随源代码提交。
+- 默认 SQLite：仓库根目录 .eden/data/eden.db。
+- 当前数据库 schema：v3。
+- 当前 WorldState JSON schema：v11。
+- SQLite 保存 worlds、game_sessions、session_turns，以及小说原文与索引相关表。
+- WorldBible 和动态 WorldState 以 JSON 快照保存在现有记录中；不要求把每个 NPC / 事件拆成独立关系表。
+- .eden、.venv、node_modules 和 .env 已加入 .gitignore。
+- 原著文本和索引保存在本机 SQLite；用户启用外部模型时，构筑抽样和检索片段会随提示词发送给对应模型服务商。
 
-当前 SQLite 层已支持创建 / 列出 / 读取 / 删除存档和按回合自动保存。World Bible 与动态 WorldState 目前以 JSON 快照保存在 worlds / game_sessions 中；人物、势力、地点、关系和事件尚未拆分为独立关系表，这是当前单用户本地原型的有意数据模型选择，不应误报为已完成的关系表规范化。
+## 3. 游戏回合与状态流程
 
-## 3. 本地请求流程
+当前目标流程：
 
-1. 用户在浏览器打开 http://127.0.0.1:5173。
-2. React 请求同源 /api 路径。
-3. Vite 代理到本机 FastAPI。
-4. FastAPI 读取 SQLite 中的世界和会话状态。
-5. 剧情导演调用本机配置的 Command Gateway；没有凭证时使用确定性回退。
-6. 后端校验结构化剧情结果，并在 SQLite 事务中更新当前场景、行动历史和回合计数。
-7. 浏览器显示最新场景；刷新或重启后可从存档恢复。
+1. 浏览器提交玩家选择或自由输入。
+2. 后端读取存档、WorldBible、WorldState 和近期行动。
+3. 对符合条件的简单行动，尝试走本地规则 / JEV 快速路径；复杂或不适用行动进入剧情导演路径。
+4. StoryDirector 返回结构化 StoryTurn 和 StateDelta 提议。
+5. StateEngine 验证地点、人物、在场、事件因果、知识边界、资源、目标、计划、关系和规则行动。
+6. 合格的 JEV 社会模拟根据触发条件评估相关次要 NPC / 组织；其行动提议仍由后端验证。
+7. 接受的状态变化更新当前 WorldState。
+8. 回合、行动历史和 WorldState 在 SQLite 同一事务中提交。
+9. 前端显示与已接受状态一致的剧情和状态摘要。
 
-## 4. 主要本机 API
+实现要求：模型叙事不能把被后端拒绝的状态提议描述为已经发生。主体框架开发优先保证本地规则、状态验证、事务和回退路径；真实服务商调用验收延期。
 
-- GET /api/health：服务健康检查。
+## 4. 状态所有权和规则边界
+
+- WorldBible：相对稳定的世界设定、人物定义、题材、规则和来源。
+- WorldState：单个存档当前的动态事实。
+- StateDelta：模型或决策层提出的候选变化，不是权威事实。
+- StateEngine：唯一负责验证并应用状态变化的可信层。
+- SQLite：持久化权威状态和回合记录。
+- React：只展示 API 返回的数据，不推断未返回的世界事实。
+
+### 通用规则引擎的当前集成状态
+
+- WorldBible.mechanics 保存规则配置。
+- WorldState.entity_attributes 保存实体通用属性。
+- StateEngine 验证规则包并将现有世界状态映射到临时 MechanicsState。
+- 玩家 rule_actions 已接入现有 WorldState 更新流程。
+- 规则结果由状态引擎映射回 WorldState，并随当前游戏回合持久化。
+- NPC 自主行动、NPC 互动和组织行动目前仍有专门的提议与验证逻辑，尚未全部统一到通用 RulePackage 执行器。
+- 不允许建立第二套持久化 MechanicsState。
+
+详见 [GENRE_NEUTRAL_ENGINE.md](GENRE_NEUTRAL_ENGINE.md)。
+
+## 5. NPC 与组织模拟边界
+
+人物分为 core、supporting、background 三个模拟层级：
+
+- core：重要剧情人物，处理复杂动机、关系和关键情境。
+- supporting：与当前事件和故事相关的次要人物，可由 JEV 低频批量判断。
+- background：由日程、在场和本地规则处理，不单独调用聊天模型。
+
+NPC / 组织模拟由玩家回合、世界时间边界或重要事件触发，不运行持续后台世界循环。NPC 必须遵守人物知识、日程、在场和证据约束。
+
+JEV 的代码路径已实现批量结构化判断、玩家简单行动路由、部分证据约束 NPC / 组织行动和关系演变。JEV 默认关闭；真实服务商调用和成本尚未验收，按路线图推迟。
+
+## 6. 本机 API
+
+主要接口：
+
+- GET /api/health：健康检查。
 - POST /api/worlds/compile：构筑世界草稿。
 - POST /api/game/turn：无存档模式的剧情回合。
 - POST /api/sessions：创建本地游戏存档。
@@ -58,27 +119,35 @@ Project Eden 是单用户、本机优先的 Windows 应用。玩家通过浏览�
 - GET /api/sessions/{session_id}：读取存档。
 - POST /api/sessions/{session_id}/turns：生成并持久化一个剧情回合。
 - DELETE /api/sessions/{session_id}：删除存档。
+- GET /api/system/backup 与 POST /api/system/restore：本机数据库备份 / 恢复。
+- /api/settings/*：模型、JEV 和预算设置；真实模型测试不属于当前优先阶段。
 
-## 5. 安全与边界
+## 7. Windows 本地启动
 
-- 前后端只绑定 127.0.0.1，默认不监听 0.0.0.0。
+在仓库根目录双击：
+
+- start-eden.bat：检查运行环境、安装依赖、启动本机 API 和前端。
+- stop-eden.bat：只停止经过身份核验的 Eden 进程。
+
+详细说明见 [LOCAL_WINDOWS.md](LOCAL_WINDOWS.md)。
+
+## 8. 模型和凭证
+
+- 本机后端读取根目录 .env。
+- 主模型设置使用 LLM_BASE_URL、LLM_API_KEY、LLM_MODEL 和 LLM_CHAT_COMPLETIONS_PATH。
+- JEV 使用独立配置，默认关闭。
+- API Key 不得进入 React 构建产物、localStorage、SQLite、Git 或聊天消息。
+- 未配置模型时，Eden 使用本地确定性回退，保证游戏流程可测试。
+- 模型服务商真实协议、套餐、缓存、Token 用量和账单验收属于 ROADMAP 的 P8，主体框架完成前不作为阻塞。
+
+## 9. 视觉系统边界
+
+ScenePlan、SceneStage 和 PixiJS 背景骨架已经存在，当前用于承载场景位置、人物槽位、情绪氛围和转场信息。主体框架阶段只保留可读、稳定的基础舞台；正式背景、立绘、表情差分、CG 和高级镜头编排属于最后阶段 P9。
+
+## 10. 安全与非目标
+
+- 前后端默认只绑定 127.0.0.1，不监听 0.0.0.0。
 - 模型 API Key 仅由本机后端读取。
-- 不在 React 环境变量、localStorage、浏览器请求参数或 Git 中保存密钥。
-- 外部网络只用于调用用户配置的模型网关；世界数据和存档默认留在本机。
-- 单用户本机模式不需要登录、租户隔离、云数据库或云端鉴权系统。
-
-## 6. 模型网关配置
-
-后端读取 LLM_BASE_URL、LLM_API_KEY、LLM_MODEL 和可选的 LLM_CHAT_COMPLETIONS_PATH。Base URL、模型 ID 和具体 API 协议必须根据用户实际 Command Gateway 配置核实。当前适配器按 Chat Completions 风格实现，但在完成真实调用验证前，不宣称兼容性已经确认。
-
-## 7. 关键模块边界
-
-- 世界构筑器负责把来源资料变成可编辑、可验证的世界档案。
-- 世界状态引擎负责确定性地保存事实、时间、地点、资源、事件和关系。
-- NPC 决策层负责基于人物目标、知识边界和记忆提出行动。
-- 剧情导演负责将已发生或即将发生的状态转成场景演出，不应自行改写底层事实。
-- 演出渲染器只消费结构化场景数据，不解析模型自由文本来决定 UI 结构。
-
-## 8. 通用规则内核演进
-
-参见 [通用低成本 Galgame 技术规格](GENRE_NEUTRAL_ENGINE.md)。以本地规则优先、JEV 结构化决策与升级路由、DeepSeek 按需推理和叙事为目标。首个通用规则模块独立测试，尚未替代本节现有请求流程；接入时复用现有 WorldState 和 SQLite 事务，不建立第二套持久化事实。
+- 外部模型只接收请求提示词中实际包含的内容；原著检索片段可能发送给用户配置的模型服务商。
+- 单用户本机模式不需要登录、租户隔离、云数据库或云端鉴权。
+- 不开发宏观国家模拟、全人口持续模拟或任意 AI 代码执行。
