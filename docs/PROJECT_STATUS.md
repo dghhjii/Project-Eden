@@ -17,7 +17,7 @@
 - F1.3 PR：[#44](https://github.com/dghhjii/Project-Eden/pull/44)，已合并至 `main`；merge commit：`c665d37b2537aef61df8a55de3d82b407d7ff4ab`
 - F1.3 PR head：`46989b5226941d10726cb6efbf8d0bf74c17f18b`；main merge commit：`c665d37b2537aef61df8a55de3d82b407d7ff4ab`
 - 当前阶段：**F2 — 通用行动 / 规则内核**
-- 当前子阶段：**F2.1 — ActionRequest / ActionProposal 基础契约（实现中，待 CI 验收）**
+- 当前子阶段：**F2.1 — ActionRequest / ActionProposal 基础契约（代码与 CI 已完成，待 PR 审阅 / 合并）**
 - 当前开发分支：`feature/f2-1-action-contracts`（从 PR #45 的文档校正提交派生；最终 PR 目标仍为 main）
 - F0 状态：已完成；六项核心架构决策已由用户确认并记录在 PROJECT_MASTER_PLAN.md §0.5
 
@@ -257,10 +257,20 @@ No StateEngine / StateDelta integration, no WorldState or SQLite schema changes,
 
 ### Validation
 
-- Pending final branch CI for the current head. Do not mark F2.1 complete until API tests, Web build, and Windows launcher / persistence checks pass.
+- Final implementation head: `1cf9cada0a982f3573416bb190378ee374b4fa59`; workflow run [46379139361](https://github.com/dghhjii/Project-Eden/actions/runs/46379139361) completed successfully across all three jobs.
 - Required API command: `cd apps/api && pytest -q`.
 - No live provider or visual-system work is in scope.
 
 ### Next task after F2.1
 
 F2.2 should begin with a code audit and design for compatibility adapters from the existing player RuleActionProposal, NPCActionProposal / NPCInteractionProposal, and FactionActionProposal into the new generic action contracts. Do not change their execution paths until the adapter contract and tests are reviewed.
+
+
+### Final F2.1 validation result
+
+- Workflow run: [46379139361](https://github.com/dghhjii/Project-Eden/actions/runs/46379139361)
+- Head tested: `1cf9cada0a982f3573416bb190378ee374b4fa59`
+- API tests: **222 passed, 1 warning**.
+- Web typecheck and production build: **passed**.
+- Windows launcher, SQLite autosave, backup / restore, restart recovery, and shutdown: **passed**.
+- This run validates the implementation commit before the final status-only documentation snapshot. The latest branch head must also pass CI before the PR is considered ready.
