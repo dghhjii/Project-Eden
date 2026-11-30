@@ -1057,7 +1057,7 @@ def validate_npc_plan_step(
                 field="request.location_ref",
                 message="The trusted travel destination must match the plan step destination.",
             )
-        if step.target_character_id or request.target_refs or proposal.target_refs:
+        if request.target_refs or proposal.target_refs:
             _add_issue(
                 output,
                 code="npc_plan_target_mismatch",
@@ -1246,6 +1246,17 @@ def validate_group_operation(
     if faction is None:
         # The shared reference validator already reports an unresolved actor.
         return output
+    if not any(
+        item.faction_id == actor_ref.id for item in context.state.faction_states
+    ):
+        _add_issue(
+            output,
+            code="group_actor_state_missing",
+            field="state.faction_states",
+            subject_ref=actor_ref,
+            message="A group action requires an initialized authoritative faction state.",
+        )
+        return output
 
     operation_kind = proposal.payload.operation_kind
     if operation_kind not in _GROUP_OPERATION_KINDS:
@@ -1335,7 +1346,11 @@ def validate_group_operation(
             field="proposal.target_refs",
             message="Target characters must be bound to an explicit target faction.",
         )
-    elif target_faction_ref is not None:
+    elif (
+        target_faction_ref is not None
+        and target_faction_ref.id in context.factions_by_id
+        and target_faction_ref.id != actor_ref.id
+    ):
         for index, member_ref in enumerate(target_characters):
             member = context.characters_by_id.get(member_ref.id)
             if member is not None and target_faction_ref.id not in member.faction_ids:
