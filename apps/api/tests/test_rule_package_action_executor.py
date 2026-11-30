@@ -7,7 +7,7 @@ from app.domain.action_results import (
     ActionPreconditionIssue,
     ActionPreconditionResult,
 )
-from app.domain.actions import ActionProposal, ActionRequest
+from app.domain.actions import ActionParameter, ActionProposal, ActionRequest, RuleActionPayload
 from app.domain.entities import EntityRef
 from app.schemas import (
     CharacterProfile,
@@ -517,4 +517,179 @@ def test_executor_rejects_handler_result_with_wrong_correlation() -> None:
     executor = ActionExecutor(handlers={"rule": WrongCorrelationHandler()})
 
     with pytest.raises(ValueError, match="handler result action_id"):
+        executor.execute(context, request, proposal, preconditions)
+
+
+
+def test_rule_package_v1_rejects_undefined_payload_parameters() -> None:
+    world = make_world()
+    state = make_state()
+    request = make_request("study")
+    proposal = make_proposal(request, "study").model_copy(
+        update={
+            "payload": RuleActionPayload(
+                rule_id="study",
+                parameters=[ActionParameter(key="difficulty", value="hard")],
+            )
+        }
+    )
+    context = build_action_validation_context(world, state)
+    preconditions = ActionPreconditionResult(
+        action_id=request.action_id,
+        proposal_id=proposal.proposal_id,
+    )
+
+    result = ActionExecutor().execute(context, request, proposal, preconditions)
+
+    assert result.status == "blocked"
+    assert result.reason_code == "rule_parameters_unsupported"
+    assert result.candidate_state.model_dump(mode="json") == context.state.model_dump(
+        mode="json"
+    )
+
+
+def test_rule_package_v1_rejects_unsupported_participants() -> None:
+    world = make_world()
+    state = make_state()
+    participant = EntityRef(kind="character", id="npc-1")
+    request = ActionRequest(
+        action_id="action-with-participant",
+        intent="Execute a rule with an unsupported participant",
+        actor_ref=EntityRef(kind="character", id="player"),
+        participant_refs=[participant],
+        requested_by="player",
+        expected_turn_index=3,
+        rule_version=1,
+    )
+    proposal = ActionProposal(
+        proposal_id="proposal-with-participant",
+        action_id=request.action_id,
+        action_kind="player.rule",
+        participant_refs=[participant],
+        payload={"kind": "rule", "rule_id": "study"},
+    )
+    context = build_action_validation_context(world, state)
+    preconditions = ActionPreconditionResult(
+        action_id=request.action_id,
+        proposal_id=proposal.proposal_id,
+    )
+
+    result = ActionExecutor().execute(context, request, proposal, preconditions)
+
+    assert result.status == "blocked"
+    assert result.reason_code == "rule_participants_unsupported"
+    assert result.consumed_minutes == 0
+    assert result.candidate_state.model_dump(mode="json") == context.state.model_dump(
+        mode="json"
+    )
+
+
+def test_rule_handler_sanitizes_invalid_saved_attributes_on_private_candidate() -> None:
+    world = make_world()
+    original = make_state(energy=101)
+    request = make_request("study")
+    proposal = make_proposal(request, "study")
+    context, preconditions = make_validated_context(world, original, request, proposal)
+
+    result = ActionExecutor().execute(context, request, proposal, preconditions)
+
+    assert result.status == "accepted"
+    assert result.outcome == "success"
+    assert result.candidate_state.entity_attributes["character:player"] == {
+        "energy": 20,
+        "progress": 10,
+    }
+    assert any("energy 无效，已恢复默认值" in warning for warning in result.warnings)
+    assert original.entity_attributes["character:player"]["energy"] == 101
+    assert context.state.entity_attributes["character:player"]["energy"] == 101
+
+
+def test_rule_handler_materializes_legacy_attribute_defaults_on_private_candidate() -> None:
+    world = make_world()
+    original = WorldState(
+        turn_index=3,
+        day_index=1,
+        minute_of_day=480,
+        current_location_id="square",
+    )
+    request = make_request("study")
+    proposal = make_proposal(request, "study")
+    context, preconditions = make_validated_context(world, original, request, proposal)
+
+    result = ActionExecutor().execute(context, request, proposal, preconditions)
+
+    assert result.status == "accepted"
+    assert result.candidate_state.entity_attributes["character:player"] == {
+        "energy": 20,
+        "progress": 10,
+    }
+    assert result.candidate_state.entity_attributes["character:npc-1"] == {
+        "energy": 30,
+        "progress": 0,
+    }
+    assert result.candidate_state.entity_attributes["faction:guild"] == {
+        "energy": 25,
+        "progress": 0,
+    }
+    assert original.entity_attributes == {}
+
+
+def test_rule_action_request_accepts_maximum_type_qualified_entity_key() -> None:
+    from app.services.rule_engine import RuleActionRequest
+
+    key = f"{'k' * 48}:{'i' * 96}"
+    assert len(key) == 145
+    request = RuleActionRequest(rule_id="study", actor_id=key, target_id=key)
+    assert request.actor_id == key
+    assert request.target_id == key
+
+
+class MutatingHandler:
+    def handle(self, context, request, proposal, precondition_result):
+        context.state.turn_index += 1
+        return ActionExecutionResult(
+            action_id=request.action_id,
+            proposal_id=proposal.proposal_id,
+            precondition_result=precondition_result,
+            status="blocked",
+            reason_code="mutated",
+            candidate_state=context.state.model_copy(deep=True),
+        )
+
+
+def test_executor_rejects_handler_that_mutates_supplied_context_state() -> None:
+    world = make_world()
+    state = make_state()
+    request = make_request("study")
+    proposal = make_proposal(request, "study")
+    context, preconditions = make_validated_context(world, state, request, proposal)
+    executor = ActionExecutor(handlers={"rule": MutatingHandler()})
+
+    with pytest.raises(ValueError, match="handler mutated the supplied context state"):
+        executor.execute(context, request, proposal, preconditions)
+
+
+class ChangedBlockedCandidateHandler:
+    def handle(self, context, request, proposal, precondition_result):
+        candidate = context.state.model_copy(deep=True)
+        candidate.turn_index += 1
+        return ActionExecutionResult(
+            action_id=request.action_id,
+            proposal_id=proposal.proposal_id,
+            precondition_result=precondition_result,
+            status="blocked",
+            reason_code="changed_candidate",
+            candidate_state=candidate,
+        )
+
+
+def test_executor_rejects_blocked_handler_result_that_changes_candidate_state() -> None:
+    world = make_world()
+    state = make_state()
+    request = make_request("study")
+    proposal = make_proposal(request, "study")
+    context, preconditions = make_validated_context(world, state, request, proposal)
+    executor = ActionExecutor(handlers={"rule": ChangedBlockedCandidateHandler()})
+
+    with pytest.raises(ValueError, match="blocked handler result changed the candidate state"):
         executor.execute(context, request, proposal, preconditions)

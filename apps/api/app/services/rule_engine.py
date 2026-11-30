@@ -145,8 +145,9 @@ class RuleActionRequest(StrictModel):
     """Low-level RulePackage actor/target binding, not the generic domain request."""
 
     rule_id: str = Field(min_length=1, max_length=64)
-    actor_id: str = Field(min_length=1, max_length=64)
-    target_id: str | None = Field(default=None, max_length=64)
+    # EntityRef.storage_key allows a 48-character kind plus ":" and a 96-character ID.
+    actor_id: str = Field(min_length=1, max_length=145)
+    target_id: str | None = Field(default=None, max_length=145)
 
 
 # Backwards-compatible name for callers using the original mechanics API.

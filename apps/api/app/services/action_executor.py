@@ -18,11 +18,13 @@ from app.domain.action_results import (
     ActionPreconditionResult,
 )
 from app.domain.actions import ActionProposal, ActionRequest, RuleActionPayload
-from app.schemas import NPCPresenceRecord, WorldState
+from app.domain.entities import EntityRef
+from app.schemas import NPCPresenceRecord, WorldDefinition, WorldState
 from app.services.rule_engine import (
     EntityState as MechanicsEntityState,
     MechanicsState,
     RuleActionRequest,
+    RuleError,
     RulePackage,
     execute_action,
 )
@@ -52,6 +54,7 @@ def _blocked_result(
     proposal: ActionProposal,
     precondition_result: ActionPreconditionResult,
     reason_code: str,
+    warnings: tuple[str, ...] = (),
 ) -> ActionExecutionResult:
     return ActionExecutionResult(
         action_id=request.action_id,
@@ -60,25 +63,63 @@ def _blocked_result(
         status="blocked",
         outcome=None,
         reason_code=reason_code,
+        warnings=warnings[:32],
         consumed_minutes=0,
         candidate_state=context.state.model_copy(deep=True),
     )
 
 
+def _initialize_rule_attributes(
+    state: WorldState,
+    world: WorldDefinition,
+    package: RulePackage,
+) -> tuple[str, ...]:
+    """Preserve the legacy StateEngine initialization / sanitization contract."""
+    warnings: list[str] = []
+    valid_entities = {
+        *(
+            EntityRef(kind="character", id=item.id).storage_key
+            for item in world.world_bible.characters
+        ),
+        *(
+            EntityRef(kind="faction", id=item.id).storage_key
+            for item in world.world_bible.factions
+        ),
+    }
+    retained: dict[str, dict[str, int | bool | str]] = {}
+    for entity_id in sorted(valid_entities):
+        current = state.entity_attributes.get(entity_id, {})
+        values: dict[str, int | bool | str] = {}
+        for attribute_id, spec in package.attributes.items():
+            value = current.get(attribute_id, spec.default)
+            try:
+                spec.check(value)
+            except RuleError:
+                value = spec.default
+                warnings.append(
+                    f"实体 {entity_id} 的属性 {attribute_id} 无效，已恢复默认值。"
+                )
+            values[attribute_id] = value
+        if values:
+            retained[entity_id] = values
+    state.entity_attributes = retained
+    return tuple(warnings[:20])
+
+
 def _build_mechanics_state(
-    context: ActionExecutionContext,
+    world: WorldDefinition,
+    state: WorldState,
     presence_by_id: Mapping[str, NPCPresenceRecord] | None,
 ) -> MechanicsState:
-    """Project legacy character / faction state into the existing RulePackage model.
+    """Project a sanitized private snapshot and trusted presence into RulePackage state.
 
-    The optional presence map must come from the same trusted validation context.
-    Clear the cached WorldState presence before using the compatibility projector:
-    an empty authoritative map must not fall back to stale cached presence.
+    Clear the cached WorldState presence before projection so stale persisted presence
+    cannot override the authoritative schedule / travel snapshot from validation.
     """
-    projection_state = context.state.model_copy(deep=True)
+    projection_state = state.model_copy(deep=True)
     projection_state.npc_presence = []
     generic_states = build_legacy_entity_states(
-        context.world,
+        world,
         projection_state,
         dict(presence_by_id) if presence_by_id is not None else {},
     )
@@ -175,6 +216,14 @@ class RulePackageActionHandler:
             return _blocked_result(
                 context, request, proposal, precondition_result, "handler_payload_mismatch"
             )
+        if proposal.payload.parameters:
+            return _blocked_result(
+                context, request, proposal, precondition_result, "rule_parameters_unsupported"
+            )
+        if request.participant_refs or proposal.participant_refs:
+            return _blocked_result(
+                context, request, proposal, precondition_result, "rule_participants_unsupported"
+            )
 
         try:
             package = RulePackage.model_validate(
@@ -229,7 +278,10 @@ class RulePackageActionHandler:
 
         candidate_state = context.state.model_copy(deep=True)
         try:
-            mechanics = _build_mechanics_state(context, presence_by_id)
+            warnings = _initialize_rule_attributes(candidate_state, context.world, package)
+            mechanics = _build_mechanics_state(
+                context.world, candidate_state, presence_by_id
+            )
             rule_request = RuleActionRequest(
                 rule_id=proposal.payload.rule_id,
                 actor_id=request.actor_ref.storage_key,
@@ -239,9 +291,14 @@ class RulePackageActionHandler:
                     else None
                 ),
             )
-        except (ValidationError, ValueError, TypeError):
+        except (ValidationError, ValueError, TypeError, RuleError) as exc:
             return _blocked_result(
-                context, request, proposal, precondition_result, "invalid_execution_context"
+                context,
+                request,
+                proposal,
+                precondition_result,
+                "invalid_execution_context",
+                warnings=(str(exc)[:240],),
             )
 
         seed = _derive_rule_seed(
@@ -249,7 +306,17 @@ class RulePackageActionHandler:
             request.expected_turn_index,
             proposal.payload.rule_id,
         )
-        result = execute_action(package, mechanics, rule_request, seed=seed)
+        try:
+            result = execute_action(package, mechanics, rule_request, seed=seed)
+        except (ValidationError, ValueError, TypeError, RuleError) as exc:
+            return _blocked_result(
+                context,
+                request,
+                proposal,
+                precondition_result,
+                "rule_execution_invalid",
+                warnings=(str(exc)[:240],),
+            )
 
         if result.status == "blocked":
             return _blocked_result(
@@ -258,17 +325,30 @@ class RulePackageActionHandler:
                 proposal,
                 precondition_result,
                 _rule_block_reason_code(result.reason),
+                warnings=tuple([*warnings, result.reason[:240]]),
             )
 
         # Costs and effects are already applied atomically by execute_action().
         # Time is reported separately; F3 owns its eventual acceptance.
-        _store_mechanics_state(candidate_state, result.state, package)
+        try:
+            _store_mechanics_state(candidate_state, result.state, package)
+        except (ValidationError, ValueError, TypeError) as exc:
+            return _blocked_result(
+                context,
+                request,
+                proposal,
+                precondition_result,
+                "candidate_state_invalid",
+                warnings=(str(exc)[:240],),
+            )
         return ActionExecutionResult(
             action_id=request.action_id,
             proposal_id=proposal.proposal_id,
             precondition_result=precondition_result,
             status="accepted",
             outcome=result.status,
+            reason_code="rule_outcome_failure" if result.status == "failure" else None,
+            warnings=warnings,
             consumed_minutes=result.minutes,
             candidate_state=candidate_state,
         )
@@ -316,7 +396,17 @@ class ActionExecutor:
                 context, request, proposal, precondition_result, "handler_unavailable"
             )
 
+        original_state = context.state.model_dump(mode="json")
         result = handler.handle(context, request, proposal, precondition_result)
+        if context.state.model_dump(mode="json") != original_state:
+            raise ValueError("handler mutated the supplied context state")
+        if result.candidate_state is context.state:
+            raise ValueError("handler result must contain an independent candidate state")
+        if (
+            result.status == "blocked"
+            and result.candidate_state.model_dump(mode="json") != original_state
+        ):
+            raise ValueError("blocked handler result changed the candidate state")
         if result.action_id != request.action_id:
             raise ValueError("handler result action_id does not match trusted request")
         if result.proposal_id != proposal.proposal_id:
