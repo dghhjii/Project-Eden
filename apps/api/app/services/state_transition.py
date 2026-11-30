@@ -11,6 +11,7 @@ from app.compat.legacy_entities import (
 from app.domain.entities import EntityRef
 from app.services.rule_engine import RuleError, RulePackage
 from app.schemas import (
+    EVENT_REFERENCE_FIELDS,
     FactionStateRecord,
     InventoryItem,
     NPCMemoryRecord,
@@ -33,7 +34,7 @@ MAX_NPC_MEMORIES = 500
 MAX_WORLD_TASKS = 100
 MAX_INVENTORY_ITEMS = 100
 MAX_WORLD_FLAGS = 200
-CURRENT_WORLD_STATE_SCHEMA_VERSION = 12
+CURRENT_WORLD_STATE_SCHEMA_VERSION = 13
 _ID_PATTERN = re.compile(r"[^a-zA-Z0-9_-]+")
 
 
@@ -65,6 +66,17 @@ def migrate_world_state(
         if type(source_version) is not int:
             raise ValueError("WorldState schema_version must be an integer")
         had_entity_states = "entity_states" in raw_state
+        if source_version < 13 and isinstance(raw_state.get("events"), list):
+            # These keys were not part of the old wire contract. Do not
+            # promote ignored legacy extras into authoritative metadata.
+            raw_state = {
+                **raw_state,
+                "events": [
+                    {key: value for key, value in event.items() if key not in EVENT_REFERENCE_FIELDS}
+                    if isinstance(event, dict) else event
+                    for event in raw_state["events"]
+                ],
+            }
         state = WorldState.model_validate(raw_state)
 
     if source_version > CURRENT_WORLD_STATE_SCHEMA_VERSION:
@@ -76,6 +88,9 @@ def migrate_world_state(
         source_version < CURRENT_WORLD_STATE_SCHEMA_VERSION
         or not had_entity_states
     )
+    for event in state.events:
+        if event.sync_legacy_event_refs(legacy_only=source_version < 13):
+            migrated = True
     state.schema_version = CURRENT_WORLD_STATE_SCHEMA_VERSION
     validate_extension_entity_states(world, state)
     return state, migrated

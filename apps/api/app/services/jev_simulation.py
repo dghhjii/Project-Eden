@@ -14,7 +14,7 @@ from app.schemas import (
     WorldState,
 )
 from app.services.jev_client import JevClient
-from app.services.state_engine import apply_state_delta, resolve_npc_presence
+from app.services.state_engine import apply_state_delta, migrate_world_state, resolve_npc_presence
 from app.services.usage_tracking import append_model_usage
 from app.services.budget_manager import check_budget
 
@@ -961,12 +961,11 @@ async def run_jev_social_simulation(
     if not daily_due and not major_due:
         return next_state, []
 
-    state = next_state.model_copy(deep=True)
+    state, _ = migrate_world_state(world, next_state)
     payload, questions, metadata = build_social_decision_batch(world, state)
     state.last_jev_evaluation_day = state.day_index
     state.last_jev_evaluation_turn = turn_index
     if not questions:
-        state.schema_version = 11
         return state, []
 
     budget_decision = check_budget(
@@ -977,7 +976,6 @@ async def run_jev_social_simulation(
         reserve_story_budget=True,
     )
     if not budget_decision.allowed:
-        state.schema_version = 11
         return state, ["预算保护已跳过本轮 JEV 后台社会模拟，优先保留预算用于玩家剧情。"]
 
     try:
@@ -993,7 +991,6 @@ async def run_jev_social_simulation(
             estimated_cost_usd=budget_decision.estimated_cost_usd,
         )
         logger.warning("JEV social simulation skipped (%s)", type(error).__name__)
-        state.schema_version = 11
         return state, ["JEV 背景决策暂不可用，本回合剧情和存档不受影响。"]
 
     append_model_usage(
@@ -1265,5 +1262,4 @@ async def run_jev_social_simulation(
             allow_npc_relationship_changes=True,
         )
         simulation_warnings.extend(action_warnings)
-    state.schema_version = 11
     return state, simulation_warnings

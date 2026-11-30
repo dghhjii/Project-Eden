@@ -1,7 +1,7 @@
 import json
 from typing import Any
 
-from app.schemas import GameTurnRequest, WorldCompileRequest
+from app.schemas import EVENT_REFERENCE_FIELDS, GameTurnRequest, WorldCompileRequest
 from app.services.rule_engine import RulePackage
 
 PROMPT_VERSION = "eden-director-v13"
@@ -221,7 +221,10 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
         "current_location_id": state.current_location_id,
         "npc_presence": [item.model_dump(mode="json") for item in state.npc_presence],
         "explored_location_ids": state.explored_location_ids,
-        "recent_events": [item.model_dump(mode="json") for item in reversed(recent_events)],
+        "recent_events": [
+            item.model_dump(mode="json", exclude=EVENT_REFERENCE_FIELDS)
+            for item in reversed(recent_events)
+        ],
         "npc_memories_by_owner": [
             {
                 "character_id": item.character_id,

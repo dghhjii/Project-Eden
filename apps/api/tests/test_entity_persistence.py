@@ -91,7 +91,7 @@ def test_extension_entities_and_dynamic_states_survive_session_and_backup_restor
         "item:quantum-key",
         "building:campus-library",
     }
-    assert loaded["world_state"].schema_version == 12
+    assert loaded["world_state"].schema_version == 13
 
     updated_state = loaded["world_state"].model_copy(update={
         "entity_states": [
@@ -124,7 +124,7 @@ def test_extension_entities_and_dynamic_states_survive_session_and_backup_restor
     assert restore_database_backup(backup) == 1
     restored = get_session(session_id)
     assert restored is not None
-    assert restored["world_state"].schema_version == 12
+    assert restored["world_state"].schema_version == 13
     assert {
         item.ref.storage_key: item.attributes
         for item in restored["world_state"].entity_states

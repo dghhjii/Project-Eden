@@ -119,14 +119,14 @@ def test_v1_database_migrates_and_legacy_session_remains_readable(tmp_path, monk
     assert session["world"].title == "旧世界"
     assert session["world_state"].turn_index == 0
     assert session["world_state"].events == []
-    assert session["world_state"].schema_version == 12
+    assert session["world_state"].schema_version == 13
     assert session["source_index"] is None
     with get_connection() as migrated:
         persisted = json.loads(migrated.execute(
             "SELECT world_state_json FROM game_sessions WHERE id = ?",
             ("legacy-session",),
         ).fetchone()["world_state_json"])
-    assert persisted["schema_version"] == 12
+    assert persisted["schema_version"] == 13
     assert persisted["entity_states"] == []
 
 
@@ -197,7 +197,7 @@ def test_v11_world_state_migrates_on_load_and_preserves_legacy_fields(tmp_path, 
 
     loaded = get_session(created["session_id"])
     assert loaded is not None
-    assert loaded["world_state"].schema_version == 12
+    assert loaded["world_state"].schema_version == 13
     assert loaded["world_state"].turn_index == 7
     assert loaded["world_state"].day_index == 3
     assert loaded["world_state"].minute_of_day == 540
@@ -216,5 +216,5 @@ def test_v11_world_state_migrates_on_load_and_preserves_legacy_fields(tmp_path, 
             "SELECT world_state_json FROM game_sessions WHERE id = ?",
             (created["session_id"],),
         ).fetchone()["world_state_json"])
-    assert persisted["schema_version"] == 12
+    assert persisted["schema_version"] == 13
     assert persisted["entity_states"] == []
