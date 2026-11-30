@@ -299,7 +299,7 @@ F2.2 adapter work is recorded in the 2026-11-30 F2.2 implementation entry below;
 - Main baseline remains `c665d37b2537aef61df8a55de3d82b407d7ff4ab`.
 - F2.1 branch: `feature/f2-1-action-contracts`, head before F2.2: `454a100cb279b35b5dbcf58a6102bbf434af692d`.
 - F2.2 branch: `feature/f2-2-legacy-action-adapters`, stacked on F2.1; do not retarget to main until F2.1 is merged.
-- PR #46 remains Draft / Open and unmerged. F2.2 PR is pending creation after final CI.
+- PR #46 remains Draft / Open and unmerged. PR #47 is Draft / Open, base `feature/f2-1-action-contracts`, and remains unmerged.
 
 ### Implemented
 
@@ -332,7 +332,7 @@ F2.2 adapter work is recorded in the 2026-11-30 F2.2 implementation entry below;
 
 ### Next task
 
-F2.3 — design and implement the shared action precondition validator against authoritative WorldState, retaining specialized business validators and keeping execution / settlement integration out of scope until separately reviewed.
+Review the F2–F4 architecture execution blueprint. After user approval, start with F2.3-A only; do not resume the unreviewed validator draft as a whole.
 
 
 ## 2026-11-30 — F2–F4 architecture planning checkpoint
