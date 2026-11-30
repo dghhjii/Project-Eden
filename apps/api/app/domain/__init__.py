@@ -1,4 +1,5 @@
 from app.domain.actions import (
+    ActionDecisionMetadata,
     ActionParameter,
     ActionPayload,
     ActionProposal,
@@ -25,6 +26,7 @@ from app.domain.resources import Resource, ResourceBalance, ResourceCatalog
 from app.domain.runtime import SessionBudgetMetadata, SessionRuntimeMetadata, UsageLedgerEntry
 
 __all__ = [
+    "ActionDecisionMetadata",
     "ActionParameter",
     "ActionPayload",
     "ActionProposal",
