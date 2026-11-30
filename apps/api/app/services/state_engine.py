@@ -663,13 +663,21 @@ def apply_state_delta(
             warnings.append("目标势力的资源名称或变化幅度无效，已拒绝整个行动。")
             continue
         if proposal.action_type == "trade":
+            all_trade_resources = set(resource_deltas) | set(target_resource_deltas)
             if (
                 not target_faction_id
-                or not resource_deltas
-                or not target_resource_deltas
-                or sum(resource_deltas.values()) + sum(target_resource_deltas.values()) != 0
+                or len(resource_deltas) < 2
+                or len(target_resource_deltas) < 2
+                or set(resource_deltas) != set(target_resource_deltas)
+                or sum(resource_deltas.values()) != 0
+                or sum(target_resource_deltas.values()) != 0
+                or any(
+                    resource_deltas.get(resource, 0)
+                    + target_resource_deltas.get(resource, 0) != 0
+                    for resource in all_trade_resources
+                )
             ):
-                warnings.append("贸易必须指定目标势力，并保持双方资源转移数量守恒。")
+                warnings.append("贸易必须是双方真实可承受的双向资源交换，并保持逐项数量守恒。")
                 continue
         elif target_resource_deltas:
             warnings.append("只有贸易行动可以改变目标势力的资源。")

@@ -265,27 +265,45 @@ def build_social_decision_batch(
                     .intersection(faction.resources)
                     .intersection(target_definition.resources)
                 )
-                for resource_index, resource in enumerate(common_resources[:2]):
-                    if (
-                        source_state.resource_levels.get(resource, 0) <= 0
-                        or target_state.resource_levels.get(resource, 0) >= 100
-                    ):
-                        continue
-                    action_candidates[
-                        f"trade__{safe_target}__resource_{resource_index}"
-                    ] = {
-                        "action_type": "trade",
-                        "target_faction_id": target_id,
-                        "target_character_ids": [target_rep.id],
-                        "summary": (
-                            f"{faction.name}与{target_definition.name}开始交换"
-                            f"一单位{resource}。"
-                        ),
-                        "resource_deltas": {resource: -1},
-                        "target_resource_deltas": {resource: 1},
-                        "influence_delta": 1,
-                        "cohesion_delta": 0,
-                    }
+                trade_index = 0
+                for give_resource in common_resources:
+                    for receive_resource in common_resources:
+                        if give_resource == receive_resource:
+                            continue
+                        if (
+                            source_state.resource_levels.get(give_resource, 0) <= 0
+                            or source_state.resource_levels.get(receive_resource, 100) >= 100
+                            or target_state.resource_levels.get(receive_resource, 0) <= 0
+                            or target_state.resource_levels.get(give_resource, 100) >= 100
+                        ):
+                            continue
+                        action_candidates[
+                            f"trade__{safe_target}__exchange_{trade_index}"
+                        ] = {
+                            "action_type": "trade",
+                            "target_faction_id": target_id,
+                            "target_character_ids": [target_rep.id],
+                            "summary": (
+                                f"{faction.name}与{target_definition.name}开始以一单位"
+                                f"{give_resource}交换一单位{receive_resource}。"
+                            ),
+                            "resource_deltas": {
+                                give_resource: -1,
+                                receive_resource: 1,
+                            },
+                            "target_resource_deltas": {
+                                give_resource: 1,
+                                receive_resource: -1,
+                            },
+                            "resource_exchange_label": f"{give_resource} ↔ {receive_resource}",
+                            "influence_delta": 1,
+                            "cohesion_delta": 0,
+                        }
+                        trade_index += 1
+                        if trade_index >= 2:
+                            break
+                    if trade_index >= 2:
+                        break
                 action_candidates[f"intelligence__{safe_target}"] = {
                     "action_type": "intelligence",
                     "target_faction_id": target_id,
@@ -343,7 +361,10 @@ def build_social_decision_batch(
                             f"对{faction_definitions[candidate['target_faction_id']].name}执行"
                             + {
                                 "diplomacy": "一次有限的外交沟通",
-                                "trade": "一次一单位资源交换",
+                                "trade": (
+                                    "一次双边以物易物交换："
+                                    + candidate.get("resource_exchange_label", "资源交换")
+                                ),
                                 "intelligence": "一次观察/情报收集行动（不代表已获得情报）",
                             }[candidate["action_type"]]
                         )

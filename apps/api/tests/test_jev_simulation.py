@@ -795,12 +795,12 @@ def test_jev_faction_router_can_choose_targeted_diplomacy_and_trade(monkeypatch)
         async def evaluate(self, payload, questions):
             criteria = questions["faction_guild"]["criteria"]
             assert "diplomacy__academy" in criteria
-            assert "trade__academy__resource_0" in criteria
+            assert "trade__academy__exchange_0" in criteria
             return JevResult(
                 answers={
                     "faction_guild": {
                         "type": "choice",
-                        "choice": "trade__academy__resource_0",
+                        "choice": "trade__academy__exchange_0",
                         "confidence": 0.94,
                     },
                     "npc_mira": {
@@ -821,13 +821,15 @@ def test_jev_faction_router_can_choose_targeted_diplomacy_and_trade(monkeypatch)
     assert warnings == []
     states = {item.faction_id: item for item in result.faction_states}
     assert states["guild"].resource_levels["资金"] == 47
+    assert states["guild"].resource_levels["情报"] == 51
     assert states["academy"].resource_levels["资金"] == 51
+    assert states["academy"].resource_levels["情报"] == 49
     trade_events = [
         event for event in result.events
         if event.event_type == "faction_action" and event.turn_index == 5
     ]
     assert len(trade_events) == 1
-    assert "交换一单位资金" in trade_events[0].summary
+    assert "一单位资金交换一单位情报" in trade_events[0].summary
 
 
 def test_jev_intelligence_action_never_claims_unverified_intel(monkeypatch) -> None:

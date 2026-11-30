@@ -1444,7 +1444,7 @@ def make_faction_world() -> WorldDefinition:
             id="harbor-union",
             name="港口商会",
             goal="维持港口贸易与航线。",
-            resources=["资金", "船只"],
+            resources=["资金", "情报", "船只"],
         ),
     ]
     world.world_bible.characters[0].faction_ids = ["archive-guild"]
@@ -1791,8 +1791,8 @@ def test_faction_trade_transfers_resources_atomically_between_two_factions() -> 
                 "target_character_ids": ["mira"],
                 "summary": "双方交换一单位资金。",
                 "source_event_id": "opening-scene",
-                "resource_deltas": {"资金": -1},
-                "target_resource_deltas": {"资金": 1},
+                "resource_deltas": {"资金": -1, "情报": 1},
+                "target_resource_deltas": {"资金": 1, "情报": -1},
             }],
         ),
         turn_index=1,
@@ -1800,7 +1800,9 @@ def test_faction_trade_transfers_resources_atomically_between_two_factions() -> 
     assert warnings == []
     states = {item.faction_id: item for item in result.faction_states}
     assert states["archive-guild"].resource_levels["资金"] == 49
+    assert states["archive-guild"].resource_levels["情报"] == 51
     assert states["harbor-union"].resource_levels["资金"] == 51
+    assert states["harbor-union"].resource_levels["情报"] == 49
     assert states["harbor-union"].last_updated_turn == 1
     assert len([event for event in result.events if event.event_type == "faction_action"]) == 1
 
@@ -1821,12 +1823,12 @@ def test_faction_trade_rejects_non_conserving_or_invalid_target_transfer() -> No
                 "actor_character_ids": ["lyra"],
                 "summary": "无中生有的资源交易。",
                 "source_event_id": "opening-scene",
-                "resource_deltas": {"资金": -2},
-                "target_resource_deltas": {"资金": 1},
+                "resource_deltas": {"资金": -2, "情报": 1},
+                "target_resource_deltas": {"资金": 1, "情报": -1},
             }],
         ),
         turn_index=1,
     )
     assert result.faction_states == initial.faction_states
     assert not any(event.event_type == "faction_action" for event in result.events)
-    assert any("资源转移数量守恒" in warning for warning in warnings)
+    assert any("双向资源交换" in warning for warning in warnings)
