@@ -1,6 +1,6 @@
 # AI 成本、决策路由与提示词缓存策略
 
-> 本文件是 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 的模型成本子系统说明。  
+> 本文件是 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 的模型成本子系统说明。当前进度见 [PROJECT_STATUS.md](PROJECT_STATUS.md)。  
 > **设计目标：本地确定性规则优先，JEV 主导适合结构化的常规判断，DeepSeek 处理复杂推理和自然语言叙事。**  
 > 真实服务商接入、权限、缓存命中和成本校准属于 F10 最终阶段。
 
