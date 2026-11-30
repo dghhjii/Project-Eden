@@ -6,21 +6,21 @@ This repository is the long-term source of truth for Project Eden. Chat-window m
 
 Before any design, code, refactor, or documentation work:
 
-1. Read \`docs/PROJECT_MASTER_PLAN.md\` in full.
-2. Read \`docs/PROJECT_STATUS.md\`.
-3. Read this file (\`AGENTS.md\`) and \`docs/ROADMAP.md\`.
-4. Read \`docs/ARCHITECTURE_AUDIT_2026-11-30.md\` and the subsystem documents relevant to the task.
-5. Inspect the latest \`main\` commit, recent Git history, open PRs, open issues, and the active work branch.
+1. Read `docs/PROJECT_MASTER_PLAN.md` in full.
+2. Read `docs/PROJECT_STATUS.md`.
+3. Read this file (`AGENTS.md`) and `docs/ROADMAP.md`.
+4. Read `docs/ARCHITECTURE_AUDIT_2026-11-30.md` and the subsystem documents relevant to the task.
+5. Inspect the latest `main` commit, recent Git history, open PRs, open issues, and the active work branch.
 6. Compare the documented status with current source code and tests.
-7. Resume from the exact phase and next task recorded in \`PROJECT_STATUS.md\`.
+7. Resume from the exact phase and next task recorded in `PROJECT_STATUS.md`.
 
 At the start of a new chat window, briefly report the current phase, what is already implemented, what remains, and the single next task. Do not redesign the project from memory.
 
 ### Authority and change control
 
-- \`PROJECT_MASTER_PLAN.md\` is authoritative for product scope, architecture principles, non-goals, and phase order.
-- \`PROJECT_STATUS.md\` is authoritative for the current work position and handoff.
-- \`ROADMAP.md\` is the execution view of the master plan; it cannot independently change priorities.
+- `PROJECT_MASTER_PLAN.md` is authoritative for product scope, architecture principles, non-goals, and phase order.
+- `PROJECT_STATUS.md` is authoritative for the current work position and handoff.
+- `ROADMAP.md` is the execution view of the master plan; it cannot independently change priorities.
 - Source code, tests, Git history, and CI are the evidence for implementation status.
 - If a new explicit user decision conflicts with the master plan, explain the change, record it in the master plan / decision history and update dependent documents before implementing it.
 - Do not treat an assistant proposal, a historical chat summary, a mock, or a documentation statement as a user-approved decision or implemented capability.
@@ -28,7 +28,7 @@ At the start of a new chat window, briefly report the current phase, what is alr
 
 ### End-of-session handoff — required
 
-Before ending a project work session, update \`docs/PROJECT_STATUS.md\` with:
+Before ending a project work session, update `docs/PROJECT_STATUS.md` with:
 
 - date and main baseline commit;
 - current phase and task;
@@ -85,7 +85,7 @@ If product or architecture decisions change, also update the master plan and rel
 
 ## 5. Development order and scope discipline
 
-Follow F0–F11 in \`docs/PROJECT_MASTER_PLAN.md\` and \`docs/ROADMAP.md\`. The current order is bottom-up:
+Follow F0–F11 in `docs/PROJECT_MASTER_PLAN.md` and `docs/ROADMAP.md`. The current order is bottom-up:
 
 - F0 architecture contracts;
 - F1 generic domain/data kernel;
@@ -104,10 +104,10 @@ Do not prioritize a playable vertical slice or new gameplay feature while its lo
 
 ## 6. GitHub workflow and review
 
-- Daily project direction and development should continue in the current ChatGPT chat mode against \`dghhjii/Project-Eden\`.
+- Daily project direction and development should continue in the current ChatGPT chat mode against `dghhjii/Project-Eden`.
 - Do not silently switch the main development workflow to Work, Codex, or another environment. Codex may be used for later verification when the user chooses.
 - Use small, reviewable branches and pull requests.
-- Do not push feature implementation directly to \`main\`.
+- Do not push feature implementation directly to `main`.
 - PR descriptions must state the master-plan phase, scope, acceptance criteria, and test evidence.
 - Do not automatically merge major architecture changes that the user has not reviewed.
 - Never commit generated binaries, user novels, secrets, API keys, or private source material.
