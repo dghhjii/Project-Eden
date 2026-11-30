@@ -462,7 +462,22 @@ def test_unimplemented_payload_kind_is_blocked_until_its_handler_task() -> None:
     )
 
 
-def test_rule_action_seed_is_deterministic_for_the_same_trusted_request() -> None:
+def test_rule_action_seed_is_deterministic_for_the_same_trusted_request(monkeypatch) -> None:
+    import hashlib
+
+    from app.services import action_executor as action_executor_module
+
+    seeds: list[int] = []
+    original_execute_action = action_executor_module.execute_action
+
+    def capture_seed(package, current, rule_request, *, seed):
+        seeds.append(seed)
+        return original_execute_action(
+            package, current, rule_request, seed=seed
+        )
+
+    monkeypatch.setattr(action_executor_module, "execute_action", capture_seed)
+
     world = make_world(success_percent=50)
     original = make_state()
     request = make_request("study")
@@ -473,6 +488,14 @@ def test_rule_action_seed_is_deterministic_for_the_same_trusted_request() -> Non
     first = executor.execute(context, request, proposal, preconditions)
     second = executor.execute(context, request, proposal, preconditions)
 
+    expected_seed_material = (
+        f"{world.id}:{request.expected_turn_index + 1}:{proposal.payload.rule_id}"
+    ).encode("utf-8")
+    expected_seed = int.from_bytes(
+        hashlib.sha256(expected_seed_material).digest()[:8], "big"
+    )
+
+    assert seeds == [expected_seed, expected_seed]
     assert first.model_dump(mode="json") == second.model_dump(mode="json")
 
 
