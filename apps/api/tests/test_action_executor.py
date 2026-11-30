@@ -222,3 +222,23 @@ def test_minimal_handler_protocol_returns_a_private_candidate_snapshot() -> None
 
     result.candidate_state.turn_index = 99
     assert current_state.turn_index == 4
+
+
+def test_precondition_computed_fields_are_rederived_when_round_tripping() -> None:
+    invalid = make_preconditions(valid=False)
+    payload = invalid.model_dump(mode="json")
+
+    assert payload["is_valid"] is False
+    assert payload["ready"] is False
+
+    payload["is_valid"] = True
+    payload["ready"] = True
+    restored = ActionPreconditionResult.model_validate(payload)
+
+    assert restored.is_valid is False
+    assert restored.ready is False
+    assert restored.issues == invalid.issues
+
+    payload["unrecognized"] = "not allowed"
+    with pytest.raises(ValidationError):
+        ActionPreconditionResult.model_validate(payload)
