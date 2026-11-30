@@ -168,6 +168,7 @@ async def route_player_action(request: GameTurnRequest) -> ActionRoute:
         confidence=confidence,
         model=result.model,
         usage=result.usage,
+        estimated_cost_usd=budget_decision.estimated_cost_usd,
     )
 
 

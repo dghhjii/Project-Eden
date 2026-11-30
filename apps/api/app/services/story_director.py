@@ -39,13 +39,12 @@ async def direct_story_turn(
                 ),
             )
         try:
-            result = await client.complete(
-                messages,
-                max_tokens=(
-                    budget_config.max_primary_output_tokens
-                    if request.world_state.budget_enabled else None
-                ),
-            )
+            if request.world_state.budget_enabled:
+                result = await client.complete(
+                    messages, max_tokens=budget_config.max_primary_output_tokens
+                )
+            else:
+                result = await client.complete(messages)
             payload = parse_json_content(result.content)
             if isinstance(payload.get("turn"), dict):
                 output = StoryDirectorOutput.model_validate(payload)
@@ -59,17 +58,16 @@ async def direct_story_turn(
                 request.world_state,
                 output.turn,
             )
+            actual_cost = estimate_usage_cost("primary", result.usage)
+            if actual_cost is None:
+                actual_cost = budget_decision.estimated_cost_usd
             return (
                 normalized_turn,
                 output.state_delta,
                 result.model,
                 CacheMetrics(
                     **cache_metrics_from_usage(result.usage),
-                    estimated_cost_usd=(
-                        estimate_usage_cost("primary", result.usage)
-                        if estimate_usage_cost("primary", result.usage) is not None
-                        else budget_decision.estimated_cost_usd
-                    ),
+                    estimated_cost_usd=actual_cost,
                 ),
             )
         except Exception as error:
