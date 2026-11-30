@@ -1099,6 +1099,7 @@ def test_jev_can_schedule_one_co_located_npc_interaction_from_shared_evidence(mo
 
 def test_jev_does_not_offer_npc_interaction_without_shared_knowledge_or_presence() -> None:
     from app.schemas import NPCScheduleEntry, WorldLocation
+    from app.services.state_engine import resolve_npc_presence
 
     world = make_world()
     world.world_bible.locations = [
