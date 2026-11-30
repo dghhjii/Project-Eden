@@ -835,7 +835,7 @@ function SettingsView({ onBack, onRestored }: SettingsViewProps) {
           <div className="settings-card-heading">
             <span className="section-kicker">模型调度与成本控制</span>
             <h2>单存档预算</h2>
-            <p>按服务商实际价格估算 Token 费用，并在调用前检查预算。未填写价格时不会假设免费；预算默认关闭。</p>
+            <p>按服务商价格估算 Token 费用，并在调用前增加 20% 输入安全余量检查预算。未填写价格时不会假设免费；预算默认关闭。</p>
           </div>
           <label className="settings-toggle-row">
             <input
@@ -923,7 +923,7 @@ function SettingsView({ onBack, onRestored }: SettingsViewProps) {
           </div>
           <div className="settings-security-note">
             <span>自动调度规则</span>
-            <p>本地规则动作优先；符合条件的简单动作可由 JEV 路由，次要人物和势力由 JEV 批量判断，复杂自由输入交给主模型。预算保护启用时，价格缺失的模型会被跳过。缓存单价留空时按普通输入价估算；费用是本地估算值，不等于服务商最终账单。</p>
+            <p>本地规则动作优先；符合条件的简单动作可由 JEV 路由，次要人物和势力由 JEV 批量判断，复杂自由输入交给主模型。预算保护启用时，价格缺失的模型会被跳过。缓存单价留空时按普通输入价估算；费用是本地估算值，Token 分词和套餐计费规则可能造成偏差，不等于服务商最终账单。</p>
             {!primaryPricingComplete && budgetDraft.enabled && <p className="budget-inline-warning">启用预算保护必须填写主模型输入和输出单价。</p>}
             {!jevPricingComplete && budgetDraft.enabled && <p className="budget-inline-warning">JEV 价格未完整配置：预算保护会自动跳过 JEV 调用，主模型仍可使用。</p>}
           </div>

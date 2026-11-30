@@ -187,9 +187,10 @@ def estimate_call_cost(
     prompt_text: str,
     output_tokens: int,
 ) -> float | None:
+    estimated_input_tokens = math.ceil(estimate_tokens(prompt_text) * 1.2)
     cost = _cost_for_tokens(
         _pricing_for(provider, load_budget_config()),
-        estimate_tokens(prompt_text),
+        estimated_input_tokens,
         max(0, int(output_tokens)),
     )
     return float(cost) if cost is not None else None

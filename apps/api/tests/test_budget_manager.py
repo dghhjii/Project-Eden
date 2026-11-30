@@ -55,7 +55,7 @@ def test_primary_call_is_blocked_when_conservative_estimate_exceeds_budget(monke
     )
     decision = check_budget(state, "primary", "你好", 1)
     assert decision.allowed is False
-    assert decision.estimated_cost_usd == 0.000004
+    assert decision.estimated_cost_usd == 0.000005
     assert decision.remaining_usd == 0.000003
 
 
@@ -71,7 +71,7 @@ def test_background_jev_keeps_reserved_budget_for_player_story(monkeypatch) -> N
         state, "jev", "x", 0, reserve_story_budget=True
     )
     assert decision.allowed is False
-    assert decision.estimated_cost_usd == 0.000001
+    assert decision.estimated_cost_usd == 0.000002
 
 
 def test_usage_ledger_adds_estimated_cost_and_budget_spend(monkeypatch) -> None:
