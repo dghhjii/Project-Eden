@@ -92,7 +92,7 @@ def _safe_token_count(*values: Any) -> int:
             parsed = int(value)
         except (TypeError, ValueError, OverflowError):
             continue
-        if parsed >= 0:
+        if parsed > 0:
             return parsed
     return 0
 

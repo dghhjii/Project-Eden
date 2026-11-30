@@ -1014,9 +1014,11 @@ function GameView(props: GameViewProps) {
     input: totals.input + record.input_tokens,
     output: totals.output + record.output_tokens,
     cached: totals.cached + record.cached_input_tokens,
-  }), { input: 0, output: 0, cached: 0 });
-  const modelCacheRatio = modelUsageSummary.input > 0
-    ? Math.round(modelUsageSummary.cached / modelUsageSummary.input * 100)
+    primaryInput: totals.primaryInput + (record.provider === "primary" ? record.input_tokens : 0),
+    primaryCached: totals.primaryCached + (record.provider === "primary" ? record.cached_input_tokens : 0),
+  }), { input: 0, output: 0, cached: 0, primaryInput: 0, primaryCached: 0 });
+  const modelCacheRatio = modelUsageSummary.primaryInput > 0
+    ? Math.round(modelUsageSummary.primaryCached / modelUsageSummary.primaryInput * 100)
     : 0;
   const currentLocation = props.worldState?.current_location_id
     ? props.world.world_bible.locations.find((location) => location.id === props.worldState?.current_location_id)
@@ -1163,7 +1165,7 @@ function GameView(props: GameViewProps) {
                     <span>{modelUsage.length} 次调用</span>
                     <span>输入 {modelUsageSummary.input.toLocaleString()}</span>
                     <span>输出 {modelUsageSummary.output.toLocaleString()}</span>
-                    <span>缓存命中 {modelCacheRatio}%</span>
+                    <span>主模型缓存命中 {modelCacheRatio}%</span>
                   </div>
                   {[...modelUsage]
                     .sort((left, right) => right.turn_index - left.turn_index)

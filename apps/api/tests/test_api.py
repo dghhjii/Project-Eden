@@ -290,3 +290,41 @@ def test_cache_metrics_accepts_alternate_usage_fields_and_ignores_malformed_coun
     assert malformed["input_tokens"] == 0
     assert malformed["output_tokens"] == 0
     assert malformed["total_tokens"] == 0
+
+
+
+def test_model_usage_records_store_token_counts_but_not_prompt_content() -> None:
+    from app.schemas import WorldState
+    from app.services.usage_tracking import append_model_usage
+
+    state = WorldState()
+    append_model_usage(
+        state,
+        turn_index=4,
+        provider="primary",
+        task_type="story_turn",
+        model="test/deepseek",
+        usage={
+            "prompt_tokens": 20,
+            "completion_tokens": 5,
+            "total_tokens": 25,
+            "prompt_tokens_details": {"cached_tokens": 10},
+        },
+    )
+    append_model_usage(
+        state,
+        turn_index=4,
+        provider="jev",
+        task_type="action_routing",
+        model="typesafe/jev",
+        usage=None,
+    )
+    assert len(state.model_usage) == 2
+    assert state.model_usage[0].input_tokens == 20
+    assert state.model_usage[0].output_tokens == 5
+    assert state.model_usage[0].total_tokens == 25
+    assert state.model_usage[0].cached_input_tokens == 10
+    assert state.model_usage[0].usage_reported is True
+    assert state.model_usage[1].usage_reported is False
+    assert not hasattr(state.model_usage[0], "prompt")
+    assert not hasattr(state.model_usage[0], "completion")
