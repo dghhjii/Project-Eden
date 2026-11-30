@@ -795,8 +795,8 @@ def apply_state_delta(
                 if event_id in existing_event_ids:
                     warnings.append("重复的通用行动事件已被忽略。")
                     continue
-                # Each attempt observes the effects of earlier accepted actions
-                # in this same turn, but the authoritative clock is unchanged.
+                # The one-rule-per-turn contract is unchanged; settlement sees
+                # the current private snapshot before the facade advances time.
                 try:
                     context = build_action_validation_context(world, state)
                     request = ActionRequest(

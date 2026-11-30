@@ -1981,7 +1981,7 @@ def test_story_director_cannot_directly_change_npc_relationships() -> None:
 
 
 
-def test_player_rule_facade_delegates_sequential_candidates_and_preserves_acceptance(monkeypatch):
+def test_player_rule_facade_delegates_across_turns_and_preserves_acceptance(monkeypatch):
     from app.services.action_executor import ActionExecutor
 
     world = make_world()
@@ -2017,21 +2017,26 @@ def test_player_rule_facade_delegates_sequential_candidates_and_preserves_accept
         return result
 
     monkeypatch.setattr(ActionExecutor, "execute", capture)
-    delta = StateDelta(time_advance_minutes=10, rule_actions=[
-        {"action_id": "first", "summary": "First"},
-        {"action_id": "second", "summary": "Second"},
-        {"action_id": "third", "summary": "Third"},
-    ])
-    state, warnings = apply_state_delta(world, initial, delta, turn_index=1)
+    # StateDelta deliberately allows at most one rule action per turn.
+    state = initial
+    for turn, action in enumerate(("first", "second", "third"), start=1):
+        prior = state
+        prior_snapshot = prior.model_dump(mode="json")
+        state, warnings = apply_state_delta(
+            world, prior, StateDelta(time_advance_minutes=0 if turn == 3 else 10,
+                rule_actions=[{"action_id": action, "summary": action}]),
+            turn_index=turn,
+        )
+        assert prior.model_dump(mode="json") == prior_snapshot
     assert calls == [
         ("first", "accepted", "success", 20),
         ("second", "accepted", "failure", 30),
         ("third", "blocked", None, 0),
     ]
     assert state.entity_attributes["character:lyra"] == {"energy": 0, "progress": 5}
-    assert state.minute_of_day == 510
+    assert state.minute_of_day == 530
     events = [event for event in state.events if event.event_type == "rule_action"]
-    assert [event.id for event in events] == ["turn-1-rule-first", "turn-1-rule-second"]
+    assert [event.id for event in events] == ["turn-1-rule-first", "turn-2-rule-second"]
     assert "行动未达成预期" in events[1].summary
     assert any("condition_failed:energy" in warning for warning in warnings)
     assert initial.model_dump(mode="json") == before
