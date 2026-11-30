@@ -1361,6 +1361,9 @@ def apply_state_delta(
     from app.services.action_preconditions import (
         build_action_validation_context, validate_action_preconditions,
     )
+    from app.services.npc_plan_rules import (
+        apply_plan_departure, apply_plan_step_progress, build_plan_departure,
+    )
 
     npc_plan_executor = ActionExecutor()
     for proposal in delta.npc_actions:
@@ -1424,6 +1427,19 @@ def apply_state_delta(
             warnings.append("忽略了内容为空的 NPC 行动。")
             continue
 
+        # The only same-turn exception is an event accepted earlier in this
+        # exact facade invocation. A pre-existing future event is never trusted.
+        accepted_same_turn_event_ids = frozenset(
+            event.id for event in state.events
+            if event.id not in initial_event_ids and event.turn_index == turn_index
+        )
+        if (
+            source_event.turn_index > state.turn_index
+            and source_event_id not in accepted_same_turn_event_ids
+        ):
+            warnings.append("NPC 行动不能依据未来事件。")
+            continue
+
         is_travel = proposal.action_type == "travel"
         if is_travel:
             if proposal.status != "in_progress" or proposal.progress != 0:
@@ -1466,130 +1482,155 @@ def apply_state_delta(
                     continue
             request_location_id = action_location_id
 
-        # Only events accepted earlier in this facade invocation may use the
-        # narrowly scoped same-turn evidence allowance. Pre-existing future
-        # events remain rejected by the shared validator.
-        accepted_same_turn_event_ids = frozenset(
-            event.id for event in state.events
-            if event.id not in initial_event_ids and event.turn_index == turn_index
+        protagonist_matches = [
+            item.id for item in world.world_bible.characters
+            if item.name == world.protagonist_name
+        ]
+        is_player_character = (
+            len(protagonist_matches) == 1 and protagonist_matches[0] == character_id
         )
-        try:
-            context = build_action_validation_context(
-                world,
-                state,
-                accepted_same_turn_event_ids=accepted_same_turn_event_ids,
-                application_turn_index=turn_index if accepted_same_turn_event_ids else None,
-            )
-            request = ActionRequest(
-                action_id=event_id,
-                intent=summary,
-                actor_ref=EntityRef(kind="character", id=character_id),
-                target_refs=(
-                    [EntityRef(kind="character", id=step.target_character_id)]
-                    if step.target_character_id and not is_travel else []
-                ),
-                location_ref=(
-                    EntityRef(kind="location", id=request_location_id)
-                    if request_location_id else None
-                ),
-                requested_by=(
-                    "player" if character_id in context.protagonist_character_ids else "npc"
-                ),
-                expected_turn_index=state.turn_index,
-                evidence_event_ids=[source_event_id],
-            )
-            canonical_proposal = proposal.model_copy(update={
-                "source_event_id": source_event_id,
-                "summary": summary,
-            })
-            candidate_proposal = adapt_npc_action_proposal(
-                canonical_proposal, request, context.entity_catalog,
-            )
-            preconditions = validate_action_preconditions(
-                context, request, candidate_proposal,
-            )
-            result = npc_plan_executor.execute(
-                context, request, candidate_proposal, preconditions,
-            )
-        except (ValueError, TypeError) as exc:
-            warnings.append(f"NPC 行动无法绑定可信上下文，已拒绝该行动：{str(exc)[:120]}。")
-            continue
-
-        if result.status == "blocked":
-            legacy_warning_by_code = {
-                "npc_plan_not_found": "NPC 行动没有引用该人物拥有的活动计划。",
-                "npc_plan_actor_mismatch": "NPC 行动没有引用该人物拥有的活动计划。",
-                "npc_plan_not_active": "NPC 行动没有引用该人物拥有的活动计划。",
-                "npc_plan_step_not_found": "NPC 行动没有匹配到计划中的有效步骤。",
-                "npc_plan_step_closed": "已完成或已取消的计划步骤不能再次执行。",
-                "npc_plan_action_type_mismatch": "NPC 行动没有匹配到计划中的有效步骤。",
-                "npc_plan_dependency_missing": "NPC 计划步骤的前置步骤尚未完成，拒绝越级行动。",
-                "npc_plan_dependency_incomplete": "NPC 计划步骤的前置步骤尚未完成，拒绝越级行动。",
-                "npc_plan_progress_regression": "NPC 计划步骤进度不能倒退。",
-                "npc_plan_completion_inconsistent": "NPC 计划步骤的完成状态与进度不一致。",
-                "npc_plan_location_mismatch": "NPC 不在计划步骤要求的地点，必须先执行有效的移动步骤。",
-                "npc_plan_target_mismatch": "计划步骤要求的目标人物当前不在同一地点。",
-                "npc_plan_target_unresolved": "计划步骤要求的目标人物不存在。",
-                "npc_plan_actor_not_present": "NPC 当前没有可验证的在场位置，不能执行计划步骤。",
-                "npc_travel_status_invalid": "移动步骤只能在出发时标记为进行中，抵达后由后端自动完成。",
-                "npc_travel_destination_invalid": "移动步骤缺少有效目标地点。",
-                "npc_travel_duration_invalid": "NPC 移动时长无效，已拒绝该行动。",
-                "npc_travel_already_at_destination": "NPC 已经位于移动步骤的目标地点，无需重复旅行。",
-                "npc_already_traveling": "NPC 尚在旅途中，不能再次发起移动。",
-                "npc_travel_candidate_capacity": "NPC 旅行记录已达到候选状态上限，已拒绝该行动。",
-                "npc_plan_source_evidence_required": "NPC 行动引用了该人物并不知情的事件。",
-                "evidence_event_future": "NPC 行动不能依据未来事件。",
-                "evidence_event_unresolved": "NPC 行动引用了该人物并不知情的事件。",
-                "evidence_not_known": "NPC 行动引用了该人物并不知情的事件。",
-                "npc_plan_summary_required": "忽略了内容为空的 NPC 行动。",
-                "npc_plan_parameters_invalid": "NPC 行动的参数无效，已拒绝该行动。",
-                "npc_plan_parameters_unsupported": "NPC 行动包含不支持的参数，已拒绝该行动。",
-            }
-            warnings.append(
-                result.warnings[0] if result.warnings
-                else legacy_warning_by_code.get(
-                    result.reason_code or "",
-                    f"NPC 行动未通过统一行动校验（{result.reason_code or 'unknown'}），已拒绝该行动。"
-                )
-            )
-            continue
-
-        candidate_state = result.candidate_state
-        candidate_plan = next(
-            (item for item in candidate_state.npc_plans if item.id == plan.id),
-            None,
-        )
-        candidate_step = (
-            next((item for item in candidate_plan.steps if item.id == step.id), None)
-            if candidate_plan else None
-        )
-        if candidate_plan is None or candidate_step is None:
-            warnings.append("NPC 计划处理器返回的候选状态缺少目标计划步骤，已拒绝该行动。")
-            continue
-
-        # The handler may change only this plan's progress/status/current step,
-        # plus one unaccepted travel record for a departure. It cannot write
-        # events, memories, accepted metadata, time, or unrelated world state.
-        expected_candidate = context.state.model_copy(deep=True)
-        expected_plan = next(item for item in expected_candidate.npc_plans if item.id == plan.id)
-        expected_step = next(item for item in expected_plan.steps if item.id == step.id)
-        expected_plan.status = candidate_plan.status
-        expected_plan.current_step_id = candidate_plan.current_step_id
-        expected_step.status = candidate_step.status
-        expected_step.progress = candidate_step.progress
+        candidate_plan = None
+        candidate_step = None
         departure = None
-        if is_travel:
-            if len(candidate_state.npc_travel) != len(context.state.npc_travel) + 1:
-                warnings.append("NPC 计划处理器返回了无效的旅行候选记录，已拒绝该行动。")
+        context = None
+
+        if is_player_character:
+            # The protagonist's plan is a player action, not an NPC action.
+            # Keep its legacy settlement path; the NPC-only ActionRequest source
+            # contract remains unchanged. The future-event boundary above still
+            # applies to this compatibility path.
+            candidate_plan = plan.model_copy(deep=True)
+            candidate_step = next(
+                item for item in candidate_plan.steps if item.id == step.id
+            )
+            if is_travel:
+                departure = build_plan_departure(
+                    state, character_id, plan.id, step.id,
+                    actor_presence.location_id, destination_id, proposal.travel_minutes,
+                )
+                if departure is None:
+                    warnings.append("NPC 旅行记录无法构建，已拒绝该行动。")
+                    continue
+                apply_plan_departure(candidate_plan, candidate_step)
+            elif not apply_plan_step_progress(
+                candidate_plan, candidate_step, proposal.status, proposal.progress
+            ):
+                warnings.append("NPC 计划步骤状态无效，已拒绝该行动。")
                 continue
-            departure = candidate_state.npc_travel[-1].model_copy(deep=True)
-            expected_candidate.npc_travel.append(departure.model_copy(deep=True))
-        elif candidate_state.npc_travel != context.state.npc_travel:
-            warnings.append("NPC 计划处理器返回了超出计划进度范围的旅行变化，已拒绝该行动。")
-            continue
-        if expected_candidate.model_dump(mode="json") != candidate_state.model_dump(mode="json"):
-            warnings.append("NPC 计划处理器返回了超出计划结算范围的候选状态，已拒绝该行动。")
-            continue
+        else:
+            try:
+                context = build_action_validation_context(
+                    world,
+                    state,
+                    accepted_same_turn_event_ids=accepted_same_turn_event_ids,
+                    application_turn_index=turn_index if accepted_same_turn_event_ids else None,
+                )
+                request = ActionRequest(
+                    action_id=event_id,
+                    intent=summary,
+                    actor_ref=EntityRef(kind="character", id=character_id),
+                    target_refs=(
+                        [EntityRef(kind="character", id=step.target_character_id)]
+                        if step.target_character_id and not is_travel else []
+                    ),
+                    location_ref=(
+                        EntityRef(kind="location", id=request_location_id)
+                        if request_location_id else None
+                    ),
+                    requested_by="npc",
+                    expected_turn_index=state.turn_index,
+                    evidence_event_ids=[source_event_id],
+                )
+                canonical_proposal = proposal.model_copy(update={
+                    "source_event_id": source_event_id,
+                    "summary": summary,
+                })
+                candidate_proposal = adapt_npc_action_proposal(
+                    canonical_proposal, request, context.entity_catalog,
+                )
+                preconditions = validate_action_preconditions(
+                    context, request, candidate_proposal,
+                )
+                result = npc_plan_executor.execute(
+                    context, request, candidate_proposal, preconditions,
+                )
+            except (ValueError, TypeError) as exc:
+                warnings.append(f"NPC 行动无法绑定可信上下文，已拒绝该行动：{str(exc)[:120]}。")
+                continue
+
+            if result.status == "blocked":
+                legacy_warning_by_code = {
+                    "npc_plan_not_found": "NPC 行动没有引用该人物拥有的活动计划。",
+                    "npc_plan_actor_mismatch": "NPC 行动没有引用该人物拥有的活动计划。",
+                    "npc_plan_not_active": "NPC 行动没有引用该人物拥有的活动计划。",
+                    "npc_plan_step_not_found": "NPC 行动没有匹配到计划中的有效步骤。",
+                    "npc_plan_step_closed": "已完成或已取消的计划步骤不能再次执行。",
+                    "npc_plan_action_type_mismatch": "NPC 行动没有匹配到计划中的有效步骤。",
+                    "npc_plan_dependency_missing": "NPC 计划步骤的前置步骤尚未完成，拒绝越级行动。",
+                    "npc_plan_dependency_incomplete": "NPC 计划步骤的前置步骤尚未完成，拒绝越级行动。",
+                    "npc_plan_progress_regression": "NPC 计划步骤进度不能倒退。",
+                    "npc_plan_completion_inconsistent": "NPC 计划步骤的完成状态与进度不一致。",
+                    "npc_plan_location_mismatch": "NPC 不在计划步骤要求的地点，必须先执行有效的移动步骤。",
+                    "npc_plan_target_mismatch": "计划步骤要求的目标人物当前不在同一地点。",
+                    "npc_plan_target_unresolved": "计划步骤要求的目标人物不存在。",
+                    "npc_plan_actor_not_present": "NPC 当前没有可验证的在场位置，不能执行计划步骤。",
+                    "npc_travel_status_invalid": "移动步骤只能在出发时标记为进行中，抵达后由后端自动完成。",
+                    "npc_travel_destination_invalid": "移动步骤缺少有效目标地点。",
+                    "npc_travel_duration_invalid": "NPC 移动时长无效，已拒绝该行动。",
+                    "npc_travel_already_at_destination": "NPC 已经位于移动步骤的目标地点，无需重复旅行。",
+                    "npc_already_traveling": "NPC 尚在旅途中，不能再次发起移动。",
+                    "npc_travel_candidate_capacity": "NPC 旅行记录已达到候选状态上限，已拒绝该行动。",
+                    "npc_plan_source_evidence_required": "NPC 行动引用了该人物并不知情的事件。",
+                    "evidence_event_future": "NPC 行动不能依据未来事件。",
+                    "evidence_event_unresolved": "NPC 行动引用了该人物并不知情的事件。",
+                    "evidence_not_known": "NPC 行动引用了该人物并不知情的事件。",
+                    "npc_plan_summary_required": "忽略了内容为空的 NPC 行动。",
+                    "npc_plan_parameters_invalid": "NPC 行动的参数无效，已拒绝该行动。",
+                    "npc_plan_parameters_unsupported": "NPC 行动包含不支持的参数，已拒绝该行动。",
+                }
+                warnings.append(
+                    result.warnings[0] if result.warnings
+                    else legacy_warning_by_code.get(
+                        result.reason_code or "",
+                        f"NPC 行动未通过统一行动校验（{result.reason_code or 'unknown'}），已拒绝该行动。",
+                    )
+                )
+                continue
+
+            candidate_state = result.candidate_state
+            candidate_plan = next(
+                (item for item in candidate_state.npc_plans if item.id == plan.id),
+                None,
+            )
+            candidate_step = (
+                next((item for item in candidate_plan.steps if item.id == step.id), None)
+                if candidate_plan else None
+            )
+            if candidate_plan is None or candidate_step is None:
+                warnings.append("NPC 计划处理器返回的候选状态缺少目标计划步骤，已拒绝该行动。")
+                continue
+
+            # Only this plan's progress/status/current step and one unaccepted
+            # travel departure may differ in the private candidate snapshot.
+            expected_candidate = context.state.model_copy(deep=True)
+            expected_plan = next(item for item in expected_candidate.npc_plans if item.id == plan.id)
+            expected_step = next(item for item in expected_plan.steps if item.id == step.id)
+            expected_plan.status = candidate_plan.status
+            expected_plan.current_step_id = candidate_plan.current_step_id
+            expected_step.status = candidate_step.status
+            expected_step.progress = candidate_step.progress
+            if is_travel:
+                if len(candidate_state.npc_travel) != len(context.state.npc_travel) + 1:
+                    warnings.append("NPC 计划处理器返回了无效的旅行候选记录，已拒绝该行动。")
+                    continue
+                departure = candidate_state.npc_travel[-1].model_copy(deep=True)
+                expected_candidate.npc_travel.append(departure.model_copy(deep=True))
+            elif candidate_state.npc_travel != context.state.npc_travel:
+                warnings.append("NPC 计划处理器返回了超出计划进度范围的旅行变化，已拒绝该行动。")
+                continue
+            if expected_candidate.model_dump(mode="json") != candidate_state.model_dump(mode="json"):
+                warnings.append("NPC 计划处理器返回了超出计划结算范围的候选状态，已拒绝该行动。")
+                continue
 
         if is_travel:
             destination = locations_by_id[destination_id]
