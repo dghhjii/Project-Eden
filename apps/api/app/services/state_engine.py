@@ -766,6 +766,10 @@ def apply_state_delta(
                 if proposal.location_id and proposal.location_id != actor_location_id:
                     warnings.append("玩家必须位于通用行动指定的地点。")
                     continue
+                event_id = f"turn-{turn_index}-rule-{_safe_id(proposal.action_id)}"[:96]
+                if event_id in existing_event_ids:
+                    warnings.append("重复的通用行动事件已被忽略。")
+                    continue
                 seed_material = f"{world.id}:{turn_index}:{proposal.action_id}".encode("utf-8")
                 seed = int.from_bytes(hashlib.sha256(seed_material).digest()[:8], "big")
                 result = execute_action(

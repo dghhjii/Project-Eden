@@ -1745,3 +1745,27 @@ def test_legacy_world_state_initializes_generic_attributes_without_losing_old_st
     assert result.entity_attributes["character:lyra"] == {"focus": 50}
     assert result.schema_version == 8
     assert warnings == []
+
+
+def test_duplicate_generic_action_is_rejected_before_spending_resources() -> None:
+    world = make_world()
+    world.world_bible.mechanics = {
+        "version": 1,
+        "attributes": {"energy": {"label": "精力", "kind": "integer", "default": 40, "minimum": 0, "maximum": 100}},
+        "actions": {"practice": {"label": "练习", "costs": [{"attribute": "energy", "op": "add", "value": -10}], "minutes": 20}},
+    }
+    initial = create_initial_world_state(world, make_opening())
+    initial.events.append({
+        "id": "turn-1-rule-practice", "turn_index": 1, "summary": "已结算",
+        "event_type": "rule_action", "day_index": 1, "minute_of_day": 480,
+    })
+    result, warnings = apply_state_delta(
+        world, initial,
+        StateDelta(time_advance_minutes=0, rule_actions=[{
+            "action_id": "practice", "summary": "重复练习",
+        }]),
+        turn_index=1,
+    )
+    assert result.entity_attributes["character:lyra"]["energy"] == 40
+    assert result.minute_of_day == 480
+    assert any("重复" in warning for warning in warnings)
