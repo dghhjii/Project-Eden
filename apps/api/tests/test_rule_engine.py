@@ -2,7 +2,7 @@ import pytest
 from pydantic import ValidationError
 
 from app.services.rule_engine import (
-    ActionRequest, MechanicsState, RulePackage, execute_action,
+    ActionRequest, MechanicsState, RuleActionRequest, RulePackage, execute_action,
 )
 
 
@@ -130,3 +130,8 @@ def test_failed_effect_rolls_back_paid_cost():
     assert result.status == "blocked"
     assert result.state == initial
     assert result.minutes == 0
+
+
+
+def test_legacy_action_request_alias_remains_compatible():
+    assert ActionRequest is RuleActionRequest

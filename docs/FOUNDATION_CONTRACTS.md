@@ -536,6 +536,43 @@ flowchart TD
 
 ---
 
+
+### 9.5 F2.1 已实现的请求 / 提案信任边界
+
+F2.1 在 `app/domain/actions.py` 中实现了统一行动协议的第一层契约。此处是请求与提案的数据边界，不代表统一执行生命周期已经接入。
+
+**ActionRequest（可信请求上下文）**
+- `action_id`：一次行动请求的稳定关联 ID；F2.1 只建立关联字段，不声称已实现幂等去重，实际幂等处理属于 F3。
+- `intent`：请求意图文本。
+- `actor_ref`：由可信应用层从玩家身份 / NPC 调度 / 组织上下文中绑定。
+- `target_refs`、`participant_refs`：候选目标和额外参与者；角色互斥、引用存在性和权限仍须由后续校验器检查。
+- `location_ref`：可信请求上下文中的地点，若提供必须为 location EntityRef。
+- `requested_by`：`player / npc / group / system`。
+- `evidence_event_ids`：由后端按行动者知识范围提供，不接受模型自行补充。
+- `expected_turn_index`：请求所依据的存档回合版本。
+- `rule_version`：可选规则包版本快照。
+
+**ActionProposal（非可信候选提案）**
+- `proposal_id` 与 `action_id`：候选 ID 和请求关联 ID。
+- `action_kind`、`target_refs`、`participant_refs`、`location_ref`：提案建议，不能直接视为通过校验。
+- `payload`：由 discriminator 区分的严格类型化联合；首批类型为 `rule`、`interaction`、`plan_step`、`group_operation`。
+- `rationale` 与 `decision_metadata`：诊断信息，不属于 WorldState 事实；metadata 的 source / confidence / route_reason 必须由可信运行时归一化。
+
+**强制信任边界**
+- ActionProposal 不包含 actor_ref、requested_by、evidence_event_ids、expected_turn_index 或 rule_version。
+- 提案的 action_id 必须与 ActionRequest 对应；提案不能把可信 actor 重新声明为 target 或 additional participant。
+- 所有 EntityRef、知识、在场、权限、资源和 rule_version 仍须由后续领域校验器基于权威状态验证。
+- Payload 参数是有界的 ActionParameter 列表，只接受标量或 EntityRef；拒绝任意嵌套对象、数组、重复键、非有限浮点和未知字段。
+- 现有 `app.services.rule_engine.RuleActionRequest` 是 RulePackage 解释器内部的低层 actor / target 绑定。旧名称 `app.services.rule_engine.ActionRequest` 保留为兼容别名；新的通用请求类型为 `app.domain.actions.ActionRequest`。
+
+**F2.1 刻意不做**
+- 不接入 StateEngine / StateDelta，不改变现有玩家、NPC 或组织执行路径。
+- 不改变 WorldState v12、SQLite schema v3 或任何存档格式。
+- 不扩展 DSL 操作，不计算成本 / 效果，不产生 Accepted Event。
+- 不调用真实模型服务商。
+
+因此，F2.1 完成只表示统一请求 / 提案契约已建立；F2 后续切片仍需完成 legacy proposal adapters、共享校验和统一结算集成。
+
 ## 10. 逐步重构顺序（不推倒重写）
 
 ### F0 — 完成架构契约冻结
