@@ -10,12 +10,14 @@
 - 主分支基线：`6fc82ed63cc2892ecc966b9bc9cb2622e98dfcb3`
 - 当前文档整合分支：`docs/restore-project-history-and-foundation-roadmap`
 - 当前 PR：[#42](https://github.com/dghhjii/Project-Eden/pull/42)
-- PR 状态：Open；16 个变更文件均为文档，没有修改应用运行时代码；等待用户审阅后合并
-- 当前阶段：**F0 — 架构审计与契约冻结**
-- F0 状态：第一轮代码审计和架构契约草案已完成；待用户审阅并冻结 PROPOSED / OPEN 决策后才能关闭 F0
-- 本轮没有修改应用运行时代码
+- PR #42 状态：Open、可合并；当前仍是文档 PR，尚未合并
+- 当前阶段：**F1 — 通用领域 / 数据内核**
+- F0 状态：已完成；六项核心架构决策已由用户确认并记录在 PROJECT_MASTER_PLAN.md §0.5
+- F1 实现分支：待创建；代码变更将与 PR #42 文档变更保持独立，通过依赖 PR 进行审阅
 
 ## 最近完成的工作
+
+本轮用户明确接受六项基础架构决策：模块化单体；事件暂留 WorldState 快照；session_turns 为权威回合记录、history_json 为派生缓存；usage / budget 逐步迁出 WorldState；单行动原子结算与整回合原子持久化；StateEngine 渐进拆分并保留兼容 Facade。已同步到 PROJECT_MASTER_PLAN.md §0.5，F0 关闭，正式进入 F1。
 
 本次文档整合分支目前包含项目总方案、动态交接状态、F0–F11 路线、强制连续性协议、JEV 主导路由说明、架构审计和 F0 基础架构契约。分支内容仅为文档修改，未更改应用运行时代码。
 
@@ -83,6 +85,7 @@
 
 ## 未验证事项
 
+- F1 代码尚未开始；新领域模型、LegacyWorldAdapter 和旧存档兼容测试尚待实现。
 - 真实 DeepSeek / JEV API 连通性、模型权限、缓存命中和真实账单未验证。
 - 真实多题材长回合游戏尚未完成端到端验收。
 - 当前文档中描述的代码规模和模块边界来自静态审计，不等同于运行时性能测量。
@@ -94,4 +97,4 @@
 3. 再读本文件和 `docs/ROADMAP.md`。
 4. 检查 main 最新 commit、PR #42、其他开放 PR / Issue。
 5. 对照最新代码核验本状态。
-6. 从 F0 的“架构契约矩阵和模块依赖图”继续，不重新设计产品方向。
+6. 从 F1 的通用 Entity / Attribute / Component 模型与 LegacyWorldAdapter 开始，不重新设计产品方向。
