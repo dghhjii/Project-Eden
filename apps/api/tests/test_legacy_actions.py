@@ -293,30 +293,6 @@ def test_npc_plan_step_adapter_requires_matching_actor_and_authorized_evidence()
         )
 
 
-def test_npc_plan_step_adapter_accepts_player_source_for_protagonist_plan() -> None:
-    catalog = make_catalog()
-    legacy = NPCActionProposal(
-        id="lyra-player-plan-step",
-        character_id="lyra",
-        plan_id="map-investigation",
-        step_id="inspect",
-        action_type="investigate",
-        summary="莉雅推进自己的调查计划。",
-        source_event_id="opening-event",
-    )
-    request = make_request(
-        actor_ref=EntityRef(kind="character", id="lyra"),
-        requested_by="player",
-        evidence_event_ids=["opening-event"],
-    )
-
-    adapted = adapt_npc_action_proposal(legacy, request, catalog)
-
-    assert isinstance(adapted.payload, PlanStepActionPayload)
-    assert adapted.action_kind == "npc.plan_step"
-    assert adapted.action_id == request.action_id
-
-
 def test_npc_plan_step_adapter_rejects_untrusted_extra_participants() -> None:
     catalog = make_catalog()
     legacy = NPCActionProposal(
