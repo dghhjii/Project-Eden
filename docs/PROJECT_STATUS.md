@@ -7,10 +7,10 @@
 
 - 日期：2026-12-01
 - 仓库：dghhjii/Project-Eden
-- 本切片已验证 main 起点（#187）：`f35eeb6e8602ab3c06b63d09badcfa0cbd9161a9`。P08 [正式验收](https://github.com/dghhjii/Project-Eden/pull/187#issuecomment-7317252152)，PR/main CI 46683587974 / 46686883007 全绿，1633 passed / 2 skipped / 1 warning，F6 专项 120 passed。
+- 本切片已验证 main 起点（#188）：`dee5caf199f049d600bb34719b984c9e6aeca976`。P09 [正式验收](https://github.com/dghhjii/Project-Eden/pull/188#issuecomment-7317632367)，PR/main CI 46689094131 / 46690997973 全绿，1644 passed / 2 skipped / 1 warning，F6 专项 131 passed。
 - 当前阶段：**F6 — 人物连续性与心理行为引擎**。
-- 当前唯一子阶段（本次提交时）：**F6-P09 主剧情模型有界中断语义增强**，`feature/f6-p09-primary-interruption-context`。SQLite v6 / WorldState v13 不变。
-- 当前状态导航：#187 正式评论取代 P08 候选快照；P09 候选，F6 整体未退出。F7 #176 → F8 #170 仍独立过时草稿，不修改/合并；#170 历史具体用户批准归属未核实。用户新增顺序决定：F9 → F11（角色立绘及视觉验收）→ F10（整个项目最后的真实模型/provider 验证）；保留编号，不打断当前 F6，F10 前禁止真实游戏 provider 调用及验证。
+- 当前唯一子阶段（本次提交时）：**F6-P10 六项整体退出验收**，`feature/f6-p10-finite-exit`。SQLite v6 / WorldState v13 不变。
+- 当前状态导航：#188 正式评论取代 P09 候选快照；P10 候选，F6 整体未退出。F7 #176 → F8 #170 仍独立过时草稿，不修改/合并；#170 历史具体用户批准归属未核实。用户新增顺序决定：F9 → F11（角色立绘及视觉验收）→ F10（整个项目最后的真实模型/provider 验证）；保留编号，不打断当前 F6，F10 前禁止真实游戏 provider 调用及验证。
 - F2.4-D 已完成并合并：PR #68 玩家 RulePackage facade（`152a2290f5e7f18d3db4e0795e1ceb138d57818d`）；PR #70 组织行动 facade（`d181b7de82fe80640a7f5d71d4684f3503390ea0`）；PR #71 NPC 计划 facade（`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`）；PR #72 NPC 互动 facade（`111d2da82fd759f6532383c4c465769f9d4d8ef6`）。
 - PR #72 exact-head workflow [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；合并后 main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部成功。
 - F2.4-E 覆盖：ActionExecutor dispatch / detached candidate / blocked rollback；RuleEngine 同 seed 重放与失败效果原子回滚；StateEngine 互动、计划、组织行动、玩家规则完整 WorldState 重放；五类题材下新 facade 与旧 RuleEngine 结果等价。
@@ -33,7 +33,7 @@
 - PR [#100](https://github.com/dghhjii/Project-Eden/pull/100) 已合并：merge/main `7723a344fbbade8c3323520effa9dc44cc4a00e1`；exact head `4b8936592f4dbfaf4f7010a16b8a7856ee1621a5`；base `16855f07bae5780c7d4c545a6ac3461f1c0d9393`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46561949975` 与合并后 main CI `46562141301` 均为 API 593 passed / 1 warning、Web / Windows success。
 - PR [#101](https://github.com/dghhjii/Project-Eden/pull/101) 文档交接已合并：merge/main `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`；exact head `6877683724fe00b0203d6d0d79c1dd7890552557`；compare 1 ahead / 0 behind，仅更新四份交接文档；PR CI `46562593814` 与合并后 main CI `46562805484` 的 API / Web / Windows 均成功。
 - PR [#102](https://github.com/dghhjii/Project-Eden/pull/102) 已合并：merge/main `90463d83333d5a61b0954c52873fed46f0fa28d3`；exact head `b2d38f38dd3db0bf1d833efb5eb5457620dc6d71`；base `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46563148749` 与合并后 main CI `46563370838` 均为 API 597 passed / 1 warning、Web / Windows success。
-- 本切片门槛：精确 PR/main API/Web/Windows 全绿、正式切片验收；下一任务为本切片验收后 P10 六项退出验收；未完成 F6 六项退出条件前不得开始 F7。
+- 本切片门槛：精确 PR/main API/Web/Windows 全绿、正式切片验收；下一任务为本切片整体退出验收后 F7 设计复审（不得直接合并历史 #176）；未完成 F6 六项退出条件前不得开始 F7。
 
 ## 2026-12-01 — F3-B trusted event action references (PR #78)
 
@@ -1212,6 +1212,11 @@ Original #156 exact head `61db5c95c27ca0a55b5678c8a4453c1cc8060d08`, [CI 4660957
 - Opted-in supporting NPC residual completion now supplies actor-known start evidence and bounded authored goal condition, explicit wait, qualified existing options and strict confidence; major-only trigger must match new completion evidence. Fake port, existing batch/ledger, authoritative P07 acceptance, saved/ephemeral synthetic reload tests. No independent agent, hidden retry, new state schema or live provider/saves. Exact acceptance #187 above. P09 now active; F6 exit before F7/F8; F9 → F11 → F10 unchanged.
 
 
-## F6-P09 primary interruption context candidate
+## F6-P09 primary interruption context — accepted
 
-- Engineering choice: present opted-in core/supporting NPC, unique active goal, active/paused plan, eligible owner-known anchor and up to two fresh directly linked retained events; up to four plans, deterministic order, no new call or write authority. Existing primary port, budget/usage ledger and P07 acceptance; synthetic fake completion and both API paths/reload. Prompt prefix unchanged; context is advisory, no claim of live semantic accuracy. Exact CI pending. Next P10 only after P09 formal acceptance; no F7/F8 before F6 exit; F9 → F11 → F10 unchanged.
+- Engineering choice: present opted-in core/supporting NPC, unique active goal, active/paused plan, eligible owner-known anchor and up to two fresh directly linked retained events; up to four plans, deterministic order, no new call or write authority. Existing primary port, budget/usage ledger and P07 acceptance; synthetic fake completion and both API paths/reload. Prompt prefix unchanged; context is advisory, no claim of live semantic accuracy. Exact acceptance #188 above; P10 now active; no F7/F8 before F6 exit; F9 → F11 → F10 unchanged.
+
+
+## F6-P10 finite exit candidate
+
+- [Six-gate acceptance matrix](F6_ACCEPTANCE_MATRIX.md). Actual fake primary/JEV four-turn feedback/arrival, private evidence rejection and safe narrative, social budget denial, persisted usage ledger, atomic SQLite rollback/retry, profile contrast/absence, actual API action cap. Existing F2/F3/F4/F6 tests remain evidence. New interruption hints actor-scoped only; broader director context retained. No production logic/schema/clock/cap/provider change. Exact gates pending; F7/F8 locked until formal F6 exit. Next F7 design re-audit, not automatic merge of #176. F9 → F11 → F10 unchanged.

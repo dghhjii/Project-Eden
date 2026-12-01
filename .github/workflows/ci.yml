@@ -75,7 +75,7 @@ jobs:
       - name: F5-H fixed corpus retrieval quality and prompt regression
         run: pytest -q -s tests/test_retrieval_quality.py
       - name: F6 local behavior regression
-        run: pytest -q tests/test_local_npc_behavior.py tests/test_actor_evidence.py tests/test_npc_appraisal.py tests/test_local_first_social.py tests/test_local_wait_relevance.py tests/test_local_npc_planner.py tests/test_local_plan_lifecycle.py tests/test_jev_semantic_completion.py tests/test_primary_interruption_context.py
+        run: pytest -q tests/test_local_npc_behavior.py tests/test_actor_evidence.py tests/test_npc_appraisal.py tests/test_local_first_social.py tests/test_local_wait_relevance.py tests/test_local_npc_planner.py tests/test_local_plan_lifecycle.py tests/test_jev_semantic_completion.py tests/test_primary_interruption_context.py tests/test_f6_exit_matrix.py
       - name: Run tests
         run: pytest -q
 
