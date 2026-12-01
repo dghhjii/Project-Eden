@@ -123,7 +123,7 @@ def mock_calls(monkeypatch):
         calls.append(("route", request.player_action))
         return ActionRoute(mode="deepseek", reason="test", estimated_cost_usd=0.1)
 
-    async def story(request, *, runtime_metadata):
+    async def story(request, *, runtime_metadata=None):
         calls.append(("story", request.player_action))
         return (
             _turn("已经到达不存在的目的地。"),
