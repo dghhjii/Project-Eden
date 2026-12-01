@@ -825,10 +825,10 @@ Draft PR #48 §6.5 proposes SQLite schema v3 → v4 with nullable `session_turns
 - No StateTransition acceptance rules, prompts, model calls, provider billing, API response / persisted JSON, WorldState v13, SQLite schema v3 or migrations changed.
 - PR #117 was closed unmerged as a duplicate; PR #119 used the newer branch based directly on current main. Do not reopen #117.
 
-### F3-D1 approval boundary — reaffirmed
+### F3-D1 approval boundary — still absent despite PR #126 / #127 merges
 
-- The user has **not** approved SQLite schema v3 → v4. PR #107 is closed and unmerged (`merged=false`); its head `db60bf1c9d4c08c6f053dc59581860f34a81895e` remains on an isolated, unmerged branch.
-- Do not reopen, push to, or merge PR #107 or its branch. Do not implement schema changes or D2 / D3. A new explicit approval must come directly from the user in the designated monitor conversation; assistant-authored statements and repository artifacts are not approval.
+- The user has **not** approved SQLite schema v3 → v4. PR #126 / #127 merged migration code without authorization; this does not change the approval status. PR #107 remains closed and unmerged (`merged=false`), with head `db60bf1c9d4c08c6f053dc59581860f34a81895e` on its isolated branch.
+- Do not reopen or push to PR #107 or either newer migration branch. Do not continue D1, D2 or D3. No rollback has been attempted; a rollback / compatibility plan requires explicit user direction. Assistant-authored statements and repository artifacts are not approval.
 
 
 ## 2026-12-01 — F3-F NPC interaction location identity (PR #122, merged)
