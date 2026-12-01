@@ -13,7 +13,7 @@ from typing import Literal
 
 from pydantic import Field, StrictInt, StrictStr
 from app.domain.entities import ComponentInstance, DomainModel, EntityRef, EntityState
-from app.schemas import WorldDefinition, WorldState
+from app.schemas import WorldDefinition, WorldEventRecord, WorldState
 from app.services.world_profile import resolve_world_profile
 
 CONFIG = "eden_director_opportunity"
@@ -98,9 +98,13 @@ def npc_claim_event_id(key: str, turn: int) -> str:
 
 
 def reserved_competition_event(world, occurrence: str, turn: int) -> bool:
+    # Opening IDs belong to the F3 system handler for every supported version.
+    # Preserve ordinary legacy rule IDs; shared terminal IDs remain scoped.
     return any(
-        (e.components[CONFIG].schema_version in {3, 4} and occurrence in {
-            event_id(e.ref.id, turn), npc_claim_event_id(e.ref.id, turn), expiry_event_id(e.ref.id, turn),
+        (e.components[CONFIG].schema_version in {1, 2, 3, 4}
+         and occurrence == event_id(e.ref.id, turn))
+        or (e.components[CONFIG].schema_version in {3, 4} and occurrence in {
+            npc_claim_event_id(e.ref.id, turn), expiry_event_id(e.ref.id, turn),
             f"turn-{turn}-rule-{rule_id(e.ref.id)}",
         }) or (e.components[CONFIG].schema_version == 4
                and occurrence == f"turn-{turn}-rule-{decline_rule_id(e.ref.id)}")
@@ -568,6 +572,21 @@ def open_candidate(world: WorldDefinition, state: WorldState, key: str) -> World
         components={STATE: ComponentInstance(type_id=STATE, data=record.model_dump(mode="json"))},
     ))
     return candidate
+
+
+def canonical_opening_event(world: WorldDefinition, state: WorldState, key: str) -> WorldEventRecord:
+    """Pure occurrence shape; only F3 may accept and append it."""
+    entity, spec, rule = config_for(world, key)
+    occurrence = event_id(key, state.turn_index)
+    return WorldEventRecord(
+        id=occurrence, turn_index=state.turn_index, event_type="story_event",
+        summary=f"现在可以选择：{rule.label}。", location_id=spec.location_id,
+        known_by_character_ids=opening_audience(world, spec),
+        participant_character_ids=[], importance=2,
+        world_time=state.world_time, day_index=state.day_index,
+        minute_of_day=state.minute_of_day, actor_ref=SYSTEM,
+        target_refs=[entity.ref], source_action_id=occurrence,
+    )
 
 
 def claim_available(world: WorldDefinition, state: WorldState, key: str) -> bool:

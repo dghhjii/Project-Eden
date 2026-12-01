@@ -778,3 +778,67 @@ def reconcile_shared_opportunity_expiry(turn, context, post_primary, accepted_ex
                                  dialogue="请根据当前情况决定下一步。")
     return safe_outcome_turn(final, chapter="机会到期", narration=event.summary,
                              dialogue="请根据当前情况决定下一步。")
+
+
+
+def reconcile_director_opening(
+    turn: StoryTurn, context: AcceptedNarrativeContext,
+    before_opening: WorldState | None, opening_key: str | None,
+    accepted_opening: str | None,
+) -> tuple[StoryTurn, frozenset[str]]:
+    """Append only this invocation's exact F3 opening, preserving prior prose.
+
+    The second result contains newly opened keys whose presentation cannot
+    be verified; the actual choice consumer must not expose them this turn.
+    An unconfirmed notice does not roll back or grant any world fact.
+    """
+    from app.services.opportunity_rules import (
+        STATE, MAX_DEFINITIONS, definitions, event_id, open_candidate,
+        canonical_opening_event, claim_available,
+    )
+
+    world, previous, final = context.world, context.current_state, context.accepted_state
+    entities = definitions(world)
+    if not entities:
+        return turn, frozenset()
+    prior_refs = {stored.ref.storage_key for stored in previous.entity_states}
+    new_ids = newly_accepted_event_ids(previous, final)
+    fresh = frozenset(
+        entity.ref.id for entity in entities
+        if event_id(entity.ref.id, final.turn_index) in new_ids
+        or any(stored.ref == entity.ref and STATE in stored.components
+               and (stored.ref.storage_key not in prior_refs
+                    or stored.components[STATE].data.get("opened_turn") == final.turn_index)
+               for stored in final.entity_states)
+    )
+    if not fresh and accepted_opening is None:
+        # Ordinary no-selection or a genuine rejected F3 proposal is silent.
+        return turn, frozenset()
+
+    notice = None
+    if (before_opening is not None and opening_key is not None
+            and accepted_opening is not None and fresh == {opening_key}
+            and 1 <= len(entities) <= MAX_DEFINITIONS
+            and previous.schema_version == before_opening.schema_version == final.schema_version == 13
+            and final.turn_index == before_opening.turn_index == previous.turn_index + 1):
+        try:
+            # Re-derive the exact detached F2 candidate, not a second action.
+            # The canonical event and complete candidate must match the actual
+            # F3 returned occurrence and final state, including the absence of
+            # unrelated writes, reward, clock advance or disclosure.
+            expected = open_candidate(world, before_opening, opening_key)
+            event = canonical_opening_event(world, before_opening, opening_key)
+            expected.events.append(event)
+            if (event.id in new_ids and event.id not in {e.id for e in before_opening.events}
+                    and accepted_opening == event.model_dump_json()
+                    and expected == final and claim_available(world, final, opening_key)):
+                notice = event.summary
+        except (ValueError, TypeError, KeyError, AttributeError):
+            pass
+    denied = frozenset() if notice is not None else fresh
+    if notice is None:
+        notice = "本回合无法核验新机会的开立结果。"
+    # Preserve the already reconciled player result, chapter, dialogue, scene
+    # and ordinary choices. The final legal-choice consumer runs next.
+    narration = turn.narration + "\n\n" + notice if turn.narration else notice
+    return turn.model_copy(update={"narration": narration}), denied

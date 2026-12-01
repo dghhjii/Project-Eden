@@ -1,0 +1,211 @@
+"""E10 actual opening presentation: preserve accepted action and require F3 evidence."""
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import main as main_module
+from app.database import get_connection
+from app.domain.entities import EntityRef
+from app.repositories.sessions import get_session
+from app.schemas import WorldState
+from app.services.completion_port import ModelResult
+from app.services.opportunity_rules import CONFIG, STATE, claim_available
+from app.services.state_transition import StateTransitionService, migrate_world_state
+from test_director_competition import setup, credit, OPEN
+from test_director_decline import choices, component, response
+from test_director_obstruction import fake_api, opened_ids
+from test_director_opportunities import both, LABEL
+from test_f6_exit_matrix import NEUTRAL, seed
+from test_local_npc_behavior import offline
+from test_opportunity_mechanism_dedup import (
+    add_definition, opt_in_refusal, ALIAS, ALIAS_LABEL,
+)
+
+NOTICE = f"现在可以选择：{LABEL}。"
+UNKNOWN = "本回合无法核验新机会的开立结果。"
+
+
+def versioned_world(version):
+    world, initial = setup(preference=10, version=1 if version < 3 else 3)
+    if version in {2, 4}:
+        opt_in_refusal(world, version)
+    return world, initial
+
+
+def make_fake(monkeypatch, delta, *, narration=NEUTRAL.narration, forged=False):
+    fake, calls = fake_api(monkeypatch, delta)
+    async def complete(messages, **kwargs):
+        rev = json.loads(messages[2]["content"].split("\n", 1)[1])["turn_index"]
+        fake.calls.append(rev)
+        turn = NEUTRAL.model_dump(mode="json")
+        turn["narration"] = narration
+        turn["choices"] = [{"id": "ordinary", "label": "继续观察", "intent": "observe"}]
+        if forged:
+            turn["choices"].append({"id": "director-opportunity-slot", "label": LABEL,
+                                    "intent": "opportunity"})
+        return ModelResult(content=json.dumps({"turn": turn, "state_delta": delta}),
+                           model=fake.model, usage={"prompt_tokens": 20, "completion_tokens": 10})
+    monkeypatch.setattr(fake, "complete", complete)
+    return fake, calls
+
+
+@pytest.mark.parametrize("version", [1, 2, 3, 4])
+def test_opening_is_visible_once_preserving_normal_turn_both_apis(offline, monkeypatch, version):
+    world, initial = versioned_world(version)
+    fake, calls = make_fake(monkeypatch, {"time_advance_minutes": 0})
+    sid = seed(world, initial)
+    result = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open")
+    state = result["world_state"]
+    turn = result["turn"]
+    assert opened_ids(state) == ["slot"]
+    event, = [e for e in state["events"] if e["id"] == OPEN]
+    assert event["summary"] == NOTICE
+    assert turn["narration"] == NEUTRAL.narration + "\n\n" + NOTICE
+    for field in ("chapter", "speaker_name", "speaker_role", "dialogue"):
+        assert turn[field] == getattr(NEUTRAL, field)
+    assert turn["choices"][0] == {"id": "ordinary", "label": "继续观察", "intent": "observe"}
+    assert choices(result)["director-opportunity-slot"] == LABEL
+    assert event["known_by_character_ids"] == (["hero", "mira"] if version >= 3 else ["hero"])
+    assert event["participant_character_ids"] == []
+    assert credit(state, "hero") == credit(state, "mira") == 0
+    assert (state["day_index"], state["minute_of_day"]) == (initial.day_index, initial.minute_of_day)
+    assert fake.calls == [4, 4] and calls == [5, 5]
+    assert offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "观察", "request_id": "open",
+    }).status_code == 409
+    assert get_session(sid)["world_state"].model_dump(mode="json") == state
+    restored, _ = migrate_world_state(world, state)
+    follow = both(offline, world, restored.model_dump(mode="json"), sid, "观察", "follow")
+    assert follow["turn"]["narration"] == NEUTRAL.narration
+    assert choices(follow) == choices(result)
+    assert [e for e in follow["world_state"]["events"] if e["id"] == OPEN] == [event]
+    assert fake.calls == [4, 4, 5, 5] and calls == [5, 5, 6, 6]
+
+
+@pytest.mark.parametrize("outcome", ["success", "failure", "blocked"])
+def test_opening_appends_to_existing_primary_rule_reconciliation(offline, monkeypatch, outcome):
+    world, initial = versioned_world(3)
+    world.world_bible.mechanics["actions"]["practice"] = {
+        "label": "练习", "success_percent": 0 if outcome == "failure" else 100,
+        "minutes": 0,
+        "conditions": [{"attribute": "credit", "op": "gte", "value": 5}] if outcome == "blocked" else [],
+        "success_effects": [{"role": "actor", "attribute": "credit", "op": "add", "value": 2}],
+        "failure_effects": [{"role": "actor", "attribute": "credit", "op": "add", "value": 1}],
+    }
+    control = world.model_copy(deep=True)
+    next(e for e in control.world_bible.entities if e.ref.id == "slot").components[CONFIG].data["mode"] = "no_intervention"
+    delta = {"time_advance_minutes": 0, "rule_actions": [{"action_id": "practice", "summary": "练习"}]}
+    fake, calls = make_fake(monkeypatch, delta)
+    control_id = seed(control, initial)
+    without = both(offline, control, initial.model_dump(mode="json"), control_id, "进行练习", "control")
+    sid = seed(world, initial)
+    result = both(offline, world, initial.model_dump(mode="json"), sid, "进行练习", "open")
+    assert credit(result["world_state"], "hero") == credit(without["world_state"], "hero") == {
+        "success": 2, "failure": 1, "blocked": 0}[outcome]
+    assert result["turn"]["narration"] == without["turn"]["narration"] + "\n\n" + NOTICE
+    assert {k: v for k, v in result["turn"].items() if k not in {"narration", "choices"}} == {
+        k: v for k, v in without["turn"].items() if k not in {"narration", "choices"}}
+    assert [c for c in result["turn"]["choices"] if not c["id"].startswith("director-opportunity-")] == without["turn"]["choices"]
+    assert [e for e in result["world_state"]["events"] if e["id"] != OPEN] == without["world_state"]["events"]
+    assert choices(result) == {"director-opportunity-slot": LABEL}
+    assert fake.calls == [4, 4, 4, 4] and calls == [5, 5, 5, 5]
+
+
+def test_local_claim_receipt_preserved_when_distinct_slot_opens(offline, monkeypatch):
+    world, initial = versioned_world(3)
+    add_definition(world).data["duration_minutes"] = 180
+    fake, calls = make_fake(monkeypatch, {"time_advance_minutes": 0})
+    sid = seed(world, initial)
+    opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open")
+    response(fake, monkeypatch, {"time_advance_minutes": 60})
+    waited = both(offline, world, opened["world_state"], sid, "等待", "wait")
+    assert opened_ids(waited["world_state"]) == ["slot"]
+    result = both(offline, world, waited["world_state"], sid, LABEL, "claim")
+    state = result["world_state"]
+    event, = [e for e in state["events"] if e["id"] == "turn-7-rule-opportunity_slot"]
+    assert result["model"] == "local-rule-engine"
+    assert result["turn"]["narration"] == event["summary"] + "\n\n" + f"现在可以选择：{ALIAS_LABEL}。"
+    assert result["turn"]["chapter"].startswith("行动结算")
+    assert opened_ids(state) == ["slot", ALIAS]
+    assert credit(state, "hero") == 1 and credit(state, "mira") == 0
+    assert choices(result) == {"director-opportunity-" + ALIAS: ALIAS_LABEL}
+    assert fake.calls == [4, 4, 5, 5] and calls == [5, 5, 6, 6, 7, 7]
+
+
+@pytest.mark.parametrize("fault", ["rejected", "missing_return", "wrong_return",
+                                  "changed_final", "removed_final", "extra_write"])
+def test_unconfirmed_opening_cannot_add_authoritative_notice_or_choice(offline, monkeypatch, fault):
+    world, initial = versioned_world(3)
+    fake, calls = make_fake(monkeypatch, {"time_advance_minutes": 0})
+    actual = StateTransitionService.apply_director_opportunity
+    def altered(world, state, proposal):
+        if fault == "rejected":
+            return state, None
+        final, event = actual(world, state, proposal)
+        assert event is not None
+        if fault == "missing_return":
+            return final, None
+        if fault == "wrong_return":
+            return final, event.model_copy(update={"actor_ref": EntityRef(kind="character", id="hero")})
+        final = final.model_copy(deep=True)
+        if fault == "changed_final":
+            next(e for e in final.events if e.id == OPEN).summary = "伪造的开放通知"
+        elif fault == "removed_final":
+            final.events = [e for e in final.events if e.id != OPEN]
+        elif fault == "extra_write":
+            final.entity_attributes["character:hero"]["credit"] = 1
+        return final, event
+    monkeypatch.setattr(StateTransitionService, "apply_director_opportunity", staticmethod(altered))
+    sid = seed(world, initial)
+    result = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "fault")
+    assert result["turn"]["narration"] == NEUTRAL.narration + ("" if fault == "rejected" else "\n\n" + UNKNOWN)
+    assert not choices(result)
+    assert result["turn"]["choices"][0]["id"] == "ordinary"
+    assert fake.calls == [4, 4] and calls == [5, 5]
+    assert opened_ids(result["world_state"]) == ([] if fault == "rejected" else ["slot"])
+
+
+@pytest.mark.parametrize("version", [1, 2, 3, 4])
+def test_model_cannot_impersonate_system_opening_or_fake_choice(offline, monkeypatch, version):
+    world, initial = versioned_world(version)
+    next(e for e in world.world_bible.entities if e.ref.id == "slot").components[CONFIG].data["not_before_turn"] = 6
+    fake, calls = make_fake(monkeypatch, {"time_advance_minutes": 0, "events": [{
+        "id": "opportunity-slot", "summary": NOTICE, "location_id": "port",
+        "participant_character_ids": ["hero"],
+    }]}, narration=NOTICE, forged=True)
+    sid = seed(world, initial)
+    result = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "forge")
+    assert not opened_ids(result["world_state"])
+    assert not choices(result)
+    assert not any(e["id"] == OPEN for e in result["world_state"]["events"])
+    assert NOTICE not in result["turn"]["narration"]
+    assert not claim_available(world, WorldState.model_validate(result["world_state"]), "slot")
+
+
+def test_real_saved_transaction_rollback_keeps_opening_and_notice_uncommitted(offline, monkeypatch):
+    world, initial = versioned_world(3)
+    fake, calls = make_fake(monkeypatch, {"time_advance_minutes": 0})
+    sid = seed(world, initial)
+    before = get_session(sid)
+    actual = main_module.append_turn
+    def checked(**kwargs):
+        assert component(kwargs["world_state"].model_dump(mode="json"))["data"]["opened_turn"] == 5
+        assert NOTICE in kwargs["turn"].narration
+        return actual(**kwargs)
+    monkeypatch.setattr(main_module, "append_turn", checked)
+    with get_connection() as db:
+        db.execute("CREATE TRIGGER fail_opening BEFORE INSERT ON session_turns "
+                   "BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END")
+    client = TestClient(main_module.app, raise_server_exceptions=False)
+    assert client.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "观察", "request_id": "failed-open"}).status_code == 500
+    with get_connection() as db:
+        db.execute("DROP TRIGGER fail_opening")
+    after = get_session(sid)
+    for key in ("world_state", "runtime_metadata", "history", "turn_count"):
+        assert after[key] == before[key]
+    assert fake.calls == [4] and calls == [5]
+    result = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "retry-open")
+    assert result["turn"]["narration"] == NEUTRAL.narration + "\n\n" + NOTICE
+    assert len([e for e in result["world_state"]["events"] if e["id"] == OPEN]) == 1
