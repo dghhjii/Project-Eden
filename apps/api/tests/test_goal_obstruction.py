@@ -6,6 +6,7 @@ import pytest
 
 from app import main as main_module
 from app.repositories.sessions import get_session
+from app.domain.entities import EntityRef
 from app.schemas import StateDelta, WorldTaskRecord
 from app.services import story_director
 from app.services.completion_port import ModelResult
@@ -74,6 +75,7 @@ def test_actual_local_start_then_pause_and_blocked_task():
     "progress_change", "wrong_goal", "wrong_task_anchor", "new_task", "ambiguous_task",
     "ambiguous_pause", "wrong_plan_state", "no_profile", "missing_receipt", "duplicate_receipt",
     "changed_final", "pruned_source", "changed_anchor", "future_source", "missing_primary", "replay",
+    "missing_anchor_action_id", "wrong_anchor_target", "wrong_anchor_revision",
 ])
 def test_no_obstruction_without_exact_transition(case):
     world, current, payload = prepare()
@@ -95,7 +97,6 @@ def test_no_obstruction_without_exact_transition(case):
         payload["task_updates"][0]["progress"] = 50
     elif case == "wrong_goal":
         # Same known evidence, but the blocked task belongs to another goal.
-        current.npc_goals.append(current.npc_goals[0].model_copy(update={"goal_id": "g2"}))
         current.tasks[0].goal_id = payload["task_updates"][0]["goal_id"] = "g2"
     elif case == "wrong_task_anchor":
         current.tasks[0].related_event_ids = ["market-dispute"]
@@ -109,6 +110,14 @@ def test_no_obstruction_without_exact_transition(case):
         current.npc_plans[0].status = "paused"
     elif case == "no_profile":
         world.world_bible.characters[1].psychology = None
+    elif case in {"missing_anchor_action_id", "wrong_anchor_target", "wrong_anchor_revision"}:
+        anchor = next(e for e in current.events if e.id == current.npc_plans[0].last_event_id)
+        if case == "missing_anchor_action_id":
+            anchor.source_action_id = None
+        elif case == "wrong_anchor_target":
+            anchor.target_refs = [EntityRef(kind="character", id="hero")]
+        else:
+            current.npc_plans[0].steps[0].updated_turn -= 1
     delta, outcome = settle(world, current, payload)
     final = outcome.state.model_copy(deep=True)
     receipts = outcome.receipts
@@ -132,7 +141,8 @@ def test_no_obstruction_without_exact_transition(case):
         final.turn_index += 1
         ids = frozenset()
     assert not observe(world, current, delta, outcome, final, receipts, ids)
-    if case in {"no_new_block", "progress_change", "wrong_goal", "wrong_task_anchor", "ambiguous_task", "no_profile"}:
+    if case in {"no_new_block", "progress_change", "wrong_goal", "wrong_task_anchor", "ambiguous_task", "no_profile",
+                "missing_anchor_action_id", "wrong_anchor_target", "wrong_anchor_revision"}:
         assert any(r.kind == "npc_plan_status" for r in outcome.receipts)
         assert any(r.kind == "task_update" for r in outcome.receipts)
 
