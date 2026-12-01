@@ -1,0 +1,200 @@
+"""F4-F: admission and arbitration of one invocation-local social task.
+
+No clock advancement, retry queue, provider transport, persistence, or world
+mutation. The existing JEV consumer owns evaluation and usage; F2/F3 alone
+accept proposed actions. The policy has one concrete consumer.
+"""
+from __future__ import annotations
+
+import json
+from collections import Counter
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any, Literal, TypeVar
+
+from app.domain.runtime import SessionRuntimeMetadata
+from app.schemas import (
+    FactionActionProposal, NPCActionProposal, NPCInteractionProposal,
+    NPCRelationshipChangeProposal, WorldState,
+)
+from app.services.event_dispatcher import EventDispatcher, SocialDispatchTask
+from app.services.runtime_policy import SOCIAL_LIMITS
+from app.services.state_transition import social_proposal_base_digest
+
+T = TypeVar("T", bound=tuple)
+AdmissionReason = Literal[
+    "admitted", "not_due_or_stale", "duplicate_attempt", "batch_exhausted",
+    "empty", "invalid_batch", "budget_denied",
+]
+
+
+@dataclass(frozen=True)
+class BatchAdmission:
+    reason: AdmissionReason
+    questions: int = 0
+
+    @property
+    def allowed(self) -> bool:
+        return self.reason == "admitted"
+
+
+def ordered_window(items: Sequence[T], day: int, capacity: int) -> list[T]:
+    """Preserve caller priority and existing deterministic day rotation."""
+    if not items or capacity <= 0:
+        return []
+    offset = ((day - 1) * capacity) % len(items)
+    return (list(items[offset:]) + list(items[:offset]))[:capacity]
+
+
+def unique_question_items(*groups: Sequence[T]) -> tuple[list[T], ...]:
+    """A normalized provider key must identify exactly one candidate.
+
+    Drop every colliding occurrence before capacity/rotation, rather than
+    silently overwriting a question or mapping its answer to a different actor.
+    """
+    counts = Counter(item[0] for group in groups for item in group)
+    return tuple([item for item in group if counts[item[0]] == 1] for group in groups)
+
+
+def _prior_social_attempt(runtime: SessionRuntimeMetadata, turn_index: int) -> bool:
+    return any(entry.turn_index == turn_index and entry.task_type == "social_simulation"
+               for entry in runtime.usage_ledger)
+
+
+class RuntimeScheduler:
+    """A single claimed task and a single non-refundable batch attempt slot."""
+
+    def __init__(self, dispatcher: EventDispatcher, state: WorldState, turn_index: int,
+                 runtime: SessionRuntimeMetadata):
+        self._dispatcher = dispatcher
+        self._runtime = runtime
+        self._task = dispatcher.claim(state)
+        self.batches = 0
+        self.attempts = 0
+        self.reason: AdmissionReason = "admitted"
+        if self._task is None or self._task.turn_index != turn_index:
+            self._task = None
+            self.reason = "not_due_or_stale"
+        elif _prior_social_attempt(runtime, turn_index):
+            self._task = None
+            self.reason = "duplicate_attempt"
+
+    @property
+    def task(self) -> SocialDispatchTask | None:
+        return self._task
+
+    def admit_batch(self, state: WorldState, payload: dict[str, Any],
+                    questions: dict[str, Any], metadata: dict[str, Any],
+                    *, budget_allowed: bool) -> BatchAdmission:
+        """Consume admission once, even when empty, invalid, denied or stale."""
+        if self.batches >= SOCIAL_LIMITS.batches:
+            return BatchAdmission("batch_exhausted")
+        self.batches += 1
+        task = self._task
+        if task is None:
+            return BatchAdmission(self.reason)
+        if task.base_digest != social_proposal_base_digest(state):
+            return BatchAdmission("not_due_or_stale")
+        if self.attempts >= SOCIAL_LIMITS.model_calls or _prior_social_attempt(self._runtime, task.turn_index):
+            return BatchAdmission("duplicate_attempt")
+        count = len(questions)
+        if not count:
+            return BatchAdmission("empty")
+        if (count > SOCIAL_LIMITS.questions or list(questions) != list(metadata)
+                or any(not 2 <= len(question.get("criteria", {})) <= SOCIAL_LIMITS.choice_options
+                       for question in questions.values())
+                or len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")))
+                   > SOCIAL_LIMITS.state_characters
+                or sum(meta.get("entity_type") == "faction" for meta in metadata.values())
+                   > SOCIAL_LIMITS.faction_questions
+                or sum(meta.get("decision_type") == "npc_relationship" for meta in metadata.values())
+                   > SOCIAL_LIMITS.relationship_questions):
+            return BatchAdmission("invalid_batch", count)
+        if not budget_allowed:
+            return BatchAdmission("budget_denied", count)
+        # The sole real call is reserved immediately before await. Failure
+        # never refunds this invocation's slot; usage still belongs to consumer.
+        self.attempts += 1
+        return BatchAdmission("admitted", count)
+
+    def evidence_view(self, state: WorldState) -> WorldState:
+        if self._task is None:
+            raise ValueError("No eligible social task")
+        return self._dispatcher.evidence_view(state, self._task)
+
+
+@dataclass(frozen=True)
+class ScheduledCandidates:
+    npc_actions: tuple[NPCActionProposal, ...]
+    faction_actions: tuple[FactionActionProposal, ...]
+    interactions: tuple[NPCInteractionProposal, ...]
+    relationships: tuple[NPCRelationshipChangeProposal, ...]
+
+
+def schedule_candidates(
+    npc_actions: Sequence[NPCActionProposal],
+    faction_actions: Sequence[FactionActionProposal],
+    interactions: Sequence[NPCInteractionProposal],
+    relationships: Sequence[NPCRelationshipChangeProposal],
+    *, accepted_state: WorldState | None = None,
+) -> ScheduledCandidates:
+    """Preserve NPC > faction > interaction precedence and input order.
+
+    Candidate reservations are not accepted facts. Dropped/failed candidates
+    do not refill earlier capacity. Relationship judgments are directional
+    evidence assessments, not second physical actions by their actor.
+    """
+    reserved: set[str] = set()
+    npc_ids: set[str] = set()
+    faction_ids: set[str] = set()
+    planned: list[NPCActionProposal] = []
+    groups: list[FactionActionProposal] = []
+    talks: list[NPCInteractionProposal] = []
+    relations: list[NPCRelationshipChangeProposal] = []
+    relation_keys: set[tuple[str, str]] = set()
+    if accepted_state is not None:
+        # Backend-accepted primary actions count as occupied. Story facts and
+        # schedule/arrival records do not by themselves consume action slots.
+        for event in accepted_state.events:
+            if event.turn_index != accepted_state.turn_index or event.event_type not in {
+                "npc_action", "npc_interaction", "faction_action", "rule_action",
+            }:
+                continue
+            reserved.update(event.participant_character_ids)
+            if event.actor_ref is not None:
+                if event.actor_ref.kind == "character":
+                    reserved.add(event.actor_ref.id)
+                elif event.event_type == "faction_action" and event.actor_ref.kind == "faction":
+                    faction_ids.add(event.actor_ref.id)
+
+    for item in npc_actions[:SOCIAL_LIMITS.npc_actions]:
+        if item.character_id in reserved or item.id in npc_ids:
+            continue
+        planned.append(item)
+        npc_ids.add(item.id)
+        reserved.add(item.character_id)
+    group_proposal_ids: set[str] = set()
+    for item in faction_actions[:SOCIAL_LIMITS.faction_actions]:
+        participants = set(item.actor_character_ids + item.target_character_ids)
+        if (not participants or participants & reserved or item.faction_id in faction_ids
+                or item.id in group_proposal_ids):
+            continue
+        groups.append(item)
+        reserved.update(participants)
+        faction_ids.add(item.faction_id)
+        group_proposal_ids.add(item.id)
+    interaction_ids: set[str] = set()
+    for item in interactions[:SOCIAL_LIMITS.interactions]:
+        participants = {item.actor_character_id, item.target_character_id}
+        if len(participants) != 2 or participants & reserved or item.id in interaction_ids:
+            continue
+        talks.append(item)
+        reserved.update(participants)
+        interaction_ids.add(item.id)
+    for item in relationships[:SOCIAL_LIMITS.relationship_changes]:
+        key = (item.source_character_id, item.target_character_id)
+        if key in relation_keys or key[0] == key[1]:
+            continue
+        relations.append(item)
+        relation_keys.add(key)
+    return ScheduledCandidates(tuple(planned), tuple(groups), tuple(talks), tuple(relations))
