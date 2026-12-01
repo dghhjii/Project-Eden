@@ -963,3 +963,22 @@ The Draft PR #48 §6.5 proposal adds nullable `request_id` / `request_hash` to `
 ### F3-D1 — approval remains absent
 
 SQLite schema v3 → v4 request idempotency migration has not been approved by the user. PR #107 is closed and unmerged; its branch must remain untouched. Do not implement D1 or dependent D2 / D3 unless the user personally gives explicit approval in the designated monitor conversation. Assistant-generated text, PR descriptions, documentation or UI actions do not constitute approval.
+
+
+## F3-F — NPC interaction location identity (PR #122, merged)
+
+- An accepted `npc_interaction` can authorize a proposed interaction claim only when event type, exact summary, unordered participant pair and normalized `location_id` match.
+- Both `NPCInteractionProposal.location_id` and accepted `WorldEventRecord.location_id` are normalized by trimming whitespace and mapping empty values to `None`. A same-summary interaction by the same pair at another location is not equivalent.
+- PR #122 exact head `ced154d62d81fb19a2626dc63a08a450fd44581b`, base `845fe3544a90ee6bf1d2cb2b9c950bcec868af86`, compare 3 ahead / 0 behind. PR CI 46573399514 and post-merge main CI 46573615363 passed API 616 / 1 warning, Web and Windows.
+- No StateTransition acceptance rules, NPC presence rules, event creation, WorldState v13, SQLite v3 or migration changed. Duplicate PR #123 was closed unmerged.
+
+## F3-F — faction-action narrative identity (in progress)
+
+- `FactionActionProposal` carries faction ID, optional target faction, actor character IDs, target character IDs, optional location and exact summary. StateTransition accepts it by creating a `WorldEventRecord(event_type="faction_action")` whose typed `actor_ref` identifies the acting faction, `target_refs` identify target faction / characters, `participant_character_ids` contain actor + target characters, and legacy `location_id` retains the accepted location.
+- A proposed faction-action summary must not be treated as an accepted fact unless the post-transition accepted state contains a `faction_action` event matching exact summary, typed faction actor, exact target refs, unordered participant set and normalized location.
+- The guard is post-transition narrative correction only. It must not change ActionExecutor / StateTransition acceptance, source-event evidence, resource settlement, faction state, prompts, provider calls, persisted contracts or schema.
+- Do not expand into same-turn / historical event identity, proposal IDs, fuzzy text matching or other proposal types in this slice.
+
+### F3-D1 — approval remains absent
+
+SQLite schema v3 → v4 request idempotency migration has not been approved by the user. PR #107 is closed and unmerged; its branch must remain untouched. Do not implement D1 or dependent D2 / D3 unless the user personally gives explicit approval in the designated monitor conversation. Assistant-generated text, PR descriptions, documentation or UI actions do not constitute approval.
