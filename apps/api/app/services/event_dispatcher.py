@@ -94,7 +94,9 @@ class EventDispatcher:
                 old = historical.model_copy(deep=True)
                 old.sync_legacy_event_refs(legacy_only=previous.schema_version < 13)
                 old.caused_by_event_ids = [key for key in old.caused_by_event_ids if key in counts]
-                if event.turn_index == turn_index or event != old:
+                current = event.model_copy(deep=True)
+                current.sync_legacy_event_refs(legacy_only=accepted.schema_version < 13)
+                if event.turn_index == turn_index or current != old:
                     invalid.add(event.id)
                 continue
             if event.turn_index != turn_index:
