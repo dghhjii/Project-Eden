@@ -3,10 +3,11 @@
 from dataclasses import dataclass
 
 from app.schemas import Choice, ScenePlan, StateDelta, StoryTurn, WorldDefinition, WorldState
+from app.services.accepted_effects import accepted_effect_links
 from app.services.inventory_transition import inventory_proposal_json
 from app.services.flag_transition import flag_proposal_json
 from app.services.state_transition import (
-    EventAcceptance, FlagAcceptance, InventoryAcceptance, NPCPlanActionAcceptance, PlayerRelationshipAcceptance, PostEventAcceptance,
+    EventAcceptance, FlagAcceptance, InventoryAcceptance, PlayerRelationshipAcceptance,
     ProposalAcceptance, RuleActionAcceptance,
 )
 
@@ -568,71 +569,6 @@ def _unconfirmed_flag_effects(
     return rejected
 
 
-def _unconfirmed_post_event_effects(
-    context: AcceptedNarrativeContext, eligible_event_ids: frozenset[str],
-    kind: str, proposals: list,
-) -> list[int]:
-    """An old source is valid evidence, not proof that a new effect happened.
-
-    Require a receipt for the exact occurrence plus the retained source and
-    the final record. Later accepted updates may supersede the same record.
-    """
-    receipts = [r for r in (context.proposal_receipts or ())
-                if isinstance(r, PostEventAcceptance) and r.kind == kind]
-    plan_kinds = {"npc_plan_creation", "npc_plan_status", "npc_plan_action"}
-    related_receipts = (
-        [r for r in (context.proposal_receipts or ())
-         if isinstance(r, PostEventAcceptance) and r.kind in plan_kinds]
-        if kind in plan_kinds else receipts
-    )
-    last_by_key = {r.record_key: r for r in related_receipts}
-    accepted = context.accepted_state
-    historical = {event.id for event in context.current_state.events
-                  if event.turn_index <= context.current_state.turn_index}
-    rejected = []
-    for index, proposal in enumerate(proposals):
-        matches = [r for r in receipts if r.proposal_index == index
-                   and r.proposal_json == proposal.model_dump_json()]
-        if len(matches) == 1:
-            receipt = matches[0]
-            latest = last_by_key[receipt.record_key]
-            events = [event for event in accepted.events if event.id == receipt.event_id]
-            if kind == "npc_memory":
-                records = [item for item in accepted.npc_memories
-                           if (item.character_id, item.source_event_id, item.content) == receipt.record_key]
-            elif kind == "npc_goal_update":
-                records = [item for item in accepted.npc_goals
-                           if (item.character_id, item.goal_id) == receipt.record_key]
-            elif kind == "task_update":
-                records = [item for item in accepted.tasks if (item.id,) == receipt.record_key]
-            else:
-                records = [item for item in accepted.npc_plans if (item.id,) == receipt.record_key]
-            source_ok = receipt.event_id in historical or receipt.event_id in eligible_event_ids
-            if isinstance(receipt, NPCPlanActionAcceptance):
-                evidence = [e for e in accepted.events if e.id == receipt.evidence_event_id]
-                source_ok = (
-                    receipt.event_id in eligible_event_ids
-                    and (receipt.evidence_event_id in historical
-                         or receipt.evidence_event_id in eligible_event_ids)
-                    and len(evidence) == 1
-                    and evidence[0].model_dump_json() == receipt.evidence_event_json
-                )
-                if receipt.travel_json is not None:
-                    journeys = [item for item in accepted.npc_travel
-                                if item.departure_event_id == receipt.event_id]
-                    source_ok = source_ok and len(journeys) == 1 and (
-                        journeys[0].model_dump_json() == receipt.travel_json
-                    )
-            if (
-                source_ok
-                and len(events) == 1 and events[0].model_dump_json() == receipt.source_event_json
-                and len(records) == 1 and records[0].model_dump_json() == latest.record_json
-            ):
-                continue
-        rejected.append(index)
-    return rejected
-
-
 def _safe_rejected_outcome_turn(
     context: AcceptedNarrativeContext, eligible_event_ids: frozenset[str],
     location_result: StoryTurn, location_rejected: bool,
@@ -647,6 +583,15 @@ def _safe_rejected_outcome_turn(
     if receipts is None:
         return None  # compatibility for old isolated guard callers
     args = (context.proposed_delta, context.accepted_state, eligible_event_ids, receipts)
+    # One typed read-side projection for all accepted post-event effects;
+    # existing F3 guard is its first actual consumer.
+    links = accepted_effect_links(context.current_state, context.accepted_state,
+                                  context.proposed_delta, receipts, eligible_event_ids)
+    confirmed = {(link.kind, link.proposal_index) for link in links}
+
+    def unconfirmed(kind, proposals):
+        return [index for index in range(len(proposals)) if (kind, index) not in confirmed]
+
     rejected = [
         (label, len(unconfirmed))
         for label, unconfirmed in (
@@ -656,18 +601,12 @@ def _safe_rejected_outcome_turn(
             ("关系变化", _unconfirmed_player_relationships(*args)),
             ("物品变化", _unconfirmed_inventory_effects(*args)),
             ("世界标记", _unconfirmed_flag_effects(*args)),
-            ("NPC 记忆", _unconfirmed_post_event_effects(
-                context, eligible_event_ids, "npc_memory", context.proposed_delta.npc_memories)),
-            ("NPC 目标", _unconfirmed_post_event_effects(
-                context, eligible_event_ids, "npc_goal_update", context.proposed_delta.npc_goal_updates)),
-            ("任务", _unconfirmed_post_event_effects(
-                context, eligible_event_ids, "task_update", context.proposed_delta.task_updates)),
-            ("NPC 计划创建", _unconfirmed_post_event_effects(
-                context, eligible_event_ids, "npc_plan_creation", context.proposed_delta.npc_plan_creations)),
-            ("NPC 计划状态", _unconfirmed_post_event_effects(
-                context, eligible_event_ids, "npc_plan_status", context.proposed_delta.npc_plan_status_updates)),
-            ("NPC 行动", _unconfirmed_post_event_effects(
-                context, eligible_event_ids, "npc_plan_action", context.proposed_delta.npc_actions)),
+            ("NPC 记忆", unconfirmed("npc_memory", context.proposed_delta.npc_memories)),
+            ("NPC 目标", unconfirmed("npc_goal_update", context.proposed_delta.npc_goal_updates)),
+            ("任务", unconfirmed("task_update", context.proposed_delta.task_updates)),
+            ("NPC 计划创建", unconfirmed("npc_plan_creation", context.proposed_delta.npc_plan_creations)),
+            ("NPC 计划状态", unconfirmed("npc_plan_status", context.proposed_delta.npc_plan_status_updates)),
+            ("NPC 行动", unconfirmed("npc_plan_action", context.proposed_delta.npc_actions)),
             # StoryDirector has no authority to write NPC-NPC relationships;
             # background JEV acceptance cannot retroactively authorize its draft.
             ("NPC 关系", context.proposed_delta.npc_relationship_changes),
