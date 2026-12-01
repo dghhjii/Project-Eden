@@ -1,0 +1,244 @@
+"""F3-G cross-boundary regressions; all databases and providers are disposable."""
+import hashlib
+import json
+import sqlite3
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import main as main_module
+from app.compat.legacy_runtime import runtime_metadata_from_legacy_state
+from app.database import create_database_backup, get_connection
+from app.domain.runtime import load_persisted_runtime_metadata
+from app.repositories.sessions import append_turn, create_session, get_session
+from app.schemas import CacheMetrics, StateDelta, StoryTurn, WorldDefinition, WorldState
+from app.services.decision_router import ActionRoute
+from app.services.usage_tracking import append_runtime_usage
+
+
+def _turn(text):
+    return StoryTurn(chapter="回合测试", narration=text, speaker_name="莉雅",
+                     speaker_role="引路人", dialogue=text)
+
+
+def _rows(sid):
+    with get_connection() as connection:
+        session = dict(connection.execute(
+            "SELECT * FROM game_sessions WHERE id=?", (sid,)
+        ).fetchone())
+        turns = [dict(row) for row in connection.execute(
+            "SELECT * FROM session_turns WHERE session_id=? ORDER BY turn_index", (sid,)
+        )]
+        return session, turns
+
+
+def _assert_consistent(sid, expected_count):
+    session, turns = _rows(sid)
+    assert session["turn_count"] == expected_count
+    assert [row["turn_index"] for row in turns] == list(range(1, expected_count + 1))
+    assert json.loads(session["history_json"]) == [row["player_action"] for row in turns]
+    if turns:
+        assert json.loads(session["current_turn_json"]) == json.loads(turns[-1]["turn_json"])
+    state = WorldState.model_validate_json(session["world_state_json"])
+    runtime = load_persisted_runtime_metadata(session["runtime_metadata_json"])
+    assert state.turn_index == expected_count
+    assert runtime_metadata_from_legacy_state(state) == runtime
+    for row in turns:
+        if row["request_id"] is not None:
+            payload = json.dumps({"player_action": row["player_action"]},
+                                 ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+            assert row["request_hash"] == hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    return runtime
+
+
+@pytest.fixture
+def restored_v4(tmp_path, monkeypatch):
+    # Build a populated old-format fixture, not a downgrade path for user saves.
+    monkeypatch.setenv("EDEN_DATABASE_PATH", str(tmp_path / "fixture-source.db"))
+    world = WorldDefinition.model_validate({
+        "id": "f3-lifecycle", "title": "港口存档", "tagline": "回归测试",
+        "premise": "验证存档完整性", "setting": "测试环境",
+        "protagonist_name": "莉雅", "protagonist_role": "引路人",
+        "opening_narration": "故事开始。", "opening_line": "你好。",
+        "world_bible": {
+            "locations": [{"id": "harbor", "name": "港口", "description": "海边港口。"}],
+            "characters": [{"id": "lyra", "name": "莉雅", "role": "引路人"}],
+        },
+    })
+    created = create_session(world, _turn("开场"), source_text="第一章 港口\n\n港口的灯火在海雾中闪烁。",
+                             source_name="fixture.txt")
+    sid = created["session_id"]
+    state = created["world_state"].model_copy(update={
+        "turn_index": 1, "flags": {"legacy": "retained"},
+        "model_usage_total_calls": 530, "total_estimated_cost_usd": 4.25,
+        "unpriced_model_calls": 6, "budget_enabled": True, "budget_limit_usd": 10.0,
+        "budget_tracking_started_turn": 1, "budget_spent_usd": 1.25,
+        "budget_unpriced_calls": 2,
+    }, deep=True)
+    assert append_turn(sid, "旧行动", _turn("旧回合"), ["旧行动"], state, 0, "legacy") == 1
+    expected_runtime = _assert_consistent(sid, 1)
+    old_path = tmp_path / "fixture-v4.sqlite3"
+    old_path.write_bytes(create_database_backup())
+    connection = sqlite3.connect(old_path)
+    try:
+        connection.execute("PRAGMA journal_mode=DELETE")
+        connection.execute("ALTER TABLE game_sessions DROP COLUMN runtime_metadata_json")
+        raw = json.loads(connection.execute(
+            "SELECT world_state_json FROM game_sessions WHERE id=?", (sid,)
+        ).fetchone()[0])
+        raw["schema_version"] = 12
+        connection.execute("UPDATE game_sessions SET world_state_json=? WHERE id=?",
+                           (json.dumps(raw), sid))
+        connection.execute("PRAGMA user_version=4")
+        connection.commit()
+    finally:
+        connection.close()
+    monkeypatch.setenv("EDEN_DATABASE_PATH", str(tmp_path / "restored.db"))
+    client = TestClient(main_module.app, raise_server_exceptions=False)
+    restore = client.post("/api/system/restore", content=old_path.read_bytes())
+    assert restore.status_code == 200, restore.text
+    assert restore.json() == {"restored": True, "session_count": 1}
+    with get_connection() as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 5
+        assert connection.execute("SELECT runtime_metadata_json FROM game_sessions").fetchone()[0] is None
+    loaded = client.get(f"/api/sessions/{sid}")
+    assert loaded.status_code == 200, loaded.text
+    assert loaded.json()["world_state"]["schema_version"] == 13
+    assert loaded.json()["world_state"]["flags"] == {"legacy": "retained"}
+    assert loaded.json()["source_index"]["source_name"] == "fixture.txt"
+    assert _assert_consistent(sid, 1) == expected_runtime
+    return client, sid
+
+
+@pytest.fixture
+def mock_calls(monkeypatch):
+    monkeypatch.setenv("EDEN_BUDGET_ENABLED", "true")
+    monkeypatch.setenv("EDEN_SESSION_BUDGET_USD", "10")
+    for prefix in ("EDEN_PRIMARY", "EDEN_JEV"):
+        monkeypatch.setenv(prefix + "_INPUT_USD_PER_MILLION", "")
+        monkeypatch.setenv(prefix + "_OUTPUT_USD_PER_MILLION", "")
+    calls = []
+
+    async def route(request, *, runtime_metadata):
+        calls.append(("route", request.player_action))
+        return ActionRoute(mode="deepseek", reason="test", estimated_cost_usd=0.1)
+
+    async def story(request, *, runtime_metadata):
+        calls.append(("story", request.player_action))
+        return (
+            _turn("已经到达不存在的目的地。"),
+            StateDelta(time_advance_minutes=0, current_location_id="missing-location",
+                       flags_set=[{"key": "action", "value": request.player_action}]),
+            "mock-story", CacheMetrics(estimated_cost_usd=0.25),
+        )
+
+    async def social(world, previous_state, next_state, turn_index, *, runtime_metadata):
+        calls.append(("social", turn_index))
+        return next_state, []
+
+    monkeypatch.setattr(main_module, "route_player_action", route)
+    monkeypatch.setattr(main_module, "direct_story_turn", story)
+    monkeypatch.setattr(main_module, "run_jev_social_simulation", social)
+    return calls
+
+
+def test_migrated_save_failure_retry_backup_and_replay(restored_v4, mock_calls):
+    client, sid = restored_v4
+    url = f"/api/sessions/{sid}/turns"
+    old = {"player_action": "旧行动", "request_id": "legacy"}
+    assert client.post(url, json=old).json()["detail"]["code"] == "request_already_committed"
+    assert mock_calls == []
+    before = _rows(sid)
+    payload = {"player_action": "探索", "request_id": "new"}
+    with get_connection() as connection:
+        connection.execute("""
+            CREATE TRIGGER reject_lifecycle_insert BEFORE INSERT ON session_turns
+            WHEN NEW.turn_index=2
+            BEGIN SELECT RAISE(ABORT, 'injected lifecycle failure'); END
+        """)
+    assert client.post(url, json=payload).status_code == 500
+    assert _rows(sid) == before
+    assert len(mock_calls) == 3
+    with get_connection() as connection:
+        connection.execute("DROP TRIGGER reject_lifecycle_insert")
+    committed = client.post(url, json=payload)
+    assert committed.status_code == 200, committed.text
+    response = committed.json()
+    assert response["turn_index"] == 2
+    assert response["world_state"]["current_location_id"] == "harbor"
+    assert response["turn"]["chapter"] == "行动受阻 · 前往目的地"
+    assert "当前地点仍是港口" in response["turn"]["narration"]
+    assert response["world_state"]["flags"]["action"] == "探索"
+    runtime = _assert_consistent(sid, 2)
+    assert runtime.total_calls == 532
+    assert runtime.total_estimated_cost_usd == 4.6
+    assert runtime.budget.spent_usd == 1.6
+    assert runtime.unpriced_calls == 6
+    after = _rows(sid)
+    assert len(mock_calls) == 6
+    backup = client.get("/api/system/backup")
+    assert backup.status_code == 200
+    assert client.delete(f"/api/sessions/{sid}").status_code == 200
+    assert client.post("/api/system/restore", content=backup.content).status_code == 200
+    assert _rows(sid) == after
+    loaded = client.get(f"/api/sessions/{sid}").json()
+    assert loaded["current_turn"] == response["turn"]
+    assert loaded["world_state"] == response["world_state"]
+    assert loaded["history"] == ["旧行动", "探索"]
+    assert loaded["source_index"]["source_name"] == "fixture.txt"
+    duplicate = client.post(url, json=payload)
+    assert duplicate.status_code == 409
+    assert duplicate.json()["detail"]["code"] == "request_already_committed"
+    conflict = client.post(url, json={**payload, "player_action": "不同"})
+    assert conflict.status_code == 409
+    assert conflict.json()["detail"]["code"] == "idempotency_conflict"
+    assert _rows(sid) == after
+    assert len(mock_calls) == 6
+
+
+def test_stale_losing_turn_cannot_commit_runtime_or_identity(restored_v4, mock_calls, monkeypatch):
+    client, sid = restored_v4
+    url = f"/api/sessions/{sid}/turns"
+    winner = []
+    original = main_module.append_turn
+
+    def interleave(**kwargs):
+        # Independent committed candidate wins after the losing request performed
+        # its provider work, but before the losing request's SQLite transaction.
+        snapshot = get_session(sid)
+        metadata = snapshot["runtime_metadata"]
+        append_runtime_usage(metadata, turn_index=2, provider="primary",
+                             task_type="story_turn", model="winner", usage=None,
+                             estimated_cost_usd=0.5)
+        state = snapshot["world_state"].model_copy(update={
+            "turn_index": 2, "flags": {"legacy": "retained", "winner": "yes"}
+        }, deep=True)
+        assert original(sid, "胜出行动", _turn("胜出"), ["旧行动", "胜出行动"],
+                        state, 1, "winner", runtime_metadata=metadata) == 2
+        winner.append(_rows(sid))
+        return original(**kwargs)
+
+    monkeypatch.setattr(main_module, "append_turn", interleave)
+    payload = {"player_action": "竞争失败行动", "request_id": "loser"}
+    stale = client.post(url, json=payload)
+    assert stale.status_code == 409
+    assert isinstance(stale.json()["detail"], str)
+    assert _rows(sid) == winner[0]
+    assert [row["request_id"] for row in winner[0][1]] == ["legacy", "winner"]
+    runtime = _assert_consistent(sid, 2)
+    assert runtime.total_calls == 531
+    assert runtime.total_estimated_cost_usd == 4.75
+    assert runtime.budget.spent_usd == 1.75
+    assert len(mock_calls) == 3
+    monkeypatch.setattr(main_module, "append_turn", original)
+    # An explicit new attempt after loading the winning snapshot can commit;
+    # the rejected candidate never consumed its request ID or changed counters.
+    assert client.get(f"/api/sessions/{sid}").json()["world_state"]["flags"]["winner"] == "yes"
+    retry = client.post(url, json=payload)
+    assert retry.status_code == 200, retry.text
+    assert retry.json()["turn_index"] == 3
+    runtime = _assert_consistent(sid, 3)
+    assert runtime.total_calls == 533
+    assert runtime.total_estimated_cost_usd == 5.1
+    assert runtime.budget.spent_usd == 2.1
+    assert [row["request_id"] for row in _rows(sid)[1]] == ["legacy", "winner", "loser"]
