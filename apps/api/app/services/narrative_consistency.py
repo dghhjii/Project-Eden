@@ -275,6 +275,7 @@ def reconcile_rejected_faction_action_claims(
         }
     )
 
+
 def reconcile_story_turn(
     turn: StoryTurn,
     context: AcceptedNarrativeContext,
