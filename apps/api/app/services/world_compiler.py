@@ -19,6 +19,9 @@ from app.services.prompt_builder import build_world_messages
 from app.services.compilation_source import build_compilation_source_input
 from app.services.entity_extraction import BoundExtraction, bind_extraction
 from app.services.entity_candidate_groups import EntityCandidateGroups, group_bound_extraction
+from app.services.source_evidence import (
+    ProvenanceBinding, classify_world_provenance, take_evidence_proposals,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +53,13 @@ def _make_unique_ids(items: list, prefix: str, label_attribute: str) -> None:
 
 
 def normalize_world(world: WorldDefinition, source_text: str = "") -> WorldDefinition:
-    """Make model output safe and complete enough for preview and play."""
+    """Compatibility entry for legacy coordinate-free drafts."""
+    classify_world_provenance(world, build_compilation_source_input(source_text))
+    return _normalize_world(world)
+
+
+def _normalize_world(world: WorldDefinition) -> WorldDefinition:
+    """Make the evidence-classified draft complete enough for preview and play."""
     world.title = world.title.strip() or "未命名世界"
     world.tagline = world.tagline.strip() or "一个等待被探索的世界。"
     world.premise = world.premise.strip() or "世界的核心设定尚待补充。"
@@ -104,14 +113,6 @@ def normalize_world(world: WorldDefinition, source_text: str = "") -> WorldDefin
     ]
     for items, prefix, label_attribute in collections:
         _make_unique_ids(items, prefix, label_attribute)
-        for item in items:
-            provenance = getattr(item, "provenance", None)
-            if provenance and provenance.source_kind == "source_fact":
-                excerpt = provenance.source_excerpt.strip()
-                if not excerpt or not source_text or excerpt not in source_text:
-                    provenance.source_kind = "inference"
-                    warning = "未能在导入原文中核验对应摘录，已降级为合理推断。"
-                    provenance.note = (provenance.note + " " + warning).strip()
 
     valid_faction_ids = {faction.id for faction in bible.factions}
     for faction in bible.factions:
@@ -226,6 +227,7 @@ class CompilationCandidate:
     cache: CacheMetrics
     extraction: BoundExtraction
     entity_groups: EntityCandidateGroups
+    provenance_bindings: tuple[ProvenanceBinding, ...]
 
 
 async def compile_world_candidate(request: WorldCompileRequest) -> CompilationCandidate:
@@ -241,17 +243,20 @@ async def compile_world_candidate(request: WorldCompileRequest) -> CompilationCa
                 if set(payload) != {"world", "extraction"} or payload["extraction"] is None:
                     raise ValueError("invalid compiler candidate envelope")
                 extraction = bind_extraction(source_input, payload["extraction"])
-                world = WorldDefinition.model_validate(payload["world"])
+                world_payload = payload["world"]
             else:
                 # Existing flat provider responses remain playable previews.
                 # No structured report was received; never manufacture one.
                 extraction = bind_extraction(source_input, None)
-                world = WorldDefinition.model_validate(payload)
-            preview = normalize_world(world, request.source_text)
+                world_payload = payload
+            proposals = take_evidence_proposals(world_payload)
+            world = WorldDefinition.model_validate(world_payload)
+            bindings = classify_world_provenance(world, source_input, proposals)
+            preview = _normalize_world(world)
             groups = group_bound_extraction(source_input, extraction, preview)
             return CompilationCandidate(
                 preview, result.model,
-                CacheMetrics(**cache_metrics_from_usage(result.usage)), extraction, groups,
+                CacheMetrics(**cache_metrics_from_usage(result.usage)), extraction, groups, bindings,
             )
         except Exception as error:  # provider failures must not make the prototype unplayable
             logger.warning("World compilation fell back to local draft (%s)", type(error).__name__)
@@ -259,7 +264,7 @@ async def compile_world_candidate(request: WorldCompileRequest) -> CompilationCa
     preview = build_fallback_world(request)
     extraction = bind_extraction(source_input, None)
     return CompilationCandidate(preview, "local-fallback", CacheMetrics(), extraction,
-                                group_bound_extraction(source_input, extraction, preview))
+                                group_bound_extraction(source_input, extraction, preview), ())
 
 
 async def compile_world(
@@ -294,4 +299,4 @@ def build_fallback_world(request: WorldCompileRequest) -> WorldDefinition:
             Choice(id="talk-guide", label="询问引路人关于这个世界的秘密", intent="ask"),
         ],
     )
-    return normalize_world(world, source)
+    return _normalize_world(world)

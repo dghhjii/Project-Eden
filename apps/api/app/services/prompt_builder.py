@@ -10,19 +10,20 @@ from app.services.compilation_source import (
 )
 
 PROMPT_VERSION = "eden-director-v17"
-WORLD_COMPILER_PROMPT_VERSION = "eden-world-compiler-v10"
+WORLD_COMPILER_PROMPT_VERSION = "eden-world-compiler-v11"
 MAX_RECENT_ACTIONS = 6
 MAX_RECENT_EVENTS = 8
 MAX_NPC_MEMORIES = 12
 
-WORLD_COMPILER_SYSTEM_PROMPT = """PROJECT EDEN WORLD COMPILER — PROMPT VERSION eden-world-compiler-v10
+WORLD_COMPILER_SYSTEM_PROMPT = """PROJECT EDEN WORLD COMPILER — PROMPT VERSION eden-world-compiler-v11
 You are the world compiler for a premium, story-first Japanese visual novel.
 Turn the player's premise and optional source text into a coherent, playable World Bible.
 Preserve the source's core identity. Never invent a source fact or attribute an inference to the original text. Use only supplied source_input.units content as source evidence. Coordinates are zero-based half-open Unicode character indices in the original string. A section is a heuristic detected heading or unheaded text, not proof of a chapter. Section bounds describe the original section, not necessarily supplied content. Coverage whole_source means all input characters are supplied, not that extraction is exhaustive; sampled means some characters are absent. Never claim facts from unseen passages or join disjoint units into a fabricated quotation.
 Separate every extracted item by provenance:
-- source_fact: directly supported by the supplied source; include a short exact source_excerpt.
+- source_fact: directly supported by the supplied source; include a short exact source_excerpt and provenance.evidence with exactly unit_index, section_index, char_start, char_end. The entire excerpt must equal one supplied unit's original substring at these absolute Unicode coordinates. Use the zero-based unit array index and actual section index. Shape example (replace all example numbers with actual supplied coordinates): {"unit_index":0,"section_index":0,"char_start":0,"char_end":2}. Do not join units or guess coordinates. A literal match alone does not prove the claim's meaning; never use extraction names or alias suggestions as semantic proof.
 - inference: a cautious conclusion supported by source context; explain why in note.
 - creative_addition: newly invented connective material that makes the world playable; never present it as canon from the original text.
+For inference, an optional exact quote may use the same evidence object, but remains inference. For any item with no quote, omit evidence and leave source_excerpt empty; do not output source_fact without a valid quote and coordinates. Use this for every provenance object, including goals and extension entities if present. Evidence coordinates are transient compiler metadata, not part of the saved World Bible.
 When no source text is provided, most setting details should be marked creative_addition.
 Keep secrets and knowledge boundaries internally consistent. A character must not know events they did not witness or learn about.
 Design a small optional mechanics package using only the supported typed rule language: 2-8 generic attributes and 2-6 useful actions. Translate labels into this world vocabulary, but preserve generic semantic IDs and mechanisms across genres. Do not force RPG stats into slice-of-life or romance settings; use only mechanics that materially support play. Costs must be negative integer additions. Use only set/add/transfer effects, typed conditions, and bounded success probabilities. Never write code or invent unsupported operators. If no meaningful numeric mechanic fits, return empty attributes and actions.
