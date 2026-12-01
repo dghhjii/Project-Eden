@@ -1,6 +1,6 @@
 # Project Eden 开发路线（Foundation First）
 
-> Current status (2026-12-02): F0–F6 formally accepted; [E04-A/E08 design accepted](https://github.com/dghhjii/Project-Eden/pull/198#issuecomment-7322168397); E03 full exit OPEN. E04-A/E08 + minimal E05/E06 local runtime candidate [F7 §21](F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md), tests pending. [PROJECT_STATUS](PROJECT_STATUS.md). Final sequence F9 → F11 → F10.
+> Current status (2026-12-02): F0–F6 formally accepted; [first joint local director runtime #199 accepted](https://github.com/dghhjii/Project-Eden/pull/199#issuecomment-7322816480); E03 full exit OPEN. E04-B/E08 obstruction decision candidate [F7 §22](F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md), exact tests pending. [PROJECT_STATUS](PROJECT_STATUS.md). Final sequence F9 → F11 → F10.
 
 > 本文件是 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 的执行摘要，不得覆盖总方案。  
 > 当前原则：先完善底层，再向上构建游戏系统。真实模型接入验收和视觉系统完善放在最后。
@@ -8,7 +8,7 @@
 ## 当前状态
 
 - 当前阶段：**F7 — 剧情图谱与叙事一致性**（F0–F6 已正式验收）。
-- 当前唯一任务：**F7-E04-A/E08 本地导演准入选择 + 最小合法机会激活/领取联合实施候选**。实际 F2/F3、saved/ephemeral、证据差异与 CI 验收，见 F7 §21。未完成 E03/E05/E06/E08/E10/E11 义务保留，F8 #170 锁定。
+- 当前唯一任务：**F7-E04-B/E08 同回合受阻证据实际候选选择**。仅改变独立合法机会排序，精确证据与 F2/F3/API 验收，见 F7 §22。完整 E03/E04/E05/E06/E08/E10/E11 义务保留，F8 #170 锁定。
 
 ### 历史 F3 实施记录（非当前导航）
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。

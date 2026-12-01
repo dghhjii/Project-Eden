@@ -7,10 +7,10 @@
 
 - 日期：2026-12-02
 - 仓库：dghhjii/Project-Eden
-- 已验收 main 基线（#198）：`1878d73dd4aeae3f7163b39d43bd3f237f7a7d53`，[E04-A/E08 设计验收](https://github.com/dghhjii/Project-Eden/pull/198#issuecomment-7322168397)，PR/main CI 46720954045 / 46721983009 三项均通过；API 1776 passed / 2 skipped / 1 warning，F7 126，F6 137。仅设计接受。
+- 已验收 main 基线（#199）：`6a1954f33ead48b51b95e16dfad9a6f5b7579faa`，[首个联合运行时有限验收](https://github.com/dghhjii/Project-Eden/pull/199#issuecomment-7322816480)，PR/main CI 46725295980 / 46725914327 三项均通过；API 1791 passed / 2 skipped / 1 warning，F7 141，F6 137。非完整阶段退出。
 - 当前阶段：**F7 — 剧情图谱与叙事一致性（F0–F6 已正式验收）**。
-- 当前唯一任务：**F7-E04-A/E08 本地导演准入选择 + E05/E06 最小合法机会开放/领取联合实施候选**，`feature/f7-e04-a-opportunity-decision`。SQLite v6 / WorldState v13 不变，使用现有版本化实体组件。
-- 当前状态导航：F0–F6 正式接受；E01、有限 E02、E03-A、收窄 E03-B、E03-C 审计、E04-A/E08 设计正式接受；E03 整体功能仍 OPEN。当前联合实施候选见 [F7 §21](F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md)，未通过精确 CI 不计功能验收。F8 #170 锁定，F9→F11 立绘与视觉验收→F10 真实 provider 最后。
+- 当前唯一任务：**F7-E04-B/E08 同回合受阻证据实际候选选择**，`feature/f7-e04-b-obstruction-selection`。SQLite v6 / WorldState v13 不变。
+- 当前状态导航：F0–F6 正式接受；E01、有限 E02、E03-A、收窄 E03-B、E03-C 审计、#199 首个联合功能有限接受；E03 整体仍 OPEN。[F7 §22](F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md) 受阻优先选择候选，精确 CI 验收前不计完成。F8 #170 锁定，F9→F11 立绘与视觉验收→F10 真实 provider 最后。
 - F2.4-D 已完成并合并：PR #68 玩家 RulePackage facade（`152a2290f5e7f18d3db4e0795e1ceb138d57818d`）；PR #70 组织行动 facade（`d181b7de82fe80640a7f5d71d4684f3503390ea0`）；PR #71 NPC 计划 facade（`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`）；PR #72 NPC 互动 facade（`111d2da82fd759f6532383c4c465769f9d4d8ef6`）。
 - PR #72 exact-head workflow [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；合并后 main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部成功。
 - F2.4-E 覆盖：ActionExecutor dispatch / detached candidate / blocked rollback；RuleEngine 同 seed 重放与失败效果原子回滚；StateEngine 互动、计划、组织行动、玩家规则完整 WorldState 重放；五类题材下新 facade 与旧 RuleEngine 结果等价。
@@ -33,7 +33,7 @@
 - PR [#100](https://github.com/dghhjii/Project-Eden/pull/100) 已合并：merge/main `7723a344fbbade8c3323520effa9dc44cc4a00e1`；exact head `4b8936592f4dbfaf4f7010a16b8a7856ee1621a5`；base `16855f07bae5780c7d4c545a6ac3461f1c0d9393`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46561949975` 与合并后 main CI `46562141301` 均为 API 593 passed / 1 warning、Web / Windows success。
 - PR [#101](https://github.com/dghhjii/Project-Eden/pull/101) 文档交接已合并：merge/main `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`；exact head `6877683724fe00b0203d6d0d79c1dd7890552557`；compare 1 ahead / 0 behind，仅更新四份交接文档；PR CI `46562593814` 与合并后 main CI `46562805484` 的 API / Web / Windows 均成功。
 - PR [#102](https://github.com/dghhjii/Project-Eden/pull/102) 已合并：merge/main `90463d83333d5a61b0954c52873fed46f0fa28d3`；exact head `b2d38f38dd3db0bf1d833efb5eb5457620dc6d71`；base `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46563148749` 与合并后 main CI `46563370838` 均为 API 597 passed / 1 warning、Web / Windows success。
-- 本切片门槛：实际 API 开放/领取与状态效果、正确/错误/陈旧/缺失证据差异、no_intervention、合法性重验、409/持久化/单时钟单社会调度、精确 PR/main CI。任何缺失或失败保持 Draft，完整 E03/E11 未完成义务保留。
+- 本切片门槛：实际同回合 E02-B 证据改变独立合法候选选择，错误/陈旧/缺失/重复/伪造证据不改变结果，F2/F3 接受事件、状态与真实领取差异，saved/ephemeral、409、单时钟单社会调度，精确 PR/main CI。
 
 ## 2026-12-01 — F3-B trusted event action references (PR #78)
 
@@ -1274,3 +1274,9 @@ Original #156 exact head `61db5c95c27ca0a55b5678c8a4453c1cc8060d08`, [CI 4660957
 - [#198 formal design acceptance](https://github.com/dghhjii/Project-Eden/pull/198#issuecomment-7322168397), main `1878d73dd4aeae3f7163b39d43bd3f237f7a7d53`, exact PR head `8b984ac88eca495a220537e4210fb38e1885114e`, PR/main CI 46720954045 / 46721983009 all three successful, API 1776 passed / 2 skipped / 1 warning, F7 126, F6 137. Design only.
 - Branch `feature/f7-e04-a-opportunity-decision`: new opportunity_rules.py/director_opportunities.py and typed F2 payload, shared preconditions/handler, F3 authoritative same-revision opening and player claim, common coordinator and dynamic prompt/Choice actual consumer. Versioned extension entity components only, no top-level save/API schema change, no provider call, no second clock/social pass. See F7 plan §21 for strict limits and outstanding features. New test_director_opportunities.py plus F7 CI regression command. Local sandbox cannot clone GitHub (DNS unavailable); CI is actual execution gate, test results pending.
 - Next sole task: verify candidate exact PR CI and inspect failures/diff/reviews; fix supported defects and strengthen actual accepted evidence/claim/rollback controls before formal limited acceptance. No full E03/E04/E05/E06/E08/E10/E11 claim; no real provider/user saves, F8 locked, F9→F11→F10.
+
+## F7-E04-B/E08 obstruction-dependent selection candidate — 2026-12-02
+
+- [#199 formal limited runtime acceptance](https://github.com/dghhjii/Project-Eden/pull/199#issuecomment-7322816480), main `6a1954f33ead48b51b95e16dfad9a6f5b7579faa`, exact head 9905fa1132ff0fb2988c91f2d3a7195ec24f03a1; PR/main CI 46725295980 / 46725914327 all three passed, API 1791 / 2 skipped / 1 warning, F7 141, F6 137. Actual first optional slot/claim and fresh progress consumer, not full exit.
+- New branch `feature/f7-e04-b-obstruction-selection`: `director_opportunities.py` exact current obstruction re-derivation and bounded graph gate, `turn_coordinator.py` passes trusted primary delta/receipts, `test_director_obstruction.py` actual API pairs with legal candidate selection and reward difference, adversarial evidence, opt-out, 409 and clock/call fences; F7 CI includes new file. No additional persistence/action handler or provider. See F7 §22. Candidate commits dc4a049caee9167b2ce24bbf19b336853fd906f4 / 1368e234bcda5a1d2ba097739d17f57f09060683; actual test results pending exact PR CI.
+- After limited acceptance next dependency E05/E06 real lifecycle/competition audit and narrow actual implementation. Full E03/E04/E05/E06/E08/E10/E11 remain open; F8 locked; F9→F11→F10. Synthetic/fake/temp DB only.
