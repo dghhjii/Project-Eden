@@ -2899,6 +2899,72 @@ def test_npc_plan_status_updates_reject_future_world_time_evidence(
         assert any("尚未发生的未来事件" in warning for warning in warnings)
 
 
+@pytest.mark.parametrize(
+    ("source_time_offset", "accepted"),
+    [
+        (-1, True),
+        (0, True),
+        (1, False),
+        (1440, False),
+    ],
+)
+def test_npc_plan_creations_reject_future_world_time_evidence(
+    source_time_offset: int, accepted: bool,
+) -> None:
+    world = make_world()
+    _add_test_goals(world)
+    initial = create_initial_world_state(world, make_opening())
+    initial.turn_index = 1
+    assert initial.npc_plans == []
+    current_absolute_minute = (
+        (initial.day_index - 1) * 1440 + initial.minute_of_day
+    )
+    source_day_zero, source_minute = divmod(
+        current_absolute_minute + source_time_offset, 1440
+    )
+    evidence_id = "npc-plan-creation-world-time-evidence"
+    initial.events.append(WorldEventRecord(
+        id=evidence_id,
+        turn_index=1,
+        summary="莉雅发现星图线索。",
+        participant_character_ids=["lyra"],
+        known_by_character_ids=["lyra"],
+        event_type="story_event",
+        day_index=source_day_zero + 1,
+        minute_of_day=source_minute,
+    ))
+    proposal = _make_plan()
+    proposal["source_event_id"] = evidence_id
+    before = initial.model_dump(mode="json")
+
+    result, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(
+            time_advance_minutes=0,
+            npc_plan_creations=[proposal],
+        ),
+        turn_index=2,
+    )
+
+    assert initial.model_dump(mode="json") == before
+    if accepted:
+        assert warnings == []
+        assert len(result.npc_plans) == 1
+        plan = result.npc_plans[0]
+        assert plan.id == proposal["id"]
+        assert plan.character_id == "lyra"
+        assert plan.goal_id == "recover-map"
+        assert plan.status == "active"
+        assert plan.last_event_id == evidence_id
+        assert plan.created_turn == plan.updated_turn == 2
+        assert plan.current_step_id == proposal["steps"][0]["id"]
+        assert all(step.status == "pending" for step in plan.steps)
+    else:
+        assert result.npc_plans == initial.npc_plans
+        assert any("NPC 计划创建不能引用尚未发生的未来事件" in warning for warning in warnings)
+
+
 def test_state_transition_service_facade_delegates_once(monkeypatch):
     from app.services.state_transition import StateTransitionService
 
