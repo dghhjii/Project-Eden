@@ -153,6 +153,8 @@ def test_character_view_only_known_events_and_joint_audience():
     assert (("event", "private"), ("event", "public-child")) not in edges(hero, "recorded_cause")
     assert (("event", "private"), ("event", "public-child")) in edges(mira, "recorded_cause")
     assert all(n.key[0] == "event" for n in mira.nodes + hero.nodes)
+    assert all(n.known_by == ("hero",) for n in hero.nodes)
+    assert all(e.known_by == ("mira",) for e in mira.edges)
     assert not character_event_graph(graph, "unknown").nodes
 
 
