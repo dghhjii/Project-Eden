@@ -11,7 +11,8 @@ from app.schemas import (
 )
 from app.services import jev_client, jev_simulation
 from app.services.jev_client import JevClient, JevResult
-from app.services.jev_simulation import build_social_decision_batch, run_jev_social_simulation
+from app.services.jev_simulation import build_social_decision_batch, propose_jev_social_simulation
+from app.services.social_transition import run_jev_social_simulation
 
 
 def make_world() -> WorldDefinition:

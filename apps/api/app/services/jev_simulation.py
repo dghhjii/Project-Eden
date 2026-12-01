@@ -9,16 +9,12 @@ from app.schemas import (
     NPCInteractionProposal,
     NPCRelationshipChangeProposal,
     SimulationDecisionRecord,
-    StateDelta,
     WorldDefinition,
     WorldState,
 )
 from app.services.jev_client import JevClient
-from app.services.state_engine import apply_state_delta, migrate_world_state, resolve_npc_presence
-from app.compat.legacy_runtime import (
-    project_runtime_metadata_to_legacy_state,
-    runtime_metadata_from_legacy_state,
-)
+from app.services.state_engine import migrate_world_state, resolve_npc_presence
+from app.services.state_transition import SocialSimulationProposal
 from app.domain.runtime import SessionRuntimeMetadata
 from app.services.usage_tracking import append_runtime_usage
 from app.services.budget_manager import check_runtime_budget
@@ -938,17 +934,18 @@ def build_social_decision_batch(
     return payload, questions, metadata
 
 
-async def run_jev_social_simulation(
+async def propose_jev_social_simulation(
     world: WorldDefinition,
     previous_state: WorldState,
     next_state: WorldState,
     turn_index: int,
     *,
-    runtime_metadata: SessionRuntimeMetadata | None = None,
-) -> tuple[WorldState, list[str]]:
+    runtime_metadata: SessionRuntimeMetadata,
+) -> SocialSimulationProposal | None:
+    """Generate bounded intents and record call telemetry; never accept world changes."""
     client = JevClient()
     if not client.configured:
-        return next_state, []
+        return None
 
     new_major_event = any(
         event.turn_index == turn_index and event.importance >= 4
@@ -966,19 +963,19 @@ async def run_jev_social_simulation(
         )
     )
     if not daily_due and not major_due:
-        return next_state, []
+        return None
 
     state, _ = migrate_world_state(world, next_state)
     payload, questions, metadata = build_social_decision_batch(world, state)
-    state.last_jev_evaluation_day = state.day_index
-    state.last_jev_evaluation_turn = turn_index
+    evaluation = {
+        "evaluated_turn": turn_index,
+        "evaluated_day": state.day_index,
+        "evaluated_minute": state.minute_of_day,
+    }
     if not questions:
-        return state, []
+        return SocialSimulationProposal(**evaluation)
 
-    runtime = (
-        runtime_metadata if runtime_metadata is not None
-        else runtime_metadata_from_legacy_state(state)
-    )
+    runtime = runtime_metadata
     budget_decision = check_runtime_budget(
         runtime.budget,
         "jev",
@@ -987,7 +984,9 @@ async def run_jev_social_simulation(
         reserve_story_budget=True,
     )
     if not budget_decision.allowed:
-        return state, ["预算保护已跳过本轮 JEV 后台社会模拟，优先保留预算用于玩家剧情。"]
+        return SocialSimulationProposal(
+            **evaluation, warnings=("预算保护已跳过本轮 JEV 后台社会模拟，优先保留预算用于玩家剧情。",)
+        )
 
     try:
         result = await client.evaluate(payload, questions)
@@ -1001,9 +1000,10 @@ async def run_jev_social_simulation(
             usage=None,
             estimated_cost_usd=budget_decision.estimated_cost_usd,
         )
-        state = project_runtime_metadata_to_legacy_state(state, runtime)
         logger.warning("JEV social simulation skipped (%s)", type(error).__name__)
-        return state, ["JEV 背景决策暂不可用，本回合剧情和存档不受影响。"]
+        return SocialSimulationProposal(
+            **evaluation, warnings=("JEV 背景决策暂不可用，本回合剧情和存档不受影响。",)
+        )
 
     append_runtime_usage(
         runtime,
@@ -1015,7 +1015,6 @@ async def run_jev_social_simulation(
         estimated_cost_usd=budget_decision.estimated_cost_usd,
     )
 
-    state = project_runtime_metadata_to_legacy_state(state, runtime)
     decisions: list[SimulationDecisionRecord] = []
     autonomous_actions: list[NPCActionProposal] = []
     autonomous_interactions: list[NPCInteractionProposal] = []
@@ -1225,8 +1224,6 @@ async def run_jev_social_simulation(
                 travel_minutes=action["travel_minutes"],
             ))
 
-    state.simulation_decisions.extend(decisions)
-    state.simulation_decisions = state.simulation_decisions[-300:]
     # Avoid allowing one supporting NPC to take two autonomous actions in a cycle.
     npc_actor_ids = {item.character_id for item in autonomous_actions}
     autonomous_faction_actions = [
@@ -1253,26 +1250,12 @@ async def run_jev_social_simulation(
         if len(accepted_interactions) >= MAX_AUTONOMOUS_NPC_INTERACTIONS_PER_CYCLE:
             break
 
-    if (
-        autonomous_actions
-        or autonomous_faction_actions
-        or accepted_interactions
-        or npc_relationship_changes
-    ):
-        # JEV selects bounded candidates; the local state engine validates presence,
-        # participant identity, shared causal evidence, and idempotent event creation.
-        state, action_warnings = apply_state_delta(
-            world,
-            state,
-            StateDelta(
-                time_advance_minutes=0,
-                npc_actions=autonomous_actions,
-                npc_interactions=accepted_interactions,
-                faction_actions=autonomous_faction_actions,
-                npc_relationship_changes=npc_relationship_changes,
-            ),
-            turn_index,
-            allow_npc_relationship_changes=True,
-        )
-        simulation_warnings.extend(action_warnings)
-    return state, simulation_warnings
+    return SocialSimulationProposal(
+        **evaluation,
+        decisions=tuple(decisions),
+        npc_actions=tuple(autonomous_actions),
+        faction_actions=tuple(autonomous_faction_actions),
+        npc_interactions=tuple(accepted_interactions),
+        npc_relationship_changes=tuple(npc_relationship_changes),
+        warnings=tuple(simulation_warnings),
+    )

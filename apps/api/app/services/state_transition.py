@@ -16,6 +16,11 @@ from app.services.rule_engine import RuleError, RulePackage
 from app.schemas import (
     EVENT_REFERENCE_FIELDS,
     FactionStateRecord,
+    FactionActionProposal,
+    NPCActionProposal,
+    NPCInteractionProposal,
+    NPCRelationshipChangeProposal,
+    SimulationDecisionRecord,
     InventoryItem,
     NPCMemoryRecord,
     NPCRelationshipRecord,
@@ -314,6 +319,21 @@ class ProposalTransitionOutcome:
 
 
 
+@dataclass(frozen=True)
+class SocialSimulationProposal:
+    """Bounded internal JEV intent batch, never a candidate WorldState."""
+
+    evaluated_turn: int
+    evaluated_day: int
+    evaluated_minute: int
+    decisions: tuple[SimulationDecisionRecord, ...] = ()
+    npc_actions: tuple[NPCActionProposal, ...] = ()
+    faction_actions: tuple[FactionActionProposal, ...] = ()
+    npc_interactions: tuple[NPCInteractionProposal, ...] = ()
+    npc_relationship_changes: tuple[NPCRelationshipChangeProposal, ...] = ()
+    warnings: tuple[str, ...] = ()
+
+
 class StateTransitionService:
     """Own deterministic acceptance of game-state changes.
 
@@ -321,6 +341,55 @@ class StateTransitionService:
     It validates proposals through the existing handlers and accepts effects once;
     it is not an API for directly persisting an ActionExecutionResult candidate.
     """
+
+    @staticmethod
+    def apply_social_proposal(
+        world: WorldDefinition, current_state: WorldState,
+        proposal: SocialSimulationProposal,
+    ) -> tuple[WorldState, list[str]]:
+        """Accept a bounded same-turn intent batch; only this service writes world facts."""
+        if (
+            proposal.evaluated_turn != current_state.turn_index
+            or proposal.evaluated_day != current_state.day_index
+            or proposal.evaluated_minute != current_state.minute_of_day
+            or current_state.last_jev_evaluation_turn >= proposal.evaluated_turn
+            or any(
+                decision.evaluated_turn != proposal.evaluated_turn
+                or decision.evaluated_day != proposal.evaluated_day
+                for decision in proposal.decisions
+            )
+        ):
+            return current_state.model_copy(deep=True), [
+                *proposal.warnings, "已忽略过期或重复的 JEV 后台提议。"
+            ]
+
+        state, _ = migrate_world_state(world, current_state)
+        warnings = list(proposal.warnings)
+        if (
+            proposal.npc_actions or proposal.faction_actions
+            or proposal.npc_interactions or proposal.npc_relationship_changes
+        ):
+            # Preserve existing same-turn trusted NPC relationship policy and
+            # all ActionExecutor / source-event checks. No second clock advance.
+            state, action_warnings = StateTransitionService.apply_legacy_delta(
+                world, state, StateDelta(
+                    time_advance_minutes=0,
+                    npc_actions=list(proposal.npc_actions),
+                    faction_actions=list(proposal.faction_actions),
+                    npc_interactions=list(proposal.npc_interactions),
+                    npc_relationship_changes=list(proposal.npc_relationship_changes),
+                ), proposal.evaluated_turn, allow_npc_relationship_changes=True,
+            )
+            warnings.extend(action_warnings)
+        # Evaluation bookkeeping describes an attempted decision, not an
+        # accepted action. Keep it even when individual proposals are blocked.
+        state.last_jev_evaluation_day = proposal.evaluated_day
+        state.last_jev_evaluation_turn = proposal.evaluated_turn
+        state.simulation_decisions = (
+            state.simulation_decisions
+            + [item.model_copy(deep=True) for item in proposal.decisions]
+        )[-300:]
+        return state, warnings
 
     @staticmethod
     def apply_with_outcome(
