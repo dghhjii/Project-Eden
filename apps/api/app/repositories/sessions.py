@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import hashlib
 import json
+import sqlite3
 import uuid
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Literal
 
 from app.database import get_connection
 from app.schemas import StoryTurn, WorldDefinition, WorldState
@@ -164,6 +166,63 @@ def get_session(session_id: str) -> dict[str, Any] | None:
     }
 
 
+class TurnRequestIdentityError(Exception):
+    """An existing request ID cannot submit another authoritative turn."""
+
+    def __init__(
+        self,
+        code: Literal["request_already_committed", "idempotency_conflict"],
+        turn_index: int,
+    ) -> None:
+        super().__init__(code)
+        self.code = code
+        self.turn_index = turn_index
+
+
+def _request_hash(player_action: str) -> str:
+    # The validated action is the entire current semantic request payload.
+    # Preserve its exact text; do not equate distinct inputs by trimming them.
+    payload = json.dumps(
+        {"player_action": player_action},
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+    )
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _check_turn_request(
+    connection: sqlite3.Connection,
+    session_id: str,
+    request_id: str,
+    request_hash: str,
+) -> None:
+    row = connection.execute(
+        """
+        SELECT turn_index, request_hash
+        FROM session_turns
+        WHERE session_id = ? AND request_id = ?
+        """,
+        (session_id, request_id),
+    ).fetchone()
+    if row is not None:
+        code = (
+            "request_already_committed"
+            if row["request_hash"] == request_hash
+            else "idempotency_conflict"
+        )
+        raise TurnRequestIdentityError(code, int(row["turn_index"]))
+
+
+def check_turn_request(
+    session_id: str, request_id: str, player_action: str
+) -> None:
+    """Read-only request preflight; release the connection before provider work."""
+    request_hash = _request_hash(player_action)
+    with get_connection() as connection:
+        _check_turn_request(connection, session_id, request_id, request_hash)
+
+
 def append_turn(
     session_id: str,
     player_action: str,
@@ -171,13 +230,19 @@ def append_turn(
     history: list[str],
     world_state: WorldState,
     expected_turn_count: int,
+    request_id: str | None = None,
 ) -> int | None:
+    request_hash = _request_hash(player_action) if request_id is not None else None
     now = _now()
     next_turn_index = expected_turn_count + 1
     stored_history = history[-MAX_STORED_ACTIONS:]
 
     with get_connection() as connection:
         connection.execute("BEGIN IMMEDIATE")
+        # Recheck before the optimistic turn-count guard so an already committed
+        # retry is not incorrectly reported as an unrelated stale turn.
+        if request_id is not None and request_hash is not None:
+            _check_turn_request(connection, session_id, request_id, request_hash)
         result = connection.execute(
             """
             UPDATE game_sessions
@@ -199,8 +264,11 @@ def append_turn(
 
         connection.execute(
             """
-            INSERT INTO session_turns (session_id, turn_index, player_action, turn_json, created_at)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO session_turns (
+                session_id, turn_index, player_action, turn_json, created_at,
+                request_id, request_hash
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 session_id,
@@ -208,6 +276,8 @@ def append_turn(
                 player_action[:180],
                 _json(turn.model_dump(mode="json")),
                 now,
+                request_id,
+                request_hash,
             ),
         )
 
