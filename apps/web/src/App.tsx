@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "r
 import { SceneStage } from "./components/SceneStage";
 import { demoWorld } from "./data/demoWorld";
 import { selectPendingSavedTurn, SavedTurnRequestError, type PendingSavedTurn } from "./lib/sessionTurnRequest";
+import { projectPlayerVisibleEvents } from "./lib/playerVisibleEvents";
 import { openingTurn, compileReviewWorld, editReviewWorld, confirmReviewWorld, discardReviewWorld, requestNextTurn, listSavedSessions, createSavedSession, loadSavedSession, deleteSavedSession, requestSavedSessionTurn, getProviderSettings, saveProviderSettings, testProviderConnection, getJevSettings, saveJevSettings, testJevConnection, getBudgetSettings, saveBudgetSettings, createLocalInitialWorldState, downloadDatabaseBackup, restoreDatabaseBackup } from "./lib/worldClient";
 import type { BudgetSettings, BudgetSettingsInput, ModelPriceSettings, JevSettings, JevTestResult, ProviderSettings, ProviderTestResult, ReviewDraft, SessionCreateResult, SessionSummary, SourceIndexSummary, StoryTurn, WorldDefinition, WorldState } from "./types";
 
@@ -1356,6 +1357,7 @@ interface GameViewProps {
 }
 
 function GameView(props: GameViewProps) {
+  const playerEvents = projectPlayerVisibleEvents(props.world, props.worldState);
   const apiConfigured = import.meta.env.VITE_USE_LOCAL_API !== "false";
   const modelUsage = props.worldState?.model_usage ?? [];
   const modelUsageSummary = modelUsage.reduce((totals, record) => ({
@@ -1419,20 +1421,13 @@ function GameView(props: GameViewProps) {
           <div className="world-state-metrics">
             <div><small>世界时间</small><b>{props.worldState?.world_time || "故事开始"}</b></div>
             <div><small>已探索</small><b>{props.worldState?.explored_location_ids.length ?? 0} 处</b></div>
-            <div><small>世界事件</small><b>{props.worldState?.events.length ?? 0}</b></div>
+            <div><small>已知事件</small><b>{playerEvents.count}</b></div>
             <div><small>人物记忆</small><b>{props.worldState?.npc_memories.length ?? 0}</b></div>
           </div>
-          {props.worldState && props.worldState.events.length > 0 && (
+          {playerEvents.recent.length > 0 && (
             <div className="world-state-events">
               <small>世界动态 · 最近事件</small>
-              {[...props.worldState.events]
-                .sort((left, right) => {
-                  const leftTime = (left.day_index ?? 1) * 1440 + (left.minute_of_day ?? 480);
-                  const rightTime = (right.day_index ?? 1) * 1440 + (right.minute_of_day ?? 480);
-                  return rightTime - leftTime || right.turn_index - left.turn_index;
-                })
-                .slice(0, 4)
-                .map((event) => {
+              {playerEvents.recent.map(({ event, causes }) => {
                   const eventLocation = props.world.world_bible.locations.find((item) => item.id === event.location_id);
                   const isLocal = event.location_id === props.worldState?.current_location_id;
                   const eventKind = event.event_type || "story_event";
@@ -1443,9 +1438,6 @@ function GameView(props: GameViewProps) {
                     faction_action: "势力行动",
                     story_event: "剧情事件"
                   };
-                  const causes = (event.caused_by_event_ids || [])
-                    .map((id) => props.worldState?.events.find((item) => item.id === id)?.summary || id)
-                    .join("；");
                   return <div className="world-event-row" key={event.id}>
                     <div className="world-event-heading">
                       <span className={isLocal ? "event-local" : "event-remote"}>{isLocal ? "当前地点" : "远处"}</span>
