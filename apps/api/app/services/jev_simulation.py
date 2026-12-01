@@ -22,6 +22,7 @@ from app.services.runtime_scheduler import (
 )
 from app.services.jev_port import JevDecisionPort, read_choice_answer
 from app.services.local_npc_behavior import select_local_plan_starts
+from app.services.local_npc_planner import propose_local_task_plans
 from app.services.actor_evidence import actor_known_events
 from app.services.state_engine import migrate_world_state, resolve_npc_presence
 from app.services.state_transition import (
@@ -991,6 +992,7 @@ async def propose_jev_social_simulation(
             evaluated_turn=task.turn_index, evaluated_day=next_state.day_index,
             evaluated_minute=next_state.minute_of_day, base_digest=task.base_digest,
             npc_actions=actions,
+            npc_plan_creations=propose_local_task_plans(world, evidence, trigger_event_ids=triggers),
         )
 
     # Direct legacy callers retain snapshot-based admission. The coordinator
@@ -1008,6 +1010,7 @@ async def propose_jev_social_simulation(
     local_actions = schedule_candidates(
         select_local_plan_starts(world, evidence, trigger_event_ids=triggers), (), (), (), accepted_state=next_state,
     ).npc_actions
+    local_plans = propose_local_task_plans(world, evidence, trigger_event_ids=triggers)
     state, _ = migrate_world_state(world, evidence)
     payload, questions, metadata = build_social_decision_batch(world, state, local_actions=local_actions)
     evaluation = {
@@ -1019,7 +1022,7 @@ async def propose_jev_social_simulation(
     if not questions:
         scheduler.admit_batch(next_state, payload, questions, metadata, budget_allowed=False)
         record("scheduled_candidates", "npc_action", len(local_actions))
-        return SocialSimulationProposal(**evaluation, npc_actions=local_actions)
+        return SocialSimulationProposal(**evaluation, npc_actions=local_actions, npc_plan_creations=local_plans)
 
     runtime = runtime_metadata
     budget_decision = check_runtime_budget(
@@ -1034,7 +1037,7 @@ async def propose_jev_social_simulation(
     )
     if admission.reason == "budget_denied":
         return SocialSimulationProposal(
-            **evaluation, npc_actions=local_actions,
+            **evaluation, npc_actions=local_actions, npc_plan_creations=local_plans,
             warnings=("预算保护已跳过本轮 JEV 后台社会模拟，优先保留预算用于玩家剧情。",)
         )
     if not admission.allowed:
@@ -1058,7 +1061,7 @@ async def propose_jev_social_simulation(
         )
         logger.warning("JEV social simulation skipped (%s)", type(error).__name__)
         return SocialSimulationProposal(
-            **evaluation, npc_actions=local_actions,
+            **evaluation, npc_actions=local_actions, npc_plan_creations=local_plans,
             warnings=("JEV 背景决策暂不可用，本回合剧情和存档不受影响。",)
         )
 
@@ -1282,6 +1285,7 @@ async def propose_jev_social_simulation(
         **evaluation,
         decisions=tuple(decisions),
         npc_actions=scheduled.npc_actions,
+        npc_plan_creations=local_plans,
         faction_actions=scheduled.faction_actions,
         npc_interactions=scheduled.interactions,
         npc_relationship_changes=scheduled.relationships,
