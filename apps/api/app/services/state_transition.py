@@ -523,7 +523,7 @@ class StateTransitionService:
         from app.services.action_executor import ActionExecutor
         from app.services.action_preconditions import build_action_validation_context, validate_action_preconditions
         from app.services.opportunity_rules import (
-            SYSTEM, config_for, event_id, open_candidate, protagonist, snapshot_digest, opening_audience,
+            SYSTEM, config_for, event_id, open_candidate, protagonist, snapshot_digest, canonical_opening_event,
         )
         if not isinstance(proposal.payload, OpportunityOpenPayload):
             return current_state, None
@@ -549,15 +549,7 @@ class StateTransitionService:
             expected = open_candidate(world, current_state, key)
             if result.candidate_state != expected or player is None:
                 return current_state, None
-            event = WorldEventRecord(
-                id=occurrence, turn_index=current_state.turn_index,
-                event_type="story_event", summary=f"现在可以选择：{rule.label}。",
-                location_id=spec.location_id, known_by_character_ids=opening_audience(world, spec),
-                participant_character_ids=[], importance=2,
-                world_time=current_state.world_time, day_index=current_state.day_index,
-                minute_of_day=current_state.minute_of_day,
-                **_accepted_action_event_fields(request),
-            )
+            event = canonical_opening_event(world, current_state, key)
             expected.events.append(event)
             validate_extension_entity_states(world, expected)
             if len(expected.events) > MAX_WORLD_EVENTS or _historical_event_rejection(expected) is not None:

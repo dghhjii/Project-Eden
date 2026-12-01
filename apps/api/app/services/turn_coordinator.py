@@ -20,6 +20,7 @@ from app.services.decision_router import (
 from app.services.narrative_consistency import (
     AcceptedNarrativeContext, newly_accepted_event_ids, reconcile_story_turn,
     reconcile_shared_opportunity_result, reconcile_shared_opportunity_expiry,
+    reconcile_director_opening,
 )
 from app.services.scene_director import normalize_scene_plan
 from app.services.state_transition import StateTransitionService
@@ -214,14 +215,21 @@ async def coordinate_turn(
     patterns = detect_story_patterns(request.world, current_state, next_state,
                                      delta, outcome.receipts, accepted_proposal_event_ids)
     record("story_patterns", "retained", len(patterns))
+    before_opening = None
+    opening_key = None
+    accepted_opening = None
     if not cache.budget_blocked:
         proposal = select_opportunity(request.world, current_state, next_state,
                                       patterns, accepted_proposal_event_ids,
                                       delta=delta, receipts=outcome.receipts)
         if proposal is not None:
-            next_state, _opening = StateTransitionService.apply_director_opportunity(
+            before_opening = next_state.model_copy(deep=True)
+            opening_key = proposal.payload.opportunity_id
+            next_state, opening = StateTransitionService.apply_director_opportunity(
                 request.world, next_state, proposal,
             )
+            if opening is not None:
+                accepted_opening = opening.model_dump_json()
 
     context = AcceptedNarrativeContext(
         world=request.world,
@@ -237,6 +245,9 @@ async def coordinate_turn(
     if shared_enabled:
         turn = reconcile_shared_opportunity_result(turn, context, post_primary, tuple(accepted_npc_claim_events))
         turn = reconcile_shared_opportunity_expiry(turn, context, post_primary, outcome.accepted_expiry_events)
+    turn, unconfirmed_openings = reconcile_director_opening(
+        turn, context, before_opening, opening_key, accepted_opening,
+    )
     turn = normalize_scene_plan(request.world, next_state, turn)
     # Present only actually claimable, player-scoped configured choices.
     # Never expose private goal/pattern IDs or replace ordinary player choices.
@@ -252,6 +263,8 @@ async def coordinate_turn(
                    and c.label.strip().casefold() not in reserved_labels]
     for entity in opportunity_entities:
         key = entity.ref.id
+        if key in unconfirmed_openings:
+            continue
         if claim_available(request.world, next_state, key):
             _, _, rule = config_for(request.world, key)
             choices.append(Choice(id="director-opportunity-" + key, label=rule.label, intent="opportunity"))
