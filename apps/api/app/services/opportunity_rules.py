@@ -39,6 +39,15 @@ class OpportunityRecord(DomainModel):
     claimed_turn: StrictInt | None = Field(default=None, ge=1)
 
 
+class DeclinedOpportunityRecord(OpportunityRecord):
+    """V2 terminal record; V1 data and its claim representation are unchanged."""
+    declined_turn: StrictInt = Field(ge=1)
+
+
+def declined_turn(record: OpportunityRecord) -> int | None:
+    return record.declined_turn if isinstance(record, DeclinedOpportunityRecord) else None
+
+
 def clock(state: WorldState) -> int:
     return (state.day_index - 1) * 1440 + state.minute_of_day
 
@@ -60,6 +69,22 @@ def is_claim_rule(world: WorldDefinition, key: str) -> bool:
     return any(rule_id(e.ref.id) == key for e in definitions(world))
 
 
+def decline_rule_id(opportunity_id: str) -> str:
+    return "decline_opportunity_" + opportunity_id
+
+
+def is_decline_rule(world: WorldDefinition, key: str) -> bool:
+    # Only explicit V2 (or an unsupported newer version, fail closed) reserves
+    # this additional rule. A V1 world's ordinary similarly named rule is not
+    # retroactively repurposed.
+    return any(e.components[CONFIG].schema_version >= 2 and decline_rule_id(e.ref.id) == key
+               for e in definitions(world))
+
+
+def is_opportunity_rule(world: WorldDefinition, key: str) -> bool:
+    return is_claim_rule(world, key) or is_decline_rule(world, key)
+
+
 def event_id(opportunity_id: str, turn_index: int) -> str:
     return f"turn-{turn_index}-opportunity-{opportunity_id}"
 
@@ -78,7 +103,7 @@ def config_for(world: WorldDefinition, key: str):
         raise ValueError("invalid opportunity identity")
     entity = matches[0]
     component = entity.components[CONFIG]
-    if component.schema_version != 1 or entity.attribute_schema or set(entity.components) != {CONFIG}:
+    if component.schema_version not in {1, 2} or entity.attribute_schema or set(entity.components) != {CONFIG}:
         raise ValueError("unsupported opportunity definition")
     spec = OpportunityConfig.model_validate(component.data)
     EntityRef(kind="location", id=spec.location_id)
@@ -105,7 +130,29 @@ def config_for(world: WorldDefinition, key: str):
         if (effect.role != "actor" or effect.op != "add" or type(effect.value) is not int
                 or not 1 <= effect.value <= 20 or attribute is None or attribute.kind != "integer"):
             raise ValueError("unsupported opportunity reward")
+    if component.schema_version == 2:
+        _decline_rule(package, key)
     return entity, spec, rule
+
+
+def _decline_rule(package, key):
+    action_id = decline_rule_id(key)
+    rule = package.actions.get(action_id) if package is not None else None
+    if (len(action_id) > 64 or rule is None or rule.requires_target or rule.same_location
+            or rule.minutes != 0 or rule.success_percent != 100 or rule.costs or rule.conditions
+            or rule.success_effects or rule.failure_effects
+            or not rule.label.strip() or rule.label != rule.label.strip()
+            or sum(r.label.strip().casefold() == rule.label.casefold()
+                   for r in package.actions.values()) != 1):
+        raise ValueError("unsupported opportunity decline rule")
+    return rule
+
+
+def decline_rule_for(world: WorldDefinition, key: str):
+    entity, _, _ = config_for(world, key)
+    if entity.components[CONFIG].schema_version != 2:
+        raise ValueError("opportunity does not opt in to explicit decline")
+    return _decline_rule(resolve_world_profile(world.world_bible).rule_package, key)
 
 
 def _pruned_occurrence(state: WorldState, revision: int) -> bool:
@@ -133,9 +180,16 @@ def read_record(world: WorldDefinition, state: WorldState, key: str, spec: Oppor
             or stored.location_ref != EntityRef(kind="location", id=spec.location_id)):
         raise ValueError("invalid opportunity state")
     component = stored.components[STATE]
-    if component.schema_version != 1:
+    if component.schema_version == 1:
+        record = OpportunityRecord.model_validate(component.data)
+    elif component.schema_version == 2:
+        decline_rule_for(world, key)
+        record = DeclinedOpportunityRecord.model_validate(component.data)
+        if (record.claimed_turn is not None
+                or not record.opened_turn < record.declined_turn <= state.turn_index):
+            raise ValueError("invalid decline chronology")
+    else:
         raise ValueError("unsupported opportunity state")
-    record = OpportunityRecord.model_validate(component.data)
     if (record.opened_turn > state.turn_index or record.opened_turn < spec.not_before_turn
             or record.opened_minute > clock(state)
             or record.deadline_minute != record.opened_minute + spec.duration_minutes
@@ -172,11 +226,48 @@ def read_record(world: WorldDefinition, state: WorldState, key: str, spec: Oppor
                        or not record.opened_minute <= ((claims[0].day_index - 1) * 1440
                                                         + claims[0].minute_of_day) < record.deadline_minute):
             raise ValueError("contradictory claim occurrence")
+    refusal = declined_turn(record)
+    if refusal is not None:
+        player = protagonist(world)
+        decline_id = f"turn-{refusal}-rule-{decline_rule_id(key)}"
+        occurrences = [e for e in state.events if e.id == decline_id]
+        if not occurrences and not _pruned_occurrence(state, refusal):
+            raise ValueError("missing decline occurrence")
+        if occurrences and (len(occurrences) != 1 or player is None
+                            or occurrences[0].actor_ref != EntityRef(kind="character", id=player.id)
+                            or occurrences[0].source_action_id != decline_id
+                            or occurrences[0].event_type != "rule_action"
+                            or occurrences[0].turn_index != refusal
+                            or occurrences[0].location_id != spec.location_id
+                            or occurrences[0].known_by_character_ids != [player.id]
+                            or occurrences[0].participant_character_ids != [player.id]
+                            or occurrences[0].target_refs or occurrences[0].caused_by_event_ids
+                            or not record.opened_minute <= ((occurrences[0].day_index - 1) * 1440
+                                                            + occurrences[0].minute_of_day) < record.deadline_minute
+                            or (occurrences[0].day_index - 1) * 1440 + occurrences[0].minute_of_day > clock(state)):
+            raise ValueError("contradictory decline occurrence")
+    # A retained authoritative terminal occurrence cannot coexist with a
+    # different terminal record or an allegedly active V2-configured slot.
+    entity, _, _ = config_for(world, key)
+    if entity.components[CONFIG].schema_version == 2:
+        player = protagonist(world)
+        for e in state.events:
+            if (e.event_type != "rule_action" or player is None
+                    or e.actor_ref != EntityRef(kind="character", id=player.id)
+                    or e.source_action_id != e.id):
+                continue
+            if (e.id == f"turn-{e.turn_index}-rule-{decline_rule_id(key)}"
+                    and e.turn_index != refusal):
+                raise ValueError("unbound decline occurrence")
+            if (e.id == f"turn-{e.turn_index}-rule-{rule_id(key)}"
+                    and e.turn_index != record.claimed_turn):
+                raise ValueError("unbound claim occurrence")
     return record
 
 
 def is_active(record: OpportunityRecord, state: WorldState) -> bool:
-    return record.claimed_turn is None and record.opened_minute <= clock(state) < record.deadline_minute
+    return (record.claimed_turn is None and declined_turn(record) is None
+            and record.opened_minute <= clock(state) < record.deadline_minute)
 
 
 def reward_possible(world: WorldDefinition, state: WorldState, rule) -> bool:
@@ -215,6 +306,7 @@ def open_legal(world: WorldDefinition, state: WorldState, key: str) -> bool:
             _, other_spec, _ = config_for(world, entity.ref.id)
             rec = read_record(world, state, entity.ref.id, other_spec)
             if rec is not None and (entity.ref.id == key or is_active(rec, state)
+                                    or declined_turn(rec) == state.turn_index
                                     or clock(state) - rec.opened_minute < COOLDOWN_MINUTES):
                 return False
         return True
@@ -258,13 +350,43 @@ def claim_available(world: WorldDefinition, state: WorldState, key: str) -> bool
         return False
 
 
+def decline_available(world: WorldDefinition, state: WorldState, key: str) -> bool:
+    """Refusal need not have room for the claim reward."""
+    try:
+        if not 1 <= len(definitions(world)) <= MAX_DEFINITIONS:
+            return False
+        _, spec, _ = config_for(world, key)
+        decline_rule_for(world, key)
+        rec = read_record(world, state, key, spec)
+        if (spec.mode != "optional" or rec is None or not is_active(rec, state)
+                or state.current_location_id != spec.location_id):
+            return False
+        active = []
+        for entity in definitions(world):
+            _, other_spec, _ = config_for(world, entity.ref.id)
+            other = read_record(world, state, entity.ref.id, other_spec)
+            if other is not None and is_active(other, state):
+                active.append(entity.ref.id)
+        return active == [key]
+    except (ValueError, TypeError, KeyError):
+        return False
+
+
+def opportunity_rule_available(world: WorldDefinition, state: WorldState, action_id: str) -> bool:
+    if is_decline_rule(world, action_id):
+        keys = [e.ref.id for e in definitions(world)
+                if e.components[CONFIG].schema_version >= 2 and decline_rule_id(e.ref.id) == action_id]
+        return len(keys) == 1 and decline_available(world, state, keys[0])
+    return claim_rule_available(world, state, action_id)
+
+
 def claim_rule_available(world: WorldDefinition, state: WorldState, action_id: str) -> bool:
     keys = [e.ref.id for e in definitions(world) if rule_id(e.ref.id) == action_id]
     return not keys or (len(keys) == 1 and claim_available(world, state, keys[0]))
 
 
-def match_claim_rule(world: WorldDefinition, player_action: str):
-    """Only an explicit entire label, never an LLM-proposed claim or substring."""
+def match_opportunity_rule(world: WorldDefinition, player_action: str):
+    """Only an explicit entire label, never a model-authored lifecycle decision."""
     if not definitions(world):
         return None
     package = resolve_world_profile(world.world_bible).rule_package
@@ -272,9 +394,14 @@ def match_claim_rule(world: WorldDefinition, player_action: str):
         return None
     matches = [(key, rule) for key, rule in package.actions.items()
                if rule.label.strip().casefold() == player_action.strip().casefold()]
-    if len(matches) == 1 and is_claim_rule(world, matches[0][0]):
+    if len(matches) == 1 and is_opportunity_rule(world, matches[0][0]):
         return matches[0]
     return None
+
+
+def match_claim_rule(world: WorldDefinition, player_action: str):
+    match = match_opportunity_rule(world, player_action)
+    return match if match is not None and is_claim_rule(world, match[0]) else None
 
 
 def claim_candidate(world: WorldDefinition, state: WorldState, action_id: str,
@@ -289,6 +416,26 @@ def claim_candidate(world: WorldDefinition, state: WorldState, action_id: str,
     stored = next(e for e in candidate.entity_states if e.ref == EntityRef(kind="opportunity", id=key))
     record.claimed_turn = application_turn
     stored.components[STATE] = ComponentInstance(type_id=STATE, data=record.model_dump(mode="json"))
+    return candidate
+
+
+def opportunity_rule_candidate(world: WorldDefinition, state: WorldState, action_id: str,
+                               application_turn: int) -> WorldState:
+    if not is_decline_rule(world, action_id):
+        return claim_candidate(world, state, action_id, application_turn)
+    keys = [e.ref.id for e in definitions(world)
+            if e.components[CONFIG].schema_version >= 2 and decline_rule_id(e.ref.id) == action_id]
+    if (len(keys) != 1 or application_turn != state.turn_index + 1
+            or not decline_available(world, state, keys[0])):
+        raise ValueError("opportunity decline not eligible")
+    key = keys[0]
+    _, spec, _ = config_for(world, key)
+    record = read_record(world, state, key, spec)
+    terminal = DeclinedOpportunityRecord(**record.model_dump(), declined_turn=application_turn)
+    candidate = state.model_copy(deep=True)
+    stored = next(e for e in candidate.entity_states if e.ref == EntityRef(kind="opportunity", id=key))
+    stored.components[STATE] = ComponentInstance(type_id=STATE, schema_version=2,
+                                                  data=terminal.model_dump(mode="json"))
     return candidate
 
 

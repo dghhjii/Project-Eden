@@ -353,12 +353,12 @@ class RulePackageActionHandler:
 
         # Claim the single optional slot only on a successful configured rule.
         # F3 independently checks the exact component update before acceptance.
-        from app.services.opportunity_rules import claim_candidate, is_claim_rule
-        if is_claim_rule(context.world, proposal.payload.rule_id):
+        from app.services.opportunity_rules import opportunity_rule_candidate, is_opportunity_rule
+        if is_opportunity_rule(context.world, proposal.payload.rule_id):
             try:
                 if result.status != "success":
                     raise ValueError("configured opportunity rule must succeed")
-                claim = claim_candidate(
+                claim = opportunity_rule_candidate(
                     context.world, context.state, proposal.payload.rule_id,
                     request.expected_turn_index + 1 if self._execution_turn_index is None
                     else self._execution_turn_index,

@@ -5,7 +5,7 @@ from typing import Any
 
 from app.schemas import EVENT_REFERENCE_FIELDS, GameTurnRequest, WorldCompileRequest
 from app.services.world_profile import resolve_world_profile
-from app.services.opportunity_rules import claim_rule_available
+from app.services.opportunity_rules import opportunity_rule_available
 from app.services.actor_evidence import eligible_recollections, eligible_retained_events, fresh_plan_evidence
 from app.services.state_engine import resolve_npc_presence
 from app.services.event_semantics import retained_event_semantics
@@ -251,7 +251,7 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
         {"action_id": key, "label": action.label, "requires_target": action.requires_target,
          "same_location": action.same_location, "minutes": action.minutes}
         for key, action in validated_mechanics.actions.items()
-        if claim_rule_available(request.world, state, key)
+        if opportunity_rule_available(request.world, state, key)
     ] if validated_mechanics is not None else []
     dynamic_state = {
         "turn_index": state.turn_index,

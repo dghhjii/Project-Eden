@@ -840,12 +840,21 @@ def validate_rule_action(
         )
         return output
 
-    from app.services.opportunity_rules import claim_rule_available, is_claim_rule
-    if is_claim_rule(context.world, proposal.payload.rule_id) and not claim_rule_available(
+    from app.services.opportunity_rules import (
+        opportunity_rule_available, is_opportunity_rule, is_decline_rule, protagonist,
+    )
+    if is_opportunity_rule(context.world, proposal.payload.rule_id) and not opportunity_rule_available(
         context.world, context.state, proposal.payload.rule_id
     ):
         _add_issue(output, code="opportunity_claim_unavailable", field="proposal.payload.rule_id",
-                   message="This opportunity is not open, in scope and claimable.")
+                   message="This opportunity is not open, in scope and available.")
+    if is_decline_rule(context.world, proposal.payload.rule_id):
+        player = protagonist(context.world)
+        if (player is None or request.requested_by != "player"
+                or request.actor_ref != EntityRef(kind="character", id=player.id)
+                or request.intent != rule.label):
+            _add_issue(output, code="opportunity_decline_authority", field="request.actor_ref",
+                       message="Decline requires the exact player action.")
 
     if rule.requires_target:
         if len(request.target_refs) != 1 or len(proposal.target_refs) != 1:
