@@ -1,6 +1,6 @@
 # Project Eden 开发路线（Foundation First）
 
-> Current status (2026-12-02): F0–F6 formally accepted; [F7-E02 finite acceptance #194](https://github.com/dghhjii/Project-Eden/pull/194#issuecomment-7319735764). E03-A bounded derived goal graph active. [PROJECT_STATUS](PROJECT_STATUS.md), [F7 plan](F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md). Final sequence F9 → F11 → F10.
+> Current status (2026-12-02): F0–F6 formally accepted; [F7-E03-A #195 accepted](https://github.com/dghhjii/Project-Eden/pull/195#issuecomment-7320677632). E03-B bounded goal thread conditions active. [PROJECT_STATUS](PROJECT_STATUS.md), [F7 plan](F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md). Final sequence F9 → F11 → F10.
 
 > 本文件是 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 的执行摘要，不得覆盖总方案。  
 > 当前原则：先完善底层，再向上构建游戏系统。真实模型接入验收和视觉系统完善放在最后。
@@ -8,7 +8,7 @@
 ## 当前状态
 
 - 当前阶段：**F7 — 剧情图谱与叙事一致性**（F0–F6 已正式验收）。
-- 当前唯一任务：**F7-E03-A 有界派生目标关联图**，精确 PR/main CI 后推进 E03-B 线程/条件消费审计；真实竞争 E05/E06、E11 验收不变；F8 #170 锁定。
+- 当前唯一任务：**F7-E03-B 当前目标线程条件与当次模式关联**，精确 PR/main CI 后推进 E03-C 分支/关闭/结局条件审计；真实竞争 E05/E06、E11 验收不变；F8 #170 锁定。
 
 ### 历史 F3 实施记录（非当前导航）
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
