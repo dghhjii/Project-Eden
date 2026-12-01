@@ -57,3 +57,17 @@ def plan_trigger_matches(event: WorldEventRecord, actor_id: str, source_id: str)
     """Exact plan evidence or its direct accepted causal successor, known to owner."""
     return bool(source_id and actor_id in event.known_by_character_ids
                 and (event.id == source_id or source_id in event.caused_by_event_ids))
+
+
+def fresh_plan_evidence(event: WorldEventRecord, anchor: WorldEventRecord | None,
+                        actor_id: str, updated_turn: int) -> bool:
+    """Require a newer, directly linked known occurrence, not stale or unrelated evidence.
+
+    Callers independently resolve trusted retained records and clock eligibility.
+    Causal relevance is not by itself proof of semantic success.
+    """
+    return bool(anchor is not None and actor_id in anchor.known_by_character_ids
+                and anchor.turn_index <= updated_turn < event.turn_index
+                and event.id != anchor.id and anchor.id in event.caused_by_event_ids
+                and actor_id in event.known_by_character_ids
+                and (anchor.day_index, anchor.minute_of_day) <= (event.day_index, event.minute_of_day))
