@@ -18,6 +18,7 @@ from app.services.world_profile import resolve_world_profile
 from app.services.prompt_builder import build_world_messages
 from app.services.compilation_source import build_compilation_source_input
 from app.services.entity_extraction import BoundExtraction, bind_extraction
+from app.services.entity_candidate_groups import EntityCandidateGroups, group_bound_extraction
 
 logger = logging.getLogger(__name__)
 
@@ -224,6 +225,7 @@ class CompilationCandidate:
     model: str
     cache: CacheMetrics
     extraction: BoundExtraction
+    entity_groups: EntityCandidateGroups
 
 
 async def compile_world_candidate(request: WorldCompileRequest) -> CompilationCandidate:
@@ -245,15 +247,19 @@ async def compile_world_candidate(request: WorldCompileRequest) -> CompilationCa
                 # No structured report was received; never manufacture one.
                 extraction = bind_extraction(source_input, None)
                 world = WorldDefinition.model_validate(payload)
+            preview = normalize_world(world, request.source_text)
+            groups = group_bound_extraction(source_input, extraction, preview)
             return CompilationCandidate(
-                normalize_world(world, request.source_text), result.model,
-                CacheMetrics(**cache_metrics_from_usage(result.usage)), extraction,
+                preview, result.model,
+                CacheMetrics(**cache_metrics_from_usage(result.usage)), extraction, groups,
             )
         except Exception as error:  # provider failures must not make the prototype unplayable
             logger.warning("World compilation fell back to local draft (%s)", type(error).__name__)
 
-    return CompilationCandidate(build_fallback_world(request), "local-fallback",
-                                CacheMetrics(), bind_extraction(source_input, None))
+    preview = build_fallback_world(request)
+    extraction = bind_extraction(source_input, None)
+    return CompilationCandidate(preview, "local-fallback", CacheMetrics(), extraction,
+                                group_bound_extraction(source_input, extraction, preview))
 
 
 async def compile_world(
