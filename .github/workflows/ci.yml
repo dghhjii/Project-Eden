@@ -63,6 +63,8 @@ jobs:
         run: pytest -q tests/test_world_flag_evidence.py tests/test_state_engine.py -k 'world_flag or inventory_and_flags'
       - name: F3-E authoritative runtime persistence regression
         run: pytest -q tests/test_runtime_metadata_persistence.py tests/test_database_migrations.py tests/test_f3_save_lifecycle.py tests/test_backup_restore.py
+      - name: F3-F post-event outcome regression
+        run: pytest -q tests/test_post_event_outcomes.py
       - name: Run tests
         run: pytest -q
 
