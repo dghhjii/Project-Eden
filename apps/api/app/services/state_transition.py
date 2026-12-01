@@ -16,6 +16,7 @@ from app.services.world_profile import resolve_world_profile
 from app.services.inventory_transition import (
     bind_inventory_groups, inventory_proposal_json, settle_inventory_group,
 )
+from app.services.actor_evidence import fresh_plan_evidence
 from app.services.flag_transition import bind_flag_groups, flag_proposal_json, settle_flag_group
 from app.schemas import (
     EVENT_REFERENCE_FIELDS,
@@ -2152,6 +2153,16 @@ class StateTransitionService:
             if update.status not in allowed_transitions[plan.status]:
                 warnings.append("忽略了不允许的 NPC 计划状态转换。")
                 continue
+            # Opted-in NPC plan interruption/resumption needs new relevant
+            # evidence. Replaying the last receipt or an unrelated known event
+            # must not toggle commitment. In-flight physical travel is unchanged.
+            owner = characters_by_id.get(plan.character_id)
+            if owner is not None and owner.psychology is not None and owner.name != world.protagonist_name:
+                anchor = resolve_post_event_source(plan.last_event_id, report=False)
+                if (anchor is None or not is_trusted_evidence(anchor)
+                        or not fresh_plan_evidence(source_event, anchor, plan.character_id, plan.updated_turn)):
+                    warnings.append("NPC 计划中断或恢复需要新的相关已知事件。")
+                    continue
             plan.status = update.status
             plan.status_reason = update.reason.strip()[:240]
             plan.last_event_id = source_event_id
@@ -2336,6 +2347,24 @@ class StateTransitionService:
             if source_event is None or character_id not in source_event.known_by_character_ids:
                 warnings.append("NPC 行动引用了该人物并不知情的事件。")
                 continue
+            owner = characters_by_id.get(character_id)
+            if owner is not None and owner.psychology is not None and owner.name != world.protagonist_name:
+                goal = goal_records.get((character_id, plan.goal_id))
+                if (goal is None or goal.status != "active"
+                        or sum(g.character_id == character_id and g.goal_id == plan.goal_id
+                               for g in state.npc_goals) != 1):
+                    warnings.append("NPC 行动必须引用仍处于进行中的唯一人物目标。")
+                    continue
+                if (proposal.status == "completed"
+                        and step.action_type in {"investigate", "prepare", "protect"}
+                        and not step.target_character_id):
+                    anchor = resolve_post_event_source(step.last_event_id, report=False)
+                    if (step.status != "in_progress" or step.id != plan.current_step_id
+                            or anchor is None or not is_trusted_evidence(anchor)
+                            or not is_trusted_evidence(source_event)
+                            or not fresh_plan_evidence(source_event, anchor, character_id, step.updated_turn)):
+                        warnings.append("NPC 计划步骤完成需要进行中的当前步骤及新的相关已知事件。")
+                        continue
             if proposal.progress < step.progress:
                 warnings.append("NPC 计划步骤进度不能倒退。")
                 continue
