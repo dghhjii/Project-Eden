@@ -245,4 +245,13 @@ F3-B second slice merge: `2e3df56f9d09c9982ac6f0291abe159ae510e45a`. Next stage:
 - The regression supplies two records with the same ID but conflicting summaries and knowledge scopes. A delta that would advance time, change location and create a memory is rejected with the complete returned snapshot unchanged; the input snapshot also remains unchanged.
 - Exact PR head `f499e5635e160fd2baaf02dbbb4ec55cd76fbf2c`, base `c9c19d07e018d9a77f8e119dd4b7b80e574899b5`, merge/main `9b8e699245b69ebfc03a145683dbcc282d9489d0`; PR CI 46560475029 and post-merge main CI 46560640214 passed API 589 / 1 warning, Web and Windows.
 - No changes to `WorldEventRecord` / `WorldState` schema validators, causal resolver semantics, WorldState v13 or SQLite v3. PR #97's evidence-only variant was closed as superseded.
-- Next isolated audit: reject historical self-loops and multi-node cycles in `caused_by_event_ids` before transition side effects. Dangling references and whole-StateDelta atomicity are out of scope.
+- Historical self-loop and multi-node causal-cycle validation is complete in PR #100. Next isolated audit: verify that retained causal parents with an existing record are not later in absolute world time than their child events; dangling references and whole-StateDelta atomicity remain separate.
+
+## F3-C historical causal-cycle preflight (PR #100, merged)
+
+- PR #100 validates the existing historical event graph at the StateTransition boundary, after duplicate event-ID detection and before migration or candidate-state side effects.
+- The DFS uses the unique event-ID index and follows only `caused_by_event_ids` that resolve to events retained in the same input snapshot. It rejects self-loops and multi-node cycles, returning an unchanged deep copy and a specific warning.
+- Regression coverage includes self-loop, two-node and three-node cycles and an acyclic historical chain. Rejected deltas do not change location or time; the original input and returned snapshot remain unchanged.
+- Exact PR head `4b8936592f4dbfaf4f7010a16b8a7856ee1621a5`, base `16855f07bae5780c7d4c545a6ac3461f1c0d9393`, merge/main `7723a344fbbade8c3323520effa9dc44cc4a00e1`; PR CI 46561949975 and post-merge main CI 46562141301 passed API 593 / 1 warning, Web and Windows.
+- No schema / persistence changes; WorldState v13 and SQLite v3 remain unchanged. Dangling cause IDs are intentionally outside this slice.
+- Next isolated audit: for retained historical causal edges whose parent and child both exist, ensure the parent event's absolute world minute is no later than the child event's. Ignore missing endpoints and do not change PR #82's resolver for newly proposed edges.

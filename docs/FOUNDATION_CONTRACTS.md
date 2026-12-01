@@ -928,4 +928,12 @@ PR #98 merged at `9b8e699245b69ebfc03a145683dbcc282d9489d0` (exact head `f499e56
 
 ### Next isolated F3-C event-graph task
 
-Detect self-loops and multi-node cycles among existing historical `WorldEventRecord.caused_by_event_ids` edges before any StateTransition side effect. Keep this separate from dangling / missing cause references, timestamp ordering, whole-StateDelta atomicity and F3-D request idempotency.
+- Historical causal-cycle detection was completed by PR #100; the next isolated audit is the absolute-world-time ordering of retained historical causal parent / child edges whose two endpoints both exist.
+
+## F3-C implementation addendum — historical causal-cycle preflight (PR #100, merged)
+
+PR #100 merged at `7723a344fbbade8c3323520effa9dc44cc4a00e1` (exact head `4b8936592f4dbfaf4f7010a16b8a7856ee1621a5`, base `16855f07bae5780c7d4c545a6ac3461f1c0d9393`). At the StateTransition boundary, after duplicate event-ID preflight and before migration or any side effect, a DFS checks the existing historical `caused_by_event_ids` graph. Self-loops and multi-node cycles return an unchanged deep copy and a specific warning. Edges to missing IDs are ignored; no dangling-reference repair or event-history rewrite occurs. Tests cover self-loop, two-node cycle, three-node cycle and an accepted acyclic chain. Exact-head PR CI 46561949975 and post-merge main CI 46562141301 passed API 593 / 1 warning, Web and Windows. No WorldState v13 / SQLite v3 schema change.
+
+### Next isolated F3-C event-graph task
+
+Validate absolute-world-time ordering for retained historical causal edges whose parent and child records both exist: `(parent.day_index - 1) * 1440 + parent.minute_of_day` must be no greater than `(child.day_index - 1) * 1440 + child.minute_of_day`. Reject a snapshot containing a strictly future causal parent before transition side effects; preserve earlier and equal-time edges. Ignore missing endpoints and keep PR #82's new-event resolver, dangling-reference repair and whole-StateDelta atomicity separate.
