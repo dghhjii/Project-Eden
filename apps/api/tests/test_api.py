@@ -763,3 +763,242 @@ def test_empty_story_event_summary_does_not_rewrite_narrative() -> None:
 
     assert result is draft
     assert result.narration == "档案馆大门已经打开。"
+
+
+def _narrative_guard_interaction_world() -> dict:
+    world = _narrative_guard_world()
+    world["world_bible"]["characters"].append(
+        {"id": "mira", "name": "米拉", "role": "档案馆管理员"}
+    )
+    return world
+
+
+def _narrative_guard_npc_interaction_turn():
+    from app.schemas import ScenePlan, StoryTurn
+
+    summary = "莉雅与米拉已经在档案馆交谈"
+    return StoryTurn(
+        chapter=summary,
+        narration=f"{summary}。",
+        speaker_name="莉雅",
+        speaker_role="引路人",
+        dialogue=f"{summary}。",
+        choices=[],
+        scene=ScenePlan(background_location_id="harbor"),
+    )
+
+
+def test_rejected_npc_interaction_summary_is_not_presented_as_accepted_fact() -> None:
+    from app.schemas import StateDelta, WorldState
+    from app.services.story_director import reconcile_rejected_npc_interaction_claims
+
+    summary = "莉雅与米拉已经在档案馆交谈"
+    proposed_delta = StateDelta(
+        time_advance_minutes=0,
+        npc_interactions=[
+            {
+                "id": "lyra-mira-talk",
+                "actor_character_id": "lyra",
+                "target_character_id": "mira",
+                "location_id": "missing-location",
+                "summary": summary,
+            }
+        ],
+    )
+    draft = _narrative_guard_npc_interaction_turn()
+
+    result = reconcile_rejected_npc_interaction_claims(
+        draft, proposed_delta, WorldState()
+    )
+
+    assert result is not draft
+    assert result.chapter == "互动待确认"
+    assert "尚未得到确认" in result.narration
+    assert "这段互动还没有得到确认" in result.dialogue
+    assert draft.narration == f"{summary}。"
+
+
+def test_accepted_npc_interaction_preserves_narrative() -> None:
+    from app.schemas import StateDelta, WorldEventRecord, WorldState
+    from app.services.story_director import reconcile_rejected_npc_interaction_claims
+
+    summary = "莉雅与米拉已经在档案馆交谈"
+    accepted_event = WorldEventRecord(
+        id="accepted-lyra-mira-talk",
+        turn_index=1,
+        summary=summary,
+        participant_character_ids=["lyra", "mira"],
+        event_type="npc_interaction",
+    )
+    proposed_delta = StateDelta(
+        time_advance_minutes=0,
+        npc_interactions=[
+            {
+                "id": "lyra-mira-talk",
+                "actor_character_id": "lyra",
+                "target_character_id": "mira",
+                "location_id": "archive",
+                "summary": summary,
+            }
+        ],
+    )
+    draft = _narrative_guard_npc_interaction_turn()
+
+    result = reconcile_rejected_npc_interaction_claims(
+        draft, proposed_delta, WorldState(turn_index=1, events=[accepted_event])
+    )
+
+    assert result is draft
+    assert result.chapter == summary
+    assert result.narration == f"{summary}。"
+
+
+def test_story_event_does_not_authorize_an_npc_interaction_claim() -> None:
+    from app.schemas import StateDelta, WorldEventRecord, WorldState
+    from app.services.story_director import reconcile_rejected_npc_interaction_claims
+
+    summary = "莉雅与米拉已经在档案馆交谈"
+    unrelated_event = WorldEventRecord(
+        id="same-summary-story-event",
+        turn_index=1,
+        summary=summary,
+        participant_character_ids=["lyra", "mira"],
+        event_type="story_event",
+    )
+    proposed_delta = StateDelta(
+        time_advance_minutes=0,
+        npc_interactions=[
+            {
+                "id": "lyra-mira-talk",
+                "actor_character_id": "lyra",
+                "target_character_id": "mira",
+                "location_id": "archive",
+                "summary": summary,
+            }
+        ],
+    )
+
+    result = reconcile_rejected_npc_interaction_claims(
+        _narrative_guard_npc_interaction_turn(),
+        proposed_delta,
+        WorldState(turn_index=1, events=[unrelated_event]),
+    )
+
+    assert result.chapter == "互动待确认"
+    assert "尚未得到确认" in result.narration
+
+
+def test_game_and_session_turns_qualify_rejected_npc_interaction_claims(
+    tmp_path, monkeypatch,
+) -> None:
+    from app import main as main_module
+    from app.schemas import CacheMetrics, StateDelta
+    from app.services.decision_router import ActionRoute
+
+    monkeypatch.setenv("EDEN_DATABASE_PATH", str(tmp_path / "npc-interaction-guard.db"))
+    summary = "莉雅与米拉已经在档案馆交谈"
+
+    async def fake_direct_story_turn(_request):
+        return (
+            _narrative_guard_npc_interaction_turn(),
+            StateDelta(
+                time_advance_minutes=0,
+                npc_interactions=[
+                    {
+                        "id": "lyra-mira-talk",
+                        "actor_character_id": "lyra",
+                        "target_character_id": "mira",
+                        "location_id": "missing-location",
+                        "summary": summary,
+                    }
+                ],
+            ),
+            "test-model",
+            CacheMetrics(),
+        )
+
+    async def fake_route_player_action(_request):
+        return ActionRoute(mode="deepseek", reason="jev_unavailable")
+
+    async def fake_social_simulation(_world, _current_state, next_state, _turn_index):
+        return next_state, []
+
+    monkeypatch.setattr(main_module, "direct_story_turn", fake_direct_story_turn)
+    monkeypatch.setattr(main_module, "route_player_action", fake_route_player_action)
+    monkeypatch.setattr(
+        main_module, "run_jev_social_simulation", fake_social_simulation
+    )
+
+    ephemeral = client.post(
+        "/api/game/turn",
+        json={
+            "world": _narrative_guard_interaction_world(),
+            "world_state": {"current_location_id": "harbor"},
+            "history": [],
+            "player_action": "查看档案馆",
+        },
+    )
+    assert ephemeral.status_code == 200
+    ephemeral_payload = ephemeral.json()
+    assert ephemeral_payload["turn"]["chapter"] == "互动待确认"
+    assert "尚未得到确认" in ephemeral_payload["turn"]["narration"]
+    assert any("发生地点无效的 NPC 互动" in item for item in ephemeral_payload["state_warnings"])
+    assert all(
+        event["event_type"] != "npc_interaction" or event["summary"] != summary
+        for event in ephemeral_payload["world_state"]["events"]
+    )
+
+    opening_turn = {
+        "chapter": "序章",
+        "narration": "港口灯火初上。",
+        "speaker_name": "莉雅",
+        "speaker_role": "引路人",
+        "dialogue": "我们从哪里开始？",
+        "choices": [],
+        "scene": {"background_location_id": "harbor"},
+    }
+    created = client.post(
+        "/api/sessions",
+        json={"world": _narrative_guard_interaction_world(), "opening_turn": opening_turn},
+    )
+    assert created.status_code == 200
+    session_id = created.json()["session_id"]
+
+    persisted = client.post(
+        f"/api/sessions/{session_id}/turns",
+        json={"player_action": "查看档案馆"},
+    )
+    assert persisted.status_code == 200
+    persisted_payload = persisted.json()
+    assert persisted_payload["turn"]["chapter"] == "互动待确认"
+    assert "尚未得到确认" in persisted_payload["turn"]["narration"]
+    assert all(
+        event["event_type"] != "npc_interaction" or event["summary"] != summary
+        for event in persisted_payload["world_state"]["events"]
+    )
+
+
+def test_empty_npc_interaction_summary_does_not_rewrite_narrative() -> None:
+    from app.schemas import StateDelta, WorldState
+    from app.services.story_director import reconcile_rejected_npc_interaction_claims
+
+    draft = _narrative_guard_npc_interaction_turn()
+    proposed_delta = StateDelta(
+        time_advance_minutes=0,
+        npc_interactions=[
+            {
+                "id": "blank-summary",
+                "actor_character_id": "lyra",
+                "target_character_id": "mira",
+                "location_id": "harbor",
+                "summary": " ",
+            }
+        ],
+    )
+
+    result = reconcile_rejected_npc_interaction_claims(
+        draft, proposed_delta, WorldState()
+    )
+
+    assert result is draft
+    assert result.narration == "莉雅与米拉已经在档案馆交谈。"
