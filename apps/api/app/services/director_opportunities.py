@@ -12,7 +12,7 @@ from app.services.opportunity_rules import (
 )
 from app.services.story_graph import build_story_graph
 from app.services.actor_evidence import eligible_retained_events
-from app.services.story_patterns import JointTaskProgress
+from app.services.story_patterns import JointTaskProgress, GoalExecutionObstruction, detect_goal_execution_obstruction
 
 
 def _fresh_progress(world, previous, final, patterns, primary_event_ids):
@@ -87,12 +87,74 @@ def _fresh_progress(world, previous, final, patterns, primary_event_ids):
     return frozenset(roots)
 
 
-def select_opportunity(world, previous, final, patterns, primary_event_ids):
+def _fresh_obstruction(world, previous, final, patterns, primary_event_ids, delta, receipts):
+    """Only exact receipt-backed current observations can prioritize a legal slot.
+
+    Re-derive from the accepted invocation, not from the supplied observation
+    alone or historical snapshot status. The graph is a separate bounded
+    condition: retained membership and direct evidence must still be visible.
+    """
+    observed = tuple(p for p in patterns if isinstance(p, GoalExecutionObstruction))
+    if not observed or delta is None or receipts is None:
+        return frozenset()
+    if final.turn_index != previous.turn_index + 1:
+        return frozenset()
+    exact = detect_goal_execution_obstruction(
+        world, previous, final, delta, receipts, primary_event_ids,
+    )
+    counts = Counter((p.event_id, p.plan_id, p.task_id) for p in observed)
+    exact_counts = Counter((p.event_id, p.plan_id, p.task_id) for p in exact)
+    graph = build_story_graph(world, final)
+    nodes = {n.key: n for n in graph.nodes}
+    if len(nodes) != len(graph.nodes):
+        return frozenset()
+    edges = {(e.kind, e.source, e.target) for e in graph.edges}
+    roots = set()
+    for p in observed:
+        identity = (p.event_id, p.plan_id, p.task_id)
+        if counts[identity] != 1 or exact_counts[identity] != 1 or p not in exact:
+            continue
+        root = ("goal", *p.goal_key)
+        plan = ("plan", p.plan_id)
+        task = ("task", p.task_id)
+        source = ("event", p.event_id)
+        anchor = ("event", p.anchor_event_id)
+        if not all(key in nodes for key in (root, plan, task, source, anchor)):
+            continue
+        if (nodes[root].status != "active" or nodes[plan].status != "paused"
+                or nodes[task].status != "blocked"
+                or nodes[task].progress != p.unchanged_progress
+                or nodes[plan].revision != final.turn_index
+                or nodes[task].revision != final.turn_index
+                or nodes[source].revision != final.turn_index
+                or nodes[anchor].revision > previous.turn_index
+                or p.actor_id not in (nodes[source].known_by or ())
+                or p.actor_id not in (nodes[anchor].known_by or ())):
+            continue
+        if not all(e in edges for e in (
+                ("belongs_to_goal", plan, root),
+                ("belongs_to_goal", task, root),
+                ("record_reference", source, plan),
+                ("record_reference", source, task),
+                ("record_reference", anchor, task))):
+            continue
+        if not any(e.kind == "recorded_cause" and e.source == anchor
+                   and e.target == source and p.actor_id in (e.known_by or ())
+                   for e in graph.edges):
+            continue
+        roots.add(p.goal_key)
+    return frozenset(roots)
+
+
+def select_opportunity(world, previous, final, patterns, primary_event_ids, *,
+                       delta=None, receipts=None):
     """At most one local opening. Absence of evidence is not a trigger.
 
     Explicit opt-in, configured time/location/goal/rule and independent hard
-    legality establish the candidate set. Fresh progress only suppresses an
-    otherwise legal external intervention. No-intervention is always valid.
+    legality establish the candidate set. Fresh progress suppresses an
+    otherwise legal intervention. Fresh verified obstruction prioritizes an
+    already legal, non-suppressed matching goal; it never grants eligibility.
+    Stable ID breaks ties. No-intervention remains valid.
     """
     if final.turn_index != previous.turn_index + 1:
         return None
@@ -109,7 +171,15 @@ def select_opportunity(world, previous, final, patterns, primary_event_ids):
     if not legal:
         return None
     progress = _fresh_progress(world, previous, final, patterns, primary_event_ids)
-    for key, entity, spec in sorted(legal, key=lambda item: item[0]):
+    obstruction = _fresh_obstruction(world, previous, final, patterns, primary_event_ids,
+                                     delta, receipts)
+    # Progress suppression takes precedence, even if another plan on the
+    # same goal is obstructed. Do not synthesize a remedy or force intervention.
+    def priority(item):
+        key, _, spec = item
+        return ((spec.goal_character_id, spec.goal_id) not in obstruction, key)
+
+    for key, entity, spec in sorted(legal, key=priority):
         if (spec.goal_character_id, spec.goal_id) in progress:
             continue
         action_id = event_id(key, final.turn_index)
