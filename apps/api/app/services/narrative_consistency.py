@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 
 from app.schemas import Choice, ScenePlan, StateDelta, StoryTurn, WorldDefinition, WorldState
-from app.services.state_transition import ProposalAcceptance
+from app.services.state_transition import ProposalAcceptance, RuleActionAcceptance
 
 
 @dataclass(frozen=True)
@@ -364,6 +364,76 @@ def safe_outcome_turn(
     )
 
 
+def confirmed_rule_receipt(
+    context: AcceptedNarrativeContext, proposal_index: int,
+) -> RuleActionAcceptance | None:
+    """The same receipt validation serves local and model-authored rule proposals."""
+    state = context.accepted_state
+    eligible = newly_accepted_event_ids(context.current_state, state)
+    if context.accepted_proposal_event_ids is not None:
+        eligible &= context.accepted_proposal_event_ids
+    proposals = context.proposed_delta.rule_actions
+    if not 0 <= proposal_index < len(proposals):
+        return None
+    proposal = proposals[proposal_index]
+    receipt = None
+    matches = [
+        item for item in (context.proposal_receipts or ())
+        if isinstance(item, RuleActionAcceptance)
+        and item.kind == "rule_action"
+        and item.proposal_index == proposal_index
+        and item.rule_id == proposal.action_id
+        and item.proposal_json == proposal.model_dump_json()
+        and item.event_id in eligible
+        and item.action_id == item.event_id
+        and item.execution_proposal_id
+    ]
+    if len(matches) == 1:
+        candidate = matches[0]
+        events = [event for event in state.events if event.id == candidate.event_id]
+        if len(events) == 1:
+            event = events[0]
+            if (
+                event.event_type == "rule_action"
+                and event.turn_index == state.turn_index
+                and event.source_action_id == candidate.action_id
+                and event.summary == candidate.event_summary
+                and event.actor_ref is not None
+                and event.actor_ref.storage_key == candidate.actor_key
+                and tuple(ref.storage_key for ref in event.target_refs) == candidate.target_keys
+                and event.location_id == candidate.location_id
+            ):
+                receipt = candidate
+    return receipt
+
+
+def safe_rule_outcome_turn(
+    state: WorldState, receipt: RuleActionAcceptance | None,
+) -> StoryTurn:
+    if receipt is not None and receipt.outcome == "failure":
+        return safe_outcome_turn(
+            state, chapter="行动未达成预期",
+            narration="行动已经结算，但未达成预期。已接受的世界变化仍然保留。",
+            dialogue="请根据实际结算结果决定下一步。",
+        )
+    return safe_outcome_turn(
+        state, chapter="规则行动待确认",
+        narration="本次行动没有得到有效的接受证据，不能确认执行成功。请检查当前状态。",
+        dialogue="我需要先确认限制条件，再决定是否重新尝试。",
+    )
+
+
+def reconcile_rule_action_outcome(
+    turn: StoryTurn, context: AcceptedNarrativeContext,
+) -> StoryTurn:
+    """Discard untrusted prose on rejected, failed or no-longer-evidenced rules."""
+    for index, _proposal in enumerate(context.proposed_delta.rule_actions):
+        receipt = confirmed_rule_receipt(context, index)
+        if receipt is None or receipt.outcome != "success":
+            return safe_rule_outcome_turn(context.accepted_state, receipt)
+    return turn
+
+
 def _safe_rejected_outcome_turn(
     context: AcceptedNarrativeContext, eligible_event_ids: frozenset[str],
     location_result: StoryTurn, location_rejected: bool,
@@ -427,6 +497,7 @@ def reconcile_story_turn(
     safe = _safe_rejected_outcome_turn(context, eligible_event_ids, turn, turn is not original_turn)
     if safe is not None:
         return safe
+    turn = reconcile_rule_action_outcome(turn, context)
     turn = reconcile_rejected_story_event_claims(
         turn, context.proposed_delta, context.accepted_state,
         eligible_event_ids=eligible_event_ids,
