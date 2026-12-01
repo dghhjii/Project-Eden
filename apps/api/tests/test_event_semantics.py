@@ -122,11 +122,6 @@ class FakePrimary:
             delta["events"] = [{"id": "confirmed", "summary": "人物核对记录",
                 "participant_character_ids": ["mira", "hero"], "caused_by_event_ids": ["market-dispute"],
                 "importance": 2}]
-        else:
-            child = next(e for e in context["recent_event_semantics"] if e["event_id"] == "turn-5-confirmed")
-            assert child["causal_links"] == [{"source_event_id": "market-dispute", "joint_known_by_character_ids": ["mira"]}]
-            assert child["known_by_character_ids"] == ["hero", "mira"]
-            assert child["recorded_actor_key"] is None
         return ModelResult(content=json.dumps({"turn": NEUTRAL.model_dump(mode="json"), "state_delta": delta}),
                            model=self.model, usage={"prompt_tokens": 20, "completion_tokens": 10})
 
@@ -145,12 +140,21 @@ def test_accepted_occurrence_consumed_on_next_turn_both_apis(offline, monkeypatc
                 "world_state": snapshot, "player_action": "核验"}))
         saved = ok(offline.post(f"/api/sessions/{sid}/turns", json={"player_action": "核验",
                    "request_id": f"f7-e01-a-{revision}"}))
+        # A port exception can be caught by StoryDirector and fall back. Prove
+        # actual fake completion, not merely a recorded attempted call.
+        assert ep["model"] == saved["model"] == fake.model
         snapshot = saved["world_state"]
         assert snapshot == ep["world_state"]
+        assert (snapshot["day_index"], snapshot["minute_of_day"]) == (state.day_index, state.minute_of_day)
         assert snapshot["turn_index"] == revision
         assert snapshot["model_usage_total_calls"] == revision - 4
         assert get_session(sid)["world_state"].model_dump(mode="json") == snapshot
         event_record, = [e for e in snapshot["events"] if e["id"] == "turn-5-confirmed"]
         assert event_record["caused_by_event_ids"] == ["market-dispute"]
     assert [c["turn_index"] for c in fake.calls] == [4, 4, 5, 5]
+    for context in fake.calls[2:]:
+        child = next(e for e in context["recent_event_semantics"] if e["event_id"] == "turn-5-confirmed")
+        assert child["causal_links"] == [{"source_event_id": "market-dispute", "joint_known_by_character_ids": ["mira"]}]
+        assert child["known_by_character_ids"] == ["hero", "mira"]
+        assert child["recorded_actor_key"] is None
     assert get_session(sid)["runtime_metadata"].total_calls == 2
