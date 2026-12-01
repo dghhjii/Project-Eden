@@ -60,7 +60,7 @@ from app.compat.legacy_runtime import project_runtime_metadata_to_legacy_state
 from app.services.usage_tracking import append_model_usage, append_runtime_usage
 from app.services.budget_manager import load_budget_config, prepare_budget_state, prepare_runtime_budget
 from app.services.jev_client import JEV_ENDPOINT, JevClient
-from app.services.jev_simulation import run_jev_social_simulation
+from app.services.social_transition import run_jev_social_simulation
 from app.services.world_compiler import compile_world
 from app.services.state_engine import create_initial_world_state
 from app.services.state_transition import StateTransitionService

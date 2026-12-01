@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from hashlib import sha256
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
@@ -16,6 +17,11 @@ from app.services.rule_engine import RuleError, RulePackage
 from app.schemas import (
     EVENT_REFERENCE_FIELDS,
     FactionStateRecord,
+    FactionActionProposal,
+    NPCActionProposal,
+    NPCInteractionProposal,
+    NPCRelationshipChangeProposal,
+    SimulationDecisionRecord,
     InventoryItem,
     NPCMemoryRecord,
     NPCRelationshipRecord,
@@ -314,6 +320,73 @@ class ProposalTransitionOutcome:
 
 
 
+@dataclass(frozen=True)
+class SocialSimulationProposal:
+    """Bounded internal JEV intent batch, never a candidate WorldState."""
+
+    evaluated_turn: int
+    evaluated_day: int
+    evaluated_minute: int
+    base_digest: str
+    decisions: tuple[SimulationDecisionRecord, ...] = ()
+    npc_actions: tuple[NPCActionProposal, ...] = ()
+    faction_actions: tuple[FactionActionProposal, ...] = ()
+    npc_interactions: tuple[NPCInteractionProposal, ...] = ()
+    npc_relationship_changes: tuple[NPCRelationshipChangeProposal, ...] = ()
+    warnings: tuple[str, ...] = ()
+
+
+def _historical_event_rejection(current_state: WorldState) -> str | None:
+    """Return the existing historical graph rejection reason, before migration."""
+    event_ids = [event.id for event in current_state.events]
+    if len(event_ids) != len(set(event_ids)):
+        return "当前 WorldState 包含重复的历史事件 ID，已拒绝本次状态转移。"
+    events_by_id = {event.id: event for event in current_state.events}
+    visiting_event_ids: set[str] = set()
+    visited_event_ids: set[str] = set()
+
+    def has_historical_causal_cycle(event_id: str) -> bool:
+        if event_id in visiting_event_ids:
+            return True
+        if event_id in visited_event_ids:
+            return False
+        visiting_event_ids.add(event_id)
+        for cause_id in events_by_id[event_id].caused_by_event_ids:
+            if (
+                cause_id in events_by_id
+                and has_historical_causal_cycle(cause_id)
+            ):
+                return True
+        visiting_event_ids.remove(event_id)
+        visited_event_ids.add(event_id)
+        return False
+
+    if any(
+        has_historical_causal_cycle(event_id)
+        for event_id in events_by_id
+    ):
+        return "当前 WorldState 的历史事件因果关系包含循环，已拒绝本次状态转移。"
+    for child_event in current_state.events:
+        child_absolute_minute = (
+            (child_event.day_index - 1) * 1440 + child_event.minute_of_day
+        )
+        for parent_event_id in child_event.caused_by_event_ids:
+            parent_event = events_by_id.get(parent_event_id)
+            if parent_event is None:
+                continue
+            parent_absolute_minute = (
+                (parent_event.day_index - 1) * 1440 + parent_event.minute_of_day
+            )
+            if parent_absolute_minute > child_absolute_minute:
+                return "当前 WorldState 的历史因果边引用了晚于子事件的父事件，已拒绝本次状态转移。"
+    return None
+
+
+def social_proposal_base_digest(state: WorldState) -> str:
+    """Bind internal background intents to the exact detached candidate snapshot."""
+    return sha256(state.model_dump_json().encode("utf-8")).hexdigest()
+
+
 class StateTransitionService:
     """Own deterministic acceptance of game-state changes.
 
@@ -321,6 +394,60 @@ class StateTransitionService:
     It validates proposals through the existing handlers and accepts effects once;
     it is not an API for directly persisting an ActionExecutionResult candidate.
     """
+
+    @staticmethod
+    def apply_social_proposal(
+        world: WorldDefinition, current_state: WorldState,
+        proposal: SocialSimulationProposal,
+    ) -> tuple[WorldState, list[str]]:
+        """Accept a bounded same-turn intent batch; only this service writes world facts."""
+        if (
+            proposal.base_digest != social_proposal_base_digest(current_state)
+            or proposal.evaluated_turn != current_state.turn_index
+            or proposal.evaluated_day != current_state.day_index
+            or proposal.evaluated_minute != current_state.minute_of_day
+            or current_state.last_jev_evaluation_turn >= proposal.evaluated_turn
+            or any(
+                decision.evaluated_turn != proposal.evaluated_turn
+                or decision.evaluated_day != proposal.evaluated_day
+                for decision in proposal.decisions
+            )
+        ):
+            return current_state.model_copy(deep=True), [
+                *proposal.warnings, "已忽略过期或重复的 JEV 后台提议。"
+            ]
+
+        rejection = _historical_event_rejection(current_state)
+        if rejection is not None:
+            return current_state.model_copy(deep=True), [*proposal.warnings, rejection]
+
+        state, _ = migrate_world_state(world, current_state)
+        warnings = list(proposal.warnings)
+        if (
+            proposal.npc_actions or proposal.faction_actions
+            or proposal.npc_interactions or proposal.npc_relationship_changes
+        ):
+            # Preserve existing same-turn trusted NPC relationship policy and
+            # all ActionExecutor / source-event checks. No second clock advance.
+            state, action_warnings = StateTransitionService.apply_legacy_delta(
+                world, state, StateDelta(
+                    time_advance_minutes=0,
+                    npc_actions=list(proposal.npc_actions),
+                    faction_actions=list(proposal.faction_actions),
+                    npc_interactions=list(proposal.npc_interactions),
+                    npc_relationship_changes=list(proposal.npc_relationship_changes),
+                ), proposal.evaluated_turn, allow_npc_relationship_changes=True,
+            )
+            warnings.extend(action_warnings)
+        # Evaluation bookkeeping describes an attempted decision, not an
+        # accepted action. Keep it even when individual proposals are blocked.
+        state.last_jev_evaluation_day = proposal.evaluated_day
+        state.last_jev_evaluation_turn = proposal.evaluated_turn
+        state.simulation_decisions = (
+            state.simulation_decisions
+            + [item.model_copy(deep=True) for item in proposal.decisions]
+        )[-300:]
+        return state, warnings
 
     @staticmethod
     def apply_with_outcome(
@@ -362,53 +489,9 @@ class StateTransitionService:
         _proposal_receipts: list[ProposalAcceptance] | None = None,
     ) -> tuple[WorldState, list[str]]:
         """Validate model-proposed state changes, then apply them deterministically."""
-        event_ids = [event.id for event in current_state.events]
-        if len(event_ids) != len(set(event_ids)):
-            return current_state.model_copy(deep=True), [
-                "当前 WorldState 包含重复的历史事件 ID，已拒绝本次状态转移。"
-            ]
-        events_by_id = {event.id: event for event in current_state.events}
-        visiting_event_ids: set[str] = set()
-        visited_event_ids: set[str] = set()
-
-        def has_historical_causal_cycle(event_id: str) -> bool:
-            if event_id in visiting_event_ids:
-                return True
-            if event_id in visited_event_ids:
-                return False
-            visiting_event_ids.add(event_id)
-            for cause_id in events_by_id[event_id].caused_by_event_ids:
-                if (
-                    cause_id in events_by_id
-                    and has_historical_causal_cycle(cause_id)
-                ):
-                    return True
-            visiting_event_ids.remove(event_id)
-            visited_event_ids.add(event_id)
-            return False
-
-        if any(
-            has_historical_causal_cycle(event_id)
-            for event_id in events_by_id
-        ):
-            return current_state.model_copy(deep=True), [
-                "当前 WorldState 的历史事件因果关系包含循环，已拒绝本次状态转移。"
-            ]
-        for child_event in current_state.events:
-            child_absolute_minute = (
-                (child_event.day_index - 1) * 1440 + child_event.minute_of_day
-            )
-            for parent_event_id in child_event.caused_by_event_ids:
-                parent_event = events_by_id.get(parent_event_id)
-                if parent_event is None:
-                    continue
-                parent_absolute_minute = (
-                    (parent_event.day_index - 1) * 1440 + parent_event.minute_of_day
-                )
-                if parent_absolute_minute > child_absolute_minute:
-                    return current_state.model_copy(deep=True), [
-                        "当前 WorldState 的历史因果边引用了晚于子事件的父事件，已拒绝本次状态转移。"
-                    ]
+        rejection = _historical_event_rejection(current_state)
+        if rejection is not None:
+            return current_state.model_copy(deep=True), [rejection]
         state, _ = migrate_world_state(world, current_state)
         warnings: list[str] = []
         rule_package = _validated_rule_package(world)

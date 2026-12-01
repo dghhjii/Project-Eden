@@ -11,7 +11,8 @@ from app.schemas import (
 )
 from app.services import jev_client, jev_simulation
 from app.services.jev_client import JevClient, JevResult
-from app.services.jev_simulation import build_social_decision_batch, run_jev_social_simulation
+from app.services.jev_simulation import build_social_decision_batch, propose_jev_social_simulation
+from app.services.social_transition import run_jev_social_simulation
 
 
 def make_world() -> WorldDefinition:
@@ -1285,3 +1286,271 @@ def test_story_director_uses_local_fallback_when_primary_budget_is_exhausted(mon
     ))
     assert model == "budget-fallback"
     assert cache.budget_blocked is True
+
+
+def test_jev_proposal_boundary_defers_all_world_mutation_until_state_transition(monkeypatch):
+    from dataclasses import replace
+    from app.compat.legacy_runtime import runtime_metadata_from_legacy_state
+    from app.services.state_transition import StateTransitionService, SocialSimulationProposal
+
+    world = make_world()
+    previous = make_state(day=1)
+    next_state = make_state(day=2)
+    next_state.turn_index = 5
+    before = next_state.model_dump(mode="json")
+    previous_before = previous.model_dump(mode="json")
+    runtime = runtime_metadata_from_legacy_state(next_state)
+    provider_calls = []
+
+    class FakeJevClient:
+        configured = True
+
+        async def evaluate(self, payload, questions):
+            provider_calls.append(questions)
+            return JevResult(
+                answers={"faction_guild": {"type": "choice", "choice": "internal_reform",
+                                           "confidence": 0.93}},
+                model="mock-jev", usage={"input_tokens": 180, "output_tokens": 5},
+            )
+
+    monkeypatch.setattr(jev_simulation, "JevClient", FakeJevClient)
+    real_apply = StateTransitionService.apply_legacy_delta
+    accepted_calls = []
+
+    def spy(*args, **kwargs):
+        accepted_calls.append((args, kwargs))
+        return real_apply(*args, **kwargs)
+
+    monkeypatch.setattr(StateTransitionService, "apply_legacy_delta", staticmethod(spy))
+    proposal = asyncio.run(propose_jev_social_simulation(
+        world, previous, next_state, 5, runtime_metadata=runtime,
+    ))
+    assert isinstance(proposal, SocialSimulationProposal)
+    assert len(provider_calls) == 1
+    assert accepted_calls == []
+    assert next_state.model_dump(mode="json") == before
+    assert previous.model_dump(mode="json") == previous_before
+    assert runtime.total_calls == 1
+    assert len(proposal.faction_actions) == 1
+    assert proposal.decisions[0].selected_option == "internal_reform"
+
+    # An invalid source stays a proposal; diagnostic decisions are not accepted facts.
+    invalid_action = proposal.faction_actions[0].model_copy(update={"source_event_id": "missing"})
+    invalid = replace(proposal, faction_actions=(invalid_action,))
+    blocked, warnings = StateTransitionService.apply_social_proposal(world, next_state, invalid)
+    assert warnings
+    assert blocked.faction_states[0].cohesion == 62
+    assert not any(e.event_type == "faction_action" for e in blocked.events)
+    assert len(blocked.simulation_decisions) == 1
+    assert next_state.model_dump(mode="json") == before
+
+    accepted, warnings = StateTransitionService.apply_social_proposal(world, next_state, proposal)
+    assert warnings == []
+    assert len(accepted_calls) == 2
+    assert accepted.turn_index == 5
+    assert accepted.minute_of_day == next_state.minute_of_day
+    assert accepted.faction_states[0].cohesion == 64
+    assert accepted.last_jev_evaluation_day == 2
+    assert accepted.last_jev_evaluation_turn == 5
+    assert len(accepted.simulation_decisions) == 1
+    assert accepted.simulation_decisions[0] == proposal.decisions[0]
+    assert accepted.simulation_decisions[0] is not proposal.decisions[0]
+    event = next(e for e in accepted.events if e.event_type == "faction_action")
+    assert event.caused_by_event_ids == ["market-dispute"]
+    assert next_state.model_dump(mode="json") == before
+    assert runtime.total_calls == 1
+
+    duplicate, warnings = StateTransitionService.apply_social_proposal(world, accepted, proposal)
+    assert duplicate == accepted
+    assert duplicate is not accepted
+    assert warnings
+    stale_state = next_state.model_copy(update={"turn_index": 6}, deep=True)
+    stale, warnings = StateTransitionService.apply_social_proposal(world, stale_state, proposal)
+    assert stale == stale_state
+    assert warnings
+    assert len(accepted_calls) == 2
+
+
+def test_jev_proposal_boundary_budget_skip_does_not_mutate_snapshot(monkeypatch):
+    from types import SimpleNamespace
+    from app.compat.legacy_runtime import runtime_metadata_from_legacy_state
+    from app.services.state_transition import StateTransitionService
+
+    world = make_world()
+    previous, next_state = make_state(day=1), make_state(day=2)
+    next_state.turn_index = 5
+    before = next_state.model_dump(mode="json")
+    runtime = runtime_metadata_from_legacy_state(next_state)
+
+    class FakeJevClient:
+        configured = True
+
+        async def evaluate(self, *args):
+            raise AssertionError("budget blocked JEV must not call provider")
+
+    monkeypatch.setattr(jev_simulation, "JevClient", FakeJevClient)
+    monkeypatch.setattr(jev_simulation, "check_runtime_budget",
+                        lambda *args, **kwargs: SimpleNamespace(allowed=False))
+    proposal = asyncio.run(propose_jev_social_simulation(
+        world, previous, next_state, 5, runtime_metadata=runtime,
+    ))
+    assert proposal is not None
+    assert next_state.model_dump(mode="json") == before
+    assert proposal.decisions == ()
+    assert proposal.faction_actions == ()
+    assert runtime.total_calls == 0
+    accepted, warnings = StateTransitionService.apply_social_proposal(world, next_state, proposal)
+    assert accepted.last_jev_evaluation_turn == 5
+    assert accepted.last_jev_evaluation_day == 2
+    assert "预算保护" in warnings[0]
+    assert accepted.simulation_decisions == []
+    assert accepted.events == next_state.events
+    assert next_state.model_dump(mode="json") == before
+
+def test_jev_proposal_boundary_rejects_corrupt_history_and_same_clock_stale_candidate(monkeypatch):
+    from dataclasses import replace
+    from app.compat.legacy_runtime import runtime_metadata_from_legacy_state
+    from app.services.state_transition import StateTransitionService
+
+    world = make_world()
+    previous, next_state = make_state(day=1), make_state(day=2)
+    next_state.turn_index = 5
+
+    class FakeJevClient:
+        configured = True
+
+        async def evaluate(self, payload, questions):
+            return JevResult(
+                answers={"faction_guild": {"type": "choice", "choice": "internal_reform",
+                                          "confidence": 0.93}},
+                model="mock-jev", usage={"input_tokens": 10, "output_tokens": 2},
+            )
+
+    monkeypatch.setattr(jev_simulation, "JevClient", FakeJevClient)
+    runtime = runtime_metadata_from_legacy_state(next_state)
+    proposal = asyncio.run(propose_jev_social_simulation(
+        world, previous, next_state, 5, runtime_metadata=runtime,
+    ))
+    assert proposal is not None
+    assert len(proposal.faction_actions) == 1
+    stale = next_state.model_copy(deep=True)
+    stale.faction_states[0].cohesion += 1
+    blocked, warnings = StateTransitionService.apply_social_proposal(world, stale, proposal)
+    assert blocked == stale
+    assert blocked is not stale
+    assert warnings
+
+    corrupt = next_state.model_copy(deep=True)
+    corrupt.events.append(corrupt.events[0].model_copy(deep=True))
+    corrupt_before = corrupt.model_dump(mode="json")
+    corrupt_proposal = asyncio.run(propose_jev_social_simulation(
+        world, previous, corrupt, 5, runtime_metadata=runtime,
+    ))
+    assert corrupt_proposal is not None
+    for candidate in (
+        corrupt_proposal,
+        replace(corrupt_proposal, faction_actions=(), decisions=()),
+    ):
+        rejected, warnings = StateTransitionService.apply_social_proposal(
+            world, corrupt, candidate,
+        )
+        assert rejected == corrupt
+        assert rejected is not corrupt
+        assert any("重复的历史事件 ID" in warning for warning in warnings)
+    assert corrupt.model_dump(mode="json") == corrupt_before
+
+def test_jev_proposal_boundary_both_api_paths_keep_background_evidence_distinct(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from fastapi.testclient import TestClient
+    from app import main as main_module
+    from app.repositories.sessions import append_turn, create_session
+    from app.schemas import CacheMetrics, StateDelta, StoryTurn
+    from app.services.decision_router import ActionRoute
+
+    monkeypatch.setenv("EDEN_DATABASE_PATH", str(tmp_path / "jev-proposal-boundary.db"))
+    world = make_world()
+    summary = "港口商会在米拉的倡议下，开始调整内部制度与分工。"
+    draft = StoryTurn(
+        chapter=summary, narration=summary, speaker_name="虚构见证者",
+        speaker_role="见证者", dialogue="玩家行动成功。",
+    )
+    created = create_session(world, draft)
+    sid = created["session_id"]
+    prior = created["world_state"].model_copy(deep=True)
+    prior.turn_index = 1
+    prior.day_index = 1
+    prior.minute_of_day = 1430
+    prior.world_time = "第 1 天 23:50"
+    prior.events = [WorldEventRecord(
+        id="market-dispute", turn_index=1, day_index=1, minute_of_day=1300,
+        summary="商会的货物运输受到阻碍。", known_by_character_ids=["mira"],
+        importance=3,
+    )]
+    prior.faction_states = make_state().faction_states
+    assert append_turn(sid, "历史行动", draft, ["历史行动"], prior, 0, "prior") == 1
+
+    delta = StateDelta(time_advance_minutes=20, events=[{
+        "id": "unaccepted-player-claim", "summary": summary, "location_id": "missing",
+    }])
+
+    async def fake_story(_request, *, runtime_metadata=None):
+        return draft, delta, "local-fallback", CacheMetrics()
+
+    async def fake_route(_request, *, runtime_metadata=None):
+        return ActionRoute(mode="deepseek", reason="test")
+
+    provider_calls = []
+
+    class FakeJevClient:
+        configured = True
+
+        async def evaluate(self, payload, questions):
+            provider_calls.append(questions)
+            return JevResult(
+                answers={"faction_guild": {"type": "choice", "choice": "internal_reform",
+                                          "confidence": 0.93}},
+                model="mock-jev", usage={"input_tokens": 10, "output_tokens": 2},
+            )
+
+    monkeypatch.setattr(main_module, "direct_story_turn", fake_story)
+    monkeypatch.setattr(main_module, "route_player_action", fake_route)
+    monkeypatch.setattr(jev_simulation, "JevClient", FakeJevClient)
+    monkeypatch.setattr(jev_simulation, "check_runtime_budget",
+                        lambda *args, **kwargs: SimpleNamespace(allowed=True, estimated_cost_usd=0.001))
+    client = TestClient(main_module.app)
+    ephemeral = client.post("/api/game/turn", json={
+        "world": world.model_dump(mode="json"), "world_state": prior.model_dump(mode="json"),
+        "history": ["历史行动"], "player_action": "调整制度",
+    })
+    saved = client.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "调整制度", "request_id": "next",
+    })
+    assert len(provider_calls) == 2
+    for response in (ephemeral, saved):
+        assert response.status_code == 200, response.text
+        result = response.json()
+        state = result["world_state"]
+        assert state["turn_index"] == 2
+        assert state["day_index"] == 2
+        assert state["minute_of_day"] == 10
+        assert state["last_jev_evaluation_turn"] == 2
+        assert state["faction_states"][0]["cohesion"] == 64
+        assert len(state["simulation_decisions"]) == 1
+        events = [e for e in state["events"] if e["event_type"] == "faction_action"]
+        assert len(events) == 1
+        assert events[0]["caused_by_event_ids"] == ["market-dispute"]
+        assert events[0]["summary"] == summary
+        assert state["faction_states"][0]["last_event_id"] == events[0]["id"]
+        assert not any(e["event_type"] == "story_event" and e["summary"] == summary
+                       for e in state["events"])
+        assert state["model_usage_total_calls"] == 1
+        assert state["model_usage"][-1]["task_type"] == "social_simulation"
+        # Even an accepted background event with identical text cannot grant
+        # a primary proposal a receipt or authorize its unaccepted narration.
+        assert result["turn"]["chapter"] == "事件待确认"
+        assert "尚未得到确认" in result["turn"]["narration"]
+    loaded = client.get(f"/api/sessions/{sid}").json()
+    assert loaded["current_turn"] == saved.json()["turn"]
+    assert loaded["world_state"] == saved.json()["world_state"]
+    assert loaded["turn_count"] == 2
+
