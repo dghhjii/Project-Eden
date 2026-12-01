@@ -7,6 +7,7 @@ from pydantic import BaseModel, Field, SecretStr, StrictBool, StrictInt, StrictS
 from app.domain.entities import EntityDefinition, EntityRef, EntityState, LEGACY_ENTITY_KINDS
 
 from app.domain.source_provenance import SourceSpan
+from app.domain.psychology import PsychologyProfile
 
 SourceKind = Literal["source_fact", "inference", "creative_addition"]
 
@@ -99,6 +100,7 @@ class CharacterProfile(BaseModel):
     relationships: list[str] = Field(default_factory=list)
     faction_ids: list[str] = Field(default_factory=list, max_length=8)
     simulation_tier: Literal["core", "supporting", "background"] = "core"
+    psychology: PsychologyProfile | None = None
     goals: list[NPCGoalDefinition] = Field(default_factory=list, max_length=8)
     daily_schedule: list[NPCScheduleEntry] = Field(default_factory=list, max_length=24)
     provenance: Provenance = Field(default_factory=Provenance)

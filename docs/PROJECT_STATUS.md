@@ -7,10 +7,10 @@
 
 - 日期：2026-12-01
 - 仓库：dghhjii/Project-Eden
-- 本切片已验证 main 起点（#178）：`d56ddea52600d444821d25feb3da75174810c41f`。F0–F4、F5-A–H 已验收，[F5-H 正式验收](https://github.com/dghhjii/Project-Eden/pull/178#issuecomment-7313256783)（PR/main CI 46660145620 / 46660544903 全绿，API 1508 passed / 2 skipped / 1 warning）。
-- 当前阶段：**F5 — 世界构筑、题材 Profile 与来源完整性**。
-- 当前唯一子阶段（本次提交时）：**F5 有限整体退出审查**，分支 `feature/f5-exit-source-and-links`。参见 [F5 验收矩阵](F5_ACCEPTANCE_MATRIX.md)。SQLite v6 / WorldState v13 不变。
-- 当前状态导航：#178 正式评论取代历史 F5-H pending 快照。本 PR 为有限 F5 五项退出候选，未获精确 PR/main CI 与正式验收评论前不宣布完成。用户本轮明确要求保留 F6 心理行为引擎（Draft #173）、F7 涌现式剧情引擎（Draft #176）、F8 行动意图解析（Draft #170）后续顺序；均为落后于 main 的独立文档草稿（旧导航分别 F5-E/G/B），不代表功能实现或验收。本轮不修改/合并；F5 退出后按 F6→F7→F8 逐个核对、在当时 main 重整，保留近期状态；#170 历史具体用户批准归属未经会话证据核实不得复述为事实。F2/F3 权威状态/事务、F4 有界预算、题材中立和证据规则不变。
+- 本切片已验证 main 起点（#179）：`bebfd146cbcb3928dc31c1364ee2d42f44bfa98d`。F0–F5 已正式退出，[F5 总验收](https://github.com/dghhjii/Project-Eden/pull/179#issuecomment-7313643611)（PR/main 46662429832 / 46662870548，全绿，1513 passed / 2 skipped / 1 warning）。
+- 当前阶段：**F6 — 人物连续性与心理行为引擎**。
+- 当前唯一子阶段（本次提交时）：**F6-P01/P04/P05 首个内聚切片：可选人工偏好与本地既有计划启动**，`feature/f6-p01-local-plan-selection`。SQLite v6 / WorldState v13 不变。
+- 当前状态导航：F5 已关闭，不重复实施。复审 #173 后从当前 main 重整 [F6 执行方案](F6_PSYCHOLOGICAL_BEHAVIOR_ENGINE_PLAN.md)。本切片候选，F6 尚未整体退出；后续 F6 任务见执行方案。F7 涌现式剧情 #176 → F8 行动意图解析 #170 仍独立过时草稿，不修改/合并；#170 历史具体用户批准归属未核实。
 - F2.4-D 已完成并合并：PR #68 玩家 RulePackage facade（`152a2290f5e7f18d3db4e0795e1ceb138d57818d`）；PR #70 组织行动 facade（`d181b7de82fe80640a7f5d71d4684f3503390ea0`）；PR #71 NPC 计划 facade（`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`）；PR #72 NPC 互动 facade（`111d2da82fd759f6532383c4c465769f9d4d8ef6`）。
 - PR #72 exact-head workflow [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；合并后 main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部成功。
 - F2.4-E 覆盖：ActionExecutor dispatch / detached candidate / blocked rollback；RuleEngine 同 seed 重放与失败效果原子回滚；StateEngine 互动、计划、组织行动、玩家规则完整 WorldState 重放；五类题材下新 facade 与旧 RuleEngine 结果等价。
@@ -33,7 +33,7 @@
 - PR [#100](https://github.com/dghhjii/Project-Eden/pull/100) 已合并：merge/main `7723a344fbbade8c3323520effa9dc44cc4a00e1`；exact head `4b8936592f4dbfaf4f7010a16b8a7856ee1621a5`；base `16855f07bae5780c7d4c545a6ac3461f1c0d9393`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46561949975` 与合并后 main CI `46562141301` 均为 API 593 passed / 1 warning、Web / Windows success。
 - PR [#101](https://github.com/dghhjii/Project-Eden/pull/101) 文档交接已合并：merge/main `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`；exact head `6877683724fe00b0203d6d0d79c1dd7890552557`；compare 1 ahead / 0 behind，仅更新四份交接文档；PR CI `46562593814` 与合并后 main CI `46562805484` 的 API / Web / Windows 均成功。
 - PR [#102](https://github.com/dghhjii/Project-Eden/pull/102) 已合并：merge/main `90463d83333d5a61b0954c52873fed46f0fa28d3`；exact head `b2d38f38dd3db0bf1d833efb5eb5457620dc6d71`；base `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46563148749` 与合并后 main CI `46563370838` 均为 API 597 passed / 1 warning、Web / Windows success。
-- 本切片门槛：五项退出矩阵、精确 PR/main 三项 CI、正式退出记录；通过后唯一下一任务为 F6（先核对 Draft #173 与届时 main），保留 F7 #176、F8 #170 顺序。
+- 本切片门槛：精确 PR/main API/Web/Windows 全绿、正式切片验收；下一项 F6-P02 角色局部证据与信念契约，未达整体六项退出条件前不启动 F7。
 
 ## 2026-12-01 — F3-B trusted event action references (PR #78)
 
@@ -1168,3 +1168,8 @@ Original #156 exact head `61db5c95c27ca0a55b5678c8a4453c1cc8060d08`, [CI 4660957
 - Base #177 formally accepted; historical F5-G snapshot above/below is superseded, not erased. Fixed synthetic relevance matrix in `tests/test_retrieval_quality.py` created before implementation. Reproduced from code: suffix slicing dropped the current action, chunk-index adjacency suppressed separate relevant chapters, Latin substring and stop-only phrase caused false hits, returned clipped content could disagree with stored offsets. Correct current-action priority and context fallback/tie-break; NFKC/casefold matching only, exact ASCII words, CJK 2/3-grams, stop-only guard, bounded terms and phrase, original-span overlap/duplicate suppression, validate source-coordinate equality before returning. No schema migration, provider or retrieval model; old index reused, max 3 × 1400 exact excerpts and stable prompt order. Real saved API with fake completion and temporary DB; fixed corpus TP/FP/FN not a semantic benchmark. Detailed contract in NOVEL_SOURCE_INDEX. Exact CI pending, F5 exit not yet claimed. Drafts #173/#176/#170 untouched; queued in that dependency order after F5 exit, not approval of their old texts.
 
 - Regression-first push CI [46659556745](https://github.com/dghhjii/Project-Eden/actions/runs/46659556745) on `3cdc4978d6da643fc4502c889db8b0aaa917ead5`: API 10 failed / 1496 passed / 2 skipped / 1 warning, Web/Windows success. Eight reproduced retrieval defects; two test fixture errors (typed summary access and wrong social mock argument) corrected, not presented as product defects. CI now prints per-query relevance judgments in an additional focused gate, existing gates unchanged.
+
+
+## F6 first candidate — 2026-12-01
+
+- Re-audited #173 at `33195ee3541e1736bcbe84367cb9f4fe53768742` versus F5-final main, not merged old docs. Optional authored typed psychology and deterministic selection of existing accepted plan starts through existing dispatch/scheduler/social proposal/StateTransitionService. No provider invocation, new runtime store, extra time, completion inference, cap increase or migration. Existing unprofiled and enabled-JEV paths remain unchanged. Exact gates pending. See F6 plan for remaining obligations.

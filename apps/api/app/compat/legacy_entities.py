@@ -87,6 +87,8 @@ def build_legacy_entity_catalog(world: WorldDefinition) -> EntityCatalog:
                         "relationships": list(character.relationships),
                         "faction_ids": list(character.faction_ids),
                         "simulation_tier": character.simulation_tier,
+                        **({"psychology": character.psychology.model_dump(mode="json")}
+                           if character.psychology is not None else {}),
                         "goals": [
                             goal.model_dump(mode="json")
                             for goal in character.goals

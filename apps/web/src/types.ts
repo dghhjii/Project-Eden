@@ -82,6 +82,7 @@ export interface CharacterProfile {
   relationships: string[];
   faction_ids?: string[];
   simulation_tier?: "core" | "supporting" | "background";
+  psychology?: { version: 1; facets: Record<string, number>; values: Record<string, number> } | null;
   goals?: NPCGoalDefinition[];
   daily_schedule?: NPCScheduleEntry[];
   provenance: Provenance;

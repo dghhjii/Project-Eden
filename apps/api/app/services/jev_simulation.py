@@ -21,6 +21,7 @@ from app.services.runtime_scheduler import (
     RuntimeScheduler, ordered_window, unique_question_items, schedule_candidates,
 )
 from app.services.jev_port import JevDecisionPort, read_choice_answer
+from app.services.local_npc_behavior import select_local_plan_starts
 from app.services.state_engine import migrate_world_state, resolve_npc_presence
 from app.services.state_transition import (
     SocialSimulationProposal, accepted_action_actors,
@@ -964,8 +965,31 @@ async def propose_jev_social_simulation(
     client = jev_client if jev_client is not None else JevClient()
     if not client.configured:
         record("social_port", "disabled")
-        record("schedule", "disabled")
-        return None
+        # Keep all old worlds on the legacy disabled path. Opted-in authored
+        # profiles use the same one-shot dispatch and batch acceptance, without
+        # creating a provider attempt, decision confidence or usage entry.
+        if not any(c.psychology is not None for c in world.world_bible.characters):
+            record("schedule", "disabled")
+            return None
+        if dispatcher is None:
+            dispatcher = EventDispatcher(world, previous_state, next_state, turn_index)
+        scheduler = RuntimeScheduler(dispatcher, next_state, turn_index, runtime_metadata)
+        task = scheduler.task
+        if task is None:
+            return None
+        evidence = scheduler.evidence_view(next_state)
+        actions = select_local_plan_starts(world, evidence)
+        # Reserve against the original accepted state too: a filtered event
+        # must not free an occupied physical-action slot.
+        actions = schedule_candidates(actions, (), (), (), accepted_state=next_state).npc_actions
+        record("scheduled_candidates", "npc_action", len(actions))
+        if not actions:
+            return None
+        return SocialSimulationProposal(
+            evaluated_turn=task.turn_index, evaluated_day=next_state.day_index,
+            evaluated_minute=next_state.minute_of_day, base_digest=task.base_digest,
+            npc_actions=actions,
+        )
 
     # Direct legacy callers retain snapshot-based admission. The coordinator
     # supplies actual accepted occurrence eligibility for both APIs.

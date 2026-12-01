@@ -1,0 +1,95 @@
+"""F6 first concrete consumer: bounded local selection of an existing plan start.
+
+Only called for an existing claimed social dispatch when JEV is disabled.
+No new facts, goal creation, completion inference, clock or provider usage.
+"""
+from collections import Counter
+from hashlib import sha256
+
+from app.schemas import NPCActionProposal, WorldDefinition, WorldState
+from app.services.state_transition import accepted_action_actors, resolve_npc_presence
+from app.services.runtime_scheduler import schedule_candidates
+
+# Version 1 fictional utility factors. No interpretation of prose, no
+# measured psychological confidence, no invented values or action semantics.
+_FACTORS = {
+    "investigate": ("intellectual_curiosity", "self_direction"),
+    "prepare": ("organization", "achievement"),
+    "protect": ("compassion", "benevolence"),
+    "travel": ("creative_imagination", "stimulation"),
+}
+
+
+def select_local_plan_starts(world: WorldDefinition, state: WorldState) -> tuple[NPCActionProposal, ...]:
+    """Read only accepted, actor-known plan evidence and supported local steps."""
+    if len(state.npc_plans) > 50:
+        return ()
+    characters = {c.id: c for c in world.world_bible.characters}
+    character_counts = Counter(c.id for c in world.world_bible.characters)
+    plan_counts = Counter(p.id for p in state.npc_plans)
+    event_counts = Counter(e.id for e in state.events)
+    events = {e.id: e for e in state.events}
+    location_counts = Counter(l.id for l in world.world_bible.locations)
+    presence = {p.character_id: p.location_id for p in resolve_npc_presence(
+        world, state.day_index, state.minute_of_day, state.npc_travel)}
+    occupied = accepted_action_actors(state, "npc_action", "character", state.turn_index)
+    now = (state.day_index, state.minute_of_day)
+    candidates = []
+    for plan in state.npc_plans:
+        actor = characters.get(plan.character_id)
+        if (actor is None or actor.psychology is None or actor.simulation_tier != "supporting"
+                or actor.name == world.protagonist_name or character_counts[actor.id] != 1
+                or actor.id in occupied or actor.id not in presence
+                or plan_counts[plan.id] != 1 or plan.status != "active"
+                or plan.created_turn > state.turn_index or plan.updated_turn > state.turn_index
+                or len({step.id for step in plan.steps}) != len(plan.steps)):
+            continue
+        definitions = [g for g in actor.goals if g.id == plan.goal_id]
+        goals = [g for g in state.npc_goals if g.character_id == actor.id and g.goal_id == plan.goal_id]
+        if (len(definitions) != 1 or len(goals) != 1 or goals[0].status != "active"
+                or goals[0].last_updated_turn > state.turn_index):
+            continue
+        steps = {s.id: s for s in plan.steps}
+        step = steps.get(plan.current_step_id)
+        if (step is None or step.status != "pending" or step.progress != 0
+                or step.action_type not in _FACTORS or step.target_character_id
+                or step.created_turn > state.turn_index or step.updated_turn > state.turn_index
+                or any(dep not in steps or steps[dep].status != "completed"
+                       for dep in step.depends_on_step_ids)):
+            continue
+        location = presence[actor.id]
+        if location_counts[location] != 1:
+            continue
+        if step.action_type == "travel":
+            if not step.location_id or location_counts[step.location_id] != 1 or step.location_id == location:
+                continue
+        elif step.location_id and step.location_id != location:
+            continue
+        # No fallback to unrelated events and no assumption that a new event
+        # proves completion. The accepted plan itself supplies the motivation.
+        source = events.get(step.last_event_id or plan.last_event_id)
+        if (source is None or event_counts[source.id] != 1
+                or actor.id not in source.known_by_character_ids
+                or source.turn_index > state.turn_index
+                or (source.day_index, source.minute_of_day) > now):
+            continue
+        facet, value = _FACTORS[step.action_type]
+        score = 100 * definitions[0].priority + actor.psychology.facet(facet) + actor.psychology.value(value)
+        key = sha256(repr((actor.id, plan.id, step.id, state.turn_index)).encode()).hexdigest()[:32]
+        # This text asserts only an attempt/start, never a completed result.
+        proposal = NPCActionProposal(
+            id="local-pbe-" + key, character_id=actor.id, plan_id=plan.id,
+            step_id=step.id, action_type=step.action_type,
+            status="in_progress", progress=0, source_event_id=source.id,
+            summary=f"{actor.name}开始执行计划“{plan.title}”的步骤“{step.title}”。"[:500],
+            travel_minutes=60,
+        )
+        candidates.append((-score, plan.created_turn, actor.id, plan.id, step.id, proposal))
+    # One winner per actor BEFORE the global existing F4 cap. Stable ordering.
+    selected = []
+    seen = set()
+    for *_, proposal in sorted(candidates, key=lambda item: item[:-1]):
+        if proposal.character_id not in seen:
+            selected.append(proposal)
+            seen.add(proposal.character_id)
+    return schedule_candidates(selected, (), (), (), accepted_state=state).npc_actions
