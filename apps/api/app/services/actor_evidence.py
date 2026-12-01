@@ -33,15 +33,21 @@ def actor_known_events(state: WorldState, actor_id: str) -> tuple[WorldEventReco
                  if actor_id in e.known_by_character_ids)
 
 
-def actor_evidence(state: WorldState, actor_id: str) -> ActorEvidence:
-    """Detached actor-specific evidence and bounded subjective recollections."""
-    events = actor_known_events(state, actor_id)
-    sources = {e.id: e for e in events}
+def eligible_recollections(state: WorldState, owners: set[str]) -> tuple[NPCMemoryRecord, ...]:
+    """Filter once over existing bounded memory/event lists, before truncation."""
+    sources = {e.id: e for e in eligible_retained_events(state)}
     counts = Counter(m.id for m in state.npc_memories)
     memories = [m for m in state.npc_memories
-                if m.character_id == actor_id and m.id and counts[m.id] == 1
+                if m.character_id in owners and m.character_id and m.id and counts[m.id] == 1
                 and m.source_event_id in sources
+                and m.character_id in sources[m.source_event_id].known_by_character_ids
                 and sources[m.source_event_id].turn_index <= m.turn_index <= state.turn_index]
     memories.sort(key=lambda m: (-m.importance, -m.turn_index, m.id))
-    return ActorEvidence(actor_id, tuple(e.model_copy(deep=True) for e in events),
-                         tuple(m.model_copy(deep=True) for m in memories[:12]))
+    return tuple(memories)
+
+
+def actor_evidence(state: WorldState, actor_id: str) -> ActorEvidence:
+    """Detached actor-specific evidence and bounded subjective recollections."""
+    return ActorEvidence(actor_id,
+                         tuple(e.model_copy(deep=True) for e in actor_known_events(state, actor_id)),
+                         tuple(m.model_copy(deep=True) for m in eligible_recollections(state, {actor_id})[:12]))

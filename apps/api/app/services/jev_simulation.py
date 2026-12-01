@@ -275,7 +275,8 @@ def _eligible_npc_interactions(
     ):
         return {}
 
-    actor_known = {event.id for event in actor_known_events(state, actor_id)}
+    actor_events = actor_known_events(state, actor_id)
+    actor_known = {event.id for event in actor_events}
     candidates: dict[str, dict[str, Any]] = {}
     targets = sorted(
         (
@@ -294,13 +295,13 @@ def _eligible_npc_interactions(
         if not shared_ids:
             continue
         previous_pair_interactions = [
-            event.turn_index for event in actor_known_events(state, actor_id)
+            event.turn_index for event in actor_events
             if event.event_type == "npc_interaction"
             and set(event.participant_character_ids) == {actor_id, target.id}
         ]
         last_pair_interaction_turn = max(previous_pair_interactions, default=0)
         shared_events = [
-            event for event in actor_known_events(state, actor_id)
+            event for event in actor_events
             if event.id in shared_ids
             and event.turn_index > last_pair_interaction_turn
             and event.importance >= 2
@@ -371,13 +372,14 @@ def _build_npc_relationship_items(
     for source in world.world_bible.characters:
         if source.simulation_tier != "supporting" or source.id in protagonist_ids:
             continue
+        source_events = actor_known_events(state, source.id)
         for target in world.world_bible.characters:
             if target.id == source.id or target.id in protagonist_ids:
                 continue
             existing = existing_by_pair.get((source.id, target.id))
             last_updated_turn = existing.last_updated_turn if existing else 0
             pending_events = [
-                event for event in actor_known_events(state, source.id)
+                event for event in source_events
                 if event.event_type == "npc_interaction"
                 and source.id in event.participant_character_ids
                 and target.id in event.participant_character_ids

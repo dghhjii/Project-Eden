@@ -3,7 +3,7 @@ from typing import Any
 
 from app.schemas import EVENT_REFERENCE_FIELDS, GameTurnRequest, WorldCompileRequest
 from app.services.world_profile import resolve_world_profile
-from app.services.actor_evidence import actor_evidence, eligible_retained_events
+from app.services.actor_evidence import eligible_recollections, eligible_retained_events
 from app.services.compilation_source import (
     MAX_SOURCE_CHARACTERS, MAX_SOURCE_SAMPLE_COUNT, CompilationSourceInput,
     build_compilation_source_input,
@@ -189,10 +189,7 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
     # The director sees an owner-scoped projection, never unbound memories.
     # Keep the existing global cap after per-owner validation.
     owners = {c.id for c in request.world.world_bible.characters}
-    selected_memories = sorted(
-        (memory for owner in sorted(owners) for memory in actor_evidence(state, owner).recollections),
-        key=lambda item: (-item.importance, -item.turn_index, item.id),
-    )[:MAX_NPC_MEMORIES]
+    selected_memories = eligible_recollections(state, owners)[:MAX_NPC_MEMORIES]
     protagonist = next((item for item in request.world.world_bible.characters if item.name == request.world.protagonist_name), None)
     player_entity_id = f"character:{protagonist.id}" if protagonist else ""
     validated_mechanics = resolve_world_profile(request.world.world_bible).rule_package

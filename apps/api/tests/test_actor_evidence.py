@@ -88,3 +88,16 @@ def test_actual_director_projection_marks_unverified_and_keeps_stable_prefix():
     assert all(m["content_kind"] == "subjective_recollection" and m["semantic_support"] == "not_verified" for m in memories)
     second = build_story_messages(request.model_copy(update={"player_action": "看看"}))
     assert messages[:4] == second[:4]
+
+
+
+def test_recollection_cap_filters_before_truncation():
+    world, state = setup()
+    state.npc_memories = [memory(f"valid-{i:02d}", "mira", "valid") for i in range(20)]
+    state.npc_memories.extend(memory(f"invalid-{i:02d}", "mira", "private-hero") for i in range(20))
+    assert len(actor_evidence(state, "mira").recollections) == 12
+    request = GameTurnRequest(world=world, world_state=state, player_action="继续")
+    raw = build_story_messages(request)[2]["content"]
+    projected = json.loads(raw[raw.index("{"):])["npc_memories_by_owner"]
+    assert len(projected) == 12
+    assert all("valid-" in item["content"] and "invalid-" not in item["content"] for item in projected)
