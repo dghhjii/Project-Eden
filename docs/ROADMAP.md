@@ -6,7 +6,7 @@
 ## 当前状态
 
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-C 已完成已识别的 source-event 时间资格与历史因果完整性检查；F3-F 三个独立切片 PR #106 / #109 / #111 已合并（地点、story_event、NPC interaction 的拒绝结果叙事保护）。下一项安全工作是把这些规则收敛到独立的 typed accepted-outcome reconciliation service。F3-D1 request idempotency 仍受 SQLite v3 → v4 明确审批门槛阻塞，不启动 D2 / D3。**
+- 当前子阶段：**F3-C 已完成已识别的 source-event 时间资格和历史因果完整性检查；F3-F PR #106 / #109 / #111 三类叙事保护和 PR #113 typed accepted-outcome reconciliation service 已合并。下一项安全工作是 story-event claim 的 accepted event type 匹配；F3-D1 / D2 / D3 仍受 SQLite v3 → v4 明确审批门槛阻塞。**
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
 - F3-B 第一切片 #77 和第二切片 PR [#78](https://github.com/dghhjii/Project-Eden/pull/78) 均已合并；F3-B 完成。
 - PR #78 exact head `8e266d1429aae081c04f298a3087725b32863034`，PR CI [46542419991](https://github.com/dghhjii/Project-Eden/actions/runs/46542419991) API 552 passed / 1 warning、Web / Windows success；main CI [46542738494](https://github.com/dghhjii/Project-Eden/actions/runs/46542738494) 三项 success。
@@ -383,3 +383,9 @@ StateDelta validation remains per proposal: invalid proposals are rejected with 
 ## Blocked stage — F3-D1 request idempotency (approval required)
 
 Draft PR #48 §6.5 proposes SQLite schema v3 → v4 (`session_turns.request_id`, `request_hash`, unique `(session_id, request_id)`) and migration / backup / restore tests. This remains a PROPOSED DEFAULT; wait for explicit user approval before changing the database schema.
+
+## F3-F typed accepted-outcome reconciliation (PR #113, merged)
+
+- PR #113 merged at `4bfd14e26d2e592c47246c9dfdc02e3b4cfe6deb`; exact head `d643eb5c2c928c18c1b2eaf7f6612ff38a7a5b96`; PR CI 46570945950 (API 614 / 1 warning, Web / Windows success), main CI 46571170944 (all three success).
+- Both turn endpoints use `narrative_consistency.py` with typed internal AcceptedNarrativeContext. Preserve the location → story event → NPC interaction reconciliation order. No persistence or provider boundary changes.
+- PR #114 was closed as a concurrent duplicate, not merged. Next isolated F3-F guard: audit accepted story-event type matching. Full outcome-first NarrativeDraft remains incomplete. F3-D1 / D2 / D3 remain blocked pending explicit migration approval.
