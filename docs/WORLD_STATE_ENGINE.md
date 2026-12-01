@@ -189,7 +189,7 @@ F3-B second slice merge: `2e3df56f9d09c9982ac6f0291abe159ae510e45a`. Next stage:
 - PR #84 adds a local cutoff using absolute world minutes: `(source_event.day_index - 1) * 1440 + source_event.minute_of_day` must be no greater than the current post-transition state's corresponding absolute minute. Strictly future source interactions are rejected with a dedicated warning.
 - This is a non-causal side-effect `source_event_id` check. It does not change `caused_by_event_ids`, `_resolve_causal_event_ids`, or any other side-effect validator. Existing directionality, participant, knowledge, event-type, turn and duplicate checks remain.
 - Regression tests cover one-minute-earlier, equal, one-minute-later and next-day timestamps with both absent and pre-existing relationships (8 cases). Future evidence cannot create a relationship or change an existing trust score. PR / push CI 46550252069 / 46550221814 and post-merge main CI 46550529908 passed API 564 / 1 warning, Web and Windows.
-- At the time of PR #84, NPC memory, goal, task and plan `source_event_id` paths still needed separate world-time audits. PR #86 has since completed NPC Memory, PR #89 NPC Goal and PR #91 Task; Plan status updates and Plan creation remain separate follow-ups. No WorldState v13 / SQLite v3 schema change. F3-C remains in progress.
+- At the time of PR #84, NPC memory, goal, task and plan `source_event_id` paths still needed separate world-time audits. PR #86 has since completed NPC Memory, PR #89 NPC Goal, PR #91 Task and PR #93 Plan status updates; Plan creation remains a separate follow-up. No WorldState v13 / SQLite v3 schema change. F3-C remains in progress.
 
 
 ## F3-C third-slice sub-slice — NPC Memory evidence world-time eligibility (PR #86, merged)
@@ -218,3 +218,12 @@ F3-B second slice merge: `2e3df56f9d09c9982ac6f0291abe159ae510e45a`. Next stage:
 - Eight parameterized regressions cover offsets -1, 0, +1 and +1440 minutes, each for both task creation and existing-task update. The input snapshot remains unchanged.
 - Exact PR head `11665e71ad667912cc81dcea88da9a8e5b21466f`; base `bdebe528eec5e9e943ed009a14ce31c5259e4230`; merge/main SHA `add73a8882d560b604e67104b5645edfd78e7e13`. PR CI 46556710116 and post-merge main CI 46556937953 passed API 580 / 1 warning, Web and Windows.
 - This is a non-causal Task side-effect check only. It does not modify Plan status / creation, `_resolve_causal_event_ids`, NPC Memory / Goal / relationship checks, WorldState v13 or SQLite v3. Next isolated audit: NPC Plan status updates.
+
+
+## F3-C third-slice sub-slice — NPC Plan status update evidence world-time eligibility (PR #93, merged)
+
+- The `npc_plan_status_updates` validator already resolved source IDs to canonical events and required trusted turn evidence plus membership of the plan owner in the source event's knowledge set. It did not compare the source event's world timestamp with the current post-transition WorldState clock.
+- PR #93 adds a local absolute-world-minute cutoff: `(source_event.day_index - 1) * 1440 + source_event.minute_of_day` must be no greater than `(state.day_index - 1) * 1440 + state.minute_of_day`.
+- Earlier and equal-time evidence remains accepted. One-minute-future and next-day evidence is rejected before mutating plan status, reason, last event ID or updated turn; the complete `npc_plans` collection remains unchanged on rejection.
+- Exact PR head `8e3ec184ad17b867ea9dd9a2b2635bca402fed6d`; base `4e6c8cea9c3aa6cfa5edd2671a2aa93ba148820e`; merge/main SHA `214f7cd42b1c4264e6289c6fa2bab20ff36f0a1f`. PR CI 46557966285 and post-merge main CI 46558187301 passed API 584 / 1 warning, Web and Windows.
+- This is a non-causal Plan status update check only. It does not modify Plan creation, Task / Goal / Memory / relationship checks, `_resolve_causal_event_ids`, WorldState v13 or SQLite v3. Next isolated audit: Plan creation.
