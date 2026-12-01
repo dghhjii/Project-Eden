@@ -283,14 +283,29 @@ def _resolve_causal_event_ids(
 class ProposalAcceptance:
     """Invocation-local receipt: list ordinal disambiguates even duplicate model IDs."""
 
-    kind: Literal["story_event", "npc_interaction", "faction_action"]
+    kind: Literal["story_event", "npc_interaction", "faction_action", "rule_action"]
     proposal_index: int
     event_id: str
 
 
 @dataclass(frozen=True)
+class RuleActionAcceptance(ProposalAcceptance):
+    """Trusted execution correlation and outcome, not a model-supplied rule ID."""
+
+    rule_id: str
+    action_id: str
+    execution_proposal_id: str
+    proposal_json: str
+    outcome: Literal["success", "failure"]
+    event_summary: str
+    actor_key: str
+    target_keys: tuple[str, ...]
+    location_id: str | None
+
+
+@dataclass(frozen=True)
 class ProposalTransitionOutcome:
-    """Internal accepted result for the three narrative-bearing proposal lists."""
+    """Internal accepted result with invocation-local event receipts."""
 
     state: WorldState
     warnings: tuple[str, ...]
@@ -1068,7 +1083,7 @@ class StateTransitionService:
                 executor = ActionExecutor(handlers={
                     "rule": RulePackageActionHandler(execution_turn_index=turn_index),
                 })
-                for proposal in delta.rule_actions:
+                for proposal_index, proposal in enumerate(delta.rule_actions):
                     if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", proposal.action_id):
                         warnings.append("通用行动 ID 格式无效。")
                         continue
@@ -1129,6 +1144,9 @@ class StateTransitionService:
                         )
                         warnings.append(f"通用行动未执行：{reason[:120]}。")
                         continue
+                    if result.outcome not in ("success", "failure"):
+                        warnings.append("通用行动未执行：缺少有效结算结果。")
+                        continue
                     # Only RulePackage attributes are accepted here. Event, memory,
                     # and time acceptance remains with this legacy facade until F3.
                     state.entity_attributes = result.candidate_state.entity_attributes
@@ -1162,6 +1180,16 @@ class StateTransitionService:
                         minute_of_day=current_state.minute_of_day, importance=proposal.importance,
                         **_accepted_action_event_fields(request),
                     ))
+                    if _proposal_receipts is not None:
+                        _proposal_receipts.append(RuleActionAcceptance(
+                            kind="rule_action", proposal_index=proposal_index, event_id=event_id,
+                            rule_id=proposal.action_id, action_id=result.action_id,
+                            execution_proposal_id=result.proposal_id,
+                            proposal_json=proposal.model_dump_json(), outcome=result.outcome,
+                            event_summary=summary[:500], actor_key=request.actor_ref.storage_key,
+                            target_keys=tuple(ref.storage_key for ref in request.target_refs),
+                            location_id=event_location_id,
+                        ))
                     existing_event_ids.add(event_id)
                     source_event_ids[event_id] = event_id
                     for witness_id in known_by:
