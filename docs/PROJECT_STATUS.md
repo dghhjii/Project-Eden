@@ -91,7 +91,7 @@
 - 既有人物、势力、地点的动态状态仍保留在旧字段；尚未统一迁移为通用组件。
 - Knowledge、Goal、Plan、Task 等领域原语仍需后续阶段继续统一；现有系统继续通过兼容模型运行。
 - SessionRuntimeMetadata 已建立领域模型并用于 usage / budget 计算，但当前仍通过兼容投影保存在 WorldState；独立表 / UsageLedger 持久化迁移尚未实施。
-- WorldState v1–v12 → v13 迁移已覆盖旧字段保留、幂等读取和备份 / 恢复测试；SQLite schema 保持 v3。
+- WorldState v11 / v12 → v13 迁移已覆盖旧字段保留、幂等读取和备份 / 恢复测试；SQLite schema 保持 v3。
 - F3-A 已将兼容状态转移实现提取至 `StateTransitionService.apply_legacy_delta`，`state_engine.apply_state_delta` 保留兼容 facade；最终 typed TransitionCommand / Result 和更细粒度领域拆分尚未完成。
 
 ## GitHub 依赖与分支注意事项
