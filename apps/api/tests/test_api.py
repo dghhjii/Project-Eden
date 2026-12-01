@@ -659,6 +659,41 @@ def test_accepted_story_event_summary_preserves_narrative() -> None:
     assert result.narration == f"{summary}。"
 
 
+def test_other_event_type_does_not_authorize_story_event_claim() -> None:
+    from app.schemas import StateDelta, WorldEventRecord, WorldState
+    from app.services.narrative_consistency import reconcile_rejected_story_event_claims
+
+    summary = "档案馆大门已经打开"
+    unrelated = WorldEventRecord(
+        id="unrelated-interaction",
+        turn_index=1,
+        summary=summary,
+        event_type="npc_interaction",
+        participant_character_ids=["lyra", "mira"],
+    )
+    delta = StateDelta(
+        time_advance_minutes=0,
+        events=[{"id": "gate-opened", "summary": summary, "location_id": "missing-location"}],
+    )
+    draft = _narrative_guard_story_event_turn()
+    accepted = WorldState(turn_index=1, events=[unrelated])
+
+    result = reconcile_rejected_story_event_claims(draft, delta, accepted)
+
+    assert result.chapter == "事件待确认"
+    assert "尚未得到确认" in result.narration
+    assert "这件事还没有得到确认" in result.dialogue
+    assert draft.chapter == summary
+
+    # A genuine accepted story_event with the same summary still authorizes it.
+    matching = WorldEventRecord(
+        id="accepted-gate-opened", turn_index=1,
+        summary=summary, event_type="story_event",
+    )
+    accepted_with_story_event = accepted.model_copy(update={"events": [unrelated, matching]})
+    assert reconcile_rejected_story_event_claims(draft, delta, accepted_with_story_event) is draft
+
+
 def test_game_and_session_turns_qualify_rejected_story_event_claims(
     tmp_path, monkeypatch,
 ) -> None:
