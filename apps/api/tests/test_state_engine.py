@@ -3138,7 +3138,6 @@ def test_duplicate_historical_event_ids_are_rejected_as_evidence() -> None:
     assert any("重复" in warning for warning in warnings)
 
 
-
 def test_generic_event_causes_cannot_point_forward_in_world_time(
     source_day: int, source_minute: int, accepted: bool,
 ) -> None:
