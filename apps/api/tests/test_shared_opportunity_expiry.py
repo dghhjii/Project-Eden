@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from app import main as main_module
 from app.database import get_connection
 from app.domain.entities import ComponentInstance, EntityDefinition, EntityRef
-from app.repositories.sessions import get_session
+from app.repositories.sessions import append_turn, get_session
 from app.schemas import StateDelta, WorldEventRecord, WorldState
 from app.services.completion_port import ModelResult
 from app.services.event_semantics import retained_event_semantics
@@ -315,7 +315,7 @@ def test_saved_expiry_atomic_sqlite_rollback(offline, monkeypatch):
 
 @pytest.mark.parametrize("mode", ["retained", "pruned_at_crossing", "already_pruned"])
 def test_full_ledger_crossing_respects_existing_retention(offline, monkeypatch, mode):
-    world, opened, _, fake, calls = open_slot(offline, monkeypatch, preference=10)
+    world, opened, sid, fake, calls = open_slot(offline, monkeypatch, preference=10)
     previous = WorldState.model_validate(opened)
     opening = next(e for e in previous.events if e.id == OPEN)
     previous.turn_index = 6
@@ -329,7 +329,12 @@ def test_full_ledger_crossing_respects_existing_retention(offline, monkeypatch, 
     else:
         previous.events = [filler(i) for i in range(200)]
     assert claim_available(world, previous, "slot")
-    sid = seed(world, previous)
+    # Preserve the actual previously accepted usage ledger: do not import
+    # a turn-5 provider entry as a new turn-6 usage entry in a fresh session.
+    history = get_session(sid)["history"]
+    assert append_turn(sid, "synthetic retained ledger", NEUTRAL,
+                       [*history, "synthetic retained ledger"], previous, 5) == 6
+    assert get_session(sid)["world_state"].model_dump(mode="json") == previous.model_dump(mode="json")
     response(fake, monkeypatch, {"time_advance_minutes": 120})
     result = both(offline, world, previous.model_dump(mode="json"), sid, "等待", "full")
     state = result["world_state"]
