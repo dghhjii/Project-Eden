@@ -136,10 +136,11 @@ def test_cap_and_determinism():
     assert propose_local_task_plans(world, state) == proposals
 
 
-@pytest.mark.parametrize("allowed", [True, False])
-def test_enabled_fake_port_preserves_local_plan(allowed, monkeypatch):
+@pytest.mark.parametrize("mode", ["success", "denied", "error"])
+def test_enabled_fake_port_preserves_local_plan(mode, monkeypatch):
     world, previous, state = due()
-    fake = FakeJev()
+    fake = FakeJev(fail=mode == "error")
+    allowed = mode != "denied"
     monkeypatch.setattr(jev_simulation, "check_runtime_budget",
                         lambda *a, **k: SimpleNamespace(allowed=allowed, estimated_cost_usd=0.001))
     batch, runtime = propose(world, previous, state, fake)
