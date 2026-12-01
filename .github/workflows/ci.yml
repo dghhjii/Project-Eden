@@ -53,6 +53,8 @@ jobs:
         run: pytest -q tests/test_api.py tests/test_state_engine.py -k 'current_transition_narrative_evidence or historical_matching_event_cannot_authorize_rejected_proposal or proposal_acceptance_receipts or deterministic_rejected_outcome or local_rule_acceptance_receipt or model_rule_outcome'
       - name: F3-G rejected turn revision regression
         run: pytest -q tests/test_f3_save_lifecycle.py -k 'rejected_turn_revision or invalid_turn_revision or background_revision_mismatch'
+      - name: F3-A JEV proposal ownership regression
+        run: pytest -q tests/test_jev_simulation.py -k jev_proposal_boundary
       - name: Run tests
         run: pytest -q
 
