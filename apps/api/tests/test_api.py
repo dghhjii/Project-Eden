@@ -1470,7 +1470,9 @@ def _accepted_npc_action_state(
 
 def test_rejected_npc_action_claim_is_qualified() -> None:
     from app.schemas import StateDelta, WorldState
-    from app.services.narrative_consistency import reconcile_rejected_npc_action_claims
+    from app.services.narrative_consistency import (
+        reconcile_rejected_npc_action_claims,
+    )
 
     summary = "莉雅已经检查了档案馆"
     proposed_delta = StateDelta(
@@ -1492,7 +1494,9 @@ def test_rejected_npc_action_claim_is_qualified() -> None:
 
 def test_exact_accepted_npc_action_preserves_narrative() -> None:
     from app.schemas import StateDelta
-    from app.services.narrative_consistency import reconcile_rejected_npc_action_claims
+    from app.services.narrative_consistency import (
+        reconcile_rejected_npc_action_claims,
+    )
 
     summary = "莉雅已经检查了档案馆"
     proposed_delta = StateDelta(
@@ -1511,7 +1515,9 @@ def test_exact_accepted_npc_action_preserves_narrative() -> None:
 
 def test_old_npc_action_event_does_not_authorize_current_claim() -> None:
     from app.schemas import StateDelta
-    from app.services.narrative_consistency import reconcile_rejected_npc_action_claims
+    from app.services.narrative_consistency import (
+        reconcile_rejected_npc_action_claims,
+    )
 
     summary = "莉雅已经检查了档案馆"
     proposed_delta = StateDelta(
@@ -1536,7 +1542,9 @@ def test_old_npc_action_event_does_not_authorize_current_claim() -> None:
 
 def test_wrong_event_type_does_not_authorize_npc_action_claim() -> None:
     from app.schemas import StateDelta
-    from app.services.narrative_consistency import reconcile_rejected_npc_action_claims
+    from app.services.narrative_consistency import (
+        reconcile_rejected_npc_action_claims,
+    )
 
     summary = "莉雅已经检查了档案馆"
     proposed_delta = StateDelta(
@@ -1557,7 +1565,9 @@ def test_wrong_event_type_does_not_authorize_npc_action_claim() -> None:
 
 def test_wrong_npc_actor_does_not_authorize_npc_action_claim() -> None:
     from app.schemas import StateDelta
-    from app.services.narrative_consistency import reconcile_rejected_npc_action_claims
+    from app.services.narrative_consistency import (
+        reconcile_rejected_npc_action_claims,
+    )
 
     summary = "莉雅已经检查了档案馆"
     proposed_delta = StateDelta(
@@ -1578,7 +1588,9 @@ def test_wrong_npc_actor_does_not_authorize_npc_action_claim() -> None:
 
 def test_unlinked_npc_plan_step_does_not_authorize_npc_action_claim() -> None:
     from app.schemas import StateDelta
-    from app.services.narrative_consistency import reconcile_rejected_npc_action_claims
+    from app.services.narrative_consistency import (
+        reconcile_rejected_npc_action_claims,
+    )
 
     summary = "莉雅已经检查了档案馆"
     proposed_delta = StateDelta(
@@ -1597,6 +1609,7 @@ def test_unlinked_npc_plan_step_does_not_authorize_npc_action_claim() -> None:
 
     assert result.chapter == "NPC 行动待确认"
     assert "尚未得到确认" in result.narration
+
 
 def test_reconcile_story_turn_uses_typed_accepted_narrative_context() -> None:
     from app.schemas import ScenePlan, StateDelta, StoryTurn, WorldDefinition, WorldState
