@@ -681,3 +681,76 @@ def reconcile_story_turn(
         proposal_receipts=context.proposal_receipts,
     )
     return turn
+
+
+def reconcile_shared_opportunity_result(
+    turn: StoryTurn, context: AcceptedNarrativeContext, post_primary: WorldState,
+) -> StoryTurn:
+    """Present only a newly settled shared allocation; no rivalry is inferred.
+
+    Primary player claim needs its actual rule receipt. NPC allocation is
+    sourced from the trusted post-social state, not reconstructed as a primary
+    receipt: require the prior open record, exact post-primary local candidate,
+    newly retained terminal occurrence and settled actor reward.
+    """
+    from app.services.shared_opportunity_evidence import shared_claim_evidence
+    from app.services.opportunity_rules import (
+        config_for, read_record, is_active, rule_id, npc_claimed_turn, protagonist,
+    )
+    from app.services.local_opportunity_behavior import select_local_opportunity_claims
+    from app.services.world_profile import resolve_world_profile
+
+    world, previous, final = context.world, context.current_state, context.accepted_state
+    if final.turn_index != previous.turn_index + 1 or post_primary.turn_index != final.turn_index:
+        return turn
+    _, claims = shared_claim_evidence(world, final)
+    fresh_ids = newly_accepted_event_ids(previous, final)
+    if len([claim for claim in claims if claim.event.id in fresh_ids]) != 1:
+        return turn
+    claim = next(claim for claim in claims if claim.event.id in fresh_ids)
+    try:
+        entity, spec, rule = config_for(world, claim.opportunity_id)
+        before = read_record(world, previous, claim.opportunity_id, spec)
+        after = read_record(world, final, claim.opportunity_id, spec)
+        if (before is None or not is_active(before, previous) or after is None
+                or (before.opened_turn, before.opened_minute, before.deadline_minute)
+                != (after.opened_turn, after.opened_minute, after.deadline_minute)):
+            return turn
+        if claim.claimant == "player":
+            matches = [confirmed_rule_receipt(context, i)
+                       for i, proposal in enumerate(context.proposed_delta.rule_actions)
+                       if proposal.action_id == rule_id(claim.opportunity_id)]
+            if (len(matches) != 1 or matches[0] is None or matches[0].outcome != "success"
+                    or matches[0].event_id != claim.event.id or after.claimed_turn != final.turn_index
+                    or not any(e == claim.event for e in post_primary.events)):
+                return turn
+            # The existing local route already renders accepted player receipt.
+            # Keep its choices and avoid replacing unrelated safe outcome prose.
+            return turn
+        if (claim.event.id in {e.id for e in post_primary.events}
+                or previous.day_index >= post_primary.day_index
+                or final.current_location_id != spec.location_id
+                or final.day_index != post_primary.day_index
+                or final.minute_of_day != post_primary.minute_of_day
+                or npc_claimed_turn(after) != final.turn_index):
+            return turn
+        original = select_local_opportunity_claims(world, post_primary)
+        if len(original) != 1 or original[0].action_id != claim.event.id:
+            return turn
+        package = resolve_world_profile(world.world_bible).rule_package
+        attribute = package.attributes[spec.npc_reward_attribute]
+        actor_key = f"character:{claim.actor_id}"
+        old = post_primary.entity_attributes.get(actor_key, {}).get(spec.npc_reward_attribute, attribute.default)
+        new = final.entity_attributes.get(actor_key, {}).get(spec.npc_reward_attribute, attribute.default)
+        if new != old + spec.npc_reward_amount:
+            return turn
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return turn
+    # No second model call. Replace speculative pre-social prose/stage/choices
+    # with a bounded neutral notice; the coordinator adds legal opportunities.
+    # Keep an existing deterministic rejection notice, if applicable.
+    notice = claim.event.summary + "该名额已不可领取。"
+    if turn.speaker_name == "旁白" and turn.speaker_role == "状态结算":
+        notice = turn.narration + "\n" + notice
+    return safe_outcome_turn(final, chapter="机会结算", narration=notice,
+                             dialogue="请根据当前情况决定下一步。")

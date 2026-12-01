@@ -19,6 +19,7 @@ from app.services.decision_router import (
 )
 from app.services.narrative_consistency import (
     AcceptedNarrativeContext, newly_accepted_event_ids, reconcile_story_turn,
+    reconcile_shared_opportunity_result,
 )
 from app.services.scene_director import normalize_scene_plan
 from app.services.state_transition import StateTransitionService
@@ -173,6 +174,9 @@ async def coordinate_turn(
     if runtime is not None:
         next_state = project_runtime_metadata_to_legacy_state(next_state, runtime)
 
+    # Capture the actual post-primary snapshot before the existing social pass.
+    # The new read-side result consumer must distinguish primary from social events.
+    post_primary = next_state
     if cache.budget_blocked:
         record("dispatch", "budget_denied")
         warnings.append("本存档预算不足，已跳过主模型调用并使用本地剧情回退。")
@@ -227,6 +231,7 @@ async def coordinate_turn(
     if route is not None and route.mode == "local":
         turn = finalize_local_action_turn(turn, route, context)
     turn = reconcile_story_turn(turn, context)
+    turn = reconcile_shared_opportunity_result(turn, context, post_primary)
     turn = normalize_scene_plan(request.world, next_state, turn)
     # Present only actually claimable, player-scoped configured choices.
     # Never expose private goal/pattern IDs or replace ordinary player choices.

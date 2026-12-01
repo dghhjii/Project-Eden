@@ -1,0 +1,92 @@
+"""Read-side evidence of a configured capacity-one allocation, not rivalry.
+
+Only an exact retained occurrence plus its authoritative slot record supports
+attribution. No historical F3 receipts are reconstructed; no new fact writer.
+"""
+from dataclasses import dataclass
+from typing import Literal
+
+from app.schemas import WorldDefinition, WorldEventRecord, WorldState
+from app.services.actor_evidence import eligible_retained_events
+from app.services.opportunity_rules import (
+    CONFIG, MAX_DEFINITIONS, CompetitiveOpportunityConfig, config_for, definitions,
+    read_record, event_id, npc_claim_event_id, npc_claimed_turn, protagonist,
+    reserved_competition_event, rule_id,
+)
+
+
+@dataclass(frozen=True)
+class SharedClaimEvidence:
+    opportunity_id: str
+    actor_id: str
+    claimant: Literal["player", "npc"]
+    event: WorldEventRecord
+
+
+def shared_claim_evidence(world: WorldDefinition, state: WorldState):
+    """Return verified retained opening IDs and allocations, never implied losers."""
+    valid = set()
+    claims = []
+    entities = definitions(world)
+    if state.schema_version != 13 or not 1 <= len(entities) <= MAX_DEFINITIONS:
+        return frozenset(), ()
+    retained = {e.id: e for e in eligible_retained_events(state)}
+    for entity in entities:
+        if entity.components[CONFIG].schema_version != 3:
+            continue
+        key = entity.ref.id
+        try:
+            _, spec, rule = config_for(world, key)
+            if not isinstance(spec, CompetitiveOpportunityConfig) or spec.mode != "optional":
+                continue
+            record = read_record(world, state, key, spec)
+            if record is None:
+                continue
+            player = protagonist(world)
+            if player is None:
+                continue
+            opening = retained.get(event_id(key, record.opened_turn))
+            # Canonical authored label only; retained prose is not authority.
+            if opening is not None and opening.summary != f"现在可以选择：{rule.label}。":
+                continue
+            revision = npc_claimed_turn(record)
+            if revision is not None:
+                occurrence = retained.get(npc_claim_event_id(key, revision))
+                actor = next(c for c in world.world_bible.characters if c.id == spec.goal_character_id)
+                expected = f"{actor.name}已领取机会“{entity.name}”。"[:500]
+                claimant = "npc"
+            elif record.claimed_turn is not None:
+                occurrence = retained.get(f"turn-{record.claimed_turn}-rule-{rule_id(key)}")
+                actor = player
+                expected = f"{player.name}尝试{rule.label.strip()[:240]}，行动成功。"[:500]
+                claimant = "player"
+            else:
+                occurrence = None
+            if occurrence is not None:
+                if (occurrence.summary != expected or player.id not in occurrence.known_by_character_ids
+                        or actor.id not in occurrence.known_by_character_ids):
+                    continue
+                claims.append(SharedClaimEvidence(key, actor.id, claimant, occurrence))
+                valid.add(occurrence.id)
+            if opening is not None:
+                valid.add(opening.id)
+        except (ValueError, TypeError, KeyError, StopIteration):
+            continue
+    return frozenset(valid), tuple(claims)
+
+
+def shared_event_allowed(world, event, verified_ids):
+    """Reserve only V3 canonical IDs; unrelated legacy events are unchanged."""
+    return (not reserved_competition_event(world, event.id, event.turn_index)
+            or event.id in verified_ids)
+
+
+def recent_shared_claim_context(claims, event_ids):
+    """Use the actual existing prompt window, no history search or replay."""
+    return [
+        {"opportunity_id": claim.opportunity_id, "claimant_character_id": claim.actor_id,
+         "claimant": claim.claimant, "event_id": claim.event.id,
+         "turn_index": claim.event.turn_index, "remaining_capacity": 0,
+         "known_by_character_ids": claim.event.known_by_character_ids}
+        for claim in claims if claim.event.id in event_ids
+    ]
