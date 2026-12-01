@@ -4,6 +4,7 @@ from app.domain.entities import ComponentInstance, EntityRef
 from app.services.actor_evidence import actor_known_events
 from app.services.opportunity_rules import (
     STATE, MAX_DEFINITIONS, CompetitiveOpportunityConfig, NPCClaimedOpportunityRecord,
+    PlayerWaivedOpportunityRecord,
     config_for, definitions, read_record, is_active, event_id, npc_claim_event_id,
     snapshot_digest, protagonist,
 )
@@ -126,9 +127,16 @@ def npc_claim_candidate(world, state, key):
     entity, spec, record, actor, _, old = eligibility
     candidate = state.model_copy(deep=True)
     stored = next(e for e in candidate.entity_states if e.ref == entity.ref)
-    terminal = NPCClaimedOpportunityRecord(**record.model_dump(), npc_claimed_turn=state.turn_index,
-                                           npc_character_id=actor.id)
-    stored.components[STATE] = ComponentInstance(type_id=STATE, schema_version=3,
+    if isinstance(record, PlayerWaivedOpportunityRecord):
+        terminal = PlayerWaivedOpportunityRecord.model_validate({
+            **record.model_dump(), "npc_claimed_turn": state.turn_index, "npc_character_id": actor.id,
+        })
+        version = 4
+    else:
+        terminal = NPCClaimedOpportunityRecord(**record.model_dump(), npc_claimed_turn=state.turn_index,
+                                               npc_character_id=actor.id)
+        version = 3
+    stored.components[STATE] = ComponentInstance(type_id=STATE, schema_version=version,
                                                   data=terminal.model_dump(mode="json"))
     candidate.entity_attributes.setdefault(f"character:{actor.id}", {})[spec.npc_reward_attribute] = (
         old + spec.npc_reward_amount)

@@ -378,7 +378,7 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "行动事件只让参与者和真实同地点目击者知情。没有合理计划或行动时返回空数组，不得为展示系统而强行安排 NPC。"
         ),
     }
-    if any(e.components[CONFIG].schema_version == 3 for e in definitions(request.world)):
+    if any(e.components[CONFIG].schema_version in {3, 4} for e in definitions(request.world)):
         dynamic_state["shared_opportunity_results"] = recent_shared_claim_context(
             shared_claims, {e.id for e in recent_events})
         dynamic_state["shared_opportunity_policy"] = (
@@ -388,6 +388,8 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "只允许 known_by_character_ids 中的人物知晓该结果。"
             "缺失结果表示本窗口没有可核验的归属证据，不得补造历史或重放领取。"
             "可执行领取以 available_rule_actions 为准，不可从旧通知推断名额仍开放。"
+            "V4 玩家个人拒绝仅放弃其自身领取资格，不关闭共享名额，不证明 NPC 申请或获胜；"
+            "拒绝事件只由其实际知情者使用，不能自动透露给 NPC。"
         )
     graph = build_story_graph(request.world, state)
     if graph.edges:

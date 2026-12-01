@@ -12,7 +12,7 @@ from app.services.actor_evidence import eligible_retained_events
 from app.services.opportunity_rules import (
     CONFIG, MAX_DEFINITIONS, CompetitiveOpportunityConfig, config_for, definitions,
     read_record, event_id, npc_claim_event_id, npc_claimed_turn, protagonist,
-    rule_id,
+    rule_id, decline_rule_id, player_declined_turn,
 )
 
 
@@ -33,7 +33,7 @@ def shared_claim_evidence(world: WorldDefinition, state: WorldState):
         return frozenset(), ()
     retained = {e.id: e for e in eligible_retained_events(state)}
     for entity in entities:
-        if entity.components[CONFIG].schema_version != 3:
+        if entity.components[CONFIG].schema_version not in {3, 4}:
             continue
         key = entity.ref.id
         try:
@@ -71,6 +71,11 @@ def shared_claim_evidence(world: WorldDefinition, state: WorldState):
                 valid.add(occurrence.id)
             if opening is not None:
                 valid.add(opening.id)
+            refusal = player_declined_turn(record)
+            if refusal is not None:
+                private = retained.get(f"turn-{refusal}-rule-{decline_rule_id(key)}")
+                if private is not None:
+                    valid.add(private.id)
         except (ValueError, TypeError, KeyError, StopIteration):
             continue
     return frozenset(valid), tuple(claims)
@@ -78,15 +83,18 @@ def shared_claim_evidence(world: WorldDefinition, state: WorldState):
 
 def shared_event_allowed(world, event, verified_ids):
     """Reserve only V3 canonical IDs; unrelated legacy events are unchanged."""
-    keys = [e.ref.id for e in definitions(world) if e.components[CONFIG].schema_version == 3]
+    keys = [e.ref.id for e in definitions(world) if e.components[CONFIG].schema_version in {3, 4}]
+    personal = [e.ref.id for e in definitions(world) if e.components[CONFIG].schema_version == 4]
     if not keys:
         return True
     # Match the canonical ID independently of a potentially forged row revision.
     def reserved(value):
         if not value:
             return False
-        return any(re.fullmatch(r"turn-[0-9]+-(?:opportunity-|npc-opportunity-|rule-opportunity_)"
+        return (any(re.fullmatch(r"turn-[0-9]+-(?:opportunity-|npc-opportunity-|rule-opportunity_)"
                                 + re.escape(key), value) for key in keys)
+                or any(re.fullmatch(r"turn-[0-9]+-rule-" + re.escape(decline_rule_id(key)), value)
+                       for key in personal))
     if reserved(event.id) or reserved(event.source_action_id):
         return event.id in verified_ids and event.source_action_id == event.id
     return True
