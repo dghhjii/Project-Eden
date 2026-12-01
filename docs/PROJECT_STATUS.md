@@ -7,10 +7,10 @@
 
 - 日期：2026-12-02
 - 仓库：dghhjii/Project-Eden
-- 已验收 main 基线（#190）：`611b100865dc364e6c8fa3bb5709a29f307848f0`，四文档交接[正式记录](https://github.com/dghhjii/Project-Eden/pull/190#issuecomment-7318385788)。PR/main CI 46695438973 / 46695891289 全绿。[F6 正式退出 #189](https://github.com/dghhjii/Project-Eden/pull/189#issuecomment-7318187119)，六项门槛已通过。
+- 已验收 main 基线（#191）：`793c82d731ea838e6b666b1e27a4818f207ce2c1`，[E01-A 正式验收](https://github.com/dghhjii/Project-Eden/pull/191#issuecomment-7318944958)，精确 PR/main CI 46696878740 / 46698639667 全绿；API 1663 passed / 2 skipped / 1 warning，F7 专项 13，F6 137。
 - 当前阶段：**F7 — 剧情图谱与叙事一致性（F0–F6 已正式验收）**。
-- 当前唯一任务：**F7-E01-A 保留事件类型化语义投影**，`feature/f7-e01-a-event-semantics`。SQLite v6 / WorldState v13 不变。
-- 当前状态导航：F0–F6 正式接受；#176 历史设计落后 95 commits，不能直接合并，已按最新基线复审并注册 [F7 蓝图](F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md)。E01-A 候选，F8 #170 锁定至 F7 正式退出；F9 → F11（角色立绘与视觉验收）→ F10（最后真实模型验证）不变。
+- 当前唯一任务：**F7-E01-B 当前回合接受回执及目标/计划/任务证据关联**，`feature/f7-e01-b-receipt-links`。SQLite v6 / WorldState v13 不变。
+- 当前状态导航：F0–F6 正式接受；#176 历史设计落后 95 commits，不能直接合并，已按最新基线复审并注册 [F7 蓝图](F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md)。E01-A 正式接受，E01-B 候选，F8 #170 锁定至 F7 正式退出；F9 → F11（角色立绘与视觉验收）→ F10（最后真实模型验证）不变。
 - F2.4-D 已完成并合并：PR #68 玩家 RulePackage facade（`152a2290f5e7f18d3db4e0795e1ceb138d57818d`）；PR #70 组织行动 facade（`d181b7de82fe80640a7f5d71d4684f3503390ea0`）；PR #71 NPC 计划 facade（`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`）；PR #72 NPC 互动 facade（`111d2da82fd759f6532383c4c465769f9d4d8ef6`）。
 - PR #72 exact-head workflow [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；合并后 main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部成功。
 - F2.4-E 覆盖：ActionExecutor dispatch / detached candidate / blocked rollback；RuleEngine 同 seed 重放与失败效果原子回滚；StateEngine 互动、计划、组织行动、玩家规则完整 WorldState 重放；五类题材下新 facade 与旧 RuleEngine 结果等价。
@@ -33,7 +33,7 @@
 - PR [#100](https://github.com/dghhjii/Project-Eden/pull/100) 已合并：merge/main `7723a344fbbade8c3323520effa9dc44cc4a00e1`；exact head `4b8936592f4dbfaf4f7010a16b8a7856ee1621a5`；base `16855f07bae5780c7d4c545a6ac3461f1c0d9393`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46561949975` 与合并后 main CI `46562141301` 均为 API 593 passed / 1 warning、Web / Windows success。
 - PR [#101](https://github.com/dghhjii/Project-Eden/pull/101) 文档交接已合并：merge/main `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`；exact head `6877683724fe00b0203d6d0d79c1dd7890552557`；compare 1 ahead / 0 behind，仅更新四份交接文档；PR CI `46562593814` 与合并后 main CI `46562805484` 的 API / Web / Windows 均成功。
 - PR [#102](https://github.com/dghhjii/Project-Eden/pull/102) 已合并：merge/main `90463d83333d5a61b0954c52873fed46f0fa28d3`；exact head `b2d38f38dd3db0bf1d833efb5eb5457620dc6d71`；base `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46563148749` 与合并后 main CI `46563370838` 均为 API 597 passed / 1 warning、Web / Windows success。
-- 本切片门槛：完整 diff、精确 PR/main API/Web/Windows CI、正式验收；下一唯一任务为 E01-B 当前回合回执与具体目标/计划关联审计和实现。
+- 本切片门槛：完整 diff、精确 PR/main API/Web/Windows CI、正式验收；E01-B 完成后核对 E01 退出，下一唯一任务 E02 有界确定性故事模式。
 
 ## 2026-12-01 — F3-B trusted event action references (PR #78)
 
@@ -1228,7 +1228,12 @@ Original #156 exact head `61db5c95c27ca0a55b5678c8a4453c1cc8060d08`, [CI 4660957
 - Handoff branch `docs/f6-formal-exit`, four docs only; PR/main CI pending at branch creation. Next F7 design review against latest accepted main, no automatic merge of #176; F8 blocked, F9→F11→F10 unchanged.
 
 
-## F7-E01-A retained semantics candidate — 2026-12-02
+## F7-E01-A retained semantics — accepted — 2026-12-02
 
 - Re-audit #176 (historical head `10968ea0664a62824e38050cac1bc6287a79c458`, 4 ahead/95 behind): reuse confirmed emergent direction, not old branch merge. F6 only finite verified behavior, no generic due queue or global prompt privacy. Actual primary receipts invocation-local; social adapter state/warnings only; graph, lifecycle storage, new handler and model admissions require own review. See F7 plan §13.
-- E01-A adds `event_semantics.py`, actual dynamic primary prompt consumer and synthetic `test_event_semantics.py`, existing cap 8 and stable prefix, detached known IDs/typed recorded metadata/direct retained causal links; source earlier turn/append order and clock, known to participant; joint knowledge is intersection, no new facts or success assertion. No new provider calls, state schema/cap, persisted projection or true model/saves. Exact CI pending. E01-B remains unimplemented; F8 locked. F9→F11→F10 unchanged.
+- E01-A adds `event_semantics.py`, actual dynamic primary prompt consumer and synthetic `test_event_semantics.py`, existing cap 8 and stable prefix, detached known IDs/typed recorded metadata/direct retained causal links; source earlier turn/append order and clock, known to participant; joint knowledge is intersection, no new facts or success assertion. No new provider calls, state schema/cap, persisted projection or true model/saves. Exact PR/main CI and formal acceptance #191 completed; E01-B now active; F8 locked. F9→F11→F10 unchanged.
+
+
+## F7-E01-B accepted effect links candidate — 2026-12-02
+
+- E01-A [formal acceptance #191](https://github.com/dghhjii/Project-Eden/pull/191#issuecomment-7318944958) supersedes candidate navigation. E01-B actual typed invocation-local receipt links for goal/plan/task/memory, reuses F3 receipts, exact final snapshot, source identity and ordinal, current record revision, distinguishes superseded vs final; existing narrative rejection guard consumes projection. No general receipt store, social receipt fabrication, knowledge disclosure, new state writes or live model. Existing event/rule/inventory/flag checks unchanged; no schema/clock/cap change. Synthetic regression and actual fake primary saved/ephemeral reload and ledger. Exact CI pending. Next E02 only after formal E01 acceptance; F8 locked; F9→F11→F10 unchanged.
