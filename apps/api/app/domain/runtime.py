@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from typing import Literal
 
 from pydantic import Field, StrictBool, StrictFloat, StrictInt, StrictStr, model_validator
@@ -53,3 +54,24 @@ class SessionRuntimeMetadata(DomainModel):
         if self.unpriced_calls > self.total_calls:
             raise ValueError("unpriced_calls cannot exceed total_calls")
         return self
+
+
+def load_persisted_runtime_metadata(raw: str) -> SessionRuntimeMetadata:
+    """Read a complete versioned ledger; never default a corrupt saved ledger."""
+    payload = json.loads(raw)
+    if not isinstance(payload, dict) or type(payload.get("schema_version")) is not int:
+        raise ValueError("Invalid persisted runtime metadata version")
+    if payload["schema_version"] != 1:
+        raise ValueError("Unsupported persisted runtime metadata version")
+    if set(payload) != set(SessionRuntimeMetadata.model_fields):
+        raise ValueError("Incomplete persisted runtime metadata")
+    budget = payload["budget"]
+    if not isinstance(budget, dict) or set(budget) != set(SessionBudgetMetadata.model_fields):
+        raise ValueError("Incomplete persisted budget metadata")
+    ledger = payload["usage_ledger"]
+    if not isinstance(ledger, list) or any(
+        not isinstance(entry, dict) or set(entry) != set(UsageLedgerEntry.model_fields)
+        for entry in ledger
+    ):
+        raise ValueError("Incomplete persisted usage ledger entry")
+    return SessionRuntimeMetadata.model_validate(payload)

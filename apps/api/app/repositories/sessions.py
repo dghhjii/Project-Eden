@@ -8,6 +8,11 @@ from datetime import datetime, timezone
 from typing import Any, Literal
 
 from app.database import get_connection
+from app.compat.legacy_runtime import (
+    project_runtime_metadata_to_legacy_state,
+    runtime_metadata_from_legacy_state,
+)
+from app.domain.runtime import load_persisted_runtime_metadata
 from app.schemas import StoryTurn, WorldDefinition, WorldState
 from app.services.state_engine import create_initial_world_state, migrate_world_state
 from app.repositories.sources import get_source_index_summary, store_source_document
@@ -35,6 +40,7 @@ def create_session(
     session_title = (title or world.title or "未命名故事").strip()[:80]
     world_json = _json(world.model_dump(mode="json"))
     world_state = create_initial_world_state(world, opening_turn)
+    runtime_metadata = runtime_metadata_from_legacy_state(world_state)
     world_record_id = world.id
     source_index = None
 
@@ -69,8 +75,8 @@ def create_session(
             """
             INSERT INTO game_sessions (
                 id, world_id, title, current_turn_json, history_json,
-                turn_count, world_state_json, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, '[]', 0, ?, ?, ?)
+                turn_count, world_state_json, created_at, updated_at, runtime_metadata_json
+            ) VALUES (?, ?, ?, ?, '[]', 0, ?, ?, ?, ?)
             """,
             (
                 session_id,
@@ -80,6 +86,7 @@ def create_session(
                 _json(world_state.model_dump(mode="json")),
                 now,
                 now,
+                _json(runtime_metadata.model_dump(mode="json")),
             ),
         )
         source_index = store_source_document(
@@ -132,18 +139,37 @@ def get_session(session_id: str) -> dict[str, Any] | None:
             return None
 
         world = WorldDefinition.model_validate(json.loads(row["world_json"]))
-        raw_state_json = row["world_state_json"] or "{}"
-        raw_state = json.loads(raw_state_json)
+        raw_state_json = row["world_state_json"]
+        raw_metadata = row["runtime_metadata_json"]
+        raw_state = json.loads(raw_state_json or "{}")
         world_state, migrated = migrate_world_state(world, raw_state)
-        if migrated:
+        # The first load of a legacy save imports its existing counters once.
+        # Thereafter the independent metadata is authoritative, never added
+        # to the compatibility projection or replaced by it on read.
+        metadata = (
+            runtime_metadata_from_legacy_state(world_state)
+            if raw_metadata is None
+            else load_persisted_runtime_metadata(raw_metadata)
+        )
+        projected_state = project_runtime_metadata_to_legacy_state(world_state, metadata)
+        if raw_metadata is None or migrated or projected_state != world_state:
             connection.execute(
                 """
                 UPDATE game_sessions
-                SET world_state_json = ?
-                WHERE id = ? AND world_state_json = ?
+                SET world_state_json = ?, runtime_metadata_json = ?
+                WHERE id = ? AND world_state_json IS ?
+                  AND runtime_metadata_json IS ? AND turn_count = ?
                 """,
-                (_json(world_state.model_dump(mode="json")), row["id"], raw_state_json),
+                (
+                    _json(projected_state.model_dump(mode="json")),
+                    _json(metadata.model_dump(mode="json")),
+                    row["id"],
+                    raw_state_json,
+                    raw_metadata,
+                    row["turn_count"],
+                ),
             )
+        world_state = projected_state
 
         current_turn = StoryTurn.model_validate(json.loads(row["current_turn_json"]))
         history = json.loads(row["history_json"])
@@ -236,6 +262,8 @@ def append_turn(
     now = _now()
     next_turn_index = expected_turn_count + 1
     stored_history = history[-MAX_STORED_ACTIONS:]
+    runtime_metadata = runtime_metadata_from_legacy_state(world_state)
+    projected_state = project_runtime_metadata_to_legacy_state(world_state, runtime_metadata)
 
     with get_connection() as connection:
         connection.execute("BEGIN IMMEDIATE")
@@ -246,15 +274,17 @@ def append_turn(
         result = connection.execute(
             """
             UPDATE game_sessions
-            SET current_turn_json = ?, history_json = ?, turn_count = ?, world_state_json = ?, updated_at = ?
+            SET current_turn_json = ?, history_json = ?, turn_count = ?, world_state_json = ?,
+                updated_at = ?, runtime_metadata_json = ?
             WHERE id = ? AND turn_count = ?
             """,
             (
                 _json(turn.model_dump(mode="json")),
                 _json(stored_history),
                 next_turn_index,
-                _json(world_state.model_dump(mode="json")),
+                _json(projected_state.model_dump(mode="json")),
                 now,
+                _json(runtime_metadata.model_dump(mode="json")),
                 session_id,
                 expected_turn_count,
             ),
