@@ -13,13 +13,13 @@ from app.services.completion_port import ModelResult
 from app.services.event_semantics import retained_event_semantics
 from app.services.prompt_builder import build_story_messages, MAX_RECENT_EVENTS
 from app.services.story_graph import build_story_graph, character_event_graph
-from test_event_semantics import dynamic
 from app.services.opportunity_rules import CONFIG, STATE, claim_available
 from app.services.state_transition import StateTransitionService, migrate_world_state
 from test_director_competition import setup, credit, OPEN
-from test_director_decline import choices, component, response
+from test_director_decline import choices, component, response, REFUSE
 from test_director_obstruction import fake_api, opened_ids
 from test_director_opportunities import both, LABEL
+from test_event_semantics import dynamic
 from test_f6_exit_matrix import NEUTRAL, seed
 from test_local_npc_behavior import offline
 from test_opportunity_mechanism_dedup import (
@@ -337,3 +337,26 @@ def test_ordinary_opening_window_and_pruning_never_reconstruct_occurrence(offlin
     ctx = dynamic(build_story_messages(GameTurnRequest(world=world, world_state=state, player_action="观察")))
     assert OPEN not in {e["id"] for e in ctx["recent_events"]}
     assert ("event", OPEN) not in {n.key for n in build_story_graph(world, state).nodes}
+
+
+@pytest.mark.parametrize("version,action,expected_credit", [
+    (1, LABEL, 1), (2, LABEL, 1), (2, REFUSE, 0),
+])
+def test_ordinary_terminal_preserves_historical_opening_not_current_availability(
+        offline, monkeypatch, version, action, expected_credit):
+    world, initial = versioned_world(version)
+    make_fake(monkeypatch, {"time_advance_minutes": 0})
+    sid = seed(world, initial)
+    opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open")
+    result = both(offline, world, opened["world_state"], sid, action, "terminal")
+    state = WorldState.model_validate(result["world_state"])
+    assert OPEN in {e.event_id for e in retained_event_semantics(world, state)}
+    ctx = dynamic(build_story_messages(GameTurnRequest(world=world, world_state=state, player_action="观察")))
+    assert OPEN in {e["id"] for e in ctx["recent_events"]}
+    assert not ctx.get("shared_opportunity_results")
+    assert not claim_available(world, state, "slot")
+    assert "opportunity_slot" not in {a["action_id"] for a in ctx["available_rule_actions"]}
+    assert "director-opportunity-slot" not in choices(result)
+    assert credit(result["world_state"], "hero") == expected_credit
+    assert credit(result["world_state"], "mira") == 0
+    assert NOTICE not in result["turn"]["narration"]
