@@ -7,9 +7,9 @@
 
 - 日期：2026-12-01
 - 仓库：dghhjii/Project-Eden
-- main 当前基线（PR #76 合并后）：`ab0c1ebaaf6db4045948bae5319b5c641d04361b`
+- main 当前基线（PR #77 合并后）：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-B — WorldEventRecord 通用引用及 v12 → v13 迁移（第一切片）。**
+- 当前子阶段：**F3-B — 可信行动与事件引用绑定（第二切片）。**
 - F2.4-D 已完成并合并：PR #68 玩家 RulePackage facade（`152a2290f5e7f18d3db4e0795e1ceb138d57818d`）；PR #70 组织行动 facade（`d181b7de82fe80640a7f5d71d4684f3503390ea0`）；PR #71 NPC 计划 facade（`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`）；PR #72 NPC 互动 facade（`111d2da82fd759f6532383c4c465769f9d4d8ef6`）。
 - PR #72 exact-head workflow [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；合并后 main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部成功。
 - F2.4-E 覆盖：ActionExecutor dispatch / detached candidate / blocked rollback；RuleEngine 同 seed 重放与失败效果原子回滚；StateEngine 互动、计划、组织行动、玩家规则完整 WorldState 重放；五类题材下新 facade 与旧 RuleEngine 结果等价。
@@ -18,9 +18,16 @@
 - PR [#74](https://github.com/dghhjii/Project-Eden/pull/74) 已合并至 main：`14b4f58cb2d5868688f1ab14c49fa7c6a1c8461c`；exact head `8832c1f9566feebde1326d297f48f63b940d4ea6`，PR CI [46533752117](https://github.com/dghhjii/Project-Eden/actions/runs/46533752117) API 529 passed / 1 warning，Web / Windows success；main CI [46534035142](https://github.com/dghhjii/Project-Eden/actions/runs/46534035142) 三项 success。主角任一参与者知情兼容规则与非主角 NPC 全参与者知情规则均有 12 个参数化重放用例。
 - PR [#75](https://github.com/dghhjii/Project-Eden/pull/75) 已合并至 main：`b508923b2cdfca78808d2dc8c954efa2e1fe6f37`；exact head `cb29ddd6c75fa5ef09c599f9bde258dd04abd8ba`，PR CI [46534962384](https://github.com/dghhjii/Project-Eden/actions/runs/46534962384) API 534 passed / 1 warning、Web / Windows success；合并后 main CI [46535216244](https://github.com/dghhjii/Project-Eden/actions/runs/46535216244) 三项 success。F2.4-E 验收完成。
 - PR [#76](https://github.com/dghhjii/Project-Eden/pull/76) 已合并：`ab0c1ebaaf6db4045948bae5319b5c641d04361b`；exact head `6866b09c89682d2c91f307509474b56825336f35`，PR CI [46536472629](https://github.com/dghhjii/Project-Eden/actions/runs/46536472629) API 537 passed / 1 warning、Web / Windows success；main CI [46536751060](https://github.com/dghhjii/Project-Eden/actions/runs/46536751060) 三项 success。F3-A 兼容迁移切片验收完成；最终 typed TransitionCommand/Result 仍未实现。
-- F3-B 第一切片 PR [#77](https://github.com/dghhjii/Project-Eden/pull/77)，Draft / Open，分支 `feature/f3-b-event-reference-migration`：新增 WorldEventRecord 的 actor_ref / target_refs / participant_refs / known_by_refs / location_ref / source_action_id，保留 caused_by_event_ids 和既有全部字段。WorldState schema v13；旧 v1/v11/v12 由既有迁移入口升级、保留旧字段和因果关系，忽略旧 schema 中未经定义的引用字段；无有效 EntityRef 表示的旧 ID 保留原始字段，不虚构身份。历史 actor/target/source_action 保持未知；legacy character IDs 仍是当前知情校验的唯一权威，v13 通用引用仅作存储和兼容投影，不能反向赋予人物知情；修复 v13 过期投影时触发持久化回写。不改变因果、行动结算、知识分配或 SQLite v3；移除 JEV 执行分支强制降为 v11 的旧赋值，故事 prompt 仍序列化原字段。Web 仅更新可选类型。
-- 代码提交 `5aff41f5ae301a8e651f52cbcf83ca92de00869d`，测试提交 `c32582bc0299288f7ade1dac9b461348922c7075`；首轮 PR CI [46537628716](https://github.com/dghhjii/Project-Eden/actions/runs/46537628716) API 545 passed / 1 warning，后续硬化和文档 head 必须重新跑三项。新增旧版本投影、幂等、异常旧 ID、v13 元数据、过期引用、未来版本拒绝、SQLite 备份恢复、同调用证据/未来事件及 prompt 兼容回归。未声明最终 head 通过。
-- 下一项：#77 精确 head 验收、合并并核对 main CI；随后 F3-B 剩余切片：在已接受的 typed 行动产生事件处明确绑定可信 actor/target/source_action_id，保留玩家兼容路径及未定义的历史身份；再单独进入 F3-C（统一事件接纳、因果、knowledge scope 和副作用）。
+- F3-B 第一切片 PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI [46537842466](https://github.com/dghhjii/Project-Eden/actions/runs/46537842466) API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) API / Web / Windows 三项 success。
+- F3-B 第二切片独立 PR [#78](https://github.com/dghhjii/Project-Eden/pull/78)，分支 `feature/f3-b-trusted-event-action-references`：ActionExecutor 仍只返回隔离候选；StateTransitionService 仅在候选状态被接受后，从后端可信 ActionRequest 绑定 actor_ref / target_refs / source_action_id。覆盖玩家 RulePackage、派系行动、NPC 互动、NPC 计划行动；主角兼容路径仅用规范主角和权威计划步骤生成 actor / target，不虚构 source_action_id。日程事件的 actor 来自 WorldBible 日程所有者；旅行抵达 actor 来自后端 NPCTravelRecord，source_action_id 仅在匹配的类型化出发事件 actor / turn / event-action ID 均一致时继承。普通模型故事事件、opening event、旧 v12 事件不会从参与者、知情名单、summary 或迁移字段推断 actor / target / action。
+- 当前：#78 第二切片已实现并进入精确 head 验收；最终 PR CI / diff / review 门禁通过后合并并核验 main CI。之后再单独进入 F3-C（统一事件接纳、因果、knowledge scope 与接受后副作用）；不得把本切片视为 F3-C 已完成。
+
+## 2026-12-01 — F3-B trusted event action references (PR #78)
+
+- F3-B 第二切片把可信 ActionRequest 的 actor / targets / action ID 写入后端验收的事件；只在 ActionExecutor 接受且 facade 通过候选状态范围校验后绑定。玩家 RulePackage、派系、NPC 互动、NPC 计划步骤均有回归；玩家兼容路径不经过 NPC handler，不生成虚构 action ID。
+- 日程派生事件只标记 WorldBible 定义的人物 actor；旅行抵达 actor 取自已接受的 NPCTravelRecord，source_action_id 仅从 actor、turn、event/action ID 匹配的类型化出发事件继承。模型故事事件和旧 v12 记录不从 participant / known_by / summary / 迁移字段推断角色。
+- 不修改事件接受顺序、caused_by_event_ids、knowledge scope、记忆 / 关系副作用、事务、SQLite v3 或 WorldState v13；F3-C 保持独立。新增 player / faction / NPC / derived / legacy 回归测试。
+- PR #78 代码测试 push workflow [46541328853](https://github.com/dghhjii/Project-Eden/actions/runs/46541328853)：API 552 passed / 1 warning、Web / Windows success。PR event workflow 将在最终文档 head 上重新执行，当前 PR 仍处于精确 head 门禁阶段。
 
 ## 最近完成的工作
 
@@ -581,6 +588,6 @@ F2.3 — design and implement the shared action precondition validator against a
 ## 2026-12-01 — F3-B event reference migration first slice
 
 - PR [#76](https://github.com/dghhjii/Project-Eden/pull/76) 已合并：`ab0c1ebaaf6db4045948bae5319b5c641d04361b`；exact head `6866b09c89682d2c91f307509474b56825336f35`，PR CI [46536472629](https://github.com/dghhjii/Project-Eden/actions/runs/46536472629) API 537 passed / 1 warning、Web / Windows success；main CI [46536751060](https://github.com/dghhjii/Project-Eden/actions/runs/46536751060) 三项 success。F3-A 兼容迁移切片验收完成；最终 typed TransitionCommand/Result 仍未实现。
-- F3-B 第一切片 PR [#77](https://github.com/dghhjii/Project-Eden/pull/77)，Draft / Open，分支 `feature/f3-b-event-reference-migration`：新增 WorldEventRecord 的 actor_ref / target_refs / participant_refs / known_by_refs / location_ref / source_action_id，保留 caused_by_event_ids 和既有全部字段。WorldState schema v13；旧 v1/v11/v12 由既有迁移入口升级、保留旧字段和因果关系，忽略旧 schema 中未经定义的引用字段；无有效 EntityRef 表示的旧 ID 保留原始字段，不虚构身份。历史 actor/target/source_action 保持未知；legacy character IDs 仍是当前知情校验的唯一权威，v13 通用引用仅作存储和兼容投影，不能反向赋予人物知情；修复 v13 过期投影时触发持久化回写。不改变因果、行动结算、知识分配或 SQLite v3；移除 JEV 执行分支强制降为 v11 的旧赋值，故事 prompt 仍序列化原字段。Web 仅更新可选类型。
-- 代码提交 `5aff41f5ae301a8e651f52cbcf83ca92de00869d`，测试提交 `c32582bc0299288f7ade1dac9b461348922c7075`；首轮 PR CI [46537628716](https://github.com/dghhjii/Project-Eden/actions/runs/46537628716) API 545 passed / 1 warning，后续硬化和文档 head 必须重新跑三项。新增旧版本投影、幂等、异常旧 ID、v13 元数据、过期引用、未来版本拒绝、SQLite 备份恢复、同调用证据/未来事件及 prompt 兼容回归。未声明最终 head 通过。
-- 下一项：#77 精确 head 验收、合并并核对 main CI；随后 F3-B 剩余切片：在已接受的 typed 行动产生事件处明确绑定可信 actor/target/source_action_id，保留玩家兼容路径及未定义的历史身份；再单独进入 F3-C（统一事件接纳、因果、knowledge scope 和副作用）。
+- F3-B 第一切片 PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI [46537842466](https://github.com/dghhjii/Project-Eden/actions/runs/46537842466) API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) API / Web / Windows 三项 success。
+- F3-B 第二切片独立 PR [#78](https://github.com/dghhjii/Project-Eden/pull/78)，分支 `feature/f3-b-trusted-event-action-references`：ActionExecutor 仍只返回隔离候选；StateTransitionService 仅在候选状态被接受后，从后端可信 ActionRequest 绑定 actor_ref / target_refs / source_action_id。覆盖玩家 RulePackage、派系行动、NPC 互动、NPC 计划行动；主角兼容路径仅用规范主角和权威计划步骤生成 actor / target，不虚构 source_action_id。日程事件的 actor 来自 WorldBible 日程所有者；旅行抵达 actor 来自后端 NPCTravelRecord，source_action_id 仅在匹配的类型化出发事件 actor / turn / event-action ID 均一致时继承。普通模型故事事件、opening event、旧 v12 事件不会从参与者、知情名单、summary 或迁移字段推断 actor / target / action。
+- 当前：#78 第二切片已实现并进入精确 head 验收；最终 PR CI / diff / review 门禁通过后合并并核验 main CI。之后再单独进入 F3-C（统一事件接纳、因果、knowledge scope 与接受后副作用）；不得把本切片视为 F3-C 已完成。
