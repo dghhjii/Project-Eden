@@ -13,7 +13,8 @@ from app.schemas import (
     StoryTurn,
 )
 from app.services.jev_client import JevClient
-from app.services.jev_port import JevDecisionPort, read_choice_answer
+from app.services.jev_port import JevDecisionPort, read_choice_answer, prepare_jev_batch
+from app.services.routing_telemetry import record, record_port_error
 from app.services.task_routing import (
     RouteMode, TaskCategory, EligibilityReason, RouteDecisionReason, classify_player_task,
 )
@@ -66,6 +67,7 @@ async def route_player_action(
 
     client = jev_client if jev_client is not None else JevClient()
     if not client.configured:
+        record("route_port", "disabled")
         return ActionRoute(mode="deepseek", reason="jev_unavailable", **metadata)
 
     protagonist = next(
@@ -126,6 +128,12 @@ async def route_player_action(
             "criteria": criteria,
         }
     }
+    # Local port validation is not a provider attempt or a billable call.
+    try:
+        prepare_jev_batch(state, questions)
+    except ValueError:
+        record("route_port", "invalid_request")
+        return ActionRoute(mode="deepseek", reason="jev_invalid_request", **metadata)
     budget_decision = check_runtime_budget(
         runtime_metadata.budget if runtime_metadata is not None
         else budget_metadata_from_legacy_state(request.world_state),
@@ -134,10 +142,13 @@ async def route_player_action(
         24,
     )
     if not budget_decision.allowed:
+        record("route_port", "budget_denied")
         return ActionRoute(mode="deepseek", reason="budget_skipped_jev", **metadata)
+    record("route_port", "attempted", 1)
     try:
         result = await client.evaluate(state, questions)
     except Exception as error:
+        record_port_error("route_port", error)
         logger.warning("JEV player-action routing skipped (%s)", type(error).__name__)
         return ActionRoute(
             mode="deepseek",
@@ -149,6 +160,7 @@ async def route_player_action(
             **metadata,
         )
 
+    record("route_port", "received")
     selected, confidence, _ = read_choice_answer(result.answers.get("route", {}))
     if selected not in action_map or confidence < MIN_LOCAL_ROUTE_CONFIDENCE:
         return ActionRoute(

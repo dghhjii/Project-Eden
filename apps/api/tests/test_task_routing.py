@@ -4,6 +4,7 @@ import json
 from functools import partial
 
 import pytest
+from route_trace_assertions import capture_traces, codes, count, attempts, assert_trace
 from fastapi.testclient import TestClient
 
 from app import main as main_module
@@ -122,13 +123,16 @@ def test_classification_and_no_unjustified_jev_candidate(case, text, category, i
 @pytest.mark.parametrize("case", [
     "exact", "blocked", "failed", "threshold", "below", "explicit_escalation",
     "wrong_choice", "malformed", "missing", "jev_timeout", "jev_disabled",
-    "jev_budget", "primary_timeout", "primary_disabled", "primary_budget",
+    "jev_budget", "jev_invalid_request", "primary_timeout", "primary_disabled", "primary_budget",
     "narrative", "negated", "ambiguous", "target", "impact", "unknown",
     "rejected_proposal",
 ])
 def test_real_router_coordinator_ports_and_saved_ephemeral_policy(monkeypatch, case):
+    traces = capture_traces(monkeypatch)
     world, _ = fixture()
     configure_world(world, case)
+    if case == "jev_invalid_request":
+        world.world_bible.genre = "x" * 25000
     sid = create_session(world, make_opening())["session_id"]
     initial = get_session(sid)
     text = {
@@ -188,12 +192,19 @@ def test_real_router_coordinator_ports_and_saved_ephemeral_policy(monkeypatch, c
                 "wrong_choice": "jev_low_confidence", "malformed": "jev_low_confidence",
                 "missing": "jev_request_failed", "jev_timeout": "jev_request_failed",
                 "jev_disabled": "jev_unavailable", "jev_budget": "budget_skipped_jev",
+                "jev_invalid_request": "jev_invalid_request",
                 "primary_timeout": "jev_escalated", "primary_disabled": "jev_escalated",
                 "primary_budget": "budget_skipped_jev"}.get(case, "no_unambiguous_local_rule")
     assert route.reason == expected
     final = "local" if local else "fallback" if case in {
         "primary_timeout", "primary_disabled", "primary_budget"} else "deepseek"
     assert candidates[0].final_route == final
+    assert_trace(traces[0], "saved", "saved_committed", int(jev_called) + int(primary_called), final)
+    assert codes(traces[0], "route_decision") == [expected]
+    assert count(traces[0], "route_port", "attempted") == len(jev.calls)
+    assert count(traces[0], "story_port", "attempted") == len(primary.calls)
+    if case == "jev_invalid_request":
+        assert codes(traces[0], "route_port") == ["invalid_request"]
     assert state["model_usage_total_calls"] == int(jev_called) + int(primary_called)
     assert [entry["task_type"] for entry in state["model_usage"]] == (
         (["action_routing"] if jev_called else []) + (["story_turn"] if primary_called else []))
@@ -212,6 +223,8 @@ def test_real_router_coordinator_ports_and_saved_ephemeral_policy(monkeypatch, c
     assert get_session(sid)["runtime_metadata"].total_calls == state["model_usage_total_calls"]
     assert get_session(sid)["world_state"].model_dump(mode="json") == state
     assert client.post(url, json=request).status_code == 409
+    assert_trace(traces[1], "saved", "aborted", 0)
+    assert not codes(traces[1], "candidate")
     assert len(jev.calls) == int(jev_called) and len(primary.calls) == int(primary_called)
     # The stateless API deliberately keeps direct StoryDirector, even for exact labels.
     ephemeral_primary = MockDeepSeekClient([completion()])
@@ -224,6 +237,9 @@ def test_real_router_coordinator_ports_and_saved_ephemeral_policy(monkeypatch, c
         "history": [], "player_action": text})
     assert ephemeral.status_code == 200, ephemeral.text
     assert candidates[1].route_decision is None and candidates[1].final_route == "deepseek"
+    assert_trace(traces[2], "ephemeral", "ephemeral_returned", 1, "deepseek")
+    assert codes(traces[2], "initial_route") == ["direct_story"]
+    assert not codes(traces[2], "route_port")
     assert len(ephemeral_primary.calls) == 1 and len(jev.calls) == int(jev_called)
     assert ephemeral.json()["world_state"]["model_usage_total_calls"] == 1
     if primary_called:

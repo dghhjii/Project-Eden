@@ -4,6 +4,7 @@ import json
 from functools import partial
 
 import pytest
+from route_trace_assertions import capture_traces, codes, count, attempts, assert_trace
 from fastapi.testclient import TestClient
 
 from app import main as main_module
@@ -243,6 +244,7 @@ def test_real_batch_capacity_option_identity_and_deterministic_serialization():
 
 @pytest.mark.parametrize("case", ["valid", "shared", "timeout", "denied", "rollback"])
 def test_both_apis_real_schedule_order_accounting_and_retry(monkeypatch, case):
+    traces = capture_traces(monkeypatch)
     world, _ = make_world(), make_state()
     if case == "shared":
         # Same actor in two legitimate groups; only first scheduled action
@@ -285,6 +287,7 @@ def test_both_apis_real_schedule_order_accounting_and_retry(monkeypatch, case):
         "world": world.model_dump(mode="json"), "world_state": initial["world_state"].model_dump(mode="json"),
         "history": [], "player_action": "核验"})
     assert ep.status_code == 200, ep.text
+    assert_trace(traces[0], "ephemeral", "ephemeral_returned", int(case != "denied"), "fallback")
     url = f"/api/sessions/{sid}/turns"
     req = {"player_action": "核验", "request_id": "scheduler"}
     if case == "rollback":
@@ -292,6 +295,7 @@ def test_both_apis_real_schedule_order_accounting_and_retry(monkeypatch, case):
             db.execute("CREATE TRIGGER fail_schedule BEFORE INSERT ON session_turns "
                        "BEGIN SELECT RAISE(ABORT, 'rollback'); END")
         assert client.post(url, json=req).status_code == 500
+        assert_trace(traces[-1], "saved", "aborted", 1, "fallback")
         after = get_session(sid)
         assert after["world_state"] == initial["world_state"]
         assert after["runtime_metadata"] == initial["runtime_metadata"]
@@ -299,6 +303,10 @@ def test_both_apis_real_schedule_order_accounting_and_retry(monkeypatch, case):
             db.execute("DROP TRIGGER fail_schedule")
     saved = client.post(url, json=req)
     assert saved.status_code == 200, saved.text
+    assert_trace(traces[-1], "saved", "saved_committed", int(case != "denied"), "fallback")
+    assert "duplicate_claim" in codes(traces[-1], "claim")
+    assert codes(traces[0], "schedule") == ["budget_denied" if case == "denied" else "admitted"]
+    assert count(traces[0], "social_port", "attempted") == int(case != "denied")
     for field in ("turn", "world_state", "model", "cache", "state_warnings"):
         assert ep.json()[field] == saved.json()[field], field
     state = saved.json()["world_state"]
@@ -306,6 +314,8 @@ def test_both_apis_real_schedule_order_accounting_and_retry(monkeypatch, case):
     assert len(mock.calls) == (0 if case == "denied" else 3 if case == "rollback" else 2)
     actions = [e for e in state["events"] if e["event_type"] == "faction_action"]
     assert len(actions) == int(case in {"valid", "shared", "rollback"})
+    assert count(traces[-1], "background_events", "retained") == len(actions)
+    assert count(traces[-1], "scheduled_candidates", "faction_action") == len(actions)
     if case == "shared":
         assert actions[0]["actor_ref"]["id"] == "alpha"
         assert len([d for d in state["simulation_decisions"] if d["entity_type"] == "faction"]) == 2
@@ -316,4 +326,5 @@ def test_both_apis_real_schedule_order_accounting_and_retry(monkeypatch, case):
     assert loaded["runtime_metadata"].total_calls == int(case != "denied")
     n = len(mock.calls)
     assert client.post(url, json=req).status_code == 409
+    assert_trace(traces[-1], "saved", "aborted", 0)
     assert len(mock.calls) == n

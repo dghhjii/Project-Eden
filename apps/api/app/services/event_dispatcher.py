@@ -13,6 +13,7 @@ from typing import Literal
 from app.schemas import WorldDefinition, WorldState
 from app.services.state_transition import MAX_WORLD_EVENTS, social_proposal_base_digest
 from app.services.runtime_policy import SOCIAL_LIMITS
+from app.services.routing_telemetry import record
 
 
 @dataclass(frozen=True)
@@ -72,11 +73,13 @@ class EventDispatcher:
                 or accepted.last_jev_evaluation_turn >= turn_index
                 or len(previous.events) > MAX_WORLD_EVENTS
                 or len(accepted.events) > MAX_WORLD_EVENTS):
+            record("dispatch", "invalid_snapshot")
             return
         prior = {event.id: event for event in previous.events}
         prior_counts = Counter(event.id for event in previous.events)
         counts = Counter(event.id for event in accepted.events)
         if any(count != 1 for count in prior_counts.values()):
+            record("dispatch", "invalid_snapshot")
             return
         invalid = set()
         sources = []
@@ -126,15 +129,21 @@ class EventDispatcher:
                 "social_simulation", turn_index, reason,
                 tuple(sources) if major else (), social_proposal_base_digest(accepted),
             )
+            record("dispatch", reason, len(self._task.sources))
+        else:
+            record("dispatch", "cooldown" if sources else "no_relevant_event")
 
     def claim(self, accepted: WorldState) -> SocialDispatchTask | None:
         """Consume once, including a stale claim; never retry in this invocation."""
         if self._claimed:
+            record("claim", "duplicate_claim")
             return None
         self._claimed = True
         task = self._task
         if task is None or task.base_digest != social_proposal_base_digest(accepted):
+            record("claim", "not_due_or_stale")
             return None
+        record("claim", "claimed", len(task.sources))
         return task
 
     def evidence_view(self, accepted: WorldState, task: SocialDispatchTask) -> WorldState:

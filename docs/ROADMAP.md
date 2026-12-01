@@ -117,9 +117,13 @@ F1.1–F1.3、F2.1–F2.4-E、F3-A #76、F3-B #77 / #78 和 F3-C 第一、第二
 
 从 F3 实际接纳 occurrence 和保留证据生成回合内单次后台任务；仅向现有 JEV 社会消费者分发重大且知情相关事件或既有日界任务，禁止模糊/陈旧/替换来源与同回合重放，不写状态，不新增持久队列，不重复分发后台结果。保留预算与原批次规则。[正式 F4-E 验收记录](https://github.com/dghhjii/Project-Eden/pull/165#issuecomment-7309025711)。
 
-### F4-F — 有限 RuntimeScheduler（候选）
+### F4-F — 有限 RuntimeScheduler（已验收 #166）
 
-复用实际 SocialDispatchTask，统一现有日界/重大事件冷却、每回合一个后台批次及调用、问题/选项/候选容量；保持确定性排序与日界轮转，拒绝冲突/重复/陈旧任务，容量耗尽不补跑。候选仍经 F2/F3，预算/usage、最终 revision 与原子保存不变。行为变化与验收见 [PROJECT_STATUS](PROJECT_STATUS.md)。后续 F4-G 路由遥测及有限退出矩阵，按主方案六项退出条件判断。
+复用实际 SocialDispatchTask，统一现有日界/重大事件冷却、每回合一个后台批次及调用、问题/选项/候选容量；保持确定性排序与日界轮转，拒绝冲突/重复/陈旧任务，容量耗尽不补跑。候选仍经 F2/F3，预算/usage、最终 revision 与原子保存不变。[正式 F4-F 验收记录](https://github.com/dghhjii/Project-Eden/pull/166#issuecomment-7309399097)。
+
+### F4-G — 路由遥测及有限退出验收（候选）
+
+回合内内容无关的类型化诊断，记录实际路径、尝试、分发/调度、候选接纳和真实提交；不增加 API 或持久 schema，不替代 usage/事实。按 [F4_ACCEPTANCE_MATRIX](F4_ACCEPTANCE_MATRIX.md) 六项逐一核验及 [PROJECT_STATUS](PROJECT_STATUS.md) 最终 PR/main CI；正式退出后进入 F5-A World Profile/规则包启用契约的首个内聚切片。
 
 ### F2.1 — ActionRequest / ActionProposal 基础契约（已完成，PR #46）
 

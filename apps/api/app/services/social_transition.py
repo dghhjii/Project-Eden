@@ -10,6 +10,7 @@ from app.services.jev_simulation import propose_jev_social_simulation
 from app.services.jev_port import JevDecisionPort
 from app.services.event_dispatcher import EventDispatcher
 from app.services.state_transition import StateTransitionService
+from app.services.routing_telemetry import record
 
 
 async def run_jev_social_simulation(
@@ -36,6 +37,15 @@ async def run_jev_social_simulation(
         world, previous_state, next_state, turn_index, runtime_metadata=runtime, **options,
     )
     if proposal is None:
+        record("background_batch", "not_evaluated")
         return next_state, []
     state, warnings = StateTransitionService.apply_social_proposal(world, next_state, proposal)
+    # The evaluation watermark is batch bookkeeping, not success of its actions.
+    evaluated = (next_state.last_jev_evaluation_turn < turn_index
+                 and state.last_jev_evaluation_turn == turn_index)
+    record("background_batch", "accepted" if evaluated else "rejected")
+    prior_ids = {event.id for event in next_state.events}
+    record("background_events", "retained", sum(
+        event.turn_index == turn_index and event.id not in prior_ids for event in state.events
+    ))
     return project_runtime_metadata_to_legacy_state(state, runtime), warnings
