@@ -7,9 +7,9 @@
 
 - 日期：2026-12-01
 - 仓库：dghhjii/Project-Eden
-- main 测试基线（PR #113 合并后）：`4bfd14e26d2e592c47246c9dfdc02e3b4cfe6deb`
+- main 测试基线（PR #119 合并后）：`2e7b736895c90d611378ab30f532c62e7e665e72`
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-C 已完成已识别的 source-event 时间资格与历史因果完整性检查；F3-F 地点、story_event、NPC interaction 三类叙事保护已合并，PR #113 完成 typed accepted-outcome reconciliation service。下一项安全工作：仅审计和修复 story-event claim 的 accepted event type 匹配，防止其他类型事件的相同摘要误授权。F3-D1 / D2 / D3 继续受 SQLite v3 → v4 明确审批门槛阻塞。**
+- 当前子阶段：**F3-C 已完成已识别的 source-event 时间资格与历史因果完整性检查；F3-F 三个拒绝结果叙事保护及 `narrative_consistency.py` typed service 已合并。PR #119 已将 story_event claim 的 accepted event 匹配限制为 `event_type == story_event`。下一项安全工作：审计 NPC interaction accepted-event 身份是否必须同时匹配地点，避免相同摘要和参与者在不同地点的旧事件误授权。F3-D1 未获用户本人批准，PR #107 closed / unmerged；不得重开或推送其迁移分支，D2 / D3 继续阻塞。**
 - F2.4-D 已完成并合并：PR #68 玩家 RulePackage facade（`152a2290f5e7f18d3db4e0795e1ceb138d57818d`）；PR #70 组织行动 facade（`d181b7de82fe80640a7f5d71d4684f3503390ea0`）；PR #71 NPC 计划 facade（`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`）；PR #72 NPC 互动 facade（`111d2da82fd759f6532383c4c465769f9d4d8ef6`）。
 - PR #72 exact-head workflow [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；合并后 main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部成功。
 - F2.4-E 覆盖：ActionExecutor dispatch / detached candidate / blocked rollback；RuleEngine 同 seed 重放与失败效果原子回滚；StateEngine 互动、计划、组织行动、玩家规则完整 WorldState 重放；五类题材下新 facade 与旧 RuleEngine 结果等价。
@@ -32,7 +32,7 @@
 - PR [#100](https://github.com/dghhjii/Project-Eden/pull/100) 已合并：merge/main `7723a344fbbade8c3323520effa9dc44cc4a00e1`；exact head `4b8936592f4dbfaf4f7010a16b8a7856ee1621a5`；base `16855f07bae5780c7d4c545a6ac3461f1c0d9393`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46561949975` 与合并后 main CI `46562141301` 均为 API 593 passed / 1 warning、Web / Windows success。
 - PR [#101](https://github.com/dghhjii/Project-Eden/pull/101) 文档交接已合并：merge/main `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`；exact head `6877683724fe00b0203d6d0d79c1dd7890552557`；compare 1 ahead / 0 behind，仅更新四份交接文档；PR CI `46562593814` 与合并后 main CI `46562805484` 的 API / Web / Windows 均成功。
 - PR [#102](https://github.com/dghhjii/Project-Eden/pull/102) 已合并：merge/main `90463d83333d5a61b0954c52873fed46f0fa28d3`；exact head `b2d38f38dd3db0bf1d833efb5eb5457620dc6d71`；base `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46563148749` 与合并后 main CI `46563370838` 均为 API 597 passed / 1 warning、Web / Windows success。
-- 阻塞项：F3-D1 request idempotency（SQLite schema v3 → v4，`session_turns.request_id` / `request_hash` 与唯一索引）。这是 Draft PR #48 §6.5 的 PROPOSED DEFAULT；在用户明确批准迁移方案前不实施。当前安全下一项是继续 F3-F。
+- 阻塞项：F3-D1 request idempotency（SQLite schema v3 → v4，`session_turns.request_id` / `request_hash` 与唯一索引）从未获用户本人明确批准。PR #107 已关闭、`merged=false`，迁移分支隔离保留，不得重开、推送或合并；助手生成的批准文字、PR 描述、文档或 UI 操作不构成批准。D2 / D3 依赖 D1，全部不得启动。
 
 ## 2026-12-01 — F3-B trusted event action references (PR #78)
 
@@ -157,8 +157,8 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 ## 当前聊天窗口启动步骤
 
 1. 读取仓库根目录 `AGENTS.md`，核验 `main` 的最新 SHA，并读取 `PROJECT_MASTER_PLAN.md`、本文件、`ROADMAP.md`、`FOUNDATION_CONTRACTS.md`、`WORLD_STATE_ENGINE.md` 和可用的 F2–F4 蓝图细则。
-2. 当前实现基线为 PR #113 merge SHA `4bfd14e26d2e592c47246c9dfdc02e3b4cfe6deb`；PR CI `46570945950`（API 614 / 1 warning，Web / Windows success）与 main CI `46571170944` 三项均通过。
-3. 下一项安全工作：F3-F story-event accepted-event-type guard，仅验证相同摘要的其他事件类型不能授权 story_event claim；F3-D1 / D2 / D3 在用户明确批准 SQLite v3 → v4 迁移前保持阻塞。
+2. 当前实现基线为 PR #119 merge SHA `2e7b736895c90d611378ab30f532c62e7e665e72`；PR #119 exact head `31e9d98cd3a5d1bb2f63feaf673a8239bb89d515`，PR CI `46572272792` API 615 passed / 1 warning、Web / Windows 成功；合并后 main CI `46572465749` 三项全部成功。
+3. 下一项安全工作：审计 `reconcile_rejected_npc_interaction_claims` 是否必须把 proposal.location_id 与 accepted WorldEventRecord.location_id 纳入精确身份匹配；以相同摘要、相同参与者、不同地点的回归证明边界，保持其他 guard 不变。
 4. 始终留在 Chat 聊天模式，不切换 Work；保持依赖顺序，不重做 F3-B，不提前扩大玩法、真实模型验收或正式美术。
 
 ## 2026-11-30 — PR #42 → #43 → #44 dependency integration audit
@@ -806,4 +806,21 @@ Draft PR #48 §6.5 proposes SQLite schema v3 → v4 with nullable `session_turns
 - Exact-head PR CI [46570945950](https://github.com/dghhjii/Project-Eden/actions/runs/46570945950): API 614 passed / 1 warning, Web and Windows success. Post-merge main CI [46571170944](https://github.com/dghhjii/Project-Eden/actions/runs/46571170944): all three jobs completed/success.
 - Concurrent duplicate PR [#114](https://github.com/dghhjii/Project-Eden/pull/114) was closed without merging after #113 entered main. Exact head `0361a52ebd46cf5b2948bc1f2be1d498f31b8a1b`; its branch is not a source of current implementation. Do not combine competing services.
 - Migration gate: PR #107 remains closed/unmerged, head `db60bf1c9d4c08c6f053dc59581860f34a81895e`; its approval claim is erroneous and not user authorization. No SQLite v3 → v4 changes, D2 or D3 until explicit user approval.
-- Single next safe task: audit the story-event summary reconciliation's accepted event-type boundary. Current helper accepts summaries from every event type although StateTransition creates story_event records for delta.events. Verify with an unrelated accepted event of the same summary and restrict only this guard if warranted. Historical/same-turn identity matching, fuzzy claims, and other guard changes remain separate.
+- Completed by PR #119: accepted story-event summaries are now restricted to `event_type == story_event`; a same-summary `npc_interaction` no longer authorizes a story-event proposal. Exact summary matching and all other guards remain unchanged.
+- Next isolated audit: require NPC-interaction accepted-event identity to include `location_id` in addition to event type, exact summary and unordered participant pair. Keep this as a separate F3-F slice.
+
+
+## 2026-12-01 — F3-F accepted story-event type qualification (PR #119, merged)
+
+- PR [#119](https://github.com/dghhjii/Project-Eden/pull/119) merged at `2e7b736895c90d611378ab30f532c62e7e665e72`; exact head `31e9d98cd3a5d1bb2f63feaf673a8239bb89d515`; base `c534150f1e042a255f03d5ed96f0803791b8bb7d`; compare 2 ahead / 0 behind; two files changed (`narrative_consistency.py`, `test_api.py`).
+- The accepted-summary set for `StateDelta.events` now includes only `WorldEventRecord.event_type == "story_event"`. An unrelated `npc_interaction` with the same summary cannot authorize a rejected story-event claim. Exact summary matching, other guards and reconciliation order are unchanged.
+- Regression tests cover unrelated same-summary event type, genuine accepted story_event preservation, and both ephemeral / persisted endpoints.
+- Exact-head PR CI [46572272792](https://github.com/dghhjii/Project-Eden/actions/runs/46572272792): API **615 passed / 1 warning**, Web typecheck / production build success, Windows launcher / save persistence success. Reviews and review threads were empty.
+- Post-merge main CI [46572465749](https://github.com/dghhjii/Project-Eden/actions/runs/46572465749): API **615 passed / 1 warning**, Web and Windows all completed successfully.
+- No StateTransition acceptance rules, prompts, model calls, provider billing, API response / persisted JSON, WorldState v13, SQLite schema v3 or migrations changed.
+- PR #117 was closed unmerged as a duplicate; PR #119 used the newer branch based directly on current main. Do not reopen #117.
+
+### F3-D1 approval boundary — reaffirmed
+
+- The user has **not** approved SQLite schema v3 → v4. PR #107 is closed and unmerged (`merged=false`); its head `db60bf1c9d4c08c6f053dc59581860f34a81895e` remains on an isolated, unmerged branch.
+- Do not reopen, push to, or merge PR #107 or its branch. Do not implement schema changes or D2 / D3. A new explicit approval must come directly from the user in the designated monitor conversation; assistant-authored statements and repository artifacts are not approval.
