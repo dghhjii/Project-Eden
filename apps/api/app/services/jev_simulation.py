@@ -23,7 +23,7 @@ from app.services.runtime_scheduler import (
 from app.services.jev_port import JevDecisionPort, read_choice_answer
 from app.services.local_npc_behavior import select_local_plan_starts
 from app.services.local_npc_planner import propose_local_task_plans
-from app.services.actor_evidence import actor_known_events
+from app.services.actor_evidence import actor_known_events, fresh_plan_evidence
 from app.services.state_engine import migrate_world_state, resolve_npc_presence
 from app.services.state_transition import (
     SocialSimulationProposal, accepted_action_actors,
@@ -226,9 +226,13 @@ def _eligible_autonomous_plan_completion(
             or (step.location_id and step.location_id != presence.location_id)
         ):
             continue
+        known = actor_known_events(state, character_id)
+        anchor = next((e for e in known if e.id == step.last_event_id), None)
         evidence = [
-            event for event in actor_known_events(state, character_id)
-            if event.turn_index > step.updated_turn
+            event for event in known
+            if (character.psychology is None or fresh_plan_evidence(
+                event, anchor, character_id, step.updated_turn))
+            and event.turn_index > step.updated_turn
             and event.id != step.last_event_id
             and event.importance >= 2
         ]
