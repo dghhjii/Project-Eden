@@ -165,7 +165,9 @@ def test_source_claims_both_apis(tmp_path,monkeypatch,case,kind):
         return DRAFT,StateDelta.model_validate(payload),"mock",CacheMetrics(estimated_cost_usd=0.25)
     async def social(world,previous,state,turn_index,*,runtime_metadata=None):
         if case=="replaced":
-            next(e for e in state.events if e.id==evidence_id).known_by_character_ids=[]
+            evidence=next(e for e in state.events if e.id==evidence_id)
+            evidence.known_by_character_ids=[]
+            evidence.sync_legacy_event_refs()
         if case=="deleted":
             state.events=[e for e in state.events if e.id!=evidence_id]
         return state,[]

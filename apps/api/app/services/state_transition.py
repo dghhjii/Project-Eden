@@ -706,6 +706,8 @@ class StateTransitionService:
                     not unique_occurrence(occurrence)
                     or resolved != occurrence_canonical[occurrence]
                     or accepted_occurrences.get(occurrence) != resolved
+                    or any(event.id in occurrence_tokens[occurrence] and event.id != resolved
+                           for event in state.events)
                 ))):
                 if report:
                     warnings.append("接受后副作用的来源事件别名冲突或不明确。")
@@ -2586,7 +2588,7 @@ class StateTransitionService:
                     [source_event_id], source_event_ids, state.events, participants, warnings,
                     evidence_is_trusted=is_trusted_evidence,
                     not_after_absolute_minute=(state.day_index - 1) * 1440 + state.minute_of_day,
-                source_resolver=resolve_post_event_source,
+                    source_resolver=resolve_post_event_source,
                 )
                 if not cause_event_ids:
                     warnings.append("移动行动缺少有效且为人物所知的前因。")
@@ -3118,7 +3120,31 @@ class StateTransitionService:
         )
         state.turn_index = max(0, turn_index)
         state.explored_location_ids = list(dict.fromkeys(state.explored_location_ids))[-200:]
-        state.events = state.events[-MAX_WORLD_EVENTS:]
+        # Keep accepted current-turn action identities until the background
+        # facade finishes the same turn. A burst of deterministic schedule
+        # events must not erase the one-action-per-actor evidence. The rest
+        # of the bounded window remains newest-first by existing append order.
+        current_action_ids = {
+            event.id for event in state.events
+            if event.turn_index == turn_index
+            and event.event_type in {"npc_action", "faction_action"}
+            and event.actor_ref is not None
+        }
+        if len(state.events) > MAX_WORLD_EVENTS and current_action_ids:
+            # Supported primary + social batches have far fewer than 200
+            # actions. Keep the bound even for an oversized legacy input.
+            protected = [
+                event.id for event in state.events if event.id in current_action_ids
+            ][-MAX_WORLD_EVENTS:]
+            keep = set(protected)
+            remaining = MAX_WORLD_EVENTS - len(keep)
+            if remaining:
+                keep.update([
+                    event.id for event in state.events if event.id not in keep
+                ][-remaining:])
+            state.events = [event for event in state.events if event.id in keep]
+        else:
+            state.events = state.events[-MAX_WORLD_EVENTS:]
         retained_event_ids = {event.id for event in state.events}
         for event in state.events:
             event.caused_by_event_ids = [
