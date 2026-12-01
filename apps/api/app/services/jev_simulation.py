@@ -447,8 +447,12 @@ def _build_npc_relationship_items(
 def build_social_decision_batch(
     world: WorldDefinition,
     state: WorldState,
+    *,
+    local_actions: tuple[NPCActionProposal, ...] = (),
 ) -> tuple[dict[str, Any], dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
-    """Build one compact, evidence-scoped JEV question per eligible NPC / faction."""
+    """Build a bounded residual batch after local physical-action reservations."""
+    local_actors = {action.character_id for action in local_actions}
+    remaining_plan_slots = max(0, MAX_AUTONOMOUS_NPC_ACTIONS_PER_CYCLE - len(local_actions))
     characters = {item.id: item for item in world.world_bible.characters}
     faction_definitions = {item.id: item for item in world.world_bible.factions}
     faction_states = {item.faction_id: item for item in state.faction_states}
@@ -781,6 +785,10 @@ def build_social_decision_batch(
                 )[:6]
             ],
         }
+        # Locally resolved starts do not need another intent judgment. Keep
+        # the entity projection for independent directional relationship questions.
+        if character.id in local_actors:
+            continue
         key = "npc_" + _safe_key(character.id)
         priority = max((event["importance"] for event in known_events), default=0) * 10
         priority += max((goal.priority for goal in character.goals), default=0) * 3
@@ -875,7 +883,7 @@ def build_social_decision_batch(
         autonomous_budget = 0
         for key, _, question, meta in ordered_window(npc_items, state.day_index, npc_capacity):
             if meta.get("autonomous_plan_action") or meta.get("autonomous_plan_completions"):
-                if autonomous_budget >= MAX_AUTONOMOUS_NPC_ACTIONS_PER_CYCLE:
+                if autonomous_budget >= remaining_plan_slots:
                     # StateDelta intentionally caps NPC actions at four per turn.
                     # Do not expose choices that the backend cannot apply.
                     meta.pop("autonomous_plan_action", None)
@@ -989,8 +997,12 @@ async def propose_jev_social_simulation(
     if task is None:
         return None
 
-    state, _ = migrate_world_state(world, scheduler.evidence_view(next_state))
-    payload, questions, metadata = build_social_decision_batch(world, state)
+    evidence = scheduler.evidence_view(next_state)
+    local_actions = schedule_candidates(
+        select_local_plan_starts(world, evidence), (), (), (), accepted_state=next_state,
+    ).npc_actions
+    state, _ = migrate_world_state(world, evidence)
+    payload, questions, metadata = build_social_decision_batch(world, state, local_actions=local_actions)
     evaluation = {
         "evaluated_turn": task.turn_index,
         "evaluated_day": state.day_index,
@@ -999,7 +1011,8 @@ async def propose_jev_social_simulation(
     }
     if not questions:
         scheduler.admit_batch(next_state, payload, questions, metadata, budget_allowed=False)
-        return SocialSimulationProposal(**evaluation)
+        record("scheduled_candidates", "npc_action", len(local_actions))
+        return SocialSimulationProposal(**evaluation, npc_actions=local_actions)
 
     runtime = runtime_metadata
     budget_decision = check_runtime_budget(
@@ -1014,7 +1027,8 @@ async def propose_jev_social_simulation(
     )
     if admission.reason == "budget_denied":
         return SocialSimulationProposal(
-            **evaluation, warnings=("预算保护已跳过本轮 JEV 后台社会模拟，优先保留预算用于玩家剧情。",)
+            **evaluation, npc_actions=local_actions,
+            warnings=("预算保护已跳过本轮 JEV 后台社会模拟，优先保留预算用于玩家剧情。",)
         )
     if not admission.allowed:
         return SocialSimulationProposal(
@@ -1037,7 +1051,8 @@ async def propose_jev_social_simulation(
         )
         logger.warning("JEV social simulation skipped (%s)", type(error).__name__)
         return SocialSimulationProposal(
-            **evaluation, warnings=("JEV 背景决策暂不可用，本回合剧情和存档不受影响。",)
+            **evaluation, npc_actions=local_actions,
+            warnings=("JEV 背景决策暂不可用，本回合剧情和存档不受影响。",)
         )
 
     record("social_port", "received")
@@ -1052,7 +1067,7 @@ async def propose_jev_social_simulation(
     )
 
     decisions: list[SimulationDecisionRecord] = []
-    autonomous_actions: list[NPCActionProposal] = []
+    autonomous_actions: list[NPCActionProposal] = list(local_actions)
     autonomous_interactions: list[NPCInteractionProposal] = []
     autonomous_faction_actions: list[FactionActionProposal] = []
     npc_relationship_changes: list[NPCRelationshipChangeProposal] = []
