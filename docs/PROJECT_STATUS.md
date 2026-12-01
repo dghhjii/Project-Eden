@@ -7,9 +7,9 @@
 
 - 日期：2026-12-01
 - 仓库：dghhjii/Project-Eden
-- main 测试基线（PR #134 合并后）：`0cb53f20a3f13a62d4fb56769d390bf55b9be9c5`
+- main 测试基线（PR #135 合并后）：`fb79bc5880ad745df3531d454bd8dee32f40c4c9`
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-D1/D2/D3、F3-E、F3-G lifecycle / restore fence 与 F3-F 当前转移叙事证据已合并并通过 main CI（#126–#134）。SQLite v5 / WorldState v13；下一步 F3 退出差距审计。旧 #107 保持关闭未合并；授权纠正见总方案 §0.7。**
+- 当前子阶段：**F3 退出差距审计已建立证据矩阵；#126–#135 已验收。SQLite v5 / WorldState v13；F3-F proposal acceptance receipts 候选待验收。F3 未退出。旧 #107 保持关闭未合并。**
 - F2.4-D 已完成并合并：PR #68 玩家 RulePackage facade（`152a2290f5e7f18d3db4e0795e1ceb138d57818d`）；PR #70 组织行动 facade（`d181b7de82fe80640a7f5d71d4684f3503390ea0`）；PR #71 NPC 计划 facade（`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`）；PR #72 NPC 互动 facade（`111d2da82fd759f6532383c4c465769f9d4d8ef6`）。
 - PR #72 exact-head workflow [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；合并后 main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部成功。
 - F2.4-E 覆盖：ActionExecutor dispatch / detached candidate / blocked rollback；RuleEngine 同 seed 重放与失败效果原子回滚；StateEngine 互动、计划、组织行动、玩家规则完整 WorldState 重放；五类题材下新 facade 与旧 RuleEngine 结果等价。
@@ -32,7 +32,7 @@
 - PR [#100](https://github.com/dghhjii/Project-Eden/pull/100) 已合并：merge/main `7723a344fbbade8c3323520effa9dc44cc4a00e1`；exact head `4b8936592f4dbfaf4f7010a16b8a7856ee1621a5`；base `16855f07bae5780c7d4c545a6ac3461f1c0d9393`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46561949975` 与合并后 main CI `46562141301` 均为 API 593 passed / 1 warning、Web / Windows success。
 - PR [#101](https://github.com/dghhjii/Project-Eden/pull/101) 文档交接已合并：merge/main `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`；exact head `6877683724fe00b0203d6d0d79c1dd7890552557`；compare 1 ahead / 0 behind，仅更新四份交接文档；PR CI `46562593814` 与合并后 main CI `46562805484` 的 API / Web / Windows 均成功。
 - PR [#102](https://github.com/dghhjii/Project-Eden/pull/102) 已合并：merge/main `90463d83333d5a61b0954c52873fed46f0fa28d3`；exact head `b2d38f38dd3db0bf1d833efb5eb5457620dc6d71`；base `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46563148749` 与合并后 main CI `46563370838` 均为 API 597 passed / 1 warning、Web / Windows success。
-- 当前门槛：#126–#134 已验收；旧 #107 仍关闭未合并；F3-F 当前转移叙事证据隔离已验收，完整 outcome-first 仍需退出审计。当前直接用户授权优先于历史错误评论。
+- 当前门槛：#126–#135 已验收；F3-F receipt 候选待 CI，剩余 F3 必需缺口见退出审计；禁止提前进入 F4。
 
 ## 2026-12-01 — F3-B trusted event action references (PR #78)
 
@@ -922,3 +922,9 @@ Draft PR #48 §6.5 proposes SQLite schema v3 → v4 with nullable `session_turns
 - PR [#134](https://github.com/dghhjii/Project-Eden/pull/134) merged at `0cb53f20a3f13a62d4fb56769d390bf55b9be9c5`, exact head `9edce5e4a6e2d16a08745fc72c810e5d2cee5187`; compare 6 ahead / 0 behind, nine files, reviews and threads empty. PR CI [46583647042](https://github.com/dghhjii/Project-Eden/actions/runs/46583647042) and main CI [46583838827](https://github.com/dghhjii/Project-Eden/actions/runs/46583838827) all passed. Focused pytest 16 passed, full pytest 683 passed / 1 warning, Web tests/typecheck/build and Windows launcher/save/restore/restart passed on both runs. Verified via GitHub, no local provider calls or real user save modifications.
 - Implementation in `narrative_consistency.py` and both paths in `main.py`: require explicit eligible current-transition event IDs for story, NPC interaction and faction action guards; capture before background simulation and intersect final retained evidence. Tests include historical same-name rejection on both real state-transition API paths, preexisting future IDs, background-only matches and positive real state-transition acceptance for each event kind. Existing historical facts remain unchanged. No schema or wire changes.
 - This completes the specific historical/future/background evidence isolation slice, not the entire F3 outcome-first invariant. Remaining audit: exact per-proposal identity where same-turn content is indistinguishable, deterministic accepted outcome/prose contract and full F3 exit gates. Next single task: F3 exit gap audit against current main, then implement the smallest remaining required outcome-first slice before moving to F4. Do not certify general semantic paraphrase verification or real model acceptance.
+
+## F3 exit gap audit / proposal receipt candidate (2026-12-01)
+
+- #135 merged at `fb79bc5880ad745df3531d454bd8dee32f40c4c9`; post-merge [46584425366](https://github.com/dghhjii/Project-Eden/actions/runs/46584425366) API/Web/Windows all success. #136 is unrelated F11 docs; untouched.
+- Detailed gate-by-gate audit: [F3_EXIT_GAP_AUDIT_2026-12-01.md](F3_EXIT_GAP_AUDIT_2026-12-01.md). F3 remains open. Required gaps: typed accepted outcomes, same-content proposal occurrence binding, deterministic safe narrative for rejected outcomes, JEV candidate-write ownership, legacy direct effects provenance; independent runtime compatibility edge audit. Provider acceptance remains F10.
+- Candidate `feature/f3-f-proposal-acceptance-receipts`: exact backend receipts (kind, list ordinal, accepted event ID) captured at accepted story/NPC interaction/faction event creation; typed internal outcome, both APIs pass receipts, guard retains existing identity/time checks; repeated IDs and distinct IDs with identical content tested, plus API integration. Initial branch CI focused 22/full 689 passed; latest exact head pending. No schema/provider changes, no actual user save. Next: exact-head CI/merge/main then smallest remaining deterministic outcome-first fallback. Do not enter F4.
