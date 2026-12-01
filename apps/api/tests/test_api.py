@@ -588,3 +588,160 @@ def test_whitespace_location_proposal_is_reconciled_as_rejected() -> None:
 
     assert result.chapter == "行动受阻 · 前往目的地"
     assert "当前地点仍是港口" in result.narration
+
+
+def _narrative_guard_story_event_turn():
+    from app.schemas import ScenePlan, StoryTurn
+
+    summary = "档案馆大门已经打开"
+    return StoryTurn(
+        chapter=summary,
+        narration=f"{summary}。",
+        speaker_name="莉雅",
+        speaker_role="引路人",
+        dialogue=f"{summary}。",
+        choices=[],
+        scene=ScenePlan(background_location_id="harbor"),
+    )
+
+
+def test_rejected_story_event_summary_is_not_presented_as_accepted_fact() -> None:
+    from app.schemas import StateDelta, WorldState
+    from app.services.story_director import reconcile_rejected_story_event_claims
+
+    summary = "档案馆大门已经打开"
+    proposed_delta = StateDelta(
+        time_advance_minutes=0,
+        events=[
+            {
+                "id": "gate-opened",
+                "summary": summary,
+                "location_id": "missing-location",
+            }
+        ],
+    )
+    draft = _narrative_guard_story_event_turn()
+
+    result = reconcile_rejected_story_event_claims(
+        draft, proposed_delta, WorldState()
+    )
+
+    assert result is not draft
+    assert result.chapter == "事件待确认"
+    assert "尚未得到确认" in result.narration
+    assert "这件事还没有得到确认" in result.dialogue
+    assert draft.narration == f"{summary}。"
+
+
+def test_accepted_story_event_summary_preserves_narrative() -> None:
+    from app.schemas import StateDelta, WorldEventRecord, WorldState
+    from app.services.story_director import reconcile_rejected_story_event_claims
+
+    summary = "档案馆大门已经打开"
+    accepted_event = WorldEventRecord(
+        id="accepted-gate-opened",
+        turn_index=1,
+        summary=summary,
+        event_type="story_event",
+    )
+    proposed_delta = StateDelta(
+        time_advance_minutes=0,
+        events=[{"id": "gate-opened", "summary": summary}],
+    )
+    draft = _narrative_guard_story_event_turn()
+
+    result = reconcile_rejected_story_event_claims(
+        draft, proposed_delta, WorldState(events=[accepted_event])
+    )
+
+    assert result is draft
+    assert result.chapter == summary
+    assert result.narration == f"{summary}."
+
+
+def test_game_and_session_turns_qualify_rejected_story_event_claims(
+    tmp_path, monkeypatch,
+) -> None:
+    from app import main as main_module
+    from app.schemas import CacheMetrics, StateDelta
+    from app.services.decision_router import ActionRoute
+
+    monkeypatch.setenv("EDEN_DATABASE_PATH", str(tmp_path / "story-event-guard.db"))
+    summary = "档案馆大门已经打开"
+
+    async def fake_direct_story_turn(_request):
+        return (
+            _narrative_guard_story_event_turn(),
+            StateDelta(
+                time_advance_minutes=0,
+                events=[
+                    {
+                        "id": "gate-opened",
+                        "summary": summary,
+                        "location_id": "missing-location",
+                    }
+                ],
+            ),
+            "test-model",
+            CacheMetrics(),
+        )
+
+    async def fake_route_player_action(_request):
+        return ActionRoute(mode="deepseek", reason="jev_unavailable")
+
+    async def fake_social_simulation(_world, _current_state, next_state, _turn_index):
+        return next_state, []
+
+    monkeypatch.setattr(main_module, "direct_story_turn", fake_direct_story_turn)
+    monkeypatch.setattr(main_module, "route_player_action", fake_route_player_action)
+    monkeypatch.setattr(
+        main_module, "run_jev_social_simulation", fake_social_simulation
+    )
+
+    ephemeral = client.post(
+        "/api/game/turn",
+        json={
+            "world": _narrative_guard_world(),
+            "world_state": {"current_location_id": "harbor"},
+            "history": [],
+            "player_action": "打开档案馆大门",
+        },
+    )
+    assert ephemeral.status_code == 200
+    ephemeral_payload = ephemeral.json()
+    assert ephemeral_payload["turn"]["chapter"] == "事件待确认"
+    assert "尚未得到确认" in ephemeral_payload["turn"]["narration"]
+    assert any("引用不存在地点" in item for item in ephemeral_payload["state_warnings"])
+    assert all(
+        event["summary"] != summary
+        for event in ephemeral_payload["world_state"]["events"]
+    )
+
+    opening_turn = {
+        "chapter": "序章",
+        "narration": "港口灯火初上。",
+        "speaker_name": "莉雅",
+        "speaker_role": "引路人",
+        "dialogue": "我们从哪里开始？",
+        "choices": [],
+        "scene": {"background_location_id": "harbor"},
+    }
+    created = client.post(
+        "/api/sessions",
+        json={"world": _narrative_guard_world(), "opening_turn": opening_turn},
+    )
+    assert created.status_code == 200
+    session_id = created.json()["session_id"]
+
+    persisted = client.post(
+        f"/api/sessions/{session_id}/turns",
+        json={"player_action": "打开档案馆大门"},
+    )
+    assert persisted.status_code == 200
+    persisted_payload = persisted.json()
+    assert persisted_payload["turn"]["chapter"] == "事件待确认"
+    assert "尚未得到确认" in persisted_payload["turn"]["narration"]
+    assert all(
+        event["summary"] != summary
+        for event in persisted_payload["world_state"]["events"]
+    )
