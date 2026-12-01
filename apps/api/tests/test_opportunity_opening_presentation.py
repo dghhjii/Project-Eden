@@ -8,8 +8,12 @@ from app import main as main_module
 from app.database import get_connection
 from app.domain.entities import EntityRef
 from app.repositories.sessions import get_session
-from app.schemas import WorldState
+from app.schemas import GameTurnRequest, WorldEventRecord, WorldState
 from app.services.completion_port import ModelResult
+from app.services.event_semantics import retained_event_semantics
+from app.services.prompt_builder import build_story_messages, MAX_RECENT_EVENTS
+from app.services.story_graph import build_story_graph, character_event_graph
+from test_event_semantics import dynamic
 from app.services.opportunity_rules import CONFIG, STATE, claim_available
 from app.services.state_transition import StateTransitionService, migrate_world_state
 from test_director_competition import setup, credit, OPEN
@@ -209,3 +213,127 @@ def test_real_saved_transaction_rollback_keeps_opening_and_notice_uncommitted(of
     result = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "retry-open")
     assert result["turn"]["narration"] == NEUTRAL.narration + "\n\n" + NOTICE
     assert len([e for e in result["world_state"]["events"] if e["id"] == OPEN]) == 1
+
+
+@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.parametrize("corrupt", [False, True])
+def test_ordinary_retained_opening_reaches_actual_next_primary_only_if_verified(
+        offline, monkeypatch, version, corrupt):
+    world, initial = versioned_world(version)
+    fake, calls = make_fake(monkeypatch, {"time_advance_minutes": 0})
+    sid = seed(world, initial)
+    opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open")
+    state = WorldState.model_validate(opened["world_state"])
+    if corrupt:
+        next(e for e in state.events if e.id == OPEN).summary = "伪造的开放通知"
+        # Deliberately malformed synthetic snapshot; never a real user save.
+        sid = seed(world, state)
+    captured = []
+    async def complete(messages, **kwargs):
+        ctx = dynamic(messages)
+        captured.append(ctx)
+        fake.calls.append(ctx["turn_index"])
+        visible = OPEN in {e["id"] for e in ctx["recent_events"]}
+        narration = "有已核验的历史通知。" if visible else "没有已核验的历史通知。"
+        return ModelResult(content=json.dumps({
+            "turn": NEUTRAL.model_copy(update={"narration": narration}).model_dump(mode="json"),
+            "state_delta": {"time_advance_minutes": 0},
+        }), model=fake.model, usage={"prompt_tokens": 20, "completion_tokens": 10})
+    monkeypatch.setattr(fake, "complete", complete)
+    result = both(offline, world, state.model_dump(mode="json"), sid, "继续观察", "follow")
+    assert result["turn"]["narration"] == (
+        "没有已核验的历史通知。" if corrupt else "有已核验的历史通知。")
+    assert len(captured) == 2
+    for ctx in captured:
+        assert (OPEN in {e["id"] for e in ctx["recent_events"]}) is not corrupt
+        assert (OPEN in {e["event_id"] for e in ctx["recent_event_semantics"]}) is not corrupt
+        assert not ctx.get("shared_opportunity_results")
+        assert len(ctx["recent_events"]) <= MAX_RECENT_EVENTS
+    graph = build_story_graph(world, state)
+    assert (("event", OPEN) in {n.key for n in graph.nodes}) is not corrupt
+    assert ("event", OPEN) not in {n.key for n in character_event_graph(graph, "mira").nodes}
+    assert result["world_state"]["turn_index"] == state.turn_index + 1
+    assert (result["world_state"]["day_index"], result["world_state"]["minute_of_day"]) == (
+        state.day_index, state.minute_of_day)
+    assert credit(result["world_state"], "hero") == credit(result["world_state"], "mira") == 0
+    assert fake.calls == [4, 4, 5, 5] and calls == [5, 5, 6, 6]
+
+
+@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.parametrize("fault", ["missing_record", "actor", "summary", "audience", "source",
+                                  "revision", "target", "duplicate", "legacy", "clock", "alias",
+                                  "participant", "importance", "opt_out"])
+def test_ordinary_retained_opening_rejects_unbound_occurrence_without_mutation(
+        offline, monkeypatch, version, fault):
+    world, initial = versioned_world(version)
+    make_fake(monkeypatch, {"time_advance_minutes": 0})
+    sid = seed(world, initial)
+    opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open")
+    state = WorldState.model_validate(opened["world_state"])
+    event = next(e for e in state.events if e.id == OPEN)
+    if fault == "missing_record":
+        state.entity_states = [e for e in state.entity_states if e.ref.kind != "opportunity"]
+    elif fault == "actor":
+        event.actor_ref = EntityRef(kind="character", id="hero")
+    elif fault == "summary":
+        event.summary = "伪造的开放通知"
+    elif fault == "audience":
+        event.known_by_character_ids = ["hero", "mira"]
+    elif fault == "source":
+        event.source_action_id = "forged"
+    elif fault == "revision":
+        event.turn_index -= 1
+    elif fault == "target":
+        event.target_refs = []
+    elif fault == "duplicate":
+        state.events.append(event.model_copy(deep=True))
+    elif fault == "legacy":
+        state.schema_version = 12
+    elif fault == "clock":
+        event.minute_of_day += 1
+    elif fault == "alias":
+        event.id = "ordinary-alias"
+    elif fault == "participant":
+        event.participant_character_ids = ["hero"]
+    elif fault == "importance":
+        event.importance = 1
+    elif fault == "opt_out":
+        next(e for e in world.world_bible.entities if e.ref.id == "slot").components[CONFIG].data["mode"] = "no_intervention"
+    state.events.append(WorldEventRecord(id="unrelated", turn_index=state.turn_index,
+                        day_index=state.day_index, minute_of_day=state.minute_of_day,
+                        summary="其他已保留事实", known_by_character_ids=["hero"]))
+    original = state.model_dump_json()
+    ctx = dynamic(build_story_messages(GameTurnRequest(world=world, world_state=state, player_action="观察")))
+    for ids in ({e["id"] for e in ctx["recent_events"]},
+                {e["event_id"] for e in ctx["recent_event_semantics"]},
+                {e.event_id for e in retained_event_semantics(world, state)},
+                {n.key[1] for n in build_story_graph(world, state).nodes if n.key[0] == "event"}):
+        assert OPEN not in ids and "ordinary-alias" not in ids
+        assert "unrelated" in ids
+    assert state.model_dump_json() == original
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_ordinary_opening_window_and_pruning_never_reconstruct_occurrence(offline, monkeypatch, version):
+    world, initial = versioned_world(version)
+    make_fake(monkeypatch, {"time_advance_minutes": 0})
+    sid = seed(world, initial)
+    opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open")
+    state = WorldState.model_validate(opened["world_state"])
+    state.turn_index += 1
+    state.minute_of_day += 1
+    for i in range(MAX_RECENT_EVENTS):
+        state.events.append(WorldEventRecord(id=f"later-{i}", turn_index=state.turn_index,
+                            day_index=state.day_index, minute_of_day=state.minute_of_day,
+                            summary="其他已保留事实", known_by_character_ids=["hero"]))
+    assert OPEN in {e.event_id for e in retained_event_semantics(world, state)}
+    ctx = dynamic(build_story_messages(GameTurnRequest(world=world, world_state=state, player_action="观察")))
+    assert OPEN not in {e["id"] for e in ctx["recent_events"]}
+    assert len(ctx["recent_events"]) == MAX_RECENT_EVENTS
+    state.events = [WorldEventRecord(id=f"newer-{i}", turn_index=state.turn_index,
+                        day_index=state.day_index, minute_of_day=state.minute_of_day,
+                        summary="较新事实", known_by_character_ids=["hero"]) for i in range(200)]
+    assert OPEN not in {e.event_id for e in retained_event_semantics(world, state)}
+    ctx = dynamic(build_story_messages(GameTurnRequest(world=world, world_state=state, player_action="观察")))
+    assert OPEN not in {e["id"] for e in ctx["recent_events"]}
+    assert ("event", OPEN) not in {n.key for n in build_story_graph(world, state).nodes}

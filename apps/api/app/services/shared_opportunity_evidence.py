@@ -1,4 +1,4 @@
-"""Read-side evidence of a configured capacity-one allocation, not rivalry.
+"""Read-side evidence of configured openings and capacity-one allocations, not rivalry.
 
 Only an exact retained occurrence plus its authoritative slot record supports
 attribution. No historical F3 receipts are reconstructed; no new fact writer.
@@ -13,6 +13,7 @@ from app.services.opportunity_rules import (
     CONFIG, MAX_DEFINITIONS, CompetitiveOpportunityConfig, config_for, definitions,
     read_record, event_id, npc_claim_event_id, npc_claimed_turn, protagonist,
     rule_id, decline_rule_id, player_declined_turn, expired_turn, expiry_event_id,
+    canonical_opening_event,
 )
 
 
@@ -33,12 +34,12 @@ def shared_claim_evidence(world: WorldDefinition, state: WorldState):
         return frozenset(), ()
     retained = {e.id: e for e in eligible_retained_events(state)}
     for entity in entities:
-        if entity.components[CONFIG].schema_version not in {3, 4}:
+        if entity.components[CONFIG].schema_version not in {1, 2, 3, 4}:
             continue
         key = entity.ref.id
         try:
             _, spec, rule = config_for(world, key)
-            if not isinstance(spec, CompetitiveOpportunityConfig) or spec.mode != "optional":
+            if spec.mode != "optional":
                 continue
             record = read_record(world, state, key, spec)
             if record is None:
@@ -49,6 +50,18 @@ def shared_claim_evidence(world: WorldDefinition, state: WorldState):
             opening = retained.get(event_id(key, record.opened_turn))
             # Canonical authored label only; retained prose is not authority.
             if opening is not None and opening.summary != f"现在可以选择：{rule.label}。":
+                continue
+            if not isinstance(spec, CompetitiveOpportunityConfig):
+                # Ordinary V1/V2 openings are historical evidence only. Reuse the
+                # canonical F3 shape at the recorded numeric clock/revision; the
+                # display clock string is retained prose, not an independent fact.
+                if opening is not None:
+                    at_open = state.model_copy(update={
+                        "turn_index": record.opened_turn, "day_index": opening.day_index,
+                        "minute_of_day": opening.minute_of_day, "world_time": opening.world_time,
+                    })
+                    if opening == canonical_opening_event(world, at_open, key):
+                        valid.add(opening.id)
                 continue
             revision = npc_claimed_turn(record)
             if revision is not None:
@@ -87,16 +100,19 @@ def shared_claim_evidence(world: WorldDefinition, state: WorldState):
 
 
 def shared_event_allowed(world, event, verified_ids):
-    """Reserve shared V3/V4 canonical IDs; unrelated legacy events are unchanged."""
+    """Reserve V1–V4 openings and shared terminals; leave other events unchanged."""
+    openings = [e.ref.id for e in definitions(world) if e.components[CONFIG].schema_version in {1, 2, 3, 4}]
     keys = [e.ref.id for e in definitions(world) if e.components[CONFIG].schema_version in {3, 4}]
     personal = [e.ref.id for e in definitions(world) if e.components[CONFIG].schema_version == 4]
-    if not keys:
+    if not openings:
         return True
     # Match the canonical ID independently of a potentially forged row revision.
     def reserved(value):
         if not value:
             return False
-        return (any(re.fullmatch(r"turn-[0-9]+-(?:opportunity-|npc-opportunity-|expire-opportunity-|rule-opportunity_)"
+        return (any(re.fullmatch(r"turn-[0-9]+-opportunity-" + re.escape(key), value)
+                    for key in openings)
+                or any(re.fullmatch(r"turn-[0-9]+-(?:npc-opportunity-|expire-opportunity-|rule-opportunity_)"
                                 + re.escape(key), value) for key in keys)
                 or any(re.fullmatch(r"turn-[0-9]+-rule-" + re.escape(decline_rule_id(key)), value)
                        for key in personal))
