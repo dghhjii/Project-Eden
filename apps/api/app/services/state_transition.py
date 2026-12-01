@@ -479,6 +479,60 @@ class StateTransitionService:
     """
 
     @staticmethod
+    def apply_director_opportunity(world: WorldDefinition, current_state: WorldState, proposal):
+        """Accept one exact same-revision system opening, not a new turn.
+
+        The only caller is the post-social local director. No model StateDelta,
+        new clock, knowledge propagation, recursive dispatch or persistence here.
+        """
+        from app.domain.actions import ActionRequest, OpportunityOpenPayload
+        from app.services.action_executor import ActionExecutor
+        from app.services.action_preconditions import build_action_validation_context, validate_action_preconditions
+        from app.services.opportunity_rules import (
+            SYSTEM, config_for, event_id, open_candidate, protagonist, snapshot_digest,
+        )
+        if not isinstance(proposal.payload, OpportunityOpenPayload):
+            return current_state, None
+        if (proposal.payload.base_digest != snapshot_digest(current_state)
+                or _historical_event_rejection(current_state) is not None):
+            return current_state, None
+        key = proposal.payload.opportunity_id
+        try:
+            entity, spec, rule = config_for(world, key)
+            player = protagonist(world)
+            occurrence = event_id(key, current_state.turn_index)
+            request = ActionRequest(
+                action_id=occurrence, intent="open configured optional opportunity",
+                actor_ref=SYSTEM, target_refs=[entity.ref],
+                location_ref=EntityRef(kind="location", id=spec.location_id),
+                requested_by="system", expected_turn_index=current_state.turn_index,
+            )
+            context = build_action_validation_context(world, current_state)
+            checks = validate_action_preconditions(context, request, proposal)
+            result = ActionExecutor().execute(context, request, proposal, checks)
+            if result.status != "accepted" or result.outcome != "success" or result.consumed_minutes:
+                return current_state, None
+            expected = open_candidate(world, current_state, key)
+            if result.candidate_state != expected or player is None:
+                return current_state, None
+            event = WorldEventRecord(
+                id=occurrence, turn_index=current_state.turn_index,
+                event_type="story_event", summary=f"现在可以选择：{rule.label}。",
+                location_id=spec.location_id, known_by_character_ids=[player.id],
+                participant_character_ids=[], importance=2,
+                world_time=current_state.world_time, day_index=current_state.day_index,
+                minute_of_day=current_state.minute_of_day,
+                **_accepted_action_event_fields(request),
+            )
+            expected.events.append(event)
+            validate_extension_entity_states(world, expected)
+            if len(expected.events) > MAX_WORLD_EVENTS or _historical_event_rejection(expected) is not None:
+                return current_state, None
+            return expected, event
+        except (ValueError, TypeError, KeyError):
+            return current_state, None
+
+    @staticmethod
     def apply_social_proposal(
         world: WorldDefinition, current_state: WorldState,
         proposal: SocialSimulationProposal,
@@ -537,7 +591,7 @@ class StateTransitionService:
     @staticmethod
     def apply_with_outcome(
         world: WorldDefinition, current_state: WorldState,
-        delta: StateDelta, turn_index: int,
+        delta: StateDelta, turn_index: int, *, player_action: str | None = None,
     ) -> ProposalTransitionOutcome:
         """Return detached state and exact proposal-to-event acceptance receipts."""
         if turn_index != current_state.turn_index + 1:
@@ -549,7 +603,7 @@ class StateTransitionService:
         dispatch_ids: set[str] = set()
         state, warnings = StateTransitionService.apply_legacy_delta(
             world, current_state, delta, turn_index, _proposal_receipts=receipts,
-            _dispatch_event_ids=dispatch_ids,
+            _dispatch_event_ids=dispatch_ids, _player_action=player_action,
         )
         prior_ids = {event.id for event in current_state.events}
         retained_ids = {event.id for event in state.events
@@ -581,6 +635,7 @@ class StateTransitionService:
         *,
         _proposal_receipts: list[ProposalAcceptance] | None = None,
         _dispatch_event_ids: set[str] | None = None,
+        _player_action: str | None = None,
     ) -> tuple[WorldState, list[str]]:
         """Validate model-proposed state changes, then apply them deterministically."""
         rejection = _historical_event_rejection(current_state)
@@ -1357,7 +1412,14 @@ class StateTransitionService:
                 executor = ActionExecutor(handlers={
                     "rule": RulePackageActionHandler(execution_turn_index=turn_index),
                 })
+                from app.services.opportunity_rules import is_claim_rule, match_claim_rule, claim_candidate
                 for proposal_index, proposal in enumerate(delta.rule_actions):
+                    opportunity_claim = is_claim_rule(world, proposal.action_id)
+                    if opportunity_claim:
+                        matched = match_claim_rule(world, _player_action or "")
+                        if matched is None or matched[0] != proposal.action_id:
+                            warnings.append("只有玩家明确选择该机会，才能领取。")
+                            continue
                     if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", proposal.action_id):
                         warnings.append("通用行动 ID 格式无效。")
                         continue
@@ -1421,8 +1483,21 @@ class StateTransitionService:
                     if result.outcome not in ("success", "failure"):
                         warnings.append("通用行动未执行：缺少有效结算结果。")
                         continue
-                    # Only RulePackage attributes are accepted here. Event, memory,
-                    # and time acceptance remains with this legacy facade until F3.
+                    # F3 independently revalidates the exact single-slot change.
+                    # No unrelated extension state can be copied from a handler.
+                    if opportunity_claim:
+                        try:
+                            expected_claim = claim_candidate(world, state, proposal.action_id, turn_index)
+                        except (ValueError, TypeError):
+                            warnings.append("机会已不可领取。")
+                            continue
+                        if (result.outcome != "success" or
+                                result.candidate_state.entity_states != expected_claim.entity_states):
+                            warnings.append("机会结算结果不一致。")
+                            continue
+                        state.entity_states = expected_claim.entity_states
+                    # Only RulePackage attributes and the validated claim component
+                    # are accepted here. F3 owns the actual occurrence and clock.
                     state.entity_attributes = result.candidate_state.entity_attributes
                     rule_action_elapsed = max(rule_action_elapsed, result.consumed_minutes)
 

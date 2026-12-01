@@ -21,7 +21,7 @@ from app.domain.action_results import (
     ActionPreconditionResult,
 )
 from app.domain.actions import (
-    ActionProposal, ActionRequest, GroupOperationActionPayload, PlanStepActionPayload, RuleActionPayload,
+    ActionProposal, ActionRequest, GroupOperationActionPayload, OpportunityOpenPayload, PlanStepActionPayload, RuleActionPayload,
 )
 from app.domain.entities import EntityRef
 from app.schemas import FactionRelationRecord, NPCPresenceRecord, WorldDefinition, WorldState
@@ -351,6 +351,23 @@ class RulePackageActionHandler:
                 warnings=tuple([*warnings, result.reason[:240]]),
             )
 
+        # Claim the single optional slot only on a successful configured rule.
+        # F3 independently checks the exact component update before acceptance.
+        from app.services.opportunity_rules import claim_candidate, is_claim_rule
+        if is_claim_rule(context.world, proposal.payload.rule_id):
+            try:
+                if result.status != "success":
+                    raise ValueError("configured opportunity rule must succeed")
+                claim = claim_candidate(
+                    context.world, context.state, proposal.payload.rule_id,
+                    request.expected_turn_index + 1 if self._execution_turn_index is None
+                    else self._execution_turn_index,
+                )
+                candidate_state.entity_states = claim.entity_states
+            except (ValueError, TypeError):
+                return _blocked_result(context, request, proposal, precondition_result,
+                                       "opportunity_claim_unavailable")
+
         # Costs and effects are already applied atomically by execute_action().
         # Time is reported separately; F3 owns its eventual acceptance.
         try:
@@ -589,6 +606,27 @@ class NpcPlanStepHandler:
         )
 
 
+class OpportunityOpenHandler:
+    """Prepare one detached opening only; F3 creates the actual occurrence."""
+
+    def handle(self, context: ActionExecutionContext, request: ActionRequest,
+               proposal: ActionProposal, precondition_result: ActionPreconditionResult) -> ActionExecutionResult:
+        from app.services.opportunity_rules import open_candidate, validate_open_binding
+        _validate_correlation(request, proposal, precondition_result)
+        if (not precondition_result.is_valid or not isinstance(proposal.payload, OpportunityOpenPayload)
+                or not validate_open_binding(context.world, context.state, request, proposal)):
+            return _blocked_result(context, request, proposal, precondition_result,
+                                   "opportunity_not_eligible")
+        try:
+            candidate = open_candidate(context.world, context.state, proposal.payload.opportunity_id)
+        except (ValueError, TypeError):
+            return _blocked_result(context, request, proposal, precondition_result,
+                                   "opportunity_not_eligible")
+        return ActionExecutionResult(action_id=request.action_id, proposal_id=proposal.proposal_id,
+                                     precondition_result=precondition_result, status="accepted",
+                                     outcome="success", candidate_state=candidate)
+
+
 class ActionExecutor:
     """Dispatch typed payloads to explicitly registered deterministic handlers."""
 
@@ -604,6 +642,7 @@ class ActionExecutor:
                 "group_operation": GroupOperationHandler(),
                 "plan_step": NpcPlanStepHandler(),
                 "interaction": InteractionActionHandler(),
+                "opportunity_open": OpportunityOpenHandler(),
             }
         )
 

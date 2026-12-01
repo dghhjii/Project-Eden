@@ -12,7 +12,7 @@ from typing import Literal
 
 from app.compat.legacy_runtime import project_runtime_metadata_to_legacy_state
 from app.domain.runtime import SessionRuntimeMetadata
-from app.schemas import CacheMetrics, GameTurnRequest, StateDelta, StoryTurn, WorldState
+from app.schemas import CacheMetrics, Choice, GameTurnRequest, StateDelta, StoryTurn, WorldState
 from app.services.budget_manager import prepare_budget_state, prepare_runtime_budget
 from app.services.decision_router import (
     ActionRoute, build_local_action_turn, finalize_local_action_turn,
@@ -23,6 +23,9 @@ from app.services.narrative_consistency import (
 from app.services.scene_director import normalize_scene_plan
 from app.services.state_transition import StateTransitionService
 from app.services.story_patterns import StoryPattern, detect_story_patterns
+from app.services.director_opportunities import select_opportunity
+from app.services.opportunity_rules import claim_available, config_for, definitions, is_claim_rule, match_claim_rule
+from app.services.world_profile import resolve_world_profile
 from app.services.event_dispatcher import EventDispatcher
 from app.services.story_director import StoryCompletionMetrics
 from app.services.task_routing import RouteMode
@@ -86,7 +89,14 @@ async def coordinate_turn(
     turn_index = current_state.turn_index + 1
 
     route = None
-    if route_player is not None and runtime is not None:
+    explicit_claim = match_claim_rule(request.world, request.player_action)
+    if explicit_claim is not None:
+        action_id, action_rule = explicit_claim
+        route = ActionRoute(mode="local", reason="deterministic_rule", action_id=action_id,
+                            action_label=action_rule.label, confidence=1.0, model="local-rule-engine",
+                            task_category="deterministic_rule", initial_route="local",
+                            eligibility_reason="exact_rule")
+    elif route_player is not None and runtime is not None:
         route = await route_player(request, runtime_metadata=runtime)
         if route.usage is not None or route.estimated_cost_usd is not None:
             append_runtime_usage(
@@ -125,7 +135,7 @@ async def coordinate_turn(
         turn, delta, model, cache = await direct_story(request, runtime_metadata=runtime)
 
     outcome = StateTransitionService.apply_with_outcome(
-        request.world, current_state, delta, turn_index,
+        request.world, current_state, delta, turn_index, player_action=request.player_action,
     )
     if outcome.status == "rejected":
         record("primary_acceptance", "rejected")
@@ -188,6 +198,20 @@ async def coordinate_turn(
         raise TurnRejected("revision_mismatch")
     warnings.extend(jev_warnings)
 
+    # Derive E02 only from the final post-social primary evidence. A local
+    # director may select a legally configured opportunity, never a character
+    # action. F3 revalidates the exact same-revision proposal before appending.
+    patterns = detect_story_patterns(request.world, current_state, next_state,
+                                     delta, outcome.receipts, accepted_proposal_event_ids)
+    record("story_patterns", "retained", len(patterns))
+    if not cache.budget_blocked:
+        proposal = select_opportunity(request.world, current_state, next_state,
+                                      patterns, accepted_proposal_event_ids)
+        if proposal is not None:
+            next_state, _opening = StateTransitionService.apply_director_opportunity(
+                request.world, next_state, proposal,
+            )
+
     context = AcceptedNarrativeContext(
         world=request.world,
         current_state=current_state,
@@ -200,10 +224,28 @@ async def coordinate_turn(
         turn = finalize_local_action_turn(turn, route, context)
     turn = reconcile_story_turn(turn, context)
     turn = normalize_scene_plan(request.world, next_state, turn)
-    # Internal candidate only, not a saved graph or player-facing disclosure.
-    patterns = detect_story_patterns(request.world, current_state, next_state,
-                                          delta, outcome.receipts, accepted_proposal_event_ids)
-    record("story_patterns", "retained", len(patterns))
+    # Present only actually claimable, player-scoped configured choices.
+    # Never expose private goal/pattern IDs or replace ordinary player choices.
+    opportunity_entities = definitions(request.world)
+    choices = list(turn.choices)
+    if opportunity_entities:
+        package = resolve_world_profile(request.world.world_bible).rule_package
+        reserved_labels = ({rule.label.strip().casefold() for key, rule in package.actions.items()
+                            if is_claim_rule(request.world, key)} if package is not None else set())
+        # Generated choice IDs/labels are not proof of admission. Only the
+        # backend may expose the configured claim label, after final settlement.
+        choices = [c for c in choices if not c.id.startswith("director-opportunity-")
+                   and c.label.strip().casefold() not in reserved_labels]
+    for entity in opportunity_entities:
+        if not claim_available(request.world, next_state, entity.ref.id):
+            continue
+        _, _, rule = config_for(request.world, entity.ref.id)
+        choice_id = "director-opportunity-" + entity.ref.id
+        if not any(c.id == choice_id or c.label.strip().casefold() == rule.label.casefold()
+                   for c in choices):
+            choices.append(Choice(id=choice_id, label=rule.label, intent="opportunity"))
+    if choices != turn.choices:
+        turn = turn.model_copy(update={"choices": choices})
     final_route: RouteMode = (
         "local" if route is not None and route.mode == "local"
         else "fallback" if model in {"local-fallback", "budget-fallback"}

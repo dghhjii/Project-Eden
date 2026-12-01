@@ -1,0 +1,318 @@
+"""One bounded, explicitly configured director opportunity primitive.
+
+Use the already versioned extension-entity component store, not flags or a
+second world-state ledger. No new schema shape, model output field or clock.
+The first supported claim is one target-free, deterministic, zero-time player
+rule; the slot and any small configured reward settle atomically.
+"""
+from __future__ import annotations
+
+import re
+from hashlib import sha256
+from typing import Literal
+
+from pydantic import Field, StrictInt, StrictStr
+from app.domain.entities import ComponentInstance, DomainModel, EntityRef, EntityState
+from app.schemas import WorldDefinition, WorldState
+from app.services.world_profile import resolve_world_profile
+
+CONFIG = "eden_director_opportunity"
+STATE = "eden_director_opportunity_state"
+MAX_DEFINITIONS = 8
+COOLDOWN_MINUTES = 60
+SYSTEM = EntityRef(kind="system", id="runtime")
+
+
+class OpportunityConfig(DomainModel):
+    mode: Literal["optional", "no_intervention"]
+    location_id: StrictStr = Field(min_length=1, max_length=64)
+    goal_character_id: StrictStr = Field(min_length=1, max_length=64)
+    goal_id: StrictStr = Field(min_length=1, max_length=64)
+    not_before_turn: StrictInt = Field(ge=1)
+    duration_minutes: StrictInt = Field(ge=1, le=1440)
+
+
+class OpportunityRecord(DomainModel):
+    opened_turn: StrictInt = Field(ge=1)
+    opened_minute: StrictInt = Field(ge=0)
+    deadline_minute: StrictInt = Field(ge=1)
+    claimed_turn: StrictInt | None = Field(default=None, ge=1)
+
+
+def clock(state: WorldState) -> int:
+    return (state.day_index - 1) * 1440 + state.minute_of_day
+
+
+def snapshot_digest(state: WorldState) -> str:
+    return sha256(state.model_dump_json().encode("utf-8")).hexdigest()
+
+
+def definitions(world: WorldDefinition):
+    return tuple(e for e in world.world_bible.entities
+                 if e.ref.kind == "opportunity" and CONFIG in e.components)
+
+
+def rule_id(opportunity_id: str) -> str:
+    return "opportunity_" + opportunity_id
+
+
+def is_claim_rule(world: WorldDefinition, key: str) -> bool:
+    return any(rule_id(e.ref.id) == key for e in definitions(world))
+
+
+def event_id(opportunity_id: str, turn_index: int) -> str:
+    return f"turn-{turn_index}-opportunity-{opportunity_id}"
+
+
+def protagonist(world: WorldDefinition):
+    matches = [c for c in world.world_bible.characters if c.name == world.protagonist_name]
+    if len(matches) != 1 or sum(c.id == matches[0].id for c in world.world_bible.characters) != 1:
+        return None
+    return matches[0]
+
+
+def config_for(world: WorldDefinition, key: str):
+    """A reserved component is opt-in; malformed definitions never authorize a claim."""
+    matches = [e for e in definitions(world) if e.ref.id == key]
+    if len(matches) != 1 or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,47}", key):
+        raise ValueError("invalid opportunity identity")
+    entity = matches[0]
+    component = entity.components[CONFIG]
+    if component.schema_version != 1 or entity.attribute_schema or set(entity.components) != {CONFIG}:
+        raise ValueError("unsupported opportunity definition")
+    spec = OpportunityConfig.model_validate(component.data)
+    EntityRef(kind="location", id=spec.location_id)
+    EntityRef(kind="character", id=spec.goal_character_id)
+    if sum(l.id == spec.location_id for l in world.world_bible.locations) != 1:
+        raise ValueError("invalid opportunity location")
+    owners = [c for c in world.world_bible.characters if c.id == spec.goal_character_id]
+    player = protagonist(world)
+    if (player is None or len(owners) != 1 or owners[0].id == player.id
+            or sum(g.id == spec.goal_id for g in owners[0].goals) != 1):
+        raise ValueError("invalid opportunity goal")
+    EntityRef(kind="character", id=player.id)
+    package = resolve_world_profile(world.world_bible).rule_package
+    rule = package.actions.get(rule_id(key)) if package is not None else None
+    if (rule is None or rule.requires_target or rule.same_location or rule.minutes != 0
+            or rule.success_percent != 100 or rule.costs or rule.conditions or rule.failure_effects
+            or len(rule.success_effects) > 1
+            or not rule.label.strip() or rule.label != rule.label.strip()
+            or sum(r.label.strip().casefold() == rule.label.casefold()
+                   for r in package.actions.values()) != 1):
+        raise ValueError("unsupported opportunity claim rule")
+    for effect in rule.success_effects:
+        attribute = package.attributes.get(effect.attribute)
+        if (effect.role != "actor" or effect.op != "add" or type(effect.value) is not int
+                or not 1 <= effect.value <= 20 or attribute is None or attribute.kind != "integer"):
+            raise ValueError("unsupported opportunity reward")
+    return entity, spec, rule
+
+
+def _pruned_occurrence(state: WorldState, revision: int) -> bool:
+    # The opening is appended last, after all other same-revision effects.
+    # Only a full, strictly newer bounded ledger can establish retention loss.
+    # A missing occurrence in a small/recent snapshot is inconsistent, not
+    # evidence that a configured opportunity was legitimately opened.
+    from app.services.state_transition import MAX_WORLD_EVENTS
+    return (len(state.events) == MAX_WORLD_EVENTS
+            and all(revision < e.turn_index <= state.turn_index
+                    and (e.day_index - 1) * 1440 + e.minute_of_day <= clock(state)
+                    for e in state.events)
+            and len({e.id for e in state.events}) == MAX_WORLD_EVENTS)
+
+
+def read_record(world: WorldDefinition, state: WorldState, key: str, spec: OpportunityConfig):
+    ref = EntityRef(kind="opportunity", id=key)
+    records = [e for e in state.entity_states if e.ref == ref]
+    if not records:
+        return None
+    if len(records) != 1:
+        raise ValueError("duplicate opportunity state")
+    stored = records[0]
+    if (stored.attributes or set(stored.components) != {STATE}
+            or stored.location_ref != EntityRef(kind="location", id=spec.location_id)):
+        raise ValueError("invalid opportunity state")
+    component = stored.components[STATE]
+    if component.schema_version != 1:
+        raise ValueError("unsupported opportunity state")
+    record = OpportunityRecord.model_validate(component.data)
+    if (record.opened_turn > state.turn_index or record.opened_turn < spec.not_before_turn
+            or record.opened_minute > clock(state)
+            or record.deadline_minute != record.opened_minute + spec.duration_minutes
+            or (record.claimed_turn is not None
+                and not record.opened_turn < record.claimed_turn <= state.turn_index)):
+        raise ValueError("invalid opportunity chronology")
+    # The component is authoritative after retention. If the original occurrence
+    # still exists, do not accept a contradictory source identity or time.
+    opens = [e for e in state.events if e.id == event_id(key, record.opened_turn)]
+    if not opens and not _pruned_occurrence(state, record.opened_turn):
+        raise ValueError("missing opening occurrence")
+    player = protagonist(world)
+    if opens and (len(opens) != 1 or player is None or opens[0].actor_ref != SYSTEM
+                  or opens[0].event_type != "story_event"
+                  or opens[0].known_by_character_ids != [player.id]
+                  or opens[0].participant_character_ids or opens[0].caused_by_event_ids
+                  or opens[0].source_action_id != opens[0].id
+                  or opens[0].target_refs != [ref] or opens[0].location_id != spec.location_id
+                  or opens[0].turn_index != record.opened_turn
+                  or (opens[0].day_index - 1) * 1440 + opens[0].minute_of_day != record.opened_minute):
+        raise ValueError("contradictory opening occurrence")
+    if record.claimed_turn is not None:
+        claims = [e for e in state.events
+                  if e.id == f"turn-{record.claimed_turn}-rule-{rule_id(key)}"]
+        if not claims and not _pruned_occurrence(state, record.claimed_turn):
+            raise ValueError("missing claim occurrence")
+        player = protagonist(world)
+        if claims and (len(claims) != 1 or player is None
+                       or claims[0].actor_ref != EntityRef(kind="character", id=player.id)
+                       or claims[0].source_action_id != claims[0].id
+                       or claims[0].event_type != "rule_action"
+                       or claims[0].turn_index != record.claimed_turn
+                       or claims[0].location_id != spec.location_id
+                       or not record.opened_minute <= ((claims[0].day_index - 1) * 1440
+                                                        + claims[0].minute_of_day) < record.deadline_minute):
+            raise ValueError("contradictory claim occurrence")
+    return record
+
+
+def is_active(record: OpportunityRecord, state: WorldState) -> bool:
+    return record.claimed_turn is None and record.opened_minute <= clock(state) < record.deadline_minute
+
+
+def reward_possible(world: WorldDefinition, state: WorldState, rule) -> bool:
+    player = protagonist(world)
+    package = resolve_world_profile(world.world_bible).rule_package
+    if player is None or package is None:
+        return False
+    try:
+        for effect in rule.success_effects:
+            attribute = package.attributes[effect.attribute]
+            old = state.entity_attributes.get(f"character:{player.id}", {}).get(effect.attribute, attribute.default)
+            attribute.check(old)
+            attribute.check(old + effect.value)
+        return True
+    except (ValueError, TypeError, KeyError):
+        return False
+
+
+def open_legal(world: WorldDefinition, state: WorldState, key: str) -> bool:
+    """Hard legality independent of the existence/absence of a story pattern."""
+    try:
+        entities = definitions(world)
+        if not 1 <= len(entities) <= MAX_DEFINITIONS or len(state.events) >= 200 or len(state.entity_states) >= 2000:
+            return False
+        _, spec, rule = config_for(world, key)
+        if (spec.mode != "optional" or state.turn_index < spec.not_before_turn
+                or state.current_location_id != spec.location_id or not reward_possible(world, state, rule)
+                or len(event_id(key, state.turn_index)) > 96
+                or any(e.id == event_id(key, state.turn_index) for e in state.events)):
+            return False
+        goals = [g for g in state.npc_goals
+                 if (g.character_id, g.goal_id) == (spec.goal_character_id, spec.goal_id)]
+        if len(goals) != 1 or goals[0].status != "active" or goals[0].last_updated_turn > state.turn_index:
+            return False
+        for entity in entities:
+            _, other_spec, _ = config_for(world, entity.ref.id)
+            rec = read_record(world, state, entity.ref.id, other_spec)
+            if rec is not None and (entity.ref.id == key or is_active(rec, state)
+                                    or clock(state) - rec.opened_minute < COOLDOWN_MINUTES):
+                return False
+        return True
+    except (ValueError, TypeError, KeyError):
+        return False
+
+
+def open_candidate(world: WorldDefinition, state: WorldState, key: str) -> WorldState:
+    if not open_legal(world, state, key):
+        raise ValueError("opportunity not eligible")
+    _, spec, _ = config_for(world, key)
+    record = OpportunityRecord(opened_turn=state.turn_index, opened_minute=clock(state),
+                               deadline_minute=clock(state) + spec.duration_minutes)
+    candidate = state.model_copy(deep=True)
+    candidate.entity_states.append(EntityState(
+        ref=EntityRef(kind="opportunity", id=key),
+        location_ref=EntityRef(kind="location", id=spec.location_id),
+        components={STATE: ComponentInstance(type_id=STATE, data=record.model_dump(mode="json"))},
+    ))
+    return candidate
+
+
+def claim_available(world: WorldDefinition, state: WorldState, key: str) -> bool:
+    try:
+        if not 1 <= len(definitions(world)) <= MAX_DEFINITIONS:
+            return False
+        _, spec, rule = config_for(world, key)
+        rec = read_record(world, state, key, spec)
+        if (rec is None or not is_active(rec, state) or state.current_location_id != spec.location_id
+                or not reward_possible(world, state, rule)):
+            return False
+        # A malformed multi-active snapshot must not grant a second legal slot.
+        active = []
+        for entity in definitions(world):
+            _, other_spec, _ = config_for(world, entity.ref.id)
+            other = read_record(world, state, entity.ref.id, other_spec)
+            if other is not None and is_active(other, state):
+                active.append(entity.ref.id)
+        return active == [key]
+    except (ValueError, TypeError, KeyError):
+        return False
+
+
+def claim_rule_available(world: WorldDefinition, state: WorldState, action_id: str) -> bool:
+    keys = [e.ref.id for e in definitions(world) if rule_id(e.ref.id) == action_id]
+    return not keys or (len(keys) == 1 and claim_available(world, state, keys[0]))
+
+
+def match_claim_rule(world: WorldDefinition, player_action: str):
+    """Only an explicit entire label, never an LLM-proposed claim or substring."""
+    if not definitions(world):
+        return None
+    package = resolve_world_profile(world.world_bible).rule_package
+    if package is None:
+        return None
+    matches = [(key, rule) for key, rule in package.actions.items()
+               if rule.label.strip().casefold() == player_action.strip().casefold()]
+    if len(matches) == 1 and is_claim_rule(world, matches[0][0]):
+        return matches[0]
+    return None
+
+
+def claim_candidate(world: WorldDefinition, state: WorldState, action_id: str,
+                    application_turn: int) -> WorldState:
+    keys = [e.ref.id for e in definitions(world) if rule_id(e.ref.id) == action_id]
+    if len(keys) != 1 or application_turn != state.turn_index + 1 or not claim_available(world, state, keys[0]):
+        raise ValueError("opportunity claim not eligible")
+    key = keys[0]
+    _, spec, _ = config_for(world, key)
+    record = read_record(world, state, key, spec)
+    candidate = state.model_copy(deep=True)
+    stored = next(e for e in candidate.entity_states if e.ref == EntityRef(kind="opportunity", id=key))
+    record.claimed_turn = application_turn
+    stored.components[STATE] = ComponentInstance(type_id=STATE, data=record.model_dump(mode="json"))
+    return candidate
+
+
+def validate_open_binding(world: WorldDefinition, state: WorldState, request, proposal) -> bool:
+    """Recheck the exact typed source, target, location, identity and snapshot."""
+    from app.domain.actions import OpportunityOpenPayload
+    if not isinstance(proposal.payload, OpportunityOpenPayload):
+        return False
+    key = proposal.payload.opportunity_id
+    try:
+        entity, spec, _ = config_for(world, key)
+        occurrence = event_id(key, state.turn_index)
+        location = EntityRef(kind="location", id=spec.location_id)
+        return (
+            request.requested_by == "system" and request.actor_ref == SYSTEM
+            and request.expected_turn_index == state.turn_index
+            and request.action_id == proposal.action_id == proposal.proposal_id == occurrence
+            and proposal.action_kind == "system.opportunity_open"
+            and request.target_refs == proposal.target_refs == [entity.ref]
+            and request.location_ref == proposal.location_ref == location
+            and not request.participant_refs and not proposal.participant_refs
+            and not request.evidence_event_ids and request.rule_version is None
+            and proposal.payload.base_digest == snapshot_digest(state)
+            and open_legal(world, state, key)
+        )
+    except (ValueError, TypeError, KeyError):
+        return False
