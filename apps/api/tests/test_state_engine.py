@@ -2760,7 +2760,7 @@ def test_task_updates_reject_future_world_time_evidence(
         state, setup_warnings = apply_state_delta(
             world,
             state,
-            StateDelta(task_updates=[{
+            StateDelta(time_advance_minutes=0, task_updates=[{
                 "id": task_id,
                 "title": "核对档案时间",
                 "owner_character_ids": ["lyra"],
@@ -2795,7 +2795,7 @@ def test_task_updates_reject_future_world_time_evidence(
     result, warnings = apply_state_delta(
         world,
         state,
-        StateDelta(task_updates=[{
+        StateDelta(time_advance_minutes=0, task_updates=[{
             "id": task_id,
             "title": "核对档案时间",
             "owner_character_ids": ["lyra"],
@@ -2817,10 +2817,12 @@ def test_task_updates_reject_future_world_time_evidence(
         assert task.created_turn == (1 if existing_task else 2)
         assert task.updated_turn == 2
     else:
-        assert task is None if not existing_task else task is not None
+        if existing_task:
+            assert task is not None
+        else:
+            assert task is None
         assert result.tasks == state.tasks
         assert any("尚未发生的未来事件" in warning for warning in warnings)
-
 
 
 def test_state_transition_service_facade_delegates_once(monkeypatch):
