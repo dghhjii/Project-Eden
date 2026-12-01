@@ -386,9 +386,10 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
     if threads:
         dynamic_state["director_goal_threads"] = threads
         dynamic_state["director_goal_thread_policy"] = (
-            "仅供导演：条件来自当前目标记录及其保留证据，不是新发生事件、角色知情、剧情结局或强制分支。"
+            "仅供导演：plan_ids/task_ids 只索引 director_story_graph 中明确归属于该人物目标的记录，不能跨目标混用。"
+            "条件来自当前目标记录及其保留证据，不是新发生事件、角色知情、剧情结局或强制分支。"
             "evidence_unavailable 表示目标自身证据不可用；计划、任务或其他目标的状态不能代替。"
-            "不得将旧条件当作本回合新进展或重复触发事件，未列出的目标状态未知。"
+            "此处没有当次或历史 E02 模式回执；不得将旧条件或关联当作本回合新进展或重复触发事件。未列出的目标状态未知。"
         )
     interruption_context = _plan_interruption_context(request)
     if interruption_context:
