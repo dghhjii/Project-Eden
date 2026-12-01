@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 
 from app.schemas import StateDelta, StoryTurn, WorldDefinition, WorldState
+from app.services.state_transition import ProposalAcceptance
 
 
 @dataclass(frozen=True)
@@ -15,6 +16,7 @@ class AcceptedNarrativeContext:
     accepted_state: WorldState
     # Actual API callers capture this set before background social simulation.
     accepted_proposal_event_ids: frozenset[str] | None = None
+    proposal_receipts: tuple[ProposalAcceptance, ...] | None = None
 
 
 
@@ -88,12 +90,29 @@ def reconcile_rejected_location_change(
     )
 
 
+def _has_matching_receipt(
+    accepted: dict[str, tuple], identity: tuple, proposal_index: int,
+    kind: str, receipts: tuple[ProposalAcceptance, ...] | None,
+) -> bool:
+    # Compatibility for isolated legacy guard callers with explicit eligible IDs.
+    # Both API paths always provide receipts, including an empty tuple.
+    if receipts is None:
+        return identity in accepted.values()
+    return any(
+        receipt.kind == kind and receipt.proposal_index == proposal_index
+        and accepted.get(receipt.event_id) == identity
+        for receipt in receipts
+    )
+
+
+
 def reconcile_rejected_story_event_claims(
     turn: StoryTurn,
     proposed_delta: StateDelta,
     accepted_state: WorldState,
     *,
     eligible_event_ids: frozenset[str],
+    proposal_receipts: tuple[ProposalAcceptance, ...] | None = None,
 ) -> StoryTurn:
     """Qualify verbatim story-event claims without a matching accepted event identity.
 
@@ -102,7 +121,7 @@ def reconcile_rejected_story_event_claims(
     handles exact identity matches, not fuzzy paraphrases.
     """
     accepted_story_events = {
-        (
+        event.id: (
             event.summary.strip()[:500],
             event.location_id,
             frozenset(event.participant_character_ids),
@@ -114,13 +133,13 @@ def reconcile_rejected_story_event_claims(
     }
     rejected_summaries = [
         proposal.summary.strip()[:500]
-        for proposal in proposed_delta.events
+        for proposal_index, proposal in enumerate(proposed_delta.events)
         if proposal.summary.strip()[:500]
-        and (
+        and not _has_matching_receipt(accepted_story_events, (
             proposal.summary.strip()[:500],
             proposal.location_id,
             frozenset(proposal.participant_character_ids),
-        ) not in accepted_story_events
+        ), proposal_index, "story_event", proposal_receipts)
         and (
             proposal.summary.strip()[:500] in turn.chapter
             or proposal.summary.strip()[:500] in turn.narration
@@ -163,10 +182,11 @@ def reconcile_rejected_npc_interaction_claims(
     accepted_state: WorldState,
     *,
     eligible_event_ids: frozenset[str],
+    proposal_receipts: tuple[ProposalAcceptance, ...] | None = None,
 ) -> StoryTurn:
     """Require matching summary, location and participants for NPC interaction claims."""
     accepted_interactions = {
-        (
+        event.id: (
             event.summary.strip()[:500],
             _normalized_location_id(event.location_id),
             frozenset(event.participant_character_ids),
@@ -182,16 +202,16 @@ def reconcile_rejected_npc_interaction_claims(
     }
     rejected_summaries = [
         proposal.summary.strip()[:500]
-        for proposal in proposed_delta.npc_interactions
+        for proposal_index, proposal in enumerate(proposed_delta.npc_interactions)
         if proposal.summary.strip()[:500]
-        and (
+        and not _has_matching_receipt(accepted_interactions, (
             proposal.summary.strip()[:500],
             _normalized_location_id(proposal.location_id),
             frozenset({
                 proposal.actor_character_id.strip(),
                 proposal.target_character_id.strip(),
             }),
-        ) not in accepted_interactions
+        ), proposal_index, "npc_interaction", proposal_receipts)
         and (
             proposal.summary.strip()[:500] in turn.chapter
             or proposal.summary.strip()[:500] in turn.narration
@@ -229,10 +249,11 @@ def reconcile_rejected_faction_action_claims(
     accepted_state: WorldState,
     *,
     eligible_event_ids: frozenset[str],
+    proposal_receipts: tuple[ProposalAcceptance, ...] | None = None,
 ) -> StoryTurn:
     """Qualify faction-action claims unless a matching typed event was accepted."""
     accepted_actions = {
-        (
+        event.id: (
             event.summary.strip()[:500],
             (
                 (event.actor_ref.kind, event.actor_ref.id)
@@ -253,7 +274,7 @@ def reconcile_rejected_faction_action_claims(
         )
     }
     rejected_summaries = []
-    for proposal in proposed_delta.faction_actions:
+    for proposal_index, proposal in enumerate(proposed_delta.faction_actions):
         summary = proposal.summary.strip()[:500]
         if not summary:
             continue
@@ -280,7 +301,8 @@ def reconcile_rejected_faction_action_claims(
             frozenset(actor_ids + target_ids),
             _normalized_location_id(proposal.location_id),
         )
-        if identity not in accepted_actions and (
+        if not _has_matching_receipt(accepted_actions, identity, proposal_index,
+                                     "faction_action", proposal_receipts) and (
             summary in turn.chapter
             or summary in turn.narration
             or summary in turn.dialogue
@@ -332,13 +354,16 @@ def reconcile_story_turn(
     turn = reconcile_rejected_story_event_claims(
         turn, context.proposed_delta, context.accepted_state,
         eligible_event_ids=eligible_event_ids,
+        proposal_receipts=context.proposal_receipts,
     )
     turn = reconcile_rejected_npc_interaction_claims(
         turn, context.proposed_delta, context.accepted_state,
         eligible_event_ids=eligible_event_ids,
+        proposal_receipts=context.proposal_receipts,
     )
     turn = reconcile_rejected_faction_action_claims(
         turn, context.proposed_delta, context.accepted_state,
         eligible_event_ids=eligible_event_ids,
+        proposal_receipts=context.proposal_receipts,
     )
     return turn
