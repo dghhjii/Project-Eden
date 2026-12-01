@@ -176,7 +176,7 @@ async def coordinate_turn(
 
     # Capture the actual post-primary snapshot before the existing social pass.
     # The new read-side result consumer must distinguish primary from social events.
-    post_primary = next_state
+    post_primary = next_state.model_copy(deep=True) if definitions(request.world) else next_state
     if cache.budget_blocked:
         record("dispatch", "budget_denied")
         warnings.append("本存档预算不足，已跳过主模型调用并使用本地剧情回退。")

@@ -688,14 +688,15 @@ def reconcile_shared_opportunity_result(
 ) -> StoryTurn:
     """Present only a newly settled shared allocation; no rivalry is inferred.
 
-    Primary player claim needs its actual rule receipt. NPC allocation is
-    sourced from the trusted post-social state, not reconstructed as a primary
-    receipt: require the prior open record, exact post-primary local candidate,
-    newly retained terminal occurrence and settled actor reward.
+    Primary player claim is already presented by the existing local rule
+    receipt consumer. NPC allocation is sourced from the trusted post-social
+    state, not reconstructed as a primary receipt: require the prior open
+    record, exact post-primary local candidate, newly retained terminal
+    occurrence and settled actor reward.
     """
     from app.services.shared_opportunity_evidence import shared_claim_evidence
     from app.services.opportunity_rules import (
-        config_for, read_record, is_active, rule_id, npc_claimed_turn, protagonist,
+        config_for, read_record, is_active, npc_claimed_turn,
     )
     from app.services.local_opportunity_behavior import select_local_opportunity_claims
     from app.services.world_profile import resolve_world_profile
@@ -705,9 +706,10 @@ def reconcile_shared_opportunity_result(
         return turn
     _, claims = shared_claim_evidence(world, final)
     fresh_ids = newly_accepted_event_ids(previous, final)
-    if len([claim for claim in claims if claim.event.id in fresh_ids]) != 1:
+    fresh = [claim for claim in claims if claim.event.id in fresh_ids]
+    if len(fresh) != 1 or fresh[0].claimant != "npc":
         return turn
-    claim = next(claim for claim in claims if claim.event.id in fresh_ids)
+    claim = fresh[0]
     try:
         entity, spec, rule = config_for(world, claim.opportunity_id)
         before = read_record(world, previous, claim.opportunity_id, spec)
@@ -715,17 +717,6 @@ def reconcile_shared_opportunity_result(
         if (before is None or not is_active(before, previous) or after is None
                 or (before.opened_turn, before.opened_minute, before.deadline_minute)
                 != (after.opened_turn, after.opened_minute, after.deadline_minute)):
-            return turn
-        if claim.claimant == "player":
-            matches = [confirmed_rule_receipt(context, i)
-                       for i, proposal in enumerate(context.proposed_delta.rule_actions)
-                       if proposal.action_id == rule_id(claim.opportunity_id)]
-            if (len(matches) != 1 or matches[0] is None or matches[0].outcome != "success"
-                    or matches[0].event_id != claim.event.id or after.claimed_turn != final.turn_index
-                    or not any(e == claim.event for e in post_primary.events)):
-                return turn
-            # The existing local route already renders accepted player receipt.
-            # Keep its choices and avoid replacing unrelated safe outcome prose.
             return turn
         if (claim.event.id in {e.id for e in post_primary.events}
                 or previous.day_index >= post_primary.day_index
@@ -748,9 +739,7 @@ def reconcile_shared_opportunity_result(
         return turn
     # No second model call. Replace speculative pre-social prose/stage/choices
     # with a bounded neutral notice; the coordinator adds legal opportunities.
-    # Keep an existing deterministic rejection notice, if applicable.
-    notice = claim.event.summary + "该名额已不可领取。"
-    if turn.speaker_name == "旁白" and turn.speaker_role == "状态结算":
-        notice = turn.narration + "\n" + notice
+    # Never trust a model-authored speaker role as proof of safe narration.
+    notice = claim.event.summary + "该名额已不可领取。已接受的其他世界变化仍然保留。"
     return safe_outcome_turn(final, chapter="机会结算", narration=notice,
                              dialogue="请根据当前情况决定下一步。")

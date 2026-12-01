@@ -4,6 +4,7 @@ Only an exact retained occurrence plus its authoritative slot record supports
 attribution. No historical F3 receipts are reconstructed; no new fact writer.
 """
 from dataclasses import dataclass
+import re
 from typing import Literal
 
 from app.schemas import WorldDefinition, WorldEventRecord, WorldState
@@ -11,7 +12,7 @@ from app.services.actor_evidence import eligible_retained_events
 from app.services.opportunity_rules import (
     CONFIG, MAX_DEFINITIONS, CompetitiveOpportunityConfig, config_for, definitions,
     read_record, event_id, npc_claim_event_id, npc_claimed_turn, protagonist,
-    reserved_competition_event, rule_id,
+    rule_id,
 )
 
 
@@ -77,8 +78,18 @@ def shared_claim_evidence(world: WorldDefinition, state: WorldState):
 
 def shared_event_allowed(world, event, verified_ids):
     """Reserve only V3 canonical IDs; unrelated legacy events are unchanged."""
-    return (not reserved_competition_event(world, event.id, event.turn_index)
-            or event.id in verified_ids)
+    keys = [e.ref.id for e in definitions(world) if e.components[CONFIG].schema_version == 3]
+    if not keys:
+        return True
+    # Match the canonical ID independently of a potentially forged row revision.
+    def reserved(value):
+        if not value:
+            return False
+        return any(re.fullmatch(r"turn-[0-9]+-(?:opportunity-|npc-opportunity-|rule-opportunity_)"
+                                + re.escape(key), value) for key in keys)
+    if reserved(event.id) or reserved(event.source_action_id):
+        return event.id in verified_ids and event.source_action_id == event.id
+    return True
 
 
 def recent_shared_claim_context(claims, event_ids):
