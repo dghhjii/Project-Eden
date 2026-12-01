@@ -28,7 +28,7 @@ A hybrid policy (bespoke art for selected major characters plus modular generati
 
 ## 2. Current repository baseline
 
-At the initial visual subsystem audit on 2026-12-01, main was `8ef960b64688c5f174c078befdce7abcf63b4cd7`. That SHA is a **historical audit baseline**, not the current main pointer. Subsequent F3 PRs #134–#137 changed narrative / state-transition and handoff files, not the scene renderer or portrait asset manifest. The latest main at the time this F11 workstream was re-indexed is `25f95c6a7c41d55d2c0391adf0c7030423f00aa7`; always re-audit the live scene files before implementation.
+At the initial visual subsystem audit on 2026-12-01, main was `8ef960b64688c5f174c078befdce7abcf63b4cd7`. That SHA is a **historical audit baseline**, not the current main pointer. Subsequent F3 PRs #134–#138 changed narrative / state-transition and handoff files, not the scene renderer or portrait asset manifest. The latest main at the time this F11 workstream was re-indexed is `9de79377f60397e938fa315ac0bcfed53e82fdb7`; always re-audit the live scene files before implementation.
 
 - `apps/web/src/data/assetManifest.ts` maps character IDs to a single static asset.
 - `apps/web/public/assets/lyra.svg` is the only checked-in character portrait asset found in the main asset directory. It is a complete SVG illustration, not a modular part library.
