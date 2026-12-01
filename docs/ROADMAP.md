@@ -1,6 +1,6 @@
 # Project Eden 开发路线（Foundation First）
 
-> Current status (2026-12-01): F0–F5 accepted, F6 P01–P03 slices and [P04/P05 #184 accepted](https://github.com/dghhjii/Project-Eden/pull/184#issuecomment-7315347982). F6-P06 finite task planning active. [PROJECT_STATUS](PROJECT_STATUS.md), [F6 execution plan](F6_PSYCHOLOGICAL_BEHAVIOR_ENGINE_PLAN.md). Final sequence F9 → F11 → F10.
+> Current status (2026-12-01): F0–F5 accepted, F6 P01–P05 and [P06 #185 accepted](https://github.com/dghhjii/Project-Eden/pull/185#issuecomment-7315663537). F6-P07 lifecycle evidence active. [PROJECT_STATUS](PROJECT_STATUS.md), [F6 execution plan](F6_PSYCHOLOGICAL_BEHAVIOR_ENGINE_PLAN.md). Final sequence F9 → F11 → F10.
 
 > 本文件是 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 的执行摘要，不得覆盖总方案。  
 > 当前原则：先完善底层，再向上构建游戏系统。真实模型接入验收和视觉系统完善放在最后。
@@ -8,7 +8,7 @@
 ## 当前状态
 
 - 当前阶段：**F6 — 人物连续性与心理行为引擎**（F0–F5 已验收）。
-- 当前唯一子阶段：**F6-P06 有限任务绑定自主规划**，精确 PR/main CI 后推进 P07；F6 未整体退出。
+- 当前唯一子阶段：**F6-P07 行动生命周期与中断证据**，精确 PR/main CI 后推进 P08/P09；F6 未整体退出。
 
 ### 历史 F3 实施记录（非当前导航）
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
