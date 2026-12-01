@@ -1424,7 +1424,12 @@ def _accepted_npc_action_state(
     source_action_id: str | None = None,
 ):
     from app.domain.entities import EntityRef
-    from app.schemas import NPCPlanRecord, NPCPlanStepRecord, WorldEventRecord, WorldState
+    from app.schemas import (
+        NPCPlanRecord,
+        NPCPlanStepRecord,
+        WorldEventRecord,
+        WorldState,
+    )
 
     expected_event_id = f"turn-{turn_index}-npc-action-inspect-archive"
     accepted_event_id = event_id or expected_event_id
