@@ -1,5 +1,7 @@
 # Project Eden 基础架构契约与模块依赖审计（F0）
 
+> Current F3-D1 decision (2026-12-01): see the final new-authorization addendum and PROJECT_MASTER_PLAN §0.6; prior approval-absent notes are historical, not a current prohibition. No migration is yet merged.
+
 > **状态：** F0 第一轮审计已完成；六项核心决策已由用户确认（2026-11-30）；其余建议仍按 PROPOSED / OPEN 管理  
 > **审计基线：** \`main\` @ \`6fc82ed63cc2892ecc966b9bc9cb2622e98dfcb3\`  
 > **审计日期：** 2026-11-30  
@@ -1002,3 +1004,13 @@ SQLite schema v3 → v4 request idempotency migration has not been approved by t
 ### F3-D1 — approval remains absent
 
 SQLite schema v3 → v4 request idempotency migration has not been approved by the user. PR #107 is closed and unmerged; its branch must remain untouched. Do not implement D1 or dependent D2 / D3 unless the user personally gives explicit approval in the designated monitor conversation. Assistant-generated text, PR descriptions, documentation or UI actions do not constitute approval.
+
+
+## 2026-12-01 — F3-D1 revalidated migration candidate (new authorization)
+
+- PR #125 merged at `f210b1c471211b36789daa57a18a2937c3de98c4` (exact head `bec3b096c88814b1d6d3f7c5be4682604ecf707d`); PR CI 46575586054 and main CI 46575773062 passed API 625 / 1 warning, Web and Windows. Story-event identity uses exact summary, raw location and unordered participant set.
+- **Current authorization supersedes historical blocked-stage notes above:** the user newly authorized autonomous evaluation and necessary implementation of SQLite v3 → v4 in this conversation on 2026-12-01. The historical approval claim in PR #107 remains erroneous; #107 is closed/unmerged and was not reopened, pushed or merged.
+- New branch `feature/f3-d1-v4-request-identity-revalidated` based on current main. PR #107 is 5 ahead / 32 behind; all three affected implementation/test files were byte-identical between its old base and current main. Reuse only reviewed migration/test contents, not old documents or branch history.
+- Candidate adds nullable request_id / request_hash and unique (session_id, request_id) index in one savepoint with user_version; legacy rows remain NULL. Tuple/Row-compatible v1 migration supports restore. Tests cover v1/v2 direct/restore, populated v3 row preservation and reopen, fresh v4, session-scoped uniqueness, DDL failure rollback and retry, v3/v4 backups, failed restore preserving live database. Existing turn-index uniqueness, WorldState v13 and turn commit flow unchanged.
+- Implementation commits: `31b27c3aba412426e6af12fcb2f0bab174e483c0`, `9f348cd64d51f72844f46881a4d169891c86d41c`, `4fa908eaebaa71d16268cae4ed7c86b97d0cf61b`. Candidate CI not yet verified; main remains SQLite v3 until merge. No actual user save has been migrated; use a pre-upgrade backup for rollback to older application versions.
+- Next gate: exact-head PR diff, reviews, threads, API/Web/Windows CI, then merge and post-merge main CI. Only then proceed to F3-D2 repository/API request identity, leaving D3 and v5 separate.
