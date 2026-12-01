@@ -14,7 +14,14 @@
 - 下一项：继续 F3-C，审计既有事件图 / 重复 ID / 因果环、接受后副作用和单行动失败原子性；F3-D1 / D2 request_id 幂等保持独立。
 - 完整蓝图仍在 Draft PR #48 的旧分支，未合并进 main；当前实现和状态以 main 为准。
 
-## F3-C 第一切片 — backend-authoritative story-event knowledge (PR #80)\n\n- 普通 `story_event` 不再信任模型提供的 `known_by_character_ids`。有地点时，后端在状态转移后的事件时间解析日程 / 旅行和主角权威位置，只保留实际在场参与者，并把同地点真实目击者加入知情范围；无地点事件只保留声明的参与者，不推断额外目击者。\n- NPC 记忆仍必须引用可信来源事件，且记忆所属人物必须在后端计算出的知情范围内。回归覆盖非现场人物被剔除、远处人物不能获得记忆、同地点目击者可获得记忆。\n- PR #80 merged `bc2a3177deeff18a4a37fa66fd6f434047146511`；exact head `5dc65026fcc128ff90921152635306d3941f59a2`；PR / push CI 553 passed / 1 warning、Web / Windows success；main CI [46545958262](https://github.com/dghhjii/Project-Eden/actions/runs/46545958262) 三项 success。\n- 仅为 F3-C 第一切片；没有重构全局因果图、关系副作用、失败事务或 request_id 幂等。\n\n## F3-B 第二切片 — trusted action references
+## F3-C 第一切片 — backend-authoritative story-event knowledge (PR #80)
+
+- 普通 `story_event` 不再信任模型提供的 `known_by_character_ids`。有地点时，后端在状态转移后的事件时间解析日程 / 旅行和主角权威位置，只保留实际在场参与者，并把同地点真实目击者加入知情范围；无地点事件只保留声明的参与者，不推断额外目击者。
+- NPC 记忆仍必须引用可信来源事件，且记忆所属人物必须在后端计算出的知情范围内。回归覆盖非现场人物被剔除、远处人物不能获得记忆、同地点目击者可获得记忆。
+- PR #80 merged `bc2a3177deeff18a4a37fa66fd6f434047146511`；exact head `5dc65026fcc128ff90921152635306d3941f59a2`；PR / push CI 553 passed / 1 warning、Web / Windows success；main CI [46545958262](https://github.com/dghhjii/Project-Eden/actions/runs/46545958262) 三项 success。
+- 仅为 F3-C 第一切片；没有重构全局因果图、关系副作用、失败事务或 request_id 幂等。
+
+## F3-B 第二切片 — trusted action references
 
 PR #78 adds typed actor / target / source-action metadata only from backend-bound ActionRequest after accepted ActionExecutor result and facade candidate-snapshot validation. It covers player RulePackage, faction, NPC interaction and NPC plan actions. Protagonist compatibility paths use canonical protagonist / authoritative plan-step identity but do not fabricate action IDs. Schedule-derived actors come from WorldBible schedule ownership; travel arrival actors come from backend NPCTravelRecord, with source-action lineage copied only from a matching typed departure. Model-authored story events and legacy snapshots never infer roles from participant IDs, known-by IDs, summaries or migration. No change to causal acceptance, knowledge scope, side effects, transaction boundaries, WorldState v13 or SQLite v3. F3-C remains a separate subsequent task.
 

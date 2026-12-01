@@ -41,7 +41,8 @@ Project Eden 是单用户、本机优先的 Windows 应用。玩家通过浏览�
 - schemas.py：WorldBible、StoryTurn、WorldState、StateDelta、ScenePlan、存档和设置契约。
 - WorldCompiler：把原创设定或原著资料整理为结构化世界草稿。
 - StoryDirector：根据世界、当前状态、近期行动和原文证据提出剧情回合与状态变化。
-- state_transition.py：`StateTransitionService.apply_legacy_delta` 持有当前确定性状态转移实现；`state_engine.apply_state_delta` 保留旧签名并单次委派。\n- action_executor.py：RulePackage、组织行动、NPC 计划步骤和 NPC 互动的 typed handler 只返回 detached candidate，不直接持久化或创建 Accepted Event。
+- state_transition.py：`StateTransitionService.apply_legacy_delta` 持有当前确定性状态转移实现；`state_engine.apply_state_delta` 保留旧签名并单次委派。
+- action_executor.py：RulePackage、组织行动、NPC 计划步骤和 NPC 互动的 typed handler 只返回 detached candidate，不直接持久化或创建 Accepted Event。
 - rule_engine.py：受限通用行动规则解释器。
 - jev_client.py / jev_simulation.py：可选 JEV 结构化决策和相关 NPC / 组织社会模拟。
 - decision_router.py：对符合条件的简单玩家行动进行结构化路由。
@@ -95,7 +96,11 @@ Project Eden 是单用户、本机优先的 Windows 应用。玩家通过浏览�
 
 详见 [GENRE_NEUTRAL_ENGINE.md](GENRE_NEUTRAL_ENGINE.md)。
 
-## 5. F3-C 当前知识边界（PR #80 第一切片）\n\n普通故事事件在提供地点时，只接受后端在该事件时间验证为同地点在场的人物参与者；知情范围由这些参与者和后端解析出的同地点目击者生成。模型提交的知情名单不能授予远处人物知识，NPC 记忆必须引用该事件并属于其知情范围。无地点事件不推断额外目击者。此规则尚未统一所有事件类型，也未完成全量因果图校验、接受后副作用重构或 request_id 幂等。\n\n## 6. NPC 与组织模拟边界
+## 5. F3-C 当前知识边界（PR #80 第一切片）
+
+普通故事事件在提供地点时，只接受后端在该事件时间验证为同地点在场的人物参与者；知情范围由这些参与者和后端解析出的同地点目击者生成。模型提交的知情名单不能授予远处人物知识，NPC 记忆必须引用该事件并属于其知情范围。无地点事件不推断额外目击者。此规则尚未统一所有事件类型，也未完成全量因果图校验、接受后副作用重构或 request_id 幂等。
+
+## 6. NPC 与组织模拟边界
 
 人物分为 core、supporting、background 三个模拟层级：
 
