@@ -2638,6 +2638,63 @@ def test_state_transition_service_keeps_candidate_effects_and_causal_acceptance_
     result.events[0].summary = "changed only in result"
     assert initial.model_dump(mode="json") == before
 
+@pytest.mark.parametrize(
+    "source_day,source_minute,accepted",
+    [
+        (1, 510, True),   # Equal event time remains compatible.
+        (1, 511, False),  # Same-day future evidence is rejected.
+        (2, 0, False),    # Next-day evidence is rejected across midnight.
+    ],
+)
+def test_generic_event_causes_cannot_point_forward_in_world_time(
+    source_day, source_minute, accepted,
+):
+    world = make_world()
+    initial = create_initial_world_state(world, make_opening())
+    initial.turn_index = 1
+    initial.events.append(WorldEventRecord(
+        id="clock-evidence",
+        turn_index=1,  # Valid historical turn, but its world time may be future.
+        summary="一条时间戳不一致的历史证据。",
+        participant_character_ids=["lyra"],
+        known_by_character_ids=["lyra"],
+        event_type="story_event",
+        day_index=source_day,
+        minute_of_day=source_minute,
+    ))
+
+    before = initial.model_dump(mode="json")
+    result, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(
+            time_advance_minutes=30,
+            events=[{
+                "id": "time-ordered-follow-up",
+                "summary": "莉雅依据已有证据作出后续判断。",
+                "participant_character_ids": ["lyra"],
+                "known_by_character_ids": ["lyra"],
+                "caused_by_event_ids": ["clock-evidence"],
+            }],
+        ),
+        turn_index=2,
+    )
+
+    follow_up = next(
+        event for event in result.events
+        if event.id == "turn-2-time-ordered-follow-up"
+    )
+    assert follow_up.day_index == 1
+    assert follow_up.minute_of_day == 510
+    assert follow_up.caused_by_event_ids == (
+        ["clock-evidence"] if accepted else []
+    )
+    assert any("发生时间晚于当前事件" in warning for warning in warnings) == (
+        not accepted
+    )
+    assert initial.model_dump(mode="json") == before
+
+
 def test_non_protagonist_npc_interaction_binds_only_accepted_request_roles() -> None:
     from app.domain.entities import EntityRef
     from app.schemas import NPCScheduleEntry, WorldEventRecord
