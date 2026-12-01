@@ -63,6 +63,27 @@ def shared_claim_evidence(world: WorldDefinition, state: WorldState):
                     })
                     if opening == canonical_opening_event(world, at_open, key):
                         valid.add(opening.id)
+                # Ordinary claims are accepted target-free player rule actions.
+                # Historical witnesses are recorded at execution; do not
+                # reconstruct them from today's presence or infer NPC rivalry.
+                if record.claimed_turn is not None:
+                    claim = retained.get(f"turn-{record.claimed_turn}-rule-{rule_id(key)}")
+                    expected = f"{player.name}尝试{rule.label[:240]}，行动成功。"[:500]
+                    if claim is not None:
+                        audience = claim.known_by_character_ids
+                        known = {c.id for c in world.world_bible.characters}
+                        if (claim.summary == expected
+                                and claim.participant_character_ids == [player.id]
+                                and 1 <= len(audience) <= 12
+                                and audience[0] == player.id
+                                and len(set(audience)) == len(audience)
+                                and set(audience) <= known
+                                and claim.participant_refs == [EntityRef(kind="character", id=player.id)]
+                                and claim.known_by_refs == [EntityRef(kind="character", id=x) for x in audience]
+                                and claim.location_ref == EntityRef(kind="location", id=spec.location_id)
+                                and not claim.target_refs and not claim.caused_by_event_ids
+                                and not claim.inventory_effects and not claim.flag_effects):
+                            valid.add(claim.id)
                 # V2 global refusal has its own terminal record. It is not a
                 # shared allocation, and never assigns a winner or NPC knowledge.
                 if entity.components[CONFIG].schema_version == 2:
@@ -129,7 +150,9 @@ def shared_event_allowed(world, event, verified_ids):
             return False
         return (any(re.fullmatch(r"turn-[0-9]+-opportunity-" + re.escape(key), value)
                     for key in openings)
-                or any(re.fullmatch(r"turn-[0-9]+-(?:npc-opportunity-|expire-opportunity-|rule-opportunity_)"
+                or any(re.fullmatch(r"turn-[0-9]+-rule-" + re.escape(rule_id(key)), value)
+                       for key in openings)
+                or any(re.fullmatch(r"turn-[0-9]+-(?:npc-opportunity-|expire-opportunity-)"
                                 + re.escape(key), value) for key in keys)
                 or any(re.fullmatch(r"turn-[0-9]+-rule-" + re.escape(decline_rule_id(key)), value)
                        for key in refusals))

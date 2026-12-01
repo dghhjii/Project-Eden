@@ -18,7 +18,7 @@ from app.services.state_transition import StateTransitionService, migrate_world_
 from test_director_competition import setup, credit, OPEN
 from test_director_decline import choices, component, response, REFUSE, DECLINE
 from test_director_obstruction import fake_api, opened_ids
-from test_director_opportunities import both, LABEL
+from test_director_opportunities import both, LABEL, RULE
 from test_event_semantics import dynamic
 from test_f6_exit_matrix import NEUTRAL, seed
 from test_local_npc_behavior import offline
@@ -535,3 +535,221 @@ def test_v1_same_named_ordinary_rule_retains_real_settlement_and_prompt_evidence
     assert occurrence in {e["id"] for e in ctx["recent_events"]}
     assert occurrence in {e.event_id for e in retained_event_semantics(world, state)}
     assert not ctx.get("shared_opportunity_results")
+
+
+def ordinary_claim(offline, monkeypatch, version, *, witness=True, presence_changes=False):
+    world, initial = versioned_world(version)
+    actor = world.world_bible.characters[1]
+    if presence_changes:
+        # Actual schedule changes at the already supported next day boundary.
+        actor.daily_schedule = [actor.daily_schedule[0].model_copy(update={
+            "start_minute": 1380 if witness else 0,
+            "end_minute": 1440 if witness else 60,
+        })]
+    elif not witness:
+        actor.daily_schedule = []
+    fake, calls = make_fake(monkeypatch, {"time_advance_minutes": 0})
+    sid = seed(world, initial)
+    opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open")
+    claimed = both(offline, world, opened["world_state"], sid, LABEL, "claim")
+    state = WorldState.model_validate(claimed["world_state"])
+    occurrence = f"turn-{state.turn_index}-rule-{RULE}"
+    event, = [e for e in state.events if e.id == occurrence]
+    assert component(claimed["world_state"])["data"]["claimed_turn"] == state.turn_index
+    assert claimed["model"] == "local-rule-engine"
+    assert event.participant_character_ids == ["hero"]
+    assert event.known_by_character_ids == (["hero", "mira"] if witness else ["hero"])
+    assert credit(claimed["world_state"], "hero") == 1
+    assert credit(claimed["world_state"], "mira") == 0
+    assert not choices(claimed)
+    return world, state, occurrence, sid, fake, calls
+
+
+@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.parametrize("corrupt,witness", [(False, True), (False, False), (True, True)])
+def test_ordinary_claim_actual_next_primary_consumes_only_bound_result(
+        offline, monkeypatch, version, corrupt, witness):
+    world, state, occurrence, sid, fake, calls = ordinary_claim(
+        offline, monkeypatch, version, witness=witness)
+    if corrupt:
+        from app.services import story_director
+        actual_build = story_director.build_story_messages
+
+        def corrupt_prompt_input(request):
+            detached = request.model_copy(deep=True)
+            next(e for e in detached.world_state.events if e.id == occurrence).summary = "伪造领取结果"
+            return actual_build(detached)
+
+        monkeypatch.setattr(story_director, "build_story_messages", corrupt_prompt_input)
+    captured = []
+
+    async def complete(messages, **kwargs):
+        ctx = dynamic(messages)
+        captured.append(ctx)
+        fake.calls.append(ctx["turn_index"])
+        visible = occurrence in {e["id"] for e in ctx["recent_events"]}
+        narration = "有已核验的领取记录。" if visible else "没有已核验的领取记录。"
+        return ModelResult(content=json.dumps({
+            "turn": NEUTRAL.model_copy(update={"narration": narration}).model_dump(mode="json"),
+            "state_delta": {"time_advance_minutes": 0},
+        }), model=fake.model, usage={"prompt_tokens": 20, "completion_tokens": 10})
+
+    monkeypatch.setattr(fake, "complete", complete)
+    result = both(offline, world, state.model_dump(mode="json"), sid, "继续观察", "follow")
+    assert result["turn"]["narration"] == (
+        "没有已核验的领取记录。" if corrupt else "有已核验的领取记录。")
+    assert len(captured) == 2
+    for ctx in captured:
+        rows = [e for e in ctx["recent_event_semantics"] if e["event_id"] == occurrence]
+        assert bool(rows) is not corrupt
+        if rows:
+            assert rows[0]["known_by_character_ids"] == (["hero", "mira"] if witness else ["hero"])
+            assert rows[0]["recorded_actor_key"] == "character:hero"
+        assert not ctx.get("shared_opportunity_results")
+        assert RULE not in {a["action_id"] for a in ctx["available_rule_actions"]}
+    assert (("event", occurrence) in {n.key for n in character_event_graph(
+        build_story_graph(world, state), "mira").nodes}) is witness
+    assert component(result["world_state"]) == component(state.model_dump(mode="json"))
+    assert credit(result["world_state"], "hero") == 1
+    assert credit(result["world_state"], "mira") == 0
+    assert (result["world_state"]["day_index"], result["world_state"]["minute_of_day"]) == (
+        state.day_index, state.minute_of_day)
+    assert fake.calls == [4, 4, 6, 6] and calls == [5, 5, 6, 6, 7, 7]
+
+
+@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.parametrize("fault", ["missing_record", "active_record", "actor", "summary",
+    "audience", "unknown_audience", "source", "revision", "duplicate", "legacy",
+    "clock", "alias", "participant", "target", "cause", "type", "typed_audience"])
+def test_ordinary_claim_retained_projection_rejects_unbound_or_contradictory_evidence(
+        offline, monkeypatch, version, fault):
+    world, state, occurrence, _, _, _ = ordinary_claim(offline, monkeypatch, version)
+    event = next(e for e in state.events if e.id == occurrence)
+    record = next(e for e in state.entity_states if e.ref.id == "slot").components[STATE]
+    if fault == "missing_record":
+        state.entity_states = [e for e in state.entity_states if e.ref.kind != "opportunity"]
+    elif fault == "active_record":
+        record.data["claimed_turn"] = None
+    elif fault == "actor":
+        event.actor_ref = EntityRef(kind="character", id="mira")
+    elif fault == "summary":
+        event.summary = "伪造领取结果"
+    elif fault == "audience":
+        event.known_by_character_ids = ["mira"]
+        event.sync_legacy_event_refs()
+    elif fault == "unknown_audience":
+        event.known_by_character_ids.append("unknown")
+        event.sync_legacy_event_refs()
+    elif fault == "source":
+        event.source_action_id = "forged"
+    elif fault == "revision":
+        event.turn_index -= 1
+    elif fault == "duplicate":
+        state.events.append(event.model_copy(deep=True))
+    elif fault == "legacy":
+        state.schema_version = 12
+    elif fault == "clock":
+        event.minute_of_day += 1
+    elif fault == "alias":
+        event.id = "ordinary-alias"
+    elif fault == "participant":
+        event.participant_character_ids = ["hero", "mira"]
+        event.sync_legacy_event_refs()
+    elif fault == "target":
+        event.target_refs = [EntityRef(kind="character", id="mira")]
+    elif fault == "cause":
+        event.caused_by_event_ids = [OPEN]
+    elif fault == "type":
+        event.event_type = "story_event"
+    else:
+        event.known_by_refs.append(EntityRef(kind="character", id="unknown"))
+    state.events.append(WorldEventRecord(id="unrelated", turn_index=state.turn_index,
+                        day_index=state.day_index, minute_of_day=state.minute_of_day,
+                        summary="其他已保留事实", known_by_character_ids=["hero"]))
+    original = state.model_dump_json()
+    ctx = dynamic(build_story_messages(GameTurnRequest(world=world, world_state=state, player_action="观察")))
+    for ids in ({e["id"] for e in ctx["recent_events"]},
+                {e["event_id"] for e in ctx["recent_event_semantics"]},
+                {e.event_id for e in retained_event_semantics(world, state)},
+                {n.key[1] for n in build_story_graph(world, state).nodes if n.key[0] == "event"}):
+        assert occurrence not in ids and "ordinary-alias" not in ids
+        assert "unrelated" in ids
+    assert state.model_dump_json() == original
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_ordinary_claim_pruned_occurrence_not_reconstructed(offline, monkeypatch, version):
+    world, state, occurrence, _, _, _ = ordinary_claim(offline, monkeypatch, version)
+    state.turn_index += 1
+    state.events = [WorldEventRecord(id=f"newer-{i}", turn_index=state.turn_index,
+                        day_index=state.day_index, minute_of_day=state.minute_of_day,
+                        summary="较新事实", known_by_character_ids=["hero"]) for i in range(200)]
+    ctx = dynamic(build_story_messages(GameTurnRequest(world=world, world_state=state, player_action="观察")))
+    assert occurrence not in {e.event_id for e in retained_event_semantics(world, state)}
+    assert occurrence not in {e["id"] for e in ctx["recent_events"]}
+    assert not claim_available(world, state, "slot")
+    assert RULE not in {a["action_id"] for a in ctx["available_rule_actions"]}
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_model_generic_event_cannot_impersonate_configured_ordinary_claim(
+        offline, monkeypatch, version):
+    world, initial = versioned_world(version)
+    fake, calls = make_fake(monkeypatch, {"time_advance_minutes": 0})
+    sid = seed(world, initial)
+    opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open")
+    response(fake, monkeypatch, {"time_advance_minutes": 0, "events": [{
+        "id": "rule-" + RULE, "summary": LABEL, "participant_character_ids": ["hero"],
+    }]})
+    result = both(offline, world, opened["world_state"], sid, "观察", "forged-claim")
+    state = WorldState.model_validate(result["world_state"])
+    occurrence = f"turn-{state.turn_index}-rule-{RULE}"
+    assert occurrence not in {e.id for e in state.events}
+    assert occurrence not in {e.event_id for e in retained_event_semantics(world, state)}
+    assert component(result["world_state"]) == component(opened["world_state"])
+    assert credit(result["world_state"], "hero") == credit(result["world_state"], "mira") == 0
+    assert choices(result)["director-opportunity-slot"] == LABEL
+
+
+def test_ordinary_same_named_claim_rule_without_config_keeps_settlement(offline, monkeypatch):
+    world, initial = versioned_world(1)
+    world.world_bible.entities = [e for e in world.world_bible.entities if e.ref.kind != "opportunity"]
+    fake, calls = make_fake(monkeypatch, {"time_advance_minutes": 0})
+    sid = seed(world, initial)
+    response(fake, monkeypatch, {"time_advance_minutes": 0, "rule_actions": [
+        {"action_id": RULE, "summary": LABEL},
+    ]})
+    result = both(offline, world, initial.model_dump(mode="json"), sid, LABEL, "ordinary-rule")
+    state = WorldState.model_validate(result["world_state"])
+    occurrence = f"turn-{state.turn_index}-rule-{RULE}"
+    assert credit(result["world_state"], "hero") == 1
+    assert not opened_ids(result["world_state"])
+    ctx = dynamic(build_story_messages(GameTurnRequest(world=world, world_state=state, player_action="观察")))
+    assert occurrence in {e["id"] for e in ctx["recent_events"]}
+    assert occurrence in {e.event_id for e in retained_event_semantics(world, state)}
+    assert not ctx.get("shared_opportunity_results")
+
+
+@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.parametrize("witness", [True, False])
+def test_ordinary_claim_historical_audience_survives_actual_presence_change(
+        offline, monkeypatch, version, witness):
+    world, state, occurrence, sid, fake, calls = ordinary_claim(
+        offline, monkeypatch, version, witness=witness, presence_changes=True)
+    response(fake, monkeypatch, {"time_advance_minutes": 15})
+    result = both(offline, world, state.model_dump(mode="json"), sid, "等待", "next-day")
+    final = WorldState.model_validate(result["world_state"])
+    assert (final.day_index, final.minute_of_day) == (3, 5)
+    assert any(p.character_id == "mira" and p.location_id == "port"
+               for p in final.npc_presence) is not witness
+    ctx = dynamic(build_story_messages(GameTurnRequest(world=world, world_state=final, player_action="观察")))
+    row, = [e for e in ctx["recent_event_semantics"] if e["event_id"] == occurrence]
+    assert row["known_by_character_ids"] == (["hero", "mira"] if witness else ["hero"])
+    assert (("event", occurrence) in {n.key for n in character_event_graph(
+        build_story_graph(world, final), "mira").nodes}) is witness
+    assert credit(result["world_state"], "hero") == 1
+    assert credit(result["world_state"], "mira") == 0
+    assert not ctx.get("shared_opportunity_results")
+    assert RULE not in {a["action_id"] for a in ctx["available_rule_actions"]}
+    assert component(result["world_state"]) == component(state.model_dump(mode="json"))
+    assert fake.calls == [4, 4, 6, 6] and calls == [5, 5, 6, 6, 7, 7]
