@@ -200,10 +200,10 @@ def reconcile_rejected_location_change(
             "chapter": f"行动受阻 · 前往{target_name}",
             "narration": (
                 f"你尝试前往{target_name}，但这次移动未能确认。"
-                f"周围景象没有改变，你仍在{current_name}。"
+                f"当前地点仍是{current_name}。"
             ),
             "dialogue": (
-                f"目的地还没有确认。我们先留在{current_name}，再核实路线。"
+                f"目的地还没有确认。我们先确认当前位置，再决定下一步。"
             ),
         }
     )
