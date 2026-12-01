@@ -1075,6 +1075,204 @@ def test_different_npc_interaction_participants_do_not_authorize_claim() -> None
     assert "尚未得到确认" in result.narration
 
 
+def _faction_action_proposal(summary: str) -> dict[str, object]:
+    return {
+        "id": "archive-guild-treaty",
+        "faction_id": "archive_guild",
+        "target_faction_id": "harbor_union",
+        "action_type": "diplomacy",
+        "actor_character_ids": ["lyra"],
+        "target_character_ids": ["mira"],
+        "location_id": "archive",
+        "summary": summary,
+        "source_event_id": "opening-scene",
+    }
+
+
+def _narrative_guard_faction_action_turn(summary: str):
+    return _narrative_guard_npc_interaction_turn().model_copy(
+        update={
+            "chapter": summary,
+            "narration": f"{summary}。",
+            "dialogue": f"{summary}。",
+        }
+    )
+
+
+def _accepted_faction_action_event(
+    summary: str,
+    *,
+    event_type: str = "faction_action",
+    actor_faction_id: str = "archive_guild",
+    target_faction_id: str = "harbor_union",
+    participant_character_ids: list[str] | None = None,
+    location_id: str | None = "archive",
+):
+    from app.domain.entities import EntityRef
+    from app.schemas import WorldEventRecord
+
+    return WorldEventRecord(
+        id="accepted-archive-guild-action",
+        turn_index=1,
+        summary=summary,
+        location_id=location_id,
+        participant_character_ids=participant_character_ids or ["lyra", "mira"],
+        event_type=event_type,
+        actor_ref=EntityRef(kind="faction", id=actor_faction_id),
+        target_refs=[
+            EntityRef(kind="faction", id=target_faction_id),
+            EntityRef(kind="character", id="mira"),
+        ],
+    )
+
+
+def test_rejected_faction_action_claim_is_qualified() -> None:
+    from app.schemas import StateDelta, WorldState
+    from app.services.narrative_consistency import reconcile_rejected_faction_action_claims
+
+    summary = "档案公会已经与港口联盟达成协议"
+    proposed_delta = StateDelta(
+        time_advance_minutes=0,
+        faction_actions=[_faction_action_proposal(summary)],
+    )
+    draft = _narrative_guard_faction_action_turn(summary)
+
+    result = reconcile_rejected_faction_action_claims(draft, proposed_delta, WorldState())
+
+    assert result is not draft
+    assert result.chapter == "势力行动待确认"
+    assert "势力行动尚未得到确认" in result.narration
+    assert "这项势力行动还没有得到确认" in result.dialogue
+    assert draft.chapter == summary
+    assert draft.narration == f"{summary}。"
+
+
+def test_accepted_faction_action_with_exact_identity_preserves_narrative() -> None:
+    from app.schemas import StateDelta, WorldState
+    from app.services.narrative_consistency import reconcile_rejected_faction_action_claims
+
+    summary = "档案公会已经与港口联盟达成协议"
+    proposed_delta = StateDelta(
+        time_advance_minutes=0,
+        faction_actions=[_faction_action_proposal(summary)],
+    )
+    draft = _narrative_guard_faction_action_turn(summary)
+    accepted = _accepted_faction_action_event(summary)
+
+    result = reconcile_rejected_faction_action_claims(
+        draft, proposed_delta, WorldState(turn_index=1, events=[accepted])
+    )
+
+    assert result is draft
+    assert result.narration == f"{summary}。"
+
+
+def test_unrelated_event_type_does_not_authorize_faction_action_claim() -> None:
+    from app.schemas import StateDelta, WorldState
+    from app.services.narrative_consistency import reconcile_rejected_faction_action_claims
+
+    summary = "档案公会已经与港口联盟达成协议"
+    proposed_delta = StateDelta(
+        time_advance_minutes=0,
+        faction_actions=[_faction_action_proposal(summary)],
+    )
+    accepted = _accepted_faction_action_event(summary, event_type="story_event")
+
+    result = reconcile_rejected_faction_action_claims(
+        _narrative_guard_faction_action_turn(summary),
+        proposed_delta,
+        WorldState(turn_index=1, events=[accepted]),
+    )
+
+    assert result.chapter == "势力行动待确认"
+    assert "尚未得到确认" in result.narration
+
+
+def test_different_faction_actor_does_not_authorize_faction_action_claim() -> None:
+    from app.schemas import StateDelta, WorldState
+    from app.services.narrative_consistency import reconcile_rejected_faction_action_claims
+
+    summary = "档案公会已经与港口联盟达成协议"
+    proposed_delta = StateDelta(
+        time_advance_minutes=0,
+        faction_actions=[_faction_action_proposal(summary)],
+    )
+    accepted = _accepted_faction_action_event(summary, actor_faction_id="other_guild")
+
+    result = reconcile_rejected_faction_action_claims(
+        _narrative_guard_faction_action_turn(summary),
+        proposed_delta,
+        WorldState(turn_index=1, events=[accepted]),
+    )
+
+    assert result.chapter == "势力行动待确认"
+    assert "尚未得到确认" in result.narration
+
+
+def test_different_target_faction_does_not_authorize_faction_action_claim() -> None:
+    from app.schemas import StateDelta, WorldState
+    from app.services.narrative_consistency import reconcile_rejected_faction_action_claims
+
+    summary = "档案公会已经与港口联盟达成协议"
+    proposed_delta = StateDelta(
+        time_advance_minutes=0,
+        faction_actions=[_faction_action_proposal(summary)],
+    )
+    accepted = _accepted_faction_action_event(summary, target_faction_id="other_union")
+
+    result = reconcile_rejected_faction_action_claims(
+        _narrative_guard_faction_action_turn(summary),
+        proposed_delta,
+        WorldState(turn_index=1, events=[accepted]),
+    )
+
+    assert result.chapter == "势力行动待确认"
+    assert "尚未得到确认" in result.narration
+
+
+def test_different_faction_participants_do_not_authorize_faction_action_claim() -> None:
+    from app.schemas import StateDelta, WorldState
+    from app.services.narrative_consistency import reconcile_rejected_faction_action_claims
+
+    summary = "档案公会已经与港口联盟达成协议"
+    proposed_delta = StateDelta(
+        time_advance_minutes=0,
+        faction_actions=[_faction_action_proposal(summary)],
+    )
+    accepted = _accepted_faction_action_event(
+        summary, participant_character_ids=["lyra", "noah"]
+    )
+
+    result = reconcile_rejected_faction_action_claims(
+        _narrative_guard_faction_action_turn(summary),
+        proposed_delta,
+        WorldState(turn_index=1, events=[accepted]),
+    )
+
+    assert result.chapter == "势力行动待确认"
+    assert "尚未得到确认" in result.narration
+
+
+def test_different_faction_action_location_does_not_authorize_claim() -> None:
+    from app.schemas import StateDelta, WorldState
+    from app.services.narrative_consistency import reconcile_rejected_faction_action_claims
+
+    summary = "档案公会已经与港口联盟达成协议"
+    proposed_delta = StateDelta(
+        time_advance_minutes=0,
+        faction_actions=[_faction_action_proposal(summary)],
+    )
+    accepted = _accepted_faction_action_event(summary, location_id="harbor")
+
+    result = reconcile_rejected_faction_action_claims(
+        _narrative_guard_faction_action_turn(summary),
+        proposed_delta,
+        WorldState(turn_index=1, events=[accepted]),
+    )
+
+    assert result.chapter == "势力行动待确认"
+    assert "尚未得到确认" in result.narration
+
 def test_reconcile_story_turn_uses_typed_accepted_narrative_context() -> None:
     from app.schemas import ScenePlan, StateDelta, StoryTurn, WorldDefinition, WorldState
     from app.services.narrative_consistency import (
@@ -1084,12 +1282,13 @@ def test_reconcile_story_turn_uses_typed_accepted_narrative_context() -> None:
 
     event_summary = "档案馆大门已经打开"
     interaction_summary = "莉雅与米拉已经在档案馆交谈"
+    faction_action_summary = "档案公会已经与港口联盟达成协议"
     draft = StoryTurn(
-        chapter=f"{event_summary}；{interaction_summary}",
-        narration=f"{event_summary}。{interaction_summary}。",
+        chapter=f"{event_summary}；{interaction_summary}；{faction_action_summary}",
+        narration=f"{event_summary}。{interaction_summary}。{faction_action_summary}。",
         speaker_name="莉雅",
         speaker_role="引路人",
-        dialogue=f"{event_summary}。{interaction_summary}。",
+        dialogue=f"{event_summary}。{interaction_summary}。{faction_action_summary}。",
         choices=[],
         scene=ScenePlan(background_location_id="harbor"),
     )
@@ -1113,6 +1312,7 @@ def test_reconcile_story_turn_uses_typed_accepted_narrative_context() -> None:
                 "summary": interaction_summary,
             }
         ],
+        faction_actions=[_faction_action_proposal(faction_action_summary)],
     )
     accepted_state = WorldState(current_location_id="harbor")
     context = AcceptedNarrativeContext(
@@ -1129,7 +1329,8 @@ def test_reconcile_story_turn_uses_typed_accepted_narrative_context() -> None:
     assert "互动尚未得到确认" in result.narration
     assert "这件事还没有得到确认" in result.dialogue
     assert "这段互动还没有得到确认" in result.dialogue
-    assert draft.narration == f"{event_summary}。{interaction_summary}。"
+    assert "这项势力行动还没有得到确认" in result.dialogue
+    assert draft.narration == f"{event_summary}。{interaction_summary}。{faction_action_summary}。"
 
 
 def test_same_npc_interaction_at_different_location_does_not_authorize_claim() -> None:
