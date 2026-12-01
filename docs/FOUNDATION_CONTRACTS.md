@@ -678,6 +678,10 @@ F3 验收：拒绝的提议不能成为事实；失败回合不留下部分提�
 
 The first F3-C slice is merged at `bc2a3177deeff18a4a37fa66fd6f434047146511`. For generic location-bound story events, the backend now filters declared participants against authoritative post-transition presence and derives `known_by_character_ids` from accepted participants plus co-located witnesses. Model-authored knowledge claims do not grant remote characters access. Locationless events retain declared participants but infer no extra witnesses. NPC memory validation continues to require the owner in the accepted source event's knowledge scope. PR / push CI passed API 553 / 1 warning, Web and Windows; post-merge main CI 46545958262 passed all three jobs. This is a bounded F3-C slice, not completion of global event acceptance, causal graph integrity, relationship / side-effect redesign or F3-D request idempotency.
 
+#### F3-C implementation addendum — PR #82 (2026-12-01)
+
+PR #82 merged at `9ec2773165b25b3b750beee8168b282edc58afe2` (exact head `cd5c8657012a4d49e282af0565c31889962072dc`). The shared causal resolver now rejects source events whose absolute world time is strictly later than the event being accepted, across NPC interaction, faction action, generic story event, NPC travel departure and NPC plan action paths. Equal timestamps remain valid to preserve opening-scene evidence and same-invocation ordered chains. The parameterized regression accepts equality and rejects one-minute-later / next-day evidence. PR / push CI 46547899803 / 46547846583 and post-merge main CI 46548237572 passed API 556 / 1 warning, Web and Windows. The audit found that state transitions return detached candidates and `append_turn` atomically commits snapshot / current turn / history, while whole-StateDelta proposal filtering remains per-proposal. Non-causal side-effect `source_event_id` time eligibility, historical event-graph cycles / duplicate IDs and whole-delta rollback remain separate F3-C work; request idempotency remains F3-D.
+
 ### F4 — 运行时协调与决策路由
 
 1. 引入 TurnCoordinator，统一持久化和非持久化游戏回合的业务流程。

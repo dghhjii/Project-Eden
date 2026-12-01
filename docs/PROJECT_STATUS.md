@@ -7,9 +7,9 @@
 
 - 日期：2026-12-01
 - 仓库：dghhjii/Project-Eden
-- main 当前基线（PR #80 合并后）：`bc2a3177deeff18a4a37fa66fd6f434047146511`
+- main 当前基线（PR #82 合并后）：`9ec2773165b25b3b750beee8168b282edc58afe2`
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-C 第一切片已合并；F3-C 仍在进行。**
+- 当前子阶段：**F3-C 第一、第二切片已合并；F3-C 仍在进行。**
 - F2.4-D 已完成并合并：PR #68 玩家 RulePackage facade（`152a2290f5e7f18d3db4e0795e1ceb138d57818d`）；PR #70 组织行动 facade（`d181b7de82fe80640a7f5d71d4684f3503390ea0`）；PR #71 NPC 计划 facade（`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`）；PR #72 NPC 互动 facade（`111d2da82fd759f6532383c4c465769f9d4d8ef6`）。
 - PR #72 exact-head workflow [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；合并后 main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部成功。
 - F2.4-E 覆盖：ActionExecutor dispatch / detached candidate / blocked rollback；RuleEngine 同 seed 重放与失败效果原子回滚；StateEngine 互动、计划、组织行动、玩家规则完整 WorldState 重放；五类题材下新 facade 与旧 RuleEngine 结果等价。
@@ -20,7 +20,7 @@
 - PR [#76](https://github.com/dghhjii/Project-Eden/pull/76) 已合并：`ab0c1ebaaf6db4045948bae5319b5c641d04361b`；exact head `6866b09c89682d2c91f307509474b56825336f35`，PR CI [46536472629](https://github.com/dghhjii/Project-Eden/actions/runs/46536472629) API 537 passed / 1 warning、Web / Windows success；main CI [46536751060](https://github.com/dghhjii/Project-Eden/actions/runs/46536751060) 三项 success。F3-A 兼容迁移切片验收完成；最终 typed TransitionCommand/Result 仍未实现。
 - F3-B 第一切片 PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI [46537842466](https://github.com/dghhjii/Project-Eden/actions/runs/46537842466) API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) API / Web / Windows 三项 success。
 - F3-B 第二切片 PR [#78](https://github.com/dghhjii/Project-Eden/pull/78) 已合并：`2e3df56f9d09c9982ac6f0291abe159ae510e45a`；exact head `8e266d1429aae081c04f298a3087725b32863034`，PR CI [46542419991](https://github.com/dghhjii/Project-Eden/actions/runs/46542419991) API 552 passed / 1 warning、Web / Windows success；合并后 main CI [46542738494](https://github.com/dghhjii/Project-Eden/actions/runs/46542738494) 三项 success。F3-B 两个切片均已完成，WorldState v13 / SQLite v3 不变。
-- 下一项：继续 F3-C 审计与最小切片：全量既有事件图 / 重复 ID / 因果环完整性、接受后副作用和单行动失败原子性；request_id / request_hash 仍留给 F3-D1 / D2。
+- 下一项：F3-C 第三切片 — 统一审查记忆、目标、任务、计划和关系等接受后副作用的 `source_event_id` 时间资格；因果边时间规则已由 PR #82 完成。历史事件图 / 重复 ID / 因果环与整回合原子性继续单独审计；request_id / request_hash 留给 F3-D1 / D2。
 
 ## 2026-12-01 — F3-B trusted event action references (PR #78)
 
@@ -145,7 +145,7 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 ## 当前聊天窗口启动步骤
 
 1. 读取仓库根目录 `AGENTS.md`，核验 `main` 的最新 SHA，并读取 `PROJECT_MASTER_PLAN.md`、本文件、`ROADMAP.md`、`FOUNDATION_CONTRACTS.md`、`WORLD_STATE_ENGINE.md` 和可用的 F2–F4 蓝图细则。
-2. 当前 main 基线为 PR #80 merge SHA `bc2a3177deeff18a4a37fa66fd6f434047146511`；F3-C 第一切片已合并，最新 main CI 为 `46545958262`，API / Web / Windows 全部成功。
+2. 当前 main 基线为 PR #82 merge SHA `9ec2773165b25b3b750beee8168b282edc58afe2`；F3-C 第一、第二切片已合并，main CI `46548237572` 的 API / Web / Windows 全部成功。
 3. 继续审计 F3-C 剩余边界：既有事件图 / 重复 ID / 因果环完整性、接受后副作用和单行动失败原子性；每次选最小独立切片，新增精准回归，精确 head 验收后再合并。request_id / request_hash 幂等留给 F3-D1 / D2。
 4. 始终留在 Chat 聊天模式，不切换 Work；保持依赖顺序，不重做 F3-B，不提前扩大玩法、真实模型验收或正式美术。
 
@@ -605,3 +605,13 @@ F2.3 — design and implement the shared action precondition validator against a
 - Existing tests that describe a character as present now provide the authoritative current location / schedule instead of relying on model claims. No WorldState / SQLite schema change, F3-B identity change, causal graph rewrite, relationship redesign or request idempotency work.
 - Exact-head PR CI [46545629867](https://github.com/dghhjii/Project-Eden/actions/runs/46545629867) and same-head push CI [46545616952](https://github.com/dghhjii/Project-Eden/actions/runs/46545616952): API 553 passed / 1 warning, Web and Windows all success. Post-merge main CI [46545958262](https://github.com/dghhjii/Project-Eden/actions/runs/46545958262): API 553 passed / 1 warning, Web and Windows all success.
 - F3-C remains in progress; this slice does not claim global event acceptance, causal graph integrity, relationship / memory redesign, whole-delta atomicity or request-level exactly-once processing.
+
+## 2026-12-01 — F3-C second slice: world-time causal ordering (PR #82)
+
+- PR [#82](https://github.com/dghhjii/Project-Eden/pull/82) merged as `9ec2773165b25b3b750beee8168b282edc58afe2`; exact head `cd5c8657012a4d49e282af0565c31889962072dc`; base main was `d4b33d6d90d8ffec740c44806fdc488f6e870688`.
+- Audit confirmed `_resolve_causal_event_ids` already resolves proposal aliases to existing canonical events, enforces event existence / turn trust where supplied, requires at least one current participant to know the cause, deduplicates and caps at eight. Existing tests cover historical-turn evidence, externally pre-existing future-turn events and same-invocation same-turn causal chains.
+- Gap fixed: a source event could have a historically valid `turn_index` but a `day_index/minute_of_day` later than the event being accepted. The shared resolver now accepts an absolute-world-minute cutoff and rejects source events strictly later than the target event time. This is applied to NPC interactions, faction actions, generic story events, NPC travel departures and NPC plan actions. Equal timestamps remain allowed to preserve opening-scene evidence and ordered same-turn chains.
+- Added a parameterized regression: equal timestamp accepted; one-minute-later same-day and next-day source events rejected. Existing cross-turn and same-turn replay tests remain.
+- Exact-head PR CI [46547899803](https://github.com/dghhjii/Project-Eden/actions/runs/46547899803) and same-head push CI [46547846583](https://github.com/dghhjii/Project-Eden/actions/runs/46547846583): API 556 passed / 1 warning, Web success, Windows success. Post-merge main CI [46548237572](https://github.com/dghhjii/Project-Eden/actions/runs/46548237572): API 556 passed / 1 warning, Web success, Windows success.
+- Side-effect boundary audit: transition works on a detached migrated WorldState candidate; typed NPC / faction action candidates are checked before acceptance; memories, goals, tasks and NPC-NPC relationships use separate event / knowledge / turn / domain checks; `append_turn` persists snapshot, current turn and history under `BEGIN IMMEDIATE` plus expected-turn-count CAS. Whole-StateDelta acceptance is still per-proposal, not whole-delta rollback. Time eligibility for non-causal `source_event_id` side effects remains a separate next F3-C slice.
+- No WorldState / SQLite migration, event-ID scheme change, causal-cycle repair, historical duplicate-ID repair, side-effect redesign or F3-D request idempotency change. F3-C remains in progress.

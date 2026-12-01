@@ -6,12 +6,13 @@
 ## 当前状态
 
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-C 第一切片已合并；全阶段仍在进行。**
+- 当前子阶段：**F3-C 第一、第二切片已合并；全阶段仍在进行。**
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
 - F3-B 第一切片 #77 和第二切片 PR [#78](https://github.com/dghhjii/Project-Eden/pull/78) 均已合并；F3-B 完成。
 - PR #78 exact head `8e266d1429aae081c04f298a3087725b32863034`，PR CI [46542419991](https://github.com/dghhjii/Project-Eden/actions/runs/46542419991) API 552 passed / 1 warning、Web / Windows success；main CI [46542738494](https://github.com/dghhjii/Project-Eden/actions/runs/46542738494) 三项 success。
 - PR [#80](https://github.com/dghhjii/Project-Eden/pull/80) 已合并：`bc2a3177deeff18a4a37fa66fd6f434047146511`；exact head `5dc65026fcc128ff90921152635306d3941f59a2`；PR CI [46545629867](https://github.com/dghhjii/Project-Eden/actions/runs/46545629867) 与 same-head push CI [46545616952](https://github.com/dghhjii/Project-Eden/actions/runs/46545616952) 均为 API 553 passed / 1 warning、Web / Windows success；main CI [46545958262](https://github.com/dghhjii/Project-Eden/actions/runs/46545958262) 三项 success。
-- 下一项：继续 F3-C，审计既有事件图 / 重复 ID / 因果环、接受后副作用和单行动失败原子性；F3-D1 / D2 request_id 幂等保持独立。
+- PR [#82](https://github.com/dghhjii/Project-Eden/pull/82) 已合并：`9ec2773165b25b3b750beee8168b282edc58afe2`；exact head `cd5c8657012a4d49e282af0565c31889962072dc`；PR / same-head push CI [46547899803](https://github.com/dghhjii/Project-Eden/actions/runs/46547899803) / [46547846583](https://github.com/dghhjii/Project-Eden/actions/runs/46547846583) 均为 API 556 passed / 1 warning、Web / Windows success；main CI [46548237572](https://github.com/dghhjii/Project-Eden/actions/runs/46548237572) 三项 success。
+- 下一项：F3-C 第三切片 — 审查非因果副作用 `source_event_id` 的时间资格（记忆、目标、任务、计划、关系）；历史事件图 / 重复 ID / 因果环和整回合原子性继续单独审计。F3-D1 / D2 request_id 幂等保持独立。
 - 完整蓝图仍在 Draft PR #48 的旧分支，未合并进 main；当前实现和状态以 main 为准。
 
 ## F3-C 第一切片 — backend-authoritative story-event knowledge (PR #80)
@@ -20,6 +21,13 @@
 - NPC 记忆仍必须引用可信来源事件，且记忆所属人物必须在后端计算出的知情范围内。回归覆盖非现场人物被剔除、远处人物不能获得记忆、同地点目击者可获得记忆。
 - PR #80 merged `bc2a3177deeff18a4a37fa66fd6f434047146511`；exact head `5dc65026fcc128ff90921152635306d3941f59a2`；PR / push CI 553 passed / 1 warning、Web / Windows success；main CI [46545958262](https://github.com/dghhjii/Project-Eden/actions/runs/46545958262) 三项 success。
 - 仅为 F3-C 第一切片；没有重构全局因果图、关系副作用、失败事务或 request_id 幂等。
+
+## F3-C 第二切片 — world-time causal ordering (PR #82, merged)
+
+- `_resolve_causal_event_ids` now checks source absolute world time in addition to canonical existence, turn trust and participant knowledge. A source event strictly later than the event being accepted is ignored; equal timestamps remain compatible with opening-scene causes and same-invocation ordered chains.
+- The cutoff is applied to NPC interaction, faction action, generic story event, NPC travel departure and NPC plan action event paths. Existing same-turn and cross-turn boundaries are preserved.
+- Regression: equal time accepted; one-minute-later and next-day causes rejected. Exact-head PR / push CI API 556 passed / 1 warning, Web / Windows success; main CI [46548237572](https://github.com/dghhjii/Project-Eden/actions/runs/46548237572) all three success.
+- This slice does not repair historical cycles / duplicate IDs or time-gate non-causal side-effect source references; whole-delta acceptance remains per-proposal.
 
 ## F3-B 第二切片 — trusted action references
 
@@ -52,7 +60,7 @@ PR #78 merged at `2e3df56f9d09c9982ac6f0291abe159ae510e45a`. Exact head PR CI 46
 | F3 | 权威状态 / 事件 / 持久化 | StateTransitionService、因果事件、知识分配、幂等、事务、恢复 | 拒绝提议不成为事实；失败无部分提交；重启恢复一致 |
 | F4 | 运行时协调 / 决策路由 | TurnCoordinator、EventDispatcher、有限 Scheduler、JEV / DeepSeek 接口、Mock Providers | 无真实 API 也能测试路由；复杂任务升级；模型不能绕过规则 |
 
-F1.1–F1.3、F2.1–F2.4-E、F3-A #76、F3-B #77 / #78 和 F3-C 第一切片 #80 已按依赖顺序合并；F3-C 仍在进行。F0–F4 完成前不新增大规模玩法、真实模型验收或正式美术。
+F1.1–F1.3、F2.1–F2.4-E、F3-A #76、F3-B #77 / #78 和 F3-C 第一、第二切片 #80 / #82 已按依赖顺序合并；F3-C 仍在进行。F0–F4 完成前不新增大规模玩法、真实模型验收或正式美术。
 
 
 ### F2.1 — ActionRequest / ActionProposal 基础契约（已完成，PR #46）
