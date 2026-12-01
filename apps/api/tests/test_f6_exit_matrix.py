@@ -199,10 +199,12 @@ def test_actual_many_actor_cap_private_and_absent_wait(offline):
     for i in reversed(range(8)):
         actor = template.model_copy(deep=True)
         actor.id, actor.name, actor.faction_ids = f"npc{i}", f"人物{i}", []
-        if i == 6:
+        # Invalid candidates sort before every valid one, so the cap cannot
+        # accidentally hide a missing presence or knowledge check.
+        if i == 0:
             actor.daily_schedule = []
         world.world_bible.characters.append(actor)
-        if i != 7:
+        if i != 1:
             state.events[0].known_by_character_ids.append(actor.id)
         state.npc_goals.append(NPCGoalRecord(character_id=actor.id, goal_id="g1"))
         plan = plan_template.model_copy(deep=True)
@@ -215,7 +217,7 @@ def test_actual_many_actor_cap_private_and_absent_wait(offline):
     assert ep["world_state"] == saved["world_state"]
     facts = saved["world_state"]
     running = {p["character_id"] for p in facts["npc_plans"] if p["steps"][0]["status"] == "in_progress"}
-    assert running == {"npc0", "npc1", "npc2", "npc3"}
+    assert running == {"npc2", "npc3", "npc4", "npc5"}
     assert len(running) == SOCIAL_LIMITS.npc_actions
     assert facts["model_usage_total_calls"] == 0
     assert not any(e["event_type"] == "faction_action" for e in facts["events"])
