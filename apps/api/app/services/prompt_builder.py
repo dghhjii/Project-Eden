@@ -8,6 +8,7 @@ from app.services.world_profile import resolve_world_profile
 from app.services.actor_evidence import eligible_recollections, eligible_retained_events, fresh_plan_evidence
 from app.services.state_engine import resolve_npc_presence
 from app.services.event_semantics import retained_event_semantics
+from app.services.story_graph import (MAX_RECENT_EVENTS, build_story_graph, director_graph_context, recent_event_window)
 from app.services.compilation_source import (
     MAX_SOURCE_CHARACTERS, MAX_SOURCE_SAMPLE_COUNT, CompilationSourceInput,
     build_compilation_source_input,
@@ -17,7 +18,6 @@ from app.services.compilation_source import (
 PROMPT_VERSION = "eden-director-v17"
 WORLD_COMPILER_PROMPT_VERSION = "eden-world-compiler-v13"
 MAX_RECENT_ACTIONS = 6
-MAX_RECENT_EVENTS = 8
 MAX_NPC_MEMORIES = 12
 
 WORLD_COMPILER_SYSTEM_PROMPT = """PROJECT EDEN WORLD COMPILER — PROMPT VERSION eden-world-compiler-v13
@@ -236,11 +236,7 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
     )
 
     state = request.world_state
-    recent_events = sorted(
-        eligible_retained_events(state),
-        key=lambda item: (item.day_index, item.minute_of_day, item.turn_index),
-        reverse=True,
-    )[:MAX_RECENT_EVENTS]
+    recent_events = recent_event_window(state)
     semantic_by_id = {row.event_id: row for row in retained_event_semantics(request.world, state)}
     # The director sees an owner-scoped projection, never unbound memories.
     # Keep the existing global cap after per-owner validation.
@@ -268,9 +264,9 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
         "recent_events": [
             {**item.model_dump(mode="json", exclude=EVENT_REFERENCE_FIELDS),
              "caused_by_event_ids": [link.source_event_id for link in semantic_by_id[item.id].causal_links]}
-            for item in reversed(recent_events)
+            for item in recent_events
         ],
-        "recent_event_semantics": [asdict(semantic_by_id[item.id]) for item in reversed(recent_events)],
+        "recent_event_semantics": [asdict(semantic_by_id[item.id]) for item in recent_events],
         "event_semantics_policy": (
             "这是保留事件的类型化只读投影，不是本回合结算回执；行动发生不等于成功。"
             "causal_links 只保留可核对的直接因果记录，不因共处、相同目标或文字相似而增加因果。"
@@ -375,6 +371,16 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "行动事件只让参与者和真实同地点目击者知情。没有合理计划或行动时返回空数组，不得为展示系统而强行安排 NPC。"
         ),
     }
+    graph = build_story_graph(request.world, state)
+    if graph.edges:
+        dynamic_state["director_story_graph"] = director_graph_context(graph)
+        dynamic_state["director_story_graph_policy"] = (
+            "仅供导演使用：有界只读当前快照索引，不是独立世界状态、历史回执或新增剧情。"
+            "recorded_cause 仅为 E01 已验证的保留直接因果记录；record_reference 仅为目标、计划或任务现有证据引用；"
+            "belongs_to_goal 仅表示明确记录的目标归属，后二者均不证明因果、成功或人物互知。"
+            "事件知情范围仍以 recent_event_semantics 为准；目标、计划和任务节点是导演专用，不得自动透露给人物。"
+            "缺失节点、超出窗口或证据被裁剪表示未知，不能据此判定完成、失败、结束或重放旧事件。"
+        )
     interruption_context = _plan_interruption_context(request)
     if interruption_context:
         dynamic_state["npc_plan_interruption_context"] = interruption_context
