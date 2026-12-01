@@ -13,6 +13,7 @@ from app.domain.actions import (
     GroupOperationActionPayload,
     InteractionActionPayload,
     OpportunityOpenPayload,
+    OpportunityNpcClaimPayload,
     PlanStepActionPayload,
     RuleActionPayload,
 )
@@ -432,6 +433,12 @@ def validate_action_preconditions(
             _add_issue(issues, code="opportunity_not_eligible", field="proposal.payload",
                        message="The configured opportunity or exact snapshot is not eligible.")
 
+    elif isinstance(proposal.payload, OpportunityNpcClaimPayload):
+        from app.services.local_opportunity_behavior import validate_npc_claim_binding
+        if not validate_npc_claim_binding(context.world, context.state, request, proposal):
+            _add_issue(issues, code="npc_opportunity_not_eligible", field="proposal.payload",
+                       message="The NPC claim lacks exact local authority or available capacity.")
+
     return ActionPreconditionResult(
         action_id=request.action_id,
         proposal_id=proposal.proposal_id,
@@ -775,6 +782,7 @@ def _check_payload_action_binding(
         "interaction": ("npc.interaction", "npc"),
         "group_operation": ("group.operation", "group"),
         "opportunity_open": ("system.opportunity_open", "system"),
+        "opportunity_npc_claim": ("npc.opportunity_claim", "npc"),
     }[proposal.payload.kind]
     expected_action_kind, expected_source = expected
     if proposal.action_kind != expected_action_kind:

@@ -22,6 +22,7 @@ from app.services.runtime_scheduler import (
 )
 from app.services.jev_port import JevDecisionPort, read_choice_answer
 from app.services.local_npc_behavior import select_local_plan_starts
+from app.services.local_opportunity_behavior import select_local_opportunity_claims
 from app.services.local_npc_planner import propose_local_task_plans
 from app.services.actor_evidence import actor_known_events, fresh_plan_evidence
 from app.services.state_engine import migrate_world_state, resolve_npc_presence
@@ -1038,6 +1039,8 @@ async def propose_jev_social_simulation(
             evaluated_minute=next_state.minute_of_day, base_digest=task.base_digest,
             npc_actions=actions,
             npc_plan_creations=propose_local_task_plans(world, evidence, trigger_event_ids=triggers),
+            npc_opportunity_claims=(select_local_opportunity_claims(world, next_state, evidence=evidence)
+                                    if task.reason in {"daily_boundary", "both"} else ()),
         )
 
     # Direct legacy callers retain snapshot-based admission. The coordinator
@@ -1063,6 +1066,8 @@ async def propose_jev_social_simulation(
         "evaluated_day": state.day_index,
         "evaluated_minute": state.minute_of_day,
         "base_digest": task.base_digest,
+        "npc_opportunity_claims": (select_local_opportunity_claims(world, next_state, evidence=evidence)
+                                   if task.reason in {"daily_boundary", "both"} else ()),
     }
     if not questions:
         scheduler.admit_batch(next_state, payload, questions, metadata, budget_allowed=False)
@@ -1087,7 +1092,7 @@ async def propose_jev_social_simulation(
         )
     if not admission.allowed:
         return SocialSimulationProposal(
-            **evaluation, warnings=("后台社会任务未通过本回合调度上限或来源校验，已跳过。",)
+            **{**evaluation, "npc_opportunity_claims": ()}, warnings=("后台社会任务未通过本回合调度上限或来源校验，已跳过。",)
         )
 
     record("social_port", "attempted", 1)

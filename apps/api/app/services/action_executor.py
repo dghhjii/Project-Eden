@@ -21,7 +21,7 @@ from app.domain.action_results import (
     ActionPreconditionResult,
 )
 from app.domain.actions import (
-    ActionProposal, ActionRequest, GroupOperationActionPayload, OpportunityOpenPayload, PlanStepActionPayload, RuleActionPayload,
+    ActionProposal, ActionRequest, GroupOperationActionPayload, OpportunityOpenPayload, OpportunityNpcClaimPayload, PlanStepActionPayload, RuleActionPayload,
 )
 from app.domain.entities import EntityRef
 from app.schemas import FactionRelationRecord, NPCPresenceRecord, WorldDefinition, WorldState
@@ -627,6 +627,25 @@ class OpportunityOpenHandler:
                                      outcome="success", candidate_state=candidate)
 
 
+class OpportunityNpcClaimHandler:
+    """Detached allocation and configured NPC reward; F3 accepts the event."""
+
+    def handle(self, context: ActionExecutionContext, request: ActionRequest,
+               proposal: ActionProposal, precondition_result: ActionPreconditionResult) -> ActionExecutionResult:
+        from app.services.local_opportunity_behavior import npc_claim_candidate, validate_npc_claim_binding
+        _validate_correlation(request, proposal, precondition_result)
+        if (not precondition_result.is_valid or not isinstance(proposal.payload, OpportunityNpcClaimPayload)
+                or not validate_npc_claim_binding(context.world, context.state, request, proposal)):
+            return _blocked_result(context, request, proposal, precondition_result, "npc_opportunity_not_eligible")
+        try:
+            candidate = npc_claim_candidate(context.world, context.state, proposal.payload.opportunity_id)
+        except (ValueError, TypeError, KeyError):
+            return _blocked_result(context, request, proposal, precondition_result, "npc_opportunity_not_eligible")
+        return ActionExecutionResult(action_id=request.action_id, proposal_id=proposal.proposal_id,
+                                     precondition_result=precondition_result, status="accepted",
+                                     outcome="success", candidate_state=candidate)
+
+
 class ActionExecutor:
     """Dispatch typed payloads to explicitly registered deterministic handlers."""
 
@@ -643,6 +662,7 @@ class ActionExecutor:
                 "plan_step": NpcPlanStepHandler(),
                 "interaction": InteractionActionHandler(),
                 "opportunity_open": OpportunityOpenHandler(),
+                "opportunity_npc_claim": OpportunityNpcClaimHandler(),
             }
         )
 
