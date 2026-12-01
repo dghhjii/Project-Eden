@@ -1,0 +1,62 @@
+import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+import ts from "typescript";
+
+// Compile only the dependency-free helper with the existing TypeScript
+// dependency; no additional test framework or browser build is required.
+const source = await readFile(new URL("../src/lib/sessionTurnRequest.ts", import.meta.url), "utf8");
+const { outputText } = ts.transpileModule(source, {
+  compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext }
+});
+const { selectPendingSavedTurn, savedTurnHttpError, SavedTurnRequestError } =
+  await import("data:text/javascript;base64," + Buffer.from(outputText).toString("base64"));
+
+test("same session and exact action retry reuses original identity", () => {
+  let generated = 0;
+  const create = () => "request-" + ++generated;
+  const first = selectPendingSavedTurn(null, "save-a", "调查", create);
+  const retry = selectPendingSavedTurn(first, "save-a", "调查", create);
+  assert.equal(retry, first);
+  assert.equal(generated, 1);
+  assert.notEqual(selectPendingSavedTurn(null, "save-a", "调查", create).requestId, first.requestId);
+});
+
+test("different action or session starts a new identity", () => {
+  let generated = 0;
+  const create = () => "request-" + ++generated;
+  const first = selectPendingSavedTurn(null, "save-a", "调查", create);
+  assert.notEqual(selectPendingSavedTurn(first, "save-a", "交谈", create).requestId, first.requestId);
+  assert.notEqual(selectPendingSavedTurn(first, "save-b", "调查", create).requestId, first.requestId);
+});
+
+test("generated request ID satisfies the server contract", () => {
+  const first = selectPendingSavedTurn(null, "save-a", "调查");
+  const second = selectPendingSavedTurn(null, "save-a", "调查");
+  assert.match(first.requestId, /^[0-9a-f]{32}$/);
+  assert.notEqual(first.requestId, second.requestId);
+});
+
+test("only a recognized committed duplicate instructs reload", () => {
+  const duplicate = savedTurnHttpError(409, {
+    code: "request_already_committed", message: "已提交", reload_required: true
+  });
+  assert.ok(duplicate instanceof SavedTurnRequestError);
+  assert.equal(duplicate.message, "已提交");
+  assert.equal(duplicate.reloadRequired, true);
+  const conflict = savedTurnHttpError(409, {
+    code: "idempotency_conflict", message: "冲突", reload_required: true
+  });
+  assert.equal(conflict.code, "idempotency_conflict");
+  assert.equal(conflict.reloadRequired, false);
+  assert.equal(savedTurnHttpError(500, { code: "request_already_committed", reload_required: true }).reloadRequired, false);
+  assert.equal(savedTurnHttpError(409, { code: "request_already_committed" }).reloadRequired, false);
+});
+
+test("legacy stale-turn and malformed error responses stay readable", () => {
+  const stale = savedTurnHttpError(409, "存档已更新");
+  assert.equal(stale.message, "存档已更新");
+  assert.equal(stale.reloadRequired, false);
+  assert.match(savedTurnHttpError(422, [{ msg: "invalid" }]).message, /422/);
+  assert.match(savedTurnHttpError(503, undefined).message, /503/);
+});

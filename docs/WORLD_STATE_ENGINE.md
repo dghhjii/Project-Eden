@@ -1,6 +1,6 @@
 # 世界状态引擎、NPC 记忆与相关社会响应
 
-> Current F3 status (2026-12-01): PR #126 / #127 and post-merge main CI passed; SQLite v4 migration and lock recheck implemented. F3-D2 candidate awaits CI. Prior approval-absent notes are historical; see latest integration addendum.
+> Current F3 status (2026-12-01): PR #126 / #127 / #128 and post-merge main CI passed; SQLite v4 and F3-D2 backend request identity implemented. F3-D3 candidate awaits CI. Prior approval-absent notes are historical; see latest integration addendum.
 
 > 更新时间：2026-12-01。  
 > 当前数据库 schema：v4；当前 WorldState JSON schema：v13。  
@@ -297,3 +297,10 @@ The Draft PR #48 blueprint proposes SQLite v3 → v4 migration for nullable `req
 - HTTP 409 detail distinguishes request_already_committed (reload_required=true, committed turn index) and idempotency_conflict (same ID, different action). Existing unrelated stale-turn HTTP 409 remains unchanged. Duplicate responses never pretend that the original result is the latest save. Provider billing is not exactly-once across concurrent in-flight requests or crashes.
 - Tests in test_session_request_identity.py cover preflight and final recheck, exact action hash, same-ID conflict, different-ID stale turn, session scope, legacy NULLs, insert rollback/retry, provider-free duplicate preflight, deterministic final commit race, invalid ID validation. Pending exact-head CI and review; D3 frontend and SQLite v5 are separate. No real user database or provider calls.
 - Next: review the candidate diff and exact-head API/Web/Windows CI, merge only when green, verify main CI, then F3-D3 stable frontend request ID lifecycle and 409 handling.
+
+## F3-D3 frontend request lifecycle candidate (2026-12-01)
+
+- PR [#128](https://github.com/dghhjii/Project-Eden/pull/128) merged at `e1c5ab1e18c137e6a4c51244dff2112ec81082b1`; exact head `7bdc085629c2feb5e3d1455db6bbaf6661f73913`; PR CI [46577639227](https://github.com/dghhjii/Project-Eden/actions/runs/46577639227) and post-merge main CI [46577825889](https://github.com/dghhjii/Project-Eden/actions/runs/46577825889) both passed API 646 / 1 warning, Web and Windows. F3-D2 backend request identity verified. #107 remains closed/unmerged.
+- Branch `feature/f3-d3-client-request-identity` sends request_id on persisted turns, retains a pending ID for the same session/action after ambiguous failure, creates a fresh cryptographically random ID for a new action, clears it after successful commit or authoritative duplicate reload, and prevents immediate double clicks with a synchronous ref guard. Ephemeral turns remain unchanged. A committed duplicate reloads the complete saved snapshot rather than appending a second local history entry; conflict/stale errors remain distinct and do not automatically replay. Pending ID is in memory within the loaded game view, not durable across page reload or explicit save exit/reopen; a fresh load uses the authoritative saved state.
+- Tests: dependency-free request lifecycle helper unit tests via existing TypeScript and Node test runner, integrated into Web CI, plus existing API and Windows checks. No new framework or production dependency. Full browser interaction not yet verified by automated browser E2E. Pending exact-head CI and review; no actual user save or live provider calls. SQLite remains v4 / WorldState v13.
+- Next: review and verify the F3-D3 candidate and post-merge main CI; then audit the separate F3-E runtime metadata persistence migration and recovery requirements before implementation. Do not conflate the v4 request schema with a later v5 migration.
