@@ -44,7 +44,10 @@ from app.repositories.sessions import (
     get_session,
     list_sessions,
 )
-from app.services.story_director import direct_story_turn, reconcile_rejected_location_change
+from app.services.story_director import (
+    direct_story_turn,
+    reconcile_rejected_location_change,
+)
 from app.services.decision_router import (
     build_local_action_turn, finalize_local_action_turn, route_player_action,
 )
