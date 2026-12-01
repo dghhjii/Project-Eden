@@ -879,3 +879,21 @@ Membership authority remains `CharacterProfile.faction_ids`; an arbitrary extens
 - PR #91 exact head `11665e71ad667912cc81dcea88da9a8e5b21466f`; base `bdebe528eec5e9e943ed009a14ce31c5259e4230`; compare 3 ahead / 0 behind; exactly two files changed.
 - PR CI 46556710116 and post-merge main CI 46556937953 passed API 580 / 1 warning, Web typecheck / production build and Windows launcher / persistence.
 - No Plan status / creation change; no causal resolver / relationship / Memory / Goal change; no WorldState v13 / SQLite v3 migration. The next independent audit is NPC Plan status updates.
+
+
+## F3-C third-slice sub-slice — NPC Plan status update source-event world-time eligibility (PR #93, merged)
+
+### Current implementation evidence
+
+- Scope: `StateTransitionService.apply_legacy_delta`, the `delta.npc_plan_status_updates` proposal loop in `apps/api/app/services/state_transition.py`.
+- Existing validation remains: canonical source-event resolution, trusted historical / current-invocation turn boundary, source-event existence, plan-owner knowledge scope, plan identity and allowed status transitions.
+- The Plan status path compares source absolute minute `(source_event.day_index - 1) * 1440 + source_event.minute_of_day` with current post-transition state absolute minute `(state.day_index - 1) * 1440 + state.minute_of_day`.
+- A strictly later source is rejected before mutating `NPCPlanRecord.status`, `status_reason`, `last_event_id` or `updated_turn`; earlier and equal timestamps remain eligible.
+
+### Regression and acceptance
+
+- `apps/api/tests/test_state_engine.py::test_npc_plan_status_updates_reject_future_world_time_evidence` covers offsets -1, 0, +1 and +1440 minutes with a valid existing plan and a source known by its owner.
+- Future evidence leaves the complete `npc_plans` collection unchanged; accepted evidence updates status, reason, last event ID and updated turn. The input WorldState snapshot remains unchanged.
+- PR #93 exact head `8e3ec184ad17b867ea9dd9a2b2635bca402fed6d`; base `4e6c8cea9c3aa6cfa5edd2671a2aa93ba148820e`; compare 3 ahead / 0 behind; exactly two files changed.
+- PR CI 46557966285 and post-merge main CI 46558187301 passed API 584 / 1 warning, Web typecheck / production build and Windows launcher / persistence.
+- No Plan creation change; no Task / Goal / Memory / relationship / causal resolver change; no WorldState v13 / SQLite v3 migration. The next isolated audit is Plan creation.
