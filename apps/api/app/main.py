@@ -491,10 +491,20 @@ def list_sessions_endpoint() -> SessionListResponse:
 
 @app.get("/api/sessions/{session_id}", response_model=SessionDetail)
 def get_session_endpoint(session_id: str) -> SessionDetail:
-    session = get_session(session_id)
+    session = _load_session_or_conflict(session_id)
     if session is None:
         raise HTTPException(status_code=404, detail="存档不存在或已被删除。")
     return SessionDetail(**session)
+
+
+def _load_session_or_conflict(session_id: str):
+    try:
+        return get_session(session_id)
+    except ValueError:
+        raise HTTPException(
+            status_code=409, detail={"code": "invalid_save_snapshot",
+                                     "message": "存档数据损坏或版本不兼容，未修改存档。"},
+        ) from None
 
 
 def _turn_identity_http_error(error: TurnRequestIdentityError) -> HTTPException:
@@ -519,7 +529,7 @@ async def create_session_turn_endpoint(
     session_id: str,
     request: SessionTurnRequest,
 ) -> SessionTurnResponse:
-    session = get_session(session_id)
+    session = _load_session_or_conflict(session_id)
     if session is None:
         raise HTTPException(status_code=404, detail="存档不存在或已被删除。")
     if request.request_id is not None:
@@ -653,6 +663,11 @@ async def create_session_turn_endpoint(
         )
     except TurnRequestIdentityError as error:
         raise _turn_identity_http_error(error) from None
+    except ValueError:
+        raise HTTPException(
+            status_code=409, detail={"code": "invalid_save_snapshot",
+                                     "message": "存档运行时数据冲突或损坏，本回合未提交。"},
+        ) from None
     if turn_index is None:
         raise HTTPException(
             status_code=409,

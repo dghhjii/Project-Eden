@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 from typing import Literal
 
 from pydantic import Field, StrictBool, StrictFloat, StrictInt, StrictStr, model_validator
@@ -56,9 +57,35 @@ class SessionRuntimeMetadata(DomainModel):
         return self
 
 
+def _unique_json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate persisted runtime metadata key")
+        result[key] = value
+    return result
+
+
+def _reject_json_constant(value: str) -> None:
+    raise ValueError("Nonfinite persisted runtime metadata number")
+
+
+def validate_runtime_money(metadata: SessionRuntimeMetadata) -> None:
+    """The public compatibility wire uses finite floats, including legacy integers."""
+    amounts = [
+        metadata.total_estimated_cost_usd, metadata.budget.limit_usd, metadata.budget.spent_usd,
+        *(entry.estimated_cost_usd for entry in metadata.usage_ledger),
+    ]
+    try:
+        if any(value is not None and not math.isfinite(float(value)) for value in amounts):
+            raise ValueError("Nonfinite persisted runtime metadata money")
+    except OverflowError:
+        raise ValueError("Out-of-range persisted runtime metadata money") from None
+
+
 def load_persisted_runtime_metadata(raw: str) -> SessionRuntimeMetadata:
     """Read a complete versioned ledger; never default a corrupt saved ledger."""
-    payload = json.loads(raw)
+    payload = json.loads(raw, object_pairs_hook=_unique_json_object, parse_constant=_reject_json_constant)
     if not isinstance(payload, dict) or type(payload.get("schema_version")) is not int:
         raise ValueError("Invalid persisted runtime metadata version")
     if payload["schema_version"] != 1:
@@ -74,4 +101,39 @@ def load_persisted_runtime_metadata(raw: str) -> SessionRuntimeMetadata:
         for entry in ledger
     ):
         raise ValueError("Incomplete persisted usage ledger entry")
-    return SessionRuntimeMetadata.model_validate(payload)
+    metadata = SessionRuntimeMetadata.model_validate(payload)
+    validate_runtime_money(metadata)
+    return metadata
+
+
+def runtime_continues(previous: SessionRuntimeMetadata, candidate: SessionRuntimeMetadata) -> bool:
+    """Reject rewind or rewriting the retained prefix at the commit boundary.
+
+    Old imports can have cumulative counters larger than their retained ledger.
+    Never reconstruct their totals from that bounded history. Budget policy can
+    change, but historical spend and counters cannot decrease.
+    """
+    added = candidate.total_calls - previous.total_calls
+    if (
+        added < 0
+        or candidate.total_estimated_cost_usd < previous.total_estimated_cost_usd
+        or candidate.unpriced_calls < previous.unpriced_calls
+        or candidate.budget.spent_usd < previous.budget.spent_usd
+        or candidate.budget.unpriced_calls < previous.budget.unpriced_calls
+        or (previous.budget.tracking_started_turn is not None
+            and candidate.budget.tracking_started_turn != previous.budget.tracking_started_turn)
+    ):
+        return False
+    retained = min(len(previous.usage_ledger), max(0, 500 - added))
+    if retained and candidate.usage_ledger[:retained] != previous.usage_ledger[-retained:]:
+        return False
+    if added == 0:
+        return (
+            candidate.usage_ledger == previous.usage_ledger
+            and candidate.total_estimated_cost_usd == previous.total_estimated_cost_usd
+            and candidate.unpriced_calls == previous.unpriced_calls
+            and candidate.budget.spent_usd == previous.budget.spent_usd
+            and candidate.budget.unpriced_calls == previous.budget.unpriced_calls
+        )
+    return True
+
