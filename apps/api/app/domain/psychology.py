@@ -1,7 +1,7 @@
 """Optional authored fictional behavior preferences, not clinical measures."""
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Facet = Literal[
     "intellectual_curiosity", "aesthetic_sensitivity", "creative_imagination",
@@ -24,6 +24,13 @@ class PsychologyProfile(BaseModel):
     version: Literal[1] = 1
     facets: dict[Facet, Rating] = Field(default_factory=dict, max_length=15)
     values: dict[Value, Rating] = Field(default_factory=dict, max_length=10)
+
+    @model_validator(mode="before")
+    @classmethod
+    def strict_version(cls, data):
+        if isinstance(data, dict) and "version" in data and type(data["version"]) is not int:
+            raise ValueError("psychology version must be an integer")
+        return data
 
     def facet(self, key: Facet) -> int:
         return self.facets.get(key, 50)

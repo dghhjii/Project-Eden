@@ -33,6 +33,9 @@ def select_local_plan_starts(world: WorldDefinition, state: WorldState) -> tuple
     presence = {p.character_id: p.location_id for p in resolve_npc_presence(
         world, state.day_index, state.minute_of_day, state.npc_travel)}
     occupied = accepted_action_actors(state, "npc_action", "character", state.turn_index)
+    # Do not start another plan while an active step is still running.
+    occupied |= {p.character_id for p in state.npc_plans if p.status == "active"
+                 and any(s.status == "in_progress" for s in p.steps)}
     now = (state.day_index, state.minute_of_day)
     candidates = []
     for plan in state.npc_plans:
@@ -68,7 +71,7 @@ def select_local_plan_starts(world: WorldDefinition, state: WorldState) -> tuple
         # No fallback to unrelated events and no assumption that a new event
         # proves completion. The accepted plan itself supplies the motivation.
         source = events.get(step.last_event_id or plan.last_event_id)
-        if (source is None or event_counts[source.id] != 1
+        if (source is None or not 1 <= len(source.id) <= 96 or event_counts[source.id] != 1
                 or actor.id not in source.known_by_character_ids
                 or source.turn_index > state.turn_index
                 or (source.day_index, source.minute_of_day) > now):
