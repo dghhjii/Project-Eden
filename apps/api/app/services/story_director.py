@@ -1,7 +1,10 @@
 import json
 import logging
 
-from app.schemas import CacheMetrics, Choice, GameTurnRequest, ScenePlan, StateDelta, StoryTurn, StoryDirectorOutput
+from app.schemas import (
+    CacheMetrics, Choice, GameTurnRequest, ScenePlan, StateDelta, StoryTurn,
+    StoryDirectorOutput, WorldDefinition, WorldState,
+)
 from app.services.budget_manager import check_budget, load_budget_config, estimate_usage_cost
 from app.services.llm_client import OpenAICompatibleClient, cache_metrics_from_usage, parse_json_content
 from app.services.prompt_builder import build_story_messages
@@ -151,4 +154,56 @@ def build_fallback_turn(request: GameTurnRequest) -> StoryTurn:
             mood=mood,
             transition="fade",
         ),
+    )
+
+
+
+def reconcile_rejected_location_change(
+    turn: StoryTurn,
+    world: WorldDefinition,
+    current_state: WorldState,
+    proposed_delta: StateDelta,
+    accepted_state: WorldState,
+) -> StoryTurn:
+    """Keep the player-facing narrative aligned with an accepted location state.
+
+    A model-proposed destination is not a fact. If StateTransition did not
+    accept that exact destination, replace outcome-claiming prose with a
+    deterministic description of the unchanged accepted location.
+    """
+    proposed_location_id = (proposed_delta.current_location_id or "").strip()
+    if (
+        not proposed_location_id
+        or proposed_location_id == current_state.current_location_id
+        or accepted_state.current_location_id == proposed_location_id
+    ):
+        return turn
+
+    target_location = next(
+        (
+            item for item in world.world_bible.locations
+            if item.id == proposed_location_id
+        ),
+        None,
+    )
+    current_location = next(
+        (
+            item for item in world.world_bible.locations
+            if item.id == accepted_state.current_location_id
+        ),
+        None,
+    )
+    target_name = target_location.name if target_location else "目的地"
+    current_name = current_location.name if current_location else "当前位置"
+    return turn.model_copy(
+        update={
+            "chapter": f"行动受阻 · 前往{target_name}",
+            "narration": (
+                f"你尝试前往{target_name}，但这次移动未能确认。"
+                f"周围景象没有改变，你仍在{current_name}。"
+            ),
+            "dialogue": (
+                f"目的地还没有确认。我们先留在{current_name}，再核实路线。"
+            ),
+        }
     )
