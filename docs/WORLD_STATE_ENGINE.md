@@ -1,6 +1,6 @@
 # 世界状态引擎、NPC 记忆与相关社会响应
 
-> Current F3 status (2026-12-01): #137 proposal occurrence receipts integrated and main CI passed; deterministic rejected outcome candidate awaits CI. F3 exit not certified. Authority correction: master plan §0.7 supersedes erroneous historical restriction.
+> Current F3 status (2026-12-01): #137 proposal occurrence receipts and #138 deterministic rejected-outcome narrative are merged; PR #138 exact-head CI [46586035461](https://github.com/dghhjii/Project-Eden/actions/runs/46586035461) and post-merge main CI [46586245783](https://github.com/dghhjii/Project-Eden/actions/runs/46586245783) passed API, Web and Windows. F3 exit remains uncertified; next audit is invalid turn-index / persisted turn-count divergence and local-rule narrative event-ID-only lookup. Authority correction: master plan §0.7 supersedes erroneous historical restriction.
 
 > 更新时间：2026-12-01。  
 > 当前数据库 schema：v5；当前 WorldState JSON schema：v13。  
