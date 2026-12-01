@@ -6,7 +6,7 @@
 ## 当前状态
 
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-C 已完成已识别的 source-event 时间资格和历史因果完整性检查；F3-F PR #106 / #109 / #111 三类叙事保护和 PR #113 typed accepted-outcome reconciliation service 已合并。下一项安全工作是 story-event claim 的 accepted event type 匹配；F3-D1 / D2 / D3 仍受 SQLite v3 → v4 明确审批门槛阻塞。**
+- 当前子阶段：**F3-C 已完成已识别的 source-event 时间资格和历史因果完整性检查；F3-F 三类叙事保护、PR #113 typed accepted-outcome reconciliation service 与 PR #119 story_event accepted-type 边界修复均已合并。下一项安全工作是 faction_action narrative consistency。F3-D1 / D2 / D3 仍受 SQLite v3 → v4 明确审批门槛阻塞。**
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
 - F3-B 第一切片 #77 和第二切片 PR [#78](https://github.com/dghhjii/Project-Eden/pull/78) 均已合并；F3-B 完成。
 - PR #78 exact head `8e266d1429aae081c04f298a3087725b32863034`，PR CI [46542419991](https://github.com/dghhjii/Project-Eden/actions/runs/46542419991) API 552 passed / 1 warning、Web / Windows success；main CI [46542738494](https://github.com/dghhjii/Project-Eden/actions/runs/46542738494) 三项 success。
@@ -388,4 +388,5 @@ Draft PR #48 §6.5 proposes SQLite schema v3 → v4 (`session_turns.request_id`,
 
 - PR #113 merged at `4bfd14e26d2e592c47246c9dfdc02e3b4cfe6deb`; exact head `d643eb5c2c928c18c1b2eaf7f6612ff38a7a5b96`; PR CI 46570945950 (API 614 / 1 warning, Web / Windows success), main CI 46571170944 (all three success).
 - Both turn endpoints use `narrative_consistency.py` with typed internal AcceptedNarrativeContext. Preserve the location → story event → NPC interaction reconciliation order. No persistence or provider boundary changes.
-- PR #114 was closed as a concurrent duplicate, not merged. Next isolated F3-F guard: audit accepted story-event type matching. Full outcome-first NarrativeDraft remains incomplete. F3-D1 / D2 / D3 remain blocked pending explicit migration approval.
+- PR #119 fixed the accepted story-event type boundary: only an accepted `story_event` record with the exact summary authorizes a story-event claim. Next isolated F3-F guard: audit rejected `faction_action` narrative claims against accepted faction-action records and matching faction / participant identity. Full outcome-first NarrativeDraft remains incomplete. F3-D1 / D2 / D3 remain blocked pending explicit migration approval.
+- PR [#119](https://github.com/dghhjii/Project-Eden/pull/119) F3-F story-event accepted-type boundary fix已合并：merge/main `2e7b736895c90d611378ab30f532c62e7e665e72`，exact head `31e9d98cd3a5d1bb2f63feaf673a8239bb89d515`；compare 2 ahead / 0 behind，修改 `narrative_consistency.py` 与 `test_api.py`；PR CI `46572272792` API 615 passed / 1 warning、Web / Windows success；main CI `46572465749` 三项全部 success。只允许同类型已接受 story_event 摘要授权叙事。
