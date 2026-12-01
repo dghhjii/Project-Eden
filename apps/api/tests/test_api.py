@@ -607,7 +607,9 @@ def _narrative_guard_story_event_turn():
 
 def test_rejected_story_event_summary_is_not_presented_as_accepted_fact() -> None:
     from app.schemas import StateDelta, WorldState
-    from app.services.narrative_consistency import reconcile_rejected_story_event_claims
+    from app.services.narrative_consistency import (
+        reconcile_rejected_story_event_claims,
+    )
 
     summary = "档案馆大门已经打开"
     proposed_delta = StateDelta(
@@ -635,7 +637,9 @@ def test_rejected_story_event_summary_is_not_presented_as_accepted_fact() -> Non
 
 def test_accepted_story_event_summary_preserves_narrative() -> None:
     from app.schemas import StateDelta, WorldEventRecord, WorldState
-    from app.services.narrative_consistency import reconcile_rejected_story_event_claims
+    from app.services.narrative_consistency import (
+        reconcile_rejected_story_event_claims,
+    )
 
     summary = "档案馆大门已经打开"
     accepted_event = WorldEventRecord(
@@ -670,7 +674,9 @@ def test_accepted_story_event_summary_preserves_narrative() -> None:
 
 def test_story_event_at_different_location_does_not_authorize_claim() -> None:
     from app.schemas import StateDelta, WorldEventRecord, WorldState
-    from app.services.narrative_consistency import reconcile_rejected_story_event_claims
+    from app.services.narrative_consistency import (
+        reconcile_rejected_story_event_claims,
+    )
 
     summary = "档案馆大门已经打开"
     accepted_elsewhere = WorldEventRecord(
@@ -705,7 +711,9 @@ def test_story_event_at_different_location_does_not_authorize_claim() -> None:
 
 def test_story_event_with_different_participants_does_not_authorize_claim() -> None:
     from app.schemas import StateDelta, WorldEventRecord, WorldState
-    from app.services.narrative_consistency import reconcile_rejected_story_event_claims
+    from app.services.narrative_consistency import (
+        reconcile_rejected_story_event_claims,
+    )
 
     summary = "档案馆大门已经打开"
     accepted_subset = WorldEventRecord(
@@ -737,9 +745,12 @@ def test_story_event_with_different_participants_does_not_authorize_claim() -> N
     assert result.chapter == "事件待确认"
     assert "尚未得到确认" in result.narration
 
+
 def test_other_event_type_does_not_authorize_story_event_claim() -> None:
     from app.schemas import StateDelta, WorldEventRecord, WorldState
-    from app.services.narrative_consistency import reconcile_rejected_story_event_claims
+    from app.services.narrative_consistency import (
+        reconcile_rejected_story_event_claims,
+    )
 
     summary = "档案馆大门已经打开"
     unrelated = WorldEventRecord(
@@ -781,7 +792,10 @@ def test_other_event_type_does_not_authorize_story_event_claim() -> None:
         event_type="story_event",
     )
     accepted_with_story_event = accepted.model_copy(update={"events": [unrelated, matching]})
-    assert reconcile_rejected_story_event_claims(draft, delta, accepted_with_story_event) is draft
+    assert (
+        reconcile_rejected_story_event_claims(draft, delta, accepted_with_story_event)
+        is draft
+    )
 
 
 def test_game_and_session_turns_qualify_rejected_story_event_claims(
@@ -874,7 +888,9 @@ def test_game_and_session_turns_qualify_rejected_story_event_claims(
 
 def test_empty_story_event_summary_does_not_rewrite_narrative() -> None:
     from app.schemas import StateDelta, WorldState
-    from app.services.narrative_consistency import reconcile_rejected_story_event_claims
+    from app.services.narrative_consistency import (
+        reconcile_rejected_story_event_claims,
+    )
 
     draft = _narrative_guard_story_event_turn()
     proposed_delta = StateDelta(
