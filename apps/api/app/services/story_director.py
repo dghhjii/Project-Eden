@@ -171,11 +171,16 @@ def reconcile_rejected_location_change(
     accept that exact destination, replace outcome-claiming prose with a
     deterministic description of the accepted location.
     """
-    proposed_location_id = (proposed_delta.current_location_id or "").strip()
+    raw_proposed_location_id = proposed_delta.current_location_id
+    if not raw_proposed_location_id:
+        return turn
+    proposed_location_id = raw_proposed_location_id.strip()
     if (
-        not proposed_location_id
-        or proposed_location_id == current_state.current_location_id
-        or accepted_state.current_location_id == proposed_location_id
+        proposed_location_id
+        and (
+            proposed_location_id == current_state.current_location_id
+            or accepted_state.current_location_id == proposed_location_id
+        )
     ):
         return turn
 
