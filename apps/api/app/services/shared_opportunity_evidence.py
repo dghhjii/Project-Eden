@@ -12,7 +12,7 @@ from app.services.actor_evidence import eligible_retained_events
 from app.services.opportunity_rules import (
     CONFIG, MAX_DEFINITIONS, CompetitiveOpportunityConfig, config_for, definitions,
     read_record, event_id, npc_claim_event_id, npc_claimed_turn, protagonist,
-    rule_id, decline_rule_id, player_declined_turn,
+    rule_id, decline_rule_id, player_declined_turn, expired_turn, expiry_event_id,
 )
 
 
@@ -71,6 +71,11 @@ def shared_claim_evidence(world: WorldDefinition, state: WorldState):
                 valid.add(occurrence.id)
             if opening is not None:
                 valid.add(opening.id)
+            expiry_revision = expired_turn(record)
+            if expiry_revision is not None:
+                expiry = retained.get(expiry_event_id(key, expiry_revision))
+                if expiry is not None:
+                    valid.add(expiry.id)
             refusal = player_declined_turn(record)
             if refusal is not None:
                 private = retained.get(f"turn-{refusal}-rule-{decline_rule_id(key)}")
@@ -91,7 +96,7 @@ def shared_event_allowed(world, event, verified_ids):
     def reserved(value):
         if not value:
             return False
-        return (any(re.fullmatch(r"turn-[0-9]+-(?:opportunity-|npc-opportunity-|rule-opportunity_)"
+        return (any(re.fullmatch(r"turn-[0-9]+-(?:opportunity-|npc-opportunity-|expire-opportunity-|rule-opportunity_)"
                                 + re.escape(key), value) for key in keys)
                 or any(re.fullmatch(r"turn-[0-9]+-rule-" + re.escape(decline_rule_id(key)), value)
                        for key in personal))
@@ -108,4 +113,18 @@ def recent_shared_claim_context(claims, event_ids):
          "turn_index": claim.event.turn_index, "remaining_capacity": 0,
          "known_by_character_ids": claim.event.known_by_character_ids}
         for claim in claims if claim.event.id in event_ids
+    ]
+
+
+def recent_shared_expiry_context(world, state, recent_events):
+    """Only verified, retained expiry events in the existing prompt window."""
+    verified, _ = shared_claim_evidence(world, state)
+    return [
+        {"opportunity_id": item.ref.id, "event_id": event.id,
+         "turn_index": event.turn_index, "deadline_day": event.day_index,
+         "deadline_minute_of_day": event.minute_of_day,
+         "known_by_character_ids": event.known_by_character_ids}
+        for item in definitions(world) if item.components[CONFIG].schema_version in {3, 4}
+        for event in recent_events if event.id in verified
+        and event.id == expiry_event_id(item.ref.id, event.turn_index)
     ]

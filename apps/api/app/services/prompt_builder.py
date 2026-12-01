@@ -6,7 +6,9 @@ from typing import Any
 from app.schemas import EVENT_REFERENCE_FIELDS, GameTurnRequest, WorldCompileRequest
 from app.services.world_profile import resolve_world_profile
 from app.services.opportunity_rules import CONFIG, definitions, opportunity_rule_available
-from app.services.shared_opportunity_evidence import shared_claim_evidence, shared_event_allowed, recent_shared_claim_context
+from app.services.shared_opportunity_evidence import (
+    shared_claim_evidence, shared_event_allowed, recent_shared_claim_context, recent_shared_expiry_context,
+)
 from app.services.actor_evidence import eligible_recollections, eligible_retained_events, fresh_plan_evidence
 from app.services.state_engine import resolve_npc_presence
 from app.services.event_semantics import retained_event_semantics
@@ -381,6 +383,8 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
     if any(e.components[CONFIG].schema_version in {3, 4} for e in definitions(request.world)):
         dynamic_state["shared_opportunity_results"] = recent_shared_claim_context(
             shared_claims, {e.id for e in recent_events})
+        dynamic_state["shared_opportunity_expiries"] = recent_shared_expiry_context(
+            request.world, state, recent_events)
         dynamic_state["shared_opportunity_policy"] = (
             "仅表示已核验的保留单名额领取结果；claimant_character_id 是实际领取者，"
             "remaining_capacity=0 表示名额已用完。没有另一方申请、争抢、失败、动机或目标的证据。"
@@ -390,6 +394,8 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "可执行领取以 available_rule_actions 为准，不可从旧通知推断名额仍开放。"
             "V4 玩家个人拒绝仅放弃其自身领取资格，不关闭共享名额，不证明 NPC 申请或获胜；"
             "拒绝事件只由其实际知情者使用，不能自动透露给 NPC。"
+            "shared_opportunity_expiries 仅表示保留且已核验的实际到期事件，非本回合新事件或故事结束。"
+            "缺少领取记录、超窗或已经过期的旧档均不能证明发生到期事件；不得补造、重放或推断人物目标结局。"
         )
     graph = build_story_graph(request.world, state)
     if graph.edges:

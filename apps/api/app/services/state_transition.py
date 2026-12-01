@@ -388,6 +388,7 @@ class ProposalTransitionOutcome:
     receipts: tuple[ProposalAcceptance, ...]
     status: Literal["accepted", "rejected"]
     dispatch_event_ids: frozenset[str] = frozenset()
+    accepted_expiry_events: tuple[str, ...] = ()
 
 
 
@@ -469,6 +470,38 @@ def accepted_action_actors(
 def social_proposal_base_digest(state: WorldState) -> str:
     """Bind internal background intents to the exact detached candidate snapshot."""
     return sha256(state.model_dump_json().encode("utf-8")).hexdigest()
+
+
+def _retain_transition_events(state: WorldState, turn_index: int) -> set[str]:
+    """Existing bounded ledger and direct causal retention policy."""
+    current_action_ids = {
+        event.id for event in state.events
+        if event.turn_index == turn_index
+        and event.event_type in {"npc_action", "faction_action"}
+        and event.actor_ref is not None
+    }
+    if len(state.events) > MAX_WORLD_EVENTS and current_action_ids:
+        # Supported primary + social batches have far fewer than 200
+        # actions. Keep the bound even for an oversized legacy input.
+        protected = [
+            event.id for event in state.events if event.id in current_action_ids
+        ][-MAX_WORLD_EVENTS:]
+        keep = set(protected)
+        remaining = MAX_WORLD_EVENTS - len(keep)
+        if remaining:
+            keep.update([
+                event.id for event in state.events if event.id not in keep
+            ][-remaining:])
+        state.events = [event for event in state.events if event.id in keep]
+    else:
+        state.events = state.events[-MAX_WORLD_EVENTS:]
+    retained_event_ids = {event.id for event in state.events}
+    for event in state.events:
+        event.caused_by_event_ids = [
+            event_id for event_id in event.caused_by_event_ids
+            if event_id in retained_event_ids
+        ]
+    return retained_event_ids
 
 
 class StateTransitionService:
@@ -664,9 +697,11 @@ class StateTransitionService:
             )
         receipts: list[ProposalAcceptance] = []
         dispatch_ids: set[str] = set()
+        expiry_events: list[str] = []
         state, warnings = StateTransitionService.apply_legacy_delta(
             world, current_state, delta, turn_index, _proposal_receipts=receipts,
             _dispatch_event_ids=dispatch_ids, _player_action=player_action,
+            _accepted_expiry_events=expiry_events,
         )
         prior_ids = {event.id for event in current_state.events}
         retained_ids = {event.id for event in state.events
@@ -684,7 +719,7 @@ class StateTransitionService:
             tuple(receipt for receipt in receipts if receipt.event_id in retained_ids
                   or (isinstance(receipt, PostEventAcceptance)
                       and receipt.event_id in retained_historical_ids)),
-            "accepted", frozenset(dispatch_ids),
+            "accepted", frozenset(dispatch_ids), tuple(expiry_events),
         )
 
 
@@ -699,6 +734,7 @@ class StateTransitionService:
         _proposal_receipts: list[ProposalAcceptance] | None = None,
         _dispatch_event_ids: set[str] | None = None,
         _player_action: str | None = None,
+        _accepted_expiry_events: list[str] | None = None,
     ) -> tuple[WorldState, list[str]]:
         """Validate model-proposed state changes, then apply them deterministically."""
         rejection = _historical_event_rejection(current_state)
@@ -3320,33 +3356,29 @@ class StateTransitionService:
         # facade finishes the same turn. A burst of deterministic schedule
         # events must not erase the one-action-per-actor evidence. The rest
         # of the bounded window remains newest-first by existing append order.
-        current_action_ids = {
-            event.id for event in state.events
-            if event.turn_index == turn_index
-            and event.event_type in {"npc_action", "faction_action"}
-            and event.actor_ref is not None
-        }
-        if len(state.events) > MAX_WORLD_EVENTS and current_action_ids:
-            # Supported primary + social batches have far fewer than 200
-            # actions. Keep the bound even for an oversized legacy input.
-            protected = [
-                event.id for event in state.events if event.id in current_action_ids
-            ][-MAX_WORLD_EVENTS:]
-            keep = set(protected)
-            remaining = MAX_WORLD_EVENTS - len(keep)
-            if remaining:
-                keep.update([
-                    event.id for event in state.events if event.id not in keep
-                ][-remaining:])
-            state.events = [event for event in state.events if event.id in keep]
-        else:
-            state.events = state.events[-MAX_WORLD_EVENTS:]
-        retained_event_ids = {event.id for event in state.events}
-        for event in state.events:
-            event.caused_by_event_ids = [
-                event_id for event_id in event.caused_by_event_ids
-                if event_id in retained_event_ids
-            ]
+        # Derived from this accepted clock only, after all primary effects.
+        # No model payload, second clock, extra dispatch or reconstructed receipt.
+        from app.services.opportunity_expiry import crossing_candidate
+        from app.services.opportunity_rules import config_for, read_record, expired_turn
+        expiry = crossing_candidate(world, current_state, state)
+        accepted_expiry_id = None
+        if expiry is not None:
+            candidate, occurrence = expiry
+            _retain_transition_events(candidate, turn_index)
+            try:
+                key = next(e.target_refs[0].id for e in candidate.events if e.id == occurrence)
+                record = read_record(world, candidate, key, config_for(world, key)[1])
+                if expired_turn(record) == turn_index and _historical_event_rejection(candidate) is None:
+                    state = candidate
+                    accepted_expiry_id = occurrence
+            except (ValueError, TypeError, KeyError, StopIteration):
+                # If bounded retention cannot support a consistent terminal
+                # record, retain the old clock-based closed eligibility only.
+                pass
+        retained_event_ids = _retain_transition_events(state, turn_index)
+        if accepted_expiry_id is not None and _accepted_expiry_events is not None:
+            _accepted_expiry_events.append(next(e.model_dump_json() for e in state.events
+                                                 if e.id == accepted_expiry_id))
         state.npc_memories = [
             memory for memory in state.npc_memories
             if memory.source_event_id in retained_event_ids

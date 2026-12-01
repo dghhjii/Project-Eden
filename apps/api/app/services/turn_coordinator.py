@@ -19,7 +19,7 @@ from app.services.decision_router import (
 )
 from app.services.narrative_consistency import (
     AcceptedNarrativeContext, newly_accepted_event_ids, reconcile_story_turn,
-    reconcile_shared_opportunity_result,
+    reconcile_shared_opportunity_result, reconcile_shared_opportunity_expiry,
 )
 from app.services.scene_director import normalize_scene_plan
 from app.services.state_transition import StateTransitionService
@@ -236,6 +236,7 @@ async def coordinate_turn(
     turn = reconcile_story_turn(turn, context)
     if shared_enabled:
         turn = reconcile_shared_opportunity_result(turn, context, post_primary, tuple(accepted_npc_claim_events))
+        turn = reconcile_shared_opportunity_expiry(turn, context, post_primary, outcome.accepted_expiry_events)
     turn = normalize_scene_plan(request.world, next_state, turn)
     # Present only actually claimable, player-scoped configured choices.
     # Never expose private goal/pattern IDs or replace ordinary player choices.
