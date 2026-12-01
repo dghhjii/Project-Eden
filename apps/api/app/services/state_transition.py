@@ -1412,13 +1412,17 @@ class StateTransitionService:
                 executor = ActionExecutor(handlers={
                     "rule": RulePackageActionHandler(execution_turn_index=turn_index),
                 })
-                from app.services.opportunity_rules import is_claim_rule, match_claim_rule, claim_candidate
+                from app.services.opportunity_rules import (
+                    is_opportunity_rule, is_decline_rule, match_opportunity_rule, opportunity_rule_candidate,
+                )
                 for proposal_index, proposal in enumerate(delta.rule_actions):
-                    opportunity_claim = is_claim_rule(world, proposal.action_id)
+                    opportunity_claim = is_opportunity_rule(world, proposal.action_id)
+                    opportunity_decline = is_decline_rule(world, proposal.action_id)
                     if opportunity_claim:
-                        matched = match_claim_rule(world, _player_action or "")
-                        if matched is None or matched[0] != proposal.action_id:
-                            warnings.append("只有玩家明确选择该机会，才能领取。")
+                        matched = match_opportunity_rule(world, _player_action or "")
+                        if (matched is None or matched[0] != proposal.action_id
+                                or (opportunity_decline and proposal.summary != matched[1].label)):
+                            warnings.append("只有玩家明确选择该机会，才能领取或拒绝。")
                             continue
                     if not re.fullmatch(r"[a-zA-Z0-9_-]{1,64}", proposal.action_id):
                         warnings.append("通用行动 ID 格式无效。")
@@ -1487,12 +1491,15 @@ class StateTransitionService:
                     # No unrelated extension state can be copied from a handler.
                     if opportunity_claim:
                         try:
-                            expected_claim = claim_candidate(world, state, proposal.action_id, turn_index)
+                            expected_claim = opportunity_rule_candidate(world, state, proposal.action_id, turn_index)
                         except (ValueError, TypeError):
                             warnings.append("机会已不可领取。")
                             continue
                         if (result.outcome != "success" or
-                                result.candidate_state.entity_states != expected_claim.entity_states):
+                                result.candidate_state.entity_states != expected_claim.entity_states
+                                or (opportunity_decline and (
+                                    result.candidate_state.entity_attributes != state.entity_attributes
+                                    or result.consumed_minutes != 0))):
                             warnings.append("机会结算结果不一致。")
                             continue
                         state.entity_states = expected_claim.entity_states
@@ -1509,7 +1516,7 @@ class StateTransitionService:
                         participants.append(target_character_id)
                     event_location_id = proposal.location_id or actor_location_id
                     known_by = list(participants)
-                    if event_location_id:
+                    if event_location_id and not opportunity_decline:
                         known_by.extend(item.character_id for item in start_presence if item.location_id == event_location_id)
                     known_by = list(dict.fromkeys(known_by))[:12]
                     target_name = (

@@ -24,7 +24,10 @@ from app.services.scene_director import normalize_scene_plan
 from app.services.state_transition import StateTransitionService
 from app.services.story_patterns import StoryPattern, detect_story_patterns
 from app.services.director_opportunities import select_opportunity
-from app.services.opportunity_rules import claim_available, config_for, definitions, is_claim_rule, match_claim_rule
+from app.services.opportunity_rules import (
+    claim_available, config_for, definitions, is_opportunity_rule, match_opportunity_rule,
+    decline_available, decline_rule_for,
+)
 from app.services.world_profile import resolve_world_profile
 from app.services.event_dispatcher import EventDispatcher
 from app.services.story_director import StoryCompletionMetrics
@@ -89,7 +92,7 @@ async def coordinate_turn(
     turn_index = current_state.turn_index + 1
 
     route = None
-    explicit_claim = match_claim_rule(request.world, request.player_action)
+    explicit_claim = match_opportunity_rule(request.world, request.player_action)
     if explicit_claim is not None:
         action_id, action_rule = explicit_claim
         route = ActionRoute(mode="local", reason="deterministic_rule", action_id=action_id,
@@ -232,19 +235,20 @@ async def coordinate_turn(
     if opportunity_entities:
         package = resolve_world_profile(request.world.world_bible).rule_package
         reserved_labels = ({rule.label.strip().casefold() for key, rule in package.actions.items()
-                            if is_claim_rule(request.world, key)} if package is not None else set())
+                            if is_opportunity_rule(request.world, key)} if package is not None else set())
         # Generated choice IDs/labels are not proof of admission. Only the
         # backend may expose the configured claim label, after final settlement.
         choices = [c for c in choices if not c.id.startswith("director-opportunity-")
                    and c.label.strip().casefold() not in reserved_labels]
     for entity in opportunity_entities:
-        if not claim_available(request.world, next_state, entity.ref.id):
-            continue
-        _, _, rule = config_for(request.world, entity.ref.id)
-        choice_id = "director-opportunity-" + entity.ref.id
-        if not any(c.id == choice_id or c.label.strip().casefold() == rule.label.casefold()
-                   for c in choices):
-            choices.append(Choice(id=choice_id, label=rule.label, intent="opportunity"))
+        key = entity.ref.id
+        if claim_available(request.world, next_state, key):
+            _, _, rule = config_for(request.world, key)
+            choices.append(Choice(id="director-opportunity-" + key, label=rule.label, intent="opportunity"))
+        if decline_available(request.world, next_state, key):
+            rule = decline_rule_for(request.world, key)
+            choices.append(Choice(id="director-opportunity-decline-" + key, label=rule.label,
+                                  intent="opportunity"))
     if choices != turn.choices:
         turn = turn.model_copy(update={"choices": choices})
     final_route: RouteMode = (
