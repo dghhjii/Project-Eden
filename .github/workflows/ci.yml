@@ -59,6 +59,8 @@ jobs:
         run: pytest -q tests/test_player_relationship_evidence.py tests/test_legacy_relationships.py tests/test_state_engine.py -k 'player_relationship or relationships_are_clamped or legacy_relationship'
       - name: F3-C inventory source and atomicity regression
         run: pytest -q tests/test_inventory_evidence.py tests/test_legacy_resources.py tests/test_state_engine.py -k 'inventory or legacy_resource'
+      - name: F3-C world flag source and atomicity regression
+        run: pytest -q tests/test_world_flag_evidence.py tests/test_state_engine.py -k 'world_flag or inventory_and_flags'
       - name: Run tests
         run: pytest -q
 
