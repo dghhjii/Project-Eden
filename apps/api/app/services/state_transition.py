@@ -2131,6 +2131,14 @@ class StateTransitionService:
             source_event = events_by_id.get(source_event_id)
             if reject_untrusted_evidence(source_event):
                 continue
+            if source_event is not None:
+                source_absolute_minute = (
+                    (source_event.day_index - 1) * 1440 + source_event.minute_of_day
+                )
+                current_absolute_minute = (state.day_index - 1) * 1440 + state.minute_of_day
+                if source_absolute_minute > current_absolute_minute:
+                    warnings.append("任务更新不能引用尚未发生的未来事件。")
+                    continue
             if source_event is None or not set(owners).issubset(source_event.known_by_character_ids):
                 warnings.append("忽略了并非所有任务负责人都知情的任务证据。")
                 continue
