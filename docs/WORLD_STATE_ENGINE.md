@@ -1,7 +1,7 @@
 # 世界状态引擎、NPC 记忆与相关社会响应
 
 > 更新时间：2026-12-01。  
-> 当前数据库 schema：v3；当前 WorldState JSON schema：v13。  
+> 当前数据库 schema：v4（F3-D1）；当前 WorldState JSON schema：v13。  
 > 本文描述当前代码能力和状态系统细节；产品 / 架构原则以 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 为准，当前任务以 [PROJECT_STATUS.md](PROJECT_STATUS.md) 为准。模型提议不等同于已发生事实。
 
 ## 1. 目标
@@ -271,3 +271,7 @@ The current StateTransition contract is per-proposal acceptance, not all-or-noth
 ### Next stage — F3-D1 request idempotency
 
 The Draft PR #48 blueprint proposes SQLite v3 → v4 migration for nullable `request_id` / `request_hash` and a unique `(session_id, request_id)` index. This migration is not yet approved; do not implement until the user explicitly confirms the schema change.
+
+## F3-D1 persistence schema
+
+SQLite v4 adds nullable `request_id` and `request_hash` to `session_turns` and a unique `(session_id, request_id)` index. Legacy rows remain NULL and WorldState JSON v13 is unchanged. Request replay and API behavior are separate F3-D2/D3 work; these fields alone do not implement end-to-end idempotency.

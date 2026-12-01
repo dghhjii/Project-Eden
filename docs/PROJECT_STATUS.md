@@ -7,7 +7,7 @@
 
 - 日期：2026-12-01
 - 仓库：dghhjii/Project-Eden
-- main 基线（PR #105 合并后）：`e1df35e2558ff8774eba885c08d31419f96cec56`；main CI `46565358797` 三项成功。
+- main 基线（PR #106 合并后）：`03941663cc4ad17e25bb2e91a194876e1e0a2e8a`；main CI `46567031198` 三项成功。
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
 - 当前子阶段：**F3-D1 SQLite v3 → v4 迁移已获用户明确批准，实施与验收中；F3-D2/D3 尚未实施。**
 - F2.4-D 已完成并合并：PR #68 玩家 RulePackage facade（`152a2290f5e7f18d3db4e0795e1ceb138d57818d`）；PR #70 组织行动 facade（`d181b7de82fe80640a7f5d71d4684f3503390ea0`）；PR #71 NPC 计划 facade（`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`）；PR #72 NPC 互动 facade（`111d2da82fd759f6532383c4c465769f9d4d8ef6`）。
@@ -32,7 +32,7 @@
 - PR [#100](https://github.com/dghhjii/Project-Eden/pull/100) 已合并：merge/main `7723a344fbbade8c3323520effa9dc44cc4a00e1`；exact head `4b8936592f4dbfaf4f7010a16b8a7856ee1621a5`；base `16855f07bae5780c7d4c545a6ac3461f1c0d9393`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46561949975` 与合并后 main CI `46562141301` 均为 API 593 passed / 1 warning、Web / Windows success。
 - PR [#101](https://github.com/dghhjii/Project-Eden/pull/101) 文档交接已合并：merge/main `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`；exact head `6877683724fe00b0203d6d0d79c1dd7890552557`；compare 1 ahead / 0 behind，仅更新四份交接文档；PR CI `46562593814` 与合并后 main CI `46562805484` 的 API / Web / Windows 均成功。
 - PR [#102](https://github.com/dghhjii/Project-Eden/pull/102) 已合并：merge/main `90463d83333d5a61b0954c52873fed46f0fa28d3`；exact head `b2d38f38dd3db0bf1d833efb5eb5457620dc6d71`；base `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46563148749` 与合并后 main CI `46563370838` 均为 API 597 passed / 1 warning、Web / Windows success。
-- 下一项：F3-D1 原子迁移与旧存档/备份恢复测试；完成独立 PR 和 exact-head CI 后才进入 F3-D2。
+- 当前分支 PR [#107](https://github.com/dghhjii/Project-Eden/pull/107)：F3-D1 实现已提交，首次 API CI 因旧测试固定 v3 断言失败（607 passed / 1 failed）；已修正并补充 v1/v2 直接升级和备份恢复参数化测试，需重新验收最新 head。下一项仅在 #107 与合并后 main CI 全绿后进入 F3-D2。
 
 ## 2026-12-01 — F3-B trusted event action references (PR #78)
 
@@ -748,4 +748,4 @@ Draft PR #48 §6.5 proposes SQLite schema v3 → v4 with nullable `session_turns
 
 2026-12-01: User explicitly approved SQLite v3 → v4 under Draft PR #48 §6.5 for F3-D1. Add nullable TEXT request_id/request_hash to session_turns and a unique (session_id, request_id) index; preserve legacy NULL values, existing turn-index uniqueness and WorldState v13. F3-D2/D3 behavior is not implemented or authorized by this migration slice. Atomic migration and old-save/backup/restore tests are required.
 
-Implementation and CI are pending on this branch; main is still SQLite v3 at the recorded base. Historical approval-gate entries above are superseded by this explicit approval.
+PR #107 implements the migration on its feature branch; main remains v3 until merge. CI on the corrected head is pending. Historical approval-gate entries above are superseded by this explicit approval.

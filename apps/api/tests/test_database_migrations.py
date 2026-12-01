@@ -13,7 +13,9 @@ from app.database import (
 )
 
 
-def test_v1_database_migrates_and_legacy_session_remains_readable(tmp_path, monkeypatch) -> None:
+@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.parametrize("restore", [False, True])
+def test_legacy_database_migrates_and_session_remains_readable(tmp_path, monkeypatch, version, restore) -> None:
     database_path = tmp_path / "legacy-eden.db"
     connection = sqlite3.connect(database_path)
     connection.execute(
@@ -94,12 +96,21 @@ def test_v1_database_migrates_and_legacy_session_remains_readable(tmp_path, monk
             "2026-01-01",
         ),
     )
-    connection.execute("PRAGMA user_version = 1")
+    if version == 2:
+        connection.execute(
+            "ALTER TABLE game_sessions ADD COLUMN world_state_json TEXT NOT NULL DEFAULT '{}'"
+        )
+    connection.execute(f"PRAGMA user_version = {version}")
     connection.commit()
     connection.close()
 
-    monkeypatch.setenv("EDEN_DATABASE_PATH", str(database_path))
+    if restore:
+        monkeypatch.setenv("EDEN_DATABASE_PATH", str(tmp_path / "restored.db"))
+        assert restore_database_backup(database_path.read_bytes()) == 1
+    else:
+        monkeypatch.setenv("EDEN_DATABASE_PATH", str(database_path))
     with get_connection() as migrated:
+        _assert_v4_schema(migrated)
         version = int(migrated.execute("PRAGMA user_version").fetchone()[0])
         columns = {
             row["name"]
