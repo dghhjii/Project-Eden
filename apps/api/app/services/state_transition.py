@@ -753,6 +753,15 @@ class StateTransitionService:
                 return event.turn_index <= current_state.turn_index
             return event.turn_index == turn_index
 
+        def lifecycle_evidence_is_eligible(event: WorldEventRecord | None) -> bool:
+            # Historical records must already have occurred in the input
+            # snapshot; only newly accepted occurrences may use the advanced
+            # clock. Matching turn numbers alone do not establish eligibility.
+            if event is None or not is_trusted_evidence(event):
+                return False
+            clock = current_state if event.id in initial_event_ids else state
+            return (event.day_index, event.minute_of_day) <= (clock.day_index, clock.minute_of_day)
+
         def reject_untrusted_evidence(event: WorldEventRecord | None) -> bool:
             if event is not None and not is_trusted_evidence(event):
                 warnings.append("忽略了未来事件或非本次回合接纳的事件证据。")
@@ -2159,7 +2168,8 @@ class StateTransitionService:
             owner = characters_by_id.get(plan.character_id)
             if owner is not None and owner.psychology is not None and owner.name != world.protagonist_name:
                 anchor = resolve_post_event_source(plan.last_event_id, report=False)
-                if (anchor is None or not is_trusted_evidence(anchor)
+                if (not lifecycle_evidence_is_eligible(anchor)
+                        or not lifecycle_evidence_is_eligible(source_event)
                         or not fresh_plan_evidence(source_event, anchor, plan.character_id, plan.updated_turn)):
                     warnings.append("NPC 计划中断或恢复需要新的相关已知事件。")
                     continue
@@ -2351,8 +2361,12 @@ class StateTransitionService:
             if owner is not None and owner.psychology is not None and owner.name != world.protagonist_name:
                 goal = goal_records.get((character_id, plan.goal_id))
                 if (goal is None or goal.status != "active"
+                        or sum(g.id == plan.goal_id for g in owner.goals) != 1
                         or sum(g.character_id == character_id and g.goal_id == plan.goal_id
-                               for g in state.npc_goals) != 1):
+                               for g in state.npc_goals) != 1
+                        or any(g.character_id == character_id and g.goal_id == plan.goal_id
+                               and g.last_updated_turn > current_state.turn_index
+                               for g in current_state.npc_goals)):
                     warnings.append("NPC 行动必须引用仍处于进行中的唯一人物目标。")
                     continue
                 if (proposal.status == "completed"
@@ -2360,8 +2374,8 @@ class StateTransitionService:
                         and not step.target_character_id):
                     anchor = resolve_post_event_source(step.last_event_id, report=False)
                     if (step.status != "in_progress" or step.id != plan.current_step_id
-                            or anchor is None or not is_trusted_evidence(anchor)
-                            or not is_trusted_evidence(source_event)
+                            or not lifecycle_evidence_is_eligible(anchor)
+                            or not lifecycle_evidence_is_eligible(source_event)
                             or not fresh_plan_evidence(source_event, anchor, character_id, step.updated_turn)):
                         warnings.append("NPC 计划步骤完成需要进行中的当前步骤及新的相关已知事件。")
                         continue
