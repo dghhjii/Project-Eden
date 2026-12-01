@@ -158,7 +158,7 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 
 1. 读取仓库根目录 `AGENTS.md`，核验 `main` 的最新 SHA，并读取 `PROJECT_MASTER_PLAN.md`、本文件、`ROADMAP.md`、`FOUNDATION_CONTRACTS.md`、`WORLD_STATE_ENGINE.md` 和可用的 F2–F4 蓝图细则。
 2. 当前实现基线为 PR #113 merge SHA `4bfd14e26d2e592c47246c9dfdc02e3b4cfe6deb`；PR CI `46570945950`（API 614 / 1 warning，Web / Windows success）与 main CI `46571170944` 三项均通过。
-3. 下一项安全工作：F3-F story-event accepted-event-type guard，仅验证相同摘要的其他事件类型不能授权 story_event claim；F3-D1 / D2 / D3 在用户明确批准 SQLite v3 → v4 迁移前保持阻塞。
+3. 下一项安全工作：F3-F faction_action narrative consistency；核对接受后的 faction_action 事件类型、actor faction、target faction 与参与者身份。F3-D1 / D2 / D3 在用户明确批准 SQLite v3 → v4 迁移前保持阻塞。
 4. 始终留在 Chat 聊天模式，不切换 Work；保持依赖顺序，不重做 F3-B，不提前扩大玩法、真实模型验收或正式美术。
 
 ## 2026-11-30 — PR #42 → #43 → #44 dependency integration audit
