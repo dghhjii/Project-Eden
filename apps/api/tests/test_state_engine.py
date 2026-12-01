@@ -322,12 +322,14 @@ def test_relationships_are_clamped_and_inventory_and_flags_are_applied() -> None
     world = make_world()
     initial = create_initial_world_state(world, make_opening())
     initial.relationships = [
-        RelationshipRecord(character_id="lyra", score=95, label="信任")
+        RelationshipRecord(character_id="mira", score=95, label="信任")
     ]
     delta = StateDelta(
+        events=[{"id": "shared-cooperation", "summary": "双方合作保护档案。",
+                 "participant_character_ids": ["lyra", "mira"]}],
         relationship_changes=[
             {
-                "character_id": "lyra",
+                "character_id": "mira",
                 "score_delta": 20,
                 "label": "高度信任",
                 "note": "玩家保护了她。",
@@ -353,6 +355,7 @@ def test_relationships_are_clamped_and_inventory_and_flags_are_applied() -> None
 
     assert state.relationships[0].score == 100
     assert state.relationships[0].label == "高度信任"
+    assert state.relationships[0].evidence_event_ids == ["turn-1-shared-cooperation"]
     assert state.inventory[0].item_id == "archive-key"
     assert state.flags["archive.door_open"] == "true"
     assert any("未知人物" in warning for warning in warnings)

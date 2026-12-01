@@ -289,7 +289,7 @@ def _resolve_causal_event_ids(
 class ProposalAcceptance:
     """Invocation-local receipt: list ordinal disambiguates even duplicate model IDs."""
 
-    kind: Literal["story_event", "npc_interaction", "faction_action", "rule_action"]
+    kind: Literal["story_event", "npc_interaction", "faction_action", "rule_action", "player_relationship"]
     proposal_index: int
     event_id: str
 
@@ -307,6 +307,18 @@ class RuleActionAcceptance(ProposalAcceptance):
     actor_key: str
     target_keys: tuple[str, ...]
     location_id: str | None
+
+
+@dataclass(frozen=True)
+class PlayerRelationshipAcceptance(ProposalAcceptance):
+    """Receipt for one accepted player-to-character effect, bound to its source occurrence."""
+
+    proposal_json: str
+    character_id: str
+    source_event_json: str
+    score_after: int
+    label_after: str
+    note_after: str
 
 
 @dataclass(frozen=True)
@@ -565,6 +577,9 @@ class StateTransitionService:
         source_event_ids: dict[str, str] = {event.id: event.id for event in state.events}
         existing_event_ids = {event.id for event in state.events}
         initial_event_ids = set(existing_event_ids)
+        # Never resolve player relationship sources through the shared mutable alias
+        # map: only the exact occurrences actually accepted in this invocation qualify.
+        player_relationship_sources: list[tuple[str, WorldEventRecord]] = []
 
         def is_trusted_evidence(event: WorldEventRecord) -> bool:
             # Historical evidence belongs to the authoritative input snapshot.
@@ -805,6 +820,7 @@ class StateTransitionService:
             state.events.append(event)
             if _proposal_receipts is not None:
                 _proposal_receipts.append(ProposalAcceptance("npc_interaction", proposal_index, event_id))
+            player_relationship_sources.append((proposed_id, event))
             existing_event_ids.add(event_id)
             source_event_ids[proposed_id] = event_id
             source_event_ids[event_id] = event_id
@@ -1617,6 +1633,7 @@ class StateTransitionService:
             state.events.append(event)
             if _proposal_receipts is not None:
                 _proposal_receipts.append(ProposalAcceptance("story_event", index - 1, record_id))
+            player_relationship_sources.append((proposed_id, event))
             existing_event_ids.add(record_id)
             source_event_ids[proposed_id] = record_id
 
@@ -2537,32 +2554,119 @@ class StateTransitionService:
             existing.last_event_id = source_event.id
             existing.last_updated_turn = source_event.turn_index
 
+        # A player relationship is an accepted post-event effect, not a free
+        # standing edit or an NPC-NPC / faction action. Legacy shape (omitted
+        # source) is allowed only when the declared and accepted source is unique.
         relationships = {item.character_id: item for item in state.relationships}
-        for change in delta.relationship_changes:
+        prior_relationships = list(current_state.relationships)
+        declared_source_ids = [
+            item.id.strip() for item in (
+                *delta.events, *delta.npc_interactions,
+                *delta.npc_actions, *delta.faction_actions,
+            )
+        ]
+        applied_relationship_sources: set[tuple[str, str]] = set()
+        for proposal_index, change in enumerate(delta.relationship_changes):
             character_id = change.character_id.strip()
             if character_id not in character_ids:
                 warnings.append("忽略了归属于未知人物的关系变化。")
                 continue
+            if protagonist_id is None or character_id == protagonist_id:
+                warnings.append("玩家关系变化必须具有明确的主角与不同的有效目标人物。")
+                continue
+            prior_records = [
+                item for item in prior_relationships if item.character_id == character_id
+            ]
+            if (
+                turn_index != current_state.turn_index + 1
+                or len(prior_records) > 1
+                or any(item.last_updated_turn >= turn_index for item in prior_records)
+            ):
+                warnings.append("忽略了基于过期、重复或不一致状态的玩家关系变化。")
+                continue
+
+            pair = {protagonist_id, character_id}
+            raw_source = change.source_event_id
+            if raw_source is None:
+                declared_matches = sum(
+                    pair.issubset(set(item.participant_character_ids))
+                    for item in delta.events
+                ) + sum(
+                    pair == {item.actor_character_id.strip(), item.target_character_id.strip()}
+                    for item in delta.npc_interactions
+                )
+                # Without an explicit link a rejected sibling or a separate
+                # rule action could be the intended source. Fail closed.
+                if declared_matches != 1 or delta.rule_actions:
+                    warnings.append("旧式玩家关系变化缺少唯一的本轮来源事件。")
+                    continue
+                matches = [
+                    (alias, event) for alias, event in player_relationship_sources
+                    if pair.issubset(event.participant_character_ids)
+                ]
+            else:
+                key = raw_source.strip()
+                if not key or key in initial_event_ids:
+                    warnings.append("玩家关系变化不能引用空白或历史来源事件。")
+                    continue
+                matches = [
+                    (alias, event) for alias, event in player_relationship_sources
+                    if key in (alias, event.id)
+                ]
+
+            if len(matches) != 1:
+                warnings.append("玩家关系变化缺少唯一已接纳的本轮来源事件。")
+                continue
+            alias, source_event = matches[0]
+            if (
+                declared_source_ids.count(alias) != 1
+                or alias in initial_event_ids
+                or (raw_source is not None and raw_source.strip() != alias
+                    and raw_source.strip() in declared_source_ids)
+                or source_event.id in initial_event_ids
+                or source_event.turn_index != turn_index
+                or not is_trusted_evidence(source_event)
+                or not source_event.summary.strip()
+                or not pair.issubset(source_event.participant_character_ids)
+                or not pair.issubset(source_event.known_by_character_ids)
+                or (source_event.day_index - 1) * 1440 + source_event.minute_of_day
+                    > (state.day_index - 1) * 1440 + state.minute_of_day
+            ):
+                warnings.append("玩家关系变化的来源事件无效、重复或不包含双方实际参与和知情证据。")
+                continue
+
             existing = relationships.get(character_id)
+            source_key = (character_id, source_event.id)
+            if (
+                source_key in applied_relationship_sources
+                or (existing is not None and source_event.id in existing.evidence_event_ids)
+            ):
+                warnings.append("已忽略同一来源事件对同一玩家关系的重复结算。")
+                continue
+
             old_score = existing.score if existing else 0
             new_score = max(-100, min(100, old_score + change.score_delta))
-            if existing:
-                existing.score = new_score
-                if change.label.strip():
-                    existing.label = change.label.strip()[:40]
-                if change.note.strip():
-                    existing.note = change.note.strip()[:240]
-                existing.last_updated_turn = turn_index
-            else:
-                record = RelationshipRecord(
-                    character_id=character_id,
-                    score=new_score,
-                    label=change.label.strip()[:40],
-                    note=change.note.strip()[:240],
-                    last_updated_turn=turn_index,
-                )
-                state.relationships.append(record)
-                relationships[character_id] = record
+            if existing is None:
+                existing = RelationshipRecord(character_id=character_id)
+                state.relationships.append(existing)
+                relationships[character_id] = existing
+            existing.score = new_score
+            if change.label.strip():
+                existing.label = change.label.strip()[:40]
+            if change.note.strip():
+                existing.note = change.note.strip()[:240]
+            existing.last_updated_turn = turn_index
+            existing.evidence_event_ids = list(dict.fromkeys(
+                [*existing.evidence_event_ids, source_event.id]
+            ))[-16:]
+            applied_relationship_sources.add(source_key)
+            if _proposal_receipts is not None:
+                _proposal_receipts.append(PlayerRelationshipAcceptance(
+                    kind="player_relationship", proposal_index=proposal_index,
+                    event_id=source_event.id, proposal_json=change.model_dump_json(),
+                    character_id=character_id, source_event_json=source_event.model_dump_json(),
+                    score_after=existing.score, label_after=existing.label, note_after=existing.note,
+                ))
 
         inventory_by_id = {item.item_id: item for item in state.inventory}
         for index, addition in enumerate(delta.inventory_additions, start=1):
@@ -2664,6 +2768,11 @@ class StateTransitionService:
             if relation.last_event_id and relation.last_event_id not in retained_event_ids:
                 relation.last_event_id = ""
         state.faction_states = state.faction_states[-50:]
+        for relationship in state.relationships:
+            relationship.evidence_event_ids = [
+                event_id for event_id in relationship.evidence_event_ids
+                if event_id in retained_event_ids
+            ]
         for relationship in state.npc_relationships:
             if relationship.last_event_id and relationship.last_event_id not in retained_event_ids:
                 relationship.last_event_id = ""

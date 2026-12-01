@@ -138,14 +138,8 @@ def build_fallback_state_delta(request: GameTurnRequest) -> StateDelta:
     known_by = [speaker_id] if speaker_id else []
     participants = [speaker_id] if speaker_id else []
 
-    score_delta = 0
-    label = "关系尚未明确"
-    if any(word in action for word in ("相信", "帮助", "保护", "陪伴", "支持")):
-        score_delta = 2
-        label = "信任有所增加"
-    elif any(word in action for word in ("拒绝", "威胁", "欺骗", "攻击")):
-        score_delta = -2
-        label = "关系出现裂痕"
+    # The deterministic fallback has no resolved distinct player-relation target.
+    # The protagonist's speaker ID is not an NPC relationship target.
 
     event_id = f"player-action-{turn_index}"
     elapsed = 60 if any(word in action for word in ("等待", "休息", "睡觉", "睡眠", "过夜")) else (
@@ -215,12 +209,5 @@ def build_fallback_state_delta(request: GameTurnRequest) -> StateDelta:
                 "importance": 2,
             }
         ] if speaker_id else [],
-        relationship_changes=[
-            {
-                "character_id": speaker_id,
-                "score_delta": score_delta,
-                "label": label,
-                "note": "根据玩家本轮行动更新的演示关系状态。",
-            }
-        ] if speaker_id and score_delta else [],
+        relationship_changes=[],
     )
