@@ -7,9 +7,9 @@
 
 - 日期：2026-12-01
 - 仓库：dghhjii/Project-Eden
-- main 功能基线（PR #95 合并后）：`15a20fdeb4a08782eb1ebe46aa6f6e07393d46c8`
+- main 功能基线（PR #98 合并后）：`9b8e699245b69ebfc03a145683dbcc282d9489d0`
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-C 已完成已识别的非因果 source-event 世界时间资格切片：NPC-NPC 关系、Memory、Goal、Task、Plan 状态更新及 Plan 创建；历史事件图完整性与整回合原子性仍待审计。**
+- 当前子阶段：**F3-C 已完成已识别的非因果 source-event 世界时间资格切片及历史事件 ID 唯一性入口检查；下一步审计历史因果环，整回合原子性仍待处理。**
 - F2.4-D 已完成并合并：PR #68 玩家 RulePackage facade（`152a2290f5e7f18d3db4e0795e1ceb138d57818d`）；PR #70 组织行动 facade（`d181b7de82fe80640a7f5d71d4684f3503390ea0`）；PR #71 NPC 计划 facade（`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`）；PR #72 NPC 互动 facade（`111d2da82fd759f6532383c4c465769f9d4d8ef6`）。
 - PR #72 exact-head workflow [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；合并后 main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部成功。
 - F2.4-E 覆盖：ActionExecutor dispatch / detached candidate / blocked rollback；RuleEngine 同 seed 重放与失败效果原子回滚；StateEngine 互动、计划、组织行动、玩家规则完整 WorldState 重放；五类题材下新 facade 与旧 RuleEngine 结果等价。
@@ -25,7 +25,10 @@
 - PR [#91](https://github.com/dghhjii/Project-Eden/pull/91) 已合并：`add73a8882d560b604e67104b5645edfd78e7e13`；exact head `11665e71ad667912cc81dcea88da9a8e5b21466f`；compare 3 ahead / 0 behind，仅修改 `state_transition.py` 与 `test_state_engine.py`；PR CI [46556710116](https://github.com/dghhjii/Project-Eden/actions/runs/46556710116) 与合并后 main CI [46556937953](https://github.com/dghhjii/Project-Eden/actions/runs/46556937953) 均为 API 580 passed / 1 warning、Web / Windows success。
 - PR [#93](https://github.com/dghhjii/Project-Eden/pull/93) 已合并：`214f7cd42b1c4264e6289c6fa2bab20ff36f0a1f`；exact head `8e3ec184ad17b867ea9dd9a2b2635bca402fed6d`；compare 3 ahead / 0 behind，仅修改 `state_transition.py` 与 `test_state_engine.py`；PR CI [46557966285](https://github.com/dghhjii/Project-Eden/actions/runs/46557966285) 与合并后 main CI [46558187301](https://github.com/dghhjii/Project-Eden/actions/runs/46558187301) 均为 API 584 passed / 1 warning、Web / Windows success。
 - PR [#95](https://github.com/dghhjii/Project-Eden/pull/95) 已合并：`15a20fdeb4a08782eb1ebe46aa6f6e07393d46c8`；exact head `96b06e3b4c8977b97ab084083bb1d11494ba43da`；compare 2 ahead / 0 behind，仅修改 `state_transition.py` 与 `test_state_engine.py`；PR CI [46558805233](https://github.com/dghhjii/Project-Eden/actions/runs/46558805233) 与合并后 main CI [46559132948](https://github.com/dghhjii/Project-Eden/actions/runs/46559132948) 均为 API 588 passed / 1 warning、Web / Windows success。
-- 下一项唯一任务：审计历史 WorldState 事件列表中的重复 `WorldEventRecord.id`。先确认迁移、索引与因果解析如何处理歧义 ID，再用一个最小回归用例确定拒绝 / 修复边界；因果环与整回合原子性另行处理。F3-D1 / D2 request_id / request_hash 幂等保持独立。
+- PR [#96](https://github.com/dghhjii/Project-Eden/pull/96) 文档交接已合并：merge/main `c9c19d07e018d9a77f8e119dd4b7b80e574899b5`；exact head `6b20e96e05534c1494cfb5acbf0f3fdabea6c66f`；compare 4 ahead / 0 behind，仅更新四份交接文档；PR CI `46559823960` 与合并后 main CI `46560071337` 的 API / Web / Windows 均成功。
+- PR [#97](https://github.com/dghhjii/Project-Eden/pull/97)（evidence-only duplicate-ID variant）已关闭，未合并；exact head `eafb35a7f78357972c565a76207af2dbb18269e5`。该方案被 PR #98 的状态转移入口 fail-closed 预检取代，避免保留两套重复 ID 处理策略。
+- PR [#98](https://github.com/dghhjii/Project-Eden/pull/98) 已合并：merge/main `9b8e699245b69ebfc03a145683dbcc282d9489d0`；exact head `f499e5635e160fd2baaf02dbbb4ec55cd76fbf2c`；base `c9c19d07e018d9a77f8e119dd4b7b80e574899b5`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46560475029` 与合并后 main CI `46560640214` 均为 API 589 passed / 1 warning、Web / Windows success。
+- 下一项唯一任务：在 `StateTransitionService.apply_legacy_delta` 入口检测输入 WorldState 的历史 `caused_by_event_ids` 图是否存在自环或多节点环；若存在，拒绝本次状态转移并返回未改变的状态快照。只处理已存在事件之间的因果环，不同时处理悬空引用、时间排序、whole-StateDelta atomicity 或 F3-D request idempotency。
 
 ## 2026-12-01 — F3-B trusted event action references (PR #78)
 
@@ -150,8 +153,8 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 ## 当前聊天窗口启动步骤
 
 1. 读取仓库根目录 `AGENTS.md`，核验 `main` 的最新 SHA，并读取 `PROJECT_MASTER_PLAN.md`、本文件、`ROADMAP.md`、`FOUNDATION_CONTRACTS.md`、`WORLD_STATE_ENGINE.md` 和可用的 F2–F4 蓝图细则。
-2. 当前 F3-C 功能基线为 PR #95 merge SHA `15a20fdeb4a08782eb1ebe46aa6f6e07393d46c8`；PR #95 exact-head CI `46558805233` 与合并后 main CI `46559132948` 均通过 API 588 / 1 warning、Web、Windows。
-3. 下一项唯一任务：审计历史 WorldState 事件列表中的重复 `WorldEventRecord.id`；先核对迁移、索引与因果解析的歧义处理，之后再单独审计因果环与整回合原子性。
+2. 当前 F3-C 功能基线为 PR #98 merge SHA `9b8e699245b69ebfc03a145683dbcc282d9489d0`；PR #98 exact-head CI `46560475029` 与合并后 main CI `46560640214` 均通过 API 589 / 1 warning、Web、Windows.
+3. 下一项唯一任务：审计并拒绝输入 WorldState 历史 `caused_by_event_ids` 图中的自环和多节点因果环。
 4. 始终留在 Chat 聊天模式，不切换 Work；保持依赖顺序，不重做 F3-B，不提前扩大玩法、真实模型验收或正式美术。
 
 ## 2026-11-30 — PR #42 → #43 → #44 dependency integration audit
@@ -681,3 +684,12 @@ F2.3 — design and implement the shared action precondition validator against a
 - Exact-head PR CI [46558805233](https://github.com/dghhjii/Project-Eden/actions/runs/46558805233) and post-merge main CI [46559132948](https://github.com/dghhjii/Project-Eden/actions/runs/46559132948) both passed API 588 / 1 warning, Web typecheck / production build, and Windows launcher / persistence.
 - This completes the identified non-causal source-event world-time gates for NPC-NPC relationship changes (#84), Memory (#86), Goal (#89), Task (#91), Plan status updates (#93) and Plan creation (#95). Faction actions and NPC plan-step actions bind causes through the #82 causal resolver with the current absolute-world-minute cutoff. No WorldState v13 / SQLite v3 change.
 - Remaining F3-C audits are historical event-graph identity / cycles and whole-delta atomicity. Next isolated audit: duplicate historical `WorldEventRecord.id` handling.
+
+## 2026-12-01 — F3-C historical event ID uniqueness preflight (PR #98, merged)
+
+- PR #98 merged at `9b8e699245b69ebfc03a145683dbcc282d9489d0`; exact head `f499e5635e160fd2baaf02dbbb4ec55cd76fbf2c`, base `c9c19d07e018d9a77f8e119dd4b7b80e574899b5`. Exact compare: 2 ahead / 0 behind; only `apps/api/app/services/state_transition.py` and `apps/api/tests/test_state_engine.py` changed.
+- `StateTransitionService.apply_legacy_delta` now checks the authoritative input `current_state.events` IDs before `migrate_world_state`, indexing or any transition side effect. Duplicate historical IDs cause a deep copy of the unchanged input snapshot to be returned with one explicit warning.
+- Regression creates two conflicting historical `WorldEventRecord` instances with the same ID but different summaries / knowledge scopes, then submits a delta that would change location, advance time and create a memory. The returned state and original input both remain unchanged; the duplicate-ID warning is asserted.
+- Exact-head PR CI [46560475029](https://github.com/dghhjii/Project-Eden/actions/runs/46560475029) passed API 589 / 1 warning, Web typecheck / production build, and Windows launcher / persistence. Post-merge main CI [46560640214](https://github.com/dghhjii/Project-Eden/actions/runs/46560640214) passed all three jobs.
+- No `WorldState` schema validator, history rewrite or migration was added; WorldState v13 / SQLite v3 remain unchanged. PR #97's narrower evidence-only alternative was closed as superseded; PR #98 is the single canonical duplicate-ID policy.
+- Next isolated F3-C task: detect self-loops and multi-node cycles in the existing historical `caused_by_event_ids` graph at the transition boundary. Do not combine with dangling-reference repair, causal time ordering, whole-StateDelta atomicity or F3-D request idempotency.

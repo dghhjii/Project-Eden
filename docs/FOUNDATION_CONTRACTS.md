@@ -920,4 +920,12 @@ Membership authority remains `CharacterProfile.faction_ids`; an arbitrary extens
 - A strictly later source is rejected before appending `NPCPlanRecord`; earlier and equal timestamps remain eligible.
 - `apps/api/tests/test_state_engine.py::test_npc_plan_creations_reject_future_world_time_evidence` covers offsets -1, 0, +1 and +1440 minutes with valid historical turn evidence known by the plan owner. Future evidence leaves `npc_plans` unchanged; accepted evidence creates an active plan and binds event / turn metadata.
 - PR #95 exact head `96b06e3b4c8977b97ab084083bb1d11494ba43da`; base `72dd195797a9111cef02c62c927836db2d6be2c5`; compare 2 ahead / 0 behind; exactly two files changed. PR CI 46558805233 and main CI 46559132948 passed API 588 / 1 warning, Web and Windows.
-- No WorldState v13 / SQLite v3 migration. The next separate F3-C audit is historical event ID uniqueness / ambiguity.
+- Duplicate historical event ID ambiguity was addressed by PR #98 at the StateTransition boundary; the next isolated audit is self-loops and multi-node cycles in the historical `caused_by_event_ids` graph.
+
+## F3-C implementation addendum — historical event ID uniqueness preflight (PR #98, merged)
+
+PR #98 merged at `9b8e699245b69ebfc03a145683dbcc282d9489d0` (exact head `f499e5635e160fd2baaf02dbbb4ec55cd76fbf2c`, base `c9c19d07e018d9a77f8e119dd4b7b80e574899b5`). The StateTransition boundary now counts the IDs in the authoritative input `current_state.events` before migration, index construction or any side effect. If any historical `WorldEventRecord.id` is duplicated, it returns an unchanged deep copy and a specific warning. This prevents first-match and last-value dictionary lookups from resolving one evidence reference to different records. The regression constructs conflicting duplicate records and submits a delta that would advance time, change location and add a memory; the returned snapshot and original input remain unchanged. Exact-head PR CI 46560475029 and post-merge main CI 46560640214 passed API 589 / 1 warning, Web and Windows. No schema validator or migration was added; WorldState v13 / SQLite v3 remain unchanged. PR #97's narrower evidence-only variant was closed as superseded by #98.
+
+### Next isolated F3-C event-graph task
+
+Detect self-loops and multi-node cycles among existing historical `WorldEventRecord.caused_by_event_ids` edges before any StateTransition side effect. Keep this separate from dangling / missing cause references, timestamp ordering, whole-StateDelta atomicity and F3-D request idempotency.

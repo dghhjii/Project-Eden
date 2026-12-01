@@ -236,4 +236,13 @@ F3-B second slice merge: `2e3df56f9d09c9982ac6f0291abe159ae510e45a`. Next stage:
 - The check runs before a new `NPCPlanRecord` is appended. Earlier and equal-time sources remain accepted; one-minute-future and next-day sources are rejected with no plan-creation side effect.
 - Four parameterized regressions cover offsets -1, 0, +1 and +1440 minutes. Accepted evidence creates an active plan with the source event and current turn metadata; rejected evidence leaves the entire `npc_plans` collection unchanged.
 - Exact PR head `96b06e3b4c8977b97ab084083bb1d11494ba43da`; base `72dd195797a9111cef02c62c927836db2d6be2c5`; merge/main SHA `15a20fdeb4a08782eb1ebe46aa6f6e07393d46c8`. PR CI 46558805233 and post-merge main CI 46559132948 passed API 588 / 1 warning, Web and Windows.
-- This completes the identified non-causal evidence-time gates. Faction actions and NPC plan-step action event causes are already bounded by `_resolve_causal_event_ids` with `not_after_absolute_minute`. Next F3-C audit: duplicate historical event IDs.
+- This completes the duplicate historical event-ID uniqueness preflight at the StateTransition boundary (PR #98). Next F3-C audit: self-loops and multi-node cycles in the existing historical `caused_by_event_ids` graph; dangling references and whole-StateDelta atomicity remain separate.
+
+## F3-C historical event ID uniqueness preflight (PR #98, merged)
+
+- `WorldState.events` remains schema v13 and the event ID contract is enforced at the transition boundary rather than by a Pydantic / persistence migration. This preserves loading of existing snapshots while refusing to apply a turn to an ambiguous event history.
+- PR #98 checks `current_state.events` before `migrate_world_state`, source-event indexing or any candidate-state mutation. If any historical `WorldEventRecord.id` occurs more than once, the service returns `current_state.model_copy(deep=True)` and the explicit duplicate-ID warning.
+- The regression supplies two records with the same ID but conflicting summaries and knowledge scopes. A delta that would advance time, change location and create a memory is rejected with the complete returned snapshot unchanged; the input snapshot also remains unchanged.
+- Exact PR head `f499e5635e160fd2baaf02dbbb4ec55cd76fbf2c`, base `c9c19d07e018d9a77f8e119dd4b7b80e574899b5`, merge/main `9b8e699245b69ebfc03a145683dbcc282d9489d0`; PR CI 46560475029 and post-merge main CI 46560640214 passed API 589 / 1 warning, Web and Windows.
+- No changes to `WorldEventRecord` / `WorldState` schema validators, causal resolver semantics, WorldState v13 or SQLite v3. PR #97's evidence-only variant was closed as superseded.
+- Next isolated audit: reject historical self-loops and multi-node cycles in `caused_by_event_ids` before transition side effects. Dangling references and whole-StateDelta atomicity are out of scope.
