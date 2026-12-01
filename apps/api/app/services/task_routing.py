@@ -10,7 +10,8 @@ from dataclasses import dataclass
 from typing import Literal
 
 from app.schemas import GameTurnRequest
-from app.services.rule_engine import ActionRule, RulePackage
+from app.services.rule_engine import ActionRule
+from app.services.world_profile import resolve_world_profile
 
 RouteMode = Literal["local", "jev", "deepseek", "fallback"]
 TaskCategory = Literal[
@@ -81,9 +82,8 @@ def classify_player_task(request: GameTurnRequest) -> TaskEligibility:
         return _escalate("ambiguous", "ambiguous_rule")
     if any(marker in text for marker in _HIGH_IMPACT):
         return _escalate("high_impact", "high_impact")
-    try:
-        package = RulePackage.model_validate(request.world.world_bible.mechanics or {})
-    except (ValueError, TypeError):
+    package = resolve_world_profile(request.world.world_bible).rule_package
+    if package is None:
         return _escalate("invalid_context", "invalid_rule_package")
     # Consider both complete forms before selecting. An exact label that
     # collides with a prefixed different label is ambiguous, not privileged.

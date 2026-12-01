@@ -4,8 +4,6 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Collection, Mapping
 
-from pydantic import ValidationError
-
 from app.compat.legacy_entities import build_legacy_entity_catalog
 from app.domain.action_results import ActionPreconditionIssue, ActionPreconditionResult
 from app.domain.actions import (
@@ -30,6 +28,7 @@ from app.schemas import (
 )
 from app.services.state_engine import resolve_npc_presence
 from app.services.rule_engine import RulePackage
+from app.services.world_profile import resolve_world_profile
 
 
 @dataclass(frozen=True, slots=True)
@@ -733,10 +732,7 @@ _NPC_INTERACTION_KINDS = {
 
 
 def _validated_rule_package(context: ActionValidationContext) -> RulePackage | None:
-    try:
-        return RulePackage.model_validate(context.world.world_bible.mechanics or {})
-    except (ValidationError, ValueError, TypeError):
-        return None
+    return resolve_world_profile(context.world.world_bible).rule_package
 
 
 def _build_action_validation_policy(

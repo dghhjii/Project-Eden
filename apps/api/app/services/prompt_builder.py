@@ -2,7 +2,7 @@ import json
 from typing import Any
 
 from app.schemas import EVENT_REFERENCE_FIELDS, GameTurnRequest, WorldCompileRequest
-from app.services.rule_engine import RulePackage
+from app.services.world_profile import resolve_world_profile
 
 PROMPT_VERSION = "eden-director-v17"
 WORLD_COMPILER_PROMPT_VERSION = "eden-world-compiler-v8"
@@ -203,15 +203,12 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
     )[:MAX_NPC_MEMORIES]
     protagonist = next((item for item in request.world.world_bible.characters if item.name == request.world.protagonist_name), None)
     player_entity_id = f"character:{protagonist.id}" if protagonist else ""
-    try:
-        validated_mechanics = RulePackage.model_validate(request.world.world_bible.mechanics or {})
-        available_rule_actions = [
-            {"action_id": key, "label": action.label, "requires_target": action.requires_target,
-             "same_location": action.same_location, "minutes": action.minutes}
-            for key, action in validated_mechanics.actions.items()
-        ]
-    except (ValueError, TypeError):
-        available_rule_actions = []
+    validated_mechanics = resolve_world_profile(request.world.world_bible).rule_package
+    available_rule_actions = [
+        {"action_id": key, "label": action.label, "requires_target": action.requires_target,
+         "same_location": action.same_location, "minutes": action.minutes}
+        for key, action in validated_mechanics.actions.items()
+    ] if validated_mechanics is not None else []
     dynamic_state = {
         "turn_index": state.turn_index,
         "player_entity_id": player_entity_id,

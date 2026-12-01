@@ -2,8 +2,6 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import ValidationError
-
 from app.domain.entities import (
     AttributeDefinition,
     ComponentInstance,
@@ -15,7 +13,7 @@ from app.domain.entities import (
     LEGACY_ENTITY_KINDS,
 )
 from app.schemas import NPCPresenceRecord, WorldDefinition, WorldState
-from app.services.rule_engine import RulePackage
+from app.services.world_profile import resolve_world_profile
 
 
 def _component(type_id: str, data: dict[str, Any]) -> ComponentInstance:
@@ -24,9 +22,8 @@ def _component(type_id: str, data: dict[str, Any]) -> ComponentInstance:
 
 def _legacy_attribute_schema(world: WorldDefinition) -> dict[str, AttributeDefinition]:
     """Translate the existing RulePackage attribute vocabulary into domain contracts."""
-    try:
-        package = RulePackage.model_validate(world.world_bible.mechanics or {})
-    except (ValidationError, ValueError, TypeError):
+    package = resolve_world_profile(world.world_bible).rule_package
+    if package is None:
         return {}
 
     result: dict[str, AttributeDefinition] = {}

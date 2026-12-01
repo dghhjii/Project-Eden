@@ -11,6 +11,8 @@ from collections.abc import Mapping
 
 from pydantic import ValidationError
 
+from app.services.world_profile import resolve_world_profile
+
 from app.compat.legacy_entities import build_legacy_entity_states
 from app.domain.action_results import (
     ActionExecutionContext,
@@ -246,11 +248,8 @@ class RulePackageActionHandler:
                 context, request, proposal, precondition_result, "rule_participants_unsupported"
             )
 
-        try:
-            package = RulePackage.model_validate(
-                context.world.world_bible.mechanics or {}
-            )
-        except (ValidationError, ValueError, TypeError):
+        package = resolve_world_profile(context.world.world_bible).rule_package
+        if package is None:
             return _blocked_result(
                 context, request, proposal, precondition_result, "rule_package_invalid"
             )

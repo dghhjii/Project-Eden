@@ -121,9 +121,9 @@ F1.1–F1.3、F2.1–F2.4-E、F3-A #76、F3-B #77 / #78 和 F3-C 第一、第二
 
 复用实际 SocialDispatchTask，统一现有日界/重大事件冷却、每回合一个后台批次及调用、问题/选项/候选容量；保持确定性排序与日界轮转，拒绝冲突/重复/陈旧任务，容量耗尽不补跑。候选仍经 F2/F3，预算/usage、最终 revision 与原子保存不变。[正式 F4-F 验收记录](https://github.com/dghhjii/Project-Eden/pull/166#issuecomment-7309399097)。
 
-### F4-G — 路由遥测及有限退出验收（候选）
+### F4-G — 路由遥测及有限退出验收（已验收 #167，F4 正式退出）
 
-回合内内容无关的类型化诊断，记录实际路径、尝试、分发/调度、候选接纳和真实提交；不增加 API 或持久 schema，不替代 usage/事实。按 [F4_ACCEPTANCE_MATRIX](F4_ACCEPTANCE_MATRIX.md) 六项逐一核验及 [PROJECT_STATUS](PROJECT_STATUS.md) 最终 PR/main CI；正式退出后进入 F5-A World Profile/规则包启用契约的首个内聚切片。
+回合内内容无关的类型化诊断，记录实际路径、尝试、分发/调度、候选接纳和真实提交；不增加 API 或持久 schema，不替代 usage/事实。按 [F4_ACCEPTANCE_MATRIX](F4_ACCEPTANCE_MATRIX.md) 六项逐一核验及 [PROJECT_STATUS](PROJECT_STATUS.md) 最终 PR/main CI；[正式 F4 退出记录](https://github.com/dghhjii/Project-Eden/pull/167#issuecomment-7309874908)。
 
 ### F2.1 — ActionRequest / ActionProposal 基础契约（已完成，PR #46）
 
@@ -199,6 +199,10 @@ F1.1–F1.3、F2.1–F2.4-E、F3-A #76、F3-B #77 / #78 和 F3-C 第一、第二
 - PR [#47](https://github.com/dghhjii/Project-Eden/pull/47) 已合并到 main，merge commit `b6ee4751f041ceb4de352b2c5007c91b4507245e`；F2.1 / PR #46 已先行合并，依赖顺序满足。
 
 ## F5–F9：建立完整游戏系统
+
+### F5-A — World Profile v1 / 规则包启用（候选）
+
+在 F1/F2/F3/F4 已验收基础上复用现有 WorldBible 和严格 RulePackage v1，建立派生的类型化 Profile；描述性题材标签不自动启用机制，空/仅属性/有效行动/无效配置明确区分。共享实际编译、实体、路由、提示、前置条件和结算校验入口，不创建第二持久化权威。见 [PROJECT_STATUS](PROJECT_STATUS.md) 验收；下一 F5-B 为有界章节级提取单元及来源坐标，后续实体合并、证据与推断、冲突、版本审核修订、本地索引检索分别依赖前序稳定契约。F5 全部五项退出条件仍待验证。
 
 | 阶段 | 目标 | 主要交付物 | 退出标准 |
 |---|---|---|---|
