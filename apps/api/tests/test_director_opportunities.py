@@ -2,7 +2,7 @@
 
 Synthetic worlds, existing offline fake model fixtures, temporary SQLite only.
 """
-import json
+from dataclasses import replace
 
 import pytest
 
@@ -20,11 +20,21 @@ from app.services.state_transition import StateTransitionService, migrate_world_
 from app.services.story_patterns import detect_story_patterns
 from test_f6_exit_matrix import seed, ok
 from test_local_npc_behavior import offline
-from test_story_patterns import FakePrimary, prepare, settle
+from test_story_patterns import FakePrimary, prepare as prepare_exchange, settle
 
 RULE = "opportunity_slot"
 LABEL = "领取试行名额"
 OPEN = "turn-5-opportunity-slot"
+
+
+def prepare():
+    # The F6 fixture intentionally has no resolved player location. Director
+    # opportunities are genuinely location-scoped; give this synthetic player
+    # an explicit starting location rather than weakening that production gate.
+    world, state, payload = prepare_exchange()
+    state.current_location_id = "port"
+    state.explored_location_ids = ["port"]
+    return world, state, payload
 
 
 def configure(world, *, goal="g1", mode="optional", not_before=5, duration=120):
@@ -81,6 +91,7 @@ def both(offline, world, snapshot, sid, action, request_id):
 @pytest.mark.parametrize("case,opened", [
     ("fresh", False), ("different_goal", True), ("missing", True),
     ("stale", True), ("missing_anchor", True), ("no_intervention", False), ("not_due", False),
+    ("wrong_location", False),
 ])
 def test_actual_apis_fresh_bound_progress_changes_legal_decision(offline, monkeypatch, case, opened):
     world, initial, payload = prepare()
@@ -94,6 +105,8 @@ def test_actual_apis_fresh_bound_progress_changes_legal_decision(offline, monkey
         payload["task_updates"] = []
     elif case == "missing_anchor":
         initial.events = [e for e in initial.events if e.id != "market-dispute"]
+    elif case == "wrong_location":
+        initial.current_location_id = None
     fake, calls = configure_api(monkeypatch, payload)
     sid = seed(world, initial)
     result = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "director-1")
@@ -195,3 +208,44 @@ def test_model_cannot_claim_without_explicit_player_action():
     assert denied.state.entity_states == opened.entity_states
     assert denied.state.entity_attributes == opened.entity_attributes
     assert not any(r.kind == "rule_action" for r in denied.receipts)
+
+
+def test_real_fresh_progress_suppresses_an_independently_legal_opening():
+    world, initial, payload = prepare()
+    configure(world)
+    delta, outcome = settle(world, initial, payload)
+    final = outcome.state
+    ids = newly_accepted_event_ids(initial, final)
+    patterns = detect_story_patterns(world, initial, final, delta, outcome.receipts, ids)
+    assert len(patterns) == 1
+    assert select_opportunity(world, initial, final, (), ids) is not None
+    assert select_opportunity(world, initial, final, patterns, ids) is None
+    wrong_goal = replace(patterns[0], goal_key=("mira", "g2"))
+    wrong_task = replace(patterns[0], task_id="unrelated")
+    stale = replace(patterns[0], turn_index=initial.turn_index)
+    for wrong in (wrong_goal, wrong_task, stale):
+        assert select_opportunity(world, initial, final, (wrong,), ids) is not None
+    assert select_opportunity(world, initial, final, patterns * 2, ids) is not None
+    assert select_opportunity(world, initial, final, patterns, frozenset()) is not None
+
+
+def test_failed_saved_append_leaves_opening_and_usage_uncommitted(offline, monkeypatch):
+    world, initial, payload = prepare()
+    configure(world, goal="g2")
+    fake, calls = configure_api(monkeypatch, payload)
+    sid = seed(world, initial)
+    before = get_session(sid)
+    def reject_append(**kwargs):
+        assert records(kwargs["world_state"].model_dump(mode="json"))
+        return None
+    monkeypatch.setattr(main_module, "append_turn", reject_append)
+    result = offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "观察", "request_id": "failed-opening",
+    })
+    assert result.status_code == 409
+    after = get_session(sid)
+    assert after["world_state"] == before["world_state"]
+    assert after["runtime_metadata"] == before["runtime_metadata"]
+    assert after["history"] == before["history"]
+    assert after["turn_count"] == before["turn_count"]
+    assert fake.calls == [4] and calls == [5]
