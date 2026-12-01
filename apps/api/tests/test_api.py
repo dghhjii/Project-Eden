@@ -935,6 +935,7 @@ def test_different_npc_interaction_location_does_not_authorize_claim() -> None:
     assert draft.chapter == summary
     assert draft.narration == f"{summary}。"
 
+
 def test_story_event_does_not_authorize_an_npc_interaction_claim() -> None:
     from app.schemas import StateDelta, WorldEventRecord, WorldState
     from app.services.narrative_consistency import reconcile_rejected_npc_interaction_claims
