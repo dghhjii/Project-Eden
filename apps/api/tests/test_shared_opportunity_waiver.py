@@ -2,8 +2,10 @@
 import json
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app import main as main_module
+from app.database import get_connection
 from app.domain.entities import EntityRef
 from app.repositories.sessions import get_session
 from app.schemas import GameTurnRequest, WorldState
@@ -128,8 +130,9 @@ def test_personal_waiver_does_not_assign_npc_winner_both_apis(offline, monkeypat
         final = repeated["world_state"]
 
 
-def test_player_claim_without_waiver_keeps_v1_state_and_v3_world_unchanged(offline, monkeypatch):
-    world, opened, sid, fake, calls = open_shared(offline, monkeypatch)
+@pytest.mark.parametrize("version", [3, 4])
+def test_player_claim_without_waiver_keeps_v1_state_and_v3_world_unchanged(offline, monkeypatch, version):
+    world, opened, sid, fake, calls = open_shared(offline, monkeypatch, version=version)
     result = both(offline, world, opened, sid, LABEL, "claim")
     assert component(result["world_state"])["schema_version"] == 1
     assert component(result["world_state"])["data"]["claimed_turn"] == 6
@@ -182,3 +185,57 @@ def test_waiver_record_rejects_contradictory_retained_evidence(offline, monkeypa
     assert not select_local_opportunity_claims(world, state)
     ctx = dynamic(build_story_messages(GameTurnRequest(world=world, world_state=state, player_action="观察")))
     assert WAIVER not in {e["id"] for e in ctx["recent_events"]}
+
+
+def test_personal_waiver_expiry_does_not_restore_player_eligibility(offline, monkeypatch):
+    world, opened, sid, fake, calls = open_shared(offline, monkeypatch, preference=10)
+    state = waive(offline, world, opened, sid)
+    response(fake, monkeypatch, {"time_advance_minutes": 120})
+    result = both(offline, world, state, sid, "等待", "expire")
+    final = WorldState.model_validate(result["world_state"])
+    record = read_record(world, final, "slot", config_for(world, "slot")[1])
+    assert player_declined_turn(record) == 6 and npc_claimed_turn(record) is None
+    assert not is_active(record, final)
+    assert not claim_available(world, final, "slot") and not decline_available(world, final, "slot")
+    assert not choices(result) and final.entity_attributes == WorldState.model_validate(state).entity_attributes
+
+
+def test_waiver_and_later_claim_receipts_cannot_have_reversed_clock(offline, monkeypatch):
+    world, opened, sid, fake, calls = open_shared(offline, monkeypatch)
+    state = waive(offline, world, opened, sid)
+    response(fake, monkeypatch, {"time_advance_minutes": 15})
+    result = both(offline, world, state, sid, "等待", "daily")
+    final = WorldState.model_validate(result["world_state"])
+    claim = next(e for e in final.events if e.id == NPC)
+    claim.day_index = 2
+    claim.minute_of_day = 1430
+    # Both legitimate events may share a clock, but reverse chronology is
+    # invalid even if each individual event is inside the configured window.
+    refusal = next(e for e in final.events if e.id == WAIVER)
+    refusal.day_index = 2
+    refusal.minute_of_day = 1431
+    with pytest.raises(ValueError, match="contradictory NPC claim"):
+        read_record(world, final, "slot", config_for(world, "slot")[1])
+
+
+def test_personal_waiver_saved_transaction_failure_rolls_back(offline, monkeypatch):
+    world, opened, sid, fake, calls = open_shared(offline, monkeypatch)
+    before = get_session(sid)
+    original = main_module.append_turn
+    def checked_append(**kwargs):
+        assert component(kwargs["world_state"].model_dump(mode="json"))["schema_version"] == 4
+        return original(**kwargs)
+    monkeypatch.setattr(main_module, "append_turn", checked_append)
+    with get_connection() as db:
+        db.execute("CREATE TRIGGER fail_waiver BEFORE INSERT ON session_turns "
+                   "BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END")
+    client = TestClient(main_module.app, raise_server_exceptions=False)
+    assert client.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": REFUSE, "request_id": "failed-waiver",
+    }).status_code == 500
+    with get_connection() as db:
+        db.execute("DROP TRIGGER fail_waiver")
+    after = get_session(sid)
+    for key in ("world_state", "runtime_metadata", "history", "turn_count"):
+        assert after[key] == before[key]
+    assert fake.calls == [4, 4] and calls == [5, 5, 6]

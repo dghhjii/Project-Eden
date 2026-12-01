@@ -82,7 +82,7 @@ def shared_claim_evidence(world: WorldDefinition, state: WorldState):
 
 
 def shared_event_allowed(world, event, verified_ids):
-    """Reserve only V3 canonical IDs; unrelated legacy events are unchanged."""
+    """Reserve shared V3/V4 canonical IDs; unrelated legacy events are unchanged."""
     keys = [e.ref.id for e in definitions(world) if e.components[CONFIG].schema_version in {3, 4}]
     personal = [e.ref.id for e in definitions(world) if e.components[CONFIG].schema_version == 4]
     if not keys:

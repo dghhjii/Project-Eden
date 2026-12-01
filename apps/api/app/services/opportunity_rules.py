@@ -126,9 +126,8 @@ def decline_rule_id(opportunity_id: str) -> str:
 
 
 def is_decline_rule(world: WorldDefinition, key: str) -> bool:
-    # Only explicit V2 (or an unsupported newer version, fail closed) reserves
-    # this additional rule. A V1 world's ordinary similarly named rule is not
-    # retroactively repurposed.
+    # Explicit V2/V4 (or an unsupported newer version, fail closed) reserves
+    # this rule. V1/V3 worlds' similarly named ordinary rules are unchanged.
     return any(e.components[CONFIG].schema_version not in {1, 3} and decline_rule_id(e.ref.id) == key
                for e in definitions(world))
 
@@ -316,6 +315,7 @@ def read_record(world: WorldDefinition, state: WorldState, key: str, spec: Oppor
                                                         + claims[0].minute_of_day) < record.deadline_minute):
             raise ValueError("contradictory claim occurrence")
     refusal = declined_turn(record) or player_declined_turn(record)
+    refusal_occurrence = None
     if refusal is not None:
         player = protagonist(world)
         decline_id = f"turn-{refusal}-rule-{decline_rule_id(key)}"
@@ -335,6 +335,8 @@ def read_record(world: WorldDefinition, state: WorldState, key: str, spec: Oppor
                                                             + occurrences[0].minute_of_day) < record.deadline_minute
                             or (occurrences[0].day_index - 1) * 1440 + occurrences[0].minute_of_day > clock(state)):
             raise ValueError("contradictory decline occurrence")
+        if occurrences:
+            refusal_occurrence = occurrences[0]
     # A retained authoritative terminal occurrence cannot coexist with a
     # different terminal record or an allegedly active V2-configured slot.
     entity, _, _ = config_for(world, key)
@@ -388,7 +390,10 @@ def read_record(world: WorldDefinition, state: WorldState, key: str, spec: Oppor
                         or event.participant_character_ids != [spec.goal_character_id]
                         or event.known_by_character_ids != opening_audience(world, spec)
                         or event.caused_by_event_ids != ([source] if opens else [])
-                        or not record.opened_minute <= stamp < record.deadline_minute or stamp > clock(state)):
+                        or not record.opened_minute <= stamp < record.deadline_minute or stamp > clock(state)
+                        or (refusal_occurrence is not None and
+                            (event.day_index, event.minute_of_day) <
+                            (refusal_occurrence.day_index, refusal_occurrence.minute_of_day))):
                     raise ValueError("contradictory NPC claim occurrence")
         elif npc_events:
             raise ValueError("unbound NPC claim occurrence")
