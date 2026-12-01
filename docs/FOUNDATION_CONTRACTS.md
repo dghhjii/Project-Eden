@@ -991,13 +991,12 @@ SQLite schema v3 → v4 request idempotency migration has not been approved by t
 - PR #124 exact head `fb42396a32949fc3c7f27a88e5187a25c8944c81`, base `4068758aaee90df47fa2a7d3b26509855a9846f3`, compare 10 ahead / 0 behind. PR CI 46574711141 and post-merge main CI 46574942709 passed API 623 / 1 warning, Web and Windows.
 - No ActionExecutor / StateTransition acceptance, resource settlement, prompts, provider calls, API / persisted JSON, WorldState v13 or SQLite v3 changed.
 
-## F3-F — story-event location and participant identity (in progress)
+## F3-F — story-event location and participant identity (completed by PR #125)
 
-- `WorldEventProposal` carries `location_id` and `participant_character_ids`; accepted `WorldEventRecord(event_type="story_event")` preserves the proposal's raw location ID and only the participant IDs that passed StateTransition's presence / existence filter.
-- A story-event claim may be treated as accepted only when event type, exact summary, raw `location_id` and unordered participant-character set all match. A same-summary event at another location or with a different accepted participant set cannot authorize it.
-- Do not trim / normalize proposal location IDs in the narrative guard: StateTransition validates and stores the raw ID. A whitespace or invalid location is rejected; normalizing it to `None` could accidentally match a locationless historical event.
-- Do not expand into `known_by_character_ids`, `caused_by_event_ids`, turn-index / historical identity, fuzzy text matching or other proposal types in this slice.
-- Base: main `679f5dc64db8bae87c0f91b4db77b52297f8bd4d` after PR #124 and post-merge main CI 46574942709 (API 623 / 1 warning, Web / Windows success).
+- Completed: accepted `story_event` matching now requires event type, exact summary, raw `location_id` and unordered participant-character set. A same-summary event at another location or with a different accepted participant set cannot authorize the proposal.
+- StateTransition validates and stores proposal location IDs as supplied; the narrative guard does not trim / normalize them. Participants filtered for unknown / non-present characters do not count as accepted participants.
+- Exact-head PR CI 46575586054 and post-merge main CI 46575773062 passed API 625 / 1 warning, Web and Windows. Merge main SHA: `f210b1c471211b36789daa57a18a2937c3de98c4`.
+- `known_by_character_ids`, `caused_by_event_ids`, turn-index / historical identity and fuzzy text matching remain separate concerns.
 
 ### F3-D1 — approval remains absent
 
