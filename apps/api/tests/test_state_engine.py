@@ -247,6 +247,77 @@ def test_state_transition_accepts_acyclic_historical_causal_chain() -> None:
     assert initial.model_dump(mode="json") == before
 
 
+@pytest.mark.parametrize(
+    ("parent_time_offset", "should_accept"),
+    [
+        (-1, True),
+        (0, True),
+        (1, False),
+        (1440, False),
+    ],
+    ids=[
+        "earlier-parent",
+        "equal-time-parent",
+        "future-parent-one-minute",
+        "future-parent-next-day",
+    ],
+)
+def test_state_transition_validates_retained_historical_causal_edge_world_time(
+    parent_time_offset: int,
+    should_accept: bool,
+) -> None:
+    world = make_world()
+    initial = create_initial_world_state(world, make_opening())
+    initial.current_location_id = "harbor"
+    initial.day_index = 2
+    initial.minute_of_day = 600
+
+    child_absolute_minute = (initial.day_index - 1) * 1440 + initial.minute_of_day
+    parent_absolute_minute = child_absolute_minute + parent_time_offset
+    parent_day_zero, parent_minute_of_day = divmod(parent_absolute_minute, 1440)
+    initial.events.extend([
+        WorldEventRecord(
+            id="historical-parent",
+            turn_index=0,
+            summary="父事件",
+            participant_character_ids=["lyra"],
+            known_by_character_ids=["lyra"],
+            event_type="story_event",
+            day_index=parent_day_zero + 1,
+            minute_of_day=parent_minute_of_day,
+        ),
+        WorldEventRecord(
+            id="historical-child",
+            turn_index=0,
+            summary="子事件",
+            participant_character_ids=["lyra"],
+            known_by_character_ids=["lyra"],
+            event_type="story_event",
+            day_index=initial.day_index,
+            minute_of_day=initial.minute_of_day,
+            caused_by_event_ids=["historical-parent"],
+        ),
+    ])
+    before = initial.model_dump(mode="json")
+
+    result, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(current_location_id="archive", time_advance_minutes=0),
+        turn_index=1,
+    )
+
+    assert initial.model_dump(mode="json") == before
+    if should_accept:
+        assert warnings == []
+        assert result.current_location_id == "archive"
+    else:
+        assert result.model_dump(mode="json") == before
+        assert warnings == [
+            "当前 WorldState 的历史因果边引用了晚于子事件的父事件，已拒绝本次状态转移。"
+        ]
+
+
 def test_relationships_are_clamped_and_inventory_and_flags_are_applied() -> None:
     world = make_world()
     initial = create_initial_world_state(world, make_opening())

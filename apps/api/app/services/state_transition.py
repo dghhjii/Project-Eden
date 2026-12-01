@@ -326,6 +326,21 @@ class StateTransitionService:
             return current_state.model_copy(deep=True), [
                 "当前 WorldState 的历史事件因果关系包含循环，已拒绝本次状态转移。"
             ]
+        for child_event in current_state.events:
+            child_absolute_minute = (
+                (child_event.day_index - 1) * 1440 + child_event.minute_of_day
+            )
+            for parent_event_id in child_event.caused_by_event_ids:
+                parent_event = events_by_id.get(parent_event_id)
+                if parent_event is None:
+                    continue
+                parent_absolute_minute = (
+                    (parent_event.day_index - 1) * 1440 + parent_event.minute_of_day
+                )
+                if parent_absolute_minute > child_absolute_minute:
+                    return current_state.model_copy(deep=True), [
+                        "当前 WorldState 的历史因果边引用了晚于子事件的父事件，已拒绝本次状态转移。"
+                    ]
         state, _ = migrate_world_state(world, current_state)
         warnings: list[str] = []
         rule_package = _validated_rule_package(world)
