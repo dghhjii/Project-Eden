@@ -936,4 +936,16 @@ PR #100 merged at `7723a344fbbade8c3323520effa9dc44cc4a00e1` (exact head `4b8936
 
 ### Next isolated F3-C event-graph task
 
-Validate absolute-world-time ordering for retained historical causal edges whose parent and child records both exist: `(parent.day_index - 1) * 1440 + parent.minute_of_day` must be no greater than `(child.day_index - 1) * 1440 + child.minute_of_day`. Reject a snapshot containing a strictly future causal parent before transition side effects; preserve earlier and equal-time edges. Ignore missing endpoints and keep PR #82's new-event resolver, dangling-reference repair and whole-StateDelta atomicity separate.
+- Historical causal-edge world-time ordering is complete in PR #102. The next proposed stage is F3-D1 request idempotency, which requires explicit approval of SQLite schema v3 → v4.
+
+## F3-C implementation addendum — retained historical causal-edge world-time ordering (PR #102, merged)
+
+PR #102 merged at `90463d83333d5a61b0954c52873fed46f0fa28d3` (exact head `b2d38f38dd3db0bf1d833efb5eb5457620dc6d71`, base `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`). The StateTransition boundary now validates retained historical causal edges after duplicate-ID / cycle preflights and before migration or side effects. For each edge whose parent and child both exist, the parent's absolute world minute must be no later than the child's; earlier / equal-time edges pass, future parents reject with an unchanged deep copy and warning. Missing endpoints are ignored. Tests cover offsets -1, 0, +1 and +1440. PR CI 46563148749 and post-merge main CI 46563370838 passed API 597 / 1 warning, Web and Windows. No schema or resolver changes; WorldState v13 / SQLite v3 remain unchanged.
+
+### StateDelta acceptance contract
+
+StateDelta validation is per proposal: invalid proposals are skipped with warnings while independent valid proposals may still be accepted. The existing mixed valid / invalid regression explicitly asserts this. `apply_state_delta` deep-copies the input WorldState; the API persistence boundary uses `append_turn` with `BEGIN IMMEDIATE` and `expected_turn_count` to commit StoryTurn, history, turn_count, WorldState and `session_turns` atomically. Do not convert this into global all-or-nothing StateDelta rollback without a separate architecture decision.
+
+### Next stage — F3-D1 request idempotency (approval required)
+
+The Draft PR #48 §6.5 proposal adds nullable `request_id` / `request_hash` to `session_turns`, a unique `(session_id, request_id)` index, and SQLite schema v3 → v4 migration with backup / restore tests. It is explicitly a PROPOSED DEFAULT. No database migration is authorized by this handoff; obtain explicit user approval before implementing F3-D1.
