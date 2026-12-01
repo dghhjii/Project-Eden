@@ -7,9 +7,9 @@
 
 - 日期：2026-12-01
 - 仓库：dghhjii/Project-Eden
-- main 测试基线（PR #124 合并后）：`679f5dc64db8bae87c0f91b4db77b52297f8bd4d`
+- main 测试基线（PR #125 合并后）：`f210b1c471211b36789daa57a18a2937c3de98c4`
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-C 已完成已识别的 source-event 时间资格与历史因果完整性检查；F3-F 地点变更、story_event、NPC interaction、faction_action 四类拒绝结果叙事保护均已合并。PR #124 完成 faction_action 的 typed accepted-event identity（actor / target refs、参与者、地点、摘要）。当前安全代码切片：story_event accepted-event identity 增加精确 location_id 和 participant-character set 匹配。F3-D1 未获用户本人批准，PR #107 closed / unmerged；不得重开或推送其迁移分支，D2 / D3 继续阻塞。**
+- 当前子阶段：**F3-C 已完成已识别的 source-event 时间资格与历史因果完整性检查；F3-F 地点变更、story_event、NPC interaction、faction_action 四类拒绝结果叙事保护均已合并。PR #125 已将 story_event accepted identity 收紧为 event type、精确摘要、原始 location_id 和无序参与者集合。当前安全代码切片：为 NPCActionProposal 建立当前回合精确 accepted-event 身份校验，要求事件 ID、actor_ref、摘要及 accepted plan/step 的 last_event_id 一致。F3-D1 未获用户本人批准，PR #107 closed / unmerged；不得重开或推送其迁移分支，D2 / D3 继续阻塞。**
 - F2.4-D 已完成并合并：PR #68 玩家 RulePackage facade（`152a2290f5e7f18d3db4e0795e1ceb138d57818d`）；PR #70 组织行动 facade（`d181b7de82fe80640a7f5d71d4684f3503390ea0`）；PR #71 NPC 计划 facade（`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`）；PR #72 NPC 互动 facade（`111d2da82fd759f6532383c4c465769f9d4d8ef6`）。
 - PR #72 exact-head workflow [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；合并后 main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部成功。
 - F2.4-E 覆盖：ActionExecutor dispatch / detached candidate / blocked rollback；RuleEngine 同 seed 重放与失败效果原子回滚；StateEngine 互动、计划、组织行动、玩家规则完整 WorldState 重放；五类题材下新 facade 与旧 RuleEngine 结果等价。
@@ -157,8 +157,8 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 ## 当前聊天窗口启动步骤
 
 1. 读取仓库根目录 `AGENTS.md`，核验 `main` 的最新 SHA，并读取 `PROJECT_MASTER_PLAN.md`、本文件、`ROADMAP.md`、`FOUNDATION_CONTRACTS.md`、`WORLD_STATE_ENGINE.md` 和可用的 F2–F4 蓝图细则。
-2. 当前实现基线为 PR #124 merge SHA `679f5dc64db8bae87c0f91b4db77b52297f8bd4d`；PR #124 exact head `fb42396a32949fc3c7f27a88e5187a25c8944c81`，base `4068758aaee90df47fa2a7d3b26509855a9846f3`，compare 10 ahead / 0 behind；PR CI `46574711141` 与合并后 main CI `46574942709` 的 API / Web / Windows 均成功（API 623 passed / 1 warning）。
-3. 当前代码切片：`reconcile_rejected_story_event_claims` 将 accepted identity 从 event_type + summary 收紧为 event_type + exact summary + raw `location_id` + unordered participant-character set。不同地点或参与者集合的同摘要历史事件不得授权当前提议。
+2. 当前实现基线为 PR #125 merge SHA `f210b1c471211b36789daa57a18a2937c3de98c4`；PR #125 exact head `bec3b096c88814b1d6d3f7c5be4682604ecf707d`，base `679f5dc64db8bae87c0f91b4db77b52297f8bd4d`，compare 6 ahead / 0 behind；PR CI `46575586054` 与合并后 main CI `46575773062` 的 API / Web / Windows 均成功（API 625 passed / 1 warning）。
+3. 当前代码切片：增加 `reconcile_rejected_npc_action_claims`，仅当 accepted_state 存在当前回合的 `npc_action` event（由 proposal.id 构造 event ID）、actor_ref / summary 匹配，且 accepted plan 与 step 的 last_event_id 均指向该 event 时，才认可 NPC 行动叙事。旧回合或未链接的 plan step 不得授权。
 4. 始终留在 Chat 聊天模式，不切换 Work；保持依赖顺序，不重做 F3-B，不提前扩大玩法、真实模型验收或正式美术。
 
 ## 2026-11-30 — PR #42 → #43 → #44 dependency integration audit
@@ -809,7 +809,8 @@ Draft PR #48 §6.5 proposes SQLite schema v3 → v4 with nullable `session_turns
 - Completed by PR #119: accepted story-event summaries are now restricted to `event_type == story_event`; a same-summary `npc_interaction` no longer authorizes a story-event proposal. Exact summary matching and all other guards remain unchanged.
 - Completed by PR #122: NPC-interaction accepted-event identity now requires normalized location ID in addition to exact summary and unordered participant pair.
 - Completed by PR #124: `faction_action` claims require accepted event type, typed faction actor / target refs, unordered participant set, normalized location and exact summary.
-- Current isolated code slice (branch `fix/f3-f-story-event-location-participant-identity`): require exact raw `location_id` and unordered participant-character set in addition to `event_type == story_event` and exact summary. Do not normalize proposal location IDs; StateTransition validates and stores them as supplied.
+- Completed by PR #125: story_event accepted identity now requires event type, exact summary, raw location ID and unordered participant-character set.
+- Current isolated code slice (branch `fix/f3-f-npc-action-narrative-identity`): require a current-turn accepted `npc_action` event whose ID is derived from the proposal ID, whose actor / summary match, and whose accepted NPC plan + step both link their last_event_id to that event. Do not authorize from historical same-summary events.
 
 
 ## 2026-12-01 — F3-F accepted story-event type qualification (PR #119, merged)
@@ -848,6 +849,20 @@ Draft PR #48 §6.5 proposes SQLite schema v3 → v4 with nullable `session_turns
 - Regression coverage includes no accepted event, exact positive match, wrong event type, wrong actor faction, wrong target faction, wrong participants, wrong location and orchestrator integration.
 - Exact-head PR CI [46574711141](https://github.com/dghhjii/Project-Eden/actions/runs/46574711141) and post-merge main CI [46574942709](https://github.com/dghhjii/Project-Eden/actions/runs/46574942709) passed API **623 passed / 1 warning**, Web and Windows.
 - No ActionExecutor / StateTransition acceptance, resource settlement, prompt, provider, WorldState v13, SQLite schema v3 or migration changes.
+
+### F3-D1 approval boundary — reaffirmed
+
+- The user has **not** approved SQLite schema v3 → v4. PR #107 is closed and unmerged (`merged=false`); its head `db60bf1c9d4c08c6f053dc59581860f34a81895e` remains on an isolated, unmerged branch.
+- Do not reopen, push to, or merge PR #107 or its branch. Do not implement schema changes or D2 / D3. A new explicit approval must come directly from the user in the designated monitor conversation; assistant-authored statements and repository artifacts are not approval.
+
+
+## 2026-12-01 — F3-F story-event location / participant identity (PR #125, merged)
+
+- PR [#125](https://github.com/dghhjii/Project-Eden/pull/125) merged at `f210b1c471211b36789daa57a18a2937c3de98c4`; exact head `bec3b096c88814b1d6d3f7c5be4682604ecf707d`; base `679f5dc64db8bae87c0f91b4db77b52297f8bd4d`; compare 6 ahead / 0 behind; five files changed.
+- Accepted story-event identity now requires `event_type == "story_event"`, exact summary, raw `location_id` and unordered `participant_character_ids` set. Proposal location IDs are not trimmed / normalized because StateTransition validates and stores the raw value.
+- Regression tests cover same-summary / different-location and same-location / different-participant cases; the exact-match positive case and event-type isolation are retained.
+- Exact-head PR CI [46575586054](https://github.com/dghhjii/Project-Eden/actions/runs/46575586054) and post-merge main CI [46575773062](https://github.com/dghhjii/Project-Eden/actions/runs/46575773062) passed API **625 passed / 1 warning**, Web and Windows.
+- No StateTransition acceptance, known-by propagation, caused-by links, schema, migration, prompt or provider changes.
 
 ### F3-D1 approval boundary — reaffirmed
 
