@@ -84,10 +84,11 @@ def accepted_effect_links(
             return False
         return True
 
+    valid_receipt_ids = {id(r) for r in relevant if bound(r)}
     links = []
     for receipt in relevant:
         last = latest[group(receipt)]
-        if not bound(receipt) or not bound(last):
+        if id(receipt) not in valid_receipt_ids or id(last) not in valid_receipt_ids:
             continue
         kind, key = receipt.kind, receipt.record_key
         if kind == "npc_memory":
@@ -101,6 +102,10 @@ def accepted_effect_links(
         if len(records) != 1 or records[0].model_dump_json() != last.record_json:
             continue
         record = records[0]
+        revision = (record.turn_index if kind == "npc_memory" else
+                    record.last_updated_turn if kind == "npc_goal_update" else record.updated_turn)
+        if revision != final.turn_index:
+            continue
         evidence_id = (receipt.evidence_event_id if isinstance(receipt, NPCPlanActionAcceptance)
                        else receipt.event_id)
         goal_key = None
