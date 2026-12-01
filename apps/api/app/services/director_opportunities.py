@@ -8,7 +8,7 @@ from collections import Counter
 from app.domain.actions import ActionProposal, OpportunityOpenPayload
 from app.domain.entities import EntityRef
 from app.services.opportunity_rules import (
-    config_for, definitions, event_id, open_legal, snapshot_digest,
+    MAX_DEFINITIONS, config_for, definitions, event_id, open_legal, snapshot_digest,
 )
 from app.services.story_graph import build_story_graph
 from app.services.story_patterns import JointTaskProgress
@@ -73,8 +73,11 @@ def select_opportunity(world, previous, final, patterns, primary_event_ids):
     """
     if final.turn_index != previous.turn_index + 1:
         return None
+    entities = definitions(world)
+    if not 1 <= len(entities) <= MAX_DEFINITIONS:
+        return None
     legal = []
-    for entity in definitions(world):
+    for entity in entities:
         key = entity.ref.id
         if not open_legal(world, final, key):
             continue

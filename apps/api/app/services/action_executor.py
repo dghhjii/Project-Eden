@@ -612,7 +612,8 @@ class OpportunityOpenHandler:
     def handle(self, context: ActionExecutionContext, request: ActionRequest,
                proposal: ActionProposal, precondition_result: ActionPreconditionResult) -> ActionExecutionResult:
         from app.services.opportunity_rules import open_candidate, validate_open_binding
-        if (not isinstance(proposal.payload, OpportunityOpenPayload)
+        _validate_correlation(request, proposal, precondition_result)
+        if (not precondition_result.is_valid or not isinstance(proposal.payload, OpportunityOpenPayload)
                 or not validate_open_binding(context.world, context.state, request, proposal)):
             return _blocked_result(context, request, proposal, precondition_result,
                                    "opportunity_not_eligible")

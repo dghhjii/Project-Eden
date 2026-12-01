@@ -15,7 +15,7 @@ from app.services.actor_evidence import actor_known_events
 from app.services.decision_router import ActionRoute
 from app.services.director_opportunities import select_opportunity
 from app.services.narrative_consistency import newly_accepted_event_ids
-from app.services.opportunity_rules import CONFIG, STATE, claim_available, config_for, read_record
+from app.services.opportunity_rules import CONFIG, STATE, claim_available
 from app.services.state_transition import StateTransitionService, migrate_world_state
 from app.services.story_patterns import detect_story_patterns
 from test_f6_exit_matrix import seed, ok
@@ -80,7 +80,7 @@ def both(offline, world, snapshot, sid, action, request_id):
 
 @pytest.mark.parametrize("case,opened", [
     ("fresh", False), ("different_goal", True), ("missing", True),
-    ("stale", True), ("no_intervention", False), ("not_due", False),
+    ("stale", True), ("missing_anchor", True), ("no_intervention", False), ("not_due", False),
 ])
 def test_actual_apis_fresh_bound_progress_changes_legal_decision(offline, monkeypatch, case, opened):
     world, initial, payload = prepare()
@@ -92,6 +92,8 @@ def test_actual_apis_fresh_bound_progress_changes_legal_decision(offline, monkey
               not_before=6 if case in {"stale", "not_due"} else 5)
     if case == "missing":
         payload["task_updates"] = []
+    elif case == "missing_anchor":
+        initial.events = [e for e in initial.events if e.id != "market-dispute"]
     fake, calls = configure_api(monkeypatch, payload)
     sid = seed(world, initial)
     result = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "director-1")

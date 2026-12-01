@@ -129,7 +129,11 @@ def read_record(world: WorldDefinition, state: WorldState, key: str, spec: Oppor
     # The component is authoritative after retention. If the original occurrence
     # still exists, do not accept a contradictory source identity or time.
     opens = [e for e in state.events if e.id == event_id(key, record.opened_turn)]
-    if opens and (len(opens) != 1 or opens[0].actor_ref != SYSTEM
+    player = protagonist(world)
+    if opens and (len(opens) != 1 or player is None or opens[0].actor_ref != SYSTEM
+                  or opens[0].event_type != "story_event"
+                  or opens[0].known_by_character_ids != [player.id]
+                  or opens[0].participant_character_ids or opens[0].caused_by_event_ids
                   or opens[0].source_action_id != opens[0].id
                   or opens[0].target_refs != [ref] or opens[0].location_id != spec.location_id
                   or opens[0].turn_index != record.opened_turn
@@ -180,6 +184,7 @@ def open_legal(world: WorldDefinition, state: WorldState, key: str) -> bool:
         _, spec, rule = config_for(world, key)
         if (spec.mode != "optional" or state.turn_index < spec.not_before_turn
                 or state.current_location_id != spec.location_id or not reward_possible(world, state, rule)
+                or len(event_id(key, state.turn_index)) > 96
                 or any(e.id == event_id(key, state.turn_index) for e in state.events)):
             return False
         goals = [g for g in state.npc_goals
@@ -214,6 +219,8 @@ def open_candidate(world: WorldDefinition, state: WorldState, key: str) -> World
 
 def claim_available(world: WorldDefinition, state: WorldState, key: str) -> bool:
     try:
+        if not 1 <= len(definitions(world)) <= MAX_DEFINITIONS:
+            return False
         _, spec, rule = config_for(world, key)
         rec = read_record(world, state, key, spec)
         return (rec is not None and is_active(rec, state) and state.current_location_id == spec.location_id
@@ -229,6 +236,8 @@ def claim_rule_available(world: WorldDefinition, state: WorldState, action_id: s
 
 def match_claim_rule(world: WorldDefinition, player_action: str):
     """Only an explicit entire label, never an LLM-proposed claim or substring."""
+    if not definitions(world):
+        return None
     package = resolve_world_profile(world.world_bible).rule_package
     if package is None:
         return None
