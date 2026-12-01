@@ -69,7 +69,14 @@ def bind_inventory_groups(
             key = effect.source.strip()
             matches = [i for i, event in enumerate(delta.events) if key and event.id.strip() == key]
             if len(matches) != 1 or matches[0] not in groups:
-                invalid.update(i for i in matches if i in groups)
+                # An explicitly claimed shared action cannot keep its flags
+                # while an undeclared inventory effect is dropped.
+                invalid.update(matches)
+                invalid.update(
+                    i for i in groups
+                    if any(normalize_id(link.item_id) == effect.item_id and link.operation == effect.operation
+                           for link in delta.events[i].inventory_effects)
+                )
                 warnings.append("物品变化缺少唯一的本轮来源行动声明。")
                 continue
         else:

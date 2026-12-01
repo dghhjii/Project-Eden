@@ -1670,8 +1670,10 @@ class StateTransitionService:
                 caused_by_event_ids=cause_event_ids,
                 importance=proposal.importance,
             )
-            if index - 1 in invalid_flag_groups:
-                warnings.append("世界标记来源行动的声明不一致；整组未接纳。")
+            if index - 1 in invalid_flag_groups or (
+                proposal.flag_effects and index - 1 in invalid_inventory_groups
+            ):
+                warnings.append("共享行动的标记或物品声明不一致；整组未接纳。")
                 continue
             if proposal.inventory_effects or proposal.flag_effects:
                 # One structured story action owns all its declared inventory

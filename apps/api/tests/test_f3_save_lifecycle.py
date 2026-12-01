@@ -127,8 +127,15 @@ def mock_calls(monkeypatch):
         calls.append(("story", request.player_action))
         return (
             _turn("已经到达不存在的目的地。"),
-            StateDelta(time_advance_minutes=0, current_location_id="missing-location",
-                       flags_set=[{"key": "action", "value": request.player_action}]),
+            StateDelta(
+                time_advance_minutes=0, current_location_id="missing-location",
+                events=[{"id": "record-action", "summary": "玩家执行了记录操作。",
+                         "location_id": "harbor", "participant_character_ids": ["lyra"],
+                         "flag_effects": [{"key": "action", "operation": "set",
+                                           "value": request.player_action}]}],
+                flags_set=[{"key": "action", "value": request.player_action,
+                            "source_event_id": "record-action"}],
+            ),
             "mock-story", CacheMetrics(estimated_cost_usd=0.25),
         )
 

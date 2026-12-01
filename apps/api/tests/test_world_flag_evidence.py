@@ -172,7 +172,10 @@ def test_world_flag_rejects_untrusted_or_partial_group(case):
             e for e in initial.events if e.id.startswith("turn-1-open")]
 
 
-@pytest.mark.parametrize("fail", ["none", "flag", "inventory", "relationship"])
+@pytest.mark.parametrize("fail", [
+    "none", "flag", "inventory", "relationship", "implicit_relationship",
+    "undeclared_inventory", "undeclared_flag", "extra_wrong_inventory_source",
+])
 def test_world_flag_shared_inventory_group_is_atomic(fail):
     world = world_fixture()
     initial = initial_state(world)
@@ -188,9 +191,17 @@ def test_world_flag_shared_inventory_group_is_atomic(fail):
     elif fail == "inventory":
         payload["inventory_removals"][0]["item_id"] = "absent"
         payload["events"][0]["inventory_effects"][0]["item_id"] = "absent"
-    elif fail == "relationship":
+    elif fail in {"relationship", "implicit_relationship"}:
         payload["relationship_changes"] = [
-            {"character_id":"mira","score_delta":5,"source_event_id":"open"}]
+            {"character_id":"mira","score_delta":5,
+             **({"source_event_id":"open"} if fail == "relationship" else {})}]
+    elif fail == "undeclared_inventory":
+        payload["events"][0]["inventory_effects"] = []
+    elif fail == "undeclared_flag":
+        payload["events"][0]["flag_effects"] = []
+        payload["flags_remove"] = [{"key":"door.locked","source_event_id":"open"}]
+    elif fail == "extra_wrong_inventory_source":
+        payload["inventory_removals"].append({"item_id":"coin","source_event_id":"ghost"})
     outcome = run(world, initial, payload)
     if fail == "none":
         assert not outcome.warnings
@@ -208,6 +219,43 @@ def test_world_flag_shared_inventory_group_is_atomic(fail):
         assert outcome.state.relationships == initial.relationships
         assert outcome.warnings
         assert not any(e.id == "turn-1-open" for e in outcome.state.events)
+
+
+def test_world_flag_sequential_changes_and_unrelated_relationship():
+    world = world_fixture()
+    initial = initial_state(world)
+    payload = {
+        "events": [
+            event("first",[link("door.open",value="")],participants=("hero",)),
+            event("second",[link("door.open",value="yes")],participants=("hero",),causes=("first",)),
+            event("third",[link("door.open","remove")],participants=("hero",),causes=("second",)),
+            event("friend",participants=("hero","mira")),
+        ],
+        "flags_set":[update("door.open","",source="first"),update("door.open","yes",source="second")],
+        "flags_remove":[{"key":"door.open","source_event_id":"third"}],
+        "relationship_changes":[{"character_id":"mira","score_delta":5,"source_event_id":"friend"}],
+    }
+    outcome = run(world,initial,payload)
+    assert not outcome.warnings
+    assert outcome.state.flags == initial.flags
+    assert outcome.state.relationships[0].score == 5
+    records = [e.flag_effects[0] for e in outcome.state.events if e.flag_effects]
+    assert [(r.before_value,r.after_value) for r in records] == [(None,""),("","yes"),("yes",None)]
+    from app.services.narrative_consistency import AcceptedNarrativeContext, reconcile_story_turn
+    assert reconcile_story_turn(opening(),AcceptedNarrativeContext(
+        world,initial,StateDelta.model_validate({"time_advance_minutes":0,**payload}),
+        outcome.state,proposal_receipts=outcome.receipts)) == opening()
+
+
+def test_world_flag_old_overcapacity_explicit_removal_without_eviction():
+    world = world_fixture()
+    initial = initial_state(world)
+    initial.flags = {f"old.{i}":"keep" for i in range(205)}
+    outcome = run(world,initial,{
+        "events":[event(effects=[link("old.0","remove")])],"flags_remove":["old.0"],
+    })
+    assert not outcome.warnings
+    assert outcome.state.flags == {k:v for k,v in initial.flags.items() if k!="old.0"}
 
 
 def test_world_flag_independent_groups_and_rejected_causal_parent():
