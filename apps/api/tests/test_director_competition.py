@@ -2,12 +2,17 @@
 from dataclasses import replace
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app import main as main_module
+from app.database import get_connection
+from app.services import jev_simulation
+from app.services.jev_port import JevResult
+from app.services.runtime_policy import SOCIAL_LIMITS
 from app.domain.entities import EntityRef
 from app.domain.psychology import PsychologyProfile
 from app.repositories.sessions import get_session
-from app.schemas import StateDelta, WorldState
+from app.schemas import StateDelta, WorldState, WorldEventRecord
 from app.services.action_executor import ActionExecutor
 from app.services.action_preconditions import build_action_validation_context, validate_action_preconditions
 from app.services.local_opportunity_behavior import select_local_opportunity_claims, claim_request
@@ -23,12 +28,13 @@ OPEN = "turn-5-opportunity-slot"
 NPC = "turn-6-npc-opportunity-slot"
 
 
-def setup(*, preference=90, version=3, credit=0):
+def setup(*, preference=90, version=3, credit=0, keep_plans=False):
     world, state = fixture()
     at_boundary(world, state)
     state.current_location_id = "port"
     state.explored_location_ids = ["port"]
-    state.npc_plans = []
+    if not keep_plans:
+        state.npc_plans = []
     state.tasks = []
     actor = world.world_bible.characters[1]
     actor.psychology = PsychologyProfile(values={"achievement": preference})
@@ -199,14 +205,92 @@ def test_failed_saved_competitive_append_rolls_back(offline, monkeypatch):
     world, opened, sid, fake, calls = open_slot(offline, monkeypatch)
     response(fake, monkeypatch, {"time_advance_minutes": 15})
     before = get_session(sid)
-    def reject(**kwargs):
+    actual = main_module.append_turn
+    def checked_append(**kwargs):
         assert component(kwargs["world_state"].model_dump(mode="json"))["schema_version"] == 3
-        return None
-    monkeypatch.setattr(main_module, "append_turn", reject)
-    assert offline.post(f"/api/sessions/{sid}/turns", json={
+        return actual(**kwargs)
+    monkeypatch.setattr(main_module, "append_turn", checked_append)
+    with get_connection() as db:
+        db.execute("CREATE TRIGGER fail_competition BEFORE INSERT ON session_turns "
+                   "BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END")
+    client = TestClient(main_module.app, raise_server_exceptions=False)
+    assert client.post(f"/api/sessions/{sid}/turns", json={
         "player_action": "等待", "request_id": "failed-claim",
-    }).status_code == 409
+    }).status_code == 500
+    with get_connection() as db:
+        db.execute("DROP TRIGGER fail_competition")
     after = get_session(sid)
     for key in ("world_state", "runtime_metadata", "history", "turn_count"):
         assert after[key] == before[key]
     assert fake.calls == [4, 4, 5] and calls == [5, 5, 6]
+
+
+def test_existing_physical_action_precedes_competitive_claim(offline, monkeypatch):
+    world, opened, sid, fake, calls = open_slot(offline, monkeypatch, keep_plans=True)
+    response(fake, monkeypatch, {"time_advance_minutes": 15})
+    result = both(offline, world, opened, sid, "等待", "daily")
+    state = result["world_state"]
+    assert component(state) == component(opened)
+    assert credit(state, "mira") == 0 and choices(result)
+    actions = [e for e in state["events"] if e["turn_index"] == 6 and e["event_type"] == "npc_action"]
+    assert len(actions) == 1 and actions[0]["actor_ref"]["id"] == "mira"
+    assert actions[0]["id"] != NPC
+    assert calls == [5, 5, 6, 6]
+
+
+@pytest.mark.parametrize("preference", [10, 90])
+def test_fake_jev_cannot_choose_competition_actor_or_add_call(offline, monkeypatch, preference):
+    world, opened, sid, fake, calls = open_slot(offline, monkeypatch, preference=preference)
+    class FakeSocial:
+        configured = True
+        model = "fake-social-competition"
+        def __init__(self):
+            self.calls = []
+        async def evaluate(self, payload, questions):
+            self.calls.append(payload["turn_index"])
+            assert questions
+            assert all("npc.opportunity_claim" not in q["criteria"] for q in questions.values())
+            answers = {key: {"type": "choice", "choice": "npc.opportunity_claim",
+                             "confidence": .99} for key in questions}
+            answers["forged-opportunity"] = {"type": "choice", "choice": "hero", "confidence": .99}
+            return JevResult(answers=answers, model=self.model, usage={"input_tokens": 10, "output_tokens": 2})
+    social = FakeSocial()
+    monkeypatch.setattr(jev_simulation, "JevClient", lambda: social)
+    response(fake, monkeypatch, {"time_advance_minutes": 15})
+    result = both(offline, world, opened, sid, "等待", "daily-fake-social")
+    state = result["world_state"]
+    assert social.calls == [6, 6]
+    assert calls == [5, 5, 6, 6]
+    assert (state["day_index"], state["minute_of_day"]) == (3, 5)
+    assert component(state)["schema_version"] == (3 if preference >= 60 else 1)
+    assert credit(state, "mira") == (2 if preference >= 60 else 0)
+    assert credit(state, "hero") == 0
+    assert sum(e["id"] == NPC for e in state["events"]) == int(preference >= 60)
+
+
+@pytest.mark.parametrize("case", ["wrong_location", "private", "future", "occupied", "action_cap", "wrong_day"])
+def test_local_claim_is_ineligible_without_scope_and_action_capacity(offline, monkeypatch, case):
+    world, opened, _, _, _ = open_slot(offline, monkeypatch)
+    previous = WorldState.model_validate(opened)
+    current = StateTransitionService.apply_with_outcome(
+        world, previous, StateDelta(time_advance_minutes=15), 6, player_action="等待",
+    ).state
+    assert len(select_local_opportunity_claims(world, current)) == 1
+    if case == "wrong_location":
+        current.current_location_id = None
+    elif case in {"private", "future"}:
+        source = next(e for e in current.events if e.id == OPEN)
+        if case == "private":
+            source.known_by_character_ids = ["hero"]
+        else:
+            source.minute_of_day += 1
+    elif case in {"occupied", "action_cap"}:
+        for i in range(1 if case == "occupied" else SOCIAL_LIMITS.npc_actions):
+            current.events.append(WorldEventRecord(
+                id=f"other-action-{i}", turn_index=6, event_type="npc_action",
+                actor_ref=EntityRef(kind="character", id="mira" if case == "occupied" else "worker"),
+                summary="另一个已接受的行动", day_index=3, minute_of_day=5,
+            ))
+    else:
+        current.last_jev_evaluation_day = current.day_index
+    assert not select_local_opportunity_claims(world, current)

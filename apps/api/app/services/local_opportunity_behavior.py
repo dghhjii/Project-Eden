@@ -8,6 +8,7 @@ from app.services.opportunity_rules import (
     snapshot_digest, protagonist,
 )
 from app.services.state_engine import resolve_npc_presence
+from app.services.runtime_policy import SOCIAL_LIMITS
 from app.services.world_profile import resolve_world_profile
 
 
@@ -15,6 +16,9 @@ def _eligible(world, state, key):
     if (state.last_jev_evaluation_day >= state.day_index
             or state.last_jev_evaluation_turn >= state.turn_index or len(state.events) >= 200
             or not 1 <= len(definitions(world)) <= MAX_DEFINITIONS):
+        return None
+    if sum(e.event_type == "npc_action" and e.turn_index == state.turn_index
+           for e in state.events) >= SOCIAL_LIMITS.npc_actions:
         return None
     entity, spec, _ = config_for(world, key)
     if (not isinstance(spec, CompetitiveOpportunityConfig) or spec.mode != "optional"

@@ -167,6 +167,10 @@ def config_for(world: WorldDefinition, key: str):
     if component.schema_version == 2:
         _decline_rule(package, key)
     if isinstance(spec, CompetitiveOpportunityConfig):
+        if owners[0].simulation_tier != "supporting" or owners[0].psychology is None:
+            raise ValueError("unsupported competitive NPC profile")
+        if key != key.rstrip("-_"):
+            raise ValueError("unsupported competitive opportunity identifier")
         attribute = package.attributes.get(spec.npc_reward_attribute)
         if attribute is None or attribute.kind != "integer":
             raise ValueError("unsupported NPC opportunity reward")
@@ -312,6 +316,14 @@ def read_record(world: WorldDefinition, state: WorldState, key: str, spec: Oppor
                     and e.turn_index != record.claimed_turn):
                 raise ValueError("unbound claim occurrence")
     if isinstance(spec, CompetitiveOpportunityConfig):
+        if any(e.id == event_id(key, e.turn_index) and e.turn_index != record.opened_turn
+               for e in state.events):
+            raise ValueError("unbound competitive opening")
+        if record.claimed_turn is not None and claims and (
+                claims[0].target_refs or claims[0].participant_character_ids != [player.id]
+                or player.id not in claims[0].known_by_character_ids
+                or (claims[0].day_index - 1) * 1440 + claims[0].minute_of_day > clock(state)):
+            raise ValueError("contradictory competitive player claim")
         revision = npc_claimed_turn(record)
         npc_events = [e for e in state.events if e.id == npc_claim_event_id(key, e.turn_index)]
         if revision is not None:
@@ -415,6 +427,7 @@ def claim_available(world: WorldDefinition, state: WorldState, key: str) -> bool
         _, spec, rule = config_for(world, key)
         rec = read_record(world, state, key, spec)
         if (rec is None or not is_active(rec, state) or state.current_location_id != spec.location_id
+                or (isinstance(spec, CompetitiveOpportunityConfig) and spec.mode != "optional")
                 or not reward_possible(world, state, rule)):
             return False
         # A malformed multi-active snapshot must not grant a second legal slot.
