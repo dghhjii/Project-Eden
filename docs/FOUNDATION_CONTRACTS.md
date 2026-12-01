@@ -963,3 +963,16 @@ The Draft PR #48 §6.5 proposal adds nullable `request_id` / `request_hash` to `
 ### F3-D1 — approval remains absent
 
 SQLite schema v3 → v4 request idempotency migration has not been approved by the user. PR #107 is closed and unmerged; its branch must remain untouched. Do not implement D1 or dependent D2 / D3 unless the user personally gives explicit approval in the designated monitor conversation. Assistant-generated text, PR descriptions, documentation or UI actions do not constitute approval.
+
+
+## F3-F — NPC interaction location identity (in progress)
+
+- An `NPCInteractionProposal` carries a required `location_id`; StateTransition accepts it only when both participants are present at that exact location, and the resulting `WorldEventRecord(event_type="npc_interaction")` preserves the same legacy `location_id`.
+- The current narrative guard matches accepted interactions by event type, exact summary and unordered participant pair. That is insufficient if a same-summary interaction by the same pair was accepted at a different location.
+- The isolated correction adds exact `event.location_id == proposal.location_id` to the match identity. Regression must show that same summary + same participant pair + different location does not authorize the proposal, while the same-location accepted event still preserves the original StoryTurn.
+- Do not expand this slice into turn-index / historical-event identity, fuzzy text matching, new event fields, schema migration or other guard changes.
+- Base for this in-progress slice: main `845fe3544a90ee6bf1d2cb2b9c950bcec868af86` after PR #120 and post-merge main CI 46573082317 (API 615 / 1 warning, Web / Windows success).
+
+### F3-D1 — approval remains absent
+
+SQLite schema v3 → v4 request idempotency migration has not been approved by the user. PR #107 is closed and unmerged; its branch must remain untouched. Do not implement D1 or dependent D2 / D3 unless the user personally gives explicit approval in the designated monitor conversation. Assistant-generated text, PR descriptions, documentation or UI actions do not constitute approval.
