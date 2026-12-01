@@ -47,12 +47,15 @@ Old schema v1 and v2 databases migrate forward automatically. Existing saves wit
 
 The first slice uses deterministic local lexical retrieval, not a remote embedding API:
 
-1. Combine the player's current action with up to two recent actions.
-2. Extract Chinese character bigrams / trigrams and Latin words.
-3. Compute a lightweight inverse-document-frequency score over the current save's chunks.
-4. Prefer exact phrase matches and high-scoring chunks.
-5. Avoid selecting immediately adjacent chunks when alternatives exist.
-6. Return at most three excerpts, each no longer than 1,400 characters.
+1. Keep the current action (API max 180 characters) separately from up to two recent actions, speaker, chapter, location and bounded narration/dialogue; combined raw budget 1,200 characters. Recent actions precede prose. Current-action matches rank first; context breaks ties or supplies fallback when no primary match exists. Context does not fill remaining slots when primary matches exist.
+2. NFKC + casefold for matching only; Chinese bigrams/trigrams and exact ASCII alphanumeric words, common stop terms excluded, at most 64 terms per query channel. All-stop and single-character queries do not independently trigger matches. Exact phrase bonus requires informative terms; Latin token boundaries prevent substring false hits (Nova vs renovation).
+3. Compute bounded occurrence counts (max 3 per term) and inverse-document-frequency over valid chunks of the current save. Sort by score, contextual tie-break (when primary matches exist), then original chunk order.
+4. Skip normalized duplicate bodies and overlapping chunks that add no matching term outside already selected original spans; do not drop independent non-overlapping adjacent chapters. Repeated occurrences are not a unique source-identity assertion.
+5. Verify each returned chunk equals the original source at its half-open Unicode code-point offsets, skip corrupt or oversized rows rather than truncating coordinates, return at most three excerpts of at most 1,400 characters. Existing direct limit clamp 1–3 retained. Empty index/no positive score returns none.
+
+### F5-H offline quality gate
+
+`tests/test_retrieval_quality.py` uses a fixed fictional eight-chapter corpus, explicit relevance judgments by unique passage (a duplicate body is redundant), English word boundaries/case/fullwidth, Chinese simplified/traditional literal queries, stop/no-hit cases, adjacent chapters, overlap, CRLF and non-BMP offsets, top-K/ties, isolation, old v5 backup restoration without reindex and the actual saved-turn prompt with a fake completion. Per-query TP/FP/FN and returned chunk IDs are printed with pytest -s. This is a finite lexical regression, not a population-level accuracy estimate; no model/embedding calls. A matching query does not establish truth, entailment, chronology, speaker knowledge or canon. Traditional/simplified conversion and synonym/semantic matching are not implemented.
 
 This design requires no additional model call, no embedding provider, and no embedding cost. It is deterministic and easy to test. It is not equivalent to semantic vector search; synonym-heavy or implicit references may need later hybrid retrieval.
 
@@ -73,5 +76,5 @@ The stable prefix is unchanged between turns. Novel evidence is deliberately pla
 - TXT / Markdown only, 2 MB per source.
 - No semantic embeddings or reranker in this slice.
 - World compilation samples across the full source but does not exhaustively extract every character or event.
-- Retrieval is based on the player's action and recent actions; it does not yet use entity-aware queries, character-specific memory, or chapter navigation UI.
+- Retrieval is based on current action with bounded recent actions and scene text; it does not yet use entity-aware queries, character-specific memory, chapter-title filters or chapter navigation UI. Heading heuristics exclude headings from indexed bodies; heading-only input has no body chunks. Lexical n-grams may return incidental overlap, and long queries/novels may hit term/chunk caps (4,000 indexed chunks); no exhaustive retrieval guarantee.
 - EPUB / PDF / DOCX parsing, hybrid lexical + vector retrieval, and evidence-grounded entity extraction can be added after real playtesting identifies the highest-value gaps.
