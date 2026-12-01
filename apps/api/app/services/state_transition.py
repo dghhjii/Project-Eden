@@ -367,8 +367,19 @@ class StateTransitionService:
         source_event_ids: dict[str, str] = {event.id: event.id for event in state.events}
         existing_event_ids = {event.id for event in state.events}
         initial_event_ids = set(existing_event_ids)
+        event_id_counts: dict[str, int] = {}
+        for event in state.events:
+            event_id_counts[event.id] = event_id_counts.get(event.id, 0) + 1
+        ambiguous_event_ids = {
+            event_id for event_id, count in event_id_counts.items() if count > 1
+        }
 
         def is_trusted_evidence(event: WorldEventRecord) -> bool:
+            # Duplicate historical IDs cannot identify a unique evidence record.
+            # Reject them before turn trust or any first/last-match lookup can
+            # silently choose one of the conflicting records.
+            if event.id in ambiguous_event_ids:
+                return False
             # Historical evidence belongs to the authoritative input snapshot.
             # Only events newly accepted by this invocation may use the exact
             # application-turn exception. An external future record is not evidence.
@@ -377,6 +388,9 @@ class StateTransitionService:
             return event.turn_index == turn_index
 
         def reject_untrusted_evidence(event: WorldEventRecord | None) -> bool:
+            if event is not None and event.id in ambiguous_event_ids:
+                warnings.append("忽略了事件 ID 重复、来源无法唯一确定的证据。")
+                return True
             if event is not None and not is_trusted_evidence(event):
                 warnings.append("忽略了未来事件或非本次回合接纳的事件证据。")
                 return True
