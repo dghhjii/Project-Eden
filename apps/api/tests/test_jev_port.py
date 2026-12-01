@@ -167,7 +167,7 @@ def test_malformed_choice_never_authorizes_local_or_social_fact(case):
     state = make_state()
     mock = MockJevClient([route_reply(malformed("local_0")),
                           social_reply(malformed("internal_reform"))])
-    request = GameTurnRequest(world=world, world_state=state, player_action="休息")
+    request = GameTurnRequest(world=world, world_state=state, player_action="我想休息")
     route = run(route_player_action(request, jev_client=mock))
     assert route.mode == "deepseek"
     state.turn_index = 5
@@ -196,7 +196,7 @@ def test_shared_client_consumers_and_authority(monkeypatch, case):
     state = make_state(day=2)
     state.turn_index = 5
     previous = make_state(day=2 if case == "not_due" else 1)
-    request = GameTurnRequest(world=world, world_state=state, player_action="休息")
+    request = GameTurnRequest(world=world, world_state=state, player_action="我想休息")
     runtime = SessionRuntimeMetadata()
     if case == "budget":
         monkeypatch.setenv("EDEN_BUDGET_ENABLED", "true")
@@ -299,7 +299,7 @@ def test_api_shared_mock_keeps_facts_and_usage_separate(monkeypatch, case):
                         partial(social_transition.run_jev_social_simulation, jev_client=mock))
     client = TestClient(main_module.app)
     url = f"/api/sessions/{sid}/turns"
-    request = {"player_action": "休息", "request_id": "mock-turn"}
+    request = {"player_action": "我想休息", "request_id": "mock-turn"}
     response = client.post(url, json=request)
     assert response.status_code == 200, response.text
     data = response.json()
@@ -330,7 +330,7 @@ def test_api_shared_mock_keeps_facts_and_usage_separate(monkeypatch, case):
                         partial(social_transition.run_jev_social_simulation, jev_client=ephemeral_mock))
     ephemeral = client.post("/api/game/turn", json={
         "world": world.model_dump(mode="json"), "world_state": prior.model_dump(mode="json"),
-        "history": ["历史"], "player_action": "休息",
+        "history": ["历史"], "player_action": "我想休息",
     })
     assert ephemeral.status_code == 200, ephemeral.text
     e = ephemeral.json()["world_state"]
@@ -361,7 +361,7 @@ def test_legacy_probability_fallback_and_no_candidate_no_call():
     world = player_world()
     state = make_state(day=2)
     state.turn_index = 5
-    request = GameTurnRequest(world=world, world_state=state, player_action="休息")
+    request = GameTurnRequest(world=world, world_state=state, player_action="我想休息")
     mock = MockJevClient([
         route_reply({"choice": "local_0", "probabilities": {"local_0": 0.95}}),
         social_reply({"choice": "internal_reform", "probabilities": {"internal_reform": 0.95}}),

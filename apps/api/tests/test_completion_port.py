@@ -226,7 +226,7 @@ def test_both_real_story_api_paths(monkeypatch, case):
     social_calls = []
     jev = wire_clients(monkeypatch, mock, social_calls)
     client = TestClient(main_module.app)
-    request = {"player_action": "练习", "request_id": "completion-turn"}
+    request = {"player_action": "我想练习", "request_id": "completion-turn"}
     ephemeral = client.post("/api/game/turn", json={
         "world": world.model_dump(mode="json"),
         "world_state": initial["world_state"].model_dump(mode="json"),
@@ -313,7 +313,7 @@ def test_real_sql_rollback_then_same_request_retry(monkeypatch, case):
     wire_clients(monkeypatch, mock, [])
     client = TestClient(main_module.app, raise_server_exceptions=False)
     url = f"/api/sessions/{sid}/turns"
-    request = {"player_action": "练习", "request_id": "same-id"}
+    request = {"player_action": "我想练习", "request_id": "same-id"}
     with get_connection() as connection:
         connection.execute("""CREATE TRIGGER fail_completion BEFORE INSERT ON session_turns
             BEGIN SELECT RAISE(ABORT, 'completion rollback fixture'); END""")

@@ -1203,7 +1203,7 @@ def test_action_router_preserves_jev_usage_when_escalating(monkeypatch) -> None:
     request = GameTurnRequest(
         world=world,
         world_state=make_state(day=2),
-        player_action="休息",
+        player_action="我想休息",
     )
 
     class FakeJevClient:
@@ -1254,7 +1254,7 @@ def test_action_router_skips_jev_when_jev_price_is_unknown_under_budget(monkeypa
     route = asyncio.run(decision_router.route_player_action(GameTurnRequest(
         world=world,
         world_state=state,
-        player_action="休息",
+        player_action="我想休息",
     )))
     assert route.mode == "deepseek"
     assert route.reason == "budget_skipped_jev"
