@@ -12,6 +12,7 @@ from typing import Literal
 
 from app.schemas import WorldDefinition, WorldState
 from app.services.state_transition import MAX_WORLD_EVENTS, social_proposal_base_digest
+from app.services.runtime_policy import SOCIAL_LIMITS
 
 
 @dataclass(frozen=True)
@@ -106,7 +107,7 @@ class EventDispatcher:
             if accepted_event_ids is not None and event.id not in accepted_event_ids:
                 invalid.add(event.id)
                 continue
-            if event.importance >= 4 and audience.intersection(event.known_by_character_ids):
+            if event.importance >= SOCIAL_LIMITS.major_importance and audience.intersection(event.known_by_character_ids):
                 sources.append(AcceptedEventSource(
                     event.id, event.model_dump_json(),
                     tuple(event.known_by_character_ids),
@@ -117,7 +118,7 @@ class EventDispatcher:
                  and accepted.last_jev_evaluation_day < accepted.day_index)
         major = bool(sources) and (
             accepted.last_jev_evaluation_turn == 0
-            or turn_index - accepted.last_jev_evaluation_turn >= 3
+            or turn_index - accepted.last_jev_evaluation_turn >= SOCIAL_LIMITS.major_cooldown_turns
         )
         if daily or major:
             reason = "both" if daily and major else "daily_boundary" if daily else "major_event"

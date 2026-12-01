@@ -1,6 +1,7 @@
 import json
 import logging
 import re
+from collections import Counter
 from typing import Any
 
 from app.schemas import (
@@ -14,6 +15,10 @@ from app.schemas import (
 )
 from app.services.jev_client import JevClient
 from app.services.event_dispatcher import EventDispatcher
+from app.services.runtime_policy import SOCIAL_LIMITS
+from app.services.runtime_scheduler import (
+    RuntimeScheduler, ordered_window, unique_question_items, schedule_candidates,
+)
 from app.services.jev_port import JevDecisionPort, read_choice_answer
 from app.services.state_engine import migrate_world_state, resolve_npc_presence
 from app.services.state_transition import (
@@ -25,17 +30,17 @@ from app.services.budget_manager import check_runtime_budget
 
 logger = logging.getLogger(__name__)
 
-MAX_DECISIONS_PER_CYCLE = 60
-MAX_FACTION_DECISIONS = 30
-MAX_ENTITY_EVENTS = 2
+MAX_DECISIONS_PER_CYCLE = SOCIAL_LIMITS.questions
+MAX_FACTION_DECISIONS = SOCIAL_LIMITS.faction_questions
+MAX_ENTITY_EVENTS = SOCIAL_LIMITS.entity_events
 MIN_AUTONOMOUS_ACTION_CONFIDENCE = 0.75
 MIN_AUTONOMOUS_COMPLETION_CONFIDENCE = 0.90
 MIN_FACTION_ACTION_CONFIDENCE = 0.80
-MAX_AUTONOMOUS_NPC_ACTIONS_PER_CYCLE = 4
-MAX_AUTONOMOUS_NPC_INTERACTIONS_PER_CYCLE = 2
-MAX_NPC_RELATIONSHIP_DECISIONS_PER_CYCLE = 4
+MAX_AUTONOMOUS_NPC_ACTIONS_PER_CYCLE = SOCIAL_LIMITS.npc_actions
+MAX_AUTONOMOUS_NPC_INTERACTIONS_PER_CYCLE = SOCIAL_LIMITS.interactions
+MAX_NPC_RELATIONSHIP_DECISIONS_PER_CYCLE = SOCIAL_LIMITS.relationship_questions
 MIN_NPC_RELATIONSHIP_CONFIDENCE = 0.75
-MAX_AUTONOMOUS_FACTION_ACTIONS_PER_CYCLE = 2
+MAX_AUTONOMOUS_FACTION_ACTIONS_PER_CYCLE = SOCIAL_LIMITS.faction_actions
 _AUTONOMOUS_ACTION_TYPES = {"travel", "investigate", "prepare", "protect"}
 
 
@@ -455,6 +460,7 @@ def build_social_decision_batch(
     characters = {item.id: item for item in world.world_bible.characters}
     faction_definitions = {item.id: item for item in world.world_bible.factions}
     faction_states = {item.faction_id: item for item in state.faction_states}
+    faction_key_counts = Counter(_safe_key(key) for key in faction_definitions)
     entities: dict[str, Any] = {}
     questions: dict[str, dict[str, Any]] = {}
     metadata: dict[str, dict[str, Any]] = {}
@@ -535,6 +541,8 @@ def build_social_decision_batch(
                     continue
                 target_rep = target_members[0]
                 safe_target = _safe_key(target_id)
+                if faction_key_counts[safe_target] != 1:
+                    continue  # ambiguous option identity cannot authorize a target
                 action_candidates[f"diplomacy__{safe_target}"] = {
                     "action_type": "diplomacy",
                     "target_faction_id": target_id,
@@ -605,6 +613,9 @@ def build_social_decision_batch(
                     "influence_delta": 0,
                     "cohesion_delta": 0,
                 }
+        # Seven existing strategy choices precede bounded concrete actions.
+        # Never send a question the JEV port must reject for >20 choices.
+        action_candidates = dict(list(action_candidates.items())[:SOCIAL_LIMITS.choice_options - 7])
         entity_key = "faction:" + faction_id
         entities[entity_key] = {
             "name": faction.name,
@@ -854,10 +865,11 @@ def build_social_decision_batch(
 
     relationship_items = _build_npc_relationship_items(world, state, characters)
 
+    faction_items, npc_items, relationship_items = unique_question_items(
+        faction_items, npc_items, relationship_items,
+    )
     faction_items.sort(key=lambda item: item[0])
-    faction_offset = ((state.day_index - 1) * MAX_FACTION_DECISIONS) % max(1, len(faction_items))
-    rotated_factions = faction_items[faction_offset:] + faction_items[:faction_offset]
-    selected_factions = rotated_factions[:MAX_FACTION_DECISIONS]
+    selected_factions = ordered_window(faction_items, state.day_index, MAX_FACTION_DECISIONS)
     questions.update({key: question for key, question, _ in selected_factions})
     metadata.update({key: meta for key, _, meta in selected_factions})
     remaining = max(0, MAX_DECISIONS_PER_CYCLE - len(questions))
@@ -869,10 +881,8 @@ def build_social_decision_batch(
     npc_capacity = max(0, remaining - reserved_relationship_slots)
     if npc_items and npc_capacity:
         npc_items.sort(key=lambda item: (-item[1], item[0]))
-        offset = ((state.day_index - 1) * npc_capacity) % len(npc_items)
-        rotated = npc_items[offset:] + npc_items[:offset]
         autonomous_budget = 0
-        for key, _, question, meta in rotated[:npc_capacity]:
+        for key, _, question, meta in ordered_window(npc_items, state.day_index, npc_capacity):
             if meta.get("autonomous_plan_action") or meta.get("autonomous_plan_completions"):
                 if autonomous_budget >= MAX_AUTONOMOUS_NPC_ACTIONS_PER_CYCLE:
                     # StateDelta intentionally caps NPC actions at four per turn.
@@ -897,14 +907,9 @@ def build_social_decision_batch(
         relationship_slots = min(
             MAX_NPC_RELATIONSHIP_DECISIONS_PER_CYCLE, remaining, len(relationship_items)
         )
-        relationship_offset = (
-            (state.day_index - 1) * relationship_slots
-        ) % len(relationship_items)
-        rotated_relationships = (
-            relationship_items[relationship_offset:]
-            + relationship_items[:relationship_offset]
-        )
-        for key, _, question, meta in rotated_relationships[:relationship_slots]:
+        for key, _, question, meta in ordered_window(
+            relationship_items, state.day_index, relationship_slots,
+        ):
             questions[key] = question
             metadata[key] = meta
 
@@ -920,10 +925,10 @@ def build_social_decision_batch(
         "turn_index": state.turn_index,
         "entities": {
             entity_key: entities[entity_key]
-            for entity_key in {
+            for entity_key in dict.fromkeys(
                 ("faction:" if meta["entity_type"] == "faction" else "npc:") + meta["entity_id"]
                 for meta in metadata.values()
-            }
+            )
             if entity_key in entities
         },
         "decision_rules": [
@@ -933,12 +938,14 @@ def build_social_decision_batch(
             "没有足够依据时，优先选择维持现状或继续日常安排。",
         ],
     }
-    while len(json.dumps(payload, ensure_ascii=False, separators=(",", ":"))) > 24_000 and questions:
+    while len(json.dumps(payload, ensure_ascii=False, separators=(",", ":"))) > SOCIAL_LIMITS.state_characters and questions:
         last_key = next(reversed(questions))
         removed_meta = metadata.pop(last_key)
         questions.pop(last_key)
         entity_prefix = "faction:" if removed_meta["entity_type"] == "faction" else "npc:"
-        payload["entities"].pop(entity_prefix + removed_meta["entity_id"], None)
+        if not any(meta["entity_type"] == removed_meta["entity_type"]
+                   and meta["entity_id"] == removed_meta["entity_id"] for meta in metadata.values()):
+            payload["entities"].pop(entity_prefix + removed_meta["entity_id"], None)
     return payload, questions, metadata
 
 
@@ -961,11 +968,12 @@ async def propose_jev_social_simulation(
     # supplies actual accepted occurrence eligibility for both APIs.
     if dispatcher is None:
         dispatcher = EventDispatcher(world, previous_state, next_state, turn_index)
-    task = dispatcher.claim(next_state)
-    if task is None or task.turn_index != turn_index:
+    scheduler = RuntimeScheduler(dispatcher, next_state, turn_index, runtime_metadata)
+    task = scheduler.task
+    if task is None:
         return None
 
-    state, _ = migrate_world_state(world, dispatcher.evidence_view(next_state, task))
+    state, _ = migrate_world_state(world, scheduler.evidence_view(next_state))
     payload, questions, metadata = build_social_decision_batch(world, state)
     evaluation = {
         "evaluated_turn": task.turn_index,
@@ -974,6 +982,7 @@ async def propose_jev_social_simulation(
         "base_digest": task.base_digest,
     }
     if not questions:
+        scheduler.admit_batch(next_state, payload, questions, metadata, budget_allowed=False)
         return SocialSimulationProposal(**evaluation)
 
     runtime = runtime_metadata
@@ -984,9 +993,16 @@ async def propose_jev_social_simulation(
         64 + len(questions) * 32,
         reserve_story_budget=True,
     )
-    if not budget_decision.allowed:
+    admission = scheduler.admit_batch(
+        next_state, payload, questions, metadata, budget_allowed=budget_decision.allowed,
+    )
+    if admission.reason == "budget_denied":
         return SocialSimulationProposal(
             **evaluation, warnings=("预算保护已跳过本轮 JEV 后台社会模拟，优先保留预算用于玩家剧情。",)
+        )
+    if not admission.allowed:
+        return SocialSimulationProposal(
+            **evaluation, warnings=("后台社会任务未通过本回合调度上限或来源校验，已跳过。",)
         )
 
     try:
@@ -1061,7 +1077,7 @@ async def propose_jev_social_simulation(
                 "unchanged",
             }
             and confidence >= MIN_NPC_RELATIONSHIP_CONFIDENCE
-            and len(npc_relationship_changes) < 8
+            and len(npc_relationship_changes) < SOCIAL_LIMITS.relationship_changes
         ):
             npc_relationship_changes.append(NPCRelationshipChangeProposal(
                 source_character_id=entity_id,
@@ -1212,38 +1228,17 @@ async def propose_jev_social_simulation(
                 travel_minutes=action["travel_minutes"],
             ))
 
-    # Avoid allowing one supporting NPC to take two autonomous actions in a cycle.
-    npc_actor_ids = {item.character_id for item in autonomous_actions}
-    autonomous_faction_actions = [
-        item for item in autonomous_faction_actions
-        if not npc_actor_ids.intersection(item.actor_character_ids)
-    ]
-    # Do not let a character participate in multiple autonomous actions this cycle.
-    reserved_character_ids = {item.character_id for item in autonomous_actions}
-    reserved_character_ids.update(
-        character_id
-        for action in autonomous_faction_actions
-        for character_id in (
-            action.actor_character_ids + action.target_character_ids
-        )
+    scheduled = schedule_candidates(
+        autonomous_actions, autonomous_faction_actions, autonomous_interactions,
+        npc_relationship_changes, accepted_state=next_state,
     )
-    accepted_interactions: list[NPCInteractionProposal] = []
-    interaction_participants: set[str] = set(reserved_character_ids)
-    for interaction in autonomous_interactions:
-        participants = {interaction.actor_character_id, interaction.target_character_id}
-        if participants.intersection(interaction_participants):
-            continue
-        accepted_interactions.append(interaction)
-        interaction_participants.update(participants)
-        if len(accepted_interactions) >= MAX_AUTONOMOUS_NPC_INTERACTIONS_PER_CYCLE:
-            break
 
     return SocialSimulationProposal(
         **evaluation,
         decisions=tuple(decisions),
-        npc_actions=tuple(autonomous_actions),
-        faction_actions=tuple(autonomous_faction_actions),
-        npc_interactions=tuple(accepted_interactions),
-        npc_relationship_changes=tuple(npc_relationship_changes),
+        npc_actions=scheduled.npc_actions,
+        faction_actions=scheduled.faction_actions,
+        npc_interactions=scheduled.interactions,
+        npc_relationship_changes=scheduled.relationships,
         warnings=tuple(simulation_warnings),
     )

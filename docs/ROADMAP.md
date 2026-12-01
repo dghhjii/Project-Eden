@@ -113,9 +113,13 @@ F1.1–F1.3、F2.1–F2.4-E、F3-A #76、F3-B #77 / #78 和 F3-C 第一、第二
 
 保存回合先按可信配置分类：完整唯一低风险确定性规则优先 local；完整受限意图且仅一个候选才允许 JEV 判断；复杂、歧义、目标绑定、高影响、未知直接 DeepSeek。保留 F2/F3、预算、失败回退和非持久化直接叙事兼容；不循环升级。[正式 F4-D 验收记录](https://github.com/dghhjii/Project-Eden/pull/164#issuecomment-7308611674)。
 
-### F4-E — EventDispatcher（候选）
+### F4-E — EventDispatcher（已验收 #165）
 
-从 F3 实际接纳 occurrence 和保留证据生成回合内单次后台任务；仅向现有 JEV 社会消费者分发重大且知情相关事件或既有日界任务，禁止模糊/陈旧/替换来源与同回合重放，不写状态，不新增持久队列，不重复分发后台结果。保留预算与原批次规则。验收及交接见 [PROJECT_STATUS](PROJECT_STATUS.md)。后续有限 RuntimeScheduler、路由遥测和 F4 退出。
+从 F3 实际接纳 occurrence 和保留证据生成回合内单次后台任务；仅向现有 JEV 社会消费者分发重大且知情相关事件或既有日界任务，禁止模糊/陈旧/替换来源与同回合重放，不写状态，不新增持久队列，不重复分发后台结果。保留预算与原批次规则。[正式 F4-E 验收记录](https://github.com/dghhjii/Project-Eden/pull/165#issuecomment-7309025711)。
+
+### F4-F — 有限 RuntimeScheduler（候选）
+
+复用实际 SocialDispatchTask，统一现有日界/重大事件冷却、每回合一个后台批次及调用、问题/选项/候选容量；保持确定性排序与日界轮转，拒绝冲突/重复/陈旧任务，容量耗尽不补跑。候选仍经 F2/F3，预算/usage、最终 revision 与原子保存不变。行为变化与验收见 [PROJECT_STATUS](PROJECT_STATUS.md)。后续 F4-G 路由遥测及有限退出矩阵，按主方案六项退出条件判断。
 
 ### F2.1 — ActionRequest / ActionProposal 基础契约（已完成，PR #46）
 
