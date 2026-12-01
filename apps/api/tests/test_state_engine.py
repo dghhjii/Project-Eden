@@ -2738,6 +2738,93 @@ def test_npc_goal_updates_reject_future_world_time_evidence(
         assert any("尚未发生的未来事件" in warning for warning in warnings)
 
 
+@pytest.mark.parametrize("existing_task", [False, True])
+@pytest.mark.parametrize(
+    ("source_time_offset", "accepted"),
+    [
+        (-1, True),     # Earlier evidence is valid.
+        (0, True),      # Evidence at the current world time is valid.
+        (1, False),     # One minute in the future is not yet evidence.
+        (1440, False),  # The same time on the next day is not yet evidence.
+    ],
+)
+def test_task_updates_reject_future_world_time_evidence(
+    existing_task: bool, source_time_offset: int, accepted: bool,
+) -> None:
+    world = make_world()
+    initial = create_initial_world_state(world, make_opening())
+    initial.turn_index = 1
+    state = initial
+    task_id = "existing-evidence-task" if existing_task else "new-evidence-task"
+    if existing_task:
+        state, setup_warnings = apply_state_delta(
+            world,
+            state,
+            StateDelta(time_advance_minutes=0, task_updates=[{
+                "id": task_id,
+                "title": "核对档案时间",
+                "owner_character_ids": ["lyra"],
+                "status": "open",
+                "progress": 0,
+                "source_event_id": "opening-scene",
+            }]),
+            turn_index=1,
+        )
+        assert setup_warnings == []
+    # The source event below is pre-existing input evidence from a valid turn.
+    state.turn_index = 1
+    current_absolute_minute = (
+        (state.day_index - 1) * 1440 + state.minute_of_day
+    )
+    source_day_zero, source_minute = divmod(
+        current_absolute_minute + source_time_offset, 1440
+    )
+    evidence_id = "npc-task-world-time-evidence"
+    state.events.append(WorldEventRecord(
+        id=evidence_id,
+        turn_index=1,
+        summary="莉雅核对了档案记录。",
+        participant_character_ids=["lyra"],
+        known_by_character_ids=["lyra"],
+        event_type="story_event",
+        day_index=source_day_zero + 1,
+        minute_of_day=source_minute,
+    ))
+
+    before = state.model_dump(mode="json")
+    result, warnings = apply_state_delta(
+        world,
+        state,
+        StateDelta(time_advance_minutes=0, task_updates=[{
+            "id": task_id,
+            "title": "核对档案时间",
+            "owner_character_ids": ["lyra"],
+            "status": "in_progress" if existing_task else "open",
+            "progress": 25 if existing_task else 0,
+            "source_event_id": evidence_id,
+        }]),
+        turn_index=2,
+    )
+
+    task = next((item for item in result.tasks if item.id == task_id), None)
+    assert state.model_dump(mode="json") == before
+    if accepted:
+        assert warnings == []
+        assert task is not None
+        assert task.status == ("in_progress" if existing_task else "open")
+        assert task.progress == (25 if existing_task else 0)
+        assert evidence_id in task.related_event_ids
+        assert task.created_turn == (1 if existing_task else 2)
+        assert task.updated_turn == 2
+    else:
+        if existing_task:
+            assert task is not None
+        else:
+            assert task is None
+        assert result.tasks == state.tasks
+        assert any("尚未发生的未来事件" in warning for warning in warnings)
+
+
 def test_state_transition_service_facade_delegates_once(monkeypatch):
     from app.services.state_transition import StateTransitionService
 
