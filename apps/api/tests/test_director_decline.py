@@ -209,6 +209,18 @@ def test_decline_available_without_claim_reward_and_retained_evidence(offline, m
     missing.events = [e for e in missing.events if e.id != f"turn-7-rule-{DECLINE}"]
     with pytest.raises(ValueError, match="missing decline"):
         read_record(world, missing, BASE, spec)
+    for field, value in (
+            ("minute_of_day", closed.minute_of_day + 1),
+            ("known_by_character_ids", ["hero", "mira"]),
+            ("source_action_id", None),
+            ("event_type", "story_event")):
+        forged = closed.model_copy(deep=True)
+        event = next(e for e in forged.events if e.id == f"turn-7-rule-{DECLINE}")
+        setattr(event, field, value)
+        with pytest.raises(ValueError, match="contradictory decline"):
+            read_record(world, forged, BASE, spec)
+        assert not open_legal(world, forged, MATCH)
+        assert not claim_available(world, forged, BASE)
     # Valid full retention preserves a terminal record without reconstructing
     # a receipt; missing recent evidence does not.
     pruned = closed.model_copy(deep=True)
@@ -222,3 +234,57 @@ def test_decline_available_without_claim_reward_and_retained_evidence(offline, m
     altered.entity_states = current.entity_states
     with pytest.raises(ValueError, match="unbound decline"):
         read_record(world, altered, BASE, spec)
+
+
+def test_opt_in_v2_slot_still_allows_original_v1_claim(offline, monkeypatch):
+    world, _, snapshot, sid, fake, calls = open_slot(offline, monkeypatch)
+    result = both(offline, world, snapshot, sid, LABEL, "claim-v2")
+    assert component(result["world_state"])["schema_version"] == 1
+    assert component(result["world_state"])["data"]["claimed_turn"] == 7
+    assert result["world_state"]["entity_attributes"]["character:hero"]["credit"] == 1
+    assert REFUSAL_CHOICE not in choices(result)
+    denied = both(offline, world, result["world_state"], sid, REFUSE, "decline-claimed")
+    assert component(denied["world_state"]) == component(result["world_state"])
+    assert denied["world_state"]["entity_attributes"] == result["world_state"]["entity_attributes"]
+
+
+def test_v1_same_named_rule_is_not_repurposed(offline, monkeypatch):
+    world, initial, _ = prepare()
+    # Existing ordinary rules may have this ID in a V1 world. They must
+    # retain their original rule semantics, not become a refusal.
+    world.world_bible.mechanics["actions"][DECLINE] = {
+        "label": REFUSE, "success_percent": 100, "minutes": 0,
+        "success_effects": [{"role": "actor", "attribute": "credit", "op": "add", "value": 1}],
+    }
+    assert not is_decline_rule(world, DECLINE)
+    fake, calls = fake_api(monkeypatch, {"time_advance_minutes": 0})
+    sid = seed(world, initial)
+    opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open-v1")
+    response(fake, monkeypatch, {"time_advance_minutes": 0, "rule_actions": [
+        {"action_id": DECLINE, "summary": REFUSE},
+    ]})
+    result = both(offline, world, opened["world_state"], sid, REFUSE, "ordinary-rule")
+    assert component(result["world_state"]) == component(opened["world_state"])
+    assert result["world_state"]["entity_attributes"]["character:hero"]["credit"] == 1
+
+
+@pytest.mark.parametrize("effect", ["reward", "time", "missing"])
+def test_invalid_opt_in_decline_rule_fails_closed(offline, monkeypatch, effect):
+    world, _, snapshot, _, _, _ = open_slot(offline, monkeypatch)
+    if effect == "reward":
+        world.world_bible.mechanics["actions"][DECLINE]["success_effects"] = [
+            {"role": "actor", "attribute": "credit", "op": "add", "value": 1},
+        ]
+    elif effect == "time":
+        world.world_bible.mechanics["actions"][DECLINE]["minutes"] = 5
+    else:
+        del world.world_bible.mechanics["actions"][DECLINE]
+    current = WorldState.model_validate(snapshot)
+    assert not decline_available(world, current, BASE)
+    assert not open_legal(world, current, MATCH)
+    delta = StateDelta(time_advance_minutes=0, rule_actions=[{"action_id": DECLINE, "summary": REFUSE}])
+    result = StateTransitionService.apply_with_outcome(world, current, delta, 7, player_action=REFUSE)
+    assert result.state.entity_states == current.entity_states
+    assert result.state.entity_attributes == current.entity_attributes
+    assert result.state.minute_of_day == current.minute_of_day
+    assert not any(r.kind == "rule_action" for r in result.receipts)

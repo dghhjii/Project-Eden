@@ -243,7 +243,8 @@ def read_record(world: WorldDefinition, state: WorldState, key: str, spec: Oppor
                             or occurrences[0].participant_character_ids != [player.id]
                             or occurrences[0].target_refs or occurrences[0].caused_by_event_ids
                             or not record.opened_minute <= ((occurrences[0].day_index - 1) * 1440
-                                                            + occurrences[0].minute_of_day) < record.deadline_minute):
+                                                            + occurrences[0].minute_of_day) < record.deadline_minute
+                            or (occurrences[0].day_index - 1) * 1440 + occurrences[0].minute_of_day > clock(state)):
             raise ValueError("contradictory decline occurrence")
     # A retained authoritative terminal occurrence cannot coexist with a
     # different terminal record or an allegedly active V2-configured slot.
