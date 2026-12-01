@@ -65,7 +65,7 @@ def test_common_pipeline_and_legacy_route_policy(monkeypatch, case):
             CacheMetrics(budget_blocked=blocked, estimated_cost_usd=0.25),
         )
 
-    async def social(world, previous, state, turn_index, *, runtime_metadata=None):
+    async def social(world, previous, state, turn_index, *, runtime_metadata=None, dispatcher=None):
         calls.append(("social", state.model_usage_total_calls))
         if case == "social_exception":
             raise RuntimeError("fake social failure")
@@ -164,7 +164,7 @@ def test_candidate_local_rule_does_not_call_story_or_mutate_input(success_percen
     async def no_story(*args, **kwargs):
         pytest.fail("local route must not call StoryDirector")
 
-    async def social(world, previous, state, turn_index, *, runtime_metadata):
+    async def social(world, previous, state, turn_index, *, runtime_metadata, dispatcher=None):
         assert runtime_metadata.total_calls == 1
         return state, []
 

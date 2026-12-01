@@ -149,7 +149,7 @@ def mock_providers(monkeypatch):
         calls.append("story")
         return _turn("新回合"), StateDelta(time_advance_minutes=0), "test-model", CacheMetrics()
 
-    async def social(_world, _current_state, next_state, _turn_index, *, runtime_metadata=None):
+    async def social(_world, _current_state, next_state, _turn_index, *, runtime_metadata=None, dispatcher=None):
         calls.append("social")
         return next_state, []
 

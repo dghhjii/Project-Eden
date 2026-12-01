@@ -126,7 +126,7 @@ def test_post_event_outcome_both_apis_and_persisted_retry(tmp_path,monkeypatch,c
     async def story(request,*,runtime_metadata=None):
         calls.append(request.world_state.turn_index)
         return DRAFT,StateDelta.model_validate(payload),"mock",CacheMetrics(estimated_cost_usd=0.25)
-    async def social(world,previous,state,turn_index,*,runtime_metadata=None):
+    async def social(world,previous,state,turn_index,*,runtime_metadata=None, dispatcher=None):
         return state,[]
     monkeypatch.setattr(main_module,"route_player_action",route)
     monkeypatch.setattr(main_module,"direct_story_turn",story)

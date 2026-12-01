@@ -489,7 +489,7 @@ def test_ephemeral_game_turn_does_not_claim_rejected_location_change(
             CacheMetrics(),
         )
 
-    async def fake_social_simulation(_world, _current_state, next_state, _turn_index, *, runtime_metadata=None):
+    async def fake_social_simulation(_world, _current_state, next_state, _turn_index, *, runtime_metadata=None, dispatcher=None):
         return next_state, []
 
     monkeypatch.setattr(main_module, "direct_story_turn", fake_direct_story_turn)
@@ -533,7 +533,7 @@ def test_persisted_session_turn_does_not_claim_rejected_location_change(
             CacheMetrics(),
         )
 
-    async def fake_social_simulation(_world, _current_state, next_state, _turn_index, *, runtime_metadata=None):
+    async def fake_social_simulation(_world, _current_state, next_state, _turn_index, *, runtime_metadata=None, dispatcher=None):
         return next_state, []
 
     monkeypatch.setattr(main_module, "route_player_action", fake_route_player_action)
@@ -833,7 +833,7 @@ def test_game_and_session_turns_qualify_rejected_story_event_claims(
     async def fake_route_player_action(_request, *, runtime_metadata=None):
         return ActionRoute(mode="deepseek", reason="jev_unavailable")
 
-    async def fake_social_simulation(_world, _current_state, next_state, _turn_index, *, runtime_metadata=None):
+    async def fake_social_simulation(_world, _current_state, next_state, _turn_index, *, runtime_metadata=None, dispatcher=None):
         return next_state, []
 
     monkeypatch.setattr(main_module, "direct_story_turn", fake_direct_story_turn)
@@ -1071,7 +1071,7 @@ def test_game_and_session_turns_qualify_rejected_npc_interaction_claims(
     async def fake_route_player_action(_request, *, runtime_metadata=None):
         return ActionRoute(mode="deepseek", reason="jev_unavailable")
 
-    async def fake_social_simulation(_world, _current_state, next_state, _turn_index, *, runtime_metadata=None):
+    async def fake_social_simulation(_world, _current_state, next_state, _turn_index, *, runtime_metadata=None, dispatcher=None):
         return next_state, []
 
     monkeypatch.setattr(main_module, "direct_story_turn", fake_direct_story_turn)
@@ -1628,7 +1628,7 @@ def test_historical_matching_event_cannot_authorize_rejected_proposal_in_both_ap
     async def fake_route(_request, *, runtime_metadata=None):
         return ActionRoute(mode="deepseek", reason="test")
 
-    async def fake_social(_world, _current, next_state, _turn, *, runtime_metadata=None):
+    async def fake_social(_world, _current, next_state, _turn, *, runtime_metadata=None, dispatcher=None):
         return next_state, []
 
     monkeypatch.setattr(main_module, "direct_story_turn", fake_story)
@@ -1677,7 +1677,7 @@ def test_proposal_acceptance_receipts_reach_both_api_paths(tmp_path, monkeypatch
     async def fake_route(_request, *, runtime_metadata=None):
         return ActionRoute(mode="deepseek", reason="test")
 
-    async def fake_social(_world, _current, state, _turn, *, runtime_metadata=None):
+    async def fake_social(_world, _current, state, _turn, *, runtime_metadata=None, dispatcher=None):
         return state, []
 
     monkeypatch.setattr(main_module, "direct_story_turn", fake_story)
@@ -1738,7 +1738,7 @@ def test_deterministic_rejected_outcome_discards_paraphrased_draft_in_both_apis(
     async def fake_route(_request, *, runtime_metadata=None):
         return ActionRoute(mode="deepseek", reason="test")
 
-    async def fake_social(_world, _current, state, _turn, *, runtime_metadata=None):
+    async def fake_social(_world, _current, state, _turn, *, runtime_metadata=None, dispatcher=None):
         return state, []
 
     monkeypatch.setattr(main_module, "direct_story_turn", fake_story)
@@ -1813,7 +1813,7 @@ def test_local_rule_acceptance_receipt_controls_saved_narrative(tmp_path, monkey
     async def no_story(*args, **kwargs):
         pytest.fail("local rule route must not call story model")
 
-    async def social(_world, _previous, state, _turn, *, runtime_metadata=None):
+    async def social(_world, _previous, state, _turn, *, runtime_metadata=None, dispatcher=None):
         if case == "background_replaced":
             state = state.model_copy(deep=True)
             event = next(e for e in state.events if e.id == "turn-1-rule-practice")
@@ -1906,7 +1906,7 @@ def test_model_rule_outcome_uses_shared_receipts_in_both_apis(tmp_path, monkeypa
     async def route(_request, *, runtime_metadata=None):
         return ActionRoute(mode="deepseek", reason="test")
 
-    async def social(_world, _previous, state, _turn, *, runtime_metadata=None):
+    async def social(_world, _previous, state, _turn, *, runtime_metadata=None, dispatcher=None):
         if case in {"replaced", "removed"}:
             state = state.model_copy(deep=True)
             if case == "replaced":

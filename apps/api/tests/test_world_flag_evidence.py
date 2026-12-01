@@ -361,7 +361,7 @@ def test_world_flag_real_api_fake_provider_and_reload(tmp_path,monkeypatch,case)
     monkeypatch.setattr(jev_simulation,"JevClient",DisabledJev)
     monkeypatch.setattr(main_module,"route_player_action",route)
     if case in {"replaced","removed","altered_flag"}:
-        async def altered(_world,_prior,state,_turn,*,runtime_metadata=None):
+        async def altered(_world,_prior,state,_turn,*,runtime_metadata=None, dispatcher=None):
             state=state.model_copy(deep=True)
             if case=="replaced":
                 next(e for e in state.events if e.id=="turn-1-open").summary="另一个事件"
@@ -547,7 +547,7 @@ def test_world_flag_mixed_api_commit_and_runtime(tmp_path,monkeypatch,case):
             with get_connection() as db:
                 db.execute("UPDATE game_sessions SET turn_count=1 WHERE id=?",(sid,))
         return draft,StateDelta.model_validate(payload),"mock",CacheMetrics(estimated_cost_usd=0.25)
-    async def social(world,previous,state,turn_index,*,runtime_metadata=None):
+    async def social(world,previous,state,turn_index,*,runtime_metadata=None, dispatcher=None):
         return state,[]
     monkeypatch.setattr(main_module,"route_player_action",route)
     monkeypatch.setattr(main_module,"direct_story_turn",story)

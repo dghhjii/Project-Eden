@@ -235,7 +235,7 @@ def test_plan_lifecycle_both_apis_and_transaction_boundary(tmp_path,monkeypatch,
     async def story(request,*,runtime_metadata=None):
         calls.append(request.world_state.turn_index)
         return DRAFT,StateDelta.model_validate({"time_advance_minutes":0,**payload}),"mock",CacheMetrics(estimated_cost_usd=0.25)
-    async def social(world,previous,state,turn_index,*,runtime_metadata=None):
+    async def social(world,previous,state,turn_index,*,runtime_metadata=None, dispatcher=None):
         nonlocal race
         if case=="altered":
             state.npc_plans[0].steps[0].progress=50

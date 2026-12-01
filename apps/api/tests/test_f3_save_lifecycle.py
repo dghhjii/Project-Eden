@@ -147,7 +147,7 @@ def mock_calls(monkeypatch):
             "mock-story", CacheMetrics(estimated_cost_usd=0.25),
         )
 
-    async def social(world, previous_state, next_state, turn_index, *, runtime_metadata):
+    async def social(world, previous_state, next_state, turn_index, *, runtime_metadata, dispatcher=None):
         calls.append(("social", turn_index))
         return next_state, []
 
@@ -428,9 +428,9 @@ def test_background_revision_mismatch_cannot_commit_saved_turn(restored_v4, mock
     before = _rows(sid)
     original = main_module.run_jev_social_simulation
 
-    async def wrong_revision(world, previous, next_state, turn_index, *, runtime_metadata=None):
+    async def wrong_revision(world, previous, next_state, turn_index, *, runtime_metadata=None, dispatcher=None):
         state, warnings = await original(world, previous, next_state, turn_index,
-                                         runtime_metadata=runtime_metadata)
+                                         runtime_metadata=runtime_metadata, dispatcher=dispatcher)
         return state.model_copy(update={"turn_index": previous.turn_index}), warnings
 
     monkeypatch.setattr(main_module, "run_jev_social_simulation", wrong_revision)
