@@ -182,3 +182,11 @@ F3-B second slice merge: `2e3df56f9d09c9982ac6f0291abe159ae510e45a`. Next stage:
 - Tests cover equal-time acceptance, one-minute-later same-day rejection and next-day rejection; existing cross-turn and same-invocation chain tests remain.
 - PR #82 merged at `9ec2773165b25b3b750beee8168b282edc58afe2`; exact head `cd5c8657012a4d49e282af0565c31889962072dc`. PR / push CI 46547899803 / 46547846583 and post-merge main CI 46548237572 all passed API 556 / 1 warning, Web and Windows.
 - This validates causal edges only. Non-causal side-effect evidence fields (memory / goal / task / plan / relationship `source_event_id`) still have their own validators and need a separate world-time audit. Historical duplicate IDs / cycles and whole-StateDelta atomicity remain open. SQLite stays v3; WorldState stays v13.
+
+## F3-C third-slice sub-slice — NPC-NPC relationship evidence world-time eligibility (PR #84, merged)
+
+- The NPC-NPC relationship side-effect validator already required a trusted event, `event_type == "npc_interaction"`, both characters in the event's participant list and knowledge set, and turn-based freshness. It did not require the source interaction's world timestamp to be no later than the current WorldState clock.
+- PR #84 adds a local cutoff using absolute world minutes: `(source_event.day_index - 1) * 1440 + source_event.minute_of_day` must be no greater than the current post-transition state's corresponding absolute minute. Strictly future source interactions are rejected with a dedicated warning.
+- This is a non-causal side-effect `source_event_id` check. It does not change `caused_by_event_ids`, `_resolve_causal_event_ids`, or any other side-effect validator. Existing directionality, participant, knowledge, event-type, turn and duplicate checks remain.
+- Regression tests cover one-minute-earlier, equal, one-minute-later and next-day timestamps with both absent and pre-existing relationships (8 cases). Future evidence cannot create a relationship or change an existing trust score. PR / push CI 46550252069 / 46550221814 and post-merge main CI 46550529908 passed API 564 / 1 warning, Web and Windows.
+- The NPC memory, goal, task and plan `source_event_id` paths still need their own world-time audit. No WorldState v13 / SQLite v3 schema change. F3-C remains in progress.
