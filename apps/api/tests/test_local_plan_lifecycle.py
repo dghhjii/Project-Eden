@@ -2,7 +2,7 @@
 import pytest
 
 from app import main as main_module
-from app.schemas import CacheMetrics, StateDelta, WorldLocation
+from app.schemas import CacheMetrics, StateDelta, WorldEventRecord, WorldLocation
 from app.services import jev_simulation
 from app.services.decision_router import ActionRoute
 from app.services.local_npc_behavior import select_local_plan_starts
@@ -141,3 +141,45 @@ def test_ephemeral_fake_director_interruption(offline, monkeypatch, related):
     assert result["npc_plans"][0]["steps"][0]["status"] == "in_progress"
     assert result["minute_of_day"] == state.minute_of_day
     assert len([e for e in result["events"] if e["event_type"] == "npc_action"]) == 1
+
+
+@pytest.mark.parametrize("operation", ["complete", "pause"])
+@pytest.mark.parametrize("advance", [0, 60])
+def test_preexisting_future_clock_evidence_cannot_authorize_lifecycle(operation, advance):
+    world, state = started()
+    state = settle(world, state).state
+    anchor = state.npc_plans[0].last_event_id
+    # A malformed retained occurrence has a plausible historical turn and
+    # causal edge, but has not happened at the authoritative input clock.
+    state.events.append(WorldEventRecord(
+        id="future-clock", turn_index=state.turn_index, summary="尚未发生",
+        day_index=state.day_index, minute_of_day=state.minute_of_day + 30,
+        participant_character_ids=["mira"], known_by_character_ids=["mira"],
+        caused_by_event_ids=[anchor], importance=4,
+    ))
+    if operation == "complete":
+        payload = {"npc_actions": [completion(state, "future-clock")]}
+    else:
+        payload = {"npc_plan_status_updates": [{"plan_id": "inspect", "status": "paused",
+                   "reason": "暂缓", "source_event_id": "future-clock"}]}
+    outcome = settle(world, state, time_advance_minutes=advance, **payload)
+    assert outcome.state.npc_plans[0] == state.npc_plans[0]
+    assert not any(r.kind in {"npc_plan_action", "npc_plan_status"} for r in outcome.receipts)
+    assert outcome.warnings
+
+
+@pytest.mark.parametrize("defect", ["missing_definition", "duplicate_definition", "future_goal"])
+def test_invalid_goal_definition_or_version_blocks_completion(defect):
+    world, state = started()
+    actor = world.world_bible.characters[1]
+    if defect == "missing_definition":
+        actor.goals = [g for g in actor.goals if g.id != "g1"]
+    elif defect == "duplicate_definition":
+        actor.goals.append(actor.goals[0].model_copy(deep=True))
+    else:
+        state.npc_goals[0].last_updated_turn = state.turn_index + 1
+    outcome = settle(world, state, events=[event(state)],
+                     npc_actions=[completion(state, "new-evidence")])
+    assert outcome.state.npc_plans[0].steps[0].status == "in_progress"
+    assert not any(r.kind == "npc_plan_action" for r in outcome.receipts)
+    assert outcome.warnings
