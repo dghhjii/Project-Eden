@@ -1,6 +1,6 @@
 # Project Eden 开发路线（Foundation First）
 
-> Current status (2026-12-02): F0–F6 formally accepted; [#210 limited retained ordinary opening evidence acceptance](https://github.com/dghhjii/Project-Eden/pull/210#issuecomment-7328121163), PR/main CI 46760952787 / 46761472299 all three success. #173 superseded, #176 historical draft, #170 locked. Next: F7-E10 retained V2 refusal evidence fence; [PROJECT_STATUS](PROJECT_STATUS.md), [F7 §30](F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md). Final sequence F9 → F11 → F10.
+> Current status (2026-12-02): F0–F6 formally accepted; [#212 limited V2 refusal evidence acceptance](https://github.com/dghhjii/Project-Eden/pull/212#issuecomment-7328880250), PR/main CI 46764054503 / 46766309141 all three success. #173 superseded, #176 historical draft, #170 locked. Next: F7-E10 retained ordinary V1/V2 claim evidence fence; [PROJECT_STATUS](PROJECT_STATUS.md), [F7 §31](F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md). Final sequence F9 → F11 → F10.
 
 > 本文件是 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 的执行摘要，不得覆盖总方案。  
 > 当前原则：先完善底层，再向上构建游戏系统。真实模型接入验收和视觉系统完善放在最后。
@@ -8,7 +8,7 @@
 ## 当前状态
 
 - 当前阶段：**F7 — 剧情图谱与叙事一致性**（F0–F6 已正式验收）。
-- 当前唯一任务：**F7-E10 保留 V2 拒绝事件读侧证据核验**。实际下一回合提示词消费链；#210 开立证据已有限验收，完整 E10/F7 未退出，F8 #170 锁定。
+- 当前唯一任务：**F7-E10 保留普通 V1/V2 领取事件证据核验**。#212 拒绝证据和对应 F3 ID 防冒充已有限验收；完整 E10/F7 未退出，F8 #170 锁定。
 
 ### 历史 F3 实施记录（非当前导航）
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
