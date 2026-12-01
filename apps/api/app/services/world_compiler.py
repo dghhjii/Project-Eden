@@ -297,6 +297,13 @@ async def compile_world_candidate(request: WorldCompileRequest) -> CompilationCa
                 world_payload = payload
             review_reported, review_raw = take_review_proposal(world_payload)
             proposals = take_evidence_proposals(world_payload)
+            # Typed preferences are explicitly authored via review/edit, not
+            # inferred from a model's prose or source-extraction candidates.
+            bible = world_payload.get("world_bible")
+            if isinstance(bible, dict) and isinstance(bible.get("characters"), list):
+                for character in bible["characters"]:
+                    if isinstance(character, dict):
+                        character.pop("psychology", None)
             world = WorldDefinition.model_validate(world_payload)
             bindings = classify_world_provenance(world, source_input, proposals)
             review = build_world_review_candidates(source_input, world, reported=review_reported, raw=review_raw)
