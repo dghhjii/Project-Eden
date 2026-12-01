@@ -55,6 +55,10 @@ def configure_world(world, case):
     actions = world.world_bible.mechanics["actions"]
     if case == "duplicate":
         actions["other"] = dict(actions["practice"])
+    if case == "prefix_collision":
+        actions["other"] = {**actions["practice"], "label": "我想练习"}
+    if case == "missing_actor":
+        world.protagonist_name = "不存在的主角"
     if case == "target":
         actions["practice"]["requires_target"] = True
     if case == "impact":
@@ -83,6 +87,8 @@ def configure_world(world, case):
     ("plain", "陌生行动", "unknown", "deepseek"),
     ("plain", "摧毁城市后练习", "high_impact", "deepseek"),
     ("duplicate", "练习", "ambiguous", "deepseek"),
+    ("prefix_collision", "我想练习", "ambiguous", "deepseek"),
+    ("missing_actor", "练习", "invalid_context", "deepseek"),
     ("target", "练习", "target_required", "deepseek"),
     ("target", "我想练习不存在的人", "narrative", "deepseek"),
     ("impact", "练习", "high_impact", "deepseek"),

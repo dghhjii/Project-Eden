@@ -23,6 +23,11 @@ EligibilityReason = Literal[
     "invalid_rule_package", "invalid_actor_context", "unknown_rule",
     "narrative_required",
 ]
+RouteDecisionReason = Literal[
+    "deterministic_rule", "no_unambiguous_local_rule", "jev_unavailable",
+    "budget_skipped_jev", "jev_request_failed", "jev_escalated",
+    "jev_low_confidence", "jev_confirmed_simple_action",
+]
 # Entire-input grammar; no substring can authorize a candidate.
 _INTENT_PREFIXES = ("我想", "我要", "我选择", "I want to ", "I choose to ")
 _NEGATION = ("不", "别", "拒绝", "取消", "停止", "并非", "不要", "don't", "do not", "never")
@@ -80,13 +85,16 @@ def classify_player_task(request: GameTurnRequest) -> TaskEligibility:
         package = RulePackage.model_validate(request.world.world_bible.mechanics or {})
     except (ValueError, TypeError):
         return _escalate("invalid_context", "invalid_rule_package")
-    # Match exact labels first. A bounded intent prefix may only identify the
-    # SAME unique label, never another substring or a different rule.
+    # Consider both complete forms before selecting. An exact label that
+    # collides with a prefixed different label is ambiguous, not privileged.
     exact = [(key, rule) for key, rule in package.actions.items()
-             if rule.label.strip().casefold() == text]
-    matches = exact or [(key, rule) for key, rule in package.actions.items()
-                        if any(text == prefix.casefold() + rule.label.strip().casefold()
-                               for prefix in _INTENT_PREFIXES)]
+             if rule.label.strip() and rule.label.strip().casefold() == text]
+    matches = [(key, rule) for key, rule in package.actions.items()
+               if rule.label.strip() and (
+                   rule.label.strip().casefold() == text
+                   or any(text == prefix.casefold() + rule.label.strip().casefold()
+                          for prefix in _INTENT_PREFIXES)
+               )]
     if not matches:
         if any(rule.label.strip().casefold() in text for rule in package.actions.values()
                if rule.label.strip()):

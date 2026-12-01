@@ -15,7 +15,7 @@ from app.schemas import (
 from app.services.jev_client import JevClient
 from app.services.jev_port import JevDecisionPort, read_choice_answer
 from app.services.task_routing import (
-    RouteMode, TaskCategory, EligibilityReason, classify_player_task,
+    RouteMode, TaskCategory, EligibilityReason, RouteDecisionReason, classify_player_task,
 )
 from app.compat.legacy_runtime import budget_metadata_from_legacy_state
 from app.domain.runtime import SessionRuntimeMetadata
@@ -33,7 +33,7 @@ MAX_LOCAL_ACTION_CANDIDATES = 18  # legacy public constant; policy admits at mos
 @dataclass(frozen=True)
 class ActionRoute:
     mode: Literal["local", "deepseek"]
-    reason: str
+    reason: RouteDecisionReason
     action_id: str = ""
     action_label: str = ""
     confidence: float = 0.0
