@@ -2606,7 +2606,6 @@ def test_legacy_event_evidence_uses_authoritative_turn_boundary(
         assert result.npc_relationships == initial.npc_relationships
 
 
-
 @pytest.mark.parametrize(
     ("source_time_offset", "accepted"),
     [
