@@ -60,6 +60,7 @@ def reconcile_rejected_location_change(
         proposed_location_id
         and (
             accepted_state.current_location_id == proposed_location_id
+            and any(item.id == proposed_location_id for item in world.world_bible.locations)
         )
     ):
         return turn
@@ -659,11 +660,20 @@ def _safe_rejected_outcome_turn(
             # background JEV acceptance cannot retroactively authorize its draft.
             ("NPC 关系", context.proposed_delta.npc_relationship_changes),
             ("探索地点", [location_id for location_id in context.proposed_delta.explored_location_ids
-                           if location_id.strip() not in context.accepted_state.explored_location_ids]),
+                           if location_id.strip() not in context.accepted_state.explored_location_ids
+                           or not any(item.id == location_id.strip()
+                                      for item in context.world.world_bible.locations)]),
         )
         if unconfirmed
     ]
     if not rejected and not location_rejected:
+        if any(item.status == "blocked" for item in context.proposed_delta.npc_actions):
+            # A confirmed blocked step is a settled attempt, not success.
+            return safe_outcome_turn(
+                context.accepted_state, chapter="NPC 行动受阻",
+                narration="NPC 行动已结算，但未达成预期。已接受的事件与状态仍然保留。",
+                dialogue="请根据实际结算结果决定下一步。",
+            )
         return None
     if location_rejected:
         chapter = location_result.chapter

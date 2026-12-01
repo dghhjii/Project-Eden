@@ -310,3 +310,110 @@ def test_plan_lifecycle_both_apis_and_transaction_boundary(tmp_path,monkeypatch,
         assert again.json()["world_state"]["npc_plans"][0]["steps"][0]["progress"]==100
         assert get_session(sid)["runtime_metadata"].total_calls==2
 
+def social_batch(state, **kwargs):
+    from app.services.state_transition import SocialSimulationProposal, social_proposal_base_digest
+    return SocialSimulationProposal(
+        evaluated_turn=state.turn_index, evaluated_day=state.day_index,
+        evaluated_minute=state.minute_of_day, base_digest=social_proposal_base_digest(state),
+        **kwargs)
+
+
+@pytest.mark.parametrize("first_accepted",[True,False])
+def test_director_and_jev_share_one_npc_plan_action_per_turn(first_accepted):
+    from app.schemas import NPCActionProposal
+    from app.services.jev_simulation import _eligible_autonomous_plan_action
+    from app.services.state_engine import resolve_npc_presence
+    world,initial,plan=fixture(npc=True)
+    world.world_bible.characters[1].simulation_tier="supporting"
+    first=action(plan)
+    if not first_accepted:
+        first["step_id"]="missing"
+    delta,out=settle(world,initial,{"npc_plan_creations":[plan],"npc_actions":[first]})
+    prior=out.state
+    presence={p.character_id:p for p in resolve_npc_presence(
+        world,prior.day_index,prior.minute_of_day,prior.npc_travel)}
+    offered=_eligible_autonomous_plan_action(world,prior,"mira",presence)
+    assert (offered is None)==first_accepted
+    second=action(plan,travel=first_accepted)
+    second["id"]="second-action"
+    result,warnings=StateTransitionService.apply_social_proposal(
+        world,prior,social_batch(prior,npc_actions=(NPCActionProposal.model_validate(second),)))
+    assert result.last_jev_evaluation_turn==1
+    assert len([e for e in result.events if e.event_type=="npc_action"])==1
+    if first_accepted:
+        assert result.npc_plans==prior.npc_plans and result.npc_travel==prior.npc_travel
+        assert result.events==prior.events and result.npc_memories==prior.npc_memories
+        assert any("每回合最多" in warning for warning in warnings)
+    else:
+        assert result.npc_plans[0].steps[0].status=="completed"
+        # Background success cannot authorize a rejected primary occurrence.
+        assert narrative(world,initial,delta,out,result).speaker_name=="旁白"
+
+
+def test_director_and_jev_share_faction_action_limit_without_blocking_independent_actor():
+    from app.schemas import FactionActionProposal
+    from test_state_engine import make_faction_world
+    world=make_faction_world()
+    initial=create_initial_world_state(world,make_opening())
+    first={"id":"primary-diplomacy","faction_id":"archive-guild","target_faction_id":"harbor-union",
+           "action_type":"diplomacy","actor_character_ids":["lyra"],"target_character_ids":["mira"],
+           "summary":"达成资料运输协议","source_event_id":"opening-scene",
+           "influence_delta":4,"cohesion_delta":1,"resource_deltas":{"资金":-5},"relation_delta":12}
+    _,out=settle(world,initial,{"faction_actions":[first]})
+    prior=out.state
+    source=next(e.id for e in prior.events if e.event_type=="faction_action")
+    repeated=FactionActionProposal.model_validate({**first,"id":"repeat-diplomacy","source_event_id":source})
+    independent=FactionActionProposal(id="independent-reform",faction_id="harbor-union",
+        action_type="internal_reform",actor_character_ids=["mira"],summary="完善港口商会管理",
+        source_event_id=source,influence_delta=3)
+    result,warnings=StateTransitionService.apply_social_proposal(
+        world,prior,social_batch(prior,faction_actions=(repeated,independent)))
+    assert len([e for e in result.events if e.event_type=="faction_action"])==2
+    assert not any("repeat-diplomacy" in e.id for e in result.events)
+    assert any("independent-reform" in e.id for e in result.events)
+    assert next(f for f in result.faction_states if f.faction_id=="archive-guild")==next(
+        f for f in prior.faction_states if f.faction_id=="archive-guild")
+    assert any("每回合最多" in warning for warning in warnings)
+
+
+@pytest.mark.parametrize("npc",[False,True])
+def test_accepted_blocked_plan_step_retains_fact_but_not_success_prose(npc):
+    world,initial,plan=fixture(npc)
+    proposal={**action(plan),"status":"blocked","progress":20}
+    delta,out=settle(world,initial,{"npc_plan_creations":[plan],"npc_actions":[proposal]})
+    assert out.state.npc_plans[0].steps[0].status=="blocked"
+    assert out.state.npc_plans[0].steps[0].progress==20
+    assert any(r.kind=="npc_plan_action" for r in out.receipts)
+    assert any(e.event_type=="npc_action" for e in out.state.events)
+    result=narrative(world,initial,delta,out)
+    assert result.speaker_name=="旁白" and result.chapter=="NPC 行动受阻"
+    assert "未达成预期" in result.narration
+
+
+def test_unrecognized_location_cannot_be_authorized_by_legacy_projection():
+    world,initial,_=fixture()
+    initial.explored_location_ids.append("ghost")
+    initial.current_location_id="ghost"
+    delta,out=settle(world,initial,{"current_location_id":"ghost","explored_location_ids":["ghost"]})
+    assert out.state.current_location_id=="ghost"  # reject, not silently rewrite legacy facts
+    assert narrative(world,initial,delta,out).speaker_name=="旁白"
+
+
+def test_jev_duplicate_npc_relationship_record_cannot_authorize_ambiguous_write():
+    from app.schemas import CharacterProfile, NPCRelationshipRecord, NPCRelationshipChangeProposal
+    world,initial,_=fixture(npc=True)
+    world.world_bible.characters[1].simulation_tier="supporting"
+    world.world_bible.characters.append(CharacterProfile(id="worker",name="雇员",simulation_tier="background"))
+    initial.turn_index=1
+    initial.events.append(WorldEventRecord(
+        id="known-talk",turn_index=1,summary="共同核对档案",event_type="npc_interaction",
+        participant_character_ids=["mira","worker"],known_by_character_ids=["mira","worker"]))
+    prior=NPCRelationshipRecord(source_character_id="mira",target_character_id="worker",trust=10)
+    initial.npc_relationships=[prior,prior.model_copy(deep=True)]
+    proposal=NPCRelationshipChangeProposal(source_character_id="mira",target_character_id="worker",
+        change="trust_increase",source_event_id="known-talk")
+    final,warnings=StateTransitionService.apply_social_proposal(
+        world,initial,social_batch(initial,npc_relationship_changes=(proposal,)))
+    assert final.npc_relationships==initial.npc_relationships
+    assert any("归属不明确" in warning for warning in warnings)
+

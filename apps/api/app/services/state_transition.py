@@ -442,6 +442,17 @@ def _historical_event_rejection(current_state: WorldState) -> str | None:
     return None
 
 
+def accepted_action_actors(
+    state: WorldState, event_type: str, actor_kind: str, turn_index: int,
+) -> set[str]:
+    """Accepted actor identities, including prior facade calls in this turn."""
+    return {
+        event.actor_ref.id for event in state.events
+        if event.turn_index == turn_index and event.event_type == event_type
+        and event.actor_ref is not None and event.actor_ref.kind == actor_kind
+    }
+
+
 def social_proposal_base_digest(state: WorldState) -> str:
     """Bind internal background intents to the exact detached candidate snapshot."""
     return sha256(state.model_dump_json().encode("utf-8")).hexdigest()
@@ -902,7 +913,10 @@ class StateTransitionService:
 
         # Faction actions are bounded, evidence-backed world events. A faction can
         # act only through its defined members and resources; no omniscient faction AI.
-        processed_faction_ids: set[str] = set()
+        processed_faction_ids = (
+            accepted_action_actors(current_state, "faction_action", "faction", turn_index)
+            if turn_index == current_state.turn_index else set()
+        )
         faction_relation_by_pair = {
             tuple(sorted((item.faction_a_id, item.faction_b_id))): item
             for item in state.faction_relations
@@ -2197,7 +2211,10 @@ class StateTransitionService:
             world, state.day_index, state.minute_of_day, state.npc_travel
         )
         action_presence_by_id = {item.character_id: item for item in action_presence}
-        action_owners_seen: set[str] = set()
+        action_owners_seen = (
+            accepted_action_actors(current_state, "npc_action", "character", turn_index)
+            if turn_index == current_state.turn_index else set()
+        )
         action_memory_keys = {
             (memory.character_id, memory.source_event_id, memory.content)
             for memory in state.npc_memories
@@ -2874,6 +2891,10 @@ class StateTransitionService:
 
             pair = (source_id, target_id)
             existing = npc_relationships_by_pair.get(pair)
+            if sum((item.source_character_id, item.target_character_id) == pair
+                   for item in state.npc_relationships) > 1:
+                warnings.append("忽略了重复记录导致归属不明确的 NPC 关系变化。")
+                continue
             if existing and (
                 source_event.turn_index <= existing.last_updated_turn
                 or source_event.id == existing.last_event_id
