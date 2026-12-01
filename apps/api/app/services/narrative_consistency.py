@@ -6,7 +6,7 @@ from app.schemas import Choice, ScenePlan, StateDelta, StoryTurn, WorldDefinitio
 from app.services.inventory_transition import inventory_proposal_json
 from app.services.flag_transition import flag_proposal_json
 from app.services.state_transition import (
-    FlagAcceptance, InventoryAcceptance, NPCPlanActionAcceptance, PlayerRelationshipAcceptance, PostEventAcceptance,
+    EventAcceptance, FlagAcceptance, InventoryAcceptance, NPCPlanActionAcceptance, PlayerRelationshipAcceptance, PostEventAcceptance,
     ProposalAcceptance, RuleActionAcceptance,
 )
 
@@ -98,16 +98,27 @@ def reconcile_rejected_location_change(
 def _has_matching_receipt(
     accepted: dict[str, tuple], identity: tuple, proposal_index: int,
     kind: str, receipts: tuple[ProposalAcceptance, ...] | None,
+    accepted_state: WorldState, proposal,
 ) -> bool:
     # Compatibility for isolated legacy guard callers with explicit eligible IDs.
     # Both API paths always provide receipts, including an empty tuple.
     if receipts is None:
         return identity in accepted.values()
-    return any(
-        receipt.kind == kind and receipt.proposal_index == proposal_index
-        and accepted.get(receipt.event_id) == identity
-        for receipt in receipts
-    )
+    matches = [receipt for receipt in receipts
+               if isinstance(receipt, EventAcceptance) and receipt.kind == kind
+               and receipt.proposal_index == proposal_index
+               and accepted.get(receipt.event_id) == identity
+               and receipt.proposal_json == proposal.model_dump_json()
+               and receipt.claims_complete]
+    if len(matches) != 1:
+        return False
+    receipt = matches[0]
+    def exact_event(event_id, snapshot):
+        records = [event for event in accepted_state.events if event.id == event_id]
+        return len(records) == 1 and records[0].model_dump_json() == snapshot
+    return (exact_event(receipt.event_id, receipt.event_json)
+            and all(exact_event(event_id, snapshot)
+                    for event_id, snapshot in receipt.source_events))
 
 
 
@@ -134,7 +145,7 @@ def _unconfirmed_story_event_summaries(
             proposal.summary.strip()[:500],
             proposal.location_id,
             frozenset(proposal.participant_character_ids),
-        ), proposal_index, "story_event", proposal_receipts)
+        ), proposal_index, "story_event", proposal_receipts, accepted_state, proposal)
     ]
 
 
@@ -214,7 +225,7 @@ def _unconfirmed_npc_interaction_summaries(
                 proposal.actor_character_id.strip(),
                 proposal.target_character_id.strip(),
             }),
-        ), proposal_index, "npc_interaction", proposal_receipts)
+        ), proposal_index, "npc_interaction", proposal_receipts, accepted_state, proposal)
     ]
 
 
@@ -312,7 +323,7 @@ def _unconfirmed_faction_action_summaries(
             _normalized_location_id(proposal.location_id),
         )
         if not _has_matching_receipt(accepted_actions, identity, proposal_index,
-                                     "faction_action", proposal_receipts):
+                                     "faction_action", proposal_receipts, accepted_state, proposal):
             rejected_summaries.append(summary)
     return rejected_summaries
 
@@ -407,6 +418,7 @@ def confirmed_rule_receipt(
                 and event.actor_ref.storage_key == candidate.actor_key
                 and tuple(ref.storage_key for ref in event.target_refs) == candidate.target_keys
                 and event.location_id == candidate.location_id
+                and event.model_dump_json() == candidate.event_json
             ):
                 receipt = candidate
     return receipt

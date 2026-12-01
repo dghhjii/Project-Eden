@@ -1,6 +1,6 @@
 # Project Eden 基础架构契约与模块依赖审计（F0）
 
-> Current F3 status (2026-12-01): #159 plan lifecycle and cross-entry acceptance candidate. Current implementation evidence and remaining supported-path obligations: [PROJECT_STATUS](PROJECT_STATUS.md), [F3_ACCEPTANCE_MATRIX](F3_ACCEPTANCE_MATRIX.md). Historical integration notes below remain dated evidence, not the active work queue. F3 exit not certified.
+> Current F3 status (2026-12-01): #160 exact source/structured claim integrity and finite five-gate exit review in [F3_ACCEPTANCE_MATRIX](F3_ACCEPTANCE_MATRIX.md); authoritative current integration and next task in [PROJECT_STATUS](PROJECT_STATUS.md). F3 closes only after #160's verified final PR/main CI and exit record. Historical entries below are dated evidence.
 
 > **状态：** F0 第一轮审计已完成；六项核心决策已由用户确认（2026-11-30）；其余建议仍按 PROPOSED / OPEN 管理  
 > **审计基线：** \`main\` @ \`6fc82ed63cc2892ecc966b9bc9cb2622e98dfcb3\`  
