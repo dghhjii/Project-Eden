@@ -5,7 +5,7 @@ reconstruct invocation receipts, E02 observations or pruned history. Its
 record-reference edges are not causal claims or new accepted occurrences.
 """
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 from app.schemas import WorldDefinition, WorldState
@@ -90,6 +90,7 @@ def build_story_graph(world: WorldDefinition, state: WorldState) -> StoryGraphVi
         characters = {c.id: c for c in bible.characters
                       if character_counts[c.id] == 1 and _valid_id(c.id)}
         locations = Counter(l.id for l in bible.locations)
+        locations.update(e.ref.id for e in bible.entities if e.ref.kind == "location")
         goal_counts = Counter((g.character_id, g.goal_id) for g in state.npc_goals)
         plan_counts = Counter(p.id for p in state.npc_plans)
         task_counts = Counter(t.id for t in state.tasks)
@@ -166,10 +167,10 @@ def character_event_graph(graph: StoryGraphView, actor_id: str) -> StoryGraphVie
 
     Not a claim that the entire existing director prompt is actor-isolated.
     """
-    nodes = tuple(n for n in graph.nodes if n.key[0] == "event"
+    nodes = tuple(replace(n, known_by=(actor_id,)) for n in graph.nodes if n.key[0] == "event"
                   and n.known_by is not None and actor_id in n.known_by)
     keys = {n.key for n in nodes}
-    edges = tuple(e for e in graph.edges if e.kind == "recorded_cause"
+    edges = tuple(replace(e, known_by=(actor_id,)) for e in graph.edges if e.kind == "recorded_cause"
                   and e.source in keys and e.target in keys
                   and e.known_by is not None and actor_id in e.known_by)
     return StoryGraphView(graph.version, graph.state_schema_version, graph.turn_index,
