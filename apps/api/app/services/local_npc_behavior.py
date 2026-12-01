@@ -10,6 +10,7 @@ from app.schemas import NPCActionProposal, WorldDefinition, WorldState
 from app.services.state_transition import accepted_action_actors, resolve_npc_presence
 from app.services.runtime_scheduler import schedule_candidates
 from app.services.actor_evidence import actor_known_events
+from app.services.npc_appraisal import arrival_appraisal
 
 # Version 1 fictional utility factors. No interpretation of prose, no
 # measured psychological confidence, no invented values or action semantics.
@@ -76,6 +77,9 @@ def select_local_plan_starts(world: WorldDefinition, state: WorldState) -> tuple
             continue
         facet, value = _FACTORS[step.action_type]
         score = 100 * definitions[0].priority + actor.psychology.facet(facet) + actor.psychology.value(value)
+        appraisal = arrival_appraisal(state, actor.id, plan, step)
+        if appraisal is not None:
+            score += appraisal.encouragement
         key = sha256(repr((actor.id, plan.id, step.id, state.turn_index)).encode()).hexdigest()[:32]
         # This text asserts only an attempt/start, never a completed result.
         proposal = NPCActionProposal(
