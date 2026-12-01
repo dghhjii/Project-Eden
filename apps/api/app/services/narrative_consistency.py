@@ -3,8 +3,9 @@
 from dataclasses import dataclass
 
 from app.schemas import Choice, ScenePlan, StateDelta, StoryTurn, WorldDefinition, WorldState
+from app.services.inventory_transition import inventory_proposal_json
 from app.services.state_transition import (
-    PlayerRelationshipAcceptance, ProposalAcceptance, RuleActionAcceptance,
+    InventoryAcceptance, PlayerRelationshipAcceptance, ProposalAcceptance, RuleActionAcceptance,
 )
 
 
@@ -481,6 +482,46 @@ def _unconfirmed_player_relationships(
     return rejected
 
 
+def _unconfirmed_inventory_effects(
+    proposed_delta: StateDelta, accepted_state: WorldState,
+    eligible_event_ids: frozenset[str],
+    proposal_receipts: tuple[ProposalAcceptance, ...] | None,
+) -> list[int]:
+    receipts = [r for r in (proposal_receipts or ()) if isinstance(r, InventoryAcceptance)]
+    last_by_item: dict[str, InventoryAcceptance] = {}
+    for receipt in receipts:
+        prior = last_by_item.get(receipt.item_id)
+        if prior is None or receipt.source_proposal_index > prior.source_proposal_index:
+            last_by_item[receipt.item_id] = receipt
+    rejected: list[int] = []
+    for kind, proposals in (
+        ("inventory_addition", proposed_delta.inventory_additions),
+        ("inventory_removal", proposed_delta.inventory_removals),
+    ):
+        for index, proposal in enumerate(proposals):
+            matches = [
+                r for r in receipts if r.kind == kind and r.proposal_index == index
+                and r.proposal_json == inventory_proposal_json(proposal)
+                and r.event_id in eligible_event_ids
+            ]
+            if len(matches) == 1:
+                receipt = matches[0]
+                events = [event for event in accepted_state.events if event.id == receipt.event_id]
+                items = [item for item in accepted_state.inventory if item.item_id == receipt.item_id]
+                latest = last_by_item[receipt.item_id]
+                final_matches = (
+                    not items if latest.after_item_json is None else
+                    len(items) == 1 and items[0].model_dump_json() == latest.after_item_json
+                )
+                if (
+                    len(events) == 1 and events[0].model_dump_json() == receipt.source_event_json
+                    and final_matches
+                ):
+                    continue
+            rejected.append(index)
+    return rejected
+
+
 def _safe_rejected_outcome_turn(
     context: AcceptedNarrativeContext, eligible_event_ids: frozenset[str],
     location_result: StoryTurn, location_rejected: bool,
@@ -502,6 +543,7 @@ def _safe_rejected_outcome_turn(
             ("互动", _unconfirmed_npc_interaction_summaries(*args)),
             ("势力行动", _unconfirmed_faction_action_summaries(*args)),
             ("关系变化", _unconfirmed_player_relationships(*args)),
+            ("物品变化", _unconfirmed_inventory_effects(*args)),
         )
         if unconfirmed
     ]

@@ -250,6 +250,25 @@ class WorldCompileResponse(BaseModel):
     cache: CacheMetrics
 
 
+class InventoryEffectLink(BaseModel):
+    """An explicit item/operation declaration in one proposed story action."""
+
+    item_id: str = Field(min_length=1, max_length=64)
+    operation: Literal["add", "remove"]
+    quantity: int | None = Field(default=None, ge=1, le=99)
+
+
+class InventoryEffectRecord(BaseModel):
+    """Backend-settled player inventory evidence, stored on its accepted event."""
+
+    item_id: str = Field(min_length=1, max_length=64)
+    operation: Literal["add", "remove"]
+    owner_character_id: str = Field(min_length=1, max_length=64)
+    name: str = Field(min_length=1, max_length=80)
+    before_quantity: int = Field(ge=0, le=99)
+    after_quantity: int = Field(ge=0, le=99)
+
+
 class WorldEventProposal(BaseModel):
     id: str = Field(min_length=1, max_length=64)
     summary: str = Field(min_length=1, max_length=500)
@@ -258,6 +277,7 @@ class WorldEventProposal(BaseModel):
     known_by_character_ids: list[str] = Field(default_factory=list, max_length=12)
     caused_by_event_ids: list[str] = Field(default_factory=list, max_length=8)
     importance: int = Field(default=2, ge=1, le=5)
+    inventory_effects: list[InventoryEffectLink] = Field(default_factory=list, max_length=16)
 
 
 class NPCInteractionProposal(BaseModel):
@@ -314,6 +334,8 @@ class WorldEventRecord(BaseModel):
     known_by_refs: list[EntityRef] = Field(default_factory=list)
     location_ref: EntityRef | None = None
     source_action_id: str | None = None
+    # Additive v13 evidence. Old saved events have no fabricated inventory effects.
+    inventory_effects: list[InventoryEffectRecord] = Field(default_factory=list, max_length=16)
 
     def sync_legacy_event_refs(self, *, legacy_only: bool = False) -> bool:
         """Project existing evidence without granting knowledge or inventing roles."""
@@ -413,6 +435,12 @@ class InventoryAddition(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     description: str = Field(default="", max_length=240)
     quantity: int = Field(default=1, ge=1, le=99)
+    source_event_id: str | None = Field(default=None, max_length=96)
+
+
+class InventoryRemoval(BaseModel):
+    item_id: str = Field(min_length=1, max_length=64)
+    source_event_id: str | None = Field(default=None, max_length=96)
 
 
 class InventoryItem(BaseModel):
@@ -687,7 +715,7 @@ class StateDelta(BaseModel):
     relationship_changes: list[RelationshipChange] = Field(default_factory=list, max_length=8)
     npc_relationship_changes: list[NPCRelationshipChangeProposal] = Field(default_factory=list, max_length=8)
     inventory_additions: list[InventoryAddition] = Field(default_factory=list, max_length=8)
-    inventory_removals: list[str] = Field(default_factory=list, max_length=8)
+    inventory_removals: list[str | InventoryRemoval] = Field(default_factory=list, max_length=8)
     flags_set: list[WorldFlagUpdate] = Field(default_factory=list, max_length=8)
     flags_remove: list[str] = Field(default_factory=list, max_length=8)
     rule_actions: list[RuleActionProposal] = Field(default_factory=list, max_length=1)

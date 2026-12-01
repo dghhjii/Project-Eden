@@ -353,3 +353,11 @@ def test_player_relationship_prompt_requires_current_accepted_source_and_stable_
     assert "Never cite historical events" in first[0]["content"]
     assert "current-turn event or interaction proposal ID" in first[0]["content"]
 
+def test_inventory_prompt_requires_atomic_current_source_and_stable_prefix():
+    first = build_story_messages(make_request("取得钥匙"))
+    second = build_story_messages(make_request("放下钥匙"))
+    assert first[:4] == second[:4]
+    assert "Every inventory addition or removal must reference a current-turn story event proposal ID" in first[0]["content"]
+    assert "complete inventory_effects list" in first[0]["content"]
+    assert "accepts or rejects each declared inventory group atomically" in first[0]["content"]
+

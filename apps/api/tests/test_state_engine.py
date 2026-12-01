@@ -325,8 +325,13 @@ def test_relationships_are_clamped_and_inventory_and_flags_are_applied() -> None
         RelationshipRecord(character_id="mira", score=95, label="信任")
     ]
     delta = StateDelta(
-        events=[{"id": "shared-cooperation", "summary": "双方合作保护档案。",
-                 "participant_character_ids": ["lyra", "mira"]}],
+        events=[
+            {"id": "shared-cooperation", "summary": "双方合作保护档案。",
+             "participant_character_ids": ["lyra", "mira"]},
+            {"id": "key-acquisition", "summary": "玩家拾取档案馆钥匙。",
+             "location_id": "harbor", "participant_character_ids": ["lyra"],
+             "inventory_effects": [{"item_id": "archive-key", "operation": "add", "quantity": 1}]},
+        ],
         relationship_changes=[
             {
                 "character_id": "mira",
@@ -357,6 +362,7 @@ def test_relationships_are_clamped_and_inventory_and_flags_are_applied() -> None
     assert state.relationships[0].label == "高度信任"
     assert state.relationships[0].evidence_event_ids == ["turn-1-shared-cooperation"]
     assert state.inventory[0].item_id == "archive-key"
+    assert next(e for e in state.events if e.id == "turn-1-key-acquisition").inventory_effects[0].after_quantity == 1
     assert state.flags["archive.door_open"] == "true"
     assert any("未知人物" in warning for warning in warnings)
 

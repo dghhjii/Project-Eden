@@ -14,6 +14,9 @@ from app.compat.legacy_entities import (
 from app.domain.actions import ActionRequest
 from app.domain.entities import EntityRef
 from app.services.rule_engine import RuleError, RulePackage
+from app.services.inventory_transition import (
+    bind_inventory_groups, inventory_proposal_json, settle_inventory_group,
+)
 from app.schemas import (
     EVENT_REFERENCE_FIELDS,
     FactionStateRecord,
@@ -22,7 +25,6 @@ from app.schemas import (
     NPCInteractionProposal,
     NPCRelationshipChangeProposal,
     SimulationDecisionRecord,
-    InventoryItem,
     NPCMemoryRecord,
     NPCRelationshipRecord,
     NPCGoalRecord,
@@ -289,7 +291,10 @@ def _resolve_causal_event_ids(
 class ProposalAcceptance:
     """Invocation-local receipt: list ordinal disambiguates even duplicate model IDs."""
 
-    kind: Literal["story_event", "npc_interaction", "faction_action", "rule_action", "player_relationship"]
+    kind: Literal[
+        "story_event", "npc_interaction", "faction_action", "rule_action",
+        "player_relationship", "inventory_addition", "inventory_removal",
+    ]
     proposal_index: int
     event_id: str
 
@@ -319,6 +324,17 @@ class PlayerRelationshipAcceptance(ProposalAcceptance):
     score_after: int
     label_after: str
     note_after: str
+
+
+@dataclass(frozen=True)
+class InventoryAcceptance(ProposalAcceptance):
+    """Exact source occurrence and settled effect for final narrative reconciliation."""
+
+    proposal_json: str
+    source_proposal_index: int
+    source_event_json: str
+    item_id: str
+    after_item_json: str | None
 
 
 @dataclass(frozen=True)
@@ -1544,6 +1560,16 @@ class StateTransitionService:
                 location_id=state.current_location_id,
                 activity="protagonist_current_location",
             ))
+        inventory_groups, invalid_inventory_groups, inventory_warnings = bind_inventory_groups(
+            delta, turn_index, _safe_id,
+        )
+        warnings.extend(inventory_warnings)
+        declared_source_ids = [
+            item.id.strip() for item in (
+                *delta.events, *delta.npc_interactions,
+                *delta.npc_actions, *delta.faction_actions,
+            )
+        ]
         for index, proposal in enumerate(delta.events, start=1):
             proposed_id = proposal.id.strip()
             safe_id = _safe_id(proposed_id)
@@ -1630,6 +1656,56 @@ class StateTransitionService:
                 caused_by_event_ids=cause_event_ids,
                 importance=proposal.importance,
             )
+            if proposal.inventory_effects:
+                # This source is a single legacy inventory action. It must be
+                # accepted with its complete item group or not accepted at all.
+                expected_causes = {
+                    source_event_ids.get(key.strip(), key.strip())
+                    for key in proposal.caused_by_event_ids
+                }
+                if (
+                    index - 1 in invalid_inventory_groups
+                    or turn_index != current_state.turn_index + 1
+                    or protagonist_id is None
+                    or not proposal.location_id
+                    or proposal.location_id != state.current_location_id
+                    or protagonist_id not in participants
+                    or set(proposal.participant_character_ids) != set(participants)
+                    or not set(participants).issubset(known_by)
+                    or not event.summary
+                    or declared_source_ids.count(proposed_id) != 1
+                    or sum(_safe_id(item.id) == safe_id for item in delta.events) != 1
+                    or proposed_id in initial_event_ids
+                    or record_id != base_id
+                    or (record_id != proposed_id and record_id in declared_source_ids)
+                    or expected_causes != set(cause_event_ids)
+                    or any(declared_source_ids.count(key.strip()) > 1
+                           for key in proposal.caused_by_event_ids)
+                    or delta.rule_actions
+                    or any(item.acquired_turn > current_state.turn_index for item in current_state.inventory)
+                ):
+                    warnings.append("物品行动来源无效、重复、过期或缺少实际在场及因果证据；整组未接纳。")
+                    continue
+                settled_group = settle_inventory_group(
+                    proposal, inventory_groups[index - 1], state.inventory,
+                    owner_id=protagonist_id, turn_index=turn_index,
+                    normalize_id=_safe_id, maximum_items=MAX_INVENTORY_ITEMS,
+                )
+                if settled_group is None:
+                    warnings.append("物品行动的增减项目、数量、名称或库存容量校验失败；整组未接纳。")
+                    continue
+                candidate_inventory, settlements = settled_group
+                event.inventory_effects = [item.record for item in settlements]
+                state.inventory = candidate_inventory
+                if _proposal_receipts is not None:
+                    for settlement in settlements:
+                        effect = settlement.bound
+                        _proposal_receipts.append(InventoryAcceptance(
+                            kind=effect.kind, proposal_index=effect.proposal_index,
+                            event_id=event.id, proposal_json=inventory_proposal_json(effect.proposal),
+                            source_proposal_index=index - 1, source_event_json=event.model_dump_json(),
+                            item_id=effect.item_id, after_item_json=settlement.after_item_json,
+                        ))
             state.events.append(event)
             if _proposal_receipts is not None:
                 _proposal_receipts.append(ProposalAcceptance("story_event", index - 1, record_id))
@@ -2668,38 +2744,6 @@ class StateTransitionService:
                     score_after=existing.score, label_after=existing.label, note_after=existing.note,
                 ))
 
-        inventory_by_id = {item.item_id: item for item in state.inventory}
-        for index, addition in enumerate(delta.inventory_additions, start=1):
-            name = addition.name.strip()
-            if not name:
-                warnings.append("忽略了名称为空的物品。")
-                continue
-            item_id = _safe_id(addition.item_id) or f"item-{turn_index}-{index}"
-            existing = inventory_by_id.get(item_id)
-            if existing:
-                if existing.name != name:
-                    warnings.append("忽略了与现有物品 ID 冲突的物品。")
-                    continue
-                existing.quantity = min(99, existing.quantity + addition.quantity)
-                if addition.description.strip():
-                    existing.description = addition.description.strip()[:240]
-            else:
-                item = InventoryItem(
-                    item_id=item_id,
-                    name=name[:80],
-                    description=addition.description.strip()[:240],
-                    quantity=addition.quantity,
-                    acquired_turn=turn_index,
-                )
-                state.inventory.append(item)
-                inventory_by_id[item_id] = item
-
-        for item_id in delta.inventory_removals:
-            safe_item_id = _safe_id(item_id)
-            if safe_item_id in inventory_by_id:
-                state.inventory = [item for item in state.inventory if item.item_id != safe_item_id]
-                inventory_by_id.pop(safe_item_id, None)
-
         for update in delta.flags_set:
             key = update.key.strip()
             if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,64}", key):
@@ -2784,7 +2828,6 @@ class StateTransitionService:
         )[-500:]
         state.model_usage = state.model_usage[-500:]
         state.schema_version = CURRENT_WORLD_STATE_SCHEMA_VERSION
-        state.inventory = state.inventory[:MAX_INVENTORY_ITEMS]
         if len(state.flags) > MAX_WORLD_FLAGS:
             state.flags = dict(list(state.flags.items())[-MAX_WORLD_FLAGS:])
         validate_extension_entity_states(world, state)
