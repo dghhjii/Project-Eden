@@ -6,7 +6,7 @@
 ## 当前状态
 
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-C 已完成已识别的 source-event 时间资格和历史因果完整性检查；F3-F PR #106 / #109 / #111 的三类保护及 PR #113 typed reconciliation service 已合并。PR #119 已修复 story_event claim 的 accepted event type 匹配。下一项安全工作：审计 NPC interaction accepted-event location identity。F3-D1 / D2 / D3 仍受用户未批准的 SQLite v3 → v4 migration 阻塞。**
+- 当前子阶段：**F3-C 已完成已识别的 source-event 时间资格和历史因果完整性检查；F3-F PR #106 / #109 / #111 三类保护、PR #113 typed reconciliation service、PR #119 story_event accepted event type boundary 已合并。PR #120 已更新四份交接 / 架构文档。当前安全代码切片：NPC interaction accepted-event identity 加入 exact `location_id` 匹配；F3-D1 / D2 / D3 仍受用户未批准的 SQLite v3 → v4 migration 阻塞。**
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
 - F3-B 第一切片 #77 和第二切片 PR [#78](https://github.com/dghhjii/Project-Eden/pull/78) 均已合并；F3-B 完成。
 - PR #78 exact head `8e266d1429aae081c04f298a3087725b32863034`，PR CI [46542419991](https://github.com/dghhjii/Project-Eden/actions/runs/46542419991) API 552 passed / 1 warning、Web / Windows success；main CI [46542738494](https://github.com/dghhjii/Project-Eden/actions/runs/46542738494) 三项 success。
@@ -398,3 +398,11 @@ Draft PR #48 §6.5 proposes SQLite schema v3 → v4 (`session_turns.request_id`,
 - Exact-head PR CI [46572272792](https://github.com/dghhjii/Project-Eden/actions/runs/46572272792) and post-merge main CI [46572465749](https://github.com/dghhjii/Project-Eden/actions/runs/46572465749) passed API 615 / 1 warning, Web and Windows.
 - No schema, migration, StateTransition acceptance, provider or persisted response contract changes.
 - Next isolated F3-F audit: include `location_id` in NPC-interaction accepted-event identity, alongside event type, exact summary and unordered participant pair. Demonstrate the mismatch with a same-summary / same-participants / different-location regression; do not combine other narrative guards.
+
+
+## F3-F architecture / contract handoff (PR #120, merged)
+
+- PR #120 merged at `845fe3544a90ee6bf1d2cb2b9c950bcec868af86`; exact head `f39c2ff777d2c3e14ad0bb9feae0eb1ce7d347bf`; base `2e7b736895c90d611378ab30f532c62e7e665e72`; compare 4 ahead / 0 behind; documentation only.
+- The handoff now records the PR #113 typed `AcceptedNarrativeContext` / `narrative_consistency.py` service and PR #119's strict `story_event` accepted event-type filter in PROJECT_STATUS, ROADMAP, FOUNDATION_CONTRACTS and ARCHITECTURE.
+- PR CI [46572902614](https://github.com/dghhjii/Project-Eden/actions/runs/46572902614) and post-merge main CI [46573082317](https://github.com/dghhjii/Project-Eden/actions/runs/46573082317) passed API 615 / 1 warning, Web and Windows.
+- Current next F3-F code slice: require exact `location_id` equality when an accepted `npc_interaction` is used to authorize a proposed interaction claim. Keep event type, exact summary and unordered participant pair; do not combine same-turn / historical identity or fuzzy narrative matching.
