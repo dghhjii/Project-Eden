@@ -1,0 +1,224 @@
+"""F7-E03-B: snapshot-only goal-thread grouping consumed by the real prompt."""
+from dataclasses import replace
+import json
+
+import pytest
+
+from app import main as main_module
+from app.repositories.sessions import get_session
+from app.schemas import GameTurnRequest, StateDelta, WorldState
+from app.services import story_director
+from app.services.completion_port import ModelResult
+from app.services.decision_router import ActionRoute
+from app.services.narrative_consistency import newly_accepted_event_ids
+from app.services.prompt_builder import build_story_messages
+from app.services.state_transition import StateTransitionService
+from app.services.story_graph import GraphEdge, build_story_graph
+from app.services.story_patterns import detect_story_patterns
+from app.services.story_threads import director_thread_context, summarize_goal_threads
+from test_f6_exit_matrix import NEUTRAL, seed, ok
+from test_local_npc_behavior import fixture, offline
+from test_story_patterns import prepare as progress_fixture
+from test_goal_obstruction import prepare as obstruction_fixture
+from test_event_semantics import dynamic, event
+
+
+def accepted(world, current, payload):
+    delta = StateDelta.model_validate(payload)
+    outcome = StateTransitionService.apply_with_outcome(world, current, delta, current.turn_index + 1)
+    assert outcome.status == "accepted" and not outcome.warnings
+    return outcome.state, detect_story_patterns(world, current, outcome.state, delta,
+        outcome.receipts, newly_accepted_event_ids(current, outcome.state))
+
+
+def thread(rows, goal="g1"):
+    return next(t for t in rows if t.goal_key == ("mira", goal))
+
+
+@pytest.mark.parametrize("prepare,task_id", [(progress_fixture, "shared"), (obstruction_fixture, "verify")])
+def test_actual_accepted_records_grouped_without_recreating_e02(prepare, task_id):
+    world, current, payload = prepare()
+    final, patterns = accepted(world, current, payload)
+    assert len(patterns) == 1  # E02 existed during this invocation, not part of B's output.
+    before = final.model_dump_json()
+    graph = build_story_graph(world, final)
+    rows = summarize_goal_threads(graph)
+    summary = thread(rows)
+    assert summary.plan_ids == ("inspect",) and summary.task_ids == (task_id,)
+    assert summary.observed_turn == final.turn_index
+    assert summary.condition == "evidence_unavailable"  # Task/plan evidence is not goal evidence.
+    assert all(task_id not in t.task_ids for t in rows if t.goal_key != summary.goal_key)
+    restored = WorldState.model_validate_json(before)
+    assert summarize_goal_threads(build_story_graph(world, restored)) == rows
+    assert final.model_dump_json() == before
+    request = GameTurnRequest(world=world, world_state=restored, player_action="观察")
+    ctx = dynamic(build_story_messages(request))
+    expected = json.loads(json.dumps(director_thread_context(graph)))
+    assert ctx["director_goal_threads"] == expected
+    assert "current_patterns" not in json.dumps(expected)
+    assert patterns[0].kind not in json.dumps(expected)
+    assert ctx["director_story_graph"]["turn_index"] == final.turn_index
+
+
+@pytest.mark.parametrize("defect", ["no_member_edge", "wrong_goal", "ambiguous_membership", "duplicate_node",
+    "future_node", "pruned_source", "private_source", "window_cap", "legacy", "future_schema"])
+def test_group_membership_and_evidence_fail_closed(defect):
+    world, current, payload = progress_fixture()
+    final, _ = accepted(world, current, payload)
+    graph = build_story_graph(world, final)
+    key = ("task", "shared")
+    if defect == "no_member_edge":
+        graph = replace(graph, edges=tuple(e for e in graph.edges if not (
+            e.kind == "belongs_to_goal" and e.source == key)))
+    elif defect == "wrong_goal":
+        final.tasks[0].goal_id = "g2"
+        graph = build_story_graph(world, final)
+    elif defect == "ambiguous_membership":
+        graph = replace(graph, edges=graph.edges + (GraphEdge("belongs_to_goal", key, ("goal", "mira", "g2")),))
+    elif defect == "duplicate_node":
+        graph = replace(graph, nodes=graph.nodes + tuple(n for n in graph.nodes if n.key == key))
+    elif defect == "future_node":
+        graph = replace(graph, nodes=tuple(replace(n, revision=graph.turn_index + 1) if n.key == key else n
+                                           for n in graph.nodes))
+    else:
+        source = final.tasks[0].related_event_ids[-1]
+        if defect == "pruned_source":
+            final.events = [e for e in final.events if e.id != source]
+        elif defect == "private_source":
+            next(e for e in final.events if e.id == source).known_by_character_ids = ["mira"]
+        elif defect == "window_cap":
+            final.minute_of_day += 1
+            final.events.extend(event(f"later-{i}", turn=final.turn_index, minute=final.minute_of_day,
+                                      participants=("hero",), known=("hero",)) for i in range(8))
+        else:
+            final.schema_version = 12 if defect == "legacy" else 14
+        graph = build_story_graph(world, final)
+    rows = summarize_goal_threads(graph)
+    assert not any("shared" in t.task_ids for t in rows if t.goal_key == ("mira", "g1"))
+    if defect == "wrong_goal":
+        assert thread(rows, "g2").task_ids == ("shared",)
+    else:
+        assert not any("shared" in t.task_ids for t in rows)
+    if defect in {"legacy", "future_schema"}:
+        assert not rows
+
+
+@pytest.mark.parametrize("status,progress,condition", [
+    ("active", 60, "goal_active"), ("suspended", 60, "goal_suspended"),
+    ("completed", 100, "goal_completed"), ("failed", 60, "goal_failed")])
+def test_actual_goal_record_condition_not_inferred_ending(status, progress, condition):
+    world, current = fixture()
+    final, _ = accepted(world, current, {"time_advance_minutes": 0,
+        "npc_goal_updates": [{"character_id": "mira", "goal_id": "g1", "status": status,
+            "progress": progress, "source_event_id": "market-dispute"}]})
+    row = thread(summarize_goal_threads(build_story_graph(world, final)))
+    assert row.condition == condition
+    assert row.goal_evidence_ids == ("market-dispute",)
+    final.npc_goals[0].last_event_id = "missing"
+    row = thread(summarize_goal_threads(build_story_graph(world, final)))
+    assert row.condition == "evidence_unavailable" and not row.goal_evidence_ids
+
+
+class FakePrimary:
+    configured = True
+    model = "fake-f7-threads"
+
+    def __init__(self, first, payload, task_id):
+        self.first, self.payload, self.task_id = first, payload, task_id
+        self.contexts = []
+
+    async def complete(self, messages, **kwargs):
+        ctx = dynamic(messages)
+        self.contexts.append(ctx)
+        delta = {"time_advance_minutes": 0}
+        if ctx["turn_index"] == self.first:
+            delta = self.payload
+        else:
+            # This fake model actually branches on the new prompt field.
+            # It cannot select g1 from a task under g2 or a missing membership.
+            matching = [t for t in ctx.get("director_goal_threads", [])
+                        if t["goal_key"] == ["mira", "g1"] and t["condition"] == "goal_active"
+                        and "inspect" in t["plan_ids"] and self.task_id in t["task_ids"]]
+            if len(matching) == 1:
+                refs = [e["source"][1] for e in ctx["director_story_graph"]["edges"]
+                        if e["kind"] == "record_reference" and e["target"] == ["task", self.task_id]
+                        and any(n["key"] == e["source"] and n["revision"] == ctx["turn_index"]
+                                for n in ctx["director_story_graph"]["nodes"])]
+                if len(refs) == 1:
+                    # A separate NEW proposal and occurrence, not replay of
+                    # prior E02 or automatic mutation by the graph.
+                    delta["events"] = [{"id": "thread-followup", "summary": "核验后续记录",
+                        "participant_character_ids": ["mira"], "caused_by_event_ids": refs,
+                        "importance": 2}]
+                    delta["npc_goal_updates"] = [{"character_id": "mira", "goal_id": "g1",
+                        "status": "active", "progress": 30, "source_event_id": "thread-followup"}]
+        return ModelResult(content=json.dumps({"turn": NEUTRAL.model_dump(mode="json"), "state_delta": delta}),
+                           model=self.model, usage={"prompt_tokens": 20, "completion_tokens": 10})
+
+
+@pytest.mark.parametrize("mode", ["progress", "obstruction", "different_goal"])
+def test_real_prompt_consumer_changes_only_matching_goal_and_no_pattern_replay(offline, monkeypatch, mode):
+    world, initial, payload = obstruction_fixture() if mode == "obstruction" else progress_fixture()
+    task_id = "verify" if mode == "obstruction" else "shared"
+    if mode == "different_goal":
+        initial.tasks[0].goal_id = payload["task_updates"][0]["goal_id"] = "g2"
+    payload["npc_goal_updates"] = [{"character_id": "mira", "goal_id": "g1", "status": "active",
+        "progress": 20, "source_event_id": "market-dispute"}]
+    fake = FakePrimary(initial.turn_index, payload, task_id)
+    monkeypatch.setattr(story_director, "OpenAICompatibleClient", lambda: fake)
+    async def route(request, *, runtime_metadata=None):
+        return ActionRoute(mode="deepseek", reason="fake")
+    monkeypatch.setattr(main_module, "route_player_action", route)
+    observed_patterns = []
+    real = main_module.coordinate_turn
+    async def capture(*args, **kwargs):
+        candidate = await real(*args, **kwargs)
+        observed_patterns.append(candidate.story_patterns)
+        assert not hasattr(candidate, "goal_threads")
+        return candidate
+    monkeypatch.setattr(main_module, "coordinate_turn", capture)
+    sid = seed(world, initial)
+    snapshot = initial.model_dump(mode="json")
+    expected = []
+    first = initial.turn_index
+    for revision in (first + 1, first + 2):
+        expected.append(json.loads(json.dumps(director_thread_context(
+            build_story_graph(world, WorldState.model_validate(snapshot))))))
+        ep = ok(offline.post("/api/game/turn", json={"world": world.model_dump(mode="json"),
+                    "world_state": snapshot, "player_action": "观察"}))
+        body = {"player_action": "观察", "request_id": f"thread-{revision}"}
+        saved = ok(offline.post(f"/api/sessions/{sid}/turns", json=body))
+        assert saved["model"] == ep["model"] == fake.model
+        snapshot = saved["world_state"]
+        assert snapshot == ep["world_state"] and saved["turn"] == ep["turn"]
+        assert snapshot["turn_index"] == revision
+        assert snapshot["model_usage_total_calls"] == revision - first
+        assert (snapshot["day_index"], snapshot["minute_of_day"]) == (initial.day_index, initial.minute_of_day)
+        changed = revision == first + 2 and mode != "different_goal"
+        assert snapshot["npc_goals"][0]["progress"] == (30 if changed else 20)
+        assert snapshot["npc_goals"][1]["progress"] == initial.npc_goals[1].progress
+        assert sum(e["id"] == f"turn-{revision}-thread-followup" for e in snapshot["events"]) == int(changed)
+        assert "goal_threads" not in saved and "goal_threads" not in snapshot
+        before = len(fake.contexts)
+        replay = offline.post(f"/api/sessions/{sid}/turns", json=body)
+        assert replay.status_code == 409 and replay.json()["detail"]["code"] == "request_already_committed"
+        assert len(fake.contexts) == before
+        restored = get_session(sid)
+        assert restored["world_state"].model_dump(mode="json") == snapshot
+        assert restored["runtime_metadata"].total_calls == revision - first
+        assert restored["turn_count"] == revision
+    assert len(observed_patterns) == 4
+    assert observed_patterns[0] == observed_patterns[1]
+    assert len(observed_patterns[0]) == int(mode != "different_goal")
+    assert observed_patterns[2:] == [(), ()]
+    assert [ctx["turn_index"] for ctx in fake.contexts] == [first, first, first+1, first+1]
+    for ctx, rows in zip(fake.contexts, [expected[0], expected[0], expected[1], expected[1]]):
+        assert ctx.get("director_goal_threads", []) == rows
+        assert "current_patterns" not in json.dumps(rows)
+        assert "joint_task_progress" not in json.dumps(rows)
+        assert "goal_execution_obstruction" not in json.dumps(rows)
+    row = next(t for t in expected[1] if t["goal_key"] == ["mira", "g1"])
+    assert row["plan_ids"] == ["inspect"] and row["condition"] == "goal_active"
+    assert row["task_ids"] == ([] if mode == "different_goal" else [task_id])
+    if mode == "different_goal":
+        assert next(t for t in expected[1] if t["goal_key"] == ["mira", "g2"])["task_ids"] == [task_id]
