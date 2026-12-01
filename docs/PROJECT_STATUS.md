@@ -792,7 +792,7 @@ Draft PR #48 §6.5 proposes SQLite schema v3 → v4 with nullable `session_turns
 - Exact-head PR CI [46569691390](https://github.com/dghhjii/Project-Eden/actions/runs/46569691390) passed API **613 passed / 1 warning**, Web typecheck / production build, and Windows launcher / save persistence. Post-merge main CI [46569872893](https://github.com/dghhjii/Project-Eden/actions/runs/46569872893) passed all three jobs.
 - Together with PR #106 and #109, F3-F now has three narrow exact-outcome guards. They remain incremental protections, not the complete outcome-first narrative architecture. No WorldState v13, SQLite v3, schema, migration, request idempotency, prompt version, provider call count, D1 / D2 / D3 changed.
 
-### Next safe task — consolidate accepted-outcome reconciliation
+### Historical next safe task — completed by PR #113
 
 - Extract the location, story-event and NPC-interaction guards from `story_director.py` into a dedicated `narrative_consistency.py` service with a typed internal accepted-outcome context (world, pre-transition state, proposed StateDelta, post-transition accepted state).
 - Keep the existing rules and exact-match boundaries unchanged; route both turn endpoints through one reconciliation entry point. Preserve StoryTurn immutability and the current API response / persisted JSON contract.
