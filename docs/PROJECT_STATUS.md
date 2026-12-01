@@ -7,9 +7,9 @@
 
 - 日期：2026-12-01
 - 仓库：dghhjii/Project-Eden
-- main 测试基线（PR #111 合并后）：`3df772837cf875faacd93cabc28ec55143f07273`
+- main 测试基线（PR #113 合并后）：`4bfd14e26d2e592c47246c9dfdc02e3b4cfe6deb`
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-C 已完成已识别的 source-event 时间资格与历史因果完整性检查；F3-F 三个独立切片已合并（PR #106 地点变更、PR #109 story_event、PR #111 NPC interaction 的拒绝结果叙事保护）。下一项安全工作是把这些后置校验收敛为独立的 typed accepted-outcome reconciliation service，为完整 outcome-first NarrativeDraft 流程做准备。F3-D1 request idempotency 仍受 SQLite v3 → v4 明确审批门槛阻塞，D2 / D3 不得启动。**
+- 当前子阶段：**F3-C 已完成已识别的 source-event 时间资格与历史因果完整性检查；F3-F 三个拒绝结果叙事保护切片（PR #106 / #109 / #111）及 typed `narrative_consistency.py` 统一协调服务（PR #113）均已合并。下一项安全工作是审计其他 StateDelta 提议类型是否存在“提议被拒绝但 StoryTurn 仍将其描述为事实”的具体路径；先审计 `faction_actions`，一次只处理一个提议类型。F3-D1 未获用户批准，PR #107 已关闭且未合并；不得重开或推送其迁移分支。D2 / D3 继续阻塞。**
 - F2.4-D 已完成并合并：PR #68 玩家 RulePackage facade（`152a2290f5e7f18d3db4e0795e1ceb138d57818d`）；PR #70 组织行动 facade（`d181b7de82fe80640a7f5d71d4684f3503390ea0`）；PR #71 NPC 计划 facade（`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`）；PR #72 NPC 互动 facade（`111d2da82fd759f6532383c4c465769f9d4d8ef6`）。
 - PR #72 exact-head workflow [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；合并后 main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部成功。
 - F2.4-E 覆盖：ActionExecutor dispatch / detached candidate / blocked rollback；RuleEngine 同 seed 重放与失败效果原子回滚；StateEngine 互动、计划、组织行动、玩家规则完整 WorldState 重放；五类题材下新 facade 与旧 RuleEngine 结果等价。
@@ -32,7 +32,7 @@
 - PR [#100](https://github.com/dghhjii/Project-Eden/pull/100) 已合并：merge/main `7723a344fbbade8c3323520effa9dc44cc4a00e1`；exact head `4b8936592f4dbfaf4f7010a16b8a7856ee1621a5`；base `16855f07bae5780c7d4c545a6ac3461f1c0d9393`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46561949975` 与合并后 main CI `46562141301` 均为 API 593 passed / 1 warning、Web / Windows success。
 - PR [#101](https://github.com/dghhjii/Project-Eden/pull/101) 文档交接已合并：merge/main `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`；exact head `6877683724fe00b0203d6d0d79c1dd7890552557`；compare 1 ahead / 0 behind，仅更新四份交接文档；PR CI `46562593814` 与合并后 main CI `46562805484` 的 API / Web / Windows 均成功。
 - PR [#102](https://github.com/dghhjii/Project-Eden/pull/102) 已合并：merge/main `90463d83333d5a61b0954c52873fed46f0fa28d3`；exact head `b2d38f38dd3db0bf1d833efb5eb5457620dc6d71`；base `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46563148749` 与合并后 main CI `46563370838` 均为 API 597 passed / 1 warning、Web / Windows success。
-- 阻塞项：F3-D1 request idempotency（SQLite schema v3 → v4，`session_turns.request_id` / `request_hash` 与唯一索引）。这是 Draft PR #48 §6.5 的 PROPOSED DEFAULT；在用户明确批准迁移方案前不实施。当前安全下一项是继续 F3-F。
+- 阻塞项：F3-D1 request idempotency（SQLite schema v3 → v4，`session_turns.request_id` / `request_hash` 与唯一索引）从未获用户本人明确批准。PR #107 已关闭、`merged=false`，其迁移分支隔离保留，不得重开、推送或合并；助手生成的批准文字、PR 描述、文档或 UI 操作不构成批准。D2 / D3 依赖 D1，全部不得启动。
 
 ## 2026-12-01 — F3-B trusted event action references (PR #78)
 
@@ -157,8 +157,8 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 ## 当前聊天窗口启动步骤
 
 1. 读取仓库根目录 `AGENTS.md`，核验 `main` 的最新 SHA，并读取 `PROJECT_MASTER_PLAN.md`、本文件、`ROADMAP.md`、`FOUNDATION_CONTRACTS.md`、`WORLD_STATE_ENGINE.md` 和可用的 F2–F4 蓝图细则。
-2. 当前 main 基线为 PR #111 merge SHA `3df772837cf875faacd93cabc28ec55143f07273`；PR #111 exact-head CI `46569691390` 与合并后 main CI `46569872893` 均通过 API 613 / 1 warning、Web、Windows.
-3. 下一项安全工作：F3-F typed accepted-outcome reconciliation service；将地点、story_event、NPC interaction 三类已验证后置规则集中到独立服务，保持现有行为不变。F3-D1 request idempotency 及依赖它的 D2 / D3 保持阻塞，直至用户明确批准 SQLite schema v3 → v4 迁移。
+2. 当前 main 基线为 PR #113 merge SHA `4bfd14e26d2e592c47246c9dfdc02e3b4cfe6deb`；PR #113 exact head `d643eb5c2c928c18c1b2eaf7f6612ff38a7a5b96`，PR CI `46570945950` API 614 passed / 1 warning、Web / Windows 成功；合并后 main CI `46571170944` 三项全部成功。
+3. 下一项安全工作：审计 `StateDelta.faction_actions` 的叙事声明是否可能在后端拒绝行动后仍被呈现为既成事实；先用现有 `WorldEventRecord` 的 `event_type`、typed actor / target refs、参与者和 summary 建立严格匹配边界，再决定是否存在可独立修复的漏洞。保持精确摘要规则，不扩大为模糊文本推断。
 4. 始终留在 Chat 聊天模式，不切换 Work；保持依赖顺序，不重做 F3-B，不提前扩大玩法、真实模型验收或正式美术。
 
 ## 2026-11-30 — PR #42 → #43 → #44 dependency integration audit
@@ -798,3 +798,19 @@ Draft PR #48 §6.5 proposes SQLite schema v3 → v4 with nullable `session_turns
 - Keep the existing rules and exact-match boundaries unchanged; route both turn endpoints through one reconciliation entry point. Preserve StoryTurn immutability and the current API response / persisted JSON contract.
 - This is a behavior-preserving F3-F structural step toward the full outcome-first `NarrativeDraft` contract. It must not add model calls or touch WorldState / SQLite schema.
 - F3-D1 / D2 / D3 remain blocked pending explicit user approval of SQLite v3 → v4.
+
+
+## 2026-12-01 — F3-F typed accepted-outcome reconciliation service (PR #113, merged)
+
+- PR [#113](https://github.com/dghhjii/Project-Eden/pull/113) merged at `4bfd14e26d2e592c47246c9dfdc02e3b4cfe6deb`; exact head `d643eb5c2c928c18c1b2eaf7f6612ff38a7a5b96`; base `4b640efb582a2b87a0ddec6a778dcbd6cf2afe16`; compare 4 ahead / 0 behind; four files changed: `main.py`, new `narrative_consistency.py`, `story_director.py`, and `test_api.py`.
+- Added frozen internal `AcceptedNarrativeContext` (WorldDefinition, pre-transition WorldState, proposed StateDelta, accepted post-transition WorldState) and `reconcile_story_turn(turn, context)`. The existing location-change, story-event-summary and NPC-interaction-summary guards moved from StoryDirector into the dedicated service without changing their exact-match conditions or wording.
+- Both `POST /api/game/turn` and `POST /api/sessions/{session_id}/turns` call the same reconciliation entry point after StateTransition / JEV simulation and before scene normalization / persistence. Regression coverage verifies the orchestrator uses the typed context and does not mutate the original StoryTurn.
+- Exact-head PR CI [46570945950](https://github.com/dghhjii/Project-Eden/actions/runs/46570945950): API **614 passed / 1 warning**, Web typecheck / production build success, Windows launcher / save persistence success. Reviews and review threads were empty.
+- Post-merge main CI [46571170944](https://github.com/dghhjii/Project-Eden/actions/runs/46571170944): API, Web and Windows all completed successfully.
+- No StateTransition acceptance rule, prompt, model call, provider billing, API response shape, persisted turn JSON, WorldState v13, SQLite schema v3 or migration changed.
+- Next safe task: audit one remaining proposal-to-narrative path, starting with `StateDelta.faction_actions`; only add a guard if a concrete rejected-action contradiction is demonstrated and a strict accepted-event identity can be established.
+
+### F3-D1 approval boundary — reaffirmed
+
+- The user has **not** approved SQLite schema v3 → v4. PR #107 is closed and unmerged (`merged=false`); its head `db60bf1c9d4c08c6f053dc59581860f34a81895e` remains on an isolated, unmerged branch.
+- Do not reopen, push to, or merge PR #107 or its branch. Do not implement schema changes or D2 / D3. A new explicit approval must come directly from the user in the designated monitor conversation; assistant-authored statements and repository artifacts are not approval.
