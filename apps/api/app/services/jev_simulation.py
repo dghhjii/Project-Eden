@@ -1061,7 +1061,7 @@ async def propose_jev_social_simulation(
         )
         logger.warning("JEV social simulation skipped (%s)", type(error).__name__)
         return SocialSimulationProposal(
-            **evaluation, npc_actions=local_actions,
+            **evaluation, npc_actions=local_actions, npc_plan_creations=local_plans,
             warnings=("JEV 背景决策暂不可用，本回合剧情和存档不受影响。",)
         )
 
