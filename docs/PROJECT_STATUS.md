@@ -32,7 +32,7 @@
 - PR [#100](https://github.com/dghhjii/Project-Eden/pull/100) 已合并：merge/main `7723a344fbbade8c3323520effa9dc44cc4a00e1`；exact head `4b8936592f4dbfaf4f7010a16b8a7856ee1621a5`；base `16855f07bae5780c7d4c545a6ac3461f1c0d9393`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46561949975` 与合并后 main CI `46562141301` 均为 API 593 passed / 1 warning、Web / Windows success。
 - PR [#101](https://github.com/dghhjii/Project-Eden/pull/101) 文档交接已合并：merge/main `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`；exact head `6877683724fe00b0203d6d0d79c1dd7890552557`；compare 1 ahead / 0 behind，仅更新四份交接文档；PR CI `46562593814` 与合并后 main CI `46562805484` 的 API / Web / Windows 均成功。
 - PR [#102](https://github.com/dghhjii/Project-Eden/pull/102) 已合并：merge/main `90463d83333d5a61b0954c52873fed46f0fa28d3`；exact head `b2d38f38dd3db0bf1d833efb5eb5457620dc6d71`；base `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46563148749` 与合并后 main CI `46563370838` 均为 API 597 passed / 1 warning、Web / Windows success。
-- 下一项：F3-D1 request idempotency（SQLite schema v3 → v4，`session_turns.request_id` / `request_hash` 与唯一索引）。这是 Draft PR #48 §6.5 的 PROPOSED DEFAULT，涉及持久化迁移；在用户明确批准迁移方案前，只做审计和准备，不修改数据库 schema。
+- 阻塞项：F3-D1 request idempotency（SQLite schema v3 → v4，`session_turns.request_id` / `request_hash` 与唯一索引）。这是 Draft PR #48 §6.5 的 PROPOSED DEFAULT；在用户明确批准迁移方案前不实施。当前安全下一项是继续 F3-F。
 
 ## 2026-12-01 — F3-B trusted event action references (PR #78)
 
@@ -157,8 +157,8 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 ## 当前聊天窗口启动步骤
 
 1. 读取仓库根目录 `AGENTS.md`，核验 `main` 的最新 SHA，并读取 `PROJECT_MASTER_PLAN.md`、本文件、`ROADMAP.md`、`FOUNDATION_CONTRACTS.md`、`WORLD_STATE_ENGINE.md` 和可用的 F2–F4 蓝图细则。
-2. 当前 F3-C 功能基线为 PR #102 merge SHA `90463d83333d5a61b0954c52873fed46f0fa28d3`；PR #102 exact-head CI `46563148749` 与合并后 main CI `46563370838` 均通过 API 597 / 1 warning、Web、Windows.
-3. 下一项：F3-D1 request idempotency；先取得用户对 SQLite schema v3 → v4 迁移的明确批准。
+2. 当前 main 基线为 PR #106 merge SHA `03941663cc4ad17e25bb2e91a194876e1e0a2e8a`；PR #106 exact-head CI `46566849661` 与合并后 main CI `46567031198` 均通过 API 603 / 1 warning、Web、Windows.
+3. 下一项安全工作：继续 F3-F，审计一个独立的 accepted-fact / narrative mismatch。F3-D1 request idempotency 及依赖它的 D2 / D3 保持阻塞，直至用户明确批准 SQLite schema v3 → v4 迁移。
 4. 始终留在 Chat 聊天模式，不切换 Work；保持依赖顺序，不重做 F3-B，不提前扩大玩法、真实模型验收或正式美术。
 
 ## 2026-11-30 — PR #42 → #43 → #44 dependency integration audit
@@ -724,7 +724,7 @@ F2.3 — design and implement the shared action precondition validator against a
 - A persisted turn is committed atomically by `append_turn`: StoryTurn, history cache, turn_count, WorldState snapshot and `session_turns` are written under `BEGIN IMMEDIATE` with the `expected_turn_count` conditional update. This is the persistence transaction boundary.
 - Therefore the F3-C event-acceptance contract is per-proposal validation plus atomic turn persistence; a different global rollback policy would be a separate architecture decision, not an unimplemented fix to apply opportunistically.
 
-### Next stage — F3-D1 request idempotency (approval required)
+### Blocked stage — F3-D1 request idempotency (approval required)
 
 Draft PR #48 §6.5 proposes SQLite schema v3 → v4 with nullable `session_turns.request_id` / `request_hash` columns and a unique `(session_id, request_id)` index, plus migration / backup / restore tests. The blueprint explicitly marks this a PROPOSED DEFAULT and says migration details require user review. Do not implement or merge the migration until the user approves this exact schema change.
 
