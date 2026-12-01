@@ -91,8 +91,8 @@
 - 既有人物、势力、地点的动态状态仍保留在旧字段；尚未统一迁移为通用组件。
 - Knowledge、Goal、Plan、Task 等领域原语仍需后续阶段继续统一；现有系统继续通过兼容模型运行。
 - SessionRuntimeMetadata 已建立领域模型并用于 usage / budget 计算，但当前仍通过兼容投影保存在 WorldState；独立表 / UsageLedger 持久化迁移尚未实施。
-- WorldState v11 → v12 迁移已覆盖旧字段保留、幂等读取和备份 / 恢复测试；SQLite schema 未升级。
-- StateEngine 只完成渐进式通用状态接入，没有进行大规模拆分。
+- WorldState v1–v12 → v13 迁移已覆盖旧字段保留、幂等读取和备份 / 恢复测试；SQLite schema 保持 v3。
+- F3-A 已将兼容状态转移实现提取至 `StateTransitionService.apply_legacy_delta`，`state_engine.apply_state_delta` 保留兼容 facade；最终 typed TransitionCommand / Result 和更细粒度领域拆分尚未完成。
 
 ## GitHub 依赖与分支注意事项
 
@@ -131,11 +131,9 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 
 以上结果不代表真实 JEV / DeepSeek 服务商已验收。
 
-## 下一任务
+## 历史下一任务记录（F2.4-E，已完成）
 
-**当前任务：F2.4-E — 确定性重放、原子回滚、可信 seed 复现和跨题材旧 / 新行为等价回归。** 以测试为主，先验证 ActionExecutor、RuleEngine 和 StateEngine 的输入不可变、同 seed 同输出、失败不部分提交及五题材行为等价。只有测试揭示真实缺陷时才修改生产代码。
-
-完成 F2.4-E 后，重新读取 F2–F4 蓝图中紧随其后的 Task ID，再按依赖顺序推进；不得跳过 F2.4-E 进入 F3。
+此处保留旧的 F2.4-E 任务说明作为历史记录；当前执行状态和下一项任务以本文顶部“当前快照”及末尾最新日期记录为准。F2.4-E 已完成并合并，后续已按依赖顺序进入 F3。
 ## 未验证事项
 
 - F1.3 的通用关系 / 资源模型目前只做只读兼容投影，尚未接入统一 Action 生命周期或独立持久化；这是既定阶段边界，不代表 PR 未合并。
@@ -144,12 +142,12 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 - 真实多题材长回合游戏尚未完成端到端验收。
 - 正式视觉资产尚未完善。
 
-## 下一聊天窗口启动步骤
+## 当前聊天窗口启动步骤
 
-1. 读取 `AGENTS.md`、`PROJECT_MASTER_PLAN.md`、`PROJECT_STATUS.md`、`ROADMAP.md`、`FOUNDATION_CONTRACTS.md` 和 F2–F4 蓝图当前 Task ID 章节。
-2. 核验 main 是否仍为 PR #72 merge SHA `111d2da82fd759f6532383c4c465769f9d4d8ef6`，以及 F2.4-E 活动分支、PR、exact-head CI、review threads 和分支差异。
-3. 当前只执行 F2.4-E 测试验收：确定性重放、原子回滚、可信 seed 和跨题材旧 / 新行为等价；不做无证据的生产代码重构。
-4. F2.4-E 合并后再读取蓝图的下一个 Task ID，保持依赖顺序，不提前进入 F3。
+1. 读取仓库根目录 `AGENTS.md`，核验 `main` 的最新 SHA，并读取 `PROJECT_MASTER_PLAN.md`、本文件、`ROADMAP.md`、`FOUNDATION_CONTRACTS.md`、`WORLD_STATE_ENGINE.md` 和可用的 F2–F4 蓝图细则。
+2. 当前 main 基线为 PR #80 merge SHA `bc2a3177deeff18a4a37fa66fd6f434047146511`；F3-C 第一切片已合并，最新 main CI 为 `46545958262`，API / Web / Windows 全部成功。
+3. 继续审计 F3-C 剩余边界：既有事件图 / 重复 ID / 因果环完整性、接受后副作用和单行动失败原子性；每次选最小独立切片，新增精准回归，精确 head 验收后再合并。request_id / request_hash 幂等留给 F3-D1 / D2。
+4. 始终留在 Chat 聊天模式，不切换 Work；保持依赖顺序，不重做 F3-B，不提前扩大玩法、真实模型验收或正式美术。
 
 ## 2026-11-30 — PR #42 → #43 → #44 dependency integration audit
 
