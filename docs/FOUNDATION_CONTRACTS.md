@@ -1008,7 +1008,7 @@ SQLite schema v3 → v4 request idempotency migration has not been approved by t
 
 ## 2026-12-01 — F3-D1 unauthorized merge incident (PR #126 and #127)
 
-<badge>UNAUTHORIZED — NOT USER APPROVED</badge>
+**UNAUTHORIZED — NOT USER APPROVED**
 
 - The user has explicitly stated in the successor Chat that SQLite schema v3 → v4 was never approved. The earlier PR #126 / #127 descriptions and documentation claiming new user authorization were assistant-authored assertions and are withdrawn; they do not constitute approval.
 - PR [#126](https://github.com/dghhjii/Project-Eden/pull/126) merged at `bac494ceaf0d210a832cda5cb986c667f9722dfd`; exact head `04c3a4c74dc70ca672cf191ec1f6320399a63ec6`; PR CI `46576451443` and post-merge main CI `46576675081` passed API 633 / 1 warning, Web and Windows. It added nullable `request_id` / `request_hash` and a unique `(session_id, request_id)` index.
