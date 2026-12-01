@@ -1,6 +1,6 @@
 # Project Eden 开发路线（Foundation First）
 
-> Current F3 status (2026-12-01): #137 proposal occurrence receipts integrated and main CI passed; deterministic rejected outcome candidate awaits CI. F3 exit not certified. Authority correction: master plan §0.7 supersedes erroneous historical restriction.
+> Current F3 status (2026-12-01): #137 proposal occurrence receipts and #138 deterministic rejected-outcome narrative are merged; PR #138 exact-head CI [46586035461](https://github.com/dghhjii/Project-Eden/actions/runs/46586035461) and post-merge main CI [46586245783](https://github.com/dghhjii/Project-Eden/actions/runs/46586245783) passed API, Web and Windows. F3 exit remains uncertified; next is the turn-index divergence / local-rule narrative audit. Authority correction: master plan §0.7 supersedes erroneous historical restriction.
 
 > 本文件是 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 的执行摘要，不得覆盖总方案。  
 > 当前原则：先完善底层，再向上构建游戏系统。真实模型接入验收和视觉系统完善放在最后。
@@ -8,7 +8,7 @@
 ## 当前状态
 
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-F 相关叙事保护至 PR #125 已合并；F3-D1 SQLite v4 由 PR #126 合并并通过 main CI。PR #127 写锁内版本复核已合并并通过 main CI。F3-D2 已由 PR #128 合并且 main CI 通过；F3-D3 已由 #129 合并且 main CI 通过；F3-E 独立存储已由 #130 合并且 main CI 通过；typed consumers 已由 #131 合并且 main CI 通过；F3-G 综合回归已由 #132 合并且 main CI 通过；恢复并发 fence 已由 #133 合并且 main CI 通过；F3-F 当前转移叙事证据已由 #134 合并且 main CI 通过；F3 退出审计已建立证据矩阵；proposal receipts 已合并验收；deterministic rejected outcome 候选待验收，F3 未退出。**
+- 当前子阶段：**F3-D1/D2/D3、F3-E、F3-G 与 F3-F 相关叙事验收切片已由 PR #126–#138 整合；PR #137 proposal occurrence receipts、PR #138 deterministic rejected-outcome narrative 均已合并，PR #138 exact-head CI [46586035461](https://github.com/dghhjii/Project-Eden/actions/runs/46586035461) 与 main CI [46586245783](https://github.com/dghhjii/Project-Eden/actions/runs/46586245783) 的 API、Web、Windows 全部成功。F3 仍未退出；下一项为 invalid turn-index revision divergence 与 local-rule narrative event-ID-only lookup 审计。**
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
 - F3-B 第一切片 #77 和第二切片 PR [#78](https://github.com/dghhjii/Project-Eden/pull/78) 均已合并；F3-B 完成。
 - PR #78 exact head `8e266d1429aae081c04f298a3087725b32863034`，PR CI [46542419991](https://github.com/dghhjii/Project-Eden/actions/runs/46542419991) API 552 passed / 1 warning、Web / Windows success；main CI [46542738494](https://github.com/dghhjii/Project-Eden/actions/runs/46542738494) 三项 success。
@@ -192,9 +192,12 @@ F1.1–F1.3、F2.1–F2.4-E、F3-A #76、F3-B #77 / #78 和 F3-C 第一、第二
 
 ### F11 — 视觉系统完善
 
+- **F11-VIS-01 — 模块化角色立绘生产与组合（已登记；待 F11 执行）：** 建立可复用分层素材库、题材包、兼容性规则、确定性组合器、版本化角色外观配置和视觉 QA。细分任务 V11-A 至 V11-H，详见 [VISUAL_SYSTEM_MODULAR_PORTRAIT_PLAN.md](VISUAL_SYSTEM_MODULAR_PORTRAIT_PLAN.md)。
 - 正式背景、静态人物立绘、表情差分、CG。
 - 16:9 场景组合、转场和高级镜头。
-- 统一素材清单、角色 ID 与资源校验。
+- 统一素材清单、角色 ID、来源 / 授权记录与资源校验。
+
+当前仍延期至 F11，不得打断 F0–F10；ChatGPT Plus 图像生成受产品额度限制，API / 第三方图像服务为可选独立计费项。当前仓库规则禁止提交生成的 PNG / WebP 二进制素材，正式资源包分发方式需另行批准。
 
 V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定。
 
