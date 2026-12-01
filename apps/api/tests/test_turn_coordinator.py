@@ -180,3 +180,102 @@ def test_candidate_local_rule_does_not_call_story_or_mutate_input(success_percen
     assert ("未达成预期" in result.turn.narration) == (success_percent == 0)
     assert request.model_dump(mode="json") == before
     assert runtime.model_dump(mode="json") == runtime_before
+
+
+@pytest.mark.parametrize("case", ["disabled", "accepted", "stale"])
+def test_actual_social_bridge_both_apis_with_fake_jev(monkeypatch, case):
+    from dataclasses import replace
+    from types import SimpleNamespace
+
+    from app.repositories.sessions import append_turn
+    from app.schemas import StoryTurn, WorldEventRecord
+    from app.services import jev_simulation, social_transition
+    from app.services.jev_client import JevResult
+    from test_jev_simulation import make_state, make_world
+
+    world = make_world()
+    summary = "港口商会在米拉的倡议下，开始调整内部制度与分工。"
+    draft = StoryTurn(
+        chapter=summary, narration=summary, speaker_name="虚构见证者",
+        speaker_role="见证者", dialogue="玩家行动成功。",
+    )
+    created = create_session(world, draft)
+    sid = created["session_id"]
+    prior = created["world_state"].model_copy(deep=True)
+    prior.turn_index = 1
+    prior.day_index = 1
+    prior.minute_of_day = 1430
+    prior.world_time = "第 1 天 23:50"
+    prior.events = [WorldEventRecord(
+        id="market-dispute", turn_index=1, day_index=1, minute_of_day=1300,
+        summary="商会的货物运输受到阻碍。", known_by_character_ids=["mira"],
+        importance=3,
+    )]
+    prior.faction_states = make_state().faction_states
+    assert append_turn(sid, "历史行动", draft, ["历史行动"], prior, 0, "prior") == 1
+    prior = get_session(sid)["world_state"]
+    delta = StateDelta(time_advance_minutes=20, events=[{
+        "id": "unaccepted-player-claim", "summary": summary, "location_id": "missing",
+    }])
+
+    async def direct(_request, *, runtime_metadata=None):
+        return draft, delta, "local-fallback", CacheMetrics()
+
+    async def route(_request, *, runtime_metadata=None):
+        return ActionRoute(mode="deepseek", reason="test")
+
+    provider_calls = []
+
+    class FakeJevClient:
+        configured = case != "disabled"
+
+        async def evaluate(self, payload, questions):
+            assert self.configured
+            provider_calls.append(questions)
+            return JevResult(
+                answers={"faction_guild": {"type": "choice", "choice": "internal_reform",
+                                          "confidence": 0.93}},
+                model="fake-jev", usage={"input_tokens": 10, "output_tokens": 2},
+            )
+
+    original_propose = social_transition.propose_jev_social_simulation
+
+    async def propose(*args, **kwargs):
+        candidate = await original_propose(*args, **kwargs)
+        if case == "stale":
+            assert candidate is not None
+            candidate = replace(candidate, base_digest="stale")
+        return candidate
+
+    monkeypatch.setattr(main_module, "direct_story_turn", direct)
+    monkeypatch.setattr(main_module, "route_player_action", route)
+    monkeypatch.setattr(jev_simulation, "JevClient", FakeJevClient)
+    monkeypatch.setattr(jev_simulation, "check_runtime_budget",
+                        lambda *args, **kwargs: SimpleNamespace(allowed=True, estimated_cost_usd=0.001))
+    monkeypatch.setattr(social_transition, "propose_jev_social_simulation", propose)
+    client = TestClient(main_module.app)
+    ephemeral = client.post("/api/game/turn", json={
+        "world": world.model_dump(mode="json"), "world_state": prior.model_dump(mode="json"),
+        "history": ["历史行动"], "player_action": "调整制度",
+    })
+    saved = client.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "调整制度", "request_id": "social-bridge",
+    })
+    assert ephemeral.status_code == saved.status_code == 200, (ephemeral.text, saved.text)
+    a, b = ephemeral.json(), saved.json()
+    for field in ("turn", "world_state", "model", "cache", "state_warnings"):
+        assert a[field] == b[field]
+    assert len(provider_calls) == (0 if case == "disabled" else 2)
+    state = b["world_state"]
+    assert (state["turn_index"], state["day_index"], state["minute_of_day"]) == (2, 2, 10)
+    assert state["faction_states"][0]["cohesion"] == (64 if case == "accepted" else 62)
+    assert state["last_jev_evaluation_turn"] == (2 if case == "accepted" else 0)
+    assert len(state["simulation_decisions"]) == (1 if case == "accepted" else 0)
+    assert len([e for e in state["events"] if e["event_type"] == "faction_action"]) == (
+        1 if case == "accepted" else 0
+    )
+    assert state["model_usage_total_calls"] == (0 if case == "disabled" else 1)
+    assert any("过期或重复" in w for w in b["state_warnings"]) == (case == "stale")
+    assert b["turn"]["chapter"] == "事件待确认"
+    assert get_session(sid)["world_state"].model_dump(mode="json") == state
+    assert get_session(sid)["runtime_metadata"].total_calls == state["model_usage_total_calls"]
