@@ -18,7 +18,8 @@ def crossing_candidate(world, previous, after):
     if (previous.schema_version != 13 or after.schema_version != 13
             or after.turn_index != previous.turn_index + 1
             or not 0 < clock(after) - clock(previous) <= 720
-            or not 1 <= len(definitions(world)) <= MAX_DEFINITIONS):
+            or not 1 <= len(definitions(world)) <= MAX_DEFINITIONS
+            or not any(e.components[CONFIG].schema_version in {3, 4} for e in definitions(world))):
         return None
     try:
         active = []

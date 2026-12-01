@@ -255,8 +255,8 @@ def read_record(world: WorldDefinition, state: WorldState, key: str, spec: Oppor
     if not records:
         if isinstance(spec, CompetitiveOpportunityConfig) and any(
                 e.id in {event_id(key, e.turn_index), npc_claim_event_id(key, e.turn_index),
-                         expiry_event_id(key, e.turn_index),
                          f"turn-{e.turn_index}-rule-{rule_id(key)}"}
+                or re.fullmatch(r"turn-[0-9]+-expire-opportunity-" + re.escape(key), e.id)
                 or (isinstance(spec, PersonalRefusalOpportunityConfig)
                     and e.id == f"turn-{e.turn_index}-rule-{decline_rule_id(key)}")
                 for e in state.events):

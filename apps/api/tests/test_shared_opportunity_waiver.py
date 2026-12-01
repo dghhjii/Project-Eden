@@ -195,6 +195,8 @@ def test_personal_waiver_expiry_does_not_restore_player_eligibility(offline, mon
     final = WorldState.model_validate(result["world_state"])
     record = read_record(world, final, "slot", config_for(world, "slot")[1])
     assert player_declined_turn(record) == 6 and npc_claimed_turn(record) is None
+    assert component(result["world_state"])["schema_version"] == 5
+    assert component(result["world_state"])["data"]["expired_turn"] == 7
     assert not is_active(record, final)
     assert not claim_available(world, final, "slot") and not decline_available(world, final, "slot")
     assert not choices(result) and final.entity_attributes == WorldState.model_validate(state).entity_attributes
