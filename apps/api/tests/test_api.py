@@ -444,9 +444,9 @@ def test_rejected_location_change_reconciles_narrative_with_accepted_state() -> 
 
     assert result is not draft
     assert result.chapter == "行动受阻 · 前往目的地"
-    assert "仍在港口" in result.narration
+    assert "当前地点仍是港口" in result.narration
     assert "已经抵达档案馆" not in result.narration
-    assert "先留在港口" in result.dialogue
+    assert "先确认当前位置" in result.dialogue
     assert draft.narration == "你已经抵达档案馆。"
 
 
@@ -509,7 +509,7 @@ def test_ephemeral_game_turn_does_not_claim_rejected_location_change(
     payload = response.json()
     assert payload["world_state"]["current_location_id"] == "harbor"
     assert payload["turn"]["chapter"] == "行动受阻 · 前往目的地"
-    assert "仍在港口" in payload["turn"]["narration"]
+    assert "当前地点仍是港口" in payload["turn"]["narration"]
 
 
 def test_persisted_session_turn_does_not_claim_rejected_location_change(
@@ -566,4 +566,4 @@ def test_persisted_session_turn_does_not_claim_rejected_location_change(
     payload = response.json()
     assert payload["world_state"]["current_location_id"] == "harbor"
     assert payload["turn"]["chapter"] == "行动受阻 · 前往目的地"
-    assert "仍在港口" in payload["turn"]["narration"]
+    assert "当前地点仍是港口" in payload["turn"]["narration"]
