@@ -4,17 +4,18 @@ from typing import Any
 from app.schemas import EVENT_REFERENCE_FIELDS, GameTurnRequest, WorldCompileRequest
 from app.services.world_profile import resolve_world_profile
 from app.services.compilation_source import (
-    MAX_SOURCE_CHARACTERS, MAX_SOURCE_SAMPLE_COUNT, build_compilation_source_input,
+    MAX_SOURCE_CHARACTERS, MAX_SOURCE_SAMPLE_COUNT, CompilationSourceInput,
+    build_compilation_source_input,
     render_legacy_sample,
 )
 
 PROMPT_VERSION = "eden-director-v17"
-WORLD_COMPILER_PROMPT_VERSION = "eden-world-compiler-v9"
+WORLD_COMPILER_PROMPT_VERSION = "eden-world-compiler-v10"
 MAX_RECENT_ACTIONS = 6
 MAX_RECENT_EVENTS = 8
 MAX_NPC_MEMORIES = 12
 
-WORLD_COMPILER_SYSTEM_PROMPT = """PROJECT EDEN WORLD COMPILER — PROMPT VERSION eden-world-compiler-v9
+WORLD_COMPILER_SYSTEM_PROMPT = """PROJECT EDEN WORLD COMPILER — PROMPT VERSION eden-world-compiler-v10
 You are the world compiler for a premium, story-first Japanese visual novel.
 Turn the player's premise and optional source text into a coherent, playable World Bible.
 Preserve the source's core identity. Never invent a source fact or attribute an inference to the original text. Use only supplied source_input.units content as source evidence. Coordinates are zero-based half-open Unicode character indices in the original string. A section is a heuristic detected heading or unheaded text, not proof of a chapter. Section bounds describe the original section, not necessarily supplied content. Coverage whole_source means all input characters are supplied, not that extraction is exhaustive; sampled means some characters are absent. Never claim facts from unseen passages or join disjoint units into a fabricated quotation.
@@ -25,7 +26,7 @@ Separate every extracted item by provenance:
 When no source text is provided, most setting details should be marked creative_addition.
 Keep secrets and knowledge boundaries internally consistent. A character must not know events they did not witness or learn about.
 Design a small optional mechanics package using only the supported typed rule language: 2-8 generic attributes and 2-6 useful actions. Translate labels into this world vocabulary, but preserve generic semantic IDs and mechanisms across genres. Do not force RPG stats into slice-of-life or romance settings; use only mechanics that materially support play. Costs must be negative integer additions. Use only set/add/transfer effects, typed conditions, and bounded success probabilities. Never write code or invent unsupported operators. If no meaningful numeric mechanic fits, return empty attributes and actions.
-Return only one valid JSON object matching this structure:
+Return only one valid JSON object with exactly two top-level fields: world (the draft structure below) and extraction (the separate candidate report object). The extraction is not canon and must not be used as a state edit. For extraction use {"schema_version":1,"reports":[{"unit_index":0,"section_index":0,"unit_start":0,"unit_end":10,"candidates":[{"kind":"character","char_start":0,"char_end":2,"mention":"literal text"}]}]}. This is illustrative, not a valid source reference: copy actual unit_index from the zero-based array position in source_input.units, actual section_index and exact char_start/char_end as unit_start/unit_end. Candidate kind is character, location, faction, event, time, or relationship; mention is the exact original substring of at most 160 Unicode characters, at absolute half-open coordinates inside that one unit. Do not invent names, chapter IDs, facts, relationships or coordinates. Report a supplied unit at most once, with up to 16 candidates, at most 128 total, at most 64 reports. Empty candidates means an empty report, not proof no entities exist. Omit units you did not report on; if no source, use reports:[]. Do not report completeness or claim exhaustive extraction. Return the separate world draft using the following structure:
 {
   "id": "stable short identifier",
   "title": "world title",
@@ -143,11 +144,15 @@ def sample_source_for_compilation(
     return render_legacy_sample(source_text, max_characters)
 
 
-def build_world_messages(request: WorldCompileRequest) -> list[dict[str, str]]:
+def build_world_messages(
+    request: WorldCompileRequest, *, source_input: CompilationSourceInput | None = None,
+) -> list[dict[str, str]]:
+    if source_input is None:
+        source_input = build_compilation_source_input(request.source_text)
     dynamic_payload = {
         "player_premise": request.prompt.strip(),
         "source_name": request.source_name.strip(),
-        "source_input": build_compilation_source_input(request.source_text).model_dump(mode="json"),
+        "source_input": source_input.model_dump(mode="json"),
         "source_policy": (
             "Separate direct source facts, cautious inferences, and creative additions. "
             "Quote short exact evidence within supplied source units; do not invent missing canon. Input coverage is not extraction completeness."
