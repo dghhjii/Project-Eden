@@ -60,7 +60,7 @@ If product or architecture decisions change, also update the master plan and rel
 - Character artwork is static in V1. Do not add skeletal animation, Live2D, or video animation without a product decision.
 - V1 has no voice or audio dependency.
 - A playable demo must remain available without an API key.
-- Real model acceptance and formal visual asset completion are final-stage work.
+- Formal visual asset completion (F11) precedes real model acceptance (F10), which is the last stage. No live provider validation until F11, including portrait acceptance, has formally passed.
 
 ## 3. Architecture boundaries
 
@@ -89,7 +89,7 @@ If product or architecture decisions change, also update the master plan and rel
 - Avoid timestamps, random IDs, or per-turn formatting changes inside cacheable prompt prefixes.
 - Treat provider cache fields as optional telemetry. Do not claim a cache hit unless the provider reports it.
 - Do not add undocumented cache-control parameters.
-- Use mock providers for foundation work. Live provider validation is deferred to F10.
+- Use mock providers through F11. Live provider validation is deferred to the last stage, F10, only after formal F11 acceptance.
 
 ## 5. Development order and scope discipline
 
@@ -105,8 +105,8 @@ Follow F0–F11 in `docs/PROJECT_MASTER_PLAN.md` and `docs/ROADMAP.md`. The curr
 - F7 story graph and narrative consistency;
 - F8 player-facing game integration;
 - F9 cross-genre and long-run verification;
-- F10 real model acceptance (final stage);
-- F11 visual system completion (final stage).
+- F11 visual system completion (including modular portrait acceptance);
+- F10 real model acceptance (last; blocked until formal F11 acceptance).
 
 Do not prioritize a playable vertical slice or new gameplay feature while its lower-level contracts are unstable. Do not add abstractions without a concrete consumer, ownership boundary, and test. Preserve working code and old-save compatibility; do not rewrite the repository wholesale.
 

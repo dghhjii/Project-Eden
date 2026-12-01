@@ -23,7 +23,7 @@ A hybrid policy (bespoke art for selected major characters plus modular generati
 - V1 character presentation is static artwork with expression changes.
 - The stage remains widescreen (16:9); portrait art is composed for the existing scene slots.
 - Do not introduce Live2D, skeletal animation, voice, music, or video as prerequisites.
-- The visual system remains F11 and must not interrupt F0–F9 foundation/gameplay work or the final-stage F10 real-model acceptance.
+- The visual system remains F11, after F9 and before F10. User decision 2026-12-01: complete and formally accept F11 including modular character portraits before starting F10, the project's last real-model/provider validation phase. No live game provider calls/validation before F10. Do not interrupt F0–F9.
 - The React scene UI owns scene presentation; PixiJS owns the 2D stage layer. Portrait composition must not become a second owner of story or WorldState.
 
 ## 2. Current repository baseline
@@ -309,7 +309,7 @@ Do not start these tasks until the project reaches F11 under the master roadmap,
 - No arbitrary external image URLs or model-controlled local paths.
 - No third-party artwork copied from GitHub without a verified asset license.
 - No generated binary assets committed to the repository under the current engineering rules.
-- No early F11 implementation that displaces F0–F9 or the separately sequenced F10 acceptance.
+- No early F11 implementation that displaces F0–F9. F11 acceptance (including portraits) is a prerequisite for the final F10 acceptance.
 
 ## 14. Decision record
 

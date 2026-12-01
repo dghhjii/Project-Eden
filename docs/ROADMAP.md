@@ -1,6 +1,6 @@
 # Project Eden 开发路线（Foundation First）
 
-> Current status (2026-12-01): F0–F5 accepted, [F6 first slice #180 accepted](https://github.com/dghhjii/Project-Eden/pull/180#issuecomment-7313979694). F6-P02 is active. [PROJECT_STATUS](PROJECT_STATUS.md) and [F6 execution plan](F6_PSYCHOLOGICAL_BEHAVIOR_ENGINE_PLAN.md).
+> Current status (2026-12-01): F0–F5 accepted, F6 first slice #180 and [P02 #181 accepted](https://github.com/dghhjii/Project-Eden/pull/181#issuecomment-7314222164). F6-P03 active. [PROJECT_STATUS](PROJECT_STATUS.md), [F6 execution plan](F6_PSYCHOLOGICAL_BEHAVIOR_ENGINE_PLAN.md). Final sequence F9 → F11 → F10.
 
 > 本文件是 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 的执行摘要，不得覆盖总方案。  
 > 当前原则：先完善底层，再向上构建游戏系统。真实模型接入验收和视觉系统完善放在最后。
@@ -8,7 +8,7 @@
 ## 当前状态
 
 - 当前阶段：**F6 — 人物连续性与心理行为引擎**（F0–F5 已验收）。
-- 当前唯一子阶段：**F6-P02 角色局部证据与主观回忆读侧契约**，精确 PR/main CI 后推进 P03；F6 未整体退出。
+- 当前唯一子阶段：**F6-P03 旅行抵达的有界认知评价与行为反馈**，精确 PR/main CI 后推进剩余 P04/P05；F6 未整体退出。
 
 ### 历史 F3 实施记录（非当前导航）
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
@@ -250,9 +250,22 @@ F1.1–F1.3、F2.1–F2.4-E、F3-A #76、F3-B #77 / #78 和 F3-C 第一、第二
 | F8 | 玩家可玩流程集成 | 世界创建、预览、身份 / 入口、探索、对话、自由行动、结果、存档继续 | 无真实模型、无正式美术也可完成完整确定性流程 |
 | F9 | 多题材与长回合验收 | 至少五类世界，每类 10–20+ 连续回合；迁移、恢复、因果和知识测试 | 同一内核跨题材；长回合可追溯、可恢复、无关键不变量破坏 |
 
-## F10–F11：最终阶段
+## F11 → F10：最终阶段（编号保留）
 
-### F10 — 真实模型接入验收
+2026-12-01 用户明确决定：F9 验收后先执行 F11，角色立绘及视觉系统正式验收后，才能开始全项目最后的 F10。F0–F9 / F11 禁止真实游戏 provider 调用或真实模型验证；本条不改变 F6→F7→F8。
+
+### F11 — 视觉系统完善（F9 后、F10 前）
+
+- **F11-VIS-01 — 模块化角色立绘生产与组合（已登记；待 F11 执行）：** 建立可复用分层素材库、题材包、兼容性规则、确定性组合器、版本化角色外观配置和视觉 QA。细分任务 V11-A 至 V11-H，详见 [VISUAL_SYSTEM_MODULAR_PORTRAIT_PLAN.md](VISUAL_SYSTEM_MODULAR_PORTRAIT_PLAN.md)。
+- 正式背景、静态人物立绘、表情差分、CG。
+- 16:9 场景组合、转场和高级镜头。
+- 统一素材清单、角色 ID、来源 / 授权记录与资源校验。
+
+当前仍延期至 F11，不得打断 F0–F9；角色立绘及 F11 验收必须在 F10 前完成；ChatGPT Plus 图像生成受产品额度限制，API / 第三方图像服务为可选独立计费项。当前仓库规则禁止提交生成的 PNG / WebP 二进制素材，正式资源包分发方式需另行批准。
+
+V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定。
+
+### F10 — 真实模型接入验收（F11 正式验收后，最后执行）
 
 - 验证 Command Gateway / DeepSeek 和 JEV SystemOne 的真实 API。
 - 核实模型权限、协议、结构化响应和错误处理。
@@ -262,20 +275,9 @@ F1.1–F1.3、F2.1–F2.4-E、F3-A #76、F3-B #77 / #78 和 F3-C 第一、第二
 
 不得把历史 80%+ JEV 目标写成已实现结果；以真实任务分布测量为准。
 
-### F11 — 视觉系统完善
-
-- **F11-VIS-01 — 模块化角色立绘生产与组合（已登记；待 F11 执行）：** 建立可复用分层素材库、题材包、兼容性规则、确定性组合器、版本化角色外观配置和视觉 QA。细分任务 V11-A 至 V11-H，详见 [VISUAL_SYSTEM_MODULAR_PORTRAIT_PLAN.md](VISUAL_SYSTEM_MODULAR_PORTRAIT_PLAN.md)。
-- 正式背景、静态人物立绘、表情差分、CG。
-- 16:9 场景组合、转场和高级镜头。
-- 统一素材清单、角色 ID、来源 / 授权记录与资源校验。
-
-当前仍延期至 F11，不得打断 F0–F10；ChatGPT Plus 图像生成受产品额度限制，API / 第三方图像服务为可选独立计费项。当前仓库规则禁止提交生成的 PNG / WebP 二进制素材，正式资源包分发方式需另行批准。
-
-V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定。
-
 ## 依赖顺序
 
-`F0 → F1 → F2 → F3 → F4 → F5 → F6 → F7 → F8 → F9 → F10 → F11`
+`F0 → F1 → F2 → F3 → F4 → F5 → F6 → F7 → F8 → F9 → F11 → F10`
 
 如果某项工作有独立性，可以提前做不改变契约的研究或测试夹具；不能提前把上层功能接入不稳定的底层接口。
 
