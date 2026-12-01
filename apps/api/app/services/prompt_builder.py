@@ -9,6 +9,7 @@ from app.services.actor_evidence import eligible_recollections, eligible_retaine
 from app.services.state_engine import resolve_npc_presence
 from app.services.event_semantics import retained_event_semantics
 from app.services.story_graph import (MAX_RECENT_EVENTS, build_story_graph, director_graph_context, recent_event_window)
+from app.services.story_threads import director_thread_context
 from app.services.compilation_source import (
     MAX_SOURCE_CHARACTERS, MAX_SOURCE_SAMPLE_COUNT, CompilationSourceInput,
     build_compilation_source_input,
@@ -380,6 +381,14 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "belongs_to_goal 仅表示明确记录的目标归属，后二者均不证明因果、成功或人物互知。"
             "事件知情范围仍以 recent_event_semantics 为准；目标、计划和任务节点是导演专用，不得自动透露给人物。"
             "缺失节点、超出窗口或证据被裁剪表示未知，不能据此判定完成、失败、结束或重放旧事件。"
+        )
+    threads = director_thread_context(graph)
+    if threads:
+        dynamic_state["director_goal_threads"] = threads
+        dynamic_state["director_goal_thread_policy"] = (
+            "仅供导演：条件来自当前目标记录及其保留证据，不是新发生事件、角色知情、剧情结局或强制分支。"
+            "evidence_unavailable 表示目标自身证据不可用；计划、任务或其他目标的状态不能代替。"
+            "不得将旧条件当作本回合新进展或重复触发事件，未列出的目标状态未知。"
         )
     interruption_context = _plan_interruption_context(request)
     if interruption_context:
