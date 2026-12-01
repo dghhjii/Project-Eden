@@ -1,16 +1,14 @@
 import json
 import os
-from dataclasses import dataclass
 from typing import Any
 
 import httpx
 
 
-@dataclass
-class ModelResult:
-    content: str
-    model: str
-    usage: dict[str, Any]
+# Re-export ModelResult for existing compile/diagnostic and test callers.
+from app.services.completion_port import (
+    ModelResult, prepare_completion, parse_completion_response,
+)
 
 
 class OpenAICompatibleClient:
@@ -35,15 +33,16 @@ class OpenAICompatibleClient:
         if not self.configured:
             raise RuntimeError("LLM gateway is not configured")
 
+        request = prepare_completion(messages, max_tokens)
         path = self.chat_path if self.chat_path.startswith("/") else "/" + self.chat_path
         async with httpx.AsyncClient(timeout=httpx.Timeout(60.0)) as client:
             request_body: dict[str, Any] = {
                 "model": self.model,
-                "messages": messages,
+                "messages": request.messages,
                 "temperature": 0.65,
             }
-            if max_tokens is not None:
-                request_body["max_tokens"] = max(1, min(8192, int(max_tokens)))
+            if request.max_tokens is not None:
+                request_body["max_tokens"] = request.max_tokens
             response = await client.post(
                 self.base_url + path,
                 headers={
@@ -55,22 +54,7 @@ class OpenAICompatibleClient:
             response.raise_for_status()
             payload = response.json()
 
-        choices = payload.get("choices") or []
-        if not choices:
-            raise ValueError("Model gateway returned no choices")
-        message = (choices[0].get("message") or {})
-        content = message.get("content", "")
-        if isinstance(content, list):
-            content = "".join(
-                part.get("text", "") for part in content if isinstance(part, dict)
-            )
-        if not isinstance(content, str) or not content.strip():
-            raise ValueError("Model gateway returned empty content")
-        return ModelResult(
-            content=content,
-            model=str(payload.get("model") or self.model),
-            usage=payload.get("usage") or {},
-        )
+        return parse_completion_response(payload, self.model)
 
 
 def parse_json_content(content: str) -> dict[str, Any]:

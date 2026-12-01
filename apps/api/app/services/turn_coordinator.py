@@ -22,6 +22,7 @@ from app.services.narrative_consistency import (
 )
 from app.services.scene_director import normalize_scene_plan
 from app.services.state_transition import StateTransitionService
+from app.services.story_director import StoryCompletionMetrics
 from app.services.usage_tracking import append_model_usage, append_runtime_usage
 
 # Existing async adapter signatures are intentionally preserved. Formal
@@ -116,10 +117,17 @@ async def coordinate_turn(
         elif route.reason == "budget_skipped_jev":
             warnings.append("预算保护已跳过 JEV 行动路由，继续检查主叙事模型预算。")
 
-    if (route is None or route.mode != "local") and model not in {"local-fallback", "budget-fallback"}:
+    # Raw attempt evidence is independent of the displayed fallback model.
+    # Legacy injected StoryCall adapters still use their original metrics seam.
+    attempt = cache.attempt if isinstance(cache, StoryCompletionMetrics) else None
+    if (route is None or route.mode != "local") and (
+        attempt is not None or model not in {"local-fallback", "budget-fallback"}
+    ):
         usage = dict(
             turn_index=turn_index, provider="primary", task_type="story_turn",
-            model=model, usage=cache.model_dump(), estimated_cost_usd=cache.estimated_cost_usd,
+            model=attempt.model if attempt is not None else model,
+            usage=attempt.usage if attempt is not None else cache.model_dump(),
+            estimated_cost_usd=cache.estimated_cost_usd,
         )
         if runtime is None:
             append_model_usage(next_state, **usage)
