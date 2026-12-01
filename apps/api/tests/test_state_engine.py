@@ -2631,6 +2631,9 @@ def test_npc_plan_travel_binds_action_and_derived_arrival_lineage() -> None:
         ),
     ]
     initial = create_initial_world_state(world, make_opening())
+    # Keep the player character at the destination so the NPC's second plan
+    # step can validate a co-located target after the journey completes.
+    initial.current_location_id = "archive"
     initial.events.append(WorldEventRecord(
         id="mira-travel-clue",
         turn_index=0,
@@ -2728,6 +2731,7 @@ def test_npc_plan_travel_binds_action_and_derived_arrival_lineage() -> None:
         }]),
         turn_index=3,
     )
+    assert warnings == []
     npc_action_event = next(
         event for event in completed.events
         if event.event_type == "npc_action" and event.id.endswith("mira-inspects-archive")
