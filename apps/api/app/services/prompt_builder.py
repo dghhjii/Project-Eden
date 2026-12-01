@@ -1,11 +1,13 @@
 import json
 from collections import Counter
+from dataclasses import asdict
 from typing import Any
 
 from app.schemas import EVENT_REFERENCE_FIELDS, GameTurnRequest, WorldCompileRequest
 from app.services.world_profile import resolve_world_profile
 from app.services.actor_evidence import eligible_recollections, eligible_retained_events, fresh_plan_evidence
 from app.services.state_engine import resolve_npc_presence
+from app.services.event_semantics import retained_event_semantics
 from app.services.compilation_source import (
     MAX_SOURCE_CHARACTERS, MAX_SOURCE_SAMPLE_COUNT, CompilationSourceInput,
     build_compilation_source_input,
@@ -239,6 +241,7 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
         key=lambda item: (item.day_index, item.minute_of_day, item.turn_index),
         reverse=True,
     )[:MAX_RECENT_EVENTS]
+    semantic_by_id = {row.event_id: row for row in retained_event_semantics(request.world, state)}
     # The director sees an owner-scoped projection, never unbound memories.
     # Keep the existing global cap after per-owner validation.
     owners = {c.id for c in request.world.world_bible.characters}
@@ -263,9 +266,17 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
         "npc_presence": [item.model_dump(mode="json") for item in state.npc_presence],
         "explored_location_ids": state.explored_location_ids,
         "recent_events": [
-            item.model_dump(mode="json", exclude=EVENT_REFERENCE_FIELDS)
+            {**item.model_dump(mode="json", exclude=EVENT_REFERENCE_FIELDS),
+             "caused_by_event_ids": [link.source_event_id for link in semantic_by_id[item.id].causal_links]}
             for item in reversed(recent_events)
         ],
+        "recent_event_semantics": [asdict(semantic_by_id[item.id]) for item in reversed(recent_events)],
+        "event_semantics_policy": (
+            "这是保留事件的类型化只读投影，不是本回合结算回执；行动发生不等于成功。"
+            "causal_links 只保留可核对的直接因果记录，不因共处、相同目标或文字相似而增加因果。"
+            "joint_known_by_character_ids 仅表示同时知晓前因和后果的人物；不得把导演全局视野当作人物知情。"
+            "缺失记录或角色标识表示未知，不得补造前因、知情者或成功结果。"
+        ),
         "npc_memories_by_owner": [
             {
                 "character_id": item.character_id,
