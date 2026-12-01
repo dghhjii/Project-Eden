@@ -108,6 +108,47 @@ def test_invalid_ids_and_uninformed_npc_memories_are_rejected() -> None:
     assert len(warnings) >= 3
 
 
+def test_state_transition_rejects_duplicate_historical_event_ids_before_side_effects() -> None:
+    world = make_world()
+    initial = create_initial_world_state(world, make_opening())
+    initial.current_location_id = "harbor"
+
+    source_event = WorldEventRecord(
+        id="duplicate-historical-evidence",
+        turn_index=0,
+        summary="莉雅发现了一份港口记录。",
+        participant_character_ids=["lyra"],
+        known_by_character_ids=["lyra"],
+        event_type="story_event",
+        day_index=initial.day_index,
+        minute_of_day=initial.minute_of_day,
+    )
+    conflicting_event = source_event.model_copy(deep=True)
+    conflicting_event.summary = "同一 ID 却指向另一条历史记录。"
+    conflicting_event.known_by_character_ids = []
+    initial.events.extend([source_event, conflicting_event])
+    before = initial.model_dump(mode="json")
+
+    result, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(
+            current_location_id="archive",
+            time_advance_minutes=30,
+            npc_memories=[{
+                "character_id": "lyra",
+                "content": "我记得这份港口记录。",
+                "source_event_id": source_event.id,
+            }],
+        ),
+        turn_index=1,
+    )
+
+    assert initial.model_dump(mode="json") == before
+    assert result.model_dump(mode="json") == before
+    assert warnings == ["当前 WorldState 包含重复的历史事件 ID，已拒绝本次状态转移。"]
+
+
 def test_relationships_are_clamped_and_inventory_and_flags_are_applied() -> None:
     world = make_world()
     initial = create_initial_world_state(world, make_opening())
