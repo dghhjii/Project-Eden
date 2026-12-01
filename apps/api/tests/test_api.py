@@ -1128,7 +1128,9 @@ def _accepted_faction_action_event(
 
 def test_rejected_faction_action_claim_is_qualified() -> None:
     from app.schemas import StateDelta, WorldState
-    from app.services.narrative_consistency import reconcile_rejected_faction_action_claims
+    from app.services.narrative_consistency import (
+        reconcile_rejected_faction_action_claims,
+    )
 
     summary = "档案公会已经与港口联盟达成协议"
     proposed_delta = StateDelta(
@@ -1137,7 +1139,9 @@ def test_rejected_faction_action_claim_is_qualified() -> None:
     )
     draft = _narrative_guard_faction_action_turn(summary)
 
-    result = reconcile_rejected_faction_action_claims(draft, proposed_delta, WorldState())
+    result = reconcile_rejected_faction_action_claims(
+        draft, proposed_delta, WorldState()
+    )
 
     assert result is not draft
     assert result.chapter == "势力行动待确认"
@@ -1149,7 +1153,9 @@ def test_rejected_faction_action_claim_is_qualified() -> None:
 
 def test_accepted_faction_action_with_exact_identity_preserves_narrative() -> None:
     from app.schemas import StateDelta, WorldState
-    from app.services.narrative_consistency import reconcile_rejected_faction_action_claims
+    from app.services.narrative_consistency import (
+        reconcile_rejected_faction_action_claims,
+    )
 
     summary = "档案公会已经与港口联盟达成协议"
     proposed_delta = StateDelta(
@@ -1169,7 +1175,9 @@ def test_accepted_faction_action_with_exact_identity_preserves_narrative() -> No
 
 def test_unrelated_event_type_does_not_authorize_faction_action_claim() -> None:
     from app.schemas import StateDelta, WorldState
-    from app.services.narrative_consistency import reconcile_rejected_faction_action_claims
+    from app.services.narrative_consistency import (
+        reconcile_rejected_faction_action_claims,
+    )
 
     summary = "档案公会已经与港口联盟达成协议"
     proposed_delta = StateDelta(
@@ -1190,7 +1198,9 @@ def test_unrelated_event_type_does_not_authorize_faction_action_claim() -> None:
 
 def test_different_faction_actor_does_not_authorize_faction_action_claim() -> None:
     from app.schemas import StateDelta, WorldState
-    from app.services.narrative_consistency import reconcile_rejected_faction_action_claims
+    from app.services.narrative_consistency import (
+        reconcile_rejected_faction_action_claims,
+    )
 
     summary = "档案公会已经与港口联盟达成协议"
     proposed_delta = StateDelta(
@@ -1211,7 +1221,9 @@ def test_different_faction_actor_does_not_authorize_faction_action_claim() -> No
 
 def test_different_target_faction_does_not_authorize_faction_action_claim() -> None:
     from app.schemas import StateDelta, WorldState
-    from app.services.narrative_consistency import reconcile_rejected_faction_action_claims
+    from app.services.narrative_consistency import (
+        reconcile_rejected_faction_action_claims,
+    )
 
     summary = "档案公会已经与港口联盟达成协议"
     proposed_delta = StateDelta(
@@ -1232,7 +1244,9 @@ def test_different_target_faction_does_not_authorize_faction_action_claim() -> N
 
 def test_different_faction_participants_do_not_authorize_faction_action_claim() -> None:
     from app.schemas import StateDelta, WorldState
-    from app.services.narrative_consistency import reconcile_rejected_faction_action_claims
+    from app.services.narrative_consistency import (
+        reconcile_rejected_faction_action_claims,
+    )
 
     summary = "档案公会已经与港口联盟达成协议"
     proposed_delta = StateDelta(
@@ -1255,7 +1269,9 @@ def test_different_faction_participants_do_not_authorize_faction_action_claim() 
 
 def test_different_faction_action_location_does_not_authorize_claim() -> None:
     from app.schemas import StateDelta, WorldState
-    from app.services.narrative_consistency import reconcile_rejected_faction_action_claims
+    from app.services.narrative_consistency import (
+        reconcile_rejected_faction_action_claims,
+    )
 
     summary = "档案公会已经与港口联盟达成协议"
     proposed_delta = StateDelta(
