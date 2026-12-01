@@ -1,8 +1,16 @@
 import json
 import sqlite3
 
+import pytest
+
 from app.repositories.sessions import get_session
-from app.database import CURRENT_SCHEMA_VERSION, get_connection
+from app.database import (
+    CURRENT_SCHEMA_VERSION,
+    _ensure_schema,
+    create_database_backup,
+    get_connection,
+    restore_database_backup,
+)
 
 
 def test_v1_database_migrates_and_legacy_session_remains_readable(tmp_path, monkeypatch) -> None:
@@ -108,7 +116,7 @@ def test_v1_database_migrates_and_legacy_session_remains_readable(tmp_path, monk
             ("legacy-session",),
         ).fetchone()
 
-    assert version == CURRENT_SCHEMA_VERSION == 3
+    assert version == CURRENT_SCHEMA_VERSION == 4
     assert "world_state_json" in columns
     assert "source_documents" in tables
     assert "source_chunks" in tables
@@ -218,3 +226,200 @@ def test_v11_world_state_migrates_on_load_and_preserves_legacy_fields(tmp_path, 
         ).fetchone()["world_state_json"])
     assert persisted["schema_version"] == 13
     assert persisted["entity_states"] == []
+
+
+def _create_v3_fixture(path) -> None:
+    """A genuine pre-v4 schema and populated records, independent of migration code."""
+    with sqlite3.connect(path) as connection:
+        connection.executescript("""
+            CREATE TABLE worlds (
+                id TEXT PRIMARY KEY, title TEXT NOT NULL, world_json TEXT NOT NULL,
+                created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+            );
+            CREATE TABLE game_sessions (
+                id TEXT PRIMARY KEY, world_id TEXT NOT NULL REFERENCES worlds(id) ON DELETE CASCADE,
+                title TEXT NOT NULL, current_turn_json TEXT NOT NULL,
+                history_json TEXT NOT NULL DEFAULT '[]', turn_count INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL, updated_at TEXT NOT NULL,
+                world_state_json TEXT NOT NULL DEFAULT '{}'
+            );
+            CREATE TABLE session_turns (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id TEXT NOT NULL REFERENCES game_sessions(id) ON DELETE CASCADE,
+                turn_index INTEGER NOT NULL, player_action TEXT NOT NULL,
+                turn_json TEXT NOT NULL, created_at TEXT NOT NULL,
+                UNIQUE(session_id, turn_index)
+            );
+            CREATE INDEX idx_game_sessions_updated_at ON game_sessions(updated_at DESC);
+            CREATE INDEX idx_session_turns_session ON session_turns(session_id, turn_index);
+            CREATE TABLE source_documents (
+                session_id TEXT PRIMARY KEY REFERENCES game_sessions(id) ON DELETE CASCADE,
+                source_name TEXT NOT NULL DEFAULT '', source_text TEXT NOT NULL,
+                character_count INTEGER NOT NULL DEFAULT 0, chapter_count INTEGER NOT NULL DEFAULT 0,
+                chunk_count INTEGER NOT NULL DEFAULT 0, indexed_at TEXT NOT NULL
+            );
+            CREATE TABLE source_chunks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_id TEXT NOT NULL REFERENCES source_documents(session_id) ON DELETE CASCADE,
+                chunk_index INTEGER NOT NULL, chapter_title TEXT NOT NULL,
+                char_start INTEGER NOT NULL, char_end INTEGER NOT NULL, content TEXT NOT NULL,
+                UNIQUE(session_id, chunk_index)
+            );
+            CREATE INDEX idx_source_chunks_session ON source_chunks(session_id, chunk_index);
+            INSERT INTO worlds VALUES ('w', 'world', '{}', 'created', 'updated');
+            INSERT INTO game_sessions VALUES ('s1', 'w', 'first', '{}', '[{"action":"look"}]', 2,
+                'created', 'updated', '{"schema_version":13,"turn_index":2}');
+            INSERT INTO game_sessions VALUES ('s2', 'w', 'second', '{}', '[]', 0,
+                'created', 'updated', '{"schema_version":13,"turn_index":0}');
+            INSERT INTO session_turns VALUES (7, 's1', 1, 'look', '{"narration":"first"}', 't1');
+            INSERT INTO session_turns VALUES (8, 's1', 2, 'walk', '{"narration":"second"}', 't2');
+            INSERT INTO source_documents VALUES ('s1', 'novel.txt', 'abc', 3, 1, 1, 'indexed');
+            INSERT INTO source_chunks VALUES (9, 's1', 0, 'chapter', 0, 3, 'abc');
+            PRAGMA user_version = 3;
+        """)
+
+
+def _assert_v4_schema(connection) -> None:
+    assert connection.execute("PRAGMA user_version").fetchone()[0] == 4
+    columns = {row[1]: tuple(row) for row in connection.execute("PRAGMA table_info(session_turns)")}
+    for name in ("request_id", "request_hash"):
+        assert columns[name][2:5] == ("TEXT", 0, None)
+    indexes = {row[1]: tuple(row) for row in connection.execute("PRAGMA index_list(session_turns)")}
+    assert indexes["idx_session_turns_request_id"][2] == 1
+    assert [row[2] for row in connection.execute(
+        "PRAGMA index_info(idx_session_turns_request_id)"
+    )] == ["session_id", "request_id"]
+
+
+def _legacy_rows(connection) -> dict:
+    result = {}
+    for table in ("worlds", "game_sessions", "source_documents", "source_chunks"):
+        result[table] = [tuple(row) for row in connection.execute(f"SELECT * FROM {table} ORDER BY 1")]
+    result["session_turns"] = [tuple(row) for row in connection.execute(
+        "SELECT id, session_id, turn_index, player_action, turn_json, created_at "
+        "FROM session_turns ORDER BY id"
+    )]
+    return result
+
+
+def test_v3_migration_preserves_all_rows_and_enforces_request_identity(tmp_path, monkeypatch) -> None:
+    path = tmp_path / "old.db"
+    _create_v3_fixture(path)
+    with sqlite3.connect(path) as legacy:
+        before = _legacy_rows(legacy)
+    monkeypatch.setenv("EDEN_DATABASE_PATH", str(path))
+    with get_connection() as migrated:
+        _assert_v4_schema(migrated)
+        assert _legacy_rows(migrated) == before
+        assert [tuple(row) for row in migrated.execute(
+            "SELECT request_id, request_hash FROM session_turns ORDER BY id"
+        )] == [(None, None), (None, None)]
+        insert = (
+            "INSERT INTO session_turns(session_id, turn_index, player_action, turn_json, "
+            "created_at, request_id, request_hash) VALUES (?, ?, 'act', '{}', 'now', ?, ?)"
+        )
+        migrated.execute(insert, ("s1", 3, "req", "hash-a"))
+        with pytest.raises(sqlite3.IntegrityError):
+            migrated.execute(insert, ("s1", 4, "req", "hash-b"))
+        migrated.execute(insert, ("s2", 1, "req", "hash-b"))
+        with pytest.raises(sqlite3.IntegrityError):
+            migrated.execute(insert, ("s1", 3, "different", "hash-c"))
+        migrated.execute(insert, ("s1", 4, None, None))
+        assert migrated.execute("PRAGMA foreign_key_check").fetchone() is None
+
+    # Reopening must not re-run ALTER TABLE or lose existing non-NULL identity.
+    with get_connection() as reopened:
+        _assert_v4_schema(reopened)
+        assert tuple(reopened.execute(
+            "SELECT request_id, request_hash FROM session_turns "
+            "WHERE session_id='s1' AND turn_index=3"
+        ).fetchone()) == ("req", "hash-a")
+        assert reopened.execute("SELECT COUNT(*) FROM session_turns").fetchone()[0] == 5
+
+
+def test_fresh_database_has_v4_schema(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("EDEN_DATABASE_PATH", str(tmp_path / "new.db"))
+    with get_connection() as connection:
+        _assert_v4_schema(connection)
+        assert connection.execute("SELECT COUNT(*) FROM session_turns").fetchone()[0] == 0
+
+
+def test_v4_migration_rolls_back_both_columns_and_version_on_index_failure(tmp_path) -> None:
+    path = tmp_path / "rollback.db"
+    _create_v3_fixture(path)
+    connection = sqlite3.connect(path)
+    try:
+        before = _legacy_rows(connection)
+
+        def deny_index(action, name, table, database, trigger):
+            if action == sqlite3.SQLITE_CREATE_INDEX and name == "idx_session_turns_request_id":
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+
+        connection.set_authorizer(deny_index)
+        with pytest.raises(sqlite3.DatabaseError):
+            _ensure_schema(connection)
+        connection.set_authorizer(None)
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert [row[1] for row in connection.execute("PRAGMA table_info(session_turns)")] == [
+            "id", "session_id", "turn_index", "player_action", "turn_json", "created_at"
+        ]
+        assert _legacy_rows(connection) == before
+        assert not connection.in_transaction
+    finally:
+        connection.close()
+
+    with sqlite3.connect(path) as reopened:
+        assert reopened.execute("PRAGMA user_version").fetchone()[0] == 3
+        _ensure_schema(reopened)
+        _assert_v4_schema(reopened)
+        assert _legacy_rows(reopened) == before
+
+
+def test_v3_backup_restore_migrates_and_v4_backup_preserves_identity(tmp_path, monkeypatch) -> None:
+    legacy_path = tmp_path / "legacy.db"
+    _create_v3_fixture(legacy_path)
+    with sqlite3.connect(legacy_path) as legacy:
+        before = _legacy_rows(legacy)
+    live_path = tmp_path / "live.db"
+    monkeypatch.setenv("EDEN_DATABASE_PATH", str(live_path))
+    with get_connection():
+        pass
+    assert restore_database_backup(legacy_path.read_bytes()) == 2
+    with get_connection() as connection:
+        _assert_v4_schema(connection)
+        assert _legacy_rows(connection) == before
+        assert [tuple(row) for row in connection.execute(
+            "SELECT request_id, request_hash FROM session_turns ORDER BY id"
+        )] == [(None, None), (None, None)]
+        connection.execute(
+            "UPDATE session_turns SET request_id='req', request_hash='hash' WHERE id=7"
+        )
+    backup = create_database_backup()
+    with get_connection() as connection:
+        connection.execute("DELETE FROM session_turns")
+    assert restore_database_backup(backup) == 2
+    with get_connection() as connection:
+        _assert_v4_schema(connection)
+        assert _legacy_rows(connection) == before
+        assert tuple(connection.execute(
+            "SELECT request_id, request_hash FROM session_turns WHERE id=7"
+        ).fetchone()) == ("req", "hash")
+        assert connection.execute("PRAGMA foreign_key_check").fetchone() is None
+
+
+def test_failed_v3_backup_migration_does_not_replace_live_database(tmp_path, monkeypatch) -> None:
+    legacy_path = tmp_path / "bad-v3.db"
+    _create_v3_fixture(legacy_path)
+    with sqlite3.connect(legacy_path) as invalid:
+        # A colliding index name forces failure after both ALTER statements.
+        invalid.execute("CREATE INDEX idx_session_turns_request_id ON session_turns(turn_index)")
+    live_path = tmp_path / "live.db"
+    monkeypatch.setenv("EDEN_DATABASE_PATH", str(live_path))
+    with get_connection() as connection:
+        connection.execute("INSERT INTO worlds VALUES ('live', 'keep', '{}', 'c', 'u')")
+    with pytest.raises(ValueError):
+        restore_database_backup(legacy_path.read_bytes())
+    with get_connection() as connection:
+        _assert_v4_schema(connection)
+        assert [row[0] for row in connection.execute("SELECT id FROM worlds")] == ["live"]
