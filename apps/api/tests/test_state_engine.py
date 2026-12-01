@@ -11,6 +11,7 @@ from app.schemas import (
     WorldLocation,
     WorldEventRecord,
     NPCScheduleEntry,
+    NPCRelationshipRecord,
 )
 from app.services.state_engine import apply_state_delta, create_initial_world_state
 
@@ -2022,6 +2023,81 @@ def test_npc_relationship_changes_are_directional_and_evidence_bound() -> None:
     )
     assert repeated.npc_relationships[0].trust == 3
     assert any("重复或过期" in warning for warning in repeated_warnings)
+
+
+@pytest.mark.parametrize(
+    ("source_time_offset", "accepted"),
+    [
+        (0, True),      # Evidence at the current world time is valid.
+        (1, False),     # One minute in the future is not yet evidence.
+        (1440, False),  # A next-day interaction is not yet evidence.
+    ],
+)
+@pytest.mark.parametrize("existing_trust", [None, 10])
+def test_npc_relationship_changes_reject_future_world_time_evidence(
+    source_time_offset: int, accepted: bool, existing_trust: int | None,
+) -> None:
+    world = make_world()
+    world.world_bible.characters[1].simulation_tier = "supporting"
+    world.world_bible.characters.append(
+        CharacterProfile(id="worker", name="雇员", simulation_tier="background")
+    )
+    initial = create_initial_world_state(world, make_opening())
+    initial.turn_index = 1
+    current_absolute_minute = (
+        (initial.day_index - 1) * 1440 + initial.minute_of_day
+    )
+    source_day_zero, source_minute = divmod(
+        current_absolute_minute + source_time_offset, 1440
+    )
+    initial.events.append(WorldEventRecord(
+        id="mira-worker-time-evidence",
+        turn_index=1,  # Valid historical turn, even when the world timestamp is future.
+        summary="米拉与雇员共同核对了货物账簿。",
+        participant_character_ids=["mira", "worker"],
+        known_by_character_ids=["mira", "worker"],
+        event_type="npc_interaction",
+        day_index=source_day_zero + 1,
+        minute_of_day=source_minute,
+    ))
+    if existing_trust is not None:
+        initial.npc_relationships.append(NPCRelationshipRecord(
+            source_character_id="mira",
+            target_character_id="worker",
+            trust=existing_trust,
+        ))
+
+    before = initial.model_dump(mode="json")
+    state, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(
+            time_advance_minutes=0,
+            npc_relationship_changes=[{
+                "source_character_id": "mira",
+                "target_character_id": "worker",
+                "change": "trust_increase",
+                "source_event_id": "mira-worker-time-evidence",
+            }],
+        ),
+        turn_index=2,
+        allow_npc_relationship_changes=True,
+    )
+
+    assert initial.model_dump(mode="json") == before
+    assert len(state.npc_relationships) == (1 if accepted or existing_trust is not None else 0)
+    if existing_trust is None and not accepted:
+        assert state.npc_relationships == []
+    elif existing_trust is None:
+        assert state.npc_relationships[0].trust == 3
+    else:
+        assert state.npc_relationships[0].trust == (
+            existing_trust + (3 if accepted else 0)
+        )
+    if accepted:
+        assert warnings == []
+    else:
+        assert any("尚未发生的未来互动事件" in warning for warning in warnings)
 
 
 def test_npc_relationship_changes_reject_private_or_non_interaction_evidence() -> None:
