@@ -48,6 +48,16 @@ MAX_AUTONOMOUS_FACTION_ACTIONS_PER_CYCLE = SOCIAL_LIMITS.faction_actions
 _AUTONOMOUS_ACTION_TYPES = {"travel", "investigate", "prepare", "protect"}
 
 
+def _valid_semantic_confidence(answer: object, selected: str) -> bool:
+    """Opt-in semantic completion must not turn malformed scores into certainty."""
+    if not isinstance(answer, dict):
+        return False
+    value = answer.get("confidence")
+    if value is None and isinstance(answer.get("probabilities"), dict):
+        value = answer["probabilities"].get(selected)
+    return type(value) in (float, int) and 0 <= value <= 1
+
+
 def _safe_key(value: str) -> str:
     return re.sub(r"[^a-zA-Z0-9_-]+", "_", value).strip("_")[:48]
 
@@ -187,6 +197,7 @@ def _eligible_autonomous_plan_completion(
     state: WorldState,
     character_id: str,
     presence_by_id: dict[str, Any],
+    *, trigger_event_ids: frozenset[str] | None = None,
 ) -> dict[str, Any] | None:
     """Offer completion only when the NPC knows newer evidence after starting a step."""
     character = next(
@@ -226,12 +237,25 @@ def _eligible_autonomous_plan_completion(
             or (step.location_id and step.location_id != presence.location_id)
         ):
             continue
+        if character.psychology is not None:
+            definitions = [g for g in character.goals if g.id == plan.goal_id]
+            goals = [g for g in state.npc_goals if g.character_id == character_id and g.goal_id == plan.goal_id]
+            steps = {s.id: s for s in plan.steps}
+            if (sum(c.id == character_id for c in world.world_bible.characters) != 1
+                    or sum(p.id == plan.id for p in state.npc_plans) != 1
+                    or len(steps) != len(plan.steps) or len(definitions) != 1 or len(goals) != 1
+                    or goals[0].status != "active" or goals[0].last_updated_turn > state.turn_index
+                    or plan.created_turn > state.turn_index or plan.updated_turn > state.turn_index
+                    or step.created_turn > state.turn_index or step.updated_turn > state.turn_index
+                    or any(dep not in steps or steps[dep].status != "completed" for dep in step.depends_on_step_ids)):
+                continue
         known = actor_known_events(state, character_id)
         anchor = next((e for e in known if e.id == step.last_event_id), None)
         evidence = [
             event for event in known
             if (character.psychology is None or fresh_plan_evidence(
-                event, anchor, character_id, step.updated_turn))
+                event, anchor, character_id, step.updated_turn)
+                and (trigger_event_ids is None or event.id in trigger_event_ids))
             and event.turn_index > step.updated_turn
             and event.id != step.last_event_id
             and event.importance >= 2
@@ -258,6 +282,12 @@ def _eligible_autonomous_plan_completion(
             "action_type": step.action_type,
             "character_name": character.name,
             "candidates": candidates,
+            **({"semantic_context": {
+                "goal_title": definitions[0].title[:100],
+                "goal_success_condition": definitions[0].success_condition[:160],
+                "step_title": step.title[:100],
+                "start_evidence": {"event_id": anchor.id, "event_summary": anchor.summary[:180]},
+            }} if character.psychology is not None else {}),
         }
     return None
 
@@ -457,6 +487,7 @@ def build_social_decision_batch(
     state: WorldState,
     *,
     local_actions: tuple[NPCActionProposal, ...] = (),
+    trigger_event_ids: frozenset[str] | None = None,
 ) -> tuple[dict[str, Any], dict[str, dict[str, Any]], dict[str, dict[str, Any]]]:
     """Build a bounded residual batch after local physical-action reservations."""
     local_actors = {action.character_id for action in local_actions}
@@ -725,7 +756,7 @@ def build_social_decision_batch(
             world, state, character.id, presence_by_id
         )
         autonomous_completion = _eligible_autonomous_plan_completion(
-            world, state, character.id, presence_by_id
+            world, state, character.id, presence_by_id, trigger_event_ids=trigger_event_ids
         )
         autonomous_interactions = (
             _eligible_npc_interactions(world, state, character.id, presence_by_id)
@@ -762,6 +793,8 @@ def build_social_decision_batch(
                 list(autonomous_completion["candidates"].values())
                 if autonomous_completion else []
             ),
+            **({"completion_context": autonomous_completion["semantic_context"]}
+               if autonomous_completion and "semantic_context" in autonomous_completion else {}),
             "possible_interactions": [
                 {
                     "target": candidate["target_name"],
@@ -814,11 +847,16 @@ def build_social_decision_batch(
                 "这只表示开始该步骤，不代表已经完成或取得调查结果。"
             )
         if autonomous_completion:
+            if "semantic_context" in autonomous_completion:
+                # An explicit abstention is preferable to guessing success.
+                criteria["wait_for_evidence"] = "相关事件仅说明情况变化、尝试、失败或不确定；保持步骤进行中，等待足以证明完成的新证据。"
             for option, evidence in autonomous_completion["candidates"].items():
                 criteria[option] = (
                     f"判断已知事件“{evidence['event_summary']}”是否足以证明"
                     f"当前计划步骤“{autonomous_completion['step_title']}”已经完成。"
                     "只有事件内容直接支持完成时才选择；否则选择其他倾向。"
+                    + ("结合 completion_context 的起始证据和目标条件；不要把相关性、尝试或部分进展当作完成。"
+                       if "semantic_context" in autonomous_completion else "")
                 )
         for option, candidate in autonomous_interactions.items():
             interaction_label = (
@@ -848,6 +886,7 @@ def build_social_decision_batch(
                 "step_title": autonomous_completion["step_title"],
                 "character_name": autonomous_completion["character_name"],
                 "candidates": autonomous_completion["candidates"],
+                "semantic_bound": "semantic_context" in autonomous_completion,
             }
         if autonomous_interactions:
             npc_metadata["autonomous_interactions"] = autonomous_interactions
@@ -897,6 +936,7 @@ def build_social_decision_batch(
                     meta.pop("autonomous_plan_action", None)
                     meta.pop("autonomous_plan_completions", None)
                     question["criteria"].pop("execute_current_step", None)
+                    question["criteria"].pop("wait_for_evidence", None)
                     for option in list(question["criteria"]):
                         if option.startswith("complete__"):
                             question["criteria"].pop(option, None)
@@ -904,6 +944,7 @@ def build_social_decision_batch(
                     if entity_key in entities:
                         entities[entity_key]["current_plan_step"] = None
                         entities[entity_key]["completion_evidence"] = []
+                        entities[entity_key].pop("completion_context", None)
                 else:
                     autonomous_budget += 1
             questions[key] = question
@@ -1016,7 +1057,7 @@ async def propose_jev_social_simulation(
     ).npc_actions
     local_plans = propose_local_task_plans(world, evidence, trigger_event_ids=triggers)
     state, _ = migrate_world_state(world, evidence)
-    payload, questions, metadata = build_social_decision_batch(world, state, local_actions=local_actions)
+    payload, questions, metadata = build_social_decision_batch(world, state, local_actions=local_actions, trigger_event_ids=triggers)
     evaluation = {
         "evaluated_turn": task.turn_index,
         "evaluated_day": state.day_index,
@@ -1087,7 +1128,8 @@ async def propose_jev_social_simulation(
     npc_relationship_changes: list[NPCRelationshipChangeProposal] = []
     simulation_warnings: list[str] = []
     for key, meta in metadata.items():
-        selected, confidence, probabilities = read_choice_answer(result.answers.get(key, {}))
+        raw_answer = result.answers.get(key, {})
+        selected, confidence, probabilities = read_choice_answer(raw_answer)
         allowed_options = questions.get(key, {}).get("criteria", {})
         if selected is None or selected not in allowed_options:
             continue
@@ -1230,6 +1272,7 @@ async def propose_jev_social_simulation(
             and selected in completion.get("candidates", {})
             and len(autonomous_actions) < MAX_AUTONOMOUS_NPC_ACTIONS_PER_CYCLE
             and confidence >= MIN_AUTONOMOUS_COMPLETION_CONFIDENCE
+            and (not completion.get("semantic_bound") or _valid_semantic_confidence(raw_answer, selected))
         ):
             evidence = completion["candidates"][selected]
             autonomous_actions.append(NPCActionProposal(

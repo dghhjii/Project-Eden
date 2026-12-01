@@ -7,10 +7,10 @@
 
 - 日期：2026-12-01
 - 仓库：dghhjii/Project-Eden
-- 本切片已验证 main 起点（#185）：`886634e6780fa1811feb33c4174d767dabca3b6f`。P06 [正式验收](https://github.com/dghhjii/Project-Eden/pull/185#issuecomment-7315663537)，PR/main CI 46676603730 / 46676989356 全绿，1596 passed / 2 skipped / 1 warning，F6 专项 83 passed。
+- 本切片已验证 main 起点（#186）：`faa03c630c3cbe32c856d9ce0d10b4ffc9d78f44`。P07 [正式验收](https://github.com/dghhjii/Project-Eden/pull/186#issuecomment-7316257615) / [接续更正](https://github.com/dghhjii/Project-Eden/pull/186#issuecomment-7316474605)，PR/main CI 46680802997 / 46681146601 全绿，1618 passed / 2 skipped / 1 warning，F6 专项 105 passed。
 - 当前阶段：**F6 — 人物连续性与心理行为引擎**。
-- 当前唯一子阶段（本次提交时）：**F6-P07 行动生命周期与中断证据**，`feature/f6-p07-lifecycle-evidence`。SQLite v6 / WorldState v13 不变。
-- 当前状态导航：#185 正式评论取代 P06 候选快照；P07 候选，F6 整体未退出。F7 #176 → F8 #170 仍独立过时草稿，不修改/合并；#170 历史具体用户批准归属未核实。用户新增顺序决定：F9 → F11（角色立绘及视觉验收）→ F10（整个项目最后的真实模型/provider 验证）；保留编号，不打断当前 F6，F10 前禁止真实游戏 provider 调用及验证。
+- 当前唯一子阶段（本次提交时）：**F6-P08 JEV 有界语义完成判断**，`feature/f6-p08-jev-semantic-completion`。SQLite v6 / WorldState v13 不变。
+- 当前状态导航：#186 正式评论取代 P07 候选快照；P08 候选，F6 整体未退出。F7 #176 → F8 #170 仍独立过时草稿，不修改/合并；#170 历史具体用户批准归属未核实。用户新增顺序决定：F9 → F11（角色立绘及视觉验收）→ F10（整个项目最后的真实模型/provider 验证）；保留编号，不打断当前 F6，F10 前禁止真实游戏 provider 调用及验证。
 - F2.4-D 已完成并合并：PR #68 玩家 RulePackage facade（`152a2290f5e7f18d3db4e0795e1ceb138d57818d`）；PR #70 组织行动 facade（`d181b7de82fe80640a7f5d71d4684f3503390ea0`）；PR #71 NPC 计划 facade（`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`）；PR #72 NPC 互动 facade（`111d2da82fd759f6532383c4c465769f9d4d8ef6`）。
 - PR #72 exact-head workflow [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；合并后 main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部成功。
 - F2.4-E 覆盖：ActionExecutor dispatch / detached candidate / blocked rollback；RuleEngine 同 seed 重放与失败效果原子回滚；StateEngine 互动、计划、组织行动、玩家规则完整 WorldState 重放；五类题材下新 facade 与旧 RuleEngine 结果等价。
@@ -33,7 +33,7 @@
 - PR [#100](https://github.com/dghhjii/Project-Eden/pull/100) 已合并：merge/main `7723a344fbbade8c3323520effa9dc44cc4a00e1`；exact head `4b8936592f4dbfaf4f7010a16b8a7856ee1621a5`；base `16855f07bae5780c7d4c545a6ac3461f1c0d9393`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46561949975` 与合并后 main CI `46562141301` 均为 API 593 passed / 1 warning、Web / Windows success。
 - PR [#101](https://github.com/dghhjii/Project-Eden/pull/101) 文档交接已合并：merge/main `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`；exact head `6877683724fe00b0203d6d0d79c1dd7890552557`；compare 1 ahead / 0 behind，仅更新四份交接文档；PR CI `46562593814` 与合并后 main CI `46562805484` 的 API / Web / Windows 均成功。
 - PR [#102](https://github.com/dghhjii/Project-Eden/pull/102) 已合并：merge/main `90463d83333d5a61b0954c52873fed46f0fa28d3`；exact head `b2d38f38dd3db0bf1d833efb5eb5457620dc6d71`；base `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46563148749` 与合并后 main CI `46563370838` 均为 API 597 passed / 1 warning、Web / Windows success。
-- 本切片门槛：精确 PR/main API/Web/Windows 全绿、正式切片验收；下一任务为本切片验收后 P08/P09 受控模型增强；未完成 F6 六项退出条件前不得开始 F7。
+- 本切片门槛：精确 PR/main API/Web/Windows 全绿、正式切片验收；下一任务为本切片验收后 P09 受控 DeepSeek 语义增强；未完成 F6 六项退出条件前不得开始 F7。
 
 ## 2026-12-01 — F3-B trusted event action references (PR #78)
 
@@ -1202,6 +1202,11 @@ Original #156 exact head `61db5c95c27ca0a55b5678c8a4453c1cc8060d08`, [CI 4660957
 - Existing authored goal + owned open task + exact known source/location; two finite routes (local investigate→prepare, remote travel→investigate). One plan per actor, four per batch, 50 store cap; no new goal or repeat terminal plan. Detached proposal through existing social transaction / authoritative NPCPlan creation, no immediate start or completion. Fake/temporary API tests and reload; exact CI pending. Next P07 after formal acceptance. No real saves/provider; final order F9 → F11 → F10 unchanged.
 
 
-## F6-P07 lifecycle evidence candidate — 2026-12-01
+## F6-P07 lifecycle evidence — accepted 2026-12-01
 
-- Audit: legacy residual completion used any newer known event; authoritative status changes allowed reused old evidence. Opt-in NPC completion/interruption now requires directly linked, newer known evidence and trusted anchor; active unique goal and current in-progress routine step required for completion. Existing physical due arrival remains intact after interruption; no new duration or clock. Regression covers actual transition and fake ephemeral API, exact gates pending. Next P08/P09 only after P07 formal acceptance. No real provider/saves; F9 → F11 → F10 unchanged.
+- Audit: legacy residual completion used any newer known event; authoritative status changes allowed reused old evidence. Opt-in NPC completion/interruption now requires directly linked, newer known evidence and trusted anchor; active unique goal and current in-progress routine step required for completion. Existing physical due arrival remains intact after interruption; no new duration or clock. Regression covers actual transition and fake ephemeral API; exact acceptance #186 above, P08 now active. No real provider/saves; F9 → F11 → F10 unchanged.
+
+
+## F6-P08 residual JEV semantic completion candidate — 2026-12-01
+
+- Opted-in supporting NPC residual completion now supplies actor-known start evidence and bounded authored goal condition, explicit wait, qualified existing options and strict confidence; major-only trigger must match new completion evidence. Fake port, existing batch/ledger, authoritative P07 acceptance, saved/ephemeral synthetic reload tests. No independent agent, hidden retry, new state schema or live provider/saves. Exact gates pending. Next P09 only after formal P08 acceptance; F6 exit before F7/F8; F9 → F11 → F10 unchanged.
