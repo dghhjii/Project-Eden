@@ -1841,3 +1841,140 @@ def test_local_rule_acceptance_receipt_controls_saved_narrative(tmp_path, monkey
         assert "旧行动成功" not in turn["narration"]
         assert ("未达成预期" if case == "failure" else "不能确认执行成功") in turn["narration"]
     assert client.get(f"/api/sessions/{sid}").json()["current_turn"] == turn
+
+
+@pytest.mark.parametrize("case", [
+    "success", "blocked", "failure", "invalid_target", "historical",
+    "replaced", "removed", "partial",
+])
+def test_model_rule_outcome_uses_shared_receipts_in_both_apis(tmp_path, monkeypatch, case):
+    import json
+    from app import main as main_module
+    from app.database import get_connection
+    from app.repositories.sessions import create_session
+    from app.schemas import Choice, ScenePlan, StoryDirectorOutput, StoryTurn, WorldDefinition
+    from app.services import story_director
+    from app.services.decision_router import ActionRoute
+    from app.services.llm_client import ModelResult
+
+    monkeypatch.setenv("EDEN_DATABASE_PATH", str(tmp_path / "model-rule.db"))
+    world = WorldDefinition.model_validate(_narrative_guard_interaction_world())
+    initial_energy = 5 if case == "blocked" else 40
+    world.world_bible.mechanics = {
+        "version": 1,
+        "attributes": {
+            "energy": {"label": "Energy", "kind": "integer", "default": initial_energy, "minimum": 0, "maximum": 100},
+            "progress": {"label": "Progress", "kind": "integer", "default": 0, "minimum": 0, "maximum": 100},
+        },
+        "actions": {"practice": {
+            "label": "练习", "conditions": [{"attribute": "energy", "op": "gte", "value": 20}],
+            "costs": [{"attribute": "energy", "op": "add", "value": -20}],
+            "success_effects": [{"attribute": "progress", "op": "add", "value": 10}],
+            "failure_effects": [{"attribute": "progress", "op": "add", "value": 3}],
+            "success_percent": 0 if case == "failure" else 100,
+            "minutes": 30,
+        }},
+    }
+    draft = StoryTurn(
+        chapter="庆祝胜利", narration="目标已经全部实现。",
+        speaker_name="虚构见证者", speaker_role="虚构身份", dialogue="没有任何失败。",
+        choices=[Choice(id="claim", label="庆祝全部成果", intent="continue")],
+        scene=ScenePlan(background_location_id="archive"),
+    )
+    proposal = {"action_id": "practice", "summary": "进行训练"}
+    if case == "invalid_target":
+        proposal["target_entity_id"] = "character:ghost"
+    delta_payload = {"time_advance_minutes": 0, "rule_actions": [proposal]}
+    if case == "partial":
+        delta_payload["events"] = [
+            {"id": "accepted-fact", "summary": "独立事实", "location_id": "harbor"},
+            {"id": "rejected-fact", "summary": "未接受事实", "location_id": "missing"},
+        ]
+    output = StoryDirectorOutput.model_validate({"turn": draft.model_dump(), "state_delta": delta_payload})
+    payload = output.model_dump_json()
+    calls = []
+
+    class FakeClient:
+        configured = True
+
+        async def complete(self, messages, **kwargs):
+            calls.append(messages)
+            return ModelResult(content=payload, model="mock-story", usage={
+                "prompt_tokens": 20, "completion_tokens": 10, "total_tokens": 30,
+            })
+
+    async def route(_request, *, runtime_metadata=None):
+        return ActionRoute(mode="deepseek", reason="test")
+
+    async def social(_world, _previous, state, _turn, *, runtime_metadata=None):
+        if case in {"replaced", "removed"}:
+            state = state.model_copy(deep=True)
+            if case == "replaced":
+                next(e for e in state.events if e.id == "turn-1-rule-practice").source_action_id = "unrelated"
+            else:
+                state.events = [e for e in state.events if e.id != "turn-1-rule-practice"]
+        return state, []
+
+    monkeypatch.setattr(story_director, "OpenAICompatibleClient", FakeClient)
+    monkeypatch.setattr(main_module, "route_player_action", route)
+    monkeypatch.setattr(main_module, "run_jev_social_simulation", social)
+    created = create_session(world, _narrative_guard_story_event_turn())
+    sid = created["session_id"]
+    initial = created["world_state"]
+    if case == "historical":
+        raw = initial.model_dump(mode="json")
+        raw["events"].append({
+            "id": "turn-1-rule-practice", "turn_index": 0, "summary": "旧行动成功",
+            "event_type": "story_event", "day_index": initial.day_index,
+            "minute_of_day": initial.minute_of_day,
+        })
+        with get_connection() as connection:
+            connection.execute("UPDATE game_sessions SET world_state_json=? WHERE id=?", (json.dumps(raw), sid))
+        from app.schemas import WorldState
+        initial = WorldState.model_validate(raw)
+    ephemeral = client.post("/api/game/turn", json={
+        "world": world.model_dump(mode="json"), "world_state": initial.model_dump(mode="json"),
+        "history": [], "player_action": "完成训练",
+    })
+    saved = client.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "完成训练", "request_id": "mock-rule",
+    })
+    assert len(calls) == 2
+    settled = case not in {"blocked", "invalid_target", "historical"}
+    for response in (ephemeral, saved):
+        assert response.status_code == 200, response.text
+        data = response.json()
+        turn, state = data["turn"], data["world_state"]
+        assert data["model"] == "mock-story"
+        assert state["entity_attributes"]["character:lyra"] == {
+            "energy": initial_energy - (20 if settled else 0),
+            "progress": (3 if case == "failure" else 10) if settled else 0,
+        }
+        assert state["minute_of_day"] == initial.minute_of_day + (30 if settled else 0)
+        assert state["model_usage_total_calls"] == 1
+        events = [e for e in state["events"] if e["id"] == "turn-1-rule-practice"]
+        assert len(events) == (1 if (settled and case != "removed") or case == "historical" else 0)
+        if case == "historical":
+            assert events[0]["turn_index"] == 0
+            assert events[0]["summary"] == "旧行动成功"
+        if case == "partial":
+            assert any(e["summary"] == "独立事实" for e in state["events"])
+            assert not any(e["summary"] == "未接受事实" for e in state["events"])
+        if case == "success":
+            assert turn["chapter"] == draft.chapter
+            assert turn["narration"] == draft.narration
+            assert turn["choices"][0]["id"] == "claim"
+        else:
+            assert turn["speaker_name"] == "旁白"
+            assert turn["speaker_role"] == "状态结算"
+            assert turn["choices"][0]["id"] == "observe-after-unconfirmed"
+            assert turn["scene"]["background_location_id"] == state["current_location_id"]
+            assert turn["scene"]["characters"] == []
+            assert "全部实现" not in turn["narration"]
+            assert "没有任何失败" not in turn["dialogue"]
+            assert turn["chapter"] == (
+                "行动未达成预期" if case == "failure" else
+                "事件待确认" if case == "partial" else "规则行动待确认"
+            )
+    assert ephemeral.json()["turn"] == saved.json()["turn"]
+    assert client.get(f"/api/sessions/{sid}").json()["current_turn"] == saved.json()["turn"]
