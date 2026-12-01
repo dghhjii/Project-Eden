@@ -189,7 +189,7 @@ F3-B second slice merge: `2e3df56f9d09c9982ac6f0291abe159ae510e45a`. Next stage:
 - PR #84 adds a local cutoff using absolute world minutes: `(source_event.day_index - 1) * 1440 + source_event.minute_of_day` must be no greater than the current post-transition state's corresponding absolute minute. Strictly future source interactions are rejected with a dedicated warning.
 - This is a non-causal side-effect `source_event_id` check. It does not change `caused_by_event_ids`, `_resolve_causal_event_ids`, or any other side-effect validator. Existing directionality, participant, knowledge, event-type, turn and duplicate checks remain.
 - Regression tests cover one-minute-earlier, equal, one-minute-later and next-day timestamps with both absent and pre-existing relationships (8 cases). Future evidence cannot create a relationship or change an existing trust score. PR / push CI 46550252069 / 46550221814 and post-merge main CI 46550529908 passed API 564 / 1 warning, Web and Windows.
-- At the time of PR #84, NPC memory, goal, task and plan `source_event_id` paths still needed separate world-time audits. PR #86 has since completed the NPC Memory sub-slice; Goal, Task and Plan remain separate follow-ups. No WorldState v13 / SQLite v3 schema change. F3-C remains in progress.
+- At the time of PR #84, NPC memory, goal, task and plan `source_event_id` paths still needed separate world-time audits. PR #86 has since completed NPC Memory and PR #89 has completed NPC Goal; Task and Plan remain separate follow-ups. No WorldState v13 / SQLite v3 schema change. F3-C remains in progress.
 
 
 ## F3-C third-slice sub-slice — NPC Memory evidence world-time eligibility (PR #86, merged)
@@ -199,3 +199,12 @@ F3-B second slice merge: `2e3df56f9d09c9982ac6f0291abe159ae510e45a`. Next stage:
 - Four parameterized regressions cover one-minute-earlier, equal, one-minute-later and next-day evidence. Each source has a valid historical turn and includes the memory owner in its knowledge set. Rejected proposals leave the memory collection unchanged, and the input snapshot remains unchanged.
 - Exact-head PR CI 46553666215 and post-merge main CI 46553907477 passed API 568 / 1 warning, Web and Windows.
 - This is separate from causal-reference eligibility and from PR #84's NPC-NPC relationship side-effect cutoff. It does not change Goal / Task / Plan validators, `_resolve_causal_event_ids`, WorldState v13 or SQLite v3. F3-C remains in progress.
+
+
+## F3-C third-slice sub-slice — NPC Goal update evidence world-time eligibility (PR #89, merged)
+
+- The NPC Goal update validator already resolved proposal source IDs to canonical events and required trusted turn evidence plus membership of the goal owner in the source event's knowledge set. It did not compare the source event's world timestamp with the current post-transition WorldState clock.
+- PR #89 adds a local absolute-world-minute cutoff to `npc_goal_updates`: `(source_event.day_index - 1) * 1440 + source_event.minute_of_day` must be no greater than `(state.day_index - 1) * 1440 + state.minute_of_day`.
+- Earlier and equal-time evidence remains accepted. One-minute-future and next-day evidence is rejected before the goal record is changed; the regression asserts the complete `npc_goals` collection remains unchanged on rejection.
+- Exact PR head `f130b598b26ffc26cfedd8fbb0a58dc5d03caaa6`; base `7b357d03fbf6faa87c76165d3a7f8d16f0b98f7b`; merge/main SHA `944ecb5a7d49a0b52eceb13fb1d06c5e5ee1f47b`. PR CI 46555232155 and post-merge main CI 46555467875 passed API 572 / 1 warning, Web and Windows.
+- This is a non-causal Goal side-effect check only. It does not modify Task / Plan, `_resolve_causal_event_ids`, NPC Memory or relationship time gates, WorldState v13 or SQLite v3. Next isolated audit: Task `task_updates`.

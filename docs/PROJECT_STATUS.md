@@ -7,9 +7,9 @@
 
 - 日期：2026-12-01
 - 仓库：dghhjii/Project-Eden
-- main 功能基线（PR #86 合并后）：`8f32386880ec47844a5defda17ad0d423c2172a8`
+- main 功能基线（PR #89 合并后）：`944ecb5a7d49a0b52eceb13fb1d06c5e5ee1f47b`
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-C 第一、第二切片及第三切片的 NPC-NPC 关系、NPC Memory 证据时间子切片已合并；F3-C 仍在进行。**
+- 当前子阶段：**F3-C 第一、第二切片及第三切片的 NPC-NPC 关系、NPC Memory、NPC Goal 来源事件世界时间资格子切片已合并；Task / Plan 仍待逐项处理。**
 - F2.4-D 已完成并合并：PR #68 玩家 RulePackage facade（`152a2290f5e7f18d3db4e0795e1ceb138d57818d`）；PR #70 组织行动 facade（`d181b7de82fe80640a7f5d71d4684f3503390ea0`）；PR #71 NPC 计划 facade（`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`）；PR #72 NPC 互动 facade（`111d2da82fd759f6532383c4c465769f9d4d8ef6`）。
 - PR #72 exact-head workflow [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；合并后 main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部成功。
 - F2.4-E 覆盖：ActionExecutor dispatch / detached candidate / blocked rollback；RuleEngine 同 seed 重放与失败效果原子回滚；StateEngine 互动、计划、组织行动、玩家规则完整 WorldState 重放；五类题材下新 facade 与旧 RuleEngine 结果等价。
@@ -21,7 +21,8 @@
 - F3-B 第一切片 PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI [46537842466](https://github.com/dghhjii/Project-Eden/actions/runs/46537842466) API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) API / Web / Windows 三项 success。
 - F3-B 第二切片 PR [#78](https://github.com/dghhjii/Project-Eden/pull/78) 已合并：`2e3df56f9d09c9982ac6f0291abe159ae510e45a`；exact head `8e266d1429aae081c04f298a3087725b32863034`，PR CI [46542419991](https://github.com/dghhjii/Project-Eden/actions/runs/46542419991) API 552 passed / 1 warning、Web / Windows success；合并后 main CI [46542738494](https://github.com/dghhjii/Project-Eden/actions/runs/46542738494) 三项 success。F3-B 两个切片均已完成，WorldState v13 / SQLite v3 不变。
 - PR [#86](https://github.com/dghhjii/Project-Eden/pull/86) 已合并：`8f32386880ec47844a5defda17ad0d423c2172a8`；exact head `dd2687c1dd0e6deb34e3d45c495ce3e3835f6bc6`；PR CI [46553666215](https://github.com/dghhjii/Project-Eden/actions/runs/46553666215) API 568 passed / 1 warning、Web / Windows success；合并后 main CI [46553907477](https://github.com/dghhjii/Project-Eden/actions/runs/46553907477) 三项全部 success。
-- 下一项唯一任务：单独审查 NPC Goal 非因果 `source_event_id` 的世界时间资格，并为其选择独立的最小回归切片；Task 和 Plan 不与 Goal 合并处理。历史事件图 / 重复 ID / 因果环与整回合原子性继续单独审计；request_id / request_hash 留给 F3-D1 / D2。
+- PR [#89](https://github.com/dghhjii/Project-Eden/pull/89) 已合并：`944ecb5a7d49a0b52eceb13fb1d06c5e5ee1f47b`；exact head `f130b598b26ffc26cfedd8fbb0a58dc5d03caaa6`；compare 3 ahead / 0 behind，仅修改 `state_transition.py` 与 `test_state_engine.py`；PR CI [46555232155](https://github.com/dghhjii/Project-Eden/actions/runs/46555232155) 与合并后 main CI [46555467875](https://github.com/dghhjii/Project-Eden/actions/runs/46555467875) 均为 API 572 passed / 1 warning、Web / Windows success。
+- 下一项唯一任务：单独审查 NPC Task `task_updates` 非因果 `source_event_id` 的世界时间资格，覆盖任务创建与既有任务更新；Plan 状态更新与 Plan 创建继续分别排队。历史事件图 / 重复 ID / 因果环与整回合原子性继续单独审计；request_id / request_hash 留给 F3-D1 / D2。
 
 ## 2026-12-01 — F3-B trusted event action references (PR #78)
 
@@ -146,8 +147,8 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 ## 当前聊天窗口启动步骤
 
 1. 读取仓库根目录 `AGENTS.md`，核验 `main` 的最新 SHA，并读取 `PROJECT_MASTER_PLAN.md`、本文件、`ROADMAP.md`、`FOUNDATION_CONTRACTS.md`、`WORLD_STATE_ENGINE.md` 和可用的 F2–F4 蓝图细则。
-2. 当前 F3-C 功能基线为 PR #86 merge SHA `8f32386880ec47844a5defda17ad0d423c2172a8`；PR #86 exact-head CI `46553666215` 与合并后 main CI `46553907477` 的 API / Web / Windows 全部成功。
-3. 下一项唯一任务：审查 NPC Goal 非因果 `source_event_id` 的世界时间资格；Task 和 Plan 继续分别排队，不在同一切片修改。
+2. 当前 F3-C 功能基线为 PR #89 merge SHA `944ecb5a7d49a0b52eceb13fb1d06c5e5ee1f47b`；PR #89 exact-head CI `46555232155` 与合并后 main CI `46555467875` 均通过 API 572 / 1 warning、Web、Windows。
+3. 下一项唯一任务：审查 NPC Task `task_updates` 非因果 `source_event_id` 的世界时间资格；覆盖任务创建与既有任务更新，Plan 状态更新 / 创建继续分开排队。
 4. 始终留在 Chat 聊天模式，不切换 Work；保持依赖顺序，不重做 F3-B，不提前扩大玩法、真实模型验收或正式美术。
 
 ## 2026-11-30 — PR #42 → #43 → #44 dependency integration audit
@@ -637,3 +638,13 @@ F2.3 — design and implement the shared action precondition validator against a
 - Exact compare: 3 commits ahead / 0 behind; exactly `apps/api/app/services/state_transition.py` and `apps/api/tests/test_state_engine.py` changed. Reviews: none; unresolved review threads: none.
 - Explicit non-goals preserved: no Goal / Task / Plan changes; no changes to `_resolve_causal_event_ids`, `caused_by_event_ids`, or the PR #84 NPC-NPC relationship cutoff; no WorldState v13 / SQLite v3 migration, historical event-graph repair, whole-StateDelta rollback or F3-D idempotency work.
 - F3-C remains in progress. Next: audit NPC Goal evidence time eligibility as its own bounded slice; Task and Plan remain separate follow-ups.
+
+
+## 2026-12-01 — F3-C NPC Goal update evidence world-time eligibility (PR #89, merged)
+
+- PR [#89](https://github.com/dghhjii/Project-Eden/pull/89) merged at `944ecb5a7d49a0b52eceb13fb1d06c5e5ee1f47b`; exact head `f130b598b26ffc26cfedd8fbb0a58dc5d03caaa6`, based on `7b357d03fbf6faa87c76165d3a7f8d16f0b98f7b`. Exact compare: 3 ahead / 0 behind; only `apps/api/app/services/state_transition.py` and `apps/api/tests/test_state_engine.py` changed.
+- The NPC Goal update validator now rejects a trusted, owner-known source event when its absolute world minute is later than the current post-transition WorldState clock. Earlier and equal-time evidence remains accepted. Rejection occurs before GoalRecord mutation and leaves the complete `npc_goals` collection unchanged.
+- Regression cases cover offsets -1, 0, +1 and +1440 minutes with a valid historical `turn_index`; the test also verifies input snapshot immutability and that accepted evidence updates progress, current step, last event and updated turn.
+- Exact-head PR CI [46555232155](https://github.com/dghhjii/Project-Eden/actions/runs/46555232155) and post-merge main CI [46555467875](https://github.com/dghhjii/Project-Eden/actions/runs/46555467875) both passed API 572 / 1 warning, Web typecheck / production build, and Windows launcher / persistence.
+- No Task or Plan changes; no changes to PR #82's causal resolver, PR #84's NPC-NPC relationship cutoff, PR #86's Memory cutoff, WorldState v13 or SQLite v3.
+- Current main baseline: `944ecb5a7d49a0b52eceb13fb1d06c5e5ee1f47b`. Next isolated slice: Task `task_updates` source-event world-time eligibility.
