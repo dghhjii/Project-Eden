@@ -131,7 +131,7 @@ jobs:
             $sessionId = $created.session_id
             if (-not $sessionId) { throw "Session creation did not return an ID." }
 
-            $turn = Invoke-RestMethod -Uri ("http://127.0.0.1:8000/api/sessions/" + $sessionId + "/turns") -Method Post -ContentType "application/json" -Body (@{ player_action = "仔细观察周围" } | ConvertTo-Json)
+            $turn = Invoke-RestMethod -Uri ("http://127.0.0.1:8000/api/sessions/" + $sessionId + "/turns") -Method Post -ContentType "application/json" -Body (@{ player_action = "仔细观察周围"; request_id = "windows-ci-turn-1" } | ConvertTo-Json)
             if ($turn.turn_index -ne 1) { throw "Session turn was not persisted." }
 
             $backupPath = Join-Path $env:TEMP "project-eden-windows-ci-backup.sqlite3"
@@ -150,6 +150,20 @@ jobs:
             if ($restored.turn_count -ne 1) { throw "Saved turn count was not restored after restart." }
             if ($restored.history.Count -ne 1) { throw "Saved action history was not restored after restart." }
             if ($restored.world.title -ne "Windows 持久化测试世界") { throw "Saved world data was not restored after restart." }
+
+            $turnUri = "http://127.0.0.1:8000/api/sessions/" + $sessionId + "/turns"
+            $duplicate = Invoke-WebRequest -Uri $turnUri -Method Post -ContentType "application/json" -Body (@{ player_action = "仔细观察周围"; request_id = "windows-ci-turn-1" } | ConvertTo-Json) -SkipHttpErrorCheck -TimeoutSec 20
+            if ($duplicate.StatusCode -ne 409) { throw "Committed request was not deduplicated after restore and restart." }
+            $duplicateDetail = ($duplicate.Content | ConvertFrom-Json).detail
+            if ($duplicateDetail.code -ne "request_already_committed" -or $duplicateDetail.turn_index -ne 1 -or -not $duplicateDetail.reload_required) { throw "Duplicate request response contract changed." }
+            $conflict = Invoke-WebRequest -Uri $turnUri -Method Post -ContentType "application/json" -Body (@{ player_action = "不同的行动"; request_id = "windows-ci-turn-1" } | ConvertTo-Json) -SkipHttpErrorCheck -TimeoutSec 20
+            if ($conflict.StatusCode -ne 409 -or ($conflict.Content | ConvertFrom-Json).detail.code -ne "idempotency_conflict") { throw "Conflicting request identity was not rejected." }
+            $afterRetry = Invoke-RestMethod -Uri ("http://127.0.0.1:8000/api/sessions/" + $sessionId) -TimeoutSec 10
+            if ($afterRetry.turn_count -ne 1 -or $afterRetry.history.Count -ne 1) { throw "Duplicate or conflict changed the restored save." }
+            $next = Invoke-RestMethod -Uri $turnUri -Method Post -ContentType "application/json" -Body (@{ player_action = "继续探索"; request_id = "windows-ci-turn-2" } | ConvertTo-Json) -TimeoutSec 20
+            if ($next.turn_index -ne 2) { throw "A new request could not continue the restored game." }
+            $continued = Invoke-RestMethod -Uri ("http://127.0.0.1:8000/api/sessions/" + $sessionId) -TimeoutSec 10
+            if ($continued.turn_count -ne 2 -or $continued.history.Count -ne 2) { throw "Continued save history is inconsistent." }
           }
           finally {
             & .\stop-eden.ps1
