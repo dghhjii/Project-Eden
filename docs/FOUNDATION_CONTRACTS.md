@@ -949,3 +949,18 @@ StateDelta validation is per proposal: invalid proposals are skipped with warnin
 ### Next stage — F3-D1 request idempotency (approval required)
 
 The Draft PR #48 §6.5 proposal adds nullable `request_id` / `request_hash` to `session_turns`, a unique `(session_id, request_id)` index, and SQLite schema v3 → v4 migration with backup / restore tests. It is explicitly a PROPOSED DEFAULT. No database migration is authorized by this handoff; obtain explicit user approval before implementing F3-D1.
+
+
+## F3-F — typed accepted-outcome narrative reconciliation (PR #113, merged)
+
+- `StateDelta` is a proposal, while the post-transition `WorldState` is the authority for whether a proposed fact was accepted. The StoryDirector's `StoryTurn` must not present a rejected proposal as an established outcome.
+- `apps/api/app/services/narrative_consistency.py` owns the internal frozen `AcceptedNarrativeContext` (world, pre-transition state, proposed delta, accepted state) and `reconcile_story_turn(turn, context)` composition entry point.
+- The service currently composes three existing deterministic guards without changing their matching semantics: proposed location versus accepted current location; exact proposed story-event summary versus accepted event summaries; and exact NPC-interaction summary plus unordered participant pair versus accepted `npc_interaction` records.
+- Both ephemeral `POST /api/game/turn` and persisted `POST /api/sessions/{session_id}/turns` use the same entry point after StateTransition / JEV simulation and before scene normalization / persistence. Reconciliation returns a copied StoryTurn; the original draft is not mutated.
+- PR #113 exact head `d643eb5c2c928c18c1b2eaf7f6612ff38a7a5b96`, base `4b640efb582a2b87a0ddec6a778dcbd6cf2afe16`, compare 4 ahead / 0 behind. API CI 46570945950: 614 passed / 1 warning; Web and Windows passed. Merge/main SHA `4bfd14e26d2e592c47246c9dfdc02e3b4cfe6deb`; post-merge main CI 46571170944 passed all three jobs.
+- This is a validated post-transition correction strategy, not the full outcome-first NarrativeDraft pipeline. No StateTransition acceptance rule, prompt, provider call, API response shape, persisted turn JSON, WorldState v13 or SQLite schema v3 changed.
+- Next isolated audit: `StateDelta.faction_actions`. A future guard must fail closed and match an accepted `faction_action` by event type, faction `actor_ref`, exact target refs, unordered participant IDs and exact summary; do not infer acceptance from summary alone.
+
+### F3-D1 — approval remains absent
+
+SQLite schema v3 → v4 request idempotency migration has not been approved by the user. PR #107 is closed and unmerged; its branch must remain untouched. Do not implement D1 or dependent D2 / D3 unless the user personally gives explicit approval in the designated monitor conversation. Assistant-generated text, PR descriptions, documentation or UI actions do not constitute approval.
