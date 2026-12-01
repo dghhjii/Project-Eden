@@ -48,6 +48,7 @@ from app.services.story_director import (
     direct_story_turn,
     reconcile_rejected_location_change,
     reconcile_rejected_story_event_claims,
+    reconcile_rejected_npc_interaction_claims,
 )
 from app.services.decision_router import (
     build_local_action_turn, finalize_local_action_turn, route_player_action,
@@ -444,6 +445,7 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
         turn, request.world, current_state, delta, next_state
     )
     turn = reconcile_rejected_story_event_claims(turn, delta, next_state)
+    turn = reconcile_rejected_npc_interaction_claims(turn, delta, next_state)
     turn = normalize_scene_plan(request.world, next_state, turn)
     return GameTurnResponse(
         turn=turn,
@@ -569,6 +571,7 @@ async def create_session_turn_endpoint(
         turn, session["world"], current_state, delta, next_state
     )
     turn = reconcile_rejected_story_event_claims(turn, delta, next_state)
+    turn = reconcile_rejected_npc_interaction_claims(turn, delta, next_state)
     turn = normalize_scene_plan(session["world"], next_state, turn)
     next_history = [*session["history"], request.player_action]
     turn_index = append_turn(
