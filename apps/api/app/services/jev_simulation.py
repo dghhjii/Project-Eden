@@ -14,7 +14,7 @@ from app.schemas import (
 )
 from app.services.jev_client import JevClient
 from app.services.state_engine import migrate_world_state, resolve_npc_presence
-from app.services.state_transition import SocialSimulationProposal
+from app.services.state_transition import SocialSimulationProposal, social_proposal_base_digest
 from app.domain.runtime import SessionRuntimeMetadata
 from app.services.usage_tracking import append_runtime_usage
 from app.services.budget_manager import check_runtime_budget
@@ -971,6 +971,7 @@ async def propose_jev_social_simulation(
         "evaluated_turn": turn_index,
         "evaluated_day": state.day_index,
         "evaluated_minute": state.minute_of_day,
+        "base_digest": social_proposal_base_digest(next_state),
     }
     if not questions:
         return SocialSimulationProposal(**evaluation)
