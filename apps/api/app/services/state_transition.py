@@ -1314,15 +1314,27 @@ class StateTransitionService:
                 warnings.append("忽略了引用不存在地点的世界事件。")
                 continue
 
-            participants = list(dict.fromkeys(
+            declared_participants = list(dict.fromkeys(
                 character_id
                 for character_id in proposal.participant_character_ids
                 if character_id in character_ids
             ))
-            # Participants are the event's accepted participants. Additional
-            # knowledge is granted only to characters the backend can verify at
-            # the event location and event time. Model-authored knowledge claims
-            # never grant remote characters access to an event.
+            if proposal.location_id:
+                present_at_event = {
+                    item.character_id for item in event_presence
+                    if item.location_id == proposal.location_id
+                }
+                participants = [
+                    character_id for character_id in declared_participants
+                    if character_id in present_at_event
+                ]
+            else:
+                # Locationless events may describe non-spatial or remote facts.
+                # They can name participants, but cannot add inferred witnesses.
+                participants = list(declared_participants)
+            # Additional knowledge is granted only to characters the backend can
+            # verify at the event location and event time. Model-authored
+            # knowledge claims never grant remote characters access to an event.
             known_by = list(participants)
             if proposal.location_id:
                 known_by.extend(
@@ -1336,8 +1348,10 @@ class StateTransitionService:
                 for character_id in proposal.known_by_character_ids
                 if character_id in character_ids
             ))
-            if len(participants) != len(set(proposal.participant_character_ids)):
+            if len(declared_participants) != len(set(proposal.participant_character_ids)):
                 warnings.append("世界事件中的未知人物参与者已被过滤。")
+            if len(participants) != len(declared_participants):
+                warnings.append("世界事件中的非现场参与者已被过滤。")
             if len(proposed_known_by) != len(set(proposal.known_by_character_ids)):
                 warnings.append("世界事件中的未知知情人物已被过滤。")
             if set(proposed_known_by) - set(known_by):

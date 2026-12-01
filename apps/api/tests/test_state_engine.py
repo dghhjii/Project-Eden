@@ -54,6 +54,7 @@ def make_opening() -> StoryTurn:
 def test_invalid_ids_and_uninformed_npc_memories_are_rejected() -> None:
     world = make_world()
     initial = create_initial_world_state(world, make_opening())
+    initial.current_location_id = "archive"
     delta = StateDelta(
         current_location_id="unknown-location",
         explored_location_ids=["archive", "unknown-location"],
@@ -89,7 +90,7 @@ def test_invalid_ids_and_uninformed_npc_memories_are_rejected() -> None:
 
     state, warnings = apply_state_delta(world, initial, delta, turn_index=1)
 
-    assert state.current_location_id == "harbor"
+    assert state.current_location_id == "archive"
     assert "archive" in state.explored_location_ids
     assert "unknown-location" not in state.explored_location_ids
     assert all(event.id != "turn-1-bad-event" for event in state.events)
@@ -430,6 +431,15 @@ def test_npc_interaction_rejects_cause_unknown_to_all_participants() -> None:
 
 def test_generic_events_keep_only_causally_known_event_references() -> None:
     world = make_world()
+    world.world_bible.characters[1].daily_schedule = [
+        NPCScheduleEntry(
+            id="mira-archive",
+            start_minute=480,
+            end_minute=600,
+            location_id="archive",
+            activity="在档案馆核对记录",
+        )
+    ]
     initial = create_initial_world_state(world, make_opening())
     result, warnings = apply_state_delta(
         world, initial,
@@ -450,7 +460,7 @@ def test_generic_events_keep_only_causally_known_event_references() -> None:
     assert any("不知情" in warning for warning in warnings)
 
 
-def test_generic_story_event_knowledge_is_derived_from_participants_and_witnesses() -> None:
+def test_generic_story_event_knowledge_is_derived_from_present_participants_and_witnesses() -> None:
     world = make_world()
     world.world_bible.characters[1].daily_schedule = [
         NPCScheduleEntry(
@@ -473,8 +483,8 @@ def test_generic_story_event_knowledge_is_derived_from_participants_and_witnesse
                 "id": "harbor-secret",
                 "summary": "莉雅在港口发现一条秘密线索。",
                 "location_id": "harbor",
-                "participant_character_ids": ["lyra"],
-                # The model claims an absent character knows the event.
+                "participant_character_ids": ["lyra", "noah"],
+                # The model claims an absent character participated and knows the event.
                 "known_by_character_ids": ["lyra", "mira", "noah"],
             }],
             npc_memories=[
@@ -494,6 +504,7 @@ def test_generic_story_event_knowledge_is_derived_from_participants_and_witnesse
     )
 
     event = next(item for item in result.events if item.summary.startswith("莉雅在港口"))
+    assert event.participant_character_ids == ["lyra"]
     assert event.known_by_character_ids == ["lyra", "mira"]
     assert any(
         memory.character_id == "mira" and memory.source_event_id == event.id
@@ -638,6 +649,15 @@ def test_character_goals_initialize_and_legacy_world_state_upgrades_additively()
 
 def test_goal_progress_and_task_lifecycle_require_known_evidence() -> None:
     world = make_world()
+    world.world_bible.characters[1].daily_schedule = [
+        NPCScheduleEntry(
+            id="mira-harbor",
+            start_minute=480,
+            end_minute=600,
+            location_id="harbor",
+            activity="在港口核对星图",
+        )
+    ]
     _add_test_goals(world)
     initial = create_initial_world_state(world, make_opening())
     first, warnings = apply_state_delta(
@@ -723,6 +743,15 @@ def test_goal_progress_and_task_lifecycle_require_known_evidence() -> None:
 
 def test_goal_and_task_updates_reject_private_evidence_and_backward_progress() -> None:
     world = make_world()
+    world.world_bible.characters[1].daily_schedule = [
+        NPCScheduleEntry(
+            id="mira-harbor",
+            start_minute=480,
+            end_minute=600,
+            location_id="harbor",
+            activity="在港口核对星图",
+        )
+    ]
     _add_test_goals(world)
     initial = create_initial_world_state(world, make_opening())
 
@@ -2830,6 +2859,15 @@ def test_untrusted_story_and_legacy_event_fields_never_create_action_roles() -> 
     from app.services.state_transition import migrate_world_state
 
     world = make_world()
+    world.world_bible.characters[1].daily_schedule = [
+        NPCScheduleEntry(
+            id="mira-harbor",
+            start_minute=480,
+            end_minute=600,
+            location_id="harbor",
+            activity="在港口查阅档案",
+        )
+    ]
     legacy, changed = migrate_world_state(world, {
         "schema_version": 12,
         "turn_index": 0,
