@@ -1,14 +1,14 @@
 # Project Eden 开发路线（Foundation First）
 
-> Current status (2026-12-01): F0–F5 accepted, F6 P01–P08 and [P09 #188 accepted](https://github.com/dghhjii/Project-Eden/pull/188#issuecomment-7317632367). F6-P10 finite exit verification active. [PROJECT_STATUS](PROJECT_STATUS.md), [F6 acceptance matrix](F6_ACCEPTANCE_MATRIX.md). Final sequence F9 → F11 → F10.
+> Current status (2026-12-02): F0–F6 formally accepted, [F6 exit #189](https://github.com/dghhjii/Project-Eden/pull/189#issuecomment-7318187119). F7 design re-audit #176 is next after formal handoff. [PROJECT_STATUS](PROJECT_STATUS.md), [F6 acceptance matrix](F6_ACCEPTANCE_MATRIX.md). Final sequence F9 → F11 → F10.
 
 > 本文件是 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 的执行摘要，不得覆盖总方案。  
 > 当前原则：先完善底层，再向上构建游戏系统。真实模型接入验收和视觉系统完善放在最后。
 
 ## 当前状态
 
-- 当前阶段：**F6 — 人物连续性与心理行为引擎**（F0–F5 已验收）。
-- 当前唯一子阶段：**F6-P10 六项整体退出验收**，精确 PR/main CI 和正式整体退出后才能复审 F7 #176；F8 #170 仍锁定。
+- 当前阶段：**F7 — 剧情图谱与叙事一致性**（F0–F6 已正式验收）。
+- 当前唯一任务：F6 正式退出交接后复审 F7 #176，确定首个独立实际切片；F8 #170 仍锁定。
 
 ### 历史 F3 实施记录（非当前导航）
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
