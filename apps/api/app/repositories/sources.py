@@ -146,6 +146,8 @@ def _term_counts(content: str, terms: list[str]) -> dict[str, int]:
 
 
 def _scores(texts: list[str], terms: list[str], phrase: re.Pattern | None) -> list[float]:
+    if not terms:
+        return [0.0] * len(texts)
     counts = [_term_counts(content, terms) for content in texts]
     frequency = {term: sum(item[term] > 0 for item in counts) for term in terms}
     total = len(texts)
@@ -182,6 +184,8 @@ def retrieve_source_context(
         if document is None:
             return []
         source = document["source_text"]
+        if not isinstance(source, str):
+            return []
         rows = connection.execute(
             """
             SELECT chunk_index, chapter_title, char_start, char_end, content
@@ -195,6 +199,8 @@ def retrieve_source_context(
     # Fail closed for corrupt/oversized legacy rows instead of truncating
     # evidence while retaining its old end coordinate.
     rows = [row for row in rows if isinstance(row["content"], str)
+            and isinstance(row["chapter_title"], str) and len(row["chapter_title"]) <= 120
+            and type(row["chunk_index"]) is int and row["chunk_index"] >= 0
             and type(row["char_start"]) is int and type(row["char_end"]) is int
             and 0 <= row["char_start"] < row["char_end"] <= len(source)
             and 0 < len(row["content"]) <= MAX_EXCERPT_CHARACTERS

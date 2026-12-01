@@ -138,7 +138,7 @@ def test_old_v5_index_is_reused_and_other_saves_are_isolated(tmp_path, monkeypat
         c.commit()
     monkeypatch.setenv("EDEN_DATABASE_PATH", str(tmp_path / "restored.db"))
     assert restore_database_backup(old.read_bytes()) == 3
-    assert get_session(sid)["source_index"]["chapter_count"] == 8
+    assert get_session(sid)["source_index"].chapter_count == 8
     assert [x.chunk_index for x in retrieve_source_context(sid, "Nova")] == [0, 3]
     assert "private unrelated" in retrieve_source_context(other, "Nova")[0].content
     assert retrieve_source_context(empty, "Nova") == []
@@ -157,7 +157,7 @@ def test_saved_turn_preserves_current_action_and_dynamic_prompt(monkeypatch):
     async def route(request, **kwargs):
         calls.append(request)
         return ActionRoute(mode="deepseek", reason="no_unambiguous_local_rule")
-    async def social(world, state, *args, **kwargs):
+    async def social(world, previous, state, turn_index, **kwargs):
         return state, []
     monkeypatch.setattr(main_module, "route_player_action", route)
     monkeypatch.setattr(main_module, "run_jev_social_simulation", social)
@@ -177,3 +177,23 @@ def test_saved_turn_preserves_current_action_and_dynamic_prompt(monkeypatch):
         assert json.loads(messages[3]["content"].split("\n", 1)[1]) == [x.model_dump(mode="json") for x in calls[i].source_context]
     assert fake.calls[0].messages[:2] == fake.calls[1].messages[:2]
     assert get_session(sid)["turn_count"] == 2
+
+
+def test_context_is_tie_break_or_fallback_not_extra_unrelated_hits():
+    sid = save("Chapter I\n\nNova signals.\n\nChapter II\n\nNova opens a telescope.\n\nChapter III\n\nDISTRACTOR paintings.")
+    assert [x.chunk_index for x in retrieve_source_context(sid, "Nova", context="telescope DISTRACTOR")] == [1, 0]
+    assert [x.chunk_index for x in retrieve_source_context(sid, "继续", context="telescope")] == [1]
+    assert retrieve_source_context(sid, "继续", context="the and") == []
+
+
+def test_index_chunk_cap_and_heading_scopes(monkeypatch):
+    from app.services import source_indexer
+    monkeypatch.setattr(source_indexer, "MAX_SOURCE_CHUNKS", 3)
+    source = "前置正文\r\n\r\n# 序章\r\n\r\n甲"*1 + "。" + "乙"*2800 + "\r\n\r\nChapter II\r\n\r\n独立的末章"
+    chunks, count = split_source_into_chunks(source)
+    assert count == 2
+    assert len(chunks) == 3
+    assert [x["chunk_index"] for x in chunks] == [0, 1, 2]
+    assert chunks[0]["chapter_title"] == "正文"
+    assert all(x["chapter_title"] == "序章" for x in chunks[1:])
+    assert all(source[x["char_start"]:x["char_end"]] == x["content"] for x in chunks)
