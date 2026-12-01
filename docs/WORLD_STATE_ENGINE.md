@@ -1,7 +1,7 @@
 # 世界状态引擎、NPC 记忆与相关社会响应
 
-> 更新时间：2026-11-30。  
-> 当前数据库 schema：v3；当前 WorldState JSON schema：v11。  
+> 更新时间：2026-12-01。  
+> 当前数据库 schema：v3；当前 WorldState JSON schema：v13。  
 > 本文描述当前代码能力和状态系统细节；产品 / 架构原则以 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 为准，当前任务以 [PROJECT_STATUS.md](PROJECT_STATUS.md) 为准。模型提议不等同于已发生事实。
 
 ## 1. 目标
@@ -12,11 +12,11 @@ WorldState 的作用是让玩家行动和剧情事件形成可追踪、可验证
 
 ## 2. 当前状态结构
 
-WorldState v11 当前包含：
+WorldState v13 当前包含：
 
 - 回合和时间：turn_index、world_time、day_index、minute_of_day。
 - 空间：current_location_id、explored_location_ids、npc_presence、npc_travel。
-- 事件：events，包含回合、时间、地点、参与人物、知情人物、重要性和 caused_by_event_ids。
+- 事件：events，包含回合、时间、地点、参与人物、知情人物、重要性、caused_by_event_ids，以及 actor_ref / target_refs / participant_refs / known_by_refs / location_ref / source_action_id。
 - 人物记忆：npc_memories，绑定单个人物，并引用来源事件。
 - 人物目标：npc_goals，按人物与 WorldBible 目标定义隔离。
 - 人物计划：npc_plans，包含计划步骤、依赖关系、状态、地点和证据。
@@ -112,7 +112,7 @@ JEV 的输出仍然只是候选提议。后端必须重新验证主体、目标�
 ## 9. 旧存档迁移
 
 - SQLite 数据库 schema 当前为 v3。
-- WorldState JSON schema 当前为 v11。
+- WorldState JSON schema 当前为 v13（v12 及更早存档通过幂等迁移升级）。
 - 新字段优先通过 Pydantic 默认值和明确迁移策略兼容旧存档。
 - 旧存档不得因为新增 NPC、关系、规则或用量字段而要求删除重建。
 - 任何新增字段都必须加入旧版存档读取、保存、备份和恢复测试。
@@ -149,8 +149,16 @@ JEV 的输出仍然只是候选提议。后端必须重新验证主体、目标�
 
 ## F3-A: StateTransitionService migration seam
 
-The F2.4-E gate completed with #75; exact-head 534 tests passed / 1 warning and post-merge API, Web, Windows passed. F3-A moves the existing deterministic state-acceptance implementation into `services/state_transition.py::StateTransitionService.apply_legacy_delta`, preserving the signature and tuple result of `state_engine.apply_state_delta` as a single-delegation compatibility facade. Shared helpers and constants retain their old import paths, initial-state construction and deterministic fallback remain in state_engine. This slice neither introduces a typed direct candidate-commit API nor changes existing accepted-event ownership, effect application, evidence eligibility, player/NPC compatibility, timing, memory, persistence, or schemas. The existing method body is mechanically identical after undoing indentation and name changes. PR #76 is pending exact-head CI; the final typed transition command/result contract and event acceptance consolidation remain later work, and the existing WorldState schema remains v12 and SQLite v3. F3-B will address additive event-reference migration; F3-C will consolidate accepted events and causal/knowledge scope.
+The F2.4-E gate completed with #75; exact-head 534 tests passed / 1 warning and post-merge API, Web, Windows passed. F3-A moves the existing deterministic state-acceptance implementation into `services/state_transition.py::StateTransitionService.apply_legacy_delta`, preserving the signature and tuple result of `state_engine.apply_state_delta` as a single-delegation compatibility facade. Shared helpers and constants retain their old import paths, initial-state construction and deterministic fallback remain in state_engine. This slice neither introduces a typed direct candidate-commit API nor changes existing accepted-event ownership, effect application, evidence eligibility, player/NPC compatibility, timing, memory, persistence, or schemas. The existing method body is mechanically identical after undoing indentation and name changes. PR #76 merged at `ab0c1ebaaf6db4045948bae5319b5c641d04361b`; post-merge main CI 46536751060 passed all API / Web / Windows jobs. The final typed transition command/result contract remains later work. WorldState is v13 and SQLite remains v3. F3-B follows with additive event-reference migration and trusted action binding; F3-C remains responsible for consolidated event acceptance and causal / knowledge scope.
 
 ## F3-B additive event-reference migration (PR #77)
 
-F3-A #76 merged at `ab0c1ebaaf6db4045948bae5319b5c641d04361b`; main CI 46536751060 succeeded. The first F3-B slice upgrades the WorldState wire contract to v13 via the existing repository migration. WorldEventRecord gains typed actor, target, participant, knowledge and location references and optional source-action metadata. Existing character/location strings and cause IDs remain intact. Historical records project only representable IDs; roles and action IDs are not inferred. Old-schema unknown reference keys are ignored. v13 preserves non-character reference metadata, but character knowledge remains exclusively governed by the legacy fields; stale typed character projections are repaired on detached reads and written back via the existing migration flag. This is a compatibility storage slice, not F3-C event or knowledge acceptance. JEV no longer downgrades the version on executed simulation paths. Story prompt event serialization stays on the existing legacy field set. SQLite stays v3. Tests cover migration/replay/idempotence, future-event trust, persisted backup/restore and prompt compatibility. PR #77 first API run 545 passed / 1 warning; final code+docs head pending exact-head checks. Next F3-B slice binds actor/target/source-action metadata from trusted accepted-action context, then F3-C remains separate.
+F3-A #76 merged at `ab0c1ebaaf6db4045948bae5319b5c641d04361b`; main CI 46536751060 succeeded. The first F3-B slice upgrades the WorldState wire contract to v13 via the existing repository migration. WorldEventRecord gains typed actor, target, participant, knowledge and location references and optional source-action metadata. Existing character/location strings and cause IDs remain intact. Historical records project only representable IDs; roles and action IDs are not inferred. Old-schema unknown reference keys are ignored. v13 preserves non-character reference metadata, but character knowledge remains exclusively governed by the legacy fields; stale typed character projections are repaired on detached reads and written back via the existing migration flag. This is a compatibility storage slice, not F3-C event or knowledge acceptance. JEV no longer downgrades the version on executed simulation paths. Story prompt event serialization stays on the existing legacy field set. SQLite stays v3. Tests cover migration/replay/idempotence, future-event trust, persisted backup/restore and prompt compatibility. PR #77 merged at `7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`; PR CI 46537842466 API 547 passed / 1 warning and Web / Windows passed; main CI 46538106916 all three jobs passed. The second F3-B slice is PR #78: bind actor / target / source action from trusted ActionRequest only after accepted candidate verification; cover NPC / faction / player / derived / legacy paths. The PR code-test push run 46541328853 had API 552 passed / 1 warning and Web / Windows success; final PR workflow and review gates remain pending on the final docs head. F3-C remains separate.
+
+## F3-B second slice — trusted event action references (PR #78)
+
+- Direct accepted-action event metadata is copied only from the backend-bound `ActionRequest`: `actor_ref`, the exact requested `target_refs`, and `source_action_id = request.action_id`. The helper is called only after ActionExecutor accepts the action and the facade validates the candidate snapshot. It is used for player RulePackage, faction, NPC interaction and NPC plan-step actions.
+- The protagonist compatibility paths remain on their existing legacy settlement path. Their actor is the canonical protagonist or authoritative plan owner; targets come only from the validated co-present interaction target or the authoritative plan step. No synthetic `source_action_id` is assigned where no ActionRequest exists.
+- A schedule event's actor is the WorldBible schedule owner. A travel arrival's actor comes from the backend-owned NPCTravelRecord; its source-action lineage is copied only from a matching typed departure event whose actor, created turn, and source-action/event ID match. No target is inferred for these derived events.
+- Model-authored generic story events, opening events, and legacy v12 records do not gain actor / target / action identity from participant IDs, knowledge IDs, summaries or migration. Existing causal IDs, knowledge checks, memory / relationship effects, acceptance ordering, WorldState v13 and SQLite v3 remain unchanged. F3-C is not included.
+- Tests cover typed NPC interaction, typed NPC plan travel and arrival lineage, player and faction roles / targets, protagonist compatibility, schedule derivation, and legacy / model-authored event non-promotion.

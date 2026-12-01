@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from app.compat.legacy_entities import (
     validate_extension_entity_states,
 )
+from app.domain.actions import ActionRequest
 from app.domain.entities import EntityRef
 from app.services.rule_engine import RuleError, RulePackage
 from app.schemas import (
@@ -40,6 +41,20 @@ _ID_PATTERN = re.compile(r"[^a-zA-Z0-9_-]+")
 
 def _safe_id(value: str) -> str:
     return _ID_PATTERN.sub("-", value.strip()).strip("-_")[:64]
+
+
+def _accepted_action_event_fields(request: ActionRequest) -> dict[str, object]:
+    """Copy identity metadata only from the backend-bound accepted request.
+
+    Callers invoke this after ActionExecutor accepts the action and the facade
+    verifies its candidate snapshot. Legacy proposals and derived events do
+    not pass through this helper.
+    """
+    return {
+        "actor_ref": request.actor_ref,
+        "target_refs": list(request.target_refs),
+        "source_action_id": request.action_id,
+    }
 
 
 
@@ -474,6 +489,7 @@ class StateTransitionService:
                 continue
 
             is_player_actor = protagonist_id is not None and actor_id == protagonist_id
+            action_request: ActionRequest | None = None
             if not is_player_actor:
                 try:
                     context = build_action_validation_context(
@@ -539,6 +555,7 @@ class StateTransitionService:
                 ):
                     warnings.append("NPC 互动处理器返回了超出事件提议范围的候选状态，已拒绝该互动。")
                     continue
+                action_request = request
 
             location = locations_by_id[proposal.location_id]
             actor = characters_by_id[actor_id]
@@ -551,6 +568,17 @@ class StateTransitionService:
                 and item.character_id not in known_by
             )
             known_by = list(dict.fromkeys(known_by))[:12]
+            # The non-protagonist path uses the accepted ActionRequest. The
+            # protagonist compatibility path uses only the canonical protagonist
+            # identity and the already validated, co-present target.
+            event_action_fields = (
+                _accepted_action_event_fields(action_request)
+                if action_request is not None
+                else {
+                    "actor_ref": EntityRef(kind="character", id=protagonist_id),
+                    "target_refs": [EntityRef(kind="character", id=target_id)],
+                }
+            )
             event = WorldEventRecord(
                 id=event_id,
                 turn_index=turn_index,
@@ -564,6 +592,7 @@ class StateTransitionService:
                 minute_of_day=current_state.minute_of_day,
                 caused_by_event_ids=cause_event_ids,
                 importance=proposal.importance,
+                **event_action_fields,
             )
             state.events.append(event)
             existing_event_ids.add(event_id)
@@ -840,6 +869,7 @@ class StateTransitionService:
                 minute_of_day=current_state.minute_of_day,
                 caused_by_event_ids=cause_event_ids,
                 importance=3,
+                **_accepted_action_event_fields(request),
             )
             state.events.append(event)
             existing_event_ids.add(event_id)
@@ -1014,6 +1044,7 @@ class StateTransitionService:
                         known_by_character_ids=known_by, event_type="rule_action",
                         world_time=current_state.world_time, day_index=current_state.day_index,
                         minute_of_day=current_state.minute_of_day, importance=proposal.importance,
+                        **_accepted_action_event_fields(request),
                     ))
                     existing_event_ids.add(event_id)
                     source_event_ids[event_id] = event_id
@@ -1110,6 +1141,7 @@ class StateTransitionService:
                             day_index=day_index,
                             minute_of_day=entry.start_minute,
                             importance=1,
+                            actor_ref=EntityRef(kind="character", id=character.id),
                         )
                         state.events.append(event)
                         existing_schedule_ids.add(event_id)
@@ -1151,6 +1183,29 @@ class StateTransitionService:
                 character = characters_by_id.get(travel.character_id)
                 character_name = character.name if character else travel.character_id
                 destination_name = destination.name if destination else travel.to_location_id
+                # NPCTravelRecord is an accepted backend-owned journey record.
+                # Do not infer arrival identity from legacy event participants or
+                # summaries. Only a matching typed departure can carry action lineage.
+                arrival_event_fields: dict[str, object] = {}
+                if travel.character_id in character_ids:
+                    arrival_event_fields["actor_ref"] = EntityRef(
+                        kind="character", id=travel.character_id
+                    )
+                departure_event = next(
+                    (item for item in state.events if item.id == travel.departure_event_id),
+                    None,
+                )
+                expected_departure_actor = EntityRef(
+                    kind="character", id=travel.character_id
+                )
+                if (
+                    departure_event is not None
+                    and departure_event.event_type == "npc_action"
+                    and departure_event.turn_index == travel.created_turn
+                    and departure_event.actor_ref == expected_departure_actor
+                    and departure_event.source_action_id == departure_event.id
+                ):
+                    arrival_event_fields["source_action_id"] = departure_event.source_action_id
                 event = WorldEventRecord(
                     id=arrival_event_id,
                     turn_index=turn_index,
@@ -1166,6 +1221,7 @@ class StateTransitionService:
                         [travel.departure_event_id] if travel.departure_event_id else []
                     ),
                     importance=2,
+                    **arrival_event_fields,
                 )
                 state.events.append(event)
                 existing_event_ids.add(arrival_event_id)
@@ -1584,6 +1640,7 @@ class StateTransitionService:
             candidate_step = None
             departure = None
             context = None
+            request: ActionRequest | None = None
 
             if is_player_character:
                 # The protagonist's plan is a player action, not an NPC action.
@@ -1720,6 +1777,21 @@ class StateTransitionService:
                     warnings.append("NPC 计划处理器返回了超出计划结算范围的候选状态，已拒绝该行动。")
                     continue
 
+            # Typed NPC actions use the exact validated request. The protagonist
+            # compatibility path derives roles only from its authoritative plan
+            # owner and plan step, never from the model proposal's role fields.
+            event_action_fields = (
+                _accepted_action_event_fields(request)
+                if request is not None
+                else {
+                    "actor_ref": EntityRef(kind="character", id=plan.character_id),
+                    "target_refs": (
+                        [EntityRef(kind="character", id=step.target_character_id)]
+                        if step.target_character_id and not is_travel else []
+                    ),
+                }
+            )
+
             if is_travel:
                 destination = locations_by_id[destination_id]
                 origin = locations_by_id.get(actor_presence.location_id)
@@ -1750,6 +1822,7 @@ class StateTransitionService:
                     minute_of_day=state.minute_of_day,
                     caused_by_event_ids=cause_event_ids,
                     importance=2,
+                    **event_action_fields,
                 )
                 state.events.append(action_event)
                 existing_event_ids.add(event_id)
@@ -1823,6 +1896,7 @@ class StateTransitionService:
                 minute_of_day=state.minute_of_day,
                 caused_by_event_ids=cause_event_ids,
                 importance=2,
+                **event_action_fields,
             )
             state.events.append(action_event)
             existing_event_ids.add(event_id)
