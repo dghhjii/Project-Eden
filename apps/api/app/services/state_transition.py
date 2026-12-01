@@ -1286,6 +1286,21 @@ class StateTransitionService:
 
         existing_event_ids = {event.id for event in state.events}
         source_event_ids.update({event.id: event.id for event in state.events})
+        # Generic story-event knowledge is scoped from the post-transition
+        # world position, not from the model's known_by_character_ids claim.
+        event_presence = resolve_npc_presence(
+            world, state.day_index, state.minute_of_day, state.npc_travel
+        )
+        if protagonist_id is not None and state.current_location_id in location_ids:
+            event_presence = [
+                item for item in event_presence
+                if item.character_id != protagonist_id
+            ]
+            event_presence.append(NPCPresenceRecord(
+                character_id=protagonist_id,
+                location_id=state.current_location_id,
+                activity="protagonist_current_location",
+            ))
         for index, proposal in enumerate(delta.events, start=1):
             proposed_id = proposal.id.strip()
             safe_id = _safe_id(proposed_id)
@@ -1304,15 +1319,29 @@ class StateTransitionService:
                 for character_id in proposal.participant_character_ids
                 if character_id in character_ids
             ))
-            known_by = list(dict.fromkeys(
+            # Participants are the event's accepted participants. Additional
+            # knowledge is granted only to characters the backend can verify at
+            # the event location and event time. Model-authored knowledge claims
+            # never grant remote characters access to an event.
+            known_by = list(participants)
+            if proposal.location_id:
+                known_by.extend(
+                    item.character_id for item in event_presence
+                    if item.location_id == proposal.location_id
+                    and item.character_id not in known_by
+                )
+            known_by = list(dict.fromkeys(known_by))[:12]
+            proposed_known_by = list(dict.fromkeys(
                 character_id
                 for character_id in proposal.known_by_character_ids
                 if character_id in character_ids
             ))
             if len(participants) != len(set(proposal.participant_character_ids)):
                 warnings.append("世界事件中的未知人物参与者已被过滤。")
-            if len(known_by) != len(set(proposal.known_by_character_ids)):
+            if len(proposed_known_by) != len(set(proposal.known_by_character_ids)):
                 warnings.append("世界事件中的未知知情人物已被过滤。")
+            if set(proposed_known_by) - set(known_by):
+                warnings.append("世界事件中的非参与者或非现场目击者知情声明已被忽略。")
 
             cause_event_ids = _resolve_causal_event_ids(
                 proposal.caused_by_event_ids,

@@ -450,6 +450,63 @@ def test_generic_events_keep_only_causally_known_event_references() -> None:
     assert any("不知情" in warning for warning in warnings)
 
 
+def test_generic_story_event_knowledge_is_derived_from_participants_and_witnesses() -> None:
+    world = make_world()
+    world.world_bible.characters[1].daily_schedule = [
+        NPCScheduleEntry(
+            id="mira-harbor",
+            start_minute=480,
+            end_minute=600,
+            location_id="harbor",
+            activity="在港口整理档案",
+        )
+    ]
+    world.world_bible.characters.append(CharacterProfile(id="noah", name="诺亚"))
+    initial = create_initial_world_state(world, make_opening())
+
+    result, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(
+            time_advance_minutes=0,
+            events=[{
+                "id": "harbor-secret",
+                "summary": "莉雅在港口发现一条秘密线索。",
+                "location_id": "harbor",
+                "participant_character_ids": ["lyra"],
+                # The model claims an absent character knows the event.
+                "known_by_character_ids": ["lyra", "mira", "noah"],
+            }],
+            npc_memories=[
+                {
+                    "character_id": "mira",
+                    "content": "我在港口目睹了这条线索。",
+                    "source_event_id": "harbor-secret",
+                },
+                {
+                    "character_id": "noah",
+                    "content": "我在远处也知道了这条线索。",
+                    "source_event_id": "harbor-secret",
+                },
+            ],
+        ),
+        turn_index=1,
+    )
+
+    event = next(item for item in result.events if item.summary.startswith("莉雅在港口"))
+    assert event.known_by_character_ids == ["lyra", "mira"]
+    assert any(
+        memory.character_id == "mira" and memory.source_event_id == event.id
+        for memory in result.npc_memories
+    )
+    assert not any(
+        memory.character_id == "noah" and memory.source_event_id == event.id
+        for memory in result.npc_memories
+    )
+    assert any("非参与者或非现场目击者" in warning for warning in warnings)
+    assert not any(item.summary == event.summary for item in initial.events)
+
+
 def test_npc_interaction_is_deterministic_on_retry() -> None:
     from app.schemas import NPCScheduleEntry
 
