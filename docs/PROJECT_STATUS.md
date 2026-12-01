@@ -146,7 +146,7 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 
 1. 读取仓库根目录 `AGENTS.md`，核验 `main` 的最新 SHA，并读取 `PROJECT_MASTER_PLAN.md`、本文件、`ROADMAP.md`、`FOUNDATION_CONTRACTS.md`、`WORLD_STATE_ENGINE.md` 和可用的 F2–F4 蓝图细则。
 2. 当前 main 基线为 PR #82 merge SHA `9ec2773165b25b3b750beee8168b282edc58afe2`；F3-C 第一、第二切片已合并，main CI `46548237572` 的 API / Web / Windows 全部成功。
-3. 继续审计 F3-C 剩余边界：既有事件图 / 重复 ID / 因果环完整性、接受后副作用和单行动失败原子性；每次选最小独立切片，新增精准回归，精确 head 验收后再合并。request_id / request_hash 幂等留给 F3-D1 / D2。
+3. 下一项为 F3-C 第三切片：审查记忆、目标、任务、计划和关系等非因果接受后副作用的 `source_event_id` 时间资格，并增加精准回归；精确 head 验收后再合并。
 4. 始终留在 Chat 聊天模式，不切换 Work；保持依赖顺序，不重做 F3-B，不提前扩大玩法、真实模型验收或正式美术。
 
 ## 2026-11-30 — PR #42 → #43 → #44 dependency integration audit
