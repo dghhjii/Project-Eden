@@ -6,14 +6,13 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Literal
 
-from pydantic import ValidationError
-
 from app.compat.legacy_entities import (
     validate_extension_entity_states,
 )
 from app.domain.actions import ActionRequest
 from app.domain.entities import EntityRef
 from app.services.rule_engine import RuleError, RulePackage
+from app.services.world_profile import resolve_world_profile
 from app.services.inventory_transition import (
     bind_inventory_groups, inventory_proposal_json, settle_inventory_group,
 )
@@ -70,10 +69,7 @@ def _accepted_action_event_fields(request: ActionRequest) -> dict[str, object]:
 
 
 def _validated_rule_package(world: WorldDefinition) -> RulePackage | None:
-    try:
-        return RulePackage.model_validate(world.world_bible.mechanics or {})
-    except (ValidationError, ValueError, TypeError):
-        return None
+    return resolve_world_profile(world.world_bible).rule_package
 
 
 def migrate_world_state(

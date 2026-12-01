@@ -1,6 +1,6 @@
 # F4 — finite acceptance matrix
 
-Status: candidate, not an exit declaration. Authority: PROJECT_MASTER_PLAN §F4 and §§0.9–0.10; evidence must be the final merged code, exact-head CI and independently verified main CI. Prior #161–#166 accepted slices establish the baseline `dbd80f09913d956d8d958b249e7ea0b37842f0fd`. Scope: supported **turn runtime** through POST /api/game/turn and POST /api/sessions/{id}/turns; compiler creation, model connection tests, future gameplay and actual service validation are not turn-state entry points.
+Status: formally accepted, exact PR/main three-platform gates passed; [formal F4 exit #167](https://github.com/dghhjii/Project-Eden/pull/167#issuecomment-7309874908). Authority: PROJECT_MASTER_PLAN §F4 and §§0.9–0.10; evidence must be the final merged code, exact-head CI and independently verified main CI. Prior #161–#166 accepted slices establish the baseline `dbd80f09913d956d8d958b249e7ea0b37842f0fd`. Scope: supported **turn runtime** through POST /api/game/turn and POST /api/sessions/{id}/turns; compiler creation, model connection tests, future gameplay and actual service validation are not turn-state entry points.
 
 | Master-plan exit obligation | Production evidence | Deterministic regression evidence | Scope / limitations and blocker check |
 |---|---|---|---|
