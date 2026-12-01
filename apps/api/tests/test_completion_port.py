@@ -4,6 +4,7 @@ import json
 from functools import partial
 
 import pytest
+from route_trace_assertions import capture_traces, codes, count, attempts, assert_trace
 from fastapi.testclient import TestClient
 
 from app import main as main_module
@@ -212,6 +213,7 @@ def wire_clients(monkeypatch, mock, social_calls):
     "budget_allowed", "budget_allowed_json", "zero_usage",
 ])
 def test_both_real_story_api_paths(monkeypatch, case):
+    traces = capture_traces(monkeypatch)
     world, _ = fixture()
     created = create_session(world, make_opening())
     sid = created["session_id"]
@@ -242,6 +244,23 @@ def test_both_real_story_api_paths(monkeypatch, case):
     assert not jev.calls
     no_call = case in {"disabled", "budget"}
     assert len(mock.calls) == (0 if no_call else 2)
+    final_route = "fallback" if no_call or case in FAILURE_CASES else "deepseek"
+    for trace, path, end in zip(traces, ("ephemeral", "saved"), ("ephemeral_returned", "saved_committed")):
+        assert_trace(trace, path, end, int(not no_call), final_route)
+        assert count(trace, "story_port", "attempted") == int(not no_call)
+        if case == "budget":
+            assert codes(trace, "story_fallback") == ["budget_denied"]
+            assert codes(trace, "dispatch") == ["budget_denied"]
+        elif case == "disabled":
+            assert codes(trace, "story_fallback") == ["disabled"]
+        elif case in FAILURE_CASES:
+            assert codes(trace, "story_fallback") == [
+                "timeout" if "timeout" in case else "error" if case == "exception" else "invalid_response"
+            ]
+        else:
+            assert codes(trace, "story_port") == ["attempted", "received", "parsed"]
+        assert codes(trace, "primary_acceptance") == ["accepted"]
+    assert len(traces) == 2
     assert social_calls == ([] if case == "budget" else [0, 0] if no_call else [1, 1])
     state, cache = s["world_state"], s["cache"]
     assert state["model_usage_total_calls"] == (0 if no_call else 1)
@@ -298,13 +317,15 @@ def test_both_real_story_api_paths(monkeypatch, case):
     assert loaded["world_state"].model_dump(mode="json") == state
     assert loaded["runtime_metadata"].total_calls == (0 if no_call else 1)
     assert loaded["turn_count"] == 1
-    count = len(mock.calls)
+    call_count = len(mock.calls)
     assert client.post(f"/api/sessions/{sid}/turns", json=request).status_code == 409
-    assert len(mock.calls) == count
+    assert_trace(traces[-1], "saved", "aborted", 0)
+    assert len(mock.calls) == call_count
 
 
 @pytest.mark.parametrize("case", ["valid", "json", "timeout"])
 def test_real_sql_rollback_then_same_request_retry(monkeypatch, case):
+    traces = capture_traces(monkeypatch)
     world, _ = fixture()
     created = create_session(world, make_opening())
     sid = created["session_id"]
@@ -318,6 +339,7 @@ def test_real_sql_rollback_then_same_request_retry(monkeypatch, case):
         connection.execute("""CREATE TRIGGER fail_completion BEFORE INSERT ON session_turns
             BEGIN SELECT RAISE(ABORT, 'completion rollback fixture'); END""")
     assert client.post(url, json=request).status_code == 500
+    assert_trace(traces[0], "saved", "aborted", 1, "deepseek" if case == "valid" else "fallback")
     assert len(mock.calls) == 1
     after = get_session(sid)
     assert after["world_state"] == initial["world_state"]
@@ -329,9 +351,11 @@ def test_real_sql_rollback_then_same_request_retry(monkeypatch, case):
     response = client.post(url, json=request)
     assert response.status_code == 200, response.text
     assert len(mock.calls) == 2
+    assert_trace(traces[1], "saved", "saved_committed", 1, "deepseek" if case == "valid" else "fallback")
     loaded = get_session(sid)
     assert loaded["turn_count"] == 1
     assert loaded["runtime_metadata"].total_calls == 1
     assert loaded["runtime_metadata"].usage_ledger[0].model == "mock-deepseek"
     assert client.post(url, json=request).status_code == 409
+    assert_trace(traces[2], "saved", "aborted", 0)
     assert len(mock.calls) == 2

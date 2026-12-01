@@ -18,6 +18,7 @@ from app.services.completion_port import CompletionPort, CompletionResponseError
 from app.services.prompt_builder import build_story_messages
 from app.services.state_engine import build_fallback_state_delta
 from app.services.scene_director import normalize_scene_plan
+from app.services.routing_telemetry import record, record_port_error
 
 logger = logging.getLogger(__name__)
 
@@ -70,6 +71,8 @@ async def direct_story_turn(
             budget_config.max_primary_output_tokens,
         )
         if not budget_decision.allowed:
+            record("story_port", "budget_denied")
+            record("story_fallback", "budget_denied")
             logger.info("Primary story call skipped by session budget guard")
             fallback_turn = normalize_scene_plan(
                 request.world, request.world_state, build_fallback_turn(request)
@@ -84,6 +87,7 @@ async def direct_story_turn(
                 ),
             )
         result: ModelResult | None = None
+        record("story_port", "attempted", 1)
         try:
             if request.world_state.budget_enabled:
                 result = await client.complete(
@@ -91,6 +95,7 @@ async def direct_story_turn(
                 )
             else:
                 result = await client.complete(messages)
+            record("story_port", "received")
             payload = parse_json_content(result.content)
             if isinstance(payload.get("turn"), dict):
                 output = StoryDirectorOutput.model_validate(payload)
@@ -104,6 +109,7 @@ async def direct_story_turn(
                 request.world_state,
                 output.turn,
             )
+            record("story_port", "parsed")
             return (
                 normalized_turn,
                 output.state_delta,
@@ -111,6 +117,8 @@ async def direct_story_turn(
                 _attempt_metrics(result.model, result.usage, budget_decision.estimated_cost_usd),
             )
         except Exception as error:
+            record_port_error("story_port", error)
+            record_port_error("story_fallback", error)
             # A completion attempt remains attributable even if the transport,
             # envelope or story parser fails. The coordinator owns the ledger.
             model = getattr(client, "model", "") or "unknown"
@@ -121,6 +129,9 @@ async def direct_story_turn(
                 model, usage = error.model, error.usage
             fallback_cache = _attempt_metrics(model, usage, budget_decision.estimated_cost_usd)
             logger.warning("Story direction fell back to local turn (%s)", type(error).__name__)
+    else:
+        record("story_port", "disabled")
+        record("story_fallback", "disabled")
 
     fallback_turn = normalize_scene_plan(
         request.world,

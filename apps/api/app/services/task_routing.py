@@ -25,7 +25,7 @@ EligibilityReason = Literal[
 ]
 RouteDecisionReason = Literal[
     "deterministic_rule", "no_unambiguous_local_rule", "jev_unavailable",
-    "budget_skipped_jev", "jev_request_failed", "jev_escalated",
+    "budget_skipped_jev", "jev_request_failed", "jev_escalated", "jev_invalid_request",
     "jev_low_confidence", "jev_confirmed_simple_action",
 ]
 # Entire-input grammar; no substring can authorize a candidate.

@@ -19,6 +19,8 @@ from app.schemas import (
 )
 from app.services.event_dispatcher import EventDispatcher, SocialDispatchTask
 from app.services.runtime_policy import SOCIAL_LIMITS
+from app.services.routing_telemetry import record
+from app.services.jev_port import prepare_jev_batch
 from app.services.state_transition import social_proposal_base_digest
 
 T = TypeVar("T", bound=tuple)
@@ -78,28 +80,34 @@ class RuntimeScheduler:
         elif _prior_social_attempt(runtime, turn_index):
             self._task = None
             self.reason = "duplicate_attempt"
+        if self._task is None:
+            record("schedule", self.reason)
 
     @property
     def task(self) -> SocialDispatchTask | None:
         return self._task
+
+    def _admission(self, reason: AdmissionReason, count: int = 0) -> BatchAdmission:
+        record("schedule", reason, count)
+        return BatchAdmission(reason, count)
 
     def admit_batch(self, state: WorldState, payload: dict[str, Any],
                     questions: dict[str, Any], metadata: dict[str, Any],
                     *, budget_allowed: bool) -> BatchAdmission:
         """Consume admission once, even when empty, invalid, denied or stale."""
         if self.batches >= SOCIAL_LIMITS.batches:
-            return BatchAdmission("batch_exhausted")
+            return self._admission("batch_exhausted")
         self.batches += 1
         task = self._task
         if task is None:
-            return BatchAdmission(self.reason)
+            return self._admission(self.reason)
         if task.base_digest != social_proposal_base_digest(state):
-            return BatchAdmission("not_due_or_stale")
+            return self._admission("not_due_or_stale")
         if self.attempts >= SOCIAL_LIMITS.model_calls or _prior_social_attempt(self._runtime, task.turn_index):
-            return BatchAdmission("duplicate_attempt")
+            return self._admission("duplicate_attempt")
         count = len(questions)
         if not count:
-            return BatchAdmission("empty")
+            return self._admission("empty")
         if (count > SOCIAL_LIMITS.questions or list(questions) != list(metadata)
                 or any(not 2 <= len(question.get("criteria", {})) <= SOCIAL_LIMITS.choice_options
                        for question in questions.values())
@@ -109,13 +117,18 @@ class RuntimeScheduler:
                    > SOCIAL_LIMITS.faction_questions
                 or sum(meta.get("decision_type") == "npc_relationship" for meta in metadata.values())
                    > SOCIAL_LIMITS.relationship_questions):
-            return BatchAdmission("invalid_batch", count)
+            return self._admission("invalid_batch", count)
+        # Validate the shared port request before reserving an attempted call.
+        try:
+            prepare_jev_batch(payload, questions)
+        except ValueError:
+            return self._admission("invalid_batch", count)
         if not budget_allowed:
-            return BatchAdmission("budget_denied", count)
+            return self._admission("budget_denied", count)
         # The sole real call is reserved immediately before await. Failure
         # never refunds this invocation's slot; usage still belongs to consumer.
         self.attempts += 1
-        return BatchAdmission("admitted", count)
+        return self._admission("admitted", count)
 
     def evidence_view(self, state: WorldState) -> WorldState:
         if self._task is None:

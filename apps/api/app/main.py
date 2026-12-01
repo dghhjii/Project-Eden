@@ -49,6 +49,7 @@ from app.repositories.sessions import (
 from app.services.story_director import direct_story_turn
 from app.services.decision_router import route_player_action
 from app.services.turn_coordinator import TurnRejected, coordinate_turn
+from app.services.routing_telemetry import record, trace_turn
 from app.services.llm_client import OpenAICompatibleClient, cache_metrics_from_usage
 from app.services.budget_manager import load_budget_config
 from app.services.jev_client import JEV_ENDPOINT, JevClient
@@ -407,6 +408,7 @@ def _turn_rejected_http_error(error: TurnRejected) -> HTTPException:
 
 
 @app.post("/api/game/turn", response_model=GameTurnResponse)
+@trace_turn("ephemeral")
 async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
     current_state = request.world_state
     if (
@@ -423,13 +425,15 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
         )
     except TurnRejected as error:
         raise _turn_rejected_http_error(error) from None
-    return GameTurnResponse(
+    response = GameTurnResponse(
         turn=candidate.turn,
         world_state=candidate.world_state,
         state_warnings=candidate.state_warnings,
         model=candidate.model,
         cache=candidate.cache,
     )
+    record("turn_end", "ephemeral_returned")
+    return response
 
 
 @app.post("/api/sessions", response_model=SessionCreateResponse)
@@ -485,6 +489,7 @@ def _turn_identity_http_error(error: TurnRequestIdentityError) -> HTTPException:
 
 
 @app.post("/api/sessions/{session_id}/turns", response_model=SessionTurnResponse)
+@trace_turn("saved")
 async def create_session_turn_endpoint(
     session_id: str,
     request: SessionTurnRequest,
@@ -575,6 +580,8 @@ async def create_session_turn_endpoint(
             detail="存档已在其他操作中更新，请重新载入后继续。",
         )
 
+    # append_turn returned a committed revision; candidate-ready is not commit.
+    record("turn_end", "saved_committed")
     return SessionTurnResponse(
         turn=candidate.turn,
         world_state=candidate.world_state,

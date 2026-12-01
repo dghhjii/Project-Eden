@@ -4,6 +4,7 @@ import json
 from functools import partial
 
 import pytest
+from route_trace_assertions import capture_traces, codes, count, attempts, assert_trace
 from fastapi.testclient import TestClient
 
 from app import main as main_module
@@ -222,6 +223,7 @@ def test_existing_due_policy_and_no_self_trigger(case):
     "timeout", "removed", "replaced", "rollback",
 ])
 def test_actual_both_apis_dispatch_and_transaction(monkeypatch, case):
+    traces = capture_traces(monkeypatch)
     world = make_world()
     created = create_session(world, make_opening())
     sid = created["session_id"]
@@ -282,6 +284,7 @@ def test_actual_both_apis_dispatch_and_transaction(monkeypatch, case):
             db.execute("CREATE TRIGGER reject_dispatch BEFORE INSERT ON session_turns "
                        "BEGIN SELECT RAISE(ABORT, 'dispatch rollback'); END")
         assert client.post(url, json=request).status_code == 500
+        assert_trace(traces[-1], "saved", "aborted", 1, "fallback")
         after = get_session(sid)
         assert after["world_state"] == initial["world_state"]
         assert after["runtime_metadata"] == initial["runtime_metadata"]
@@ -294,6 +297,18 @@ def test_actual_both_apis_dispatch_and_transaction(monkeypatch, case):
     for field in ("turn", "model", "cache", "world_state", "state_warnings"):
         assert a[field] == b[field], field
     should_call = case in {"valid", "multiple", "timeout", "rollback"}
+    assert_trace(traces[0], "ephemeral", "ephemeral_returned", int(should_call), "fallback")
+    assert_trace(traces[-1], "saved", "saved_committed", int(should_call), "fallback")
+    for trace in (traces[0], traces[-1]):
+        assert count(trace, "social_port", "attempted") == int(should_call)
+        if case in {"collision", "secret", "rejected"}:
+            assert codes(trace, "dispatch") == ["no_relevant_event"]
+        elif case in {"removed", "replaced"}:
+            assert codes(trace, "claim") == ["not_due_or_stale"]
+        elif case == "budget":
+            assert codes(trace, "schedule") == ["budget_denied"]
+        elif case == "disabled":
+            assert codes(trace, "schedule") == ["disabled"]
     assert len(mock.calls) == (3 if case == "rollback" else 2 if should_call else 0)
     assert len(calls) == (3 if case == "rollback" else 2)
     state = b["world_state"]
@@ -314,4 +329,5 @@ def test_actual_both_apis_dispatch_and_transaction(monkeypatch, case):
     assert loaded["runtime_metadata"].total_calls == int(should_call)
     n = len(mock.calls)
     assert client.post(url, json=request).status_code == 409
+    assert_trace(traces[-1], "saved", "aborted", 0)
     assert len(mock.calls) == n

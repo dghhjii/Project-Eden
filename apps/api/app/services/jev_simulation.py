@@ -16,6 +16,7 @@ from app.schemas import (
 from app.services.jev_client import JevClient
 from app.services.event_dispatcher import EventDispatcher
 from app.services.runtime_policy import SOCIAL_LIMITS
+from app.services.routing_telemetry import record, record_port_error
 from app.services.runtime_scheduler import (
     RuntimeScheduler, ordered_window, unique_question_items, schedule_candidates,
 )
@@ -962,6 +963,8 @@ async def propose_jev_social_simulation(
     """Generate bounded intents and record call telemetry; never accept world changes."""
     client = jev_client if jev_client is not None else JevClient()
     if not client.configured:
+        record("social_port", "disabled")
+        record("schedule", "disabled")
         return None
 
     # Direct legacy callers retain snapshot-based admission. The coordinator
@@ -1005,9 +1008,11 @@ async def propose_jev_social_simulation(
             **evaluation, warnings=("后台社会任务未通过本回合调度上限或来源校验，已跳过。",)
         )
 
+    record("social_port", "attempted", 1)
     try:
         result = await client.evaluate(payload, questions)
     except Exception as error:
+        record_port_error("social_port", error)
         append_runtime_usage(
             runtime,
             turn_index=turn_index,
@@ -1022,6 +1027,7 @@ async def propose_jev_social_simulation(
             **evaluation, warnings=("JEV 背景决策暂不可用，本回合剧情和存档不受影响。",)
         )
 
+    record("social_port", "received")
     append_runtime_usage(
         runtime,
         turn_index=turn_index,
@@ -1233,6 +1239,10 @@ async def propose_jev_social_simulation(
         npc_relationship_changes, accepted_state=next_state,
     )
 
+    record("scheduled_candidates", "npc_action", len(scheduled.npc_actions))
+    record("scheduled_candidates", "faction_action", len(scheduled.faction_actions))
+    record("scheduled_candidates", "npc_interaction", len(scheduled.interactions))
+    record("scheduled_candidates", "npc_relationship", len(scheduled.relationships))
     return SocialSimulationProposal(
         **evaluation,
         decisions=tuple(decisions),

@@ -25,6 +25,7 @@ from app.services.state_transition import StateTransitionService
 from app.services.event_dispatcher import EventDispatcher
 from app.services.story_director import StoryCompletionMetrics
 from app.services.task_routing import RouteMode
+from app.services.routing_telemetry import record
 from app.services.usage_tracking import append_model_usage, append_runtime_usage
 
 # Existing async adapter signatures are intentionally preserved. Formal
@@ -98,6 +99,19 @@ async def coordinate_turn(
         current_state = project_runtime_metadata_to_legacy_state(current_state, runtime)
         request.world_state = current_state
 
+    if route is not None:
+        if route.initial_route is not None:
+            record("initial_route", route.initial_route)
+        if route.task_category is not None:
+            record("task_category", route.task_category)
+        if route.eligibility_reason is not None:
+            record("eligibility", route.eligibility_reason)
+        record("route_decision", route.reason)
+        record("selected_route", route.mode)
+    else:
+        record("initial_route", "direct_story")
+        record("selected_route", "deepseek")
+
     if route is not None and route.mode == "local":
         turn, delta = build_local_action_turn(request, route)
         model = ("local-rule-engine" if route.reason == "deterministic_rule"
@@ -112,9 +126,12 @@ async def coordinate_turn(
         request.world, current_state, delta, turn_index,
     )
     if outcome.status == "rejected":
+        record("primary_acceptance", "rejected")
         raise TurnRejected("primary_rejected")
     next_state, warnings = outcome.state, list(outcome.warnings)
     accepted_proposal_event_ids = newly_accepted_event_ids(current_state, next_state)
+    record("primary_acceptance", "accepted", len(accepted_proposal_event_ids))
+    record("primary_receipts", "accepted", len(outcome.receipts))
 
     if route is not None and route.mode != "local":
         if route.reason == "jev_unavailable":
@@ -142,6 +159,7 @@ async def coordinate_turn(
         next_state = project_runtime_metadata_to_legacy_state(next_state, runtime)
 
     if cache.budget_blocked:
+        record("dispatch", "budget_denied")
         warnings.append("本存档预算不足，已跳过主模型调用并使用本地剧情回退。")
         jev_warnings = ["主剧情预算保护已触发，本轮同时暂停后台 JEV 社会模拟。"]
     else:
@@ -164,6 +182,7 @@ async def coordinate_turn(
     if runtime is not None:
         next_state = project_runtime_metadata_to_legacy_state(next_state, runtime)
     if next_state.turn_index != turn_index:
+        record("candidate", "revision_mismatch")
         raise TurnRejected("revision_mismatch")
     warnings.extend(jev_warnings)
 
@@ -184,5 +203,8 @@ async def coordinate_turn(
         else "fallback" if model in {"local-fallback", "budget-fallback"}
         else "deepseek"
     )
+    record("final_route", final_route)
+    record("final_events", "retained", len(newly_accepted_event_ids(current_state, next_state)))
+    record("candidate", "ready")
     return CandidateTurn(turn, next_state, warnings, model, cache, runtime,
                          route_decision=route, final_route=final_route)
