@@ -174,3 +174,11 @@ F3-B second slice merge: `2e3df56f9d09c9982ac6f0291abe159ae510e45a`. Next stage:
 - NPC memory proposals still require a trusted source event and a memory owner in the accepted event knowledge set. Tests cover absent participant filtering, no remote memory promotion and a real co-located witness receiving knowledge / memory.
 - PR #80 merged at `bc2a3177deeff18a4a37fa66fd6f434047146511`; exact head `5dc65026fcc128ff90921152635306d3941f59a2`. PR workflow 46545629867 and same-head push workflow 46545616952 passed API 553 / 1 warning, Web and Windows. Post-merge main CI 46545958262 passed all three jobs with the same API result.
 - This is only the first F3-C slice. It does not unify every event path, validate / repair the entire historical causal graph, redesign relationship side effects, provide whole-delta atomicity or add request-level idempotency. SQLite remains v3 and WorldState remains v13.
+
+## F3-C second slice — world-time causal ordering (PR #82, merged)
+
+- `_resolve_causal_event_ids` now requires a cause event's absolute world minute `(day_index - 1) * 1440 + minute_of_day` to be no later than the event being accepted, in addition to existing canonical source resolution, turn-trust and participant-knowledge checks.
+- The cutoff is applied to NPC interactions, faction actions, generic story events, NPC travel departures and NPC plan actions. A strictly later source is filtered with a warning. Equal timestamps are intentionally allowed for opening-scene evidence and ordered same-turn proposal chains.
+- Tests cover equal-time acceptance, one-minute-later same-day rejection and next-day rejection; existing cross-turn and same-invocation chain tests remain.
+- PR #82 merged at `9ec2773165b25b3b750beee8168b282edc58afe2`; exact head `cd5c8657012a4d49e282af0565c31889962072dc`. PR / push CI 46547899803 / 46547846583 and post-merge main CI 46548237572 all passed API 556 / 1 warning, Web and Windows.
+- This validates causal edges only. Non-causal side-effect evidence fields (memory / goal / task / plan / relationship `source_event_id`) still have their own validators and need a separate world-time audit. Historical duplicate IDs / cycles and whole-StateDelta atomicity remain open. SQLite stays v3; WorldState stays v13.
