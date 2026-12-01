@@ -212,3 +212,40 @@ def test_forged_primary_claim_is_not_presented_as_settled(offline, monkeypatch):
     assert choices(result)
     assert component(result["world_state"]) == component(opened)
     assert not projection(world, WorldState.model_validate(result["world_state"]))["shared_opportunity_results"]
+
+
+@pytest.mark.parametrize("case", ["missing", "duplicate", "changed", "changed_final"])
+def test_current_notice_requires_actual_exact_f3_acceptance(offline, monkeypatch, case):
+    world, opened, sid, fake, calls = open_slot(offline, monkeypatch)
+    actual = main_module.run_jev_social_simulation
+
+    async def fault(*args, **kwargs):
+        state, warnings = await actual(*args, **kwargs)
+        evidence = kwargs["accepted_npc_claim_events"]
+        assert len(evidence) == 1
+        if case == "missing":
+            evidence.clear()
+        elif case == "duplicate":
+            evidence.append(evidence[0])
+        elif case == "changed":
+            evidence[0] = "{}"
+        else:
+            state = state.model_copy(deep=True)
+            next(e for e in state.events if e.id == NPC).summary = FALSE
+        return state, warnings
+
+    monkeypatch.setattr(main_module, "run_jev_social_simulation", fault)
+    async def complete(messages, **kwargs):
+        fake.calls.append(dynamic(messages)["turn_index"])
+        return ModelResult(content=json.dumps({
+            "turn": NEUTRAL.model_copy(update={"narration": FALSE}).model_dump(mode="json"),
+            "state_delta": {"time_advance_minutes": 15}}),
+                           model=fake.model, usage={"prompt_tokens": 20, "completion_tokens": 10})
+    monkeypatch.setattr(fake, "complete", complete)
+    result = both(offline, world, opened, sid, "等待", "fault")
+    assert result["turn"]["chapter"] == "机会结果待确认"
+    assert NOTICE not in result["turn"]["narration"] and FALSE not in result["turn"]["narration"]
+    assert credit(result["world_state"], "mira") == 2
+    assert component(result["world_state"])["schema_version"] == 3
+    assert not choices(result)
+    assert calls == [5, 5, 6, 6]

@@ -22,6 +22,7 @@ async def run_jev_social_simulation(
     runtime_metadata: SessionRuntimeMetadata | None = None,
     jev_client: JevDecisionPort | None = None,
     dispatcher: EventDispatcher | None = None,
+    accepted_npc_claim_events: list[str] | None = None,
 ) -> tuple[WorldState, list[str]]:
     """Keep proposal generation, authoritative acceptance and runtime projection separate."""
     runtime = (
@@ -39,7 +40,10 @@ async def run_jev_social_simulation(
     if proposal is None:
         record("background_batch", "not_evaluated")
         return next_state, []
-    state, warnings = StateTransitionService.apply_social_proposal(world, next_state, proposal, previous_state=previous_state)
+    acceptance_options = {"accepted_npc_claim_events": accepted_npc_claim_events} if accepted_npc_claim_events is not None else {}
+    state, warnings = StateTransitionService.apply_social_proposal(
+        world, next_state, proposal, previous_state=previous_state, **acceptance_options,
+    )
     # The evaluation watermark is batch bookkeeping, not success of its actions.
     evaluated = (next_state.last_jev_evaluation_turn < turn_index
                  and state.last_jev_evaluation_turn == turn_index)
