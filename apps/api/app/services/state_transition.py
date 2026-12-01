@@ -389,6 +389,7 @@ class ProposalTransitionOutcome:
     warnings: tuple[str, ...]
     receipts: tuple[ProposalAcceptance, ...]
     status: Literal["accepted", "rejected"]
+    dispatch_event_ids: frozenset[str] = frozenset()
 
 
 
@@ -544,8 +545,10 @@ class StateTransitionService:
                 ("状态转移的目标回合编号与当前状态不连续。",), (), "rejected",
             )
         receipts: list[ProposalAcceptance] = []
+        dispatch_ids: set[str] = set()
         state, warnings = StateTransitionService.apply_legacy_delta(
             world, current_state, delta, turn_index, _proposal_receipts=receipts,
+            _dispatch_event_ids=dispatch_ids,
         )
         prior_ids = {event.id for event in current_state.events}
         retained_ids = {event.id for event in state.events
@@ -563,7 +566,7 @@ class StateTransitionService:
             tuple(receipt for receipt in receipts if receipt.event_id in retained_ids
                   or (isinstance(receipt, PostEventAcceptance)
                       and receipt.event_id in retained_historical_ids)),
-            "accepted",
+            "accepted", frozenset(dispatch_ids),
         )
 
 
@@ -576,6 +579,7 @@ class StateTransitionService:
         allow_npc_relationship_changes: bool = False,
         *,
         _proposal_receipts: list[ProposalAcceptance] | None = None,
+        _dispatch_event_ids: set[str] | None = None,
     ) -> tuple[WorldState, list[str]]:
         """Validate model-proposed state changes, then apply them deterministically."""
         rejection = _historical_event_rejection(current_state)
@@ -3213,4 +3217,32 @@ class StateTransitionService:
         state.model_usage = state.model_usage[-500:]
         state.schema_version = CURRENT_WORLD_STATE_SCHEMA_VERSION
         validate_extension_entity_states(world, state)
+        if _dispatch_event_ids is not None:
+            # Use the actual occurrence bindings, not model aliases or a
+            # reconstructed guess from a canonical-looking ID. A retained
+            # event may be a fact yet not eligible as fresh dispatch evidence.
+            retained = {event.id: event for event in state.events}
+            event_receipts = {
+                receipt.event_id: receipt for receipt in (_proposal_receipts or ())
+                if isinstance(receipt, EventAcceptance)
+            }
+            for event in state.events:
+                if event.id in initial_event_ids or event.turn_index != turn_index:
+                    continue
+                occurrence = accepted_occurrence_by_id.get(event.id)
+                if occurrence is None:
+                    if event.event_type not in {"npc_schedule", "npc_arrival"}:
+                        continue
+                elif (not unique_occurrence(occurrence)
+                      or occurrence_canonical[occurrence] != event.id):
+                    continue
+                receipt = event_receipts.get(event.id)
+                if receipt is not None and (
+                    not receipt.claims_complete
+                    or receipt.event_json != event.model_dump_json()
+                    or any(key not in retained or retained[key].model_dump_json() != source
+                           for key, source in receipt.source_events)
+                ):
+                    continue
+                _dispatch_event_ids.add(event.id)
         return state, warnings[:30]

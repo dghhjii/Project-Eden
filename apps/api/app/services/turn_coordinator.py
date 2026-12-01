@@ -22,6 +22,7 @@ from app.services.narrative_consistency import (
 )
 from app.services.scene_director import normalize_scene_plan
 from app.services.state_transition import StateTransitionService
+from app.services.event_dispatcher import EventDispatcher
 from app.services.story_director import StoryCompletionMetrics
 from app.services.task_routing import RouteMode
 from app.services.usage_tracking import append_model_usage, append_runtime_usage
@@ -143,14 +144,22 @@ async def coordinate_turn(
     if cache.budget_blocked:
         warnings.append("本存档预算不足，已跳过主模型调用并使用本地剧情回退。")
         jev_warnings = ["主剧情预算保护已触发，本轮同时暂停后台 JEV 社会模拟。"]
-    elif runtime is None:
-        next_state, jev_warnings = await run_social(
-            request.world, current_state, next_state, turn_index,
-        )
     else:
-        next_state, jev_warnings = await run_social(
-            request.world, current_state, next_state, turn_index, runtime_metadata=runtime,
+        # Only the post-primary accepted occurrence set may trigger this
+        # invocation's social task. Background output is never redispatched.
+        dispatcher = EventDispatcher(
+            request.world, current_state, next_state, turn_index,
+            accepted_event_ids=outcome.dispatch_event_ids,
         )
+        if runtime is None:
+            next_state, jev_warnings = await run_social(
+                request.world, current_state, next_state, turn_index, dispatcher=dispatcher,
+            )
+        else:
+            next_state, jev_warnings = await run_social(
+                request.world, current_state, next_state, turn_index,
+                runtime_metadata=runtime, dispatcher=dispatcher,
+            )
     # Saved-turn facts cannot replace independent runtime authority.
     if runtime is not None:
         next_state = project_runtime_metadata_to_legacy_state(next_state, runtime)

@@ -230,7 +230,7 @@ def test_saved_turn_uses_one_authoritative_runtime_ledger_across_consumers(saved
             estimated_cost_usd=0.2
         )
 
-    async def social(world, previous, next_state, turn_index, *, runtime_metadata):
+    async def social(world, previous, next_state, turn_index, *, runtime_metadata, dispatcher=None):
         assert runtime_metadata is seen[0]
         assert runtime_metadata.total_calls == 2
         assert runtime_metadata.budget.spent_usd == 0.3
@@ -512,7 +512,7 @@ def test_runtime_api_same_revision_authority_conflict_does_not_commit(saved,monk
         changed.budget.limit_usd = 30
         _write_raw(sid,metadata_json=changed.model_dump_json())
         return saved[2],StateDelta(time_advance_minutes=0),"mock",CacheMetrics(estimated_cost_usd=0.25)
-    async def social(world,previous,next_state,turn_index,*,runtime_metadata):
+    async def social(world,previous,next_state,turn_index,*,runtime_metadata, dispatcher=None):
         return next_state,[]
     monkeypatch.setattr(main_module,"route_player_action",route)
     monkeypatch.setattr(main_module,"direct_story_turn",story)

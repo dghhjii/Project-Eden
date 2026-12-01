@@ -13,10 +13,11 @@ from app.schemas import (
     WorldState,
 )
 from app.services.jev_client import JevClient
+from app.services.event_dispatcher import EventDispatcher
 from app.services.jev_port import JevDecisionPort, read_choice_answer
 from app.services.state_engine import migrate_world_state, resolve_npc_presence
 from app.services.state_transition import (
-    SocialSimulationProposal, accepted_action_actors, social_proposal_base_digest,
+    SocialSimulationProposal, accepted_action_actors,
 )
 from app.domain.runtime import SessionRuntimeMetadata
 from app.services.usage_tracking import append_runtime_usage
@@ -949,37 +950,28 @@ async def propose_jev_social_simulation(
     *,
     runtime_metadata: SessionRuntimeMetadata,
     jev_client: JevDecisionPort | None = None,
+    dispatcher: EventDispatcher | None = None,
 ) -> SocialSimulationProposal | None:
     """Generate bounded intents and record call telemetry; never accept world changes."""
     client = jev_client if jev_client is not None else JevClient()
     if not client.configured:
         return None
 
-    new_major_event = any(
-        event.turn_index == turn_index and event.importance >= 4
-        for event in next_state.events
-    )
-    daily_due = (
-        next_state.day_index > previous_state.day_index
-        and next_state.last_jev_evaluation_day < next_state.day_index
-    )
-    major_due = (
-        new_major_event
-        and (
-            next_state.last_jev_evaluation_turn == 0
-            or turn_index - next_state.last_jev_evaluation_turn >= 3
-        )
-    )
-    if not daily_due and not major_due:
+    # Direct legacy callers retain snapshot-based admission. The coordinator
+    # supplies actual accepted occurrence eligibility for both APIs.
+    if dispatcher is None:
+        dispatcher = EventDispatcher(world, previous_state, next_state, turn_index)
+    task = dispatcher.claim(next_state)
+    if task is None or task.turn_index != turn_index:
         return None
 
-    state, _ = migrate_world_state(world, next_state)
+    state, _ = migrate_world_state(world, dispatcher.evidence_view(next_state, task))
     payload, questions, metadata = build_social_decision_batch(world, state)
     evaluation = {
-        "evaluated_turn": turn_index,
+        "evaluated_turn": task.turn_index,
         "evaluated_day": state.day_index,
         "evaluated_minute": state.minute_of_day,
-        "base_digest": social_proposal_base_digest(next_state),
+        "base_digest": task.base_digest,
     }
     if not questions:
         return SocialSimulationProposal(**evaluation)

@@ -265,7 +265,7 @@ def test_player_relationship_real_api_fake_model_and_saved_replay(tmp_path, monk
     monkeypatch.setattr(jev_simulation, "JevClient", DisabledJev)
     monkeypatch.setattr(main_module, "route_player_action", route)
     if case in {"replaced", "removed"}:
-        async def altered_social(_world, _prior, state, _turn, *, runtime_metadata=None):
+        async def altered_social(_world, _prior, state, _turn, *, runtime_metadata=None, dispatcher=None):
             state = state.model_copy(deep=True)
             if case == "replaced":
                 next(e for e in state.events if e.id == "turn-1-help").summary = "另一件事"
