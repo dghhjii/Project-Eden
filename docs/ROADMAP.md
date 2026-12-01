@@ -1,6 +1,6 @@
 # Project Eden 开发路线（Foundation First）
 
-> Current status (2026-12-02): F0–F6 formally accepted; [shared expiry #205 limited acceptance](https://github.com/dghhjii/Project-Eden/pull/205#issuecomment-7326562066), exact PR/main CI 46747167003 / 46750570087 all three success; #173 historical F6 draft superseded, #176 historical F7 draft not directly merged, #170 locked. E03 full exit OPEN. Next E04/E07 mechanism equivalence dedup, not yet implemented. [PROJECT_STATUS](PROJECT_STATUS.md) / [F7 §27](F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md). Final sequence F9 → F11 → F10.
+> Current status (2026-12-02): F0–F6 formally accepted; [#205 limited expiry acceptance](https://github.com/dghhjii/Project-Eden/pull/205#issuecomment-7326562066) synced by [#206](https://github.com/dghhjii/Project-Eden/pull/206#issuecomment-7326679796), exact handoff PR/main CI passed. #173 superseded, #176 historical draft, #170 locked. E04/E07 mechanism equivalence candidate [F7 §28](F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md), exact CI pending; [PROJECT_STATUS](PROJECT_STATUS.md). Final sequence F9 → F11 → F10.
 
 > 本文件是 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 的执行摘要，不得覆盖总方案。  
 > 当前原则：先完善底层，再向上构建游戏系统。真实模型接入验收和视觉系统完善放在最后。
@@ -8,7 +8,7 @@
 ## 当前状态
 
 - 当前阶段：**F7 — 剧情图谱与叙事一致性**（F0–F6 已正式验收）。
-- 当前唯一任务：**F7-E04/E07 机制等价候选去重**。实际开立路径，结构化机制比较与独立合法性，保留 E03/E04/E05/E06/E07/E08/E09/E10/E11 完整义务，F8 #170 锁定。
+- 当前唯一任务：**F7-E04/E07 机制等价候选去重**。真实开立门禁复用，已接受记录和明确机械差异；不推断文本相似、全阶段退出，见 F7 §28。F8 #170 锁定。
 
 ### 历史 F3 实施记录（非当前导航）
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
