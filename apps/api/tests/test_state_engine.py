@@ -2028,6 +2028,7 @@ def test_npc_relationship_changes_are_directional_and_evidence_bound() -> None:
 @pytest.mark.parametrize(
     ("source_time_offset", "accepted"),
     [
+        (-1, True),     # Earlier evidence is valid.
         (0, True),      # Evidence at the current world time is valid.
         (1, False),     # One minute in the future is not yet evidence.
         (1440, False),  # A next-day interaction is not yet evidence.
