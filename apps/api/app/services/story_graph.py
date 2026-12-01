@@ -1,0 +1,187 @@
+"""F7-E03-A: bounded snapshot graph, not a persisted thread lifecycle.
+
+WorldState and E01 retained semantics are the only sources. The graph cannot
+reconstruct invocation receipts, E02 observations or pruned history. Its
+record-reference edges are not causal claims or new accepted occurrences.
+"""
+from collections import Counter
+from dataclasses import dataclass, replace
+from typing import Literal
+
+from app.schemas import WorldDefinition, WorldState
+from app.services.actor_evidence import eligible_retained_events
+from app.services.event_semantics import retained_event_semantics
+
+GRAPH_VERSION = 1
+MAX_RECENT_EVENTS = 8
+MAX_GOALS = 4
+MAX_PLANS_PER_GOAL = 2
+MAX_TASKS_PER_GOAL = 2
+MAX_EVIDENCE_PER_RECORD = 2
+NodeKey = tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class GraphNode:
+    key: NodeKey
+    revision: int
+    status: str | None = None
+    progress: int | None = None
+    game_clock: tuple[int, int] | None = None
+    # None means director-only; empty means no known character.
+    known_by: tuple[str, ...] | None = None
+
+
+@dataclass(frozen=True)
+class GraphEdge:
+    kind: Literal["recorded_cause", "record_reference", "belongs_to_goal"]
+    source: NodeKey
+    target: NodeKey
+    known_by: tuple[str, ...] | None = None
+
+
+@dataclass(frozen=True)
+class StoryGraphView:
+    version: int
+    state_schema_version: int
+    turn_index: int
+    game_clock: tuple[int, int]
+    nodes: tuple[GraphNode, ...]
+    edges: tuple[GraphEdge, ...]
+
+
+def recent_event_window(state: WorldState):
+    """Same existing primary prompt window; no additional history fetch."""
+    return tuple(reversed(sorted(eligible_retained_events(state),
+        key=lambda e: (e.day_index, e.minute_of_day, e.turn_index),
+        reverse=True)[:MAX_RECENT_EVENTS]))
+
+
+def _valid_id(value, limit=64):
+    return isinstance(value, str) and 0 < len(value) <= limit and value == value.strip()
+
+
+def build_story_graph(world: WorldDefinition, state: WorldState) -> StoryGraphView:
+    """Goal-rooted induced subgraph over the existing eight-event window.
+
+    Record references are checked against owner knowledge and record revision.
+    Missing/pruned/out-of-window links are unknown; not resolved or failed.
+    No labels, prose, co-location, inferred cause, or historical receipt replay.
+    """
+    clock = (state.day_index, state.minute_of_day)
+    if not 1 <= state.schema_version <= 13:
+        return StoryGraphView(GRAPH_VERSION, state.schema_version, state.turn_index, clock, (), ())
+    window = recent_event_window(state)
+    semantics = {e.event_id: e for e in retained_event_semantics(world, state)}
+    events = {e.id: semantics[e.id] for e in window if _valid_id(e.id, 96)}
+    nodes = [GraphNode(("event", e.event_id), e.turn_index,
+                       game_clock=(e.day_index, e.minute_of_day),
+                       known_by=e.known_by_character_ids) for e in events.values()]
+    edges = [GraphEdge("recorded_cause", ("event", link.source_event_id),
+                       ("event", e.event_id), link.joint_known_by_character_ids)
+             for e in events.values() for link in e.causal_links if link.source_event_id in events]
+
+    # A legacy snapshot may still have valid event/knowledge records, but
+    # do not promote its goal/plan/task graph until existing migration runs.
+    if state.schema_version == 13:
+        bible = world.world_bible
+        character_counts = Counter(c.id for c in bible.characters)
+        character_counts.update(e.ref.id for e in bible.entities if e.ref.kind == "character")
+        characters = {c.id: c for c in bible.characters
+                      if character_counts[c.id] == 1 and _valid_id(c.id)}
+        locations = Counter(l.id for l in bible.locations)
+        locations.update(e.ref.id for e in bible.entities if e.ref.kind == "location")
+        goal_counts = Counter((g.character_id, g.goal_id) for g in state.npc_goals)
+        plan_counts = Counter(p.id for p in state.npc_plans)
+        task_counts = Counter(t.id for t in state.tasks)
+
+        def references(ids, owners, revision):
+            eligible = {key for key in ids if key in events
+                        and events[key].turn_index <= revision
+                        and set(owners).issubset(events[key].known_by_character_ids)}
+            return tuple(key for key in reversed(events) if key in eligible)[:MAX_EVIDENCE_PER_RECORD]
+
+        def add_record(node, refs, root=None):
+            nodes.append(node)
+            if root is not None:
+                edges.append(GraphEdge("belongs_to_goal", node.key, root))
+            for key in refs:
+                edges.append(GraphEdge("record_reference", ("event", key), node.key))
+
+        groups = []
+        for goal in state.npc_goals:
+            key = (goal.character_id, goal.goal_id)
+            actor = characters.get(goal.character_id)
+            if (actor is None or not _valid_id(goal.goal_id) or goal_counts[key] != 1
+                    or sum(g.id == goal.goal_id for g in actor.goals) != 1
+                    or goal.last_updated_turn > state.turn_index):
+                continue
+            root = ("goal", *key)
+            goal_refs = references((goal.last_event_id,), (actor.id,), goal.last_updated_turn)
+            plans = []
+            for plan in state.npc_plans:
+                if ((plan.character_id, plan.goal_id) != key or not _valid_id(plan.id)
+                        or plan_counts[plan.id] != 1
+                        or not plan.created_turn <= plan.updated_turn <= state.turn_index
+                        or len({s.id for s in plan.steps}) != len(plan.steps)
+                        or any(s.created_turn > s.updated_turn or s.updated_turn > plan.updated_turn
+                               for s in plan.steps)):
+                    continue
+                refs = references((plan.last_event_id,), (actor.id,), plan.updated_turn)
+                if refs:
+                    plans.append((GraphNode(("plan", plan.id), plan.updated_turn, plan.status), refs))
+            tasks = []
+            for task in state.tasks:
+                if ((task.goal_character_id, task.goal_id) != key or not _valid_id(task.id)
+                        or task_counts[task.id] != 1
+                        or actor.id not in task.owner_character_ids
+                        or len(set(task.owner_character_ids)) != len(task.owner_character_ids)
+                        or any(owner not in characters for owner in task.owner_character_ids)
+                        or (task.location_id is not None and locations[task.location_id] != 1)
+                        or not task.created_turn <= task.updated_turn <= state.turn_index):
+                    continue
+                refs = references(task.related_event_ids, task.owner_character_ids, task.updated_turn)
+                if refs:
+                    tasks.append((GraphNode(("task", task.id), task.updated_turn,
+                                             task.status, task.progress), refs))
+            if not (goal_refs or plans or tasks):
+                continue
+            sort_record = lambda pair: (-pair[0].revision, pair[0].key)
+            plans = sorted(plans, key=sort_record)[:MAX_PLANS_PER_GOAL]
+            tasks = sorted(tasks, key=sort_record)[:MAX_TASKS_PER_GOAL]
+            latest = max([goal.last_updated_turn, *(n.revision for n, _ in plans + tasks)])
+            groups.append((-latest, root, GraphNode(root, goal.last_updated_turn,
+                                                   goal.status, goal.progress),
+                           goal_refs, plans, tasks))
+        for _, root, goal_node, goal_refs, plans, tasks in sorted(groups, key=lambda g: g[:2])[:MAX_GOALS]:
+            add_record(goal_node, goal_refs)
+            for node, refs in plans + tasks:
+                add_record(node, refs, root)
+
+    return StoryGraphView(GRAPH_VERSION, state.schema_version, state.turn_index, clock,
+                          tuple(nodes), tuple(edges))
+
+
+def character_event_graph(graph: StoryGraphView, actor_id: str) -> StoryGraphView:
+    """Conservative event-only visibility; no private goal/plan/task disclosure.
+
+    Not a claim that the entire existing director prompt is actor-isolated.
+    """
+    nodes = tuple(replace(n, known_by=(actor_id,)) for n in graph.nodes if n.key[0] == "event"
+                  and n.known_by is not None and actor_id in n.known_by)
+    keys = {n.key for n in nodes}
+    edges = tuple(replace(e, known_by=(actor_id,)) for e in graph.edges if e.kind == "recorded_cause"
+                  and e.source in keys and e.target in keys
+                  and e.known_by is not None and actor_id in e.known_by)
+    return StoryGraphView(graph.version, graph.state_schema_version, graph.turn_index,
+                          graph.game_clock, nodes, edges)
+
+
+def director_graph_context(graph: StoryGraphView) -> dict:
+    """Compact director-only index; E01 already supplies event audiences/clock."""
+    return {"version": graph.version, "state_schema_version": graph.state_schema_version,
+            "turn_index": graph.turn_index, "game_clock": graph.game_clock,
+            "nodes": [{"key": n.key, "revision": n.revision, "status": n.status,
+                       "progress": n.progress} for n in graph.nodes],
+            "edges": [{"kind": e.kind, "source": e.source, "target": e.target}
+                      for e in graph.edges]}
