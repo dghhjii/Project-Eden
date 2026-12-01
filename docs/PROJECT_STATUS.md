@@ -7,10 +7,10 @@
 
 - 日期：2026-12-01
 - 仓库：dghhjii/Project-Eden
-- 本切片已验证 main 起点（#179）：`bebfd146cbcb3928dc31c1364ee2d42f44bfa98d`。F0–F5 已正式退出，[F5 总验收](https://github.com/dghhjii/Project-Eden/pull/179#issuecomment-7313643611)（PR/main 46662429832 / 46662870548，全绿，1513 passed / 2 skipped / 1 warning）。
+- 本切片已验证 main 起点（#180）：`7ad2852943405b9d072226b5d06e5a5300c33953`。F0–F5 已正式退出，F6 首个 P01/P04/P05 切片[已验收](https://github.com/dghhjii/Project-Eden/pull/180#issuecomment-7313979694)，PR/main CI 46664850125 / 46665178760 全绿，1537 passed / 2 skipped / 1 warning。
 - 当前阶段：**F6 — 人物连续性与心理行为引擎**。
-- 当前唯一子阶段（本次提交时）：**F6-P01/P04/P05 首个内聚切片：可选人工偏好与本地既有计划启动**，`feature/f6-p01-local-plan-selection`。SQLite v6 / WorldState v13 不变。
-- 当前状态导航：F5 已关闭，不重复实施。复审 #173 后从当前 main 重整 [F6 执行方案](F6_PSYCHOLOGICAL_BEHAVIOR_ENGINE_PLAN.md)。本切片候选，F6 尚未整体退出；后续 F6 任务见执行方案。F7 涌现式剧情 #176 → F8 行动意图解析 #170 仍独立过时草稿，不修改/合并；#170 历史具体用户批准归属未核实。
+- 当前唯一子阶段（本次提交时）：**F6-P02 角色局部证据与主观回忆读侧契约**，`feature/f6-p02-actor-evidence`。SQLite v6 / WorldState v13 不变。
+- 当前状态导航：#180 正式评论取代其候选快照；P02 候选，F6 整体未退出。F7 #176 → F8 #170 仍独立过时草稿，不修改/合并；#170 历史具体用户批准归属未核实。
 - F2.4-D 已完成并合并：PR #68 玩家 RulePackage facade（`152a2290f5e7f18d3db4e0795e1ceb138d57818d`）；PR #70 组织行动 facade（`d181b7de82fe80640a7f5d71d4684f3503390ea0`）；PR #71 NPC 计划 facade（`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`）；PR #72 NPC 互动 facade（`111d2da82fd759f6532383c4c465769f9d4d8ef6`）。
 - PR #72 exact-head workflow [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；合并后 main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部成功。
 - F2.4-E 覆盖：ActionExecutor dispatch / detached candidate / blocked rollback；RuleEngine 同 seed 重放与失败效果原子回滚；StateEngine 互动、计划、组织行动、玩家规则完整 WorldState 重放；五类题材下新 facade 与旧 RuleEngine 结果等价。
@@ -33,7 +33,7 @@
 - PR [#100](https://github.com/dghhjii/Project-Eden/pull/100) 已合并：merge/main `7723a344fbbade8c3323520effa9dc44cc4a00e1`；exact head `4b8936592f4dbfaf4f7010a16b8a7856ee1621a5`；base `16855f07bae5780c7d4c545a6ac3461f1c0d9393`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46561949975` 与合并后 main CI `46562141301` 均为 API 593 passed / 1 warning、Web / Windows success。
 - PR [#101](https://github.com/dghhjii/Project-Eden/pull/101) 文档交接已合并：merge/main `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`；exact head `6877683724fe00b0203d6d0d79c1dd7890552557`；compare 1 ahead / 0 behind，仅更新四份交接文档；PR CI `46562593814` 与合并后 main CI `46562805484` 的 API / Web / Windows 均成功。
 - PR [#102](https://github.com/dghhjii/Project-Eden/pull/102) 已合并：merge/main `90463d83333d5a61b0954c52873fed46f0fa28d3`；exact head `b2d38f38dd3db0bf1d833efb5eb5457620dc6d71`；base `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46563148749` 与合并后 main CI `46563370838` 均为 API 597 passed / 1 warning、Web / Windows success。
-- 本切片门槛：精确 PR/main API/Web/Windows 全绿、正式切片验收；下一项 F6-P02 角色局部证据与信念契约，未达整体六项退出条件前不启动 F7。
+- 本切片门槛：精确 PR/main API/Web/Windows 全绿、正式切片验收；P03 有界评价与反馈为下一任务，未完成 F6 六项退出条件前不得开始 F7。
 
 ## 2026-12-01 — F3-B trusted event action references (PR #78)
 
@@ -1173,3 +1173,8 @@ Original #156 exact head `61db5c95c27ca0a55b5678c8a4453c1cc8060d08`, [CI 4660957
 ## F6 first candidate — 2026-12-01
 
 - Re-audited #173 at `33195ee3541e1736bcbe84367cb9f4fe53768742` versus F5-final main, not merged old docs. Optional authored typed psychology and deterministic selection of existing accepted plan starts through existing dispatch/scheduler/social proposal/StateTransitionService. No provider invocation, new runtime store, extra time, completion inference, cap increase or migration. Existing unprofiled and enabled-JEV paths remain unchanged. Exact gates pending. See F6 plan for remaining obligations.
+
+
+## F6-P02 candidate — 2026-12-01
+
+- Reuse accepted event/knowledge/memory records; strict eligible retained events (unique IDs, current turn and clock, actor known); local selection and JEV plan/interaction/relationship/faction/knowledge candidate consumers share eligibility. Director receives bounded owner-local recollections only with retained personally known source and valid memory revision; explicit subjective/unverified label. No new memory or belief authority, no inferred correction from prose, no provider call or schema change. Existing memory ordering fixture now supplies actual source and time; existing chronological event fixture now supplies current clock. Exact gates pending.

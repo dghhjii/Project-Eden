@@ -14,8 +14,8 @@ Current base `bebfd146cbcb3928dc31c1364ee2d42f44bfa98d`, [F5 exit #179](https://
 
 | Task | Concrete obligation |
 |---|---|
-| First P01/P04/P05 slice | Authored profile + actual saved/ephemeral local plan start, absence/invalid profile, distinct preferences, stale/hidden evidence and caps, persisted reload. |
-| P02 | Detached actor-local evidence/uncertainty and bounded belief contract, test private knowledge and corrections. No fabricated fact or duplicative memory ledger. |
+| First P01/P04/P05 slice | Accepted #180: authored profile and offline existing plan start with actual saved/ephemeral API and reload. |
+| P02 | Candidate: shared eligible retained/actor-known event view, owner-specific subjective recollection linked to retained source, actual local/JEV/director consumers. No separate belief ledger or semantic correction; uncertainty stays explicit; later typed appraisal may consume this view. |
 | P03 | One supported typed appraisal/need/affect feedback with replay/retention/time guarantees; only add persisted nonderived fields if justified and compatible. |
 | P04/P05 remaining | Supported candidates, bounded scoring and goal choice including explicit wait, core relevance, local-first shared arbitration with enabled providers. No unsupported generic NPC rule adapter until audited. |
 | P06 | Finite planning from supported primitives, existing goal/plan representation, dependency and no-path cases. |
@@ -24,3 +24,6 @@ Current base `bebfd146cbcb3928dc31c1364ee2d42f44bfa98d`, [F5 exit #179](https://
 | P10 | Finite master-plan six-gate exit: motivated evidence-backed action; no unlearned info; no absent actors; no repeated stale trigger; bounded group behavior; no per-NPC calls. Actual saved/ephemeral several-turn feedback, restore, profile absent, contrast, caps, fake budget, atomic rollback and narrative. Verify exact PR/main CI. |
 
 F6 not complete at first slice. Full historical ideas (derived domains, relative value weighting, goals/hysteresis, appraisal dimensions, interruption and duration) remain design inputs, not implemented facts; do not expand into unsupported features just to fill a table. F9 cross-genre long-run and F10 live provider acceptance unchanged. F6 -> F7 [#176](https://github.com/dghhjii/Project-Eden/pull/176) -> F8 [#170](https://github.com/dghhjii/Project-Eden/pull/170); the latter two are stale unmerged designs, not approvals/implementations. No historical approval attribution from #170.
+
+
+P02 uses current known_by lists, source identity and accepted clock, filters malformed/future/duplicate evidence even before model prompt. Subjective memory is a linked recollection, not a verified proposition; no automated false-belief correction, no private recollection added to the shared JEV payload. Existing acceptance continues to validate proposals independently.

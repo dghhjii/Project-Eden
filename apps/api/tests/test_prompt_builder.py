@@ -90,7 +90,12 @@ def test_world_state_is_dynamic_after_the_stable_world_prefix() -> None:
 
 
 def test_story_prompt_separates_npc_memories_by_character_owner() -> None:
+    from app.schemas import CharacterProfile, WorldEventRecord
     request = make_request("询问莉雅")
+    request.world.world_bible.characters = [CharacterProfile(id="lyra", name="莉雅")]
+    request.world_state.turn_index = 1
+    request.world_state.events = [WorldEventRecord(id="event-1", turn_index=1,
+                                                  summary="打开档案", known_by_character_ids=["lyra"])]
     request.world_state.npc_memories = [
         NPCMemoryRecord(
             id="memory-lyra-1",
@@ -145,6 +150,8 @@ def test_recent_events_are_in_world_time_order_in_story_context() -> None:
     from app.schemas import WorldEventRecord
 
     request = make_request("继续")
+    request.world_state.turn_index = 2
+    request.world_state.minute_of_day = 600
     request.world_state.events = [
         WorldEventRecord(
             id="later-event", turn_index=2, summary="较晚发生的事件",

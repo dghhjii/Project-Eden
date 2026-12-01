@@ -9,6 +9,7 @@ from hashlib import sha256
 from app.schemas import NPCActionProposal, WorldDefinition, WorldState
 from app.services.state_transition import accepted_action_actors, resolve_npc_presence
 from app.services.runtime_scheduler import schedule_candidates
+from app.services.actor_evidence import actor_known_events
 
 # Version 1 fictional utility factors. No interpretation of prose, no
 # measured psychological confidence, no invented values or action semantics.
@@ -27,8 +28,7 @@ def select_local_plan_starts(world: WorldDefinition, state: WorldState) -> tuple
     characters = {c.id: c for c in world.world_bible.characters}
     character_counts = Counter(c.id for c in world.world_bible.characters)
     plan_counts = Counter(p.id for p in state.npc_plans)
-    event_counts = Counter(e.id for e in state.events)
-    events = {e.id: e for e in state.events}
+    known_sources = {}
     location_counts = Counter(l.id for l in world.world_bible.locations)
     presence = {p.character_id: p.location_id for p in resolve_npc_presence(
         world, state.day_index, state.minute_of_day, state.npc_travel)}
@@ -36,7 +36,6 @@ def select_local_plan_starts(world: WorldDefinition, state: WorldState) -> tuple
     # Do not start another plan while an active step is still running.
     occupied |= {p.character_id for p in state.npc_plans if p.status == "active"
                  and any(s.status == "in_progress" for s in p.steps)}
-    now = (state.day_index, state.minute_of_day)
     candidates = []
     for plan in state.npc_plans:
         actor = characters.get(plan.character_id)
@@ -70,11 +69,10 @@ def select_local_plan_starts(world: WorldDefinition, state: WorldState) -> tuple
             continue
         # No fallback to unrelated events and no assumption that a new event
         # proves completion. The accepted plan itself supplies the motivation.
-        source = events.get(step.last_event_id or plan.last_event_id)
-        if (source is None or not 1 <= len(source.id) <= 96 or event_counts[source.id] != 1
-                or actor.id not in source.known_by_character_ids
-                or source.turn_index > state.turn_index
-                or (source.day_index, source.minute_of_day) > now):
+        if actor.id not in known_sources:
+            known_sources[actor.id] = {e.id: e for e in actor_known_events(state, actor.id)}
+        source = known_sources[actor.id].get(step.last_event_id or plan.last_event_id)
+        if source is None or not 1 <= len(source.id) <= 96:
             continue
         facet, value = _FACTORS[step.action_type]
         score = 100 * definitions[0].priority + actor.psychology.facet(facet) + actor.psychology.value(value)

@@ -22,6 +22,7 @@ from app.services.runtime_scheduler import (
 )
 from app.services.jev_port import JevDecisionPort, read_choice_answer
 from app.services.local_npc_behavior import select_local_plan_starts
+from app.services.actor_evidence import actor_known_events
 from app.services.state_engine import migrate_world_state, resolve_npc_presence
 from app.services.state_transition import (
     SocialSimulationProposal, accepted_action_actors,
@@ -51,10 +52,7 @@ def _safe_key(value: str) -> str:
 
 
 def _known_events(state: WorldState, character_id: str) -> list[dict[str, Any]]:
-    events = [
-        event for event in state.events
-        if character_id in event.known_by_character_ids
-    ]
+    events = list(actor_known_events(state, character_id))
     events.sort(
         key=lambda event: (event.importance, event.day_index, event.minute_of_day, event.turn_index),
         reverse=True,
@@ -95,11 +93,8 @@ def _eligible_autonomous_plan_action(
         item.goal_id for item in state.npc_goals
         if item.character_id == character_id and item.status == "active"
     }
-    events_by_id = {item.id: item for item in state.events}
-    known_event_ids = {
-        item.id for item in state.events
-        if character_id in item.known_by_character_ids
-    }
+    events_by_id = {item.id: item for item in actor_known_events(state, character_id)}
+    known_event_ids = set(events_by_id)
     locations_by_id = {item.id: item for item in world.world_bible.locations}
 
     plans = sorted(
@@ -228,9 +223,8 @@ def _eligible_autonomous_plan_completion(
         ):
             continue
         evidence = [
-            event for event in state.events
-            if character_id in event.known_by_character_ids
-            and event.turn_index > step.updated_turn
+            event for event in actor_known_events(state, character_id)
+            if event.turn_index > step.updated_turn
             and event.id != step.last_event_id
             and event.importance >= 2
         ]
@@ -281,10 +275,8 @@ def _eligible_npc_interactions(
     ):
         return {}
 
-    actor_known = {
-        event.id for event in state.events
-        if actor_id in event.known_by_character_ids
-    }
+    actor_events = actor_known_events(state, actor_id)
+    actor_known = {event.id for event in actor_events}
     candidates: dict[str, dict[str, Any]] = {}
     targets = sorted(
         (
@@ -298,21 +290,18 @@ def _eligible_npc_interactions(
         key=lambda item: item.id,
     )
     for target in targets:
-        target_known = {
-            event.id for event in state.events
-            if target.id in event.known_by_character_ids
-        }
+        target_known = {event.id for event in actor_known_events(state, target.id)}
         shared_ids = actor_known.intersection(target_known)
         if not shared_ids:
             continue
         previous_pair_interactions = [
-            event.turn_index for event in state.events
+            event.turn_index for event in actor_events
             if event.event_type == "npc_interaction"
             and set(event.participant_character_ids) == {actor_id, target.id}
         ]
         last_pair_interaction_turn = max(previous_pair_interactions, default=0)
         shared_events = [
-            event for event in state.events
+            event for event in actor_events
             if event.id in shared_ids
             and event.turn_index > last_pair_interaction_turn
             and event.importance >= 2
@@ -383,13 +372,14 @@ def _build_npc_relationship_items(
     for source in world.world_bible.characters:
         if source.simulation_tier != "supporting" or source.id in protagonist_ids:
             continue
+        source_events = actor_known_events(state, source.id)
         for target in world.world_bible.characters:
             if target.id == source.id or target.id in protagonist_ids:
                 continue
             existing = existing_by_pair.get((source.id, target.id))
             last_updated_turn = existing.last_updated_turn if existing else 0
             pending_events = [
-                event for event in state.events
+                event for event in source_events
                 if event.event_type == "npc_interaction"
                 and source.id in event.participant_character_ids
                 and target.id in event.participant_character_ids
@@ -492,9 +482,8 @@ def build_social_decision_batch(
         for character_id in member_ids[:2]:
             known = _known_events(state, character_id)
             fresh = [
-                event for event in state.events
-                if character_id in event.known_by_character_ids
-                and event.turn_index > faction_state.last_updated_turn
+                event for event in actor_known_events(state, character_id)
+                if event.turn_index > faction_state.last_updated_turn
             ]
             fresh.sort(
                 key=lambda event: (event.turn_index, event.day_index, event.minute_of_day),
