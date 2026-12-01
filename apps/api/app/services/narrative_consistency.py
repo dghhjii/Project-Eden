@@ -283,6 +283,80 @@ def reconcile_rejected_faction_action_claims(
     )
 
 
+
+def reconcile_rejected_npc_action_claims(
+    turn: StoryTurn,
+    proposed_delta: StateDelta,
+    accepted_state: WorldState,
+) -> StoryTurn:
+    """Qualify NPC-action claims unless this exact plan step was accepted this turn."""
+    accepted_events_by_id = {
+        event.id: event
+        for event in accepted_state.events
+        if event.event_type == "npc_action" and event.id and event.summary
+    }
+    accepted_plans_by_id = {plan.id: plan for plan in accepted_state.npc_plans}
+    rejected_summaries = []
+    for proposal in proposed_delta.npc_actions:
+        summary = proposal.summary.strip()[:500]
+        if not summary:
+            continue
+        character_id = proposal.character_id.strip()
+        event_id = (
+            f"turn-{accepted_state.turn_index}-npc-action-{proposal.id.strip()}"
+        )[:96]
+        event = accepted_events_by_id.get(event_id)
+        plan = accepted_plans_by_id.get(proposal.plan_id.strip())
+        step = (
+            next((item for item in plan.steps if item.id == proposal.step_id), None)
+            if plan is not None
+            else None
+        )
+        accepted_identity_matches = (
+            event is not None
+            and event.turn_index == accepted_state.turn_index
+            and event.summary.strip()[:500] == summary
+            and event.actor_ref is not None
+            and event.actor_ref.kind == "character"
+            and event.actor_ref.id == character_id
+            and event.source_action_id in {None, event_id}
+            and plan is not None
+            and plan.character_id == character_id
+            and plan.last_event_id == event_id
+            and step is not None
+            and step.last_event_id == event_id
+        )
+        if not accepted_identity_matches and (
+            summary in turn.chapter
+            or summary in turn.narration
+            or summary in turn.dialogue
+        ):
+            rejected_summaries.append(summary)
+
+    if not rejected_summaries:
+        return turn
+
+    chapter = turn.chapter
+    narration = turn.narration
+    dialogue = turn.dialogue
+    for summary in dict.fromkeys(rejected_summaries):
+        if summary in chapter:
+            chapter = chapter.replace(summary, "NPC 行动待确认")
+        if summary in narration:
+            narration = narration.replace(
+                summary, f"关于“{summary}”的 NPC 行动尚未得到确认"
+            )
+        if summary in dialogue:
+            dialogue = dialogue.replace(summary, "这项 NPC 行动还没有得到确认")
+
+    return turn.model_copy(
+        update={
+            "chapter": chapter,
+            "narration": narration,
+            "dialogue": dialogue,
+        }
+    )
+
 def reconcile_story_turn(
     turn: StoryTurn,
     context: AcceptedNarrativeContext,
@@ -302,6 +376,9 @@ def reconcile_story_turn(
         turn, context.proposed_delta, context.accepted_state
     )
     turn = reconcile_rejected_faction_action_claims(
+        turn, context.proposed_delta, context.accepted_state
+    )
+    turn = reconcile_rejected_npc_action_claims(
         turn, context.proposed_delta, context.accepted_state
     )
     return turn
