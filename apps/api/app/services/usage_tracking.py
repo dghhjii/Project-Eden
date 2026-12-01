@@ -6,14 +6,14 @@ from app.compat.legacy_runtime import (
     project_runtime_metadata_to_legacy_state,
     runtime_metadata_from_legacy_state,
 )
-from app.domain.runtime import UsageLedgerEntry
+from app.domain.runtime import SessionRuntimeMetadata, UsageLedgerEntry
 from app.schemas import WorldState
 from app.services.llm_client import cache_metrics_from_usage
 from app.services.budget_manager import estimate_usage_cost
 
 
-def append_model_usage(
-    state: WorldState,
+def append_runtime_usage(
+    metadata: SessionRuntimeMetadata,
     *,
     turn_index: int,
     provider: Literal["primary", "jev"],
@@ -22,7 +22,7 @@ def append_model_usage(
     usage: dict[str, Any] | None,
     estimated_cost_usd: float | None = None,
 ) -> None:
-    """Update runtime telemetry through its domain model, then project to legacy fields."""
+    """Record one call in the turn-owned runtime ledger, without world state."""
     raw_usage = usage if isinstance(usage, dict) else {}
     metrics = cache_metrics_from_usage(raw_usage)
     usage_reported = (
@@ -39,7 +39,6 @@ def append_model_usage(
         else "unavailable"
     )
 
-    metadata = runtime_metadata_from_legacy_state(state)
     entry = UsageLedgerEntry(
         id=f"usage-{turn_index}-{task_type}",
         turn_index=turn_index,
@@ -78,6 +77,25 @@ def append_model_usage(
                 8,
             )
 
+
+
+
+def append_model_usage(
+    state: WorldState,
+    *,
+    turn_index: int,
+    provider: Literal["primary", "jev"],
+    task_type: Literal["story_turn", "action_routing", "social_simulation"],
+    model: str,
+    usage: dict[str, Any] | None,
+    estimated_cost_usd: float | None = None,
+) -> None:
+    """Compatibility facade for callers without a separate runtime ledger."""
+    metadata = runtime_metadata_from_legacy_state(state)
+    append_runtime_usage(
+        metadata, turn_index=turn_index, provider=provider, task_type=task_type,
+        model=model, usage=usage, estimated_cost_usd=estimated_cost_usd,
+    )
     projected = project_runtime_metadata_to_legacy_state(state, metadata)
     for field in (
         "model_usage",

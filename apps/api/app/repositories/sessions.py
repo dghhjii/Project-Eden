@@ -12,7 +12,7 @@ from app.compat.legacy_runtime import (
     project_runtime_metadata_to_legacy_state,
     runtime_metadata_from_legacy_state,
 )
-from app.domain.runtime import load_persisted_runtime_metadata
+from app.domain.runtime import SessionRuntimeMetadata, load_persisted_runtime_metadata
 from app.schemas import StoryTurn, WorldDefinition, WorldState
 from app.services.state_engine import create_initial_world_state, migrate_world_state
 from app.repositories.sources import get_source_index_summary, store_source_document
@@ -184,6 +184,7 @@ def get_session(session_id: str) -> dict[str, Any] | None:
         "world": world,
         "current_turn": current_turn,
         "world_state": world_state,
+        "runtime_metadata": metadata,
         "source_index": source_index,
         "history": history,
         "turn_count": turn_count,
@@ -257,12 +258,19 @@ def append_turn(
     world_state: WorldState,
     expected_turn_count: int,
     request_id: str | None = None,
+    *,
+    runtime_metadata: SessionRuntimeMetadata | None = None,
 ) -> int | None:
     request_hash = _request_hash(player_action) if request_id is not None else None
     now = _now()
     next_turn_index = expected_turn_count + 1
     stored_history = history[-MAX_STORED_ACTIONS:]
-    runtime_metadata = runtime_metadata_from_legacy_state(world_state)
+    # Saved-turn callers supply the authoritative ledger. Only old internal
+    # callers without a ledger use the legacy fields as input.
+    if runtime_metadata is None:
+        runtime_metadata = runtime_metadata_from_legacy_state(world_state)
+    raw_metadata = _json(runtime_metadata.model_dump(mode="json"))
+    runtime_metadata = load_persisted_runtime_metadata(raw_metadata)
     projected_state = project_runtime_metadata_to_legacy_state(world_state, runtime_metadata)
 
     with get_connection() as connection:
@@ -284,7 +292,7 @@ def append_turn(
                 next_turn_index,
                 _json(projected_state.model_dump(mode="json")),
                 now,
-                _json(runtime_metadata.model_dump(mode="json")),
+                raw_metadata,
                 session_id,
                 expected_turn_count,
             ),

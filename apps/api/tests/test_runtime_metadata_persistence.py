@@ -157,3 +157,97 @@ def test_corrupt_or_future_metadata_is_not_silently_reset(saved, raw):
     with pytest.raises(ValueError):
         restore_database_backup(corrupt_backup)
     assert _row(sid) == good
+
+
+
+def test_explicit_runtime_commit_overrides_stale_world_projection(saved):
+    from app.services.usage_tracking import append_runtime_usage
+
+    sid, state, turn = saved
+    snapshot = get_session(sid)
+    runtime = snapshot["runtime_metadata"]
+    append_runtime_usage(runtime, turn_index=1, provider="primary",
+                         task_type="story_turn", model="test", usage=None,
+                         estimated_cost_usd=0.25)
+    stale = state.model_copy(update={"turn_index": 1}, deep=True)
+    assert stale.model_usage_total_calls == 0
+    assert append_turn(sid, "调查", turn, ["调查"], stale, 0, "typed",
+                       runtime_metadata=runtime) == 1
+    after = get_session(sid)
+    assert after["runtime_metadata"] == runtime
+    assert after["world_state"].model_usage_total_calls == 1
+    assert after["world_state"].total_estimated_cost_usd == 0.25
+    assert stale.model_usage_total_calls == 0
+    assert load_persisted_runtime_metadata(_row(sid)["runtime_metadata_json"]) == runtime
+
+
+def test_saved_turn_uses_one_authoritative_runtime_ledger_across_consumers(saved, monkeypatch):
+    from app import main as main_module
+    from app.schemas import CacheMetrics, StateDelta
+    from app.services.decision_router import ActionRoute
+    from app.services.usage_tracking import append_runtime_usage
+    from fastapi.testclient import TestClient
+
+    sid, state, turn = saved
+    monkeypatch.setenv("EDEN_BUDGET_ENABLED", "true")
+    monkeypatch.setenv("EDEN_SESSION_BUDGET_USD", "10")
+    for prefix in ("EDEN_PRIMARY", "EDEN_JEV"):
+        monkeypatch.setenv(prefix + "_INPUT_USD_PER_MILLION", "")
+        monkeypatch.setenv(prefix + "_OUTPUT_USD_PER_MILLION", "")
+    seen = []
+
+    async def route(request, *, runtime_metadata):
+        seen.append(runtime_metadata)
+        assert runtime_metadata.total_calls == 0
+        return ActionRoute(mode="deepseek", reason="test", estimated_cost_usd=0.1)
+
+    async def story(request, *, runtime_metadata):
+        assert runtime_metadata is seen[0]
+        assert runtime_metadata.total_calls == 1
+        assert runtime_metadata.budget.spent_usd == 0.1
+        return turn, StateDelta(time_advance_minutes=0), "test-model", CacheMetrics(
+            estimated_cost_usd=0.2
+        )
+
+    async def social(world, previous, next_state, turn_index, *, runtime_metadata):
+        assert runtime_metadata is seen[0]
+        assert runtime_metadata.total_calls == 2
+        assert runtime_metadata.budget.spent_usd == 0.3
+        append_runtime_usage(runtime_metadata, turn_index=turn_index, provider="jev",
+                             task_type="social_simulation", model="test", usage=None,
+                             estimated_cost_usd=0.4)
+        # Deliberately stale projection cannot erase accepted technical usage.
+        return next_state.model_copy(update={
+            "model_usage": [], "model_usage_total_calls": 0,
+            "total_estimated_cost_usd": 0.0, "budget_spent_usd": 0.0,
+        }), []
+
+    monkeypatch.setattr(main_module, "route_player_action", route)
+    monkeypatch.setattr(main_module, "direct_story_turn", story)
+    monkeypatch.setattr(main_module, "run_jev_social_simulation", social)
+    client = TestClient(main_module.app)
+    url = f"/api/sessions/{sid}/turns"
+    payload = {"player_action": "调查", "request_id": "typed-api"}
+    result = client.post(url, json=payload)
+    assert result.status_code == 200, result.text
+    response_state = result.json()["world_state"]
+    assert response_state["model_usage_total_calls"] == 3
+    assert response_state["budget_spent_usd"] == 0.7
+    after = _row(sid)
+    runtime = load_persisted_runtime_metadata(after["runtime_metadata_json"])
+    assert runtime.total_calls == 3
+    assert runtime.budget.spent_usd == 0.7
+    assert [entry.task_type for entry in runtime.usage_ledger] == [
+        "action_routing", "story_turn", "social_simulation",
+    ]
+    duplicate = client.post(url, json=payload)
+    assert duplicate.status_code == 409
+    assert duplicate.json()["detail"]["code"] == "request_already_committed"
+    assert _row(sid) == after
+    assert len(seen) == 1
+    backup = create_database_backup()
+    assert restore_database_backup(backup) == 1
+    loaded = client.get(f"/api/sessions/{sid}").json()
+    assert "runtime_metadata" not in loaded  # unchanged public wire contract
+    assert loaded["world_state"] == response_state
+    assert get_session(sid)["runtime_metadata"] == runtime

@@ -4,6 +4,17 @@ from app.domain.runtime import SessionBudgetMetadata, SessionRuntimeMetadata, Us
 from app.schemas import ModelUsageRecord, WorldState
 
 
+def budget_metadata_from_legacy_state(state: WorldState) -> SessionBudgetMetadata:
+    """Read only the budget compatibility fields, without copying the ledger."""
+    return SessionBudgetMetadata(
+        enabled=state.budget_enabled,
+        limit_usd=state.budget_limit_usd,
+        tracking_started_turn=state.budget_tracking_started_turn,
+        spent_usd=state.budget_spent_usd,
+        unpriced_calls=state.budget_unpriced_calls,
+    )
+
+
 def runtime_metadata_from_legacy_state(state: WorldState) -> SessionRuntimeMetadata:
     """Read the legacy WorldState telemetry fields into their new domain boundary."""
     ledger = [
@@ -16,13 +27,7 @@ def runtime_metadata_from_legacy_state(state: WorldState) -> SessionRuntimeMetad
         total_calls=total_calls,
         total_estimated_cost_usd=state.total_estimated_cost_usd,
         unpriced_calls=state.unpriced_model_calls,
-        budget=SessionBudgetMetadata(
-            enabled=state.budget_enabled,
-            limit_usd=state.budget_limit_usd,
-            tracking_started_turn=state.budget_tracking_started_turn,
-            spent_usd=state.budget_spent_usd,
-            unpriced_calls=state.budget_unpriced_calls,
-        ),
+        budget=budget_metadata_from_legacy_state(state),
     )
 
 

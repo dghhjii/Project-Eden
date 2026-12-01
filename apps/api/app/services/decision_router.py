@@ -15,7 +15,9 @@ from app.schemas import (
 )
 from app.services.jev_client import JevClient
 from app.services.rule_engine import RulePackage
-from app.services.budget_manager import check_budget
+from app.compat.legacy_runtime import budget_metadata_from_legacy_state
+from app.domain.runtime import SessionRuntimeMetadata
+from app.services.budget_manager import check_runtime_budget
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +56,11 @@ def _eligible_actions(request: GameTurnRequest) -> list[tuple[str, str, int]]:
     return actions[:MAX_LOCAL_ACTION_CANDIDATES]
 
 
-async def route_player_action(request: GameTurnRequest) -> ActionRoute:
+async def route_player_action(
+    request: GameTurnRequest,
+    *,
+    runtime_metadata: SessionRuntimeMetadata | None = None,
+) -> ActionRoute:
     """Use JEV to route explicit, safe rule actions; escalate everything else."""
     actions = _eligible_actions(request)
     if not actions:
@@ -122,8 +128,9 @@ async def route_player_action(request: GameTurnRequest) -> ActionRoute:
             "criteria": criteria,
         }
     }
-    budget_decision = check_budget(
-        request.world_state,
+    budget_decision = check_runtime_budget(
+        runtime_metadata.budget if runtime_metadata is not None
+        else budget_metadata_from_legacy_state(request.world_state),
         "jev",
         json.dumps({"state": state, "questions": questions}, ensure_ascii=False, separators=(",", ":")),
         24,

@@ -7,9 +7,11 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any, Literal
 
 from app.compat.legacy_runtime import (
+    budget_metadata_from_legacy_state,
     project_runtime_metadata_to_legacy_state,
     runtime_metadata_from_legacy_state,
 )
+from app.domain.runtime import SessionBudgetMetadata, SessionRuntimeMetadata
 from app.schemas import WorldState
 from app.services.llm_client import cache_metrics_from_usage
 
@@ -104,16 +106,26 @@ def load_budget_config() -> BudgetConfig:
     )
 
 
-def prepare_budget_state(state: WorldState) -> WorldState:
-    """Snapshot the active budget through runtime metadata without resetting spend."""
+def prepare_runtime_budget(
+    metadata: SessionRuntimeMetadata, turn_index: int
+) -> SessionRuntimeMetadata:
+    """Prepare a detached per-turn runtime ledger without resetting spend."""
     config = load_budget_config()
-    metadata = runtime_metadata_from_legacy_state(state)
+    metadata = metadata.model_copy(deep=True)
     metadata.budget.enabled = config.enabled and config.session_budget_usd > 0
     metadata.budget.limit_usd = (
         float(config.session_budget_usd) if metadata.budget.enabled else None
     )
     if metadata.budget.enabled and metadata.budget.tracking_started_turn is None:
-        metadata.budget.tracking_started_turn = state.turn_index + 1
+        metadata.budget.tracking_started_turn = turn_index + 1
+    return metadata
+
+
+def prepare_budget_state(state: WorldState) -> WorldState:
+    """Compatibility facade for callers without a separate runtime ledger."""
+    metadata = prepare_runtime_budget(
+        runtime_metadata_from_legacy_state(state), state.turn_index
+    )
     return project_runtime_metadata_to_legacy_state(state, metadata)
 
 
@@ -211,8 +223,8 @@ def estimate_call_cost(
     return float(cost) if cost is not None else None
 
 
-def check_budget(
-    state: WorldState,
+def check_runtime_budget(
+    budget: SessionBudgetMetadata,
     provider: ProviderName,
     prompt_text: str,
     output_tokens: int,
@@ -221,7 +233,7 @@ def check_budget(
 ) -> BudgetDecision:
     config = load_budget_config()
     estimated = estimate_call_cost(provider, prompt_text, output_tokens)
-    if not config.enabled or not state.budget_enabled:
+    if not config.enabled or not budget.enabled:
         return BudgetDecision(True, estimated, None)
 
     pricing = _pricing_for(provider, config)
@@ -235,8 +247,8 @@ def check_budget(
     if estimated is None:
         return BudgetDecision(False, None, None, "无法估算本次模型调用费用，预算保护已阻止请求。")
 
-    limit = Decimal(str(state.budget_limit_usd or config.session_budget_usd))
-    spent = Decimal(str(state.budget_spent_usd))
+    limit = Decimal(str(budget.limit_usd or config.session_budget_usd))
+    spent = Decimal(str(budget.spent_usd))
     remaining = max(Decimal("0"), limit - spent)
     reserve = (
         limit * config.story_reserve_ratio
@@ -250,4 +262,19 @@ def check_budget(
         estimated_cost_usd=estimated,
         remaining_usd=float(remaining),
         reason="" if allowed else "本存档剩余预算不足；已跳过低优先级模型调用。",
+    )
+
+
+def check_budget(
+    state: WorldState,
+    provider: ProviderName,
+    prompt_text: str,
+    output_tokens: int,
+    *,
+    reserve_story_budget: bool = False,
+) -> BudgetDecision:
+    """Compatibility facade for the legacy WorldState request contract."""
+    return check_runtime_budget(
+        budget_metadata_from_legacy_state(state), provider, prompt_text, output_tokens,
+        reserve_story_budget=reserve_story_budget,
     )

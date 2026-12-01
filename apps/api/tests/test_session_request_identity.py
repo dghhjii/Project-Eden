@@ -141,15 +141,15 @@ def test_failed_insert_rolls_back_identity_and_allows_retry(saved):
 def mock_providers(monkeypatch):
     calls = []
 
-    async def route(request):
+    async def route(request, *, runtime_metadata=None):
         calls.append("route")
         return ActionRoute(mode="deepseek", reason="no_unambiguous_local_rule")
 
-    async def story(request):
+    async def story(request, *, runtime_metadata=None):
         calls.append("story")
         return _turn("新回合"), StateDelta(time_advance_minutes=0), "test-model", CacheMetrics()
 
-    async def social(_world, _current_state, next_state, _turn_index):
+    async def social(_world, _current_state, next_state, _turn_index, *, runtime_metadata=None):
         calls.append("social")
         return next_state, []
 
