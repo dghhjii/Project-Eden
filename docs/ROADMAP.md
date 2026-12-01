@@ -1,14 +1,14 @@
 # Project Eden 开发路线（Foundation First）
 
-> Current status (2026-12-01): F0–F4 and F5-A–G accepted; [#177 F5-G formal acceptance](https://github.com/dghhjii/Project-Eden/pull/177#issuecomment-7312714816). F5-H is current, followed by finite F5 exit review. [PROJECT_STATUS](PROJECT_STATUS.md) is authoritative; historical F3 records below remain historical.
+> Current status (2026-12-01): F0–F4 and F5-A–H accepted; [#178 F5-H formal acceptance](https://github.com/dghhjii/Project-Eden/pull/178#issuecomment-7313256783). Finite F5 exit review is current, pending exact PR/main gates. [PROJECT_STATUS](PROJECT_STATUS.md) and [F5_ACCEPTANCE_MATRIX](F5_ACCEPTANCE_MATRIX.md). Historical records below remain historical.
 
 > 本文件是 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 的执行摘要，不得覆盖总方案。  
 > 当前原则：先完善底层，再向上构建游戏系统。真实模型接入验收和视觉系统完善放在最后。
 
 ## 当前状态
 
-- 当前阶段：**F5 — 世界构筑与来源完整性**（F0–F4、F5-A–G 已验收）。
-- 当前唯一子阶段：**F5-H 本地索引与检索质量**；经精确 PR/main CI 后再核对五项 F5 退出条件。
+- 当前阶段：**F5 — 世界构筑与来源完整性**（F0–F4、F5-A–H 已验收）。
+- 当前唯一子阶段：**F5 有限整体退出审查**；核对五项退出条件并修复实际缺陷，通过精确 PR/main CI 后正式验收。
 
 ### 历史 F3 实施记录（非当前导航）
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
@@ -230,7 +230,7 @@ F1.1–F1.3、F2.1–F2.4-E、F3-A #76、F3-B #77 / #78 和 F3-C 第一、第二
 
 独立待审核版本、修订历史及显式确认创建不可变世界快照；SQLite v6 最小审核回执表，旧存档不补造审核；候选不升格为 canon。实际预览支持重新构筑与手动修订。[正式验收 #177](https://github.com/dghhjii/Project-Eden/pull/177#issuecomment-7312714816)。
 
-### F5-H — 本地来源索引与检索质量（候选）
+### F5-H — 本地来源索引与检索质量（已验收 #178）
 
 固定离线语料、实际保存回合查询与提示、精确坐标、重复/重叠/并列、旧档及边界回归；参见 [NOVEL_SOURCE_INDEX](NOVEL_SOURCE_INDEX.md)。通过门禁后进行有限 F5 总退出审查，不以切片数量替代验收。
 
@@ -677,3 +677,8 @@ All four code integrations have been independently rechecked. This supersedes ca
 ### CI infrastructure handoff — verified #157 (2026-12-01)
 
 Original #156 exact head `61db5c95c27ca0a55b5678c8a4453c1cc8060d08`, [CI 46609570655](https://github.com/dghhjii/Project-Eden/actions/runs/46609570655) attempts 1/2: API success, Web/Windows failed on npm install with Rollup 4.69.2 tarball HTTP 404. No tracked npm lockfile. Independent [#157](https://github.com/dghhjii/Project-Eden/pull/157) changes only `apps/web/package.json` to pin Vite's indirect Rollup to published 4.69.0 via scoped override; other dependency ranges and CI gates unchanged. Exact head `379d614840b72a0a5d70ac81f8fb79b78121a14d`, compare 1 ahead / 0 behind, reviewed one-file diff, empty reviews/threads. [PR CI 46610154784](https://github.com/dghhjii/Project-Eden/actions/runs/46610154784) and [main CI 46610429198](https://github.com/dghhjii/Project-Eden/actions/runs/46610429198) all API/Web/Windows success. New main baseline `94d11b686a2feb12dda5b14cd597bf2f63a10c42` contains #155 unchanged. #156 includes this baseline as second parent, no force-push, docs-only relative diff. Scoped pin resolves observed download failure, not a complete lockfile/reproducibility policy. Next NPC plan/status/action outcomes; no F4, real provider or user saves.
+
+
+### F5 整体退出候选
+
+[五项验收矩阵](F5_ACCEPTANCE_MATRIX.md)；以精确 PR/main CI 和正式评论作为退出凭据。未通过前禁止启动 F6。

@@ -147,9 +147,11 @@ def test_compiler_binds_literal_only_with_actual_manifest(monkeypatch, case, sta
         assert unit.section_index == occurrence.section_index
         assert unit.char_start <= occurrence.char_start < occurrence.char_end <= unit.char_end
         assert source[occurrence.char_start:occurrence.char_end] == occurrence.excerpt == excerpt
+        assert result.source_span.model_dump() == {"char_start": occurrence.char_start, "char_end": occurrence.char_end}
         assert "尚未验证其语义支持" in result.note
     else:
         assert binding.occurrence is None
+        assert result.source_span is None
         assert "未验证的推断候选" in result.note
 
 

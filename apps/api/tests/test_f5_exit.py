@@ -93,3 +93,61 @@ def test_valid_id_is_not_authority_for_model_links_and_manual_revision_is_explic
     assert accepted["world"]["world_bible"]["characters"][0]["relationships"] == ["由玩家指定的朋友"]
     assert ok(api.get("/api/sessions/" + sid))["world"] == saved["world"]
     assert len(mock.calls) == 2
+
+
+def test_model_cannot_supply_persisted_span_or_rescue_invalid_evidence(api, monkeypatch):
+    world, span = proposed_world(SOURCE)
+    provenance = world["world_bible"]["characters"][0]["provenance"]
+    provenance.pop("evidence")
+    provenance["source_span"] = span
+    install_mock(monkeypatch, world)
+    pending = ok(compile_draft(api, source=SOURCE))
+    result = pending["world"]["world_bible"]["characters"][0]["provenance"]
+    assert result["source_kind"] == "inference"
+    assert result["source_span"] is None and result["source_excerpt"] == ""
+
+
+def test_invalid_manual_span_cannot_pick_other_occurrence(api, monkeypatch):
+    world, _ = proposed_world(SOURCE)
+    install_mock(monkeypatch, world)
+    pending = ok(compile_draft(api, source=SOURCE))
+    revised = copy.deepcopy(pending["world"])
+    provenance = revised["world_bible"]["characters"][0]["provenance"]
+    provenance["source_span"]["char_start"] -= 1
+    updated = ok(edit(api, pending, revised))
+    p = updated["world"]["world_bible"]["characters"][0]["provenance"]
+    assert p["source_kind"] == "inference"
+    assert p["source_span"] is None
+    assert p["source_excerpt"] == ""
+
+
+def test_old_reviewed_world_without_locator_still_verifies_exact_old_digest(api, monkeypatch):
+    world, _ = proposed_world(SOURCE)
+    install_mock(monkeypatch, world)
+    saved = ok(confirm(api, ok(compile_draft(api, source=SOURCE))))
+    sid, wid = saved["session_id"], saved["world_id"]
+    def remove_span(value):
+        if isinstance(value, dict):
+            value.pop("source_span", None)
+            for item in value.values():
+                remove_span(item)
+        elif isinstance(value, list):
+            for item in value:
+                remove_span(item)
+    # Synthetic historical fixture: remove new defaults from stored JSON
+    # and record its matching historical receipt. Never touches user saves.
+    with get_connection() as conn:
+        raw = json.loads(conn.execute("SELECT world_json FROM worlds WHERE id=?", (wid,)).fetchone()[0])
+        remove_span(raw)
+        old = json.dumps(raw, ensure_ascii=False)
+        rec = json.loads(conn.execute("SELECT receipt_json FROM world_reviews WHERE world_id=?", (wid,)).fetchone()[0])
+        rec["history"][-1]["world_sha256"] = stored_world_digest(old)
+        conn.execute("UPDATE worlds SET world_json=? WHERE id=?", (old, wid))
+        conn.execute("UPDATE world_reviews SET receipt_json=? WHERE world_id=?", (json.dumps(rec), wid))
+    assert ok(api.get("/api/sessions/" + sid))["world"]["world_bible"]["characters"][0]["provenance"]["source_span"] is None
+    backup = api.get("/api/system/backup")
+    assert backup.status_code == 200
+    assert ok(api.post("/api/system/restore", content=backup.content))["session_count"] == 1
+    assert receipt(api, sid)["review"] == rec
+    with get_connection() as conn:
+        assert conn.execute("SELECT world_json FROM worlds WHERE id=?", (wid,)).fetchone()[0] == old
