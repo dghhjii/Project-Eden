@@ -23,6 +23,8 @@ from app.services.narrative_consistency import (
 from app.services.scene_director import normalize_scene_plan
 from app.services.state_transition import StateTransitionService
 from app.services.story_patterns import StoryPattern, detect_story_patterns
+from app.services.story_graph import build_story_graph
+from app.services.story_threads import GoalThreadSummary, summarize_goal_threads
 from app.services.event_dispatcher import EventDispatcher
 from app.services.story_director import StoryCompletionMetrics
 from app.services.task_routing import RouteMode
@@ -47,6 +49,7 @@ class CandidateTurn:
     route_decision: ActionRoute | None = None
     final_route: RouteMode = "deepseek"
     story_patterns: tuple[StoryPattern, ...] = ()
+    goal_threads: tuple[GoalThreadSummary, ...] = ()
 
 
 class TurnRejected(Exception):
@@ -204,6 +207,9 @@ async def coordinate_turn(
     patterns = detect_story_patterns(request.world, current_state, next_state,
                                           delta, outcome.receipts, accepted_proposal_event_ids)
     record("story_patterns", "retained", len(patterns))
+    threads = summarize_goal_threads(build_story_graph(request.world, next_state), patterns)
+    record("goal_threads", "retained", len(threads))
+    record("thread_patterns", "retained", sum(len(t.current_patterns) for t in threads))
     final_route: RouteMode = (
         "local" if route is not None and route.mode == "local"
         else "fallback" if model in {"local-fallback", "budget-fallback"}
@@ -213,4 +219,4 @@ async def coordinate_turn(
     record("final_events", "retained", len(newly_accepted_event_ids(current_state, next_state)))
     record("candidate", "ready")
     return CandidateTurn(turn, next_state, warnings, model, cache, runtime,
-                         route_decision=route, final_route=final_route, story_patterns=patterns)
+                         route_decision=route, final_route=final_route, story_patterns=patterns, goal_threads=threads)
