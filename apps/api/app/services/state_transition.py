@@ -246,8 +246,9 @@ def _resolve_causal_event_ids(
     warnings: list[str],
     *,
     evidence_is_trusted: Callable[[WorldEventRecord], bool] | None = None,
+    not_after_absolute_minute: int | None = None,
 ) -> list[str]:
-    """Keep only existing, eligible causes known by at least one participant."""
+    """Keep existing, trusted, known causes that do not postdate the event."""
     events_by_id = {event.id: event for event in events}
     participants = set(participant_ids)
     resolved: list[str] = []
@@ -260,6 +261,13 @@ def _resolve_causal_event_ids(
             continue
         if evidence_is_trusted is not None and not evidence_is_trusted(source):
             warnings.append("忽略了未来事件或非本次回合接纳的因果来源事件。")
+            continue
+        source_absolute_minute = (source.day_index - 1) * 1440 + source.minute_of_day
+        if (
+            not_after_absolute_minute is not None
+            and source_absolute_minute > not_after_absolute_minute
+        ):
+            warnings.append("忽略了发生时间晚于当前事件的因果来源事件。")
             continue
         if not participants.intersection(source.known_by_character_ids):
             warnings.append("忽略了参与人物均不知情的因果来源事件。")
@@ -483,6 +491,8 @@ class StateTransitionService:
                 state.events,
                 participant_ids,
                 warnings,
+                evidence_is_trusted=is_trusted_evidence,
+                not_after_absolute_minute=(state.day_index - 1) * 1440 + state.minute_of_day,
             )
             if proposal.caused_by_event_ids and not cause_event_ids:
                 warnings.append("因缺少有效的知情前因，已拒绝该 NPC 互动。")
@@ -737,6 +747,8 @@ class StateTransitionService:
                 state.events,
                 participant_ids,
                 warnings,
+                evidence_is_trusted=is_trusted_evidence,
+                not_after_absolute_minute=(state.day_index - 1) * 1440 + state.minute_of_day,
             )
             if not cause_event_ids:
                 warnings.append("因缺少有效的知情前因，已拒绝该势力行动。")
@@ -1364,6 +1376,7 @@ class StateTransitionService:
                 participants,
                 warnings,
                 evidence_is_trusted=is_trusted_evidence,
+                not_after_absolute_minute=(state.day_index - 1) * 1440 + state.minute_of_day,
             )
             record_id = f"turn-{turn_index}-{safe_id}"[:96]
             suffix = 2
@@ -1847,7 +1860,9 @@ class StateTransitionService:
                 )
                 known_by = list(dict.fromkeys(known_by))[:12]
                 cause_event_ids = _resolve_causal_event_ids(
-                    [source_event_id], source_event_ids, state.events, participants, warnings
+                    [source_event_id], source_event_ids, state.events, participants, warnings,
+                    evidence_is_trusted=is_trusted_evidence,
+                    not_after_absolute_minute=(state.day_index - 1) * 1440 + state.minute_of_day,
                 )
                 if not cause_event_ids:
                     warnings.append("移动行动缺少有效且为人物所知的前因。")
@@ -1915,7 +1930,9 @@ class StateTransitionService:
             if target_id:
                 participants.append(target_id)
             cause_event_ids = _resolve_causal_event_ids(
-                [source_event_id], source_event_ids, state.events, participants, warnings
+                [source_event_id], source_event_ids, state.events, participants, warnings,
+                evidence_is_trusted=is_trusted_evidence,
+                not_after_absolute_minute=(state.day_index - 1) * 1440 + state.minute_of_day,
             )
             if not cause_event_ids:
                 warnings.append("NPC 行动缺少有效且为参与人物所知的前因。")
