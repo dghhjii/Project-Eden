@@ -598,11 +598,9 @@ async def create_session_turn_endpoint(
         raise HTTPException(status_code=409, detail="当前状态无法通过回合校验，本回合未提交。")
     next_state, warnings = outcome.state, list(outcome.warnings)
     accepted_proposal_event_ids = newly_accepted_event_ids(current_state, next_state)
-    if route.mode == "local":
-        finalize_local_action_turn(turn, route, next_state, warnings, turn_index)
-    elif route.reason == "jev_unavailable":
+    if route.mode != "local" and route.reason == "jev_unavailable":
         warnings.append("JEV 决策路由不可用，已交由主叙事模型处理本回合。")
-    elif route.reason == "budget_skipped_jev":
+    elif route.mode != "local" and route.reason == "budget_skipped_jev":
         warnings.append("预算保护已跳过 JEV 行动路由，继续检查主叙事模型预算。")
     if route.mode != "local" and model not in {"local-fallback", "budget-fallback"}:
         append_runtime_usage(
@@ -628,17 +626,17 @@ async def create_session_turn_endpoint(
     if next_state.turn_index != turn_index:
         raise HTTPException(status_code=409, detail="回合状态编号不一致，本回合未提交。")
     warnings.extend(jev_warnings)
-    turn = reconcile_story_turn(
-        turn,
-        AcceptedNarrativeContext(
-            world=session["world"],
-            current_state=current_state,
-            proposed_delta=delta,
-            accepted_state=next_state,
-            accepted_proposal_event_ids=accepted_proposal_event_ids,
-            proposal_receipts=outcome.receipts,
-        ),
+    narrative_context = AcceptedNarrativeContext(
+        world=session["world"],
+        current_state=current_state,
+        proposed_delta=delta,
+        accepted_state=next_state,
+        accepted_proposal_event_ids=accepted_proposal_event_ids,
+        proposal_receipts=outcome.receipts,
     )
+    if route.mode == "local":
+        turn = finalize_local_action_turn(turn, route, narrative_context)
+    turn = reconcile_story_turn(turn, narrative_context)
     turn = normalize_scene_plan(session["world"], next_state, turn)
     next_history = [*session["history"], request.player_action]
     try:
