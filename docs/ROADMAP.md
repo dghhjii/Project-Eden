@@ -6,7 +6,7 @@
 ## 当前状态
 
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-C 已完成已识别的 source-event 时间资格和历史因果完整性检查；F3-F PR #106 / #109 / #111 三类叙事保护和 PR #113 typed accepted-outcome reconciliation service 已合并。下一项安全工作是 story-event claim 的 accepted event type 匹配；F3-D1 / D2 / D3 仍受 SQLite v3 → v4 明确审批门槛阻塞。**
+- 当前子阶段：**F3-C 已完成已识别的 source-event 时间资格和历史因果完整性检查；F3-F PR #106 / #109 / #111 的三类保护及 PR #113 typed reconciliation service 已合并。PR #119 已修复 story_event claim 的 accepted event type 匹配。下一项安全工作：审计 NPC interaction accepted-event location identity。F3-D1 / D2 / D3 仍受用户未批准的 SQLite v3 → v4 migration 阻塞。**
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
 - F3-B 第一切片 #77 和第二切片 PR [#78](https://github.com/dghhjii/Project-Eden/pull/78) 均已合并；F3-B 完成。
 - PR #78 exact head `8e266d1429aae081c04f298a3087725b32863034`，PR CI [46542419991](https://github.com/dghhjii/Project-Eden/actions/runs/46542419991) API 552 passed / 1 warning、Web / Windows success；main CI [46542738494](https://github.com/dghhjii/Project-Eden/actions/runs/46542738494) 三项 success。
@@ -28,7 +28,7 @@
 - PR [#106](https://github.com/dghhjii/Project-Eden/pull/106) F3-F 第一独立切片已合并：merge/main `03941663cc4ad17e25bb2e91a194876e1e0a2e8a`，exact head `258b085d9c0d6d6c4dbbfdbdc7511b01e51648c4`；compare 9 ahead / 0 behind，仅修改 API turn orchestration、StoryDirector reconciliation 与 API 回归测试；PR CI `46566849661` API 603 passed / 1 warning、Web / Windows success；main CI `46567031198` 三项全部 success。未改 WorldState v13 / SQLite v3。
 - PR [#109](https://github.com/dghhjii/Project-Eden/pull/109) F3-F 第二独立切片已合并：merge/main `b649a6c04777ab86382769fad721568706d5b75c`，exact head `c94c0c4d6d373b442385acbc3914d747207d9b8c`；compare 6 ahead / 0 behind，修改 API turn orchestration、StoryDirector reconciliation 与 API 回归测试；PR CI `46568348926` API 607 passed / 1 warning、Web / Windows success；main CI `46568544634` 三项全部 success。仅对未被接受且逐字出现在叙事中的 story_event 摘要进行资格改写。
 - PR [#111](https://github.com/dghhjii/Project-Eden/pull/111) F3-F 第三独立切片已合并：merge/main `3df772837cf875faacd93cabc28ec55143f07273`，exact head `3793a795e832b518706eeffd7004d2c6d60f6c55`；compare 4 ahead / 0 behind，修改 API turn orchestration、StoryDirector reconciliation 与 API 回归测试；PR CI `46569691390` API 613 passed / 1 warning、Web / Windows success；main CI `46569872893` 三项全部 success。仅当摘要与参与者匹配的 `npc_interaction` 事件未被接受且摘要逐字出现在叙事时才进行资格改写。
-- 阻塞项：F3-D1 request idempotency（SQLite schema v3 → v4，`session_turns.request_id` / `request_hash` 与唯一索引）。这是 Draft PR #48 §6.5 的 PROPOSED DEFAULT；未经用户明确批准不得实施。当前安全下一项是继续 F3-F。
+- 阻塞项：F3-D1 request idempotency（SQLite schema v3 → v4）未获用户本人明确批准。PR #107 已关闭且未合并（`merged=false`），迁移分支不得重开、推送或合并；D2 / D3 依赖 D1，禁止启动。
 - 完整蓝图仍在 Draft PR #48 的旧分支，未合并进 main；当前实现和状态以 main 为准。
 
 ## F3-C 第一切片 — backend-authoritative story-event knowledge (PR #80)
@@ -389,3 +389,12 @@ Draft PR #48 §6.5 proposes SQLite schema v3 → v4 (`session_turns.request_id`,
 - PR #113 merged at `4bfd14e26d2e592c47246c9dfdc02e3b4cfe6deb`; exact head `d643eb5c2c928c18c1b2eaf7f6612ff38a7a5b96`; PR CI 46570945950 (API 614 / 1 warning, Web / Windows success), main CI 46571170944 (all three success).
 - Both turn endpoints use `narrative_consistency.py` with typed internal AcceptedNarrativeContext. Preserve the location → story event → NPC interaction reconciliation order. No persistence or provider boundary changes.
 - PR #114 was closed as a concurrent duplicate, not merged. Next isolated F3-F guard: audit accepted story-event type matching. Full outcome-first NarrativeDraft remains incomplete. F3-D1 / D2 / D3 remain blocked pending explicit migration approval.
+
+
+## F3-F accepted story-event type qualification (PR #119, merged)
+
+- PR [#119](https://github.com/dghhjii/Project-Eden/pull/119) merged at `2e7b736895c90d611378ab30f532c62e7e665e72`; exact head `31e9d98cd3a5d1bb2f63feaf673a8239bb89d515`; compare 2 ahead / 0 behind; two files changed.
+- `reconcile_rejected_story_event_claims` now considers only accepted `WorldEventRecord.event_type == "story_event"` summaries. A same-summary NPC interaction or other event type no longer authorizes a story-event claim.
+- Exact-head PR CI [46572272792](https://github.com/dghhjii/Project-Eden/actions/runs/46572272792) and post-merge main CI [46572465749](https://github.com/dghhjii/Project-Eden/actions/runs/46572465749) passed API 615 / 1 warning, Web and Windows.
+- No schema, migration, StateTransition acceptance, provider or persisted response contract changes.
+- Next isolated F3-F audit: include `location_id` in NPC-interaction accepted-event identity, alongside event type, exact summary and unordered participant pair. Demonstrate the mismatch with a same-summary / same-participants / different-location regression; do not combine other narrative guards.
