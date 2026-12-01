@@ -23,6 +23,10 @@ from app.services.source_evidence import (
     ProvenanceBinding, classify_world_provenance, take_evidence_proposals,
 )
 
+from app.services.world_review_candidates import (
+    WorldReviewCandidates, build_world_review_candidates, take_review_proposal,
+)
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_CHOICES = [
@@ -228,6 +232,7 @@ class CompilationCandidate:
     extraction: BoundExtraction
     entity_groups: EntityCandidateGroups
     provenance_bindings: tuple[ProvenanceBinding, ...]
+    review_candidates: WorldReviewCandidates
 
 
 async def compile_world_candidate(request: WorldCompileRequest) -> CompilationCandidate:
@@ -249,14 +254,16 @@ async def compile_world_candidate(request: WorldCompileRequest) -> CompilationCa
                 # No structured report was received; never manufacture one.
                 extraction = bind_extraction(source_input, None)
                 world_payload = payload
+            review_reported, review_raw = take_review_proposal(world_payload)
             proposals = take_evidence_proposals(world_payload)
             world = WorldDefinition.model_validate(world_payload)
             bindings = classify_world_provenance(world, source_input, proposals)
+            review = build_world_review_candidates(source_input, world, reported=review_reported, raw=review_raw)
             preview = _normalize_world(world)
             groups = group_bound_extraction(source_input, extraction, preview)
             return CompilationCandidate(
                 preview, result.model,
-                CacheMetrics(**cache_metrics_from_usage(result.usage)), extraction, groups, bindings,
+                CacheMetrics(**cache_metrics_from_usage(result.usage)), extraction, groups, bindings, review,
             )
         except Exception as error:  # provider failures must not make the prototype unplayable
             logger.warning("World compilation fell back to local draft (%s)", type(error).__name__)
@@ -264,7 +271,8 @@ async def compile_world_candidate(request: WorldCompileRequest) -> CompilationCa
     preview = build_fallback_world(request)
     extraction = bind_extraction(source_input, None)
     return CompilationCandidate(preview, "local-fallback", CacheMetrics(), extraction,
-                                group_bound_extraction(source_input, extraction, preview), ())
+                                group_bound_extraction(source_input, extraction, preview), (),
+                                build_world_review_candidates(source_input, None))
 
 
 async def compile_world(
