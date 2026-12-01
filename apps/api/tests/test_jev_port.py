@@ -338,3 +338,45 @@ def test_api_shared_mock_keeps_facts_and_usage_separate(monkeypatch, case):
     assert e["model_usage_total_calls"] == len(ephemeral_mock.calls)
     assert e["faction_states"][0]["cohesion"] == (64 if case in {"valid", "blocked_local"} else 62)
     assert not [event for event in e["events"] if event["event_type"] == "rule_action"]
+
+
+
+def test_exact_batch_limits_and_partial_missing_answers():
+    questions = {f"q{i}": {"type": "noul", "instructions": "check"}
+                 for i in range(100)}
+    answers = {key: {"type": "noul", "value": True} for key in questions}
+    incomplete = dict(answers)
+    del incomplete["q99"]
+    mock = MockJevClient([reply(answers), reply(incomplete)])
+    result = run(mock.evaluate("x" * 24000, questions))
+    assert set(result.answers) == set(questions)
+    assert len(mock.calls[0].state) == 24000
+    assert len(mock.calls[0].questions) == 100
+    with pytest.raises(ValueError, match="omitted"):
+        run(mock.evaluate("x" * 24000, questions))
+    assert len(mock.calls) == 2
+
+
+def test_legacy_probability_fallback_and_no_candidate_no_call():
+    world = player_world()
+    state = make_state(day=2)
+    state.turn_index = 5
+    request = GameTurnRequest(world=world, world_state=state, player_action="休息")
+    mock = MockJevClient([
+        route_reply({"choice": "local_0", "probabilities": {"local_0": 0.95}}),
+        social_reply({"choice": "internal_reform", "probabilities": {"internal_reform": 0.95}}),
+    ])
+    runtime = SessionRuntimeMetadata()
+    unavailable = run(route_player_action(request.model_copy(update={"player_action": "不休息"}),
+                                           runtime_metadata=runtime, jev_client=mock))
+    assert unavailable.reason == "no_unambiguous_local_rule"
+    assert not mock.calls
+    route = run(route_player_action(request, runtime_metadata=runtime, jev_client=mock))
+    assert route.mode == "local" and route.confidence == 0.95
+    proposal = run(jev_simulation.propose_jev_social_simulation(
+        world, make_state(day=1), state, 5, runtime_metadata=runtime, jev_client=mock,
+    ))
+    assert proposal is not None and len(proposal.faction_actions) == 1
+    accepted, warnings = StateTransitionService.apply_social_proposal(world, state, proposal)
+    assert not warnings and accepted.faction_states[0].cohesion == 64
+    assert len(mock.calls) == 2 and runtime.total_calls == 1
