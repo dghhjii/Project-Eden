@@ -356,6 +356,7 @@ def reconcile_rejected_npc_action_claims(
         }
     )
 
+
 def reconcile_story_turn(
     turn: StoryTurn,
     context: AcceptedNarrativeContext,
