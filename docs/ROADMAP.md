@@ -1,6 +1,6 @@
 # Project Eden 开发路线（Foundation First）
 
-> Current F3-D1 status (2026-12-01): PR #126 merged and main CI passed; SQLite schema v4 is implemented. Prior approval-absent notes are historical; see the final integration addendum. Lock hardening is pending validation before F3-D2.
+> Current F3 status (2026-12-01): PR #126 / #127 and post-merge main CI passed; SQLite v4 migration and lock recheck implemented. F3-D2 candidate awaits CI. Prior approval-absent notes are historical; see latest integration addendum.
 
 > 本文件是 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 的执行摘要，不得覆盖总方案。  
 > 当前原则：先完善底层，再向上构建游戏系统。真实模型接入验收和视觉系统完善放在最后。
@@ -8,7 +8,7 @@
 ## 当前状态
 
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-F 相关叙事保护至 PR #125 已合并；F3-D1 SQLite v4 由 PR #126 合并并通过 main CI。当前独立切片：迁移写锁内版本复核；之后推进 F3-D2，再推进 D3。**
+- 当前子阶段：**F3-F 相关叙事保护至 PR #125 已合并；F3-D1 SQLite v4 由 PR #126 合并并通过 main CI。PR #127 写锁内版本复核已合并并通过 main CI。当前 F3-D2 repository/API 幂等候选待验收；D3 随后推进。**
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
 - F3-B 第一切片 #77 和第二切片 PR [#78](https://github.com/dghhjii/Project-Eden/pull/78) 均已合并；F3-B 完成。
 - PR #78 exact head `8e266d1429aae081c04f298a3087725b32863034`，PR CI [46542419991](https://github.com/dghhjii/Project-Eden/actions/runs/46542419991) API 552 passed / 1 warning、Web / Windows success；main CI [46542738494](https://github.com/dghhjii/Project-Eden/actions/runs/46542738494) 三项 success。
@@ -436,3 +436,11 @@ Draft PR #48 §6.5 proposes SQLite schema v3 → v4 (`session_turns.request_id`,
 - PR [#126](https://github.com/dghhjii/Project-Eden/pull/126) merged at `bac494ceaf0d210a832cda5cb986c667f9722dfd`; exact head `04c3a4c74dc70ca672cf191ec1f6320399a63ec6`; PR CI [46576451443](https://github.com/dghhjii/Project-Eden/actions/runs/46576451443) and post-merge main CI [46576675081](https://github.com/dghhjii/Project-Eden/actions/runs/46576675081) both passed API 633 / 1 warning, Web and Windows. SQLite v4 is now implemented on main; WorldState remains v13. Old #107 remains closed/unmerged; the new authorization is not retroactive.
 - A follow-up audit found the savepoint alone did not recheck user_version after acquiring a database-wide write lock. Branch `fix/f3-d1-v4-migration-lock-recheck` adds BEGIN IMMEDIATE, locked version recheck, fail-closed partial-schema inspection and rollback. Regressions force a competing independent connection to finish migration between the initial read and lock acquisition, and reject incomplete v3 schema without altering data. These follow-up changes are pending CI and merge.
 - Next: verify the follow-up PR and main CI, then implement F3-D2 repository/API request identity (preflight before provider work, final transaction recheck before optimistic turn-count update, canonical hash conflict distinction). D3 frontend and v5 remain separate. No real user save has been migrated or inspected.
+
+## F3-D2 request identity candidate (2026-12-01)
+
+- PR [#127](https://github.com/dghhjii/Project-Eden/pull/127) merged at `fcf6eb2c464a6d5e4dd212dc39966a293a92bc84`; exact head `a9a34dbe1307052a569713dcddeb6a951b9775cc`; PR CI [46577111782](https://github.com/dghhjii/Project-Eden/actions/runs/46577111782) and post-merge main CI [46577275980](https://github.com/dghhjii/Project-Eden/actions/runs/46577275980) both passed API 635 / 1 warning, Web and Windows. F3-D1 lock/recheck integration verified; #107 stays closed/unmerged.
+- Candidate branch `feature/f3-d2-session-request-identity` adds an optional bounded request_id to SessionTurnRequest, server-side SHA-256 of canonical JSON containing the exact validated player_action, read-only duplicate/conflict preflight before routing/provider work, and transaction recheck before the existing expected-turn-count CAS. The same transaction writes request ID/hash with the turn. Absent IDs preserve legacy NULL semantics; no synthetic historical IDs.
+- HTTP 409 detail distinguishes request_already_committed (reload_required=true, committed turn index) and idempotency_conflict (same ID, different action). Existing unrelated stale-turn HTTP 409 remains unchanged. Duplicate responses never pretend that the original result is the latest save. Provider billing is not exactly-once across concurrent in-flight requests or crashes.
+- Tests in test_session_request_identity.py cover preflight and final recheck, exact action hash, same-ID conflict, different-ID stale turn, session scope, legacy NULLs, insert rollback/retry, provider-free duplicate preflight, deterministic final commit race, invalid ID validation. Pending exact-head CI and review; D3 frontend and SQLite v5 are separate. No real user database or provider calls.
+- Next: review the candidate diff and exact-head API/Web/Windows CI, merge only when green, verify main CI, then F3-D3 stable frontend request ID lifecycle and 409 handling.

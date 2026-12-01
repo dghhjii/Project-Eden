@@ -772,6 +772,9 @@ class SessionDetail(BaseModel):
 
 class SessionTurnRequest(BaseModel):
     player_action: str = Field(min_length=1, max_length=180)
+    request_id: str | None = Field(
+        default=None, min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$"
+    )
 
 
 class SessionTurnResponse(GameTurnResponse):

@@ -38,7 +38,9 @@ from app.schemas import (
 )
 from app.repositories.sources import retrieve_source_context
 from app.repositories.sessions import (
+    TurnRequestIdentityError,
     append_turn,
+    check_turn_request,
     create_session,
     delete_session,
     get_session,
@@ -484,6 +486,23 @@ def get_session_endpoint(session_id: str) -> SessionDetail:
     return SessionDetail(**session)
 
 
+def _turn_identity_http_error(error: TurnRequestIdentityError) -> HTTPException:
+    duplicate = error.code == "request_already_committed"
+    return HTTPException(
+        status_code=409,
+        detail={
+            "code": error.code,
+            "message": (
+                "此请求已提交，请重新载入当前存档。"
+                if duplicate
+                else "请求 ID 已被不同的行动使用，请勿复用。"
+            ),
+            "turn_index": error.turn_index,
+            "reload_required": duplicate,
+        },
+    )
+
+
 @app.post("/api/sessions/{session_id}/turns", response_model=SessionTurnResponse)
 async def create_session_turn_endpoint(
     session_id: str,
@@ -492,6 +511,11 @@ async def create_session_turn_endpoint(
     session = get_session(session_id)
     if session is None:
         raise HTTPException(status_code=404, detail="存档不存在或已被删除。")
+    if request.request_id is not None:
+        try:
+            check_turn_request(session_id, request.request_id, request.player_action)
+        except TurnRequestIdentityError as error:
+            raise _turn_identity_http_error(error) from None
 
     current_location = next(
         (
@@ -581,14 +605,18 @@ async def create_session_turn_endpoint(
     )
     turn = normalize_scene_plan(session["world"], next_state, turn)
     next_history = [*session["history"], request.player_action]
-    turn_index = append_turn(
-        session_id=session_id,
-        player_action=request.player_action,
-        turn=turn,
-        history=next_history,
-        world_state=next_state,
-        expected_turn_count=session["turn_count"],
-    )
+    try:
+        turn_index = append_turn(
+            session_id=session_id,
+            player_action=request.player_action,
+            turn=turn,
+            history=next_history,
+            world_state=next_state,
+            expected_turn_count=session["turn_count"],
+            request_id=request.request_id,
+        )
+    except TurnRequestIdentityError as error:
+        raise _turn_identity_http_error(error) from None
     if turn_index is None:
         raise HTTPException(
             status_code=409,
