@@ -1,0 +1,140 @@
+"""F5-E: transient literal provenance evidence, not semantic claim validation.
+
+Paths identify occurrences in the input world draft before normalization;
+they are not canonical entity IDs or stable revision identifiers.
+Only the supplied compiler manifest is searched, including for legacy replies.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Literal
+
+from app.schemas import SourceKind, WorldDefinition
+from app.services.compilation_source import CompilationSourceInput
+
+RecordPath = tuple[str | int, ...]
+BindingStatus = Literal["explicit", "unique_supplied", "ambiguous", "invalid", "missing"]
+_COLLECTIONS = ("rules", "history", "locations", "factions", "characters",
+                "conflicts", "story_hooks", "entities")
+
+
+@dataclass(frozen=True)
+class LiteralEvidence:
+    unit_index: int
+    section_index: int
+    char_start: int
+    char_end: int
+    excerpt: str
+
+
+@dataclass(frozen=True)
+class ProvenanceBinding:
+    proposal_path: RecordPath
+    declared_kind: SourceKind
+    classified_kind: SourceKind
+    status: BindingStatus
+    occurrence: LiteralEvidence | None
+    semantic_support: Literal["not_verified"] = "not_verified"
+
+
+def _field(obj, name):
+    return obj.get(name) if isinstance(obj, dict) else getattr(obj, name, None)
+
+
+def _records(bible):
+    for collection in _COLLECTIONS:
+        items = _field(bible, collection)
+        if not isinstance(items, list):
+            continue
+        for index, record in enumerate(items):
+            path = ("world_bible", collection, index)
+            yield path, record
+            if collection == "characters":
+                goals = _field(record, "goals")
+                if isinstance(goals, list):
+                    for ordinal, goal in enumerate(goals):
+                        yield (*path, "goals", ordinal), goal
+
+
+def take_evidence_proposals(world_payload: dict) -> dict[RecordPath, object]:
+    """Remove invocation-only coordinates before validating the old wire schema.
+
+    Malformed explicit coordinates remain present in the mapping so they cannot
+    silently fall back to a legacy quote search. No persisted schema is changed.
+    """
+    proposals = {}
+    for path, record in _records(_field(world_payload, "world_bible")):
+        provenance = _field(record, "provenance")
+        if isinstance(provenance, dict) and "evidence" in provenance:
+            proposals[path] = provenance.pop("evidence")
+    return proposals
+
+
+def _bind_excerpt(source: CompilationSourceInput, excerpt: str,
+                  explicit: bool, proposal: object) -> tuple[BindingStatus, LiteralEvidence | None]:
+    if not excerpt.strip():
+        return ("invalid" if explicit and proposal is not None else "missing"), None
+    if explicit:
+        keys = {"unit_index", "section_index", "char_start", "char_end"}
+        if (not isinstance(proposal, dict) or set(proposal) != keys
+                or any(type(proposal[key]) is not int for key in keys)):
+            return "invalid", None
+        index = proposal["unit_index"]
+        if not 0 <= index < len(source.units):
+            return "invalid", None
+        unit = source.units[index]
+        start, end = proposal["char_start"], proposal["char_end"]
+        if (proposal["section_index"] != unit.section_index
+                or not unit.char_start <= start < end <= unit.char_end
+                or unit.content[start - unit.char_start:end - unit.char_start] != excerpt):
+            return "invalid", None
+        return "explicit", LiteralEvidence(index, unit.section_index, start, end, excerpt)
+
+    # Old replies have no coordinates. Resolve only a unique exact occurrence
+    # among supplied units (not the entire novel). Count overlapping matches.
+    match = None
+    for index, unit in enumerate(source.units):
+        offset = unit.content.find(excerpt)
+        if offset < 0:
+            continue
+        if match is not None or unit.content.find(excerpt, offset + 1) >= 0:
+            return "ambiguous", None
+        start = unit.char_start + offset
+        match = LiteralEvidence(index, unit.section_index, start, start + len(excerpt), excerpt)
+    return ("unique_supplied", match) if match else ("missing", None)
+
+
+def _append_note(existing: str, warning: str) -> str:
+    # Preserve the backend qualification even if the model filled the note cap.
+    room = 500 - len(warning) - 1
+    return (existing[:room].rstrip() + " " + warning).strip()
+
+
+def classify_world_provenance(
+    world: WorldDefinition, source: CompilationSourceInput,
+    proposals: dict[RecordPath, object] | None = None,
+) -> tuple[ProvenanceBinding, ...]:
+    """Mutate only preview provenance; never promote inference or creative text.
+
+    A literal match only locates text. It cannot certify that the complete
+    record (or its individual fields) is semantically supported by that text.
+    """
+    proposals = proposals or {}
+    bindings = []
+    for path, record in _records(world.world_bible):
+        provenance = record.provenance
+        declared = provenance.source_kind
+        status, occurrence = _bind_excerpt(
+            source, provenance.source_excerpt, path in proposals, proposals.get(path))
+        if occurrence is None:
+            provenance.source_excerpt = ""
+            if declared == "source_fact":
+                provenance.source_kind = "inference"
+                provenance.note = _append_note(
+                    provenance.note, "未能在导入原文中核验唯一有效的供应摘录，已降级为未验证的推断候选。")
+        elif declared == "source_fact":
+            provenance.note = _append_note(
+                provenance.note, "仅核验供应摘录的字面位置，尚未验证其语义支持。")
+        bindings.append(ProvenanceBinding(
+            path, declared, provenance.source_kind, status, occurrence))
+    return tuple(bindings)
