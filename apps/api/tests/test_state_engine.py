@@ -2606,6 +2606,70 @@ def test_legacy_event_evidence_uses_authoritative_turn_boundary(
         assert result.npc_relationships == initial.npc_relationships
 
 
+@pytest.mark.parametrize(
+    ("source_time_offset", "accepted"),
+    [
+        (-1, True),     # Earlier evidence is valid.
+        (0, True),      # Evidence at the current world time is valid.
+        (1, False),     # One minute in the future is not yet evidence.
+        (1440, False),  # The same time on the next day is not yet evidence.
+    ],
+)
+def test_npc_memories_reject_future_world_time_evidence(
+    source_time_offset: int, accepted: bool,
+) -> None:
+    world = make_world()
+    initial = create_initial_world_state(world, make_opening())
+    initial.turn_index = 1
+    current_absolute_minute = (
+        (initial.day_index - 1) * 1440 + initial.minute_of_day
+    )
+    source_day_zero, source_minute = divmod(
+        current_absolute_minute + source_time_offset, 1440
+    )
+    evidence_id = "npc-memory-world-time-evidence"
+    initial.events.append(WorldEventRecord(
+        id=evidence_id,
+        turn_index=1,  # Valid historical turn even when its world timestamp is future.
+        summary="莉雅核对了档案记录。",
+        participant_character_ids=["lyra"],
+        known_by_character_ids=["lyra"],
+        event_type="story_event",
+        day_index=source_day_zero + 1,
+        minute_of_day=source_minute,
+    ))
+
+    before = initial.model_dump(mode="json")
+    result, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(
+            time_advance_minutes=0,
+            npc_memories=[{
+                "character_id": "lyra",
+                "content": "我记得这条档案记录。",
+                "source_event_id": evidence_id,
+            }],
+        ),
+        turn_index=2,
+    )
+
+    memories = [
+        memory for memory in result.npc_memories
+        if memory.character_id == "lyra"
+        and memory.source_event_id == evidence_id
+        and memory.content == "我记得这条档案记录。"
+    ]
+    assert initial.model_dump(mode="json") == before
+    assert len(memories) == (1 if accepted else 0)
+    if accepted:
+        assert warnings == []
+        assert memories[0].turn_index == 2
+    else:
+        assert result.npc_memories == initial.npc_memories
+        assert any("尚未发生的未来事件" in warning for warning in warnings)
+
+
 def test_state_transition_service_facade_delegates_once(monkeypatch):
     from app.services.state_transition import StateTransitionService
 
