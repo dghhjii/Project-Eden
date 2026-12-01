@@ -1,6 +1,6 @@
 # F3 exit gap audit — 2026-12-01
 
-> Historical integration record through #155/#157. The current finite checklist (all public StateDelta fields and actual write/API paths), #159 evidence and remaining O1/O2 are maintained in [F3_ACCEPTANCE_MATRIX](F3_ACCEPTANCE_MATRIX.md) and [PROJECT_STATUS](PROJECT_STATUS.md). This historical audit is not a current exit certificate.
+> Historical integration record through #155/#157. Current #159/#160 evidence and finite exit review: [F3_ACCEPTANCE_MATRIX](F3_ACCEPTANCE_MATRIX.md), [PROJECT_STATUS](PROJECT_STATUS.md). Formal #160 exit record requires exact PR/main CI; do not use historical next tasks as active queue.
 
 Baseline: [main fb79bc5880ad745df3531d454bd8dee32f40c4c9](https://github.com/dghhjii/Project-Eden/commit/fb79bc5880ad745df3531d454bd8dee32f40c4c9), #135 docs handoff integrated; exact post-merge [46584425366](https://github.com/dghhjii/Project-Eden/actions/runs/46584425366) API/Web/Windows all success. #136 F11 portrait docs and old draft #48 are independent and not modified. Authority: PROJECT_MASTER_PLAN F3 deliverables/acceptance, ROADMAP current status, FOUNDATION_CONTRACTS §10 F3; Draft #48 §§6.2–6.9 are proposed detail, not an implemented or independently approved contract. F3 exit NOT certified.
 

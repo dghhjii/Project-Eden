@@ -134,8 +134,9 @@ def test_structured_claims_check_actual_final_event_and_sources(case):
     assert (narrative(world,initial,delta,out,final)==DRAFT)==(case=="valid")
 
 
-@pytest.mark.parametrize("kind",["story","interaction","faction","rule","memory"])
-@pytest.mark.parametrize("case",["valid","replaced","deleted"])
+@pytest.mark.parametrize("case,kind", [(case,kind) for case in ("valid","replaced","deleted")
+    for kind in ("story","interaction","faction","rule","memory")] + [
+        ("filtered_cause","story"),("filtered_known","story"),("filtered_cause","interaction")])
 def test_source_claims_both_apis(tmp_path,monkeypatch,case,kind):
     from fastapi.testclient import TestClient
     from app import main as main_module
@@ -158,6 +159,10 @@ def test_source_claims_both_apis(tmp_path,monkeypatch,case,kind):
     else:
         payload["npc_memories"]=[{"character_id":"lyra","content":"historical-memory",
                                   "source_event_id":"opening-scene"}]
+    if case=="filtered_cause":
+        payload["events" if kind=="story" else "npc_interactions"][0]["caused_by_event_ids"].append("absent")
+    elif case=="filtered_known":
+        payload["events"][0]["known_by_character_ids"].append("absent")
     evidence_id="turn-1-rule-practice" if kind=="rule" else "opening-scene"
     async def route(request,*,runtime_metadata=None):
         return ActionRoute(mode="deepseek",reason="test")
