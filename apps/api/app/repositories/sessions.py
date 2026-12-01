@@ -7,7 +7,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Literal
 
-from app.database import get_connection
+from app.database import get_connection, get_database_generation
 from app.compat.legacy_runtime import (
     project_runtime_metadata_to_legacy_state,
     runtime_metadata_from_legacy_state,
@@ -176,6 +176,8 @@ def get_session(session_id: str) -> dict[str, Any] | None:
         turn_count = int(row["turn_count"])
         created_at = row["created_at"]
         updated_at = row["updated_at"]
+        # The generation and the snapshot are captured in the same lock scope.
+        database_generation = get_database_generation()
 
     return {
         "session_id": row["id"],
@@ -185,6 +187,7 @@ def get_session(session_id: str) -> dict[str, Any] | None:
         "current_turn": current_turn,
         "world_state": world_state,
         "runtime_metadata": metadata,
+        "database_generation": database_generation,
         "source_index": source_index,
         "history": history,
         "turn_count": turn_count,
@@ -242,12 +245,17 @@ def _check_turn_request(
 
 
 def check_turn_request(
-    session_id: str, request_id: str, player_action: str
-) -> None:
-    """Read-only request preflight; release the connection before provider work."""
+    session_id: str, request_id: str, player_action: str,
+    *, expected_database_generation: int | None = None,
+) -> bool:
+    """Read-only preflight; false means the loaded snapshot was superseded."""
     request_hash = _request_hash(player_action)
     with get_connection() as connection:
+        if (expected_database_generation is not None
+                and get_database_generation() != expected_database_generation):
+            return False
         _check_turn_request(connection, session_id, request_id, request_hash)
+        return True
 
 
 def append_turn(
@@ -260,6 +268,7 @@ def append_turn(
     request_id: str | None = None,
     *,
     runtime_metadata: SessionRuntimeMetadata | None = None,
+    expected_database_generation: int | None = None,
 ) -> int | None:
     request_hash = _request_hash(player_action) if request_id is not None else None
     now = _now()
@@ -275,6 +284,11 @@ def append_turn(
 
     with get_connection() as connection:
         connection.execute("BEGIN IMMEDIATE")
+        # The lifecycle lock is still held by get_connection through commit.
+        # Check the restore epoch before consulting the new timeline's ledger.
+        if (expected_database_generation is not None
+                and get_database_generation() != expected_database_generation):
+            return None
         # Recheck before the optimistic turn-count guard so an already committed
         # retry is not incorrectly reported as an unrelated stale turn.
         if request_id is not None and request_hash is not None:

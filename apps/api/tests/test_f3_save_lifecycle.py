@@ -242,3 +242,105 @@ def test_stale_losing_turn_cannot_commit_runtime_or_identity(restored_v4, mock_c
     assert runtime.total_estimated_cost_usd == 5.1
     assert runtime.budget.spent_usd == 2.1
     assert [row["request_id"] for row in _rows(sid)[1]] == ["legacy", "winner", "loser"]
+
+
+
+@pytest.mark.parametrize("request_id", ["restore-race", None])
+def test_inflight_turn_cannot_cross_successful_restore(restored_v4, mock_calls, monkeypatch, request_id):
+    from app.database import get_database_generation, restore_database_backup
+
+    client, sid = restored_v4
+    url = f"/api/sessions/{sid}/turns"
+    backup = create_database_backup()
+    before = _rows(sid)
+    old_generation = get_session(sid)["database_generation"]
+    original = main_module.append_turn
+    restored = []
+
+    def interleave(**kwargs):
+        # Both snapshots have exactly the same session ID and turn_count.
+        # Successful restore of even identical bytes must invalidate old work.
+        assert kwargs["expected_database_generation"] == old_generation
+        assert restore_database_backup(backup) == 1
+        assert get_database_generation() != old_generation
+        restored.append(_rows(sid))
+        return original(**kwargs)
+
+    monkeypatch.setattr(main_module, "append_turn", interleave)
+    payload = {"player_action": "恢复前的旧计算"}
+    if request_id is not None:
+        payload["request_id"] = request_id
+    rejected = client.post(url, json=payload)
+    assert rejected.status_code == 409
+    assert isinstance(rejected.json()["detail"], str)
+    assert restored == [before]
+    assert _rows(sid) == before
+    assert len(mock_calls) == 3
+    assert _assert_consistent(sid, 1).budget.spent_usd == 1.25
+    monkeypatch.setattr(main_module, "append_turn", original)
+    assert client.get(f"/api/sessions/{sid}").status_code == 200
+    # Reusing an uncommitted ID after explicitly loading the restored timeline
+    # is a new calculation, not a replay of the superseded candidate.
+    fresh = client.post(url, json={"player_action": "恢复后的新行动",
+                                   "request_id": request_id or "fresh"})
+    assert fresh.status_code == 200, fresh.text
+    assert fresh.json()["turn_index"] == 2
+    assert fresh.json()["world_state"]["flags"]["action"] == "恢复后的新行动"
+    runtime = _assert_consistent(sid, 2)
+    assert runtime.total_calls == 532
+    assert runtime.total_estimated_cost_usd == 4.6
+    assert runtime.budget.spent_usd == 1.6
+    assert [row["request_id"] for row in _rows(sid)[1]] == ["legacy", request_id or "fresh"]
+    assert len(mock_calls) == 6
+
+
+def test_generation_fence_precedes_request_identity_after_restore(restored_v4, mock_calls, monkeypatch):
+    from app.database import restore_database_backup
+    from app.repositories.sessions import check_turn_request
+
+    client, sid = restored_v4
+    backup = create_database_backup()
+    before = _rows(sid)
+    old_generation = get_session(sid)["database_generation"]
+
+    def restore_then_preflight(*args, **kwargs):
+        assert kwargs["expected_database_generation"] == old_generation
+        assert restore_database_backup(backup) == 1
+        return check_turn_request(*args, **kwargs)
+
+    monkeypatch.setattr(main_module, "check_turn_request", restore_then_preflight)
+    response = client.post(f"/api/sessions/{sid}/turns",
+                           json={"player_action": "旧行动", "request_id": "legacy"})
+    assert response.status_code == 409
+    assert isinstance(response.json()["detail"], str)  # stale, not duplicate in new timeline
+    assert mock_calls == []
+    assert _rows(sid) == before
+
+
+def test_backup_and_failed_restore_do_not_invalidate_generation(restored_v4, mock_calls, monkeypatch):
+    from app import database as database_module
+
+    client, sid = restored_v4
+    before = _rows(sid)
+    generation = get_session(sid)["database_generation"]
+    backup = create_database_backup()
+    assert database_module.get_database_generation() == generation
+    with pytest.raises(ValueError):
+        database_module.restore_database_backup(b"invalid backup")
+    assert database_module.get_database_generation() == generation
+    original_replace = database_module.os.replace
+
+    def fail_replace(*args, **kwargs):
+        raise OSError("injected replacement failure")
+
+    monkeypatch.setattr(database_module.os, "replace", fail_replace)
+    with pytest.raises(OSError, match="injected replacement failure"):
+        database_module.restore_database_backup(backup)
+    monkeypatch.setattr(database_module.os, "replace", original_replace)
+    assert database_module.get_database_generation() == generation
+    assert _rows(sid) == before
+    response = client.post(f"/api/sessions/{sid}/turns",
+                           json={"player_action": "正常继续", "request_id": "after-failure"})
+    assert response.status_code == 200, response.text
+    assert _assert_consistent(sid, 2).total_calls == 532
+    assert len(mock_calls) == 3
