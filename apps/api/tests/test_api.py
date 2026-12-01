@@ -827,7 +827,7 @@ def test_accepted_npc_interaction_preserves_narrative() -> None:
         id="accepted-lyra-mira-talk",
         turn_index=1,
         summary=summary,
-        participant_character_ids=["lyra", "mira"],
+        participant_character_ids=["mira", "lyra"],
         event_type="npc_interaction",
     )
     proposed_delta = StateDelta(
@@ -1002,3 +1002,38 @@ def test_empty_npc_interaction_summary_does_not_rewrite_narrative() -> None:
 
     assert result is draft
     assert result.narration == "莉雅与米拉已经在档案馆交谈。"
+
+
+def test_different_npc_interaction_participants_do_not_authorize_claim() -> None:
+    from app.schemas import StateDelta, WorldEventRecord, WorldState
+    from app.services.story_director import reconcile_rejected_npc_interaction_claims
+
+    summary = "莉雅与米拉已经在档案馆交谈"
+    unrelated_interaction = WorldEventRecord(
+        id="different-participants",
+        turn_index=1,
+        summary=summary,
+        participant_character_ids=["lyra", "noah"],
+        event_type="npc_interaction",
+    )
+    proposed_delta = StateDelta(
+        time_advance_minutes=0,
+        npc_interactions=[
+            {
+                "id": "lyra-mira-talk",
+                "actor_character_id": "lyra",
+                "target_character_id": "mira",
+                "location_id": "archive",
+                "summary": summary,
+            }
+        ],
+    )
+
+    result = reconcile_rejected_npc_interaction_claims(
+        _narrative_guard_npc_interaction_turn(),
+        proposed_delta,
+        WorldState(turn_index=1, events=[unrelated_interaction]),
+    )
+
+    assert result.chapter == "互动待确认"
+    assert "尚未得到确认" in result.narration
