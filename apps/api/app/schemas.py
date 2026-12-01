@@ -268,6 +268,14 @@ class InventoryEffectRecord(BaseModel):
     before_quantity: int = Field(ge=0, le=99)
     after_quantity: int = Field(ge=0, le=99)
 
+    @model_validator(mode="after")
+    def validate_settled_quantity(self) -> InventoryEffectRecord:
+        if self.operation == "add" and self.after_quantity <= self.before_quantity:
+            raise ValueError("accepted inventory addition must increase quantity")
+        if self.operation == "remove" and not (self.before_quantity > 0 and self.after_quantity == 0):
+            raise ValueError("accepted inventory removal must remove an existing stack")
+        return self
+
 
 class WorldEventProposal(BaseModel):
     id: str = Field(min_length=1, max_length=64)

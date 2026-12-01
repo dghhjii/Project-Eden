@@ -102,6 +102,8 @@ def test_inventory_atomic_group_positive_and_causal_record(legacy):
     "locationless", "duplicate_alias", "duplicate_effect", "missing_removal",
     "conflicting_name", "over_quantity", "over_capacity", "bad_cause",
     "mixed_rule", "missing_declared_effect", "add_remove_same_item",
+    "cross_kind_alias", "normalized_alias_collision", "canonical_collision",
+    "future_item", "duplicate_stored_id", "ambiguous_historical_cause", "invalid_owner",
 ])
 def test_inventory_invalid_group_cannot_leave_partial_changes(case):
     world = world_fixture()
@@ -161,17 +163,44 @@ def test_inventory_invalid_group_cannot_leave_partial_changes(case):
         payload["rule_actions"] = [{"action_id": "not-configured", "summary": "尝试规则行动"}]
     elif case == "missing_declared_effect":
         payload["inventory_removals"] = []
-    else:
+    elif case == "add_remove_same_item":
         payload["events"][0]["inventory_effects"] = [link("coin"), link("coin", "remove")]
         payload["inventory_additions"] = [addition("coin", name="硬币")]
+    elif case == "cross_kind_alias":
+        payload["npc_interactions"] = [{
+            "id": "trade", "actor_character_id": "hero", "target_character_id": "mira",
+            "location_id": "harbor", "summary": "另一项互动",
+        }]
+    elif case == "normalized_alias_collision":
+        payload["events"].append(event("trade!", location="ghost"))
+    elif case == "canonical_collision":
+        initial.events.append(WorldEventRecord(
+            id="turn-1-trade", turn_index=1, summary="预置未来事件",
+            participant_character_ids=["hero"], known_by_character_ids=["hero"],
+        ))
+    elif case == "future_item":
+        initial.inventory[0].acquired_turn = 1
+    elif case == "duplicate_stored_id":
+        initial.inventory.append(InventoryItem(item_id="coin", name="硬币"))
+    elif case == "ambiguous_historical_cause":
+        payload["events"].append(event("opening-scene"))
+    elif case == "invalid_owner":
+        owner = "x" * 65
+        world.world_bible.characters[0].id = owner
+        payload["events"][0]["participant_character_ids"] = [owner, "mira"]
+        payload["events"][0]["caused_by_event_ids"] = []
     before = initial.model_dump(mode="json")
     result = StateTransitionService.apply_with_outcome(world, initial, StateDelta.model_validate(payload), 1)
     assert result.status == "accepted"
     assert result.state.inventory == initial.inventory
     assert result.warnings
     assert not any(r.kind.startswith("inventory_") for r in result.receipts)
-    if case not in {"no_event", "unrelated"}:
+    if case not in {"no_event", "unrelated", "canonical_collision"}:
         assert not any(e.id == "turn-1-trade" for e in result.state.events)
+    if case == "canonical_collision":
+        assert [e for e in result.state.events if e.id.startswith("turn-1-trade")] == [
+            e for e in initial.events if e.id.startswith("turn-1-trade")
+        ]
     assert initial.model_dump(mode="json") == before
 
 
@@ -196,6 +225,54 @@ def test_inventory_independent_actions_and_rejected_cause():
     assert inventory(result.state) == {"coin": 2, "book": 1}
     assert {e.id for e in result.state.events} == {"opening-scene", "turn-1-good", "turn-1-independent"}
     assert len([r for r in result.receipts if r.kind.startswith("inventory_")]) == 1
+
+
+def test_inventory_full_capacity_exchange_preserves_all_other_items():
+    world = world_fixture()
+    initial = initial_state(world)
+    initial.inventory.extend(
+        InventoryItem(item_id=f"old-{i}", name="旧物品") for i in range(99)
+    )
+    delta = StateDelta.model_validate({
+        "time_advance_minutes": 0,
+        "events": [event(effects=[link("key"), link("coin", "remove")])],
+        "inventory_additions": [addition(explicit=False)],
+        "inventory_removals": ["coin"],
+    })
+    result = StateTransitionService.apply_with_outcome(world, initial, delta, 1)
+    assert not result.warnings
+    assert len(result.state.inventory) == 100
+    assert inventory(result.state) == {**{f"old-{i}": 1 for i in range(99)}, "key": 1}
+    assert inventory(initial)["coin"] == 2
+
+
+def test_inventory_generated_legacy_id_and_sequential_stack_actions():
+    world = world_fixture()
+    initial = initial_state(world)
+    delta = StateDelta.model_validate({
+        "time_advance_minutes": 0,
+        "events": [
+            event("first", [link("item-1-1")]),
+            event("second", [link("item-1-1", quantity=2)], causes=("first",)),
+            event("third", [link("item-1-1", "remove")], causes=("second",)),
+        ],
+        "inventory_additions": [
+            addition("", source="first"),
+            addition("item-1-1", source="second", quantity=2),
+        ],
+        "inventory_removals": [{"item_id": "item-1-1", "source_event_id": "third"}],
+    })
+    result = StateTransitionService.apply_with_outcome(world, initial, delta, 1)
+    assert not result.warnings
+    assert result.state.inventory == initial.inventory
+    effects = [e.inventory_effects[0] for e in result.state.events if e.inventory_effects]
+    assert [(e.before_quantity, e.after_quantity) for e in effects] == [(0, 1), (1, 3), (3, 0)]
+    assert len([r for r in result.receipts if r.kind.startswith("inventory_")]) == 3
+    from app.services.narrative_consistency import AcceptedNarrativeContext, reconcile_story_turn
+    draft = opening()
+    assert reconcile_story_turn(draft, AcceptedNarrativeContext(
+        world, initial, delta, result.state, proposal_receipts=result.receipts,
+    )) == draft
 
 
 def test_inventory_stale_facade_and_historical_replay_are_rejected():
@@ -233,7 +310,7 @@ def test_inventory_old_save_and_fallback_preserve_values():
 
 @pytest.mark.parametrize("case", [
     "accepted", "legacy", "no_evidence", "rejected_source", "atomic_failure",
-    "partial_groups", "duplicate", "replaced", "removed", "altered_inventory",
+    "partial_groups", "duplicate", "replaced", "removed", "altered_inventory", "exchange",
 ])
 def test_inventory_real_api_fake_model_and_saved_reload(tmp_path, monkeypatch, case):
     from fastapi.testclient import TestClient
@@ -266,14 +343,27 @@ def test_inventory_real_api_fake_model_and_saved_reload(tmp_path, monkeypatch, c
             payload["inventory_additions"].append(addition("book", "other", name="书"))
     elif case == "duplicate":
         payload["inventory_additions"].append(addition(explicit=False))
+    elif case == "exchange":
+        payload["events"][0]["inventory_effects"].append(link("coin", "remove"))
+        payload["events"][0]["caused_by_event_ids"] = ["turn-1-acquire"]
+        payload["inventory_removals"] = [{"item_id": "coin", "source_event_id": "trade"}]
     output = StoryDirectorOutput.model_validate({"turn": draft.model_dump(), "state_delta": payload})
+    seed = StoryDirectorOutput.model_validate({
+        "turn": opening().model_dump(),
+        "state_delta": {
+            "time_advance_minutes": 0,
+            "events": [event("acquire", [link("coin", quantity=2)])],
+            "inventory_additions": [addition("coin", "acquire", quantity=2, name="硬币")],
+        },
+    })
     calls = []
 
     class FakeClient:
         configured = True
         async def complete(self, messages, **kwargs):
             calls.append(messages)
-            return ModelResult(content=output.model_dump_json(), model="mock-story",
+            selected = seed if case == "exchange" and len(calls) == 1 else output
+            return ModelResult(content=selected.model_dump_json(), model="mock-story",
                                usage={"prompt_tokens": 20, "completion_tokens": 10})
 
     class DisabledJev:
@@ -300,6 +390,15 @@ def test_inventory_real_api_fake_model_and_saved_reload(tmp_path, monkeypatch, c
         monkeypatch.setattr(main_module, "run_jev_social_simulation", altered_social)
 
     client = TestClient(main_module.app)
+    if case == "exchange":
+        seeded = client.post(f"/api/sessions/{sid}/turns", json={
+            "player_action": "取得硬币", "request_id": "inventory-seed",
+        })
+        assert seeded.status_code == 200, seeded.text
+        initial = WorldState.model_validate(seeded.json()["world_state"])
+        assert inventory(initial) == {"coin": 2}
+    expected_calls = 3 if case == "exchange" else 2
+    expected_turn = 2 if case == "exchange" else 1
     ephemeral = client.post("/api/game/turn", json={
         "world": world.model_dump(mode="json"), "world_state": initial.model_dump(mode="json"),
         "history": [], "player_action": "取得钥匙",
@@ -307,7 +406,7 @@ def test_inventory_real_api_fake_model_and_saved_reload(tmp_path, monkeypatch, c
     saved = client.post(f"/api/sessions/{sid}/turns", json={
         "player_action": "取得钥匙", "request_id": "inventory-effect",
     })
-    assert len(calls) == 2
+    assert len(calls) == expected_calls
     for response in (ephemeral, saved):
         assert response.status_code == 200, response.text
         data = response.json()
@@ -318,10 +417,14 @@ def test_inventory_real_api_fake_model_and_saved_reload(tmp_path, monkeypatch, c
             {"key": 2 if case == "altered_inventory" else 1}
         )
         assert records == expected
-        if case in {"accepted", "legacy"}:
+        if case in {"accepted", "legacy", "exchange"}:
             assert data["turn"]["chapter"] == draft.chapter
-            accepted = next(e for e in data["world_state"]["events"] if e["id"] == "turn-1-trade")
+            accepted = next(e for e in data["world_state"]["events"] if e["id"] == f"turn-{expected_turn}-trade")
             assert accepted["inventory_effects"][0]["after_quantity"] == 1
+            if case == "exchange":
+                assert accepted["caused_by_event_ids"] == ["turn-1-acquire"]
+                assert accepted["inventory_effects"][1]["before_quantity"] == 2
+                assert accepted["inventory_effects"][1]["after_quantity"] == 0
         else:
             assert data["turn"]["speaker_name"] == "旁白"
             assert "拿到了钥匙" not in data["turn"]["narration"]
@@ -330,8 +433,8 @@ def test_inventory_real_api_fake_model_and_saved_reload(tmp_path, monkeypatch, c
     })
     assert replay.status_code == 409
     assert replay.json()["detail"]["code"] == "request_already_committed"
-    assert len(calls) == 2
+    assert len(calls) == expected_calls
     loaded = client.get(f"/api/sessions/{sid}").json()
-    assert loaded["turn_count"] == 1
+    assert loaded["turn_count"] == expected_turn
     assert loaded["world_state"] == saved.json()["world_state"]
     assert loaded["current_turn"] == saved.json()["turn"]

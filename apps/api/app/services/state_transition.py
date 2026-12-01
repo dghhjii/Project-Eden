@@ -1666,7 +1666,8 @@ class StateTransitionService:
                 if (
                     index - 1 in invalid_inventory_groups
                     or turn_index != current_state.turn_index + 1
-                    or protagonist_id is None
+                    or not protagonist_id or not protagonist_id.strip()
+                    or len(protagonist_id) > 64
                     or not proposal.location_id
                     or proposal.location_id != state.current_location_id
                     or protagonist_id not in participants
@@ -1679,8 +1680,11 @@ class StateTransitionService:
                     or record_id != base_id
                     or (record_id != proposed_id and record_id in declared_source_ids)
                     or expected_causes != set(cause_event_ids)
-                    or any(declared_source_ids.count(key.strip()) > 1
-                           for key in proposal.caused_by_event_ids)
+                    or any(
+                        declared_source_ids.count(key.strip()) > 1
+                        or (key.strip() in declared_source_ids and key.strip() in existing_event_ids)
+                        for key in proposal.caused_by_event_ids
+                    )
                     or delta.rule_actions
                     or any(item.acquired_turn > current_state.turn_index for item in current_state.inventory)
                 ):
