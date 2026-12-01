@@ -383,8 +383,18 @@ def test_v2_refusal_actual_next_primary_consumes_only_verified_private_result(
         offline, monkeypatch, corrupt):
     world, state, event_id, sid, fake, calls = ordinary_refusal(offline, monkeypatch)
     if corrupt:
-        next(e for e in state.events if e.id == event_id).summary = "伪造的拒绝"
-        sid = seed(world, state)
+        # Normal persistence correctly rejects an inconsistent terminal save.
+        # Fault-inject a detached synthetic snapshot only at the real primary
+        # prompt boundary, leaving both API state/commit paths untouched.
+        from app.services import story_director
+        actual_build = story_director.build_story_messages
+
+        def corrupt_prompt_input(request):
+            detached = request.model_copy(deep=True)
+            next(e for e in detached.world_state.events if e.id == event_id).summary = "伪造的拒绝"
+            return actual_build(detached)
+
+        monkeypatch.setattr(story_director, "build_story_messages", corrupt_prompt_input)
     captured = []
     async def complete(messages, **kwargs):
         ctx = dynamic(messages)
