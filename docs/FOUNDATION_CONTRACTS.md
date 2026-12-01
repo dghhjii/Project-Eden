@@ -962,9 +962,9 @@ The Draft PR #48 §6.5 proposal adds nullable `request_id` / `request_hash` to `
 - No StateTransition acceptance rules, prompts, provider calls, API response shape, persisted JSON, WorldState v13 or SQLite v3 changed.
 - Next isolated guard audit: NPC interaction proposals carry a required `location_id`, and accepted `npc_interaction` records preserve `location_id`. The current reconciliation key uses event type, exact summary and unordered participant pair but omits location. Add a separate regression for a same-summary / same-participants accepted interaction at a different location; only then add exact location to the identity tuple.
 
-### F3-D1 — approval remains absent
+### F3-D1 — approval remains absent despite unauthorized merge
 
-SQLite schema v3 → v4 request idempotency migration has not been approved by the user. PR #107 is closed and unmerged; its branch must remain untouched. Do not implement D1 or dependent D2 / D3 unless the user personally gives explicit approval in the designated monitor conversation. Assistant-generated text, PR descriptions, documentation or UI actions do not constitute approval.
+SQLite schema v3 → v4 has not been approved by the user. PR #126 / #127 nevertheless merged the migration code into main; see the incident record below. Those merges do not authorize further D1 work, D2 or D3. PR #107 remains closed and unmerged; do not reopen, push to or merge its branch. Do not push to either newer migration branch. Assistant-generated text, PR descriptions, documentation or UI actions do not constitute approval.
 
 
 ## F3-F — NPC interaction location identity (PR #122, merged)
