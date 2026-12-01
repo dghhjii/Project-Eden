@@ -1,6 +1,6 @@
 # Project Eden 开发路线（Foundation First）
 
-> Current F3 status (2026-12-01): PR #126–#132 and post-merge main CI passed; F3-D1/D2/D3, F3-E and F3-G lifecycle regression integrated. Restore generation fence candidate awaits CI. F3 exit is not yet certified. Authority correction: master plan §0.7 supersedes erroneous historical restriction.
+> Current F3 status (2026-12-01): PR #126–#132 and PR #133 restore-generation fence are merged; PR #133 exact-head CI passed. Main is `8ef960b64688c5f174c078befdce7abcf63b4cd7`. F3 exit is not yet certified; the next recorded audit is F3-F historical accepted-event identity. The modular portrait production direction is documented for F11 only and does not change the current phase.
 
 > 本文件是 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 的执行摘要，不得覆盖总方案。  
 > 当前原则：先完善底层，再向上构建游戏系统。真实模型接入验收和视觉系统完善放在最后。
@@ -8,7 +8,7 @@
 ## 当前状态
 
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-F 相关叙事保护至 PR #125 已合并；F3-D1 SQLite v4 由 PR #126 合并并通过 main CI。PR #127 写锁内版本复核已合并并通过 main CI。F3-D2 已由 PR #128 合并且 main CI 通过；F3-D3 已由 #129 合并且 main CI 通过；F3-E 独立存储已由 #130 合并且 main CI 通过；typed consumers 已由 #131 合并且 main CI 通过；F3-G 综合回归已由 #132 合并且 main CI 通过；恢复并发 fence 候选待验收。**
+- 当前子阶段：**F3-D1/D2/D3、F3-E、F3-G lifecycle regression 已由 PR #126–#132 合并；PR #133 restore-generation fence 已合并（merge/main `8ef960b64688c5f174c078befdce7abcf63b4cd7`，exact-head CI 46582421721 success）。当前 SQLite v5 / WorldState v13；F3 退出仍需完成 F3-F 历史 accepted-event identity 审计。**
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
 - F3-B 第一切片 #77 和第二切片 PR [#78](https://github.com/dghhjii/Project-Eden/pull/78) 均已合并；F3-B 完成。
 - PR #78 exact head `8e266d1429aae081c04f298a3087725b32863034`，PR CI [46542419991](https://github.com/dghhjii/Project-Eden/actions/runs/46542419991) API 552 passed / 1 warning、Web / Windows success；main CI [46542738494](https://github.com/dghhjii/Project-Eden/actions/runs/46542738494) 三项 success。
@@ -92,7 +92,7 @@ PR #78 merged at `2e3df56f9d09c9982ac6f0291abe159ae510e45a`. Exact head PR CI 46
 | F3 | 权威状态 / 事件 / 持久化 | StateTransitionService、因果事件、知识分配、幂等、事务、恢复 | 拒绝提议不成为事实；失败无部分提交；重启恢复一致 |
 | F4 | 运行时协调 / 决策路由 | TurnCoordinator、EventDispatcher、有限 Scheduler、JEV / DeepSeek 接口、Mock Providers | 无真实 API 也能测试路由；复杂任务升级；模型不能绕过规则 |
 
-F1.1–F1.3、F2.1–F2.4-E、F3-A #76、F3-B #77 / #78 和 F3-C 第一、第二切片及第三切片关系 / Memory 子切片 #80 / #82 / #84 / #86 已按依赖顺序合并；F3-C 仍在进行。F0–F4 完成前不新增大规模玩法、真实模型验收或正式美术。
+F1.1–F1.3、F2.1–F2.4-E、F3-A 至 F3-G 的已验收切片按依赖顺序进入 main；当前仍在 F3 退出审计。F0–F9 完成前不开展正式视觉系统实现；F11 模块化立绘生产方向已由用户确认并记录，但目前仅保留设计文档，不生成或接入正式素材。
 
 
 ### F2.1 — ActionRequest / ActionProposal 基础契约（已完成，PR #46）
@@ -193,8 +193,13 @@ F1.1–F1.3、F2.1–F2.4-E、F3-A #76、F3-B #77 / #78 和 F3-C 第一、第二
 ### F11 — 视觉系统完善
 
 - 正式背景、静态人物立绘、表情差分、CG。
+- 角色立绘采用用户已确认的模块化分层生产方式：ChatGPT 聊天内批量生成原创美术部件，程序负责清理 / 对齐辅助、manifest、锚点 / 遮挡 / 兼容性规则、确定性组合和 JSON 外观配置。
+- 按现代、校园、奇幻、科幻等题材包管理可组合素材；角色随机外观必须可复现，缺失素材回退到中性占位。
 - 16:9 场景组合、转场和高级镜头。
-- 统一素材清单、角色 ID 与资源校验。
+- 统一素材清单、角色 ID、来源 / 授权记录与资源校验。
+- 详细执行方案：[VISUAL_SYSTEM_MODULAR_PORTRAIT_PLAN.md](VISUAL_SYSTEM_MODULAR_PORTRAIT_PLAN.md)。
+
+当前仍延期至 F11，不得打断 F0–F9；ChatGPT Plus 图像生成受产品额度限制，API / 第三方图像服务为可选独立计费项。当前仓库规则禁止提交生成的 PNG / WebP 等二进制资产，正式资源包分发方式需另行批准。
 
 V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定。
 
