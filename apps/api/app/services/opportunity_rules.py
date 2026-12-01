@@ -32,6 +32,12 @@ class OpportunityConfig(DomainModel):
     duration_minutes: StrictInt = Field(ge=1, le=1440)
 
 
+class CompetitiveOpportunityConfig(OpportunityConfig):
+    capacity: StrictInt = Field(ge=1, le=1)
+    npc_reward_attribute: StrictStr = Field(min_length=1, max_length=64)
+    npc_reward_amount: StrictInt = Field(ge=1, le=20)
+
+
 class OpportunityRecord(DomainModel):
     opened_turn: StrictInt = Field(ge=1)
     opened_minute: StrictInt = Field(ge=0)
@@ -42,6 +48,34 @@ class OpportunityRecord(DomainModel):
 class DeclinedOpportunityRecord(OpportunityRecord):
     """V2 terminal record; V1 data and its claim representation are unchanged."""
     declined_turn: StrictInt = Field(ge=1)
+
+
+class NPCClaimedOpportunityRecord(OpportunityRecord):
+    npc_claimed_turn: StrictInt = Field(ge=1)
+    npc_character_id: StrictStr = Field(min_length=1, max_length=64)
+
+
+def npc_claimed_turn(record: OpportunityRecord) -> int | None:
+    return record.npc_claimed_turn if isinstance(record, NPCClaimedOpportunityRecord) else None
+
+
+def npc_claim_event_id(key: str, turn: int) -> str:
+    return f"turn-{turn}-npc-opportunity-{key}"
+
+
+def reserved_competition_event(world, occurrence: str, turn: int) -> bool:
+    return any(e.components[CONFIG].schema_version == 3 and occurrence in {
+        event_id(e.ref.id, turn), npc_claim_event_id(e.ref.id, turn),
+        f"turn-{turn}-rule-{rule_id(e.ref.id)}",
+    } for e in definitions(world))
+
+
+def opening_audience(world, spec):
+    player = protagonist(world)
+    if player is None:
+        raise ValueError("missing protagonist")
+    return ([player.id, spec.goal_character_id]
+            if isinstance(spec, CompetitiveOpportunityConfig) else [player.id])
 
 
 def declined_turn(record: OpportunityRecord) -> int | None:
@@ -77,7 +111,7 @@ def is_decline_rule(world: WorldDefinition, key: str) -> bool:
     # Only explicit V2 (or an unsupported newer version, fail closed) reserves
     # this additional rule. A V1 world's ordinary similarly named rule is not
     # retroactively repurposed.
-    return any(e.components[CONFIG].schema_version >= 2 and decline_rule_id(e.ref.id) == key
+    return any(e.components[CONFIG].schema_version not in {1, 3} and decline_rule_id(e.ref.id) == key
                for e in definitions(world))
 
 
@@ -103,9 +137,9 @@ def config_for(world: WorldDefinition, key: str):
         raise ValueError("invalid opportunity identity")
     entity = matches[0]
     component = entity.components[CONFIG]
-    if component.schema_version not in {1, 2} or entity.attribute_schema or set(entity.components) != {CONFIG}:
+    if component.schema_version not in {1, 2, 3} or entity.attribute_schema or set(entity.components) != {CONFIG}:
         raise ValueError("unsupported opportunity definition")
-    spec = OpportunityConfig.model_validate(component.data)
+    spec = (CompetitiveOpportunityConfig if component.schema_version == 3 else OpportunityConfig).model_validate(component.data)
     EntityRef(kind="location", id=spec.location_id)
     EntityRef(kind="character", id=spec.goal_character_id)
     if sum(l.id == spec.location_id for l in world.world_bible.locations) != 1:
@@ -132,6 +166,14 @@ def config_for(world: WorldDefinition, key: str):
             raise ValueError("unsupported opportunity reward")
     if component.schema_version == 2:
         _decline_rule(package, key)
+    if isinstance(spec, CompetitiveOpportunityConfig):
+        if owners[0].simulation_tier != "supporting" or owners[0].psychology is None:
+            raise ValueError("unsupported competitive NPC profile")
+        if key != key.rstrip("-_"):
+            raise ValueError("unsupported competitive opportunity identifier")
+        attribute = package.attributes.get(spec.npc_reward_attribute)
+        if attribute is None or attribute.kind != "integer":
+            raise ValueError("unsupported NPC opportunity reward")
     return entity, spec, rule
 
 
@@ -172,6 +214,10 @@ def read_record(world: WorldDefinition, state: WorldState, key: str, spec: Oppor
     ref = EntityRef(kind="opportunity", id=key)
     records = [e for e in state.entity_states if e.ref == ref]
     if not records:
+        if isinstance(spec, CompetitiveOpportunityConfig) and any(
+                e.id in {event_id(key, e.turn_index), npc_claim_event_id(key, e.turn_index),
+                         f"turn-{e.turn_index}-rule-{rule_id(key)}"} for e in state.events):
+            raise ValueError("missing competitive opportunity record")
         return None
     if len(records) != 1:
         raise ValueError("duplicate opportunity state")
@@ -188,6 +234,13 @@ def read_record(world: WorldDefinition, state: WorldState, key: str, spec: Oppor
         if (record.claimed_turn is not None
                 or not record.opened_turn < record.declined_turn <= state.turn_index):
             raise ValueError("invalid decline chronology")
+    elif component.schema_version == 3:
+        if not isinstance(spec, CompetitiveOpportunityConfig):
+            raise ValueError("NPC claim requires competitive config")
+        record = NPCClaimedOpportunityRecord.model_validate(component.data)
+        if (record.claimed_turn is not None or record.npc_character_id != spec.goal_character_id
+                or not record.opened_turn < record.npc_claimed_turn <= state.turn_index):
+            raise ValueError("invalid NPC claim chronology")
     else:
         raise ValueError("unsupported opportunity state")
     if (record.opened_turn > state.turn_index or record.opened_turn < spec.not_before_turn
@@ -204,7 +257,7 @@ def read_record(world: WorldDefinition, state: WorldState, key: str, spec: Oppor
     player = protagonist(world)
     if opens and (len(opens) != 1 or player is None or opens[0].actor_ref != SYSTEM
                   or opens[0].event_type != "story_event"
-                  or opens[0].known_by_character_ids != [player.id]
+                  or opens[0].known_by_character_ids != opening_audience(world, spec)
                   or opens[0].participant_character_ids or opens[0].caused_by_event_ids
                   or opens[0].source_action_id != opens[0].id
                   or opens[0].target_refs != [ref] or opens[0].location_id != spec.location_id
@@ -262,11 +315,43 @@ def read_record(world: WorldDefinition, state: WorldState, key: str, spec: Oppor
             if (e.id == f"turn-{e.turn_index}-rule-{rule_id(key)}"
                     and e.turn_index != record.claimed_turn):
                 raise ValueError("unbound claim occurrence")
+    if isinstance(spec, CompetitiveOpportunityConfig):
+        if any(e.id == event_id(key, e.turn_index) and e.turn_index != record.opened_turn
+               for e in state.events):
+            raise ValueError("unbound competitive opening")
+        if record.claimed_turn is not None and claims and (
+                claims[0].target_refs or claims[0].participant_character_ids != [player.id]
+                or player.id not in claims[0].known_by_character_ids
+                or (claims[0].day_index - 1) * 1440 + claims[0].minute_of_day > clock(state)):
+            raise ValueError("contradictory competitive player claim")
+        revision = npc_claimed_turn(record)
+        npc_events = [e for e in state.events if e.id == npc_claim_event_id(key, e.turn_index)]
+        if revision is not None:
+            if not npc_events and not _pruned_occurrence(state, revision):
+                raise ValueError("missing NPC claim occurrence")
+            if npc_events:
+                event = npc_events[0]
+                source = event_id(key, record.opened_turn)
+                stamp = (event.day_index - 1) * 1440 + event.minute_of_day
+                if (len(npc_events) != 1 or event.turn_index != revision
+                        or event.event_type != "npc_action" or event.source_action_id != event.id
+                        or event.actor_ref != EntityRef(kind="character", id=spec.goal_character_id)
+                        or event.target_refs != [ref] or event.location_id != spec.location_id
+                        or event.participant_character_ids != [spec.goal_character_id]
+                        or event.known_by_character_ids != opening_audience(world, spec)
+                        or event.caused_by_event_ids != ([source] if opens else [])
+                        or not record.opened_minute <= stamp < record.deadline_minute or stamp > clock(state)):
+                    raise ValueError("contradictory NPC claim occurrence")
+        elif npc_events:
+            raise ValueError("unbound NPC claim occurrence")
+        if any(e.id == f"turn-{e.turn_index}-rule-{rule_id(key)}"
+               and e.turn_index != record.claimed_turn for e in state.events):
+            raise ValueError("unbound player claim occurrence")
     return record
 
 
 def is_active(record: OpportunityRecord, state: WorldState) -> bool:
-    return (record.claimed_turn is None and declined_turn(record) is None
+    return (record.claimed_turn is None and declined_turn(record) is None and npc_claimed_turn(record) is None
             and record.opened_minute <= clock(state) < record.deadline_minute)
 
 
@@ -298,6 +383,11 @@ def open_legal(world: WorldDefinition, state: WorldState, key: str) -> bool:
                 or len(event_id(key, state.turn_index)) > 96
                 or any(e.id == event_id(key, state.turn_index) for e in state.events)):
             return False
+        if isinstance(spec, CompetitiveOpportunityConfig):
+            from app.services.state_engine import resolve_npc_presence
+            if not any(p.character_id == spec.goal_character_id and p.location_id == spec.location_id
+                       for p in resolve_npc_presence(world, state.day_index, state.minute_of_day, state.npc_travel)):
+                return False
         goals = [g for g in state.npc_goals
                  if (g.character_id, g.goal_id) == (spec.goal_character_id, spec.goal_id)]
         if len(goals) != 1 or goals[0].status != "active" or goals[0].last_updated_turn > state.turn_index:
@@ -307,6 +397,7 @@ def open_legal(world: WorldDefinition, state: WorldState, key: str) -> bool:
             rec = read_record(world, state, entity.ref.id, other_spec)
             if rec is not None and (entity.ref.id == key or is_active(rec, state)
                                     or declined_turn(rec) == state.turn_index
+                                    or npc_claimed_turn(rec) == state.turn_index
                                     or clock(state) - rec.opened_minute < COOLDOWN_MINUTES):
                 return False
         return True
@@ -336,6 +427,7 @@ def claim_available(world: WorldDefinition, state: WorldState, key: str) -> bool
         _, spec, rule = config_for(world, key)
         rec = read_record(world, state, key, spec)
         if (rec is None or not is_active(rec, state) or state.current_location_id != spec.location_id
+                or (isinstance(spec, CompetitiveOpportunityConfig) and spec.mode != "optional")
                 or not reward_possible(world, state, rule)):
             return False
         # A malformed multi-active snapshot must not grant a second legal slot.
@@ -375,7 +467,7 @@ def decline_available(world: WorldDefinition, state: WorldState, key: str) -> bo
 def opportunity_rule_available(world: WorldDefinition, state: WorldState, action_id: str) -> bool:
     if is_decline_rule(world, action_id):
         keys = [e.ref.id for e in definitions(world)
-                if e.components[CONFIG].schema_version >= 2 and decline_rule_id(e.ref.id) == action_id]
+                if e.components[CONFIG].schema_version not in {1, 3} and decline_rule_id(e.ref.id) == action_id]
         return len(keys) == 1 and decline_available(world, state, keys[0])
     return claim_rule_available(world, state, action_id)
 
@@ -424,7 +516,7 @@ def opportunity_rule_candidate(world: WorldDefinition, state: WorldState, action
     if not is_decline_rule(world, action_id):
         return claim_candidate(world, state, action_id, application_turn)
     keys = [e.ref.id for e in definitions(world)
-            if e.components[CONFIG].schema_version >= 2 and decline_rule_id(e.ref.id) == action_id]
+            if e.components[CONFIG].schema_version not in {1, 3} and decline_rule_id(e.ref.id) == action_id]
     if (len(keys) != 1 or application_turn != state.turn_index + 1
             or not decline_available(world, state, keys[0])):
         raise ValueError("opportunity decline not eligible")

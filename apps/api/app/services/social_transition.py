@@ -39,7 +39,7 @@ async def run_jev_social_simulation(
     if proposal is None:
         record("background_batch", "not_evaluated")
         return next_state, []
-    state, warnings = StateTransitionService.apply_social_proposal(world, next_state, proposal)
+    state, warnings = StateTransitionService.apply_social_proposal(world, next_state, proposal, previous_state=previous_state)
     # The evaluation watermark is batch bookkeeping, not success of its actions.
     evaluated = (next_state.last_jev_evaluation_turn < turn_index
                  and state.last_jev_evaluation_turn == turn_index)

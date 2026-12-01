@@ -1,6 +1,6 @@
 # Project Eden 开发路线（Foundation First）
 
-> Current status (2026-12-02): F0–F6 formally accepted; [obstruction decision #200 accepted](https://github.com/dghhjii/Project-Eden/pull/200#issuecomment-7323384282); E03 full exit OPEN. E05/E06 explicit refusal candidate [F7 §23](F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md), exact tests pending. [PROJECT_STATUS](PROJECT_STATUS.md). Final sequence F9 → F11 → F10.
+> Current status (2026-12-02): F0–F6 formally accepted; [explicit refusal #201 accepted](https://github.com/dghhjii/Project-Eden/pull/201#issuecomment-7323717928); E03 full exit OPEN. E05/E06 capacity-one competition candidate [F7 §24](F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md), exact tests pending. [PROJECT_STATUS](PROJECT_STATUS.md). Final sequence F9 → F11 → F10.
 
 > 本文件是 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 的执行摘要，不得覆盖总方案。  
 > 当前原则：先完善底层，再向上构建游戏系统。真实模型接入验收和视觉系统完善放在最后。
@@ -8,7 +8,7 @@
 ## 当前状态
 
 - 当前阶段：**F7 — 剧情图谱与叙事一致性**（F0–F6 已正式验收）。
-- 当前唯一任务：**F7-E05/E06 可选机会明确拒绝/关闭**。旧 v1 兼容、F2/F3 原子结算、明确玩家授权、无奖励、同回合禁止替代开放，见 F7 §23。完整 E03/E04/E05/E06/E08/E10/E11 义务保留，F8 #170 锁定。
+- 当前唯一任务：**F7-E05/E06 单名额玩家/NPC真实竞争**。实际本地 NPC 行动、容量权威结算和奖励、旧配置兼容、真实 API 门禁，见 F7 §24。完整 E03/E04/E05/E06/E08/E10/E11 义务保留，F8 #170 锁定。
 
 ### 历史 F3 实施记录（非当前导航）
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。

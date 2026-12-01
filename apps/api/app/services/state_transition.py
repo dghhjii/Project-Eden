@@ -9,7 +9,7 @@ from typing import Literal
 from app.compat.legacy_entities import (
     validate_extension_entity_states,
 )
-from app.domain.actions import ActionRequest
+from app.domain.actions import ActionRequest, ActionProposal
 from app.domain.entities import EntityRef
 from app.services.rule_engine import RuleError, RulePackage
 from app.services.world_profile import resolve_world_profile
@@ -406,6 +406,7 @@ class SocialSimulationProposal:
     npc_relationship_changes: tuple[NPCRelationshipChangeProposal, ...] = ()
     warnings: tuple[str, ...] = ()
     npc_plan_creations: tuple[NPCPlanProposal, ...] = ()
+    npc_opportunity_claims: tuple[ActionProposal, ...] = ()
 
 
 def _historical_event_rejection(current_state: WorldState) -> str | None:
@@ -489,7 +490,7 @@ class StateTransitionService:
         from app.services.action_executor import ActionExecutor
         from app.services.action_preconditions import build_action_validation_context, validate_action_preconditions
         from app.services.opportunity_rules import (
-            SYSTEM, config_for, event_id, open_candidate, protagonist, snapshot_digest,
+            SYSTEM, config_for, event_id, open_candidate, protagonist, snapshot_digest, opening_audience,
         )
         if not isinstance(proposal.payload, OpportunityOpenPayload):
             return current_state, None
@@ -518,7 +519,7 @@ class StateTransitionService:
             event = WorldEventRecord(
                 id=occurrence, turn_index=current_state.turn_index,
                 event_type="story_event", summary=f"现在可以选择：{rule.label}。",
-                location_id=spec.location_id, known_by_character_ids=[player.id],
+                location_id=spec.location_id, known_by_character_ids=opening_audience(world, spec),
                 participant_character_ids=[], importance=2,
                 world_time=current_state.world_time, day_index=current_state.day_index,
                 minute_of_day=current_state.minute_of_day,
@@ -533,9 +534,51 @@ class StateTransitionService:
             return current_state, None
 
     @staticmethod
+    def apply_npc_opportunity_claim(world: WorldDefinition, current_state: WorldState, proposal):
+        """Accept one exact local NPC application via F2 and F3."""
+        from app.domain.actions import OpportunityNpcClaimPayload
+        from app.services.action_executor import ActionExecutor
+        from app.services.action_preconditions import build_action_validation_context, validate_action_preconditions
+        from app.services.local_opportunity_behavior import (
+            npc_claim_candidate, claim_request, select_local_opportunity_claims,
+        )
+        from app.services.opportunity_rules import config_for, opening_audience
+        if (not isinstance(proposal.payload, OpportunityNpcClaimPayload)
+                or _historical_event_rejection(current_state) is not None
+                or select_local_opportunity_claims(world, current_state) != (proposal,)):
+            return current_state, None
+        try:
+            request = claim_request(world, current_state, proposal)
+            context = build_action_validation_context(world, current_state)
+            checks = validate_action_preconditions(context, request, proposal)
+            result = ActionExecutor().execute(context, request, proposal, checks)
+            expected = npc_claim_candidate(world, current_state, proposal.payload.opportunity_id)
+            if (result.status != "accepted" or result.outcome != "success"
+                    or result.consumed_minutes or result.candidate_state != expected):
+                return current_state, None
+            entity, spec, _ = config_for(world, proposal.payload.opportunity_id)
+            actor = next(c for c in world.world_bible.characters if c.id == spec.goal_character_id)
+            event = WorldEventRecord(
+                id=request.action_id, turn_index=current_state.turn_index, event_type="npc_action",
+                summary=f"{actor.name}已领取机会“{entity.name}”。"[:500],
+                location_id=spec.location_id, participant_character_ids=[actor.id],
+                known_by_character_ids=opening_audience(world, spec),
+                caused_by_event_ids=[proposal.payload.opening_event_id], importance=2,
+                world_time=current_state.world_time, day_index=current_state.day_index,
+                minute_of_day=current_state.minute_of_day, **_accepted_action_event_fields(request),
+            )
+            expected.events.append(event)
+            validate_extension_entity_states(world, expected)
+            if len(expected.events) > MAX_WORLD_EVENTS or _historical_event_rejection(expected) is not None:
+                return current_state, None
+            return expected, event
+        except (ValueError, TypeError, KeyError, StopIteration):
+            return current_state, None
+
+    @staticmethod
     def apply_social_proposal(
         world: WorldDefinition, current_state: WorldState,
-        proposal: SocialSimulationProposal,
+        proposal: SocialSimulationProposal, *, previous_state: WorldState | None = None,
     ) -> tuple[WorldState, list[str]]:
         """Accept a bounded same-turn intent batch; only this service writes world facts."""
         if (
@@ -578,6 +621,22 @@ class StateTransitionService:
                 ), proposal.evaluated_turn, allow_npc_relationship_changes=True,
             )
             warnings.extend(action_warnings)
+        # Recheck original intent, then bind the same action to the actual
+        # post-F6 snapshot; another accepted physical action may disqualify it.
+        if (proposal.npc_opportunity_claims and previous_state is not None
+                and previous_state.turn_index + 1 == current_state.turn_index
+                and previous_state.day_index < current_state.day_index):
+            from app.services.local_opportunity_behavior import select_local_opportunity_claims
+            original = select_local_opportunity_claims(world, current_state)
+            if (len(original) == 1 and proposal.npc_opportunity_claims == original
+                    and sum(e.id == original[0].payload.opening_event_id for e in previous_state.events) == 1
+                    and any(e.id == original[0].payload.opening_event_id and e in previous_state.events
+                            for e in current_state.events)):
+                fresh = select_local_opportunity_claims(world, state)
+                if (len(fresh) == 1 and fresh[0].action_id == original[0].action_id
+                        and fresh[0].target_refs == original[0].target_refs
+                        and fresh[0].payload.opening_event_id == original[0].payload.opening_event_id):
+                    state, _accepted_claim = StateTransitionService.apply_npc_opportunity_claim(world, state, fresh[0])
         # Evaluation bookkeeping describes an attempted decision, not an
         # accepted action. Keep it even when individual proposals are blocked.
         state.last_jev_evaluation_day = proposal.evaluated_day
@@ -1862,6 +1921,10 @@ class StateTransitionService:
         for index, proposal in enumerate(delta.events, start=1):
             proposed_id = proposal.id.strip()
             safe_id = _safe_id(proposed_id)
+            from app.services.opportunity_rules import reserved_competition_event
+            if reserved_competition_event(world, f"turn-{turn_index}-{safe_id}"[:96], turn_index):
+                warnings.append("忽略了模型伪造的共享机会行动事件。")
+                continue
             if not safe_id:
                 warnings.append("忽略了缺少有效 ID 的世界事件。")
                 continue

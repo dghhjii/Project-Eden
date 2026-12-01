@@ -228,12 +228,21 @@ class OpportunityOpenPayload(DomainModel):
     base_digest: StrictStr = Field(pattern=r"^[a-f0-9]{64}$")
 
 
+class OpportunityNpcClaimPayload(DomainModel):
+    """Backend local NPC claim, never a player rule or StateDelta field."""
+    kind: Literal["opportunity_npc_claim"] = "opportunity_npc_claim"
+    opportunity_id: StrictStr = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$")
+    opening_event_id: StrictStr = Field(min_length=1, max_length=96)
+    base_digest: StrictStr = Field(pattern=r"^[a-f0-9]{64}$")
+
+
 ActionPayload = Annotated[
     RuleActionPayload
     | InteractionActionPayload
     | PlanStepActionPayload
     | GroupOperationActionPayload
-    | OpportunityOpenPayload,
+    | OpportunityOpenPayload
+    | OpportunityNpcClaimPayload,
     Field(discriminator="kind"),
 ]
 

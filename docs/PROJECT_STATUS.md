@@ -7,10 +7,10 @@
 
 - 日期：2026-12-02
 - 仓库：dghhjii/Project-Eden
-- 已验收 main 基线（#200）：`a82b25fc220d5c94fe09704ed2a1f4e9e1d570ff`，[受阻选择有限验收](https://github.com/dghhjii/Project-Eden/pull/200#issuecomment-7323384282)，PR/main CI 46727557717 / 46729697237 三项均通过；API 1806 passed / 2 skipped / 1 warning，F7 156，F6 137。非完整阶段退出。
+- 已验收 main 基线（#201）：`f24b874cf6dd051138ddfa45e380fbd15c0fbb8c`，[主动拒绝有限验收](https://github.com/dghhjii/Project-Eden/pull/201#issuecomment-7323717928)，PR/main CI 46731226294 / 46731609052 三项均通过；API 1823 passed / 2 skipped / 1 warning，F7 173，F6 137。非完整阶段退出。
 - 当前阶段：**F7 — 剧情图谱与叙事一致性（F0–F6 已正式验收）**。
-- 当前唯一任务：**F7-E05/E06 可选机会明确拒绝/关闭**，`feature/f7-e05-e06-opportunity-decline`。SQLite v6 / WorldState v13 不变；显式 v2 配置与拒绝终止组件，v1 读取/领取不变。
-- 当前状态导航：F0–F6 正式接受；E01、有限 E02/E03-A/E03-B/E03-C、#199 首个联合功能、#200 受阻候选选择有限接受；E03 整体仍 OPEN。[F7 §23](F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md) 拒绝候选，精确 CI 验收前不计完成。F8 #170 锁定，F9→F11 立绘与视觉验收→F10 真实 provider 最后。
+- 当前唯一任务：**F7-E05/E06 单名额玩家/NPC真实竞争**，`feature/f7-e05-e06-competitive-slot`。SQLite v6 / WorldState v13 不变；显式竞争 v3 配置，旧 v1/v2 不变。
+- 当前状态导航：F0–F6 正式接受；E01、有限 E02/E03-A/E03-B/E03-C、#199、#200、#201 有限接受；E03 整体仍 OPEN。[F7 §24](F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md) 竞争候选，精确 CI 验收前不计完成。F8 #170 锁定，F9→F11 立绘与视觉验收→F10 真实 provider 最后。
 - F2.4-D 已完成并合并：PR #68 玩家 RulePackage facade（`152a2290f5e7f18d3db4e0795e1ceb138d57818d`）；PR #70 组织行动 facade（`d181b7de82fe80640a7f5d71d4684f3503390ea0`）；PR #71 NPC 计划 facade（`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`）；PR #72 NPC 互动 facade（`111d2da82fd759f6532383c4c465769f9d4d8ef6`）。
 - PR #72 exact-head workflow [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；合并后 main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部成功。
 - F2.4-E 覆盖：ActionExecutor dispatch / detached candidate / blocked rollback；RuleEngine 同 seed 重放与失败效果原子回滚；StateEngine 互动、计划、组织行动、玩家规则完整 WorldState 重放；五类题材下新 facade 与旧 RuleEngine 结果等价。
@@ -33,7 +33,7 @@
 - PR [#100](https://github.com/dghhjii/Project-Eden/pull/100) 已合并：merge/main `7723a344fbbade8c3323520effa9dc44cc4a00e1`；exact head `4b8936592f4dbfaf4f7010a16b8a7856ee1621a5`；base `16855f07bae5780c7d4c545a6ac3461f1c0d9393`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46561949975` 与合并后 main CI `46562141301` 均为 API 593 passed / 1 warning、Web / Windows success。
 - PR [#101](https://github.com/dghhjii/Project-Eden/pull/101) 文档交接已合并：merge/main `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`；exact head `6877683724fe00b0203d6d0d79c1dd7890552557`；compare 1 ahead / 0 behind，仅更新四份交接文档；PR CI `46562593814` 与合并后 main CI `46562805484` 的 API / Web / Windows 均成功。
 - PR [#102](https://github.com/dghhjii/Project-Eden/pull/102) 已合并：merge/main `90463d83333d5a61b0954c52873fed46f0fa28d3`；exact head `b2d38f38dd3db0bf1d833efb5eb5457620dc6d71`；base `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46563148749` 与合并后 main CI `46563370838` 均为 API 597 passed / 1 warning、Web / Windows success。
-- 本切片门槛：真实 saved/ephemeral 明确拒绝、旧 v1 兼容、F2/F3 原子无奖励结算、伪造/未到期/过期/重复证据拒绝、同回合无替代开放、409/单时钟单社会调度与精确 PR/main CI。
+- 本切片门槛：真实 actor action 与同一容量、saved/ephemeral 玩家/NPC 竞争胜负和实际奖励、来源/回合/权限/重复/伪造拒绝，旧配置兼容、409/原子回滚、单时钟单社会调度、精确 PR/main CI。
 
 ## 2026-12-01 — F3-B trusted event action references (PR #78)
 
@@ -1285,3 +1285,8 @@ Original #156 exact head `61db5c95c27ca0a55b5678c8a4453c1cc8060d08`, [CI 4660957
 
 - [#200 formal limited acceptance](https://github.com/dghhjii/Project-Eden/pull/200#issuecomment-7323384282), main `a82b25fc220d5c94fe09704ed2a1f4e9e1d570ff`, head 3b2f2735bd724d44306d4c0df008a30dd184dfb2, exact PR/main CI 46727557717 / 46729697237 all three success; API 1806 / 2 skipped / 1 warning, F7 156, F6 137. No full E03/F7 exit.
 - Branch `feature/f7-e05-e06-opportunity-decline`: commits 61262436bee81c6d2a5c339e812640ab9204cafe / 5f876ea0f35def030bd1e0e4d88cc1f457f96ea9. Opt-in config v2 requires a strict zero-time zero-effect decline rule; reuse local action route, F2 preconditions/handler and F3 exact player label/atomic receipt; v1 opening/claim unchanged, terminal decline state component v2, same-revision no replacement hard gate and player-only occurrence. Choice and prompt availability actual consumers; no new top-level schema or provider. See F7 §23. New API tests and F7 CI command pending exact CI. Synthetic/fake/temp DB only. Next single task: verify exact CI and fix supported defects; after limited acceptance audit real capacity competition/lifecycle, no abstract registry. Full E03/E04/E05/E06/E08/E10/E11 OPEN; F8 locked; F9→F11→F10.
+
+## F7-E05/E06 capacity-one competition candidate — 2026-12-02
+
+- [#201 formal limited acceptance](https://github.com/dghhjii/Project-Eden/pull/201#issuecomment-7323717928), main `f24b874cf6dd051138ddfa45e380fbd15c0fbb8c`, head 0243f60bad2a0f640b248b134a1d372504a5aea5, exact PR/main CI 46731226294 / 46731609052 all three success; API 1823 / 2 skipped / 1 warning, F7 173, F6 137. No full F7 exit.
+- Branch `feature/f7-e05-e06-competitive-slot`: commits 96691c8b496a264c123c9918b336ddeffab39cd2 / 571558aad7fe22a8d0bd1f372d3aa03ab7ceec09 / 92638f6eefa1ba2e07bd67a71bac1b8454a6ed46. New opt-in competition config v3, typed NPC claim, local daily F6 selector, existing social proposal consumer, shared F2 preconditions/handler/F3 acceptance, exact opening and NPC terminal event, one shared capacity and distinct actor reward. Saved/ephemeral actual tests, exact PR CI pending. See F7 §24. No general multi-actor/multi-slot, provider, schema migration or new dispatch. F8 locked; F9→F11→F10.
