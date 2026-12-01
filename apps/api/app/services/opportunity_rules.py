@@ -252,6 +252,8 @@ def read_record(world: WorldDefinition, state: WorldState, key: str, spec: Oppor
     if component.schema_version == 1:
         record = OpportunityRecord.model_validate(component.data)
     elif component.schema_version == 2:
+        if isinstance(spec, CompetitiveOpportunityConfig):
+            raise ValueError("global decline requires non-shared config")
         decline_rule_for(world, key)
         record = DeclinedOpportunityRecord.model_validate(component.data)
         if (record.claimed_turn is not None

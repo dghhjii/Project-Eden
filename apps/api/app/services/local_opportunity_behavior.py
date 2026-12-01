@@ -6,7 +6,7 @@ from app.services.opportunity_rules import (
     STATE, MAX_DEFINITIONS, CompetitiveOpportunityConfig, NPCClaimedOpportunityRecord,
     PlayerWaivedOpportunityRecord,
     config_for, definitions, read_record, is_active, event_id, npc_claim_event_id,
-    snapshot_digest, protagonist,
+    snapshot_digest, protagonist, player_declined_turn,
 )
 from app.services.state_engine import resolve_npc_presence
 from app.services.runtime_policy import SOCIAL_LIMITS
@@ -26,7 +26,8 @@ def _eligible(world, state, key):
             or state.current_location_id != spec.location_id):
         return None
     record = read_record(world, state, key, spec)
-    if record is None or not is_active(record, state) or record.opened_turn >= state.turn_index:
+    if (record is None or not is_active(record, state) or record.opened_turn >= state.turn_index
+            or player_declined_turn(record) == state.turn_index):
         return None
     active = []
     for item in definitions(world):
