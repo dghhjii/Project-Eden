@@ -1037,3 +1037,93 @@ def test_different_npc_interaction_participants_do_not_authorize_claim() -> None
 
     assert result.chapter == "互动待确认"
     assert "尚未得到确认" in result.narration
+
+
+def test_accepted_outcome_reconciliation_composes_guards_without_mutation() -> None:
+    from app.schemas import StateDelta, WorldDefinition, WorldState
+    from app.services.narrative_reconciliation import reconcile_accepted_outcome
+
+    world = WorldDefinition.model_validate(_narrative_guard_interaction_world())
+    current = WorldState(current_location_id="harbor")
+    accepted = current.model_copy(deep=True)
+    story_summary = "档案馆大门已经打开"
+    interaction_summary = "莉雅与米拉已经在档案馆交谈"
+    claim = f"{story_summary}；{interaction_summary}"
+    draft = _narrative_guard_story_event_turn().model_copy(
+        update={"chapter": claim, "narration": claim, "dialogue": claim}
+    )
+    delta = StateDelta(
+        time_advance_minutes=0,
+        events=[{"id": "gate-opened", "summary": story_summary}],
+        npc_interactions=[{
+            "id": "lyra-mira-talk",
+            "actor_character_id": "lyra",
+            "target_character_id": "mira",
+            "location_id": "archive",
+            "summary": interaction_summary,
+        }],
+    )
+    snapshots = [item.model_dump() for item in (world, current, accepted, draft, delta)]
+
+    result = reconcile_accepted_outcome(draft, world, current, delta, accepted)
+
+    assert result.chapter == "事件待确认；互动待确认"
+    assert result.narration == (
+        f"关于“{story_summary}”的情况尚未得到确认；"
+        f"关于“{interaction_summary}”的互动尚未得到确认"
+    )
+    assert result.dialogue == "这件事还没有得到确认；这段互动还没有得到确认"
+    assert result.scene == draft.scene
+    assert result.choices == draft.choices
+    assert [item.model_dump() for item in (world, current, accepted, draft, delta)] == snapshots
+
+    # Location rejection retains precedence over the other legacy guards.
+    blocked = delta.model_copy(update={"current_location_id": "unknown-location"})
+    result = reconcile_accepted_outcome(draft, world, current, blocked, accepted)
+    assert result.chapter == "行动受阻 · 前往目的地"
+    assert "当前地点仍是港口" in result.narration
+    assert story_summary not in result.narration
+    assert interaction_summary not in result.narration
+
+
+def test_accepted_outcome_reconciliation_preserves_accepted_claims() -> None:
+    from app.schemas import StateDelta, WorldDefinition, WorldEventRecord, WorldState
+    from app.services.narrative_reconciliation import reconcile_accepted_outcome
+
+    world = WorldDefinition.model_validate(_narrative_guard_interaction_world())
+    current = WorldState(current_location_id="harbor")
+    story_summary = "档案馆大门已经打开"
+    interaction_summary = "莉雅与米拉已经在档案馆交谈"
+    claim = f"{story_summary}；{interaction_summary}"
+    draft = _narrative_guard_story_event_turn().model_copy(
+        update={"chapter": claim, "narration": claim, "dialogue": claim}
+    )
+    delta = StateDelta(
+        time_advance_minutes=0,
+        current_location_id="harbor",
+        events=[{"id": "gate-opened", "summary": story_summary}],
+        npc_interactions=[{
+            "id": "lyra-mira-talk",
+            "actor_character_id": "lyra",
+            "target_character_id": "mira",
+            "location_id": "harbor",
+            "summary": interaction_summary,
+        }],
+    )
+    accepted = WorldState(
+        current_location_id="harbor",
+        turn_index=1,
+        events=[
+            WorldEventRecord(
+                id="accepted-gate", turn_index=1,
+                event_type="story_event", summary=story_summary,
+            ),
+            WorldEventRecord(
+                id="accepted-talk", turn_index=1,
+                event_type="npc_interaction", summary=interaction_summary,
+                participant_character_ids=["lyra", "mira"],
+            ),
+        ],
+    )
+
+    assert reconcile_accepted_outcome(draft, world, current, delta, accepted) is draft
