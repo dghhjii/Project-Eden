@@ -97,7 +97,11 @@ def summarize_goal_threads(
                     continue
             else:
                 continue
-            if ("recorded_cause", anchor, event_key) not in edges:
+            if not any(e.kind == "recorded_cause" and e.source == anchor
+                       and e.target == event_key and e.known_by is not None
+                       and owner in e.known_by for e in graph.edges):
+                continue
+            if anchor not in nodes:
                 continue
             attached.append(pattern)
         summaries.append(GoalThreadSummary(
