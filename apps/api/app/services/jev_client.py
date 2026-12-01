@@ -1,6 +1,4 @@
-import json
 import os
-from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -9,15 +7,11 @@ import httpx
 
 JEV_ENDPOINT = "https://api.commandcode.ai/provider/v1/systemone"
 ALLOWED_MODELS = {"typesafe/jev", "typesafe/jev-1.14.0"}
-MAX_QUESTIONS_PER_REQUEST = 100
-MAX_STATE_CHARACTERS = 24_000
-
-
-@dataclass
-class JevResult:
-    answers: dict[str, dict[str, Any]]
-    model: str
-    usage: dict[str, Any]
+# Re-export the legacy public constants/result for existing callers.
+from app.services.jev_port import (
+    MAX_QUESTIONS_PER_REQUEST, MAX_STATE_CHARACTERS, JevResult,
+    prepare_jev_batch, parse_jev_batch_response,
+)
 
 
 def _is_command_code_provider(base_url: str) -> bool:
@@ -68,46 +62,7 @@ class JevClient:
             raise RuntimeError("JEV is disabled")
         if not self.available:
             raise RuntimeError("JEV Provider API key is not configured")
-        if not isinstance(questions, dict) or not 1 <= len(questions) <= MAX_QUESTIONS_PER_REQUEST:
-            raise ValueError("JEV accepts between 1 and 100 questions per request")
-
-        state_text = (
-            json.dumps(state, ensure_ascii=False, separators=(",", ":"))
-            if isinstance(state, dict)
-            else state
-        )
-        if not isinstance(state_text, str) or not state_text.strip():
-            raise ValueError("JEV state must be a non-empty string or JSON object")
-        if len(state_text) > MAX_STATE_CHARACTERS:
-            raise ValueError("JEV state exceeds the conservative 32K-context safety limit")
-
-        normalized_questions: dict[str, dict[str, Any]] = {}
-        for key, question in questions.items():
-            if not isinstance(key, str) or not key.strip() or len(key) > 64:
-                raise ValueError("JEV question keys must be non-empty strings of at most 64 characters")
-            if not isinstance(question, dict):
-                raise ValueError("Each JEV question must be an object")
-            kind = question.get("type")
-            instructions = question.get("instructions")
-            if not isinstance(kind, str) or kind not in {"noul", "choice", "score"}:
-                raise ValueError(f"Unsupported JEV question type for {key}")
-            if not isinstance(instructions, str) or not instructions.strip() or len(instructions) > 2_000:
-                raise ValueError(f"JEV question {key} requires concise instructions")
-            item: dict[str, Any] = {"type": kind, "instructions": instructions.strip()}
-            criteria = question.get("criteria")
-            if kind == "choice":
-                if not isinstance(criteria, dict) or not 2 <= len(criteria) <= 20:
-                    raise ValueError(f"JEV choice question {key} requires 2-20 named criteria")
-                item["criteria"] = criteria
-            elif kind == "score":
-                if not isinstance(criteria, list) or not 2 <= len(criteria) <= 20:
-                    raise ValueError(f"JEV score question {key} requires 2-20 ordered criteria")
-                item["criteria"] = criteria
-            elif criteria is not None:
-                if not isinstance(criteria, dict) or set(criteria) - {"true", "false"}:
-                    raise ValueError(f"JEV noul criteria for {key} must describe true / false")
-                item["criteria"] = criteria
-            normalized_questions[key] = item
+        batch = prepare_jev_batch(state, questions)
 
         async with httpx.AsyncClient(timeout=httpx.Timeout(45.0)) as client:
             response = await client.post(
@@ -118,26 +73,14 @@ class JevClient:
                 },
                 json={
                     "model": self.model,
-                    "state": state_text,
-                    "questions": normalized_questions,
+                    "state": batch.state,
+                    "questions": batch.questions,
                 },
             )
             response.raise_for_status()
             payload = response.json()
 
-        if not isinstance(payload, dict):
-            raise ValueError("JEV response must be a JSON object")
-        answers = payload.get("answers")
-        if not isinstance(answers, dict):
-            raise ValueError("JEV returned no answers object")
-        missing = set(normalized_questions) - set(answers)
-        if missing:
-            raise ValueError("JEV response omitted one or more requested answers")
-        return JevResult(
-            answers={key: value for key, value in answers.items() if isinstance(value, dict)},
-            model=str(payload.get("model") or self.model),
-            usage=payload.get("usage") if isinstance(payload.get("usage"), dict) else {},
-        )
+        return parse_jev_batch_response(batch, payload, self.model)
 
     async def test_connection(self) -> JevResult:
         return await self.evaluate(

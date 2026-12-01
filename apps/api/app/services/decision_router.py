@@ -14,6 +14,7 @@ from app.schemas import (
     StoryTurn,
 )
 from app.services.jev_client import JevClient
+from app.services.jev_port import JevDecisionPort, read_choice_answer
 from app.services.rule_engine import RulePackage
 from app.compat.legacy_runtime import budget_metadata_from_legacy_state
 from app.domain.runtime import SessionRuntimeMetadata
@@ -63,13 +64,14 @@ async def route_player_action(
     request: GameTurnRequest,
     *,
     runtime_metadata: SessionRuntimeMetadata | None = None,
+    jev_client: JevDecisionPort | None = None,
 ) -> ActionRoute:
     """Use JEV to route explicit, safe rule actions; escalate everything else."""
     actions = _eligible_actions(request)
     if not actions:
         return ActionRoute(mode="deepseek", reason="no_unambiguous_local_rule")
 
-    client = JevClient()
+    client = jev_client if jev_client is not None else JevClient()
     if not client.configured:
         return ActionRoute(mode="deepseek", reason="jev_unavailable")
 
@@ -148,18 +150,12 @@ async def route_player_action(
             mode="deepseek",
             reason="jev_request_failed",
             model=client.model,
+            # An attempted invocation with no estimate still owns one unpriced ledger entry.
+            usage={},
             estimated_cost_usd=budget_decision.estimated_cost_usd,
         )
 
-    answer = result.answers.get("route", {})
-    selected = answer.get("choice")
-    probabilities = answer.get("probabilities") or {}
-    confidence = answer.get("confidence")
-    if not isinstance(confidence, (int, float)) or isinstance(confidence, bool):
-        confidence = probabilities.get(selected, 0.0) if isinstance(probabilities, dict) else 0.0
-    if not isinstance(confidence, (int, float)) or isinstance(confidence, bool):
-        confidence = 0.0
-    confidence = min(1.0, max(0.0, float(confidence)))
+    selected, confidence, _ = read_choice_answer(result.answers.get("route", {}))
     if selected not in action_map or confidence < MIN_LOCAL_ROUTE_CONFIDENCE:
         return ActionRoute(
             mode="deepseek",

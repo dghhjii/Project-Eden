@@ -13,6 +13,7 @@ from app.schemas import (
     WorldState,
 )
 from app.services.jev_client import JevClient
+from app.services.jev_port import JevDecisionPort, read_choice_answer
 from app.services.state_engine import migrate_world_state, resolve_npc_presence
 from app.services.state_transition import (
     SocialSimulationProposal, accepted_action_actors, social_proposal_base_digest,
@@ -947,9 +948,10 @@ async def propose_jev_social_simulation(
     turn_index: int,
     *,
     runtime_metadata: SessionRuntimeMetadata,
+    jev_client: JevDecisionPort | None = None,
 ) -> SocialSimulationProposal | None:
     """Generate bounded intents and record call telemetry; never accept world changes."""
-    client = JevClient()
+    client = jev_client if jev_client is not None else JevClient()
     if not client.configured:
         return None
 
@@ -1029,23 +1031,10 @@ async def propose_jev_social_simulation(
     npc_relationship_changes: list[NPCRelationshipChangeProposal] = []
     simulation_warnings: list[str] = []
     for key, meta in metadata.items():
-        answer = result.answers.get(key, {})
-        selected = answer.get("choice")
+        selected, confidence, probabilities = read_choice_answer(result.answers.get(key, {}))
         allowed_options = questions.get(key, {}).get("criteria", {})
-        if not isinstance(selected, str) or selected not in allowed_options:
+        if selected is None or selected not in allowed_options:
             continue
-        raw_probabilities = answer.get("probabilities") or {}
-        probabilities: dict[str, float] = {}
-        if isinstance(raw_probabilities, dict):
-            for option, value in raw_probabilities.items():
-                if isinstance(value, (int, float)) and not isinstance(value, bool):
-                    probabilities[str(option)[:64]] = min(1.0, max(0.0, float(value)))
-        confidence = answer.get("confidence")
-        if not isinstance(confidence, (int, float)) or isinstance(confidence, bool):
-            confidence = probabilities.get(selected, 0.0)
-        if not isinstance(confidence, (int, float)) or isinstance(confidence, bool):
-            confidence = 0.0
-        confidence = min(1.0, max(0.0, float(confidence)))
         entity_id = meta["entity_id"]
         decision_id = f"jev-{turn_index}-{meta['entity_type']}-{_safe_key(entity_id)}"
         if meta["decision_type"] == "npc_relationship":
