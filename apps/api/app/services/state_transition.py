@@ -1418,6 +1418,14 @@ class StateTransitionService:
             )
             if reject_untrusted_evidence(source_event):
                 continue
+            if source_event is not None:
+                source_absolute_minute = (
+                    (source_event.day_index - 1) * 1440 + source_event.minute_of_day
+                )
+                current_absolute_minute = (state.day_index - 1) * 1440 + state.minute_of_day
+                if source_absolute_minute > current_absolute_minute:
+                    warnings.append("NPC 计划状态更新不能引用尚未发生的未来事件。")
+                    continue
             if source_event is None or plan.character_id not in source_event.known_by_character_ids:
                 warnings.append("NPC 计划状态只能由计划所有者已知的事件支持。")
                 continue

@@ -2825,6 +2825,80 @@ def test_task_updates_reject_future_world_time_evidence(
         assert any("尚未发生的未来事件" in warning for warning in warnings)
 
 
+@pytest.mark.parametrize(
+    ("source_time_offset", "accepted"),
+    [
+        (-1, True),     # Earlier evidence is valid.
+        (0, True),      # Evidence at the current world time is valid.
+        (1, False),     # One minute in the future is not yet evidence.
+        (1440, False),  # The same time on the next day is not yet evidence.
+    ],
+)
+def test_npc_plan_status_updates_reject_future_world_time_evidence(
+    source_time_offset: int, accepted: bool,
+) -> None:
+    world = make_world()
+    _add_test_goals(world)
+    initial = create_initial_world_state(world, make_opening())
+    initial.turn_index = 1
+    created, setup_warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(
+            time_advance_minutes=0,
+            npc_plan_creations=[_make_plan()],
+        ),
+        turn_index=1,
+    )
+    assert setup_warnings == []
+    created.turn_index = 1
+    current_absolute_minute = (
+        (created.day_index - 1) * 1440 + created.minute_of_day
+    )
+    source_day_zero, source_minute = divmod(
+        current_absolute_minute + source_time_offset, 1440
+    )
+    evidence_id = "npc-plan-status-world-time-evidence"
+    created.events.append(WorldEventRecord(
+        id=evidence_id,
+        turn_index=1,  # Valid historical turn even when the world timestamp is future.
+        summary="莉雅发现通道暂时关闭。",
+        participant_character_ids=["lyra"],
+        known_by_character_ids=["lyra"],
+        event_type="story_event",
+        day_index=source_day_zero + 1,
+        minute_of_day=source_minute,
+    ))
+
+    before = created.model_dump(mode="json")
+    result, warnings = apply_state_delta(
+        world,
+        created,
+        StateDelta(
+            time_advance_minutes=0,
+            npc_plan_status_updates=[{
+                "plan_id": "lyra-map-plan",
+                "status": "paused",
+                "reason": "通道暂时关闭。",
+                "source_event_id": evidence_id,
+            }],
+        ),
+        turn_index=2,
+    )
+
+    plan = next(item for item in result.npc_plans if item.id == "lyra-map-plan")
+    assert created.model_dump(mode="json") == before
+    if accepted:
+        assert warnings == []
+        assert plan.status == "paused"
+        assert plan.status_reason == "通道暂时关闭。"
+        assert plan.last_event_id == evidence_id
+        assert plan.updated_turn == 2
+    else:
+        assert result.npc_plans == created.npc_plans
+        assert any("尚未发生的未来事件" in warning for warning in warnings)
+
+
 def test_state_transition_service_facade_delegates_once(monkeypatch):
     from app.services.state_transition import StateTransitionService
 
