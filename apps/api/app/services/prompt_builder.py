@@ -3,6 +3,7 @@ from typing import Any
 
 from app.schemas import EVENT_REFERENCE_FIELDS, GameTurnRequest, WorldCompileRequest
 from app.services.world_profile import resolve_world_profile
+from app.services.actor_evidence import actor_evidence, eligible_retained_events
 from app.services.compilation_source import (
     MAX_SOURCE_CHARACTERS, MAX_SOURCE_SAMPLE_COUNT, CompilationSourceInput,
     build_compilation_source_input,
@@ -181,14 +182,16 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
 
     state = request.world_state
     recent_events = sorted(
-        state.events,
+        eligible_retained_events(state),
         key=lambda item: (item.day_index, item.minute_of_day, item.turn_index),
         reverse=True,
     )[:MAX_RECENT_EVENTS]
+    # The director sees an owner-scoped projection, never unbound memories.
+    # Keep the existing global cap after per-owner validation.
+    owners = {c.id for c in request.world.world_bible.characters}
     selected_memories = sorted(
-        state.npc_memories,
-        key=lambda item: (item.importance, item.turn_index),
-        reverse=True,
+        (memory for owner in sorted(owners) for memory in actor_evidence(state, owner).recollections),
+        key=lambda item: (-item.importance, -item.turn_index, item.id),
     )[:MAX_NPC_MEMORIES]
     protagonist = next((item for item in request.world.world_bible.characters if item.name == request.world.protagonist_name), None)
     player_entity_id = f"character:{protagonist.id}" if protagonist else ""
@@ -218,6 +221,8 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
                 "character_id": item.character_id,
                 "content": item.content,
                 "source_event_id": item.source_event_id,
+                "content_kind": "subjective_recollection",
+                "semantic_support": "not_verified",
                 "importance": item.importance,
                 "turn_index": item.turn_index,
             }
@@ -256,7 +261,8 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
         ),
         "world_flags": state.flags,
         "memory_policy": (
-            "每条 NPC 记忆只属于其 character_id 对应的人物。"
+            "每条 NPC 记忆只属于其 character_id 对应的人物，是主观回忆而不是已经证明的事实。"
+            "内容与原事件可能不一致；只有实际已接受事件提供事实证据，不得以回忆内容替代事件。"
             "只有事件 known_by_character_ids 中列出的人物才知道该事件。"
             "不得把其他人物的私人记忆当成当前说话者的知识。"
         ),
