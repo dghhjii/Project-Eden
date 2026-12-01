@@ -10,7 +10,7 @@ from typing import Iterator
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_DATABASE_PATH = PROJECT_ROOT / ".eden" / "data" / "eden.db"
-CURRENT_SCHEMA_VERSION = 3
+CURRENT_SCHEMA_VERSION = 4
 MAX_DATABASE_BACKUP_BYTES = 100 * 1024 * 1024
 DATABASE_LOCK = threading.RLock()
 REQUIRED_BACKUP_TABLES = {"worlds", "game_sessions", "session_turns"}
@@ -73,7 +73,7 @@ def _ensure_schema(connection: sqlite3.Connection) -> None:
 
     if current_version < 2:
         columns = {
-            row["name"]
+            row[1]
             for row in connection.execute("PRAGMA table_info(game_sessions)").fetchall()
         }
         if "world_state_json" not in columns:
@@ -113,6 +113,30 @@ def _ensure_schema(connection: sqlite3.Connection) -> None:
             """
         )
         connection.execute("PRAGMA user_version = 3")
+        current_version = 3
+
+    if current_version < 4:
+        # DDL and user_version must advance together, even for a connection
+        # that has not started an implicit transaction (including restore).
+        connection.execute("SAVEPOINT migrate_schema_v4")
+        try:
+            connection.execute(
+                "ALTER TABLE session_turns ADD COLUMN request_id TEXT"
+            )
+            connection.execute(
+                "ALTER TABLE session_turns ADD COLUMN request_hash TEXT"
+            )
+            connection.execute(
+                "CREATE UNIQUE INDEX idx_session_turns_request_id "
+                "ON session_turns(session_id, request_id)"
+            )
+            connection.execute("PRAGMA user_version = 4")
+        except Exception:
+            connection.execute("ROLLBACK TO SAVEPOINT migrate_schema_v4")
+            connection.execute("RELEASE SAVEPOINT migrate_schema_v4")
+            raise
+        else:
+            connection.execute("RELEASE SAVEPOINT migrate_schema_v4")
 
 
 @contextmanager
