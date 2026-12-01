@@ -2061,6 +2061,14 @@ class StateTransitionService:
             source_event = events_by_id.get(source_event_id)
             if reject_untrusted_evidence(source_event):
                 continue
+            if source_event is not None:
+                source_absolute_minute = (
+                    (source_event.day_index - 1) * 1440 + source_event.minute_of_day
+                )
+                current_absolute_minute = (state.day_index - 1) * 1440 + state.minute_of_day
+                if source_absolute_minute > current_absolute_minute:
+                    warnings.append("NPC 目标进度不能引用尚未发生的未来事件。")
+                    continue
             if source_event is None or character_id not in source_event.known_by_character_ids:
                 warnings.append("忽略了人物并不知情的目标进度证据。")
                 continue

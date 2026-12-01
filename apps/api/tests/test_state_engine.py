@@ -2670,6 +2670,74 @@ def test_npc_memories_reject_future_world_time_evidence(
         assert any("尚未发生的未来事件" in warning for warning in warnings)
 
 
+@pytest.mark.parametrize(
+    ("source_time_offset", "accepted"),
+    [
+        (-1, True),     # Earlier evidence is valid.
+        (0, True),      # Evidence at the current world time is valid.
+        (1, False),     # One minute in the future is not yet evidence.
+        (1440, False),  # The same time on the next day is not yet evidence.
+    ],
+)
+def test_npc_goal_updates_reject_future_world_time_evidence(
+    source_time_offset: int, accepted: bool,
+) -> None:
+    world = make_world()
+    _add_test_goals(world)
+    initial = create_initial_world_state(world, make_opening())
+    initial.turn_index = 1
+    current_absolute_minute = (
+        (initial.day_index - 1) * 1440 + initial.minute_of_day
+    )
+    source_day_zero, source_minute = divmod(
+        current_absolute_minute + source_time_offset, 1440
+    )
+    evidence_id = "npc-goal-world-time-evidence"
+    initial.events.append(WorldEventRecord(
+        id=evidence_id,
+        turn_index=1,  # Valid historical turn even when its world timestamp is future.
+        summary="莉雅核对了档案记录。",
+        participant_character_ids=["lyra"],
+        known_by_character_ids=["lyra"],
+        event_type="story_event",
+        day_index=source_day_zero + 1,
+        minute_of_day=source_minute,
+    ))
+
+    before = initial.model_dump(mode="json")
+    result, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(
+            time_advance_minutes=0,
+            npc_goal_updates=[{
+                "character_id": "lyra",
+                "goal_id": "recover-map",
+                "status": "active",
+                "progress": 25,
+                "current_step": "核对档案时间",
+                "source_event_id": evidence_id,
+            }],
+        ),
+        turn_index=2,
+    )
+
+    goal = next(
+        item for item in result.npc_goals
+        if item.character_id == "lyra" and item.goal_id == "recover-map"
+    )
+    assert initial.model_dump(mode="json") == before
+    if accepted:
+        assert warnings == []
+        assert goal.progress == 25
+        assert goal.current_step == "核对档案时间"
+        assert goal.last_event_id == evidence_id
+        assert goal.last_updated_turn == 2
+    else:
+        assert result.npc_goals == initial.npc_goals
+        assert any("尚未发生的未来事件" in warning for warning in warnings)
+
+
 def test_state_transition_service_facade_delegates_once(monkeypatch):
     from app.services.state_transition import StateTransitionService
 
