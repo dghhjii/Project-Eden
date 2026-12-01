@@ -6,11 +6,11 @@
 ## 当前快照
 
 - 日期：2026-12-02
+- 仓库：dghhjii/Project-Eden
 - 已验收 main 基线（#210）：`4bfea9fb0673604793832beb94c8e875c5f867d2`，[保留普通 V1/V2 开立事件后续叙事证据有限验收](https://github.com/dghhjii/Project-Eden/pull/210#issuecomment-7328121163)；PR/main CI 46760952787 / 46761472299 三项通过；API 1988 passed / 2 skipped / 1 warning，F7 338，F6 137。非完整 E10/F7 退出。
-- 已验收 main 基线（#208）：`95d347f79a7f5e450f6269f3963aefb8f9fbfaf6`，[当前回合开立呈现有限验收](https://github.com/dghhjii/Project-Eden/pull/208#issuecomment-7327484598)；PR/main CI 46756911214 / 46757285581 三项通过；API 1951 passed / 2 skipped / 1 warning，F7 301，F6 137。非完整 E10/F7 退出。
+- 当前阶段：**F7 — 剧情图谱与叙事一致性（F0–F6 已正式验收）**。
 - 当前唯一任务：**F7-E10 保留 V2 拒绝事件读侧证据核验**。实际 retained_event_semantics → build_story_messages 消费链，以既有 V2 终止记录和私有事件验证拒绝，不改变 V1 同名普通规则。
-- 当前唯一任务：**F7-E10 保留 V1/V2 开立事件读侧证据核验**。补齐现有 retained_event_semantics → build_story_messages 消费链的配置、状态记录和保留开立事件绑定；先审计并以 synthetic/fake/temp DB 正反回归验收。
-- 当前状态导航：F0–F6 正式接受；E01、有限 E02/E03-A/E03-B/E03-C、#199–#205/#207/#208 有限接受；[F7 §29](F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md) 当前开立呈现有限接受。完整 E03/E04/E05/E06/E07/E08/E09/E10/E11 OPEN；#173 被 F6 退出替代，#176 历史 Draft 不直接合并，F8 #170 open/Draft/未合并，F9→F11→F10。
+- 当前状态导航：F0–F6 正式接受；E01、有限 E02/E03-A/E03-B/E03-C、#199–#205/#207/#208/#210 有限接受；[F7 §30](F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md) 保留开立证据有限接受。完整 E03/E04/E05/E06/E07/E08/E09/E10/E11 OPEN；#173 被 F6 退出替代，#176 历史 Draft 不直接合并，F8 #170 open/Draft/未合并，F9→F11→F10。
 - F2.4-D 已完成并合并：PR #68 玩家 RulePackage facade（`152a2290f5e7f18d3db4e0795e1ceb138d57818d`）；PR #70 组织行动 facade（`d181b7de82fe80640a7f5d71d4684f3503390ea0`）；PR #71 NPC 计划 facade（`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`）；PR #72 NPC 互动 facade（`111d2da82fd759f6532383c4c465769f9d4d8ef6`）。
 - PR #72 exact-head workflow [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；合并后 main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部成功。
 - F2.4-E 覆盖：ActionExecutor dispatch / detached candidate / blocked rollback；RuleEngine 同 seed 重放与失败效果原子回滚；StateEngine 互动、计划、组织行动、玩家规则完整 WorldState 重放；五类题材下新 facade 与旧 RuleEngine 结果等价。
