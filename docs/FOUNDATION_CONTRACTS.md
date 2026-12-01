@@ -823,3 +823,23 @@ PR #84 merged at `e9923567f81680d9026fdbe81c00b1aa6f3f91be` (exact head `9aa8d30
 Membership authority remains `CharacterProfile.faction_ids`; an arbitrary extension organization must fail closed until a separately versioned membership contract exists. A faction is not itself a physically present character: only actual representatives are checked for presence when a location is declared.
 
 `ActionValidationPolicy` is a backend-only validation capability, not part of the serialized request / proposal contract. It scopes RulePackage self-targeting to one exact current rule and version. The RulePackage executor remains responsible for deterministic effect validation and atomic settlement; in particular, its existing self-transfer guard is not bypassed by allowing a rule to target its own actor.
+
+
+## F3-C third-slice sub-slice — NPC Memory source-event world-time eligibility (PR #86, merged)
+
+### Current implementation evidence
+
+- Scope: `StateTransitionService.apply_legacy_delta`, NPC Memory proposal processing in `apps/api/app/services/state_transition.py`.
+- Existing checks remain in place: character identity, canonical source-event resolution, trusted historical / current-invocation turn boundary, source-event existence, owner knowledge scope and duplicate-memory prevention.
+- The memory path now compares:
+  - source absolute minute: `(source_event.day_index - 1) * 1440 + source_event.minute_of_day`;
+  - current absolute minute: `(state.day_index - 1) * 1440 + state.minute_of_day`.
+- A strictly later source is rejected before `NPCMemoryRecord` creation. Earlier and equal timestamps remain eligible. This is a local non-causal side-effect guard and does not reuse the causal resolver or the relationship-specific PR #84 guard.
+
+### Regression and acceptance
+
+- `apps/api/tests/test_state_engine.py::test_npc_memories_reject_future_world_time_evidence` covers offsets -1, 0, +1 and +1440 minutes with a valid historical `turn_index` and an owner who knows the source event.
+- Future evidence produces no memory and leaves the input WorldState / memory collection unchanged.
+- PR #86 exact head `dd2687c1dd0e6deb34e3d45c495ce3e3835f6bc6`; base `130296eea5f21eab6722cef7cef19ccfe3f728bb`; compare 3 ahead / 0 behind; exactly two files changed.
+- PR CI 46553666215 and post-merge main CI 46553907477 passed API 568 / 1 warning, Web typecheck / production build and Windows launcher / persistence.
+- No Goal, Task or Plan change; no causal resolver / relationship cutoff change; no WorldState v13 / SQLite v3 migration. The next independent audit is NPC Goal; Task and Plan remain separate follow-ups.
