@@ -44,11 +44,10 @@ from app.repositories.sessions import (
     get_session,
     list_sessions,
 )
-from app.services.story_director import (
-    direct_story_turn,
-    reconcile_rejected_location_change,
-    reconcile_rejected_story_event_claims,
-    reconcile_rejected_npc_interaction_claims,
+from app.services.story_director import direct_story_turn
+from app.services.narrative_consistency import (
+    AcceptedNarrativeContext,
+    reconcile_story_turn,
 )
 from app.services.decision_router import (
     build_local_action_turn, finalize_local_action_turn, route_player_action,
@@ -441,11 +440,15 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
             request.world, current_state, next_state, turn_index
         )
     warnings.extend(jev_warnings)
-    turn = reconcile_rejected_location_change(
-        turn, request.world, current_state, delta, next_state
+    turn = reconcile_story_turn(
+        turn,
+        AcceptedNarrativeContext(
+            world=request.world,
+            current_state=current_state,
+            proposed_delta=delta,
+            accepted_state=next_state,
+        ),
     )
-    turn = reconcile_rejected_story_event_claims(turn, delta, next_state)
-    turn = reconcile_rejected_npc_interaction_claims(turn, delta, next_state)
     turn = normalize_scene_plan(request.world, next_state, turn)
     return GameTurnResponse(
         turn=turn,
@@ -567,11 +570,15 @@ async def create_session_turn_endpoint(
             session["world"], current_state, next_state, turn_index
         )
     warnings.extend(jev_warnings)
-    turn = reconcile_rejected_location_change(
-        turn, session["world"], current_state, delta, next_state
+    turn = reconcile_story_turn(
+        turn,
+        AcceptedNarrativeContext(
+            world=session["world"],
+            current_state=current_state,
+            proposed_delta=delta,
+            accepted_state=next_state,
+        ),
     )
-    turn = reconcile_rejected_story_event_claims(turn, delta, next_state)
-    turn = reconcile_rejected_npc_interaction_claims(turn, delta, next_state)
     turn = normalize_scene_plan(session["world"], next_state, turn)
     next_history = [*session["history"], request.player_action]
     turn_index = append_turn(
