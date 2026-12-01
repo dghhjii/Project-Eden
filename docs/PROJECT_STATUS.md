@@ -7,9 +7,9 @@
 
 - 日期：2026-12-01
 - 仓库：dghhjii/Project-Eden
-- main 测试基线（PR #106 合并后）：`03941663cc4ad17e25bb2e91a194876e1e0a2e8a`
+- main 测试基线（PR #109 合并后）：`b649a6c04777ab86382769fad721568706d5b75c`
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-C 已完成已识别的 source-event 时间资格与历史因果完整性检查；F3-F 第一独立切片已合并（PR #106：拒绝的玩家地点变更不得被叙事描述为成功）。F3-D1 request idempotency 仍受 SQLite v3 → v4 明确审批门槛阻塞；当前下一项安全工作是继续 F3-F，不得启动依赖迁移的 D2 / D3。**
+- 当前子阶段：**F3-C 已完成已识别的 source-event 时间资格与历史因果完整性检查；F3-F 两个独立切片已合并（PR #106：拒绝的地点变更不得被叙事描述为成功；PR #109：未被接受的 story_event 摘要不得作为既成事实）。下一项安全工作是继续处理被拒绝的 NPC 互动叙事。F3-D1 request idempotency 仍受 SQLite v3 → v4 明确审批门槛阻塞，D2 / D3 不得启动。**
 - F2.4-D 已完成并合并：PR #68 玩家 RulePackage facade（`152a2290f5e7f18d3db4e0795e1ceb138d57818d`）；PR #70 组织行动 facade（`d181b7de82fe80640a7f5d71d4684f3503390ea0`）；PR #71 NPC 计划 facade（`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`）；PR #72 NPC 互动 facade（`111d2da82fd759f6532383c4c465769f9d4d8ef6`）。
 - PR #72 exact-head workflow [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；合并后 main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部成功。
 - F2.4-E 覆盖：ActionExecutor dispatch / detached candidate / blocked rollback；RuleEngine 同 seed 重放与失败效果原子回滚；StateEngine 互动、计划、组织行动、玩家规则完整 WorldState 重放；五类题材下新 facade 与旧 RuleEngine 结果等价。
@@ -157,8 +157,8 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 ## 当前聊天窗口启动步骤
 
 1. 读取仓库根目录 `AGENTS.md`，核验 `main` 的最新 SHA，并读取 `PROJECT_MASTER_PLAN.md`、本文件、`ROADMAP.md`、`FOUNDATION_CONTRACTS.md`、`WORLD_STATE_ENGINE.md` 和可用的 F2–F4 蓝图细则。
-2. 当前 main 基线为 PR #106 merge SHA `03941663cc4ad17e25bb2e91a194876e1e0a2e8a`；PR #106 exact-head CI `46566849661` 与合并后 main CI `46567031198` 均通过 API 603 / 1 warning、Web、Windows.
-3. 下一项安全工作：继续 F3-F，审计一个独立的 accepted-fact / narrative mismatch。F3-D1 request idempotency 及依赖它的 D2 / D3 保持阻塞，直至用户明确批准 SQLite schema v3 → v4 迁移。
+2. 当前 main 基线为 PR #109 merge SHA `b649a6c04777ab86382769fad721568706d5b75c`；PR #109 exact-head CI `46568348926` 与合并后 main CI `46568544634` 均通过 API 607 / 1 warning、Web、Windows.
+3. 下一项安全工作：F3-F NPC interaction claim reconciliation；只处理被 StateTransition 拒绝且摘要逐字出现在叙事中的 NPC 互动提议。F3-D1 request idempotency 及依赖它的 D2 / D3 保持阻塞，直至用户明确批准 SQLite schema v3 → v4 迁移。
 4. 始终留在 Chat 聊天模式，不切换 Work；保持依赖顺序，不重做 F3-B，不提前扩大玩法、真实模型验收或正式美术。
 
 ## 2026-11-30 — PR #42 → #43 → #44 dependency integration audit
@@ -753,9 +753,10 @@ Draft PR #48 §6.5 proposes SQLite schema v3 → v4 with nullable `session_turns
 - Exact-head PR CI [46566849661](https://github.com/dghhjii/Project-Eden/actions/runs/46566849661) passed API **603 passed / 1 warning**, Web typecheck / production build, and Windows launcher / save persistence. Post-merge main CI [46567031198](https://github.com/dghhjii/Project-Eden/actions/runs/46567031198) passed all three jobs.
 - This is one narrow F3-F consistency slice, not completion of the broader outcome-first narrative contract. No StateTransition acceptance semantics, prompt version, provider call count, WorldState v13, SQLite v3, schema, migration, request idempotency, F3-D2 or F3-D3 changed.
 
-### Next safe task — continue F3-F without database migration
+### Next safe task — F3-F NPC interaction claim reconciliation
 
-- Audit one additional structured state proposal path where model-authored prose can contradict backend-accepted facts. Choose one concrete, independently testable mismatch; do not combine unrelated proposal types or redesign the full StoryDirector contract in one PR.
+- StateTransition validates NPC interaction IDs, participants, shared location, trusted causal evidence and action preconditions before appending an `npc_interaction` event. A rejected interaction has no accepted `npc_interaction` event record.
+- Audit the exact `NPCInteractionProposal.summary` against accepted `npc_interaction` event summaries. Preserve accepted interactions; qualify only a rejected summary that appears verbatim in chapter / narration / dialogue. Do not use fuzzy text inference or combine other proposal types.
 - Keep F3-D1 request idempotency and dependent D2 / D3 blocked until the user explicitly approves the SQLite v3 → v4 migration.
 
 ### F3-D1 migration technical assessment — proposed only, approval not granted
@@ -768,3 +769,18 @@ Draft PR #48 §6.5 proposes SQLite schema v3 → v4 with nullable `session_turns
 - Rollback limitation: current v3 application code rejects a database with `user_version > 3`. Therefore application rollback after v4 requires restoring a consistent pre-migration v3 backup; any writes made after the v4 migration would be lost. Do not promise an in-place downgrade unless a separate, tested downgrade design is approved.
 - Runtime contract from Draft PR #48 §6.5 remains proposed: read-only duplicate preflight before provider calls with no connection / process lock held across network I/O; repeat the request ID + canonical request hash check inside the final short `BEGIN IMMEDIATE` transaction before expected-turn-count handling; same ID + same hash is already committed, same ID + different hash is a 409 conflict. Stable frontend ID reuse is a separate D3 task. Guarantee is at-most-once world-fact submission, not exactly-once external model billing.
 - **No production schema, migration code, D1, D2 or D3 implementation is authorized by this assessment. Obtain explicit user approval before starting the v3 → v4 change.**
+
+
+## 2026-12-01 — F3-F rejected story-event claim reconciliation (PR #109, merged)
+
+- PR [#109](https://github.com/dghhjii/Project-Eden/pull/109) merged at `b649a6c04777ab86382769fad721568706d5b75c`; exact head `c94c0c4d6d373b442385acbc3914d747207d9b8c`; base `cc87a40715f83339975e2af5c4eed59eadf97c6a`; compare 6 ahead / 0 behind; three files changed (`main.py`, `story_director.py`, `test_api.py`). Reviews and review threads were empty before merge.
+- A `StateDelta.events` entry is a proposal, not an accepted fact. After StateTransition and social simulation, the new helper compares proposed summaries with accepted `WorldState.events`. If a summary is absent from accepted events and appears verbatim in chapter, narration or dialogue, the matching claim is qualified as unconfirmed. Accepted summaries preserve the original StoryTurn; empty / whitespace-only summaries are a no-op. No fuzzy paraphrase detection is attempted.
+- Applied to both `POST /api/game/turn` and `POST /api/sessions/{session_id}/turns`. Regression tests cover rejected unknown-location events, accepted event preservation, empty summaries, and both endpoints.
+- Exact-head PR CI [46568348926](https://github.com/dghhjii/Project-Eden/actions/runs/46568348926) passed API **607 passed / 1 warning**, Web typecheck / production build, and Windows launcher / save persistence. Post-merge main CI [46568544634](https://github.com/dghhjii/Project-Eden/actions/runs/46568544634) passed all three jobs.
+- This remains an exact-summary guard, not the complete outcome-first narrative architecture. No event acceptance rules, WorldState v13, SQLite v3, schema, migration, request idempotency, prompt version, provider call count, D1 / D2 / D3 changed.
+
+### Next safe task — F3-F NPC interaction claim reconciliation
+
+- The current StateTransition path validates NPC interaction IDs, distinct participants, known characters, shared presence and location, trusted causal evidence, and typed action preconditions before appending an `npc_interaction` event. Rejected proposals do not produce an accepted interaction event.
+- The next independent slice may compare `NPCInteractionProposal.summary` only against accepted `npc_interaction` event summaries, qualifying an exact narrative match only when the interaction was rejected. Preserve accepted interactions; no fuzzy matching and no other proposal types in the same PR.
+- F3-D1 / D2 / D3 remain blocked pending explicit approval of SQLite v3 → v4.
