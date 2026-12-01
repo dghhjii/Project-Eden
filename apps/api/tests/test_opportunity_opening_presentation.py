@@ -537,10 +537,17 @@ def test_v1_same_named_ordinary_rule_retains_real_settlement_and_prompt_evidence
     assert not ctx.get("shared_opportunity_results")
 
 
-def ordinary_claim(offline, monkeypatch, version, *, witness=True):
+def ordinary_claim(offline, monkeypatch, version, *, witness=True, presence_changes=False):
     world, initial = versioned_world(version)
-    if not witness:
-        world.world_bible.characters[1].daily_schedule = []
+    actor = world.world_bible.characters[1]
+    if presence_changes:
+        # Actual schedule changes at the already supported next day boundary.
+        actor.daily_schedule = [actor.daily_schedule[0].model_copy(update={
+            "start_minute": 1380 if witness else 0,
+            "end_minute": 1440 if witness else 60,
+        })]
+    elif not witness:
+        actor.daily_schedule = []
     fake, calls = make_fake(monkeypatch, {"time_advance_minutes": 0})
     sid = seed(world, initial)
     opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open")
@@ -721,3 +728,28 @@ def test_ordinary_same_named_claim_rule_without_config_keeps_settlement(offline,
     assert occurrence in {e["id"] for e in ctx["recent_events"]}
     assert occurrence in {e.event_id for e in retained_event_semantics(world, state)}
     assert not ctx.get("shared_opportunity_results")
+
+
+@pytest.mark.parametrize("version", [1, 2])
+@pytest.mark.parametrize("witness", [True, False])
+def test_ordinary_claim_historical_audience_survives_actual_presence_change(
+        offline, monkeypatch, version, witness):
+    world, state, occurrence, sid, fake, calls = ordinary_claim(
+        offline, monkeypatch, version, witness=witness, presence_changes=True)
+    response(fake, monkeypatch, {"time_advance_minutes": 15})
+    result = both(offline, world, state.model_dump(mode="json"), sid, "等待", "next-day")
+    final = WorldState.model_validate(result["world_state"])
+    assert (final.day_index, final.minute_of_day) == (3, 5)
+    assert any(p.character_id == "mira" and p.location_id == "port"
+               for p in final.npc_presence) is not witness
+    ctx = dynamic(build_story_messages(GameTurnRequest(world=world, world_state=final, player_action="观察")))
+    row, = [e for e in ctx["recent_event_semantics"] if e["event_id"] == occurrence]
+    assert row["known_by_character_ids"] == (["hero", "mira"] if witness else ["hero"])
+    assert (("event", occurrence) in {n.key for n in character_event_graph(
+        build_story_graph(world, final), "mira").nodes}) is witness
+    assert credit(result["world_state"], "hero") == 1
+    assert credit(result["world_state"], "mira") == 0
+    assert not ctx.get("shared_opportunity_results")
+    assert RULE not in {a["action_id"] for a in ctx["available_rule_actions"]}
+    assert component(result["world_state"]) == component(state.model_dump(mode="json"))
+    assert fake.calls == [4, 4, 6, 6] and calls == [5, 5, 6, 6, 7, 7]
