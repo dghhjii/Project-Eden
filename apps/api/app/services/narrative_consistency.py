@@ -13,6 +13,23 @@ class AcceptedNarrativeContext:
     current_state: WorldState
     proposed_delta: StateDelta
     accepted_state: WorldState
+    # Actual API callers capture this set before background social simulation.
+    accepted_proposal_event_ids: frozenset[str] | None = None
+
+
+
+def newly_accepted_event_ids(
+    current_state: WorldState, accepted_state: WorldState,
+) -> frozenset[str]:
+    """Only new records from an advancing transition can prove its outcome."""
+    if accepted_state.turn_index <= current_state.turn_index:
+        return frozenset()
+    prior_ids = {event.id for event in current_state.events}
+    return frozenset(
+        event.id for event in accepted_state.events
+        if event.turn_index == accepted_state.turn_index
+        and event.id not in prior_ids
+    )
 
 
 def reconcile_rejected_location_change(
@@ -75,6 +92,8 @@ def reconcile_rejected_story_event_claims(
     turn: StoryTurn,
     proposed_delta: StateDelta,
     accepted_state: WorldState,
+    *,
+    eligible_event_ids: frozenset[str],
 ) -> StoryTurn:
     """Qualify verbatim story-event claims without a matching accepted event identity.
 
@@ -89,6 +108,8 @@ def reconcile_rejected_story_event_claims(
             frozenset(event.participant_character_ids),
         )
         for event in accepted_state.events
+        if event.id in eligible_event_ids
+        and event.turn_index == accepted_state.turn_index
         if event.event_type == "story_event" and event.summary and event.summary.strip()
     }
     rejected_summaries = [
@@ -140,6 +161,8 @@ def reconcile_rejected_npc_interaction_claims(
     turn: StoryTurn,
     proposed_delta: StateDelta,
     accepted_state: WorldState,
+    *,
+    eligible_event_ids: frozenset[str],
 ) -> StoryTurn:
     """Require matching summary, location and participants for NPC interaction claims."""
     accepted_interactions = {
@@ -149,6 +172,8 @@ def reconcile_rejected_npc_interaction_claims(
             frozenset(event.participant_character_ids),
         )
         for event in accepted_state.events
+        if event.id in eligible_event_ids
+        and event.turn_index == accepted_state.turn_index
         if (
             event.event_type == "npc_interaction"
             and event.summary
@@ -202,6 +227,8 @@ def reconcile_rejected_faction_action_claims(
     turn: StoryTurn,
     proposed_delta: StateDelta,
     accepted_state: WorldState,
+    *,
+    eligible_event_ids: frozenset[str],
 ) -> StoryTurn:
     """Qualify faction-action claims unless a matching typed event was accepted."""
     accepted_actions = {
@@ -217,6 +244,8 @@ def reconcile_rejected_faction_action_claims(
             _normalized_location_id(event.location_id),
         )
         for event in accepted_state.events
+        if event.id in eligible_event_ids
+        and event.turn_index == accepted_state.turn_index
         if (
             event.event_type == "faction_action"
             and event.summary
@@ -295,13 +324,21 @@ def reconcile_story_turn(
         context.proposed_delta,
         context.accepted_state,
     )
+    eligible_event_ids = newly_accepted_event_ids(
+        context.current_state, context.accepted_state,
+    )
+    if context.accepted_proposal_event_ids is not None:
+        eligible_event_ids &= context.accepted_proposal_event_ids
     turn = reconcile_rejected_story_event_claims(
-        turn, context.proposed_delta, context.accepted_state
+        turn, context.proposed_delta, context.accepted_state,
+        eligible_event_ids=eligible_event_ids,
     )
     turn = reconcile_rejected_npc_interaction_claims(
-        turn, context.proposed_delta, context.accepted_state
+        turn, context.proposed_delta, context.accepted_state,
+        eligible_event_ids=eligible_event_ids,
     )
     turn = reconcile_rejected_faction_action_claims(
-        turn, context.proposed_delta, context.accepted_state
+        turn, context.proposed_delta, context.accepted_state,
+        eligible_event_ids=eligible_event_ids,
     )
     return turn
