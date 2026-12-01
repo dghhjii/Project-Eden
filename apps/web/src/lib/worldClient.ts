@@ -1,5 +1,6 @@
 import type { BudgetSettings, BudgetSettingsInput, JevSettings, JevSettingsInput, JevTestResult, ProviderSettings, ProviderSettingsInput, ProviderTestResult, SessionCreateResult, SessionDetail, SessionSummary, SessionTurnResult, StoryTurn, WorldDefinition, WorldState } from "../types";
 import { advanceLocally, createOpeningTurn } from "./localRuntime";
+import { savedTurnHttpError } from "./sessionTurnRequest";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 const USE_LOCAL_API = import.meta.env.VITE_USE_LOCAL_API !== "false";
@@ -227,16 +228,17 @@ export async function deleteSavedSession(sessionId: string): Promise<boolean> {
 
 export async function requestSavedSessionTurn(
   sessionId: string,
-  playerAction: string
+  playerAction: string,
+  requestId: string
 ): Promise<SessionTurnResult> {
   const response = await fetch(apiUrl("/api/sessions/" + encodeURIComponent(sessionId) + "/turns"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ player_action: playerAction })
+    body: JSON.stringify({ player_action: playerAction, request_id: requestId })
   });
   if (!response.ok) {
     const payload = await response.json().catch(() => ({}));
-    throw new Error(payload.detail || "Saved session turn returned HTTP " + response.status);
+    throw savedTurnHttpError(response.status, payload?.detail);
   }
   const payload = await response.json();
   return payload as SessionTurnResult;

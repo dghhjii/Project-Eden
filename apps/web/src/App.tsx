@@ -1,6 +1,7 @@
-import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { SceneStage } from "./components/SceneStage";
 import { demoWorld } from "./data/demoWorld";
+import { selectPendingSavedTurn, SavedTurnRequestError, type PendingSavedTurn } from "./lib/sessionTurnRequest";
 import { openingTurn, compileWorld, requestNextTurn, listSavedSessions, createSavedSession, loadSavedSession, deleteSavedSession, requestSavedSessionTurn, getProviderSettings, saveProviderSettings, testProviderConnection, getJevSettings, saveJevSettings, testJevConnection, getBudgetSettings, saveBudgetSettings, createLocalInitialWorldState, downloadDatabaseBackup, restoreDatabaseBackup } from "./lib/worldClient";
 import type { BudgetSettings, BudgetSettingsInput, ModelPriceSettings, JevSettings, JevTestResult, ProviderSettings, ProviderTestResult, SessionCreateResult, SessionSummary, SourceIndexSummary, StoryTurn, WorldDefinition, WorldState } from "./types";
 
@@ -16,6 +17,8 @@ export default function App() {
   const [error, setError] = useState("");
   const [compiling, setCompiling] = useState(false);
   const [busy, setBusy] = useState(false);
+  const submittingRef = useRef(false);
+  const pendingSavedTurnRef = useRef<PendingSavedTurn | null>(null);
   const [playerInput, setPlayerInput] = useState("");
   const [world, setWorld] = useState<WorldDefinition | null>(null);
   const [pendingWorld, setPendingWorld] = useState<WorldDefinition | null>(null);
@@ -58,6 +61,7 @@ export default function App() {
       setScreen("preview");
       return;
     }
+    pendingSavedTurnRef.current = null;
     setSessionId(created?.session_id ?? null);
     setWorldState(created?.world_state ?? createLocalInitialWorldState(nextWorld, opening));
     setSourceIndex(created?.source_index ?? null);
@@ -80,6 +84,7 @@ export default function App() {
         await refreshSavedSessions();
         return;
       }
+      pendingSavedTurnRef.current = null;
       setSessionId(saved.session_id);
       setPendingWorld(null);
       setWorld(saved.world);
@@ -163,14 +168,19 @@ export default function App() {
 
   const submitAction = async (rawAction: string) => {
     const action = rawAction.trim();
-    if (!world || !turn || !action || busy) return;
+    if (!world || !turn || !action || submittingRef.current) return;
+    // React state may not have rendered yet when a second click arrives.
+    submittingRef.current = true;
     setBusy(true);
     try {
       let nextTurn: StoryTurn;
       if (sessionId) {
-        const result = await requestSavedSessionTurn(sessionId, action);
+        const pending = selectPendingSavedTurn(pendingSavedTurnRef.current, sessionId, action);
+        pendingSavedTurnRef.current = pending;
+        const result = await requestSavedSessionTurn(sessionId, action, pending.requestId);
         nextTurn = result.turn;
         setWorldState(result.world_state);
+        pendingSavedTurnRef.current = null;
       } else {
         nextTurn = await requestNextTurn(world, history, action);
         setWorldState((current) => current ? {
@@ -185,8 +195,32 @@ export default function App() {
       setError("");
       if (sessionId) void refreshSavedSessions();
     } catch (actionError) {
-      setError(actionError instanceof Error ? actionError.message : "行动未能保存，请稍后重试。");
+      if (sessionId && actionError instanceof SavedTurnRequestError && actionError.reloadRequired) {
+        try {
+          // A previous attempt committed, but its response was lost. Load the
+          // authoritative snapshot instead of inventing a new local turn.
+          const saved = await loadSavedSession(sessionId);
+          if (!saved) throw new Error("存档不存在。");
+          setWorld(saved.world);
+          setWorldState(saved.world_state);
+          setSourceIndex(saved.source_index ?? null);
+          setTurn(saved.current_turn);
+          setHistory(saved.history);
+          setPlayerInput("");
+          pendingSavedTurnRef.current = null;
+          setError("行动已保存，已重新载入最新存档。");
+          void refreshSavedSessions();
+        } catch {
+          // Keep the same pending ID until a retry can reload the saved state.
+          setError("此行动已提交，但重新载入存档失败。请重试同一行动。");
+        }
+      } else {
+        // A network failure does not prove that the server did not commit.
+        // Retain the pending ID for another submission of this exact action.
+        setError(actionError instanceof Error ? actionError.message : "行动未能保存，请稍后重试。");
+      }
     } finally {
+      submittingRef.current = false;
       setBusy(false);
     }
   };
@@ -244,6 +278,8 @@ export default function App() {
         sessionSaved={Boolean(sessionId)}
         error={error}
         onExit={() => {
+          if (submittingRef.current) return;
+          pendingSavedTurnRef.current = null;
           setScreen("landing");
           setPendingWorld(null);
           setSessionId(null);
@@ -1247,7 +1283,7 @@ function GameView(props: GameViewProps) {
         />
         <div className="game-vignette" />
         <header className="game-topbar">
-          <button className="game-brand" onClick={props.onExit}><span className="brand-symbol">E</span><span><strong>PROJECT EDEN</strong><small>世界与故事</small></span></button>
+          <button className="game-brand" disabled={props.busy} onClick={props.onExit}><span className="brand-symbol">E</span><span><strong>PROJECT EDEN</strong><small>世界与故事</small></span></button>
           <div className="game-world-label"><span>世界 001</span><strong>{props.world.title}</strong></div>
           <div className="game-status"><span className="status-dot" /> {props.sessionSaved ? "本机自动存档已开启" : apiConfigured ? "本地 AI 服务 · 未保存" : "本地剧情预览 · 未保存"}</div>
         </header>
