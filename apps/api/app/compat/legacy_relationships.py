@@ -58,6 +58,7 @@ def build_legacy_relationship_catalog(
                 maximum_strength=100,
                 label=record.label,
                 note=record.note,
+                evidence_event_ids=list(record.evidence_event_ids),
                 last_updated_turn=record.last_updated_turn,
             )
         )

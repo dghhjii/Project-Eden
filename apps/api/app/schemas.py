@@ -367,6 +367,8 @@ class RelationshipChange(BaseModel):
     score_delta: int = Field(ge=-20, le=20)
     label: str = Field(default="", max_length=40)
     note: str = Field(default="", max_length=240)
+    # Legacy omission can be resolved only from a unique accepted current source.
+    source_event_id: str | None = Field(default=None, max_length=96)
 
 
 class NPCRelationshipChangeProposal(BaseModel):
@@ -389,6 +391,8 @@ class RelationshipRecord(BaseModel):
     label: str = Field(default="", max_length=40)
     note: str = Field(default="", max_length=240)
     last_updated_turn: int = Field(default=0, ge=0)
+    # Additive v13 projection: older records retain their score, with no invented evidence.
+    evidence_event_ids: list[str] = Field(default_factory=list, max_length=16)
 
 
 class NPCRelationshipRecord(BaseModel):

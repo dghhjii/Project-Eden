@@ -208,6 +208,7 @@ export interface RelationshipState {
   label: string;
   note: string;
   last_updated_turn: number;
+  evidence_event_ids?: string[];
 }
 
 export interface NPCRelationshipState {

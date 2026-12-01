@@ -3,7 +3,9 @@
 from dataclasses import dataclass
 
 from app.schemas import Choice, ScenePlan, StateDelta, StoryTurn, WorldDefinition, WorldState
-from app.services.state_transition import ProposalAcceptance, RuleActionAcceptance
+from app.services.state_transition import (
+    PlayerRelationshipAcceptance, ProposalAcceptance, RuleActionAcceptance,
+)
 
 
 @dataclass(frozen=True)
@@ -434,6 +436,51 @@ def reconcile_rule_action_outcome(
     return turn
 
 
+def _unconfirmed_player_relationships(
+    proposed_delta: StateDelta, accepted_state: WorldState,
+    eligible_event_ids: frozenset[str],
+    proposal_receipts: tuple[ProposalAcceptance, ...] | None,
+) -> list[int]:
+    """Require the exact accepted effect and retained source in the final snapshot."""
+    receipts = [
+        receipt for receipt in (proposal_receipts or ())
+        if isinstance(receipt, PlayerRelationshipAcceptance)
+    ]
+    last_by_character: dict[str, PlayerRelationshipAcceptance] = {}
+    for receipt in receipts:
+        prior = last_by_character.get(receipt.character_id)
+        if prior is None or receipt.proposal_index > prior.proposal_index:
+            last_by_character[receipt.character_id] = receipt
+    rejected: list[int] = []
+    for index, proposal in enumerate(proposed_delta.relationship_changes):
+        matches = [
+            receipt for receipt in receipts
+            if receipt.proposal_index == index
+            and receipt.character_id == proposal.character_id.strip()
+            and receipt.proposal_json == proposal.model_dump_json()
+            and receipt.event_id in eligible_event_ids
+        ]
+        if len(matches) == 1:
+            receipt = matches[0]
+            events = [event for event in accepted_state.events if event.id == receipt.event_id]
+            records = [
+                record for record in accepted_state.relationships
+                if record.character_id == receipt.character_id
+            ]
+            latest = last_by_character[receipt.character_id]
+            if (
+                len(events) == 1 and events[0].model_dump_json() == receipt.source_event_json
+                and len(records) == 1
+                and receipt.event_id in records[0].evidence_event_ids
+                and records[0].last_updated_turn == accepted_state.turn_index
+                and (records[0].score, records[0].label, records[0].note)
+                    == (latest.score_after, latest.label_after, latest.note_after)
+            ):
+                continue
+        rejected.append(index)
+    return rejected
+
+
 def _safe_rejected_outcome_turn(
     context: AcceptedNarrativeContext, eligible_event_ids: frozenset[str],
     location_result: StoryTurn, location_rejected: bool,
@@ -454,6 +501,7 @@ def _safe_rejected_outcome_turn(
             ("事件", _unconfirmed_story_event_summaries(*args)),
             ("互动", _unconfirmed_npc_interaction_summaries(*args)),
             ("势力行动", _unconfirmed_faction_action_summaries(*args)),
+            ("关系变化", _unconfirmed_player_relationships(*args)),
         )
         if unconfirmed
     ]

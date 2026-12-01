@@ -344,3 +344,12 @@ def test_event_reference_migration_keeps_legacy_story_prompt_unchanged():
     event.source_action_id = "scan-action"
     assert build_story_messages(request) == before
     assert all(f'"{field}"' not in before[2]["content"] for field in EVENT_REFERENCE_FIELDS)
+
+def test_player_relationship_prompt_requires_current_accepted_source_and_stable_prefix():
+    first = build_story_messages(make_request("帮助米拉"))
+    second = build_story_messages(make_request("询问米拉"))
+    assert first[:4] == second[:4]
+    assert "Every player relationship change must name a source_event_id" in first[0]["content"]
+    assert "Never cite historical events" in first[0]["content"]
+    assert "current-turn event or interaction proposal ID" in first[0]["content"]
+
