@@ -1053,6 +1053,9 @@ def test_jev_can_schedule_one_co_located_npc_interaction_from_shared_evidence(mo
     next_state = make_state(day=2)
     next_state.turn_index = 5
     next_state.events[0].known_by_character_ids = ["mira", "worker"]
+    # Both snapshots refer to the same authoritative historical occurrence.
+    # Dispatch must not treat a changed past record as newly accepted evidence.
+    previous.events[0] = next_state.events[0].model_copy(deep=True)
 
     class FakeJevClient:
         configured = True
@@ -1134,6 +1137,8 @@ def test_jev_evaluates_directional_npc_relationship_from_shared_interaction(monk
     next_state.events[0].event_type = "npc_interaction"
     next_state.events[0].participant_character_ids = ["mira", "worker"]
     next_state.events[0].known_by_character_ids = ["mira", "worker"]
+    # The earlier snapshot already contained this shared interaction.
+    previous.events[0] = next_state.events[0].model_copy(deep=True)
 
     class FakeJevClient:
         configured = True
