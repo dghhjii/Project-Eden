@@ -231,10 +231,12 @@ def reconcile_rejected_faction_action_claims(
             character_id.strip() for character_id in proposal.target_character_ids
             if character_id.strip()
         ))
-        target_refs = {
-            *(("faction", target_faction_id),) if target_faction_id else (),
-            *(("character", character_id) for character_id in target_ids),
-        }
+        target_refs = set()
+        if target_faction_id:
+            target_refs.add(("faction", target_faction_id))
+        target_refs.update(
+            ("character", character_id) for character_id in target_ids
+        )
         identity = (
             summary,
             ("faction", faction_id),
