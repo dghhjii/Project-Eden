@@ -22,6 +22,7 @@ from app.services.narrative_consistency import (
 )
 from app.services.scene_director import normalize_scene_plan
 from app.services.state_transition import StateTransitionService
+from app.services.story_patterns import JointTaskProgress, detect_joint_task_progress
 from app.services.event_dispatcher import EventDispatcher
 from app.services.story_director import StoryCompletionMetrics
 from app.services.task_routing import RouteMode
@@ -45,6 +46,7 @@ class CandidateTurn:
     runtime_metadata: SessionRuntimeMetadata | None
     route_decision: ActionRoute | None = None
     final_route: RouteMode = "deepseek"
+    story_patterns: tuple[JointTaskProgress, ...] = ()
 
 
 class TurnRejected(Exception):
@@ -198,6 +200,10 @@ async def coordinate_turn(
         turn = finalize_local_action_turn(turn, route, context)
     turn = reconcile_story_turn(turn, context)
     turn = normalize_scene_plan(request.world, next_state, turn)
+    # Internal candidate only, not a saved graph or player-facing disclosure.
+    patterns = detect_joint_task_progress(request.world, current_state, next_state,
+                                          delta, outcome.receipts, accepted_proposal_event_ids)
+    record("story_patterns", "retained", len(patterns))
     final_route: RouteMode = (
         "local" if route is not None and route.mode == "local"
         else "fallback" if model in {"local-fallback", "budget-fallback"}
@@ -207,4 +213,4 @@ async def coordinate_turn(
     record("final_events", "retained", len(newly_accepted_event_ids(current_state, next_state)))
     record("candidate", "ready")
     return CandidateTurn(turn, next_state, warnings, model, cache, runtime,
-                         route_decision=route, final_route=final_route)
+                         route_decision=route, final_route=final_route, story_patterns=patterns)
