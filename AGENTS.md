@@ -7,9 +7,9 @@ This repository is the long-term source of truth for Project Eden. Chat-window m
 Before any design, code, refactor, or documentation work:
 
 1. Read `docs/PROJECT_MASTER_PLAN.md` in full.
-2. Read `docs/PROJECT_STATUS.md`.
-3. Read this file (`AGENTS.md`) and `docs/ROADMAP.md`.
-4. Read `docs/ARCHITECTURE_AUDIT_2026-11-30.md`, `docs/FOUNDATION_CONTRACTS.md` while F1–F3 domain / state / persistence work is active, `docs/VISUAL_SYSTEM_MODULAR_PORTRAIT_PLAN.md` while F11 visual work is active, and the subsystem documents relevant to the task.
+2. Read the current snapshot and latest handoff in `docs/PROJECT_STATUS.md`; dated older sections are historical evidence.
+3. Read this file (`AGENTS.md`) and the current task / relevant phase in `docs/ROADMAP.md`.
+4. Read relevant contracts in `docs/FOUNDATION_CONTRACTS.md` while F1–F3 domain / state / persistence work is active; consult dated `docs/ARCHITECTURE_AUDIT_2026-11-30.md` for historical evidence, `docs/VISUAL_SYSTEM_MODULAR_PORTRAIT_PLAN.md` while F11 visual work is active, and the subsystem documents relevant to the task.
 5. Inspect the latest `main` commit, recent Git history, open PRs, open issues, and the active work branch.
 6. Compare the documented status with current source code and tests.
 7. Resume from the exact phase and next task recorded in `PROJECT_STATUS.md`.
@@ -25,6 +25,14 @@ At the start of a new chat window, briefly report the current phase, what is alr
 - If a new explicit user decision conflicts with the master plan, explain the change, record it in the master plan / decision history and update dependent documents before implementing it.
 - Do not treat an assistant proposal, a historical chat summary, a mock, or a documentation statement as a user-approved decision or implemented capability.
 - Do not silently skip phases, change the product, or add large systems outside the agreed scope.
+
+### Authorized execution and finite acceptance
+
+Master plan §§0.9–0.10 record the user's current authorization to review and adjust the plan and make technical decisions within the established product and phase order. Routine engineering choices do not need repeated permission. Record them as engineering choices, not as specific decisions personally made by the user. Platform authentication and mandatory approvals cannot be bypassed.
+
+For each phase, maintain a finite checklist of supported paths, obligations and evidence. Fix reproducible violations of current supported contracts; assign new capabilities and later-phase design to their owning phase. Do not declare exit while a supported-path contract defect remains, or keep extending a phase solely for speculative abstractions or test counts.
+
+Keep one current status entry point. Write full change / CI evidence once in PROJECT_STATUS or a linked audit; link it from ROADMAP / FOUNDATION_CONTRACTS rather than copying identical handoff logs into all files. Previously read unchanged documents need not be reread in full within the same chat. Refresh current GitHub state and relevant changes.
 
 ### End-of-session handoff — required
 
@@ -108,8 +116,8 @@ Do not prioritize a playable vertical slice or new gameplay feature while its lo
 - Do not silently switch the main development workflow to Work, Codex, or another environment. Codex may be used for later verification when the user chooses.
 - Use small, reviewable branches and pull requests.
 - Do not push feature implementation directly to `main`.
-- PR descriptions must state the master-plan phase, scope, acceptance criteria, and test evidence.
-- Do not automatically merge major architecture changes that the user has not reviewed.
+- PR descriptions must state the master-plan phase, scope, acceptance criteria, and test evidence. Necessary contract/status updates may accompany code; a separate documentation PR is not mandatory for every code PR. Existing CI gates still apply.
+- Apply the authorization in master plan §0.9; merge reviewed work within scope only after current-head checks pass. Escalate changes beyond that scope.
 - Never commit generated binaries, user novels, secrets, API keys, or private source material.
 
 ## 7. Quality gates
