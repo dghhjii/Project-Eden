@@ -3,19 +3,21 @@ from typing import Any
 
 from app.schemas import EVENT_REFERENCE_FIELDS, GameTurnRequest, WorldCompileRequest
 from app.services.world_profile import resolve_world_profile
+from app.services.compilation_source import (
+    MAX_SOURCE_CHARACTERS, MAX_SOURCE_SAMPLE_COUNT, build_compilation_source_input,
+    render_legacy_sample,
+)
 
 PROMPT_VERSION = "eden-director-v17"
-WORLD_COMPILER_PROMPT_VERSION = "eden-world-compiler-v8"
+WORLD_COMPILER_PROMPT_VERSION = "eden-world-compiler-v9"
 MAX_RECENT_ACTIONS = 6
 MAX_RECENT_EVENTS = 8
 MAX_NPC_MEMORIES = 12
-MAX_SOURCE_CHARACTERS = 24_000
-MAX_SOURCE_SAMPLE_COUNT = 6
 
-WORLD_COMPILER_SYSTEM_PROMPT = """PROJECT EDEN WORLD COMPILER — PROMPT VERSION eden-world-compiler-v8
+WORLD_COMPILER_SYSTEM_PROMPT = """PROJECT EDEN WORLD COMPILER — PROMPT VERSION eden-world-compiler-v9
 You are the world compiler for a premium, story-first Japanese visual novel.
 Turn the player's premise and optional source text into a coherent, playable World Bible.
-Preserve the source's core identity. Never invent a source fact or attribute an inference to the original text. If source_excerpt contains distributed sample markers, treat it as partial evidence from the indicated positions, not as exhaustive access to every chapter; never claim facts from unseen passages.
+Preserve the source's core identity. Never invent a source fact or attribute an inference to the original text. Use only supplied source_input.units content as source evidence. Coordinates are zero-based half-open Unicode character indices in the original string. A section is a heuristic detected heading or unheaded text, not proof of a chapter. Section bounds describe the original section, not necessarily supplied content. Coverage whole_source means all input characters are supplied, not that extraction is exhaustive; sampled means some characters are absent. Never claim facts from unseen passages or join disjoint units into a fabricated quotation.
 Separate every extracted item by provenance:
 - source_fact: directly supported by the supplied source; include a short exact source_excerpt.
 - inference: a cautious conclusion supported by source context; explain why in note.
@@ -137,39 +139,18 @@ def sample_source_for_compilation(
     source_text: str,
     max_characters: int = MAX_SOURCE_CHARACTERS,
 ) -> str:
-    """Sample evenly across a long source while retaining original character offsets."""
-    if len(source_text) <= max_characters:
-        return source_text
-
-    sample_count = MAX_SOURCE_SAMPLE_COUNT
-    window_size = max(1, (max_characters - 500) // sample_count)
-    final_start = max(0, len(source_text) - window_size)
-    samples: list[str] = []
-
-    for index in range(sample_count):
-        desired_start = round(index * final_start / (sample_count - 1))
-        start = desired_start
-        if start > 0:
-            boundary = source_text.find("\n", start, min(len(source_text), start + 240))
-            if boundary >= 0:
-                start = boundary + 1
-        end = min(len(source_text), start + window_size)
-        excerpt = source_text[start:end]
-        samples.append(
-            f"[全文抽样 {index + 1}/{sample_count} · 原文字符 {start}-{end}]\n{excerpt}"
-        )
-
-    return "\n\n".join(samples)[:max_characters]
+    """Legacy display helper; actual compilation uses typed source units."""
+    return render_legacy_sample(source_text, max_characters)
 
 
 def build_world_messages(request: WorldCompileRequest) -> list[dict[str, str]]:
     dynamic_payload = {
         "player_premise": request.prompt.strip(),
         "source_name": request.source_name.strip(),
-        "source_excerpt": sample_source_for_compilation(request.source_text),
+        "source_input": build_compilation_source_input(request.source_text).model_dump(mode="json"),
         "source_policy": (
             "Separate direct source facts, cautious inferences, and creative additions. "
-            "Quote short evidence for source facts. Long-source samples cover different positions in the original text; do not invent missing canon."
+            "Quote short exact evidence within supplied source units; do not invent missing canon. Input coverage is not extraction completeness."
         ),
     }
     return [

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass
+from collections.abc import Iterator
 from typing import Any
 
 MAX_CHUNK_CHARACTERS = 1_400
@@ -28,6 +30,37 @@ def _chapter_title(line: str) -> str | None:
         if match:
             return (match.group(1) if match.lastindex else stripped).strip()[:120]
     return None
+
+
+@dataclass(frozen=True)
+class SourceSection:
+    """Heuristically detected section; coordinates include its literal heading."""
+    index: int
+    start: int
+    end: int
+    heading_end: int | None
+    title: str | None
+
+
+def iter_source_sections(source_text: str) -> Iterator[SourceSection]:
+    """Partition the unmodified string using the existing heading recognizer.
+
+    A heading-free prefix is not a detected chapter. Include heading-only
+    sections, whitespace and line endings; do not invent titles.
+    """
+    start = offset = index = 0
+    heading_end = None
+    title = None
+    for line in source_text.splitlines(keepends=True):
+        heading = _chapter_title(line.rstrip("\r\n"))
+        if heading is not None:
+            if offset > start:
+                yield SourceSection(index, start, offset, heading_end, title)
+                index += 1
+            start, heading_end, title = offset, offset + len(line), heading
+        offset += len(line)
+    if offset > start:
+        yield SourceSection(index, start, offset, heading_end, title)
 
 
 def _trimmed_span(text: str, base_offset: int, start: int, end: int) -> dict[str, Any] | None:
