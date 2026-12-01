@@ -233,7 +233,8 @@ def reconcile_rejected_story_event_claims(
     rejected_summaries = [
         proposal.summary.strip()[:500]
         for proposal in proposed_delta.events
-        if proposal.summary.strip()[:500] not in accepted_summaries
+        if proposal.summary.strip()[:500]
+        and proposal.summary.strip()[:500] not in accepted_summaries
         and (
             proposal.summary.strip()[:500] in turn.chapter
             or proposal.summary.strip()[:500] in turn.narration
