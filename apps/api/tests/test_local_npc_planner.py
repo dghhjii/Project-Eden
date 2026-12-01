@@ -64,7 +64,18 @@ def test_plan_creation_is_detached_and_accepted_without_start(remote):
     assert accepted.npc_plans[0].id == plan.id
     assert accepted.npc_plans[0].current_step_id == plan.steps[0].id
     assert all(s.status == "pending" and s.progress == 0 for s in accepted.npc_plans[0].steps)
-    assert accepted.events == state.events and accepted.tasks == state.tasks
+    # Fixture assigns location_id after model construction; acceptance projects
+    # precisely that derived reference, without changing any other event field.
+    assert state.events[0].location_ref is None
+    expected_events = [event.model_copy(deep=True) for event in state.events]
+    expected_events[0].sync_legacy_event_refs()
+    assert accepted.events[0].location_ref == expected_events[0].location_ref
+    assert expected_events[0].location_ref is not None
+    assert expected_events[0].location_ref.kind == "location"
+    assert expected_events[0].location_ref.id == ("archive" if remote else "port")
+    assert accepted.events == expected_events
+    assert accepted.tasks == state.tasks
+    assert state.model_dump_json() == before
     assert accepted.npc_goals == state.npc_goals and accepted.minute_of_day == state.minute_of_day
     assert propose_local_task_plans(world, accepted) == ()
     later = accepted.model_copy(update={"turn_index": accepted.turn_index + 1})
