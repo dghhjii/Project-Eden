@@ -8,12 +8,13 @@ import re
 from typing import Literal
 
 from app.schemas import WorldDefinition, WorldEventRecord, WorldState
+from app.domain.entities import EntityRef
 from app.services.actor_evidence import eligible_retained_events
 from app.services.opportunity_rules import (
     CONFIG, MAX_DEFINITIONS, CompetitiveOpportunityConfig, config_for, definitions,
     read_record, event_id, npc_claim_event_id, npc_claimed_turn, protagonist,
     rule_id, decline_rule_id, player_declined_turn, expired_turn, expiry_event_id,
-    canonical_opening_event,
+    canonical_opening_event, declined_turn, decline_rule_for,
 )
 
 
@@ -62,6 +63,22 @@ def shared_claim_evidence(world: WorldDefinition, state: WorldState):
                     })
                     if opening == canonical_opening_event(world, at_open, key):
                         valid.add(opening.id)
+                # V2 global refusal has its own terminal record. It is not a
+                # shared allocation, and never assigns a winner or NPC knowledge.
+                if entity.components[CONFIG].schema_version == 2:
+                    revision = declined_turn(record)
+                    if revision is not None:
+                        refusal = retained.get(f"turn-{revision}-rule-{decline_rule_id(key)}")
+                        decline_rule = decline_rule_for(world, key)
+                        expected = f"{player.name}尝试{decline_rule.label[:240]}，行动成功。"[:500]
+                        # read_record already checks ID, actor, type, time,
+                        # location, participants, audience and source binding.
+                        if (refusal is not None and refusal.summary == expected
+                                and refusal.participant_refs == refusal.known_by_refs ==
+                                [EntityRef(kind="character", id=player.id)]
+                                and refusal.location_ref == EntityRef(kind="location", id=spec.location_id)
+                                and not refusal.inventory_effects and not refusal.flag_effects):
+                            valid.add(refusal.id)
                 continue
             revision = npc_claimed_turn(record)
             if revision is not None:
@@ -100,10 +117,10 @@ def shared_claim_evidence(world: WorldDefinition, state: WorldState):
 
 
 def shared_event_allowed(world, event, verified_ids):
-    """Reserve V1–V4 openings and shared terminals; leave other events unchanged."""
+    """Reserve configured openings, shared terminals and opted-in refusals."""
     openings = [e.ref.id for e in definitions(world) if e.components[CONFIG].schema_version in {1, 2, 3, 4}]
     keys = [e.ref.id for e in definitions(world) if e.components[CONFIG].schema_version in {3, 4}]
-    personal = [e.ref.id for e in definitions(world) if e.components[CONFIG].schema_version == 4]
+    refusals = [e.ref.id for e in definitions(world) if e.components[CONFIG].schema_version in {2, 4}]
     if not openings:
         return True
     # Match the canonical ID independently of a potentially forged row revision.
@@ -115,7 +132,7 @@ def shared_event_allowed(world, event, verified_ids):
                 or any(re.fullmatch(r"turn-[0-9]+-(?:npc-opportunity-|expire-opportunity-|rule-opportunity_)"
                                 + re.escape(key), value) for key in keys)
                 or any(re.fullmatch(r"turn-[0-9]+-rule-" + re.escape(decline_rule_id(key)), value)
-                       for key in personal))
+                       for key in refusals))
     if reserved(event.id) or reserved(event.source_action_id):
         return event.id in verified_ids and event.source_action_id == event.id
     return True
