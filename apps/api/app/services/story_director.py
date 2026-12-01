@@ -169,7 +169,7 @@ def reconcile_rejected_location_change(
 
     A model-proposed destination is not a fact. If StateTransition did not
     accept that exact destination, replace outcome-claiming prose with a
-    deterministic description of the unchanged accepted location.
+    deterministic description of the accepted location.
     """
     proposed_location_id = (proposed_delta.current_location_id or "").strip()
     if (
