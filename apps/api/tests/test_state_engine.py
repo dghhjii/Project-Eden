@@ -2638,6 +2638,7 @@ def test_state_transition_service_keeps_candidate_effects_and_causal_acceptance_
     result.events[0].summary = "changed only in result"
     assert initial.model_dump(mode="json") == before
 
+
 @pytest.mark.parametrize(
     "source_day,source_minute,accepted",
     [
@@ -2647,8 +2648,8 @@ def test_state_transition_service_keeps_candidate_effects_and_causal_acceptance_
     ],
 )
 def test_generic_event_causes_cannot_point_forward_in_world_time(
-    source_day, source_minute, accepted,
-):
+    source_day: int, source_minute: int, accepted: bool,
+) -> None:
     world = make_world()
     initial = create_initial_world_state(world, make_opening())
     initial.turn_index = 1
