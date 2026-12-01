@@ -206,7 +206,8 @@ async def coordinate_turn(
     record("story_patterns", "retained", len(patterns))
     if not cache.budget_blocked:
         proposal = select_opportunity(request.world, current_state, next_state,
-                                      patterns, accepted_proposal_event_ids)
+                                      patterns, accepted_proposal_event_ids,
+                                      delta=delta, receipts=outcome.receipts)
         if proposal is not None:
             next_state, _opening = StateTransitionService.apply_director_opportunity(
                 request.world, next_state, proposal,
