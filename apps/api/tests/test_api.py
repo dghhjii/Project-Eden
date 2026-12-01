@@ -1094,3 +1094,30 @@ def test_reconcile_story_turn_uses_typed_accepted_narrative_context() -> None:
     assert "这件事还没有得到确认" in result.dialogue
     assert "这段互动还没有得到确认" in result.dialogue
     assert draft.narration == f"{event_summary}。{interaction_summary}。"
+
+
+def test_unrelated_event_type_does_not_authorize_story_event_claim() -> None:
+    from app.schemas import StateDelta, WorldEventRecord, WorldState
+    from app.services.narrative_consistency import reconcile_rejected_story_event_claims
+
+    summary = "档案馆大门已经打开"
+    unrelated_event = WorldEventRecord(
+        id="same-summary-npc-interaction",
+        turn_index=1,
+        summary=summary,
+        event_type="npc_interaction",
+    )
+    proposed_delta = StateDelta(
+        time_advance_minutes=0,
+        events=[{"id": "gate-opened", "summary": summary}],
+    )
+
+    result = reconcile_rejected_story_event_claims(
+        _narrative_guard_story_event_turn(),
+        proposed_delta,
+        WorldState(turn_index=1, events=[unrelated_event]),
+    )
+
+    assert result.chapter == "事件待确认"
+    assert "尚未得到确认" in result.narration
+    assert "这件事还没有得到确认" in result.dialogue
