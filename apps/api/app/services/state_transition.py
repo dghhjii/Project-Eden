@@ -22,6 +22,7 @@ from app.schemas import (
     FactionStateRecord,
     FactionActionProposal,
     NPCActionProposal,
+    NPCPlanProposal,
     NPCInteractionProposal,
     NPCRelationshipChangeProposal,
     SimulationDecisionRecord,
@@ -403,6 +404,7 @@ class SocialSimulationProposal:
     npc_interactions: tuple[NPCInteractionProposal, ...] = ()
     npc_relationship_changes: tuple[NPCRelationshipChangeProposal, ...] = ()
     warnings: tuple[str, ...] = ()
+    npc_plan_creations: tuple[NPCPlanProposal, ...] = ()
 
 
 def _historical_event_rejection(current_state: WorldState) -> str | None:
@@ -506,12 +508,14 @@ class StateTransitionService:
         if (
             proposal.npc_actions or proposal.faction_actions
             or proposal.npc_interactions or proposal.npc_relationship_changes
+            or proposal.npc_plan_creations
         ):
             # Preserve existing same-turn trusted NPC relationship policy and
             # all ActionExecutor / source-event checks. No second clock advance.
             state, action_warnings = StateTransitionService.apply_legacy_delta(
                 world, state, StateDelta(
                     time_advance_minutes=0,
+                    npc_plan_creations=list(proposal.npc_plan_creations),
                     npc_actions=list(proposal.npc_actions),
                     faction_actions=list(proposal.faction_actions),
                     npc_interactions=list(proposal.npc_interactions),
