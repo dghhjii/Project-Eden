@@ -6,7 +6,7 @@
 ## 当前状态
 
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-C 已完成已识别的 source-event 时间资格和历史因果完整性检查；F3-F PR #106 / #109 / #111 的三类保护及 PR #113 typed reconciliation service 已合并。PR #119 已修复 story_event claim 的 accepted event type 匹配。下一项安全工作：审计 NPC interaction accepted-event location identity。F3-D1 / D2 / D3 仍受用户未批准的 SQLite v3 → v4 migration 阻塞。**
+- 当前子阶段：**F3-C 已完成已识别的 source-event 时间资格和历史因果完整性检查；F3-F PR #106 / #109 / #111 三类保护、PR #113 typed reconciliation service、PR #119 story_event accepted event type boundary、PR #122 NPC interaction location identity 均已合并。当前安全代码切片：`StateDelta.faction_actions` 的 accepted-event identity guard；F3-D1 / D2 / D3 仍受用户未批准的 SQLite v3 → v4 migration 阻塞。**
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
 - F3-B 第一切片 #77 和第二切片 PR [#78](https://github.com/dghhjii/Project-Eden/pull/78) 均已合并；F3-B 完成。
 - PR #78 exact head `8e266d1429aae081c04f298a3087725b32863034`，PR CI [46542419991](https://github.com/dghhjii/Project-Eden/actions/runs/46542419991) API 552 passed / 1 warning、Web / Windows success；main CI [46542738494](https://github.com/dghhjii/Project-Eden/actions/runs/46542738494) 三项 success。
@@ -397,4 +397,14 @@ Draft PR #48 §6.5 proposes SQLite schema v3 → v4 (`session_turns.request_id`,
 - `reconcile_rejected_story_event_claims` now considers only accepted `WorldEventRecord.event_type == "story_event"` summaries. A same-summary NPC interaction or other event type no longer authorizes a story-event claim.
 - Exact-head PR CI [46572272792](https://github.com/dghhjii/Project-Eden/actions/runs/46572272792) and post-merge main CI [46572465749](https://github.com/dghhjii/Project-Eden/actions/runs/46572465749) passed API 615 / 1 warning, Web and Windows.
 - No schema, migration, StateTransition acceptance, provider or persisted response contract changes.
-- Next isolated F3-F audit: include `location_id` in NPC-interaction accepted-event identity, alongside event type, exact summary and unordered participant pair. Demonstrate the mismatch with a same-summary / same-participants / different-location regression; do not combine other narrative guards.
+- Completed by PR #122: NPC-interaction accepted-event identity includes normalized `location_id` in addition to exact summary and unordered participant pair.
+- Next isolated F3-F slice: add deterministic reconciliation for `StateDelta.faction_actions`, requiring matching `faction_action` type, faction actor ref, exact target refs, participant set, normalized location and exact summary. Do not combine other proposal types or historical / same-turn matching.
+
+
+## F3-F NPC interaction location identity (PR #122, merged)
+
+- PR #122 merged at `4068758aaee90df47fa2a7d3b26509855a9846f3`; exact head `ced154d62d81fb19a2626dc63a08a450fd44581b`; base `845fe3544a90ee6bf1d2cb2b9c950bcec868af86`; compare 3 ahead / 0 behind; two files changed.
+- `reconcile_rejected_npc_interaction_claims` now matches normalized location ID as well as event type, exact summary and unordered participant pair.
+- PR CI [46573399514](https://github.com/dghhjii/Project-Eden/actions/runs/46573399514) and post-merge main CI [46573615363](https://github.com/dghhjii/Project-Eden/actions/runs/46573615363) passed API 616 / 1 warning, Web and Windows.
+- No StateTransition acceptance, schema, migration, prompt or provider changes.
+- Next safe F3-F slice: reconcile faction-action claims using accepted event type plus typed actor faction / target refs, participant set, normalized location and exact summary.
