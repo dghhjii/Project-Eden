@@ -33,16 +33,24 @@ DRAFT=StoryTurn(chapter="全部完成",narration="她掌握了秘密，目标取
 
 
 @pytest.mark.parametrize("case",["historical","current","canonical","missing","private","future",
-    "duplicate_alias","historical_shadow","partial_goal","partial_task","duplicate_memory",
+    "duplicate_alias","canonical_duplicate","normalized_duplicate","cross_kind_canonical",
+    "historical_shadow","historical_canonical_shadow","partial_goal","partial_task","duplicate_memory",
     "altered_memory","altered_goal","altered_task","replaced_event","removed_event"])
 def test_post_event_outcome_receipts_and_final_narrative(case):
     world,initial=fixture()
     payload=proposals()
-    if case in {"current","canonical","duplicate_alias"}:
-        payload=proposals("turn-1-new" if case=="canonical" else "new")
+    if case in {"current","canonical","duplicate_alias","canonical_duplicate",
+                "normalized_duplicate","cross_kind_canonical","historical_canonical_shadow"}:
+        payload=proposals("new" if case in {"current","duplicate_alias"} else "turn-1-new")
         payload["events"]=[event("new")]
-        if case=="duplicate_alias":
-            payload["events"].append(event("new",location="ghost"))
+        if case in {"duplicate_alias","canonical_duplicate","normalized_duplicate"}:
+            payload["events"].append(event("new!" if case=="normalized_duplicate" else "new",location="ghost"))
+        elif case=="cross_kind_canonical":
+            payload["npc_interactions"]=[{"id":"new","actor_character_id":"hero",
+                "target_character_id":"remote","location_id":"harbor","summary":"未发生的互动"}]
+        elif case=="historical_canonical_shadow":
+            initial.events[-1].id="turn-1-new"
+            payload["events"]=[event("new",location="ghost")]
     elif case=="historical_shadow":
         payload["events"]=[event("history",location="ghost")]
     elif case=="missing":
@@ -82,7 +90,8 @@ def test_post_event_outcome_receipts_and_final_narrative(case):
     else:
         assert actual.speaker_name=="旁白"
         assert "她掌握了秘密" not in actual.narration
-    if case in {"missing","private","future","duplicate_alias","historical_shadow"}:
+    if case in {"missing","private","future","duplicate_alias","canonical_duplicate",
+                "normalized_duplicate","cross_kind_canonical","historical_shadow","historical_canonical_shadow"}:
         assert not any(r.kind in {"npc_memory","npc_goal_update","task_update"} for r in out.receipts)
         assert out.state.npc_memories==initial.npc_memories
         assert out.state.npc_goals==initial.npc_goals
@@ -167,3 +176,48 @@ def test_post_event_outcome_both_apis_and_persisted_retry(tmp_path,monkeypatch,c
         assert again.status_code==200,again.text
         assert again.json()["turn"]["chapter"]==DRAFT.chapter
         assert get_session(sid)["runtime_metadata"].total_calls==2
+
+def test_post_event_multiple_accepted_updates_use_final_record_and_exact_occurrence():
+    world,initial=fixture()
+    payload=proposals()
+    payload["npc_goal_updates"].append({**payload["npc_goal_updates"][0],"progress":70})
+    payload["task_updates"].append({**payload["task_updates"][0],"progress":60})
+    delta=StateDelta.model_validate(payload)
+    out=StateTransitionService.apply_with_outcome(world,initial,delta,1)
+    assert out.state.npc_goals[0].progress==70 and out.state.tasks[0].progress==60
+    assert [r.proposal_index for r in out.receipts if r.kind=="npc_goal_update"]==[0,1]
+    assert [r.proposal_index for r in out.receipts if r.kind=="task_update"]==[0,1]
+    assert reconcile_story_turn(DRAFT,AcceptedNarrativeContext(
+        world,initial,delta,out.state,proposal_receipts=out.receipts))==DRAFT
+    # A receipt for an unchanged historical source cannot be reused for a
+    # different proposal, even if a later legitimate record looks identical.
+    altered=delta.model_copy(deep=True)
+    altered.npc_goal_updates[0].progress=40
+    assert reconcile_story_turn(DRAFT,AcceptedNarrativeContext(
+        world,initial,altered,out.state,proposal_receipts=out.receipts)).speaker_name=="旁白"
+
+
+@pytest.mark.parametrize("kind",["goal","task"])
+@pytest.mark.parametrize("case",["duplicate","future"])
+def test_post_event_conflicting_prior_record_rejects_only_affected_effect(kind,case):
+    from app.schemas import WorldTaskRecord
+    world,initial=fixture()
+    payload=proposals()
+    if kind=="goal":
+        if case=="duplicate":
+            initial.npc_goals.append(initial.npc_goals[0].model_copy(deep=True))
+        else:
+            initial.npc_goals[0].last_updated_turn=1
+    else:
+        prior=WorldTaskRecord(id="verify",title="核验任务",owner_character_ids=["mira"],
+            status="open",created_turn=0,updated_turn=1 if case=="future" else 0)
+        initial.tasks=[prior] if case=="future" else [prior,prior.model_copy(deep=True)]
+    delta=StateDelta.model_validate(payload)
+    out=StateTransitionService.apply_with_outcome(world,initial,delta,1)
+    rejected="npc_goal_update" if kind=="goal" else "task_update"
+    assert not any(r.kind==rejected for r in out.receipts)
+    assert any(r.kind=="npc_memory" for r in out.receipts)
+    assert (out.state.npc_goals==initial.npc_goals if kind=="goal" else out.state.tasks==initial.tasks)
+    assert reconcile_story_turn(DRAFT,AcceptedNarrativeContext(
+        world,initial,delta,out.state,proposal_receipts=out.receipts)).speaker_name=="旁白"
+

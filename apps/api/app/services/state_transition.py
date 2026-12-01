@@ -2487,13 +2487,29 @@ class StateTransitionService:
         # Explicit post-event citations may point to old accepted evidence or
         # a uniquely accepted current occurrence. A rejected proposal cannot
         # borrow an existing ID, nor can ambiguous declared aliases confer knowledge.
+        declared_canonical_sources: dict[str, list[str]] = {}
+        for prefix, proposals in (
+            ("", delta.events), ("npc-interaction-", delta.npc_interactions),
+            ("faction-action-", delta.faction_actions), ("npc-action-", delta.npc_actions),
+        ):
+            for item in proposals:
+                alias = item.id.strip()
+                canonical_id = f"turn-{turn_index}-{prefix}{_safe_id(alias)}"[:96]
+                declared_canonical_sources.setdefault(canonical_id, []).append(alias)
+
         def resolve_post_event_source(raw_key: str) -> WorldEventRecord | None:
             key = raw_key.strip()
             resolved = source_event_ids.get(key, key)
+            canonical_aliases = declared_canonical_sources.get(resolved, [])
             if (
                 not key or declared_source_ids.count(key) > 1
-                or (key in declared_source_ids and (key in initial_event_ids or resolved == key))
+                or (key in declared_source_ids and (
+                    key in initial_event_ids or resolved == key or key in declared_canonical_sources
+                ))
                 or (resolved != key and resolved in declared_source_ids)
+                or len(canonical_aliases) > 1
+                or any(declared_source_ids.count(alias) > 1 for alias in canonical_aliases)
+                or (canonical_aliases and resolved in initial_event_ids)
             ):
                 warnings.append("接受后副作用的来源事件别名冲突或不明确。")
                 return None
@@ -2578,8 +2594,13 @@ class StateTransitionService:
             if source_event is None or character_id not in source_event.known_by_character_ids:
                 warnings.append("忽略了人物并不知情的目标进度证据。")
                 continue
-            if sum((item.character_id, item.goal_id) == goal_key for item in state.npc_goals) != 1:
-                warnings.append("忽略了目标记录不唯一的进度更新。")
+            if (
+                sum((item.character_id, item.goal_id) == goal_key for item in state.npc_goals) != 1
+                or any((item.character_id, item.goal_id) == goal_key
+                       and item.last_updated_turn > current_state.turn_index
+                       for item in current_state.npc_goals)
+            ):
+                warnings.append("忽略了目标记录不唯一或超出当前版本的进度更新。")
                 continue
             record = goal_records[goal_key]
             if record.status in {"completed", "failed"}:
@@ -2658,8 +2679,13 @@ class StateTransitionService:
                 warnings.append("任务达到 100% 时必须标记为完成。")
                 continue
 
-            if sum(item.id == task_id for item in state.tasks) > 1:
-                warnings.append("忽略了任务记录不唯一的任务更新。")
+            if (
+                sum(item.id == task_id for item in state.tasks) > 1
+                or any(item.id == task_id and (
+                    item.created_turn > current_state.turn_index or item.updated_turn > current_state.turn_index
+                ) for item in current_state.tasks)
+            ):
+                warnings.append("忽略了任务记录不唯一或超出当前版本的任务更新。")
                 continue
             existing = tasks_by_id.get(task_id)
             if existing is None:
