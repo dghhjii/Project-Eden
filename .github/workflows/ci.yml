@@ -49,6 +49,8 @@ jobs:
           cache-dependency-path: apps/api/requirements.txt
       - name: Install dependencies
         run: python -m pip install --upgrade pip && pip install -r requirements.txt
+      - name: F3-F current transition narrative regression
+        run: pytest -q tests/test_api.py -k 'current_transition_narrative_evidence or historical_matching_event_cannot_authorize_rejected_proposal'
       - name: Run tests
         run: pytest -q
 
