@@ -1446,16 +1446,111 @@ def test_jev_proposal_boundary_rejects_corrupt_history_and_same_clock_stale_cand
     corrupt_proposal = asyncio.run(propose_jev_social_simulation(
         world, previous, corrupt, 5, runtime_metadata=runtime,
     ))
-    if corrupt_proposal is not None:
-        for candidate in (
-            corrupt_proposal,
-            replace(corrupt_proposal, faction_actions=(), decisions=()),
-        ):
-            rejected, warnings = StateTransitionService.apply_social_proposal(
-                world, corrupt, candidate,
-            )
-            assert rejected == corrupt
-            assert rejected is not corrupt
-            assert warnings
+    assert corrupt_proposal is not None
+    for candidate in (
+        corrupt_proposal,
+        replace(corrupt_proposal, faction_actions=(), decisions=()),
+    ):
+        rejected, warnings = StateTransitionService.apply_social_proposal(
+            world, corrupt, candidate,
+        )
+        assert rejected == corrupt
+        assert rejected is not corrupt
+        assert any("重复的历史事件 ID" in warning for warning in warnings)
     assert corrupt.model_dump(mode="json") == corrupt_before
+
+def test_jev_proposal_boundary_both_api_paths_keep_background_evidence_distinct(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from fastapi.testclient import TestClient
+    from app import main as main_module
+    from app.repositories.sessions import append_turn, create_session
+    from app.schemas import CacheMetrics, StateDelta, StoryTurn
+    from app.services.decision_router import ActionRoute
+
+    monkeypatch.setenv("EDEN_DATABASE_PATH", str(tmp_path / "jev-proposal-boundary.db"))
+    world = make_world()
+    summary = "港口商会在米拉的倡议下，开始调整内部制度与分工。"
+    draft = StoryTurn(
+        chapter=summary, narration=summary, speaker_name="虚构见证者",
+        speaker_role="见证者", dialogue="玩家行动成功。",
+    )
+    created = create_session(world, draft)
+    sid = created["session_id"]
+    prior = created["world_state"].model_copy(deep=True)
+    prior.turn_index = 1
+    prior.day_index = 1
+    prior.minute_of_day = 1430
+    prior.world_time = "第 1 天 23:50"
+    prior.events = [WorldEventRecord(
+        id="market-dispute", turn_index=1, day_index=1, minute_of_day=1300,
+        summary="商会的货物运输受到阻碍。", known_by_character_ids=["mira"],
+        importance=3,
+    )]
+    prior.faction_states = make_state().faction_states
+    assert append_turn(sid, "历史行动", draft, ["历史行动"], prior, 0, "prior") == 1
+
+    delta = StateDelta(time_advance_minutes=20, events=[{
+        "id": "unaccepted-player-claim", "summary": summary, "location_id": "missing",
+    }])
+
+    async def fake_story(_request, *, runtime_metadata=None):
+        return draft, delta, "local-fallback", CacheMetrics()
+
+    async def fake_route(_request, *, runtime_metadata=None):
+        return ActionRoute(mode="deepseek", reason="test")
+
+    provider_calls = []
+
+    class FakeJevClient:
+        configured = True
+
+        async def evaluate(self, payload, questions):
+            provider_calls.append(questions)
+            return JevResult(
+                answers={"faction_guild": {"type": "choice", "choice": "internal_reform",
+                                          "confidence": 0.93}},
+                model="mock-jev", usage={"input_tokens": 10, "output_tokens": 2},
+            )
+
+    monkeypatch.setattr(main_module, "direct_story_turn", fake_story)
+    monkeypatch.setattr(main_module, "route_player_action", fake_route)
+    monkeypatch.setattr(jev_simulation, "JevClient", FakeJevClient)
+    monkeypatch.setattr(jev_simulation, "check_runtime_budget",
+                        lambda *args, **kwargs: SimpleNamespace(allowed=True, estimated_cost_usd=0.001))
+    client = TestClient(main_module.app)
+    ephemeral = client.post("/api/game/turn", json={
+        "world": world.model_dump(mode="json"), "world_state": prior.model_dump(mode="json"),
+        "history": ["历史行动"], "player_action": "调整制度",
+    })
+    saved = client.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "调整制度", "request_id": "next",
+    })
+    assert len(provider_calls) == 2
+    for response in (ephemeral, saved):
+        assert response.status_code == 200, response.text
+        result = response.json()
+        state = result["world_state"]
+        assert state["turn_index"] == 2
+        assert state["day_index"] == 2
+        assert state["minute_of_day"] == 10
+        assert state["last_jev_evaluation_turn"] == 2
+        assert state["faction_states"][0]["cohesion"] == 64
+        assert len(state["simulation_decisions"]) == 1
+        events = [e for e in state["events"] if e["event_type"] == "faction_action"]
+        assert len(events) == 1
+        assert events[0]["caused_by_event_ids"] == ["market-dispute"]
+        assert events[0]["summary"] == summary
+        assert state["faction_states"][0]["last_event_id"] == events[0]["id"]
+        assert not any(e["event_type"] == "story_event" and e["summary"] == summary
+                       for e in state["events"])
+        assert state["model_usage_total_calls"] == 1
+        assert state["model_usage"][-1]["task_type"] == "social_simulation"
+        # Even an accepted background event with identical text cannot grant
+        # a primary proposal a receipt or authorize its unaccepted narration.
+        assert result["turn"]["chapter"] == "事件待确认"
+        assert "尚未得到确认" in result["turn"]["narration"]
+    loaded = client.get(f"/api/sessions/{sid}").json()
+    assert loaded["current_turn"] == saved.json()["turn"]
+    assert loaded["world_state"] == saved.json()["world_state"]
+    assert loaded["turn_count"] == 2
 
