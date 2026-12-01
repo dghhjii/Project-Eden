@@ -1,6 +1,6 @@
 # Project Eden 开发路线（Foundation First）
 
-> Current status (2026-12-02): F0–F6 formally accepted; [capacity-one competition #202 accepted](https://github.com/dghhjii/Project-Eden/pull/202#issuecomment-7324426559); E03 full exit OPEN. E10/E02 shared allocation presentation candidate [F7 §25](F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md), exact tests pending. [PROJECT_STATUS](PROJECT_STATUS.md). Final sequence F9 → F11 → F10.
+> Current status (2026-12-02): F0–F6 formally accepted; [shared allocation #203 accepted](https://github.com/dghhjii/Project-Eden/pull/203#issuecomment-7325025694), [actor audit passed](https://github.com/dghhjii/Project-Eden/pull/203#issuecomment-7325315226); E03 full exit OPEN. E05/E06 personal waiver candidate [F7 §26](F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md), exact tests pending. [PROJECT_STATUS](PROJECT_STATUS.md). Final sequence F9 → F11 → F10.
 
 > 本文件是 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 的执行摘要，不得覆盖总方案。  
 > 当前原则：先完善底层，再向上构建游戏系统。真实模型接入验收和视觉系统完善放在最后。
@@ -8,7 +8,7 @@
 ## 当前状态
 
 - 当前阶段：**F7 — 剧情图谱与叙事一致性**（F0–F6 已正式验收）。
-- 当前唯一任务：**F7-E10/E02 共享名额实际领取结果呈现与保留证据**。既有叙事与提示词 consumer，单方领取不证明争夺，见 F7 §25。完整 E03/E04/E05/E06/E08/E10/E11 义务保留，F8 #170 锁定。
+- 当前唯一任务：**F7-E05/E06 共享名额的玩家个人拒绝**。V4 opt-in，仅取消玩家资格，NPC 独立行动，见 F7 §26。完整 E03/E04/E05/E06/E08/E10/E11 义务保留，F8 #170 锁定。
 
 ### 历史 F3 实施记录（非当前导航）
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。

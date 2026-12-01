@@ -176,7 +176,7 @@ async def coordinate_turn(
 
     # Capture the actual post-primary snapshot before the existing social pass.
     # The new read-side result consumer must distinguish primary from social events.
-    shared_enabled = any(e.components[CONFIG].schema_version == 3 for e in definitions(request.world))
+    shared_enabled = any(e.components[CONFIG].schema_version in {3, 4} for e in definitions(request.world))
     post_primary = next_state.model_copy(deep=True) if shared_enabled else next_state
     accepted_npc_claim_events: list[str] = []
     social_options = {"accepted_npc_claim_events": accepted_npc_claim_events} if shared_enabled else {}
