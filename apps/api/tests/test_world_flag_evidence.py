@@ -203,8 +203,12 @@ def test_world_flag_shared_inventory_group_is_atomic(fail):
     elif fail == "extra_wrong_inventory_source":
         payload["inventory_removals"].append({"item_id":"coin","source_event_id":"ghost"})
     outcome = run(world, initial, payload)
-    if fail == "none":
+    if fail in {"none", "relationship", "implicit_relationship"}:
         assert not outcome.warnings
+        if fail != "none":
+            assert outcome.state.relationships[0].score == 5
+            assert outcome.state.relationships[0].evidence_event_ids == ["turn-1-open"]
+            assert any(r.kind == "player_relationship" for r in outcome.receipts)
         assert outcome.state.flags == {"door.open":"yes","untouched":"old"}
         assert outcome.state.inventory == []
         source = next(e for e in outcome.state.events if e.id == "turn-1-open")
@@ -405,3 +409,196 @@ def test_world_flag_real_api_fake_provider_and_reload(tmp_path,monkeypatch,case)
     assert loaded["turn_count"]==expected_turn
     assert loaded["world_state"]==saved.json()["world_state"]
     assert loaded["current_turn"]==saved.json()["turn"]
+
+@pytest.mark.parametrize("effects", ["inventory", "flag", "both"])
+@pytest.mark.parametrize("case", ["valid", "canonical", "implicit", "wrong_target", "duplicate",
+    "old_revision", "duplicate_prior", "capacity", "ambiguous", "historical_alias", "bad_inventory",
+    "bad_flag"])
+def test_world_flag_mixed_player_action_atomicity(effects, case):
+    from app.schemas import RelationshipRecord
+    from app.services.narrative_consistency import AcceptedNarrativeContext, reconcile_story_turn
+    if (effects == "inventory" and case == "bad_flag") or (effects == "flag" and case == "bad_inventory"):
+        pytest.skip("not a declared effect")
+    world = world_fixture()
+    initial = initial_state(world)
+    alias = "opening-scene" if case == "historical_alias" else "open"
+    items = [{"item_id":"coin","operation":"remove"}] if effects in {"inventory","both"} else []
+    flags = [link()] if effects in {"flag","both"} else []
+    payload = {"events":[event(alias,effects=flags,items=items)],
+               "relationship_changes":[{"character_id":"mira","score_delta":5,"source_event_id":alias}]}
+    if items:
+        payload["inventory_removals"]=[{"item_id":"coin","source_event_id":alias}]
+    if flags:
+        payload["flags_set"]=[update(source=alias)]
+    if case == "canonical":
+        payload["relationship_changes"][0]["source_event_id"]="turn-1-open"
+    elif case in {"implicit","ambiguous"}:
+        del payload["relationship_changes"][0]["source_event_id"]
+        if case == "ambiguous":
+            payload["events"].append(event("ambiguous"))
+    elif case == "wrong_target":
+        payload["relationship_changes"][0]["character_id"]="remote"
+    elif case == "duplicate":
+        payload["relationship_changes"].append({"character_id":"mira","score_delta":4,"source_event_id":"turn-1-open"})
+    elif case == "old_revision":
+        initial.relationships=[RelationshipRecord(character_id="mira",score=10,last_updated_turn=1)]
+    elif case == "duplicate_prior":
+        initial.relationships=[RelationshipRecord(character_id="mira",score=1),RelationshipRecord(character_id="mira",score=2)]
+    elif case == "capacity":
+        initial.relationships=[RelationshipRecord(character_id=f"old-{i}") for i in range(100)]
+    elif case == "bad_inventory":
+        payload["events"][0]["inventory_effects"][0]["item_id"]="absent"
+        payload["inventory_removals"][0]["item_id"]="absent"
+    elif case == "bad_flag":
+        payload["flags_set"][0]["value"]="wrong"
+    before = initial.model_dump_json()
+    result=run(world,initial,payload)
+    assert result.status=="accepted" and initial.model_dump_json()==before
+    if case in {"valid","canonical","implicit"}:
+        assert not result.warnings
+        assert result.state.relationships[0].score==5
+        assert result.state.relationships[0].evidence_event_ids==["turn-1-open"]
+        assert result.state.inventory==([] if items else initial.inventory)
+        assert result.state.flags==({**initial.flags,"door.open":"yes"} if flags else initial.flags)
+        source=next(e for e in result.state.events if e.id=="turn-1-open")
+        assert {r.kind for r in result.receipts if r.event_id==source.id}==(
+            {"story_event","player_relationship"} | ({"inventory_removal"} if items else set()) |
+            ({"flag_set"} if flags else set()))
+        assert all(r.source_event_json==source.model_dump_json()
+                   for r in result.receipts if hasattr(r,"source_event_json"))
+        assert reconcile_story_turn(opening(),AcceptedNarrativeContext(
+            world,initial,StateDelta.model_validate({"time_advance_minutes":0,**payload}),
+            result.state,proposal_receipts=result.receipts))==opening()
+    else:
+        assert result.warnings
+        assert result.state.inventory==initial.inventory and result.state.flags==initial.flags
+        assert result.state.relationships==initial.relationships
+        assert not any(r.kind in {"inventory_removal","flag_set","player_relationship"} for r in result.receipts)
+        assert not any(e.id=="turn-1-open" for e in result.state.events)
+
+
+def test_world_flag_mixed_independent_source_and_settlement_order():
+    from app.schemas import RelationshipRecord
+    from app.services.narrative_consistency import AcceptedNarrativeContext,reconcile_story_turn
+    world=world_fixture()
+    initial=initial_state(world)
+    initial.relationships=[RelationshipRecord(character_id="mira",score=98)]
+    # Mixed sources execute in accepted event order, not list order.
+    payload={"events":[event("first",[link("first")]),event("second",[link("second")]),
+                       event("bad",items=[{"item_id":"coin","operation":"remove"}]),
+                       event("independent")],
+             "flags_set":[update("first",source="first"),update("second",source="second")],
+             "inventory_removals":[{"item_id":"coin","source_event_id":"bad"}],
+             "relationship_changes":[{"character_id":"mira","score_delta":-5,"source_event_id":"second"},
+                                     {"character_id":"mira","score_delta":5,"source_event_id":"first"},
+                                     {"character_id":"remote","score_delta":5,"source_event_id":"bad"},
+                                     {"character_id":"mira","score_delta":-1,"source_event_id":"independent"}]}
+    result=run(world,initial,payload)
+    assert result.state.relationships[0].score==94
+    assert result.state.relationships[0].evidence_event_ids==[
+        "turn-1-first","turn-1-second","turn-1-independent"]
+    assert result.state.inventory==initial.inventory
+    assert result.state.flags=={**initial.flags,"first":"yes","second":"yes"}
+    assert "turn-1-bad" not in {e.id for e in result.state.events}
+    # Remove the invalid group to prove narrative uses actual settlement order.
+    payload["events"].pop(2)
+    payload["inventory_removals"]=[]
+    payload["relationship_changes"].pop(2)
+    result=run(world,initial,payload)
+    assert not result.warnings
+    assert reconcile_story_turn(opening(),AcceptedNarrativeContext(
+        world,initial,StateDelta.model_validate({"time_advance_minutes":0,**payload}),
+        result.state,proposal_receipts=result.receipts))==opening()
+
+
+@pytest.mark.parametrize("case", ["valid","invalid","duplicate","stale","insert_failure","retry"])
+def test_world_flag_mixed_api_commit_and_runtime(tmp_path,monkeypatch,case):
+    import sqlite3
+    from fastapi.testclient import TestClient
+    from app import main as main_module
+    from app.database import get_connection
+    from app.domain.runtime import load_persisted_runtime_metadata
+    from app.repositories.sessions import create_session,get_session
+    from app.schemas import CacheMetrics
+    from app.services.decision_router import ActionRoute
+    monkeypatch.setenv("EDEN_DATABASE_PATH",str(tmp_path/"mixed.db"))
+    monkeypatch.setenv("EDEN_BUDGET_ENABLED","true")
+    monkeypatch.setenv("EDEN_SESSION_BUDGET_USD","10")
+    world=world_fixture()
+    created=create_session(world,opening())
+    sid=created["session_id"]
+    draft=StoryTurn(chapter="交易成功",narration="米拉十分感激，门开了，得到了硬币。",
+                    speaker_name="米拉",speaker_role="伙伴",dialogue="谢谢。")
+    payload={"time_advance_minutes":0,
+        "events":[event(effects=[link()],items=[{"item_id":"coin","operation":"add","quantity":1}])],
+        "flags_set":[update()],
+        "inventory_additions":[{"item_id":"coin","name":"硬币","quantity":1,"source_event_id":"open"}],
+        "relationship_changes":[{"character_id":"mira","score_delta":5,"source_event_id":"open"}]}
+    if case in {"invalid","retry"}:
+        payload["relationship_changes"][0]["character_id"]="remote"
+    if case=="duplicate":
+        payload["relationship_changes"].append(payload["relationship_changes"][0].copy())
+    calls=[]
+    async def route(request,*,runtime_metadata=None):
+        return ActionRoute(mode="deepseek",reason="test")
+    async def story(request,*,runtime_metadata=None):
+        calls.append(request.world_state.turn_index)
+        if case=="stale":
+            with get_connection() as db:
+                db.execute("UPDATE game_sessions SET turn_count=1 WHERE id=?",(sid,))
+        return draft,StateDelta.model_validate(payload),"mock",CacheMetrics(estimated_cost_usd=0.25)
+    async def social(world,previous,state,turn_index,*,runtime_metadata=None):
+        return state,[]
+    monkeypatch.setattr(main_module,"route_player_action",route)
+    monkeypatch.setattr(main_module,"direct_story_turn",story)
+    monkeypatch.setattr(main_module,"run_jev_social_simulation",social)
+    client=TestClient(main_module.app,raise_server_exceptions=False)
+    def rows():
+        with get_connection() as db:
+            return (dict(db.execute("SELECT * FROM game_sessions WHERE id=?",(sid,)).fetchone()),
+                    [tuple(r) for r in db.execute("SELECT * FROM session_turns WHERE session_id=?",(sid,))])
+    before=rows()
+    if case=="insert_failure":
+        with get_connection() as db:
+            db.execute("CREATE TRIGGER mixed_failure BEFORE INSERT ON session_turns BEGIN SELECT RAISE(ABORT,'mixed failed'); END")
+    req={"player_action":"交易","request_id":"mixed"}
+    result=client.post(f"/api/sessions/{sid}/turns",json=req)
+    if case=="stale":
+        assert result.status_code==409
+        after=rows()
+        assert after[0]["runtime_metadata_json"]==before[0]["runtime_metadata_json"]
+        assert after[0]["world_state_json"]==before[0]["world_state_json"] and not after[1]
+        return
+    if case=="insert_failure":
+        assert result.status_code==500 and rows()==before
+        with get_connection() as db:
+            db.execute("DROP TRIGGER mixed_failure")
+        result=client.post(f"/api/sessions/{sid}/turns",json=req)
+    assert result.status_code==200,result.text
+    data=result.json()
+    accepted=case in {"valid","insert_failure"}
+    if accepted:
+        assert data["turn"]["chapter"]==draft.chapter
+        assert data["world_state"]["inventory"][0]["quantity"]==1
+        assert data["world_state"]["flags"]=={"door.open":"yes"}
+        assert data["world_state"]["relationships"][0]["score"]==5
+    else:
+        assert data["turn"]["speaker_name"]=="旁白"
+        assert not data["world_state"]["inventory"] and not data["world_state"]["flags"]
+        assert not data["world_state"]["relationships"]
+    snapshot=get_session(sid)
+    assert snapshot["world_state"].model_dump(mode="json")==data["world_state"]
+    assert snapshot["runtime_metadata"].total_calls==1
+    assert snapshot["runtime_metadata"].total_estimated_cost_usd==0.25
+    assert load_persisted_runtime_metadata(rows()[0]["runtime_metadata_json"])==snapshot["runtime_metadata"]
+    committed=rows()
+    assert client.post(f"/api/sessions/{sid}/turns",json=req).status_code==409
+    assert rows()==committed
+    if case=="retry":
+        payload["relationship_changes"][0]["character_id"]="mira"
+        second=client.post(f"/api/sessions/{sid}/turns",json={"player_action":"再试","request_id":"mixed-retry"})
+        assert second.status_code==200,second.text
+        assert second.json()["world_state"]["relationships"][0]["score"]==5
+        assert second.json()["world_state"]["inventory"][0]["quantity"]==1
+        assert get_session(sid)["runtime_metadata"].total_calls==2
+

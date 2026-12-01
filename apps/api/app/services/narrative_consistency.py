@@ -450,9 +450,9 @@ def _unconfirmed_player_relationships(
     ]
     last_by_character: dict[str, PlayerRelationshipAcceptance] = {}
     for receipt in receipts:
-        prior = last_by_character.get(receipt.character_id)
-        if prior is None or receipt.proposal_index > prior.proposal_index:
-            last_by_character[receipt.character_id] = receipt
+        # Receipts are emitted in actual settlement order. Mixed source
+        # actions settle before independent post-event relationship effects.
+        last_by_character[receipt.character_id] = receipt
     rejected: list[int] = []
     for index, proposal in enumerate(proposed_delta.relationship_changes):
         matches = [

@@ -1584,6 +1584,51 @@ class StateTransitionService:
                 *delta.npc_actions, *delta.faction_actions,
             )
         ]
+        # A relationship explicitly linked to a structured inventory/flag
+        # source is an effect of that action, not a later independent write.
+        # Resolve legacy source omission against *declared* occurrences, so a
+        # rejected sibling cannot make the remaining source appear unique.
+        mixed_relationship_groups: dict[int, list[int]] = {
+            i: [] for i, item in enumerate(delta.events)
+            if item.inventory_effects or item.flag_effects
+        }
+        mixed_relationship_indices: set[int] = set()
+        invalid_mixed_relationship_groups: set[int] = set()
+        for change_index, change in enumerate(delta.relationship_changes):
+            target = change.character_id.strip()
+            key = change.source_event_id
+            if key is None:
+                if not protagonist_id or target == protagonist_id:
+                    continue
+                pair = {protagonist_id, target}
+                story_matches = [
+                    i for i, item in enumerate(delta.events)
+                    if pair.issubset(item.participant_character_ids)
+                ]
+                interaction_matches = sum(
+                    pair == {item.actor_character_id.strip(), item.target_character_id.strip()}
+                    for item in delta.npc_interactions
+                )
+                matches = [i for i in story_matches if i in mixed_relationship_groups]
+                ambiguous = len(story_matches) + interaction_matches != 1 or bool(delta.rule_actions)
+            else:
+                source_key = key.strip()
+                matches = [
+                    i for i in mixed_relationship_groups
+                    if source_key in {
+                        delta.events[i].id.strip(),
+                        f"turn-{turn_index}-{_safe_id(delta.events[i].id)}"[:96],
+                    }
+                ]
+                ambiguous = len(matches) != 1 or source_key in initial_event_ids
+            if not matches:
+                continue
+            mixed_relationship_indices.add(change_index)
+            for i in matches:
+                mixed_relationship_groups[i].append(change_index)
+                if ambiguous:
+                    invalid_mixed_relationship_groups.add(i)
+
         for index, proposal in enumerate(delta.events, start=1):
             proposed_id = proposal.id.strip()
             safe_id = _safe_id(proposed_id)
@@ -1711,21 +1756,51 @@ class StateTransitionService:
                 ):
                     warnings.append("行动来源无效、重复、过期或缺少实际在场及因果证据；整组未接纳。")
                     continue
-                # Relationship effects still settle in their own legacy phase.
-                # Do not split a claimed shared flag/relationship action across
-                # that boundary. An unrelated relationship source stays legal.
-                if proposal.flag_effects and any(
-                    (change.source_event_id is not None
-                     and change.source_event_id.strip() in {proposed_id, record_id})
-                    or (change.source_event_id is None
-                        and change.character_id.strip() != protagonist_id
-                        and change.character_id.strip() in participants)
-                    for change in delta.relationship_changes
-                ):
-                    warnings.append("同一来源的标记与关系变化尚无统一原子结算；整组未接纳。")
+                if index - 1 in invalid_mixed_relationship_groups:
+                    warnings.append("共享行动的玩家关系来源不唯一；整组未接纳。")
                     continue
                 candidate_inventory, inventory_settlements = state.inventory, []
                 candidate_flags, flag_settlements = state.flags, []
+                candidate_relationships = state.relationships
+                relationship_settlements: list[tuple[int, RelationshipRecord]] = []
+                relationship_indices = mixed_relationship_groups[index - 1]
+                if relationship_indices:
+                    candidate_relationships = [item.model_copy(deep=True) for item in state.relationships]
+                    seen_targets: set[str] = set()
+                    for change_index in relationship_indices:
+                        change = delta.relationship_changes[change_index]
+                        target = change.character_id.strip()
+                        pair = {protagonist_id, target}
+                        prior_records = [item for item in current_state.relationships
+                                         if item.character_id == target]
+                        records = [item for item in candidate_relationships if item.character_id == target]
+                        if (
+                            target not in character_ids or target == protagonist_id
+                            or target in seen_targets
+                            or not pair.issubset(participants) or not pair.issubset(known_by)
+                            or len(prior_records) > 1 or len(records) > 1
+                            or any(item.last_updated_turn >= turn_index for item in prior_records)
+                            or (records and record_id in records[0].evidence_event_ids)
+                            or (not records and len(candidate_relationships) >= 100)
+                        ):
+                            break
+                        record = records[0] if records else RelationshipRecord(character_id=target)
+                        if not records:
+                            candidate_relationships.append(record)
+                        record.score = max(-100, min(100, record.score + change.score_delta))
+                        if change.label.strip():
+                            record.label = change.label.strip()[:40]
+                        if change.note.strip():
+                            record.note = change.note.strip()[:240]
+                        record.last_updated_turn = turn_index
+                        record.evidence_event_ids = list(dict.fromkeys(
+                            [*record.evidence_event_ids, record_id]
+                        ))[-16:]
+                        seen_targets.add(target)
+                        relationship_settlements.append((change_index, record))
+                    if len(relationship_settlements) != len(relationship_indices):
+                        warnings.append("共享行动的玩家关系目标、重复结算或容量校验失败；整组未接纳。")
+                        continue
                 if proposal.inventory_effects:
                     settled_group = settle_inventory_group(
                         proposal, inventory_groups[index - 1], state.inventory,
@@ -1748,7 +1823,16 @@ class StateTransitionService:
                 event.flag_effects = [item.record for item in flag_settlements]
                 state.inventory = candidate_inventory
                 state.flags = candidate_flags
+                state.relationships = candidate_relationships
                 if _proposal_receipts is not None:
+                    for change_index, record in relationship_settlements:
+                        change = delta.relationship_changes[change_index]
+                        _proposal_receipts.append(PlayerRelationshipAcceptance(
+                            kind="player_relationship", proposal_index=change_index,
+                            event_id=event.id, proposal_json=change.model_dump_json(),
+                            character_id=record.character_id, source_event_json=event.model_dump_json(),
+                            score_after=record.score, label_after=record.label, note_after=record.note,
+                        ))
                     for settlement in inventory_settlements:
                         effect = settlement.bound
                         _proposal_receipts.append(InventoryAcceptance(
@@ -2702,6 +2786,9 @@ class StateTransitionService:
         ]
         applied_relationship_sources: set[tuple[str, str]] = set()
         for proposal_index, change in enumerate(delta.relationship_changes):
+            if proposal_index in mixed_relationship_indices:
+                # Already accepted or rejected as part of its complete source action.
+                continue
             character_id = change.character_id.strip()
             if character_id not in character_ids:
                 warnings.append("忽略了归属于未知人物的关系变化。")
@@ -2782,6 +2869,9 @@ class StateTransitionService:
             old_score = existing.score if existing else 0
             new_score = max(-100, min(100, old_score + change.score_delta))
             if existing is None:
+                if len(state.relationships) >= 100:
+                    warnings.append("玩家关系容量不足，未接纳关系变化。")
+                    continue
                 existing = RelationshipRecord(character_id=character_id)
                 state.relationships.append(existing)
                 relationships[character_id] = existing
