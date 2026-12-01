@@ -6,14 +6,15 @@
 ## 当前状态
 
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-C 第一、第二切片及第三切片的 NPC-NPC 关系证据时间子切片已合并；全阶段仍在进行。**
+- 当前子阶段：**F3-C 第一、第二切片及第三切片的 NPC-NPC 关系、NPC Memory 来源事件世界时间资格子切片已合并；Goal / Task / Plan 仍待逐项审计。**
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
 - F3-B 第一切片 #77 和第二切片 PR [#78](https://github.com/dghhjii/Project-Eden/pull/78) 均已合并；F3-B 完成。
 - PR #78 exact head `8e266d1429aae081c04f298a3087725b32863034`，PR CI [46542419991](https://github.com/dghhjii/Project-Eden/actions/runs/46542419991) API 552 passed / 1 warning、Web / Windows success；main CI [46542738494](https://github.com/dghhjii/Project-Eden/actions/runs/46542738494) 三项 success。
 - PR [#80](https://github.com/dghhjii/Project-Eden/pull/80) 已合并：`bc2a3177deeff18a4a37fa66fd6f434047146511`；exact head `5dc65026fcc128ff90921152635306d3941f59a2`；PR CI [46545629867](https://github.com/dghhjii/Project-Eden/actions/runs/46545629867) 与 same-head push CI [46545616952](https://github.com/dghhjii/Project-Eden/actions/runs/46545616952) 均为 API 553 passed / 1 warning、Web / Windows success；main CI [46545958262](https://github.com/dghhjii/Project-Eden/actions/runs/46545958262) 三项 success。
 - PR [#82](https://github.com/dghhjii/Project-Eden/pull/82) 已合并：`9ec2773165b25b3b750beee8168b282edc58afe2`；exact head `cd5c8657012a4d49e282af0565c31889962072dc`；PR / same-head push CI [46547899803](https://github.com/dghhjii/Project-Eden/actions/runs/46547899803) / [46547846583](https://github.com/dghhjii/Project-Eden/actions/runs/46547846583) 均为 API 556 passed / 1 warning、Web / Windows success；main CI [46548237572](https://github.com/dghhjii/Project-Eden/actions/runs/46548237572) 三项 success。
 - PR [#84](https://github.com/dghhjii/Project-Eden/pull/84) 已合并：`e9923567f81680d9026fdbe81c00b1aa6f3f91be`；exact head `9aa8d30353c010d6e05bc9584a062b647c164689`；PR / same-head push CI [46550252069](https://github.com/dghhjii/Project-Eden/actions/runs/46550252069) / [46550221814](https://github.com/dghhjii/Project-Eden/actions/runs/46550221814) 均为 API 564 passed / 1 warning、Web / Windows success；main CI [46550529908](https://github.com/dghhjii/Project-Eden/actions/runs/46550529908) 三项 success。
-- 下一项：F3-C 第三切片继续 — 为 NPC memory 的非因果 `source_event_id` 增加世界时间资格校验；随后分别审查 goal / task 与 plan 状态 / 创建证据。历史事件图 / 重复 ID / 因果环和整回合原子性继续单独审计；F3-D1 / D2 request_id 幂等保持独立。
+- PR [#86](https://github.com/dghhjii/Project-Eden/pull/86) 已合并：exact head `dd2687c1dd0e6deb34e3d45c495ce3e3835f6bc6`，merge/main `8f32386880ec47844a5defda17ad0d423c2172a8`；PR CI [46553666215](https://github.com/dghhjii/Project-Eden/actions/runs/46553666215) 与合并后 main CI [46553907477](https://github.com/dghhjii/Project-Eden/actions/runs/46553907477) 的 API / Web / Windows 全部成功。
+- 下一项：F3-C 第三切片 — 只为 NPC Goal 更新的非因果 `source_event_id` 增加世界时间资格校验；随后独立审查 Task、Plan 状态更新、Plan 创建。历史事件图 / 重复 ID / 因果环和整回合原子性继续单独审计；F3-D1 / D2 request_id 幂等保持独立。
 - 完整蓝图仍在 Draft PR #48 的旧分支，未合并进 main；当前实现和状态以 main 为准。
 
 ## F3-C 第一切片 — backend-authoritative story-event knowledge (PR #80)
@@ -291,3 +292,12 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
 - F3-B 第一切片 #77 和第二切片 PR [#78](https://github.com/dghhjii/Project-Eden/pull/78) 均已合并；F3-B 完成。
+
+
+## F3-C third-slice sub-slice — NPC Memory evidence world-time eligibility (PR #86, merged)
+
+- PR #86 merged at `8f32386880ec47844a5defda17ad0d423c2172a8`; exact head `dd2687c1dd0e6deb34e3d45c495ce3e3835f6bc6`. The exact PR comparison was 3 ahead / 0 behind and changed only the Memory validator and its state-engine regression tests.
+- A Memory proposal's source event must be trusted, known to its owner, and no later than the current post-transition WorldState clock. Absolute world minutes are compared; earlier and equal timestamps are accepted, while one-minute-future and next-day evidence is rejected without adding a memory.
+- PR CI 46553666215 and post-merge main CI 46553907477 passed API, Web and Windows.
+- This is separate from the causal resolver and NPC-NPC relationship boundary. It does not change Goal / Task / Plan validators, WorldState v13 or SQLite v3.
+- Next isolated slice: NPC Goal update source-event world-time eligibility.
