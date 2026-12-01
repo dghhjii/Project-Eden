@@ -3773,3 +3773,39 @@ def test_proposal_acceptance_receipts_disambiguate_identical_content(kind, field
     else:
         assert result is draft
     assert draft.narration == "完成行动"
+
+
+def test_deterministic_rejected_outcome_handles_partial_acceptance_without_discarding_facts():
+    from app.services.state_transition import StateTransitionService
+    from app.services.narrative_consistency import AcceptedNarrativeContext, reconcile_story_turn
+
+    world = make_world()
+    initial = create_initial_world_state(world, make_opening())
+    delta = StateDelta(time_advance_minutes=0, events=[
+        {"id": "valid", "summary": "发现线索", "location_id": "harbor",
+         "participant_character_ids": ["lyra"]},
+        {"id": "partial", "summary": "不在场者见证了事件", "location_id": "harbor",
+         "participant_character_ids": ["unknown-character"]},
+    ])
+    outcome = StateTransitionService.apply_with_outcome(world, initial, delta, 1)
+    assert len(outcome.receipts) == 2
+    events = {e.id: e for e in outcome.state.events}
+    assert events[outcome.receipts[1].event_id].participant_character_ids == []
+    draft = make_opening().model_copy(update={"narration": "所有人都亲眼看见。"})
+    context = AcceptedNarrativeContext(
+        world=world, current_state=initial, proposed_delta=delta,
+        accepted_state=outcome.state, proposal_receipts=outcome.receipts,
+    )
+    result = reconcile_story_turn(draft, context)
+    assert result.chapter == "事件待确认"
+    assert "1 项事件尚未得到确认" in result.narration
+    assert "所有人" not in result.narration
+    assert events[outcome.receipts[0].event_id].summary == "发现线索"
+    assert reconcile_story_turn(draft, context) == result
+    # Fully confirmed input keeps its draft, not a generic fallback.
+    accepted_only = StateDelta(time_advance_minutes=0, events=[delta.events[0]])
+    accepted = StateTransitionService.apply_with_outcome(world, initial, accepted_only, 1)
+    assert reconcile_story_turn(draft, AcceptedNarrativeContext(
+        world=world, current_state=initial, proposed_delta=accepted_only,
+        accepted_state=accepted.state, proposal_receipts=accepted.receipts,
+    )) is draft

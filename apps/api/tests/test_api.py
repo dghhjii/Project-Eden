@@ -1699,3 +1699,76 @@ def test_proposal_acceptance_receipts_reach_both_api_paths(tmp_path, monkeypatch
         assert len([event for event in result["world_state"]["events"]
                     if event["summary"] == draft.chapter and event["turn_index"] == 1]) == 1
     assert client.get(f"/api/sessions/{sid}").json()["current_turn"] == saved.json()["turn"]
+
+
+@pytest.mark.parametrize("kind", ["story_event", "npc_interaction", "faction_action", "mixed"])
+def test_deterministic_rejected_outcome_discards_paraphrased_draft_in_both_apis(tmp_path, monkeypatch, kind):
+    from app import main as main_module
+    from app.repositories.sessions import create_session
+    from app.schemas import CacheMetrics, Choice, ScenePlan, StateDelta, WorldDefinition
+    from app.services.decision_router import ActionRoute
+
+    monkeypatch.setenv("EDEN_DATABASE_PATH", str(tmp_path / "safe-outcome.db"))
+    world = WorldDefinition.model_validate(_narrative_guard_interaction_world())
+    # None of these proposed summaries appears verbatim in the draft.
+    event = {"id": "invalid", "summary": "档案馆开启", "location_id": "missing"}
+    interaction = {"id": "invalid-talk", "actor_character_id": "lyra",
+                   "target_character_id": "mira", "summary": "共同交流", "location_id": "archive"}
+    faction = _faction_action_proposal("组织协议达成")
+    delta = StateDelta(
+        time_advance_minutes=0,
+        events=[event] if kind in {"story_event", "mixed"} else [],
+        npc_interactions=[interaction] if kind in {"npc_interaction", "mixed"} else [],
+        faction_actions=[faction] if kind in {"faction_action", "mixed"} else [],
+    )
+    draft = _narrative_guard_faction_action_turn("原草稿成功断言").model_copy(update={
+        "narration": "门扉已然敞开，双方会面并签署了契约。",
+        "dialogue": "所有目标都完成了。",
+        "speaker_name": "虚构成功见证者",
+        "speaker_role": "虚构见证身份",
+        "choices": [Choice(id="claim", label="庆祝已经实现的全部目标")],
+        "scene": ScenePlan(background_location_id="archive"),
+    })
+    created = create_session(world, _narrative_guard_story_event_turn())
+    sid = created["session_id"]
+
+    async def fake_story(_request, *, runtime_metadata=None):
+        return draft, delta, "local-fallback", CacheMetrics()
+
+    async def fake_route(_request, *, runtime_metadata=None):
+        return ActionRoute(mode="deepseek", reason="test")
+
+    async def fake_social(_world, _current, state, _turn, *, runtime_metadata=None):
+        return state, []
+
+    monkeypatch.setattr(main_module, "direct_story_turn", fake_story)
+    monkeypatch.setattr(main_module, "route_player_action", fake_route)
+    monkeypatch.setattr(main_module, "run_jev_social_simulation", fake_social)
+    ephemeral = client.post("/api/game/turn", json={
+        "world": world.model_dump(mode="json"),
+        "world_state": created["world_state"].model_dump(mode="json"),
+        "history": [], "player_action": "执行提议",
+    })
+    saved = client.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "执行提议", "request_id": "safe-outcome",
+    })
+    chapter = {"story_event": "事件待确认", "npc_interaction": "互动待确认",
+               "faction_action": "势力行动待确认", "mixed": "行动结果待确认"}[kind]
+    for response in (ephemeral, saved):
+        assert response.status_code == 200, response.text
+        result = response.json()
+        turn = result["turn"]
+        assert turn["chapter"] == chapter
+        assert "尚未得到确认" in turn["narration"]
+        assert turn["speaker_name"] == "旁白"
+        assert turn["speaker_role"] == "状态结算"
+        assert turn["choices"] == [{"id": "observe-after-unconfirmed", "label": "观察当前情况", "intent": "observe"}]
+        assert turn["scene"]["background_location_id"] == result["world_state"]["current_location_id"]
+        assert turn["scene"]["characters"] == []
+        assert "门扉" not in turn["narration"]
+        assert "所有目标" not in turn["dialogue"]
+        assert not any(e["turn_index"] == 1 and e["event_type"] in {"story_event", "npc_interaction", "faction_action"}
+                       for e in result["world_state"]["events"])
+    assert ephemeral.json()["turn"] == saved.json()["turn"]
+    assert client.get(f"/api/sessions/{sid}").json()["current_turn"] == saved.json()["turn"]
+    assert draft.speaker_name == "虚构成功见证者"

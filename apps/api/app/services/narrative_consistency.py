@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from app.schemas import StateDelta, StoryTurn, WorldDefinition, WorldState
+from app.schemas import Choice, ScenePlan, StateDelta, StoryTurn, WorldDefinition, WorldState
 from app.services.state_transition import ProposalAcceptance
 
 
@@ -106,20 +106,11 @@ def _has_matching_receipt(
 
 
 
-def reconcile_rejected_story_event_claims(
-    turn: StoryTurn,
-    proposed_delta: StateDelta,
-    accepted_state: WorldState,
-    *,
+def _unconfirmed_story_event_summaries(
+    proposed_delta: StateDelta, accepted_state: WorldState,
     eligible_event_ids: frozenset[str],
-    proposal_receipts: tuple[ProposalAcceptance, ...] | None = None,
-) -> StoryTurn:
-    """Qualify verbatim story-event claims without a matching accepted event identity.
-
-    StateDelta.events are proposals. A matching accepted story_event must preserve the
-    exact summary, raw location ID, and participant-character set. This intentionally
-    handles exact identity matches, not fuzzy paraphrases.
-    """
+    proposal_receipts: tuple[ProposalAcceptance, ...] | None,
+) -> list[str]:
     accepted_story_events = {
         event.id: (
             event.summary.strip()[:500],
@@ -131,20 +122,32 @@ def reconcile_rejected_story_event_claims(
         and event.turn_index == accepted_state.turn_index
         if event.event_type == "story_event" and event.summary and event.summary.strip()
     }
-    rejected_summaries = [
+    return [
         proposal.summary.strip()[:500]
         for proposal_index, proposal in enumerate(proposed_delta.events)
-        if proposal.summary.strip()[:500]
-        and not _has_matching_receipt(accepted_story_events, (
+        if not _has_matching_receipt(accepted_story_events, (
             proposal.summary.strip()[:500],
             proposal.location_id,
             frozenset(proposal.participant_character_ids),
         ), proposal_index, "story_event", proposal_receipts)
-        and (
-            proposal.summary.strip()[:500] in turn.chapter
-            or proposal.summary.strip()[:500] in turn.narration
-            or proposal.summary.strip()[:500] in turn.dialogue
+    ]
+
+
+def reconcile_rejected_story_event_claims(
+    turn: StoryTurn,
+    proposed_delta: StateDelta,
+    accepted_state: WorldState,
+    *,
+    eligible_event_ids: frozenset[str],
+    proposal_receipts: tuple[ProposalAcceptance, ...] | None = None,
+) -> StoryTurn:
+    """Compatibility exact-claim guard for isolated callers."""
+    rejected_summaries = [
+        summary for summary in _unconfirmed_story_event_summaries(
+            proposed_delta, accepted_state, eligible_event_ids, proposal_receipts,
         )
+        if summary and (summary in turn.chapter or summary in turn.narration
+                        or summary in turn.dialogue)
     ]
     if not rejected_summaries:
         return turn
@@ -176,15 +179,11 @@ def _normalized_location_id(value: str | None) -> str | None:
     return normalized or None
 
 
-def reconcile_rejected_npc_interaction_claims(
-    turn: StoryTurn,
-    proposed_delta: StateDelta,
-    accepted_state: WorldState,
-    *,
+def _unconfirmed_npc_interaction_summaries(
+    proposed_delta: StateDelta, accepted_state: WorldState,
     eligible_event_ids: frozenset[str],
-    proposal_receipts: tuple[ProposalAcceptance, ...] | None = None,
-) -> StoryTurn:
-    """Require matching summary, location and participants for NPC interaction claims."""
+    proposal_receipts: tuple[ProposalAcceptance, ...] | None,
+) -> list[str]:
     accepted_interactions = {
         event.id: (
             event.summary.strip()[:500],
@@ -200,11 +199,10 @@ def reconcile_rejected_npc_interaction_claims(
             and event.summary.strip()
         )
     }
-    rejected_summaries = [
+    return [
         proposal.summary.strip()[:500]
         for proposal_index, proposal in enumerate(proposed_delta.npc_interactions)
-        if proposal.summary.strip()[:500]
-        and not _has_matching_receipt(accepted_interactions, (
+        if not _has_matching_receipt(accepted_interactions, (
             proposal.summary.strip()[:500],
             _normalized_location_id(proposal.location_id),
             frozenset({
@@ -212,11 +210,24 @@ def reconcile_rejected_npc_interaction_claims(
                 proposal.target_character_id.strip(),
             }),
         ), proposal_index, "npc_interaction", proposal_receipts)
-        and (
-            proposal.summary.strip()[:500] in turn.chapter
-            or proposal.summary.strip()[:500] in turn.narration
-            or proposal.summary.strip()[:500] in turn.dialogue
+    ]
+
+
+def reconcile_rejected_npc_interaction_claims(
+    turn: StoryTurn,
+    proposed_delta: StateDelta,
+    accepted_state: WorldState,
+    *,
+    eligible_event_ids: frozenset[str],
+    proposal_receipts: tuple[ProposalAcceptance, ...] | None = None,
+) -> StoryTurn:
+    """Compatibility exact-claim guard for isolated callers."""
+    rejected_summaries = [
+        summary for summary in _unconfirmed_npc_interaction_summaries(
+            proposed_delta, accepted_state, eligible_event_ids, proposal_receipts,
         )
+        if summary and (summary in turn.chapter or summary in turn.narration
+                        or summary in turn.dialogue)
     ]
     if not rejected_summaries:
         return turn
@@ -243,15 +254,11 @@ def reconcile_rejected_npc_interaction_claims(
     )
 
 
-def reconcile_rejected_faction_action_claims(
-    turn: StoryTurn,
-    proposed_delta: StateDelta,
-    accepted_state: WorldState,
-    *,
+def _unconfirmed_faction_action_summaries(
+    proposed_delta: StateDelta, accepted_state: WorldState,
     eligible_event_ids: frozenset[str],
-    proposal_receipts: tuple[ProposalAcceptance, ...] | None = None,
-) -> StoryTurn:
-    """Qualify faction-action claims unless a matching typed event was accepted."""
+    proposal_receipts: tuple[ProposalAcceptance, ...] | None,
+) -> list[str]:
     accepted_actions = {
         event.id: (
             event.summary.strip()[:500],
@@ -276,8 +283,6 @@ def reconcile_rejected_faction_action_claims(
     rejected_summaries = []
     for proposal_index, proposal in enumerate(proposed_delta.faction_actions):
         summary = proposal.summary.strip()[:500]
-        if not summary:
-            continue
         faction_id = proposal.faction_id.strip()
         target_faction_id = (proposal.target_faction_id or "").strip() or None
         actor_ids = list(dict.fromkeys(
@@ -302,13 +307,27 @@ def reconcile_rejected_faction_action_claims(
             _normalized_location_id(proposal.location_id),
         )
         if not _has_matching_receipt(accepted_actions, identity, proposal_index,
-                                     "faction_action", proposal_receipts) and (
-            summary in turn.chapter
-            or summary in turn.narration
-            or summary in turn.dialogue
-        ):
+                                     "faction_action", proposal_receipts):
             rejected_summaries.append(summary)
+    return rejected_summaries
 
+
+def reconcile_rejected_faction_action_claims(
+    turn: StoryTurn,
+    proposed_delta: StateDelta,
+    accepted_state: WorldState,
+    *,
+    eligible_event_ids: frozenset[str],
+    proposal_receipts: tuple[ProposalAcceptance, ...] | None = None,
+) -> StoryTurn:
+    """Compatibility exact-claim guard for isolated callers."""
+    rejected_summaries = [
+        summary for summary in _unconfirmed_faction_action_summaries(
+            proposed_delta, accepted_state, eligible_event_ids, proposal_receipts,
+        )
+        if summary and (summary in turn.chapter or summary in turn.narration
+                        or summary in turn.dialogue)
+    ]
     if not rejected_summaries:
         return turn
 
@@ -333,12 +352,57 @@ def reconcile_rejected_faction_action_claims(
         }
     )
 
+def _safe_rejected_outcome_turn(
+    context: AcceptedNarrativeContext, eligible_event_ids: frozenset[str],
+    location_result: StoryTurn, location_rejected: bool,
+) -> StoryTurn | None:
+    """A failed or altered proposal cannot be made safe by substring substitution.
+
+    Do not carry over any model-authored draft fields (including choices/stage).
+    The only prose retained on a rejected move is the existing deterministic
+    location reconciliation, not the original draft.
+    """
+    receipts = context.proposal_receipts
+    if receipts is None:
+        return None  # compatibility for old isolated guard callers
+    args = (context.proposed_delta, context.accepted_state, eligible_event_ids, receipts)
+    rejected = [
+        (label, len(unconfirmed))
+        for label, unconfirmed in (
+            ("事件", _unconfirmed_story_event_summaries(*args)),
+            ("互动", _unconfirmed_npc_interaction_summaries(*args)),
+            ("势力行动", _unconfirmed_faction_action_summaries(*args)),
+        )
+        if unconfirmed
+    ]
+    if not rejected and not location_rejected:
+        return None
+    if location_rejected:
+        chapter = location_result.chapter
+        narration = location_result.narration
+        dialogue = location_result.dialogue
+    else:
+        chapter = rejected[0][0] + "待确认" if len(rejected) == 1 else "行动结果待确认"
+        narration = ""
+        dialogue = "请根据已经确认的状态决定下一步。"
+    if rejected:
+        parts = "、".join(f"{count} 项{label}" for label, count in rejected)
+        narration += f"本回合有{parts}尚未得到确认。已接受的世界变化仍然保留。"
+    return StoryTurn(
+        chapter=chapter, narration=narration,
+        speaker_name="旁白", speaker_role="状态结算", dialogue=dialogue,
+        choices=[Choice(id="observe-after-unconfirmed", label="观察当前情况", intent="observe")],
+        scene=ScenePlan(background_location_id=context.accepted_state.current_location_id),
+    )
+
+
 
 def reconcile_story_turn(
     turn: StoryTurn,
     context: AcceptedNarrativeContext,
 ) -> StoryTurn:
     """Apply all deterministic post-transition narrative consistency guards."""
+    original_turn = turn
     turn = reconcile_rejected_location_change(
         turn,
         context.world,
@@ -351,6 +415,9 @@ def reconcile_story_turn(
     )
     if context.accepted_proposal_event_ids is not None:
         eligible_event_ids &= context.accepted_proposal_event_ids
+    safe = _safe_rejected_outcome_turn(context, eligible_event_ids, turn, turn is not original_turn)
+    if safe is not None:
+        return safe
     turn = reconcile_rejected_story_event_claims(
         turn, context.proposed_delta, context.accepted_state,
         eligible_event_ids=eligible_event_ids,
