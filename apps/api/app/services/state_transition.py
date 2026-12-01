@@ -295,6 +295,7 @@ class ProposalAcceptance:
     kind: Literal[
         "story_event", "npc_interaction", "faction_action", "rule_action",
         "player_relationship", "inventory_addition", "inventory_removal", "flag_set", "flag_remove",
+        "npc_memory", "npc_goal_update", "task_update",
     ]
     proposal_index: int
     event_id: str
@@ -347,6 +348,16 @@ class FlagAcceptance(ProposalAcceptance):
     source_event_json: str
     key: str
     after_value: str | None
+
+
+@dataclass(frozen=True)
+class PostEventAcceptance(ProposalAcceptance):
+    """Actual accepted post-event effect; the source may be historical."""
+
+    proposal_json: str
+    record_key: tuple[str, ...]
+    record_json: str
+    source_event_json: str
 
 
 @dataclass(frozen=True)
@@ -507,13 +518,19 @@ class StateTransitionService:
         prior_ids = {event.id for event in current_state.events}
         retained_ids = {event.id for event in state.events
                         if event.turn_index == turn_index and event.id not in prior_ids}
+        retained_historical_ids = {
+            event.id for event in state.events
+            if event.id in prior_ids and event.turn_index <= current_state.turn_index
+        }
         if state.turn_index != turn_index:
             return ProposalTransitionOutcome(
                 current_state.model_copy(deep=True), tuple(warnings), (), "rejected",
             )
         return ProposalTransitionOutcome(
             state, tuple(warnings),
-            tuple(receipt for receipt in receipts if receipt.event_id in retained_ids),
+            tuple(receipt for receipt in receipts if receipt.event_id in retained_ids
+                  or (isinstance(receipt, PostEventAcceptance)
+                      and receipt.event_id in retained_historical_ids)),
             "accepted",
         )
 
@@ -2467,19 +2484,56 @@ class StateTransitionService:
             (memory.character_id, memory.source_event_id, memory.content)
             for memory in state.npc_memories
         }
-        for proposal in delta.npc_memories:
+        # Explicit post-event citations may point to old accepted evidence or
+        # a uniquely accepted current occurrence. A rejected proposal cannot
+        # borrow an existing ID, nor can ambiguous declared aliases confer knowledge.
+        declared_canonical_sources: dict[str, list[str]] = {}
+        for prefix, proposals in (
+            ("", delta.events), ("npc-interaction-", delta.npc_interactions),
+            ("faction-action-", delta.faction_actions), ("npc-action-", delta.npc_actions),
+        ):
+            for item in proposals:
+                alias = item.id.strip()
+                canonical_id = f"turn-{turn_index}-{prefix}{_safe_id(alias)}"[:96]
+                declared_canonical_sources.setdefault(canonical_id, []).append(alias)
+
+        def resolve_post_event_source(raw_key: str) -> WorldEventRecord | None:
+            key = raw_key.strip()
+            resolved = source_event_ids.get(key, key)
+            canonical_aliases = declared_canonical_sources.get(resolved, [])
+            if (
+                not key or declared_source_ids.count(key) > 1
+                or (key in declared_source_ids and (
+                    key in initial_event_ids or resolved == key or key in declared_canonical_sources
+                ))
+                or (resolved != key and resolved in declared_source_ids)
+                or len(canonical_aliases) > 1
+                or any(declared_source_ids.count(alias) > 1 for alias in canonical_aliases)
+                or (canonical_aliases and resolved in initial_event_ids)
+            ):
+                warnings.append("接受后副作用的来源事件别名冲突或不明确。")
+                return None
+            matches = [event for event in state.events if event.id == resolved]
+            return matches[0] if len(matches) == 1 else None
+
+        def record_post_effect(kind, index, proposal, source, key, record):
+            if _proposal_receipts is not None:
+                _proposal_receipts.append(PostEventAcceptance(
+                    kind=kind, proposal_index=index, event_id=source.id,
+                    proposal_json=proposal.model_dump_json(), record_key=key,
+                    record_json=record.model_dump_json(), source_event_json=source.model_dump_json(),
+                ))
+
+        for proposal_index, proposal in enumerate(delta.npc_memories):
             character_id = proposal.character_id.strip()
             if character_id not in character_ids:
                 warnings.append("忽略了归属于未知人物的 NPC 记忆。")
                 continue
-            source_event_id = source_event_ids.get(proposal.source_event_id)
-            if not source_event_id:
+            source_event = resolve_post_event_source(proposal.source_event_id)
+            if source_event is None:
                 warnings.append("忽略了找不到来源事件的 NPC 记忆。")
                 continue
-            source_event = next(
-                (event for event in state.events if event.id == source_event_id),
-                None,
-            )
+            source_event_id = source_event.id
             if reject_untrusted_evidence(source_event):
                 continue
             if source_event is not None:
@@ -2498,17 +2552,17 @@ class StateTransitionService:
             memory_key = (character_id, source_event_id, content)
             if not content or memory_key in existing_memory_keys:
                 continue
-            state.npc_memories.append(
-                NPCMemoryRecord(
-                    id=f"memory-{turn_index}-{character_id}-{len(state.npc_memories) + 1}"[:96],
-                    character_id=character_id,
-                    content=content,
-                    source_event_id=source_event_id,
-                    turn_index=turn_index,
-                    importance=proposal.importance,
-                )
+            record = NPCMemoryRecord(
+                id=f"memory-{turn_index}-{character_id}-{len(state.npc_memories) + 1}"[:96],
+                character_id=character_id,
+                content=content,
+                source_event_id=source_event_id,
+                turn_index=turn_index,
+                importance=proposal.importance,
             )
+            state.npc_memories.append(record)
             existing_memory_keys.add(memory_key)
+            record_post_effect("npc_memory", proposal_index, proposal, source_event, memory_key, record)
 
         # Goal progress and tasks are proposals backed by events the owners know.
         events_by_id = {event.id: event for event in state.events}
@@ -2518,16 +2572,15 @@ class StateTransitionService:
             "completed": set(),
             "failed": set(),
         }
-        for proposal in delta.npc_goal_updates:
+        for proposal_index, proposal in enumerate(delta.npc_goal_updates):
             character_id = proposal.character_id.strip()
             goal_id = proposal.goal_id.strip()
             goal_key = (character_id, goal_id)
             if character_id not in character_ids or goal_key not in goal_definitions:
                 warnings.append("忽略了引用未知人物或未知人物目标的进度更新。")
                 continue
-            proposed_event_id = proposal.source_event_id.strip()
-            source_event_id = source_event_ids.get(proposed_event_id, proposed_event_id)
-            source_event = events_by_id.get(source_event_id)
+            source_event = resolve_post_event_source(proposal.source_event_id)
+            source_event_id = source_event.id if source_event is not None else ""
             if reject_untrusted_evidence(source_event):
                 continue
             if source_event is not None:
@@ -2540,6 +2593,14 @@ class StateTransitionService:
                     continue
             if source_event is None or character_id not in source_event.known_by_character_ids:
                 warnings.append("忽略了人物并不知情的目标进度证据。")
+                continue
+            if (
+                sum((item.character_id, item.goal_id) == goal_key for item in state.npc_goals) != 1
+                or any((item.character_id, item.goal_id) == goal_key
+                       and item.last_updated_turn > current_state.turn_index
+                       for item in current_state.npc_goals)
+            ):
+                warnings.append("忽略了目标记录不唯一或超出当前版本的进度更新。")
                 continue
             record = goal_records[goal_key]
             if record.status in {"completed", "failed"}:
@@ -2563,6 +2624,7 @@ class StateTransitionService:
                 record.current_step = proposal.current_step.strip()[:240]
             record.last_event_id = source_event_id
             record.last_updated_turn = turn_index
+            record_post_effect("npc_goal_update", proposal_index, proposal, source_event, goal_key, record)
 
         task_status_transitions = {
             "open": {"open", "in_progress", "blocked", "completed", "cancelled"},
@@ -2572,7 +2634,7 @@ class StateTransitionService:
             "cancelled": set(),
         }
         tasks_by_id = {task.id: task for task in state.tasks}
-        for proposal in delta.task_updates:
+        for proposal_index, proposal in enumerate(delta.task_updates):
             task_id = _safe_id(proposal.id)
             title = proposal.title.strip()
             if not task_id or not title:
@@ -2595,9 +2657,8 @@ class StateTransitionService:
                 warnings.append("忽略了未关联到负责人有效目标的任务。")
                 continue
 
-            proposed_event_id = proposal.source_event_id.strip()
-            source_event_id = source_event_ids.get(proposed_event_id, proposed_event_id)
-            source_event = events_by_id.get(source_event_id)
+            source_event = resolve_post_event_source(proposal.source_event_id)
+            source_event_id = source_event.id if source_event is not None else ""
             if reject_untrusted_evidence(source_event):
                 continue
             if source_event is not None:
@@ -2618,6 +2679,14 @@ class StateTransitionService:
                 warnings.append("任务达到 100% 时必须标记为完成。")
                 continue
 
+            if (
+                sum(item.id == task_id for item in state.tasks) > 1
+                or any(item.id == task_id and (
+                    item.created_turn > current_state.turn_index or item.updated_turn > current_state.turn_index
+                ) for item in current_state.tasks)
+            ):
+                warnings.append("忽略了任务记录不唯一或超出当前版本的任务更新。")
+                continue
             existing = tasks_by_id.get(task_id)
             if existing is None:
                 if proposal.status not in {"open", "in_progress"}:
@@ -2639,6 +2708,7 @@ class StateTransitionService:
                 )
                 state.tasks.append(record)
                 tasks_by_id[task_id] = record
+                record_post_effect("task_update", proposal_index, proposal, source_event, (task_id,), record)
                 continue
 
             if existing.status in {"completed", "cancelled"}:
@@ -2664,6 +2734,7 @@ class StateTransitionService:
                 existing.related_event_ids.append(source_event_id)
                 existing.related_event_ids = existing.related_event_ids[-12:]
             existing.updated_turn = turn_index
+            record_post_effect("task_update", proposal_index, proposal, source_event, (task_id,), existing)
 
 
         npc_relationships_by_pair = {

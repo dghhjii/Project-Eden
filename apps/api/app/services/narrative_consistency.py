@@ -6,7 +6,8 @@ from app.schemas import Choice, ScenePlan, StateDelta, StoryTurn, WorldDefinitio
 from app.services.inventory_transition import inventory_proposal_json
 from app.services.flag_transition import flag_proposal_json
 from app.services.state_transition import (
-    FlagAcceptance, InventoryAcceptance, PlayerRelationshipAcceptance, ProposalAcceptance, RuleActionAcceptance,
+    FlagAcceptance, InventoryAcceptance, PlayerRelationshipAcceptance, PostEventAcceptance,
+    ProposalAcceptance, RuleActionAcceptance,
 )
 
 
@@ -555,6 +556,47 @@ def _unconfirmed_flag_effects(
     return rejected
 
 
+def _unconfirmed_post_event_effects(
+    context: AcceptedNarrativeContext, eligible_event_ids: frozenset[str],
+    kind: str, proposals: list,
+) -> list[int]:
+    """An old source is valid evidence, not proof that a new effect happened.
+
+    Require a receipt for the exact occurrence plus the retained source and
+    the final record. Later accepted updates may supersede the same record.
+    """
+    receipts = [r for r in (context.proposal_receipts or ())
+                if isinstance(r, PostEventAcceptance) and r.kind == kind]
+    last_by_key = {r.record_key: r for r in receipts}
+    accepted = context.accepted_state
+    historical = {event.id for event in context.current_state.events
+                  if event.turn_index <= context.current_state.turn_index}
+    rejected = []
+    for index, proposal in enumerate(proposals):
+        matches = [r for r in receipts if r.proposal_index == index
+                   and r.proposal_json == proposal.model_dump_json()]
+        if len(matches) == 1:
+            receipt = matches[0]
+            latest = last_by_key[receipt.record_key]
+            events = [event for event in accepted.events if event.id == receipt.event_id]
+            if kind == "npc_memory":
+                records = [item for item in accepted.npc_memories
+                           if (item.character_id, item.source_event_id, item.content) == receipt.record_key]
+            elif kind == "npc_goal_update":
+                records = [item for item in accepted.npc_goals
+                           if (item.character_id, item.goal_id) == receipt.record_key]
+            else:
+                records = [item for item in accepted.tasks if (item.id,) == receipt.record_key]
+            if (
+                (receipt.event_id in historical or receipt.event_id in eligible_event_ids)
+                and len(events) == 1 and events[0].model_dump_json() == receipt.source_event_json
+                and len(records) == 1 and records[0].model_dump_json() == latest.record_json
+            ):
+                continue
+        rejected.append(index)
+    return rejected
+
+
 def _safe_rejected_outcome_turn(
     context: AcceptedNarrativeContext, eligible_event_ids: frozenset[str],
     location_result: StoryTurn, location_rejected: bool,
@@ -578,6 +620,12 @@ def _safe_rejected_outcome_turn(
             ("关系变化", _unconfirmed_player_relationships(*args)),
             ("物品变化", _unconfirmed_inventory_effects(*args)),
             ("世界标记", _unconfirmed_flag_effects(*args)),
+            ("NPC 记忆", _unconfirmed_post_event_effects(
+                context, eligible_event_ids, "npc_memory", context.proposed_delta.npc_memories)),
+            ("NPC 目标", _unconfirmed_post_event_effects(
+                context, eligible_event_ids, "npc_goal_update", context.proposed_delta.npc_goal_updates)),
+            ("任务", _unconfirmed_post_event_effects(
+                context, eligible_event_ids, "task_update", context.proposed_delta.task_updates)),
         )
         if unconfirmed
     ]
