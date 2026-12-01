@@ -258,6 +258,7 @@ def _resolve_causal_event_ids(
     *,
     evidence_is_trusted: Callable[[WorldEventRecord], bool] | None = None,
     not_after_absolute_minute: int | None = None,
+    source_resolver: Callable[[str], WorldEventRecord | None] | None = None,
 ) -> list[str]:
     """Keep existing, trusted, known causes that do not postdate the event."""
     events_by_id = {event.id: event for event in events}
@@ -266,7 +267,8 @@ def _resolve_causal_event_ids(
     for proposed_id in proposed_ids:
         key = proposed_id.strip()
         event_id = source_event_ids.get(key) or (key if key in events_by_id else None)
-        source = events_by_id.get(event_id) if event_id else None
+        source = (source_resolver(key) if source_resolver is not None
+                  else events_by_id.get(event_id) if event_id else None)
         if source is None:
             warnings.append("忽略了不存在的因果来源事件。")
             continue
@@ -283,8 +285,8 @@ def _resolve_causal_event_ids(
         if not participants.intersection(source.known_by_character_ids):
             warnings.append("忽略了参与人物均不知情的因果来源事件。")
             continue
-        if event_id not in resolved:
-            resolved.append(event_id)
+        if source.id not in resolved:
+            resolved.append(source.id)
     return resolved[:8]
 
 
@@ -303,6 +305,15 @@ class ProposalAcceptance:
 
 
 @dataclass(frozen=True)
+class EventAcceptance(ProposalAcceptance):
+    """Actual occurrence and direct source evidence, not an inferred text match."""
+    proposal_json: str
+    event_json: str
+    source_events: tuple[tuple[str, str], ...]
+    claims_complete: bool
+
+
+@dataclass(frozen=True)
 class RuleActionAcceptance(ProposalAcceptance):
     """Trusted execution correlation and outcome, not a model-supplied rule ID."""
 
@@ -315,6 +326,7 @@ class RuleActionAcceptance(ProposalAcceptance):
     actor_key: str
     target_keys: tuple[str, ...]
     location_id: str | None
+    event_json: str
 
 
 @dataclass(frozen=True)
@@ -642,6 +654,86 @@ class StateTransitionService:
         source_event_ids: dict[str, str] = {event.id: event.id for event in state.events}
         existing_event_ids = {event.id for event in state.events}
         initial_event_ids = set(existing_event_ids)
+
+        # Declare tokens for every occurrence before any settlement. Rejected
+        # proposals still reserve their identities; canonical IDs are not
+        # interchangeable with another proposal's raw alias. Rule IDs identify
+        # definitions, not events, so only their canonical event IDs are reserved.
+        declared_tokens: dict[str, set[tuple[str, int]]] = {}
+        occurrence_tokens: dict[tuple[str, int], tuple[str, ...]] = {}
+        occurrence_canonical: dict[tuple[str, int], str] = {}
+        accepted_occurrences: dict[tuple[str, int], str] = {}
+        accepted_occurrence_by_id: dict[str, tuple[str, int]] = {}
+        for kind, prefix, proposals in (
+            ("story_event", "", delta.events),
+            ("npc_interaction", "npc-interaction-", delta.npc_interactions),
+            ("faction_action", "faction-action-", delta.faction_actions),
+            ("npc_plan_action", "npc-action-", delta.npc_actions),
+            ("rule_action", "rule-", delta.rule_actions),
+        ):
+            for index, item in enumerate(proposals):
+                alias = item.action_id if kind == "rule_action" else item.id.strip()
+                canonical = f"turn-{turn_index}-{prefix}{_safe_id(alias)}"[:96]
+                occurrence = (kind, index)
+                tokens = (canonical,) if kind == "rule_action" else (alias, canonical)
+                occurrence_tokens[occurrence] = tokens
+                occurrence_canonical[occurrence] = canonical
+                for token in tokens:
+                    declared_tokens.setdefault(token, set()).add(occurrence)
+
+        def unique_occurrence(occurrence):
+            return all(
+                len(declared_tokens[token]) == 1 and token not in initial_event_ids
+                for token in occurrence_tokens[occurrence]
+            )
+
+        def bind_occurrence(kind, index, event):
+            occurrence = (kind, index)
+            accepted_occurrences[occurrence] = event.id
+            accepted_occurrence_by_id[event.id] = occurrence
+
+        def resolve_post_event_source(raw_key: str, *, report: bool = True) -> WorldEventRecord | None:
+            key = raw_key.strip()
+            owners = declared_tokens.get(key, set())
+            occurrence = next(iter(owners)) if len(owners) == 1 else None
+            resolved = key
+            if occurrence is not None:
+                resolved = accepted_occurrences.get(occurrence, "")
+            elif not owners:
+                occurrence = accepted_occurrence_by_id.get(key)
+            if (not key or len(owners) > 1 or
+                (occurrence is not None and (
+                    not unique_occurrence(occurrence)
+                    or resolved != occurrence_canonical[occurrence]
+                    or accepted_occurrences.get(occurrence) != resolved
+                ))):
+                if report:
+                    warnings.append("接受后副作用的来源事件别名冲突或不明确。")
+                return None
+            matches = [event for event in state.events if event.id == resolved]
+            return matches[0] if len(matches) == 1 else None
+
+        def record_event_acceptance(kind, index, proposal, event, causes, known_claims=()):
+            # Bind independently of receipt collection: legacy/JEV callers must
+            # obey the same evidence rules even when no narrative is produced.
+            requested = [resolve_post_event_source(key, report=False) for key in causes]
+            complete = (
+                all(source is not None for source in requested)
+                and {source.id for source in requested if source is not None}
+                    == set(event.caused_by_event_ids)
+                and set(known_claims).issubset(event.known_by_character_ids)
+            )
+            parent_ids = set(event.caused_by_event_ids)
+            sources = tuple((parent.id, parent.model_dump_json())
+                            for parent in state.events if parent.id in parent_ids)
+            bind_occurrence(kind, index, event)
+            if _proposal_receipts is not None:
+                _proposal_receipts.append(EventAcceptance(
+                    kind=kind, proposal_index=index, event_id=event.id,
+                    proposal_json=proposal.model_dump_json(), event_json=event.model_dump_json(),
+                    source_events=sources, claims_complete=complete,
+                ))
+
         # Never resolve player relationship sources through the shared mutable alias
         # map: only the exact occurrences actually accepted in this invocation qualify.
         player_relationship_sources: list[tuple[str, WorldEventRecord]] = []
@@ -747,7 +839,8 @@ class StateTransitionService:
                 if event.id not in initial_event_ids and event.turn_index == turn_index
             )
             selected_cause_ids = [
-                source_event_ids.get(item.strip(), item.strip())
+                source.id if (source := resolve_post_event_source(item, report=False)) is not None
+                else item.strip()
                 for item in proposal.caused_by_event_ids
             ]
             events_by_id = {event.id: event for event in state.events}
@@ -771,6 +864,7 @@ class StateTransitionService:
                 warnings,
                 evidence_is_trusted=is_trusted_evidence,
                 not_after_absolute_minute=(state.day_index - 1) * 1440 + state.minute_of_day,
+                source_resolver=resolve_post_event_source,
             )
             if proposal.caused_by_event_ids and not cause_event_ids:
                 warnings.append("因缺少有效的知情前因，已拒绝该 NPC 互动。")
@@ -883,8 +977,8 @@ class StateTransitionService:
                 **event_action_fields,
             )
             state.events.append(event)
-            if _proposal_receipts is not None:
-                _proposal_receipts.append(ProposalAcceptance("npc_interaction", proposal_index, event_id))
+            record_event_acceptance("npc_interaction", proposal_index, proposal, event,
+                                    proposal.caused_by_event_ids)
             player_relationship_sources.append((proposed_id, event))
             existing_event_ids.add(event_id)
             source_event_ids[proposed_id] = event_id
@@ -986,12 +1080,8 @@ class StateTransitionService:
                 warnings.append("势力行动的所有现场参与者必须同时位于指定地点。")
                 continue
 
-            source_key = proposal.source_event_id.strip()
-            source_event_id = source_event_ids.get(source_key, source_key)
-            source_event = next(
-                (event for event in state.events if event.id == source_event_id),
-                None,
-            )
+            source_event = resolve_post_event_source(proposal.source_event_id)
+            source_event_id = source_event.id if source_event is not None else ""
             if (
                 source_event is None
                 or any(character_id not in source_event.known_by_character_ids for character_id in actor_ids)
@@ -1026,13 +1116,14 @@ class StateTransitionService:
             relation_record = faction_relation_by_pair.get(relation_pair) if relation_pair else None
 
             cause_event_ids = _resolve_causal_event_ids(
-                [source_event_id],
+                [proposal.source_event_id],
                 source_event_ids,
                 state.events,
                 participant_ids,
                 warnings,
                 evidence_is_trusted=is_trusted_evidence,
                 not_after_absolute_minute=(state.day_index - 1) * 1440 + state.minute_of_day,
+                source_resolver=resolve_post_event_source,
             )
             if not cause_event_ids:
                 warnings.append("因缺少有效的知情前因，已拒绝该势力行动。")
@@ -1168,8 +1259,8 @@ class StateTransitionService:
                 **_accepted_action_event_fields(request),
             )
             state.events.append(event)
-            if _proposal_receipts is not None:
-                _proposal_receipts.append(ProposalAcceptance("faction_action", proposal_index, event_id))
+            record_event_acceptance("faction_action", proposal_index, proposal, event,
+                                    [proposal.source_event_id])
             existing_event_ids.add(event_id)
             source_event_ids[proposal.id.strip()] = event_id
             source_event_ids[event_id] = event_id
@@ -1347,6 +1438,7 @@ class StateTransitionService:
                         minute_of_day=current_state.minute_of_day, importance=proposal.importance,
                         **_accepted_action_event_fields(request),
                     ))
+                    bind_occurrence("rule_action", proposal_index, state.events[-1])
                     if _proposal_receipts is not None:
                         _proposal_receipts.append(RuleActionAcceptance(
                             kind="rule_action", proposal_index=proposal_index, event_id=event_id,
@@ -1355,7 +1447,7 @@ class StateTransitionService:
                             proposal_json=proposal.model_dump_json(), outcome=result.outcome,
                             event_summary=summary[:500], actor_key=request.actor_ref.storage_key,
                             target_keys=tuple(ref.storage_key for ref in request.target_refs),
-                            location_id=event_location_id,
+                            location_id=event_location_id, event_json=state.events[-1].model_dump_json(),
                         ))
                     existing_event_ids.add(event_id)
                     source_event_ids[event_id] = event_id
@@ -1733,6 +1825,7 @@ class StateTransitionService:
                 warnings,
                 evidence_is_trusted=is_trusted_evidence,
                 not_after_absolute_minute=(state.day_index - 1) * 1440 + state.minute_of_day,
+                source_resolver=resolve_post_event_source,
             )
             record_id = f"turn-{turn_index}-{safe_id}"[:96]
             suffix = 2
@@ -1764,7 +1857,8 @@ class StateTransitionService:
                 # One structured story action owns all its declared inventory
                 # and flag effects. Prepare both before committing either.
                 expected_causes = {
-                    source_event_ids.get(key.strip(), key.strip())
+                    source.id if (source := resolve_post_event_source(key, report=False)) is not None
+                    else None
                     for key in proposal.caused_by_event_ids
                 }
                 if (
@@ -1778,6 +1872,7 @@ class StateTransitionService:
                     or set(proposal.participant_character_ids) != set(participants)
                     or not set(participants).issubset(known_by)
                     or not event.summary
+                    or not unique_occurrence(("story_event", index - 1))
                     or declared_source_ids.count(proposed_id) != 1
                     or sum(_safe_id(item.id) == safe_id for item in delta.events) != 1
                     or proposed_id in initial_event_ids
@@ -1890,44 +1985,11 @@ class StateTransitionService:
                             key=effect.key, after_value=settlement.record.after_value,
                         ))
             state.events.append(event)
-            if _proposal_receipts is not None:
-                _proposal_receipts.append(ProposalAcceptance("story_event", index - 1, record_id))
+            record_event_acceptance("story_event", index - 1, proposal, event,
+                                    proposal.caused_by_event_ids, proposal.known_by_character_ids)
             player_relationship_sources.append((proposed_id, event))
             existing_event_ids.add(record_id)
             source_event_ids[proposed_id] = record_id
-
-        # Explicit post-event citations may point to old accepted evidence or
-        # a uniquely accepted current occurrence. A rejected proposal cannot
-        # borrow an existing ID, nor can ambiguous declared aliases confer knowledge.
-        declared_canonical_sources: dict[str, list[str]] = {}
-        for prefix, proposals in (
-            ("", delta.events), ("npc-interaction-", delta.npc_interactions),
-            ("faction-action-", delta.faction_actions), ("npc-action-", delta.npc_actions),
-        ):
-            for item in proposals:
-                alias = item.id.strip()
-                canonical_id = f"turn-{turn_index}-{prefix}{_safe_id(alias)}"[:96]
-                declared_canonical_sources.setdefault(canonical_id, []).append(alias)
-
-        def resolve_post_event_source(raw_key: str, *, report: bool = True) -> WorldEventRecord | None:
-            key = raw_key.strip()
-            resolved = source_event_ids.get(key, key)
-            canonical_aliases = declared_canonical_sources.get(resolved, [])
-            if (
-                not key or declared_source_ids.count(key) > 1
-                or (key in declared_source_ids and (
-                    key in initial_event_ids or resolved == key or key in declared_canonical_sources
-                ))
-                or (resolved != key and resolved in declared_source_ids)
-                or len(canonical_aliases) > 1
-                or any(declared_source_ids.count(alias) > 1 for alias in canonical_aliases)
-                or (canonical_aliases and resolved in initial_event_ids)
-            ):
-                if report:
-                    warnings.append("接受后副作用的来源事件别名冲突或不明确。")
-                return None
-            matches = [event for event in state.events if event.id == resolved]
-            return matches[0] if len(matches) == 1 else None
 
         def record_post_effect(kind, index, proposal, source, key, record):
             if _proposal_receipts is not None:
@@ -2524,6 +2586,7 @@ class StateTransitionService:
                     [source_event_id], source_event_ids, state.events, participants, warnings,
                     evidence_is_trusted=is_trusted_evidence,
                     not_after_absolute_minute=(state.day_index - 1) * 1440 + state.minute_of_day,
+                source_resolver=resolve_post_event_source,
                 )
                 if not cause_event_ids:
                     warnings.append("移动行动缺少有效且为人物所知的前因。")
@@ -2584,6 +2647,7 @@ class StateTransitionService:
                     ))
                     action_memory_keys.add(memory_key)
                 action_owners_seen.add(character_id)
+                bind_occurrence("npc_plan_action", proposal_index, action_event)
                 record_plan_action(proposal_index, proposal, action_event, source_event, plan, departure)
                 continue
 
@@ -2595,6 +2659,7 @@ class StateTransitionService:
                 [source_event_id], source_event_ids, state.events, participants, warnings,
                 evidence_is_trusted=is_trusted_evidence,
                 not_after_absolute_minute=(state.day_index - 1) * 1440 + state.minute_of_day,
+                source_resolver=resolve_post_event_source,
             )
             if not cause_event_ids:
                 warnings.append("NPC 行动缺少有效且为参与人物所知的前因。")
@@ -2655,6 +2720,7 @@ class StateTransitionService:
                 ))
                 action_memory_keys.add(memory_key)
             action_owners_seen.add(character_id)
+            bind_occurrence("npc_plan_action", proposal_index, action_event)
             record_plan_action(proposal_index, proposal, action_event, source_event, plan)
 
         existing_memory_keys = {
@@ -2860,13 +2926,9 @@ class StateTransitionService:
                 warnings.append("NPC 关系变化必须来自 supporting NPC 对另一名 NPC 的主观判断。")
                 continue
 
-            source_event = next(
-                (
-                    event for event in state.events
-                    if event.id == proposal.source_event_id.strip()
-                ),
-                None,
-            )
+            source_event = resolve_post_event_source(proposal.source_event_id)
+            if source_event is not None and source_event.id != proposal.source_event_id.strip():
+                source_event = None
             if reject_untrusted_evidence(source_event):
                 continue
             if source_event is not None:
@@ -2997,7 +3059,9 @@ class StateTransitionService:
                 continue
             alias, source_event = matches[0]
             if (
-                declared_source_ids.count(alias) != 1
+                resolve_post_event_source(raw_source if raw_source is not None else alias,
+                                          report=False) is not source_event
+                or declared_source_ids.count(alias) != 1
                 or alias in initial_event_ids
                 or (raw_source is not None and raw_source.strip() != alias
                     and raw_source.strip() in declared_source_ids)
