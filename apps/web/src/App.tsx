@@ -2,8 +2,8 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "r
 import { SceneStage } from "./components/SceneStage";
 import { demoWorld } from "./data/demoWorld";
 import { selectPendingSavedTurn, SavedTurnRequestError, type PendingSavedTurn } from "./lib/sessionTurnRequest";
-import { openingTurn, compileWorld, requestNextTurn, listSavedSessions, createSavedSession, loadSavedSession, deleteSavedSession, requestSavedSessionTurn, getProviderSettings, saveProviderSettings, testProviderConnection, getJevSettings, saveJevSettings, testJevConnection, getBudgetSettings, saveBudgetSettings, createLocalInitialWorldState, downloadDatabaseBackup, restoreDatabaseBackup } from "./lib/worldClient";
-import type { BudgetSettings, BudgetSettingsInput, ModelPriceSettings, JevSettings, JevTestResult, ProviderSettings, ProviderTestResult, SessionCreateResult, SessionSummary, SourceIndexSummary, StoryTurn, WorldDefinition, WorldState } from "./types";
+import { openingTurn, compileReviewWorld, editReviewWorld, confirmReviewWorld, requestNextTurn, listSavedSessions, createSavedSession, loadSavedSession, deleteSavedSession, requestSavedSessionTurn, getProviderSettings, saveProviderSettings, testProviderConnection, getJevSettings, saveJevSettings, testJevConnection, getBudgetSettings, saveBudgetSettings, createLocalInitialWorldState, downloadDatabaseBackup, restoreDatabaseBackup } from "./lib/worldClient";
+import type { BudgetSettings, BudgetSettingsInput, ModelPriceSettings, JevSettings, JevTestResult, ProviderSettings, ProviderTestResult, ReviewDraft, SessionCreateResult, SessionSummary, SourceIndexSummary, StoryTurn, WorldDefinition, WorldState } from "./types";
 
 type Screen = "landing" | "setup" | "preview" | "settings" | "game";
 type SourceMode = "premise" | "novel";
@@ -22,6 +22,9 @@ export default function App() {
   const [playerInput, setPlayerInput] = useState("");
   const [world, setWorld] = useState<WorldDefinition | null>(null);
   const [pendingWorld, setPendingWorld] = useState<WorldDefinition | null>(null);
+  const [pendingReview, setPendingReview] = useState<ReviewDraft | null>(null);
+  const reviewBusyRef = useRef(false);
+  const [reviewBusy, setReviewBusy] = useState(false);
   const [turn, setTurn] = useState<StoryTurn | null>(null);
   const [worldState, setWorldState] = useState<WorldState | null>(null);
   const [sourceIndex, setSourceIndex] = useState<SourceIndexSummary | null>(null);
@@ -45,27 +48,38 @@ export default function App() {
     return () => { active = false; };
   }, []);
 
-  const startWorld = async (nextWorld: WorldDefinition) => {
-    const opening = openingTurn(nextWorld);
-    const isDemo = nextWorld.id === demoWorld.id;
-    const importedText = !isDemo && sourceMode === "novel" ? sourceText : "";
-    const importedName = !isDemo && sourceMode === "novel" ? sourceName : "";
+  const startWorld = async (nextWorld: WorldDefinition, review: ReviewDraft | null = null, isDemo = false) => {
+    if (reviewBusyRef.current) return;
+    reviewBusyRef.current = true;
+    setReviewBusy(true);
+    let opening = openingTurn(nextWorld);
     let created: SessionCreateResult | null = null;
     try {
-      created = await createSavedSession(nextWorld, opening, importedText, importedName);
-      if (importedText.trim() && !created?.source_index) {
-        throw new Error("原著资料未能保存并建立索引，请检查本机服务后重试。");
+      if (isDemo) {
+        created = await createSavedSession(nextWorld, opening);
+      } else if (review) {
+        const result = await confirmReviewWorld(review);
+        created = result;
+        nextWorld = result.world;
+        opening = result.opening_turn;
+      } else if (sourceMode === "novel" && sourceText.trim()) {
+        throw new Error("离线预览不能创建原著存档，请恢复本机 API 后重新构筑并审核。");
       }
+      // Offline non-demo previews can play ephemerally only; no legacy save.
     } catch (saveError) {
       setError(saveError instanceof Error ? saveError.message : "本机存档创建失败。");
-      setScreen("preview");
+      setScreen(isDemo ? "landing" : "preview");
       return;
+    } finally {
+      reviewBusyRef.current = false;
+      setReviewBusy(false);
     }
     pendingSavedTurnRef.current = null;
     setSessionId(created?.session_id ?? null);
     setWorldState(created?.world_state ?? createLocalInitialWorldState(nextWorld, opening));
     setSourceIndex(created?.source_index ?? null);
     setPendingWorld(null);
+    setPendingReview(null);
     setWorld(nextWorld);
     setTurn(opening);
     setHistory([]);
@@ -87,6 +101,7 @@ export default function App() {
       pendingSavedTurnRef.current = null;
       setSessionId(saved.session_id);
       setPendingWorld(null);
+    setPendingReview(null);
       setWorld(saved.world);
       setWorldState(saved.world_state);
       setSourceIndex(saved.source_index ?? null);
@@ -110,6 +125,9 @@ export default function App() {
   };
 
   const openSetup = () => {
+    if (reviewBusyRef.current) return;
+    setPendingWorld(null);
+    setPendingReview(null);
     setError("");
     setScreen("setup");
   };
@@ -153,16 +171,38 @@ export default function App() {
       setError("先写下一段世界设定，或选择一本 TXT / Markdown 文本。");
       return;
     }
+    if (reviewBusyRef.current) return;
+    reviewBusyRef.current = true;
     setCompiling(true);
     setError("");
     try {
-      const nextWorld = await compileWorld(prompt, sourceText, sourceName);
-      setPendingWorld(nextWorld);
+      const result = await compileReviewWorld(prompt, sourceMode === "novel" ? sourceText : "",
+        sourceMode === "novel" ? sourceName : "", pendingReview);
+      setPendingWorld(result.world);
+      setPendingReview(result.review);
       setScreen("preview");
-    } catch {
-      setError("世界构筑暂时失败，请稍后重试。");
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "世界构筑暂时失败，请稍后重试。");
     } finally {
+      reviewBusyRef.current = false;
       setCompiling(false);
+    }
+  };
+
+  const editPendingWorld = async (edited: WorldDefinition) => {
+    if (!pendingReview || reviewBusyRef.current) return;
+    reviewBusyRef.current = true;
+    setReviewBusy(true);
+    setError("");
+    try {
+      const next = await editReviewWorld(pendingReview, edited);
+      setPendingReview(next);
+      setPendingWorld(next.world);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "修订未提交。");
+    } finally {
+      reviewBusyRef.current = false;
+      setReviewBusy(false);
     }
   };
 
@@ -255,10 +295,14 @@ export default function App() {
   if (screen === "preview" && pendingWorld) {
     return (
       <WorldPreview
+        key={pendingReview?.revision.revision_id ?? pendingWorld.id}
         world={pendingWorld}
+        review={pendingReview}
+        busy={reviewBusy}
         error={error}
-        onBack={() => setScreen("setup")}
-        onStart={() => { void startWorld(pendingWorld); }}
+        onBack={() => { if (!reviewBusyRef.current) setScreen("setup"); }}
+        onEdit={editPendingWorld}
+        onStart={() => { void startWorld(pendingWorld, pendingReview); }}
       />
     );
   }
@@ -282,6 +326,7 @@ export default function App() {
           pendingSavedTurnRef.current = null;
           setScreen("landing");
           setPendingWorld(null);
+    setPendingReview(null);
           setSessionId(null);
           setWorldState(null);
           setSourceIndex(null);
@@ -294,7 +339,7 @@ export default function App() {
 
   return (
     <Landing
-      onPlayDemo={() => { void startWorld(demoWorld); }}
+      onPlayDemo={() => { void startWorld(demoWorld, null, true); }}
       onCreate={openSetup}
       savedSessions={savedSessions}
       loadingSaves={loadingSaves}
@@ -1011,13 +1056,16 @@ function SettingsView({ onBack, onRestored }: SettingsViewProps) {
 
 interface WorldPreviewProps {
   world: WorldDefinition;
+  review: ReviewDraft | null;
+  busy: boolean;
   error: string;
   onBack: () => void;
+  onEdit: (world: WorldDefinition) => Promise<void>;
   onStart: () => void;
 }
 
 function provenanceLabel(kind: string): string {
-  if (kind === "source_fact") return "原文事实";
+  if (kind === "source_fact") return "原文摘录候选（语义未核验）";
   if (kind === "inference") return "合理推断";
   return "创作补充";
 }
@@ -1037,8 +1085,12 @@ function PreviewEmpty({ label }: { label: string }) {
   return <p className="preview-empty">尚未构筑{label}。如果原始材料没有提供相关信息，Eden 不会擅自将其当作既定事实。</p>;
 }
 
-function WorldPreview({ world, error, onBack, onStart }: WorldPreviewProps) {
+function WorldPreview({ world, review, busy, error, onBack, onEdit, onStart }: WorldPreviewProps) {
+  const [editing, setEditing] = useState(false);
+  const [editJson, setEditJson] = useState("");
+  const [editError, setEditError] = useState("");
   const bible = world.world_bible;
+  const report = review?.candidates.review_candidates;
   const stats = [
     { label: "人物", count: bible.characters.length },
     { label: "地点", count: bible.locations.length },
@@ -1051,7 +1103,7 @@ function WorldPreview({ world, error, onBack, onStart }: WorldPreviewProps) {
   return (
     <main className="preview-page">
       <header className="preview-header">
-        <button className="back-link" onClick={onBack}>← 返回修改</button>
+        <button className="back-link" disabled={busy} onClick={onBack}>← 返回修改</button>
         <div className="brand-mini"><span className="brand-symbol">E</span><strong>PROJECT EDEN</strong></div>
         <span className="setup-step">世界档案 / 02</span>
       </header>
@@ -1217,10 +1269,36 @@ function WorldPreview({ world, error, onBack, onStart }: WorldPreviewProps) {
         ) : <p>当前没有待确认问题。</p>}
       </section>
 
+      <section className="preview-unresolved">
+        <h2>{review ? "待审核 · 第 " + review.revision.number + " 版" : "离线预览 · 不创建存档"}</h2>
+        <p>确认仅表示接受当前完整世界草稿作为新故事的起点，不表示原著语义、身份建议或未决冲突已核实。未决候选不会自动成为世界事实。</p>
+        {review && <>
+          <p>版本：{review.revision.revision_id.slice(0, 12)} · 原文：{review.revision.source_name || "未导入"} · 覆盖：{report?.input_coverage === "sampled" ? "部分供应" : report?.input_coverage === "whole_source" ? "全文供应（不保证抽取完整）" : "无原文"}</p>
+          <p>修订历史：{review.history.map(item => "第 " + item.number + " 版（" + ({ compile: "首次构筑", recompile: "重新构筑", manual_edit: "手动修改" }[item.origin]) + "）").join(" → ")}</p>
+          <p>{review.candidates.previous_model_candidates_invalidated ? "手动修改后旧模型候选已失效；来源摘录重新进行字面核验。" : "模型候选仅供参考，未做语义核验。"}</p>
+          {report?.conflicts.map((item, index) => <article key={index}>
+            <strong>{item.question}（未解决）</strong>
+            <ul>{item.sides.map((side, n) => <li key={n}>{side.proposition} — {provenanceLabel(side.provenance.classified_kind)} {side.provenance.occurrence ? "；摘录：" + side.provenance.occurrence.excerpt : "；无唯一有效供应摘录"}</li>)}</ul>
+          </article>)}
+          {report?.unknowns.map((item, index) => <p key={index}>待确认：{item.question}（{item.reason === "explicit_unknown" ? "原文未知候选" : item.reason === "insufficient_evidence" ? "证据不足" : "待人工核查"}）</p>)}
+          <details><summary>查看完整世界与来源候选（高级）</summary><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify({ world, candidates: review.candidates }, null, 2)}</pre></details>
+          {!editing && <button className="button-quiet" disabled={busy} onClick={() => { setEditJson(JSON.stringify(world, null, 2)); setEditError(""); setEditing(true); }}>手动修订世界 JSON</button>}
+          {editing && <div>
+            <p>修改后须先生成新版本，再明确确认；旧模型候选不会被沿用。</p>
+            <textarea aria-label="世界 JSON 修订" rows={16} style={{ width: "100%" }} value={editJson} disabled={busy} onChange={event => setEditJson(event.target.value)} />
+            {editError && <p role="alert">{editError}</p>}
+            <button className="button-quiet" disabled={busy} onClick={() => { setEditing(false); setEditError(""); }}>取消修改</button>
+            <button className="button-primary" disabled={busy} onClick={() => {
+              try { const parsed = JSON.parse(editJson) as WorldDefinition; void onEdit(parsed); }
+              catch { setEditError("JSON 格式不正确。"); }
+            }}>生成修订版（不保存）</button>
+          </div>}
+        </>}
+      </section>
       {error && <p className="form-error preview-error" role="alert">{error}</p>}
       <div className="preview-actions">
-        <button className="button-quiet" onClick={onBack}>返回修改设定</button>
-        <button className="button-primary" onClick={onStart}>确认世界，开始故事 <span>↗</span></button>
+        <button className="button-quiet" disabled={busy} onClick={onBack}>返回修改设定</button>
+        <button className="button-primary" disabled={busy || editing} onClick={onStart}>{review ? "确认第 " + review.revision.number + " 版并创建新存档" : "仅开始临时故事（不保存）"} <span>↗</span></button>
       </div>
       <footer className="landing-footer"><span>PROJECT EDEN</span><span>请在进入故事前检查世界档案</span><span>02 / 02</span></footer>
     </main>

@@ -127,7 +127,7 @@ def test_legacy_database_migrates_and_session_remains_readable(tmp_path, monkeyp
             ("legacy-session",),
         ).fetchone()
 
-    assert version == CURRENT_SCHEMA_VERSION == 5
+    assert version == CURRENT_SCHEMA_VERSION == 6
     assert "world_state_json" in columns
     assert "source_documents" in tables
     assert "source_chunks" in tables
@@ -291,7 +291,8 @@ def _create_v3_fixture(path) -> None:
 
 
 def _assert_current_schema(connection) -> None:
-    assert connection.execute("PRAGMA user_version").fetchone()[0] == 5
+    assert connection.execute("PRAGMA user_version").fetchone()[0] == 6
+    assert {row[1] for row in connection.execute("PRAGMA table_info(world_reviews)")} == {"world_id", "receipt_json"}
     session_columns = {row[1]: tuple(row) for row in connection.execute("PRAGMA table_info(game_sessions)")}
     assert session_columns["runtime_metadata_json"][2:5] == ("TEXT", 0, None)
     columns = {row[1]: tuple(row) for row in connection.execute("PRAGMA table_info(session_turns)")}
@@ -354,7 +355,7 @@ def test_v3_migration_preserves_all_rows_and_enforces_request_identity(tmp_path,
         assert reopened.execute("SELECT COUNT(*) FROM session_turns").fetchone()[0] == 5
 
 
-def test_fresh_database_has_v5_schema(tmp_path, monkeypatch) -> None:
+def test_fresh_database_has_v6_schema(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("EDEN_DATABASE_PATH", str(tmp_path / "new.db"))
     with get_connection() as connection:
         _assert_current_schema(connection)

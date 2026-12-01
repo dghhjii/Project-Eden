@@ -107,7 +107,7 @@ def restored_v4(tmp_path, monkeypatch):
     assert restore.status_code == 200, restore.text
     assert restore.json() == {"restored": True, "session_count": 1}
     with get_connection() as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 5
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 6
         assert connection.execute("SELECT runtime_metadata_json FROM game_sessions").fetchone()[0] is None
     loaded = client.get(f"/api/sessions/{sid}")
     assert loaded.status_code == 200, loaded.text

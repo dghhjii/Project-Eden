@@ -521,3 +521,41 @@ export interface BudgetSettings extends BudgetSettingsInput {
   primary_pricing_complete: boolean;
   jev_pricing_complete: boolean;
 }
+
+export interface ReviewRevision {
+  revision_id: string;
+  parent_revision_id: string | null;
+  number: number;
+  origin: "compile" | "recompile" | "manual_edit";
+  world_sha256: string;
+  source_sha256: string;
+  input_sha256: string;
+  source_name: string;
+}
+
+export interface ReviewDraft {
+  draft_id: string;
+  status: "pending_review";
+  world: WorldDefinition;
+  revision: ReviewRevision;
+  history: ReviewRevision[];
+  candidates: {
+    extraction: { coverage: string; completeness: string; candidate_count: number } | null;
+    entity_groups: unknown;
+    provenance_bindings: unknown[];
+    review_candidates: {
+      report_status: string;
+      input_coverage: string;
+      input_gap: string;
+      conflicts: { question: string; status: string; sides: { direction: string; proposition: string; provenance: { classified_kind: string; status: string; occurrence: { excerpt: string; char_start: number; char_end: number } | null } }[] }[];
+      unknowns: { question: string; reason: string }[];
+    };
+    previous_model_candidates_invalidated?: boolean;
+  };
+}
+
+export interface ReviewedSessionResult extends SessionCreateResult {
+  world: WorldDefinition;
+  opening_turn: StoryTurn;
+  review: { status: "user_confirmed"; draft_id: string; confirmed_revision_id: string; history: ReviewRevision[] };
+}
