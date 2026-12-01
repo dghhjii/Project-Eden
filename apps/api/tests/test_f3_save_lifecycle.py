@@ -75,6 +75,14 @@ def restored_v4(tmp_path, monkeypatch):
         "budget_tracking_started_turn": 1, "budget_spent_usd": 1.25,
         "budget_unpriced_calls": 2,
     }, deep=True)
+    # Explicitly seed the historical legacy projection before first import;
+    # cumulative old usage is not an incremental call batch.
+    with get_connection() as connection:
+        connection.execute(
+            "UPDATE game_sessions SET world_state_json=?,runtime_metadata_json=NULL WHERE id=?",
+            (state.model_copy(update={"turn_index": 0}).model_dump_json(), sid),
+        )
+    state = get_session(sid)["world_state"].model_copy(update={"turn_index": 1})
     assert append_turn(sid, "旧行动", _turn("旧回合"), ["旧行动"], state, 0, "legacy") == 1
     expected_runtime = _assert_consistent(sid, 1)
     old_path = tmp_path / "fixture-v4.sqlite3"

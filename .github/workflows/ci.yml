@@ -61,6 +61,8 @@ jobs:
         run: pytest -q tests/test_inventory_evidence.py tests/test_legacy_resources.py tests/test_state_engine.py -k 'inventory or legacy_resource'
       - name: F3-C world flag source and atomicity regression
         run: pytest -q tests/test_world_flag_evidence.py tests/test_state_engine.py -k 'world_flag or inventory_and_flags'
+      - name: F3-E authoritative runtime persistence regression
+        run: pytest -q tests/test_runtime_metadata_persistence.py tests/test_database_migrations.py tests/test_f3_save_lifecycle.py tests/test_backup_restore.py
       - name: Run tests
         run: pytest -q
 

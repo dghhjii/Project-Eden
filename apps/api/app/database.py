@@ -8,7 +8,10 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
-from app.domain.runtime import load_persisted_runtime_metadata
+from app.compat.legacy_runtime import (
+    decode_runtime_snapshot, runtime_metadata_from_legacy_payload,
+)
+from app.schemas import WorldState
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_DATABASE_PATH = PROJECT_ROOT / ".eden" / "data" / "eden.db"
@@ -289,13 +292,20 @@ def restore_database_backup(data: bytes) -> int:
                 if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
                     raise ValueError("备份数据库迁移后关联检查未通过。")
 
-                # Reject invalid authoritative runtime data before replacing the
-                # live database. Legacy NULL rows retain their original snapshot.
-                for (raw_metadata,) in connection.execute(
-                    "SELECT runtime_metadata_json FROM game_sessions "
-                    "WHERE runtime_metadata_json IS NOT NULL"
+                # Validate the exact authority/projection boundary before
+                # replacing the live database. Do not rewrite backup rows:
+                # legacy NULL imports and projection repair remain lazy.
+                for raw_state, raw_metadata in connection.execute(
+                    "SELECT world_state_json, runtime_metadata_json FROM game_sessions"
                 ):
-                    load_persisted_runtime_metadata(raw_metadata)
+                    state_payload, metadata, _ = decode_runtime_snapshot(raw_state, raw_metadata)
+                    if metadata is not None:
+                        WorldState.model_validate(state_payload)
+                    else:
+                        # v3/v4 backups may contain old world snapshots; validate
+                        # only runtime import fields here, keeping their original
+                        # schema-only restore semantics.
+                        runtime_metadata_from_legacy_payload(state_payload)
 
                 session_count = int(
                     connection.execute("SELECT COUNT(*) FROM game_sessions").fetchone()[0]

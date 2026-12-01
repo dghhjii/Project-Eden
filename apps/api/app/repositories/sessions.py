@@ -9,10 +9,13 @@ from typing import Any, Literal
 
 from app.database import get_connection, get_database_generation
 from app.compat.legacy_runtime import (
-    project_runtime_metadata_to_legacy_state,
-    runtime_metadata_from_legacy_state,
+    decode_runtime_snapshot, project_runtime_metadata_to_legacy_state,
+    runtime_metadata_from_legacy_state, runtime_metadata_from_legacy_payload,
 )
-from app.domain.runtime import SessionRuntimeMetadata, load_persisted_runtime_metadata
+from app.domain.runtime import (
+    SessionRuntimeMetadata, load_persisted_runtime_metadata, runtime_continues,
+    validate_runtime_money,
+)
 from app.schemas import StoryTurn, WorldDefinition, WorldState
 from app.services.state_engine import create_initial_world_state, migrate_world_state
 from app.repositories.sources import get_source_index_summary, store_source_document
@@ -124,6 +127,9 @@ def list_sessions(limit: int = 50) -> list[dict[str, Any]]:
 
 def get_session(session_id: str) -> dict[str, Any] | None:
     with get_connection() as connection:
+        # The first read may import or repair a projection. Serialize the
+        # snapshot and optional repair against external SQLite writers too.
+        connection.execute("BEGIN IMMEDIATE")
         row = connection.execute(
             """
             SELECT s.*, w.world_json
@@ -141,19 +147,15 @@ def get_session(session_id: str) -> dict[str, Any] | None:
         world = WorldDefinition.model_validate(json.loads(row["world_json"]))
         raw_state_json = row["world_state_json"]
         raw_metadata = row["runtime_metadata_json"]
-        raw_state = json.loads(raw_state_json or "{}")
+        raw_state, metadata, projection_changed = decode_runtime_snapshot(raw_state_json, raw_metadata)
         world_state, migrated = migrate_world_state(world, raw_state)
-        # The first load of a legacy save imports its existing counters once.
-        # Thereafter the independent metadata is authoritative, never added
-        # to the compatibility projection or replaced by it on read.
-        metadata = (
-            runtime_metadata_from_legacy_state(world_state)
-            if raw_metadata is None
-            else load_persisted_runtime_metadata(raw_metadata)
-        )
+        # Only SQL NULL authorizes legacy import. Non-NULL metadata was
+        # validated before any malformed redundant fields were parsed.
+        if metadata is None:
+            metadata = runtime_metadata_from_legacy_state(world_state)
         projected_state = project_runtime_metadata_to_legacy_state(world_state, metadata)
-        if raw_metadata is None or migrated or projected_state != world_state:
-            connection.execute(
+        if raw_metadata is None or migrated or projection_changed or projected_state != world_state:
+            repaired = connection.execute(
                 """
                 UPDATE game_sessions
                 SET world_state_json = ?, runtime_metadata_json = ?
@@ -162,13 +164,15 @@ def get_session(session_id: str) -> dict[str, Any] | None:
                 """,
                 (
                     _json(projected_state.model_dump(mode="json")),
-                    _json(metadata.model_dump(mode="json")),
+                    raw_metadata if raw_metadata is not None else _json(metadata.model_dump(mode="json")),
                     row["id"],
                     raw_state_json,
                     raw_metadata,
                     row["turn_count"],
                 ),
             )
+            if repaired.rowcount != 1:
+                raise ValueError("Session snapshot changed during runtime projection repair")
         world_state = projected_state
 
         current_turn = StoryTurn.model_validate(json.loads(row["current_turn_json"]))
@@ -269,6 +273,7 @@ def append_turn(
     *,
     runtime_metadata: SessionRuntimeMetadata | None = None,
     expected_database_generation: int | None = None,
+    expected_runtime_metadata: SessionRuntimeMetadata | None = None,
 ) -> int | None:
     request_hash = _request_hash(player_action) if request_id is not None else None
     now = _now()
@@ -278,6 +283,7 @@ def append_turn(
     # callers without a ledger use the legacy fields as input.
     if runtime_metadata is None:
         runtime_metadata = runtime_metadata_from_legacy_state(world_state)
+    validate_runtime_money(runtime_metadata)
     raw_metadata = _json(runtime_metadata.model_dump(mode="json"))
     runtime_metadata = load_persisted_runtime_metadata(raw_metadata)
     projected_state = project_runtime_metadata_to_legacy_state(world_state, runtime_metadata)
@@ -295,6 +301,27 @@ def append_turn(
             _check_turn_request(connection, session_id, request_id, request_hash)
         # Do not persist an unchanged or skipped revision as a new turn.
         if projected_state.turn_index != next_turn_index:
+            return None
+        existing = connection.execute(
+            "SELECT runtime_metadata_json, world_state_json FROM game_sessions WHERE id=? AND turn_count=?",
+            (session_id, expected_turn_count),
+        ).fetchone()
+        if existing is None:
+            return None
+        if existing["runtime_metadata_json"] is not None:
+            prior = load_persisted_runtime_metadata(existing["runtime_metadata_json"])
+            if expected_runtime_metadata is not None and prior != expected_runtime_metadata:
+                return None
+        else:
+            if expected_runtime_metadata is not None:
+                # A captured non-NULL authority cannot disappear into import mode.
+                return None
+            # A direct legacy caller may commit before first read. Its actual
+            # stored legacy projection owns historical counters until import.
+            # Validate it under the same write lock; never seed from the candidate.
+            payload, _, _ = decode_runtime_snapshot(existing["world_state_json"], None)
+            prior = runtime_metadata_from_legacy_payload(payload)
+        if not runtime_continues(prior, runtime_metadata, next_turn_index):
             return None
         result = connection.execute(
             """

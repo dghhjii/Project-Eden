@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 from typing import Literal
 
 from pydantic import Field, StrictBool, StrictFloat, StrictInt, StrictStr, model_validator
@@ -56,9 +57,37 @@ class SessionRuntimeMetadata(DomainModel):
         return self
 
 
+def _unique_json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate persisted runtime metadata key")
+        result[key] = value
+    return result
+
+
+def _reject_json_constant(value: str) -> None:
+    raise ValueError("Nonfinite persisted runtime metadata number")
+
+
+def validate_runtime_money(metadata: SessionRuntimeMetadata) -> None:
+    """The public compatibility wire uses finite floats, including legacy integers."""
+    amounts = [
+        metadata.total_estimated_cost_usd, metadata.budget.limit_usd, metadata.budget.spent_usd,
+        *(entry.estimated_cost_usd for entry in metadata.usage_ledger),
+    ]
+    try:
+        if any(value is not None and not math.isfinite(float(value)) for value in amounts):
+            raise ValueError("Nonfinite persisted runtime metadata money")
+    except OverflowError:
+        raise ValueError("Out-of-range persisted runtime metadata money") from None
+
+
 def load_persisted_runtime_metadata(raw: str) -> SessionRuntimeMetadata:
     """Read a complete versioned ledger; never default a corrupt saved ledger."""
-    payload = json.loads(raw)
+    if not isinstance(raw, str):
+        raise ValueError("Persisted runtime metadata must be JSON text")
+    payload = json.loads(raw, object_pairs_hook=_unique_json_object, parse_constant=_reject_json_constant)
     if not isinstance(payload, dict) or type(payload.get("schema_version")) is not int:
         raise ValueError("Invalid persisted runtime metadata version")
     if payload["schema_version"] != 1:
@@ -74,4 +103,54 @@ def load_persisted_runtime_metadata(raw: str) -> SessionRuntimeMetadata:
         for entry in ledger
     ):
         raise ValueError("Incomplete persisted usage ledger entry")
-    return SessionRuntimeMetadata.model_validate(payload)
+    metadata = SessionRuntimeMetadata.model_validate(payload)
+    validate_runtime_money(metadata)
+    return metadata
+
+
+def runtime_continues(
+    previous: SessionRuntimeMetadata, candidate: SessionRuntimeMetadata, next_turn_index: int,
+) -> bool:
+    """Prove the candidate appends this turn's retained calls to the stored ledger.
+
+    Historic imports may contain cumulative counters beyond the retained ledger.
+    Keep those counters as the starting point rather than summing old entries.
+    Reject an unprovable batch instead of allowing a projection to replace them.
+    """
+    added = candidate.total_calls - previous.total_calls
+    if added < 0 or added > len(candidate.usage_ledger):
+        return False
+    additions = candidate.usage_ledger[-added:] if added else []
+    if candidate.usage_ledger != (previous.usage_ledger + additions)[-500:]:
+        return False
+    if any(entry.turn_index != next_turn_index for entry in additions):
+        return False
+    # Budget policy may be refreshed from environment configuration, but the
+    # historical tracking epoch, spend and unpriced counters are cumulative.
+    started = candidate.budget.tracking_started_turn
+    if previous.budget.tracking_started_turn is not None:
+        if started != previous.budget.tracking_started_turn:
+            return False
+    elif started is not None and started != next_turn_index:
+        return False
+    cost = float(previous.total_estimated_cost_usd)
+    unpriced = previous.unpriced_calls
+    budget_spent = float(previous.budget.spent_usd)
+    budget_unpriced = previous.budget.unpriced_calls
+    for entry in additions:
+        amount = entry.estimated_cost_usd
+        if amount is None:
+            unpriced += 1
+        else:
+            cost = round(cost + float(amount), 8)
+        if candidate.budget.enabled and started is not None and entry.turn_index >= started:
+            if amount is None:
+                budget_unpriced += 1
+            else:
+                budget_spent = round(budget_spent + float(amount), 8)
+    return (
+        candidate.total_estimated_cost_usd == cost
+        and candidate.unpriced_calls == unpriced
+        and candidate.budget.spent_usd == budget_spent
+        and candidate.budget.unpriced_calls == budget_unpriced
+    )
