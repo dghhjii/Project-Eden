@@ -1,6 +1,6 @@
 # Project Eden 开发路线（Foundation First）
 
-> Current F3 status (2026-12-01): #155 NPC memory/goal/task outcome receipts and final narrative checks integrated; exact PR and post-merge main API/Web/Windows CI passed. Latest verified code baseline `94d11b686a2feb12dda5b14cd597bf2f63a10c42` (#157 CI infrastructure; #155 game code unchanged, main CI 46610429198; 967 API passed, 2 skipped). F3 exit not certified; next NPC plan/status/action accepted outcomes, remaining required effects, then formal F3 exit review. F11 documentation only. Authority correction: master plan §0.7 supersedes erroneous historical restriction.
+> Current F3 status (2026-12-01): #159 plan lifecycle and cross-entry acceptance candidate; current status and exact evidence in [PROJECT_STATUS](PROJECT_STATUS.md), finite F3 gates in [F3_ACCEPTANCE_MATRIX](F3_ACCEPTANCE_MATRIX.md). F3 exit not certified.
 
 > 本文件是 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 的执行摘要，不得覆盖总方案。  
 > 当前原则：先完善底层，再向上构建游戏系统。真实模型接入验收和视觉系统完善放在最后。
@@ -8,7 +8,7 @@
 ## 当前状态
 
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**#155 NPC 记忆、目标、任务的类型化接纳回执与最终叙事一致性已合并并通过主分支 CI；F3 未退出。下一项：NPC 计划创建/状态/行动接受结果及叙事证据。**
+- 当前子阶段：**#159 NPC 计划创建/状态/行动接纳与跨入口限制；有限验收矩阵 O1/O2 是下一内聚收口任务，之后按五条正式验收条件完成 F3 exit；禁止提前进入 F4。**
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
 - F3-B 第一切片 #77 和第二切片 PR [#78](https://github.com/dghhjii/Project-Eden/pull/78) 均已合并；F3-B 完成。
 - PR #78 exact head `8e266d1429aae081c04f298a3087725b32863034`，PR CI [46542419991](https://github.com/dghhjii/Project-Eden/actions/runs/46542419991) API 552 passed / 1 warning、Web / Windows success；main CI [46542738494](https://github.com/dghhjii/Project-Eden/actions/runs/46542738494) 三项 success。

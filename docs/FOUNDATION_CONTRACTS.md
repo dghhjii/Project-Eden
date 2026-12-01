@@ -1,6 +1,6 @@
 # Project Eden 基础架构契约与模块依赖审计（F0）
 
-> Current F3 status (2026-12-01): #155 NPC memory/goal/task outcome receipts and final narrative checks integrated; exact PR and post-merge main API/Web/Windows CI passed. Latest verified code baseline `94d11b686a2feb12dda5b14cd597bf2f63a10c42` (#157 CI infrastructure; #155 game code unchanged, main CI 46610429198; 967 API passed, 2 skipped). F3 exit not certified; next NPC plan/status/action accepted outcomes, remaining required effects, then formal F3 exit review. F11 documentation only. Authority correction: master plan §0.7 supersedes erroneous historical restriction.
+> Current F3 status (2026-12-01): #159 plan lifecycle and cross-entry acceptance candidate. Current implementation evidence and remaining supported-path obligations: [PROJECT_STATUS](PROJECT_STATUS.md), [F3_ACCEPTANCE_MATRIX](F3_ACCEPTANCE_MATRIX.md). Historical integration notes below remain dated evidence, not the active work queue. F3 exit not certified.
 
 > **状态：** F0 第一轮审计已完成；六项核心决策已由用户确认（2026-11-30）；其余建议仍按 PROPOSED / OPEN 管理  
 > **审计基线：** \`main\` @ \`6fc82ed63cc2892ecc966b9bc9cb2622e98dfcb3\`  

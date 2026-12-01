@@ -417,3 +417,12 @@ def test_jev_duplicate_npc_relationship_record_cannot_authorize_ambiguous_write(
     assert final.npc_relationships==initial.npc_relationships
     assert any("归属不明确" in warning for warning in warnings)
 
+
+def test_f3_finite_matrix_names_every_public_state_delta_field():
+    from pathlib import Path
+    import re
+    path = Path(__file__).resolve().parents[3] / "docs" / "F3_ACCEPTANCE_MATRIX.md"
+    section = path.read_text(encoding="utf-8").split("## 1. 公开 StateDelta 全字段", 1)[1].split("## 2.", 1)[0]
+    fields = re.findall(r"^\| `([a-z_]+)` \|", section, re.MULTILINE)
+    assert len(fields) == len(set(fields))
+    assert set(fields) == set(StateDelta.model_fields)
