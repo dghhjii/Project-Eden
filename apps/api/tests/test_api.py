@@ -385,3 +385,185 @@ def test_budget_cannot_be_enabled_without_primary_prices() -> None:
         },
     )
     assert response.status_code == 422
+
+
+def _narrative_guard_world() -> dict:
+    return {
+        "id": "narrative-guard-world",
+        "title": "叙事一致性测试世界",
+        "tagline": "用于验证地点状态与叙事一致。",
+        "premise": "玩家在港口与档案馆之间行动。",
+        "setting": "一座临海城市。",
+        "protagonist_name": "莉雅",
+        "protagonist_role": "引路人",
+        "opening_narration": "港口灯火初上。",
+        "opening_line": "我们从哪里开始？",
+        "choices": [],
+        "world_bible": {
+            "locations": [
+                {"id": "harbor", "name": "港口", "description": "临海的旧港口。"},
+                {"id": "archive", "name": "档案馆", "description": "保存城市记录的建筑。"},
+            ],
+            "characters": [
+                {"id": "lyra", "name": "莉雅", "role": "引路人"},
+            ],
+        },
+    }
+
+
+def _narrative_guard_story_turn():
+    from app.schemas import ScenePlan, StoryTurn
+
+    return StoryTurn(
+        chapter="抵达档案馆",
+        narration="你已经抵达档案馆。",
+        speaker_name="莉雅",
+        speaker_role="引路人",
+        dialogue="我们已经到了。",
+        choices=[],
+        scene=ScenePlan(background_location_id="archive"),
+    )
+
+
+def test_rejected_location_change_reconciles_narrative_with_accepted_state() -> None:
+    from app.schemas import StateDelta, WorldDefinition, WorldState
+    from app.services.story_director import reconcile_rejected_location_change
+
+    world = WorldDefinition.model_validate(_narrative_guard_world())
+    current_state = WorldState(current_location_id="harbor")
+    accepted_state = current_state.model_copy(deep=True)
+    proposed_delta = StateDelta(
+        time_advance_minutes=0,
+        current_location_id="unknown-location",
+    )
+    draft = _narrative_guard_story_turn()
+
+    result = reconcile_rejected_location_change(
+        draft, world, current_state, proposed_delta, accepted_state
+    )
+
+    assert result is not draft
+    assert result.chapter == "行动受阻 · 前往目的地"
+    assert "仍在港口" in result.narration
+    assert "已经抵达档案馆" not in result.narration
+    assert "先留在港口" in result.dialogue
+    assert draft.narration == "你已经抵达档案馆。"
+
+
+def test_accepted_location_change_preserves_story_narrative() -> None:
+    from app.schemas import StateDelta, WorldDefinition, WorldState
+    from app.services.story_director import reconcile_rejected_location_change
+
+    world = WorldDefinition.model_validate(_narrative_guard_world())
+    current_state = WorldState(current_location_id="harbor")
+    accepted_state = current_state.model_copy(
+        update={"current_location_id": "archive"}
+    )
+    proposed_delta = StateDelta(
+        time_advance_minutes=0,
+        current_location_id="archive",
+    )
+    draft = _narrative_guard_story_turn()
+
+    result = reconcile_rejected_location_change(
+        draft, world, current_state, proposed_delta, accepted_state
+    )
+
+    assert result is draft
+    assert result.narration == "你已经抵达档案馆。"
+    assert result.dialogue == "我们已经到了。"
+
+
+def test_ephemeral_game_turn_does_not_claim_rejected_location_change(
+    monkeypatch,
+) -> None:
+    from app import main as main_module
+    from app.schemas import CacheMetrics, StateDelta
+
+    async def fake_direct_story_turn(_request):
+        return (
+            _narrative_guard_story_turn(),
+            StateDelta(time_advance_minutes=0, current_location_id="unknown-location"),
+            "test-model",
+            CacheMetrics(),
+        )
+
+    async def fake_social_simulation(_world, _current_state, next_state, _turn_index):
+        return next_state, []
+
+    monkeypatch.setattr(main_module, "direct_story_turn", fake_direct_story_turn)
+    monkeypatch.setattr(
+        main_module, "run_jev_social_simulation", fake_social_simulation
+    )
+    response = client.post(
+        "/api/game/turn",
+        json={
+            "world": _narrative_guard_world(),
+            "world_state": {"current_location_id": "harbor"},
+            "history": [],
+            "player_action": "前往档案馆",
+        },
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["world_state"]["current_location_id"] == "harbor"
+    assert payload["turn"]["chapter"] == "行动受阻 · 前往目的地"
+    assert "仍在港口" in payload["turn"]["narration"]
+
+
+def test_persisted_session_turn_does_not_claim_rejected_location_change(
+    tmp_path, monkeypatch,
+) -> None:
+    from app import main as main_module
+    from app.schemas import CacheMetrics, StateDelta
+    from app.services.decision_router import ActionRoute
+
+    monkeypatch.setenv("EDEN_DATABASE_PATH", str(tmp_path / "narrative-guard.db"))
+
+    async def fake_route_player_action(_request):
+        return ActionRoute(mode="deepseek", reason="jev_unavailable")
+
+    async def fake_direct_story_turn(_request):
+        return (
+            _narrative_guard_story_turn(),
+            StateDelta(time_advance_minutes=0, current_location_id="unknown-location"),
+            "test-model",
+            CacheMetrics(),
+        )
+
+    async def fake_social_simulation(_world, _current_state, next_state, _turn_index):
+        return next_state, []
+
+    monkeypatch.setattr(main_module, "route_player_action", fake_route_player_action)
+    monkeypatch.setattr(main_module, "direct_story_turn", fake_direct_story_turn)
+    monkeypatch.setattr(
+        main_module, "run_jev_social_simulation", fake_social_simulation
+    )
+
+    opening_turn = {
+        "chapter": "序章",
+        "narration": "港口灯火初上。",
+        "speaker_name": "莉雅",
+        "speaker_role": "引路人",
+        "dialogue": "我们从哪里开始？",
+        "choices": [],
+        "scene": {"background_location_id": "harbor"},
+    }
+    created = client.post(
+        "/api/sessions",
+        json={"world": _narrative_guard_world(), "opening_turn": opening_turn},
+    )
+    assert created.status_code == 200
+    session_id = created.json()["session_id"]
+
+    response = client.post(
+        f"/api/sessions/{session_id}/turns",
+        json={"player_action": "前往档案馆"},
+    )
+
+    assert response.status_code == 200
+    payload = response.json()
+    assert payload["world_state"]["current_location_id"] == "harbor"
+    assert payload["turn"]["chapter"] == "行动受阻 · 前往目的地"
+    assert "仍在港口" in payload["turn"]["narration"]
