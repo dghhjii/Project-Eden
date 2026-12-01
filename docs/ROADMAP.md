@@ -6,7 +6,7 @@
 ## 当前状态
 
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-C 已完成已识别的 source-event 时间资格与历史因果完整性检查；F3-F 两个独立切片 PR #106 / #109 已合并（拒绝的地点变更与未被接受的 story_event 摘要不得作为既成事实）。下一项安全工作是 NPC interaction claim reconciliation。F3-D1 request idempotency 仍受 SQLite v3 → v4 明确审批门槛阻塞，不启动 D2 / D3。**
+- 当前子阶段：**F3-C 已完成已识别的 source-event 时间资格与历史因果完整性检查；F3-F 三个独立切片 PR #106 / #109 / #111 已合并（地点、story_event、NPC interaction 的拒绝结果叙事保护）。下一项安全工作是把这些规则收敛到独立的 typed accepted-outcome reconciliation service。F3-D1 request idempotency 仍受 SQLite v3 → v4 明确审批门槛阻塞，不启动 D2 / D3。**
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
 - F3-B 第一切片 #77 和第二切片 PR [#78](https://github.com/dghhjii/Project-Eden/pull/78) 均已合并；F3-B 完成。
 - PR #78 exact head `8e266d1429aae081c04f298a3087725b32863034`，PR CI [46542419991](https://github.com/dghhjii/Project-Eden/actions/runs/46542419991) API 552 passed / 1 warning、Web / Windows success；main CI [46542738494](https://github.com/dghhjii/Project-Eden/actions/runs/46542738494) 三项 success。
@@ -27,6 +27,7 @@
 - PR [#102](https://github.com/dghhjii/Project-Eden/pull/102) 已合并：merge/main `90463d83333d5a61b0954c52873fed46f0fa28d3`；exact head `b2d38f38dd3db0bf1d833efb5eb5457620dc6d71`；base `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46563148749` 与合并后 main CI `46563370838` 均为 API 597 passed / 1 warning、Web / Windows success。
 - PR [#106](https://github.com/dghhjii/Project-Eden/pull/106) F3-F 第一独立切片已合并：merge/main `03941663cc4ad17e25bb2e91a194876e1e0a2e8a`，exact head `258b085d9c0d6d6c4dbbfdbdc7511b01e51648c4`；compare 9 ahead / 0 behind，仅修改 API turn orchestration、StoryDirector reconciliation 与 API 回归测试；PR CI `46566849661` API 603 passed / 1 warning、Web / Windows success；main CI `46567031198` 三项全部 success。未改 WorldState v13 / SQLite v3。
 - PR [#109](https://github.com/dghhjii/Project-Eden/pull/109) F3-F 第二独立切片已合并：merge/main `b649a6c04777ab86382769fad721568706d5b75c`，exact head `c94c0c4d6d373b442385acbc3914d747207d9b8c`；compare 6 ahead / 0 behind，修改 API turn orchestration、StoryDirector reconciliation 与 API 回归测试；PR CI `46568348926` API 607 passed / 1 warning、Web / Windows success；main CI `46568544634` 三项全部 success。仅对未被接受且逐字出现在叙事中的 story_event 摘要进行资格改写。
+- PR [#111](https://github.com/dghhjii/Project-Eden/pull/111) F3-F 第三独立切片已合并：merge/main `3df772837cf875faacd93cabc28ec55143f07273`，exact head `3793a795e832b518706eeffd7004d2c6d60f6c55`；compare 4 ahead / 0 behind，修改 API turn orchestration、StoryDirector reconciliation 与 API 回归测试；PR CI `46569691390` API 613 passed / 1 warning、Web / Windows success；main CI `46569872893` 三项全部 success。仅当摘要与参与者匹配的 `npc_interaction` 事件未被接受且摘要逐字出现在叙事时才进行资格改写。
 - 阻塞项：F3-D1 request idempotency（SQLite schema v3 → v4，`session_turns.request_id` / `request_hash` 与唯一索引）。这是 Draft PR #48 §6.5 的 PROPOSED DEFAULT；未经用户明确批准不得实施。当前安全下一项是继续 F3-F。
 - 完整蓝图仍在 Draft PR #48 的旧分支，未合并进 main；当前实现和状态以 main 为准。
 
