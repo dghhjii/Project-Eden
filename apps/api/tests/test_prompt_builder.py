@@ -361,3 +361,11 @@ def test_inventory_prompt_requires_atomic_current_source_and_stable_prefix():
     assert "complete inventory_effects list" in first[0]["content"]
     assert "accepts or rejects each declared inventory group atomically" in first[0]["content"]
 
+def test_world_flag_prompt_requires_atomic_current_source_and_stable_prefix():
+    first = build_story_messages(make_request("开门"))
+    second = build_story_messages(make_request("关门"))
+    assert first[:4] == second[:4]
+    assert "Every world flag set or removal must reference a current-turn story event proposal ID" in first[0]["content"]
+    assert "complete flag_effects list" in first[0]["content"]
+    assert "Inventory and flag effects declared by the same event settle together" in first[0]["content"]
+

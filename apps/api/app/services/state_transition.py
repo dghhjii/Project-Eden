@@ -17,6 +17,7 @@ from app.services.rule_engine import RuleError, RulePackage
 from app.services.inventory_transition import (
     bind_inventory_groups, inventory_proposal_json, settle_inventory_group,
 )
+from app.services.flag_transition import bind_flag_groups, flag_proposal_json, settle_flag_group
 from app.schemas import (
     EVENT_REFERENCE_FIELDS,
     FactionStateRecord,
@@ -293,7 +294,7 @@ class ProposalAcceptance:
 
     kind: Literal[
         "story_event", "npc_interaction", "faction_action", "rule_action",
-        "player_relationship", "inventory_addition", "inventory_removal",
+        "player_relationship", "inventory_addition", "inventory_removal", "flag_set", "flag_remove",
     ]
     proposal_index: int
     event_id: str
@@ -335,6 +336,17 @@ class InventoryAcceptance(ProposalAcceptance):
     source_event_json: str
     item_id: str
     after_item_json: str | None
+
+
+@dataclass(frozen=True)
+class FlagAcceptance(ProposalAcceptance):
+    """Exact proposal, source occurrence and resulting flag value/absence."""
+
+    proposal_json: str
+    source_proposal_index: int
+    source_event_json: str
+    key: str
+    after_value: str | None
 
 
 @dataclass(frozen=True)
@@ -1564,6 +1576,8 @@ class StateTransitionService:
             delta, turn_index, _safe_id,
         )
         warnings.extend(inventory_warnings)
+        flag_groups, invalid_flag_groups, flag_warnings = bind_flag_groups(delta)
+        warnings.extend(flag_warnings)
         declared_source_ids = [
             item.id.strip() for item in (
                 *delta.events, *delta.npc_interactions,
@@ -1656,9 +1670,14 @@ class StateTransitionService:
                 caused_by_event_ids=cause_event_ids,
                 importance=proposal.importance,
             )
-            if proposal.inventory_effects:
-                # This source is a single legacy inventory action. It must be
-                # accepted with its complete item group or not accepted at all.
+            if index - 1 in invalid_flag_groups or (
+                proposal.flag_effects and index - 1 in invalid_inventory_groups
+            ):
+                warnings.append("共享行动的标记或物品声明不一致；整组未接纳。")
+                continue
+            if proposal.inventory_effects or proposal.flag_effects:
+                # One structured story action owns all its declared inventory
+                # and flag effects. Prepare both before committing either.
                 expected_causes = {
                     source_event_ids.get(key.strip(), key.strip())
                     for key in proposal.caused_by_event_ids
@@ -1686,29 +1705,65 @@ class StateTransitionService:
                         for key in proposal.caused_by_event_ids
                     )
                     or delta.rule_actions
-                    or any(item.acquired_turn > current_state.turn_index for item in current_state.inventory)
+                    or (proposal.inventory_effects and any(
+                        item.acquired_turn > current_state.turn_index for item in current_state.inventory
+                    ))
                 ):
-                    warnings.append("物品行动来源无效、重复、过期或缺少实际在场及因果证据；整组未接纳。")
+                    warnings.append("行动来源无效、重复、过期或缺少实际在场及因果证据；整组未接纳。")
                     continue
-                settled_group = settle_inventory_group(
-                    proposal, inventory_groups[index - 1], state.inventory,
-                    owner_id=protagonist_id, turn_index=turn_index,
-                    normalize_id=_safe_id, maximum_items=MAX_INVENTORY_ITEMS,
-                )
-                if settled_group is None:
-                    warnings.append("物品行动的增减项目、数量、名称或库存容量校验失败；整组未接纳。")
+                # Relationship effects still settle in their own legacy phase.
+                # Do not split a claimed shared flag/relationship action across
+                # that boundary. An unrelated relationship source stays legal.
+                if proposal.flag_effects and any(
+                    (change.source_event_id is not None
+                     and change.source_event_id.strip() in {proposed_id, record_id})
+                    or (change.source_event_id is None
+                        and change.character_id.strip() != protagonist_id
+                        and change.character_id.strip() in participants)
+                    for change in delta.relationship_changes
+                ):
+                    warnings.append("同一来源的标记与关系变化尚无统一原子结算；整组未接纳。")
                     continue
-                candidate_inventory, settlements = settled_group
-                event.inventory_effects = [item.record for item in settlements]
+                candidate_inventory, inventory_settlements = state.inventory, []
+                candidate_flags, flag_settlements = state.flags, []
+                if proposal.inventory_effects:
+                    settled_group = settle_inventory_group(
+                        proposal, inventory_groups[index - 1], state.inventory,
+                        owner_id=protagonist_id, turn_index=turn_index,
+                        normalize_id=_safe_id, maximum_items=MAX_INVENTORY_ITEMS,
+                    )
+                    if settled_group is None:
+                        warnings.append("物品行动的增减项目、数量、名称或库存容量校验失败；整组未接纳。")
+                        continue
+                    candidate_inventory, inventory_settlements = settled_group
+                if proposal.flag_effects:
+                    settled_flags = settle_flag_group(
+                        proposal, flag_groups[index - 1], state.flags, maximum_flags=MAX_WORLD_FLAGS,
+                    )
+                    if settled_flags is None:
+                        warnings.append("世界标记行动的键、值、删除或容量校验失败；整组未接纳。")
+                        continue
+                    candidate_flags, flag_settlements = settled_flags
+                event.inventory_effects = [item.record for item in inventory_settlements]
+                event.flag_effects = [item.record for item in flag_settlements]
                 state.inventory = candidate_inventory
+                state.flags = candidate_flags
                 if _proposal_receipts is not None:
-                    for settlement in settlements:
+                    for settlement in inventory_settlements:
                         effect = settlement.bound
                         _proposal_receipts.append(InventoryAcceptance(
                             kind=effect.kind, proposal_index=effect.proposal_index,
                             event_id=event.id, proposal_json=inventory_proposal_json(effect.proposal),
                             source_proposal_index=index - 1, source_event_json=event.model_dump_json(),
                             item_id=effect.item_id, after_item_json=settlement.after_item_json,
+                        ))
+                    for settlement in flag_settlements:
+                        effect = settlement.bound
+                        _proposal_receipts.append(FlagAcceptance(
+                            kind=effect.kind, proposal_index=effect.proposal_index,
+                            event_id=event.id, proposal_json=flag_proposal_json(effect.proposal),
+                            source_proposal_index=index - 1, source_event_json=event.model_dump_json(),
+                            key=effect.key, after_value=settlement.record.after_value,
                         ))
             state.events.append(event)
             if _proposal_receipts is not None:
@@ -2748,17 +2803,6 @@ class StateTransitionService:
                     score_after=existing.score, label_after=existing.label, note_after=existing.note,
                 ))
 
-        for update in delta.flags_set:
-            key = update.key.strip()
-            if not re.fullmatch(r"[a-zA-Z0-9_.-]{1,64}", key):
-                warnings.append("忽略了格式无效的世界标记。")
-                continue
-            state.flags[key] = update.value.strip()[:300]
-
-        for key in delta.flags_remove:
-            if key in state.flags:
-                state.flags.pop(key, None)
-
         state.npc_presence = resolve_npc_presence(
             world, state.day_index, state.minute_of_day, state.npc_travel
         )
@@ -2832,7 +2876,5 @@ class StateTransitionService:
         )[-500:]
         state.model_usage = state.model_usage[-500:]
         state.schema_version = CURRENT_WORLD_STATE_SCHEMA_VERSION
-        if len(state.flags) > MAX_WORLD_FLAGS:
-            state.flags = dict(list(state.flags.items())[-MAX_WORLD_FLAGS:])
         validate_extension_entity_states(world, state)
         return state, warnings[:30]

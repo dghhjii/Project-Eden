@@ -199,6 +199,12 @@ export interface WorldEventState {
     before_quantity: number;
     after_quantity: number;
   }[];
+  flag_effects?: {
+    key: string;
+    operation: "set" | "remove";
+    before_value: string | null;
+    after_value: string | null;
+  }[];
 }
 
 export interface NPCMemoryState {
