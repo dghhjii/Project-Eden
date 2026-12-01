@@ -100,7 +100,7 @@ def test_v13_migration_refreshes_stale_character_projection_without_mutating_inp
 def test_v13_new_event_projection_preserves_old_causal_evidence_and_rejects_future():
     world = make_world()
     raw = {
-        "schema_version": 12, "turn_index": 3,
+        "schema_version": 12, "turn_index": 3, "current_location_id": "harbor",
         "events": [
             {**legacy_event(), "id": "past", "caused_by_event_ids": []},
             {**legacy_event(), "id": "future", "turn_index": 4, "caused_by_event_ids": []},

@@ -2871,6 +2871,7 @@ def test_untrusted_story_and_legacy_event_fields_never_create_action_roles() -> 
     legacy, changed = migrate_world_state(world, {
         "schema_version": 12,
         "turn_index": 0,
+        "current_location_id": "harbor",
         "events": [{
             "id": "legacy-event",
             "turn_index": 0,
