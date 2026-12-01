@@ -94,6 +94,7 @@ def test_extension_entities_and_dynamic_states_survive_session_and_backup_restor
     assert loaded["world_state"].schema_version == 13
 
     updated_state = loaded["world_state"].model_copy(update={
+        "turn_index": 1,
         "entity_states": [
             EntityState(
                 ref=EntityRef(kind="device", id="fusion-reactor"),
@@ -136,6 +137,7 @@ def test_extension_entities_and_dynamic_states_survive_session_and_backup_restor
         "fuel": "deuterium"
     }
     assert restored["turn_count"] == 1
+    assert restored["world_state"].turn_index == 1
 
 
 def test_legacy_world_json_without_extension_field_does_not_create_duplicate_world(
