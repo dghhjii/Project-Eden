@@ -123,15 +123,21 @@ def reconcile_rejected_story_event_claims(
     )
 
 
+def _normalized_location_id(value: str | None) -> str | None:
+    normalized = value.strip() if value else ""
+    return normalized or None
+
+
 def reconcile_rejected_npc_interaction_claims(
     turn: StoryTurn,
     proposed_delta: StateDelta,
     accepted_state: WorldState,
 ) -> StoryTurn:
-    """Qualify exact NPC-interaction claims that lack an accepted interaction event."""
+    """Require matching summary, location and participants for NPC interaction claims."""
     accepted_interactions = {
         (
             event.summary.strip()[:500],
+            _normalized_location_id(event.location_id),
             frozenset(event.participant_character_ids),
         )
         for event in accepted_state.events
@@ -147,6 +153,7 @@ def reconcile_rejected_npc_interaction_claims(
         if proposal.summary.strip()[:500]
         and (
             proposal.summary.strip()[:500],
+            _normalized_location_id(proposal.location_id),
             frozenset({
                 proposal.actor_character_id.strip(),
                 proposal.target_character_id.strip(),
