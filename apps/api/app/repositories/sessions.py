@@ -17,6 +17,7 @@ from app.domain.runtime import (
     validate_runtime_money,
 )
 from app.schemas import StoryTurn, WorldDefinition, WorldState
+from app.domain.world_review import WorldReviewReceipt, validate_review_snapshot
 from app.services.state_engine import create_initial_world_state, migrate_world_state
 from app.repositories.sources import get_source_index_summary, store_source_document
 
@@ -37,6 +38,8 @@ def create_session(
     title: str | None = None,
     source_text: str = "",
     source_name: str = "",
+    *, review_receipt: WorldReviewReceipt | None = None,
+    expected_database_generation: int | None = None,
 ) -> dict[str, Any]:
     now = _now()
     session_id = "session-" + uuid.uuid4().hex[:16]
@@ -48,32 +51,40 @@ def create_session(
     source_index = None
 
     with get_connection() as connection:
-        existing = connection.execute(
-            "SELECT world_json FROM worlds WHERE id = ?",
-            (world_record_id,),
-        ).fetchone()
-        if existing is not None:
-            try:
-                existing_world = WorldDefinition.model_validate(
-                    json.loads(existing["world_json"])
+        connection.execute("BEGIN IMMEDIATE")
+        if expected_database_generation is not None and get_database_generation() != expected_database_generation:
+            raise ValueError("Database changed before review confirmation")
+        if review_receipt is not None:
+            validate_review_snapshot(world_json, review_receipt, source_text, source_name)
+            # A confirmed version is a new immutable snapshot, never a shared
+            # model-chosen ID that can be reused by a legacy client.
+            world_record_id = "reviewed-" + uuid.uuid4().hex
+            connection.execute(
+                "INSERT INTO worlds (id, title, world_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                (world_record_id, world.title, world_json, now, now),
+            )
+            connection.execute("INSERT INTO world_reviews (world_id, receipt_json) VALUES (?, ?)",
+                               (world_record_id, review_receipt.model_dump_json()))
+        else:
+            existing = connection.execute(
+                "SELECT w.world_json, r.world_id AS reviewed FROM worlds w "
+                "LEFT JOIN world_reviews r ON r.world_id = w.id WHERE w.id = ?",
+                (world_record_id,),
+            ).fetchone()
+            if existing is not None:
+                try:
+                    existing_world = WorldDefinition.model_validate(json.loads(existing["world_json"]))
+                    existing_canonical_json = _json(existing_world.model_dump(mode="json"))
+                except (TypeError, ValueError):
+                    existing_canonical_json = existing["world_json"]
+                if existing["reviewed"] is not None or existing_canonical_json != world_json:
+                    world_record_id = world.id + "-" + uuid.uuid4().hex[:8]
+                    existing = None
+            if existing is None:
+                connection.execute(
+                    "INSERT INTO worlds (id, title, world_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
+                    (world_record_id, world.title, world_json, now, now),
                 )
-                existing_canonical_json = _json(existing_world.model_dump(mode="json"))
-            except (TypeError, ValueError):
-                existing_canonical_json = existing["world_json"]
-            if existing_canonical_json != world_json:
-                world_record_id = world.id + "-" + uuid.uuid4().hex[:8]
-
-        connection.execute(
-            """
-            INSERT INTO worlds (id, title, world_json, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET
-                title = excluded.title,
-                world_json = excluded.world_json,
-                updated_at = excluded.updated_at
-            """,
-            (world_record_id, world.title, world_json, now, now),
-        )
         connection.execute(
             """
             INSERT INTO game_sessions (
@@ -98,6 +109,8 @@ def create_session(
             source_name,
             source_text,
         )
+        if review_receipt is not None and source_text and source_index is None:
+            raise ValueError("Reviewed source indexing failed")
 
     return {
         "session_id": session_id,
@@ -132,9 +145,13 @@ def get_session(session_id: str) -> dict[str, Any] | None:
         connection.execute("BEGIN IMMEDIATE")
         row = connection.execute(
             """
-            SELECT s.*, w.world_json
+            SELECT s.*, w.world_json, r.receipt_json AS world_review_json,
+                   CASE WHEN r.world_id IS NOT NULL THEN d.source_text END AS review_source_text,
+                   CASE WHEN r.world_id IS NOT NULL THEN d.source_name END AS review_source_name
             FROM game_sessions AS s
             JOIN worlds AS w ON w.id = s.world_id
+            LEFT JOIN world_reviews AS r ON r.world_id = w.id
+            LEFT JOIN source_documents AS d ON d.session_id = s.id
             WHERE s.id = ?
             """,
             (session_id,),
@@ -145,6 +162,11 @@ def get_session(session_id: str) -> dict[str, Any] | None:
             return None
 
         world = WorldDefinition.model_validate(json.loads(row["world_json"]))
+        review = None
+        if row["world_review_json"] is not None:
+            review = WorldReviewReceipt.model_validate_json(row["world_review_json"])
+            validate_review_snapshot(row["world_json"], review, row["review_source_text"] or "",
+                                     row["review_source_name"] or "")
         raw_state_json = row["world_state_json"]
         raw_metadata = row["runtime_metadata_json"]
         raw_state, metadata, projection_changed = decode_runtime_snapshot(raw_state_json, raw_metadata)
@@ -188,6 +210,7 @@ def get_session(session_id: str) -> dict[str, Any] | None:
         "world_id": row["world_id"],
         "title": row["title"],
         "world": world,
+        "world_review": review,
         "current_turn": current_turn,
         "world_state": world_state,
         "runtime_metadata": metadata,

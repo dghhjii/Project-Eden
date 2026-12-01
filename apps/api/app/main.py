@@ -55,6 +55,10 @@ from app.services.budget_manager import load_budget_config
 from app.services.jev_client import JEV_ENDPOINT, JevClient
 from app.services.social_transition import run_jev_social_simulation
 from app.services.world_compiler import compile_world
+from app.services.world_review import (
+    ReviewCompileRequest, ReviewEditRequest, ReviewConfirmRequest, ReviewVersionRequest,
+    ReviewConflict, review_workspace,
+)
 from app.services.state_engine import create_initial_world_state
 
 logger = logging.getLogger(__name__)
@@ -396,6 +400,48 @@ async def test_jev_connection_endpoint() -> JevTestResponse:
 async def compile_world_endpoint(request: WorldCompileRequest) -> WorldCompileResponse:
     world, model, cache = await compile_world(request)
     return WorldCompileResponse(world=world, model=model, cache=cache)
+
+
+@app.post("/api/worlds/review/compile")
+async def compile_review_endpoint(request: ReviewCompileRequest):
+    try:
+        return await review_workspace.compile(request)
+    except ReviewConflict as error:
+        raise HTTPException(status_code=409, detail=str(error)) from None
+
+
+@app.post("/api/worlds/review/{draft_id}/edit")
+def edit_review_endpoint(draft_id: str, request: ReviewEditRequest):
+    try:
+        return review_workspace.edit(draft_id, request)
+    except ReviewConflict as error:
+        raise HTTPException(status_code=409, detail=str(error)) from None
+
+
+@app.post("/api/worlds/review/{draft_id}/discard")
+def discard_review_endpoint(draft_id: str, request: ReviewVersionRequest):
+    try:
+        return review_workspace.discard(draft_id, request.expected_revision_id)
+    except ReviewConflict as error:
+        raise HTTPException(status_code=409, detail=str(error)) from None
+
+
+@app.post("/api/worlds/review/{draft_id}/confirm")
+def confirm_review_endpoint(draft_id: str, request: ReviewConfirmRequest):
+    try:
+        return review_workspace.confirm(draft_id, request)
+    except ReviewConflict as error:
+        raise HTTPException(status_code=409, detail=str(error)) from None
+
+
+@app.get("/api/sessions/{session_id}/world-review")
+def get_world_review_endpoint(session_id: str):
+    session = _load_session_or_conflict(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="存档不存在。")
+    receipt = session["world_review"]
+    return {"status": "user_confirmed" if receipt is not None else "legacy_unreviewed",
+            "review": receipt}
 
 
 def _turn_rejected_http_error(error: TurnRejected) -> HTTPException:

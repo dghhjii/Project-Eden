@@ -1,6 +1,7 @@
 import type { BudgetSettings, BudgetSettingsInput, JevSettings, JevSettingsInput, JevTestResult, ProviderSettings, ProviderSettingsInput, ProviderTestResult, SessionCreateResult, SessionDetail, SessionSummary, SessionTurnResult, StoryTurn, WorldDefinition, WorldState } from "../types";
 import { advanceLocally, createOpeningTurn } from "./localRuntime";
 import { savedTurnHttpError } from "./sessionTurnRequest";
+import { createReviewClient } from "./worldReviewClient";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
 const USE_LOCAL_API = import.meta.env.VITE_USE_LOCAL_API !== "false";
@@ -27,6 +28,9 @@ export async function compileWorld(
   }
   return compileWorldLocally(prompt, sourceText, sourceName);
 }
+
+export const { compileReviewWorld, editReviewWorld, confirmReviewWorld, discardReviewWorld } =
+  createReviewClient(apiUrl, USE_LOCAL_API, compileWorldLocally);
 
 export async function requestNextTurn(
   world: WorldDefinition,

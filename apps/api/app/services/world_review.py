@@ -1,0 +1,218 @@
+"""Single-process, bounded, non-persistent WorldBible review workspace.
+
+Only the confirm endpoint can consume a current revision into a saved world.
+Recompile/manual edits compare-and-swap the parent even across an awaited model
+call. No pending draft is a runtime authority or a durable save.
+"""
+from __future__ import annotations
+
+import threading
+import time
+import uuid
+from dataclasses import asdict, dataclass
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
+
+from app.database import get_database_generation
+from app.domain.world_review import (
+    MAX_REVIEW_REVISIONS, RevisionIdentity, WorldReviewReceipt, digest_text, world_digest,
+)
+from app.repositories.sessions import create_session
+from app.schemas import StoryTurn, WorldCompileRequest, WorldDefinition
+from app.services import world_compiler
+from app.services.compilation_source import build_compilation_source_input
+from app.services.source_evidence import classify_world_provenance
+from app.services.world_review_candidates import build_world_review_candidates
+
+MAX_DRAFTS = 8
+DRAFT_TTL_SECONDS = 1800
+MAX_WORLD_BYTES = 2_000_000
+
+
+class ReviewConflict(Exception):
+    pass
+
+
+class ReviewCompileRequest(WorldCompileRequest):
+    model_config = ConfigDict(extra="forbid")
+    draft_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    expected_revision_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+
+    @model_validator(mode="after")
+    def pair(self):
+        if (self.draft_id is None) != (self.expected_revision_id is None):
+            raise ValueError("draft and expected revision must be supplied together")
+        return self
+
+
+class ReviewEditRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_revision_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+    world: WorldDefinition
+
+
+class ReviewVersionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    expected_revision_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+
+
+class ReviewConfirmRequest(ReviewVersionRequest):
+    confirmed: StrictBool
+
+
+@dataclass(frozen=True)
+class PendingReview:
+    draft_id: str
+    generation: int
+    expires_at: float
+    request: WorldCompileRequest
+    world: WorldDefinition
+    history: tuple[RevisionIdentity, ...]
+    candidates: dict[str, Any]
+
+
+def _request(request: WorldCompileRequest) -> WorldCompileRequest:
+    source_text = request.source_text if request.source_text.strip() else ""
+    source_name = (request.source_name.strip() or "导入文本") if source_text else ""
+    return WorldCompileRequest(prompt=request.prompt, source_text=source_text,
+                               source_name=source_name)
+
+
+def _revision(world, request, parent, origin):
+    if len(world.model_dump_json().encode("utf-8")) > MAX_WORLD_BYTES:
+        raise ReviewConflict("世界草稿超出审核容量，请缩小输入范围。")
+    return RevisionIdentity(
+        revision_id=uuid.uuid4().hex,
+        parent_revision_id=parent.revision_id if parent else None,
+        number=parent.number + 1 if parent else 1,
+        origin=origin, world_sha256=world_digest(world),
+        source_sha256=digest_text(request.source_text),
+        input_sha256=digest_text(request.model_dump_json()),
+        source_name=request.source_name,
+    )
+
+
+def _report(candidate):
+    # Only occurrence-level candidates; no promotion to truth or canon.
+    return {
+        "extraction": {"coverage": candidate.extraction.input_coverage,
+                       "completeness": candidate.extraction.completeness,
+                       "candidate_count": candidate.extraction.candidate_count},
+        "entity_groups": asdict(candidate.entity_groups),
+        "provenance_bindings": [asdict(item) for item in candidate.provenance_bindings],
+        "review_candidates": asdict(candidate.review_candidates),
+    }
+
+
+def _preview(draft):
+    return {
+        "draft_id": draft.draft_id, "status": "pending_review",
+        "revision": draft.history[-1], "history": draft.history,
+        "world": draft.world, "candidates": draft.candidates,
+    }
+
+
+class ReviewWorkspace:
+    def __init__(self):
+        self.lock = threading.RLock()
+        self.drafts: dict[str, PendingReview] = {}
+
+    def _prune(self):
+        now, generation = time.monotonic(), get_database_generation()
+        for key, item in list(self.drafts.items()):
+            if item.expires_at <= now or item.generation != generation:
+                del self.drafts[key]
+        return generation
+
+    def _current(self, draft_id, expected):
+        self._prune()
+        draft = self.drafts.get(draft_id)
+        if draft is None or draft.history[-1].revision_id != expected:
+            raise ReviewConflict("审核版本已过期、被修订或已确认。若刚提交确认，请先检查存档列表，再开始新的审核。")
+        return draft
+
+    def _install(self, request, world, candidates, generation, draft_id, expected, origin):
+        with self.lock:
+            if self._prune() != generation:
+                raise ReviewConflict("数据库已恢复，请重新构筑世界。")
+            prior = self._current(draft_id, expected) if draft_id else None
+            if prior is not None and len(prior.history) >= MAX_REVIEW_REVISIONS:
+                raise ReviewConflict("已达到本次审核的修订上限，请开始新的构筑。")
+            if prior is None and len(self.drafts) >= MAX_DRAFTS:
+                raise ReviewConflict("待审核草稿过多，请等待旧草稿过期或完成审核。")
+            history = prior.history if prior else ()
+            revision = _revision(world, request, history[-1] if history else None, origin)
+            draft = PendingReview(draft_id or uuid.uuid4().hex, generation,
+                                  time.monotonic() + DRAFT_TTL_SECONDS, request,
+                                  world.model_copy(deep=True), (*history, revision), candidates)
+            self.drafts[draft.draft_id] = draft
+            return _preview(draft)
+
+    async def compile(self, request: ReviewCompileRequest):
+        with self.lock:
+            generation = self._prune()
+            if not request.draft_id and len(self.drafts) >= MAX_DRAFTS:
+                raise ReviewConflict("待审核草稿过多，请等待旧草稿过期或完成审核。")
+            if request.draft_id:
+                prior = self._current(request.draft_id, request.expected_revision_id)
+                if len(prior.history) >= MAX_REVIEW_REVISIONS:
+                    raise ReviewConflict("已达到本次审核的修订上限。")
+        compiled_request = _request(request)
+        candidate = await world_compiler.compile_world_candidate(compiled_request)
+        return self._install(compiled_request, candidate.world, _report(candidate), generation,
+                             request.draft_id, request.expected_revision_id,
+                             "recompile" if request.draft_id else "compile")
+
+    def edit(self, draft_id, request: ReviewEditRequest):
+        with self.lock:
+            prior = self._current(draft_id, request.expected_revision_id)
+            if request.world.id != prior.world.id:
+                raise ReviewConflict("不能在修订中更改世界身份。")
+            world = request.world.model_copy(deep=True)
+            # User-edited record semantics are no longer the original model
+            # proposal. Recheck literal provenance without stale coordinates;
+            # extraction/group/opposition reports do not carry over.
+            source = build_compilation_source_input(prior.request.source_text)
+            bindings = classify_world_provenance(world, source)
+            report = build_world_review_candidates(source, world)
+            world = world_compiler._normalize_world(world)
+            return self._install(prior.request, world, {
+                "extraction": None, "entity_groups": None,
+                "provenance_bindings": [asdict(item) for item in bindings],
+                "review_candidates": asdict(report),
+                "previous_model_candidates_invalidated": True,
+            }, prior.generation, draft_id, request.expected_revision_id, "manual_edit")
+
+    def discard(self, draft_id, expected_revision_id):
+        with self.lock:
+            self._current(draft_id, expected_revision_id)
+            del self.drafts[draft_id]
+            return {"discarded": True}
+
+    def confirm(self, draft_id, request: ReviewConfirmRequest):
+        if request.confirmed is not True:
+            raise ReviewConflict("必须明确确认当前审核版本。")
+        with self.lock:
+            draft = self._current(draft_id, request.expected_revision_id)
+            receipt = WorldReviewReceipt(draft_id=draft_id,
+                                         confirmed_revision_id=request.expected_revision_id,
+                                         history=draft.history)
+            world = draft.world
+            opening = StoryTurn(chapter="序章 · 第一束信号", narration=world.opening_narration,
+                                speaker_name=world.protagonist_name, speaker_role=world.protagonist_role,
+                                dialogue=world.opening_line, choices=world.choices)
+            # The database epoch is checked again inside the DB transaction.
+            # Leave the draft retryable on failure, consume only after commit.
+            try:
+                created = create_session(world, opening, world.title,
+                                         draft.request.source_text, draft.request.source_name,
+                                         review_receipt=receipt,
+                                         expected_database_generation=draft.generation)
+            except ValueError as error:
+                raise ReviewConflict("审核存档未提交，请重新检查当前版本。") from error
+            del self.drafts[draft_id]
+            return {**created, "world": world, "opening_turn": opening, "review": receipt}
+
+
+review_workspace = ReviewWorkspace()

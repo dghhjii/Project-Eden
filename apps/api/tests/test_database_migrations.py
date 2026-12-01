@@ -127,7 +127,7 @@ def test_legacy_database_migrates_and_session_remains_readable(tmp_path, monkeyp
             ("legacy-session",),
         ).fetchone()
 
-    assert version == CURRENT_SCHEMA_VERSION == 5
+    assert version == CURRENT_SCHEMA_VERSION == 6
     assert "world_state_json" in columns
     assert "source_documents" in tables
     assert "source_chunks" in tables
@@ -291,7 +291,8 @@ def _create_v3_fixture(path) -> None:
 
 
 def _assert_current_schema(connection) -> None:
-    assert connection.execute("PRAGMA user_version").fetchone()[0] == 5
+    assert connection.execute("PRAGMA user_version").fetchone()[0] == 6
+    assert {row[1] for row in connection.execute("PRAGMA table_info(world_reviews)")} == {"world_id", "receipt_json"}
     session_columns = {row[1]: tuple(row) for row in connection.execute("PRAGMA table_info(game_sessions)")}
     assert session_columns["runtime_metadata_json"][2:5] == ("TEXT", 0, None)
     columns = {row[1]: tuple(row) for row in connection.execute("PRAGMA table_info(session_turns)")}
@@ -354,7 +355,7 @@ def test_v3_migration_preserves_all_rows_and_enforces_request_identity(tmp_path,
         assert reopened.execute("SELECT COUNT(*) FROM session_turns").fetchone()[0] == 5
 
 
-def test_fresh_database_has_v5_schema(tmp_path, monkeypatch) -> None:
+def test_fresh_database_has_v6_schema(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("EDEN_DATABASE_PATH", str(tmp_path / "new.db"))
     with get_connection() as connection:
         _assert_current_schema(connection)
@@ -588,3 +589,67 @@ def test_v5_rechecks_version_when_another_connection_migrates(tmp_path):
         assert not connection.in_transaction
     finally:
         connection.close()
+
+
+def _create_v5_fixture(path):
+    _create_v4_fixture(path)
+    with sqlite3.connect(path) as connection:
+        connection.execute("ALTER TABLE game_sessions ADD COLUMN runtime_metadata_json TEXT")
+        connection.execute("PRAGMA user_version = 5")
+
+
+@pytest.mark.parametrize("restore", [False, True])
+def test_v5_migration_preserves_existing_rows_without_fabricating_reviews(tmp_path, monkeypatch, restore):
+    path = tmp_path / "old-v5.db"
+    _create_v5_fixture(path)
+    with sqlite3.connect(path) as connection:
+        before = _legacy_rows(connection)
+    monkeypatch.setenv("EDEN_DATABASE_PATH", str(tmp_path / "restored.db" if restore else path))
+    if restore:
+        restore_database_backup(path.read_bytes())
+    with get_connection() as connection:
+        _assert_current_schema(connection)
+        assert _legacy_rows(connection) == before
+        assert connection.execute("SELECT COUNT(*) FROM world_reviews").fetchone()[0] == 0
+
+
+def test_v6_migration_rolls_back_table_and_version_on_pragma_failure(tmp_path):
+    path = tmp_path / "rollback-v6.db"
+    _create_v5_fixture(path)
+    with sqlite3.connect(path) as connection:
+        before = _legacy_rows(connection)
+        def deny_version(action, arg1, arg2, database, trigger):
+            return (sqlite3.SQLITE_DENY if action == sqlite3.SQLITE_PRAGMA
+                    and arg1 == "user_version" and arg2 == "6" else sqlite3.SQLITE_OK)
+        connection.set_authorizer(deny_version)
+        with pytest.raises(sqlite3.DatabaseError):
+            _ensure_schema(connection)
+        connection.set_authorizer(None)
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 5
+        assert connection.execute("SELECT name FROM sqlite_master WHERE name='world_reviews'").fetchone() is None
+        assert _legacy_rows(connection) == before
+        assert not connection.in_transaction
+        _ensure_schema(connection)
+        _assert_current_schema(connection)
+        assert _legacy_rows(connection) == before
+
+
+def test_v6_migration_rechecks_after_competing_connection(tmp_path):
+    path = tmp_path / "race-v6.db"
+    _create_v5_fixture(path)
+    interleaved = False
+    class RacingConnection(sqlite3.Connection):
+        def execute(self, sql, parameters=()):
+            nonlocal interleaved
+            if sql == "BEGIN IMMEDIATE" and not interleaved:
+                interleaved = True
+                with sqlite3.connect(path) as competing:
+                    _ensure_schema(competing)
+                    _assert_current_schema(competing)
+            return super().execute(sql, parameters)
+    with sqlite3.connect(path, factory=RacingConnection) as connection:
+        before = _legacy_rows(connection)
+        _ensure_schema(connection)
+        assert interleaved
+        _assert_current_schema(connection)
+        assert _legacy_rows(connection) == before

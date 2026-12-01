@@ -11,11 +11,12 @@ from typing import Iterator
 from app.compat.legacy_runtime import (
     decode_runtime_snapshot, runtime_metadata_from_legacy_payload,
 )
-from app.schemas import WorldState
+from app.schemas import WorldDefinition, WorldState
+from app.domain.world_review import WorldReviewReceipt, validate_review_snapshot
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_DATABASE_PATH = PROJECT_ROOT / ".eden" / "data" / "eden.db"
-CURRENT_SCHEMA_VERSION = 5
+CURRENT_SCHEMA_VERSION = 6
 MAX_DATABASE_BACKUP_BYTES = 100 * 1024 * 1024
 DATABASE_LOCK = threading.RLock()
 # Process-local epoch for the supported single-process local API. It is not
@@ -187,12 +188,54 @@ def _ensure_schema(connection: sqlite3.Connection) -> None:
                     "ALTER TABLE game_sessions ADD COLUMN runtime_metadata_json TEXT"
                 )
                 connection.execute("PRAGMA user_version = 5")
-            elif locked_version != 5:
+            elif locked_version not in (5, 6):
                 raise sqlite3.DatabaseError("Unexpected schema version during v5 migration.")
             connection.commit()
         except Exception:
             connection.rollback()
             raise
+
+
+    if current_version < 6:
+        # Review metadata is independent of WorldState and legacy worlds.
+        # DDL and version advance share the same SQLite write transaction.
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            locked_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+            if locked_version == 5:
+                connection.execute(
+                    "CREATE TABLE world_reviews ("
+                    "world_id TEXT PRIMARY KEY REFERENCES worlds(id) ON DELETE CASCADE, "
+                    "receipt_json TEXT NOT NULL)"
+                )
+                connection.execute("PRAGMA user_version = 6")
+            elif locked_version != 6:
+                raise sqlite3.DatabaseError("Unexpected schema version during v6 migration.")
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+
+
+def validate_saved_reviews(connection: sqlite3.Connection) -> None:
+    # Only reviewed rows have this contract; old backups retain their original
+    # lazy migration semantics. Every reviewed world belongs to one new save.
+    for world_id, world_json, raw_receipt in connection.execute(
+        "SELECT r.world_id, w.world_json, r.receipt_json FROM world_reviews r "
+        "JOIN worlds w ON w.id = r.world_id"
+    ):
+        rows = connection.execute(
+            "SELECT d.source_text, d.source_name FROM game_sessions s "
+            "LEFT JOIN source_documents d ON d.session_id = s.id WHERE s.world_id = ?",
+            (world_id,),
+        ).fetchall()
+        if len(rows) != 1:
+            raise ValueError("reviewed world must belong to one save")
+        WorldDefinition.model_validate_json(world_json)
+        validate_review_snapshot(
+            world_json, WorldReviewReceipt.model_validate_json(raw_receipt),
+            rows[0][0] or "", rows[0][1] or "",
+        )
 
 
 @contextmanager
@@ -306,6 +349,8 @@ def restore_database_backup(data: bytes) -> int:
                         # only runtime import fields here, keeping their original
                         # schema-only restore semantics.
                         runtime_metadata_from_legacy_payload(state_payload)
+
+                validate_saved_reviews(connection)
 
                 session_count = int(
                     connection.execute("SELECT COUNT(*) FROM game_sessions").fetchone()[0]
