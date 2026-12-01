@@ -7,9 +7,9 @@
 
 - 日期：2026-12-01
 - 仓库：dghhjii/Project-Eden
-- main 测试基线（PR #104 合并后）：`387261727ba76bc3b4aa8873829471d5ba26b89b`
+- main 基线（PR #105 合并后）：`e1df35e2558ff8774eba885c08d31419f96cec56`；main CI `46565358797` 三项成功。
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-C 已完成已识别的非因果 source-event 世界时间资格、历史事件 ID 唯一性、历史因果环和保留历史因果边世界时间顺序检查；F3-D1 迁移前的回合写入失败回滚回归已完成（PR #104）；下一阶段 F3-D1 request idempotency 需先获批 SQLite v3 → v4 迁移。**
+- 当前子阶段：**F3-D1 SQLite v3 → v4 迁移已获用户明确批准，实施与验收中；F3-D2/D3 尚未实施。**
 - F2.4-D 已完成并合并：PR #68 玩家 RulePackage facade（`152a2290f5e7f18d3db4e0795e1ceb138d57818d`）；PR #70 组织行动 facade（`d181b7de82fe80640a7f5d71d4684f3503390ea0`）；PR #71 NPC 计划 facade（`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`）；PR #72 NPC 互动 facade（`111d2da82fd759f6532383c4c465769f9d4d8ef6`）。
 - PR #72 exact-head workflow [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；合并后 main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部成功。
 - F2.4-E 覆盖：ActionExecutor dispatch / detached candidate / blocked rollback；RuleEngine 同 seed 重放与失败效果原子回滚；StateEngine 互动、计划、组织行动、玩家规则完整 WorldState 重放；五类题材下新 facade 与旧 RuleEngine 结果等价。
@@ -32,7 +32,7 @@
 - PR [#100](https://github.com/dghhjii/Project-Eden/pull/100) 已合并：merge/main `7723a344fbbade8c3323520effa9dc44cc4a00e1`；exact head `4b8936592f4dbfaf4f7010a16b8a7856ee1621a5`；base `16855f07bae5780c7d4c545a6ac3461f1c0d9393`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46561949975` 与合并后 main CI `46562141301` 均为 API 593 passed / 1 warning、Web / Windows success。
 - PR [#101](https://github.com/dghhjii/Project-Eden/pull/101) 文档交接已合并：merge/main `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`；exact head `6877683724fe00b0203d6d0d79c1dd7890552557`；compare 1 ahead / 0 behind，仅更新四份交接文档；PR CI `46562593814` 与合并后 main CI `46562805484` 的 API / Web / Windows 均成功。
 - PR [#102](https://github.com/dghhjii/Project-Eden/pull/102) 已合并：merge/main `90463d83333d5a61b0954c52873fed46f0fa28d3`；exact head `b2d38f38dd3db0bf1d833efb5eb5457620dc6d71`；base `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46563148749` 与合并后 main CI `46563370838` 均为 API 597 passed / 1 warning、Web / Windows success。
-- 下一项：F3-D1 request idempotency（SQLite schema v3 → v4，`session_turns.request_id` / `request_hash` 与唯一索引）。这是 Draft PR #48 §6.5 的 PROPOSED DEFAULT，涉及持久化迁移；在用户明确批准迁移方案前，只做审计和准备，不修改数据库 schema。
+- 下一项：F3-D1 原子迁移与旧存档/备份恢复测试；完成独立 PR 和 exact-head CI 后才进入 F3-D2。
 
 ## 2026-12-01 — F3-B trusted event action references (PR #78)
 
@@ -158,7 +158,7 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 
 1. 读取仓库根目录 `AGENTS.md`，核验 `main` 的最新 SHA，并读取 `PROJECT_MASTER_PLAN.md`、本文件、`ROADMAP.md`、`FOUNDATION_CONTRACTS.md`、`WORLD_STATE_ENGINE.md` 和可用的 F2–F4 蓝图细则。
 2. 当前 F3-C 功能基线为 PR #102 merge SHA `90463d83333d5a61b0954c52873fed46f0fa28d3`；PR #102 exact-head CI `46563148749` 与合并后 main CI `46563370838` 均通过 API 597 / 1 warning、Web、Windows.
-3. 下一项：F3-D1 request idempotency；先取得用户对 SQLite schema v3 → v4 迁移的明确批准。
+3. 下一项：完成已批准的 F3-D1 迁移，核验 exact-head CI；不提前实施 D2/D3。
 4. 始终留在 Chat 聊天模式，不切换 Work；保持依赖顺序，不重做 F3-B，不提前扩大玩法、真实模型验收或正式美术。
 
 ## 2026-11-30 — PR #42 → #43 → #44 dependency integration audit
@@ -743,3 +743,9 @@ Draft PR #48 §6.5 proposes SQLite schema v3 → v4 with nullable `session_turns
 - Isolated in-memory SQLite experiment (not repository implementation or CI): a savepoint around both ALTER TABLE statements, unique index creation and user_version update rolled back all DDL/version changes after injected failure; successful execution preserved two old records with NULL new fields.
 - F3-D2 and D3 remain separate: server canonical request hash / duplicate vs conflict checking before provider work and within final short transaction, then frontend stable request ID reuse. The contract is at-most-once fact submission, not exactly-once external model billing.
 - **Obtain explicit user approval for this exact migration before editing production schema or migration code.** No approval has been inferred from autonomous PR/merge authority. F3-F outcome-first narrative design is separate and not implemented here. Do not jump to F4.
+
+## F3-D1 — user approval recorded (2026-12-01)
+
+2026-12-01: User explicitly approved SQLite v3 → v4 under Draft PR #48 §6.5 for F3-D1. Add nullable TEXT request_id/request_hash to session_turns and a unique (session_id, request_id) index; preserve legacy NULL values, existing turn-index uniqueness and WorldState v13. F3-D2/D3 behavior is not implemented or authorized by this migration slice. Atomic migration and old-save/backup/restore tests are required.
+
+Implementation and CI are pending on this branch; main is still SQLite v3 at the recorded base. Historical approval-gate entries above are superseded by this explicit approval.

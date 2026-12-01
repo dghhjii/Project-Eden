@@ -1315,6 +1315,10 @@ V1 不以 Live2D、语音、音乐或视频动画为必要条件，除非用户�
 - 用户进一步明确：应先把底层框架完善，再向上构建游戏系统。
 - 当前执行路线由此调整为 F0–F11。
 
+### 2026-12-01：F3-D1 数据库迁移批准（CONFIRMED）
+
+2026-12-01: User explicitly approved SQLite v3 → v4 under Draft PR #48 §6.5 for F3-D1. Add nullable TEXT request_id/request_hash to session_turns and a unique (session_id, request_id) index; preserve legacy NULL values, existing turn-index uniqueness and WorldState v13. F3-D2/D3 behavior is not implemented or authorized by this migration slice. Atomic migration and old-save/backup/restore tests are required.
+
 ## 28. 尚待用户决定的问题
 
 这些问题不得由助手擅自定案：

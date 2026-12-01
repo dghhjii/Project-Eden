@@ -949,3 +949,9 @@ StateDelta validation is per proposal: invalid proposals are skipped with warnin
 ### Next stage — F3-D1 request idempotency (approval required)
 
 The Draft PR #48 §6.5 proposal adds nullable `request_id` / `request_hash` to `session_turns`, a unique `(session_id, request_id)` index, and SQLite schema v3 → v4 migration with backup / restore tests. It is explicitly a PROPOSED DEFAULT. No database migration is authorized by this handoff; obtain explicit user approval before implementing F3-D1.
+
+## F3-D1 — user approval recorded (2026-12-01)
+
+2026-12-01: User explicitly approved SQLite v3 → v4 under Draft PR #48 §6.5 for F3-D1. Add nullable TEXT request_id/request_hash to session_turns and a unique (session_id, request_id) index; preserve legacy NULL values, existing turn-index uniqueness and WorldState v13. F3-D2/D3 behavior is not implemented or authorized by this migration slice. Atomic migration and old-save/backup/restore tests are required.
+
+Implementation and CI are pending on this branch; main is still SQLite v3 at the recorded base. Historical approval-gate entries above are superseded by this explicit approval.
