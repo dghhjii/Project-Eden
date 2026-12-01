@@ -64,8 +64,16 @@ def test_local_and_jev_cannot_use_future_duplicate_or_private_sources():
     scope = payload["entities"]["npc:mira"]
     assert {e["id"] for e in scope["known_events"]} == {"market-dispute", "valid"}
     assert set(metadata["npc_mira"]["source_event_ids"]) == {"market-dispute", "valid"}
-    assert metadata["npc_mira"]["autonomous_plan_action"]["source_event_id"] == "market-dispute"
+    assert "autonomous_plan_action" not in metadata["npc_mira"]
+    assert "execute_current_step" not in questions["npc_mira"]["criteria"]
     assert select_local_plan_starts(world, state)[0].source_event_id == "market-dispute"
+    # Legacy unprofiled actors still use the same evidence-filtered model path.
+    actor = next(c for c in world.world_bible.characters if c.id == "mira")
+    profile = actor.psychology
+    actor.psychology = None
+    _, _, legacy_metadata = build_social_decision_batch(world, state)
+    assert legacy_metadata["npc_mira"]["autonomous_plan_action"]["source_event_id"] == "market-dispute"
+    actor.psychology = profile
     # Remove all eligible known sources, leaving only malformed or private events.
     state.events = [e for e in state.events if e.id not in {"market-dispute", "valid"}]
     assert actor_known_events(state, "mira") == ()
@@ -73,6 +81,10 @@ def test_local_and_jev_cannot_use_future_duplicate_or_private_sources():
     payload, questions, metadata = build_social_decision_batch(world, state)
     assert payload["entities"]["npc:mira"]["known_events"] == []
     assert "execute_current_step" not in questions["npc_mira"]["criteria"]
+    actor.psychology = None
+    _, legacy_questions, legacy_metadata = build_social_decision_batch(world, state)
+    assert "execute_current_step" not in legacy_questions["npc_mira"]["criteria"]
+    assert "autonomous_plan_action" not in legacy_metadata["npc_mira"]
 
 
 def test_actual_director_projection_marks_unverified_and_keeps_stable_prefix():

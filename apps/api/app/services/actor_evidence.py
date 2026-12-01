@@ -51,3 +51,9 @@ def actor_evidence(state: WorldState, actor_id: str) -> ActorEvidence:
     return ActorEvidence(actor_id,
                          tuple(e.model_copy(deep=True) for e in actor_known_events(state, actor_id)),
                          tuple(m.model_copy(deep=True) for m in eligible_recollections(state, {actor_id})[:12]))
+
+
+def plan_trigger_matches(event: WorldEventRecord, actor_id: str, source_id: str) -> bool:
+    """Exact plan evidence or its direct accepted causal successor, known to owner."""
+    return bool(source_id and actor_id in event.known_by_character_ids
+                and (event.id == source_id or source_id in event.caused_by_event_ids))

@@ -81,7 +81,10 @@ def _eligible_autonomous_plan_action(
         (item for item in world.world_bible.characters if item.id == character_id),
         None,
     )
-    if character is None or character.simulation_tier != "supporting":
+    if (character is None or character.simulation_tier != "supporting"
+            or character.psychology is not None):
+        # Opt-in starts belong exclusively to the stricter local selector.
+        # Wait / cap / no legal source must not fall back to legacy evidence.
         return None
     if character_id in accepted_action_actors(state, "npc_action", "character", state.turn_index):
         return None
@@ -975,13 +978,15 @@ async def propose_jev_social_simulation(
         if task is None:
             return None
         evidence = scheduler.evidence_view(next_state)
-        actions = select_local_plan_starts(world, evidence)
+        triggers = (frozenset(source.event_id for source in task.sources)
+                    if task.reason == "major_event" else None)
+        actions = select_local_plan_starts(world, evidence, trigger_event_ids=triggers)
         # Reserve against the original accepted state too: a filtered event
         # must not free an occupied physical-action slot.
         actions = schedule_candidates(actions, (), (), (), accepted_state=next_state).npc_actions
         record("scheduled_candidates", "npc_action", len(actions))
-        if not actions:
-            return None
+        # An admitted local evaluation with no start is explicit wait: only
+        # the existing evaluation watermark is accepted, not an action/event.
         return SocialSimulationProposal(
             evaluated_turn=task.turn_index, evaluated_day=next_state.day_index,
             evaluated_minute=next_state.minute_of_day, base_digest=task.base_digest,
@@ -998,8 +1003,10 @@ async def propose_jev_social_simulation(
         return None
 
     evidence = scheduler.evidence_view(next_state)
+    triggers = (frozenset(source.event_id for source in task.sources)
+                if task.reason == "major_event" else None)
     local_actions = schedule_candidates(
-        select_local_plan_starts(world, evidence), (), (), (), accepted_state=next_state,
+        select_local_plan_starts(world, evidence, trigger_event_ids=triggers), (), (), (), accepted_state=next_state,
     ).npc_actions
     state, _ = migrate_world_state(world, evidence)
     payload, questions, metadata = build_social_decision_batch(world, state, local_actions=local_actions)

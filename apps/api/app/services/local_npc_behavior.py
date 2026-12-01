@@ -9,7 +9,7 @@ from hashlib import sha256
 from app.schemas import NPCActionProposal, WorldDefinition, WorldState
 from app.services.state_transition import accepted_action_actors, resolve_npc_presence
 from app.services.runtime_scheduler import schedule_candidates
-from app.services.actor_evidence import actor_known_events
+from app.services.actor_evidence import actor_known_events, plan_trigger_matches
 from app.services.npc_appraisal import arrival_appraisal
 
 # Version 1 fictional utility factors. No interpretation of prose, no
@@ -22,8 +22,11 @@ _FACTORS = {
 }
 
 
-def select_local_plan_starts(world: WorldDefinition, state: WorldState) -> tuple[NPCActionProposal, ...]:
-    """Read only accepted, actor-known plan evidence and supported local steps."""
+def select_local_plan_starts(
+    world: WorldDefinition, state: WorldState, *,
+    trigger_event_ids: frozenset[str] | None = None,
+) -> tuple[NPCActionProposal, ...]:
+    """Select legal starts; empty is wait. None denotes a due daily evaluation."""
     if len(state.npc_plans) > 50:
         return ()
     characters = {c.id: c for c in world.world_bible.characters}
@@ -40,7 +43,7 @@ def select_local_plan_starts(world: WorldDefinition, state: WorldState) -> tuple
     candidates = []
     for plan in state.npc_plans:
         actor = characters.get(plan.character_id)
-        if (actor is None or actor.psychology is None or actor.simulation_tier != "supporting"
+        if (actor is None or actor.psychology is None or actor.simulation_tier not in {"supporting", "core"}
                 or actor.name == world.protagonist_name or character_counts[actor.id] != 1
                 or actor.id in occupied or actor.id not in presence
                 or plan_counts[plan.id] != 1 or plan.status != "active"
@@ -74,6 +77,18 @@ def select_local_plan_starts(world: WorldDefinition, state: WorldState) -> tuple
             known_sources[actor.id] = {e.id: e for e in actor_known_events(state, actor.id)}
         source = known_sources[actor.id].get(step.last_event_id or plan.last_event_id)
         if source is None or not 1 <= len(source.id) <= 96:
+            continue
+        # A major-event-only dispatch must be relevant to this exact plan,
+        # not simply to some other actor or a different known event.
+        if trigger_event_ids is not None and not any(
+            event.id in trigger_event_ids and plan_trigger_matches(event, actor.id, source.id)
+            for event in known_sources[actor.id].values()
+        ):
+            continue
+        # Core NPCs may act locally when personally involved in the plan's
+        # evidence or currently in the player's scene. Never wake all cores.
+        if (actor.simulation_tier == "core" and location != state.current_location_id
+                and actor.id not in source.participant_character_ids):
             continue
         facet, value = _FACTORS[step.action_type]
         score = 100 * definitions[0].priority + actor.psychology.facet(facet) + actor.psychology.value(value)
