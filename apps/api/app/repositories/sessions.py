@@ -10,7 +10,7 @@ from typing import Any, Literal
 from app.database import get_connection, get_database_generation
 from app.compat.legacy_runtime import (
     decode_runtime_snapshot, project_runtime_metadata_to_legacy_state,
-    runtime_metadata_from_legacy_state,
+    runtime_metadata_from_legacy_state, runtime_metadata_from_legacy_payload,
 )
 from app.domain.runtime import (
     SessionRuntimeMetadata, load_persisted_runtime_metadata, runtime_continues,
@@ -303,7 +303,7 @@ def append_turn(
         if projected_state.turn_index != next_turn_index:
             return None
         existing = connection.execute(
-            "SELECT runtime_metadata_json FROM game_sessions WHERE id=? AND turn_count=?",
+            "SELECT runtime_metadata_json, world_state_json FROM game_sessions WHERE id=? AND turn_count=?",
             (session_id, expected_turn_count),
         ).fetchone()
         if existing is None:
@@ -312,11 +312,16 @@ def append_turn(
             prior = load_persisted_runtime_metadata(existing["runtime_metadata_json"])
             if expected_runtime_metadata is not None and prior != expected_runtime_metadata:
                 return None
-            if not runtime_continues(prior, runtime_metadata, next_turn_index):
+        else:
+            if expected_runtime_metadata is not None:
+                # A captured non-NULL authority cannot disappear into import mode.
                 return None
-        elif expected_runtime_metadata is not None:
-            # A non-NULL authority captured by the API cannot disappear into
-            # legacy-import mode without superseding the loaded snapshot.
+            # A direct legacy caller may commit before first read. Its actual
+            # stored legacy projection owns historical counters until import.
+            # Validate it under the same write lock; never seed from the candidate.
+            payload, _, _ = decode_runtime_snapshot(existing["world_state_json"], None)
+            prior = runtime_metadata_from_legacy_payload(payload)
+        if not runtime_continues(prior, runtime_metadata, next_turn_index):
             return None
         result = connection.execute(
             """

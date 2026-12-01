@@ -85,6 +85,8 @@ def validate_runtime_money(metadata: SessionRuntimeMetadata) -> None:
 
 def load_persisted_runtime_metadata(raw: str) -> SessionRuntimeMetadata:
     """Read a complete versioned ledger; never default a corrupt saved ledger."""
+    if not isinstance(raw, str):
+        raise ValueError("Persisted runtime metadata must be JSON text")
     payload = json.loads(raw, object_pairs_hook=_unique_json_object, parse_constant=_reject_json_constant)
     if not isinstance(payload, dict) or type(payload.get("schema_version")) is not int:
         raise ValueError("Invalid persisted runtime metadata version")

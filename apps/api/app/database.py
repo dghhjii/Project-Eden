@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Iterator
 
 from app.compat.legacy_runtime import (
-    decode_runtime_snapshot, runtime_metadata_from_legacy_state, RUNTIME_PROJECTION_FIELDS,
+    decode_runtime_snapshot, runtime_metadata_from_legacy_payload,
 )
 from app.schemas import WorldState
 
@@ -305,11 +305,7 @@ def restore_database_backup(data: bytes) -> int:
                         # v3/v4 backups may contain old world snapshots; validate
                         # only runtime import fields here, keeping their original
                         # schema-only restore semantics.
-                        legacy = WorldState.model_validate({
-                            key: value for key, value in state_payload.items()
-                            if key in RUNTIME_PROJECTION_FIELDS
-                        })
-                        runtime_metadata_from_legacy_state(legacy)
+                        runtime_metadata_from_legacy_payload(state_payload)
 
                 session_count = int(
                     connection.execute("SELECT COUNT(*) FROM game_sessions").fetchone()[0]

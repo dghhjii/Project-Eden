@@ -24,6 +24,8 @@ def decode_runtime_snapshot(
     telemetry metadata. SQL NULL alone permits legacy import.
     """
     metadata = load_persisted_runtime_metadata(raw_metadata) if raw_metadata is not None else None
+    if not isinstance(raw_state_json, str):
+        raise ValueError("Persisted WorldState must be JSON text")
     raw_state = json.loads(raw_state_json)
     if not isinstance(raw_state, dict):
         raise ValueError("WorldState snapshot must be a JSON object")
@@ -41,6 +43,13 @@ def decode_runtime_snapshot(
         for key, value in projection.items()
     )
     return {**raw_state, **projection}, metadata, changed
+
+
+def runtime_metadata_from_legacy_payload(payload: dict) -> SessionRuntimeMetadata:
+    """Validate only the legacy import fields without altering world facts."""
+    return runtime_metadata_from_legacy_state(WorldState.model_validate({
+        key: value for key, value in payload.items() if key in RUNTIME_PROJECTION_FIELDS
+    }))
 
 
 def budget_metadata_from_legacy_state(state: WorldState) -> SessionBudgetMetadata:

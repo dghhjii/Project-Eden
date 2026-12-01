@@ -525,3 +525,63 @@ def test_runtime_api_same_revision_authority_conflict_does_not_commit(saved,monk
     with get_connection() as connection:
         assert connection.execute("SELECT COUNT(*) FROM session_turns WHERE session_id=?",(sid,)).fetchone()[0]==1
 
+@pytest.mark.parametrize("case", ["valid", "stale", "corrupt", "insert_failure"])
+def test_runtime_direct_legacy_null_commit_imports_stored_authority_atomically(saved, case):
+    from app.services.usage_tracking import append_model_usage
+    sid, state, turn = saved
+    old = _legacy(state)
+    raw = old.model_dump(mode="json")
+    if case == "corrupt":
+        raw["budget_spent_usd"] = -1
+    with get_connection() as connection:
+        connection.execute(
+            "UPDATE game_sessions SET world_state_json=?,runtime_metadata_json=NULL WHERE id=?",
+            (json.dumps(raw), sid),
+        )
+    before = _row(sid)
+    candidate = (state if case == "stale" else old).model_copy(update={"turn_index":1},deep=True)
+    if case == "valid" or case == "insert_failure":
+        append_model_usage(candidate,turn_index=1,provider="primary",task_type="story_turn",
+                           model="test",usage=None,estimated_cost_usd=0.25)
+    if case == "insert_failure":
+        with get_connection() as connection:
+            connection.execute("CREATE TRIGGER fail_legacy_import BEFORE INSERT ON session_turns BEGIN SELECT RAISE(ABORT, 'legacy commit failed'); END")
+        with pytest.raises(sqlite3.IntegrityError,match="legacy commit failed"):
+            append_turn(sid,"继续",turn,["继续"],candidate,0,"direct")
+    elif case == "corrupt":
+        with pytest.raises(ValueError):
+            append_turn(sid,"继续",turn,["继续"],candidate,0,"direct")
+    elif case == "stale":
+        assert append_turn(sid,"继续",turn,["继续"],candidate,0,"direct") is None
+    else:
+        assert append_turn(sid,"继续",turn,["继续"],candidate,0,"direct")==1
+        authority=load_persisted_runtime_metadata(_row(sid)["runtime_metadata_json"])
+        assert authority.total_calls==551
+        assert authority.total_estimated_cost_usd==12.5
+        assert authority.budget.spent_usd==4.0
+        assert runtime_metadata_from_legacy_state(get_session(sid)["world_state"])==authority
+        return
+    assert _row(sid)==before
+    assert _row(sid)["runtime_metadata_json"] is None
+    with get_connection() as connection:
+        assert connection.execute("SELECT COUNT(*) FROM session_turns").fetchone()[0]==0
+
+
+@pytest.mark.parametrize("column", ["runtime_metadata_json","world_state_json"])
+def test_runtime_blob_is_not_an_authoritative_json_text(saved,column):
+    sid,_,before,_ = _seed_authority(saved)
+    good=create_database_backup()
+    with get_connection() as connection:
+        connection.execute(f"UPDATE game_sessions SET {column}=? WHERE id=?",
+                           (sqlite3.Binary(before[column].encode()),sid))
+    corrupt=_row(sid)
+    bad=create_database_backup()
+    with pytest.raises(ValueError,match="JSON text"):
+        get_session(sid)
+    assert _row(sid)==corrupt
+    assert restore_database_backup(good)==1
+    live=_row(sid)
+    with pytest.raises(ValueError,match="JSON text"):
+        restore_database_backup(bad)
+    assert _row(sid)==live
+
