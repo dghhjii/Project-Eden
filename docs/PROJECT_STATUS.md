@@ -7,9 +7,9 @@
 
 - 日期：2026-12-01
 - 仓库：dghhjii/Project-Eden
-- main 测试基线（PR #113 合并后）：`4bfd14e26d2e592c47246c9dfdc02e3b4cfe6deb`
+- main 测试基线（PR #119 合并后）：`2e7b736895c90d611378ab30f532c62e7e665e72`
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-C 已完成已识别的 source-event 时间资格与历史因果完整性检查；F3-F 地点、story_event、NPC interaction 三类叙事保护已合并，PR #113 完成 typed accepted-outcome reconciliation service。下一项安全工作：仅审计和修复 story-event claim 的 accepted event type 匹配，防止其他类型事件的相同摘要误授权。F3-D1 / D2 / D3 继续受 SQLite v3 → v4 明确审批门槛阻塞。**
+- 当前子阶段：**F3-C 已完成已识别的 source-event 时间资格与历史因果完整性检查；F3-F 三类拒绝结果叙事保护、统一 typed accepted-outcome reconciliation service（PR #113）及 story_event 类型边界修复（PR #119）均已合并。下一项安全工作：审计被拒绝的 faction_action 是否仍会被叙事描述为已发生，并以接受后的 faction_action 事件、行动势力和参与者身份为依据。F3-D1 / D2 / D3 继续受 SQLite v3 → v4 明确审批门槛阻塞。**
 - F2.4-D 已完成并合并：PR #68 玩家 RulePackage facade（`152a2290f5e7f18d3db4e0795e1ceb138d57818d`）；PR #70 组织行动 facade（`d181b7de82fe80640a7f5d71d4684f3503390ea0`）；PR #71 NPC 计划 facade（`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`）；PR #72 NPC 互动 facade（`111d2da82fd759f6532383c4c465769f9d4d8ef6`）。
 - PR #72 exact-head workflow [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；合并后 main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部成功。
 - F2.4-E 覆盖：ActionExecutor dispatch / detached candidate / blocked rollback；RuleEngine 同 seed 重放与失败效果原子回滚；StateEngine 互动、计划、组织行动、玩家规则完整 WorldState 重放；五类题材下新 facade 与旧 RuleEngine 结果等价。
@@ -806,4 +806,20 @@ Draft PR #48 §6.5 proposes SQLite schema v3 → v4 with nullable `session_turns
 - Exact-head PR CI [46570945950](https://github.com/dghhjii/Project-Eden/actions/runs/46570945950): API 614 passed / 1 warning, Web and Windows success. Post-merge main CI [46571170944](https://github.com/dghhjii/Project-Eden/actions/runs/46571170944): all three jobs completed/success.
 - Concurrent duplicate PR [#114](https://github.com/dghhjii/Project-Eden/pull/114) was closed without merging after #113 entered main. Exact head `0361a52ebd46cf5b2948bc1f2be1d498f31b8a1b`; its branch is not a source of current implementation. Do not combine competing services.
 - Migration gate: PR #107 remains closed/unmerged, head `db60bf1c9d4c08c6f053dc59581860f34a81895e`; its approval claim is erroneous and not user authorization. No SQLite v3 → v4 changes, D2 or D3 until explicit user approval.
-- Single next safe task: audit the story-event summary reconciliation's accepted event-type boundary. Current helper accepts summaries from every event type although StateTransition creates story_event records for delta.events. Verify with an unrelated accepted event of the same summary and restrict only this guard if warranted. Historical/same-turn identity matching, fuzzy claims, and other guard changes remain separate.
+- The story-event accepted-type boundary was corrected by PR #119: only an accepted `story_event` record with the exact summary authorizes the claim; an unrelated `npc_interaction` with the same summary does not. Historical / same-turn identity matching and fuzzy claims remain separate.
+- Next safe task: audit `FactionActionProposal` narrative claims against accepted `faction_action` event type, actor faction identity, target faction and participant identities.
+
+
+## 2026-12-01 — F3-F story-event accepted-type boundary (PR #119, merged)
+
+- PR [#119](https://github.com/dghhjii/Project-Eden/pull/119) merged at `2e7b736895c90d611378ab30f532c62e7e665e72`; exact head `31e9d98cd3a5d1bb2f63feaf673a8239bb89d515`; base `c534150f1e042a255f03d5ed96f0803791b8bb7d`; compare 2 ahead / 0 behind; two files changed (`narrative_consistency.py`, `test_api.py`). Reviews and review threads were empty before merge.
+- `reconcile_rejected_story_event_claims` now treats only accepted `WorldEventRecord.event_type == "story_event"` records with the exact summary as evidence. An accepted `npc_interaction` or another event type with the same summary cannot authorize the story-event claim.
+- Regression test verifies both sides: unrelated same-summary NPC interaction is rejected as evidence; a matching accepted story_event still preserves the original StoryTurn.
+- Exact-head PR CI [46572272792](https://github.com/dghhjii/Project-Eden/actions/runs/46572272792) passed API **615 passed / 1 warning**, Web typecheck / production build and Windows launcher / save persistence. Post-merge main CI [46572465749](https://github.com/dghhjii/Project-Eden/actions/runs/46572465749) passed all three jobs.
+- No StateTransition acceptance changes, WorldState v13, SQLite v3, schema, migration, prompt, provider calls, or D1 / D2 / D3 changes.
+
+### Next safe task — F3-F faction-action narrative consistency
+
+- StateTransition accepts `FactionActionProposal` only after validating the faction, actor membership, targets, location / co-presence, trusted source event, typed action preconditions and candidate-state constraints. Accepted records are `WorldEventRecord.event_type == "faction_action"`, with `actor_ref` identifying the faction and participant / target refs recording the actors and targets.
+- Audit whether a rejected faction action can remain as an unqualified chapter / narration / dialogue claim. If implementing a guard, require exact summary plus matching actor faction, target faction and participant identity against an accepted faction_action event. Preserve accepted actions; do not let another event type authorize the claim.
+- Keep this a narrative-only post-transition guard. Do not change faction action acceptance, resources, relationships, causal evidence, schema or migrations. F3-D1 / D2 / D3 remain blocked pending explicit user approval of SQLite v3 → v4.
