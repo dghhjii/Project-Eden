@@ -1,9 +1,9 @@
 # 世界状态引擎、NPC 记忆与相关社会响应
 
-> Current F3 status (2026-12-01): PR #126–#129 and post-merge main CI passed; F3-D1/D2/D3 integrated. F3-E storage candidate awaits CI; current main SQLite v4. Authority correction: master plan §0.7 supersedes erroneous historical restriction.
+> Current F3 status (2026-12-01): PR #126–#130 and post-merge main CI passed; F3-D1/D2/D3 and F3-E SQLite v5 storage integrated. Typed runtime consumer candidate awaits CI. Authority correction: master plan §0.7 supersedes erroneous historical restriction.
 
 > 更新时间：2026-12-01。  
-> 当前数据库 schema：v4；当前 WorldState JSON schema：v13。  
+> 当前数据库 schema：v5；当前 WorldState JSON schema：v13。  
 > 本文描述当前代码能力和状态系统细节；产品 / 架构原则以 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 为准，当前任务以 [PROJECT_STATUS.md](PROJECT_STATUS.md) 为准。模型提议不等同于已发生事实。
 
 ## 1. 目标
@@ -312,3 +312,9 @@ The Draft PR #48 blueprint proposes SQLite v3 → v4 migration for nullable `req
 - Audited actual runtime domain/legacy adapter, usage/budget services, repository write transaction, load and backup paths. Candidate branch `feature/f3-e-runtime-metadata-storage`: additive nullable runtime_metadata_json, v4→v5 locked version recheck, legacy NULL lazy typed import and CAS, complete typed metadata authoritative on subsequent reads, legacy projection repaired, creation and final turn writes atomic. No changes to provider routing, WorldState v13 or request identity. Reject corrupt/future non-NULL metadata on load/restore before replacement. Existing legacy snapshots not erased or repriced; cumulative counters are not reconstructed from bounded ledger.
 - New tests cover v4 fixtures and restore, v5 transaction failure/competing connection, legacy NULL import/reopen/restore, metadata precedence and continuous usage, duplicate request and insert rollback, corrupt/future metadata rejection. Updated legacy migration fixtures to explicitly emulate NULL runtime metadata, preserve v3/v4 request identity assertions. Candidate exact-head CI not yet verified. No actual user database touched. v4 app cannot open v5; pre-upgrade consistent backup required for downgrade (no automatic destructive rollback).
 - Next: verify this F3-E storage PR diff, reviews, exact-head and post-merge CI; then audit remaining runtime-only consumers and compatibility projection boundaries before F3-G. Do not claim full F3 completion.
+
+## F3-E storage integration / typed runtime consumers candidate (2026-12-01)
+
+- PR [#130](https://github.com/dghhjii/Project-Eden/pull/130) merged at `32b71fd065bbe8353914d5b7cd151c06b161543d`; head `d654e94d820108facc5153dea40ae6948b6b83a6`; compare 2 ahead / 0 behind, 11 files, empty reviews and threads; exact-head CI [46579044133](https://github.com/dghhjii/Project-Eden/actions/runs/46579044133) and post-merge main CI [46579620580](https://github.com/dghhjii/Project-Eden/actions/runs/46579620580) all passed (API 658 / 1 warning; Web and Windows). SQLite v5 storage and master plan §0.7 authorization correction integrated. #107 remains closed/unmerged. No actual user save migration.
+- Candidate `feature/f3-e-typed-runtime-consumers`: repository returns typed runtime metadata internally; saved-turn handler owns one detached per-turn ledger, supplies it to route/story/social budget consumers, accumulates calls via typed runtime usage, and explicitly commits it atomically with accepted world state and request identity. Budget preparation/checks and usage updates no longer require WorldState. Compatibility adapters preserve old ephemeral and public response fields; stale projection cannot erase explicit ledger at commit. No schema or prompt changes, no provider routing policy changes, no live model calls.
+- Regression tests exercise typed budget/usage isolation, stale projection at repository commit, and mock saved-turn routing/story/social accumulation, duplicate rejection and backup/restore. Existing mock signatures adapted only to accept the new optional keyword. Exact-head CI pending; no claim of F3 exit. Next: finish candidate review/CI, then F3-G integrated transaction/recovery matrix and audit remaining F3-F outcome-first contract gaps before declaring phase completion.

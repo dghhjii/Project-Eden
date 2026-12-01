@@ -15,8 +15,13 @@ from app.schemas import (
 )
 from app.services.jev_client import JevClient
 from app.services.state_engine import apply_state_delta, migrate_world_state, resolve_npc_presence
-from app.services.usage_tracking import append_model_usage
-from app.services.budget_manager import check_budget
+from app.compat.legacy_runtime import (
+    project_runtime_metadata_to_legacy_state,
+    runtime_metadata_from_legacy_state,
+)
+from app.domain.runtime import SessionRuntimeMetadata
+from app.services.usage_tracking import append_runtime_usage
+from app.services.budget_manager import check_runtime_budget
 
 logger = logging.getLogger(__name__)
 
@@ -938,6 +943,8 @@ async def run_jev_social_simulation(
     previous_state: WorldState,
     next_state: WorldState,
     turn_index: int,
+    *,
+    runtime_metadata: SessionRuntimeMetadata | None = None,
 ) -> tuple[WorldState, list[str]]:
     client = JevClient()
     if not client.configured:
@@ -968,8 +975,12 @@ async def run_jev_social_simulation(
     if not questions:
         return state, []
 
-    budget_decision = check_budget(
-        state,
+    runtime = (
+        runtime_metadata if runtime_metadata is not None
+        else runtime_metadata_from_legacy_state(state)
+    )
+    budget_decision = check_runtime_budget(
+        runtime.budget,
         "jev",
         json.dumps({"state": payload, "questions": questions}, ensure_ascii=False, separators=(",", ":")),
         64 + len(questions) * 32,
@@ -981,8 +992,8 @@ async def run_jev_social_simulation(
     try:
         result = await client.evaluate(payload, questions)
     except Exception as error:
-        append_model_usage(
-            state,
+        append_runtime_usage(
+            runtime,
             turn_index=turn_index,
             provider="jev",
             task_type="social_simulation",
@@ -990,11 +1001,12 @@ async def run_jev_social_simulation(
             usage=None,
             estimated_cost_usd=budget_decision.estimated_cost_usd,
         )
+        state = project_runtime_metadata_to_legacy_state(state, runtime)
         logger.warning("JEV social simulation skipped (%s)", type(error).__name__)
         return state, ["JEV 背景决策暂不可用，本回合剧情和存档不受影响。"]
 
-    append_model_usage(
-        state,
+    append_runtime_usage(
+        runtime,
         turn_index=turn_index,
         provider="jev",
         task_type="social_simulation",
@@ -1003,6 +1015,7 @@ async def run_jev_social_simulation(
         estimated_cost_usd=budget_decision.estimated_cost_usd,
     )
 
+    state = project_runtime_metadata_to_legacy_state(state, runtime)
     decisions: list[SimulationDecisionRecord] = []
     autonomous_actions: list[NPCActionProposal] = []
     autonomous_interactions: list[NPCInteractionProposal] = []

@@ -55,8 +55,9 @@ from app.services.decision_router import (
     build_local_action_turn, finalize_local_action_turn, route_player_action,
 )
 from app.services.llm_client import OpenAICompatibleClient, cache_metrics_from_usage
-from app.services.usage_tracking import append_model_usage
-from app.services.budget_manager import load_budget_config, prepare_budget_state
+from app.compat.legacy_runtime import project_runtime_metadata_to_legacy_state
+from app.services.usage_tracking import append_model_usage, append_runtime_usage
+from app.services.budget_manager import load_budget_config, prepare_budget_state, prepare_runtime_budget
 from app.services.jev_client import JEV_ENDPOINT, JevClient
 from app.services.jev_simulation import run_jev_social_simulation
 from app.services.world_compiler import compile_world
@@ -537,7 +538,10 @@ async def create_session_turn_endpoint(
         ]
     )[-1_200:]
     source_context = retrieve_source_context(session_id, retrieval_query)
-    current_state = prepare_budget_state(session["world_state"])
+    runtime = prepare_runtime_budget(
+        session["runtime_metadata"], session["world_state"].turn_index
+    )
+    current_state = project_runtime_metadata_to_legacy_state(session["world_state"], runtime)
     turn_index = session["turn_count"] + 1
     game_request = GameTurnRequest(
         world=session["world"],
@@ -546,10 +550,10 @@ async def create_session_turn_endpoint(
         history=session["history"],
         player_action=request.player_action,
     )
-    route = await route_player_action(game_request)
+    route = await route_player_action(game_request, runtime_metadata=runtime)
     if route.usage is not None or route.estimated_cost_usd is not None:
-        append_model_usage(
-            current_state,
+        append_runtime_usage(
+            runtime,
             turn_index=turn_index,
             provider="jev",
             task_type="action_routing",
@@ -557,13 +561,14 @@ async def create_session_turn_endpoint(
             usage=route.usage,
             estimated_cost_usd=route.estimated_cost_usd,
         )
+    current_state = project_runtime_metadata_to_legacy_state(current_state, runtime)
     game_request.world_state = current_state
     if route.mode == "local":
         turn, delta = build_local_action_turn(game_request, route)
         model = f"{route.model} + local-rule-engine"
         cache = CacheMetrics()
     else:
-        turn, delta, model, cache = await direct_story_turn(game_request)
+        turn, delta, model, cache = await direct_story_turn(game_request, runtime_metadata=runtime)
     next_state, warnings = apply_state_delta(
         session["world"],
         current_state,
@@ -577,8 +582,8 @@ async def create_session_turn_endpoint(
     elif route.reason == "budget_skipped_jev":
         warnings.append("预算保护已跳过 JEV 行动路由，继续检查主叙事模型预算。")
     if route.mode != "local" and model not in {"local-fallback", "budget-fallback"}:
-        append_model_usage(
-            next_state,
+        append_runtime_usage(
+            runtime,
             turn_index=turn_index,
             provider="primary",
             task_type="story_turn",
@@ -586,13 +591,17 @@ async def create_session_turn_endpoint(
             usage=cache.model_dump(),
             estimated_cost_usd=cache.estimated_cost_usd,
         )
+    next_state = project_runtime_metadata_to_legacy_state(next_state, runtime)
     if cache.budget_blocked:
         warnings.append("本存档预算不足，已跳过主模型调用并使用本地剧情回退。")
         jev_warnings = ["主剧情预算保护已触发，本轮同时暂停后台 JEV 社会模拟。"]
     else:
         next_state, jev_warnings = await run_jev_social_simulation(
-            session["world"], current_state, next_state, turn_index
+            session["world"], current_state, next_state, turn_index,
+            runtime_metadata=runtime,
         )
+    # Rule/narrative state cannot replace the independent runtime ledger.
+    next_state = project_runtime_metadata_to_legacy_state(next_state, runtime)
     warnings.extend(jev_warnings)
     turn = reconcile_story_turn(
         turn,
@@ -614,6 +623,7 @@ async def create_session_turn_endpoint(
             world_state=next_state,
             expected_turn_count=session["turn_count"],
             request_id=request.request_id,
+            runtime_metadata=runtime,
         )
     except TurnRequestIdentityError as error:
         raise _turn_identity_http_error(error) from None

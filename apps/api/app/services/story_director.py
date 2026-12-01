@@ -5,7 +5,9 @@ from app.schemas import (
     CacheMetrics, Choice, GameTurnRequest, ScenePlan, StateDelta, StoryTurn,
     StoryDirectorOutput,
 )
-from app.services.budget_manager import check_budget, load_budget_config, estimate_usage_cost
+from app.compat.legacy_runtime import budget_metadata_from_legacy_state
+from app.domain.runtime import SessionRuntimeMetadata
+from app.services.budget_manager import check_runtime_budget, load_budget_config, estimate_usage_cost
 from app.services.llm_client import OpenAICompatibleClient, cache_metrics_from_usage, parse_json_content
 from app.services.prompt_builder import build_story_messages
 from app.services.state_engine import build_fallback_state_delta
@@ -16,13 +18,16 @@ logger = logging.getLogger(__name__)
 
 async def direct_story_turn(
     request: GameTurnRequest,
+    *,
+    runtime_metadata: SessionRuntimeMetadata | None = None,
 ) -> tuple[StoryTurn, StateDelta, str, CacheMetrics]:
     client = OpenAICompatibleClient()
     if client.configured:
         messages = build_story_messages(request)
         budget_config = load_budget_config()
-        budget_decision = check_budget(
-            request.world_state,
+        budget_decision = check_runtime_budget(
+            runtime_metadata.budget if runtime_metadata is not None
+            else budget_metadata_from_legacy_state(request.world_state),
             "primary",
             json.dumps(messages, ensure_ascii=False, separators=(",", ":")),
             budget_config.max_primary_output_tokens,

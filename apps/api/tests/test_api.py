@@ -480,7 +480,7 @@ def test_ephemeral_game_turn_does_not_claim_rejected_location_change(
     from app import main as main_module
     from app.schemas import CacheMetrics, StateDelta
 
-    async def fake_direct_story_turn(_request):
+    async def fake_direct_story_turn(_request, *, runtime_metadata=None):
         return (
             _narrative_guard_story_turn(),
             StateDelta(time_advance_minutes=0, current_location_id="unknown-location"),
@@ -488,7 +488,7 @@ def test_ephemeral_game_turn_does_not_claim_rejected_location_change(
             CacheMetrics(),
         )
 
-    async def fake_social_simulation(_world, _current_state, next_state, _turn_index):
+    async def fake_social_simulation(_world, _current_state, next_state, _turn_index, *, runtime_metadata=None):
         return next_state, []
 
     monkeypatch.setattr(main_module, "direct_story_turn", fake_direct_story_turn)
@@ -521,10 +521,10 @@ def test_persisted_session_turn_does_not_claim_rejected_location_change(
 
     monkeypatch.setenv("EDEN_DATABASE_PATH", str(tmp_path / "narrative-guard.db"))
 
-    async def fake_route_player_action(_request):
+    async def fake_route_player_action(_request, *, runtime_metadata=None):
         return ActionRoute(mode="deepseek", reason="jev_unavailable")
 
-    async def fake_direct_story_turn(_request):
+    async def fake_direct_story_turn(_request, *, runtime_metadata=None):
         return (
             _narrative_guard_story_turn(),
             StateDelta(time_advance_minutes=0, current_location_id="unknown-location"),
@@ -532,7 +532,7 @@ def test_persisted_session_turn_does_not_claim_rejected_location_change(
             CacheMetrics(),
         )
 
-    async def fake_social_simulation(_world, _current_state, next_state, _turn_index):
+    async def fake_social_simulation(_world, _current_state, next_state, _turn_index, *, runtime_metadata=None):
         return next_state, []
 
     monkeypatch.setattr(main_module, "route_player_action", fake_route_player_action)
@@ -808,7 +808,7 @@ def test_game_and_session_turns_qualify_rejected_story_event_claims(
     monkeypatch.setenv("EDEN_DATABASE_PATH", str(tmp_path / "story-event-guard.db"))
     summary = "档案馆大门已经打开"
 
-    async def fake_direct_story_turn(_request):
+    async def fake_direct_story_turn(_request, *, runtime_metadata=None):
         return (
             _narrative_guard_story_event_turn(),
             StateDelta(
@@ -825,10 +825,10 @@ def test_game_and_session_turns_qualify_rejected_story_event_claims(
             CacheMetrics(),
         )
 
-    async def fake_route_player_action(_request):
+    async def fake_route_player_action(_request, *, runtime_metadata=None):
         return ActionRoute(mode="deepseek", reason="jev_unavailable")
 
-    async def fake_social_simulation(_world, _current_state, next_state, _turn_index):
+    async def fake_social_simulation(_world, _current_state, next_state, _turn_index, *, runtime_metadata=None):
         return next_state, []
 
     monkeypatch.setattr(main_module, "direct_story_turn", fake_direct_story_turn)
@@ -1040,7 +1040,7 @@ def test_game_and_session_turns_qualify_rejected_npc_interaction_claims(
     monkeypatch.setenv("EDEN_DATABASE_PATH", str(tmp_path / "npc-interaction-guard.db"))
     summary = "莉雅与米拉已经在档案馆交谈"
 
-    async def fake_direct_story_turn(_request):
+    async def fake_direct_story_turn(_request, *, runtime_metadata=None):
         return (
             _narrative_guard_npc_interaction_turn(),
             StateDelta(
@@ -1059,10 +1059,10 @@ def test_game_and_session_turns_qualify_rejected_npc_interaction_claims(
             CacheMetrics(),
         )
 
-    async def fake_route_player_action(_request):
+    async def fake_route_player_action(_request, *, runtime_metadata=None):
         return ActionRoute(mode="deepseek", reason="jev_unavailable")
 
-    async def fake_social_simulation(_world, _current_state, next_state, _turn_index):
+    async def fake_social_simulation(_world, _current_state, next_state, _turn_index, *, runtime_metadata=None):
         return next_state, []
 
     monkeypatch.setattr(main_module, "direct_story_turn", fake_direct_story_turn)

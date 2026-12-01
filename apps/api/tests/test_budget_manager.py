@@ -134,3 +134,34 @@ def test_malformed_split_usage_does_not_become_zero_cost(monkeypatch) -> None:
         "prompt_tokens": "not-a-number",
         "completion_tokens": None,
     }) is None
+
+
+
+def test_typed_budget_and_usage_do_not_require_world_state(monkeypatch):
+    from app.domain.runtime import SessionBudgetMetadata, SessionRuntimeMetadata
+    from app.services.budget_manager import check_runtime_budget, prepare_runtime_budget
+    from app.services.usage_tracking import append_runtime_usage
+
+    set_prices(monkeypatch)
+    initial = SessionRuntimeMetadata(
+        total_calls=550, total_estimated_cost_usd=0.8, unpriced_calls=7,
+        budget=SessionBudgetMetadata(spent_usd=0.75, unpriced_calls=3),
+    )
+    prepared = prepare_runtime_budget(initial, 8)
+    assert prepared.budget.tracking_started_turn == 9
+    assert prepared.budget.spent_usd == 0.75
+    assert initial.budget.tracking_started_turn is None
+    assert check_runtime_budget(prepared.budget, "primary", "你好", 1).allowed
+    append_runtime_usage(prepared, turn_index=9, provider="jev",
+                         task_type="action_routing", model="test", usage=None,
+                         estimated_cost_usd=0.25)
+    assert prepared.total_calls == 551
+    assert prepared.total_estimated_cost_usd == 1.05
+    assert prepared.budget.spent_usd == 1
+    assert not check_runtime_budget(prepared.budget, "primary", "你好", 1).allowed
+    assert initial.total_calls == 550
+    assert initial.budget.spent_usd == 0.75
+    append_runtime_usage(prepared, turn_index=9, provider="primary",
+                         task_type="story_turn", model="test", usage=None)
+    assert prepared.unpriced_calls == 8
+    assert prepared.budget.unpriced_calls == 4
