@@ -1,6 +1,6 @@
 """F6 first concrete consumer: bounded local selection of an existing plan start.
 
-Only called for an existing claimed social dispatch when JEV is disabled.
+Only called for an existing claimed social dispatch, before residual JEV.
 No new facts, goal creation, completion inference, clock or provider usage.
 """
 from collections import Counter
