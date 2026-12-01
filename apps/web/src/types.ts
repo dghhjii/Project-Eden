@@ -191,6 +191,14 @@ export interface WorldEventState {
   known_by_refs?: EventEntityRef[];
   location_ref?: EventEntityRef | null;
   source_action_id?: string | null;
+  inventory_effects?: {
+    item_id: string;
+    operation: "add" | "remove";
+    owner_character_id: string;
+    name: string;
+    before_quantity: number;
+    after_quantity: number;
+  }[];
 }
 
 export interface NPCMemoryState {

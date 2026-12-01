@@ -57,6 +57,8 @@ jobs:
         run: pytest -q tests/test_jev_simulation.py -k jev_proposal_boundary
       - name: F3-C player relationship source regression
         run: pytest -q tests/test_player_relationship_evidence.py tests/test_legacy_relationships.py tests/test_state_engine.py -k 'player_relationship or relationships_are_clamped or legacy_relationship'
+      - name: F3-C inventory source and atomicity regression
+        run: pytest -q tests/test_inventory_evidence.py tests/test_legacy_resources.py tests/test_state_engine.py -k 'inventory or legacy_resource'
       - name: Run tests
         run: pytest -q
 
