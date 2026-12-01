@@ -1,0 +1,161 @@
+"""F4-A application-level candidate turn execution.
+
+No persistence, HTTP errors, request identity or database lifecycle ownership.
+The caller supplies the existing route policy and (for saved turns) captured
+runtime metadata. Only StateTransitionService accepts world facts.
+"""
+from __future__ import annotations
+
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from typing import Literal
+
+from app.compat.legacy_runtime import project_runtime_metadata_to_legacy_state
+from app.domain.runtime import SessionRuntimeMetadata
+from app.schemas import CacheMetrics, GameTurnRequest, StateDelta, StoryTurn, WorldState
+from app.services.budget_manager import prepare_budget_state, prepare_runtime_budget
+from app.services.decision_router import (
+    ActionRoute, build_local_action_turn, finalize_local_action_turn,
+)
+from app.services.narrative_consistency import (
+    AcceptedNarrativeContext, newly_accepted_event_ids, reconcile_story_turn,
+)
+from app.services.scene_director import normalize_scene_plan
+from app.services.state_transition import StateTransitionService
+from app.services.usage_tracking import append_model_usage, append_runtime_usage
+
+# Existing async adapter signatures are intentionally preserved. Formal
+# provider ports and escalation contracts belong to later F4 slices.
+StoryCall = Callable[..., Awaitable[tuple[StoryTurn, StateDelta, str, CacheMetrics]]]
+RouteCall = Callable[..., Awaitable[ActionRoute]]
+SocialCall = Callable[..., Awaitable[tuple[WorldState, list[str]]]]
+
+
+@dataclass(frozen=True)
+class CandidateTurn:
+    turn: StoryTurn
+    world_state: WorldState
+    state_warnings: list[str]
+    model: str
+    cache: CacheMetrics
+    runtime_metadata: SessionRuntimeMetadata | None
+
+
+class TurnRejected(Exception):
+    """A whole-turn acceptance or final revision fence rejected the candidate."""
+
+    def __init__(self, reason: Literal["primary_rejected", "revision_mismatch"]):
+        self.reason = reason
+        super().__init__(reason)
+
+
+async def coordinate_turn(
+    request: GameTurnRequest,
+    *,
+    direct_story: StoryCall,
+    run_social: SocialCall,
+    route_player: RouteCall | None = None,
+    runtime_metadata: SessionRuntimeMetadata | None = None,
+) -> CandidateTurn:
+    """Execute one detached candidate; returning it does not commit a save.
+
+    The ephemeral compatibility path owns legacy usage projections and calls
+    StoryDirector directly. Saved turns own a detached typed ledger and retain
+    the existing player route. Both share the authoritative acceptance and
+    final narrative pipeline. Adapter exceptions propagate to the caller.
+    """
+    if (route_player is None) != (runtime_metadata is None):
+        raise ValueError("Saved turn routing and runtime metadata must be supplied together")
+
+    current_state = request.world_state
+    runtime = None
+    if runtime_metadata is None:
+        current_state = prepare_budget_state(current_state)
+    else:
+        runtime = prepare_runtime_budget(runtime_metadata, current_state.turn_index)
+        current_state = project_runtime_metadata_to_legacy_state(current_state, runtime)
+    request = request.model_copy(update={"world_state": current_state})
+    turn_index = current_state.turn_index + 1
+
+    route = None
+    if route_player is not None and runtime is not None:
+        route = await route_player(request, runtime_metadata=runtime)
+        if route.usage is not None or route.estimated_cost_usd is not None:
+            append_runtime_usage(
+                runtime,
+                turn_index=turn_index,
+                provider="jev",
+                task_type="action_routing",
+                model=route.model,
+                usage=route.usage,
+                estimated_cost_usd=route.estimated_cost_usd,
+            )
+        current_state = project_runtime_metadata_to_legacy_state(current_state, runtime)
+        request.world_state = current_state
+
+    if route is not None and route.mode == "local":
+        turn, delta = build_local_action_turn(request, route)
+        model = f"{route.model} + local-rule-engine"
+        cache = CacheMetrics()
+    elif runtime is None:
+        turn, delta, model, cache = await direct_story(request)
+    else:
+        turn, delta, model, cache = await direct_story(request, runtime_metadata=runtime)
+
+    outcome = StateTransitionService.apply_with_outcome(
+        request.world, current_state, delta, turn_index,
+    )
+    if outcome.status == "rejected":
+        raise TurnRejected("primary_rejected")
+    next_state, warnings = outcome.state, list(outcome.warnings)
+    accepted_proposal_event_ids = newly_accepted_event_ids(current_state, next_state)
+
+    if route is not None and route.mode != "local":
+        if route.reason == "jev_unavailable":
+            warnings.append("JEV 决策路由不可用，已交由主叙事模型处理本回合。")
+        elif route.reason == "budget_skipped_jev":
+            warnings.append("预算保护已跳过 JEV 行动路由，继续检查主叙事模型预算。")
+
+    if (route is None or route.mode != "local") and model not in {"local-fallback", "budget-fallback"}:
+        usage = dict(
+            turn_index=turn_index, provider="primary", task_type="story_turn",
+            model=model, usage=cache.model_dump(), estimated_cost_usd=cache.estimated_cost_usd,
+        )
+        if runtime is None:
+            append_model_usage(next_state, **usage)
+        else:
+            append_runtime_usage(runtime, **usage)
+    if runtime is not None:
+        next_state = project_runtime_metadata_to_legacy_state(next_state, runtime)
+
+    if cache.budget_blocked:
+        warnings.append("本存档预算不足，已跳过主模型调用并使用本地剧情回退。")
+        jev_warnings = ["主剧情预算保护已触发，本轮同时暂停后台 JEV 社会模拟。"]
+    elif runtime is None:
+        next_state, jev_warnings = await run_social(
+            request.world, current_state, next_state, turn_index,
+        )
+    else:
+        next_state, jev_warnings = await run_social(
+            request.world, current_state, next_state, turn_index, runtime_metadata=runtime,
+        )
+    # Saved-turn facts cannot replace independent runtime authority.
+    if runtime is not None:
+        next_state = project_runtime_metadata_to_legacy_state(next_state, runtime)
+    if next_state.turn_index != turn_index:
+        raise TurnRejected("revision_mismatch")
+    warnings.extend(jev_warnings)
+
+    context = AcceptedNarrativeContext(
+        world=request.world,
+        current_state=current_state,
+        proposed_delta=delta,
+        accepted_state=next_state,
+        accepted_proposal_event_ids=accepted_proposal_event_ids,
+        proposal_receipts=outcome.receipts,
+    )
+    if route is not None and route.mode == "local":
+        turn = finalize_local_action_turn(turn, route, context)
+    turn = reconcile_story_turn(turn, context)
+    turn = normalize_scene_plan(request.world, next_state, turn)
+    return CandidateTurn(turn, next_state, warnings, model, cache, runtime)

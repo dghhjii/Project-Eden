@@ -95,11 +95,11 @@ PR #78 merged at `2e3df56f9d09c9982ac6f0291abe159ae510e45a`. Exact head PR CI 46
 F1.1–F1.3、F2.1–F2.4-E、F3-A #76、F3-B #77 / #78 和 F3-C 第一、第二切片及第三切片关系 / Memory 子切片 #80 / #82 / #84 / #86 已按依赖顺序合并；F3 后续集成和退出以当前矩阵/最终 PR 验收为准。F0–F4 完成前不新增大规模玩法、真实模型验收或正式美术。
 
 
-### F4-A — TurnCoordinator 公共回合执行骨架（F3 正式退出后启动）
+### F4-A — TurnCoordinator 公共回合执行骨架（候选实施；F3 已正式退出）
 
 **首个内聚切片（授权下工程选择）：** 当前 `main.py` 两个回合 API 重复执行 primary transition、runtime usage/budget、JEV social transition、revision fence、最终 narrative reconciliation。先抽取应用层 `TurnCoordinator` 或等价单一协调函数和内部结果类型，让两条 API 调用同一候选执行骨架。保留当前不同入口的路由策略（非持久化现有直接 StoryDirector；保存回合现有 local/JEV/DeepSeek routing）、provider 兼容适配与返回 wire schema；协调器只产生候选回合结果，不直接写 SQLite、不扩大 WorldState 权威写入。请求身份预检、generation/revision 锁内重检与 `append_turn` 最终提交仍属现有 repository / API 边界；绝不跨 await 持有 DB 锁。既有 F3 accept receipts 和安全草稿必须完整传递。
 
-**验收：** fake/mocks 覆盖两入口正常 primary/blocked whole-transition、local rule 成败、模型 proposal 接受/拒绝、JEV 禁用/接受/过期、后台修订不一致、最终证据替换、runtime 账本连续性、异常与保存失败/重复/竞争/恢复；行为等价，既有 F3 真实回归完整保留，API/Web/Windows CI 全通过。先不加 EventDispatcher、RuntimeScheduler、Provider Port 全量重构、真实模型、新 schema 或额外玩法；后续 F4 在协调边界稳定后完成正式 provider contracts、分类升级、有限调度和遥测。此处仅规划，未实现 F4。
+**验收：** fake/mocks 覆盖两入口正常 primary/blocked whole-transition、local rule 成败、模型 proposal 接受/拒绝、JEV 禁用/接受/过期、后台修订不一致、最终证据替换、runtime 账本连续性、异常与保存失败/重复/竞争/恢复；行为等价，既有 F3 真实回归完整保留，API/Web/Windows CI 全通过。先不加 EventDispatcher、RuntimeScheduler、Provider Port 全量重构、真实模型、新 schema 或额外玩法；后续 F4 在协调边界稳定后完成正式 provider contracts、分类升级、有限调度和遥测。当前候选实现与验收状态见 [PROJECT_STATUS](PROJECT_STATUS.md) 最新 F4-A 交接；最终 PR/main CI 通过后才标记为已验收。
 
 ### F2.1 — ActionRequest / ActionProposal 基础契约（已完成，PR #46）
 

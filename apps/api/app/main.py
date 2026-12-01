@@ -47,24 +47,14 @@ from app.repositories.sessions import (
     list_sessions,
 )
 from app.services.story_director import direct_story_turn
-from app.services.narrative_consistency import (
-    AcceptedNarrativeContext,
-    newly_accepted_event_ids,
-    reconcile_story_turn,
-)
-from app.services.decision_router import (
-    build_local_action_turn, finalize_local_action_turn, route_player_action,
-)
+from app.services.decision_router import route_player_action
+from app.services.turn_coordinator import TurnRejected, coordinate_turn
 from app.services.llm_client import OpenAICompatibleClient, cache_metrics_from_usage
-from app.compat.legacy_runtime import project_runtime_metadata_to_legacy_state
-from app.services.usage_tracking import append_model_usage, append_runtime_usage
-from app.services.budget_manager import load_budget_config, prepare_budget_state, prepare_runtime_budget
+from app.services.budget_manager import load_budget_config
 from app.services.jev_client import JEV_ENDPOINT, JevClient
 from app.services.social_transition import run_jev_social_simulation
 from app.services.world_compiler import compile_world
 from app.services.state_engine import create_initial_world_state
-from app.services.state_transition import StateTransitionService
-from app.services.scene_director import normalize_scene_plan
 
 logger = logging.getLogger(__name__)
 
@@ -407,6 +397,15 @@ async def compile_world_endpoint(request: WorldCompileRequest) -> WorldCompileRe
     return WorldCompileResponse(world=world, model=model, cache=cache)
 
 
+def _turn_rejected_http_error(error: TurnRejected) -> HTTPException:
+    detail = (
+        "当前状态无法通过回合校验，本回合未提交。"
+        if error.reason == "primary_rejected"
+        else "回合状态编号不一致，本回合未提交。"
+    )
+    return HTTPException(status_code=409, detail=detail)
+
+
 @app.post("/api/game/turn", response_model=GameTurnResponse)
 async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
     current_state = request.world_state
@@ -417,58 +416,19 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
         and not current_state.events
     ):
         current_state = create_initial_world_state(request.world)
-    current_state = prepare_budget_state(current_state)
     request = request.model_copy(update={"world_state": current_state})
-    turn, delta, model, cache = await direct_story_turn(request)
-    turn_index = current_state.turn_index + 1
-    outcome = StateTransitionService.apply_with_outcome(
-        request.world,
-        current_state,
-        delta,
-        turn_index,
-    )
-    if outcome.status == "rejected":
-        raise HTTPException(status_code=409, detail="当前状态无法通过回合校验，本回合未提交。")
-    next_state, warnings = outcome.state, list(outcome.warnings)
-    accepted_proposal_event_ids = newly_accepted_event_ids(current_state, next_state)
-    if model not in {"local-fallback", "budget-fallback"}:
-        append_model_usage(
-            next_state,
-            turn_index=turn_index,
-            provider="primary",
-            task_type="story_turn",
-            model=model,
-            usage=cache.model_dump(),
-            estimated_cost_usd=cache.estimated_cost_usd,
+    try:
+        candidate = await coordinate_turn(
+            request, direct_story=direct_story_turn, run_social=run_jev_social_simulation,
         )
-    if cache.budget_blocked:
-        warnings.append("本存档预算不足，已跳过主模型调用并使用本地剧情回退。")
-        jev_warnings = ["主剧情预算保护已触发，本轮同时暂停后台 JEV 社会模拟。"]
-    else:
-        next_state, jev_warnings = await run_jev_social_simulation(
-            request.world, current_state, next_state, turn_index
-        )
-    if next_state.turn_index != turn_index:
-        raise HTTPException(status_code=409, detail="回合状态编号不一致，本回合未提交。")
-    warnings.extend(jev_warnings)
-    turn = reconcile_story_turn(
-        turn,
-        AcceptedNarrativeContext(
-            world=request.world,
-            current_state=current_state,
-            proposed_delta=delta,
-            accepted_state=next_state,
-            accepted_proposal_event_ids=accepted_proposal_event_ids,
-            proposal_receipts=outcome.receipts,
-        ),
-    )
-    turn = normalize_scene_plan(request.world, next_state, turn)
+    except TurnRejected as error:
+        raise _turn_rejected_http_error(error) from None
     return GameTurnResponse(
-        turn=turn,
-        world_state=next_state,
-        state_warnings=warnings,
-        model=model,
-        cache=cache,
+        turn=candidate.turn,
+        world_state=candidate.world_state,
+        state_warnings=candidate.state_warnings,
+        model=candidate.model,
+        cache=candidate.cache,
     )
 
 
@@ -567,98 +527,38 @@ async def create_session_turn_endpoint(
         ]
     )[-1_200:]
     source_context = retrieve_source_context(session_id, retrieval_query)
-    runtime = prepare_runtime_budget(
-        session["runtime_metadata"], session["world_state"].turn_index
-    )
-    current_state = project_runtime_metadata_to_legacy_state(session["world_state"], runtime)
-    turn_index = session["turn_count"] + 1
     game_request = GameTurnRequest(
         world=session["world"],
-        world_state=current_state,
+        world_state=session["world_state"],
         source_context=source_context,
         history=session["history"],
         player_action=request.player_action,
     )
-    route = await route_player_action(game_request, runtime_metadata=runtime)
-    if route.usage is not None or route.estimated_cost_usd is not None:
-        append_runtime_usage(
-            runtime,
-            turn_index=turn_index,
-            provider="jev",
-            task_type="action_routing",
-            model=route.model,
-            usage=route.usage,
-            estimated_cost_usd=route.estimated_cost_usd,
+    try:
+        candidate = await coordinate_turn(
+            game_request,
+            direct_story=direct_story_turn,
+            run_social=run_jev_social_simulation,
+            route_player=route_player_action,
+            runtime_metadata=session["runtime_metadata"],
         )
-    current_state = project_runtime_metadata_to_legacy_state(current_state, runtime)
-    game_request.world_state = current_state
-    if route.mode == "local":
-        turn, delta = build_local_action_turn(game_request, route)
-        model = f"{route.model} + local-rule-engine"
-        cache = CacheMetrics()
-    else:
-        turn, delta, model, cache = await direct_story_turn(game_request, runtime_metadata=runtime)
-    outcome = StateTransitionService.apply_with_outcome(
-        session["world"],
-        current_state,
-        delta,
-        turn_index,
-    )
-    if outcome.status == "rejected":
-        raise HTTPException(status_code=409, detail="当前状态无法通过回合校验，本回合未提交。")
-    next_state, warnings = outcome.state, list(outcome.warnings)
-    accepted_proposal_event_ids = newly_accepted_event_ids(current_state, next_state)
-    if route.mode != "local" and route.reason == "jev_unavailable":
-        warnings.append("JEV 决策路由不可用，已交由主叙事模型处理本回合。")
-    elif route.mode != "local" and route.reason == "budget_skipped_jev":
-        warnings.append("预算保护已跳过 JEV 行动路由，继续检查主叙事模型预算。")
-    if route.mode != "local" and model not in {"local-fallback", "budget-fallback"}:
-        append_runtime_usage(
-            runtime,
-            turn_index=turn_index,
-            provider="primary",
-            task_type="story_turn",
-            model=model,
-            usage=cache.model_dump(),
-            estimated_cost_usd=cache.estimated_cost_usd,
-        )
-    next_state = project_runtime_metadata_to_legacy_state(next_state, runtime)
-    if cache.budget_blocked:
-        warnings.append("本存档预算不足，已跳过主模型调用并使用本地剧情回退。")
-        jev_warnings = ["主剧情预算保护已触发，本轮同时暂停后台 JEV 社会模拟。"]
-    else:
-        next_state, jev_warnings = await run_jev_social_simulation(
-            session["world"], current_state, next_state, turn_index,
-            runtime_metadata=runtime,
-        )
-    # Rule/narrative state cannot replace the independent runtime ledger.
-    next_state = project_runtime_metadata_to_legacy_state(next_state, runtime)
-    if next_state.turn_index != turn_index:
-        raise HTTPException(status_code=409, detail="回合状态编号不一致，本回合未提交。")
-    warnings.extend(jev_warnings)
-    narrative_context = AcceptedNarrativeContext(
-        world=session["world"],
-        current_state=current_state,
-        proposed_delta=delta,
-        accepted_state=next_state,
-        accepted_proposal_event_ids=accepted_proposal_event_ids,
-        proposal_receipts=outcome.receipts,
-    )
-    if route.mode == "local":
-        turn = finalize_local_action_turn(turn, route, narrative_context)
-    turn = reconcile_story_turn(turn, narrative_context)
-    turn = normalize_scene_plan(session["world"], next_state, turn)
+    except TurnRejected as error:
+        raise _turn_rejected_http_error(error) from None
+    # Only the saved-turn caller commits. Never fall back to legacy runtime
+    # metadata here: the captured typed authority must survive the candidate.
+    if candidate.runtime_metadata is None:
+        raise RuntimeError("Saved turn candidate has no runtime metadata")
     next_history = [*session["history"], request.player_action]
     try:
         turn_index = append_turn(
             session_id=session_id,
             player_action=request.player_action,
-            turn=turn,
+            turn=candidate.turn,
             history=next_history,
-            world_state=next_state,
+            world_state=candidate.world_state,
             expected_turn_count=session["turn_count"],
             request_id=request.request_id,
-            runtime_metadata=runtime,
+            runtime_metadata=candidate.runtime_metadata,
             expected_database_generation=session["database_generation"],
             expected_runtime_metadata=session["runtime_metadata"],
         )
@@ -676,11 +576,11 @@ async def create_session_turn_endpoint(
         )
 
     return SessionTurnResponse(
-        turn=turn,
-        world_state=next_state,
-        state_warnings=warnings,
-        model=model,
-        cache=cache,
+        turn=candidate.turn,
+        world_state=candidate.world_state,
+        state_warnings=candidate.state_warnings,
+        model=candidate.model,
+        cache=candidate.cache,
         session_id=session_id,
         turn_index=turn_index,
     )
