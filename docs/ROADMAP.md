@@ -101,9 +101,13 @@ F1.1–F1.3、F2.1–F2.4-E、F3-A #76、F3-B #77 / #78 和 F3-C 第一、第二
 
 **验收：** fake/mocks 覆盖两入口正常 primary/blocked whole-transition、local rule 成败、模型 proposal 接受/拒绝、JEV 禁用/接受/过期、后台修订不一致、最终证据替换、runtime 账本连续性、异常与保存失败/重复/竞争/恢复；行为等价，既有 F3 真实回归完整保留，API/Web/Windows CI 全通过。先不加 EventDispatcher、RuntimeScheduler、Provider Port 全量重构、真实模型、新 schema 或额外玩法；后续 F4 在协调边界稳定后完成正式 provider contracts、分类升级、有限调度和遥测。[正式 F4-A 验收记录](https://github.com/dghhjii/Project-Eden/pull/161#issuecomment-7307403539)。
 
-### F4-B — JEV batch decision port / deterministic mock（候选）
+### F4-B — JEV batch decision port / deterministic mock（已验收 #162）
 
-提取两个现有消费者共用的最小批量请求、响应和端口；以同一确定性 mock 测试格式、缺失、禁用、预算、超时、接纳/拒绝及账本，不改变现有路由分类、F2/F3 权威或持久化。证据及当前门槛见 [PROJECT_STATUS](PROJECT_STATUS.md) 最新交接。后续独立 DeepSeek port、分类/升级、EventDispatcher、有限 Scheduler 和路由遥测。
+提取两个现有消费者共用的最小批量请求、响应和端口；以同一确定性 mock 测试格式、缺失、禁用、预算、超时、接纳/拒绝及账本，不改变现有路由分类、F2/F3 权威或持久化。[正式 F4-B 验收记录](https://github.com/dghhjii/Project-Eden/pull/162#issuecomment-7307941682)。
+
+### F4-C — CompletionPort / deterministic MockDeepSeekClient（候选）
+
+现有 StoryDirector 为边界；共享 completion 请求、响应及确定性 mock，保持稳定提示词前缀、明确模型配置和原配置兼容；调用后解析失败也携带原始用量证据，由协调器仅在候选接受后计入事务拥有的 ledger。验证两 API、预算、缓存、合法/拒绝提议、保存失败与重试。当前门槛和最终记录入口见 [PROJECT_STATUS](PROJECT_STATUS.md)。后续独立任务分类/升级契约、EventDispatcher、有限 Scheduler、路由遥测与 F4 退出。
 
 ### F2.1 — ActionRequest / ActionProposal 基础契约（已完成，PR #46）
 

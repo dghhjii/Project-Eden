@@ -1,5 +1,10 @@
 import json
 import logging
+from copy import deepcopy
+from dataclasses import dataclass
+from typing import Any
+
+from pydantic import PrivateAttr
 
 from app.schemas import (
     CacheMetrics, Choice, GameTurnRequest, ScenePlan, StateDelta, StoryTurn,
@@ -9,6 +14,7 @@ from app.compat.legacy_runtime import budget_metadata_from_legacy_state
 from app.domain.runtime import SessionRuntimeMetadata
 from app.services.budget_manager import check_runtime_budget, load_budget_config, estimate_usage_cost
 from app.services.llm_client import OpenAICompatibleClient, cache_metrics_from_usage, parse_json_content
+from app.services.completion_port import CompletionPort, CompletionResponseError, ModelResult
 from app.services.prompt_builder import build_story_messages
 from app.services.state_engine import build_fallback_state_delta
 from app.services.scene_director import normalize_scene_plan
@@ -16,12 +22,43 @@ from app.services.scene_director import normalize_scene_plan
 logger = logging.getLogger(__name__)
 
 
+@dataclass(frozen=True)
+class StoryCompletionAttempt:
+    """Invocation evidence, not a world fact and not an API/persistence schema."""
+    model: str
+    usage: dict[str, Any]
+
+
+class StoryCompletionMetrics(CacheMetrics):
+    # Keep the existing four-tuple and public CacheMetrics wire contract.
+    _attempt: StoryCompletionAttempt | None = PrivateAttr(default=None)
+
+    @property
+    def attempt(self) -> StoryCompletionAttempt | None:
+        return self._attempt
+
+
+def _attempt_metrics(
+    model: str, usage: object, estimated_cost_usd: float | None,
+) -> StoryCompletionMetrics:
+    raw = deepcopy(usage) if isinstance(usage, dict) else {}
+    cost = estimate_usage_cost("primary", raw)
+    cache = StoryCompletionMetrics(
+        **cache_metrics_from_usage(raw),
+        estimated_cost_usd=cost if cost is not None else estimated_cost_usd,
+    )
+    cache._attempt = StoryCompletionAttempt(model or "unknown", raw)
+    return cache
+
+
 async def direct_story_turn(
     request: GameTurnRequest,
     *,
     runtime_metadata: SessionRuntimeMetadata | None = None,
+    completion_client: CompletionPort | None = None,
 ) -> tuple[StoryTurn, StateDelta, str, CacheMetrics]:
-    client = OpenAICompatibleClient()
+    client = completion_client if completion_client is not None else OpenAICompatibleClient()
+    fallback_cache: CacheMetrics = CacheMetrics()
     if client.configured:
         messages = build_story_messages(request)
         budget_config = load_budget_config()
@@ -46,6 +83,7 @@ async def direct_story_turn(
                     estimated_cost_usd=budget_decision.estimated_cost_usd,
                 ),
             )
+        result: ModelResult | None = None
         try:
             if request.world_state.budget_enabled:
                 result = await client.complete(
@@ -66,19 +104,22 @@ async def direct_story_turn(
                 request.world_state,
                 output.turn,
             )
-            actual_cost = estimate_usage_cost("primary", result.usage)
-            if actual_cost is None:
-                actual_cost = budget_decision.estimated_cost_usd
             return (
                 normalized_turn,
                 output.state_delta,
                 result.model,
-                CacheMetrics(
-                    **cache_metrics_from_usage(result.usage),
-                    estimated_cost_usd=actual_cost,
-                ),
+                _attempt_metrics(result.model, result.usage, budget_decision.estimated_cost_usd),
             )
         except Exception as error:
+            # A completion attempt remains attributable even if the transport,
+            # envelope or story parser fails. The coordinator owns the ledger.
+            model = getattr(client, "model", "") or "unknown"
+            usage: object = {}
+            if result is not None:
+                model, usage = result.model, result.usage
+            elif isinstance(error, CompletionResponseError):
+                model, usage = error.model, error.usage
+            fallback_cache = _attempt_metrics(model, usage, budget_decision.estimated_cost_usd)
             logger.warning("Story direction fell back to local turn (%s)", type(error).__name__)
 
     fallback_turn = normalize_scene_plan(
@@ -90,7 +131,7 @@ async def direct_story_turn(
         fallback_turn,
         build_fallback_state_delta(request),
         "local-fallback",
-        CacheMetrics(),
+        fallback_cache,
     )
 
 
