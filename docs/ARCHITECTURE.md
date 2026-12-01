@@ -1,6 +1,6 @@
 # Project Eden 本地运行与游戏架构
 
-> 更新时间：2026-11-30。  
+> 更新时间：2026-12-01。  
 > 本文描述当前仓库中的实际技术架构。产品 / 架构原则以 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 为准，F0 模块依赖和状态所有权契约见 [FOUNDATION_CONTRACTS.md](FOUNDATION_CONTRACTS.md)，当前进度以 [PROJECT_STATUS.md](PROJECT_STATUS.md) 为准，开发顺序见 [ROADMAP.md](ROADMAP.md)。
 
 ## 1. 架构决策
@@ -41,7 +41,7 @@ Project Eden 是单用户、本机优先的 Windows 应用。玩家通过浏览�
 - schemas.py：WorldBible、StoryTurn、WorldState、StateDelta、ScenePlan、存档和设置契约。
 - WorldCompiler：把原创设定或原著资料整理为结构化世界草稿。
 - StoryDirector：根据世界、当前状态、近期行动和原文证据提出剧情回合与状态变化。
-- state_engine.py：确定性校验和应用状态变化。
+- state_transition.py：`StateTransitionService.apply_legacy_delta` 持有当前确定性状态转移实现；`state_engine.apply_state_delta` 保留旧签名并单次委派。\n- action_executor.py：RulePackage、组织行动、NPC 计划步骤和 NPC 互动的 typed handler 只返回 detached candidate，不直接持久化或创建 Accepted Event。
 - rule_engine.py：受限通用行动规则解释器。
 - jev_client.py / jev_simulation.py：可选 JEV 结构化决策和相关 NPC / 组织社会模拟。
 - decision_router.py：对符合条件的简单玩家行动进行结构化路由。
@@ -52,7 +52,7 @@ Project Eden 是单用户、本机优先的 Windows 应用。玩家通过浏览�
 
 - 默认 SQLite：仓库根目录 .eden/data/eden.db。
 - 当前数据库 schema：v3。
-- 当前 WorldState JSON schema：v11。
+- 当前 WorldState JSON schema：v13。
 - SQLite 保存 worlds、game_sessions、session_turns，以及小说原文与索引相关表。
 - WorldBible 和动态 WorldState 以 JSON 快照保存在现有记录中；不要求把每个 NPC / 事件拆成独立关系表。
 - .eden、.venv、node_modules 和 .env 已加入 .gitignore。
@@ -66,7 +66,7 @@ Project Eden 是单用户、本机优先的 Windows 应用。玩家通过浏览�
 2. 后端读取存档、WorldBible、WorldState 和近期行动。
 3. 对符合条件的简单行动，尝试走本地规则 / JEV 快速路径；复杂或不适用行动进入剧情导演路径。
 4. StoryDirector 返回结构化 StoryTurn 和 StateDelta 提议。
-5. StateEngine 验证地点、人物、在场、事件因果、知识边界、资源、目标、计划、关系和规则行动。
+5. `StateTransitionService.apply_legacy_delta` 在 detached WorldState 上验证并接受兼容 StateDelta；typed ActionExecutor handler 产生的候选状态由 facade 校验后接受，事件、因果、知情和记忆由后端处理。
 6. 合格的 JEV 社会模拟根据触发条件评估相关次要 NPC / 组织；其行动提议仍由后端验证。
 7. 接受的状态变化更新当前 WorldState。
 8. 回合、行动历史和 WorldState 在 SQLite 同一事务中提交。
@@ -79,7 +79,7 @@ Project Eden 是单用户、本机优先的 Windows 应用。玩家通过浏览�
 - WorldBible：相对稳定的世界设定、人物定义、题材、规则和来源。
 - WorldState：单个存档当前的动态事实。
 - StateDelta：模型或决策层提出的候选变化，不是权威事实。
-- StateEngine：唯一负责验证并应用状态变化的可信层。
+- StateTransitionService：当前确定性状态接受边界；`state_engine.apply_state_delta` 是兼容 facade。ActionExecutor 只负责产生 detached candidate，不是持久化入口。
 - SQLite：持久化权威状态和回合记录。
 - React：只展示 API 返回的数据，不推断未返回的世界事实。
 
@@ -95,7 +95,7 @@ Project Eden 是单用户、本机优先的 Windows 应用。玩家通过浏览�
 
 详见 [GENRE_NEUTRAL_ENGINE.md](GENRE_NEUTRAL_ENGINE.md)。
 
-## 5. NPC 与组织模拟边界
+## 5. F3-C 当前知识边界（PR #80 第一切片）\n\n普通故事事件在提供地点时，只接受后端在该事件时间验证为同地点在场的人物参与者；知情范围由这些参与者和后端解析出的同地点目击者生成。模型提交的知情名单不能授予远处人物知识，NPC 记忆必须引用该事件并属于其知情范围。无地点事件不推断额外目击者。此规则尚未统一所有事件类型，也未完成全量因果图校验、接受后副作用重构或 request_id 幂等。\n\n## 6. NPC 与组织模拟边界
 
 人物分为 core、supporting、background 三个模拟层级：
 
@@ -107,7 +107,7 @@ NPC / 组织模拟由玩家回合、世界时间边界或重要事件触发，�
 
 JEV 的代码路径已实现批量结构化判断、玩家简单行动路由、部分证据约束 NPC / 组织行动和关系演变。JEV 默认关闭；真实服务商调用和成本尚未验收，按路线图推迟。
 
-## 6. 本机 API
+## 7. 本机 API
 
 主要接口：
 
@@ -122,7 +122,7 @@ JEV 的代码路径已实现批量结构化判断、玩家简单行动路由、�
 - GET /api/system/backup 与 POST /api/system/restore：本机数据库备份 / 恢复。
 - /api/settings/*：模型、JEV 和预算设置；真实模型测试不属于当前优先阶段。
 
-## 7. Windows 本地启动
+## 8. Windows 本地启动
 
 在仓库根目录双击：
 
@@ -131,7 +131,7 @@ JEV 的代码路径已实现批量结构化判断、玩家简单行动路由、�
 
 详细说明见 [LOCAL_WINDOWS.md](LOCAL_WINDOWS.md)。
 
-## 8. 模型和凭证
+## 9. 模型和凭证
 
 - 本机后端读取根目录 .env。
 - 主模型设置使用 LLM_BASE_URL、LLM_API_KEY、LLM_MODEL 和 LLM_CHAT_COMPLETIONS_PATH。
@@ -140,11 +140,11 @@ JEV 的代码路径已实现批量结构化判断、玩家简单行动路由、�
 - 未配置模型时，Eden 使用本地确定性回退，保证游戏流程可测试。
 - 模型服务商真实协议、套餐、缓存、Token 用量和账单验收属于 ROADMAP 的 F10，主体框架完成前不作为阻塞。
 
-## 9. 视觉系统边界
+## 10. 视觉系统边界
 
 ScenePlan、SceneStage 和 PixiJS 背景骨架已经存在，当前用于承载场景位置、人物槽位、情绪氛围和转场信息。主体框架阶段只保留可读、稳定的基础舞台；正式背景、立绘、表情差分、CG 和高级镜头编排属于最后阶段 F11。
 
-## 10. 安全与非目标
+## 11. 安全与非目标
 
 - 前后端默认只绑定 127.0.0.1，不监听 0.0.0.0。
 - 模型 API Key 仅由本机后端读取。

@@ -7,20 +7,20 @@
 
 - 日期：2026-12-01
 - 仓库：dghhjii/Project-Eden
-- main 当前基线（PR #78 合并后）：`2e3df56f9d09c9982ac6f0291abe159ae510e45a`
+- main 当前基线（PR #80 合并后）：`bc2a3177deeff18a4a37fa66fd6f434047146511`
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-B 已完成；下一阶段 F3-C（尚未开始）。**
+- 当前子阶段：**F3-C 第一切片已合并；F3-C 仍在进行。**
 - F2.4-D 已完成并合并：PR #68 玩家 RulePackage facade（`152a2290f5e7f18d3db4e0795e1ceb138d57818d`）；PR #70 组织行动 facade（`d181b7de82fe80640a7f5d71d4684f3503390ea0`）；PR #71 NPC 计划 facade（`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`）；PR #72 NPC 互动 facade（`111d2da82fd759f6532383c4c465769f9d4d8ef6`）。
 - PR #72 exact-head workflow [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；合并后 main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部成功。
 - F2.4-E 覆盖：ActionExecutor dispatch / detached candidate / blocked rollback；RuleEngine 同 seed 重放与失败效果原子回滚；StateEngine 互动、计划、组织行动、玩家规则完整 WorldState 重放；五类题材下新 facade 与旧 RuleEngine 结果等价。
-- F2–F4 执行蓝图 `docs/F2_F4_ARCHITECTURE_EXECUTION_BLUEPRINT.md` 仍位于 Draft PR #48 的旧分支，未进入 main；本阶段把其中 F3-B 任务表及 §6.3 作为细则参考，当前状态以 main 代码、测试和本文件为准。
+- F2–F4 执行蓝图 `docs/F2_F4_ARCHITECTURE_EXECUTION_BLUEPRINT.md` 仍位于 Draft PR #48 的旧分支，未进入 main；其 §6 仅作为 proposed design detail，当前实现事实以 main 代码、测试和本文件为准。
 - PR [#73](https://github.com/dghhjii/Project-Eden/pull/73) 已合并：`3e487c0d0f201f9101580bbc3c90eafcdf808f61`；exact head `8b11428de0d6cc209584758692c3f19968178ec9`，PR CI [46481863380](https://github.com/dghhjii/Project-Eden/actions/runs/46481863380) API 517 passed / 1 warning，Web / Windows success；main CI [46483022877](https://github.com/dghhjii/Project-Eden/actions/runs/46483022877) 三项 success。同 SHA 后续 run 46533524308 cancelled，不计为通过。
 - PR [#74](https://github.com/dghhjii/Project-Eden/pull/74) 已合并至 main：`14b4f58cb2d5868688f1ab14c49fa7c6a1c8461c`；exact head `8832c1f9566feebde1326d297f48f63b940d4ea6`，PR CI [46533752117](https://github.com/dghhjii/Project-Eden/actions/runs/46533752117) API 529 passed / 1 warning，Web / Windows success；main CI [46534035142](https://github.com/dghhjii/Project-Eden/actions/runs/46534035142) 三项 success。主角任一参与者知情兼容规则与非主角 NPC 全参与者知情规则均有 12 个参数化重放用例。
 - PR [#75](https://github.com/dghhjii/Project-Eden/pull/75) 已合并至 main：`b508923b2cdfca78808d2dc8c954efa2e1fe6f37`；exact head `cb29ddd6c75fa5ef09c599f9bde258dd04abd8ba`，PR CI [46534962384](https://github.com/dghhjii/Project-Eden/actions/runs/46534962384) API 534 passed / 1 warning、Web / Windows success；合并后 main CI [46535216244](https://github.com/dghhjii/Project-Eden/actions/runs/46535216244) 三项 success。F2.4-E 验收完成。
 - PR [#76](https://github.com/dghhjii/Project-Eden/pull/76) 已合并：`ab0c1ebaaf6db4045948bae5319b5c641d04361b`；exact head `6866b09c89682d2c91f307509474b56825336f35`，PR CI [46536472629](https://github.com/dghhjii/Project-Eden/actions/runs/46536472629) API 537 passed / 1 warning、Web / Windows success；main CI [46536751060](https://github.com/dghhjii/Project-Eden/actions/runs/46536751060) 三项 success。F3-A 兼容迁移切片验收完成；最终 typed TransitionCommand/Result 仍未实现。
 - F3-B 第一切片 PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI [46537842466](https://github.com/dghhjii/Project-Eden/actions/runs/46537842466) API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) API / Web / Windows 三项 success。
 - F3-B 第二切片 PR [#78](https://github.com/dghhjii/Project-Eden/pull/78) 已合并：`2e3df56f9d09c9982ac6f0291abe159ae510e45a`；exact head `8e266d1429aae081c04f298a3087725b32863034`，PR CI [46542419991](https://github.com/dghhjii/Project-Eden/actions/runs/46542419991) API 552 passed / 1 warning、Web / Windows success；合并后 main CI [46542738494](https://github.com/dghhjii/Project-Eden/actions/runs/46542738494) 三项 success。F3-B 两个切片均已完成，WorldState v13 / SQLite v3 不变。
-- 下一项：F3-C 统一事件接纳、因果引用校验、knowledge scope 与接受后副作用边界；保持独立任务，先核对架构和失败原子性，再选最小切片。
+- 下一项：继续 F3-C 审计与最小切片：全量既有事件图 / 重复 ID / 因果环完整性、接受后副作用和单行动失败原子性；request_id / request_hash 仍留给 F3-D1 / D2。
 
 ## 2026-12-01 — F3-B trusted event action references (PR #78)
 
@@ -598,3 +598,12 @@ F2.3 — design and implement the shared action precondition validator against a
 - F3-B 第一切片 PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI [46537842466](https://github.com/dghhjii/Project-Eden/actions/runs/46537842466) API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) API / Web / Windows 三项 success。
 - F3-B 第二切片 PR [#78](https://github.com/dghhjii/Project-Eden/pull/78) 已合并：`2e3df56f9d09c9982ac6f0291abe159ae510e45a`；exact head `8e266d1429aae081c04f298a3087725b32863034`，PR CI [46542419991](https://github.com/dghhjii/Project-Eden/actions/runs/46542419991) API 552 passed / 1 warning、Web / Windows success；合并后 main CI [46542738494](https://github.com/dghhjii/Project-Eden/actions/runs/46542738494) 三项 success。F3-B 两个切片均已完成，WorldState v13 / SQLite v3 不变。
 - 下一项：F3-C 统一事件接纳、因果引用校验、knowledge scope 与接受后副作用边界；保持独立任务，先核对架构和失败原子性，再选最小切片。
+
+## 2026-12-01 — F3-C first slice: backend-authoritative story-event knowledge (PR #80)
+
+- PR [#80](https://github.com/dghhjii/Project-Eden/pull/80) merged as `bc2a3177deeff18a4a37fa66fd6f434047146511`; exact head `5dc65026fcc128ff90921152635306d3941f59a2`.
+- Generic `story_event` proposals no longer control `known_by_character_ids`. At the post-transition event time, the backend resolves presence from schedules / accepted travel and the authoritative protagonist location. With a location, only declared participants actually present there are retained; knowledge is derived from those participants plus verified co-located witnesses. Locationless proposals retain declared participants but infer no additional witnesses.
+- NPC memory proposals continue to require a trusted source event and owner membership in the resulting knowledge scope. The regression proves an absent model-claimed participant is filtered and receives neither event knowledge nor memory, while a scheduled co-located witness is included and may receive a memory.
+- Existing tests that describe a character as present now provide the authoritative current location / schedule instead of relying on model claims. No WorldState / SQLite schema change, F3-B identity change, causal graph rewrite, relationship redesign or request idempotency work.
+- Exact-head PR CI [46545629867](https://github.com/dghhjii/Project-Eden/actions/runs/46545629867) and same-head push CI [46545616952](https://github.com/dghhjii/Project-Eden/actions/runs/46545616952): API 553 passed / 1 warning, Web and Windows all success. Post-merge main CI [46545958262](https://github.com/dghhjii/Project-Eden/actions/runs/46545958262): API 553 passed / 1 warning, Web and Windows all success.
+- F3-C remains in progress; this slice does not claim global event acceptance, causal graph integrity, relationship / memory redesign, whole-delta atomicity or request-level exactly-once processing.

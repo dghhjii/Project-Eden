@@ -674,6 +674,10 @@ F2 验收：玩家、NPC 和组织的行动具有一致的身份、证据、权�
 
 F3 验收：拒绝的提议不能成为事实；失败回合不留下部分提交；同一 request 重放不会重复结算；重启恢复同一权威状态。
 
+#### F3-C implementation addendum — PR #80 (2026-12-01)
+
+The first F3-C slice is merged at `bc2a3177deeff18a4a37fa66fd6f434047146511`. For generic location-bound story events, the backend now filters declared participants against authoritative post-transition presence and derives `known_by_character_ids` from accepted participants plus co-located witnesses. Model-authored knowledge claims do not grant remote characters access. Locationless events retain declared participants but infer no extra witnesses. NPC memory validation continues to require the owner in the accepted source event's knowledge scope. PR / push CI passed API 553 / 1 warning, Web and Windows; post-merge main CI 46545958262 passed all three jobs. This is a bounded F3-C slice, not completion of global event acceptance, causal graph integrity, relationship / side-effect redesign or F3-D request idempotency.
+
 ### F4 — 运行时协调与决策路由
 
 1. 引入 TurnCoordinator，统一持久化和非持久化游戏回合的业务流程。
