@@ -1103,6 +1103,7 @@ function ProvenanceNote({ provenance }: { provenance: WorldDefinition["world_bib
       <span className={"provenance-tag provenance-" + provenance.source_kind}>{provenanceLabel(provenance.source_kind)}</span>
       {provenance.note && <span>{provenance.note}</span>}
       {provenance.source_excerpt && <blockquote>“{provenance.source_excerpt}”</blockquote>}
+      {provenance.source_span && <small>原文字符范围 [{provenance.source_span.char_start}, {provenance.source_span.char_end}) · 仅字面核验</small>}
     </div>
   );
 }
@@ -1194,6 +1195,7 @@ function WorldPreview({ world, review, busy, error, onBack, onEdit, onAbandon, o
               {character.motivation && <p><b>动机：</b>{character.motivation}</p>}
               {character.secret && <p><b>秘密：</b>{character.secret}</p>}
               {character.knowledge_boundaries.length > 0 && <p><b>知识边界：</b>{character.knowledge_boundaries.join("；")}</p>}
+              {(character.faction_ids?.length ?? 0) > 0 && <p><b>组织成员：</b>{character.faction_ids?.map(id => bible.factions.find(f => f.id === id)?.name || id).join("、")}</p>}
               {character.relationships.length > 0 && <p><b>人物关系：</b>{character.relationships.join("；")}</p>}
               {(character.daily_schedule?.length ?? 0) > 0 && <div className="preview-schedule"><b>日常安排</b>{character.daily_schedule?.map((entry) => {
                 const start = String(Math.floor(entry.start_minute / 60)).padStart(2, "0") + ":" + String(entry.start_minute % 60).padStart(2, "0");
@@ -1307,6 +1309,12 @@ function WorldPreview({ world, review, busy, error, onBack, onEdit, onAbandon, o
             <ul>{item.sides.map((side, n) => <li key={n}>{side.proposition} — {provenanceLabel(side.provenance.classified_kind)} {side.provenance.occurrence ? "；摘录：" + side.provenance.occurrence.excerpt : "；无唯一有效供应摘录"}</li>)}</ul>
           </article>)}
           {report?.unknowns.map((item, index) => <p key={index}>待确认：{item.question}（{item.reason === "explicit_unknown" ? "原文未知候选" : item.reason === "insufficient_evidence" ? "证据不足" : "待人工核查"}）</p>)}
+          {review.candidates.unreviewed_links && (review.candidates.unreviewed_links.items.length > 0 || review.candidates.unreviewed_links.omitted_count > 0) && <article>
+            <strong>未确认的成员与关系建议</strong>
+            <p>以下建议不进入初始世界。可手动修订对应 JSON 字段后生成新版本并确认；人工设定不等于原文语义核验。</p>
+            <ul>{review.candidates.unreviewed_links.items.map((item, index) => <li key={index}>{item.owner_name}（{item.owner_id}） · {item.field}: {item.value}</li>)}</ul>
+            {review.candidates.unreviewed_links.omitted_count > 0 && <p>另有 {review.candidates.unreviewed_links.omitted_count} 项超出建议展示上限，未采纳。</p>}
+          </article>}
           <details><summary>查看完整世界与来源候选（高级）</summary><pre style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{JSON.stringify({ world, candidates: review.candidates }, null, 2)}</pre></details>
           {!editing && <button className="button-quiet" disabled={busy} onClick={() => { setEditJson(JSON.stringify(world, null, 2)); setEditError(""); setEditing(true); }}>手动修订世界 JSON</button>}
           {editing && <div>

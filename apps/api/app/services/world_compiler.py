@@ -223,6 +223,46 @@ def _normalize_world(world: WorldDefinition) -> WorldDefinition:
 
 
 @dataclass(frozen=True)
+class UnreviewedLink:
+    owner_kind: str
+    owner_id: str
+    owner_name: str
+    field: str
+    value: str
+    status: str = "unresolved"
+
+
+@dataclass(frozen=True)
+class UnreviewedLinks:
+    items: tuple[UnreviewedLink, ...] = ()
+    omitted_count: int = 0
+
+
+def _detach_model_links(world: WorldDefinition) -> UnreviewedLinks:
+    """Existing IDs or record-level quotes cannot prove a particular link."""
+    items = []
+    omitted = 0
+    for kind, records, fields in (
+        ("character", world.world_bible.characters, ("faction_ids", "relationships")),
+        ("faction", world.world_bible.factions, ("leader", "relations")),
+    ):
+        for record in records:
+            for field_name in fields:
+                raw = getattr(record, field_name)
+                values = [raw] if isinstance(raw, str) else raw
+                for value in values:
+                    if not value.strip():
+                        continue
+                    if len(items) >= 128 or len(value) > 400:
+                        omitted += 1
+                    else:
+                        items.append(UnreviewedLink(kind, record.id, record.name[:160],
+                                                    field_name, value))
+                setattr(record, field_name, "" if isinstance(raw, str) else [])
+    return UnreviewedLinks(tuple(items), omitted)
+
+
+@dataclass(frozen=True)
 class CompilationCandidate:
     """Detached preview and extraction report; never a persisted world authority."""
 
@@ -233,6 +273,7 @@ class CompilationCandidate:
     entity_groups: EntityCandidateGroups
     provenance_bindings: tuple[ProvenanceBinding, ...]
     review_candidates: WorldReviewCandidates
+    unreviewed_links: UnreviewedLinks = UnreviewedLinks()
 
 
 async def compile_world_candidate(request: WorldCompileRequest) -> CompilationCandidate:
@@ -260,10 +301,11 @@ async def compile_world_candidate(request: WorldCompileRequest) -> CompilationCa
             bindings = classify_world_provenance(world, source_input, proposals)
             review = build_world_review_candidates(source_input, world, reported=review_reported, raw=review_raw)
             preview = _normalize_world(world)
+            links = _detach_model_links(preview)
             groups = group_bound_extraction(source_input, extraction, preview)
             return CompilationCandidate(
                 preview, result.model,
-                CacheMetrics(**cache_metrics_from_usage(result.usage)), extraction, groups, bindings, review,
+                CacheMetrics(**cache_metrics_from_usage(result.usage)), extraction, groups, bindings, review, links,
             )
         except Exception as error:  # provider failures must not make the prototype unplayable
             logger.warning("World compilation fell back to local draft (%s)", type(error).__name__)

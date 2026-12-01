@@ -5,6 +5,7 @@ import re
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr, model_validator
+from app.domain.source_provenance import SourceSpan
 
 AttributeValue = StrictInt | StrictFloat | StrictBool | StrictStr
 AttributeType = Literal["integer", "number", "boolean", "string", "enum"]
@@ -180,6 +181,7 @@ class EntityProvenance(DomainModel):
     source_kind: Literal["source_fact", "inference", "creative_addition"] = "creative_addition"
     source_excerpt: StrictStr = Field(default="", max_length=360)
     note: StrictStr = Field(default="", max_length=500)
+    source_span: SourceSpan | None = None
 
 
 class EntityDefinition(DomainModel):

@@ -204,7 +204,7 @@ def test_prompt_version_and_legacy_save_schema():
     request = WorldCompileRequest(source_text="原文", prompt="fixture")
     messages = build_world_messages(request)
     assert messages == build_world_messages(request)
-    assert WORLD_COMPILER_PROMPT_VERSION == "eden-world-compiler-v12"
+    assert WORLD_COMPILER_PROMPT_VERSION == "eden-world-compiler-v13"
     assert "provenance.evidence" in messages[0]["content"]
     legacy = draft(dict(source_kind="source_fact", source_excerpt="旧原文"))
     assert WorldDefinition.model_validate(legacy).world_bible.characters[0].provenance.source_kind == "source_fact"

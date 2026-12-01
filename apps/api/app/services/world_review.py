@@ -102,6 +102,7 @@ def _report(candidate):
         "entity_groups": asdict(candidate.entity_groups),
         "provenance_bindings": [asdict(item) for item in candidate.provenance_bindings],
         "review_candidates": asdict(candidate.review_candidates),
+        "unreviewed_links": asdict(candidate.unreviewed_links),
     }
 
 
@@ -181,6 +182,7 @@ class ReviewWorkspace:
                 "extraction": None, "entity_groups": None,
                 "provenance_bindings": [asdict(item) for item in bindings],
                 "review_candidates": asdict(report),
+                "unreviewed_links": None,
                 "previous_model_candidates_invalidated": True,
             }, prior.generation, draft_id, request.expected_revision_id, "manual_edit")
 

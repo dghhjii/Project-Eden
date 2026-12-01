@@ -13,6 +13,7 @@ load_dotenv(dotenv_path=ENV_PATH)
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
+from app.domain.source_provenance import SourceSpanMismatch
 from app.database import MAX_DATABASE_BACKUP_BYTES, create_database_backup, restore_database_backup
 from app.schemas import (
     BudgetSettingsRequest,
@@ -484,13 +485,16 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
 
 @app.post("/api/sessions", response_model=SessionCreateResponse)
 def create_session_endpoint(request: SessionCreateRequest) -> SessionCreateResponse:
-    created = create_session(
-        request.world,
-        request.opening_turn,
-        request.title,
-        request.source_text,
-        request.source_name,
-    )
+    try:
+        created = create_session(
+            request.world,
+            request.opening_turn,
+            request.title,
+            request.source_text,
+            request.source_name,
+        )
+    except SourceSpanMismatch as error:
+        raise HTTPException(status_code=422, detail="来源坐标与原文不匹配。") from error
     return SessionCreateResponse(**created)
 
 

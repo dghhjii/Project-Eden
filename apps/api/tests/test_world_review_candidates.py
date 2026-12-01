@@ -210,7 +210,7 @@ def test_prompt_and_old_world_compatibility():
     req = WorldCompileRequest(prompt="fixture", source_text="原文")
     messages = build_world_messages(req)
     assert messages == build_world_messages(req)
-    assert WORLD_COMPILER_PROMPT_VERSION == "eden-world-compiler-v12"
+    assert WORLD_COMPILER_PROMPT_VERSION == "eden-world-compiler-v13"
     assert "review_candidates" in messages[0]["content"]
     assert "Do not choose a winner" in messages[0]["content"]
     assert "Never treat unsupplied, unreported or truncated passages as absent facts" in messages[0]["content"]

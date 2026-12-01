@@ -12,6 +12,7 @@ from app.compat.legacy_runtime import (
     decode_runtime_snapshot, runtime_metadata_from_legacy_payload,
 )
 from app.schemas import WorldDefinition, WorldState
+from app.domain.source_provenance import validate_world_source_spans
 from app.domain.world_review import WorldReviewReceipt, validate_review_snapshot
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -231,7 +232,8 @@ def validate_saved_reviews(connection: sqlite3.Connection) -> None:
         ).fetchall()
         if len(rows) != 1:
             raise ValueError("reviewed world must belong to one save")
-        WorldDefinition.model_validate_json(world_json)
+        world = WorldDefinition.model_validate_json(world_json)
+        validate_world_source_spans(world, rows[0][0] or "")
         validate_review_snapshot(
             world_json, WorldReviewReceipt.model_validate_json(raw_receipt),
             rows[0][0] or "", rows[0][1] or "",
