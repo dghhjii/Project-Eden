@@ -625,7 +625,8 @@ def test_rejected_story_event_summary_is_not_presented_as_accepted_fact() -> Non
     draft = _narrative_guard_story_event_turn()
 
     result = reconcile_rejected_story_event_claims(
-        draft, proposed_delta, WorldState()
+        draft, proposed_delta, WorldState(),
+        eligible_event_ids=frozenset(),
     )
 
     assert result is not draft
@@ -664,7 +665,8 @@ def test_accepted_story_event_summary_preserves_narrative() -> None:
     draft = _narrative_guard_story_event_turn()
 
     result = reconcile_rejected_story_event_claims(
-        draft, proposed_delta, WorldState(turn_index=1, events=[accepted_event])
+        draft, proposed_delta, WorldState(turn_index=1, events=[accepted_event]),
+        eligible_event_ids=frozenset({accepted_event.id}),
     )
 
     assert result is draft
@@ -703,6 +705,7 @@ def test_story_event_at_different_location_does_not_authorize_claim() -> None:
         _narrative_guard_story_event_turn(),
         proposed_delta,
         WorldState(turn_index=1, events=[accepted_elsewhere]),
+        eligible_event_ids=frozenset({accepted_elsewhere.id}),
     )
 
     assert result.chapter == "事件待确认"
@@ -740,6 +743,7 @@ def test_story_event_with_different_participants_does_not_authorize_claim() -> N
         _narrative_guard_story_event_turn(),
         proposed_delta,
         WorldState(turn_index=1, events=[accepted_subset]),
+        eligible_event_ids=frozenset({accepted_subset.id}),
     )
 
     assert result.chapter == "事件待确认"
@@ -775,7 +779,7 @@ def test_other_event_type_does_not_authorize_story_event_claim() -> None:
     draft = _narrative_guard_story_event_turn()
     accepted = WorldState(turn_index=1, events=[unrelated])
 
-    result = reconcile_rejected_story_event_claims(draft, delta, accepted)
+    result = reconcile_rejected_story_event_claims(draft, delta, accepted, eligible_event_ids=frozenset({unrelated.id}))
 
     assert result.chapter == "事件待确认"
     assert "尚未得到确认" in result.narration
@@ -793,7 +797,7 @@ def test_other_event_type_does_not_authorize_story_event_claim() -> None:
     )
     accepted_with_story_event = accepted.model_copy(update={"events": [unrelated, matching]})
     assert (
-        reconcile_rejected_story_event_claims(draft, delta, accepted_with_story_event)
+        reconcile_rejected_story_event_claims(draft, delta, accepted_with_story_event, eligible_event_ids=frozenset({unrelated.id, matching.id}))
         is draft
     )
 
@@ -899,7 +903,8 @@ def test_empty_story_event_summary_does_not_rewrite_narrative() -> None:
     )
 
     result = reconcile_rejected_story_event_claims(
-        draft, proposed_delta, WorldState()
+        draft, proposed_delta, WorldState(),
+        eligible_event_ids=frozenset(),
     )
 
     assert result is draft
@@ -949,7 +954,8 @@ def test_rejected_npc_interaction_summary_is_not_presented_as_accepted_fact() ->
     draft = _narrative_guard_npc_interaction_turn()
 
     result = reconcile_rejected_npc_interaction_claims(
-        draft, proposed_delta, WorldState()
+        draft, proposed_delta, WorldState(),
+        eligible_event_ids=frozenset(),
     )
 
     assert result is not draft
@@ -987,7 +993,8 @@ def test_accepted_npc_interaction_preserves_narrative() -> None:
     draft = _narrative_guard_npc_interaction_turn()
 
     result = reconcile_rejected_npc_interaction_claims(
-        draft, proposed_delta, WorldState(turn_index=1, events=[accepted_event])
+        draft, proposed_delta, WorldState(turn_index=1, events=[accepted_event]),
+        eligible_event_ids=frozenset({accepted_event.id}),
     )
 
     assert result is draft
@@ -1024,6 +1031,7 @@ def test_story_event_does_not_authorize_an_npc_interaction_claim() -> None:
         _narrative_guard_npc_interaction_turn(),
         proposed_delta,
         WorldState(turn_index=1, events=[unrelated_event]),
+        eligible_event_ids=frozenset({unrelated_event.id}),
     )
 
     assert result.chapter == "互动待确认"
@@ -1139,7 +1147,8 @@ def test_empty_npc_interaction_summary_does_not_rewrite_narrative() -> None:
     )
 
     result = reconcile_rejected_npc_interaction_claims(
-        draft, proposed_delta, WorldState()
+        draft, proposed_delta, WorldState(),
+        eligible_event_ids=frozenset(),
     )
 
     assert result is draft
@@ -1175,6 +1184,7 @@ def test_different_npc_interaction_participants_do_not_authorize_claim() -> None
         _narrative_guard_npc_interaction_turn(),
         proposed_delta,
         WorldState(turn_index=1, events=[unrelated_interaction]),
+        eligible_event_ids=frozenset({unrelated_interaction.id}),
     )
 
     assert result.chapter == "互动待确认"
@@ -1246,7 +1256,8 @@ def test_rejected_faction_action_claim_is_qualified() -> None:
     draft = _narrative_guard_faction_action_turn(summary)
 
     result = reconcile_rejected_faction_action_claims(
-        draft, proposed_delta, WorldState()
+        draft, proposed_delta, WorldState(),
+        eligible_event_ids=frozenset(),
     )
 
     assert result is not draft
@@ -1272,7 +1283,8 @@ def test_accepted_faction_action_with_exact_identity_preserves_narrative() -> No
     accepted = _accepted_faction_action_event(summary)
 
     result = reconcile_rejected_faction_action_claims(
-        draft, proposed_delta, WorldState(turn_index=1, events=[accepted])
+        draft, proposed_delta, WorldState(turn_index=1, events=[accepted]),
+        eligible_event_ids=frozenset({accepted.id}),
     )
 
     assert result is draft
@@ -1296,6 +1308,7 @@ def test_unrelated_event_type_does_not_authorize_faction_action_claim() -> None:
         _narrative_guard_faction_action_turn(summary),
         proposed_delta,
         WorldState(turn_index=1, events=[accepted]),
+        eligible_event_ids=frozenset({accepted.id}),
     )
 
     assert result.chapter == "势力行动待确认"
@@ -1319,6 +1332,7 @@ def test_different_faction_actor_does_not_authorize_faction_action_claim() -> No
         _narrative_guard_faction_action_turn(summary),
         proposed_delta,
         WorldState(turn_index=1, events=[accepted]),
+        eligible_event_ids=frozenset({accepted.id}),
     )
 
     assert result.chapter == "势力行动待确认"
@@ -1342,6 +1356,7 @@ def test_different_target_faction_does_not_authorize_faction_action_claim() -> N
         _narrative_guard_faction_action_turn(summary),
         proposed_delta,
         WorldState(turn_index=1, events=[accepted]),
+        eligible_event_ids=frozenset({accepted.id}),
     )
 
     assert result.chapter == "势力行动待确认"
@@ -1367,6 +1382,7 @@ def test_different_faction_participants_do_not_authorize_faction_action_claim() 
         _narrative_guard_faction_action_turn(summary),
         proposed_delta,
         WorldState(turn_index=1, events=[accepted]),
+        eligible_event_ids=frozenset({accepted.id}),
     )
 
     assert result.chapter == "势力行动待确认"
@@ -1390,6 +1406,7 @@ def test_different_faction_action_location_does_not_authorize_claim() -> None:
         _narrative_guard_faction_action_turn(summary),
         proposed_delta,
         WorldState(turn_index=1, events=[accepted]),
+        eligible_event_ids=frozenset({accepted.id}),
     )
 
     assert result.chapter == "势力行动待确认"
@@ -1486,6 +1503,7 @@ def test_same_npc_interaction_at_different_location_does_not_authorize_claim() -
         _narrative_guard_npc_interaction_turn(),
         proposed_delta,
         WorldState(turn_index=1, events=[prior_interaction]),
+        eligible_event_ids=frozenset({prior_interaction.id}),
     )
 
     assert result.chapter == "互动待确认"
