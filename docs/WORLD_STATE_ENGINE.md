@@ -254,4 +254,20 @@ F3-B second slice merge: `2e3df56f9d09c9982ac6f0291abe159ae510e45a`. Next stage:
 - Regression coverage includes self-loop, two-node and three-node cycles and an acyclic historical chain. Rejected deltas do not change location or time; the original input and returned snapshot remain unchanged.
 - Exact PR head `4b8936592f4dbfaf4f7010a16b8a7856ee1621a5`, base `16855f07bae5780c7d4c545a6ac3461f1c0d9393`, merge/main `7723a344fbbade8c3323520effa9dc44cc4a00e1`; PR CI 46561949975 and post-merge main CI 46562141301 passed API 593 / 1 warning, Web and Windows.
 - No schema / persistence changes; WorldState v13 and SQLite v3 remain unchanged. Dangling cause IDs are intentionally outside this slice.
-- Next isolated audit: for retained historical causal edges whose parent and child both exist, ensure the parent event's absolute world minute is no later than the child event's. Ignore missing endpoints and do not change PR #82's resolver for newly proposed edges.
+- Historical causal-edge world-time ordering is complete in PR #102. F3-C event acceptance is complete; StateDelta remains per-proposal and persisted turns remain transactionally atomic. Next stage is F3-D1 request idempotency, pending approval of SQLite schema v3 → v4.
+
+## F3-C retained historical causal-edge world-time ordering (PR #102, merged)
+
+- PR #102 checks each retained historical `caused_by_event_ids` edge at the StateTransition boundary, after duplicate-ID and cycle checks and before migration / side effects.
+- If both parent and child records exist, `(parent.day_index - 1) * 1440 + parent.minute_of_day` must be no greater than `(child.day_index - 1) * 1440 + child.minute_of_day`. Earlier and equal-time parents are accepted; strictly future parents reject the snapshot with an unchanged deep copy and a warning.
+- Missing endpoints are ignored; no dangling-reference repair, history retention change or causal resolver modification. Parameterized offsets -1, 0, +1 and +1440 minutes cover the boundary.
+- Exact PR head `b2d38f38dd3db0bf1d833efb5eb5457620dc6d71`, base `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`, merge/main `90463d83333d5a61b0954c52873fed46f0fa28d3`; PR CI 46563148749 and main CI 46563370838 passed API 597 / 1 warning, Web and Windows.
+- WorldState v13 / SQLite v3 remain unchanged. PR #82's resolver for new event causal references is untouched.
+
+### StateDelta semantics
+
+The current StateTransition contract is per-proposal acceptance, not all-or-nothing rejection of every proposal in a StateDelta. Invalid proposals produce warnings and are skipped; independent valid proposals may still apply. The existing `test_invalid_ids_and_uninformed_npc_memories_are_rejected` locks in this behavior. The service deep-copies the input snapshot, and the API's `append_turn` persistence transaction commits StoryTurn, history, turn_count, WorldState and session_turns atomically. A global rollback policy would require a separate architecture decision.
+
+### Next stage — F3-D1 request idempotency
+
+The Draft PR #48 blueprint proposes SQLite v3 → v4 migration for nullable `request_id` / `request_hash` and a unique `(session_id, request_id)` index. This migration is not yet approved; do not implement until the user explicitly confirms the schema change.

@@ -6,7 +6,7 @@
 ## 当前状态
 
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-C 已完成已识别的非因果 source-event 世界时间资格、历史事件 ID 唯一性和历史因果环检查；下一步审计仍保留历史因果边的世界时间顺序，整回合原子性仍待处理。**
+- 当前子阶段：**F3-C 已完成已识别的非因果 source-event 世界时间资格、历史事件 ID 唯一性、历史因果环和保留历史因果边世界时间顺序检查；下一阶段 F3-D1 request idempotency 需先获批 SQLite v3 → v4 迁移。**
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
 - F3-B 第一切片 #77 和第二切片 PR [#78](https://github.com/dghhjii/Project-Eden/pull/78) 均已合并；F3-B 完成。
 - PR #78 exact head `8e266d1429aae081c04f298a3087725b32863034`，PR CI [46542419991](https://github.com/dghhjii/Project-Eden/actions/runs/46542419991) API 552 passed / 1 warning、Web / Windows success；main CI [46542738494](https://github.com/dghhjii/Project-Eden/actions/runs/46542738494) 三项 success。
@@ -23,7 +23,9 @@
 - PR [#98](https://github.com/dghhjii/Project-Eden/pull/98) 已合并：merge/main `9b8e699245b69ebfc03a145683dbcc282d9489d0`；exact head `f499e5635e160fd2baaf02dbbb4ec55cd76fbf2c`；base `c9c19d07e018d9a77f8e119dd4b7b80e574899b5`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46560475029` 与合并后 main CI `46560640214` 均为 API 589 passed / 1 warning、Web / Windows success。
 - PR [#99](https://github.com/dghhjii/Project-Eden/pull/99) 文档交接已合并：merge/main `16855f07bae5780c7d4c545a6ac3461f1c0d9393`；exact head `63b8aaf2e7a41c73f26c5d04a0f69ebe1280dbd8`；compare 1 ahead / 0 behind，仅更新四份交接文档；PR CI `46561414469` 与合并后 main CI `46561640924` 的 API / Web / Windows 均成功。
 - PR [#100](https://github.com/dghhjii/Project-Eden/pull/100) 已合并：merge/main `7723a344fbbade8c3323520effa9dc44cc4a00e1`；exact head `4b8936592f4dbfaf4f7010a16b8a7856ee1621a5`；base `16855f07bae5780c7d4c545a6ac3461f1c0d9393`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46561949975` 与合并后 main CI `46562141301` 均为 API 593 passed / 1 warning、Web / Windows success。
-- 下一项唯一任务：校验仍保留且两端均存在的历史 `caused_by_event_ids` 边，拒绝父事件世界时间晚于子事件的输入快照；早于 / 相同时间允许。悬空引用、PR #82 新事件 resolver 和整回合原子性保持独立。
+- PR [#101](https://github.com/dghhjii/Project-Eden/pull/101) 文档交接已合并：merge/main `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`；exact head `6877683724fe00b0203d6d0d79c1dd7890552557`；compare 1 ahead / 0 behind，仅更新四份交接文档；PR CI `46562593814` 与合并后 main CI `46562805484` 的 API / Web / Windows 均成功。
+- PR [#102](https://github.com/dghhjii/Project-Eden/pull/102) 已合并：merge/main `90463d83333d5a61b0954c52873fed46f0fa28d3`；exact head `b2d38f38dd3db0bf1d833efb5eb5457620dc6d71`；base `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46563148749` 与合并后 main CI `46563370838` 均为 API 597 passed / 1 warning、Web / Windows success。
+- 下一项：F3-D1 request idempotency（SQLite schema v3 → v4，`session_turns.request_id` / `request_hash` 与唯一索引）。这是 Draft PR #48 §6.5 的 PROPOSED DEFAULT，涉及持久化迁移；在用户明确批准迁移方案前，只做审计和准备，不修改数据库 schema。
 - 完整蓝图仍在 Draft PR #48 的旧分支，未合并进 main；当前实现和状态以 main 为准。
 
 ## F3-C 第一切片 — backend-authoritative story-event knowledge (PR #80)
@@ -363,3 +365,18 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 - Exact head `4b8936592f4dbfaf4f7010a16b8a7856ee1621a5`, base `16855f07bae5780c7d4c545a6ac3461f1c0d9393`, merge/main `7723a344fbbade8c3323520effa9dc44cc4a00e1`; compare 2 ahead / 0 behind; two files changed.
 - PR CI 46561949975 and post-merge main CI 46562141301 passed API 593 / 1 warning, Web and Windows. No WorldState v13 / SQLite v3 migration.
 - Next isolated F3-C audit: temporal ordering of retained historical causal edges where both endpoint events exist. A cause event must not occur later in world time than its child event; dangling references and whole-StateDelta atomicity remain separate.
+
+## F3-C retained historical causal-edge world-time ordering (PR #102, merged)
+
+- PR #102 validates retained historical `caused_by_event_ids` edges at the StateTransition boundary. When both endpoints exist, the parent event's absolute world minute must be no later than the child event's. Earlier / equal-time edges remain valid; one-minute-future and next-day parents reject the input snapshot before migration or side effects.
+- Missing parent IDs are ignored. No dangling-reference repair, history rewrite, retention change or PR #82 resolver modification.
+- Tests cover offsets -1, 0, +1 and +1440 minutes. PR CI 46563148749 and post-merge main CI 46563370838 passed API 597 / 1 warning, Web and Windows.
+- Exact head `b2d38f38dd3db0bf1d833efb5eb5457620dc6d71`, base `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`, merge/main `90463d83333d5a61b0954c52873fed46f0fa28d3`; compare 2 ahead / 0 behind; two files changed.
+
+## F3-C acceptance semantics / atomicity clarification
+
+StateDelta validation remains per proposal: invalid proposals are rejected with warnings while independent valid proposals may still be accepted. This is explicit in the existing mixed valid / invalid regression. `apply_state_delta` works on a deep copy, and the persistence boundary commits StoryTurn, history, turn_count, WorldState and `session_turns` atomically through `append_turn` under `BEGIN IMMEDIATE` and `expected_turn_count`. Do not replace per-proposal acceptance with global all-or-nothing rollback without a separate architecture decision.
+
+## Next stage — F3-D1 request idempotency (approval required)
+
+Draft PR #48 §6.5 proposes SQLite schema v3 → v4 (`session_turns.request_id`, `request_hash`, unique `(session_id, request_id)`) and migration / backup / restore tests. This remains a PROPOSED DEFAULT; wait for explicit user approval before changing the database schema.
