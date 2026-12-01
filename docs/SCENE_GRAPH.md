@@ -48,6 +48,8 @@ React SceneStage 当前负责：
 
 expression 字段已经保留并作为数据属性暴露，未来可由资产清单映射到表情差分；当前素材没有表情变体。
 
+角色立绘的未来生产方式已由用户确认采用模块化、分层素材组合。详细方案见 [VISUAL_SYSTEM_MODULAR_PORTRAIT_PLAN.md](VISUAL_SYSTEM_MODULAR_PORTRAIT_PLAN.md)。该方案属于 F11，当前只记录设计，不改变 ScenePlan 契约，也不代表模块化素材或组合器已经实现。
+
 ## 当前阶段要求
 
 - 保持 ScenePlan 数据契约稳定，确保剧情回合可以表达当前场景。
@@ -66,4 +68,4 @@ expression 字段已经保留并作为数据属性暴露，未来可由资产清
 
 ## 非目标
 
-当前不开发 Live2D、骨骼动画、语音、音乐、视频生成或自动生成整套美术资产的流水线。
+在 F0–F9 当前阶段，不开发 Live2D、骨骼动画、语音、音乐、视频生成或正式的自动化美术资产流水线。F11 将按 [VISUAL_SYSTEM_MODULAR_PORTRAIT_PLAN.md](VISUAL_SYSTEM_MODULAR_PORTRAIT_PLAN.md) 评估并实施模块化立绘生产；本文件不提前启动该实现。
