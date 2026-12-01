@@ -246,9 +246,18 @@ def test_saved_ephemeral_restore_and_idempotent_replay_graph(offline, monkeypatc
             world, WorldState.model_validate(snapshot))
         assert "story_graph" not in snapshot and "director_story_graph" not in saved
         before = len(fake.contexts)
-        replay = ok(offline.post(f"/api/sessions/{sid}/turns", json=body))
-        assert replay["world_state"] == snapshot and len(fake.contexts) == before
-        assert get_session(sid)["runtime_metadata"].total_calls == revision - 4
+        replay = offline.post(f"/api/sessions/{sid}/turns", json=body)
+        assert replay.status_code == 409
+        detail = replay.json()["detail"]
+        assert detail["code"] == "request_already_committed"
+        assert detail["turn_index"] == revision and detail["reload_required"] is True
+        assert len(fake.contexts) == before
+        restored = get_session(sid)
+        assert restored["turn_count"] == revision
+        assert restored["world_state"].model_dump(mode="json") == snapshot
+        assert build_story_graph(world, restored["world_state"]) == build_story_graph(
+            world, WorldState.model_validate(snapshot))
+        assert restored["runtime_metadata"].total_calls == revision - 4
     assert [c["turn_index"] for c in fake.contexts] == [4, 4, 5, 5]
     for context, graph in zip(fake.contexts, [expected[0], expected[0], expected[1], expected[1]]):
         assert context["director_story_graph"] == graph
