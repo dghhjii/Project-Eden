@@ -1,6 +1,6 @@
 # Project Eden 开发路线（Foundation First）
 
-> Current status (2026-12-02): F0–F6 formally accepted; [#207 mechanism equivalence limited acceptance](https://github.com/dghhjii/Project-Eden/pull/207#issuecomment-7327228908), exact PR/main CI 46752423522 / 46753712289 all three success. #173 superseded, #176 historical draft, #170 locked. Next E10 current-turn verified opening presentation. [PROJECT_STATUS](PROJECT_STATUS.md) / [F7 §28](F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md). Final sequence F9 → F11 → F10.
+> Current status (2026-12-02): F0–F6 formally accepted; [#207 limited mechanism equivalence acceptance](https://github.com/dghhjii/Project-Eden/pull/207#issuecomment-7327228908), exact PR/main CI 46752423522 / 46753712289 all three success. #173 superseded, #176 historical draft, #170 locked. E10 current-turn opening presentation candidate [F7 §29](F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md), exact CI pending; [PROJECT_STATUS](PROJECT_STATUS.md). Final sequence F9 → F11 → F10.
 
 > 本文件是 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 的执行摘要，不得覆盖总方案。  
 > 当前原则：先完善底层，再向上构建游戏系统。真实模型接入验收和视觉系统完善放在最后。
