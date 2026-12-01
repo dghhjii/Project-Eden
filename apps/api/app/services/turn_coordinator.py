@@ -22,7 +22,7 @@ from app.services.narrative_consistency import (
 )
 from app.services.scene_director import normalize_scene_plan
 from app.services.state_transition import StateTransitionService
-from app.services.story_patterns import JointTaskProgress, detect_joint_task_progress
+from app.services.story_patterns import StoryPattern, detect_story_patterns
 from app.services.event_dispatcher import EventDispatcher
 from app.services.story_director import StoryCompletionMetrics
 from app.services.task_routing import RouteMode
@@ -46,7 +46,7 @@ class CandidateTurn:
     runtime_metadata: SessionRuntimeMetadata | None
     route_decision: ActionRoute | None = None
     final_route: RouteMode = "deepseek"
-    story_patterns: tuple[JointTaskProgress, ...] = ()
+    story_patterns: tuple[StoryPattern, ...] = ()
 
 
 class TurnRejected(Exception):
@@ -201,7 +201,7 @@ async def coordinate_turn(
     turn = reconcile_story_turn(turn, context)
     turn = normalize_scene_plan(request.world, next_state, turn)
     # Internal candidate only, not a saved graph or player-facing disclosure.
-    patterns = detect_joint_task_progress(request.world, current_state, next_state,
+    patterns = detect_story_patterns(request.world, current_state, next_state,
                                           delta, outcome.receipts, accepted_proposal_event_ids)
     record("story_patterns", "retained", len(patterns))
     final_route: RouteMode = (
