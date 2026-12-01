@@ -7,9 +7,9 @@
 
 - 日期：2026-12-01
 - 仓库：dghhjii/Project-Eden
-- main 测试基线（PR #104 合并后）：`387261727ba76bc3b4aa8873829471d5ba26b89b`
+- main 测试基线（PR #106 合并后）：`03941663cc4ad17e25bb2e91a194876e1e0a2e8a`
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-C 已完成已识别的非因果 source-event 世界时间资格、历史事件 ID 唯一性、历史因果环和保留历史因果边世界时间顺序检查；F3-D1 迁移前的回合写入失败回滚回归已完成（PR #104）；下一阶段 F3-D1 request idempotency 需先获批 SQLite v3 → v4 迁移。**
+- 当前子阶段：**F3-C 已完成已识别的 source-event 时间资格与历史因果完整性检查；F3-F 第一独立切片已合并（PR #106：拒绝的玩家地点变更不得被叙事描述为成功）。F3-D1 request idempotency 仍受 SQLite v3 → v4 明确审批门槛阻塞；当前下一项安全工作是继续 F3-F，不得启动依赖迁移的 D2 / D3。**
 - F2.4-D 已完成并合并：PR #68 玩家 RulePackage facade（`152a2290f5e7f18d3db4e0795e1ceb138d57818d`）；PR #70 组织行动 facade（`d181b7de82fe80640a7f5d71d4684f3503390ea0`）；PR #71 NPC 计划 facade（`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`）；PR #72 NPC 互动 facade（`111d2da82fd759f6532383c4c465769f9d4d8ef6`）。
 - PR #72 exact-head workflow [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；合并后 main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部成功。
 - F2.4-E 覆盖：ActionExecutor dispatch / detached candidate / blocked rollback；RuleEngine 同 seed 重放与失败效果原子回滚；StateEngine 互动、计划、组织行动、玩家规则完整 WorldState 重放；五类题材下新 facade 与旧 RuleEngine 结果等价。
@@ -736,10 +736,35 @@ Draft PR #48 §6.5 proposes SQLite schema v3 → v4 with nullable `session_turns
 - Exact-head [PR CI 46564706760](https://github.com/dghhjii/Project-Eden/actions/runs/46564706760) and [main CI 46564901816](https://github.com/dghhjii/Project-Eden/actions/runs/46564901816) passed API 598 / 1 warning, Web typecheck / production build, and Windows launcher / persistence. No local repository test execution claimed.
 - No production code, provider, frontend, schema, or migration changes. WorldState v13 / SQLite v3 remain unchanged. Draft #48 is not merged.
 
-### Next single task — F3-D1 migration approval gate (PROPOSED, not implemented)
+### Blocked task — F3-D1 migration approval gate (PROPOSED, not implemented)
 
 - Scope: SQLite v3 → v4 only; nullable TEXT `session_turns.request_id` and `request_hash`, unique index on `(session_id, request_id)`. Preserve all old rows with NULL in both fields; do not backfill fabricated IDs. Retain existing turn-index uniqueness. No WorldState version change. Use an explicit atomic migration transaction/savepoint; set `PRAGMA user_version=4` only after the required DDL succeeds. Keep backups consistent and preserve the existing restore-validation boundary.
 - Acceptance: new database and supported v1/v2/v3 upgrades reach v4; repeated open is idempotent; existing session/turn/source rows remain intact; multiple legacy NULL IDs and same IDs in distinct sessions are permitted, duplicate non-NULL ID in one session is rejected; injected failure rolls back schema and version; v3 backup restores and upgrades, v4 backup restores without losing new fields. Old app versions reject v4; rollback requires a pre-upgrade consistent backup and may lose later v4 writes. No downgrade migration proposed.
 - Isolated in-memory SQLite experiment (not repository implementation or CI): a savepoint around both ALTER TABLE statements, unique index creation and user_version update rolled back all DDL/version changes after injected failure; successful execution preserved two old records with NULL new fields.
 - F3-D2 and D3 remain separate: server canonical request hash / duplicate vs conflict checking before provider work and within final short transaction, then frontend stable request ID reuse. The contract is at-most-once fact submission, not exactly-once external model billing.
 - **Obtain explicit user approval for this exact migration before editing production schema or migration code.** No approval has been inferred from autonomous PR/merge authority. F3-F outcome-first narrative design is separate and not implemented here. Do not jump to F4.
+
+
+## 2026-12-01 — F3-F accepted-location narrative reconciliation (PR #106, merged)
+
+- PR [#106](https://github.com/dghhjii/Project-Eden/pull/106) merged at `03941663cc4ad17e25bb2e91a194876e1e0a2e8a`; exact head `258b085d9c0d6d6c4dbbfdbdc7511b01e51648c4`; base `e1df35e2558ff8774eba885c08d31419f96cec56`; exact compare 9 ahead / 0 behind; three files changed (`main.py`, `story_director.py`, `test_api.py`). Reviews and review threads were empty before merge.
+- The StoryDirector may draft narration and a StateDelta before the backend accepts the proposed state. This slice addresses one concrete contradiction: if a proposed `current_location_id` is not the accepted WorldState location, the backend replaces the chapter, narration and dialogue with deterministic wording grounded in the accepted location. An accepted destination preserves the original narrative; malformed whitespace-only destinations are treated as rejected.
+- The reconciliation runs in both `POST /api/game/turn` and `POST /api/sessions/{session_id}/turns`, after StateTransition and social simulation and before the existing scene normalization / persistence path. The original StoryTurn is not mutated.
+- Exact-head PR CI [46566849661](https://github.com/dghhjii/Project-Eden/actions/runs/46566849661) passed API **603 passed / 1 warning**, Web typecheck / production build, and Windows launcher / save persistence. Post-merge main CI [46567031198](https://github.com/dghhjii/Project-Eden/actions/runs/46567031198) passed all three jobs.
+- This is one narrow F3-F consistency slice, not completion of the broader outcome-first narrative contract. No StateTransition acceptance semantics, prompt version, provider call count, WorldState v13, SQLite v3, schema, migration, request idempotency, F3-D2 or F3-D3 changed.
+
+### Next safe task — continue F3-F without database migration
+
+- Audit one additional structured state proposal path where model-authored prose can contradict backend-accepted facts. Choose one concrete, independently testable mismatch; do not combine unrelated proposal types or redesign the full StoryDirector contract in one PR.
+- Keep F3-D1 request idempotency and dependent D2 / D3 blocked until the user explicitly approves the SQLite v3 → v4 migration.
+
+### F3-D1 migration technical assessment — proposed only, approval not granted
+
+- Current `apps/api/app/database.py` is SQLite schema v3. `_ensure_schema()` is used both by normal `get_connection()` startup and by `restore_database_backup()` on a temporary database before atomic replacement. A v3 → v4 migration must work identically in both paths.
+- Proposed additive schema remains limited to nullable TEXT `session_turns.request_id` and `request_hash` columns plus a unique index on `(session_id, request_id)`. SQLite unique indexes permit multiple NULL values, so all legacy rows can remain NULL; do not fabricate or backfill request IDs. Preserve the existing `UNIQUE(session_id, turn_index)` contract.
+- Migration implementation must use an explicit write transaction (`BEGIN IMMEDIATE`), re-read `PRAGMA user_version` after obtaining the SQLite write lock, inspect columns before `ALTER TABLE`, create the unique index, and set `user_version=4` only after all DDL succeeds. Avoid `executescript()` for this migration because it implicitly commits pending transactions. Re-reading the version after lock acquisition also avoids two processes both observing v3 and racing to add the same columns.
+- The existing restore path first validates a temporary backup, runs `_ensure_schema()`, checks SQLite integrity and foreign keys, then replaces the live database. A failed v3 backup migration must fail before `os.replace`, leaving the live database unchanged. The online backup API already captures committed WAL contents.
+- Required tests: fresh DB and v1 / v2 / v3 upgrades reach v4; repeated open is idempotent; old session / turn / source rows remain intact with NULL request metadata; duplicate non-NULL request IDs within one session fail while the same ID across sessions is allowed; injected migration failure rolls back columns, index and user_version; v3 backup restores and upgrades; v4 backup round-trip preserves request metadata.
+- Rollback limitation: current v3 application code rejects a database with `user_version > 3`. Therefore application rollback after v4 requires restoring a consistent pre-migration v3 backup; any writes made after the v4 migration would be lost. Do not promise an in-place downgrade unless a separate, tested downgrade design is approved.
+- Runtime contract from Draft PR #48 §6.5 remains proposed: read-only duplicate preflight before provider calls with no connection / process lock held across network I/O; repeat the request ID + canonical request hash check inside the final short `BEGIN IMMEDIATE` transaction before expected-turn-count handling; same ID + same hash is already committed, same ID + different hash is a 409 conflict. Stable frontend ID reuse is a separate D3 task. Guarantee is at-most-once world-fact submission, not exactly-once external model billing.
+- **No production schema, migration code, D1, D2 or D3 implementation is authorized by this assessment. Obtain explicit user approval before starting the v3 → v4 change.**
