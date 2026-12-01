@@ -3075,14 +3075,6 @@ def test_state_transition_service_keeps_candidate_effects_and_causal_acceptance_
     assert initial.model_dump(mode="json") == before
 
 
-@pytest.mark.parametrize(
-    "source_day,source_minute,accepted",
-    [
-        (1, 510, True),   # Equal event time remains compatible.
-        (1, 511, False),  # Same-day future evidence is rejected.
-        (2, 0, False),    # Next-day evidence is rejected across midnight.
-    ],
-)
 def test_duplicate_historical_event_ids_are_rejected_as_evidence() -> None:
     world = make_world()
     initial = create_initial_world_state(world, make_opening())
@@ -3138,6 +3130,14 @@ def test_duplicate_historical_event_ids_are_rejected_as_evidence() -> None:
     assert any("重复" in warning for warning in warnings)
 
 
+@pytest.mark.parametrize(
+    "source_day,source_minute,accepted",
+    [
+        (1, 510, True),   # Equal event time remains compatible.
+        (1, 511, False),  # Same-day future evidence is rejected.
+        (2, 0, False),    # Next-day evidence is rejected across midnight.
+    ],
+)
 def test_generic_event_causes_cannot_point_forward_in_world_time(
     source_day: int, source_minute: int, accepted: bool,
 ) -> None:
