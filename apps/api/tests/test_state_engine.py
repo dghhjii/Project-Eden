@@ -3083,6 +3083,62 @@ def test_state_transition_service_keeps_candidate_effects_and_causal_acceptance_
         (2, 0, False),    # Next-day evidence is rejected across midnight.
     ],
 )
+def test_duplicate_historical_event_ids_are_rejected_as_evidence() -> None:
+    world = make_world()
+    initial = create_initial_world_state(world, make_opening())
+    initial.turn_index = 1
+    initial.events.extend([
+        WorldEventRecord(
+            id="ambiguous-source",
+            turn_index=1,
+            summary="同名来源的较早记录。",
+            participant_character_ids=["lyra"],
+            known_by_character_ids=["lyra"],
+            event_type="story_event",
+            day_index=1,
+            minute_of_day=479,
+        ),
+        WorldEventRecord(
+            id="ambiguous-source",
+            turn_index=1,
+            summary="同名来源的未来记录。",
+            participant_character_ids=["lyra"],
+            known_by_character_ids=["lyra"],
+            event_type="story_event",
+            day_index=1,
+            minute_of_day=481,
+        ),
+    ])
+    delta = StateDelta(
+        time_advance_minutes=0,
+        events=[{
+            "id": "ambiguous-follow-up",
+            "summary": "基于歧义来源的记录。",
+            "participant_character_ids": ["lyra"],
+            "known_by_character_ids": ["lyra"],
+            "caused_by_event_ids": ["ambiguous-source"],
+        }],
+        npc_memories=[{
+            "character_id": "lyra",
+            "content": "不应从重复 ID 中建立记忆。",
+            "source_event_id": "ambiguous-source",
+        }],
+    )
+    before = initial.model_dump(mode="json")
+
+    result, warnings = apply_state_delta(world, initial, delta, turn_index=2)
+
+    assert initial.model_dump(mode="json") == before
+    assert result.npc_memories == initial.npc_memories
+    follow_up = next(
+        event for event in result.events
+        if event.summary == "基于歧义来源的记录。"
+    )
+    assert follow_up.caused_by_event_ids == []
+    assert any("重复" in warning for warning in warnings)
+
+
+
 def test_generic_event_causes_cannot_point_forward_in_world_time(
     source_day: int, source_minute: int, accepted: bool,
 ) -> None:
