@@ -3713,3 +3713,63 @@ def test_current_transition_narrative_evidence_accepts_real_new_events() -> None
         ))
         assert result is draft, (kind, warnings)
         assert all(event.id not in ids for event in initial.events)
+
+
+@pytest.mark.parametrize("kind,field,proposal", [
+    ("story_event", "events", {
+        "id": "same", "summary": "完成行动", "location_id": "harbor",
+        "participant_character_ids": ["lyra"],
+    }),
+    ("npc_interaction", "npc_interactions", {
+        "id": "same", "actor_character_id": "lyra", "target_character_id": "mira",
+        "location_id": "harbor", "summary": "完成行动", "interaction_type": "exchange",
+        "caused_by_event_ids": ["opening-scene"],
+    }),
+    ("faction_action", "faction_actions", {
+        "id": "same", "faction_id": "archive-guild", "target_faction_id": "harbor-union",
+        "action_type": "diplomacy", "actor_character_ids": ["lyra"],
+        "target_character_ids": ["mira"], "summary": "完成行动",
+        "source_event_id": "opening-scene", "relation_delta": 2,
+    }),
+])
+@pytest.mark.parametrize("distinct_ids", [False, True])
+def test_proposal_acceptance_receipts_disambiguate_identical_content(kind, field, proposal, distinct_ids):
+    from app.services.state_transition import StateTransitionService
+    from app.services.narrative_consistency import AcceptedNarrativeContext, reconcile_story_turn
+
+    world = make_faction_world()
+    for character in world.world_bible.characters:
+        character.daily_schedule = [NPCScheduleEntry(
+            id=character.id + "-morning", start_minute=480, end_minute=720,
+            location_id="harbor", activity="值守",
+        )]
+    initial = create_initial_world_state(world, make_opening())
+    before = initial.model_dump()
+    second = dict(proposal)
+    if distinct_ids:
+        second["id"] = "different"
+    delta = StateDelta.model_validate({"time_advance_minutes": 0, field: [proposal, second]})
+    outcome = StateTransitionService.apply_with_outcome(world, initial, delta, 1)
+    replay = StateTransitionService.apply_with_outcome(world, initial, delta, 1)
+    assert outcome == replay
+    assert initial.model_dump() == before
+    matches = [e for e in outcome.state.events if e.event_type == kind and e.summary == "完成行动"]
+    # Factions accept at most one action per turn even when proposal IDs differ.
+    expected = 2 if distinct_ids and kind != "faction_action" else 1
+    assert len(matches) == expected
+    assert [(r.kind, r.proposal_index, r.event_id) for r in outcome.receipts] == [
+        (kind, i, event.id) for i, event in enumerate(matches)
+    ]
+    draft = make_opening().model_copy(update={
+        "chapter": "完成行动", "narration": "完成行动", "dialogue": "完成行动",
+    })
+    result = reconcile_story_turn(draft, AcceptedNarrativeContext(
+        world=world, current_state=initial, proposed_delta=delta,
+        accepted_state=outcome.state, proposal_receipts=outcome.receipts,
+    ))
+    if expected == 1:
+        assert "尚未得到确认" in result.narration
+        assert result.chapter != draft.chapter
+    else:
+        assert result is draft
+    assert draft.narration == "完成行动"
