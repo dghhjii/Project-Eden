@@ -49,6 +49,7 @@ from app.repositories.sessions import (
 from app.services.story_director import direct_story_turn
 from app.services.narrative_consistency import (
     AcceptedNarrativeContext,
+    newly_accepted_event_ids,
     reconcile_story_turn,
 )
 from app.services.decision_router import (
@@ -425,6 +426,7 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
         delta,
         turn_index,
     )
+    accepted_proposal_event_ids = newly_accepted_event_ids(current_state, next_state)
     if model not in {"local-fallback", "budget-fallback"}:
         append_model_usage(
             next_state,
@@ -450,6 +452,7 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
             current_state=current_state,
             proposed_delta=delta,
             accepted_state=next_state,
+            accepted_proposal_event_ids=accepted_proposal_event_ids,
         ),
     )
     turn = normalize_scene_plan(request.world, next_state, turn)
@@ -582,6 +585,7 @@ async def create_session_turn_endpoint(
         delta,
         turn_index,
     )
+    accepted_proposal_event_ids = newly_accepted_event_ids(current_state, next_state)
     if route.mode == "local":
         finalize_local_action_turn(turn, route, next_state, warnings, turn_index)
     elif route.reason == "jev_unavailable":
@@ -617,6 +621,7 @@ async def create_session_turn_endpoint(
             current_state=current_state,
             proposed_delta=delta,
             accepted_state=next_state,
+            accepted_proposal_event_ids=accepted_proposal_event_ids,
         ),
     )
     turn = normalize_scene_plan(session["world"], next_state, turn)
