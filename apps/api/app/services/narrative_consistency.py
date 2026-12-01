@@ -76,14 +76,18 @@ def reconcile_rejected_story_event_claims(
     proposed_delta: StateDelta,
     accepted_state: WorldState,
 ) -> StoryTurn:
-    """Qualify verbatim story-event claims that have no accepted event record.
+    """Qualify verbatim story-event claims without a matching accepted event identity.
 
-    StateDelta.events are proposals. Only a matching story-event summary in the accepted
-    WorldState can support presenting that proposed event as an established fact.
-    This intentionally handles exact summary matches, not fuzzy paraphrases.
+    StateDelta.events are proposals. A matching accepted story_event must preserve the
+    exact summary, raw location ID, and participant-character set. This intentionally
+    handles exact identity matches, not fuzzy paraphrases.
     """
-    accepted_summaries = {
-        event.summary.strip()[:500]
+    accepted_story_events = {
+        (
+            event.summary.strip()[:500],
+            event.location_id,
+            frozenset(event.participant_character_ids),
+        )
         for event in accepted_state.events
         if event.event_type == "story_event" and event.summary and event.summary.strip()
     }
@@ -91,7 +95,11 @@ def reconcile_rejected_story_event_claims(
         proposal.summary.strip()[:500]
         for proposal in proposed_delta.events
         if proposal.summary.strip()[:500]
-        and proposal.summary.strip()[:500] not in accepted_summaries
+        and (
+            proposal.summary.strip()[:500],
+            proposal.location_id,
+            frozenset(proposal.participant_character_ids),
+        ) not in accepted_story_events
         and (
             proposal.summary.strip()[:500] in turn.chapter
             or proposal.summary.strip()[:500] in turn.narration

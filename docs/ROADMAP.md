@@ -6,7 +6,7 @@
 ## 当前状态
 
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-C 已完成已识别的 source-event 时间资格和历史因果完整性检查；F3-F PR #106 / #109 / #111 三类保护、PR #113 typed reconciliation service、PR #119 story_event accepted event type boundary、PR #122 NPC interaction location identity 均已合并。当前安全代码切片：`StateDelta.faction_actions` 的 accepted-event identity guard；F3-D1 / D2 / D3 仍受用户未批准的 SQLite v3 → v4 migration 阻塞。**
+- 当前子阶段：**F3-C 已完成已识别的 source-event 时间资格和历史因果完整性检查；F3-F PR #106 / #109 / #111 三类保护、PR #113 typed service、PR #119 story_event type boundary、PR #122 NPC interaction location identity、PR #124 faction_action identity 均已合并。当前安全代码切片：story_event accepted identity 增加 raw location_id 与参与者集合匹配。F3-D1 / D2 / D3 仍受用户未批准的 SQLite v3 → v4 migration 阻塞。**
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
 - F3-B 第一切片 #77 和第二切片 PR [#78](https://github.com/dghhjii/Project-Eden/pull/78) 均已合并；F3-B 完成。
 - PR #78 exact head `8e266d1429aae081c04f298a3087725b32863034`，PR CI [46542419991](https://github.com/dghhjii/Project-Eden/actions/runs/46542419991) API 552 passed / 1 warning、Web / Windows success；main CI [46542738494](https://github.com/dghhjii/Project-Eden/actions/runs/46542738494) 三项 success。
@@ -408,3 +408,13 @@ Draft PR #48 §6.5 proposes SQLite schema v3 → v4 (`session_turns.request_id`,
 - PR CI [46573399514](https://github.com/dghhjii/Project-Eden/actions/runs/46573399514) and post-merge main CI [46573615363](https://github.com/dghhjii/Project-Eden/actions/runs/46573615363) passed API 616 / 1 warning, Web and Windows.
 - No StateTransition acceptance, schema, migration, prompt or provider changes.
 - Next safe F3-F slice: reconcile faction-action claims using accepted event type plus typed actor faction / target refs, participant set, normalized location and exact summary.
+
+
+## F3-F faction-action narrative identity (PR #124, merged)
+
+- PR #124 merged at `679f5dc64db8bae87c0f91b4db77b52297f8bd4d`; exact head `fb42396a32949fc3c7f27a88e5187a25c8944c81`; base `4068758aaee90df47fa2a7d3b26509855a9846f3`; compare 10 ahead / 0 behind; five files changed.
+- `reconcile_rejected_faction_action_claims` now checks event type, typed faction actor, exact target refs, unordered participant IDs, normalized location and exact summary.
+- PR CI [46574711141](https://github.com/dghhjii/Project-Eden/actions/runs/46574711141) and post-merge main CI [46574942709](https://github.com/dghhjii/Project-Eden/actions/runs/46574942709) passed API 623 / 1 warning, Web and Windows.
+- No StateTransition / ActionExecutor acceptance, resource settlement, schema, migration, prompt or provider changes.
+- Next F3-F audit: story_event accepted-event identity currently filters event type and exact summary only; add raw location and participant-set identity, matching the fields StateTransition actually stores.
+

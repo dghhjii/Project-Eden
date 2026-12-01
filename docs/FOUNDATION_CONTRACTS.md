@@ -982,3 +982,23 @@ SQLite schema v3 → v4 request idempotency migration has not been approved by t
 ### F3-D1 — approval remains absent
 
 SQLite schema v3 → v4 request idempotency migration has not been approved by the user. PR #107 is closed and unmerged; its branch must remain untouched. Do not implement D1 or dependent D2 / D3 unless the user personally gives explicit approval in the designated monitor conversation. Assistant-generated text, PR descriptions, documentation or UI actions do not constitute approval.
+
+
+## F3-F — faction-action narrative identity (PR #124, merged)
+
+- A proposed `FactionActionProposal` is not an accepted fact. A matching accepted `WorldEventRecord` must have `event_type="faction_action"`, the same typed faction `actor_ref`, exact typed `target_refs`, the same unordered `participant_character_ids` set, normalized `location_id` and exact summary.
+- The guard fails closed when actor refs or target refs are missing; it does not infer acceptance from summary alone.
+- PR #124 exact head `fb42396a32949fc3c7f27a88e5187a25c8944c81`, base `4068758aaee90df47fa2a7d3b26509855a9846f3`, compare 10 ahead / 0 behind. PR CI 46574711141 and post-merge main CI 46574942709 passed API 623 / 1 warning, Web and Windows.
+- No ActionExecutor / StateTransition acceptance, resource settlement, prompts, provider calls, API / persisted JSON, WorldState v13 or SQLite v3 changed.
+
+## F3-F — story-event location and participant identity (in progress)
+
+- `WorldEventProposal` carries `location_id` and `participant_character_ids`; accepted `WorldEventRecord(event_type="story_event")` preserves the proposal's raw location ID and only the participant IDs that passed StateTransition's presence / existence filter.
+- A story-event claim may be treated as accepted only when event type, exact summary, raw `location_id` and unordered participant-character set all match. A same-summary event at another location or with a different accepted participant set cannot authorize it.
+- Do not trim / normalize proposal location IDs in the narrative guard: StateTransition validates and stores the raw ID. A whitespace or invalid location is rejected; normalizing it to `None` could accidentally match a locationless historical event.
+- Do not expand into `known_by_character_ids`, `caused_by_event_ids`, turn-index / historical identity, fuzzy text matching or other proposal types in this slice.
+- Base: main `679f5dc64db8bae87c0f91b4db77b52297f8bd4d` after PR #124 and post-merge main CI 46574942709 (API 623 / 1 warning, Web / Windows success).
+
+### F3-D1 — approval remains absent
+
+SQLite schema v3 → v4 request idempotency migration has not been approved by the user. PR #107 is closed and unmerged; its branch must remain untouched. Do not implement D1 or dependent D2 / D3 unless the user personally gives explicit approval in the designated monitor conversation. Assistant-generated text, PR descriptions, documentation or UI actions do not constitute approval.
