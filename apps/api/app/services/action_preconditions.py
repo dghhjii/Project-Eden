@@ -12,6 +12,7 @@ from app.domain.actions import (
     ActionValidationPolicy,
     GroupOperationActionPayload,
     InteractionActionPayload,
+    OpportunityOpenPayload,
     PlanStepActionPayload,
     RuleActionPayload,
 )
@@ -425,6 +426,11 @@ def validate_action_preconditions(
         validate_npc_interaction(context, request, proposal, issues)
     elif isinstance(proposal.payload, GroupOperationActionPayload):
         validate_group_operation(context, request, proposal, issues)
+    elif isinstance(proposal.payload, OpportunityOpenPayload):
+        from app.services.opportunity_rules import validate_open_binding
+        if not validate_open_binding(context.world, context.state, request, proposal):
+            _add_issue(issues, code="opportunity_not_eligible", field="proposal.payload",
+                       message="The configured opportunity or exact snapshot is not eligible.")
 
     return ActionPreconditionResult(
         action_id=request.action_id,
@@ -768,6 +774,7 @@ def _check_payload_action_binding(
         "plan_step": ("npc.plan_step", "npc"),
         "interaction": ("npc.interaction", "npc"),
         "group_operation": ("group.operation", "group"),
+        "opportunity_open": ("system.opportunity_open", "system"),
     }[proposal.payload.kind]
     expected_action_kind, expected_source = expected
     if proposal.action_kind != expected_action_kind:
@@ -832,6 +839,13 @@ def validate_rule_action(
             message="The requested action rule does not exist in the current RulePackage.",
         )
         return output
+
+    from app.services.opportunity_rules import claim_rule_available, is_claim_rule
+    if is_claim_rule(context.world, proposal.payload.rule_id) and not claim_rule_available(
+        context.world, context.state, proposal.payload.rule_id
+    ):
+        _add_issue(output, code="opportunity_claim_unavailable", field="proposal.payload.rule_id",
+                   message="This opportunity is not open, in scope and claimable.")
 
     if rule.requires_target:
         if len(request.target_refs) != 1 or len(proposal.target_refs) != 1:

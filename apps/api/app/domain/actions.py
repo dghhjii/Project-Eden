@@ -220,11 +220,20 @@ class GroupOperationActionPayload(DomainModel):
         return self
 
 
+class OpportunityOpenPayload(DomainModel):
+    """A local, snapshot-bound system proposal; never a StateDelta field."""
+
+    kind: Literal["opportunity_open"] = "opportunity_open"
+    opportunity_id: StrictStr = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$")
+    base_digest: StrictStr = Field(pattern=r"^[a-f0-9]{64}$")
+
+
 ActionPayload = Annotated[
     RuleActionPayload
     | InteractionActionPayload
     | PlanStepActionPayload
-    | GroupOperationActionPayload,
+    | GroupOperationActionPayload
+    | OpportunityOpenPayload,
     Field(discriminator="kind"),
 ]
 
