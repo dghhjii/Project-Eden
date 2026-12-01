@@ -99,13 +99,13 @@ def npc_claim_event_id(key: str, turn: int) -> str:
 
 def reserved_competition_event(world, occurrence: str, turn: int) -> bool:
     # Opening IDs belong to the F3 system handler for every supported version.
-    # Refusal IDs belong to opted-in V2/V4 rules; V1/V3 ordinary rules remain unchanged.
+    # Configured claim IDs also belong to their exact local rule settlement.
+    # Refusal IDs belong to opted-in V2/V4 rules; unrelated ordinary rules remain unchanged.
     return any(
         (e.components[CONFIG].schema_version in {1, 2, 3, 4}
-         and occurrence == event_id(e.ref.id, turn))
+         and occurrence in {event_id(e.ref.id, turn), f"turn-{turn}-rule-{rule_id(e.ref.id)}"})
         or (e.components[CONFIG].schema_version in {3, 4} and occurrence in {
             npc_claim_event_id(e.ref.id, turn), expiry_event_id(e.ref.id, turn),
-            f"turn-{turn}-rule-{rule_id(e.ref.id)}",
         }) or (e.components[CONFIG].schema_version in {2, 4}
                and occurrence == f"turn-{turn}-rule-{decline_rule_id(e.ref.id)}")
         for e in definitions(world)
