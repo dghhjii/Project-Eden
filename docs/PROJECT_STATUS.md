@@ -7,9 +7,9 @@
 
 - 日期：2026-12-01
 - 仓库：dghhjii/Project-Eden
-- main 已验证前置基线（#159）：`245040bc3f3d8a68f3f80624e90089fc383c146b`；exact #159 head `13b0d25721fe9cbf9b7fbcc2df1ba4268af36404`，PR [46615227150](https://github.com/dghhjii/Project-Eden/actions/runs/46615227150) 和 main [46615670242](https://github.com/dghhjii/Project-Eden/actions/runs/46615670242) 全三平台通过；API 1025 passed / 2 skipped / 1 warning。
-- 当前阶段：**F3 最终退出门槛 / F4 待启动**（[#160](https://github.com/dghhjii/Project-Eden/pull/160) 最终验收记录一旦确认 exact PR 和 post-merge main 三平台全绿，即正式关闭 F3，F4 首个切片见 ROADMAP；未通过不得启动 F4）。
-- 当前子阶段：**#160 O1/O2 及同回合保留窗口契约修复；有限矩阵 20 字段与实际写入路径已复核，五项退出条件具备代码/回归证据。SQLite v5 / WorldState v13 不变。最终 SHA/CI 和正式退出以 #160 最终验收记录为准。**
+- main 已验证基线（#160）：`6c5028043f71a970afd4e7536884d2a3601ef2e6`。最终 PR/main 三平台全绿、API 1084 passed / 2 skipped / 1 warning，见 [正式 F3 退出记录](https://github.com/dghhjii/Project-Eden/pull/160#issuecomment-7307033182)。F3 已关闭，不重新开启有限验收。
+- 当前阶段：**F4 — 运行时协调与决策路由**。
+- 当前子阶段：**F4-A TurnCoordinator 候选回合执行骨架**。本分支实现、测试候选待 exact PR/main CI 门槛；SQLite v5 / WorldState v13 不变。
 - F2.4-D 已完成并合并：PR #68 玩家 RulePackage facade（`152a2290f5e7f18d3db4e0795e1ceb138d57818d`）；PR #70 组织行动 facade（`d181b7de82fe80640a7f5d71d4684f3503390ea0`）；PR #71 NPC 计划 facade（`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`）；PR #72 NPC 互动 facade（`111d2da82fd759f6532383c4c465769f9d4d8ef6`）。
 - PR #72 exact-head workflow [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；合并后 main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部成功。
 - F2.4-E 覆盖：ActionExecutor dispatch / detached candidate / blocked rollback；RuleEngine 同 seed 重放与失败效果原子回滚；StateEngine 互动、计划、组织行动、玩家规则完整 WorldState 重放；五类题材下新 facade 与旧 RuleEngine 结果等价。
@@ -32,7 +32,7 @@
 - PR [#100](https://github.com/dghhjii/Project-Eden/pull/100) 已合并：merge/main `7723a344fbbade8c3323520effa9dc44cc4a00e1`；exact head `4b8936592f4dbfaf4f7010a16b8a7856ee1621a5`；base `16855f07bae5780c7d4c545a6ac3461f1c0d9393`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46561949975` 与合并后 main CI `46562141301` 均为 API 593 passed / 1 warning、Web / Windows success。
 - PR [#101](https://github.com/dghhjii/Project-Eden/pull/101) 文档交接已合并：merge/main `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`；exact head `6877683724fe00b0203d6d0d79c1dd7890552557`；compare 1 ahead / 0 behind，仅更新四份交接文档；PR CI `46562593814` 与合并后 main CI `46562805484` 的 API / Web / Windows 均成功。
 - PR [#102](https://github.com/dghhjii/Project-Eden/pull/102) 已合并：merge/main `90463d83333d5a61b0954c52873fed46f0fa28d3`；exact head `b2d38f38dd3db0bf1d833efb5eb5457620dc6d71`；base `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46563148749` 与合并后 main CI `46563370838` 均为 API 597 passed / 1 warning、Web / Windows success。
-- 当前门槛：[F3_ACCEPTANCE_MATRIX](F3_ACCEPTANCE_MATRIX.md) 五项退出门槛，#160 最终 exact PR/main 三平台门禁。通过后 F4-A：抽取公共 TurnCoordinator 回合执行骨架，保留两 API 现有路由和保存事务契约；否则 F3 继续修复。
+- 当前门槛：F4-A exact-head API/Web/Windows 及合并后 main CI；见最新交接。F3 有限矩阵已由 #160 正式验收。
 
 ## 2026-12-01 — F3-B trusted event action references (PR #78)
 
@@ -1060,3 +1060,10 @@ Original #156 exact head `61db5c95c27ca0a55b5678c8a4453c1cc8060d08`, [CI 4660957
 
 - [#160](https://github.com/dghhjii/Project-Eden/pull/160) base `245040bc3f3d8a68f3f80624e90089fc383c146b`，branch `feature/f3-source-claim-integrity`。回归先行 [46616522965](https://github.com/dghhjii/Project-Eden/actions/runs/46616522965) 24 failed / 1035 passed / 2 skipped，证明早期来源冲突和被过滤/最终变化的结构化声明仍授权草稿。第一修复 [46616784053](https://github.com/dghhjii/Project-Eden/actions/runs/46616784053) API 1059 passed；扩大覆盖 [46617377206](https://github.com/dghhjii/Project-Eden/actions/runs/46617377206) 证实正常日程 216 事件导致同轮势力双结算（其余 5 个失败为 fake 未同步 v13 投影）；修复候选 `9cb63dcb6a21c017a51a3c8c657d3bf3b99e7c76` [46617590794](https://github.com/dghhjii/Project-Eden/actions/runs/46617590794) 三平台成功，API 1081 passed / 2 skipped / 1 warning，专项 144 passed。上述为开发证据，不是最终验收；最终含文档 head / 合并 main 的真实结果与 F3 exit 一次记录于 #160 最终 PR 评论。
 - [F3_ACCEPTANCE_MATRIX](F3_ACCEPTANCE_MATRIX.md) 将 #159 已验收 C 转 P，O1/O2 逐路径复核并记录五条退出条件，200 事件保留上限保留、本轮行动身份不被正常日程挤掉。事件/直接父证据回执为 invocation-local；不声称验证任意自由文本或真实模型。未修改 DB schema、provider 或真实用户存档。F4-A 范围与验收见 ROADMAP；未启动 F4 代码。
+
+## 2026-12-01 — F4-A candidate TurnCoordinator
+
+- 基线：`6c5028043f71a970afd4e7536884d2a3601ef2e6`，branch `feature/f4-a-turn-coordinator`，[PR #161](https://github.com/dghhjii/Project-Eden/pull/161)。#160 的最终验收记录已独立核对；历史 Draft #48 不是待执行需求，#136 F11 不动。最终 exact-head、合并后 main CI 与 F4-A 判定一次记录于 #161 最终评论；若门槛已满足并有该正式记录，则直接推进下一 F4 切片，不重复本工作。
+- 授权下工程选择：应用层单一 `coordinate_turn` 与内部 `CandidateTurn` / `TurnRejected`；兼容 async adapter 参数注入保留当前 fake/mock 钩子，不引入完整 Provider Port。两个 API 复用 primary acceptance、runtime usage/budget、social transition、revision fence、receipt-based reconciliation 和 scene normalization。保存回合仍使用 typed runtime 独立权威、原路由及 repository 最终提交，ephemeral 保留直接 StoryDirector / legacy projection；不改变响应 schema 或 SQLite。
+- Changed files: `apps/api/app/main.py`, `apps/api/app/services/turn_coordinator.py`, `apps/api/tests/test_turn_coordinator.py` and this handoff / ROADMAP / FOUNDATION_CONTRACTS. New fake-only two-API parity, budget, route differences, exception/revision and usage continuity tests, local success/failure, and real social bridge with fake JEV disabled/accepted/stale cases; existing F3 tests untouched, full CI required including accepted/rejected proposals, JEV accepted/stale, final evidence and request/restore/rollback regressions. No local test execution in connector; actual PR/main CI results and exact integration references recorded in PR conversation after verification. No real provider or actual user save; no new schema, dispatcher, scheduler or gameplay.
+- Next: verify exact candidate diff and CI, fix any concrete regression; only after merge and post-merge main CI, proceed to next F4 deliverable (mockable provider contracts and structured task classification/escalation). No additional user decision required within approved scope.
