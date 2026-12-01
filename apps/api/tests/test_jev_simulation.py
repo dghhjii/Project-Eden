@@ -1406,3 +1406,56 @@ def test_jev_proposal_boundary_budget_skip_does_not_mutate_snapshot(monkeypatch)
     assert accepted.simulation_decisions == []
     assert accepted.events == next_state.events
     assert next_state.model_dump(mode="json") == before
+
+def test_jev_proposal_boundary_rejects_corrupt_history_and_same_clock_stale_candidate(monkeypatch):
+    from dataclasses import replace
+    from app.compat.legacy_runtime import runtime_metadata_from_legacy_state
+    from app.services.state_transition import StateTransitionService
+
+    world = make_world()
+    previous, next_state = make_state(day=1), make_state(day=2)
+    next_state.turn_index = 5
+
+    class FakeJevClient:
+        configured = True
+
+        async def evaluate(self, payload, questions):
+            return JevResult(
+                answers={"faction_guild": {"type": "choice", "choice": "internal_reform",
+                                          "confidence": 0.93}},
+                model="mock-jev", usage={"input_tokens": 10, "output_tokens": 2},
+            )
+
+    monkeypatch.setattr(jev_simulation, "JevClient", FakeJevClient)
+    runtime = runtime_metadata_from_legacy_state(next_state)
+    proposal = asyncio.run(propose_jev_social_simulation(
+        world, previous, next_state, 5, runtime_metadata=runtime,
+    ))
+    assert proposal is not None
+    assert len(proposal.faction_actions) == 1
+    stale = next_state.model_copy(deep=True)
+    stale.faction_states[0].cohesion += 1
+    blocked, warnings = StateTransitionService.apply_social_proposal(world, stale, proposal)
+    assert blocked == stale
+    assert blocked is not stale
+    assert warnings
+
+    corrupt = next_state.model_copy(deep=True)
+    corrupt.events.append(corrupt.events[0].model_copy(deep=True))
+    corrupt_before = corrupt.model_dump(mode="json")
+    corrupt_proposal = asyncio.run(propose_jev_social_simulation(
+        world, previous, corrupt, 5, runtime_metadata=runtime,
+    ))
+    if corrupt_proposal is not None:
+        for candidate in (
+            corrupt_proposal,
+            replace(corrupt_proposal, faction_actions=(), decisions=()),
+        ):
+            rejected, warnings = StateTransitionService.apply_social_proposal(
+                world, corrupt, candidate,
+            )
+            assert rejected == corrupt
+            assert rejected is not corrupt
+            assert warnings
+    assert corrupt.model_dump(mode="json") == corrupt_before
+
