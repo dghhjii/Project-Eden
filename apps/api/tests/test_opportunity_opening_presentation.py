@@ -499,3 +499,29 @@ def test_generic_model_refusal_id_is_reserved_only_in_opted_in_world(
     assert (occurrence in {e.event_id for e in retained_event_semantics(world, state)}) is (version == 1)
     assert component(result["world_state"]) == component(opened["world_state"])
     assert credit(result["world_state"], "hero") == credit(result["world_state"], "mira") == 0
+
+
+def test_v1_same_named_ordinary_rule_retains_real_settlement_and_prompt_evidence(
+        offline, monkeypatch):
+    world, initial = versioned_world(1)
+    world.world_bible.mechanics["actions"][DECLINE] = {
+        "label": REFUSE, "success_percent": 100, "minutes": 0,
+        "success_effects": [{"role": "actor", "attribute": "credit", "op": "add", "value": 1}],
+    }
+    fake, calls = make_fake(monkeypatch, {"time_advance_minutes": 0})
+    sid = seed(world, initial)
+    opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open")
+    response(fake, monkeypatch, {"time_advance_minutes": 0, "rule_actions": [
+        {"action_id": DECLINE, "summary": REFUSE},
+    ]})
+    result = both(offline, world, opened["world_state"], sid, REFUSE, "ordinary-rule")
+    state = WorldState.model_validate(result["world_state"])
+    occurrence = f"turn-{state.turn_index}-rule-{DECLINE}"
+    event, = [e for e in state.events if e.id == occurrence]
+    assert event.event_type == "rule_action"
+    assert credit(result["world_state"], "hero") == 1
+    assert component(result["world_state"]) == component(opened["world_state"])
+    ctx = dynamic(build_story_messages(GameTurnRequest(world=world, world_state=state, player_action="观察")))
+    assert occurrence in {e["id"] for e in ctx["recent_events"]}
+    assert occurrence in {e.event_id for e in retained_event_semantics(world, state)}
+    assert not ctx.get("shared_opportunity_results")
