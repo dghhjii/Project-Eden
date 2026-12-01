@@ -1183,3 +1183,5 @@ Original #156 exact head `61db5c95c27ca0a55b5678c8a4453c1cc8060d08`, [CI 4660957
 ## F6-P03 candidate — 2026-12-01
 
 - Bounded derived arrival appraisal from actor-known, retained, unique typed arrival + departure lineage, matching accepted journey and completed dependency. Versioned encouragement 30 points decaying one per 10 elapsed game minutes, at most one (latest), same-plan dependent next-step utility only. No persistent affect, additive replay, new clock, relationship or resource changes; missing evidence is unknown (no bonus). Actual transition and offline API saved/ephemeral fixtures; exact gates pending. Final stage ordering decision recorded in master §25/26, AGENTS, roadmap and visual plan.
+
+- Initial #182 exact PR CI 46668573450 failed four local appraisal consumer tests: midnight arrival coincided with the next scheduled shift, so existing presence resolution correctly resumed the port schedule. Adjusted the synthetic shift start to minute 60; did not change production presence or relax assertions. Superseded CI is not acceptance evidence.

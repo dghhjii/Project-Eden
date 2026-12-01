@@ -14,6 +14,9 @@ def departure():
     world, state = fixture()
     actor = world.world_bible.characters[1]
     actor.psychology = PsychologyProfile(facets={"organization": 60})
+    # Arrival at midnight must not coincide with a new scheduled shift.
+    # Otherwise existing presence resolution correctly returns to the port.
+    actor.daily_schedule[0].start_minute = 60
     world.world_bible.locations.append(WorldLocation(id="archive", name="档案馆", description="测试地点"))
     state.turn_index = 3
     state.minute_of_day = 1410
