@@ -7,10 +7,10 @@
 
 - 日期：2026-12-02
 - 仓库：dghhjii/Project-Eden
-- 已验收 main 基线（#201）：`f24b874cf6dd051138ddfa45e380fbd15c0fbb8c`，[主动拒绝有限验收](https://github.com/dghhjii/Project-Eden/pull/201#issuecomment-7323717928)，PR/main CI 46731226294 / 46731609052 三项均通过；API 1823 passed / 2 skipped / 1 warning，F7 173，F6 137。非完整阶段退出。
+- 已验收 main 基线（#202）：`629d6bc7652d67622e1bc26c6961ae7205f1bc5e`，[单名额竞争有限验收](https://github.com/dghhjii/Project-Eden/pull/202#issuecomment-7324426559)，PR/main CI 46735362380 / 46735725017 三项均通过；API 1841 passed / 2 skipped / 1 warning，F7 191，F6 137。非完整阶段退出。
 - 当前阶段：**F7 — 剧情图谱与叙事一致性（F0–F6 已正式验收）**。
-- 当前唯一任务：**F7-E05/E06 单名额玩家/NPC真实竞争**，`feature/f7-e05-e06-competitive-slot`。SQLite v6 / WorldState v13 不变；显式竞争 v3 配置，旧 v1/v2 不变。
-- 当前状态导航：F0–F6 正式接受；E01、有限 E02/E03-A/E03-B/E03-C、#199、#200、#201 有限接受；E03 整体仍 OPEN。[F7 §24](F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md) 竞争候选，精确 CI 验收前不计完成。F8 #170 锁定，F9→F11 立绘与视觉验收→F10 真实 provider 最后。
+- 当前唯一任务：**F7-E10/E02 共享名额实际领取结果呈现与保留证据**，`feature/f7-e10-shared-opportunity-presentation`。不添加通用竞争模式、持久字段或 provider。
+- 当前状态导航：F0–F6 正式接受；E01、有限 E02/E03-A/E03-B/E03-C、#199–#202 有限接受；E03 整体仍 OPEN。[F7 §25](F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md) 结果呈现候选，精确 CI 验收前不计完成。F8 #170 锁定，F9→F11 立绘与视觉验收→F10 真实 provider 最后。
 - F2.4-D 已完成并合并：PR #68 玩家 RulePackage facade（`152a2290f5e7f18d3db4e0795e1ceb138d57818d`）；PR #70 组织行动 facade（`d181b7de82fe80640a7f5d71d4684f3503390ea0`）；PR #71 NPC 计划 facade（`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`）；PR #72 NPC 互动 facade（`111d2da82fd759f6532383c4c465769f9d4d8ef6`）。
 - PR #72 exact-head workflow [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；合并后 main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部成功。
 - F2.4-E 覆盖：ActionExecutor dispatch / detached candidate / blocked rollback；RuleEngine 同 seed 重放与失败效果原子回滚；StateEngine 互动、计划、组织行动、玩家规则完整 WorldState 重放；五类题材下新 facade 与旧 RuleEngine 结果等价。
@@ -1290,3 +1290,8 @@ Original #156 exact head `61db5c95c27ca0a55b5678c8a4453c1cc8060d08`, [CI 4660957
 
 - [#201 formal limited acceptance](https://github.com/dghhjii/Project-Eden/pull/201#issuecomment-7323717928), main `f24b874cf6dd051138ddfa45e380fbd15c0fbb8c`, head 0243f60bad2a0f640b248b134a1d372504a5aea5, exact PR/main CI 46731226294 / 46731609052 all three success; API 1823 / 2 skipped / 1 warning, F7 173, F6 137. No full F7 exit.
 - Branch `feature/f7-e05-e06-competitive-slot`: commits 96691c8b496a264c123c9918b336ddeffab39cd2 / 571558aad7fe22a8d0bd1f372d3aa03ab7ceec09 / 92638f6eefa1ba2e07bd67a71bac1b8454a6ed46. New opt-in competition config v3, typed NPC claim, local daily F6 selector, existing social proposal consumer, shared F2 preconditions/handler/F3 acceptance, exact opening and NPC terminal event, one shared capacity and distinct actor reward. Saved/ephemeral actual tests, exact PR CI pending. See F7 §24. No general multi-actor/multi-slot, provider, schema migration or new dispatch. F8 locked; F9→F11→F10.
+
+## F7-E10/E02 shared allocation presentation candidate — 2026-12-02
+
+- [#202 formal limited acceptance](https://github.com/dghhjii/Project-Eden/pull/202#issuecomment-7324426559), main `629d6bc7652d67622e1bc26c6961ae7205f1bc5e`, head 8551da9fb5a861a326ba872126138b6254a55c11, exact PR/main CI 46735362380 / 46735725017 all three success; API 1841 / 2 skipped / 1 warning, F7 191, F6 137. No full F7 exit.
+- Branch `feature/f7-e10-shared-opportunity-presentation`: 9eb8ac2d2e492b1af84b01828f05ce81a7787a33 / 798853ef096abdb8deee3d900cc441889e4983a6 / 0dd8d8b5c561fc59377afa9b37feb66dbf702255. Existing final narrative reconciliation receives actual prior/post-primary/final snapshots and displays only verified newly accepted NPC allocation, not inferred rivalry; existing player receipt remains. Verified retained shared result is consumed by next primary prompt in same 8-event window; invalid reserved events not promoted into prompt/graph/memory/plan evidence. No new persistent or wire fields; exact CI pending. See F7 §25. F8 locked; F9→F11→F10.

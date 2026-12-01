@@ -579,6 +579,7 @@ class StateTransitionService:
     def apply_social_proposal(
         world: WorldDefinition, current_state: WorldState,
         proposal: SocialSimulationProposal, *, previous_state: WorldState | None = None,
+        accepted_npc_claim_events: list[str] | None = None,
     ) -> tuple[WorldState, list[str]]:
         """Accept a bounded same-turn intent batch; only this service writes world facts."""
         if (
@@ -636,7 +637,10 @@ class StateTransitionService:
                 if (len(fresh) == 1 and fresh[0].action_id == original[0].action_id
                         and fresh[0].target_refs == original[0].target_refs
                         and fresh[0].payload.opening_event_id == original[0].payload.opening_event_id):
-                    state, _accepted_claim = StateTransitionService.apply_npc_opportunity_claim(world, state, fresh[0])
+                    state, accepted_claim = StateTransitionService.apply_npc_opportunity_claim(world, state, fresh[0])
+                    if accepted_claim is not None and accepted_npc_claim_events is not None:
+                        # Actual F3 acceptance, not a model proposal or inferred historical receipt.
+                        accepted_npc_claim_events.append(accepted_claim.model_dump_json())
         # Evaluation bookkeeping describes an attempted decision, not an
         # accepted action. Keep it even when individual proposals are blocked.
         state.last_jev_evaluation_day = proposal.evaluated_day

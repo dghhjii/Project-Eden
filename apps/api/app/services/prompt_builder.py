@@ -5,7 +5,8 @@ from typing import Any
 
 from app.schemas import EVENT_REFERENCE_FIELDS, GameTurnRequest, WorldCompileRequest
 from app.services.world_profile import resolve_world_profile
-from app.services.opportunity_rules import opportunity_rule_available
+from app.services.opportunity_rules import CONFIG, definitions, opportunity_rule_available
+from app.services.shared_opportunity_evidence import shared_claim_evidence, shared_event_allowed, recent_shared_claim_context
 from app.services.actor_evidence import eligible_recollections, eligible_retained_events, fresh_plan_evidence
 from app.services.state_engine import resolve_npc_presence
 from app.services.event_semantics import retained_event_semantics
@@ -186,7 +187,8 @@ def _plan_interruption_context(request: GameTurnRequest) -> list[dict[str, Any]]
     present = {p.character_id for p in resolve_npc_presence(
         world, state.day_index, state.minute_of_day, state.npc_travel
     ) if p.location_id == state.current_location_id}
-    retained = eligible_retained_events(state)
+    verified, _ = shared_claim_evidence(world, state)
+    retained = tuple(e for e in eligible_retained_events(state) if shared_event_allowed(world, e, verified))
     known_by_id = {e.id: e for e in retained}
     contexts = []
     for plan in sorted(state.npc_plans, key=lambda p: (p.created_turn, p.id)):
@@ -238,12 +240,14 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
     )
 
     state = request.world_state
-    recent_events = recent_event_window(state)
     semantic_by_id = {row.event_id: row for row in retained_event_semantics(request.world, state)}
+    recent_events = tuple(e for e in recent_event_window(state) if e.id in semantic_by_id)
+    _, shared_claims = shared_claim_evidence(request.world, state)
     # The director sees an owner-scoped projection, never unbound memories.
     # Keep the existing global cap after per-owner validation.
     owners = {c.id for c in request.world.world_bible.characters}
-    selected_memories = eligible_recollections(state, owners)[:MAX_NPC_MEMORIES]
+    selected_memories = [m for m in eligible_recollections(state, owners)
+                         if m.source_event_id in semantic_by_id][:MAX_NPC_MEMORIES]
     protagonist = next((item for item in request.world.world_bible.characters if item.name == request.world.protagonist_name), None)
     player_entity_id = f"character:{protagonist.id}" if protagonist else ""
     validated_mechanics = resolve_world_profile(request.world.world_bible).rule_package
@@ -374,6 +378,17 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "行动事件只让参与者和真实同地点目击者知情。没有合理计划或行动时返回空数组，不得为展示系统而强行安排 NPC。"
         ),
     }
+    if any(e.components[CONFIG].schema_version == 3 for e in definitions(request.world)):
+        dynamic_state["shared_opportunity_results"] = recent_shared_claim_context(
+            shared_claims, {e.id for e in recent_events})
+        dynamic_state["shared_opportunity_policy"] = (
+            "仅表示已核验的保留单名额领取结果；claimant_character_id 是实际领取者，"
+            "remaining_capacity=0 表示名额已用完。没有另一方申请、争抢、失败、动机或目标的证据。"
+            "不得将单方领取写成双方竞争、玩家落败或 NPC 受挫；不得由导演代替任何人物领取。"
+            "只允许 known_by_character_ids 中的人物知晓该结果。"
+            "缺失结果表示本窗口没有可核验的归属证据，不得补造历史或重放领取。"
+            "可执行领取以 available_rule_actions 为准，不可从旧通知推断名额仍开放。"
+        )
     graph = build_story_graph(request.world, state)
     if graph.edges:
         dynamic_state["director_story_graph"] = director_graph_context(graph)

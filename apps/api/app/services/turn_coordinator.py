@@ -19,13 +19,14 @@ from app.services.decision_router import (
 )
 from app.services.narrative_consistency import (
     AcceptedNarrativeContext, newly_accepted_event_ids, reconcile_story_turn,
+    reconcile_shared_opportunity_result,
 )
 from app.services.scene_director import normalize_scene_plan
 from app.services.state_transition import StateTransitionService
 from app.services.story_patterns import StoryPattern, detect_story_patterns
 from app.services.director_opportunities import select_opportunity
 from app.services.opportunity_rules import (
-    claim_available, config_for, definitions, is_opportunity_rule, match_opportunity_rule,
+    CONFIG, claim_available, config_for, definitions, is_opportunity_rule, match_opportunity_rule,
     decline_available, decline_rule_for,
 )
 from app.services.world_profile import resolve_world_profile
@@ -173,6 +174,12 @@ async def coordinate_turn(
     if runtime is not None:
         next_state = project_runtime_metadata_to_legacy_state(next_state, runtime)
 
+    # Capture the actual post-primary snapshot before the existing social pass.
+    # The new read-side result consumer must distinguish primary from social events.
+    shared_enabled = any(e.components[CONFIG].schema_version == 3 for e in definitions(request.world))
+    post_primary = next_state.model_copy(deep=True) if shared_enabled else next_state
+    accepted_npc_claim_events: list[str] = []
+    social_options = {"accepted_npc_claim_events": accepted_npc_claim_events} if shared_enabled else {}
     if cache.budget_blocked:
         record("dispatch", "budget_denied")
         warnings.append("本存档预算不足，已跳过主模型调用并使用本地剧情回退。")
@@ -186,12 +193,12 @@ async def coordinate_turn(
         )
         if runtime is None:
             next_state, jev_warnings = await run_social(
-                request.world, current_state, next_state, turn_index, dispatcher=dispatcher,
+                request.world, current_state, next_state, turn_index, dispatcher=dispatcher, **social_options,
             )
         else:
             next_state, jev_warnings = await run_social(
                 request.world, current_state, next_state, turn_index,
-                runtime_metadata=runtime, dispatcher=dispatcher,
+                runtime_metadata=runtime, dispatcher=dispatcher, **social_options,
             )
     # Saved-turn facts cannot replace independent runtime authority.
     if runtime is not None:
@@ -227,6 +234,8 @@ async def coordinate_turn(
     if route is not None and route.mode == "local":
         turn = finalize_local_action_turn(turn, route, context)
     turn = reconcile_story_turn(turn, context)
+    if shared_enabled:
+        turn = reconcile_shared_opportunity_result(turn, context, post_primary, tuple(accepted_npc_claim_events))
     turn = normalize_scene_plan(request.world, next_state, turn)
     # Present only actually claimable, player-scoped configured choices.
     # Never expose private goal/pattern IDs or replace ordinary player choices.

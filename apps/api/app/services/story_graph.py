@@ -73,7 +73,7 @@ def build_story_graph(world: WorldDefinition, state: WorldState) -> StoryGraphVi
         return StoryGraphView(GRAPH_VERSION, state.schema_version, state.turn_index, clock, (), ())
     window = recent_event_window(state)
     semantics = {e.event_id: e for e in retained_event_semantics(world, state)}
-    events = {e.id: semantics[e.id] for e in window if _valid_id(e.id, 96)}
+    events = {e.id: semantics[e.id] for e in window if e.id in semantics and _valid_id(e.id, 96)}
     nodes = [GraphNode(("event", e.event_id), e.turn_index,
                        game_clock=(e.day_index, e.minute_of_day),
                        known_by=e.known_by_character_ids) for e in events.values()]
