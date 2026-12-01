@@ -1,9 +1,11 @@
 import json
+from collections import Counter
 from typing import Any
 
 from app.schemas import EVENT_REFERENCE_FIELDS, GameTurnRequest, WorldCompileRequest
 from app.services.world_profile import resolve_world_profile
-from app.services.actor_evidence import eligible_recollections, eligible_retained_events
+from app.services.actor_evidence import eligible_recollections, eligible_retained_events, fresh_plan_evidence
+from app.services.state_engine import resolve_npc_presence
 from app.services.compilation_source import (
     MAX_SOURCE_CHARACTERS, MAX_SOURCE_SAMPLE_COUNT, CompilationSourceInput,
     build_compilation_source_input,
@@ -171,6 +173,57 @@ def build_world_messages(
     ]
 
 
+def _plan_interruption_context(request: GameTurnRequest) -> list[dict[str, Any]]:
+    """Bounded director-only hints, not new facts or authorization to change state."""
+    world, state = request.world, request.world_state
+    actors = {c.id: c for c in world.world_bible.characters}
+    actor_counts = Counter(c.id for c in world.world_bible.characters)
+    plan_counts = Counter(p.id for p in state.npc_plans)
+    present = {p.character_id for p in resolve_npc_presence(
+        world, state.day_index, state.minute_of_day, state.npc_travel
+    ) if p.location_id == state.current_location_id}
+    retained = eligible_retained_events(state)
+    known_by_id = {e.id: e for e in retained}
+    contexts = []
+    for plan in sorted(state.npc_plans, key=lambda p: (p.created_turn, p.id)):
+        actor = actors.get(plan.character_id)
+        if (actor is None or actor.psychology is None or actor.name == world.protagonist_name
+                or actor.simulation_tier not in {"core", "supporting"}
+                or actor_counts[actor.id] != 1 or actor.id not in present
+                or plan_counts[plan.id] != 1 or plan.status not in {"active", "paused"}
+                or plan.created_turn > state.turn_index or plan.updated_turn > state.turn_index
+                or len({s.id for s in plan.steps}) != len(plan.steps)
+                or any(s.created_turn > state.turn_index or s.updated_turn > state.turn_index for s in plan.steps)):
+            continue
+        definitions = [g for g in actor.goals if g.id == plan.goal_id]
+        goals = [g for g in state.npc_goals if g.character_id == actor.id and g.goal_id == plan.goal_id]
+        if (len(definitions) != 1 or len(goals) != 1 or goals[0].status != "active"
+                or goals[0].last_updated_turn > state.turn_index):
+            continue
+        anchor = known_by_id.get(plan.last_event_id)
+        if anchor is None or actor.id not in anchor.known_by_character_ids or anchor.turn_index > plan.updated_turn:
+            continue
+        evidence = sorted(
+            (e for e in retained if fresh_plan_evidence(e, anchor, actor.id, plan.updated_turn)),
+            key=lambda e: (-e.turn_index, -e.day_index, -e.minute_of_day, e.id),
+        )[:2]
+        if not evidence:
+            continue
+        contexts.append({
+            "character_id": actor.id,
+            "plan_id": plan.id,
+            "plan_status": plan.status,
+            "goal_title": definitions[0].title[:100],
+            "goal_success_condition": definitions[0].success_condition[:160],
+            "anchor": {"event_id": anchor.id, "summary": anchor.summary[:180]},
+            "new_evidence": [{"event_id": e.id, "summary": e.summary[:180]} for e in evidence],
+            "permitted_proposals": ["paused", "abandoned"] if plan.status == "active" else ["active", "abandoned"],
+        })
+        if len(contexts) == 4:
+            break
+    return contexts
+
+
 def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
     world_context: dict[str, Any] = request.world.model_dump(mode="json")
     stable_world_prefix = "WORLD BIBLE — STABLE SESSION CONTEXT\n" + json.dumps(
@@ -311,6 +364,17 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "行动事件只让参与者和真实同地点目击者知情。没有合理计划或行动时返回空数组，不得为展示系统而强行安排 NPC。"
         ),
     }
+    interruption_context = _plan_interruption_context(request)
+    if interruption_context:
+        dynamic_state["npc_plan_interruption_context"] = interruption_context
+        dynamic_state["npc_plan_interruption_policy"] = (
+            "仅供叙事导演判断角色是否遇到真实阻碍或阻碍已经解除，不是已发生的状态变化。"
+            "每个候选只含该角色已知的计划锚点和新相关证据；其他角色的私人信息不可作为理由。"
+            "相关性不等于中断理由，不确定则不提出 npc_plan_status_updates。"
+            "使用候选 plan_id、permitted_proposals 和具体 new_evidence.event_id；"
+            "不得因戏剧需要重放旧证据、虚构成功、改变旅程或强制推进计划。"
+            "未列出的计划不代表禁止其他合法提议；本回合新事件仍须由后端实际接纳并通过 P07 校验。"
+        )
     dynamic_turn = {
         "recent_player_actions": request.history[-MAX_RECENT_ACTIONS:],
         "player_action": request.player_action.strip(),
