@@ -29,7 +29,7 @@ export async function compileWorld(
   return compileWorldLocally(prompt, sourceText, sourceName);
 }
 
-export const { compileReviewWorld, editReviewWorld, confirmReviewWorld } =
+export const { compileReviewWorld, editReviewWorld, confirmReviewWorld, discardReviewWorld } =
   createReviewClient(apiUrl, USE_LOCAL_API, compileWorldLocally);
 
 export async function requestNextTurn(

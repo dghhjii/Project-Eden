@@ -56,7 +56,8 @@ from app.services.jev_client import JEV_ENDPOINT, JevClient
 from app.services.social_transition import run_jev_social_simulation
 from app.services.world_compiler import compile_world
 from app.services.world_review import (
-    ReviewCompileRequest, ReviewEditRequest, ReviewConfirmRequest, ReviewConflict, review_workspace,
+    ReviewCompileRequest, ReviewEditRequest, ReviewConfirmRequest, ReviewVersionRequest,
+    ReviewConflict, review_workspace,
 )
 from app.services.state_engine import create_initial_world_state
 
@@ -413,6 +414,14 @@ async def compile_review_endpoint(request: ReviewCompileRequest):
 def edit_review_endpoint(draft_id: str, request: ReviewEditRequest):
     try:
         return review_workspace.edit(draft_id, request)
+    except ReviewConflict as error:
+        raise HTTPException(status_code=409, detail=str(error)) from None
+
+
+@app.post("/api/worlds/review/{draft_id}/discard")
+def discard_review_endpoint(draft_id: str, request: ReviewVersionRequest):
+    try:
+        return review_workspace.discard(draft_id, request.expected_revision_id)
     except ReviewConflict as error:
         raise HTTPException(status_code=409, detail=str(error)) from None
 

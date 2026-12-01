@@ -231,9 +231,9 @@ def validate_saved_reviews(connection: sqlite3.Connection) -> None:
         ).fetchall()
         if len(rows) != 1:
             raise ValueError("reviewed world must belong to one save")
+        WorldDefinition.model_validate_json(world_json)
         validate_review_snapshot(
-            WorldDefinition.model_validate_json(world_json),
-            WorldReviewReceipt.model_validate_json(raw_receipt),
+            world_json, WorldReviewReceipt.model_validate_json(raw_receipt),
             rows[0][0] or "", rows[0][1] or "",
         )
 

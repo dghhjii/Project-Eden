@@ -189,8 +189,14 @@ def test_backup_restore_validates_receipt_and_invalidates_pending_versions(api, 
     assert receipt(api, sid)["review"] == saved["review"]
     bad = tmp_path / "bad-review.db"
     bad.write_bytes(backup)
-    with sqlite3.connect(bad) as connection:
+    # A standalone uploaded file must contain the modified bytes, not a WAL
+    # sidecar left beside the disposable fixture.
+    from contextlib import closing
+    with closing(sqlite3.connect(bad)) as connection:
+        connection.execute("PRAGMA journal_mode=DELETE")
         connection.execute("UPDATE source_documents SET source_text='tampered'")
+        connection.commit()
+        assert connection.execute("SELECT source_text FROM source_documents").fetchone()[0] == "tampered"
     assert api.post("/api/system/restore", content=bad.read_bytes()).status_code == 422
     assert receipt(api, sid)["review"] == saved["review"]
     assert ok(api.delete("/api/sessions/" + sid))["deleted"]
@@ -261,3 +267,44 @@ def test_review_receipt_rejects_noncurrent_or_broken_lineage(api, monkeypatch):
     with get_connection() as connection:
         connection.execute("UPDATE worlds SET world_json=json_set(world_json,'$.title','tampered') WHERE id=?", (saved["world_id"],))
     assert api.get("/api/sessions/" + saved["session_id"]).status_code == 409
+
+
+def test_discard_is_version_scoped_and_does_not_touch_saves(api, monkeypatch):
+    install_mock(monkeypatch, draft(), draft(), draft())
+    saved = ok(confirm(api, ok(compile_draft(api))))
+    first = ok(compile_draft(api))
+    second = ok(compile_draft(api, prior=first))
+    url = "/api/worlds/review/" + first["draft_id"] + "/discard"
+    assert api.post(url, json={"expected_revision_id": first["revision"]["revision_id"]}).status_code == 409
+    assert ok(api.post(url, json={"expected_revision_id": second["revision"]["revision_id"]})) == {"discarded": True}
+    assert confirm(api, second).status_code == 409
+    assert counts()[:4] == (1, 1, 1, 1)
+    assert receipt(api, saved["session_id"])["review"] == saved["review"]
+
+
+def test_restore_between_confirmation_precheck_and_repository_write(api, monkeypatch):
+    install_mock(monkeypatch, draft())
+    pending = ok(compile_draft(api))
+    backup = api.get("/api/system/backup").content
+    from app.database import restore_database_backup
+    original = world_review.create_session
+    def restore_first(*args, **kwargs):
+        restore_database_backup(backup)
+        return original(*args, **kwargs)
+    monkeypatch.setattr(world_review, "create_session", restore_first)
+    assert confirm(api, pending).status_code == 409
+    assert counts() == (0, 0, 0, 0, 0)
+    assert confirm(api, pending).status_code == 409
+
+
+@pytest.mark.parametrize("kind", ["capacity", "history"])
+def test_review_workspace_limits_before_provider_call(api, monkeypatch, kind):
+    monkeypatch.setattr(world_review, "MAX_DRAFTS", 1)
+    monkeypatch.setattr(world_review, "MAX_REVIEW_REVISIONS", 1)
+    mock = install_mock(monkeypatch, draft())
+    first = ok(compile_draft(api))
+    response = compile_draft(api, prior=first if kind == "history" else None)
+    assert response.status_code == 409
+    assert len(mock.calls) == 1
+    assert counts() == (0, 0, 0, 0, 0)
+    assert ok(confirm(api, first))["review"]["confirmed_revision_id"] == first["revision"]["revision_id"]

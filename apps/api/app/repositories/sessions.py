@@ -55,7 +55,7 @@ def create_session(
         if expected_database_generation is not None and get_database_generation() != expected_database_generation:
             raise ValueError("Database changed before review confirmation")
         if review_receipt is not None:
-            validate_review_snapshot(world, review_receipt, source_text, source_name)
+            validate_review_snapshot(world_json, review_receipt, source_text, source_name)
             # A confirmed version is a new immutable snapshot, never a shared
             # model-chosen ID that can be reused by a legacy client.
             world_record_id = "reviewed-" + uuid.uuid4().hex
@@ -146,7 +146,8 @@ def get_session(session_id: str) -> dict[str, Any] | None:
         row = connection.execute(
             """
             SELECT s.*, w.world_json, r.receipt_json AS world_review_json,
-                   d.source_text AS review_source_text, d.source_name AS review_source_name
+                   CASE WHEN r.world_id IS NOT NULL THEN d.source_text END AS review_source_text,
+                   CASE WHEN r.world_id IS NOT NULL THEN d.source_name END AS review_source_name
             FROM game_sessions AS s
             JOIN worlds AS w ON w.id = s.world_id
             LEFT JOIN world_reviews AS r ON r.world_id = w.id
@@ -164,7 +165,7 @@ def get_session(session_id: str) -> dict[str, Any] | None:
         review = None
         if row["world_review_json"] is not None:
             review = WorldReviewReceipt.model_validate_json(row["world_review_json"])
-            validate_review_snapshot(world, review, row["review_source_text"] or "",
+            validate_review_snapshot(row["world_json"], review, row["review_source_text"] or "",
                                      row["review_source_name"] or "")
         raw_state_json = row["world_state_json"]
         raw_metadata = row["runtime_metadata_json"]

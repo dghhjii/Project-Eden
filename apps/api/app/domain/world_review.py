@@ -20,9 +20,15 @@ def digest_text(value: str) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
-def world_digest(world: WorldDefinition) -> str:
-    return digest_text(json.dumps(world.model_dump(mode="json"), ensure_ascii=False,
+def stored_world_digest(world_json: str) -> str:
+    # Digest the exact stored JSON snapshot, not newly supplied schema defaults
+    # on later reads. Canonical key ordering is independent of SQL serialization.
+    return digest_text(json.dumps(json.loads(world_json), ensure_ascii=False,
                                   sort_keys=True, separators=(",", ":")))
+
+
+def world_digest(world: WorldDefinition) -> str:
+    return stored_world_digest(world.model_dump_json())
 
 
 class RevisionIdentity(BaseModel):
@@ -69,10 +75,10 @@ class WorldReviewReceipt(BaseModel):
         return self
 
 
-def validate_review_snapshot(world: WorldDefinition, receipt: WorldReviewReceipt,
+def validate_review_snapshot(world_json: str, receipt: WorldReviewReceipt,
                              source_text: str, source_name: str) -> None:
     current = receipt.history[-1]
-    if (current.world_sha256 != world_digest(world)
+    if (current.world_sha256 != stored_world_digest(world_json)
             or current.source_sha256 != digest_text(source_text)
             or current.source_name != source_name):
         raise ValueError("review receipt does not match the saved world/source")

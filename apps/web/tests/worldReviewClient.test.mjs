@@ -55,3 +55,12 @@ test("offline preview has no server revision; network failure on existing draft 
   await assert.rejects(failing.compileReviewWorld("p", "", "", draft), /network/);
   await assert.rejects(failing.confirmReviewWorld(draft), /network/);
 });
+
+
+test("discard sends only the exact draft revision; it never calls saved-session deletion", async () => {
+  const calls = [];
+  const client = createReviewClient(path => path, true, () => draft.world,
+    async (path, init) => { calls.push([path, JSON.parse(init.body)]); return response({ discarded: true }); });
+  assert.deepEqual(await client.discardReviewWorld(revised), { discarded: true });
+  assert.deepEqual(calls, [["/api/worlds/review/draft/discard", { expected_revision_id: "r2" }]]);
+});

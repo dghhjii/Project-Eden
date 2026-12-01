@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "r
 import { SceneStage } from "./components/SceneStage";
 import { demoWorld } from "./data/demoWorld";
 import { selectPendingSavedTurn, SavedTurnRequestError, type PendingSavedTurn } from "./lib/sessionTurnRequest";
-import { openingTurn, compileReviewWorld, editReviewWorld, confirmReviewWorld, requestNextTurn, listSavedSessions, createSavedSession, loadSavedSession, deleteSavedSession, requestSavedSessionTurn, getProviderSettings, saveProviderSettings, testProviderConnection, getJevSettings, saveJevSettings, testJevConnection, getBudgetSettings, saveBudgetSettings, createLocalInitialWorldState, downloadDatabaseBackup, restoreDatabaseBackup } from "./lib/worldClient";
+import { openingTurn, compileReviewWorld, editReviewWorld, confirmReviewWorld, discardReviewWorld, requestNextTurn, listSavedSessions, createSavedSession, loadSavedSession, deleteSavedSession, requestSavedSessionTurn, getProviderSettings, saveProviderSettings, testProviderConnection, getJevSettings, saveJevSettings, testJevConnection, getBudgetSettings, saveBudgetSettings, createLocalInitialWorldState, downloadDatabaseBackup, restoreDatabaseBackup } from "./lib/worldClient";
 import type { BudgetSettings, BudgetSettingsInput, ModelPriceSettings, JevSettings, JevTestResult, ProviderSettings, ProviderTestResult, ReviewDraft, SessionCreateResult, SessionSummary, SourceIndexSummary, StoryTurn, WorldDefinition, WorldState } from "./types";
 
 type Screen = "landing" | "setup" | "preview" | "settings" | "game";
@@ -189,6 +189,25 @@ export default function App() {
     }
   };
 
+  const abandonReview = async () => {
+    if (reviewBusyRef.current) return;
+    reviewBusyRef.current = true;
+    setReviewBusy(true);
+    try {
+      if (pendingReview) await discardReviewWorld(pendingReview);
+    } catch {
+      // Stale/expired/network-unavailable drafts cannot be confirmed by this
+      // client. Discard never targets a newer revision or any saved world.
+    } finally {
+      setPendingWorld(null);
+      setPendingReview(null);
+      setError("");
+      setScreen("setup");
+      reviewBusyRef.current = false;
+      setReviewBusy(false);
+    }
+  };
+
   const editPendingWorld = async (edited: WorldDefinition) => {
     if (!pendingReview || reviewBusyRef.current) return;
     reviewBusyRef.current = true;
@@ -281,7 +300,9 @@ export default function App() {
         sourceTextLength={sourceText.length}
         handleFile={handleFile}
         error={error}
-        compiling={compiling}
+        compiling={compiling || reviewBusy}
+        revisionNumber={pendingReview?.revision.number}
+        onAbandon={() => { void abandonReview(); }}
         onBack={() => { if (!reviewBusyRef.current) setScreen("landing"); }}
         onBuild={() => void buildWorld()}
       />
@@ -302,6 +323,7 @@ export default function App() {
         error={error}
         onBack={() => { if (!reviewBusyRef.current) setScreen("setup"); }}
         onEdit={editPendingWorld}
+        onAbandon={() => { void abandonReview(); }}
         onStart={() => { void startWorld(pendingWorld, pendingReview); }}
       />
     );
@@ -459,6 +481,8 @@ interface WorldSetupProps {
   handleFile: (event: ChangeEvent<HTMLInputElement>) => void;
   error: string;
   compiling: boolean;
+  revisionNumber?: number;
+  onAbandon: () => void;
   onBack: () => void;
   onBuild: () => void;
 }
@@ -489,7 +513,8 @@ function WorldSetup(props: WorldSetupProps) {
           )}
           <div className="setup-notice"><span>✧</span><p>构筑完成后会先进入世界档案预览。原文摘录候选、合理推断和创作补充会分别标记，语义未核验。明确确认版本后，导入全文才会保存在本机存档；构筑时模型接收全文抽样，游玩时本机按行动检索少量相关原文，再发送给你配置的模型服务。</p></div>
           {props.error && <p className="form-error" role="alert">{props.error}</p>}
-          <div className="setup-actions"><span>第一版 · 文本世界输入</span><button className="button-primary" disabled={!canBuild || props.compiling} onClick={props.onBuild}>{props.compiling ? "正在构筑世界档案…" : "构筑世界档案"} <span>↗</span></button></div>
+          <div className="setup-actions"><span>{props.revisionNumber ? "修改第 " + props.revisionNumber + " 版 · 重新构筑" : "第一版 · 文本世界输入"}</span><button className="button-primary" disabled={!canBuild || props.compiling} onClick={props.onBuild}>{props.compiling ? "正在构筑世界档案…" : "构筑世界档案"} <span>↗</span></button></div>
+          {props.revisionNumber && <button className="button-quiet" disabled={props.compiling} onClick={props.onAbandon}>放弃待审核版本，重新开始</button>}
         </div>
       </section>
       <footer className="landing-footer"><span>PROJECT EDEN</span><span>你的世界正在等待</span><span>01 / 01</span></footer>
@@ -1061,6 +1086,7 @@ interface WorldPreviewProps {
   error: string;
   onBack: () => void;
   onEdit: (world: WorldDefinition) => Promise<void>;
+  onAbandon: () => void;
   onStart: () => void;
 }
 
@@ -1082,10 +1108,10 @@ function ProvenanceNote({ provenance }: { provenance: WorldDefinition["world_bib
 }
 
 function PreviewEmpty({ label }: { label: string }) {
-  return <p className="preview-empty">尚未构筑{label}。如果原始材料没有提供相关信息，Eden 不会擅自将其当作既定事实。</p>;
+  return <p className="preview-empty">当前草稿尚未构筑{label}；不能据此认定原文不存在相关信息。</p>;
 }
 
-function WorldPreview({ world, review, busy, error, onBack, onEdit, onStart }: WorldPreviewProps) {
+function WorldPreview({ world, review, busy, error, onBack, onEdit, onAbandon, onStart }: WorldPreviewProps) {
   const [editing, setEditing] = useState(false);
   const [editJson, setEditJson] = useState("");
   const [editError, setEditError] = useState("");
@@ -1266,7 +1292,7 @@ function WorldPreview({ world, review, busy, error, onBack, onEdit, onStart }: W
         <h2>尚待确认的问题</h2>
         {bible.unresolved_questions.length > 0 ? (
           <ul>{bible.unresolved_questions.map((question) => <li key={question}>{question}</li>)}</ul>
-        ) : <p>当前没有待确认问题。</p>}
+        ) : <p>当前草稿未列出待确认问题，不代表原文信息完整或无冲突。</p>}
       </section>
 
       <section className="preview-unresolved">
@@ -1298,6 +1324,7 @@ function WorldPreview({ world, review, busy, error, onBack, onEdit, onStart }: W
       {error && <p className="form-error preview-error" role="alert">{error}</p>}
       <div className="preview-actions">
         <button className="button-quiet" disabled={busy} onClick={onBack}>返回修改设定</button>
+        {review && <button className="button-quiet" disabled={busy} onClick={onAbandon}>放弃待审核版本</button>}
         <button className="button-primary" disabled={busy || editing} onClick={onStart}>{review ? "确认第 " + review.revision.number + " 版并创建新存档" : "仅开始临时故事（不保存）"} <span>↗</span></button>
       </div>
       <footer className="landing-footer"><span>PROJECT EDEN</span><span>请在进入故事前检查世界档案</span><span>02 / 02</span></footer>

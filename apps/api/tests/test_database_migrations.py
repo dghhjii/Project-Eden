@@ -632,3 +632,24 @@ def test_v6_migration_rolls_back_table_and_version_on_pragma_failure(tmp_path):
         _ensure_schema(connection)
         _assert_current_schema(connection)
         assert _legacy_rows(connection) == before
+
+
+def test_v6_migration_rechecks_after_competing_connection(tmp_path):
+    path = tmp_path / "race-v6.db"
+    _create_v5_fixture(path)
+    interleaved = False
+    class RacingConnection(sqlite3.Connection):
+        def execute(self, sql, parameters=()):
+            nonlocal interleaved
+            if sql == "BEGIN IMMEDIATE" and not interleaved:
+                interleaved = True
+                with sqlite3.connect(path) as competing:
+                    _ensure_schema(competing)
+                    _assert_current_schema(competing)
+            return super().execute(sql, parameters)
+    with sqlite3.connect(path, factory=RacingConnection) as connection:
+        before = _legacy_rows(connection)
+        _ensure_schema(connection)
+        assert interleaved
+        _assert_current_schema(connection)
+        assert _legacy_rows(connection) == before

@@ -52,9 +52,12 @@ class ReviewEditRequest(BaseModel):
     world: WorldDefinition
 
 
-class ReviewConfirmRequest(BaseModel):
+class ReviewVersionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     expected_revision_id: str = Field(pattern=r"^[0-9a-f]{32}$")
+
+
+class ReviewConfirmRequest(ReviewVersionRequest):
     confirmed: StrictBool
 
 
@@ -126,7 +129,7 @@ class ReviewWorkspace:
         self._prune()
         draft = self.drafts.get(draft_id)
         if draft is None or draft.history[-1].revision_id != expected:
-            raise ReviewConflict("审核版本已过期或被修订，请重新构筑或检查最新版本。")
+            raise ReviewConflict("审核版本已过期、被修订或已确认。若刚提交确认，请先检查存档列表，再开始新的审核。")
         return draft
 
     def _install(self, request, world, candidates, generation, draft_id, expected, origin):
@@ -180,6 +183,12 @@ class ReviewWorkspace:
                 "review_candidates": asdict(report),
                 "previous_model_candidates_invalidated": True,
             }, prior.generation, draft_id, request.expected_revision_id, "manual_edit")
+
+    def discard(self, draft_id, expected_revision_id):
+        with self.lock:
+            self._current(draft_id, expected_revision_id)
+            del self.drafts[draft_id]
+            return {"discarded": True}
 
     def confirm(self, draft_id, request: ReviewConfirmRequest):
         if request.confirmed is not True:
