@@ -1002,3 +1002,24 @@ SQLite schema v3 → v4 request idempotency migration has not been approved by t
 ### F3-D1 — approval remains absent
 
 SQLite schema v3 → v4 request idempotency migration has not been approved by the user. PR #107 is closed and unmerged; its branch must remain untouched. Do not implement D1 or dependent D2 / D3 unless the user personally gives explicit approval in the designated monitor conversation. Assistant-generated text, PR descriptions, documentation or UI actions do not constitute approval.
+
+
+## F3-F — story-event location / participant identity (PR #125, merged)
+
+- An accepted `story_event` authorizes a proposed story-event claim only when `event_type`, exact summary, raw `location_id` and unordered `participant_character_ids` set all match.
+- StateTransition validates `WorldEventProposal.location_id` as supplied and stores the raw value. The narrative guard must not trim / normalize it; doing so could turn an invalid whitespace location into `None` and match a locationless historical event.
+- StateTransition filters participants that are unknown or not present before writing the accepted event. Exact set equality is required so a rejected participant cannot be treated as accepted.
+- PR #125 exact head `bec3b096c88814b1d6d3f7c5be4682604ecf707d`, base `679f5dc64db8bae87c0f91b4db77b52297f8bd4d`, compare 6 ahead / 0 behind. PR CI 46575586054 and post-merge main CI 46575773062 passed API 625 / 1 warning, Web and Windows.
+- No StateTransition acceptance, known-by propagation, caused-by links, schema, migration, prompt or provider changes.
+
+## F3-F — NPC action narrative identity (in progress)
+
+- StateTransition creates an accepted `npc_action` event ID as `turn-{turn_index}-npc-action-{proposal.id}` after validating that the proposal ID is already safe. The accepted WorldState turn index is the same turn index.
+- The accepted action also updates the referenced NPC plan and step so both `plan.last_event_id` and `step.last_event_id` point to the generated event ID. The accepted event carries `event_type="npc_action"`, a typed character `actor_ref`, the exact accepted summary, and (for typed actions) `source_action_id`.
+- A proposed NPC-action summary may be treated as accepted only when the current-turn generated event ID exists, event type / turn / actor / summary match, and the accepted plan and step both link their `last_event_id` to that same event. `source_action_id` may be absent on the protagonist compatibility path; if present, it must match.
+- An old same-summary event from a prior turn, an event for another actor, a wrong event type, or an accepted event not linked from the referenced plan step must not authorize the claim.
+- This is post-transition narrative correction only; no plan execution, ActionExecutor / StateTransition acceptance, NPC travel, source-event qualification, WorldState schema, SQLite schema or migration changes.
+
+### F3-D1 — approval remains absent
+
+SQLite schema v3 → v4 request idempotency migration has not been approved by the user. PR #107 is closed and unmerged; its branch must remain untouched. Do not implement D1 or dependent D2 / D3 unless the user personally gives explicit approval in the designated monitor conversation. Assistant-generated text, PR descriptions, documentation or UI actions do not constitute approval.
