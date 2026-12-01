@@ -149,6 +149,104 @@ def test_state_transition_rejects_duplicate_historical_event_ids_before_side_eff
     assert warnings == ["当前 WorldState 包含重复的历史事件 ID，已拒绝本次状态转移。"]
 
 
+@pytest.mark.parametrize(
+    "causal_edges",
+    [
+        {"cycle-self": ["cycle-self"]},
+        {"cycle-a": ["cycle-b"], "cycle-b": ["cycle-a"]},
+        {
+            "cycle-a": ["cycle-b"],
+            "cycle-b": ["cycle-c"],
+            "cycle-c": ["cycle-a"],
+        },
+    ],
+    ids=["self-loop", "two-node-cycle", "three-node-cycle"],
+)
+def test_state_transition_rejects_historical_causal_cycles_before_side_effects(
+    causal_edges: dict[str, list[str]],
+) -> None:
+    world = make_world()
+    initial = create_initial_world_state(world, make_opening())
+    initial.current_location_id = "harbor"
+
+    for event_id, cause_ids in causal_edges.items():
+        initial.events.append(WorldEventRecord(
+            id=event_id,
+            turn_index=0,
+            summary=f"历史事件 {event_id}",
+            participant_character_ids=["lyra"],
+            known_by_character_ids=["lyra"],
+            event_type="story_event",
+            day_index=initial.day_index,
+            minute_of_day=initial.minute_of_day,
+            caused_by_event_ids=cause_ids,
+        ))
+    before = initial.model_dump(mode="json")
+
+    result, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(current_location_id="archive", time_advance_minutes=30),
+        turn_index=1,
+    )
+
+    assert initial.model_dump(mode="json") == before
+    assert result.model_dump(mode="json") == before
+    assert warnings == ["当前 WorldState 的历史事件因果关系包含循环，已拒绝本次状态转移。"]
+
+
+def test_state_transition_accepts_acyclic_historical_causal_chain() -> None:
+    world = make_world()
+    initial = create_initial_world_state(world, make_opening())
+    initial.current_location_id = "harbor"
+    initial.events.extend([
+        WorldEventRecord(
+            id="causal-root",
+            turn_index=0,
+            summary="根事件",
+            participant_character_ids=["lyra"],
+            known_by_character_ids=["lyra"],
+            event_type="story_event",
+            day_index=initial.day_index,
+            minute_of_day=initial.minute_of_day,
+        ),
+        WorldEventRecord(
+            id="causal-middle",
+            turn_index=0,
+            summary="中间事件",
+            participant_character_ids=["lyra"],
+            known_by_character_ids=["lyra"],
+            event_type="story_event",
+            day_index=initial.day_index,
+            minute_of_day=initial.minute_of_day,
+            caused_by_event_ids=["causal-root"],
+        ),
+        WorldEventRecord(
+            id="causal-leaf",
+            turn_index=0,
+            summary="叶事件",
+            participant_character_ids=["lyra"],
+            known_by_character_ids=["lyra"],
+            event_type="story_event",
+            day_index=initial.day_index,
+            minute_of_day=initial.minute_of_day,
+            caused_by_event_ids=["causal-middle"],
+        ),
+    ])
+    before = initial.model_dump(mode="json")
+
+    result, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(current_location_id="archive", time_advance_minutes=0),
+        turn_index=1,
+    )
+
+    assert warnings == []
+    assert result.current_location_id == "archive"
+    assert initial.model_dump(mode="json") == before
+
+
 def test_relationships_are_clamped_and_inventory_and_flags_are_applied() -> None:
     world = make_world()
     initial = create_initial_world_state(world, make_opening())

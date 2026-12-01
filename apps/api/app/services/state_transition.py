@@ -299,6 +299,33 @@ class StateTransitionService:
             return current_state.model_copy(deep=True), [
                 "当前 WorldState 包含重复的历史事件 ID，已拒绝本次状态转移。"
             ]
+        events_by_id = {event.id: event for event in current_state.events}
+        visiting_event_ids: set[str] = set()
+        visited_event_ids: set[str] = set()
+
+        def has_historical_causal_cycle(event_id: str) -> bool:
+            if event_id in visiting_event_ids:
+                return True
+            if event_id in visited_event_ids:
+                return False
+            visiting_event_ids.add(event_id)
+            for cause_id in events_by_id[event_id].caused_by_event_ids:
+                if (
+                    cause_id in events_by_id
+                    and has_historical_causal_cycle(cause_id)
+                ):
+                    return True
+            visiting_event_ids.remove(event_id)
+            visited_event_ids.add(event_id)
+            return False
+
+        if any(
+            has_historical_causal_cycle(event_id)
+            for event_id in events_by_id
+        ):
+            return current_state.model_copy(deep=True), [
+                "当前 WorldState 的历史事件因果关系包含循环，已拒绝本次状态转移。"
+            ]
         state, _ = migrate_world_state(world, current_state)
         warnings: list[str] = []
         rule_package = _validated_rule_package(world)
