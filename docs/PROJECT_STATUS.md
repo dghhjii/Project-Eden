@@ -7,9 +7,9 @@
 
 - 日期：2026-12-01
 - 仓库：dghhjii/Project-Eden
-- main 功能基线（PR #102 合并后）：`90463d83333d5a61b0954c52873fed46f0fa28d3`
+- main 测试基线（PR #104 合并后）：`387261727ba76bc3b4aa8873829471d5ba26b89b`
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-C 已完成已识别的非因果 source-event 世界时间资格、历史事件 ID 唯一性、历史因果环和保留历史因果边世界时间顺序检查；下一阶段 F3-D1 request idempotency 需先获批 SQLite v3 → v4 迁移。**
+- 当前子阶段：**F3-C 已完成已识别的非因果 source-event 世界时间资格、历史事件 ID 唯一性、历史因果环和保留历史因果边世界时间顺序检查；F3-D1 迁移前的回合写入失败回滚回归已完成（PR #104）；下一阶段 F3-D1 request idempotency 需先获批 SQLite v3 → v4 迁移。**
 - F2.4-D 已完成并合并：PR #68 玩家 RulePackage facade（`152a2290f5e7f18d3db4e0795e1ceb138d57818d`）；PR #70 组织行动 facade（`d181b7de82fe80640a7f5d71d4684f3503390ea0`）；PR #71 NPC 计划 facade（`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`）；PR #72 NPC 互动 facade（`111d2da82fd759f6532383c4c465769f9d4d8ef6`）。
 - PR #72 exact-head workflow [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；合并后 main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部成功。
 - F2.4-E 覆盖：ActionExecutor dispatch / detached candidate / blocked rollback；RuleEngine 同 seed 重放与失败效果原子回滚；StateEngine 互动、计划、组织行动、玩家规则完整 WorldState 重放；五类题材下新 facade 与旧 RuleEngine 结果等价。
@@ -727,3 +727,19 @@ F2.3 — design and implement the shared action precondition validator against a
 ### Next stage — F3-D1 request idempotency (approval required)
 
 Draft PR #48 §6.5 proposes SQLite schema v3 → v4 with nullable `session_turns.request_id` / `request_hash` columns and a unique `(session_id, request_id)` index, plus migration / backup / restore tests. The blueprint explicitly marks this a PROPOSED DEFAULT and says migration details require user review. Do not implement or merge the migration until the user approves this exact schema change.
+
+## 2026-12-01 — F3-D1 preparation: turn persistence rollback (PR #104, merged)
+
+- PR #103 docs-only handoff merged at `93cce0238296f6c1131ea2b4dcb9ae0984a63a10`; exact head `7fe08220dcb03b9bef9bf66115a49c4b4f2ddf9a`; PR CI 46564254884 and main CI 46564460681 passed API / Web / Windows.
+- PR [#104](https://github.com/dghhjii/Project-Eden/pull/104) merged at `387261727ba76bc3b4aa8873829471d5ba26b89b`; exact head `ac05f691a59c0e158a0b45a10521b18d43e6653a`; base `93cce0238296f6c1131ea2b4dcb9ae0984a63a10`; branch `test/f3-d-preflight-turn-atomicity-rollback`; compare 1 ahead / 0 behind; only `apps/api/tests/test_session_turn_atomicity.py` added. Reviews and review threads empty before merge.
+- The regression injects a SQLite INSERT failure via a trigger only in a disposable test database, after the session UPDATE. Reopening verifies the complete persisted session row and existing ledger rows are unchanged; removing the fault allows the same expected turn to commit consistently. This verifies the existing persistence transaction contract, not request idempotency or whole-StateDelta rollback.
+- Exact-head [PR CI 46564706760](https://github.com/dghhjii/Project-Eden/actions/runs/46564706760) and [main CI 46564901816](https://github.com/dghhjii/Project-Eden/actions/runs/46564901816) passed API 598 / 1 warning, Web typecheck / production build, and Windows launcher / persistence. No local repository test execution claimed.
+- No production code, provider, frontend, schema, or migration changes. WorldState v13 / SQLite v3 remain unchanged. Draft #48 is not merged.
+
+### Next single task — F3-D1 migration approval gate (PROPOSED, not implemented)
+
+- Scope: SQLite v3 → v4 only; nullable TEXT `session_turns.request_id` and `request_hash`, unique index on `(session_id, request_id)`. Preserve all old rows with NULL in both fields; do not backfill fabricated IDs. Retain existing turn-index uniqueness. No WorldState version change. Use an explicit atomic migration transaction/savepoint; set `PRAGMA user_version=4` only after the required DDL succeeds. Keep backups consistent and preserve the existing restore-validation boundary.
+- Acceptance: new database and supported v1/v2/v3 upgrades reach v4; repeated open is idempotent; existing session/turn/source rows remain intact; multiple legacy NULL IDs and same IDs in distinct sessions are permitted, duplicate non-NULL ID in one session is rejected; injected failure rolls back schema and version; v3 backup restores and upgrades, v4 backup restores without losing new fields. Old app versions reject v4; rollback requires a pre-upgrade consistent backup and may lose later v4 writes. No downgrade migration proposed.
+- Isolated in-memory SQLite experiment (not repository implementation or CI): a savepoint around both ALTER TABLE statements, unique index creation and user_version update rolled back all DDL/version changes after injected failure; successful execution preserved two old records with NULL new fields.
+- F3-D2 and D3 remain separate: server canonical request hash / duplicate vs conflict checking before provider work and within final short transaction, then frontend stable request ID reuse. The contract is at-most-once fact submission, not exactly-once external model billing.
+- **Obtain explicit user approval for this exact migration before editing production schema or migration code.** No approval has been inferred from autonomous PR/merge authority. F3-F outcome-first narrative design is separate and not implemented here. Do not jump to F4.
