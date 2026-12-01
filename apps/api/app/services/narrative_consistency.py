@@ -283,7 +283,6 @@ def reconcile_rejected_faction_action_claims(
     )
 
 
-
 def reconcile_rejected_npc_action_claims(
     turn: StoryTurn,
     proposed_delta: StateDelta,
