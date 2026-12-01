@@ -251,3 +251,183 @@ def test_saved_turn_uses_one_authoritative_runtime_ledger_across_consumers(saved
     assert "runtime_metadata" not in loaded  # unchanged public wire contract
     assert loaded["world_state"] == response_state
     assert get_session(sid)["runtime_metadata"] == runtime
+
+
+def _seed_authority(saved):
+    sid, state, turn = saved
+    changed = _legacy(state).model_copy(update={"schema_version": 13, "turn_index": 1})
+    assert append_turn(sid, "调查", turn, ["调查"], changed, 0, "seed") == 1
+    row = _row(sid)
+    return sid, turn, row, load_persisted_runtime_metadata(row["runtime_metadata_json"])
+
+
+def _write_raw(sid, *, state_json=None, metadata_json=None):
+    with get_connection() as connection:
+        if state_json is not None:
+            connection.execute("UPDATE game_sessions SET world_state_json=? WHERE id=?", (state_json, sid))
+        if metadata_json is not None:
+            connection.execute("UPDATE game_sessions SET runtime_metadata_json=? WHERE id=?", (metadata_json, sid))
+
+
+@pytest.mark.parametrize("projection", ["negative", "wrong_types", "missing", "oversized", "stale", "nonfinite"])
+def test_authoritative_runtime_repairs_malformed_legacy_projection_and_restore(saved, projection):
+    sid, _, before, authority = _seed_authority(saved)
+    raw = json.loads(before["world_state_json"])
+    if projection == "negative":
+        raw.update(model_usage_total_calls=-1, budget_spent_usd=-8, unpriced_model_calls=-3)
+    elif projection == "wrong_types":
+        raw.update(model_usage={"bad":"ledger"}, budget_enabled={"bad":True}, budget_limit_usd="invalid")
+    elif projection == "missing":
+        for key in ("model_usage","model_usage_total_calls","total_estimated_cost_usd",
+                    "unpriced_model_calls","budget_enabled","budget_limit_usd",
+                    "budget_tracking_started_turn","budget_spent_usd","budget_unpriced_calls"):
+            raw.pop(key)
+    elif projection == "oversized":
+        raw["model_usage"] = [{"untrusted":"value"}] * 501
+    elif projection == "nonfinite":
+        raw.update(budget_spent_usd=float("inf"), total_estimated_cost_usd=float("nan"))
+    else:
+        raw.update(model_usage=[],model_usage_total_calls=99999,budget_spent_usd=99999)
+    # Use deliberately noncanonical formatting to prove repair never rewrites
+    # already-authoritative serialized metadata.
+    authority_json = json.dumps(authority.model_dump(mode="json"), indent=2)
+    _write_raw(sid,state_json=json.dumps(raw),metadata_json=authority_json)
+    broken = create_database_backup()
+    assert get_session(sid)["runtime_metadata"] == authority
+    loaded = get_session(sid)["world_state"]
+    assert runtime_metadata_from_legacy_state(loaded) == authority
+    assert loaded.flags == {"story":"retained"}
+    repaired = _row(sid)
+    assert repaired["runtime_metadata_json"] == authority_json
+    assert repaired["updated_at"] == before["updated_at"]
+    assert json.loads(repaired["world_state_json"])["model_usage_total_calls"] == 550
+    assert get_session(sid)["world_state"] == loaded
+    assert _row(sid) == repaired
+    assert restore_database_backup(broken) == 1
+    assert get_session(sid)["world_state"] == loaded
+    assert _row(sid) == repaired
+
+
+@pytest.mark.parametrize("case", ["missing_budget", "missing_entry", "future", "duplicate", "nonfinite",
+                                  "overflow", "wrong_counter", "json_null", "bad_world_version", "bad_world_fact"])
+def test_runtime_corrupt_nonnull_or_unrecoverable_world_never_overwrites_live_backup(saved, monkeypatch, case):
+    from fastapi.testclient import TestClient
+    from app import main as main_module
+    from app.database import get_database_generation
+    sid, _, before, authority = _seed_authority(saved)
+    good = create_database_backup()
+    payload = authority.model_dump(mode="json")
+    raw = None
+    if case == "missing_budget":
+        del payload["budget"]["spent_usd"]
+    elif case == "missing_entry":
+        del payload["usage_ledger"][0]["input_tokens"]
+    elif case == "future":
+        payload["schema_version"] = 2
+    elif case == "duplicate":
+        raw = json.dumps(payload).replace('"total_calls": 550','"total_calls": 1, "total_calls": 550')
+    elif case == "nonfinite":
+        payload["budget"]["spent_usd"] = float("inf")
+    elif case == "overflow":
+        raw = json.dumps(payload).replace('"total_estimated_cost_usd": 12.25','"total_estimated_cost_usd": 1e999')
+    elif case == "wrong_counter":
+        payload["total_calls"] = "550"
+    elif case == "json_null":
+        raw = "null"
+    else:
+        state = json.loads(before["world_state_json"])
+        if case == "bad_world_version":
+            state["schema_version"] = 14
+        else:
+            state["flags"] = ["bad"]
+        _write_raw(sid,state_json=json.dumps(state))
+    if not case.startswith("bad_world"):
+        _write_raw(sid,metadata_json=raw if raw is not None else json.dumps(payload))
+    corrupt = _row(sid)
+    backup = create_database_backup()
+    async def forbidden(*args, **kwargs):
+        raise AssertionError("No provider should be reached for a corrupt save")
+    monkeypatch.setattr(main_module,"route_player_action",forbidden)
+    monkeypatch.setattr(main_module,"direct_story_turn",forbidden)
+    monkeypatch.setattr(main_module,"run_jev_social_simulation",forbidden)
+    client = TestClient(main_module.app,raise_server_exceptions=False)
+    with pytest.raises(ValueError):
+        get_session(sid)
+    assert client.get(f"/api/sessions/{sid}").status_code == 409
+    assert client.post(f"/api/sessions/{sid}/turns",json={
+        "player_action":"继续","request_id":"bad-authority"}).status_code == 409
+    assert _row(sid) == corrupt
+    assert restore_database_backup(good) == 1
+    live = _row(sid)
+    epoch = get_database_generation()
+    with pytest.raises(ValueError):
+        restore_database_backup(backup)
+    assert _row(sid) == live and get_database_generation() == epoch
+
+
+@pytest.mark.parametrize("case", ["legacy_stale", "typed_stale", "typed_conflict", "legacy_conflict", "corrupt_prior"])
+def test_runtime_commit_rejects_regression_or_conflict_inside_transaction(saved, case):
+    sid, turn, before, authority = _seed_authority(saved)
+    snapshot = get_session(sid)
+    candidate = snapshot["world_state"].model_copy(update={"turn_index":2},deep=True)
+    typed = authority.model_copy(deep=True)
+    if case in {"legacy_stale","typed_stale"}:
+        candidate.model_usage = []
+        candidate.model_usage_total_calls = 0
+        candidate.total_estimated_cost_usd = 0
+        candidate.unpriced_model_calls = 0
+        candidate.budget_spent_usd = 0
+        candidate.budget_unpriced_calls = 0
+        typed = runtime_metadata_from_legacy_state(candidate)
+    elif case in {"typed_conflict","legacy_conflict"}:
+        candidate.model_usage[0].model = "rewritten-history"
+        typed.usage_ledger[0].model = "rewritten-history"
+    else:
+        _write_raw(sid,metadata_json='{"schema_version":1}')
+        before = _row(sid)
+    kwargs = {"runtime_metadata":typed} if case.startswith("typed") or case == "corrupt_prior" else {}
+    if case == "corrupt_prior":
+        with pytest.raises(ValueError):
+            append_turn(sid,"继续",turn,["调查","继续"],candidate,1,"next",**kwargs)
+    else:
+        assert append_turn(sid,"继续",turn,["调查","继续"],candidate,1,"next",**kwargs) is None
+    assert _row(sid) == before
+    with get_connection() as connection:
+        assert connection.execute("SELECT COUNT(*) FROM session_turns WHERE session_id=?",(sid,)).fetchone()[0] == 1
+
+
+def test_runtime_legacy_null_does_not_import_corrupt_projection(saved):
+    sid, _, before, _ = _seed_authority(saved)
+    good = create_database_backup()
+    raw = json.loads(before["world_state_json"])
+    raw["budget_spent_usd"] = -1
+    with get_connection() as connection:
+        connection.execute("UPDATE game_sessions SET world_state_json=?,runtime_metadata_json=NULL WHERE id=?",
+                           (json.dumps(raw),sid))
+    corrupt = _row(sid)
+    bad_backup = create_database_backup()
+    with pytest.raises(ValueError):
+        get_session(sid)
+    assert _row(sid) == corrupt
+    assert restore_database_backup(good) == 1
+    live = _row(sid)
+    with pytest.raises(ValueError):
+        restore_database_backup(bad_backup)
+    assert _row(sid) == live
+
+
+def test_runtime_repair_transaction_failure_does_not_mix_metadata(saved):
+    sid, _, before, authority = _seed_authority(saved)
+    state = json.loads(before["world_state_json"])
+    state["model_usage_total_calls"] = -1
+    _write_raw(sid,state_json=json.dumps(state))
+    bad = _row(sid)
+    with get_connection() as connection:
+        connection.execute("CREATE TRIGGER fail_projection BEFORE UPDATE ON game_sessions BEGIN SELECT RAISE(ABORT, 'projection write failure'); END")
+    with pytest.raises(sqlite3.IntegrityError,match="projection write failure"):
+        get_session(sid)
+    assert _row(sid) == bad
+    with get_connection() as connection:
+        connection.execute("DROP TRIGGER fail_projection")
+    assert get_session(sid)["runtime_metadata"] == authority
+    assert _row(sid)["runtime_metadata_json"] == before["runtime_metadata_json"]
