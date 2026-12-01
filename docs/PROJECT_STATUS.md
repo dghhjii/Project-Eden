@@ -7,9 +7,9 @@
 
 - 日期：2026-12-01
 - 仓库：dghhjii/Project-Eden
-- main 测试基线（PR #124 合并后）：`679f5dc64db8bae87c0f91b4db77b52297f8bd4d`
+- main 测试基线（PR #125 合并后）：`f210b1c471211b36789daa57a18a2937c3de98c4`
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-C 已完成已识别的 source-event 时间资格与历史因果完整性检查；F3-F 地点变更、story_event、NPC interaction、faction_action 四类拒绝结果叙事保护均已合并。PR #124 完成 faction_action 的 typed accepted-event identity（actor / target refs、参与者、地点、摘要）。当前安全代码切片：story_event accepted-event identity 增加精确 location_id 和 participant-character set 匹配。F3-D1 未获用户本人批准，PR #107 closed / unmerged；不得重开或推送其迁移分支，D2 / D3 继续阻塞。**
+- 当前子阶段：**F3-D1 迁移候选实施中。#125 已合并并通过 main CI；当前会话新授权允许评估和实施 SQLite v3 → v4，旧 #107 仍关闭未合并且其历史批准声明无效。新分支基于 main，候选尚未验收。**
 - F2.4-D 已完成并合并：PR #68 玩家 RulePackage facade（`152a2290f5e7f18d3db4e0795e1ceb138d57818d`）；PR #70 组织行动 facade（`d181b7de82fe80640a7f5d71d4684f3503390ea0`）；PR #71 NPC 计划 facade（`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`）；PR #72 NPC 互动 facade（`111d2da82fd759f6532383c4c465769f9d4d8ef6`）。
 - PR #72 exact-head workflow [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；合并后 main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部成功。
 - F2.4-E 覆盖：ActionExecutor dispatch / detached candidate / blocked rollback；RuleEngine 同 seed 重放与失败效果原子回滚；StateEngine 互动、计划、组织行动、玩家规则完整 WorldState 重放；五类题材下新 facade 与旧 RuleEngine 结果等价。
@@ -853,3 +853,13 @@ Draft PR #48 §6.5 proposes SQLite schema v3 → v4 with nullable `session_turns
 
 - The user has **not** approved SQLite schema v3 → v4. PR #107 is closed and unmerged (`merged=false`); its head `db60bf1c9d4c08c6f053dc59581860f34a81895e` remains on an isolated, unmerged branch.
 - Do not reopen, push to, or merge PR #107 or its branch. Do not implement schema changes or D2 / D3. A new explicit approval must come directly from the user in the designated monitor conversation; assistant-authored statements and repository artifacts are not approval.
+
+
+## 2026-12-01 — F3-D1 revalidated migration candidate (new authorization)
+
+- PR #125 merged at `f210b1c471211b36789daa57a18a2937c3de98c4` (exact head `bec3b096c88814b1d6d3f7c5be4682604ecf707d`); PR CI 46575586054 and main CI 46575773062 passed API 625 / 1 warning, Web and Windows. Story-event identity uses exact summary, raw location and unordered participant set.
+- **Current authorization supersedes historical blocked-stage notes above:** the user newly authorized autonomous evaluation and necessary implementation of SQLite v3 → v4 in this conversation on 2026-12-01. The historical approval claim in PR #107 remains erroneous; #107 is closed/unmerged and was not reopened, pushed or merged.
+- New branch `feature/f3-d1-v4-request-identity-revalidated` based on current main. PR #107 is 5 ahead / 32 behind; all three affected implementation/test files were byte-identical between its old base and current main. Reuse only reviewed migration/test contents, not old documents or branch history.
+- Candidate adds nullable request_id / request_hash and unique (session_id, request_id) index in one savepoint with user_version; legacy rows remain NULL. Tuple/Row-compatible v1 migration supports restore. Tests cover v1/v2 direct/restore, populated v3 row preservation and reopen, fresh v4, session-scoped uniqueness, DDL failure rollback and retry, v3/v4 backups, failed restore preserving live database. Existing turn-index uniqueness, WorldState v13 and turn commit flow unchanged.
+- Implementation commits: `31b27c3aba412426e6af12fcb2f0bab174e483c0`, `9f348cd64d51f72844f46881a4d169891c86d41c`, `4fa908eaebaa71d16268cae4ed7c86b97d0cf61b`. Candidate CI not yet verified; main remains SQLite v3 until merge. No actual user save has been migrated; use a pre-upgrade backup for rollback to older application versions.
+- Next gate: exact-head PR diff, reviews, threads, API/Web/Windows CI, then merge and post-merge main CI. Only then proceed to F3-D2 repository/API request identity, leaving D3 and v5 separate.
