@@ -189,4 +189,13 @@ F3-B second slice merge: `2e3df56f9d09c9982ac6f0291abe159ae510e45a`. Next stage:
 - PR #84 adds a local cutoff using absolute world minutes: `(source_event.day_index - 1) * 1440 + source_event.minute_of_day` must be no greater than the current post-transition state's corresponding absolute minute. Strictly future source interactions are rejected with a dedicated warning.
 - This is a non-causal side-effect `source_event_id` check. It does not change `caused_by_event_ids`, `_resolve_causal_event_ids`, or any other side-effect validator. Existing directionality, participant, knowledge, event-type, turn and duplicate checks remain.
 - Regression tests cover one-minute-earlier, equal, one-minute-later and next-day timestamps with both absent and pre-existing relationships (8 cases). Future evidence cannot create a relationship or change an existing trust score. PR / push CI 46550252069 / 46550221814 and post-merge main CI 46550529908 passed API 564 / 1 warning, Web and Windows.
-- The NPC memory, goal, task and plan `source_event_id` paths still need their own world-time audit. No WorldState v13 / SQLite v3 schema change. F3-C remains in progress.
+- NPC Memory source-event time eligibility is now covered by PR #86. NPC Goal, Task and Plan `source_event_id` paths still require separate world-time audits. No WorldState v13 / SQLite v3 schema change. F3-C remains in progress.
+
+
+## F3-C third-slice sub-slice — NPC Memory evidence world-time eligibility (PR #86, merged)
+
+- The NPC Memory validator already resolved aliases to canonical event IDs and required trusted evidence plus membership of the memory owner in the source event's knowledge set. It did not require the event's world timestamp to be no later than the current WorldState clock.
+- PR #86 adds a local absolute-world-minute cutoff against the current post-transition state: `(source_event.day_index - 1) * 1440 + source_event.minute_of_day` must be no greater than `(state.day_index - 1) * 1440 + state.minute_of_day`.
+- Earlier and equal-time evidence remains accepted. One-minute-future and next-day evidence are rejected before the memory record is appended; regression tests assert the rejected proposal leaves `npc_memories` exactly unchanged.
+- Exact PR head `dd2687c1dd0e6deb34e3d45c495ce3e3835f6bc6`; merge/main SHA `8f32386880ec47844a5defda17ad0d423c2172a8`. PR CI 46553666215 and post-merge main CI 46553907477 passed API, Web and Windows.
+- This is a non-causal Memory side-effect check only. It does not modify `_resolve_causal_event_ids`, the NPC-NPC relationship time gate, Goal / Task / Plan validators, WorldState v13 or SQLite v3. Next isolated audit: NPC Goal updates.
