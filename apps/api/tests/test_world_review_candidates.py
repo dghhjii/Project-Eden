@@ -211,7 +211,10 @@ def test_prompt_and_old_world_compatibility():
     messages = build_world_messages(req)
     assert messages == build_world_messages(req)
     assert WORLD_COMPILER_PROMPT_VERSION == "eden-world-compiler-v12"
-    assert "model" in messages[0]["content"] and "review_candidates" in messages[0]["content"]
+    assert "review_candidates" in messages[0]["content"]
+    assert "Do not choose a winner" in messages[0]["content"]
+    assert "Never treat unsupplied, unreported or truncated passages as absent facts" in messages[0]["content"]
+    assert "literal quote establishes semantic support or genuine contradiction" in messages[0]["content"]
     world = WorldDefinition.model_validate(draft(reported=False))
     assert world.world_bible.conflicts[0].sides == ["商会", "守卫"]
     assert len(world.world_bible.unresolved_questions) == 2
