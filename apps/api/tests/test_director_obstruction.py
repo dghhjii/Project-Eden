@@ -16,6 +16,7 @@ from app.services.narrative_consistency import newly_accepted_event_ids
 from app.services.opportunity_rules import CONFIG, STATE, open_legal
 from app.services.state_transition import StateTransitionService
 from app.services.story_patterns import detect_story_patterns
+from app.services.story_graph import build_story_graph
 from test_director_opportunities import both, configure, LABEL
 from test_goal_obstruction import FakePrimary, prepare as prepare_obstruction, settle
 from test_f6_exit_matrix import seed
@@ -100,11 +101,19 @@ def test_obstruction_changes_only_legal_selection_on_both_apis(offline, monkeypa
         # The source and anchor remain valid F3 evidence, but no longer fit
         # the bounded graph. Populate the actual primary delta with newer
         # unrelated, accepted occurrences, not fabricated graph nodes.
-        for i in range(8):
+        for i in range(7):
             payload["events"].insert(0, {
                 "id": f"filler-{i}", "summary": "独立记录",
                 "participant_character_ids": ["hero"], "importance": 1,
             })
+        trimmed_delta, trimmed = settle(world, initial, payload)
+        trimmed_ids = newly_accepted_event_ids(initial, trimmed.state)
+        retained, = detect_story_patterns(world, initial, trimmed.state, trimmed_delta,
+                                          trimmed.receipts, trimmed_ids)
+        assert retained == pattern
+        nodes = {n.key for n in build_story_graph(world, trimmed.state).nodes}
+        assert ("event", pattern.event_id) in nodes
+        assert ("event", pattern.anchor_event_id) not in nodes
     elif case == "not_due":
         world.world_bible.entities[-1].components[CONFIG].data["not_before_turn"] = 7
     elif case in {"opt_out", "all_opt_out"}:
