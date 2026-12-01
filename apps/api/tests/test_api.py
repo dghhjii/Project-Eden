@@ -427,7 +427,7 @@ def _narrative_guard_story_turn():
 
 def test_rejected_location_change_reconciles_narrative_with_accepted_state() -> None:
     from app.schemas import StateDelta, WorldDefinition, WorldState
-    from app.services.story_director import reconcile_rejected_location_change
+    from app.services.narrative_consistency import reconcile_rejected_location_change
 
     world = WorldDefinition.model_validate(_narrative_guard_world())
     current_state = WorldState(current_location_id="harbor")
@@ -452,7 +452,7 @@ def test_rejected_location_change_reconciles_narrative_with_accepted_state() -> 
 
 def test_accepted_location_change_preserves_story_narrative() -> None:
     from app.schemas import StateDelta, WorldDefinition, WorldState
-    from app.services.story_director import reconcile_rejected_location_change
+    from app.services.narrative_consistency import reconcile_rejected_location_change
 
     world = WorldDefinition.model_validate(_narrative_guard_world())
     current_state = WorldState(current_location_id="harbor")
@@ -571,7 +571,7 @@ def test_persisted_session_turn_does_not_claim_rejected_location_change(
 
 def test_whitespace_location_proposal_is_reconciled_as_rejected() -> None:
     from app.schemas import StateDelta, WorldDefinition, WorldState
-    from app.services.story_director import reconcile_rejected_location_change
+    from app.services.narrative_consistency import reconcile_rejected_location_change
 
     world = WorldDefinition.model_validate(_narrative_guard_world())
     current_state = WorldState(current_location_id="harbor")
@@ -607,7 +607,7 @@ def _narrative_guard_story_event_turn():
 
 def test_rejected_story_event_summary_is_not_presented_as_accepted_fact() -> None:
     from app.schemas import StateDelta, WorldState
-    from app.services.story_director import reconcile_rejected_story_event_claims
+    from app.services.narrative_consistency import reconcile_rejected_story_event_claims
 
     summary = "档案馆大门已经打开"
     proposed_delta = StateDelta(
@@ -635,7 +635,7 @@ def test_rejected_story_event_summary_is_not_presented_as_accepted_fact() -> Non
 
 def test_accepted_story_event_summary_preserves_narrative() -> None:
     from app.schemas import StateDelta, WorldEventRecord, WorldState
-    from app.services.story_director import reconcile_rejected_story_event_claims
+    from app.services.narrative_consistency import reconcile_rejected_story_event_claims
 
     summary = "档案馆大门已经打开"
     accepted_event = WorldEventRecord(
@@ -749,7 +749,7 @@ def test_game_and_session_turns_qualify_rejected_story_event_claims(
 
 def test_empty_story_event_summary_does_not_rewrite_narrative() -> None:
     from app.schemas import StateDelta, WorldState
-    from app.services.story_director import reconcile_rejected_story_event_claims
+    from app.services.narrative_consistency import reconcile_rejected_story_event_claims
 
     draft = _narrative_guard_story_event_turn()
     proposed_delta = StateDelta(
@@ -790,7 +790,7 @@ def _narrative_guard_npc_interaction_turn():
 
 def test_rejected_npc_interaction_summary_is_not_presented_as_accepted_fact() -> None:
     from app.schemas import StateDelta, WorldState
-    from app.services.story_director import reconcile_rejected_npc_interaction_claims
+    from app.services.narrative_consistency import reconcile_rejected_npc_interaction_claims
 
     summary = "莉雅与米拉已经在档案馆交谈"
     proposed_delta = StateDelta(
@@ -820,7 +820,7 @@ def test_rejected_npc_interaction_summary_is_not_presented_as_accepted_fact() ->
 
 def test_accepted_npc_interaction_preserves_narrative() -> None:
     from app.schemas import StateDelta, WorldEventRecord, WorldState
-    from app.services.story_director import reconcile_rejected_npc_interaction_claims
+    from app.services.narrative_consistency import reconcile_rejected_npc_interaction_claims
 
     summary = "莉雅与米拉已经在档案馆交谈"
     accepted_event = WorldEventRecord(
@@ -855,7 +855,7 @@ def test_accepted_npc_interaction_preserves_narrative() -> None:
 
 def test_story_event_does_not_authorize_an_npc_interaction_claim() -> None:
     from app.schemas import StateDelta, WorldEventRecord, WorldState
-    from app.services.story_director import reconcile_rejected_npc_interaction_claims
+    from app.services.narrative_consistency import reconcile_rejected_npc_interaction_claims
 
     summary = "莉雅与米拉已经在档案馆交谈"
     unrelated_event = WorldEventRecord(
@@ -980,7 +980,7 @@ def test_game_and_session_turns_qualify_rejected_npc_interaction_claims(
 
 def test_empty_npc_interaction_summary_does_not_rewrite_narrative() -> None:
     from app.schemas import StateDelta, WorldState
-    from app.services.story_director import reconcile_rejected_npc_interaction_claims
+    from app.services.narrative_consistency import reconcile_rejected_npc_interaction_claims
 
     draft = _narrative_guard_npc_interaction_turn()
     proposed_delta = StateDelta(
@@ -1006,7 +1006,7 @@ def test_empty_npc_interaction_summary_does_not_rewrite_narrative() -> None:
 
 def test_different_npc_interaction_participants_do_not_authorize_claim() -> None:
     from app.schemas import StateDelta, WorldEventRecord, WorldState
-    from app.services.story_director import reconcile_rejected_npc_interaction_claims
+    from app.services.narrative_consistency import reconcile_rejected_npc_interaction_claims
 
     summary = "莉雅与米拉已经在档案馆交谈"
     unrelated_interaction = WorldEventRecord(
@@ -1037,3 +1037,60 @@ def test_different_npc_interaction_participants_do_not_authorize_claim() -> None
 
     assert result.chapter == "互动待确认"
     assert "尚未得到确认" in result.narration
+
+
+def test_reconcile_story_turn_uses_typed_accepted_narrative_context() -> None:
+    from app.schemas import ScenePlan, StateDelta, StoryTurn, WorldDefinition, WorldState
+    from app.services.narrative_consistency import (
+        AcceptedNarrativeContext,
+        reconcile_story_turn,
+    )
+
+    event_summary = "档案馆大门已经打开"
+    interaction_summary = "莉雅与米拉已经在档案馆交谈"
+    draft = StoryTurn(
+        chapter=f"{event_summary}；{interaction_summary}",
+        narration=f"{event_summary}。{interaction_summary}。",
+        speaker_name="莉雅",
+        speaker_role="引路人",
+        dialogue=f"{event_summary}。{interaction_summary}。",
+        choices=[],
+        scene=ScenePlan(background_location_id="harbor"),
+    )
+    world = WorldDefinition.model_validate(_narrative_guard_interaction_world())
+    current_state = WorldState(current_location_id="harbor")
+    proposed_delta = StateDelta(
+        time_advance_minutes=0,
+        events=[
+            {
+                "id": "gate-opened",
+                "summary": event_summary,
+                "location_id": "archive",
+            }
+        ],
+        npc_interactions=[
+            {
+                "id": "lyra-mira-talk",
+                "actor_character_id": "lyra",
+                "target_character_id": "mira",
+                "location_id": "archive",
+                "summary": interaction_summary,
+            }
+        ],
+    )
+    accepted_state = WorldState(current_location_id="harbor")
+    context = AcceptedNarrativeContext(
+        world=world,
+        current_state=current_state,
+        proposed_delta=proposed_delta,
+        accepted_state=accepted_state,
+    )
+
+    result = reconcile_story_turn(draft, context)
+
+    assert result is not draft
+    assert "尚未得到确认" in result.narration
+    assert "互动尚未得到确认" in result.narration
+    assert "这件事还没有得到确认" in result.dialogue
+    assert "这段互动还没有得到确认" in result.dialogue
+    assert draft.narration == f"{event_summary}。{interaction_summary}。"
