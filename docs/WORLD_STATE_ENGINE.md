@@ -270,7 +270,7 @@ F3-B second slice merge: `2e3df56f9d09c9982ac6f0291abe159ae510e45a`. Next stage:
 
 The current StateTransition contract is per-proposal acceptance, not all-or-nothing rejection of every proposal in a StateDelta. Invalid proposals produce warnings and are skipped; independent valid proposals may still apply. The existing `test_invalid_ids_and_uninformed_npc_memories_are_rejected` locks in this behavior. The service deep-copies the input snapshot, and the API's `append_turn` persistence transaction commits StoryTurn, history, turn_count, WorldState and session_turns atomically. A global rollback policy would require a separate architecture decision.
 
-### Next stage — F3-D1 request idempotency
+### F3-D1 request idempotency — unauthorized merge; further work blocked
 
 The Draft PR #48 blueprint proposed SQLite v3 → v4 migration for nullable `request_id` / `request_hash` and a unique `(session_id, request_id)` index. The user has not approved it, but PR #126 / #127 merged the migration code without valid authorization. Current main auto-migrates v3 databases; do not open existing v3 saves until the user decides how to handle this incident. Do not continue D1 / D2 / D3.
 
