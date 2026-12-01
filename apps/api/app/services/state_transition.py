@@ -578,7 +578,7 @@ class StateTransitionService:
     @staticmethod
     def apply_social_proposal(
         world: WorldDefinition, current_state: WorldState,
-        proposal: SocialSimulationProposal,
+        proposal: SocialSimulationProposal, *, previous_state: WorldState | None = None,
     ) -> tuple[WorldState, list[str]]:
         """Accept a bounded same-turn intent batch; only this service writes world facts."""
         if (
@@ -623,10 +623,15 @@ class StateTransitionService:
             warnings.extend(action_warnings)
         # Recheck original intent, then bind the same action to the actual
         # post-F6 snapshot; another accepted physical action may disqualify it.
-        if proposal.npc_opportunity_claims:
+        if (proposal.npc_opportunity_claims and previous_state is not None
+                and previous_state.turn_index + 1 == current_state.turn_index
+                and previous_state.day_index < current_state.day_index):
             from app.services.local_opportunity_behavior import select_local_opportunity_claims
             original = select_local_opportunity_claims(world, current_state)
-            if len(original) == 1 and proposal.npc_opportunity_claims == original:
+            if (len(original) == 1 and proposal.npc_opportunity_claims == original
+                    and sum(e.id == original[0].payload.opening_event_id for e in previous_state.events) == 1
+                    and any(e.id == original[0].payload.opening_event_id and e in previous_state.events
+                            for e in current_state.events)):
                 fresh = select_local_opportunity_claims(world, state)
                 if (len(fresh) == 1 and fresh[0].action_id == original[0].action_id
                         and fresh[0].target_refs == original[0].target_refs
@@ -1916,6 +1921,10 @@ class StateTransitionService:
         for index, proposal in enumerate(delta.events, start=1):
             proposed_id = proposal.id.strip()
             safe_id = _safe_id(proposed_id)
+            from app.services.opportunity_rules import reserved_competition_event
+            if reserved_competition_event(world, f"turn-{turn_index}-{safe_id}"[:96], turn_index):
+                warnings.append("忽略了模型伪造的共享机会行动事件。")
+                continue
             if not safe_id:
                 warnings.append("忽略了缺少有效 ID 的世界事件。")
                 continue

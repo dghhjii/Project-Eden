@@ -17,7 +17,8 @@ def _eligible(world, state, key):
             or not 1 <= len(definitions(world)) <= MAX_DEFINITIONS):
         return None
     entity, spec, _ = config_for(world, key)
-    if not isinstance(spec, CompetitiveOpportunityConfig) or spec.mode != "optional":
+    if (not isinstance(spec, CompetitiveOpportunityConfig) or spec.mode != "optional"
+            or state.current_location_id != spec.location_id):
         return None
     record = read_record(world, state, key, spec)
     if record is None or not is_active(record, state) or record.opened_turn >= state.turn_index:

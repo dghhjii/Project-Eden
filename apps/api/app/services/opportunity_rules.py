@@ -63,6 +63,13 @@ def npc_claim_event_id(key: str, turn: int) -> str:
     return f"turn-{turn}-npc-opportunity-{key}"
 
 
+def reserved_competition_event(world, occurrence: str, turn: int) -> bool:
+    return any(e.components[CONFIG].schema_version == 3 and occurrence in {
+        event_id(e.ref.id, turn), npc_claim_event_id(e.ref.id, turn),
+        f"turn-{turn}-rule-{rule_id(e.ref.id)}",
+    } for e in definitions(world))
+
+
 def opening_audience(world, spec):
     player = protagonist(world)
     if player is None:
