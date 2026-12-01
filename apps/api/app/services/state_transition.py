@@ -294,6 +294,11 @@ class StateTransitionService:
         allow_npc_relationship_changes: bool = False,
     ) -> tuple[WorldState, list[str]]:
         """Validate model-proposed state changes, then apply them deterministically."""
+        event_ids = [event.id for event in current_state.events]
+        if len(event_ids) != len(set(event_ids)):
+            return current_state.model_copy(deep=True), [
+                "当前 WorldState 包含重复的历史事件 ID，已拒绝本次状态转移。"
+            ]
         state, _ = migrate_world_state(world, current_state)
         warnings: list[str] = []
         rule_package = _validated_rule_package(world)
