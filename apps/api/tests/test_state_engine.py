@@ -2670,7 +2670,6 @@ def test_npc_memories_reject_future_world_time_evidence(
         assert any("尚未发生的未来事件" in warning for warning in warnings)
 
 
-
 @pytest.mark.parametrize(
     ("source_time_offset", "accepted"),
     [
