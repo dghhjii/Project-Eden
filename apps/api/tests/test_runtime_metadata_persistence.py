@@ -86,9 +86,21 @@ def test_lazy_import_preserves_cumulative_totals_and_is_idempotent(saved):
     assert load_persisted_runtime_metadata(_row(sid)["runtime_metadata_json"]) == expected
 
 
+def _import_historical_fixture(sid, state):
+    # The 550 historical calls are an imported legacy ledger, not new calls
+    # performed in one turn. Preserve the intended old-save fixture semantics.
+    legacy = _legacy(state)
+    with get_connection() as connection:
+        connection.execute(
+            "UPDATE game_sessions SET world_state_json=?,runtime_metadata_json=NULL WHERE id=?",
+            (legacy.model_dump_json(), sid),
+        )
+    return get_session(sid)["world_state"]
+
+
 def test_authoritative_metadata_repairs_stale_projection_and_survives_restore(saved, monkeypatch):
     sid, state, turn = saved
-    current = _legacy(state).model_copy(update={"schema_version": 13, "turn_index": 1})
+    current = _import_historical_fixture(sid, state).model_copy(update={"turn_index": 1})
     assert append_turn(sid, "调查", turn, ["调查"], current, 0, "first") == 1
     before = _row(sid)
     persisted = load_persisted_runtime_metadata(before["runtime_metadata_json"])
@@ -124,21 +136,30 @@ def test_authoritative_metadata_repairs_stale_projection_and_survives_restore(sa
 
 def test_runtime_metadata_rolls_back_with_turn_insert_failure(saved):
     sid, state, turn = saved
+    # Exercise a real incremental usage write, not a synthetic import
+    # masquerading as a new turn. Rollback must preserve the old authority.
+    from app.services.usage_tracking import append_runtime_usage
+    snapshot = get_session(sid)
+    runtime = snapshot["runtime_metadata"]
+    append_runtime_usage(runtime, turn_index=1, provider="primary",
+                         task_type="story_turn", model="test", usage=None,
+                         estimated_cost_usd=0.25)
+    changed = state.model_copy(update={"turn_index": 1}, deep=True)
     before = _row(sid)
-    changed = _legacy(state).model_copy(update={"schema_version": 13, "turn_index": 1})
     with get_connection() as connection:
         connection.execute("""
             CREATE TRIGGER reject_runtime_turn BEFORE INSERT ON session_turns
             BEGIN SELECT RAISE(ABORT, 'runtime insert failure'); END
         """)
     with pytest.raises(sqlite3.IntegrityError, match="runtime insert failure"):
-        append_turn(sid, "调查", turn, ["调查"], changed, 0, "retry")
+        append_turn(sid, "调查", turn, ["调查"], changed, 0, "retry", runtime_metadata=runtime)
     assert _row(sid) == before
     with get_connection() as connection:
         assert connection.execute("SELECT COUNT(*) FROM session_turns").fetchone()[0] == 0
         connection.execute("DROP TRIGGER reject_runtime_turn")
-    assert append_turn(sid, "调查", turn, ["调查"], changed, 0, "retry") == 1
-    assert load_persisted_runtime_metadata(_row(sid)["runtime_metadata_json"]).total_calls == 550
+    assert append_turn(sid, "调查", turn, ["调查"], changed, 0, "retry", runtime_metadata=runtime) == 1
+    assert load_persisted_runtime_metadata(_row(sid)["runtime_metadata_json"]) == runtime
+    assert get_session(sid)["world_state"].total_estimated_cost_usd == 0.25
 
 
 @pytest.mark.parametrize("raw", ["{}", '{"schema_version": 1}', '{"schema_version": 2}', "invalid-json"])
@@ -255,7 +276,7 @@ def test_saved_turn_uses_one_authoritative_runtime_ledger_across_consumers(saved
 
 def _seed_authority(saved):
     sid, state, turn = saved
-    changed = _legacy(state).model_copy(update={"schema_version": 13, "turn_index": 1})
+    changed = _import_historical_fixture(sid, state).model_copy(update={"turn_index": 1})
     assert append_turn(sid, "调查", turn, ["调查"], changed, 0, "seed") == 1
     row = _row(sid)
     return sid, turn, row, load_persisted_runtime_metadata(row["runtime_metadata_json"])
@@ -365,7 +386,10 @@ def test_runtime_corrupt_nonnull_or_unrecoverable_world_never_overwrites_live_ba
     assert _row(sid) == live and get_database_generation() == epoch
 
 
-@pytest.mark.parametrize("case", ["legacy_stale", "typed_stale", "typed_conflict", "legacy_conflict", "corrupt_prior"])
+@pytest.mark.parametrize("case", [
+    "legacy_stale", "typed_stale", "typed_conflict", "legacy_conflict", "corrupt_prior",
+    "inflated_legacy", "inflated_typed", "wrong_turn", "cost_inflation", "unpriced_inflation",
+])
 def test_runtime_commit_rejects_regression_or_conflict_inside_transaction(saved, case):
     sid, turn, before, authority = _seed_authority(saved)
     snapshot = get_session(sid)
@@ -382,10 +406,24 @@ def test_runtime_commit_rejects_regression_or_conflict_inside_transaction(saved,
     elif case in {"typed_conflict","legacy_conflict"}:
         candidate.model_usage[0].model = "rewritten-history"
         typed.usage_ledger[0].model = "rewritten-history"
+    elif case in {"inflated_legacy","inflated_typed"}:
+        candidate.model_usage_total_calls += 600
+        typed.total_calls += 600
+    elif case in {"wrong_turn","cost_inflation","unpriced_inflation"}:
+        from app.services.usage_tracking import append_runtime_usage
+        append_runtime_usage(typed,turn_index=1 if case=="wrong_turn" else 2,
+                             provider="primary",task_type="story_turn",model="new",
+                             usage=None,estimated_cost_usd=0.25)
+        if case=="cost_inflation":
+            typed.total_estimated_cost_usd += 10
+        if case=="unpriced_inflation":
+            typed.unpriced_calls += 1
     else:
         _write_raw(sid,metadata_json='{"schema_version":1}')
         before = _row(sid)
-    kwargs = {"runtime_metadata":typed} if case.startswith("typed") or case == "corrupt_prior" else {}
+    kwargs = {"runtime_metadata":typed} if case not in {
+        "legacy_stale","legacy_conflict","inflated_legacy"
+    } else {}
     if case == "corrupt_prior":
         with pytest.raises(ValueError):
             append_turn(sid,"继续",turn,["调查","继续"],candidate,1,"next",**kwargs)
@@ -431,3 +469,59 @@ def test_runtime_repair_transaction_failure_does_not_mix_metadata(saved):
         connection.execute("DROP TRIGGER fail_projection")
     assert get_session(sid)["runtime_metadata"] == authority
     assert _row(sid)["runtime_metadata_json"] == before["runtime_metadata_json"]
+
+def test_runtime_full_ledger_continuation_and_budget_policy(saved, monkeypatch):
+    from app.services.budget_manager import prepare_runtime_budget
+    from app.services.usage_tracking import append_runtime_usage
+    from app.compat.legacy_runtime import project_runtime_metadata_to_legacy_state
+    sid, state, turn = saved
+    original = runtime_metadata_from_legacy_state(_legacy(state))
+    original.usage_ledger = [
+        original.usage_ledger[0].model_copy(update={"id":f"old-{i}"}) for i in range(500)
+    ]
+    original.total_calls = 900
+    original.total_estimated_cost_usd = 99.0
+    projected = project_runtime_metadata_to_legacy_state(state,original)
+    _write_raw(sid,state_json=projected.model_dump_json(),metadata_json=original.model_dump_json())
+    monkeypatch.setenv("EDEN_BUDGET_ENABLED","false")
+    runtime = prepare_runtime_budget(original,0)
+    append_runtime_usage(runtime,turn_index=1,provider="primary",task_type="story_turn",
+                         model="test",usage=None,estimated_cost_usd=0.25)
+    assert len(runtime.usage_ledger)==500 and runtime.usage_ledger[0].id=="old-1"
+    candidate = projected.model_copy(update={"turn_index":1},deep=True)
+    assert append_turn(sid,"继续",turn,["继续"],candidate,0,"bounded",
+                       runtime_metadata=runtime,expected_runtime_metadata=original)==1
+    committed = get_session(sid)["runtime_metadata"]
+    assert committed.total_calls==901 and committed.total_estimated_cost_usd==99.25
+    assert committed.budget.spent_usd==original.budget.spent_usd
+    assert committed.usage_ledger==runtime.usage_ledger
+
+
+def test_runtime_api_same_revision_authority_conflict_does_not_commit(saved,monkeypatch):
+    from app import main as main_module
+    from app.schemas import StateDelta,CacheMetrics
+    from app.services.decision_router import ActionRoute
+    from fastapi.testclient import TestClient
+    sid,_,_,authority = _seed_authority(saved)
+    async def route(request,*,runtime_metadata):
+        return ActionRoute(mode="deepseek",reason="test")
+    async def story(request,*,runtime_metadata):
+        # Another writer changed the authority without advancing the turn.
+        # The candidate still owns its original snapshot, so fail closed.
+        changed = authority.model_copy(deep=True)
+        changed.budget.limit_usd = 30
+        _write_raw(sid,metadata_json=changed.model_dump_json())
+        return saved[2],StateDelta(time_advance_minutes=0),"mock",CacheMetrics(estimated_cost_usd=0.25)
+    async def social(world,previous,next_state,turn_index,*,runtime_metadata):
+        return next_state,[]
+    monkeypatch.setattr(main_module,"route_player_action",route)
+    monkeypatch.setattr(main_module,"direct_story_turn",story)
+    monkeypatch.setattr(main_module,"run_jev_social_simulation",social)
+    response=TestClient(main_module.app).post(f"/api/sessions/{sid}/turns",json={
+        "player_action":"继续","request_id":"stale-authority"})
+    assert response.status_code==409
+    assert _row(sid)["turn_count"]==1
+    assert load_persisted_runtime_metadata(_row(sid)["runtime_metadata_json"]).budget.limit_usd==30
+    with get_connection() as connection:
+        assert connection.execute("SELECT COUNT(*) FROM session_turns WHERE session_id=?",(sid,)).fetchone()[0]==1
+

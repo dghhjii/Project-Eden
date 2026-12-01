@@ -273,6 +273,7 @@ def append_turn(
     *,
     runtime_metadata: SessionRuntimeMetadata | None = None,
     expected_database_generation: int | None = None,
+    expected_runtime_metadata: SessionRuntimeMetadata | None = None,
 ) -> int | None:
     request_hash = _request_hash(player_action) if request_id is not None else None
     now = _now()
@@ -309,8 +310,14 @@ def append_turn(
             return None
         if existing["runtime_metadata_json"] is not None:
             prior = load_persisted_runtime_metadata(existing["runtime_metadata_json"])
-            if not runtime_continues(prior, runtime_metadata):
+            if expected_runtime_metadata is not None and prior != expected_runtime_metadata:
                 return None
+            if not runtime_continues(prior, runtime_metadata, next_turn_index):
+                return None
+        elif expected_runtime_metadata is not None:
+            # A non-NULL authority captured by the API cannot disappear into
+            # legacy-import mode without superseding the loaded snapshot.
+            return None
         result = connection.execute(
             """
             UPDATE game_sessions

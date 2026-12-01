@@ -106,34 +106,49 @@ def load_persisted_runtime_metadata(raw: str) -> SessionRuntimeMetadata:
     return metadata
 
 
-def runtime_continues(previous: SessionRuntimeMetadata, candidate: SessionRuntimeMetadata) -> bool:
-    """Reject rewind or rewriting the retained prefix at the commit boundary.
+def runtime_continues(
+    previous: SessionRuntimeMetadata, candidate: SessionRuntimeMetadata, next_turn_index: int,
+) -> bool:
+    """Prove the candidate appends this turn's retained calls to the stored ledger.
 
-    Old imports can have cumulative counters larger than their retained ledger.
-    Never reconstruct their totals from that bounded history. Budget policy can
-    change, but historical spend and counters cannot decrease.
+    Historic imports may contain cumulative counters beyond the retained ledger.
+    Keep those counters as the starting point rather than summing old entries.
+    Reject an unprovable batch instead of allowing a projection to replace them.
     """
     added = candidate.total_calls - previous.total_calls
-    if (
-        added < 0
-        or candidate.total_estimated_cost_usd < previous.total_estimated_cost_usd
-        or candidate.unpriced_calls < previous.unpriced_calls
-        or candidate.budget.spent_usd < previous.budget.spent_usd
-        or candidate.budget.unpriced_calls < previous.budget.unpriced_calls
-        or (previous.budget.tracking_started_turn is not None
-            and candidate.budget.tracking_started_turn != previous.budget.tracking_started_turn)
-    ):
+    if added < 0 or added > len(candidate.usage_ledger):
         return False
-    retained = min(len(previous.usage_ledger), max(0, 500 - added))
-    if retained and candidate.usage_ledger[:retained] != previous.usage_ledger[-retained:]:
+    additions = candidate.usage_ledger[-added:] if added else []
+    if candidate.usage_ledger != (previous.usage_ledger + additions)[-500:]:
         return False
-    if added == 0:
-        return (
-            candidate.usage_ledger == previous.usage_ledger
-            and candidate.total_estimated_cost_usd == previous.total_estimated_cost_usd
-            and candidate.unpriced_calls == previous.unpriced_calls
-            and candidate.budget.spent_usd == previous.budget.spent_usd
-            and candidate.budget.unpriced_calls == previous.budget.unpriced_calls
-        )
-    return True
-
+    if any(entry.turn_index != next_turn_index for entry in additions):
+        return False
+    # Budget policy may be refreshed from environment configuration, but the
+    # historical tracking epoch, spend and unpriced counters are cumulative.
+    started = candidate.budget.tracking_started_turn
+    if previous.budget.tracking_started_turn is not None:
+        if started != previous.budget.tracking_started_turn:
+            return False
+    elif started is not None and started != next_turn_index:
+        return False
+    cost = float(previous.total_estimated_cost_usd)
+    unpriced = previous.unpriced_calls
+    budget_spent = float(previous.budget.spent_usd)
+    budget_unpriced = previous.budget.unpriced_calls
+    for entry in additions:
+        amount = entry.estimated_cost_usd
+        if amount is None:
+            unpriced += 1
+        else:
+            cost = round(cost + float(amount), 8)
+        if candidate.budget.enabled and started is not None and entry.turn_index >= started:
+            if amount is None:
+                budget_unpriced += 1
+            else:
+                budget_spent = round(budget_spent + float(amount), 8)
+    return (
+        candidate.total_estimated_cost_usd == cost
+        and candidate.unpriced_calls == unpriced
+        and candidate.budget.spent_usd == budget_spent
+        and candidate.budget.unpriced_calls == budget_unpriced
+    )

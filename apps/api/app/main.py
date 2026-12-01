@@ -660,6 +660,7 @@ async def create_session_turn_endpoint(
             request_id=request.request_id,
             runtime_metadata=runtime,
             expected_database_generation=session["database_generation"],
+            expected_runtime_metadata=session["runtime_metadata"],
         )
     except TurnRequestIdentityError as error:
         raise _turn_identity_http_error(error) from None
