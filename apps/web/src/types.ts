@@ -4,6 +4,7 @@ export interface Provenance {
   source_kind: SourceKind;
   source_excerpt: string;
   note: string;
+  source_span?: { char_start: number; char_end: number } | null;
 }
 
 export interface WorldRule {
@@ -550,6 +551,7 @@ export interface ReviewDraft {
       conflicts: { question: string; status: string; sides: { direction: string; proposition: string; provenance: { classified_kind: string; status: string; occurrence: { excerpt: string; char_start: number; char_end: number } | null } }[] }[];
       unknowns: { question: string; reason: string }[];
     };
+    unreviewed_links?: { items: { owner_kind: string; owner_id: string; owner_name: string; field: string; value: string; status: string }[]; omitted_count: number } | null;
     previous_model_candidates_invalidated?: boolean;
   };
 }

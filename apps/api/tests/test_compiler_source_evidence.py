@@ -147,9 +147,11 @@ def test_compiler_binds_literal_only_with_actual_manifest(monkeypatch, case, sta
         assert unit.section_index == occurrence.section_index
         assert unit.char_start <= occurrence.char_start < occurrence.char_end <= unit.char_end
         assert source[occurrence.char_start:occurrence.char_end] == occurrence.excerpt == excerpt
+        assert result.source_span.model_dump() == {"char_start": occurrence.char_start, "char_end": occurrence.char_end}
         assert "尚未验证其语义支持" in result.note
     else:
         assert binding.occurrence is None
+        assert result.source_span is None
         assert "未验证的推断候选" in result.note
 
 
@@ -204,7 +206,7 @@ def test_prompt_version_and_legacy_save_schema():
     request = WorldCompileRequest(source_text="原文", prompt="fixture")
     messages = build_world_messages(request)
     assert messages == build_world_messages(request)
-    assert WORLD_COMPILER_PROMPT_VERSION == "eden-world-compiler-v12"
+    assert WORLD_COMPILER_PROMPT_VERSION == "eden-world-compiler-v13"
     assert "provenance.evidence" in messages[0]["content"]
     legacy = draft(dict(source_kind="source_fact", source_excerpt="旧原文"))
     assert WorldDefinition.model_validate(legacy).world_bible.characters[0].provenance.source_kind == "source_fact"

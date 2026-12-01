@@ -70,6 +70,7 @@ def build_legacy_entity_catalog(world: WorldDefinition) -> EntityCatalog:
                 source_kind=character.provenance.source_kind,
                 source_excerpt=character.provenance.source_excerpt,
                 note=character.provenance.note,
+                source_span=character.provenance.source_span,
             ),
             tags=["character"],
             attribute_schema=attribute_schema,
@@ -110,6 +111,7 @@ def build_legacy_entity_catalog(world: WorldDefinition) -> EntityCatalog:
                 source_kind=faction.provenance.source_kind,
                 source_excerpt=faction.provenance.source_excerpt,
                 note=faction.provenance.note,
+                source_span=faction.provenance.source_span,
             ),
             tags=["faction", "organization"],
             attribute_schema=attribute_schema,
@@ -138,6 +140,7 @@ def build_legacy_entity_catalog(world: WorldDefinition) -> EntityCatalog:
                 source_kind=location.provenance.source_kind,
                 source_excerpt=location.provenance.source_excerpt,
                 note=location.provenance.note,
+                source_span=location.provenance.source_span,
             ),
             tags=["location"],
             components={

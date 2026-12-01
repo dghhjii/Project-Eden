@@ -13,10 +13,8 @@ from app.schemas import Provenance, SourceKind, WorldDefinition
 from app.domain.entities import EntityProvenance
 from app.services.compilation_source import CompilationSourceInput
 
-RecordPath = tuple[str | int, ...]
+from app.domain.source_provenance import RecordPath, SourceSpan, field as _field, iter_world_records as _records
 BindingStatus = Literal["explicit", "unique_supplied", "ambiguous", "invalid", "missing"]
-_COLLECTIONS = ("rules", "history", "locations", "factions", "characters",
-                "conflicts", "story_hooks", "entities")
 
 
 @dataclass(frozen=True)
@@ -38,36 +36,19 @@ class ProvenanceBinding:
     semantic_support: Literal["not_verified"] = "not_verified"
 
 
-def _field(obj, name):
-    return obj.get(name) if isinstance(obj, dict) else getattr(obj, name, None)
-
-
-def _records(bible):
-    for collection in _COLLECTIONS:
-        items = _field(bible, collection)
-        if not isinstance(items, list):
-            continue
-        for index, record in enumerate(items):
-            path = ("world_bible", collection, index)
-            yield path, record
-            if collection == "characters":
-                goals = _field(record, "goals")
-                if isinstance(goals, list):
-                    for ordinal, goal in enumerate(goals):
-                        yield (*path, "goals", ordinal), goal
-
-
 def take_evidence_proposals(world_payload: dict) -> dict[RecordPath, object]:
     """Remove invocation-only coordinates before validating the old wire schema.
 
-    Malformed explicit coordinates remain present in the mapping so they cannot
-    silently fall back to a legacy quote search. No persisted schema is changed.
+    Malformed explicit coordinates remain in the mapping, never falling back.
+    Any model-supplied persisted locator is discarded; only binding derives it.
     """
     proposals = {}
     for path, record in _records(_field(world_payload, "world_bible")):
         provenance = _field(record, "provenance")
-        if isinstance(provenance, dict) and "evidence" in provenance:
-            proposals[path] = provenance.pop("evidence")
+        if isinstance(provenance, dict):
+            provenance.pop("source_span", None)
+            if "evidence" in provenance:
+                proposals[path] = provenance.pop("evidence")
     return proposals
 
 
@@ -118,6 +99,8 @@ def classify_provenance(
     """Shared F5-E literal binding/classification for independent proposals."""
     declared = provenance.source_kind
     status, occurrence = _bind_excerpt(source, provenance.source_excerpt, explicit, proposal)
+    provenance.source_span = (SourceSpan(char_start=occurrence.char_start, char_end=occurrence.char_end)
+                              if occurrence is not None else None)
     if occurrence is None:
         provenance.source_excerpt = ""
         if declared == "source_fact":
@@ -143,6 +126,17 @@ def classify_world_provenance(
     bindings = []
     for path, record in _records(world.world_bible):
         provenance = record.provenance
+        explicit, proposal = path in proposals, proposals.get(path)
+        if not explicit and provenance.source_span is not None:
+            # Manual revision: rebind the exact retained occurrence, not an
+            # arbitrary second copy of a repeated quotation.
+            explicit = True
+            span = provenance.source_span
+            for index, unit in enumerate(source.units):
+                if unit.char_start <= span.char_start < span.char_end <= unit.char_end:
+                    proposal = {"unit_index": index, "section_index": unit.section_index,
+                                "char_start": span.char_start, "char_end": span.char_end}
+                    break
         bindings.append(classify_provenance(
-            provenance, source, path, explicit=path in proposals, proposal=proposals.get(path)))
+            provenance, source, path, explicit=explicit, proposal=proposal))
     return tuple(bindings)

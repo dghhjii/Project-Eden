@@ -70,6 +70,8 @@ jobs:
         run: pytest -q tests/test_runtime_metadata_persistence.py tests/test_database_migrations.py tests/test_f3_save_lifecycle.py tests/test_backup_restore.py
       - name: F3-F post-event outcome regression
         run: pytest -q tests/test_post_event_outcomes.py tests/test_plan_outcomes.py tests/test_source_claim_integrity.py
+      - name: F5 finite world construction exit matrix
+        run: pytest -q tests/test_f5_exit.py tests/test_world_profile.py tests/test_compilation_source.py tests/test_entity_extraction.py tests/test_entity_candidate_groups.py tests/test_compiler_source_evidence.py tests/test_world_review_candidates.py tests/test_world_review_lifecycle.py
       - name: F5-H fixed corpus retrieval quality and prompt regression
         run: pytest -q -s tests/test_retrieval_quality.py
       - name: Run tests

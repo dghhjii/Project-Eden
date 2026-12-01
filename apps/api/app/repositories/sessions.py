@@ -17,6 +17,7 @@ from app.domain.runtime import (
     validate_runtime_money,
 )
 from app.schemas import StoryTurn, WorldDefinition, WorldState
+from app.domain.source_provenance import validate_world_source_spans
 from app.domain.world_review import WorldReviewReceipt, validate_review_snapshot
 from app.services.state_engine import create_initial_world_state, migrate_world_state
 from app.repositories.sources import get_source_index_summary, store_source_document
@@ -44,6 +45,7 @@ def create_session(
     now = _now()
     session_id = "session-" + uuid.uuid4().hex[:16]
     session_title = (title or world.title or "未命名故事").strip()[:80]
+    validate_world_source_spans(world, source_text)
     world_json = _json(world.model_dump(mode="json"))
     world_state = create_initial_world_state(world, opening_turn)
     runtime_metadata = runtime_metadata_from_legacy_state(world_state)
@@ -167,6 +169,7 @@ def get_session(session_id: str) -> dict[str, Any] | None:
             review = WorldReviewReceipt.model_validate_json(row["world_review_json"])
             validate_review_snapshot(row["world_json"], review, row["review_source_text"] or "",
                                      row["review_source_name"] or "")
+            validate_world_source_spans(world, row["review_source_text"] or "")
         raw_state_json = row["world_state_json"]
         raw_metadata = row["runtime_metadata_json"]
         raw_state, metadata, projection_changed = decode_runtime_snapshot(raw_state_json, raw_metadata)

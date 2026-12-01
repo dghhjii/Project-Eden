@@ -22,6 +22,7 @@ test("actual review page: preview, recompile, edit and explicit confirmation", {
       current = { draft_id: draftId, status: "pending_review", world: nextWorld, revision: rev,
         history: [...(previous?.history ?? []), rev], candidates: { extraction: null, entity_groups: null, provenance_bindings: [],
           previous_model_candidates_invalidated: origin === "manual_edit",
+          unreviewed_links: origin === "manual_edit" ? null : { items: [{ owner_kind: "character", owner_id: "fixture", owner_name: "测试人物", field: "relationships", value: "未确认的友谊", status: "unresolved" }], omitted_count: 0 },
           review_candidates: { report_status: "not_reported", input_coverage: "no_source", input_gap: "no_source", conflicts: [], unknowns: [] } } };
       return current;
     }
@@ -60,6 +61,8 @@ test("actual review page: preview, recompile, edit and explicit confirmation", {
     await page.getByRole("button", { name: /构筑世界档案/ }).click();
     await page.getByRole("heading", { name: "待审核 · 第 1 版" }).waitFor();
     assert.equal(writes().length, 1);
+    await page.getByText("未确认的成员与关系建议", { exact: true }).waitFor();
+    await page.getByText(/测试人物.*未确认的友谊/).waitFor();
     await page.getByRole("button", { name: "返回修改设定" }).click();
     await page.getByRole("textbox").first().fill("修订后的世界设定");
     await page.getByRole("button", { name: /构筑世界档案/ }).click();
@@ -79,6 +82,7 @@ test("actual review page: preview, recompile, edit and explicit confirmation", {
     assert.equal(writes()[2].body.expected_revision_id, "2".repeat(32));
     assert.equal(writes()[2].body.world.title, "人工审核修订版");
     await page.getByText("手动修改后旧模型候选已失效；来源摘录重新进行字面核验。").waitFor();
+    assert.equal(await page.getByText("未确认的成员与关系建议", { exact: true }).count(), 0);
     const confirm = page.getByRole("button", { name: /确认第 3 版并创建新存档/ });
     await confirm.click();
     await page.getByRole("alert").filter({ hasText: "测试事务回滚，未保存" }).waitFor();

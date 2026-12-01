@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field, SecretStr, StrictBool, StrictInt, StrictS
 
 from app.domain.entities import EntityDefinition, EntityRef, EntityState, LEGACY_ENTITY_KINDS
 
+from app.domain.source_provenance import SourceSpan
 
 SourceKind = Literal["source_fact", "inference", "creative_addition"]
 
@@ -14,6 +15,7 @@ class Provenance(BaseModel):
     source_kind: SourceKind = "creative_addition"
     source_excerpt: str = Field(default="", max_length=360)
     note: str = Field(default="", max_length=500)
+    source_span: SourceSpan | None = None
 
 
 class Choice(BaseModel):
