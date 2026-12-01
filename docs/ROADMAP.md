@@ -6,7 +6,7 @@
 ## 当前状态
 
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-C 第一、第二切片及第三切片的 NPC-NPC 关系、NPC Memory、NPC Goal 来源事件世界时间资格子切片已合并；Task / Plan 仍待逐项审计。**
+- 当前子阶段：**F3-C 第一、第二切片及第三切片的 NPC-NPC 关系、NPC Memory、NPC Goal、NPC Task 来源事件世界时间资格子切片已合并；Plan 状态更新与 Plan 创建仍待分别处理。**
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
 - F3-B 第一切片 #77 和第二切片 PR [#78](https://github.com/dghhjii/Project-Eden/pull/78) 均已合并；F3-B 完成。
 - PR #78 exact head `8e266d1429aae081c04f298a3087725b32863034`，PR CI [46542419991](https://github.com/dghhjii/Project-Eden/actions/runs/46542419991) API 552 passed / 1 warning、Web / Windows success；main CI [46542738494](https://github.com/dghhjii/Project-Eden/actions/runs/46542738494) 三项 success。
@@ -15,7 +15,8 @@
 - PR [#84](https://github.com/dghhjii/Project-Eden/pull/84) 已合并：`e9923567f81680d9026fdbe81c00b1aa6f3f91be`；exact head `9aa8d30353c010d6e05bc9584a062b647c164689`；PR / same-head push CI [46550252069](https://github.com/dghhjii/Project-Eden/actions/runs/46550252069) / [46550221814](https://github.com/dghhjii/Project-Eden/actions/runs/46550221814) 均为 API 564 passed / 1 warning、Web / Windows success；main CI [46550529908](https://github.com/dghhjii/Project-Eden/actions/runs/46550529908) 三项 success。
 - PR [#86](https://github.com/dghhjii/Project-Eden/pull/86) 已合并：`8f32386880ec47844a5defda17ad0d423c2172a8`；exact head `dd2687c1dd0e6deb34e3d45c495ce3e3835f6bc6`；PR CI 46553666215 与 main CI 46553907477 均通过 API 568 / 1 warning、Web、Windows。
 - PR [#89](https://github.com/dghhjii/Project-Eden/pull/89) 已合并：exact head `f130b598b26ffc26cfedd8fbb0a58dc5d03caaa6`，merge/main `944ecb5a7d49a0b52eceb13fb1d06c5e5ee1f47b`；PR CI 46555232155 与 main CI 46555467875 均通过 API 572 / 1 warning、Web、Windows。
-- 下一项唯一任务：单独审查 NPC Task `task_updates` 非因果 `source_event_id` 的世界时间资格，覆盖任务创建与既有任务更新；Plan 状态更新和 Plan 创建继续分别排队。历史事件图 / 重复 ID / 因果环和整回合原子性继续单独审计；F3-D1 / D2 request_id 幂等保持独立。
+- PR [#91](https://github.com/dghhjii/Project-Eden/pull/91) 已合并：exact head `11665e71ad667912cc81dcea88da9a8e5b21466f`，merge/main `add73a8882d560b604e67104b5645edfd78e7e13`；PR CI 46556710116 与 main CI 46556937953 均通过 API 580 / 1 warning、Web、Windows。
+- 下一项唯一任务：单独审查 NPC Plan 状态更新 `npc_plan_status_updates` 的非因果 `source_event_id` 世界时间资格；Plan 创建独立排队。历史事件图 / 重复 ID / 因果环和整回合原子性继续单独审计；F3-D1 / D2 request_id 幂等保持独立。
 - 完整蓝图仍在 Draft PR #48 的旧分支，未合并进 main；当前实现和状态以 main 为准。
 
 ## F3-C 第一切片 — backend-authoritative story-event knowledge (PR #80)
@@ -36,7 +37,7 @@
 
 - NPC-NPC relationship changes already require a trusted `npc_interaction`, both participants, both characters' knowledge and turn freshness. PR #84 adds a local absolute-world-minute cutoff against the current post-transition WorldState clock; source interactions strictly later than the current world time are rejected.
 - Regression covers earlier / equal / one-minute-future / next-day evidence with and without an existing relationship (8 cases). Future evidence cannot create a relationship or alter an existing trust score. PR / push CI 46550252069 / 46550221814 and main CI 46550529908 passed API 564 / 1 warning, Web and Windows.
-- This does not touch the causal resolver or the memory / goal / task / plan validators. The NPC Memory and NPC Goal time gates are recorded in PRs #86 and #89; Task and Plan still require separate audits. WorldState v13 / SQLite v3 remain unchanged.
+- This does not touch the causal resolver or the memory / goal / task / plan validators. The NPC Memory, NPC Goal and Task time gates are recorded in PRs #86, #89 and #91; Plan status updates and Plan creation remain separate audits. WorldState v13 / SQLite v3 remain unchanged.
 
 ## F3-C 第三切片子切片 — NPC Memory evidence world-time eligibility (PR #86, merged)
 
@@ -310,3 +311,12 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 - Four parameterized regressions cover offsets -1, 0, +1 and +1440 minutes with a valid historical turn. Accepted cases assert progress, current step, last event and update turn; all cases assert the input snapshot is unchanged.
 - PR #89 exact head `f130b598b26ffc26cfedd8fbb0a58dc5d03caaa6`, merge/main `944ecb5a7d49a0b52eceb13fb1d06c5e5ee1f47b`; PR CI 46555232155 and post-merge main CI 46555467875 passed API 572 / 1 warning, Web and Windows.
 - This is a non-causal Goal side-effect check only. It does not change Task / Plan validators, `_resolve_causal_event_ids`, NPC Memory or relationship checks, WorldState v13 or SQLite v3. Next isolated audit: Task `task_updates`.
+
+
+## F3-C third-slice sub-slice — NPC Task evidence world-time eligibility (PR #91, merged)
+
+- PR #91 adds a local absolute-world-minute cutoff to the `task_updates` non-causal `source_event_id` path. The source must remain trusted and known by every task owner, and its absolute minute must be no later than the current post-transition WorldState clock.
+- Earlier and equal-time sources remain accepted. One-minute-future and next-day sources are rejected before either a new task is created or an existing task is changed.
+- Eight parameterized regressions cover offsets -1, 0, +1 and +1440 minutes for both creation and update. Rejected evidence leaves the entire task collection unchanged; accepted evidence links the event and preserves task lifecycle / turn metadata.
+- PR #91 exact head `11665e71ad667912cc81dcea88da9a8e5b21466f`, merge/main `add73a8882d560b604e67104b5645edfd78e7e13`; PR CI 46556710116 and post-merge main CI 46556937953 passed API 580 / 1 warning, Web and Windows.
+- This is a Task-only non-causal side-effect check. It does not change Plan status / creation, `_resolve_causal_event_ids`, NPC Memory / Goal / relationship checks, WorldState v13 or SQLite v3. Next isolated audit: NPC Plan status updates.
