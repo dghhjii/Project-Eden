@@ -252,3 +252,29 @@ def claim_candidate(world: WorldDefinition, state: WorldState, action_id: str,
     record.claimed_turn = application_turn
     stored.components[STATE] = ComponentInstance(type_id=STATE, data=record.model_dump(mode="json"))
     return candidate
+
+
+def validate_open_binding(world: WorldDefinition, state: WorldState, request, proposal) -> bool:
+    """Recheck the exact typed source, target, location, identity and snapshot."""
+    from app.domain.actions import OpportunityOpenPayload
+    if not isinstance(proposal.payload, OpportunityOpenPayload):
+        return False
+    key = proposal.payload.opportunity_id
+    try:
+        entity, spec, _ = config_for(world, key)
+        occurrence = event_id(key, state.turn_index)
+        location = EntityRef(kind="location", id=spec.location_id)
+        return (
+            request.requested_by == "system" and request.actor_ref == SYSTEM
+            and request.expected_turn_index == state.turn_index
+            and request.action_id == proposal.action_id == proposal.proposal_id == occurrence
+            and proposal.action_kind == "system.opportunity_open"
+            and request.target_refs == proposal.target_refs == [entity.ref]
+            and request.location_ref == proposal.location_ref == location
+            and not request.participant_refs and not proposal.participant_refs
+            and not request.evidence_event_ids and request.rule_version is None
+            and proposal.payload.base_digest == snapshot_digest(state)
+            and open_legal(world, state, key)
+        )
+    except (ValueError, TypeError, KeyError):
+        return False
