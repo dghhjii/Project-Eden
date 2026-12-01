@@ -496,13 +496,30 @@ def reward_possible(world: WorldDefinition, state: WorldState, rule) -> bool:
         return False
 
 
+def _mechanism_key(entity, spec: OpportunityConfig, rule) -> tuple:
+    """Exact supported mechanism, not a textual or general story fingerprint.
+
+    Call only with config_for's validated, target-free deterministic rules.
+    The configuration version distinguishes refusal and NPC allocation policy.
+    Names, labels, opportunity IDs and not-before admission dates do not
+    distinguish otherwise identical mechanics. No persistent novelty ledger.
+    """
+    player_reward = tuple((effect.attribute, effect.value) for effect in rule.success_effects)
+    npc_allocation = ((spec.capacity, spec.npc_reward_attribute, spec.npc_reward_amount)
+                      if isinstance(spec, CompetitiveOpportunityConfig) else ())
+    return (entity.components[CONFIG].schema_version, spec.mode, spec.location_id,
+            spec.goal_character_id, spec.goal_id, spec.duration_minutes,
+            player_reward, npc_allocation)
+
+
 def open_legal(world: WorldDefinition, state: WorldState, key: str) -> bool:
     """Hard legality independent of the existence/absence of a story pattern."""
     try:
         entities = definitions(world)
         if not 1 <= len(entities) <= MAX_DEFINITIONS or len(state.events) >= 200 or len(state.entity_states) >= 2000:
             return False
-        _, spec, rule = config_for(world, key)
+        definition, spec, rule = config_for(world, key)
+        mechanism = _mechanism_key(definition, spec, rule)
         if (spec.mode != "optional" or state.turn_index < spec.not_before_turn
                 or state.current_location_id != spec.location_id or not reward_possible(world, state, rule)
                 or len(event_id(key, state.turn_index)) > 96
@@ -518,9 +535,15 @@ def open_legal(world: WorldDefinition, state: WorldState, key: str) -> bool:
         if len(goals) != 1 or goals[0].status != "active" or goals[0].last_updated_turn > state.turn_index:
             return False
         for entity in entities:
-            _, other_spec, _ = config_for(world, entity.ref.id)
+            other_definition, other_spec, other_rule = config_for(world, entity.ref.id)
             rec = read_record(world, state, entity.ref.id, other_spec)
-            if rec is not None and (entity.ref.id == key or is_active(rec, state)
+            # Only an actual validated opening consumes its mechanism. An
+            # unopened, not-due or opted-out definition cannot reserve it.
+            # Reuse this hard gate in local selection and F2/F3 revalidation;
+            # existing claims/refusals and old terminal records stay readable.
+            if rec is not None and (entity.ref.id == key
+                                    or mechanism == _mechanism_key(other_definition, other_spec, other_rule)
+                                    or is_active(rec, state)
                                     or declined_turn(rec) == state.turn_index
                                     or player_declined_turn(rec) == state.turn_index
                                     or npc_claimed_turn(rec) == state.turn_index
