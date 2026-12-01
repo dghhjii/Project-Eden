@@ -1448,8 +1448,17 @@ def test_jev_proposal_boundary_rejects_corrupt_history_and_same_clock_stale_cand
     corrupt = next_state.model_copy(deep=True)
     corrupt.events.append(corrupt.events[0].model_copy(deep=True))
     corrupt_before = corrupt.model_dump(mode="json")
-    corrupt_proposal = asyncio.run(propose_jev_social_simulation(
+    # F4-F: a second attempt in the same candidate ledger is prohibited,
+    # even if a new dispatcher is constructed against a changed snapshot.
+    assert asyncio.run(propose_jev_social_simulation(
         world, previous, corrupt, 5, runtime_metadata=runtime,
+    )) is None
+    assert runtime.total_calls == 1
+
+    # Independently exercise the F3 acceptance fence with a fresh candidate.
+    fresh_runtime = runtime_metadata_from_legacy_state(corrupt)
+    corrupt_proposal = asyncio.run(propose_jev_social_simulation(
+        world, previous, corrupt, 5, runtime_metadata=fresh_runtime,
     ))
     assert corrupt_proposal is not None
     for candidate in (
