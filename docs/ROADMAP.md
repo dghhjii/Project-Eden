@@ -26,7 +26,7 @@
 - PR [#101](https://github.com/dghhjii/Project-Eden/pull/101) 文档交接已合并：merge/main `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`；exact head `6877683724fe00b0203d6d0d79c1dd7890552557`；compare 1 ahead / 0 behind，仅更新四份交接文档；PR CI `46562593814` 与合并后 main CI `46562805484` 的 API / Web / Windows 均成功。
 - PR [#102](https://github.com/dghhjii/Project-Eden/pull/102) 已合并：merge/main `90463d83333d5a61b0954c52873fed46f0fa28d3`；exact head `b2d38f38dd3db0bf1d833efb5eb5457620dc6d71`；base `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46563148749` 与合并后 main CI `46563370838` 均为 API 597 passed / 1 warning、Web / Windows success。
 - PR [#106](https://github.com/dghhjii/Project-Eden/pull/106) F3-F 第一独立切片已合并：merge/main `03941663cc4ad17e25bb2e91a194876e1e0a2e8a`，exact head `258b085d9c0d6d6c4dbbfdbdc7511b01e51648c4`；compare 9 ahead / 0 behind，仅修改 API turn orchestration、StoryDirector reconciliation 与 API 回归测试；PR CI `46566849661` API 603 passed / 1 warning、Web / Windows success；main CI `46567031198` 三项全部 success。未改 WorldState v13 / SQLite v3。
-- 下一项：F3-D1 request idempotency（SQLite schema v3 → v4，`session_turns.request_id` / `request_hash` 与唯一索引）。这是 Draft PR #48 §6.5 的 PROPOSED DEFAULT，涉及持久化迁移；在用户明确批准迁移方案前，只做审计和准备，不修改数据库 schema。
+- 阻塞项：F3-D1 request idempotency（SQLite schema v3 → v4，`session_turns.request_id` / `request_hash` 与唯一索引）。这是 Draft PR #48 §6.5 的 PROPOSED DEFAULT；未经用户明确批准不得实施。当前安全下一项是继续 F3-F。
 - 完整蓝图仍在 Draft PR #48 的旧分支，未合并进 main；当前实现和状态以 main 为准。
 
 ## F3-C 第一切片 — backend-authoritative story-event knowledge (PR #80)
@@ -378,6 +378,6 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 
 StateDelta validation remains per proposal: invalid proposals are rejected with warnings while independent valid proposals may still be accepted. This is explicit in the existing mixed valid / invalid regression. `apply_state_delta` works on a deep copy, and the persistence boundary commits StoryTurn, history, turn_count, WorldState and `session_turns` atomically through `append_turn` under `BEGIN IMMEDIATE` and `expected_turn_count`. Do not replace per-proposal acceptance with global all-or-nothing rollback without a separate architecture decision.
 
-## Next stage — F3-D1 request idempotency (approval required)
+## Blocked stage — F3-D1 request idempotency (approval required)
 
 Draft PR #48 §6.5 proposes SQLite schema v3 → v4 (`session_turns.request_id`, `request_hash`, unique `(session_id, request_id)`) and migration / backup / restore tests. This remains a PROPOSED DEFAULT; wait for explicit user approval before changing the database schema.
