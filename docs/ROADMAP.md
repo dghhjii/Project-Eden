@@ -105,9 +105,13 @@ F1.1–F1.3、F2.1–F2.4-E、F3-A #76、F3-B #77 / #78 和 F3-C 第一、第二
 
 提取两个现有消费者共用的最小批量请求、响应和端口；以同一确定性 mock 测试格式、缺失、禁用、预算、超时、接纳/拒绝及账本，不改变现有路由分类、F2/F3 权威或持久化。[正式 F4-B 验收记录](https://github.com/dghhjii/Project-Eden/pull/162#issuecomment-7307941682)。
 
-### F4-C — CompletionPort / deterministic MockDeepSeekClient（候选）
+### F4-C — CompletionPort / deterministic MockDeepSeekClient（已验收 #163）
 
-现有 StoryDirector 为边界；共享 completion 请求、响应及确定性 mock，保持稳定提示词前缀、明确模型配置和原配置兼容；调用后解析失败也携带原始用量证据，由协调器仅在候选接受后计入事务拥有的 ledger。验证两 API、预算、缓存、合法/拒绝提议、保存失败与重试。当前门槛和最终记录入口见 [PROJECT_STATUS](PROJECT_STATUS.md)。后续独立任务分类/升级契约、EventDispatcher、有限 Scheduler、路由遥测与 F4 退出。
+现有 StoryDirector 为边界；共享 completion 请求、响应及确定性 mock，保持稳定提示词前缀、明确模型配置和原配置兼容；调用后解析失败也携带原始用量证据，由协调器仅在候选接受后计入事务拥有的 ledger。验证两 API、预算、缓存、合法/拒绝提议、保存失败与重试。[正式 F4-C 验收记录](https://github.com/dghhjii/Project-Eden/pull/163#issuecomment-7308370266)。
+
+### F4-D — 确定性任务分类与升级路由（候选）
+
+保存回合先按可信配置分类：完整唯一低风险确定性规则优先 local；完整受限意图且仅一个候选才允许 JEV 判断；复杂、歧义、目标绑定、高影响、未知直接 DeepSeek。保留 F2/F3、预算、失败回退和非持久化直接叙事兼容；不循环升级。行为变化及验收见 [PROJECT_STATUS](PROJECT_STATUS.md)。后续 EventDispatcher、有限 Scheduler、路由遥测与 F4 退出。
 
 ### F2.1 — ActionRequest / ActionProposal 基础契约（已完成，PR #46）
 

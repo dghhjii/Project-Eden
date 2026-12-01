@@ -23,6 +23,7 @@ from app.services.narrative_consistency import (
 from app.services.scene_director import normalize_scene_plan
 from app.services.state_transition import StateTransitionService
 from app.services.story_director import StoryCompletionMetrics
+from app.services.task_routing import RouteMode
 from app.services.usage_tracking import append_model_usage, append_runtime_usage
 
 # Existing async adapter signatures are intentionally preserved. Formal
@@ -40,6 +41,8 @@ class CandidateTurn:
     model: str
     cache: CacheMetrics
     runtime_metadata: SessionRuntimeMetadata | None
+    route_decision: ActionRoute | None = None
+    final_route: RouteMode = "deepseek"
 
 
 class TurnRejected(Exception):
@@ -96,7 +99,8 @@ async def coordinate_turn(
 
     if route is not None and route.mode == "local":
         turn, delta = build_local_action_turn(request, route)
-        model = f"{route.model} + local-rule-engine"
+        model = ("local-rule-engine" if route.reason == "deterministic_rule"
+                 else f"{route.model} + local-rule-engine")
         cache = CacheMetrics()
     elif runtime is None:
         turn, delta, model, cache = await direct_story(request)
@@ -166,4 +170,10 @@ async def coordinate_turn(
         turn = finalize_local_action_turn(turn, route, context)
     turn = reconcile_story_turn(turn, context)
     turn = normalize_scene_plan(request.world, next_state, turn)
-    return CandidateTurn(turn, next_state, warnings, model, cache, runtime)
+    final_route: RouteMode = (
+        "local" if route is not None and route.mode == "local"
+        else "fallback" if model in {"local-fallback", "budget-fallback"}
+        else "deepseek"
+    )
+    return CandidateTurn(turn, next_state, warnings, model, cache, runtime,
+                         route_decision=route, final_route=final_route)

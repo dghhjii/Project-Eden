@@ -2,9 +2,8 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 from app.schemas import (
     Choice,
@@ -15,7 +14,9 @@ from app.schemas import (
 )
 from app.services.jev_client import JevClient
 from app.services.jev_port import JevDecisionPort, read_choice_answer
-from app.services.rule_engine import RulePackage
+from app.services.task_routing import (
+    RouteMode, TaskCategory, EligibilityReason, RouteDecisionReason, classify_player_task,
+)
 from app.compat.legacy_runtime import budget_metadata_from_legacy_state
 from app.domain.runtime import SessionRuntimeMetadata
 from app.services.budget_manager import check_runtime_budget
@@ -26,38 +27,22 @@ from app.services.narrative_consistency import (
 logger = logging.getLogger(__name__)
 
 MIN_LOCAL_ROUTE_CONFIDENCE = 0.75
-MAX_LOCAL_ACTION_CANDIDATES = 18
-_NEGATION_MARKERS = ("不", "别", "不要", "拒绝", "取消", "停止", "不想", "没有", "并非")
+MAX_LOCAL_ACTION_CANDIDATES = 18  # legacy public constant; policy admits at most one
 
 
 @dataclass(frozen=True)
 class ActionRoute:
-    mode: str
-    reason: str
+    mode: Literal["local", "deepseek"]
+    reason: RouteDecisionReason
     action_id: str = ""
     action_label: str = ""
     confidence: float = 0.0
     model: str = "typesafe/jev"
     usage: dict[str, Any] | None = None
     estimated_cost_usd: float | None = None
-
-
-def _eligible_actions(request: GameTurnRequest) -> list[tuple[str, str, int]]:
-    """Only offer explicit, self-contained action labels to the cheap router."""
-    action_text = request.player_action.strip()
-    if not action_text or any(marker in action_text for marker in _NEGATION_MARKERS):
-        return []
-    try:
-        package = RulePackage.model_validate(request.world.world_bible.mechanics or {})
-    except (ValueError, TypeError):
-        return []
-    actions: list[tuple[str, str, int]] = []
-    for action_id, action in package.actions.items():
-        if action.requires_target or action.same_location:
-            continue
-        if action.label and action.label.casefold() in action_text.casefold():
-            actions.append((action_id, action.label, action.minutes))
-    return actions[:MAX_LOCAL_ACTION_CANDIDATES]
+    task_category: TaskCategory | None = None
+    initial_route: RouteMode | None = None
+    eligibility_reason: EligibilityReason | None = None
 
 
 async def route_player_action(
@@ -66,14 +51,22 @@ async def route_player_action(
     runtime_metadata: SessionRuntimeMetadata | None = None,
     jev_client: JevDecisionPort | None = None,
 ) -> ActionRoute:
-    """Use JEV to route explicit, safe rule actions; escalate everything else."""
-    actions = _eligible_actions(request)
-    if not actions:
-        return ActionRoute(mode="deepseek", reason="no_unambiguous_local_rule")
+    """One deterministic prefilter, at most one JEV decision, no retry loop."""
+    eligibility = classify_player_task(request)
+    metadata = dict(task_category=eligibility.category, initial_route=eligibility.route,
+                    eligibility_reason=eligibility.reason)
+    candidate = eligibility.candidate
+    if eligibility.route == "deepseek" or candidate is None:
+        return ActionRoute(mode="deepseek", reason="no_unambiguous_local_rule", **metadata)
+    if eligibility.route == "local":
+        return ActionRoute(mode="local", reason="deterministic_rule", action_id=candidate.action_id,
+                           action_label=candidate.label, confidence=1.0,
+                           model="local-rule-engine", **metadata)
+    actions = [(candidate.action_id, candidate.label, candidate.minutes)]
 
     client = jev_client if jev_client is not None else JevClient()
     if not client.configured:
-        return ActionRoute(mode="deepseek", reason="jev_unavailable")
+        return ActionRoute(mode="deepseek", reason="jev_unavailable", **metadata)
 
     protagonist = next(
         (item for item in request.world.world_bible.characters
@@ -141,7 +134,7 @@ async def route_player_action(
         24,
     )
     if not budget_decision.allowed:
-        return ActionRoute(mode="deepseek", reason="budget_skipped_jev")
+        return ActionRoute(mode="deepseek", reason="budget_skipped_jev", **metadata)
     try:
         result = await client.evaluate(state, questions)
     except Exception as error:
@@ -153,6 +146,7 @@ async def route_player_action(
             # An attempted invocation with no estimate still owns one unpriced ledger entry.
             usage={},
             estimated_cost_usd=budget_decision.estimated_cost_usd,
+            **metadata,
         )
 
     selected, confidence, _ = read_choice_answer(result.answers.get("route", {}))
@@ -164,6 +158,7 @@ async def route_player_action(
             model=result.model,
             usage=result.usage,
             estimated_cost_usd=budget_decision.estimated_cost_usd,
+            **metadata,
         )
     action_id, label, _minutes = action_map[selected]
     return ActionRoute(
@@ -175,6 +170,7 @@ async def route_player_action(
         model=result.model,
         usage=result.usage,
         estimated_cost_usd=budget_decision.estimated_cost_usd,
+        **metadata,
     )
 
 
