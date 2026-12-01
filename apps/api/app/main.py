@@ -427,6 +427,8 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
         delta,
         turn_index,
     )
+    if outcome.status == "rejected":
+        raise HTTPException(status_code=409, detail="当前状态无法通过回合校验，本回合未提交。")
     next_state, warnings = outcome.state, list(outcome.warnings)
     accepted_proposal_event_ids = newly_accepted_event_ids(current_state, next_state)
     if model not in {"local-fallback", "budget-fallback"}:
@@ -446,6 +448,8 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
         next_state, jev_warnings = await run_jev_social_simulation(
             request.world, current_state, next_state, turn_index
         )
+    if next_state.turn_index != turn_index:
+        raise HTTPException(status_code=409, detail="回合状态编号不一致，本回合未提交。")
     warnings.extend(jev_warnings)
     turn = reconcile_story_turn(
         turn,
@@ -530,6 +534,8 @@ async def create_session_turn_endpoint(
                 )
         except TurnRequestIdentityError as error:
             raise _turn_identity_http_error(error) from None
+    if session["world_state"].turn_index != session["turn_count"]:
+        raise HTTPException(status_code=409, detail="存档回合编号不一致，本回合未提交。")
 
     current_location = next(
         (
@@ -588,6 +594,8 @@ async def create_session_turn_endpoint(
         delta,
         turn_index,
     )
+    if outcome.status == "rejected":
+        raise HTTPException(status_code=409, detail="当前状态无法通过回合校验，本回合未提交。")
     next_state, warnings = outcome.state, list(outcome.warnings)
     accepted_proposal_event_ids = newly_accepted_event_ids(current_state, next_state)
     if route.mode == "local":
@@ -617,6 +625,8 @@ async def create_session_turn_endpoint(
         )
     # Rule/narrative state cannot replace the independent runtime ledger.
     next_state = project_runtime_metadata_to_legacy_state(next_state, runtime)
+    if next_state.turn_index != turn_index:
+        raise HTTPException(status_code=409, detail="回合状态编号不一致，本回合未提交。")
     warnings.extend(jev_warnings)
     turn = reconcile_story_turn(
         turn,

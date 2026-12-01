@@ -293,6 +293,9 @@ def append_turn(
         # retry is not incorrectly reported as an unrelated stale turn.
         if request_id is not None and request_hash is not None:
             _check_turn_request(connection, session_id, request_id, request_hash)
+        # Do not persist an unchanged or skipped revision as a new turn.
+        if projected_state.turn_index != next_turn_index:
+            return None
         result = connection.execute(
             """
             UPDATE game_sessions

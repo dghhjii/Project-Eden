@@ -295,6 +295,7 @@ class ProposalTransitionOutcome:
     state: WorldState
     warnings: tuple[str, ...]
     receipts: tuple[ProposalAcceptance, ...]
+    status: Literal["accepted", "rejected"]
 
 
 
@@ -312,6 +313,11 @@ class StateTransitionService:
         delta: StateDelta, turn_index: int,
     ) -> ProposalTransitionOutcome:
         """Return detached state and exact proposal-to-event acceptance receipts."""
+        if turn_index != current_state.turn_index + 1:
+            return ProposalTransitionOutcome(
+                current_state.model_copy(deep=True),
+                ("状态转移的目标回合编号与当前状态不连续。",), (), "rejected",
+            )
         receipts: list[ProposalAcceptance] = []
         state, warnings = StateTransitionService.apply_legacy_delta(
             world, current_state, delta, turn_index, _proposal_receipts=receipts,
@@ -319,10 +325,14 @@ class StateTransitionService:
         prior_ids = {event.id for event in current_state.events}
         retained_ids = {event.id for event in state.events
                         if event.turn_index == turn_index and event.id not in prior_ids}
+        if state.turn_index != turn_index:
+            return ProposalTransitionOutcome(
+                current_state.model_copy(deep=True), tuple(warnings), (), "rejected",
+            )
         return ProposalTransitionOutcome(
             state, tuple(warnings),
-            tuple(receipt for receipt in receipts if receipt.event_id in retained_ids
-                  and state.turn_index == turn_index and turn_index > current_state.turn_index),
+            tuple(receipt for receipt in receipts if receipt.event_id in retained_ids),
+            "accepted",
         )
 
 
