@@ -142,7 +142,13 @@ def test_actual_nonclaim_or_forgery_controls(offline, monkeypatch, case):
     response(fake, monkeypatch, delta)
     result = both(offline, world, opened, sid, "等待", "daily")
     state = result["world_state"]
-    assert component(state) == component(opened)
+    if case == "expired":
+        assert component(state)["schema_version"] == 5
+        assert component(state)["data"] == {**component(opened)["data"], "expired_turn": 6,
+            "crossed_from_minute": 2870, "crossed_to_minute": 2990, "player_declined_turn": None}
+        assert any(e["id"] == "turn-6-expire-opportunity-slot" for e in state["events"])
+    else:
+        assert component(state) == component(opened)
     assert state["entity_attributes"] == opened["entity_attributes"]
     assert not any(e["id"] == NPC for e in state["events"])
     assert not any(e["id"] == f"turn-6-rule-{RULE}" for e in state["events"])

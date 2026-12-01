@@ -65,8 +65,28 @@ class PlayerWaivedOpportunityRecord(OpportunityRecord):
     npc_character_id: StrictStr | None = Field(default=None, min_length=1, max_length=64)
 
 
+class ExpiredOpportunityRecord(OpportunityRecord):
+    """V5 state only: an accepted shared-slot clock crossing, not backfill."""
+    expired_turn: StrictInt = Field(ge=1)
+    crossed_from_minute: StrictInt = Field(ge=0)
+    crossed_to_minute: StrictInt = Field(ge=1)
+    player_declined_turn: StrictInt | None = Field(default=None, ge=1)
+
+
+def expired_turn(record: OpportunityRecord) -> int | None:
+    return record.expired_turn if isinstance(record, ExpiredOpportunityRecord) else None
+
+
+def expiry_event_id(key: str, turn: int) -> str:
+    return f"turn-{turn}-expire-opportunity-{key}"
+
+
+def expiry_summary(entity) -> str:
+    return f"机会“{entity.name}”已到截止时间，名额未被领取。"[:500]
+
+
 def player_declined_turn(record: OpportunityRecord) -> int | None:
-    return record.player_declined_turn if isinstance(record, PlayerWaivedOpportunityRecord) else None
+    return record.player_declined_turn if isinstance(record, (PlayerWaivedOpportunityRecord, ExpiredOpportunityRecord)) else None
 
 
 def npc_claimed_turn(record: OpportunityRecord) -> int | None:
@@ -80,7 +100,7 @@ def npc_claim_event_id(key: str, turn: int) -> str:
 def reserved_competition_event(world, occurrence: str, turn: int) -> bool:
     return any(
         (e.components[CONFIG].schema_version in {3, 4} and occurrence in {
-            event_id(e.ref.id, turn), npc_claim_event_id(e.ref.id, turn),
+            event_id(e.ref.id, turn), npc_claim_event_id(e.ref.id, turn), expiry_event_id(e.ref.id, turn),
             f"turn-{turn}-rule-{rule_id(e.ref.id)}",
         }) or (e.components[CONFIG].schema_version == 4
                and occurrence == f"turn-{turn}-rule-{decline_rule_id(e.ref.id)}")
@@ -236,6 +256,7 @@ def read_record(world: WorldDefinition, state: WorldState, key: str, spec: Oppor
         if isinstance(spec, CompetitiveOpportunityConfig) and any(
                 e.id in {event_id(key, e.turn_index), npc_claim_event_id(key, e.turn_index),
                          f"turn-{e.turn_index}-rule-{rule_id(key)}"}
+                or re.fullmatch(r"turn-[0-9]+-expire-opportunity-" + re.escape(key), e.id)
                 or (isinstance(spec, PersonalRefusalOpportunityConfig)
                     and e.id == f"turn-{e.turn_index}-rule-{decline_rule_id(key)}")
                 for e in state.events):
@@ -276,6 +297,20 @@ def read_record(world: WorldDefinition, state: WorldState, key: str, spec: Oppor
                     record.npc_character_id != spec.goal_character_id
                     or not record.player_declined_turn < record.npc_claimed_turn <= state.turn_index))):
             raise ValueError("invalid personal waiver chronology")
+    elif component.schema_version == 5:
+        if not isinstance(spec, CompetitiveOpportunityConfig) or spec.mode != "optional":
+            raise ValueError("expiry requires optional shared config")
+        record = ExpiredOpportunityRecord.model_validate(component.data)
+        if (record.claimed_turn is not None
+                or not record.opened_turn < record.expired_turn <= state.turn_index
+                or not record.opened_minute <= record.crossed_from_minute < record.deadline_minute
+                <= record.crossed_to_minute <= clock(state)
+                or record.crossed_to_minute - record.crossed_from_minute > 720
+                or (record.expired_turn == state.turn_index and record.crossed_to_minute != clock(state))
+                or (record.player_declined_turn is not None and (
+                    not isinstance(spec, PersonalRefusalOpportunityConfig)
+                    or not record.opened_turn < record.player_declined_turn < record.expired_turn))):
+            raise ValueError("invalid shared expiry chronology")
     else:
         raise ValueError("unsupported opportunity state")
     if (record.opened_turn > state.turn_index or record.opened_turn < spec.not_before_turn
@@ -400,11 +435,48 @@ def read_record(world: WorldDefinition, state: WorldState, key: str, spec: Oppor
         if any(e.id == f"turn-{e.turn_index}-rule-{rule_id(key)}"
                and e.turn_index != record.claimed_turn for e in state.events):
             raise ValueError("unbound player claim occurrence")
+    if isinstance(spec, CompetitiveOpportunityConfig):
+        from app.services.state_transition import _format_world_time
+        expiry_revision = expired_turn(record)
+        expiry_rows = [e for e in state.events if re.fullmatch(
+            r"turn-[0-9]+-expire-opportunity-" + re.escape(key), e.id)]
+        if expiry_revision is None:
+            if expiry_rows:
+                raise ValueError("unbound shared expiry occurrence")
+        else:
+            # No retained claim may contradict an unclaimed expiry, even if
+            # its canonical ID and declared revision have been made inconsistent.
+            if any(re.fullmatch(r"turn-[0-9]+-(?:npc-opportunity-|rule-opportunity_)"
+                                + re.escape(key), e.id) for e in state.events):
+                raise ValueError("claim contradicts shared expiry")
+            if not expiry_rows and not _pruned_occurrence(state, expiry_revision):
+                raise ValueError("missing shared expiry occurrence")
+            if expiry_rows:
+                expiry = expiry_rows[0]
+                day, minute = divmod(record.deadline_minute, 1440)
+                if (len(expiry_rows) != 1 or expiry.id != expiry_event_id(key, expiry_revision)
+                        or expiry.turn_index != expiry_revision or expiry.event_type != "story_event"
+                        or expiry.actor_ref != SYSTEM or expiry.source_action_id != expiry.id
+                        or expiry.target_refs != [ref] or expiry.location_id != spec.location_id
+                        or expiry.participant_character_ids or expiry.participant_refs
+                        or expiry.known_by_character_ids != opening_audience(world, spec)
+                        or expiry.known_by_refs != [EntityRef(kind="character", id=x) for x in opening_audience(world, spec)]
+                        or expiry.location_ref != EntityRef(kind="location", id=spec.location_id)
+                        or expiry.caused_by_event_ids != ([event_id(key, record.opened_turn)] if opens else [])
+                        or expiry.day_index != day + 1 or expiry.minute_of_day != minute
+                        or expiry.world_time != _format_world_time(day + 1, minute)
+                        or expiry.summary != expiry_summary(entity) or expiry.importance != 2
+                        or expiry.inventory_effects or expiry.flag_effects
+                        or (refusal_occurrence is not None and
+                            (refusal_occurrence.day_index - 1) * 1440 + refusal_occurrence.minute_of_day
+                            > record.crossed_from_minute)):
+                    raise ValueError("contradictory shared expiry occurrence")
     return record
 
 
 def is_active(record: OpportunityRecord, state: WorldState) -> bool:
     return (record.claimed_turn is None and declined_turn(record) is None and npc_claimed_turn(record) is None
+            and expired_turn(record) is None
             and record.opened_minute <= clock(state) < record.deadline_minute)
 
 
@@ -452,6 +524,7 @@ def open_legal(world: WorldDefinition, state: WorldState, key: str) -> bool:
                                     or declined_turn(rec) == state.turn_index
                                     or player_declined_turn(rec) == state.turn_index
                                     or npc_claimed_turn(rec) == state.turn_index
+                                    or expired_turn(rec) == state.turn_index
                                     or clock(state) - rec.opened_minute < COOLDOWN_MINUTES):
                 return False
         return True
