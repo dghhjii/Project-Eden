@@ -9,8 +9,8 @@
 - 当前子阶段：**F3-B — 可信行动与事件引用绑定（第二切片）**。
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
 - F3-B 第一切片 #77 已合并；第二切片 PR [#78](https://github.com/dghhjii/Project-Eden/pull/78) 正在验收可信 ActionRequest → Accepted Event 引用绑定，F3-C 保持后续独立任务。
-- 代码提交 `5aff41f5ae301a8e651f52cbcf83ca92de00869d`，测试提交 `c32582bc0299288f7ade1dac9b461348922c7075`；首轮 PR CI [46537628716](https://github.com/dghhjii/Project-Eden/actions/runs/46537628716) API 545 passed / 1 warning，后续硬化和文档 head 必须重新跑三项。新增旧版本投影、幂等、异常旧 ID、v13 元数据、过期引用、未来版本拒绝、SQLite 备份恢复、同调用证据/未来事件及 prompt 兼容回归。未声明最终 head 通过。
-- 下一项：#77 精确 head 验收、合并并核对 main CI；随后 F3-B 剩余切片：在已接受的 typed 行动产生事件处明确绑定可信 actor/target/source_action_id，保留玩家兼容路径及未定义的历史身份；再单独进入 F3-C（统一事件接纳、因果、knowledge scope 和副作用）。
+- PR #78 代码 / 测试提交：`4d35089c4392cfad0c96285ff0449e6477a40371`、`55c265835ddb53c48938277238cbfaf9f34a31a8`、`c8a731c70da1b1d142a35ca4bc5c97e374bd649a`；代码测试 push workflow [46541328853](https://github.com/dghhjii/Project-Eden/actions/runs/46541328853) API 552 passed / 1 warning，Web / Windows success；文档 head 重新运行 PR CI 后再审查合并。
+- 下一项：完成 #78 精确 head diff / compare / reviews / API-Web-Windows CI，合并并核验 main CI；随后再进入 F3-C，保持事件接纳、因果和知识分配独立。
 - 完整蓝图仍在 Draft PR #48 的旧分支，未合并进 main；当前实现和状态以 main 为准。
 
 ## F3-B 第二切片 — trusted action references
@@ -264,5 +264,3 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
 - F3-B 第一切片 #77 已合并；第二切片 PR [#78](https://github.com/dghhjii/Project-Eden/pull/78) 正在验收可信 ActionRequest → Accepted Event 引用绑定，F3-C 保持后续独立任务。
-- 代码提交 `5aff41f5ae301a8e651f52cbcf83ca92de00869d`，测试提交 `c32582bc0299288f7ade1dac9b461348922c7075`；首轮 PR CI [46537628716](https://github.com/dghhjii/Project-Eden/actions/runs/46537628716) API 545 passed / 1 warning，后续硬化和文档 head 必须重新跑三项。新增旧版本投影、幂等、异常旧 ID、v13 元数据、过期引用、未来版本拒绝、SQLite 备份恢复、同调用证据/未来事件及 prompt 兼容回归。未声明最终 head 通过。
-- 下一项：#77 精确 head 验收、合并并核对 main CI；随后 F3-B 剩余切片：在已接受的 typed 行动产生事件处明确绑定可信 actor/target/source_action_id，保留玩家兼容路径及未定义的历史身份；再单独进入 F3-C（统一事件接纳、因果、knowledge scope 和副作用）。
