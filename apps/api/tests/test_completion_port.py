@@ -165,11 +165,12 @@ def test_unconfigured_real_and_mock_no_call(monkeypatch):
     assert mock.calls == []
 
 
-FAILURE_CASES = {"json", "missing_field", "invalid_delta", "envelope", "timeout", "exception"}
+FAILURE_CASES = {"json", "missing_field", "invalid_delta", "envelope", "timeout", "exception",
+                 "unpriced_timeout", "unpriced_json", "budget_allowed_json"}
 
 
 def script(case):
-    if case == "json":
+    if case in {"json", "unpriced_json", "budget_allowed_json"}:
         return envelope("{broken}")
     if case == "missing_field":
         return envelope('{"turn":{"chapter":"incomplete"}}')
@@ -178,12 +179,13 @@ def script(case):
                                     "state_delta": {"time_advance_minutes": -1}}))
     if case == "envelope":
         return {"choices": [], "usage": USAGE}
-    if case == "timeout":
+    if case in {"timeout", "unpriced_timeout"}:
         return TimeoutError("fixture")
     if case == "exception":
         return RuntimeError("fixture")
     usage = {"missing_usage": None, "total_only": {"total_tokens": 120},
              "partial_usage": {"prompt_tokens": 100},
+             "zero_usage": {"prompt_tokens": 0, "completion_tokens": 0},
              "no_cache": {"prompt_tokens": 100, "completion_tokens": 20},
              "cache_clamp": {"prompt_tokens": 100, "completion_tokens": 20,
                              "prompt_tokens_details": {"cached_tokens": 900}}}.get(case, USAGE)
@@ -206,16 +208,17 @@ def wire_clients(monkeypatch, mock, social_calls):
 @pytest.mark.parametrize("case", [
     "valid", "legacy_flat", "rejected", "json", "missing_field", "invalid_delta", "envelope",
     "timeout", "exception", "missing_usage", "total_only", "partial_usage", "no_cache",
-    "cache_clamp", "unpriced", "disabled", "budget", "budget_allowed",
+    "cache_clamp", "unpriced", "unpriced_timeout", "unpriced_json", "disabled", "budget",
+    "budget_allowed", "budget_allowed_json", "zero_usage",
 ])
 def test_both_real_story_api_paths(monkeypatch, case):
     world, _ = fixture()
     created = create_session(world, make_opening())
     sid = created["session_id"]
     initial = get_session(sid)
-    if case != "unpriced":
+    if not case.startswith("unpriced"):
         prices(monkeypatch)
-    if case in {"budget", "budget_allowed"}:
+    if case in {"budget", "budget_allowed", "budget_allowed_json"}:
         monkeypatch.setenv("EDEN_BUDGET_ENABLED", "true")
         monkeypatch.setenv("EDEN_SESSION_BUDGET_USD", "0.000001" if case == "budget" else "10")
         monkeypatch.setenv("EDEN_PRIMARY_MAX_OUTPUT_TOKENS", "512")
@@ -244,13 +247,13 @@ def test_both_real_story_api_paths(monkeypatch, case):
     assert state["model_usage_total_calls"] == (0 if no_call else 1)
     if not no_call:
         assert mock.calls[0].messages[:2] == mock.calls[1].messages[:2]
-        assert all(call.max_tokens == (512 if case == "budget_allowed" else None) for call in mock.calls)
+        assert all(call.max_tokens == (512 if case in {"budget_allowed", "budget_allowed_json"} else None) for call in mock.calls)
         entry, = state["model_usage"]
         assert entry["model"] == "mock-deepseek" and entry["task_type"] == "story_turn"
         assert entry["usage_reported"] == cache["usage_reported"]
         assert entry["estimated_cost_usd"] == cache["estimated_cost_usd"]
         assert entry["cached_input_tokens"] == cache["cached_input_tokens"]
-        if case in {"missing_usage", "timeout", "exception"}:
+        if case in {"missing_usage", "timeout", "exception", "unpriced_timeout"}:
             assert not entry["usage_reported"]
         elif case == "total_only":
             assert entry["usage_reported"] and entry["total_tokens"] == 120
@@ -258,9 +261,12 @@ def test_both_real_story_api_paths(monkeypatch, case):
             assert entry["usage_reported"]
         if case in {"missing_usage", "total_only", "partial_usage", "timeout", "exception"}:
             assert entry["cost_source"] == "preflight_estimate" and entry["estimated_cost_usd"] > 0
-        elif case == "unpriced":
+        elif case.startswith("unpriced"):
             assert entry["estimated_cost_usd"] is None and state["unpriced_model_calls"] == 1
             assert entry["cost_source"] == "unavailable"
+        elif case == "zero_usage":
+            assert entry["cost_source"] == "reported_usage"
+            assert entry["estimated_cost_usd"] == 0 and cache["cache_hit_ratio"] == 0
         else:
             assert entry["cost_source"] == "reported_usage"
             cached = 100 if case == "cache_clamp" else 0 if case == "no_cache" else 50
@@ -270,8 +276,12 @@ def test_both_real_story_api_paths(monkeypatch, case):
     accepted = not no_call and case not in FAILURE_CASES | {"rejected"}
     assert state["entity_attributes"]["character:lyra"]["energy"] == (35 if accepted else 40)
     assert any(event["id"] == "turn-1-rule-practice" for event in state["events"]) == accepted
+    if accepted:
+        assert s["turn"]["narration"] == "练习已经完成。"
     if case == "rejected":
         assert "不能确认执行成功" in s["turn"]["narration"]
+    if case in {"budget_allowed", "budget_allowed_json"}:
+        assert state["budget_spent_usd"] == cache["estimated_cost_usd"]
     if case in FAILURE_CASES or no_call:
         assert s["model"] == ("budget-fallback" if case == "budget" else "local-fallback")
         assert s["turn"]["narration"] != "练习已经完成。"
