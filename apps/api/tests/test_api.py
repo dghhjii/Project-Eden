@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
@@ -1509,3 +1510,148 @@ def test_same_npc_interaction_at_different_location_does_not_authorize_claim() -
     assert result.chapter == "互动待确认"
     assert "尚未得到确认" in result.narration
     assert "这段互动还没有得到确认" in result.dialogue
+
+
+
+
+@pytest.mark.parametrize("kind", ["story_event", "npc_interaction", "faction_action"])
+@pytest.mark.parametrize("evidence", ["historical", "preexisting_future", "background", "newly_accepted"])
+def test_current_transition_narrative_evidence(kind, evidence):
+    from app.schemas import StateDelta, WorldDefinition, WorldEventRecord, WorldState
+    from app.services.narrative_consistency import (
+        AcceptedNarrativeContext, newly_accepted_event_ids, reconcile_story_turn,
+    )
+
+    summary = "当前行动已经完成"
+    if kind == "story_event":
+        delta = StateDelta(time_advance_minutes=0, events=[{
+            "id": "proposal", "summary": summary, "location_id": "archive",
+            "participant_character_ids": ["lyra"],
+        }])
+        matching = WorldEventRecord(
+            id="matching", turn_index=3, summary=summary, location_id="archive",
+            participant_character_ids=["lyra"], event_type=kind,
+        )
+    elif kind == "npc_interaction":
+        delta = StateDelta(time_advance_minutes=0, npc_interactions=[{
+            "id": "proposal", "actor_character_id": "lyra", "target_character_id": "mira",
+            "location_id": "archive", "summary": summary,
+        }])
+        matching = WorldEventRecord(
+            id="matching", turn_index=3, summary=summary, location_id="archive",
+            participant_character_ids=["lyra", "mira"], event_type=kind,
+        )
+    else:
+        delta = StateDelta(time_advance_minutes=0, faction_actions=[_faction_action_proposal(summary)])
+        matching = _accepted_faction_action_event(summary).model_copy(update={"turn_index": 3})
+
+    draft = _narrative_guard_faction_action_turn(summary)
+    world = WorldDefinition.model_validate(_narrative_guard_interaction_world())
+    prior = WorldState(turn_index=2, current_location_id="harbor")
+    if evidence == "historical":
+        matching = matching.model_copy(update={"turn_index": 2})
+        prior.events = [matching]
+    elif evidence == "preexisting_future":
+        prior.events = [matching]
+    immediate = prior.model_copy(deep=True, update={"turn_index": 3})
+    if evidence == "newly_accepted":
+        immediate.events.append(matching)
+    accepted_ids = newly_accepted_event_ids(prior, immediate)
+    final = immediate.model_copy(deep=True)
+    if evidence == "background":
+        final.events.append(matching)
+    result = reconcile_story_turn(draft, AcceptedNarrativeContext(
+        world=world, current_state=prior, proposed_delta=delta, accepted_state=final,
+        accepted_proposal_event_ids=accepted_ids,
+    ))
+    if evidence == "newly_accepted":
+        assert result is draft
+        assert accepted_ids == frozenset({matching.id})
+    else:
+        assert result.chapter != summary
+        assert "尚未得到确认" in result.narration
+        assert accepted_ids == frozenset()
+    assert draft.chapter == summary
+    assert len(final.events) == 1
+
+
+@pytest.mark.parametrize("kind", ["story_event", "npc_interaction", "faction_action"])
+def test_historical_matching_event_cannot_authorize_rejected_proposal_in_both_apis(
+    tmp_path, monkeypatch, kind,
+):
+    from app import main as main_module
+    from app.repositories.sessions import append_turn, create_session
+    from app.schemas import CacheMetrics, StateDelta, WorldDefinition, WorldEventRecord
+    from app.services.decision_router import ActionRoute
+
+    monkeypatch.setenv("EDEN_DATABASE_PATH", str(tmp_path / "historical-narrative.db"))
+    world = WorldDefinition.model_validate(_narrative_guard_interaction_world())
+    summary = "本次行动已经成功"
+    draft = _narrative_guard_faction_action_turn(summary)
+    historic_id = "turn-1-previous"
+    if kind == "story_event":
+        historical = WorldEventRecord(
+            id=historic_id, turn_index=1, summary=summary, location_id="archive",
+            event_type=kind,
+        )
+        delta = StateDelta(time_advance_minutes=0, events=[{
+            "id": historic_id, "summary": summary, "location_id": "archive",
+        }])
+        chapter = "事件待确认"
+        warning_fragment = "重复的世界事件 ID"
+    elif kind == "npc_interaction":
+        historical = WorldEventRecord(
+            id=historic_id, turn_index=1, summary=summary, location_id="archive",
+            participant_character_ids=["lyra", "mira"], event_type=kind,
+        )
+        delta = StateDelta(time_advance_minutes=0, npc_interactions=[{
+            "id": "rejected-talk", "actor_character_id": "lyra", "target_character_id": "mira",
+            "location_id": "archive", "summary": summary,
+        }])
+        chapter = "互动待确认"
+        warning_fragment = "不在同一地点同时在场"
+    else:
+        historical = _accepted_faction_action_event(summary).model_copy(update={"id": historic_id})
+        delta = StateDelta(time_advance_minutes=0, faction_actions=[_faction_action_proposal(summary)])
+        chapter = "势力行动待确认"
+        warning_fragment = "未知势力"
+
+    created = create_session(world, draft)
+    sid = created["session_id"]
+    prior = created["world_state"].model_copy(deep=True, update={"turn_index": 1})
+    prior.events.append(historical)
+    assert append_turn(sid, "历史行动", draft, ["历史行动"], prior, 0, "prior") == 1
+
+    async def fake_story(_request, *, runtime_metadata=None):
+        return draft, delta, "local-fallback", CacheMetrics()
+
+    async def fake_route(_request, *, runtime_metadata=None):
+        return ActionRoute(mode="deepseek", reason="test")
+
+    async def fake_social(_world, _current, next_state, _turn, *, runtime_metadata=None):
+        return next_state, []
+
+    monkeypatch.setattr(main_module, "direct_story_turn", fake_story)
+    monkeypatch.setattr(main_module, "route_player_action", fake_route)
+    monkeypatch.setattr(main_module, "run_jev_social_simulation", fake_social)
+    ephemeral = client.post("/api/game/turn", json={
+        "world": world.model_dump(mode="json"), "world_state": prior.model_dump(mode="json"),
+        "history": ["历史行动"], "player_action": "再次行动",
+    })
+    saved = client.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "再次行动", "request_id": "next",
+    })
+    for response in (ephemeral, saved):
+        assert response.status_code == 200, response.text
+        result = response.json()
+        assert result["turn"]["chapter"] == chapter
+        assert "尚未得到确认" in result["turn"]["narration"]
+        assert any(warning_fragment in warning for warning in result["state_warnings"])
+        events = [event for event in result["world_state"]["events"] if event["id"] == historic_id]
+        assert len(events) == 1
+        assert events[0]["turn_index"] == 1
+        assert not any(event["summary"] == summary and event["turn_index"] == 2
+                       for event in result["world_state"]["events"])
+    loaded = client.get(f"/api/sessions/{sid}").json()
+    assert loaded["current_turn"]["chapter"] == chapter
+    assert loaded["turn_count"] == 2
