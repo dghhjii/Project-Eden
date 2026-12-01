@@ -6,16 +6,20 @@
 ## 当前状态
 
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-B — 可信行动与事件引用绑定（第二切片）**。
+- 当前子阶段：**F3-C — 统一事件接纳、因果与知识边界（尚未开始）**。
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
-- F3-B 第一切片 #77 已合并；第二切片 PR [#78](https://github.com/dghhjii/Project-Eden/pull/78) 正在验收可信 ActionRequest → Accepted Event 引用绑定，F3-C 保持后续独立任务。
-- PR #78 代码 / 测试提交：`4d35089c4392cfad0c96285ff0449e6477a40371`、`55c265835ddb53c48938277238cbfaf9f34a31a8`、`c8a731c70da1b1d142a35ca4bc5c97e374bd649a`；代码测试 push workflow [46541328853](https://github.com/dghhjii/Project-Eden/actions/runs/46541328853) API 552 passed / 1 warning，Web / Windows success；文档 head 重新运行 PR CI 后再审查合并。
-- 下一项：完成 #78 精确 head diff / compare / reviews / API-Web-Windows CI，合并并核验 main CI；随后再进入 F3-C，保持事件接纳、因果和知识分配独立。
+- F3-B 第一切片 #77 和第二切片 PR [#78](https://github.com/dghhjii/Project-Eden/pull/78) 均已合并；F3-B 完成。
+- PR #78 exact head `8e266d1429aae081c04f298a3087725b32863034`，PR CI [46542419991](https://github.com/dghhjii/Project-Eden/actions/runs/46542419991) API 552 passed / 1 warning、Web / Windows success；main CI [46542738494](https://github.com/dghhjii/Project-Eden/actions/runs/46542738494) 三项 success。
+- 下一项：F3-C 最小独立切片，先审查事件接纳/因果/knowledge scope 与副作用边界；不回头扩大 F3-B。
 - 完整蓝图仍在 Draft PR #48 的旧分支，未合并进 main；当前实现和状态以 main 为准。
 
 ## F3-B 第二切片 — trusted action references
 
 PR #78 adds typed actor / target / source-action metadata only from backend-bound ActionRequest after accepted ActionExecutor result and facade candidate-snapshot validation. It covers player RulePackage, faction, NPC interaction and NPC plan actions. Protagonist compatibility paths use canonical protagonist / authoritative plan-step identity but do not fabricate action IDs. Schedule-derived actors come from WorldBible schedule ownership; travel arrival actors come from backend NPCTravelRecord, with source-action lineage copied only from a matching typed departure. Model-authored story events and legacy snapshots never infer roles from participant IDs, known-by IDs, summaries or migration. No change to causal acceptance, knowledge scope, side effects, transaction boundaries, WorldState v13 or SQLite v3. F3-C remains a separate subsequent task.
+
+## F3-B 验收结果
+
+PR #78 merged at `2e3df56f9d09c9982ac6f0291abe159ae510e45a`. Exact head PR CI 46542419991 and main CI 46542738494 both passed API 552 / 1 warning, Web and Windows. The accepted-action event reference slice is complete; F3-C is the next independent stage.
 
 ## 已有基础（保留，不推倒重写）
 
@@ -263,4 +267,4 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 ### F3-B — event reference migration first slice
 
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
-- F3-B 第一切片 #77 已合并；第二切片 PR [#78](https://github.com/dghhjii/Project-Eden/pull/78) 正在验收可信 ActionRequest → Accepted Event 引用绑定，F3-C 保持后续独立任务。
+- F3-B 第一切片 #77 和第二切片 PR [#78](https://github.com/dghhjii/Project-Eden/pull/78) 均已合并；F3-B 完成。
