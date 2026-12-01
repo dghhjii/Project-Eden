@@ -6,7 +6,7 @@ from app.schemas import Choice, ScenePlan, StateDelta, StoryTurn, WorldDefinitio
 from app.services.inventory_transition import inventory_proposal_json
 from app.services.flag_transition import flag_proposal_json
 from app.services.state_transition import (
-    FlagAcceptance, InventoryAcceptance, PlayerRelationshipAcceptance, PostEventAcceptance,
+    FlagAcceptance, InventoryAcceptance, NPCPlanActionAcceptance, PlayerRelationshipAcceptance, PostEventAcceptance,
     ProposalAcceptance, RuleActionAcceptance,
 )
 
@@ -59,8 +59,8 @@ def reconcile_rejected_location_change(
     if (
         proposed_location_id
         and (
-            proposed_location_id == current_state.current_location_id
-            or accepted_state.current_location_id == proposed_location_id
+            accepted_state.current_location_id == proposed_location_id
+            and any(item.id == proposed_location_id for item in world.world_bible.locations)
         )
     ):
         return turn
@@ -567,7 +567,13 @@ def _unconfirmed_post_event_effects(
     """
     receipts = [r for r in (context.proposal_receipts or ())
                 if isinstance(r, PostEventAcceptance) and r.kind == kind]
-    last_by_key = {r.record_key: r for r in receipts}
+    plan_kinds = {"npc_plan_creation", "npc_plan_status", "npc_plan_action"}
+    related_receipts = (
+        [r for r in (context.proposal_receipts or ())
+         if isinstance(r, PostEventAcceptance) and r.kind in plan_kinds]
+        if kind in plan_kinds else receipts
+    )
+    last_by_key = {r.record_key: r for r in related_receipts}
     accepted = context.accepted_state
     historical = {event.id for event in context.current_state.events
                   if event.turn_index <= context.current_state.turn_index}
@@ -585,10 +591,28 @@ def _unconfirmed_post_event_effects(
             elif kind == "npc_goal_update":
                 records = [item for item in accepted.npc_goals
                            if (item.character_id, item.goal_id) == receipt.record_key]
-            else:
+            elif kind == "task_update":
                 records = [item for item in accepted.tasks if (item.id,) == receipt.record_key]
+            else:
+                records = [item for item in accepted.npc_plans if (item.id,) == receipt.record_key]
+            source_ok = receipt.event_id in historical or receipt.event_id in eligible_event_ids
+            if isinstance(receipt, NPCPlanActionAcceptance):
+                evidence = [e for e in accepted.events if e.id == receipt.evidence_event_id]
+                source_ok = (
+                    receipt.event_id in eligible_event_ids
+                    and (receipt.evidence_event_id in historical
+                         or receipt.evidence_event_id in eligible_event_ids)
+                    and len(evidence) == 1
+                    and evidence[0].model_dump_json() == receipt.evidence_event_json
+                )
+                if receipt.travel_json is not None:
+                    journeys = [item for item in accepted.npc_travel
+                                if item.departure_event_id == receipt.event_id]
+                    source_ok = source_ok and len(journeys) == 1 and (
+                        journeys[0].model_dump_json() == receipt.travel_json
+                    )
             if (
-                (receipt.event_id in historical or receipt.event_id in eligible_event_ids)
+                source_ok
                 and len(events) == 1 and events[0].model_dump_json() == receipt.source_event_json
                 and len(records) == 1 and records[0].model_dump_json() == latest.record_json
             ):
@@ -626,10 +650,30 @@ def _safe_rejected_outcome_turn(
                 context, eligible_event_ids, "npc_goal_update", context.proposed_delta.npc_goal_updates)),
             ("任务", _unconfirmed_post_event_effects(
                 context, eligible_event_ids, "task_update", context.proposed_delta.task_updates)),
+            ("NPC 计划创建", _unconfirmed_post_event_effects(
+                context, eligible_event_ids, "npc_plan_creation", context.proposed_delta.npc_plan_creations)),
+            ("NPC 计划状态", _unconfirmed_post_event_effects(
+                context, eligible_event_ids, "npc_plan_status", context.proposed_delta.npc_plan_status_updates)),
+            ("NPC 行动", _unconfirmed_post_event_effects(
+                context, eligible_event_ids, "npc_plan_action", context.proposed_delta.npc_actions)),
+            # StoryDirector has no authority to write NPC-NPC relationships;
+            # background JEV acceptance cannot retroactively authorize its draft.
+            ("NPC 关系", context.proposed_delta.npc_relationship_changes),
+            ("探索地点", [location_id for location_id in context.proposed_delta.explored_location_ids
+                           if location_id.strip() not in context.accepted_state.explored_location_ids
+                           or not any(item.id == location_id.strip()
+                                      for item in context.world.world_bible.locations)]),
         )
         if unconfirmed
     ]
     if not rejected and not location_rejected:
+        if any(item.status == "blocked" for item in context.proposed_delta.npc_actions):
+            # A confirmed blocked step is a settled attempt, not success.
+            return safe_outcome_turn(
+                context.accepted_state, chapter="NPC 行动受阻",
+                narration="NPC 行动已结算，但未达成预期。已接受的事件与状态仍然保留。",
+                dialogue="请根据实际结算结果决定下一步。",
+            )
         return None
     if location_rejected:
         chapter = location_result.chapter

@@ -14,7 +14,9 @@ from app.schemas import (
 )
 from app.services.jev_client import JevClient
 from app.services.state_engine import migrate_world_state, resolve_npc_presence
-from app.services.state_transition import SocialSimulationProposal, social_proposal_base_digest
+from app.services.state_transition import (
+    SocialSimulationProposal, accepted_action_actors, social_proposal_base_digest,
+)
 from app.domain.runtime import SessionRuntimeMetadata
 from app.services.usage_tracking import append_runtime_usage
 from app.services.budget_manager import check_runtime_budget
@@ -73,6 +75,8 @@ def _eligible_autonomous_plan_action(
         None,
     )
     if character is None or character.simulation_tier != "supporting":
+        return None
+    if character_id in accepted_action_actors(state, "npc_action", "character", state.turn_index):
         return None
     presence = presence_by_id.get(character_id)
     if presence is None:
@@ -182,6 +186,8 @@ def _eligible_autonomous_plan_completion(
         None,
     )
     if character is None or character.simulation_tier != "supporting":
+        return None
+    if character_id in accepted_action_actors(state, "npc_action", "character", state.turn_index):
         return None
     presence = presence_by_id.get(character_id)
     if presence is None:
