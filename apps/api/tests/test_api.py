@@ -567,3 +567,24 @@ def test_persisted_session_turn_does_not_claim_rejected_location_change(
     assert payload["world_state"]["current_location_id"] == "harbor"
     assert payload["turn"]["chapter"] == "行动受阻 · 前往目的地"
     assert "当前地点仍是港口" in payload["turn"]["narration"]
+
+
+def test_whitespace_location_proposal_is_reconciled_as_rejected() -> None:
+    from app.schemas import StateDelta, WorldDefinition, WorldState
+    from app.services.story_director import reconcile_rejected_location_change
+
+    world = WorldDefinition.model_validate(_narrative_guard_world())
+    current_state = WorldState(current_location_id="harbor")
+    accepted_state = current_state.model_copy(deep=True)
+    proposed_delta = StateDelta(time_advance_minutes=0, current_location_id="   ")
+
+    result = reconcile_rejected_location_change(
+        _narrative_guard_story_turn(),
+        world,
+        current_state,
+        proposed_delta,
+        accepted_state,
+    )
+
+    assert result.chapter == "行动受阻 · 前往目的地"
+    assert "当前地点仍是港口" in result.narration
