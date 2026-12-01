@@ -6,12 +6,20 @@
 ## 当前状态
 
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-C — 统一事件接纳、因果与知识边界（尚未开始）**。
+- 当前子阶段：**F3-C 第一切片已合并；全阶段仍在进行。**
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
 - F3-B 第一切片 #77 和第二切片 PR [#78](https://github.com/dghhjii/Project-Eden/pull/78) 均已合并；F3-B 完成。
 - PR #78 exact head `8e266d1429aae081c04f298a3087725b32863034`，PR CI [46542419991](https://github.com/dghhjii/Project-Eden/actions/runs/46542419991) API 552 passed / 1 warning、Web / Windows success；main CI [46542738494](https://github.com/dghhjii/Project-Eden/actions/runs/46542738494) 三项 success。
-- 下一项：F3-C 最小独立切片，先审查事件接纳/因果/knowledge scope 与副作用边界；不回头扩大 F3-B。
+- PR [#80](https://github.com/dghhjii/Project-Eden/pull/80) 已合并：`bc2a3177deeff18a4a37fa66fd6f434047146511`；exact head `5dc65026fcc128ff90921152635306d3941f59a2`；PR CI [46545629867](https://github.com/dghhjii/Project-Eden/actions/runs/46545629867) 与 same-head push CI [46545616952](https://github.com/dghhjii/Project-Eden/actions/runs/46545616952) 均为 API 553 passed / 1 warning、Web / Windows success；main CI [46545958262](https://github.com/dghhjii/Project-Eden/actions/runs/46545958262) 三项 success。
+- 下一项：继续 F3-C，审计既有事件图 / 重复 ID / 因果环、接受后副作用和单行动失败原子性；F3-D1 / D2 request_id 幂等保持独立。
 - 完整蓝图仍在 Draft PR #48 的旧分支，未合并进 main；当前实现和状态以 main 为准。
+
+## F3-C 第一切片 — backend-authoritative story-event knowledge (PR #80)
+
+- 普通 `story_event` 不再信任模型提供的 `known_by_character_ids`。有地点时，后端在状态转移后的事件时间解析日程 / 旅行和主角权威位置，只保留实际在场参与者，并把同地点真实目击者加入知情范围；无地点事件只保留声明的参与者，不推断额外目击者。
+- NPC 记忆仍必须引用可信来源事件，且记忆所属人物必须在后端计算出的知情范围内。回归覆盖非现场人物被剔除、远处人物不能获得记忆、同地点目击者可获得记忆。
+- PR #80 merged `bc2a3177deeff18a4a37fa66fd6f434047146511`；exact head `5dc65026fcc128ff90921152635306d3941f59a2`；PR / push CI 553 passed / 1 warning、Web / Windows success；main CI [46545958262](https://github.com/dghhjii/Project-Eden/actions/runs/46545958262) 三项 success。
+- 仅为 F3-C 第一切片；没有重构全局因果图、关系副作用、失败事务或 request_id 幂等。
 
 ## F3-B 第二切片 — trusted action references
 
@@ -39,12 +47,12 @@ PR #78 merged at `2e3df56f9d09c9982ac6f0291abe159ae510e45a`. Exact head PR CI 46
 | 阶段 | 目标 | 主要交付物 | 退出标准 |
 |---|---|---|---|
 | F0 | 架构契约与依赖审计 | 模块图、所有权矩阵、依赖规则、行动路径、事务边界、迁移策略 | 已完成；六项核心决策已确认，非阻塞建议单独管理 |
-| F1 | 通用领域 / 数据内核 | EntityRef、EntityDefinition、EntityState、类型化 Attribute / Component、WorldBible.entities、WorldState v12、旧结构适配、SessionRuntimeMetadata 兼容边界 | 扩展实体可持久化；旧 WorldState v11 安全迁移；无重复事实源；核心不依赖题材 |
+| F1 | 通用领域 / 数据内核 | EntityRef、EntityDefinition、EntityState、类型化 Attribute / Component、WorldBible.entities、WorldState v13、旧结构适配、SessionRuntimeMetadata 兼容边界 | 扩展实体可持久化；旧 WorldState v11 / v12 安全迁移；无重复事实源；核心不依赖题材 |
 | F2 | 通用行动 / 规则内核 | Action 协议、通用校验、成本、效果、失败 / 阻断、原子回滚、DSL 扩展 | 玩家 / NPC / 组织共享结算保证；不执行任意模型代码 |
 | F3 | 权威状态 / 事件 / 持久化 | StateTransitionService、因果事件、知识分配、幂等、事务、恢复 | 拒绝提议不成为事实；失败无部分提交；重启恢复一致 |
 | F4 | 运行时协调 / 决策路由 | TurnCoordinator、EventDispatcher、有限 Scheduler、JEV / DeepSeek 接口、Mock Providers | 无真实 API 也能测试路由；复杂任务升级；模型不能绕过规则 |
 
-F1.1–F1.3、F2.1–F2.4-E 已按依赖顺序合并；F3-A #76、F3-B 第一切片 #77 已合并；当前 PR #78 为 F3-B 第二切片。F0–F4 完成前不新增大规模玩法、真实模型验收或正式美术。
+F1.1–F1.3、F2.1–F2.4-E、F3-A #76、F3-B #77 / #78 和 F3-C 第一切片 #80 已按依赖顺序合并；F3-C 仍在进行。F0–F4 完成前不新增大规模玩法、真实模型验收或正式美术。
 
 
 ### F2.1 — ActionRequest / ActionProposal 基础契约（已完成，PR #46）

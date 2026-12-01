@@ -53,7 +53,9 @@ WorldState v13 当前包含：
 - NPC 只能使用自己知道的事件作为计划、互动或行动依据。
 - 不得把玩家、某个 NPC 或组织掌握的秘密自动广播给其他角色。
 
-StateEngine 对不符合条件的提议进行拒绝或过滤，并返回状态警告；不能因为模型生成了某段文字就把它写成事实。
+StateTransitionService（当前由 `state_engine.apply_state_delta` 兼容 facade 委派）对不符合条件的提议进行拒绝或过滤，并返回状态警告；不能因为模型生成了某段文字就把它写成事实。
+
+对普通 `story_event` 提议，F3-C 第一切片（PR #80）进一步规定：有地点时，后端在状态转移后的事件时间解析人物日程 / 已接受旅行和主角权威当前位置；不在该地点的人物不能作为该事件参与者，知情名单由实际参与者和同地点目击者生成。模型提交的 `known_by_character_ids` 只用于检测并报告越权声明，不授予知识。无地点的非空间 / 远程事件只保留声明的参与者，不推断额外目击者。NPC 记忆仍只能归属于来源事件知情名单中的人物。该规则当前只收紧普通故事事件，不代表所有事件类型已完成统一接纳。
 
 ## 5. NPC 层级与模拟触发
 
@@ -164,3 +166,11 @@ F3-A #76 merged at `ab0c1ebaaf6db4045948bae5319b5c641d04361b`; main CI 465367510
 - Tests cover typed NPC interaction, typed NPC plan travel and arrival lineage, player and faction roles / targets, protagonist compatibility, schedule derivation, and legacy / model-authored event non-promotion.
 
 F3-B second slice merge: `2e3df56f9d09c9982ac6f0291abe159ae510e45a`. Next stage: F3-C unified event acceptance, causal-reference validation, knowledge-scope boundaries and post-acceptance side-effect guarantees; not started in this change.
+
+## F3-C first slice — backend-authoritative story-event knowledge (PR #80, merged)
+
+- The generic `WorldEventProposal.known_by_character_ids` field is no longer authoritative. Presence is resolved from the post-transition WorldState time, WorldBible schedules, accepted travel and the protagonist's authoritative current location.
+- When a location is specified, declared participants are retained only if present at that location; the accepted knowledge set is those participants plus backend-verified co-located witnesses. Model-claimed knowledge outside this set is ignored with a warning. For locationless / non-spatial proposals, declared participants remain, but no extra witnesses are inferred.
+- NPC memory proposals still require a trusted source event and a memory owner in the accepted event knowledge set. Tests cover absent participant filtering, no remote memory promotion and a real co-located witness receiving knowledge / memory.
+- PR #80 merged at `bc2a3177deeff18a4a37fa66fd6f434047146511`; exact head `5dc65026fcc128ff90921152635306d3941f59a2`. PR workflow 46545629867 and same-head push workflow 46545616952 passed API 553 / 1 warning, Web and Windows. Post-merge main CI 46545958262 passed all three jobs with the same API result.
+- This is only the first F3-C slice. It does not unify every event path, validate / repair the entire historical causal graph, redesign relationship side effects, provide whole-delta atomicity or add request-level idempotency. SQLite remains v3 and WorldState remains v13.
