@@ -128,11 +128,16 @@ def reconcile_rejected_npc_interaction_claims(
     proposed_delta: StateDelta,
     accepted_state: WorldState,
 ) -> StoryTurn:
-    """Qualify exact NPC-interaction claims that lack an accepted interaction event."""
+    """Qualify exact NPC-interaction claims without a matching accepted interaction.
+
+    An accepted interaction must match the proposed summary, unordered participant
+    pair, and location. A prior interaction elsewhere is not evidence for this claim.
+    """
     accepted_interactions = {
         (
             event.summary.strip()[:500],
             frozenset(event.participant_character_ids),
+            event.location_id,
         )
         for event in accepted_state.events
         if (
@@ -151,6 +156,7 @@ def reconcile_rejected_npc_interaction_claims(
                 proposal.actor_character_id.strip(),
                 proposal.target_character_id.strip(),
             }),
+            proposal.location_id,
         ) not in accepted_interactions
         and (
             proposal.summary.strip()[:500] in turn.chapter
