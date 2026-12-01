@@ -137,7 +137,7 @@ def test_v12_save_migration_survives_sqlite_backup_restore(tmp_path, monkeypatch
     raw = {"schema_version": 12, "turn_index": 3, "events": [legacy_event()]}
     with get_connection() as connection:
         connection.execute(
-            "UPDATE game_sessions SET world_state_json = ? WHERE id = ?",
+            "UPDATE game_sessions SET world_state_json = ?, runtime_metadata_json = NULL WHERE id = ?",
             (json.dumps(raw), session_id),
         )
     backup = create_database_backup()
@@ -150,7 +150,7 @@ def test_v12_save_migration_survives_sqlite_backup_restore(tmp_path, monkeypatch
         ).fetchone()["world_state_json"])
         assert stored["schema_version"] == 13
         assert stored["events"][0]["participant_refs"] == [{"kind": "character", "id": "hero"}]
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 5
     assert restore_database_backup(backup) == 1
     restored = get_session(session_id)
     assert restored["world_state"].model_dump(mode="json") == loaded["world_state"].model_dump(mode="json")

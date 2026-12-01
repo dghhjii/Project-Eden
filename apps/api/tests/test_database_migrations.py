@@ -110,7 +110,7 @@ def test_legacy_database_migrates_and_session_remains_readable(tmp_path, monkeyp
     else:
         monkeypatch.setenv("EDEN_DATABASE_PATH", str(database_path))
     with get_connection() as migrated:
-        _assert_v4_schema(migrated)
+        _assert_current_schema(migrated)
         version = int(migrated.execute("PRAGMA user_version").fetchone()[0])
         columns = {
             row["name"]
@@ -127,7 +127,7 @@ def test_legacy_database_migrates_and_session_remains_readable(tmp_path, monkeyp
             ("legacy-session",),
         ).fetchone()
 
-    assert version == CURRENT_SCHEMA_VERSION == 4
+    assert version == CURRENT_SCHEMA_VERSION == 5
     assert "world_state_json" in columns
     assert "source_documents" in tables
     assert "source_chunks" in tables
@@ -210,7 +210,7 @@ def test_v11_world_state_migrates_on_load_and_preserves_legacy_fields(tmp_path, 
     legacy_json = json.dumps(legacy_snapshot, ensure_ascii=False, separators=(",", ":"))
     with get_connection() as connection:
         connection.execute(
-            "UPDATE game_sessions SET world_state_json = ? WHERE id = ?",
+            "UPDATE game_sessions SET world_state_json = ?, runtime_metadata_json = NULL WHERE id = ?",
             (legacy_json, created["session_id"]),
         )
 
@@ -290,8 +290,10 @@ def _create_v3_fixture(path) -> None:
         """)
 
 
-def _assert_v4_schema(connection) -> None:
-    assert connection.execute("PRAGMA user_version").fetchone()[0] == 4
+def _assert_current_schema(connection) -> None:
+    assert connection.execute("PRAGMA user_version").fetchone()[0] == 5
+    session_columns = {row[1]: tuple(row) for row in connection.execute("PRAGMA table_info(game_sessions)")}
+    assert session_columns["runtime_metadata_json"][2:5] == ("TEXT", 0, None)
     columns = {row[1]: tuple(row) for row in connection.execute("PRAGMA table_info(session_turns)")}
     for name in ("request_id", "request_hash"):
         assert columns[name][2:5] == ("TEXT", 0, None)
@@ -304,8 +306,12 @@ def _assert_v4_schema(connection) -> None:
 
 def _legacy_rows(connection) -> dict:
     result = {}
-    for table in ("worlds", "game_sessions", "source_documents", "source_chunks"):
+    for table in ("worlds", "source_documents", "source_chunks"):
         result[table] = [tuple(row) for row in connection.execute(f"SELECT * FROM {table} ORDER BY 1")]
+    result["game_sessions"] = [tuple(row) for row in connection.execute(
+        "SELECT id, world_id, title, current_turn_json, history_json, turn_count, "
+        "created_at, updated_at, world_state_json FROM game_sessions ORDER BY id"
+    )]
     result["session_turns"] = [tuple(row) for row in connection.execute(
         "SELECT id, session_id, turn_index, player_action, turn_json, created_at "
         "FROM session_turns ORDER BY id"
@@ -320,7 +326,7 @@ def test_v3_migration_preserves_all_rows_and_enforces_request_identity(tmp_path,
         before = _legacy_rows(legacy)
     monkeypatch.setenv("EDEN_DATABASE_PATH", str(path))
     with get_connection() as migrated:
-        _assert_v4_schema(migrated)
+        _assert_current_schema(migrated)
         assert _legacy_rows(migrated) == before
         assert [tuple(row) for row in migrated.execute(
             "SELECT request_id, request_hash FROM session_turns ORDER BY id"
@@ -340,7 +346,7 @@ def test_v3_migration_preserves_all_rows_and_enforces_request_identity(tmp_path,
 
     # Reopening must not re-run ALTER TABLE or lose existing non-NULL identity.
     with get_connection() as reopened:
-        _assert_v4_schema(reopened)
+        _assert_current_schema(reopened)
         assert tuple(reopened.execute(
             "SELECT request_id, request_hash FROM session_turns "
             "WHERE session_id='s1' AND turn_index=3"
@@ -348,10 +354,10 @@ def test_v3_migration_preserves_all_rows_and_enforces_request_identity(tmp_path,
         assert reopened.execute("SELECT COUNT(*) FROM session_turns").fetchone()[0] == 5
 
 
-def test_fresh_database_has_v4_schema(tmp_path, monkeypatch) -> None:
+def test_fresh_database_has_v5_schema(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("EDEN_DATABASE_PATH", str(tmp_path / "new.db"))
     with get_connection() as connection:
-        _assert_v4_schema(connection)
+        _assert_current_schema(connection)
         assert connection.execute("SELECT COUNT(*) FROM session_turns").fetchone()[0] == 0
 
 
@@ -383,11 +389,11 @@ def test_v4_migration_rolls_back_both_columns_and_version_on_index_failure(tmp_p
     with sqlite3.connect(path) as reopened:
         assert reopened.execute("PRAGMA user_version").fetchone()[0] == 3
         _ensure_schema(reopened)
-        _assert_v4_schema(reopened)
+        _assert_current_schema(reopened)
         assert _legacy_rows(reopened) == before
 
 
-def test_v3_backup_restore_migrates_and_v4_backup_preserves_identity(tmp_path, monkeypatch) -> None:
+def test_v3_backup_restore_migrates_and_current_backup_preserves_identity(tmp_path, monkeypatch) -> None:
     legacy_path = tmp_path / "legacy.db"
     _create_v3_fixture(legacy_path)
     with sqlite3.connect(legacy_path) as legacy:
@@ -398,7 +404,7 @@ def test_v3_backup_restore_migrates_and_v4_backup_preserves_identity(tmp_path, m
         pass
     assert restore_database_backup(legacy_path.read_bytes()) == 2
     with get_connection() as connection:
-        _assert_v4_schema(connection)
+        _assert_current_schema(connection)
         assert _legacy_rows(connection) == before
         assert [tuple(row) for row in connection.execute(
             "SELECT request_id, request_hash FROM session_turns ORDER BY id"
@@ -411,7 +417,7 @@ def test_v3_backup_restore_migrates_and_v4_backup_preserves_identity(tmp_path, m
         connection.execute("DELETE FROM session_turns")
     assert restore_database_backup(backup) == 2
     with get_connection() as connection:
-        _assert_v4_schema(connection)
+        _assert_current_schema(connection)
         assert _legacy_rows(connection) == before
         assert tuple(connection.execute(
             "SELECT request_id, request_hash FROM session_turns WHERE id=7"
@@ -432,7 +438,7 @@ def test_failed_v3_backup_migration_does_not_replace_live_database(tmp_path, mon
     with pytest.raises(ValueError):
         restore_database_backup(legacy_path.read_bytes())
     with get_connection() as connection:
-        _assert_v4_schema(connection)
+        _assert_current_schema(connection)
         assert [row[0] for row in connection.execute("SELECT id FROM worlds")] == ["live"]
 
 
@@ -452,7 +458,7 @@ def test_v4_migration_rechecks_version_after_competing_connection_commits(tmp_pa
                 competing = sqlite3.connect(path)
                 try:
                     _ensure_schema(competing)
-                    _assert_v4_schema(competing)
+                    _assert_current_schema(competing)
                 finally:
                     competing.close()
             return super().execute(sql, parameters)
@@ -462,7 +468,7 @@ def test_v4_migration_rechecks_version_after_competing_connection_commits(tmp_pa
         before = _legacy_rows(connection)
         _ensure_schema(connection)
         assert interleaved
-        _assert_v4_schema(connection)
+        _assert_current_schema(connection)
         assert _legacy_rows(connection) == before
         assert not connection.in_transaction
         assert [tuple(row) for row in connection.execute(
@@ -487,5 +493,98 @@ def test_v4_migration_rejects_incomplete_v3_identity_schema(tmp_path) -> None:
         columns = {row[1] for row in connection.execute("PRAGMA table_info(session_turns)")}
         assert "request_id" in columns
         assert "request_hash" not in columns
+    finally:
+        connection.close()
+
+
+
+def _create_v4_fixture(path) -> None:
+    _create_v3_fixture(path)
+    with sqlite3.connect(path) as connection:
+        connection.executescript("""
+            ALTER TABLE session_turns ADD COLUMN request_id TEXT;
+            ALTER TABLE session_turns ADD COLUMN request_hash TEXT;
+            CREATE UNIQUE INDEX idx_session_turns_request_id
+                ON session_turns(session_id, request_id);
+            UPDATE session_turns SET request_id='legacy-request', request_hash='legacy-hash' WHERE id=7;
+            PRAGMA user_version = 4;
+        """)
+
+
+@pytest.mark.parametrize("restore", [False, True])
+def test_v4_upgrade_preserves_legacy_rows_and_request_identity(tmp_path, monkeypatch, restore):
+    old = tmp_path / "legacy-v4.db"
+    _create_v4_fixture(old)
+    with sqlite3.connect(old) as connection:
+        before = _legacy_rows(connection)
+        turns = list(connection.execute("SELECT * FROM session_turns ORDER BY id"))
+    monkeypatch.setenv("EDEN_DATABASE_PATH", str(tmp_path / "live.db" if restore else old))
+    if restore:
+        assert restore_database_backup(old.read_bytes()) == 2
+    with get_connection() as connection:
+        _assert_current_schema(connection)
+        assert _legacy_rows(connection) == before
+        assert [tuple(row) for row in connection.execute("SELECT * FROM session_turns ORDER BY id")] == turns
+        assert [row[0] for row in connection.execute(
+            "SELECT runtime_metadata_json FROM game_sessions ORDER BY id"
+        )] == [None, None]
+    with get_connection() as connection:
+        _assert_current_schema(connection)
+        assert _legacy_rows(connection) == before
+
+
+def test_v5_migration_rolls_back_column_when_version_write_fails(tmp_path):
+    path = tmp_path / "v4-rollback.db"
+    _create_v4_fixture(path)
+    connection = sqlite3.connect(path)
+    try:
+        before = _legacy_rows(connection)
+        def deny_version(action, arg1, arg2, database, trigger):
+            if action == sqlite3.SQLITE_PRAGMA and arg1 == "user_version" and arg2 == "5":
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+        connection.set_authorizer(deny_version)
+        with pytest.raises(sqlite3.DatabaseError):
+            _ensure_schema(connection)
+        connection.set_authorizer(None)
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 4
+        assert "runtime_metadata_json" not in {
+            row[1] for row in connection.execute("PRAGMA table_info(game_sessions)")
+        }
+        assert _legacy_rows(connection) == before
+        assert not connection.in_transaction
+        _ensure_schema(connection)
+        _assert_current_schema(connection)
+        assert _legacy_rows(connection) == before
+    finally:
+        connection.close()
+
+
+def test_v5_rechecks_version_when_another_connection_migrates(tmp_path):
+    path = tmp_path / "v4-race.db"
+    _create_v4_fixture(path)
+    interleaved = False
+
+    class InterleavedConnection(sqlite3.Connection):
+        def execute(self, sql, parameters=()):
+            nonlocal interleaved
+            if sql == "BEGIN IMMEDIATE" and not interleaved:
+                interleaved = True
+                other = sqlite3.connect(path)
+                try:
+                    _ensure_schema(other)
+                    _assert_current_schema(other)
+                finally:
+                    other.close()
+            return super().execute(sql, parameters)
+
+    connection = sqlite3.connect(path, factory=InterleavedConnection)
+    try:
+        before = _legacy_rows(connection)
+        _ensure_schema(connection)
+        assert interleaved
+        _assert_current_schema(connection)
+        assert _legacy_rows(connection) == before
+        assert not connection.in_transaction
     finally:
         connection.close()

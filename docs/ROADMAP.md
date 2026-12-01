@@ -1,6 +1,6 @@
 # Project Eden 开发路线（Foundation First）
 
-> Current F3 status (2026-12-01): PR #126 / #127 / #128 and post-merge main CI passed; SQLite v4 and F3-D2 backend request identity implemented. F3-D3 candidate awaits CI. Prior approval-absent notes are historical; see latest integration addendum.
+> Current F3 status (2026-12-01): PR #126–#129 and post-merge main CI passed; F3-D1/D2/D3 integrated. F3-E storage candidate awaits CI; current main SQLite v4. Authority correction: master plan §0.7 supersedes erroneous historical restriction.
 
 > 本文件是 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 的执行摘要，不得覆盖总方案。  
 > 当前原则：先完善底层，再向上构建游戏系统。真实模型接入验收和视觉系统完善放在最后。
@@ -8,7 +8,7 @@
 ## 当前状态
 
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-F 相关叙事保护至 PR #125 已合并；F3-D1 SQLite v4 由 PR #126 合并并通过 main CI。PR #127 写锁内版本复核已合并并通过 main CI。F3-D2 已由 PR #128 合并且 main CI 通过；当前 F3-D3 前端身份候选待验收。**
+- 当前子阶段：**F3-F 相关叙事保护至 PR #125 已合并；F3-D1 SQLite v4 由 PR #126 合并并通过 main CI。PR #127 写锁内版本复核已合并并通过 main CI。F3-D2 已由 PR #128 合并且 main CI 通过；F3-D3 已由 #129 合并且 main CI 通过；当前 F3-E 元数据存储候选待验收。**
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
 - F3-B 第一切片 #77 和第二切片 PR [#78](https://github.com/dghhjii/Project-Eden/pull/78) 均已合并；F3-B 完成。
 - PR #78 exact head `8e266d1429aae081c04f298a3087725b32863034`，PR CI [46542419991](https://github.com/dghhjii/Project-Eden/actions/runs/46542419991) API 552 passed / 1 warning、Web / Windows success；main CI [46542738494](https://github.com/dghhjii/Project-Eden/actions/runs/46542738494) 三项 success。
@@ -451,3 +451,11 @@ Draft PR #48 §6.5 proposes SQLite schema v3 → v4 (`session_turns.request_id`,
 - Branch `feature/f3-d3-client-request-identity` sends request_id on persisted turns, retains a pending ID for the same session/action after ambiguous failure, creates a fresh cryptographically random ID for a new action, clears it after successful commit or authoritative duplicate reload, and prevents immediate double clicks with a synchronous ref guard. Ephemeral turns remain unchanged. A committed duplicate reloads the complete saved snapshot rather than appending a second local history entry; conflict/stale errors remain distinct and do not automatically replay. Pending ID is in memory within the loaded game view, not durable across page reload or explicit save exit/reopen; a fresh load uses the authoritative saved state.
 - Tests: dependency-free request lifecycle helper unit tests via existing TypeScript and Node test runner, integrated into Web CI, plus existing API and Windows checks. No new framework or production dependency. Full browser interaction not yet verified by automated browser E2E. Pending exact-head CI and review; no actual user save or live provider calls. SQLite remains v4 / WorldState v13.
 - Next: review and verify the F3-D3 candidate and post-merge main CI; then audit the separate F3-E runtime metadata persistence migration and recovery requirements before implementation. Do not conflate the v4 request schema with a later v5 migration.
+
+## F3-D3 integration / F3-E storage candidate (2026-12-01)
+
+- PR [#129](https://github.com/dghhjii/Project-Eden/pull/129) merged at `11e8961d971170368b50d9c01cfd9381a51c99bf`; head `024ae53aefbe3ea45bda796fe2dc558f68daf83f`; PR CI [46578202895](https://github.com/dghhjii/Project-Eden/actions/runs/46578202895) and main CI [46578533123](https://github.com/dghhjii/Project-Eden/actions/runs/46578533123) passed API 646 / 1 warning, Web 5 tests + typecheck/build, Windows. F3-D1/D2/D3 integrated. D3 pending IDs are view-local, no full browser E2E or across-reload retry guarantee.
+- Current direct user authorization supersedes the erroneous [#128 comment](https://github.com/dghhjii/Project-Eden/pull/128#issuecomment-7301101892), already corrected by [follow-up](https://github.com/dghhjii/Project-Eden/pull/128#issuecomment-7301128851). See master plan §0.7; preserve history, do not retroactively validate #107. Current autonomous authority includes F3-E necessary implementation; #107 stays closed/unmerged.
+- Audited actual runtime domain/legacy adapter, usage/budget services, repository write transaction, load and backup paths. Candidate branch `feature/f3-e-runtime-metadata-storage`: additive nullable runtime_metadata_json, v4→v5 locked version recheck, legacy NULL lazy typed import and CAS, complete typed metadata authoritative on subsequent reads, legacy projection repaired, creation and final turn writes atomic. No changes to provider routing, WorldState v13 or request identity. Reject corrupt/future non-NULL metadata on load/restore before replacement. Existing legacy snapshots not erased or repriced; cumulative counters are not reconstructed from bounded ledger.
+- New tests cover v4 fixtures and restore, v5 transaction failure/competing connection, legacy NULL import/reopen/restore, metadata precedence and continuous usage, duplicate request and insert rollback, corrupt/future metadata rejection. Updated legacy migration fixtures to explicitly emulate NULL runtime metadata, preserve v3/v4 request identity assertions. Candidate exact-head CI not yet verified. No actual user database touched. v4 app cannot open v5; pre-upgrade consistent backup required for downgrade (no automatic destructive rollback).
+- Next: verify this F3-E storage PR diff, reviews, exact-head and post-merge CI; then audit remaining runtime-only consumers and compatibility projection boundaries before F3-G. Do not claim full F3 completion.

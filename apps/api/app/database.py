@@ -8,9 +8,11 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import Iterator
 
+from app.domain.runtime import load_persisted_runtime_metadata
+
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_DATABASE_PATH = PROJECT_ROOT / ".eden" / "data" / "eden.db"
-CURRENT_SCHEMA_VERSION = 4
+CURRENT_SCHEMA_VERSION = 5
 MAX_DATABASE_BACKUP_BYTES = 100 * 1024 * 1024
 DATABASE_LOCK = threading.RLock()
 REQUIRED_BACKUP_TABLES = {"worlds", "game_sessions", "session_turns"}
@@ -154,6 +156,32 @@ def _ensure_schema(connection: sqlite3.Connection) -> None:
             raise
 
 
+    if current_version < 5:
+        # NULL means a legacy snapshot still owns its runtime metadata. The
+        # repository imports it on first load, not during schema-only DDL.
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            locked_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+            if locked_version == 4:
+                columns = {
+                    row[1] for row in connection.execute("PRAGMA table_info(game_sessions)")
+                }
+                if "runtime_metadata_json" in columns:
+                    raise sqlite3.DatabaseError(
+                        "SQLite v4 has an incomplete runtime metadata migration."
+                    )
+                connection.execute(
+                    "ALTER TABLE game_sessions ADD COLUMN runtime_metadata_json TEXT"
+                )
+                connection.execute("PRAGMA user_version = 5")
+            elif locked_version != 5:
+                raise sqlite3.DatabaseError("Unexpected schema version during v5 migration.")
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+
+
 @contextmanager
 def get_connection() -> Iterator[sqlite3.Connection]:
     # Eden is a single-user local application. Serialize database lifecycle operations
@@ -249,6 +277,14 @@ def restore_database_backup(data: bytes) -> int:
                     raise ValueError("备份数据库迁移后完整性检查未通过。")
                 if connection.execute("PRAGMA foreign_key_check").fetchone() is not None:
                     raise ValueError("备份数据库迁移后关联检查未通过。")
+
+                # Reject invalid authoritative runtime data before replacing the
+                # live database. Legacy NULL rows retain their original snapshot.
+                for (raw_metadata,) in connection.execute(
+                    "SELECT runtime_metadata_json FROM game_sessions "
+                    "WHERE runtime_metadata_json IS NOT NULL"
+                ):
+                    load_persisted_runtime_metadata(raw_metadata)
 
                 session_count = int(
                     connection.execute("SELECT COUNT(*) FROM game_sessions").fetchone()[0]
