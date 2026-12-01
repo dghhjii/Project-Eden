@@ -159,6 +159,7 @@ def detect_goal_execution_obstruction(
     links = accepted_effect_links(current, final, delta, receipts, primary_event_ids)
     if not links:
         return ()
+    prior_ids = {e.id for e in current.events}
     prior_events = {e.id: e for e in eligible_retained_events(current)}
     events = {e.id: e for e in eligible_retained_events(final)}
     semantics = {e.event_id: e for e in retained_event_semantics(world, final)}
@@ -179,7 +180,7 @@ def detect_goal_execution_obstruction(
                 or pause.plan_id is None or plan_counts[pause.plan_id] != 1
                 or plan_updates[pause.plan_id] != 1
                 or pause.event_id not in primary_event_ids
-                or pause.event_id in {e.id for e in current.events}):
+                or pause.event_id in prior_ids):
             continue
         before, after = prior_plans[pause.plan_id], plans[pause.plan_id]
         actor = before.character_id
@@ -222,7 +223,9 @@ def detect_goal_execution_obstruction(
         if (anchor is None or retained_anchor != anchor or anchor_semantics is None
                 or anchor_semantics.event_type != "npc_action"
                 or anchor_semantics.recorded_actor_key != f"character:{actor}"
-                or anchor.turn_index != step.updated_turn
+                or anchor_semantics.recorded_source_action_id != anchor.id
+                or anchor.target_refs or set(anchor_semantics.participant_character_ids) != {actor}
+                or anchor.turn_index != step.updated_turn or step.updated_turn != before.updated_turn
                 or source is None or source.turn_index != final.turn_index
                 or source_semantics is None
                 or actor not in source_semantics.participant_character_ids
