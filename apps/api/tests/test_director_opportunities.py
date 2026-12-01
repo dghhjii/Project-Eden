@@ -3,14 +3,16 @@
 Synthetic worlds, existing offline fake model fixtures, temporary SQLite only.
 """
 from dataclasses import replace
+import json
 
 import pytest
 
 from app import main as main_module
 from app.domain.entities import ComponentInstance, EntityDefinition, EntityRef
 from app.repositories.sessions import get_session
-from app.schemas import StateDelta, WorldState
+from app.schemas import StateDelta, WorldEventRecord, WorldState
 from app.services import story_director
+from app.services.completion_port import ModelResult
 from app.services.actor_evidence import actor_known_events
 from app.services.decision_router import ActionRoute
 from app.services.director_opportunities import select_opportunity
@@ -18,7 +20,7 @@ from app.services.narrative_consistency import newly_accepted_event_ids
 from app.services.opportunity_rules import CONFIG, STATE, claim_available
 from app.services.state_transition import StateTransitionService, migrate_world_state
 from app.services.story_patterns import detect_story_patterns
-from test_f6_exit_matrix import seed, ok
+from test_f6_exit_matrix import NEUTRAL, seed, ok
 from test_local_npc_behavior import offline
 from test_story_patterns import FakePrimary, prepare as prepare_exchange, settle
 
@@ -222,8 +224,11 @@ def test_real_fresh_progress_suppresses_an_independently_legal_opening():
     assert select_opportunity(world, initial, final, patterns, ids) is None
     wrong_goal = replace(patterns[0], goal_key=("mira", "g2"))
     wrong_task = replace(patterns[0], task_id="unrelated")
+    wrong_step = replace(patterns[0], step_id="unrelated")
+    wrong_actor = replace(patterns[0], target_id="hero")
+    wrong_progress = replace(patterns[0], before_progress=9)
     stale = replace(patterns[0], turn_index=initial.turn_index)
-    for wrong in (wrong_goal, wrong_task, stale):
+    for wrong in (wrong_goal, wrong_task, wrong_step, wrong_actor, wrong_progress, stale):
         assert select_opportunity(world, initial, final, (wrong,), ids) is not None
     assert select_opportunity(world, initial, final, patterns * 2, ids) is not None
     assert select_opportunity(world, initial, final, patterns, frozenset()) is not None
@@ -249,3 +254,56 @@ def test_failed_saved_append_leaves_opening_and_usage_uncommitted(offline, monke
     assert after["history"] == before["history"]
     assert after["turn_count"] == before["turn_count"]
     assert fake.calls == [4] and calls == [5]
+
+
+def test_recent_missing_open_occurrence_is_not_claim_authority():
+    world, initial, payload = prepare()
+    configure(world, goal="g2")
+    _, outcome = settle(world, initial, payload)
+    final = outcome.state
+    proposal = select_opportunity(world, initial, final, (), newly_accepted_event_ids(initial, final))
+    opened, event = StateTransitionService.apply_director_opportunity(world, final, proposal)
+    assert event is not None and claim_available(world, opened, "slot")
+    missing = opened.model_copy(deep=True)
+    missing.events = [e for e in missing.events if e.id != event.id]
+    assert not claim_available(world, missing, "slot")
+    denied = StateTransitionService.apply_with_outcome(
+        world, missing, StateDelta(time_advance_minutes=0, rule_actions=[
+            {"action_id": RULE, "summary": LABEL},
+        ]), 6, player_action=LABEL,
+    )
+    assert denied.state.entity_states == missing.entity_states
+    assert denied.state.entity_attributes == missing.entity_attributes
+    # Legitimate retention is different: a full, strictly newer event window
+    # cannot recover the original receipt, but retains the authoritative slot.
+    pruned = opened.model_copy(deep=True)
+    pruned.turn_index = 6
+    pruned.events = [WorldEventRecord(id=f"new-{i}", turn_index=6, summary="test",
+                    day_index=pruned.day_index, minute_of_day=pruned.minute_of_day)
+                    for i in range(200)]
+    assert claim_available(world, pruned, "slot")
+
+
+def test_expiry_real_api_clock_and_denied_claim(offline, monkeypatch):
+    world, initial, payload = prepare()
+    configure(world, goal="g2", duration=120)
+    fake, calls = configure_api(monkeypatch, payload)
+    sid = seed(world, initial)
+    opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open")
+    assert records(opened["world_state"])
+    async def advance(messages, **kwargs):
+        revision = json.loads(messages[2]["content"].split("\n", 1)[1])["turn_index"]
+        fake.calls.append(revision)
+        return ModelResult(content=json.dumps({
+            "turn": NEUTRAL.model_dump(mode="json"), "state_delta": {"time_advance_minutes": 120},
+        }), model=fake.model, usage={"prompt_tokens": 20, "completion_tokens": 10})
+    monkeypatch.setattr(fake, "complete", advance)
+    expired = both(offline, world, opened["world_state"], sid, "等待", "expire")
+    snapshot = expired["world_state"]
+    assert snapshot["minute_of_day"] == initial.minute_of_day + 120
+    assert not any(c["id"] == "director-opportunity-slot" for c in expired["turn"]["choices"])
+    denied = both(offline, world, snapshot, sid, LABEL, "late")
+    assert records(denied["world_state"])[0]["claimed_turn"] is None
+    assert denied["world_state"]["entity_attributes"]["character:hero"]["credit"] == 0
+    assert denied["world_state"]["minute_of_day"] == snapshot["minute_of_day"]
+    assert fake.calls == [4, 4, 5, 5] and calls == [5, 5, 6, 6, 7, 7]

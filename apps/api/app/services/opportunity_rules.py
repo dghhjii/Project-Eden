@@ -81,6 +81,8 @@ def config_for(world: WorldDefinition, key: str):
     if component.schema_version != 1 or entity.attribute_schema or set(entity.components) != {CONFIG}:
         raise ValueError("unsupported opportunity definition")
     spec = OpportunityConfig.model_validate(component.data)
+    EntityRef(kind="location", id=spec.location_id)
+    EntityRef(kind="character", id=spec.goal_character_id)
     if sum(l.id == spec.location_id for l in world.world_bible.locations) != 1:
         raise ValueError("invalid opportunity location")
     owners = [c for c in world.world_bible.characters if c.id == spec.goal_character_id]
@@ -88,6 +90,7 @@ def config_for(world: WorldDefinition, key: str):
     if (player is None or len(owners) != 1 or owners[0].id == player.id
             or sum(g.id == spec.goal_id for g in owners[0].goals) != 1):
         raise ValueError("invalid opportunity goal")
+    EntityRef(kind="character", id=player.id)
     package = resolve_world_profile(world.world_bible).rule_package
     rule = package.actions.get(rule_id(key)) if package is not None else None
     if (rule is None or rule.requires_target or rule.same_location or rule.minutes != 0
@@ -103,6 +106,19 @@ def config_for(world: WorldDefinition, key: str):
                 or not 1 <= effect.value <= 20 or attribute is None or attribute.kind != "integer"):
             raise ValueError("unsupported opportunity reward")
     return entity, spec, rule
+
+
+def _pruned_occurrence(state: WorldState, revision: int) -> bool:
+    # The opening is appended last, after all other same-revision effects.
+    # Only a full, strictly newer bounded ledger can establish retention loss.
+    # A missing occurrence in a small/recent snapshot is inconsistent, not
+    # evidence that a configured opportunity was legitimately opened.
+    from app.services.state_transition import MAX_WORLD_EVENTS
+    return (len(state.events) == MAX_WORLD_EVENTS
+            and all(revision < e.turn_index <= state.turn_index
+                    and (e.day_index - 1) * 1440 + e.minute_of_day <= clock(state)
+                    for e in state.events)
+            and len({e.id for e in state.events}) == MAX_WORLD_EVENTS)
 
 
 def read_record(world: WorldDefinition, state: WorldState, key: str, spec: OpportunityConfig):
@@ -129,6 +145,8 @@ def read_record(world: WorldDefinition, state: WorldState, key: str, spec: Oppor
     # The component is authoritative after retention. If the original occurrence
     # still exists, do not accept a contradictory source identity or time.
     opens = [e for e in state.events if e.id == event_id(key, record.opened_turn)]
+    if not opens and not _pruned_occurrence(state, record.opened_turn):
+        raise ValueError("missing opening occurrence")
     player = protagonist(world)
     if opens and (len(opens) != 1 or player is None or opens[0].actor_ref != SYSTEM
                   or opens[0].event_type != "story_event"
@@ -142,6 +160,8 @@ def read_record(world: WorldDefinition, state: WorldState, key: str, spec: Oppor
     if record.claimed_turn is not None:
         claims = [e for e in state.events
                   if e.id == f"turn-{record.claimed_turn}-rule-{rule_id(key)}"]
+        if not claims and not _pruned_occurrence(state, record.claimed_turn):
+            raise ValueError("missing claim occurrence")
         player = protagonist(world)
         if claims and (len(claims) != 1 or player is None
                        or claims[0].actor_ref != EntityRef(kind="character", id=player.id)
@@ -223,8 +243,17 @@ def claim_available(world: WorldDefinition, state: WorldState, key: str) -> bool
             return False
         _, spec, rule = config_for(world, key)
         rec = read_record(world, state, key, spec)
-        return (rec is not None and is_active(rec, state) and state.current_location_id == spec.location_id
-                and reward_possible(world, state, rule))
+        if (rec is None or not is_active(rec, state) or state.current_location_id != spec.location_id
+                or not reward_possible(world, state, rule)):
+            return False
+        # A malformed multi-active snapshot must not grant a second legal slot.
+        active = []
+        for entity in definitions(world):
+            _, other_spec, _ = config_for(world, entity.ref.id)
+            other = read_record(world, state, entity.ref.id, other_spec)
+            if other is not None and is_active(other, state):
+                active.append(entity.ref.id)
+        return active == [key]
     except (ValueError, TypeError, KeyError):
         return False
 
