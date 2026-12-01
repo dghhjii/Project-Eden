@@ -745,3 +745,21 @@ def test_game_and_session_turns_qualify_rejected_story_event_claims(
         event["summary"] != summary
         for event in persisted_payload["world_state"]["events"]
     )
+
+
+def test_empty_story_event_summary_does_not_rewrite_narrative() -> None:
+    from app.schemas import StateDelta, WorldState
+    from app.services.story_director import reconcile_rejected_story_event_claims
+
+    draft = _narrative_guard_story_event_turn()
+    proposed_delta = StateDelta(
+        time_advance_minutes=0,
+        events=[{"id": "blank-summary", "summary": " "}],
+    )
+
+    result = reconcile_rejected_story_event_claims(
+        draft, proposed_delta, WorldState()
+    )
+
+    assert result is draft
+    assert result.narration == "档案馆大门已经打开。"
