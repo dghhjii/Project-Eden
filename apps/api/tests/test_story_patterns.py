@@ -7,13 +7,13 @@ import pytest
 from app import main as main_module
 from app.repositories.sessions import get_session
 from app.schemas import NPCScheduleEntry, StateDelta, WorldTaskRecord
-from app.services import story_director, turn_coordinator
+from app.services import story_director
 from app.services.completion_port import ModelResult
 from app.services.decision_router import ActionRoute
 from app.services.narrative_consistency import newly_accepted_event_ids
 from app.services.state_transition import StateTransitionService
 from app.services.story_patterns import detect_joint_task_progress
-from route_trace_assertions import capture_traces, count
+from route_trace_assertions import capture_traces, count, codes
 from test_f6_exit_matrix import NEUTRAL, seed, ok
 from test_local_npc_behavior import fixture, offline
 
@@ -73,7 +73,7 @@ def test_actual_completed_exchange_and_shared_task_are_one_observation():
 
 
 @pytest.mark.parametrize("case", ["co_presence", "prose", "interaction_label", "missing_task", "no_progress",
-    "absent_target", "private_source", "wrong_goal", "wrong_source", "new_task", "multiple_updates",
+    "absent_target", "private_source", "wrong_goal", "wrong_source", "wrong_owners", "new_task", "multiple_updates", "canonical_alias_hidden_receipt",
     "in_progress", "conversation", "missing_receipt", "duplicate_receipt", "changed_final",
     "pruned_event", "replaced_event", "future_event", "missing_primary", "replay"])
 def test_no_pattern_without_exact_current_joint_progress(case):
@@ -99,10 +99,14 @@ def test_no_pattern_without_exact_current_joint_progress(case):
         current.tasks[0].goal_id = payload["task_updates"][0]["goal_id"] = "g2"
     elif case == "wrong_source":
         payload["task_updates"][0]["source_event_id"] = "market-dispute"
+    elif case == "wrong_owners":
+        current.tasks[0].owner_character_ids = payload["task_updates"][0]["owner_character_ids"] = ["mira"]
     elif case == "new_task":
         current.tasks = []
     elif case == "multiple_updates":
         payload["task_updates"].insert(0, {**payload["task_updates"][0], "progress": 20})
+    elif case == "canonical_alias_hidden_receipt":
+        payload["task_updates"].insert(0, {**payload["task_updates"][0], "id": "shared!", "progress": 20})
     elif case == "in_progress":
         payload["npc_actions"][0].update(status="in_progress", progress=50)
     elif case == "conversation":
@@ -114,6 +118,9 @@ def test_no_pattern_without_exact_current_joint_progress(case):
     event_id = "turn-5-npc-action-exchange-step"
     if case == "missing_receipt":
         receipts = tuple(r for r in receipts if r.kind != "npc_plan_action")
+    elif case == "canonical_alias_hidden_receipt":
+        assert len([r for r in receipts if r.kind == "task_update"]) == 2
+        receipts = tuple(r for r in receipts if not (r.kind == "task_update" and r.proposal_index == 0))
     elif case == "duplicate_receipt":
         receipts += tuple(replace(r) for r in receipts if r.kind == "task_update")
     elif case == "changed_final":
@@ -162,12 +169,12 @@ def test_actual_api_candidate_and_content_free_trace_no_replay(offline, monkeypa
         return ActionRoute(mode="deepseek", reason="fake")
     monkeypatch.setattr(main_module, "route_player_action", route)
     observed = []
-    real = turn_coordinator.detect_joint_task_progress
-    def capture(*args):
-        result = real(*args)
-        observed.append(result)
+    real = main_module.coordinate_turn
+    async def capture(*args, **kwargs):
+        result = await real(*args, **kwargs)
+        observed.append(result.story_patterns)
         return result
-    monkeypatch.setattr(turn_coordinator, "detect_joint_task_progress", capture)
+    monkeypatch.setattr(main_module, "coordinate_turn", capture)
     traces = capture_traces(monkeypatch)
     sid = seed(world, initial)
     snapshot = initial.model_dump(mode="json")
@@ -189,5 +196,6 @@ def test_actual_api_candidate_and_content_free_trace_no_replay(offline, monkeypa
     assert fake.calls == [4, 4, 5, 5]
     assert len(observed) == 4 and observed[0] == observed[1] and observed[2:] == [(), ()]
     assert len(observed[0]) == int(positive)
+    assert all(codes(t, "story_patterns") == ["retained"] for t in traces)
     assert [count(t, "story_patterns", "retained") for t in traces] == [int(positive), int(positive), 0, 0]
     assert get_session(sid)["runtime_metadata"].total_calls == 2
