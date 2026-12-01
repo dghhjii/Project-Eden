@@ -344,3 +344,86 @@ def test_backup_and_failed_restore_do_not_invalidate_generation(restored_v4, moc
     assert response.status_code == 200, response.text
     assert _assert_consistent(sid, 2).total_calls == 532
     assert len(mock_calls) == 3
+
+
+@pytest.mark.parametrize("corruption", ["duplicate_history", "revision_mismatch"])
+def test_rejected_turn_revision_never_commits_or_consumes_request(restored_v4, mock_calls, corruption):
+    from app.database import restore_database_backup
+
+    client, sid = restored_v4
+    backup = create_database_backup()
+    valid = _rows(sid)
+    raw = json.loads(valid[0]["world_state_json"])
+    if corruption == "duplicate_history":
+        raw["events"].append(dict(raw["events"][0]))
+    else:
+        raw["turn_index"] = 0
+    with get_connection() as connection:
+        connection.execute("UPDATE game_sessions SET world_state_json=? WHERE id=?",
+                           (json.dumps(raw), sid))
+    snapshot = get_session(sid)
+    before = _rows(sid)
+    payload = {"player_action": "验证失败", "request_id": "rejected-revision"}
+    url = f"/api/sessions/{sid}/turns"
+    result = client.post(url, json=payload)
+    assert result.status_code == 409, result.text
+    assert "本回合未提交" in result.json()["detail"]
+    assert _rows(sid) == before
+    assert [row["request_id"] for row in before[1]] == ["legacy"]
+    assert load_persisted_runtime_metadata(before[0]["runtime_metadata_json"]).total_calls == 530
+    assert len(mock_calls) == (2 if corruption == "duplicate_history" else 0)
+    if corruption == "duplicate_history":
+        ephemeral = client.post("/api/game/turn", json={
+            "world": snapshot["world"].model_dump(mode="json"),
+            "world_state": snapshot["world_state"].model_dump(mode="json"),
+            "history": snapshot["history"], "player_action": "验证失败",
+        })
+        assert ephemeral.status_code == 409, ephemeral.text
+        assert len(mock_calls) == 3  # no background call on failed primary transition
+    assert restore_database_backup(backup) == 1
+    fresh = client.post(url, json=payload)
+    assert fresh.status_code == 200, fresh.text
+    runtime = _assert_consistent(sid, 2)
+    assert runtime.total_calls == 532
+    assert runtime.budget.spent_usd == 1.6
+    assert [row["request_id"] for row in _rows(sid)[1]] == ["legacy", "rejected-revision"]
+
+
+@pytest.mark.parametrize("candidate_revision", [1, 3])
+def test_repository_rejects_invalid_turn_revision_atomically(restored_v4, candidate_revision):
+    client, sid = restored_v4
+    before = _rows(sid)
+    snapshot = get_session(sid)
+    runtime = snapshot["runtime_metadata"]
+    append_runtime_usage(runtime, turn_index=2, provider="primary",
+                         task_type="story_turn", model="test", usage=None,
+                         estimated_cost_usd=0.25)
+    candidate = snapshot["world_state"].model_copy(update={"turn_index": candidate_revision}, deep=True)
+    assert append_turn(sid, "错误回合", _turn("错误回合"), ["旧行动", "错误回合"],
+                       candidate, 1, "wrong", runtime_metadata=runtime) is None
+    assert _rows(sid) == before
+    correct = candidate.model_copy(update={"turn_index": 2})
+    assert append_turn(sid, "正确回合", _turn("正确回合"), ["旧行动", "正确回合"],
+                       correct, 1, "wrong", runtime_metadata=runtime) == 2
+    assert _assert_consistent(sid, 2).total_calls == 531
+
+
+def test_background_revision_mismatch_cannot_commit_saved_turn(restored_v4, mock_calls, monkeypatch):
+    client, sid = restored_v4
+    before = _rows(sid)
+    original = main_module.run_jev_social_simulation
+
+    async def wrong_revision(world, previous, next_state, turn_index, *, runtime_metadata=None):
+        state, warnings = await original(world, previous, next_state, turn_index,
+                                         runtime_metadata=runtime_metadata)
+        return state.model_copy(update={"turn_index": previous.turn_index}), warnings
+
+    monkeypatch.setattr(main_module, "run_jev_social_simulation", wrong_revision)
+    payload = {"player_action": "行动", "request_id": "background-revision"}
+    url = f"/api/sessions/{sid}/turns"
+    rejected = client.post(url, json=payload)
+    assert rejected.status_code == 409, rejected.text
+    assert _rows(sid) == before
+    monkeypatch.setattr(main_module, "run_jev_social_simulation", original)
+    assert client.post(url, json=payload).status_code == 200
+    assert _assert_consistent(sid, 2).total_calls == 532
