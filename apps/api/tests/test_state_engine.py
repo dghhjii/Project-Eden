@@ -3664,3 +3664,52 @@ def test_player_rule_action_binds_target_from_validated_request() -> None:
     assert event.target_refs == [EntityRef(kind="character", id="mira")]
     assert event.source_action_id == event.id
 
+
+def test_current_transition_narrative_evidence_accepts_real_new_events() -> None:
+    from app.schemas import NPCScheduleEntry
+    from app.services.narrative_consistency import (
+        AcceptedNarrativeContext, newly_accepted_event_ids, reconcile_story_turn,
+    )
+
+    world = make_faction_world()
+    for character in world.world_bible.characters:
+        character.daily_schedule = [
+            NPCScheduleEntry(id=character.id + "-morning", start_minute=480,
+                             end_minute=720, location_id="harbor", activity="值守")
+        ]
+    initial = create_initial_world_state(world, make_opening())
+    cases = [
+        ("story_event", StateDelta(time_advance_minutes=0, events=[{
+            "id": "new-story", "summary": "发现新线索", "location_id": "harbor",
+            "participant_character_ids": ["lyra"],
+        }]), "发现新线索"),
+        ("npc_interaction", StateDelta(time_advance_minutes=0, npc_interactions=[{
+            "id": "new-talk", "actor_character_id": "lyra",
+            "target_character_id": "mira", "location_id": "harbor",
+            "interaction_type": "exchange", "summary": "双方交流新线索",
+            "caused_by_event_ids": ["opening-scene"],
+        }]), "双方交流新线索"),
+        ("faction_action", StateDelta(time_advance_minutes=0, faction_actions=[{
+            "id": "new-treaty", "faction_id": "archive-guild",
+            "target_faction_id": "harbor-union", "action_type": "diplomacy",
+            "actor_character_ids": ["lyra"], "target_character_ids": ["mira"],
+            "summary": "双方达成新协议", "source_event_id": "opening-scene",
+            "relation_delta": 2,
+        }]), "双方达成新协议"),
+    ]
+    for kind, delta, summary in cases:
+        accepted, warnings = apply_state_delta(world, initial, delta, turn_index=1)
+        ids = newly_accepted_event_ids(initial, accepted)
+        matches = [event for event in accepted.events
+                   if event.event_type == kind and event.summary == summary]
+        assert len(matches) == 1, (kind, warnings)
+        assert matches[0].id in ids
+        draft = make_opening().model_copy(update={
+            "chapter": summary, "narration": summary, "dialogue": summary,
+        })
+        result = reconcile_story_turn(draft, AcceptedNarrativeContext(
+            world=world, current_state=initial, proposed_delta=delta,
+            accepted_state=accepted, accepted_proposal_event_ids=ids,
+        ))
+        assert result is draft, (kind, warnings)
+        assert all(event.id not in ids for event in initial.events)
