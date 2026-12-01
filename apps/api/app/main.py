@@ -514,7 +514,14 @@ async def create_session_turn_endpoint(
         raise HTTPException(status_code=404, detail="存档不存在或已被删除。")
     if request.request_id is not None:
         try:
-            check_turn_request(session_id, request.request_id, request.player_action)
+            if not check_turn_request(
+                session_id, request.request_id, request.player_action,
+                expected_database_generation=session["database_generation"],
+            ):
+                raise HTTPException(
+                    status_code=409,
+                    detail="存档已在其他操作中更新，请重新载入后继续。",
+                )
         except TurnRequestIdentityError as error:
             raise _turn_identity_http_error(error) from None
 
@@ -624,6 +631,7 @@ async def create_session_turn_endpoint(
             expected_turn_count=session["turn_count"],
             request_id=request.request_id,
             runtime_metadata=runtime,
+            expected_database_generation=session["database_generation"],
         )
     except TurnRequestIdentityError as error:
         raise _turn_identity_http_error(error) from None

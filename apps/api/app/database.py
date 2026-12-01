@@ -15,6 +15,9 @@ DEFAULT_DATABASE_PATH = PROJECT_ROOT / ".eden" / "data" / "eden.db"
 CURRENT_SCHEMA_VERSION = 5
 MAX_DATABASE_BACKUP_BYTES = 100 * 1024 * 1024
 DATABASE_LOCK = threading.RLock()
+# Process-local epoch for the supported single-process local API. It is not
+# stored in SQLite: restoring an older backup must never rewind this value.
+_DATABASE_GENERATION = 0
 REQUIRED_BACKUP_TABLES = {"worlds", "game_sessions", "session_turns"}
 
 
@@ -24,6 +27,13 @@ def get_database_path() -> Path:
     if not path.is_absolute():
         path = PROJECT_ROOT / path
     return path.resolve()
+
+
+
+def get_database_generation() -> int:
+    """Return the restore epoch under the database lifecycle lock."""
+    with DATABASE_LOCK:
+        return _DATABASE_GENERATION
 
 
 def _ensure_schema(connection: sqlite3.Connection) -> None:
@@ -232,6 +242,7 @@ def create_database_backup() -> bytes:
 
 def restore_database_backup(data: bytes) -> int:
     """Validate, migrate if supported, and atomically replace the local save database."""
+    global _DATABASE_GENERATION
     if not data:
         raise ValueError("备份文件为空。")
     if len(data) > MAX_DATABASE_BACKUP_BYTES:
@@ -311,6 +322,9 @@ def restore_database_backup(data: bytes) -> int:
                     sidecar.unlink()
 
             os.replace(temporary_path, database_path)
+            # Advance immediately after successful replacement while still
+            # holding DATABASE_LOCK, before any subsequent cleanup.
+            _DATABASE_GENERATION += 1
             return session_count
         finally:
             if temporary_path.exists():
