@@ -1396,6 +1396,208 @@ def test_different_faction_action_location_does_not_authorize_claim() -> None:
     assert "尚未得到确认" in result.narration
 
 
+def _npc_action_proposal(summary: str) -> dict[str, object]:
+    return {
+        "id": "inspect-archive",
+        "character_id": "lyra",
+        "plan_id": "plan-lyra",
+        "step_id": "step-1",
+        "action_type": "investigate",
+        "status": "in_progress",
+        "progress": 50,
+        "summary": summary,
+        "source_event_id": "opening-scene",
+    }
+
+
+def _accepted_npc_action_state(
+    summary: str,
+    *,
+    turn_index: int = 2,
+    event_turn_index: int | None = None,
+    event_id: str | None = None,
+    event_type: str = "npc_action",
+    event_actor_id: str = "lyra",
+    plan_character_id: str = "lyra",
+    plan_last_event_id: str | None = None,
+    step_last_event_id: str | None = None,
+    source_action_id: str | None = None,
+):
+    from app.domain.entities import EntityRef
+    from app.schemas import NPCPlanRecord, NPCPlanStepRecord, WorldEventRecord, WorldState
+
+    expected_event_id = f"turn-{turn_index}-npc-action-inspect-archive"
+    accepted_event_id = event_id or expected_event_id
+    accepted_event = WorldEventRecord(
+        id=accepted_event_id,
+        turn_index=event_turn_index if event_turn_index is not None else turn_index,
+        summary=summary,
+        location_id="archive",
+        participant_character_ids=["lyra"],
+        event_type=event_type,
+        actor_ref=EntityRef(kind="character", id=event_actor_id),
+        source_action_id=source_action_id,
+    )
+    accepted_plan = NPCPlanRecord(
+        id="plan-lyra",
+        character_id=plan_character_id,
+        goal_id="goal-lyra",
+        title="调查档案馆",
+        steps=[
+            NPCPlanStepRecord(
+                id="step-1",
+                title="检查档案馆",
+                action_type="investigate",
+                status="in_progress",
+                progress=50,
+                last_event_id=step_last_event_id or accepted_event_id,
+            ),
+            NPCPlanStepRecord(
+                id="step-2",
+                title="整理线索",
+                action_type="prepare",
+            ),
+        ],
+        current_step_id="step-1",
+        last_event_id=plan_last_event_id or accepted_event_id,
+    )
+    return WorldState(
+        turn_index=turn_index,
+        events=[accepted_event],
+        npc_plans=[accepted_plan],
+    )
+
+
+def test_rejected_npc_action_claim_is_qualified() -> None:
+    from app.schemas import StateDelta, WorldState
+    from app.services.narrative_consistency import reconcile_rejected_npc_action_claims
+
+    summary = "莉雅已经检查了档案馆"
+    proposed_delta = StateDelta(
+        time_advance_minutes=0,
+        npc_actions=[_npc_action_proposal(summary)],
+    )
+    draft = _narrative_guard_faction_action_turn(summary)
+
+    result = reconcile_rejected_npc_action_claims(
+        draft, proposed_delta, WorldState(turn_index=2)
+    )
+
+    assert result is not draft
+    assert result.chapter == "NPC 行动待确认"
+    assert "NPC 行动尚未得到确认" in result.narration
+    assert "这项 NPC 行动还没有得到确认" in result.dialogue
+    assert draft.chapter == summary
+
+
+def test_exact_accepted_npc_action_preserves_narrative() -> None:
+    from app.schemas import StateDelta
+    from app.services.narrative_consistency import reconcile_rejected_npc_action_claims
+
+    summary = "莉雅已经检查了档案馆"
+    proposed_delta = StateDelta(
+        time_advance_minutes=0,
+        npc_actions=[_npc_action_proposal(summary)],
+    )
+    draft = _narrative_guard_faction_action_turn(summary)
+
+    result = reconcile_rejected_npc_action_claims(
+        draft, proposed_delta, _accepted_npc_action_state(summary)
+    )
+
+    assert result is draft
+    assert result.narration == f"{summary}。"
+
+
+def test_old_npc_action_event_does_not_authorize_current_claim() -> None:
+    from app.schemas import StateDelta
+    from app.services.narrative_consistency import reconcile_rejected_npc_action_claims
+
+    summary = "莉雅已经检查了档案馆"
+    proposed_delta = StateDelta(
+        time_advance_minutes=0,
+        npc_actions=[_npc_action_proposal(summary)],
+    )
+    accepted_old_turn = _accepted_npc_action_state(
+        summary,
+        event_turn_index=1,
+        event_id="turn-1-npc-action-inspect-archive",
+    )
+
+    result = reconcile_rejected_npc_action_claims(
+        _narrative_guard_faction_action_turn(summary),
+        proposed_delta,
+        accepted_old_turn,
+    )
+
+    assert result.chapter == "NPC 行动待确认"
+    assert "尚未得到确认" in result.narration
+
+
+def test_wrong_event_type_does_not_authorize_npc_action_claim() -> None:
+    from app.schemas import StateDelta
+    from app.services.narrative_consistency import reconcile_rejected_npc_action_claims
+
+    summary = "莉雅已经检查了档案馆"
+    proposed_delta = StateDelta(
+        time_advance_minutes=0,
+        npc_actions=[_npc_action_proposal(summary)],
+    )
+    accepted_wrong_type = _accepted_npc_action_state(summary, event_type="story_event")
+
+    result = reconcile_rejected_npc_action_claims(
+        _narrative_guard_faction_action_turn(summary),
+        proposed_delta,
+        accepted_wrong_type,
+    )
+
+    assert result.chapter == "NPC 行动待确认"
+    assert "尚未得到确认" in result.narration
+
+
+def test_wrong_npc_actor_does_not_authorize_npc_action_claim() -> None:
+    from app.schemas import StateDelta
+    from app.services.narrative_consistency import reconcile_rejected_npc_action_claims
+
+    summary = "莉雅已经检查了档案馆"
+    proposed_delta = StateDelta(
+        time_advance_minutes=0,
+        npc_actions=[_npc_action_proposal(summary)],
+    )
+    accepted_other_actor = _accepted_npc_action_state(summary, event_actor_id="mira")
+
+    result = reconcile_rejected_npc_action_claims(
+        _narrative_guard_faction_action_turn(summary),
+        proposed_delta,
+        accepted_other_actor,
+    )
+
+    assert result.chapter == "NPC 行动待确认"
+    assert "尚未得到确认" in result.narration
+
+
+def test_unlinked_npc_plan_step_does_not_authorize_npc_action_claim() -> None:
+    from app.schemas import StateDelta
+    from app.services.narrative_consistency import reconcile_rejected_npc_action_claims
+
+    summary = "莉雅已经检查了档案馆"
+    proposed_delta = StateDelta(
+        time_advance_minutes=0,
+        npc_actions=[_npc_action_proposal(summary)],
+    )
+    accepted_unlinked_step = _accepted_npc_action_state(
+        summary, step_last_event_id="another-event"
+    )
+
+    result = reconcile_rejected_npc_action_claims(
+        _narrative_guard_faction_action_turn(summary),
+        proposed_delta,
+        accepted_unlinked_step,
+    )
+
+    assert result.chapter == "NPC 行动待确认"
+    assert "尚未得到确认" in result.narration
+
 def test_reconcile_story_turn_uses_typed_accepted_narrative_context() -> None:
     from app.schemas import ScenePlan, StateDelta, StoryTurn, WorldDefinition, WorldState
     from app.services.narrative_consistency import (
@@ -1406,12 +1608,13 @@ def test_reconcile_story_turn_uses_typed_accepted_narrative_context() -> None:
     event_summary = "档案馆大门已经打开"
     interaction_summary = "莉雅与米拉已经在档案馆交谈"
     faction_action_summary = "档案公会已经与港口联盟达成协议"
+    npc_action_summary = "莉雅已经检查了档案馆"
     draft = StoryTurn(
-        chapter=f"{event_summary}；{interaction_summary}；{faction_action_summary}",
-        narration=f"{event_summary}。{interaction_summary}。{faction_action_summary}。",
+        chapter=f"{event_summary}；{interaction_summary}；{faction_action_summary}；{npc_action_summary}",
+        narration=f"{event_summary}。{interaction_summary}。{faction_action_summary}。{npc_action_summary}。",
         speaker_name="莉雅",
         speaker_role="引路人",
-        dialogue=f"{event_summary}。{interaction_summary}。{faction_action_summary}。",
+        dialogue=f"{event_summary}。{interaction_summary}。{faction_action_summary}。{npc_action_summary}。",
         choices=[],
         scene=ScenePlan(background_location_id="harbor"),
     )
@@ -1436,6 +1639,7 @@ def test_reconcile_story_turn_uses_typed_accepted_narrative_context() -> None:
             }
         ],
         faction_actions=[_faction_action_proposal(faction_action_summary)],
+        npc_actions=[_npc_action_proposal(npc_action_summary)],
     )
     accepted_state = WorldState(current_location_id="harbor")
     context = AcceptedNarrativeContext(
@@ -1453,7 +1657,8 @@ def test_reconcile_story_turn_uses_typed_accepted_narrative_context() -> None:
     assert "这件事还没有得到确认" in result.dialogue
     assert "这段互动还没有得到确认" in result.dialogue
     assert "这项势力行动还没有得到确认" in result.dialogue
-    assert draft.narration == f"{event_summary}。{interaction_summary}。{faction_action_summary}。"
+    assert "这项 NPC 行动还没有得到确认" in result.dialogue
+    assert draft.narration == f"{event_summary}。{interaction_summary}。{faction_action_summary}。{npc_action_summary}。"
 
 
 def test_same_npc_interaction_at_different_location_does_not_authorize_claim() -> None:
