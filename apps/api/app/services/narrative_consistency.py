@@ -78,14 +78,18 @@ def reconcile_rejected_story_event_claims(
 ) -> StoryTurn:
     """Qualify verbatim story-event claims that have no accepted event record.
 
-    StateDelta.events are proposals. Only a matching summary in the accepted
-    WorldState can support presenting that proposed event as an established fact.
+    StateDelta.events are proposals. Only a matching accepted story_event
+    record can support presenting that proposed event as an established fact.
     This intentionally handles exact summary matches, not fuzzy paraphrases.
     """
     accepted_summaries = {
         event.summary.strip()[:500]
         for event in accepted_state.events
-        if event.summary and event.summary.strip()
+        if (
+            event.event_type == "story_event"
+            and event.summary
+            and event.summary.strip()
+        )
     }
     rejected_summaries = [
         proposal.summary.strip()[:500]
