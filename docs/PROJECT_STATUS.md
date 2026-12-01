@@ -7,9 +7,9 @@
 
 - 日期：2026-12-01
 - 仓库：dghhjii/Project-Eden
-- main 功能基线（PR #98 合并后）：`9b8e699245b69ebfc03a145683dbcc282d9489d0`
+- main 功能基线（PR #100 合并后）：`7723a344fbbade8c3323520effa9dc44cc4a00e1`
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-C 已完成已识别的非因果 source-event 世界时间资格切片及历史事件 ID 唯一性入口检查；下一步审计历史因果环，整回合原子性仍待处理。**
+- 当前子阶段：**F3-C 已完成已识别的非因果 source-event 世界时间资格、历史事件 ID 唯一性和历史因果环检查；下一步审计仍保留历史因果边的世界时间顺序，整回合原子性仍待处理。**
 - F2.4-D 已完成并合并：PR #68 玩家 RulePackage facade（`152a2290f5e7f18d3db4e0795e1ceb138d57818d`）；PR #70 组织行动 facade（`d181b7de82fe80640a7f5d71d4684f3503390ea0`）；PR #71 NPC 计划 facade（`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`）；PR #72 NPC 互动 facade（`111d2da82fd759f6532383c4c465769f9d4d8ef6`）。
 - PR #72 exact-head workflow [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；合并后 main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部成功。
 - F2.4-E 覆盖：ActionExecutor dispatch / detached candidate / blocked rollback；RuleEngine 同 seed 重放与失败效果原子回滚；StateEngine 互动、计划、组织行动、玩家规则完整 WorldState 重放；五类题材下新 facade 与旧 RuleEngine 结果等价。
@@ -28,7 +28,9 @@
 - PR [#96](https://github.com/dghhjii/Project-Eden/pull/96) 文档交接已合并：merge/main `c9c19d07e018d9a77f8e119dd4b7b80e574899b5`；exact head `6b20e96e05534c1494cfb5acbf0f3fdabea6c66f`；compare 4 ahead / 0 behind，仅更新四份交接文档；PR CI `46559823960` 与合并后 main CI `46560071337` 的 API / Web / Windows 均成功。
 - PR [#97](https://github.com/dghhjii/Project-Eden/pull/97)（evidence-only duplicate-ID variant）已关闭，未合并；exact head `eafb35a7f78357972c565a76207af2dbb18269e5`。该方案被 PR #98 的状态转移入口 fail-closed 预检取代，避免保留两套重复 ID 处理策略。
 - PR [#98](https://github.com/dghhjii/Project-Eden/pull/98) 已合并：merge/main `9b8e699245b69ebfc03a145683dbcc282d9489d0`；exact head `f499e5635e160fd2baaf02dbbb4ec55cd76fbf2c`；base `c9c19d07e018d9a77f8e119dd4b7b80e574899b5`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46560475029` 与合并后 main CI `46560640214` 均为 API 589 passed / 1 warning、Web / Windows success。
-- 下一项唯一任务：在 `StateTransitionService.apply_legacy_delta` 入口检测输入 WorldState 的历史 `caused_by_event_ids` 图是否存在自环或多节点环；若存在，拒绝本次状态转移并返回未改变的状态快照。只处理已存在事件之间的因果环，不同时处理悬空引用、时间排序、whole-StateDelta atomicity 或 F3-D request idempotency。
+- PR [#99](https://github.com/dghhjii/Project-Eden/pull/99) 文档交接已合并：merge/main `16855f07bae5780c7d4c545a6ac3461f1c0d9393`；exact head `63b8aaf2e7a41c73f26c5d04a0f69ebe1280dbd8`；compare 1 ahead / 0 behind，仅更新四份交接文档；PR CI `46561414469` 与合并后 main CI `46561640924` 的 API / Web / Windows 均成功。
+- PR [#100](https://github.com/dghhjii/Project-Eden/pull/100) 已合并：merge/main `7723a344fbbade8c3323520effa9dc44cc4a00e1`；exact head `4b8936592f4dbfaf4f7010a16b8a7856ee1621a5`；base `16855f07bae5780c7d4c545a6ac3461f1c0d9393`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46561949975` 与合并后 main CI `46562141301` 均为 API 593 passed / 1 warning、Web / Windows success。
+- 下一项唯一任务：审计输入 WorldState 中仍保留的历史 `caused_by_event_ids` 边的世界时间顺序。对父、子事件都存在的边，若父事件绝对世界分钟晚于子事件，则在任何状态副作用前拒绝本次转移并返回未改变快照；早于或相同时间允许。忽略悬空引用，不修改 PR #82 的新事件因果解析、整回合原子性或 F3-D request idempotency。
 
 ## 2026-12-01 — F3-B trusted event action references (PR #78)
 
@@ -153,8 +155,8 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 ## 当前聊天窗口启动步骤
 
 1. 读取仓库根目录 `AGENTS.md`，核验 `main` 的最新 SHA，并读取 `PROJECT_MASTER_PLAN.md`、本文件、`ROADMAP.md`、`FOUNDATION_CONTRACTS.md`、`WORLD_STATE_ENGINE.md` 和可用的 F2–F4 蓝图细则。
-2. 当前 F3-C 功能基线为 PR #98 merge SHA `9b8e699245b69ebfc03a145683dbcc282d9489d0`；PR #98 exact-head CI `46560475029` 与合并后 main CI `46560640214` 均通过 API 589 / 1 warning、Web、Windows.
-3. 下一项唯一任务：审计并拒绝输入 WorldState 历史 `caused_by_event_ids` 图中的自环和多节点因果环。
+2. 当前 F3-C 功能基线为 PR #100 merge SHA `7723a344fbbade8c3323520effa9dc44cc4a00e1`；PR #100 exact-head CI `46561949975` 与合并后 main CI `46562141301` 均通过 API 593 / 1 warning、Web、Windows.
+3. 下一项唯一任务：校验仍保留且两端均存在的历史 `caused_by_event_ids` 边的世界时间顺序。
 4. 始终留在 Chat 聊天模式，不切换 Work；保持依赖顺序，不重做 F3-B，不提前扩大玩法、真实模型验收或正式美术。
 
 ## 2026-11-30 — PR #42 → #43 → #44 dependency integration audit
@@ -693,3 +695,13 @@ F2.3 — design and implement the shared action precondition validator against a
 - Exact-head PR CI [46560475029](https://github.com/dghhjii/Project-Eden/actions/runs/46560475029) passed API 589 / 1 warning, Web typecheck / production build, and Windows launcher / persistence. Post-merge main CI [46560640214](https://github.com/dghhjii/Project-Eden/actions/runs/46560640214) passed all three jobs.
 - No `WorldState` schema validator, history rewrite or migration was added; WorldState v13 / SQLite v3 remain unchanged. PR #97's narrower evidence-only alternative was closed as superseded; PR #98 is the single canonical duplicate-ID policy.
 - Next isolated F3-C task: detect self-loops and multi-node cycles in the existing historical `caused_by_event_ids` graph at the transition boundary. Do not combine with dangling-reference repair, causal time ordering, whole-StateDelta atomicity or F3-D request idempotency.
+
+## 2026-12-01 — F3-C historical causal-cycle preflight (PR #100, merged)
+
+- PR #100 merged at `7723a344fbbade8c3323520effa9dc44cc4a00e1`; exact head `4b8936592f4dbfaf4f7010a16b8a7856ee1621a5`, base `16855f07bae5780c7d4c545a6ac3461f1c0d9393`. Exact compare: 2 ahead / 0 behind; only `apps/api/app/services/state_transition.py` and `apps/api/tests/test_state_engine.py` changed.
+- After the duplicate historical event-ID preflight, `StateTransitionService.apply_legacy_delta` now builds an unambiguous event index and runs a DFS over existing `caused_by_event_ids` edges. Self-loops and multi-node cycles are rejected before migration or any state side effect; a deep copy of the unchanged input plus a specific warning is returned.
+- Edges to IDs not present in the same input snapshot are ignored by this cycle-only check. No dangling-reference repair or event-history rewrite is performed.
+- Regressions cover self-loop, two-node cycle and three-node cycle; each asserts that location / time changes do not apply and that both input and returned snapshots remain unchanged. An acyclic three-event historical chain is accepted.
+- Exact-head PR CI [46561949975](https://github.com/dghhjii/Project-Eden/actions/runs/46561949975) passed API 593 / 1 warning, Web typecheck / production build, and Windows launcher / persistence. Post-merge main CI [46562141301](https://github.com/dghhjii/Project-Eden/actions/runs/46562141301) passed all three jobs.
+- No changes to `WorldEventRecord` / `WorldState` schema, `_resolve_causal_event_ids`, WorldState v13 or SQLite v3.
+- Next isolated F3-C task: validate the world-time ordering of retained historical causal edges whose parent and child both exist in the input snapshot. Earlier / equal-time parents remain valid; a strictly future parent is rejected before transition side effects. Do not combine with dangling-reference repair or whole-StateDelta atomicity.
