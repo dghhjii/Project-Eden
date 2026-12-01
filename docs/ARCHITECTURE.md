@@ -53,9 +53,9 @@ Project Eden 是单用户、本机优先的 Windows 应用。玩家通过浏览�
 ### 本机数据层
 
 - 默认 SQLite：仓库根目录 .eden/data/eden.db。
-- 当前数据库 schema：v3。
+- 当前数据库 schema：v5（`database.py:CURRENT_SCHEMA_VERSION`）；v4 引入请求身份，v5 引入独立 `runtime_metadata_json`。
 - 当前 WorldState JSON schema：v13。
-- SQLite 保存 worlds、game_sessions、session_turns，以及小说原文与索引相关表。
+- SQLite 保存 worlds、game_sessions、session_turns，以及小说原文与索引相关表。`runtime_metadata_json` 非 NULL 时为运行时用量和预算的持久化权威；WorldState 中对应旧字段仅作兼容投影，SQL NULL 才允许首读导入。
 - WorldBible 和动态 WorldState 以 JSON 快照保存在现有记录中；不要求把每个 NPC / 事件拆成独立关系表。
 - .eden、.venv、node_modules 和 .env 已加入 .gitignore。
 - 原著文本和索引保存在本机 SQLite；用户启用外部模型时，构筑抽样和检索片段会随提示词发送给对应模型服务商。
@@ -71,7 +71,7 @@ Project Eden 是单用户、本机优先的 Windows 应用。玩家通过浏览�
 5. `StateTransitionService.apply_legacy_delta` 在 detached WorldState 上验证并接受兼容 StateDelta；typed ActionExecutor handler 产生的候选状态由 facade 校验后接受，事件、因果、知情和记忆由后端处理。
 6. 合格的 JEV 社会模拟根据触发条件评估相关次要 NPC / 组织；其行动提议仍由后端验证。
 7. 接受的状态变化更新当前 WorldState。
-8. JEV 社会模拟（如启用）完成后，`narrative_consistency.reconcile_story_turn` 根据 accepted WorldState 校正地点、story_event 和 NPC interaction 三类已有精确声明保护。
+8. JEV 社会模拟（如启用）完成后，`narrative_consistency.reconcile_story_turn` 根据本次接纳回执、来源与最终 WorldState 核验受保护声明；当前覆盖还包括规则行动、组织行动、玩家关系、库存、标记和记忆/目标/任务等路径（后者见 #155）。具体范围以代码和最新验收表为准，不宣称自由文本语义已完全验证。
 9. ScenePlan 规范化；持久化回合将 StoryTurn、行动历史和 WorldState 在 SQLite 同一事务中提交。
 10. 前端显示与已接受状态一致的剧情和状态摘要。
 
@@ -100,14 +100,14 @@ Project Eden 是单用户、本机优先的 Windows 应用。玩家通过浏览�
 
 ## 5. F3-C 当前知识边界（PR #80 第一切片）
 
-普通故事事件在提供地点时，只接受后端在该事件时间验证为同地点在场的人物参与者；知情范围由这些参与者和后端解析出的同地点目击者生成。模型提交的知情名单不能授予远处人物知识，NPC 记忆必须引用该事件并属于其知情范围。无地点事件不推断额外目击者。此规则尚未统一所有事件类型，也未完成全量因果图校验、接受后副作用重构或 request_id 幂等。
+普通故事事件在提供地点时，只接受后端在该事件时间验证为同地点在场的人物参与者；知情范围由这些参与者和后端解析出的同地点目击者生成。模型提交的知情名单不能授予远处人物知识，NPC 记忆必须引用该事件并属于其知情范围。无地点事件不推断额外目击者。本节是 #80 的历史规则摘要，不能据此判定后续能力缺失。请求幂等、事件图校验与接受后副作用的当前边界以 PROJECT_STATUS、F3 exit audit 和对应代码/测试为准。
 
 ## 5A. F3-F 叙事一致性校正（PR #113 / #119）
 
 - StateDelta 是候选提议，不能作为已发生事实；后端接受后的 WorldState 是叙事校验依据。
 - `narrative_consistency.py` 统一地点变更、story_event 摘要 / 事件类型和 NPC interaction 摘要 / 参与者匹配保护。
 - 该服务只校正 StoryTurn，不改变 StateTransition 规则、事件接受顺序或数据库格式；两种回合入口共享同一函数。
-- 这是后置校正策略，不代表完整 outcome-first NarrativeDraft 流程已经实现。
+- 本节记录 #113 / #119 起点，后续覆盖已扩展（见上文回合流程及最新状态）。仍属于后置校正策略，不代表完整 outcome-first NarrativeDraft 或任意自然语言语义验证已经实现。
 
 ## 6. NPC 与组织模拟边界
 
