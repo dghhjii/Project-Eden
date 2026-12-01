@@ -2634,10 +2634,10 @@ def test_npc_plan_travel_binds_action_and_derived_arrival_lineage() -> None:
     initial.events.append(WorldEventRecord(
         id="mira-travel-clue",
         turn_index=0,
-        summary="米拉获知需要前往档案馆核实的线索。",
+        summary="莉雅和米拉共同获知需要前往档案馆核实的线索。",
         location_id="harbor",
-        participant_character_ids=["mira"],
-        known_by_character_ids=["mira"],
+        participant_character_ids=["lyra", "mira"],
+        known_by_character_ids=["lyra", "mira"],
         event_type="story_event",
         world_time=initial.world_time,
         day_index=initial.day_index,
@@ -2711,6 +2711,31 @@ def test_npc_plan_travel_binds_action_and_derived_arrival_lineage() -> None:
     assert arrival_event.target_refs == []
     assert arrival_event.source_action_id == departure_event.source_action_id
     assert arrival_event.caused_by_event_ids == [departure_event.id]
+
+    completed, warnings = apply_state_delta(
+        world,
+        arrived,
+        StateDelta(time_advance_minutes=0, npc_actions=[{
+            "id": "mira-inspects-archive",
+            "character_id": "mira",
+            "plan_id": "mira-audit-plan",
+            "step_id": "inspect-archive",
+            "action_type": "investigate",
+            "status": "completed",
+            "progress": 100,
+            "summary": "米拉向莉雅核实档案记录。",
+            "source_event_id": "mira-travel-clue",
+        }]),
+        turn_index=3,
+    )
+    npc_action_event = next(
+        event for event in completed.events
+        if event.event_type == "npc_action" and event.id.endswith("mira-inspects-archive")
+    )
+    assert warnings == []
+    assert npc_action_event.actor_ref == EntityRef(kind="character", id="mira")
+    assert npc_action_event.target_refs == [EntityRef(kind="character", id="lyra")]
+    assert npc_action_event.source_action_id == npc_action_event.id
 
 
 def test_schedule_derived_event_uses_world_defined_actor_without_action_id() -> None:
