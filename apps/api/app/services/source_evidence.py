@@ -9,7 +9,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-from app.schemas import SourceKind, WorldDefinition
+from app.schemas import Provenance, SourceKind, WorldDefinition
+from app.domain.entities import EntityProvenance
 from app.services.compilation_source import CompilationSourceInput
 
 RecordPath = tuple[str | int, ...]
@@ -110,6 +111,25 @@ def _append_note(existing: str, warning: str) -> str:
     return (existing[:room].rstrip() + " " + warning).strip()
 
 
+def classify_provenance(
+    provenance: Provenance | EntityProvenance, source: CompilationSourceInput,
+    path: RecordPath, *, explicit: bool, proposal: object,
+) -> ProvenanceBinding:
+    """Shared F5-E literal binding/classification for independent proposals."""
+    declared = provenance.source_kind
+    status, occurrence = _bind_excerpt(source, provenance.source_excerpt, explicit, proposal)
+    if occurrence is None:
+        provenance.source_excerpt = ""
+        if declared == "source_fact":
+            provenance.source_kind = "inference"
+            provenance.note = _append_note(
+                provenance.note, "未能在导入原文中核验唯一有效的供应摘录，已降级为未验证的推断候选。")
+    elif declared == "source_fact":
+        provenance.note = _append_note(
+            provenance.note, "仅核验供应摘录的字面位置，尚未验证其语义支持。")
+    return ProvenanceBinding(path, declared, provenance.source_kind, status, occurrence)
+
+
 def classify_world_provenance(
     world: WorldDefinition, source: CompilationSourceInput,
     proposals: dict[RecordPath, object] | None = None,
@@ -123,18 +143,6 @@ def classify_world_provenance(
     bindings = []
     for path, record in _records(world.world_bible):
         provenance = record.provenance
-        declared = provenance.source_kind
-        status, occurrence = _bind_excerpt(
-            source, provenance.source_excerpt, path in proposals, proposals.get(path))
-        if occurrence is None:
-            provenance.source_excerpt = ""
-            if declared == "source_fact":
-                provenance.source_kind = "inference"
-                provenance.note = _append_note(
-                    provenance.note, "未能在导入原文中核验唯一有效的供应摘录，已降级为未验证的推断候选。")
-        elif declared == "source_fact":
-            provenance.note = _append_note(
-                provenance.note, "仅核验供应摘录的字面位置，尚未验证其语义支持。")
-        bindings.append(ProvenanceBinding(
-            path, declared, provenance.source_kind, status, occurrence))
+        bindings.append(classify_provenance(
+            provenance, source, path, explicit=path in proposals, proposal=proposals.get(path)))
     return tuple(bindings)
