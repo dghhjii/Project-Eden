@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Literal
 
 from pydantic import ValidationError
 
@@ -277,6 +279,25 @@ def _resolve_causal_event_ids(
     return resolved[:8]
 
 
+@dataclass(frozen=True)
+class ProposalAcceptance:
+    """Invocation-local receipt: list ordinal disambiguates even duplicate model IDs."""
+
+    kind: Literal["story_event", "npc_interaction", "faction_action"]
+    proposal_index: int
+    event_id: str
+
+
+@dataclass(frozen=True)
+class ProposalTransitionOutcome:
+    """Internal accepted result for the three narrative-bearing proposal lists."""
+
+    state: WorldState
+    warnings: tuple[str, ...]
+    receipts: tuple[ProposalAcceptance, ...]
+
+
+
 class StateTransitionService:
     """Own deterministic acceptance of game-state changes.
 
@@ -286,12 +307,34 @@ class StateTransitionService:
     """
 
     @staticmethod
+    def apply_with_outcome(
+        world: WorldDefinition, current_state: WorldState,
+        delta: StateDelta, turn_index: int,
+    ) -> ProposalTransitionOutcome:
+        """Return detached state and exact proposal-to-event acceptance receipts."""
+        receipts: list[ProposalAcceptance] = []
+        state, warnings = StateTransitionService.apply_legacy_delta(
+            world, current_state, delta, turn_index, _proposal_receipts=receipts,
+        )
+        prior_ids = {event.id for event in current_state.events}
+        retained_ids = {event.id for event in state.events
+                        if event.turn_index == turn_index and event.id not in prior_ids}
+        return ProposalTransitionOutcome(
+            state, tuple(warnings),
+            tuple(receipt for receipt in receipts if receipt.event_id in retained_ids
+                  and state.turn_index == turn_index and turn_index > current_state.turn_index),
+        )
+
+
+    @staticmethod
     def apply_legacy_delta(
         world: WorldDefinition,
         current_state: WorldState,
         delta: StateDelta,
         turn_index: int,
         allow_npc_relationship_changes: bool = False,
+        *,
+        _proposal_receipts: list[ProposalAcceptance] | None = None,
     ) -> tuple[WorldState, list[str]]:
         """Validate model-proposed state changes, then apply them deterministically."""
         event_ids = [event.id for event in current_state.events]
@@ -472,7 +515,7 @@ class StateTransitionService:
         interaction_presence_by_id = {
             item.character_id: item for item in interaction_presence
         }
-        for proposal in delta.npc_interactions:
+        for proposal_index, proposal in enumerate(delta.npc_interactions):
             actor_id = proposal.actor_character_id.strip()
             target_id = proposal.target_character_id.strip()
             if actor_id not in character_ids or target_id not in character_ids:
@@ -652,6 +695,8 @@ class StateTransitionService:
                 **event_action_fields,
             )
             state.events.append(event)
+            if _proposal_receipts is not None:
+                _proposal_receipts.append(ProposalAcceptance("npc_interaction", proposal_index, event_id))
             existing_event_ids.add(event_id)
             source_event_ids[proposed_id] = event_id
             source_event_ids[event_id] = event_id
@@ -688,7 +733,7 @@ class StateTransitionService:
         action_types_requiring_target = {
             "diplomacy", "trade", "intelligence", "sabotage", "conflict"
         }
-        for proposal in delta.faction_actions:
+        for proposal_index, proposal in enumerate(delta.faction_actions):
             faction_id = proposal.faction_id.strip()
             faction = faction_definitions.get(faction_id)
             faction_state = faction_states_by_id.get(faction_id)
@@ -931,6 +976,8 @@ class StateTransitionService:
                 **_accepted_action_event_fields(request),
             )
             state.events.append(event)
+            if _proposal_receipts is not None:
+                _proposal_receipts.append(ProposalAcceptance("faction_action", proposal_index, event_id))
             existing_event_ids.add(event_id)
             source_event_ids[proposal.id.strip()] = event_id
             source_event_ids[event_id] = event_id
@@ -1447,6 +1494,8 @@ class StateTransitionService:
                 importance=proposal.importance,
             )
             state.events.append(event)
+            if _proposal_receipts is not None:
+                _proposal_receipts.append(ProposalAcceptance("story_event", index - 1, record_id))
             existing_event_ids.add(record_id)
             source_event_ids[proposed_id] = record_id
 

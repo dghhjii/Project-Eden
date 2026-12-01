@@ -62,7 +62,8 @@ from app.services.budget_manager import load_budget_config, prepare_budget_state
 from app.services.jev_client import JEV_ENDPOINT, JevClient
 from app.services.jev_simulation import run_jev_social_simulation
 from app.services.world_compiler import compile_world
-from app.services.state_engine import apply_state_delta, create_initial_world_state
+from app.services.state_engine import create_initial_world_state
+from app.services.state_transition import StateTransitionService
 from app.services.scene_director import normalize_scene_plan
 
 logger = logging.getLogger(__name__)
@@ -420,12 +421,13 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
     request = request.model_copy(update={"world_state": current_state})
     turn, delta, model, cache = await direct_story_turn(request)
     turn_index = current_state.turn_index + 1
-    next_state, warnings = apply_state_delta(
+    outcome = StateTransitionService.apply_with_outcome(
         request.world,
         current_state,
         delta,
         turn_index,
     )
+    next_state, warnings = outcome.state, list(outcome.warnings)
     accepted_proposal_event_ids = newly_accepted_event_ids(current_state, next_state)
     if model not in {"local-fallback", "budget-fallback"}:
         append_model_usage(
@@ -453,6 +455,7 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
             proposed_delta=delta,
             accepted_state=next_state,
             accepted_proposal_event_ids=accepted_proposal_event_ids,
+            proposal_receipts=outcome.receipts,
         ),
     )
     turn = normalize_scene_plan(request.world, next_state, turn)
@@ -579,12 +582,13 @@ async def create_session_turn_endpoint(
         cache = CacheMetrics()
     else:
         turn, delta, model, cache = await direct_story_turn(game_request, runtime_metadata=runtime)
-    next_state, warnings = apply_state_delta(
+    outcome = StateTransitionService.apply_with_outcome(
         session["world"],
         current_state,
         delta,
         turn_index,
     )
+    next_state, warnings = outcome.state, list(outcome.warnings)
     accepted_proposal_event_ids = newly_accepted_event_ids(current_state, next_state)
     if route.mode == "local":
         finalize_local_action_turn(turn, route, next_state, warnings, turn_index)
@@ -622,6 +626,7 @@ async def create_session_turn_endpoint(
             proposed_delta=delta,
             accepted_state=next_state,
             accepted_proposal_event_ids=accepted_proposal_event_ids,
+            proposal_receipts=outcome.receipts,
         ),
     )
     turn = normalize_scene_plan(session["world"], next_state, turn)

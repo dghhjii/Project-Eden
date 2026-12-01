@@ -1,6 +1,6 @@
 # Project Eden 开发路线（Foundation First）
 
-> Current F3 status (2026-12-01): PR #126–#134 and post-merge main CI passed; F3-D1/D2/D3, F3-E, F3-G lifecycle/restore fence and F3-F current transition narrative evidence integrated. F3 exit gap audit next; F3 exit is not yet certified. Authority correction: master plan §0.7 supersedes erroneous historical restriction.
+> Current F3 status (2026-12-01): #126–#135 verified. F3 exit gap audit identifies required remaining work; proposal acceptance receipt candidate awaits CI. F3 exit not certified. Authority correction: master plan §0.7 supersedes erroneous historical restriction.
 
 > 本文件是 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 的执行摘要，不得覆盖总方案。  
 > 当前原则：先完善底层，再向上构建游戏系统。真实模型接入验收和视觉系统完善放在最后。
@@ -8,7 +8,7 @@
 ## 当前状态
 
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-F 相关叙事保护至 PR #125 已合并；F3-D1 SQLite v4 由 PR #126 合并并通过 main CI。PR #127 写锁内版本复核已合并并通过 main CI。F3-D2 已由 PR #128 合并且 main CI 通过；F3-D3 已由 #129 合并且 main CI 通过；F3-E 独立存储已由 #130 合并且 main CI 通过；typed consumers 已由 #131 合并且 main CI 通过；F3-G 综合回归已由 #132 合并且 main CI 通过；恢复并发 fence 已由 #133 合并且 main CI 通过；F3-F 当前转移叙事证据已由 #134 合并且 main CI 通过；下一步 F3 退出差距审计。**
+- 当前子阶段：**F3-F 相关叙事保护至 PR #125 已合并；F3-D1 SQLite v4 由 PR #126 合并并通过 main CI。PR #127 写锁内版本复核已合并并通过 main CI。F3-D2 已由 PR #128 合并且 main CI 通过；F3-D3 已由 #129 合并且 main CI 通过；F3-E 独立存储已由 #130 合并且 main CI 通过；typed consumers 已由 #131 合并且 main CI 通过；F3-G 综合回归已由 #132 合并且 main CI 通过；恢复并发 fence 已由 #133 合并且 main CI 通过；F3-F 当前转移叙事证据已由 #134 合并且 main CI 通过；F3 退出审计已建立证据矩阵；proposal receipts 候选待验收，F3 未退出。**
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
 - F3-B 第一切片 #77 和第二切片 PR [#78](https://github.com/dghhjii/Project-Eden/pull/78) 均已合并；F3-B 完成。
 - PR #78 exact head `8e266d1429aae081c04f298a3087725b32863034`，PR CI [46542419991](https://github.com/dghhjii/Project-Eden/actions/runs/46542419991) API 552 passed / 1 warning、Web / Windows success；main CI [46542738494](https://github.com/dghhjii/Project-Eden/actions/runs/46542738494) 三项 success。
@@ -489,3 +489,9 @@ Draft PR #48 §6.5 proposes SQLite schema v3 → v4 (`session_turns.request_id`,
 - PR [#134](https://github.com/dghhjii/Project-Eden/pull/134) merged at `0cb53f20a3f13a62d4fb56769d390bf55b9be9c5`, exact head `9edce5e4a6e2d16a08745fc72c810e5d2cee5187`; compare 6 ahead / 0 behind, nine files, reviews and threads empty. PR CI [46583647042](https://github.com/dghhjii/Project-Eden/actions/runs/46583647042) and main CI [46583838827](https://github.com/dghhjii/Project-Eden/actions/runs/46583838827) all passed. Focused pytest 16 passed, full pytest 683 passed / 1 warning, Web tests/typecheck/build and Windows launcher/save/restore/restart passed on both runs. Verified via GitHub, no local provider calls or real user save modifications.
 - Implementation in `narrative_consistency.py` and both paths in `main.py`: require explicit eligible current-transition event IDs for story, NPC interaction and faction action guards; capture before background simulation and intersect final retained evidence. Tests include historical same-name rejection on both real state-transition API paths, preexisting future IDs, background-only matches and positive real state-transition acceptance for each event kind. Existing historical facts remain unchanged. No schema or wire changes.
 - This completes the specific historical/future/background evidence isolation slice, not the entire F3 outcome-first invariant. Remaining audit: exact per-proposal identity where same-turn content is indistinguishable, deterministic accepted outcome/prose contract and full F3 exit gates. Next single task: F3 exit gap audit against current main, then implement the smallest remaining required outcome-first slice before moving to F4. Do not certify general semantic paraphrase verification or real model acceptance.
+
+## F3 exit gap audit / proposal receipt candidate (2026-12-01)
+
+- #135 merged at `fb79bc5880ad745df3531d454bd8dee32f40c4c9`; post-merge [46584425366](https://github.com/dghhjii/Project-Eden/actions/runs/46584425366) API/Web/Windows all success. #136 is unrelated F11 docs; untouched.
+- Detailed gate-by-gate audit: [F3_EXIT_GAP_AUDIT_2026-12-01.md](F3_EXIT_GAP_AUDIT_2026-12-01.md). F3 remains open. Required gaps: typed accepted outcomes, same-content proposal occurrence binding, deterministic safe narrative for rejected outcomes, JEV candidate-write ownership, legacy direct effects provenance; independent runtime compatibility edge audit. Provider acceptance remains F10.
+- Candidate `feature/f3-f-proposal-acceptance-receipts`: exact backend receipts (kind, list ordinal, accepted event ID) captured at accepted story/NPC interaction/faction event creation; typed internal outcome, both APIs pass receipts, guard retains existing identity/time checks; repeated IDs and distinct IDs with identical content tested, plus API integration. Initial branch CI focused 22/full 689 passed; latest exact head pending. No schema/provider changes, no actual user save. Next: exact-head CI/merge/main then smallest remaining deterministic outcome-first fallback. Do not enter F4.

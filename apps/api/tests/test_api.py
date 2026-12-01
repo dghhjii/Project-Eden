@@ -1655,3 +1655,47 @@ def test_historical_matching_event_cannot_authorize_rejected_proposal_in_both_ap
     loaded = client.get(f"/api/sessions/{sid}").json()
     assert loaded["current_turn"]["chapter"] == chapter
     assert loaded["turn_count"] == 2
+
+
+def test_proposal_acceptance_receipts_reach_both_api_paths(tmp_path, monkeypatch):
+    from app import main as main_module
+    from app.repositories.sessions import create_session
+    from app.schemas import CacheMetrics, StateDelta, WorldDefinition
+    from app.services.decision_router import ActionRoute
+
+    monkeypatch.setenv("EDEN_DATABASE_PATH", str(tmp_path / "receipt-api.db"))
+    world = WorldDefinition.model_validate(_narrative_guard_world())
+    draft = _narrative_guard_faction_action_turn("同一次行动成功")
+    proposal = {"id": "duplicate", "summary": draft.chapter, "location_id": "archive"}
+    delta = StateDelta(time_advance_minutes=0, events=[proposal, proposal])
+    created = create_session(world, draft)
+    sid = created["session_id"]
+
+    async def fake_story(_request, *, runtime_metadata=None):
+        return draft, delta, "local-fallback", CacheMetrics()
+
+    async def fake_route(_request, *, runtime_metadata=None):
+        return ActionRoute(mode="deepseek", reason="test")
+
+    async def fake_social(_world, _current, state, _turn, *, runtime_metadata=None):
+        return state, []
+
+    monkeypatch.setattr(main_module, "direct_story_turn", fake_story)
+    monkeypatch.setattr(main_module, "route_player_action", fake_route)
+    monkeypatch.setattr(main_module, "run_jev_social_simulation", fake_social)
+    ephemeral = client.post("/api/game/turn", json={
+        "world": world.model_dump(mode="json"),
+        "world_state": created["world_state"].model_dump(mode="json"),
+        "history": [], "player_action": "再次行动",
+    })
+    saved = client.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "再次行动", "request_id": "duplicate-proposal",
+    })
+    for response in (ephemeral, saved):
+        assert response.status_code == 200, response.text
+        result = response.json()
+        assert result["turn"]["chapter"] == "事件待确认"
+        assert "尚未得到确认" in result["turn"]["narration"]
+        assert len([event for event in result["world_state"]["events"]
+                    if event["summary"] == draft.chapter and event["turn_index"] == 1]) == 1
+    assert client.get(f"/api/sessions/{sid}").json()["current_turn"] == saved.json()["turn"]
