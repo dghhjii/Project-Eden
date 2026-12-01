@@ -651,12 +651,12 @@ def test_accepted_story_event_summary_preserves_narrative() -> None:
     draft = _narrative_guard_story_event_turn()
 
     result = reconcile_rejected_story_event_claims(
-        draft, proposed_delta, WorldState(events=[accepted_event])
+        draft, proposed_delta, WorldState(turn_index=1, events=[accepted_event])
     )
 
     assert result is draft
     assert result.chapter == summary
-    assert result.narration == f"{summary}."
+    assert result.narration == f"{summary}。"
 
 
 def test_game_and_session_turns_qualify_rejected_story_event_claims(
