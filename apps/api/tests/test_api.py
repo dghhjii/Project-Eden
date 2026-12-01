@@ -862,6 +862,7 @@ def test_accepted_npc_interaction_preserves_narrative() -> None:
         id="accepted-lyra-mira-talk",
         turn_index=1,
         summary=summary,
+        location_id="archive",
         participant_character_ids=["mira", "lyra"],
         event_type="npc_interaction",
     )
@@ -887,6 +888,52 @@ def test_accepted_npc_interaction_preserves_narrative() -> None:
     assert result.chapter == summary
     assert result.narration == f"{summary}。"
 
+
+def test_different_npc_interaction_location_does_not_authorize_claim() -> None:
+    from app.schemas import StateDelta, WorldEventRecord, WorldState
+    from app.services.narrative_consistency import reconcile_rejected_npc_interaction_claims
+
+    summary = "莉雅与米拉已经进行了交谈"
+    accepted_elsewhere = WorldEventRecord(
+        id="same-participants-different-location",
+        turn_index=1,
+        summary=summary,
+        location_id="harbor",
+        participant_character_ids=["mira", "lyra"],
+        event_type="npc_interaction",
+    )
+    proposed_delta = StateDelta(
+        time_advance_minutes=0,
+        npc_interactions=[
+            {
+                "id": "lyra-mira-talk-at-archive",
+                "actor_character_id": "lyra",
+                "target_character_id": "mira",
+                "location_id": "archive",
+                "summary": summary,
+            }
+        ],
+    )
+    draft = _narrative_guard_npc_interaction_turn().model_copy(
+        update={
+            "chapter": summary,
+            "narration": f"{summary}。",
+            "dialogue": f"{summary}。",
+        }
+    )
+
+    result = reconcile_rejected_npc_interaction_claims(
+        draft,
+        proposed_delta,
+        WorldState(turn_index=1, events=[accepted_elsewhere]),
+    )
+
+    assert result is not draft
+    assert result.chapter == "互动待确认"
+    assert "尚未得到确认" in result.narration
+    assert "这段互动还没有得到确认" in result.dialogue
+    assert draft.chapter == summary
+    assert draft.narration == f"{summary}。"
 
 def test_story_event_does_not_authorize_an_npc_interaction_claim() -> None:
     from app.schemas import StateDelta, WorldEventRecord, WorldState
