@@ -176,3 +176,137 @@ def test_direct_model_npc_relationship_and_invalid_exploration_not_narrative_fac
         assert out.state.npc_relationships==initial.npc_relationships
         assert out.state.explored_location_ids==initial.explored_location_ids
         assert narrative(world,initial,delta,out).speaker_name=="旁白"
+
+@pytest.mark.parametrize("case",["action_accepted","action_rejected","deferred_order","reactivate"])
+def test_plan_goal_order_uses_actual_accepted_evidence(case):
+    world,initial,plan=fixture()
+    payload={"npc_plan_creations":[plan]}
+    goal={"character_id":"lyra","goal_id":"recover-map","status":"completed",
+          "progress":100,"source_event_id":"audit-action"}
+    if case=="reactivate":
+        initial.npc_goals[0].status="suspended"
+        payload["npc_goal_updates"]=[{**goal,"status":"active","progress":20,
+                                     "source_event_id":"plan-clue"}]
+    else:
+        payload["npc_actions"]=[action(plan)]
+        payload["npc_goal_updates"]=[goal]
+        if case=="action_rejected":
+            payload["npc_actions"][0]["step_id"]="missing"
+        elif case=="deferred_order":
+            # The later known historical citation must not jump over a
+            # deferred terminal update to the same goal.
+            payload["npc_goal_updates"].append({**goal,"status":"active",
+                "progress":30,"source_event_id":"plan-clue"})
+    delta,out=settle(world,initial,payload)
+    assert len(out.state.npc_plans)==1
+    goal_record=next(g for g in out.state.npc_goals if g.character_id=="lyra")
+    expected_status="completed" if case in {"action_accepted","deferred_order"} else "active"
+    assert goal_record.status==expected_status
+    if expected_status=="completed":
+        assert goal_record.last_event_id=="turn-1-npc-action-audit-action"
+    result=narrative(world,initial,delta,out)
+    assert (result==DRAFT)==(case in {"action_accepted","reactivate"})
+    if case=="deferred_order":
+        assert [r.proposal_index for r in out.receipts if r.kind=="npc_goal_update"]==[0]
+
+
+@pytest.mark.parametrize("case",["valid","blocked","altered","failure","stale","retry"])
+def test_plan_lifecycle_both_apis_and_transaction_boundary(tmp_path,monkeypatch,case):
+    from fastapi.testclient import TestClient
+    from app import main as main_module
+    from app.database import get_connection
+    from app.repositories.sessions import create_session,get_session,append_turn
+    from app.schemas import CacheMetrics
+    from app.services.decision_router import ActionRoute
+
+    monkeypatch.setenv("EDEN_DATABASE_PATH",str(tmp_path/"plan-outcomes.db"))
+    monkeypatch.setenv("EDEN_BUDGET_ENABLED","false")
+    world,initial,plan=fixture(npc=True)
+    sid=create_session(world,make_opening())["session_id"]
+    with get_connection() as db:
+        db.execute("UPDATE game_sessions SET world_state_json=? WHERE id=?",(initial.model_dump_json(),sid))
+    payload={"npc_plan_creations":[plan],"npc_actions":[action(plan)]}
+    if case in {"blocked","retry"}:
+        payload["npc_actions"][0]["step_id"]="missing"
+    calls=[]
+    race=False
+    async def route(request,*,runtime_metadata=None):
+        return ActionRoute(mode="deepseek",reason="test")
+    async def story(request,*,runtime_metadata=None):
+        calls.append(request.world_state.turn_index)
+        return DRAFT,StateDelta.model_validate({"time_advance_minutes":0,**payload}),"mock",CacheMetrics(estimated_cost_usd=0.25)
+    async def social(world,previous,state,turn_index,*,runtime_metadata=None):
+        nonlocal race
+        if case=="altered":
+            state.npc_plans[0].steps[0].progress=50
+        if case=="stale" and race:
+            race=False
+            saved=get_session(sid)
+            winning=StateTransitionService.apply_with_outcome(
+                world,saved["world_state"],StateDelta(time_advance_minutes=0),1).state
+            assert append_turn(session_id=sid,player_action="winner",turn=DRAFT,
+                history=["winner"],world_state=winning,expected_turn_count=0,
+                request_id="winner",runtime_metadata=saved["runtime_metadata"],
+                expected_database_generation=saved["database_generation"],
+                expected_runtime_metadata=saved["runtime_metadata"])==1
+        return state,[]
+    monkeypatch.setattr(main_module,"route_player_action",route)
+    monkeypatch.setattr(main_module,"direct_story_turn",story)
+    monkeypatch.setattr(main_module,"run_jev_social_simulation",social)
+    client=TestClient(main_module.app,raise_server_exceptions=False)
+    ephemeral=client.post("/api/game/turn",json={"world":world.model_dump(mode="json"),
+        "world_state":initial.model_dump(mode="json"),"history":[],"player_action":"核验"})
+    assert ephemeral.status_code==200,ephemeral.text
+    def rows():
+        with get_connection() as db:
+            return (dict(db.execute("SELECT * FROM game_sessions WHERE id=?",(sid,)).fetchone()),
+                    [tuple(r) for r in db.execute("SELECT * FROM session_turns WHERE session_id=?",(sid,))])
+    get_session(sid)
+    before=rows()
+    req={"player_action":"核验","request_id":"plan-outcome"}
+    if case=="failure":
+        with get_connection() as db:
+            db.execute("CREATE TRIGGER reject_plan BEFORE INSERT ON session_turns BEGIN SELECT RAISE(ABORT,'fail'); END")
+    race=case=="stale"
+    saved=client.post(f"/api/sessions/{sid}/turns",json=req)
+    if case=="failure":
+        assert saved.status_code==500 and rows()==before
+        with get_connection() as db:
+            db.execute("DROP TRIGGER reject_plan")
+        saved=client.post(f"/api/sessions/{sid}/turns",json=req)
+    if case=="stale":
+        assert saved.status_code==409,saved.text
+        snapshot=get_session(sid)
+        assert not snapshot["world_state"].npc_plans
+        assert snapshot["runtime_metadata"].total_calls==0
+        assert len(rows()[1])==1
+        saved=client.post(f"/api/sessions/{sid}/turns",json=req)
+    assert saved.status_code==200,saved.text
+    for response in [ephemeral,saved]:
+        data=response.json()
+        assert len(data["world_state"]["npc_plans"])==1
+        step=data["world_state"]["npc_plans"][0]["steps"][0]
+        if case in {"blocked","retry"}:
+            assert step["status"]=="pending" and data["turn"]["speaker_name"]=="旁白"
+            assert not any(e["event_type"]=="npc_action" for e in data["world_state"]["events"])
+        elif case=="altered":
+            assert step["progress"]==50 and data["turn"]["speaker_name"]=="旁白"
+        else:
+            assert step["progress"]==100 and data["turn"]["chapter"]==DRAFT.chapter
+        assert data["world_state"]["model_usage_total_calls"]==1
+    snapshot=get_session(sid)
+    assert snapshot["world_state"].model_dump(mode="json")==saved.json()["world_state"]
+    assert snapshot["runtime_metadata"].total_calls==1
+    assert snapshot["runtime_metadata"].total_estimated_cost_usd==0.25
+    committed=rows()
+    count=len(calls)
+    assert client.post(f"/api/sessions/{sid}/turns",json=req).status_code==409
+    assert rows()==committed and len(calls)==count
+    if case=="retry":
+        payload={"npc_actions":[action(plan)]}
+        again=client.post(f"/api/sessions/{sid}/turns",json={"player_action":"再试","request_id":"retry-plan"})
+        assert again.status_code==200,again.text
+        assert again.json()["turn"]["chapter"]==DRAFT.chapter
+        assert again.json()["world_state"]["npc_plans"][0]["steps"][0]["progress"]==100
+        assert get_session(sid)["runtime_metadata"].total_calls==2
+

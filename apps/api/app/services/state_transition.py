@@ -1990,13 +1990,29 @@ class StateTransitionService:
                 record_post_effect("npc_goal_update", proposal_index, proposal, source_event, goal_key, record)
             return True
 
-        # A plan may depend on a goal update that can already be validated
-        # against the state at plan-creation time. Preview only that evidence;
-        # later NPC-action-derived evidence is settled in the existing late phase.
-        # Reuse the actual validator, never let a rejected intent gate creation.
-        preview_goals = {key: value.model_copy(deep=True) for key, value in goal_records.items()}
-        for proposal in delta.npc_goal_updates:
-            apply_goal_update(proposal, preview_goals, report=False)
+        # Commit evidence-backed goal updates before plan creation. Preserve
+        # per-goal proposal order: once a goal needs a later NPC action event,
+        # defer its remaining updates until that action phase has actually run.
+        # Other goals remain independent. A plan is judged on the accepted
+        # goal state at its creation, not on a speculative later action result.
+        later_action_sources = {
+            key for item in delta.npc_actions for key in (
+                item.id.strip(), f"turn-{turn_index}-npc-action-{_safe_id(item.id.strip())}"[:96]
+            )
+        }
+        deferred_goal_keys: set[tuple[str, str]] = set()
+        deferred_goal_indices: list[int] = []
+        for proposal_index, proposal in enumerate(delta.npc_goal_updates):
+            key = (proposal.character_id.strip(), proposal.goal_id.strip())
+            source_key = proposal.source_event_id.strip()
+            if key in deferred_goal_keys or (
+                source_key in later_action_sources
+                and resolve_post_event_source(source_key, report=False) is None
+            ):
+                deferred_goal_keys.add(key)
+                deferred_goal_indices.append(proposal_index)
+                continue
+            apply_goal_update(proposal, goal_records, proposal_index=proposal_index)
 
         def valid_plan_record(plan):
             return (
@@ -2076,7 +2092,7 @@ class StateTransitionService:
             if character_id not in character_ids or goal_key not in goal_definitions:
                 warnings.append("忽略了引用未知人物或未知人物目标的 NPC 计划。")
                 continue
-            goal_record = preview_goals.get(goal_key)
+            goal_record = goal_records.get(goal_key)
             if (
                 goal_record is None
                 or goal_record.status != "active"
@@ -2670,8 +2686,9 @@ class StateTransitionService:
 
         # Goal progress and tasks are proposals backed by events the owners know.
         events_by_id = {event.id: event for event in state.events}
-        for proposal_index, proposal in enumerate(delta.npc_goal_updates):
-            apply_goal_update(proposal, goal_records, proposal_index=proposal_index)
+        for proposal_index in deferred_goal_indices:
+            apply_goal_update(delta.npc_goal_updates[proposal_index], goal_records,
+                              proposal_index=proposal_index)
 
         task_status_transitions = {
             "open": {"open", "in_progress", "blocked", "completed", "cancelled"},
