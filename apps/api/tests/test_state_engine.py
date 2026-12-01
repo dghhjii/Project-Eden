@@ -331,6 +331,9 @@ def test_relationships_are_clamped_and_inventory_and_flags_are_applied() -> None
             {"id": "key-acquisition", "summary": "玩家拾取档案馆钥匙。",
              "location_id": "harbor", "participant_character_ids": ["lyra"],
              "inventory_effects": [{"item_id": "archive-key", "operation": "add", "quantity": 1}]},
+            {"id": "door-open", "summary": "玩家打开档案馆门。",
+             "location_id": "harbor", "participant_character_ids": ["lyra"],
+             "flag_effects": [{"key": "archive.door_open", "operation": "set", "value": "true"}]},
         ],
         relationship_changes=[
             {

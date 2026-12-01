@@ -277,6 +277,29 @@ class InventoryEffectRecord(BaseModel):
         return self
 
 
+class WorldFlagEffectLink(BaseModel):
+    """Structured declaration of a proposed world flag change."""
+    key: str = Field(min_length=1, max_length=64)
+    operation: Literal["set", "remove"]
+    value: str | None = Field(default=None, max_length=300)
+
+
+class WorldFlagEffectRecord(BaseModel):
+    """Backend-settled before/after values on the accepted source event."""
+    key: str = Field(min_length=1, max_length=64)
+    operation: Literal["set", "remove"]
+    before_value: str | None = None
+    after_value: str | None = Field(default=None, max_length=300)
+
+    @model_validator(mode="after")
+    def validate_values(self) -> WorldFlagEffectRecord:
+        if self.operation == "set" and self.after_value is None:
+            raise ValueError("accepted flag set requires a value")
+        if self.operation == "remove" and (self.before_value is None or self.after_value is not None):
+            raise ValueError("accepted flag removal requires an existing value and absence afterward")
+        return self
+
+
 class WorldEventProposal(BaseModel):
     id: str = Field(min_length=1, max_length=64)
     summary: str = Field(min_length=1, max_length=500)
@@ -286,6 +309,7 @@ class WorldEventProposal(BaseModel):
     caused_by_event_ids: list[str] = Field(default_factory=list, max_length=8)
     importance: int = Field(default=2, ge=1, le=5)
     inventory_effects: list[InventoryEffectLink] = Field(default_factory=list, max_length=16)
+    flag_effects: list[WorldFlagEffectLink] = Field(default_factory=list, max_length=16)
 
 
 class NPCInteractionProposal(BaseModel):
@@ -344,6 +368,7 @@ class WorldEventRecord(BaseModel):
     source_action_id: str | None = None
     # Additive v13 evidence. Old saved events have no fabricated inventory effects.
     inventory_effects: list[InventoryEffectRecord] = Field(default_factory=list, max_length=16)
+    flag_effects: list[WorldFlagEffectRecord] = Field(default_factory=list, max_length=16)
 
     def sync_legacy_event_refs(self, *, legacy_only: bool = False) -> bool:
         """Project existing evidence without granting knowledge or inventing roles."""
@@ -462,6 +487,12 @@ class InventoryItem(BaseModel):
 class WorldFlagUpdate(BaseModel):
     key: str = Field(min_length=1, max_length=64)
     value: str = Field(max_length=300)
+    source_event_id: str | None = Field(default=None, max_length=96)
+
+
+class WorldFlagRemoval(BaseModel):
+    key: str = Field(min_length=1, max_length=64)
+    source_event_id: str | None = Field(default=None, max_length=96)
 
 
 class RuleActionProposal(BaseModel):
@@ -725,7 +756,7 @@ class StateDelta(BaseModel):
     inventory_additions: list[InventoryAddition] = Field(default_factory=list, max_length=8)
     inventory_removals: list[str | InventoryRemoval] = Field(default_factory=list, max_length=8)
     flags_set: list[WorldFlagUpdate] = Field(default_factory=list, max_length=8)
-    flags_remove: list[str] = Field(default_factory=list, max_length=8)
+    flags_remove: list[str | WorldFlagRemoval] = Field(default_factory=list, max_length=8)
     rule_actions: list[RuleActionProposal] = Field(default_factory=list, max_length=1)
 
 
