@@ -14,6 +14,7 @@ from app.schemas import WorldDefinition, WorldState
 from app.services.state_transition import MAX_WORLD_EVENTS, social_proposal_base_digest
 from app.services.runtime_policy import SOCIAL_LIMITS
 from app.services.routing_telemetry import record
+from app.services.actor_evidence import plan_trigger_matches
 
 
 @dataclass(frozen=True)
@@ -84,6 +85,15 @@ class EventDispatcher:
         invalid = set()
         sources = []
         audience = _social_audience(world, accepted)
+        # Only an opted-in core's own active plan evidence can independently
+        # trigger the existing major-event dispatch. Other core events remain
+        # outside the background audience (legacy faction policy unchanged).
+        core_ids = {c.id for c in world.world_bible.characters
+                    if c.simulation_tier == "core" and c.psychology is not None
+                    and c.name != world.protagonist_name}
+        core_sources = [(p.character_id, step.last_event_id or p.last_event_id)
+                        for p in accepted.npc_plans if p.character_id in core_ids and p.status == "active"
+                        for step in p.steps if step.id == p.current_step_id and step.status == "pending"]
         clock = (accepted.day_index, accepted.minute_of_day)
         for event in accepted.events:
             if (not event.id or counts[event.id] != 1
@@ -110,7 +120,11 @@ class EventDispatcher:
             if accepted_event_ids is not None and event.id not in accepted_event_ids:
                 invalid.add(event.id)
                 continue
-            if event.importance >= SOCIAL_LIMITS.major_importance and audience.intersection(event.known_by_character_ids):
+            if event.importance >= SOCIAL_LIMITS.major_importance and (
+                audience.intersection(event.known_by_character_ids)
+                or any(plan_trigger_matches(event, actor_id, source_id)
+                       for actor_id, source_id in core_sources)
+            ):
                 sources.append(AcceptedEventSource(
                     event.id, event.model_dump_json(),
                     tuple(event.known_by_character_ids),
