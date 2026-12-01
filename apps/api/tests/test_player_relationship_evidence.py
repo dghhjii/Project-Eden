@@ -99,6 +99,8 @@ def test_player_relationship_accepted_evidence_preserves_history(source_kind):
     "no_source", "blank", "missing", "historical", "future",
     "rejected", "unrelated", "witness", "remote", "self", "unknown",
     "duplicate_alias", "alias_collision", "ambiguous_legacy", "npc_only",
+    "cross_kind_alias", "legacy_rule_ambiguity", "duplicate_target_record",
+    "future_target_revision", "ambiguous_protagonist",
 ])
 def test_player_relationship_rejects_unaccepted_or_ambiguous_evidence(case):
     world = make_world()
@@ -136,13 +138,31 @@ def test_player_relationship_rejects_unaccepted_or_ambiguous_evidence(case):
     elif case == "ambiguous_legacy":
         payload["events"] = [story(), story(id="other", location="missing")]
         payload["relationship_changes"] = [relation(explicit=False)]
-    else:
+    elif case == "npc_only":
         payload.update(events=[], npc_interactions=[interaction(actor="mira", target="worker")],
                        relationship_changes=[relation("talk")])
+    elif case == "cross_kind_alias":
+        payload["npc_interactions"] = [interaction(id="help", actor="mira", target="worker")]
+    elif case == "legacy_rule_ambiguity":
+        payload["rule_actions"] = [{"action_id": "not-configured", "summary": "尝试独立行动"}]
+        payload["relationship_changes"] = [relation(explicit=False)]
+    elif case == "duplicate_target_record":
+        from app.schemas import RelationshipRecord
+        initial.relationships = [
+            RelationshipRecord(character_id="mira", score=2),
+            RelationshipRecord(character_id="mira", score=3),
+        ]
+    elif case == "future_target_revision":
+        from app.schemas import RelationshipRecord
+        initial.relationships = [
+            RelationshipRecord(character_id="mira", score=2, last_updated_turn=1),
+        ]
+    else:
+        world.world_bible.characters.append(CharacterProfile(id="other-hero", name="主角"))
     before = initial.model_dump(mode="json")
     result = StateTransitionService.apply_with_outcome(world, initial, StateDelta.model_validate(payload), 1)
     assert result.status == "accepted"
-    assert result.state.relationships == []
+    assert result.state.relationships == initial.relationships
     assert result.warnings
     assert not any(r.kind == "player_relationship" for r in result.receipts)
     assert initial.model_dump(mode="json") == before
@@ -194,12 +214,14 @@ def test_player_relationship_legacy_save_and_fallback_do_not_invent_evidence():
     assert fallback.relationship_changes == []  # No explicit distinct NPC target.
 
 
-@pytest.mark.parametrize("case", ["accepted", "legacy", "missing", "rejected", "duplicate", "replaced"])
+@pytest.mark.parametrize("case", [
+    "accepted", "legacy", "missing", "rejected", "duplicate", "replaced", "removed",
+])
 def test_player_relationship_real_api_fake_model_and_saved_replay(tmp_path, monkeypatch, case):
     from fastapi.testclient import TestClient
     from app import main as main_module
     from app.repositories.sessions import create_session
-    from app.schemas import CacheMetrics, StoryDirectorOutput
+    from app.schemas import StoryDirectorOutput
     from app.services import story_director, jev_simulation
     from app.services.decision_router import ActionRoute
     from app.services.llm_client import ModelResult
@@ -209,7 +231,7 @@ def test_player_relationship_real_api_fake_model_and_saved_replay(tmp_path, monk
     created = create_session(world, opening())
     sid = created["session_id"]
     initial = created["world_state"]
-    draft = StoryTurn(chapter="关系已经改善", narration="她现在完全信任你。",
+    draft = StoryTurn(chapter="关系已经改善", narration="米拉对你的信任有所改善。",
                       speaker_name="米拉", speaker_role="伙伴", dialogue="我们成功了。")
     payload = {"events": [story()], "time_advance_minutes": 0,
                "relationship_changes": [relation("help")]}
@@ -242,10 +264,16 @@ def test_player_relationship_real_api_fake_model_and_saved_replay(tmp_path, monk
     monkeypatch.setattr(story_director, "OpenAICompatibleClient", FakeClient)
     monkeypatch.setattr(jev_simulation, "JevClient", DisabledJev)
     monkeypatch.setattr(main_module, "route_player_action", route)
-    if case == "replaced":
+    if case in {"replaced", "removed"}:
         async def altered_social(_world, _prior, state, _turn, *, runtime_metadata=None):
             state = state.model_copy(deep=True)
-            next(e for e in state.events if e.id == "turn-1-help").summary = "另一件事"
+            if case == "replaced":
+                next(e for e in state.events if e.id == "turn-1-help").summary = "另一件事"
+            else:
+                state.events = [e for e in state.events if e.id != "turn-1-help"]
+                # Mirror normal bounded event-history pruning, without undoing
+                # a score already settled by the authoritative primary transition.
+                state.relationships[0].evidence_event_ids = []
             return state, []
         monkeypatch.setattr(main_module, "run_jev_social_simulation", altered_social)
 
@@ -266,18 +294,22 @@ def test_player_relationship_real_api_fake_model_and_saved_replay(tmp_path, monk
             assert records == []
         else:
             assert records[0]["score"] == 5
-            assert records[0]["evidence_event_ids"] == ["turn-1-help"]
+            assert records[0]["evidence_event_ids"] == (
+                [] if case == "removed" else ["turn-1-help"]
+            )
         if case in {"accepted", "legacy"}:
             assert data["turn"]["chapter"] == draft.chapter
         else:
             assert data["turn"]["speaker_name"] == "旁白"
-            assert "完全信任" not in data["turn"]["narration"]
+            assert "信任有所改善" not in data["turn"]["narration"]
             assert data["turn"]["choices"][0]["id"] == "observe-after-unconfirmed"
     replay = client.post(f"/api/sessions/{sid}/turns", json={
         "player_action": "帮助米拉", "request_id": "player-relationship",
     })
-    assert replay.status_code == 200
-    assert replay.json()["world_state"] == saved.json()["world_state"]
+    assert replay.status_code == 409, replay.text
+    assert replay.json()["detail"]["code"] == "request_already_committed"
+    assert replay.json()["detail"]["turn_index"] == 1
+    assert replay.json()["detail"]["reload_required"] is True
     assert len(calls) == 2
     loaded = client.get(f"/api/sessions/{sid}").json()
     assert loaded["turn_count"] == 1
