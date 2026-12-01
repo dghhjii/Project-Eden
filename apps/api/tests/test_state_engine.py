@@ -2899,7 +2899,6 @@ def test_npc_plan_status_updates_reject_future_world_time_evidence(
         assert any("尚未发生的未来事件" in warning for warning in warnings)
 
 
-
 def test_state_transition_service_facade_delegates_once(monkeypatch):
     from app.services.state_transition import StateTransitionService
 
