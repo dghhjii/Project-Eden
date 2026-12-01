@@ -1,0 +1,263 @@
+"""F5-G real review API with fake completion and disposable SQLite only."""
+import asyncio
+import copy
+import json
+import sqlite3
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import main as main_module
+from app.database import get_connection
+from app.domain.world_review import world_digest, digest_text, WorldReviewReceipt
+from app.repositories import sessions
+from app.schemas import WorldDefinition
+from app.services import llm_client, world_compiler, world_review
+from app.services.mock_deepseek_client import MockDeepSeekClient
+from test_completion_port import envelope
+from test_world_bible import make_legacy_world
+
+
+@pytest.fixture
+def api(tmp_path, monkeypatch):
+    monkeypatch.setenv("EDEN_DATABASE_PATH", str(tmp_path / "review.db"))
+    monkeypatch.setattr(main_module, "review_workspace", world_review.ReviewWorkspace())
+    def no_http(*args, **kwargs):
+        pytest.fail("real HTTP forbidden")
+    monkeypatch.setattr(llm_client.httpx, "AsyncClient", no_http)
+    return TestClient(main_module.app, raise_server_exceptions=False)
+
+
+def draft(title="港口"):
+    world = make_legacy_world()
+    world["title"] = title
+    world["world_bible"] = {
+        "rules": [{"id": "r", "title": "潮汐", "description": "港口开放",
+                   "provenance": {"source_kind": "source_fact", "source_excerpt": "港口开放"}}],
+        "review_candidates": {"schema_version": 1, "conflicts": [{
+            "question": "是否开放", "sides": [
+                {"direction": "affirm", "proposition": "开放",
+                 "provenance": {"source_kind": "source_fact", "source_excerpt": "港口开放"}},
+                {"direction": "deny", "proposition": "关闭",
+                 "provenance": {"source_kind": "source_fact", "source_excerpt": "港口关闭"}}
+            ]}], "unknowns": []},
+    }
+    return world
+
+
+def install_mock(monkeypatch, *worlds, disabled=False):
+    mock = MockDeepSeekClient([envelope(json.dumps({
+        "world": world, "extraction": {"schema_version": 1, "reports": []}
+    }, ensure_ascii=False)) for world in worlds], configured=not disabled)
+    monkeypatch.setattr(world_compiler, "OpenAICompatibleClient", lambda: mock)
+    return mock
+
+
+def compile_draft(api, *, prior=None, source="港口开放。港口关闭。", prompt="fixture"):
+    payload = {"prompt": prompt, "source_text": source, "source_name": "原文.txt" if source.strip() else ""}
+    if prior:
+        payload.update(draft_id=prior["draft_id"], expected_revision_id=prior["revision"]["revision_id"])
+    return api.post("/api/worlds/review/compile", json=payload)
+
+
+def edit(api, prior, world):
+    return api.post("/api/worlds/review/" + prior["draft_id"] + "/edit",
+                    json={"expected_revision_id": prior["revision"]["revision_id"], "world": world})
+
+
+def confirm(api, prior, **overrides):
+    payload = {"expected_revision_id": prior["revision"]["revision_id"], "confirmed": True}
+    payload.update(overrides)
+    return api.post("/api/worlds/review/" + prior["draft_id"] + "/confirm", json=payload)
+
+
+def ok(response):
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def counts():
+    with get_connection() as connection:
+        return tuple(connection.execute("SELECT COUNT(*) FROM " + table).fetchone()[0]
+                     for table in ("worlds", "world_reviews", "game_sessions", "source_documents", "source_chunks"))
+
+
+def receipt(api, sid):
+    return ok(api.get("/api/sessions/" + sid + "/world-review"))
+
+
+def test_actual_compile_edit_recompile_confirm_immutable_snapshot(api, monkeypatch):
+    mock = install_mock(monkeypatch, draft(), draft("修订设定"), draft("新草稿"))
+    first = ok(compile_draft(api))
+    assert first["status"] == "pending_review"
+    assert first["revision"]["number"] == 1
+    assert first["revision"]["parent_revision_id"] is None
+    assert first["candidates"]["review_candidates"]["conflicts"][0]["status"] == "unresolved"
+    assert first["candidates"]["review_candidates"]["conflicts"][0]["sides"][0]["provenance"]["semantic_support"] == "not_verified"
+    assert first["candidates"]["extraction"]["candidate_count"] == 0
+    assert counts() == (0, 0, 0, 0, 0)
+    second = ok(compile_draft(api, prior=first, source="新港口开放。", prompt="修改设定"))
+    assert second["draft_id"] == first["draft_id"]
+    assert second["history"][0] == first["revision"]
+    assert second["revision"]["number"] == 2 and second["revision"]["origin"] == "recompile"
+    assert second["revision"]["parent_revision_id"] == first["revision"]["revision_id"]
+    assert second["revision"]["source_sha256"] == digest_text("新港口开放。")
+    assert first["revision"]["source_sha256"] != second["revision"]["source_sha256"]
+    assert confirm(api, first).status_code == 409
+    edited = copy.deepcopy(second["world"])
+    edited["title"] = "手动修正"
+    edited["world_bible"]["rules"][0]["provenance"]["source_excerpt"] = "不存在"
+    third = ok(edit(api, second, edited))
+    assert third["revision"]["origin"] == "manual_edit"
+    assert third["history"][:2] == second["history"]
+    assert third["revision"]["parent_revision_id"] == second["revision"]["revision_id"]
+    assert third["revision"]["input_sha256"] == second["revision"]["input_sha256"]
+    assert third["world"]["title"] == "手动修正"
+    assert third["candidates"]["previous_model_candidates_invalidated"]
+    assert third["candidates"]["entity_groups"] is None
+    assert third["candidates"]["review_candidates"]["conflicts"] == []
+    assert third["world"]["world_bible"]["rules"][0]["provenance"]["source_kind"] == "inference"
+    assert third["revision"]["world_sha256"] == world_digest(WorldDefinition.model_validate(third["world"]))
+    assert edit(api, second, edited).status_code == 409
+    assert confirm(api, third, confirmed=False).status_code == 409
+    assert confirm(api, third, confirmed="true").status_code == 422
+    assert confirm(api, third, world=edited).status_code == 422
+    assert counts() == (0, 0, 0, 0, 0)
+    saved = ok(confirm(api, third))
+    assert saved["world"] == third["world"]
+    assert saved["opening_turn"]["narration"] == third["world"]["opening_narration"]
+    assert saved["world_state"]["turn_index"] == 0
+    assert saved["review"]["confirmed_revision_id"] == third["revision"]["revision_id"]
+    assert saved["review"]["history"] == third["history"]
+    assert saved["source_index"]["source_name"] == "原文.txt"
+    sid = saved["session_id"]
+    assert receipt(api, sid) == {"status": "user_confirmed", "review": saved["review"]}
+    assert ok(api.get("/api/sessions/" + sid))["world"] == third["world"]
+    assert confirm(api, third).status_code == 409
+    before = counts()
+    another = ok(compile_draft(api))
+    assert another["draft_id"] != first["draft_id"]
+    assert counts() == before
+    assert ok(api.get("/api/sessions/" + sid))["world"] == third["world"]
+    assert len(mock.calls) == 3
+
+
+def test_legacy_api_compatible_and_cannot_share_reviewed_world(api, monkeypatch):
+    install_mock(monkeypatch, draft(), draft())
+    legacy_compile = ok(api.post("/api/worlds/compile", json={"prompt": "fixture"}))
+    assert set(legacy_compile) == {"world", "model", "cache"}
+    reviewed = ok(confirm(api, ok(compile_draft(api))))
+    world = copy.deepcopy(reviewed["world"])
+    world["id"] = reviewed["world_id"]
+    legacy = ok(api.post("/api/sessions", json={
+        "world": world, "opening_turn": reviewed["opening_turn"],
+        "review_receipt": reviewed["review"],
+    }))
+    assert set(legacy) == {"session_id", "world_id", "created_at", "world_state", "source_index"}
+    assert legacy["world_id"] != reviewed["world_id"]
+    assert receipt(api, legacy["session_id"]) == {"status": "legacy_unreviewed", "review": None}
+    assert receipt(api, reviewed["session_id"])["review"] == reviewed["review"]
+    assert ok(api.get("/api/sessions/" + reviewed["session_id"]))["world"] == reviewed["world"]
+
+
+def test_confirm_rollback_and_retry_after_source_failure(api, monkeypatch):
+    install_mock(monkeypatch, draft())
+    pending = ok(compile_draft(api))
+    original = sessions.store_source_document
+    def fail_after_insert(*args, **kwargs):
+        original(*args, **kwargs)
+        raise sqlite3.IntegrityError("fixture failure")
+    monkeypatch.setattr(sessions, "store_source_document", fail_after_insert)
+    assert confirm(api, pending).status_code == 500
+    assert counts() == (0, 0, 0, 0, 0)
+    monkeypatch.setattr(sessions, "store_source_document", original)
+    saved = ok(confirm(api, pending))
+    assert counts()[:4] == (1, 1, 1, 1)
+    assert receipt(api, saved["session_id"])["review"] == saved["review"]
+
+
+def test_backup_restore_validates_receipt_and_invalidates_pending_versions(api, monkeypatch, tmp_path):
+    install_mock(monkeypatch, draft(), draft())
+    saved = ok(confirm(api, ok(compile_draft(api))))
+    pending = ok(compile_draft(api, source=""))
+    sid = saved["session_id"]
+    backup = api.get("/api/system/backup").content
+    assert ok(api.post("/api/system/restore", content=backup)) == {"restored": True, "session_count": 1}
+    assert confirm(api, pending).status_code == 409
+    assert receipt(api, sid)["review"] == saved["review"]
+    bad = tmp_path / "bad-review.db"
+    bad.write_bytes(backup)
+    with sqlite3.connect(bad) as connection:
+        connection.execute("UPDATE source_documents SET source_text='tampered'")
+    assert api.post("/api/system/restore", content=bad.read_bytes()).status_code == 422
+    assert receipt(api, sid)["review"] == saved["review"]
+    assert ok(api.delete("/api/sessions/" + sid))["deleted"]
+    assert counts() == (0, 0, 0, 0, 0)
+    assert ok(api.post("/api/system/restore", content=backup))["session_count"] == 1
+    assert receipt(api, sid)["review"] == saved["review"]
+
+
+def test_recompile_cas_across_await_and_double_confirmation(api, monkeypatch):
+    mock = install_mock(monkeypatch, draft(), draft("慢修订"))
+    first = ok(compile_draft(api))
+    entered, release = threading.Event(), threading.Event()
+    original = mock.complete
+    async def delayed(*args, **kwargs):
+        entered.set()
+        if not await asyncio.to_thread(release.wait, 10):
+            raise RuntimeError("test synchronization failed")
+        return await original(*args, **kwargs)
+    monkeypatch.setattr(mock, "complete", delayed)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        future = executor.submit(compile_draft, api, prior=first)
+        try:
+            assert entered.wait(5)
+            edited = copy.deepcopy(first["world"])
+            edited["title"] = "先提交手动版"
+            second = ok(edit(api, first, edited))
+        finally:
+            release.set()
+        assert future.result(timeout=10).status_code == 409
+        results = list(executor.map(lambda _: confirm(api, second), range(2)))
+    assert sorted(r.status_code for r in results) == [200, 409]
+    assert counts()[:4] == (1, 1, 1, 1)
+
+
+def test_fallback_review_expiry_and_manual_identity_guard(api, monkeypatch):
+    install_mock(monkeypatch, disabled=True)
+    first = ok(compile_draft(api, source=""))
+    assert first["candidates"]["review_candidates"]["report_status"] == "not_reported"
+    assert first["candidates"]["provenance_bindings"] == []
+    changed = copy.deepcopy(first["world"])
+    changed["id"] = "different"
+    assert edit(api, first, changed).status_code == 409
+    assert confirm(api, first, expected_revision_id="a"*32).status_code == 409
+    ws = main_module.review_workspace
+    from dataclasses import replace
+    ws.drafts[first["draft_id"]] = replace(ws.drafts[first["draft_id"]], expires_at=0)
+    assert confirm(api, first).status_code == 409
+    assert counts() == (0, 0, 0, 0, 0)
+    fresh = ok(compile_draft(api, source=""))
+    saved = ok(confirm(api, fresh))
+    assert saved["source_index"] is None
+    assert counts() == (1, 1, 1, 0, 0)
+
+
+def test_review_receipt_rejects_noncurrent_or_broken_lineage(api, monkeypatch):
+    install_mock(monkeypatch, draft(), draft())
+    first = ok(compile_draft(api))
+    second = ok(compile_draft(api, prior=first))
+    saved = ok(confirm(api, second))
+    raw = copy.deepcopy(saved["review"])
+    raw["history"][1]["parent_revision_id"] = "a"*32
+    with pytest.raises(ValueError):
+        WorldReviewReceipt.model_validate_json(json.dumps(raw))
+    raw = copy.deepcopy(saved["review"])
+    raw["confirmed_revision_id"] = raw["history"][0]["revision_id"]
+    with pytest.raises(ValueError):
+        WorldReviewReceipt.model_validate_json(json.dumps(raw))
+    with get_connection() as connection:
+        connection.execute("UPDATE worlds SET world_json=json_set(world_json,'$.title','tampered') WHERE id=?", (saved["world_id"],))
+    assert api.get("/api/sessions/" + saved["session_id"]).status_code == 409

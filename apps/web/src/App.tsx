@@ -101,7 +101,7 @@ export default function App() {
       pendingSavedTurnRef.current = null;
       setSessionId(saved.session_id);
       setPendingWorld(null);
-    setPendingReview(null);
+      setPendingReview(null);
       setWorld(saved.world);
       setWorldState(saved.world_state);
       setSourceIndex(saved.source_index ?? null);
@@ -167,7 +167,7 @@ export default function App() {
   };
 
   const buildWorld = async () => {
-    if (!prompt.trim() && !sourceText.trim()) {
+    if (!prompt.trim() && !(sourceMode === "novel" && sourceText.trim())) {
       setError("先写下一段世界设定，或选择一本 TXT / Markdown 文本。");
       return;
     }
@@ -282,7 +282,7 @@ export default function App() {
         handleFile={handleFile}
         error={error}
         compiling={compiling}
-        onBack={() => setScreen("landing")}
+        onBack={() => { if (!reviewBusyRef.current) setScreen("landing"); }}
         onBuild={() => void buildWorld()}
       />
     );
@@ -326,7 +326,7 @@ export default function App() {
           pendingSavedTurnRef.current = null;
           setScreen("landing");
           setPendingWorld(null);
-    setPendingReview(null);
+          setPendingReview(null);
           setSessionId(null);
           setWorldState(null);
           setSourceIndex(null);
@@ -464,11 +464,11 @@ interface WorldSetupProps {
 }
 
 function WorldSetup(props: WorldSetupProps) {
-  const canBuild = Boolean(props.prompt.trim() || props.sourceName);
+  const canBuild = Boolean(props.prompt.trim() || (props.sourceMode === "novel" && props.sourceName));
   return (
     <main className="setup-page">
       <header className="setup-header">
-        <button className="back-link" onClick={props.onBack}>← 返回首页</button>
+        <button className="back-link" disabled={props.compiling} onClick={props.onBack}>← 返回首页</button>
         <div className="brand-mini"><span className="brand-symbol">E</span><strong>PROJECT EDEN</strong></div>
         <span className="setup-step">世界构筑 / 01</span>
       </header>
@@ -487,7 +487,7 @@ function WorldSetup(props: WorldSetupProps) {
               <label className="field-label">补充世界方向 <span>补充说明（选填）</span><textarea value={props.prompt} onChange={(event) => props.setPrompt(event.currentTarget.value)} placeholder="你希望扮演谁？希望从故事的哪个阶段开始？也可以留空。" rows={4} /></label>
             </div>
           )}
-          <div className="setup-notice"><span>✧</span><p>构筑完成后会先进入世界档案预览。原文事实、合理推断和创作补充会分别标记。导入全文会保存在本机存档；构筑时模型接收全文抽样，游玩时本机按行动检索少量相关原文，再发送给你配置的模型服务。</p></div>
+          <div className="setup-notice"><span>✧</span><p>构筑完成后会先进入世界档案预览。原文摘录候选、合理推断和创作补充会分别标记，语义未核验。明确确认版本后，导入全文才会保存在本机存档；构筑时模型接收全文抽样，游玩时本机按行动检索少量相关原文，再发送给你配置的模型服务。</p></div>
           {props.error && <p className="form-error" role="alert">{props.error}</p>}
           <div className="setup-actions"><span>第一版 · 文本世界输入</span><button className="button-primary" disabled={!canBuild || props.compiling} onClick={props.onBuild}>{props.compiling ? "正在构筑世界档案…" : "构筑世界档案"} <span>↗</span></button></div>
         </div>

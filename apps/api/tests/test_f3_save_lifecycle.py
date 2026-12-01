@@ -90,6 +90,7 @@ def restored_v4(tmp_path, monkeypatch):
     connection = sqlite3.connect(old_path)
     try:
         connection.execute("PRAGMA journal_mode=DELETE")
+        connection.execute("DROP TABLE world_reviews")
         connection.execute("ALTER TABLE game_sessions DROP COLUMN runtime_metadata_json")
         raw = json.loads(connection.execute(
             "SELECT world_state_json FROM game_sessions WHERE id=?", (sid,)

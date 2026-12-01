@@ -6,7 +6,6 @@ call. No pending draft is a runtime authority or a durable save.
 """
 from __future__ import annotations
 
-import json
 import threading
 import time
 import uuid
@@ -150,6 +149,8 @@ class ReviewWorkspace:
     async def compile(self, request: ReviewCompileRequest):
         with self.lock:
             generation = self._prune()
+            if not request.draft_id and len(self.drafts) >= MAX_DRAFTS:
+                raise ReviewConflict("待审核草稿过多，请等待旧草稿过期或完成审核。")
             if request.draft_id:
                 prior = self._current(request.draft_id, request.expected_revision_id)
                 if len(prior.history) >= MAX_REVIEW_REVISIONS:
