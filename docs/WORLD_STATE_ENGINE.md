@@ -1,9 +1,9 @@
 # 世界状态引擎、NPC 记忆与相关社会响应
 
-> Current F3-D1 decision (2026-12-01): see the final new-authorization addendum and PROJECT_MASTER_PLAN §0.6; prior approval-absent notes are historical, not a current prohibition. No migration is yet merged.
+> Current F3-D1 status (2026-12-01): PR #126 merged and main CI passed; SQLite schema v4 is implemented. Prior approval-absent notes are historical; see the final integration addendum. Lock hardening is pending validation before F3-D2.
 
 > 更新时间：2026-12-01。  
-> 当前数据库 schema：v3；当前 WorldState JSON schema：v13。  
+> 当前数据库 schema：v4；当前 WorldState JSON schema：v13。  
 > 本文描述当前代码能力和状态系统细节；产品 / 架构原则以 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 为准，当前任务以 [PROJECT_STATUS.md](PROJECT_STATUS.md) 为准。模型提议不等同于已发生事实。
 
 ## 1. 目标
@@ -283,3 +283,9 @@ The Draft PR #48 blueprint proposes SQLite v3 → v4 migration for nullable `req
 - Candidate adds nullable request_id / request_hash and unique (session_id, request_id) index in one savepoint with user_version; legacy rows remain NULL. Tuple/Row-compatible v1 migration supports restore. Tests cover v1/v2 direct/restore, populated v3 row preservation and reopen, fresh v4, session-scoped uniqueness, DDL failure rollback and retry, v3/v4 backups, failed restore preserving live database. Existing turn-index uniqueness, WorldState v13 and turn commit flow unchanged.
 - Implementation commits: `31b27c3aba412426e6af12fcb2f0bab174e483c0`, `9f348cd64d51f72844f46881a4d169891c86d41c`, `4fa908eaebaa71d16268cae4ed7c86b97d0cf61b`. Candidate CI not yet verified; main remains SQLite v3 until merge. No actual user save has been migrated; use a pre-upgrade backup for rollback to older application versions.
 - Next gate: exact-head PR diff, reviews, threads, API/Web/Windows CI, then merge and post-merge main CI. Only then proceed to F3-D2 repository/API request identity, leaving D3 and v5 separate.
+
+## F3-D1 migration integration and lock hardening (2026-12-01)
+
+- PR [#126](https://github.com/dghhjii/Project-Eden/pull/126) merged at `bac494ceaf0d210a832cda5cb986c667f9722dfd`; exact head `04c3a4c74dc70ca672cf191ec1f6320399a63ec6`; PR CI [46576451443](https://github.com/dghhjii/Project-Eden/actions/runs/46576451443) and post-merge main CI [46576675081](https://github.com/dghhjii/Project-Eden/actions/runs/46576675081) both passed API 633 / 1 warning, Web and Windows. SQLite v4 is now implemented on main; WorldState remains v13. Old #107 remains closed/unmerged; the new authorization is not retroactive.
+- A follow-up audit found the savepoint alone did not recheck user_version after acquiring a database-wide write lock. Branch `fix/f3-d1-v4-migration-lock-recheck` adds BEGIN IMMEDIATE, locked version recheck, fail-closed partial-schema inspection and rollback. Regressions force a competing independent connection to finish migration between the initial read and lock acquisition, and reject incomplete v3 schema without altering data. These follow-up changes are pending CI and merge.
+- Next: verify the follow-up PR and main CI, then implement F3-D2 repository/API request identity (preflight before provider work, final transaction recheck before optimistic turn-count update, canonical hash conflict distinction). D3 frontend and v5 remain separate. No real user save has been migrated or inspected.

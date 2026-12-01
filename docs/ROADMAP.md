@@ -1,6 +1,6 @@
 # Project Eden 开发路线（Foundation First）
 
-> Current F3-D1 decision (2026-12-01): see the final new-authorization addendum and PROJECT_MASTER_PLAN §0.6; prior approval-absent notes are historical, not a current prohibition. No migration is yet merged.
+> Current F3-D1 status (2026-12-01): PR #126 merged and main CI passed; SQLite schema v4 is implemented. Prior approval-absent notes are historical; see the final integration addendum. Lock hardening is pending validation before F3-D2.
 
 > 本文件是 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 的执行摘要，不得覆盖总方案。  
 > 当前原则：先完善底层，再向上构建游戏系统。真实模型接入验收和视觉系统完善放在最后。
@@ -8,7 +8,7 @@
 ## 当前状态
 
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-C 已完成已识别的 source-event 时间资格和历史因果完整性检查；F3-F PR #106 / #109 / #111 三类保护、PR #113 typed service、PR #119 story_event type boundary、PR #122 NPC interaction location identity、PR #124 faction_action identity 均已合并。当前安全代码切片：story_event accepted identity 增加 raw location_id 与参与者集合匹配。F3-D1 / D2 / D3 仍受用户未批准的 SQLite v3 → v4 migration 阻塞。**
+- 当前子阶段：**F3-F 相关叙事保护至 PR #125 已合并；F3-D1 SQLite v4 由 PR #126 合并并通过 main CI。当前独立切片：迁移写锁内版本复核；之后推进 F3-D2，再推进 D3。**
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
 - F3-B 第一切片 #77 和第二切片 PR [#78](https://github.com/dghhjii/Project-Eden/pull/78) 均已合并；F3-B 完成。
 - PR #78 exact head `8e266d1429aae081c04f298a3087725b32863034`，PR CI [46542419991](https://github.com/dghhjii/Project-Eden/actions/runs/46542419991) API 552 passed / 1 warning、Web / Windows success；main CI [46542738494](https://github.com/dghhjii/Project-Eden/actions/runs/46542738494) 三项 success。
@@ -430,3 +430,9 @@ Draft PR #48 §6.5 proposes SQLite schema v3 → v4 (`session_turns.request_id`,
 - Candidate adds nullable request_id / request_hash and unique (session_id, request_id) index in one savepoint with user_version; legacy rows remain NULL. Tuple/Row-compatible v1 migration supports restore. Tests cover v1/v2 direct/restore, populated v3 row preservation and reopen, fresh v4, session-scoped uniqueness, DDL failure rollback and retry, v3/v4 backups, failed restore preserving live database. Existing turn-index uniqueness, WorldState v13 and turn commit flow unchanged.
 - Implementation commits: `31b27c3aba412426e6af12fcb2f0bab174e483c0`, `9f348cd64d51f72844f46881a4d169891c86d41c`, `4fa908eaebaa71d16268cae4ed7c86b97d0cf61b`. Candidate CI not yet verified; main remains SQLite v3 until merge. No actual user save has been migrated; use a pre-upgrade backup for rollback to older application versions.
 - Next gate: exact-head PR diff, reviews, threads, API/Web/Windows CI, then merge and post-merge main CI. Only then proceed to F3-D2 repository/API request identity, leaving D3 and v5 separate.
+
+## F3-D1 migration integration and lock hardening (2026-12-01)
+
+- PR [#126](https://github.com/dghhjii/Project-Eden/pull/126) merged at `bac494ceaf0d210a832cda5cb986c667f9722dfd`; exact head `04c3a4c74dc70ca672cf191ec1f6320399a63ec6`; PR CI [46576451443](https://github.com/dghhjii/Project-Eden/actions/runs/46576451443) and post-merge main CI [46576675081](https://github.com/dghhjii/Project-Eden/actions/runs/46576675081) both passed API 633 / 1 warning, Web and Windows. SQLite v4 is now implemented on main; WorldState remains v13. Old #107 remains closed/unmerged; the new authorization is not retroactive.
+- A follow-up audit found the savepoint alone did not recheck user_version after acquiring a database-wide write lock. Branch `fix/f3-d1-v4-migration-lock-recheck` adds BEGIN IMMEDIATE, locked version recheck, fail-closed partial-schema inspection and rollback. Regressions force a competing independent connection to finish migration between the initial read and lock acquisition, and reject incomplete v3 schema without altering data. These follow-up changes are pending CI and merge.
+- Next: verify the follow-up PR and main CI, then implement F3-D2 repository/API request identity (preflight before provider work, final transaction recheck before optimistic turn-count update, canonical hash conflict distinction). D3 frontend and v5 remain separate. No real user save has been migrated or inspected.

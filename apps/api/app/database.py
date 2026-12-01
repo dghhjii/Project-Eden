@@ -116,27 +116,42 @@ def _ensure_schema(connection: sqlite3.Connection) -> None:
         current_version = 3
 
     if current_version < 4:
-        # DDL and user_version must advance together, even for a connection
-        # that has not started an implicit transaction (including restore).
-        connection.execute("SAVEPOINT migrate_schema_v4")
+        # The process-local lock cannot serialize other SQLite connections.
+        # Acquire the database write lock before trusting the schema version.
+        connection.execute("BEGIN IMMEDIATE")
         try:
-            connection.execute(
-                "ALTER TABLE session_turns ADD COLUMN request_id TEXT"
-            )
-            connection.execute(
-                "ALTER TABLE session_turns ADD COLUMN request_hash TEXT"
-            )
-            connection.execute(
-                "CREATE UNIQUE INDEX idx_session_turns_request_id "
-                "ON session_turns(session_id, request_id)"
-            )
-            connection.execute("PRAGMA user_version = 4")
+            locked_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+            if locked_version > CURRENT_SCHEMA_VERSION:
+                raise RuntimeError(
+                    "The local Eden database was created by a newer application version."
+                )
+            if locked_version == 3:
+                columns = {
+                    row[1]
+                    for row in connection.execute("PRAGMA table_info(session_turns)")
+                }
+                if {"request_id", "request_hash"} & columns:
+                    raise sqlite3.DatabaseError(
+                        "SQLite v3 has an incomplete request identity migration."
+                    )
+                connection.execute(
+                    "ALTER TABLE session_turns ADD COLUMN request_id TEXT"
+                )
+                connection.execute(
+                    "ALTER TABLE session_turns ADD COLUMN request_hash TEXT"
+                )
+                connection.execute(
+                    "CREATE UNIQUE INDEX idx_session_turns_request_id "
+                    "ON session_turns(session_id, request_id)"
+                )
+                connection.execute("PRAGMA user_version = 4")
+            elif locked_version < 3:
+                raise sqlite3.DatabaseError("Unexpected schema version during v4 migration.")
+            # A competing connection may already have completed the migration.
+            connection.commit()
         except Exception:
-            connection.execute("ROLLBACK TO SAVEPOINT migrate_schema_v4")
-            connection.execute("RELEASE SAVEPOINT migrate_schema_v4")
+            connection.rollback()
             raise
-        else:
-            connection.execute("RELEASE SAVEPOINT migrate_schema_v4")
 
 
 @contextmanager

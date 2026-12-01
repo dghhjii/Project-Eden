@@ -434,3 +434,58 @@ def test_failed_v3_backup_migration_does_not_replace_live_database(tmp_path, mon
     with get_connection() as connection:
         _assert_v4_schema(connection)
         assert [row[0] for row in connection.execute("SELECT id FROM worlds")] == ["live"]
+
+
+
+def test_v4_migration_rechecks_version_after_competing_connection_commits(tmp_path) -> None:
+    path = tmp_path / "concurrent-v3.db"
+    _create_v3_fixture(path)
+    interleaved = False
+
+    class InterleavedConnection(sqlite3.Connection):
+        def execute(self, sql, parameters=()):
+            nonlocal interleaved
+            # Force the other connection to finish after the initial version
+            # read but before this connection acquires its migration lock.
+            if sql in ("BEGIN IMMEDIATE", "SAVEPOINT migrate_schema_v4") and not interleaved:
+                interleaved = True
+                competing = sqlite3.connect(path)
+                try:
+                    _ensure_schema(competing)
+                    _assert_v4_schema(competing)
+                finally:
+                    competing.close()
+            return super().execute(sql, parameters)
+
+    connection = sqlite3.connect(path, factory=InterleavedConnection)
+    try:
+        before = _legacy_rows(connection)
+        _ensure_schema(connection)
+        assert interleaved
+        _assert_v4_schema(connection)
+        assert _legacy_rows(connection) == before
+        assert not connection.in_transaction
+        assert [tuple(row) for row in connection.execute(
+            "SELECT request_id, request_hash FROM session_turns ORDER BY id"
+        )] == [(None, None), (None, None)]
+    finally:
+        connection.close()
+
+
+def test_v4_migration_rejects_incomplete_v3_identity_schema(tmp_path) -> None:
+    path = tmp_path / "partial-v3.db"
+    _create_v3_fixture(path)
+    connection = sqlite3.connect(path)
+    try:
+        connection.execute("ALTER TABLE session_turns ADD COLUMN request_id TEXT")
+        before = _legacy_rows(connection)
+        with pytest.raises(sqlite3.DatabaseError, match="incomplete request identity migration"):
+            _ensure_schema(connection)
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 3
+        assert _legacy_rows(connection) == before
+        assert not connection.in_transaction
+        columns = {row[1] for row in connection.execute("PRAGMA table_info(session_turns)")}
+        assert "request_id" in columns
+        assert "request_hash" not in columns
+    finally:
+        connection.close()
