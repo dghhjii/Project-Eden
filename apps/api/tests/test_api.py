@@ -1273,6 +1273,7 @@ def test_different_faction_action_location_does_not_authorize_claim() -> None:
     assert result.chapter == "势力行动待确认"
     assert "尚未得到确认" in result.narration
 
+
 def test_reconcile_story_turn_uses_typed_accepted_narrative_context() -> None:
     from app.schemas import ScenePlan, StateDelta, StoryTurn, WorldDefinition, WorldState
     from app.services.narrative_consistency import (
