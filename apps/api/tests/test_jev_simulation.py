@@ -288,8 +288,9 @@ def test_social_decision_batch_caps_questions_and_context_size() -> None:
     ]
     state = WorldState(
         schema_version=7,
-        turn_index=20,
+        turn_index=75,
         day_index=5,
+        minute_of_day=500,
         events=[
             WorldEventRecord(
                 id=f"event-{index}",
