@@ -7,13 +7,13 @@ from fastapi.testclient import TestClient
 
 from app import main as main_module
 from app.database import get_connection
-from app.domain.entities import EntityRef
+from app.domain.entities import ComponentInstance, EntityDefinition, EntityRef
 from app.repositories.sessions import get_session
 from app.schemas import StateDelta, WorldEventRecord, WorldState
 from app.services.completion_port import ModelResult
 from app.services.event_semantics import retained_event_semantics
 from app.services.opportunity_rules import (
-    CONFIG, STATE, claim_available, decline_available, config_for, read_record, expired_turn,
+    CONFIG, STATE, claim_available, decline_available, config_for, read_record, expired_turn, open_legal,
 )
 from app.services.prompt_builder import MAX_RECENT_EVENTS
 from app.services.state_transition import StateTransitionService, migrate_world_state
@@ -185,7 +185,8 @@ def test_model_cannot_forge_expiry_before_deadline(offline, monkeypatch):
 
 
 @pytest.mark.parametrize("defect", ["actor", "participant", "target", "audience", "source", "clock",
-                                   "cause", "type", "summary", "revision", "record", "missing", "duplicate"])
+                                   "cause", "type", "summary", "revision", "record", "missing", "duplicate",
+                                   "wrong_endpoint", "importance", "contradictory_claim"])
 def test_invalid_retained_expiry_rejected_by_record_and_consumers(offline, monkeypatch, defect):
     world, opened, sid, fake, calls = open_slot(offline, monkeypatch, preference=10)
     response(fake, monkeypatch, {"time_advance_minutes": 120})
@@ -217,6 +218,15 @@ def test_invalid_retained_expiry_rejected_by_record_and_consumers(offline, monke
         record.data["crossed_from_minute"] = record.data["deadline_minute"]
     elif defect == "missing":
         state.events.remove(event)
+    elif defect == "wrong_endpoint":
+        record = next(e for e in state.entity_states if e.ref.id == "slot").components[STATE]
+        state.minute_of_day += 1
+        # The stored crossing end is now less than the current revision clock.
+        assert record.data["crossed_to_minute"] == 2990
+    elif defect == "importance":
+        event.importance = 5
+    elif defect == "contradictory_claim":
+        state.events.append(event.model_copy(update={"id": "turn-6-npc-opportunity-slot", "turn_index": 5}))
     else:
         state.events.append(event.model_copy(deep=True))
     with pytest.raises(ValueError):
@@ -301,3 +311,66 @@ def test_saved_expiry_atomic_sqlite_rollback(offline, monkeypatch):
     after = get_session(sid)
     for key in ("world_state", "runtime_metadata", "history", "turn_count"):
         assert after[key] == before[key]
+
+
+@pytest.mark.parametrize("mode", ["retained", "pruned_at_crossing", "already_pruned"])
+def test_full_ledger_crossing_respects_existing_retention(offline, monkeypatch, mode):
+    world, opened, _, fake, calls = open_slot(offline, monkeypatch, preference=10)
+    previous = WorldState.model_validate(opened)
+    opening = next(e for e in previous.events if e.id == OPEN)
+    previous.turn_index = 6
+    def filler(i):
+        return WorldEventRecord(id=f"filler-{i}", turn_index=6 if mode != "retained" else 4,
+                                day_index=2, minute_of_day=1430, summary="既有事实")
+    if mode == "retained":
+        previous.events = [filler(i) for i in range(199)] + [opening]
+    elif mode == "pruned_at_crossing":
+        previous.events = [opening] + [filler(i) for i in range(199)]
+    else:
+        previous.events = [filler(i) for i in range(200)]
+    assert claim_available(world, previous, "slot")
+    sid = seed(world, previous)
+    response(fake, monkeypatch, {"time_advance_minutes": 120})
+    result = both(offline, world, previous.model_dump(mode="json"), sid, "等待", "full")
+    state = result["world_state"]
+    assert len(state["events"]) <= 200
+    assert not choices(result)
+    if mode == "already_pruned":
+        assert not expires(state) and component(state)["schema_version"] == 1
+        assert NOTICE not in result["turn"]["narration"]
+    else:
+        event, = expires(state)
+        assert event["id"] == "turn-7-expire-opportunity-slot"
+        assert component(state)["schema_version"] == 5
+        assert event["caused_by_event_ids"] == ([OPEN] if mode == "retained" else [])
+        assert result["turn"]["narration"] == NOTICE
+        assert projection(world, WorldState.model_validate(state))["shared_opportunity_expiries"]
+
+
+def test_expiry_does_not_auto_replace_with_another_legal_slot(offline, monkeypatch):
+    world, initial = setup(preference=10)
+    world.world_bible.entities.append(EntityDefinition(
+        ref=EntityRef(kind="opportunity", id="z-next"), name="另一个名额",
+        components={CONFIG: ComponentInstance(type_id=CONFIG, data={
+            "mode": "optional", "location_id": "port", "goal_character_id": "mira",
+            "goal_id": "g1", "not_before_turn": 6, "duration_minutes": 120,
+        })},
+    ))
+    world.world_bible.mechanics["actions"]["opportunity_z-next"] = {
+        "label": "领取另一名额", "success_percent": 100, "minutes": 0,
+    }
+    fake, calls = fake_api(monkeypatch, {"time_advance_minutes": 0})
+    sid = seed(world, initial)
+    opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open")["world_state"]
+    response(fake, monkeypatch, {"time_advance_minutes": 120})
+    result = both(offline, world, opened, sid, "等待", "expiry")
+    state = WorldState.model_validate(result["world_state"])
+    assert not choices(result) and not open_legal(world, state, "z-next")
+    assert result["turn"]["narration"] == NOTICE
+    # Independently legal on a later revision: the fence is not a permanent ban.
+    later = state.model_copy(update={"turn_index": state.turn_index+1}, deep=True)
+    assert open_legal(world, later, "z-next")
+    response(fake, monkeypatch, {"time_advance_minutes": 0})
+    next_turn = both(offline, world, result["world_state"], sid, "观察", "next")
+    assert choices(next_turn) == {"director-opportunity-z-next": "领取另一名额"}
+    assert expires(next_turn["world_state"]) == expires(result["world_state"])

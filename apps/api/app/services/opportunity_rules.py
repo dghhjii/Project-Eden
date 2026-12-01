@@ -306,6 +306,7 @@ def read_record(world: WorldDefinition, state: WorldState, key: str, spec: Oppor
                 or not record.opened_minute <= record.crossed_from_minute < record.deadline_minute
                 <= record.crossed_to_minute <= clock(state)
                 or record.crossed_to_minute - record.crossed_from_minute > 720
+                or (record.expired_turn == state.turn_index and record.crossed_to_minute != clock(state))
                 or (record.player_declined_turn is not None and (
                     not isinstance(spec, PersonalRefusalOpportunityConfig)
                     or not record.opened_turn < record.player_declined_turn < record.expired_turn))):
@@ -443,6 +444,11 @@ def read_record(world: WorldDefinition, state: WorldState, key: str, spec: Oppor
             if expiry_rows:
                 raise ValueError("unbound shared expiry occurrence")
         else:
+            # No retained claim may contradict an unclaimed expiry, even if
+            # its canonical ID and declared revision have been made inconsistent.
+            if any(re.fullmatch(r"turn-[0-9]+-(?:npc-opportunity-|rule-opportunity_)"
+                                + re.escape(key), e.id) for e in state.events):
+                raise ValueError("claim contradicts shared expiry")
             if not expiry_rows and not _pruned_occurrence(state, expiry_revision):
                 raise ValueError("missing shared expiry occurrence")
             if expiry_rows:
@@ -459,7 +465,7 @@ def read_record(world: WorldDefinition, state: WorldState, key: str, spec: Oppor
                         or expiry.caused_by_event_ids != ([event_id(key, record.opened_turn)] if opens else [])
                         or expiry.day_index != day + 1 or expiry.minute_of_day != minute
                         or expiry.world_time != _format_world_time(day + 1, minute)
-                        or expiry.summary != expiry_summary(entity)
+                        or expiry.summary != expiry_summary(entity) or expiry.importance != 2
                         or expiry.inventory_effects or expiry.flag_effects
                         or (refusal_occurrence is not None and
                             (refusal_occurrence.day_index - 1) * 1440 + refusal_occurrence.minute_of_day

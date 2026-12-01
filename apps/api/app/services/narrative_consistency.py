@@ -757,12 +757,19 @@ def reconcile_shared_opportunity_result(
 def reconcile_shared_opportunity_expiry(turn, context, post_primary, accepted_expiry_events):
     """Present this invocation's accepted expiry, without closing any story."""
     from app.services.opportunity_expiry import confirmed_expiry
-    from app.services.opportunity_rules import definitions, expiry_event_id
+    from app.services.opportunity_rules import CONFIG, STATE, definitions, expiry_event_id
     final = context.accepted_state
+    shared = [item for item in definitions(context.world) if item.components[CONFIG].schema_version in {3, 4}]
     fresh = any(event.id == expiry_event_id(item.ref.id, final.turn_index)
                 and event.turn_index == final.turn_index
-                for item in definitions(context.world) for event in final.events)
-    if not fresh and not accepted_expiry_events:
+                for item in shared for event in final.events)
+    # A contradictory current terminal marker only warrants an unconfirmed
+    # notice; it cannot establish an expiry without the actual accepted event.
+    terminal = any(stored.ref == item.ref and STATE in stored.components
+                   and stored.components[STATE].schema_version == 5
+                   and stored.components[STATE].data.get("expired_turn") == final.turn_index
+                   for item in shared for stored in final.entity_states)
+    if not fresh and not terminal and not accepted_expiry_events:
         return turn
     event = confirmed_expiry(context.world, context.current_state, post_primary, final, accepted_expiry_events)
     if event is None:

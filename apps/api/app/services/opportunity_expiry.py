@@ -1,5 +1,5 @@
 """F3-derived shared expiry from the existing accepted clock; not a model action."""
-from app.domain.entities import ComponentInstance, EntityRef
+from app.domain.entities import ComponentInstance
 from app.schemas import WorldEventRecord
 from app.services.opportunity_rules import (
     CONFIG, STATE, MAX_DEFINITIONS, SYSTEM, CompetitiveOpportunityConfig,
@@ -105,8 +105,14 @@ def confirmed_expiry(world, previous, primary, final, accepted_events):
                 or record.crossed_from_minute != clock(previous) or record.crossed_to_minute != clock(primary)):
             return None
         source = event_id(key, before.opened_turn)
-        if sum(e.id == source for e in previous.events) != 1:
+        opening = [e for e in previous.events if e.id == source]
+        _, _, rule = config_for(world, key)
+        if len(opening) != 1 or opening[0].summary != f"现在可以选择：{rule.label}。":
             return None
+        for snapshot in (primary, final):
+            retained = [e for e in snapshot.events if e.id == source]
+            if retained and retained != opening:
+                return None
         occurrence = expiry_event_id(key, final.turn_index)
         rows = [e for e in final.events if e.id == occurrence]
         primary_rows = [e for e in primary.events if e.id == occurrence]
