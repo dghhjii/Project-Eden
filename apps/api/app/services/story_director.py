@@ -264,3 +264,63 @@ def reconcile_rejected_story_event_claims(
             "dialogue": dialogue,
         }
     )
+
+
+def reconcile_rejected_npc_interaction_claims(
+    turn: StoryTurn,
+    proposed_delta: StateDelta,
+    accepted_state: WorldState,
+) -> StoryTurn:
+    """Qualify exact NPC-interaction claims that lack an accepted interaction event."""
+    accepted_interactions = {
+        (
+            event.summary.strip()[:500],
+            frozenset(event.participant_character_ids),
+        )
+        for event in accepted_state.events
+        if (
+            event.event_type == "npc_interaction"
+            and event.summary
+            and event.summary.strip()
+        )
+    }
+    rejected_summaries = [
+        proposal.summary.strip()[:500]
+        for proposal in proposed_delta.npc_interactions
+        if proposal.summary.strip()[:500]
+        and (
+            proposal.summary.strip()[:500],
+            frozenset({
+                proposal.actor_character_id.strip(),
+                proposal.target_character_id.strip(),
+            }),
+        ) not in accepted_interactions
+        and (
+            proposal.summary.strip()[:500] in turn.chapter
+            or proposal.summary.strip()[:500] in turn.narration
+            or proposal.summary.strip()[:500] in turn.dialogue
+        )
+    ]
+    if not rejected_summaries:
+        return turn
+
+    chapter = turn.chapter
+    narration = turn.narration
+    dialogue = turn.dialogue
+    for summary in dict.fromkeys(rejected_summaries):
+        if summary in chapter:
+            chapter = chapter.replace(summary, "互动待确认")
+        if summary in narration:
+            narration = narration.replace(
+                summary, f"关于“{summary}”的互动尚未得到确认"
+            )
+        if summary in dialogue:
+            dialogue = dialogue.replace(summary, "这段互动还没有得到确认")
+
+    return turn.model_copy(
+        update={
+            "chapter": chapter,
+            "narration": narration,
+            "dialogue": dialogue,
+        }
+    )
