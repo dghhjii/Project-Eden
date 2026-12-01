@@ -151,10 +151,14 @@ def test_legacy_api_compatible_and_cannot_share_reviewed_world(api, monkeypatch)
     reviewed = ok(confirm(api, ok(compile_draft(api))))
     world = copy.deepcopy(reviewed["world"])
     world["id"] = reviewed["world_id"]
-    legacy = ok(api.post("/api/sessions", json={
-        "world": world, "opening_turn": reviewed["opening_turn"],
-        "review_receipt": reviewed["review"],
-    }))
+    # New optional locator requires matching source; an old coordinate-free
+    # world still uses the original explicit unreviewed-create contract.
+    payload = {"world": world, "opening_turn": reviewed["opening_turn"],
+               "review_receipt": reviewed["review"]}
+    assert api.post("/api/sessions", json=payload).status_code == 422
+    payload["source_text"] = "港口开放。港口关闭。"
+    payload["source_name"] = "原文.txt"
+    legacy = ok(api.post("/api/sessions", json=payload))
     assert set(legacy) == {"session_id", "world_id", "created_at", "world_state", "source_index"}
     assert legacy["world_id"] != reviewed["world_id"]
     assert receipt(api, legacy["session_id"]) == {"status": "legacy_unreviewed", "review": None}
