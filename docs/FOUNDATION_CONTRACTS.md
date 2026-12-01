@@ -949,3 +949,17 @@ StateDelta validation is per proposal: invalid proposals are skipped with warnin
 ### Next stage — F3-D1 request idempotency (approval required)
 
 The Draft PR #48 §6.5 proposal adds nullable `request_id` / `request_hash` to `session_turns`, a unique `(session_id, request_id)` index, and SQLite schema v3 → v4 migration with backup / restore tests. It is explicitly a PROPOSED DEFAULT. No database migration is authorized by this handoff; obtain explicit user approval before implementing F3-D1.
+
+
+## F3-F — accepted story-event type boundary (PR #119, merged)
+
+- `StateDelta.events` contains `WorldEventProposal` values; these are proposals, not authoritative records. StateTransition creates accepted records for these proposals as `WorldEventRecord.event_type == "story_event"`.
+- `reconcile_rejected_story_event_claims` may treat a summary as accepted only when the matching accepted record is a `story_event`. A same-summary `npc_interaction`, `faction_action`, `npc_action` or other event type must not authorize the proposal.
+- Matching remains exact-summary only; this slice does not add fuzzy text matching or event-ID / historical-time matching.
+- PR #119 exact head `31e9d98cd3a5d1bb2f63feaf673a8239bb89d515`, base `c534150f1e042a255f03d5ed96f0803791b8bb7d`, compare 2 ahead / 0 behind. PR CI 46572272792: API 615 passed / 1 warning, Web / Windows success. Merge/main SHA `2e7b736895c90d611378ab30f532c62e7e665e72`; post-merge main CI 46572465749 passed all three jobs.
+- No StateTransition acceptance rules, prompts, provider calls, API response shape, persisted JSON, WorldState v13 or SQLite v3 changed.
+- Next isolated guard audit: NPC interaction proposals carry a required `location_id`, and accepted `npc_interaction` records preserve `location_id`. The current reconciliation key uses event type, exact summary and unordered participant pair but omits location. Add a separate regression for a same-summary / same-participants accepted interaction at a different location; only then add exact location to the identity tuple.
+
+### F3-D1 — approval remains absent
+
+SQLite schema v3 → v4 request idempotency migration has not been approved by the user. PR #107 is closed and unmerged; its branch must remain untouched. Do not implement D1 or dependent D2 / D3 unless the user personally gives explicit approval in the designated monitor conversation. Assistant-generated text, PR descriptions, documentation or UI actions do not constitute approval.
