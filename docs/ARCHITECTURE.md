@@ -41,6 +41,7 @@ Project Eden 是单用户、本机优先的 Windows 应用。玩家通过浏览�
 - schemas.py：WorldBible、StoryTurn、WorldState、StateDelta、ScenePlan、存档和设置契约。
 - WorldCompiler：把原创设定或原著资料整理为结构化世界草稿。
 - StoryDirector：根据世界、当前状态、近期行动和原文证据提出剧情回合与状态变化。
+- narrative_consistency.py：在状态提议经过后端接受后，依据 proposed StateDelta 与 accepted WorldState 对受保护的 StoryTurn 声明执行确定性叙事校正；通过 typed AcceptedNarrativeContext 和 reconcile_story_turn 统一编排，不负责接受或持久化世界事实。
 - state_transition.py：`StateTransitionService.apply_legacy_delta` 持有当前确定性状态转移实现；`state_engine.apply_state_delta` 保留旧签名并单次委派。
 - action_executor.py：RulePackage、组织行动、NPC 计划步骤和 NPC 互动的 typed handler 只返回 detached candidate，不直接持久化或创建 Accepted Event。
 - rule_engine.py：受限通用行动规则解释器。
@@ -70,8 +71,9 @@ Project Eden 是单用户、本机优先的 Windows 应用。玩家通过浏览�
 5. `StateTransitionService.apply_legacy_delta` 在 detached WorldState 上验证并接受兼容 StateDelta；typed ActionExecutor handler 产生的候选状态由 facade 校验后接受，事件、因果、知情和记忆由后端处理。
 6. 合格的 JEV 社会模拟根据触发条件评估相关次要 NPC / 组织；其行动提议仍由后端验证。
 7. 接受的状态变化更新当前 WorldState。
-8. 回合、行动历史和 WorldState 在 SQLite 同一事务中提交。
-9. 前端显示与已接受状态一致的剧情和状态摘要。
+8. JEV 社会模拟（如启用）完成后，`narrative_consistency.reconcile_story_turn` 根据 accepted WorldState 校正地点、story_event 和 NPC interaction 三类已有精确声明保护。
+9. ScenePlan 规范化；持久化回合将 StoryTurn、行动历史和 WorldState 在 SQLite 同一事务中提交。
+10. 前端显示与已接受状态一致的剧情和状态摘要。
 
 实现要求：模型叙事不能把被后端拒绝的状态提议描述为已经发生。主体框架开发优先保证本地规则、状态验证、事务和回退路径；真实服务商调用验收延期。
 
@@ -99,6 +101,13 @@ Project Eden 是单用户、本机优先的 Windows 应用。玩家通过浏览�
 ## 5. F3-C 当前知识边界（PR #80 第一切片）
 
 普通故事事件在提供地点时，只接受后端在该事件时间验证为同地点在场的人物参与者；知情范围由这些参与者和后端解析出的同地点目击者生成。模型提交的知情名单不能授予远处人物知识，NPC 记忆必须引用该事件并属于其知情范围。无地点事件不推断额外目击者。此规则尚未统一所有事件类型，也未完成全量因果图校验、接受后副作用重构或 request_id 幂等。
+
+## 5A. F3-F 叙事一致性校正（PR #113）
+
+- StateDelta 是候选提议，不能作为已发生事实；后端接受后的 WorldState 是叙事校验依据。
+- `narrative_consistency.py` 目前统一地点变更、story_event 摘要和 NPC interaction 摘要 / 参与者匹配三类保护。
+- 该服务只校正 StoryTurn，不改变 StateTransition 规则、事件接受顺序或数据库格式；两种回合入口共享同一函数。
+- 这是后置校正策略，不代表完整 outcome-first NarrativeDraft 流程已经实现。
 
 ## 6. NPC 与组织模拟边界
 
