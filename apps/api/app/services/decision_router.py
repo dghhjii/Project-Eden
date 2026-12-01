@@ -18,6 +18,10 @@ from app.services.rule_engine import RulePackage
 from app.compat.legacy_runtime import budget_metadata_from_legacy_state
 from app.domain.runtime import SessionRuntimeMetadata
 from app.services.budget_manager import check_runtime_budget
+from app.services.narrative_consistency import (
+    AcceptedNarrativeContext, newly_accepted_event_ids, safe_outcome_turn,
+)
+from app.services.state_transition import RuleActionAcceptance
 
 logger = logging.getLogger(__name__)
 
@@ -214,24 +218,57 @@ def build_local_action_turn(
 def finalize_local_action_turn(
     turn: StoryTurn,
     route: ActionRoute,
-    state,
-    warnings: list[str],
-    turn_index: int,
-) -> None:
-    event_id = f"turn-{turn_index}-rule-{route.action_id}"
-    event = next((item for item in state.events if item.id == event_id), None)
-    if event is not None:
-        turn.chapter = f"行动结算 · {route.action_label}"
-        turn.narration = event.summary
-        if "行动成功" in event.summary:
-            turn.dialogue = "这次行动已经完成。我可以根据结果决定接下来怎么做。"
-        else:
-            turn.dialogue = "结果和预期不同。我需要重新评估当前条件。"
-        return
-    blocked = any("通用行动未执行" in warning for warning in warnings)
-    turn.chapter = f"行动受阻 · {route.action_label}"
-    turn.narration = (
-        f"你尝试{route.action_label}，但当前条件不足，行动未能执行。"
-        if blocked else f"你尝试{route.action_label}，但行动没有形成有效结果。"
+    context: AcceptedNarrativeContext,
+) -> StoryTurn:
+    """Render local success only from a retained, invocation-local acceptance."""
+    state = context.accepted_state
+    eligible = newly_accepted_event_ids(context.current_state, state)
+    if context.accepted_proposal_event_ids is not None:
+        eligible &= context.accepted_proposal_event_ids
+    proposals = context.proposed_delta.rule_actions
+    receipt = None
+    if len(proposals) == 1 and proposals[0].action_id == route.action_id:
+        matches = [
+            item for item in (context.proposal_receipts or ())
+            if isinstance(item, RuleActionAcceptance)
+            and item.kind == "rule_action"
+            and item.proposal_index == 0
+            and item.rule_id == route.action_id
+            and item.proposal_json == proposals[0].model_dump_json()
+            and item.event_id in eligible
+            and item.action_id == item.event_id
+            and item.execution_proposal_id
+        ]
+        if len(matches) == 1:
+            candidate = matches[0]
+            events = [event for event in state.events if event.id == candidate.event_id]
+            if len(events) == 1:
+                event = events[0]
+                if (
+                    event.event_type == "rule_action"
+                    and event.turn_index == state.turn_index
+                    and event.source_action_id == candidate.action_id
+                    and event.summary == candidate.event_summary
+                    and event.actor_ref is not None
+                    and event.actor_ref.storage_key == candidate.actor_key
+                    and tuple(ref.storage_key for ref in event.target_refs) == candidate.target_keys
+                    and event.location_id == candidate.location_id
+                ):
+                    receipt = candidate
+    if receipt is not None and receipt.outcome == "success":
+        return turn.model_copy(update={
+            "chapter": f"行动结算 · {route.action_label}",
+            "narration": receipt.event_summary,
+            "dialogue": "这次行动已经完成。我可以根据结果决定接下来怎么做。",
+        })
+    if receipt is not None and receipt.outcome == "failure":
+        return safe_outcome_turn(
+            state, chapter="行动未达成预期",
+            narration="行动已经结算，但未达成预期。已接受的世界变化仍然保留。",
+            dialogue="请根据实际结算结果决定下一步。",
+        )
+    return safe_outcome_turn(
+        state, chapter=f"行动受阻 · {route.action_label}",
+        narration="本次行动没有得到有效的接受证据，不能确认执行成功。请检查当前状态。",
+        dialogue="我需要先确认限制条件，再决定是否重新尝试。",
     )
-    turn.dialogue = "我需要先确认限制条件，再决定是否重新尝试。"

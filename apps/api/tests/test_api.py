@@ -1772,3 +1772,72 @@ def test_deterministic_rejected_outcome_discards_paraphrased_draft_in_both_apis(
     assert ephemeral.json()["turn"] == saved.json()["turn"]
     assert client.get(f"/api/sessions/{sid}").json()["current_turn"] == saved.json()["turn"]
     assert draft.speaker_name == "虚构成功见证者"
+
+
+@pytest.mark.parametrize("case", ["collision", "success", "failure", "background_replaced"])
+def test_local_rule_acceptance_receipt_controls_saved_narrative(tmp_path, monkeypatch, case):
+    import json
+    from app import main as main_module
+    from app.database import get_connection
+    from app.repositories.sessions import create_session
+    from app.schemas import WorldDefinition
+    from app.services.decision_router import ActionRoute
+
+    monkeypatch.setenv("EDEN_DATABASE_PATH", str(tmp_path / "local-receipt.db"))
+    world = WorldDefinition.model_validate(_narrative_guard_interaction_world())
+    world.world_bible.mechanics = {
+        "version": 1,
+        "attributes": {"energy": {"label": "Energy", "kind": "integer", "default": 40, "minimum": 0, "maximum": 100}},
+        "actions": {"practice": {
+            "label": "练习", "costs": [{"attribute": "energy", "op": "add", "value": -20}],
+            "success_percent": 0 if case == "failure" else 100, "minutes": 30,
+        }},
+    }
+    created = create_session(world, _narrative_guard_story_event_turn())
+    sid = created["session_id"]
+    initial = created["world_state"]
+    if case == "collision":
+        raw = initial.model_dump(mode="json")
+        raw["events"].append({
+            "id": "turn-1-rule-practice", "turn_index": 0, "summary": "旧行动成功",
+            "event_type": "story_event", "day_index": initial.day_index,
+            "minute_of_day": initial.minute_of_day,
+        })
+        with get_connection() as connection:
+            connection.execute("UPDATE game_sessions SET world_state_json=? WHERE id=?",
+                               (json.dumps(raw), sid))
+
+    async def route(_request, *, runtime_metadata=None):
+        return ActionRoute(mode="local", reason="test", action_id="practice", action_label="练习")
+
+    async def no_story(*args, **kwargs):
+        pytest.fail("local rule route must not call story model")
+
+    async def social(_world, _previous, state, _turn, *, runtime_metadata=None):
+        if case == "background_replaced":
+            state = state.model_copy(deep=True)
+            event = next(e for e in state.events if e.id == "turn-1-rule-practice")
+            event.source_action_id = "unrelated"
+        return state, []
+
+    monkeypatch.setattr(main_module, "route_player_action", route)
+    monkeypatch.setattr(main_module, "direct_story_turn", no_story)
+    monkeypatch.setattr(main_module, "run_jev_social_simulation", social)
+    response = client.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "练习", "request_id": "local-rule-receipt",
+    })
+    assert response.status_code == 200, response.text
+    result = response.json()
+    turn = result["turn"]
+    events = [e for e in result["world_state"]["events"] if e["id"] == "turn-1-rule-practice"]
+    assert len(events) == 1
+    assert result["world_state"]["entity_attributes"]["character:lyra"]["energy"] == (40 if case == "collision" else 20)
+    if case == "success":
+        assert turn["chapter"] == "行动结算 · 练习"
+        assert turn["narration"] == events[0]["summary"]
+    else:
+        assert turn["speaker_name"] == "旁白"
+        assert turn["choices"][0]["id"] == "observe-after-unconfirmed"
+        assert "旧行动成功" not in turn["narration"]
+        assert ("未达成预期" if case == "failure" else "不能确认执行成功") in turn["narration"]
+    assert client.get(f"/api/sessions/{sid}").json()["current_turn"] == turn

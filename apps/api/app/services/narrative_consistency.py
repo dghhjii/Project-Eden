@@ -352,6 +352,18 @@ def reconcile_rejected_faction_action_claims(
         }
     )
 
+def safe_outcome_turn(
+    state: WorldState, *, chapter: str, narration: str, dialogue: str,
+) -> StoryTurn:
+    """Shared deterministic fallback; no unconfirmed draft fields survive."""
+    return StoryTurn(
+        chapter=chapter, narration=narration,
+        speaker_name="旁白", speaker_role="状态结算", dialogue=dialogue,
+        choices=[Choice(id="observe-after-unconfirmed", label="观察当前情况", intent="observe")],
+        scene=ScenePlan(background_location_id=state.current_location_id),
+    )
+
+
 def _safe_rejected_outcome_turn(
     context: AcceptedNarrativeContext, eligible_event_ids: frozenset[str],
     location_result: StoryTurn, location_rejected: bool,
@@ -388,11 +400,8 @@ def _safe_rejected_outcome_turn(
     if rejected:
         parts = "、".join(f"{count} 项{label}" for label, count in rejected)
         narration += f"本回合有{parts}尚未得到确认。已接受的世界变化仍然保留。"
-    return StoryTurn(
-        chapter=chapter, narration=narration,
-        speaker_name="旁白", speaker_role="状态结算", dialogue=dialogue,
-        choices=[Choice(id="observe-after-unconfirmed", label="观察当前情况", intent="observe")],
-        scene=ScenePlan(background_location_id=context.accepted_state.current_location_id),
+    return safe_outcome_turn(
+        context.accepted_state, chapter=chapter, narration=narration, dialogue=dialogue,
     )
 
 

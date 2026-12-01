@@ -3809,3 +3809,137 @@ def test_deterministic_rejected_outcome_handles_partial_acceptance_without_disca
         world=world, current_state=initial, proposed_delta=accepted_only,
         accepted_state=accepted.state, proposal_receipts=accepted.receipts,
     )) is draft
+
+
+@pytest.mark.parametrize("case", ["historical", "future", "unrelated", "blocked", "success", "failure"])
+def test_local_rule_acceptance_receipt_real_transition(case):
+    from app.schemas import GameTurnRequest
+    from app.services.decision_router import ActionRoute, build_local_action_turn, finalize_local_action_turn
+    from app.services.narrative_consistency import AcceptedNarrativeContext, newly_accepted_event_ids
+    from app.services.state_transition import RuleActionAcceptance, StateTransitionService
+
+    world = make_world()
+    world.world_bible.mechanics = {
+        "version": 1,
+        "attributes": {
+            "energy": {"label": "Energy", "kind": "integer", "default": 5 if case == "blocked" else 40, "minimum": 0, "maximum": 100},
+            "progress": {"label": "Progress", "kind": "integer", "default": 0, "minimum": 0, "maximum": 100},
+        },
+        "actions": {"practice": {
+            "label": "练习行动成功",  # A label is not a typed success outcome.
+            "conditions": [{"attribute": "energy", "op": "gte", "value": 20}],
+            "costs": [{"attribute": "energy", "op": "add", "value": -20}],
+            "success_effects": [{"attribute": "progress", "op": "add", "value": 10}],
+            "failure_effects": [{"attribute": "progress", "op": "add", "value": 3}],
+            "success_percent": 0 if case == "failure" else 100,
+            "minutes": 30,
+        }},
+    }
+    initial = create_initial_world_state(world, make_opening())
+    collision = case in {"historical", "future", "unrelated"}
+    historical_id = "turn-1-rule-practice" if collision else "older-evidence"
+    initial.events.extend([
+        WorldEventRecord(id=historical_id, turn_index=1 if case == "future" else 0,
+                         summary="伪成功，行动成功", event_type="story_event" if case == "unrelated" else "rule_action",
+                         participant_character_ids=["lyra"], known_by_character_ids=["lyra"],
+                         day_index=initial.day_index, minute_of_day=initial.minute_of_day),
+        WorldEventRecord(id="prior-dependent", turn_index=1 if case == "future" else 0,
+                         summary="既有因果引用", caused_by_event_ids=[historical_id],
+                         day_index=initial.day_index, minute_of_day=initial.minute_of_day),
+    ])
+    before = initial.model_dump(mode="json")
+    route = ActionRoute(mode="local", reason="test", action_id="practice", action_label="练习行动成功")
+    draft, delta = build_local_action_turn(GameTurnRequest(
+        world=world, world_state=initial, player_action="练习", history=[],
+    ), route)
+    # A real accepted StateTransitionService result, not a manufactured receipt.
+    outcome = StateTransitionService.apply_with_outcome(world, initial, delta, 1)
+    assert outcome.status == "accepted"
+    assert initial.model_dump(mode="json") == before
+    context = AcceptedNarrativeContext(
+        world=world, current_state=initial, proposed_delta=delta, accepted_state=outcome.state,
+        accepted_proposal_event_ids=newly_accepted_event_ids(initial, outcome.state),
+        proposal_receipts=outcome.receipts,
+    )
+    turn = finalize_local_action_turn(draft, route, context)
+    events = {e.id: e for e in outcome.state.events}
+    assert events["prior-dependent"].caused_by_event_ids == [historical_id]
+    assert events[historical_id].summary == "伪成功，行动成功"
+    if collision or case == "blocked":
+        assert outcome.receipts == ()
+        assert outcome.state.entity_attributes == initial.entity_attributes
+        assert outcome.state.minute_of_day == initial.minute_of_day
+        assert outcome.state.npc_memories == initial.npc_memories
+        assert "不能确认执行成功" in turn.narration
+        assert turn.speaker_name == "旁白"
+        assert turn.choices[0].id == "observe-after-unconfirmed"
+        assert "伪成功" not in turn.narration
+    else:
+        receipt, = outcome.receipts
+        assert isinstance(receipt, RuleActionAcceptance)
+        assert receipt.rule_id == "practice"
+        assert receipt.action_id == receipt.event_id == events[receipt.event_id].source_action_id
+        assert receipt.execution_proposal_id
+        assert receipt.proposal_json == delta.rule_actions[0].model_dump_json()
+        assert outcome.state.entity_attributes["character:lyra"] == {
+            "energy": 20, "progress": 3 if case == "failure" else 10,
+        }
+        assert outcome.state.minute_of_day == initial.minute_of_day + 30
+        if case == "success":
+            assert receipt.outcome == "success"
+            assert turn.narration == events[receipt.event_id].summary
+            assert turn.choices == draft.choices
+        else:
+            assert receipt.outcome == "failure"
+            assert "未达成预期" in turn.narration
+            assert "行动成功" not in turn.narration
+            assert turn.speaker_name == "旁白"
+        # Later proposals may continue referencing the genuine rule event.
+        later = StateTransitionService.apply_with_outcome(world, outcome.state, StateDelta(
+            time_advance_minutes=0, events=[{
+                "id": "after-rule", "summary": "后续事件", "location_id": "harbor",
+                "participant_character_ids": ["lyra"], "caused_by_event_ids": [receipt.event_id],
+            }],
+        ), 2)
+        assert any(e.caused_by_event_ids == [receipt.event_id] for e in later.state.events)
+    assert draft.narration.startswith("你决定")
+
+
+def test_local_rule_acceptance_receipt_cannot_be_reused_for_altered_proposal_or_final_event():
+    from dataclasses import replace
+    from app.schemas import GameTurnRequest
+    from app.services.decision_router import ActionRoute, build_local_action_turn, finalize_local_action_turn
+    from app.services.narrative_consistency import AcceptedNarrativeContext, newly_accepted_event_ids
+    from app.services.state_transition import StateTransitionService
+
+    world = make_world()
+    world.world_bible.mechanics = {"version": 1, "actions": {"practice": {"label": "练习", "minutes": 20}}}
+    initial = create_initial_world_state(world, make_opening())
+    route = ActionRoute(mode="local", reason="test", action_id="practice", action_label="练习")
+    draft, delta = build_local_action_turn(GameTurnRequest(
+        world=world, world_state=initial, player_action="练习", history=[],
+    ), route)
+    outcome = StateTransitionService.apply_with_outcome(world, initial, delta, 1)
+    receipt, = outcome.receipts
+    context = AcceptedNarrativeContext(
+        world=world, current_state=initial, proposed_delta=delta, accepted_state=outcome.state,
+        accepted_proposal_event_ids=newly_accepted_event_ids(initial, outcome.state),
+        proposal_receipts=outcome.receipts,
+    )
+    assert finalize_local_action_turn(draft, route, context).chapter.startswith("行动结算")
+    altered = delta.model_copy(deep=True)
+    altered.rule_actions[0].summary = "不同提议"
+    modified = outcome.state.model_copy(deep=True)
+    next(e for e in modified.events if e.id == receipt.event_id).source_action_id = "unrelated"
+    missing = outcome.state.model_copy(deep=True)
+    missing.events = [e for e in missing.events if e.id != receipt.event_id]
+    for invalid in (
+        replace(context, proposed_delta=altered),
+        replace(context, accepted_state=modified),
+        replace(context, accepted_state=missing),
+        replace(context, accepted_proposal_event_ids=frozenset()),
+        replace(context, proposal_receipts=()),
+    ):
+        result = finalize_local_action_turn(draft, route, invalid)
+        assert result.speaker_name == "旁白"
+        assert "不能确认执行成功" in result.narration

@@ -50,7 +50,7 @@ jobs:
       - name: Install dependencies
         run: python -m pip install --upgrade pip && pip install -r requirements.txt
       - name: F3-F current transition narrative regression
-        run: pytest -q tests/test_api.py tests/test_state_engine.py -k 'current_transition_narrative_evidence or historical_matching_event_cannot_authorize_rejected_proposal or proposal_acceptance_receipts or deterministic_rejected_outcome'
+        run: pytest -q tests/test_api.py tests/test_state_engine.py -k 'current_transition_narrative_evidence or historical_matching_event_cannot_authorize_rejected_proposal or proposal_acceptance_receipts or deterministic_rejected_outcome or local_rule_acceptance_receipt'
       - name: F3-G rejected turn revision regression
         run: pytest -q tests/test_f3_save_lifecycle.py -k 'rejected_turn_revision or invalid_turn_revision or background_revision_mismatch'
       - name: Run tests
