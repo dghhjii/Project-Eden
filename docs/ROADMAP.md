@@ -1,14 +1,16 @@
 # Project Eden 开发路线（Foundation First）
 
-> Current status (2026-12-01): #160 source/structured claim integrity and finite F3 exit review. [PROJECT_STATUS](PROJECT_STATUS.md) / [F3_ACCEPTANCE_MATRIX](F3_ACCEPTANCE_MATRIX.md). F3 closes only on #160's verified exact PR/main CI and final exit record.
+> Current status (2026-12-01): F0–F4 and F5-A–G accepted; [#177 F5-G formal acceptance](https://github.com/dghhjii/Project-Eden/pull/177#issuecomment-7312714816). F5-H is current, followed by finite F5 exit review. [PROJECT_STATUS](PROJECT_STATUS.md) is authoritative; historical F3 records below remain historical.
 
 > 本文件是 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 的执行摘要，不得覆盖总方案。  
 > 当前原则：先完善底层，再向上构建游戏系统。真实模型接入验收和视觉系统完善放在最后。
 
 ## 当前状态
 
-- 当前阶段：**F3 最终退出门槛 / F4 待启动**（#160 最终验收记录确认后正式转 F4）
-- 当前子阶段：**#160 O1/O2 + 同回合保留边界修复，20 字段及事实入口有限验收；通过最终门槛后 F4-A，见下文。**
+- 当前阶段：**F5 — 世界构筑与来源完整性**（F0–F4、F5-A–G 已验收）。
+- 当前唯一子阶段：**F5-H 本地索引与检索质量**；经精确 PR/main CI 后再核对五项 F5 退出条件。
+
+### 历史 F3 实施记录（非当前导航）
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
 - F3-B 第一切片 #77 和第二切片 PR [#78](https://github.com/dghhjii/Project-Eden/pull/78) 均已合并；F3-B 完成。
 - PR #78 exact head `8e266d1429aae081c04f298a3087725b32863034`，PR CI [46542419991](https://github.com/dghhjii/Project-Eden/actions/runs/46542419991) API 552 passed / 1 warning、Web / Windows success；main CI [46542738494](https://github.com/dghhjii/Project-Eden/actions/runs/46542738494) 三项 success。
@@ -224,9 +226,21 @@ F1.1–F1.3、F2.1–F2.4-E、F3-A #76、F3-B #77 / #78 和 F3-C 第一、第二
 
 临时独立审查报告区分剧情利益冲突与模型提议的相反命题，各方独立来源、方向及 F5-E 字面证据，未解决且语义未核验；未知问题及后端实际覆盖缺口分离，旧预览/存档不变。[正式验收 #175](https://github.com/dghhjii/Project-Eden/pull/175#issuecomment-7311845106)。
 
-### F5-G — WorldBible 版本化、审核与修订（候选）
+### F5-G — WorldBible 版本化、审核与修订（已验收 #177）
 
-独立待审核版本、修订历史及显式确认创建不可变世界快照；SQLite v6 最小审核回执表，旧存档不补造审核；候选不升格为 canon。实际预览支持重新构筑与手动修订。当前任务和验收见 [PROJECT_STATUS](PROJECT_STATUS.md)。验收后 F5-H 本地索引检索，再整体核对五项退出条件。
+独立待审核版本、修订历史及显式确认创建不可变世界快照；SQLite v6 最小审核回执表，旧存档不补造审核；候选不升格为 canon。实际预览支持重新构筑与手动修订。[正式验收 #177](https://github.com/dghhjii/Project-Eden/pull/177#issuecomment-7312714816)。
+
+### F5-H — 本地来源索引与检索质量（候选）
+
+固定离线语料、实际保存回合查询与提示、精确坐标、重复/重叠/并列、旧档及边界回归；参见 [NOVEL_SOURCE_INDEX](NOVEL_SOURCE_INDEX.md)。通过门禁后进行有限 F5 总退出审查，不以切片数量替代验收。
+
+### F5 退出后按依赖复审的独立设计草稿（本轮用户明确登记）
+
+- F6 心理行为引擎 — [Draft #173](https://github.com/dghhjii/Project-Eden/pull/173)，旧导航 F5-E。
+- F7 涌现式剧情引擎 — [Draft #176](https://github.com/dghhjii/Project-Eden/pull/176)，旧导航 F5-G。
+- F8 行动意图解析 — [Draft #170](https://github.com/dghhjii/Project-Eden/pull/170)，旧导航 F5-B；历史具体用户批准归属未核实。
+
+均未实现/验收，禁止在 F5 内实施或合并旧草稿。F5 退出后依 F6→F7→F8 审查各草稿、依赖及届时主方案，基于最新 main 谨慎重整，不覆盖当前状态。保留题材中立、F2/F3 权威状态/事务、F4 有界预算。
 
 | 阶段 | 目标 | 主要交付物 | 退出标准 |
 |---|---|---|---|

@@ -7,10 +7,10 @@
 
 - 日期：2026-12-01
 - 仓库：dghhjii/Project-Eden
-- 本切片已验证 main 起点（#175）：`e3eaa6538d6a5a28c7b1f8fda43cfa66e95118fd`。F0–F4、F5-A/B/C/D/E/F 已验收，[F5-F 正式验收](https://github.com/dghhjii/Project-Eden/pull/175#issuecomment-7311845106)（PR/main CI 46650645758 / 46650951572 全绿，API 1475 passed / 2 skipped / 1 warning）。
+- 本切片已验证 main 起点（#177）：`49266bb84386d444f01e75d938db6c30ac978b82`。F0–F4、F5-A–G 已验收，[F5-G 正式验收](https://github.com/dghhjii/Project-Eden/pull/177#issuecomment-7312714816)（PR/main CI 46656572464 / 46656872392 全绿，API 1490 passed / 2 skipped / 1 warning）。
 - 当前阶段：**F5 — 世界构筑、题材 Profile 与来源完整性**。
-- 当前子阶段（本次提交时）：**F5-G WorldBible 版本化、审核与修订**，分支 `feature/f5-g-world-review`。SQLite v5→v6 审核回执表候选，WorldState v13 不变。
-- 当前状态导航：上述 SHA 是本切片开发起点；F5-G 最终正式验收记录为合并后实际 main、门禁与唯一下一任务的权威更新，未发布前不得宣布验收。历史 F5-F pending CI 快照已由 #175 正式验收取代。独立 Draft #170（旧基线、具体用户批准归属未核实）及 #173（F6 设计）不改变当前任务，本切片不修改或合并。
+- 当前唯一子阶段（本次提交时）：**F5-H 本地来源索引与检索质量**，分支 `feature/f5-h-local-retrieval-quality`。SQLite v6 / WorldState v13 不变。
+- 当前状态导航：#177 正式评论取代历史 F5-G pending 快照。F5-H exact PR/main CI 后再做独立有限 F5 五项退出审查，不提前宣称 F5 完成。用户本轮明确要求保留 F6 心理行为引擎（Draft #173）、F7 涌现式剧情引擎（Draft #176）、F8 行动意图解析（Draft #170）后续顺序；均为落后于 main 的独立文档草稿（旧导航分别 F5-E/G/B），不代表功能实现或验收。本轮不修改/合并；F5 退出后按 F6→F7→F8 逐个核对、在当时 main 重整，保留近期状态；#170 历史具体用户批准归属未经会话证据核实不得复述为事实。F2/F3 权威状态/事务、F4 有界预算、题材中立和证据规则不变。
 - F2.4-D 已完成并合并：PR #68 玩家 RulePackage facade（`152a2290f5e7f18d3db4e0795e1ceb138d57818d`）；PR #70 组织行动 facade（`d181b7de82fe80640a7f5d71d4684f3503390ea0`）；PR #71 NPC 计划 facade（`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`）；PR #72 NPC 互动 facade（`111d2da82fd759f6532383c4c465769f9d4d8ef6`）。
 - PR #72 exact-head workflow [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；合并后 main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部成功。
 - F2.4-E 覆盖：ActionExecutor dispatch / detached candidate / blocked rollback；RuleEngine 同 seed 重放与失败效果原子回滚；StateEngine 互动、计划、组织行动、玩家规则完整 WorldState 重放；五类题材下新 facade 与旧 RuleEngine 结果等价。
@@ -33,7 +33,7 @@
 - PR [#100](https://github.com/dghhjii/Project-Eden/pull/100) 已合并：merge/main `7723a344fbbade8c3323520effa9dc44cc4a00e1`；exact head `4b8936592f4dbfaf4f7010a16b8a7856ee1621a5`；base `16855f07bae5780c7d4c545a6ac3461f1c0d9393`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46561949975` 与合并后 main CI `46562141301` 均为 API 593 passed / 1 warning、Web / Windows success。
 - PR [#101](https://github.com/dghhjii/Project-Eden/pull/101) 文档交接已合并：merge/main `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`；exact head `6877683724fe00b0203d6d0d79c1dd7890552557`；compare 1 ahead / 0 behind，仅更新四份交接文档；PR CI `46562593814` 与合并后 main CI `46562805484` 的 API / Web / Windows 均成功。
 - PR [#102](https://github.com/dghhjii/Project-Eden/pull/102) 已合并：merge/main `90463d83333d5a61b0954c52873fed46f0fa28d3`；exact head `b2d38f38dd3db0bf1d833efb5eb5457620dc6d71`；base `5932197cf8ad0c7c9451e3d538b4a3a37218ace0`；compare 2 ahead / 0 behind，仅修改 `apps/api/app/services/state_transition.py` 与 `apps/api/tests/test_state_engine.py`；PR CI `46563148749` 与合并后 main CI `46563370838` 均为 API 597 passed / 1 warning、Web / Windows success。
-- 本切片门槛：F5-G exact-head API/Web/Windows 及合并后 main CI；验收后唯一下一项为 F5-H 本地索引与检索质量。F5 不宣称完成。
+- 本切片门槛：F5-H exact-head API/Web/Windows 及合并后 main CI；验收后唯一下一项为 F5 有限整体退出审查（五项），如有支持范围内缺陷先修复并验证。
 
 ## 2026-12-01 — F3-B trusted event action references (PR #78)
 
@@ -1161,3 +1161,10 @@ Original #156 exact head `61db5c95c27ca0a55b5678c8a4453c1cc8060d08`, [CI 4660957
 - SQLite v6 migration explicitly authorized for minimum durable receipt: new world_reviews table linked to immutable world row, no data rewrite or WorldState v13 change. Legacy worlds remain without receipt, old API wire unchanged. New reviewed row unique storage ID, legacy cannot overwrite/share it; confirmation atomic and retryable on failure; validate world/source digests on load/restore. Fake/temporary DB only. Exact CI pending; next F5-H after acceptance, then whole F5 exit audit. #170/#173 untouched.
 
 - Hardening: discard is exact-revision scoped (never a saved-world delete), preview/return can abandon a pending version, stale confirm directs user to saved list. Snapshot digest on read/restore uses original stored JSON (not later schema defaults). First CI found stale historical v5 test assertion and corruption fixture uploading original WAL-backed bytes; fix those test issues, preserve all previous gates; add restore-in-confirm race, draft capacity/history and concurrent v6 migration tests. Frontend request-client tests and actual Chromium App interaction test (intercepted fixture API, no live data/provider) supplement the real temporary-DB API tests and Windows page smoke checks; browser test gate pending exact CI. First browser setup failed because ubuntu-latest was 26.04, unsupported by the pinned Playwright; Web runner pinned to 24.04 without dropping any test.
+
+
+## 2026-12-01 — F5-H retrieval quality candidate (pending CI)
+
+- Base #177 formally accepted; historical F5-G snapshot above/below is superseded, not erased. Fixed synthetic relevance matrix in `tests/test_retrieval_quality.py` created before implementation. Reproduced from code: suffix slicing dropped the current action, chunk-index adjacency suppressed separate relevant chapters, Latin substring and stop-only phrase caused false hits, returned clipped content could disagree with stored offsets. Correct current-action priority and context fallback/tie-break; NFKC/casefold matching only, exact ASCII words, CJK 2/3-grams, stop-only guard, bounded terms and phrase, original-span overlap/duplicate suppression, validate source-coordinate equality before returning. No schema migration, provider or retrieval model; old index reused, max 3 × 1400 exact excerpts and stable prompt order. Real saved API with fake completion and temporary DB; fixed corpus TP/FP/FN not a semantic benchmark. Detailed contract in NOVEL_SOURCE_INDEX. Exact CI pending, F5 exit not yet claimed. Drafts #173/#176/#170 untouched; queued in that dependency order after F5 exit, not approval of their old texts.
+
+- Regression-first push CI [46659556745](https://github.com/dghhjii/Project-Eden/actions/runs/46659556745) on `3cdc4978d6da643fc4502c889db8b0aaa917ead5`: API 10 failed / 1496 passed / 2 skipped / 1 warning, Web/Windows success. Eight reproduced retrieval defects; two test fixture errors (typed summary access and wrong social mock argument) corrected, not presented as product defects. CI now prints per-query relevance judgments in an additional focused gate, existing gates unchanged.

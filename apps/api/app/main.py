@@ -566,18 +566,19 @@ async def create_session_turn_endpoint(
         ),
         "",
     )
-    retrieval_query = " ".join(
-        [
-            request.player_action,
-            session["current_turn"].speaker_name,
-            session["current_turn"].chapter,
-            current_location,
-            session["current_turn"].narration,
-            session["current_turn"].dialogue,
-            *session["history"][-2:],
-        ]
-    )[-1_200:]
-    source_context = retrieve_source_context(session_id, retrieval_query)
+    # Reserve the current action in full. Recent actions and scene identity
+    # precede bounded prose, so long generated text cannot erase the action.
+    retrieval_context = " ".join([
+        *reversed(session["history"][-2:]),
+        session["current_turn"].speaker_name[:120],
+        session["current_turn"].chapter[:120],
+        current_location[:120],
+        session["current_turn"].narration[:300],
+        session["current_turn"].dialogue[:300],
+    ])[:1_200 - len(request.player_action)]
+    source_context = retrieve_source_context(
+        session_id, request.player_action, context=retrieval_context,
+    )
     game_request = GameTurnRequest(
         world=session["world"],
         world_state=session["world_state"],
