@@ -1,6 +1,7 @@
 import logging
 import re
 import uuid
+from dataclasses import dataclass
 
 from app.schemas import (
     CacheMetrics,
@@ -15,6 +16,8 @@ from app.schemas import (
 from app.services.llm_client import OpenAICompatibleClient, cache_metrics_from_usage, parse_json_content
 from app.services.world_profile import resolve_world_profile
 from app.services.prompt_builder import build_world_messages
+from app.services.compilation_source import build_compilation_source_input
+from app.services.entity_extraction import BoundExtraction, bind_extraction
 
 logger = logging.getLogger(__name__)
 
@@ -213,19 +216,52 @@ def normalize_world(world: WorldDefinition, source_text: str = "") -> WorldDefin
     return world
 
 
-async def compile_world(
-    request: WorldCompileRequest,
-) -> tuple[WorldDefinition, str, CacheMetrics]:
+@dataclass(frozen=True)
+class CompilationCandidate:
+    """Detached preview and extraction report; never a persisted world authority."""
+
+    world: WorldDefinition
+    model: str
+    cache: CacheMetrics
+    extraction: BoundExtraction
+
+
+async def compile_world_candidate(request: WorldCompileRequest) -> CompilationCandidate:
+    # Use the very same manifest for the prompt and validation, never re-index
+    # or look at unsupplied text when binding candidate occurrences.
+    source_input = build_compilation_source_input(request.source_text)
     client = OpenAICompatibleClient()
     if client.configured:
         try:
-            result = await client.complete(build_world_messages(request))
-            world = WorldDefinition.model_validate(parse_json_content(result.content))
-            return normalize_world(world, request.source_text), result.model, CacheMetrics(**cache_metrics_from_usage(result.usage))
+            result = await client.complete(build_world_messages(request, source_input=source_input))
+            payload = parse_json_content(result.content)
+            if "world" in payload or "extraction" in payload:
+                if set(payload) != {"world", "extraction"} or payload["extraction"] is None:
+                    raise ValueError("invalid compiler candidate envelope")
+                extraction = bind_extraction(source_input, payload["extraction"])
+                world = WorldDefinition.model_validate(payload["world"])
+            else:
+                # Existing flat provider responses remain playable previews.
+                # No structured report was received; never manufacture one.
+                extraction = bind_extraction(source_input, None)
+                world = WorldDefinition.model_validate(payload)
+            return CompilationCandidate(
+                normalize_world(world, request.source_text), result.model,
+                CacheMetrics(**cache_metrics_from_usage(result.usage)), extraction,
+            )
         except Exception as error:  # provider failures must not make the prototype unplayable
             logger.warning("World compilation fell back to local draft (%s)", type(error).__name__)
 
-    return build_fallback_world(request), "local-fallback", CacheMetrics()
+    return CompilationCandidate(build_fallback_world(request), "local-fallback",
+                                CacheMetrics(), bind_extraction(source_input, None))
+
+
+async def compile_world(
+    request: WorldCompileRequest,
+) -> tuple[WorldDefinition, str, CacheMetrics]:
+    # Existing preview API intentionally does not expose/persist the candidates.
+    candidate = await compile_world_candidate(request)
+    return candidate.world, candidate.model, candidate.cache
 
 
 def build_fallback_world(request: WorldCompileRequest) -> WorldDefinition:
