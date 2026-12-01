@@ -189,7 +189,7 @@ F3-B second slice merge: `2e3df56f9d09c9982ac6f0291abe159ae510e45a`. Next stage:
 - PR #84 adds a local cutoff using absolute world minutes: `(source_event.day_index - 1) * 1440 + source_event.minute_of_day` must be no greater than the current post-transition state's corresponding absolute minute. Strictly future source interactions are rejected with a dedicated warning.
 - This is a non-causal side-effect `source_event_id` check. It does not change `caused_by_event_ids`, `_resolve_causal_event_ids`, or any other side-effect validator. Existing directionality, participant, knowledge, event-type, turn and duplicate checks remain.
 - Regression tests cover one-minute-earlier, equal, one-minute-later and next-day timestamps with both absent and pre-existing relationships (8 cases). Future evidence cannot create a relationship or change an existing trust score. PR / push CI 46550252069 / 46550221814 and post-merge main CI 46550529908 passed API 564 / 1 warning, Web and Windows.
-- At the time of PR #84, NPC memory, goal, task and plan `source_event_id` paths still needed separate world-time audits. PR #86 has since completed NPC Memory, PR #89 NPC Goal, PR #91 Task and PR #93 Plan status updates; Plan creation remains a separate follow-up. No WorldState v13 / SQLite v3 schema change. F3-C remains in progress.
+- At the time of PR #84, NPC memory, goal, task and plan `source_event_id` paths still needed separate world-time audits. PR #86 has since completed NPC Memory, PR #89 NPC Goal, PR #91 Task, PR #93 Plan status updates and PR #95 Plan creation. The identified non-causal source-event time gates are complete; historical event-graph integrity and whole-delta atomicity remain. No WorldState v13 / SQLite v3 schema change.
 
 
 ## F3-C third-slice sub-slice — NPC Memory evidence world-time eligibility (PR #86, merged)
@@ -227,3 +227,13 @@ F3-B second slice merge: `2e3df56f9d09c9982ac6f0291abe159ae510e45a`. Next stage:
 - Earlier and equal-time evidence remains accepted. One-minute-future and next-day evidence is rejected before mutating plan status, reason, last event ID or updated turn; the complete `npc_plans` collection remains unchanged on rejection.
 - Exact PR head `8e3ec184ad17b867ea9dd9a2b2635bca402fed6d`; base `4e6c8cea9c3aa6cfa5edd2671a2aa93ba148820e`; merge/main SHA `214f7cd42b1c4264e6289c6fa2bab20ff36f0a1f`. PR CI 46557966285 and post-merge main CI 46558187301 passed API 584 / 1 warning, Web and Windows.
 - This is a non-causal Plan status update check only. It does not modify Plan creation, Task / Goal / Memory / relationship checks, `_resolve_causal_event_ids`, WorldState v13 or SQLite v3. Next isolated audit: Plan creation.
+
+
+## F3-C third-slice sub-slice — NPC Plan creation evidence world-time eligibility (PR #95, merged)
+
+- The `npc_plan_creations` validator already resolved source IDs to canonical events, enforced trusted turn eligibility, and required the plan owner to know the source event. It did not compare the event's world timestamp with the current post-transition WorldState clock.
+- PR #95 adds a local absolute-world-minute cutoff: `(source_event.day_index - 1) * 1440 + source_event.minute_of_day` must be no greater than `(state.day_index - 1) * 1440 + state.minute_of_day`.
+- The check runs before a new `NPCPlanRecord` is appended. Earlier and equal-time sources remain accepted; one-minute-future and next-day sources are rejected with no plan-creation side effect.
+- Four parameterized regressions cover offsets -1, 0, +1 and +1440 minutes. Accepted evidence creates an active plan with the source event and current turn metadata; rejected evidence leaves the entire `npc_plans` collection unchanged.
+- Exact PR head `96b06e3b4c8977b97ab084083bb1d11494ba43da`; base `72dd195797a9111cef02c62c927836db2d6be2c5`; merge/main SHA `15a20fdeb4a08782eb1ebe46aa6f6e07393d46c8`. PR CI 46558805233 and post-merge main CI 46559132948 passed API 588 / 1 warning, Web and Windows.
+- This completes the identified non-causal evidence-time gates. Faction actions and NPC plan-step action event causes are already bounded by `_resolve_causal_event_ids` with `not_after_absolute_minute`. Next F3-C audit: duplicate historical event IDs.

@@ -897,3 +897,27 @@ Membership authority remains `CharacterProfile.faction_ids`; an arbitrary extens
 - PR #93 exact head `8e3ec184ad17b867ea9dd9a2b2635bca402fed6d`; base `4e6c8cea9c3aa6cfa5edd2671a2aa93ba148820e`; compare 3 ahead / 0 behind; exactly two files changed.
 - PR CI 46557966285 and post-merge main CI 46558187301 passed API 584 / 1 warning, Web typecheck / production build and Windows launcher / persistence.
 - No Plan creation change; no Task / Goal / Memory / relationship / causal resolver change; no WorldState v13 / SQLite v3 migration. The next isolated audit is Plan creation.
+
+
+## F3-C non-causal source-event world-time eligibility — completion matrix (through PR #95)
+
+| Evidence path | Acceptance boundary | Verification |
+|---|---|---|
+| NPC-NPC relationship changes | Local absolute-world-minute cutoff; both participants know the interaction | PR #84 |
+| NPC Memory | Local absolute-world-minute cutoff; owner knows the event | PR #86 |
+| NPC Goal updates | Local absolute-world-minute cutoff; goal owner knows the event | PR #89 |
+| Task create / update | Local absolute-world-minute cutoff; every owner knows the event | PR #91 |
+| NPC Plan status updates | Local absolute-world-minute cutoff; plan owner knows the event | PR #93 |
+| NPC Plan creation | Local absolute-world-minute cutoff; plan owner knows the event | PR #95 |
+| Faction action causes | `_resolve_causal_event_ids` with current absolute-minute cutoff | PR #82 |
+| NPC plan-step action causes | `_resolve_causal_event_ids` with current absolute-minute cutoff before state commit | PR #82 |
+
+### NPC Plan creation source-event time eligibility (PR #95)
+
+- Scope: `StateTransitionService.apply_legacy_delta`, the `delta.npc_plan_creations` proposal loop in `apps/api/app/services/state_transition.py`.
+- Existing validation remains: canonical source-event resolution, trusted historical / current-invocation turn boundary, source-event existence, plan-owner knowledge scope, active goal, unique plan identity, bounded steps and dependency validity.
+- The source absolute minute `(source_event.day_index - 1) * 1440 + source_event.minute_of_day` must be no greater than the current post-transition state absolute minute `(state.day_index - 1) * 1440 + state.minute_of_day`.
+- A strictly later source is rejected before appending `NPCPlanRecord`; earlier and equal timestamps remain eligible.
+- `apps/api/tests/test_state_engine.py::test_npc_plan_creations_reject_future_world_time_evidence` covers offsets -1, 0, +1 and +1440 minutes with valid historical turn evidence known by the plan owner. Future evidence leaves `npc_plans` unchanged; accepted evidence creates an active plan and binds event / turn metadata.
+- PR #95 exact head `96b06e3b4c8977b97ab084083bb1d11494ba43da`; base `72dd195797a9111cef02c62c927836db2d6be2c5`; compare 2 ahead / 0 behind; exactly two files changed. PR CI 46558805233 and main CI 46559132948 passed API 588 / 1 warning, Web and Windows.
+- No WorldState v13 / SQLite v3 migration. The next separate F3-C audit is historical event ID uniqueness / ambiguity.
