@@ -12,7 +12,7 @@ from typing import Literal
 from app.schemas import StateDelta, WorldDefinition, WorldState
 from app.services.accepted_effects import accepted_effect_links
 from app.services.event_semantics import retained_event_semantics
-from app.services.state_transition import ProposalAcceptance
+from app.services.state_transition import ProposalAcceptance, _safe_id
 
 
 @dataclass(frozen=True)
@@ -42,6 +42,8 @@ def detect_joint_task_progress(
     an action event does not reveal private task ownership or goal progress.
     The result is director-internal, never a character-visible claim.
     """
+    if not delta.npc_actions or not delta.task_updates:
+        return ()
     links = accepted_effect_links(current, final, delta, receipts, primary_event_ids)
     if not links:
         return ()
@@ -49,6 +51,7 @@ def detect_joint_task_progress(
     actor_counts = Counter(c.id for c in world.world_bible.characters)
     actors = {c.id: c for c in world.world_bible.characters}
     prior_tasks = Counter(t.id for t in current.tasks)
+    task_proposals = Counter(_safe_id(p.id) for p in delta.task_updates)
     previous = {t.id: t for t in current.tasks}
     tasks = {t.id: t for t in final.tasks}
     plans = {p.id: p for p in final.npc_plans}
@@ -100,6 +103,7 @@ def detect_joint_task_progress(
                     or after.status not in {"in_progress", "completed"}
                     or set(before.owner_character_ids) != {actor, target}
                     or (before.goal_character_id, before.goal_id) != action.goal_key
+                    or before.created_turn != after.created_turn
                     or before.location_id != after.location_id
                     or (after.location_id is not None and after.location_id != event.location_id)
                     or after.progress <= before.progress
@@ -109,7 +113,7 @@ def detect_joint_task_progress(
             # the observed delta must be attributable to this single receipt.
             if sum(l.kind == "task_update" and l.task_id == after.id for l in links) != 1:
                 continue
-            if sum(p.id.strip() == after.id for p in delta.task_updates) != 1:
+            if task_proposals[after.id] != 1:
                 continue
             results.append(JointTaskProgress(
                 "joint_task_progress", final.turn_index, action.event_id,
