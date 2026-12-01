@@ -7,9 +7,9 @@
 
 - 日期：2026-12-01
 - 仓库：dghhjii/Project-Eden
-- main 测试基线（PR #111 合并后）：`3df772837cf875faacd93cabc28ec55143f07273`
+- main 测试基线（PR #113 合并后）：`4bfd14e26d2e592c47246c9dfdc02e3b4cfe6deb`
 - 当前阶段：**F3 — 权威状态 / 事件 / 持久化运行时**
-- 当前子阶段：**F3-C 已完成已识别的 source-event 时间资格与历史因果完整性检查；F3-F 三个独立切片已合并（PR #106 地点变更、PR #109 story_event、PR #111 NPC interaction 的拒绝结果叙事保护）。下一项安全工作是把这些后置校验收敛为独立的 typed accepted-outcome reconciliation service，为完整 outcome-first NarrativeDraft 流程做准备。F3-D1 request idempotency 仍受 SQLite v3 → v4 明确审批门槛阻塞，D2 / D3 不得启动。**
+- 当前子阶段：**F3-C 已完成已识别的 source-event 时间资格与历史因果完整性检查；F3-F 地点、story_event、NPC interaction 三类叙事保护已合并，PR #113 完成 typed accepted-outcome reconciliation service。下一项安全工作：仅审计和修复 story-event claim 的 accepted event type 匹配，防止其他类型事件的相同摘要误授权。F3-D1 / D2 / D3 继续受 SQLite v3 → v4 明确审批门槛阻塞。**
 - F2.4-D 已完成并合并：PR #68 玩家 RulePackage facade（`152a2290f5e7f18d3db4e0795e1ceb138d57818d`）；PR #70 组织行动 facade（`d181b7de82fe80640a7f5d71d4684f3503390ea0`）；PR #71 NPC 计划 facade（`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`）；PR #72 NPC 互动 facade（`111d2da82fd759f6532383c4c465769f9d4d8ef6`）。
 - PR #72 exact-head workflow [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；合并后 main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部成功。
 - F2.4-E 覆盖：ActionExecutor dispatch / detached candidate / blocked rollback；RuleEngine 同 seed 重放与失败效果原子回滚；StateEngine 互动、计划、组织行动、玩家规则完整 WorldState 重放；五类题材下新 facade 与旧 RuleEngine 结果等价。
@@ -157,8 +157,8 @@ PR #44 最终 PR head `46989b5226941d10726cb6efbf8d0bf74c17f18b` 对应 workflow
 ## 当前聊天窗口启动步骤
 
 1. 读取仓库根目录 `AGENTS.md`，核验 `main` 的最新 SHA，并读取 `PROJECT_MASTER_PLAN.md`、本文件、`ROADMAP.md`、`FOUNDATION_CONTRACTS.md`、`WORLD_STATE_ENGINE.md` 和可用的 F2–F4 蓝图细则。
-2. 当前 main 基线为 PR #111 merge SHA `3df772837cf875faacd93cabc28ec55143f07273`；PR #111 exact-head CI `46569691390` 与合并后 main CI `46569872893` 均通过 API 613 / 1 warning、Web、Windows.
-3. 下一项安全工作：F3-F typed accepted-outcome reconciliation service；将地点、story_event、NPC interaction 三类已验证后置规则集中到独立服务，保持现有行为不变。F3-D1 request idempotency 及依赖它的 D2 / D3 保持阻塞，直至用户明确批准 SQLite schema v3 → v4 迁移。
+2. 当前实现基线为 PR #113 merge SHA `4bfd14e26d2e592c47246c9dfdc02e3b4cfe6deb`；PR CI `46570945950`（API 614 / 1 warning，Web / Windows success）与 main CI `46571170944` 三项均通过。
+3. 下一项安全工作：F3-F story-event accepted-event-type guard，仅验证相同摘要的其他事件类型不能授权 story_event claim；F3-D1 / D2 / D3 在用户明确批准 SQLite v3 → v4 迁移前保持阻塞。
 4. 始终留在 Chat 聊天模式，不切换 Work；保持依赖顺序，不重做 F3-B，不提前扩大玩法、真实模型验收或正式美术。
 
 ## 2026-11-30 — PR #42 → #43 → #44 dependency integration audit
@@ -792,9 +792,18 @@ Draft PR #48 §6.5 proposes SQLite schema v3 → v4 with nullable `session_turns
 - Exact-head PR CI [46569691390](https://github.com/dghhjii/Project-Eden/actions/runs/46569691390) passed API **613 passed / 1 warning**, Web typecheck / production build, and Windows launcher / save persistence. Post-merge main CI [46569872893](https://github.com/dghhjii/Project-Eden/actions/runs/46569872893) passed all three jobs.
 - Together with PR #106 and #109, F3-F now has three narrow exact-outcome guards. They remain incremental protections, not the complete outcome-first narrative architecture. No WorldState v13, SQLite v3, schema, migration, request idempotency, prompt version, provider call count, D1 / D2 / D3 changed.
 
-### Next safe task — consolidate accepted-outcome reconciliation
+### Historical next task — consolidate accepted-outcome reconciliation (completed by #113)
 
 - Extract the location, story-event and NPC-interaction guards from `story_director.py` into a dedicated `narrative_consistency.py` service with a typed internal accepted-outcome context (world, pre-transition state, proposed StateDelta, post-transition accepted state).
 - Keep the existing rules and exact-match boundaries unchanged; route both turn endpoints through one reconciliation entry point. Preserve StoryTurn immutability and the current API response / persisted JSON contract.
 - This is a behavior-preserving F3-F structural step toward the full outcome-first `NarrativeDraft` contract. It must not add model calls or touch WorldState / SQLite schema.
 - F3-D1 / D2 / D3 remain blocked pending explicit user approval of SQLite v3 → v4.
+
+## 2026-12-01 — F3-F typed accepted-outcome reconciliation (PR #113, merged)
+
+- PR [#113](https://github.com/dghhjii/Project-Eden/pull/113) exact head `d643eb5c2c928c18c1b2eaf7f6612ff38a7a5b96`, base `4b640efb582a2b87a0ddec6a778dcbd6cf2afe16`, compare 4 ahead / 0 behind; merged main `4bfd14e26d2e592c47246c9dfdc02e3b4cfe6deb`. Four files: main.py, narrative_consistency.py, story_director.py, test_api.py. Independent review and review-thread checks found no submissions or threads.
+- The frozen internal AcceptedNarrativeContext and reconcile_story_turn centralize existing deterministic guards for both endpoints before scene normalization/persistence; no changes to the accepted-state rules, provider calls, or wire format. This is not the full outcome-first NarrativeDraft contract.
+- Exact-head PR CI [46570945950](https://github.com/dghhjii/Project-Eden/actions/runs/46570945950): API 614 passed / 1 warning, Web and Windows success. Post-merge main CI [46571170944](https://github.com/dghhjii/Project-Eden/actions/runs/46571170944): all three jobs completed/success.
+- Concurrent duplicate PR [#114](https://github.com/dghhjii/Project-Eden/pull/114) was closed without merging after #113 entered main. Exact head `0361a52ebd46cf5b2948bc1f2be1d498f31b8a1b`; its branch is not a source of current implementation. Do not combine competing services.
+- Migration gate: PR #107 remains closed/unmerged, head `db60bf1c9d4c08c6f053dc59581860f34a81895e`; its approval claim is erroneous and not user authorization. No SQLite v3 → v4 changes, D2 or D3 until explicit user approval.
+- Single next safe task: audit the story-event summary reconciliation's accepted event-type boundary. Current helper accepts summaries from every event type although StateTransition creates story_event records for delta.events. Verify with an unrelated accepted event of the same summary and restrict only this guard if warranted. Historical/same-turn identity matching, fuzzy claims, and other guard changes remain separate.
