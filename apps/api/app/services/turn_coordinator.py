@@ -34,7 +34,7 @@ from app.services.director_opportunities import ranked_opportunity_candidates, s
 from app.services.jev_port import JevDecisionPort
 from app.services.opportunity_rules import (
     CONFIG, claim_available, config_for, definitions, is_opportunity_rule, match_opportunity_rule,
-    decline_available, decline_rule_for,
+    decline_available, decline_rule_for, opportunity_rule_available,
 )
 from app.services.world_profile import resolve_world_profile
 from app.services.event_dispatcher import EventDispatcher
@@ -115,11 +115,17 @@ async def coordinate_turn(
     route = None
     explicit_claim = match_opportunity_rule(request.world, request.player_action)
     if structured_route is not None:
-        # Only the API supplies an exact server-recomputed route. It still
-        # follows the ordinary local F2/F3 execution and receipt pipeline.
+        # Only the API supplies an exact server-recomputed route. Reserved
+        # opportunities must also match F7's exact explicit label and remain
+        # available on the authoritative turn-start snapshot.
         if (structured_route.mode != "local" or structured_route.reason != "deterministic_rule"
-                or structured_route.action_label != request.player_action or explicit_claim is not None):
+                or structured_route.action_label != request.player_action):
             raise TurnRejected("primary_rejected")
+        if explicit_claim is not None or is_opportunity_rule(request.world, structured_route.action_id):
+            if (explicit_claim is None or explicit_claim[0] != structured_route.action_id
+                    or explicit_claim[1].label != structured_route.action_label
+                    or not opportunity_rule_available(request.world, current_state, structured_route.action_id)):
+                raise TurnRejected("primary_rejected")
         route = structured_route
     elif explicit_claim is not None:
         action_id, action_rule = explicit_claim
