@@ -5,13 +5,12 @@
 
 ## 当前快照
 
-- 本批次 main 基线 `c2a8042a97c2b74f94435fa4a1b4e7ef9f924157`；F0–F7 已正式退出（[#260](https://github.com/dghhjii/Project-Eden/pull/260#issuecomment-7350759788)），F7 E01–E11 证据见 [退出矩阵](F7_ACCEPTANCE_MATRIX.md)。
+- 本批次 main 基线 `681b87e6ea627daf84dc736bfc7667e3f2fe96d3`；F0–F7 已正式退出（[#260](https://github.com/dghhjii/Project-Eden/pull/260#issuecomment-7350759788)），F7 E01–E11 证据见 [退出矩阵](F7_ACCEPTANCE_MATRIX.md)。
 - **URE-01 已有限验收完成**，证据见 [#259](https://github.com/dghhjii/Project-Eden/pull/259#issuecomment-7351322947)。
 - **URE-02 已有限验收完成。** [#261 URE-02 正式验收](https://github.com/dghhjii/Project-Eden/pull/261#issuecomment-7351902199)：head `e1f2f2bda99d2107d53421edfd559763897650ac`，merge/main `c2a8042a97c2b74f94435fa4a1b4e7ef9f924157`，PR CI 46923096842 / branch CI 46922838712 / independent main CI 46924458689 均 API/Web/Windows success；API 2341 passed / 2 skipped / 1 warning，URE-02 30、URE-01 40、F7 613、F6 137、F5 193 passed。
-- **当前唯一任务 URE-03 Contest**（[URE 专项方案](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md)，来源 #240）。分支 feature/ure-03-objective-contest；候选代码尚未验收。采用公开、预授权的虚构竞赛专用积分/额度，固定角色对手与同地点条件，双方同轮结算、匿名参与容量、方向兼容/免疫、有界目标和停止条件；可选独立竞赛准备度，仅作用于游戏计数。损坏计数拒绝回合而非恢复初值，独立竞赛不得共用计数。实际 local saved/ephemeral fake、F2/F3 权威、存档与重复请求、审核与越权负向测试。
-- 有限候选不模拟真实对抗、伤亡、装备、军队、行动战术、NPC 自主同意、真实组织成员或独立调度；没有新持久 schema、真实 provider/存档。专项及全量 CI、完整审查、正常合并及独立 main CI 后才能有限验收；不得把有限积分赛等同于整个提案的所有对抗设想。URE-04 仅在 URE-03 适用验收闭合后启动；NPL/F8 继续锁定，F9 → F11 → F10 不变。
-
-- **URE-03 当前交接（2026-12-03）：** [#262](https://github.com/dghhjii/Project-Eden/pull/262) 已 Ready，完整实现与审查已提交；上一 head `6473561c12fa86ed203d39ffea189577a9ffcafe` 的 [branch CI 46931235792](https://github.com/dghhjii/Project-Eden/actions/runs/46931235792) 三项通过（API 2386 passed / 2 skipped / 1 warning；URE-03 44、URE-02 30、URE-01 40、F7 613、F6 137）。[PR 事件故障记录](https://github.com/dghhjii/Project-Eden/pull/262#issuecomment-7352975189) 记录 Ready/reopened 和增量触发条件；截至本交接未发现独立 PR run，根因未证实，详细 branch protection 不可见。AGENTS §6 与主方案 §0.11 明确 PR/branch/main 三套门槛，本次不改动验收规则。此交接通过 Contents API 在同一分支提交，作为另一条正常 synchronize 触发路径；以上测试仅属于上一 head，新提交须重新验证。唯一下一任务：取得本 PR 当前 head 的完整 branch/PR CI 后正常合并，再独立 main 验收；URE-04 仍锁定。
+- **URE-03 #262 有限实现批次已验收。** [正式验收及交接](https://github.com/dghhjii/Project-Eden/pull/262#issuecomment-7356573498)：base `c2a8042a97c2b74f94435fa4a1b4e7ef9f924157`，head `165fc37e84c05dbdfb18fdd381c90ae65dced648`，merge/main `681b87e6ea627daf84dc736bfc7667e3f2fe96d3`；PR CI 46950980053、branch CI 46932380997、independent main CI 46952932534 全绿，API 2386 / URE-03 44 / URE-02 30 / URE-01 40 / F7 613 / F6 137。详细日志与事故说明见验收评论，不把历史失败或延迟当作当前失败。
+- **当前唯一任务：URE-03 有限退出补齐批次**（feature/ure-03-contest-exit-evidence）。保留 #262 公式、审核、状态所有权、唯一固定对手、专用积分与额度及有界匿名竞赛；补齐可读的有界输入/初始约束/终止原因报告和实际不同积分参数的架空历史节庆、奇幻解谜消费者测试。补充离散轮次分段一致性、极值报告长度、单侧聚合拒绝重复成员/分组输入。没有新持久字段、真实对抗或伤亡模型、真实 provider/存档、独立调度或 URE-04 工作。
+- 逐项退出矩阵见 [URE 专项方案](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md) 最后一个批次；候选未经 CI 验收。新批次必须通过 exact-head PR/branch API/Web/Windows、完整审查和合并后独立 main CI；验收后再正式决定 URE-03 有限退出并进入 URE-04。NPL → F8 → F9 → F11 → F10 保持锁定顺序。
 
 ### 历次实施与验收记录
 

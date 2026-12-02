@@ -205,9 +205,19 @@ def test_f3_zero_rounds_no_time_or_cost():
     assert not any(e.id == "turn-1-rule-practice" for e in result.state.events)
 
 
-@pytest.mark.parametrize("genre", ["校园", "奇幻", "科幻", "现代", "历史架空"])
-def test_actual_saved_and_ephemeral_contest(monkeypatch, genre):
-    world = actual_world()
+@pytest.mark.parametrize("genre,overrides,expected,reason", [
+    pytest.param(genre, {}, (5, 1, 3, 1, 3, "actor_objective"), "约束=正常/正常", id=genre)
+    for genre in ["校园", "奇幻", "科幻", "现代", "历史架空"]
+] + [
+    pytest.param("历史架空", {"actor": side(cohort_count=10000, participation_cap=3, points_per_round=1)},
+                 (5, 2, 2, 2, 2, "actor_objective"), "约束=名额上限/正常", id="festival-score-group"),
+    pytest.param("奇幻", {"actor": side(compatibility_bp=0), "target": side(points_per_round=2)},
+                 (0, 4, 5, 1, 3, "target_objective"), "约束=方向不兼容/正常", id="fantasy-puzzle-channel"),
+])
+def test_actual_saved_and_ephemeral_contest(monkeypatch, genre, overrides, expected, reason):
+    # Synthetic festival / puzzle scoring, not a physical or military model.
+    world = actual_world(**overrides)
+    actor_score, actor_credit, target_score, target_credit, minutes, outcome = expected
     world.world_bible.genre = genre
     sid = create_session(world, make_opening())["session_id"]
     initial = get_session(sid)
@@ -232,13 +242,16 @@ def test_actual_saved_and_ephemeral_contest(monkeypatch, genre):
     before = initial["world_state"]
     for response in (saved, ephemeral):
         state = response.json()["world_state"]
-        assert state["entity_attributes"]["character:lyra"] == {"match_score": 5, "match_credit": 1}
-        assert state["entity_attributes"]["character:mira"] == {"match_score": 3, "match_credit": 1}
+        assert state["entity_attributes"]["character:lyra"] == {"match_score": actor_score, "match_credit": actor_credit}
+        assert state["entity_attributes"]["character:mira"] == {"match_score": target_score, "match_credit": target_credit}
         elapsed = (state["day_index"] - before.day_index) * 1440 + state["minute_of_day"] - before.minute_of_day
-        assert elapsed == 3
+        assert elapsed == minutes
         event = next(e for e in state["events"] if e["id"] == "turn-1-rule-practice")
         assert "URE Contest-v1/contest-fixture-v1" in event["summary"]
-        assert "actor_objective" in event["summary"] and "Synthetic contest assumptions." not in event["summary"]
+        assert outcome in event["summary"] and "Synthetic contest assumptions." not in event["summary"]
+        assert reason in event["summary"]
+        assert len(event["summary"]) <= 500 and event["summary"].endswith("】")
+        assert reason in response.json()["turn"]["narration"]
         assert "UNTRUSTED_WINNER" not in response.text
     assert get_session(sid)["world_state"].model_dump(mode="json") == saved.json()["world_state"]
     duplicate = client.post(f"/api/sessions/{sid}/turns", json={"player_action": "练习", "request_id": "contest"})
@@ -326,3 +339,63 @@ def test_actual_contest_resumes_from_persisted_dynamic_counters(monkeypatch):
     assert terminal.minute_of_day == second_state.minute_of_day
     assert not any(e.id == "turn-3-rule-practice" for e in terminal.events)
     assert not primary.calls and not jev.calls
+
+
+@pytest.mark.parametrize("config,counters,reason", [
+    (side(compatibility_bp=0), ContestCounters(0, 4, 10000), "方向不兼容"),
+    (side(points_per_round=0), ContestCounters(0, 4, 10000), "基础积分为零"),
+    (side(participation_cap=0), ContestCounters(0, 4, 10000), "名额为零"),
+    (side(), ContestCounters(0, 4, 0), "准备度为零"),
+    (side(), ContestCounters(0, 0, 10000), "额度不足"),
+    (side(points_per_round=1, compatibility_bp=1), ContestCounters(0, 4, 1), "整数舍入为零"),
+])
+def test_public_report_names_primary_zero_score_constraint(config, counters, reason):
+    spec = ObjectiveContestSpec.model_validate(contest_config(
+        actor=config, target=side(compatibility_bp=0), readiness_attribute="match_ready"))
+    result = compute_contest(spec, counters, ContestCounters(0, 4, 10000))
+    assert result.outcome == "stalemate" and result.rounds == 0
+    assert result.actor_after == counters
+    report = result.public_summary()
+    assert f"约束={reason}/方向不兼容" in report
+    assert f"末态零分原因={reason}/方向不兼容" in report
+    assert "Synthetic contest assumptions." not in report
+
+
+def test_report_bounded_at_maximum_authored_game_inputs():
+    # Largest allowed values exercise the existing 500-character event limit.
+    maximum = side(cohort_count=10000, participation_cap=10000, points_per_round=1000,
+                   compatibility_bp=10000, credit_cost=1000, readiness_debit_bp=10000)
+    spec = ObjectiveContestSpec.model_validate(contest_config(
+        profile_version="v" * 32, objective_points=10**9, round_budget=60,
+        actor=maximum, target=maximum, readiness_attribute="match_ready"))
+    start = ContestCounters(10**9 - 100000000, 10**9, 10000)
+    result = compute_contest(spec, start, start)
+    report = result.public_summary()
+    assert len(report) <= 450
+    assert "末态零分原因=准备度为零/准备度为零" in report
+    assert report.endswith("stalemate】")
+
+
+def test_whole_round_partition_preserves_game_counters_and_cost():
+    spec = ObjectiveContestSpec.model_validate(contest_config(
+        objective_points=100, round_budget=3, readiness_attribute="match_ready",
+        actor=side(cohort_count=6, participation_cap=3, readiness_debit_bp=500),
+        target=side(cohort_count=2, participation_cap=1, readiness_debit_bp=1000)))
+    initial = ContestCounters(0, 4, 10000)
+    complete = compute_contest(spec, initial, initial)
+    single = spec.model_copy(update={"round_budget": 1})
+    actor = target = initial
+    rounds = 0
+    for _ in range(3):
+        step = compute_contest(single, actor, target)
+        actor, target = step.actor_after, step.target_after
+        rounds += step.rounds
+    assert (actor, target, rounds) == (complete.actor_after, complete.target_after, complete.rounds)
+    assert complete.outcome == "ongoing"
+
+
+def test_single_aggregate_rejects_duplicate_subgroup_or_named_members():
+    # The finite contract accepts one aggregate per side, not a partition list.
+    for extra in ({"cohorts": [side(), side()]}, {"member_ids": ["same", "same"]}):
+        with pytest.raises(ValidationError):
+            ObjectiveContestSpec.model_validate(contest_config(actor=side(**extra)))
