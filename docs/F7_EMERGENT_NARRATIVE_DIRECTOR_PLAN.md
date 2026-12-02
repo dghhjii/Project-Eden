@@ -516,4 +516,8 @@ Formal limited acceptance: [PR #245 acceptance record](https://github.com/dghhji
 
 ### Project sequence
 
-After all F7 development and formal exit criteria are complete, enter URE and re-read/reconcile the latest proposal (#240 remains Draft/unadopted now). Then F8 (#170 remains locked), F9, F11 portrait/visual system, and F10 real-model/provider validation last. PR #215 remains unadopted Draft; PR #235 remains closed.
+After all F7 development and formal exit criteria are complete, enter URE and re-read/reconcile the latest proposal (#240 remains Draft/unadopted now). After URE formal acceptance, enter NPL (narrative primitive library and Narrative DSL; see #247, technical details unadopted); only after formal NPL acceptance enter F8 (#170 remains locked until then), F9, F11 portrait/visual system, and F10 real-model/provider validation last. PR #215 remains unadopted Draft; PR #235 remains closed.
+
+## 51. Later phase-order decision — NPL after URE, before F8 (2026-12-02)
+
+User explicitly scheduled the narrative primitive library and bounded Narrative DSL after URE formal acceptance and before F8. See master plan §25 and §27 and the preserved Draft [PR #247](https://github.com/dghhjii/Project-Eden/pull/247). This later decision supersedes earlier sequence-only notes that send URE directly to F8; it does not adopt the Draft's technical details, revise F7 scope or exit obligations, or alter the active E03 task. No URE or NPL implementation before formal F7 exit; no NPL before formal URE acceptance. #170 stays locked until both pass. F9 → F11 → F10 unchanged.
