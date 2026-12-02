@@ -140,3 +140,95 @@ def test_composer_atomic_fault_and_unselected_record_fence(monkeypatch):
         return result
     monkeypatch.setattr(ExternalPairHandler, "handle", fault)
     assert StateTransitionService.apply_director_external_pair(world, final, second) == (final, ())
+
+
+
+def test_composer_opt_out_and_sqlite_atomic_rollback_restore(offline, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.database import create_database_backup, get_connection, restore_database_backup
+    from app.repositories.sessions import get_session
+    from test_f6_exit_matrix import ok
+
+    world, initial, _ = prepare()
+    configure_api(monkeypatch, {"time_advance_minutes": 0})
+    sid = seed(world, initial)
+    quiet = {"player_action": "观察", "director_preference": "no_intervention"}
+    ep = ok(offline.post("/api/game/turn", json={**quiet, "world": world.model_dump(mode="json"),
+                   "world_state": initial.model_dump(mode="json")}))
+    saved = ok(offline.post(f"/api/sessions/{sid}/turns", json={**quiet, "request_id": "quiet"}))
+    assert ep["world_state"] == saved["world_state"]
+    assert balance(saved["world_state"]) == 0 and not records(saved["world_state"])
+    before = get_session(sid)
+    with get_connection() as db:
+        db.execute("CREATE TRIGGER fail_composer BEFORE INSERT ON session_turns "
+                   "BEGIN SELECT RAISE(ABORT, 'fixture rollback'); END")
+    client = TestClient(main_module.app, raise_server_exceptions=False)
+    url = f"/api/sessions/{sid}/turns"
+    payload = {"player_action": "观察", "request_id": "compose-rollback"}
+    assert client.post(url, json=payload).status_code == 500
+    after = get_session(sid)
+    for field in ("world_state", "runtime_metadata", "history", "turn_count"):
+        assert after[field] == before[field]
+    with get_connection() as db:
+        db.execute("DROP TRIGGER fail_composer")
+    result = ok(client.post(url, json=payload))
+    state = result["world_state"]
+    assert balance(state) == 2 and len(records(state)) == len(accepted_grants(state)) == 1
+    assert [e["ref"]["id"] for e in state["entity_states"] if e["ref"]["kind"] == "opportunity"] == ["second"]
+    committed = get_session(sid)
+    assert client.post(url, json=payload).status_code == 409
+    backup = create_database_backup()
+    with get_connection() as db:
+        db.execute("DELETE FROM game_sessions")
+    assert restore_database_backup(backup) == 1
+    restored = get_session(sid)
+    for field in ("world_state", "runtime_metadata", "history", "turn_count"):
+        assert restored[field] == committed[field]
+    assert op.claim_available(world, restored["world_state"], "second")
+    assert not op.claim_available(world, restored["world_state"], SLOT)
+
+
+def test_composer_selected_pair_retention_cut_and_standalone_fence():
+    from app.domain.actions import ActionProposal, OpportunityOpenPayload, ResourceGrantPayload
+    from app.schemas import StateDelta, WorldEventRecord
+
+    world, initial, _ = prepare()
+    final = final_snapshot(world, initial)
+    candidates = pair.proposals_for(world, final)
+    chosen = candidates[1]
+    selected = chosen.payload.opportunity_id
+    other = candidates[0].payload.opportunity_id
+    for p in candidates:
+        key = p.payload.opportunity_id
+        opening = ActionProposal(action_id=op.event_id(key, final.turn_index),
+            proposal_id=op.event_id(key, final.turn_index), action_kind="system.opportunity_open",
+            target_refs=[EntityRef(kind="opportunity", id=key)], location_ref=p.location_ref,
+            payload=OpportunityOpenPayload(opportunity_id=key, base_digest=p.payload.base_digest))
+        assert StateTransitionService.apply_director_opportunity(world, final, opening) == (final, None)
+        supply = ActionProposal(action_id=p.action_id, proposal_id=p.proposal_id,
+            action_kind="system.resource_grant", target_refs=p.target_refs[1:], location_ref=p.location_ref,
+            payload=ResourceGrantPayload(grant_id=KEY, base_digest=p.payload.base_digest,
+                                        config_digest=p.payload.config_digest))
+        assert StateTransitionService.apply_director_resource_grant(world, final, supply) == (final, None)
+    accepted, events = StateTransitionService.apply_director_external_pair(world, final, chosen)
+    assert len(events) == 2
+    accepted.turn_index += 1
+    accepted.events = list(events) + [
+        WorldEventRecord(id=f"later-{i}", summary="fixture", turn_index=accepted.turn_index,
+                         day_index=accepted.day_index, minute_of_day=accepted.minute_of_day)
+        for i in range(198)]
+    result = StateTransitionService.apply_with_outcome(
+        world, accepted, StateDelta(time_advance_minutes=0, events=[
+            {"id": "retention-cut", "summary": "保留边界", "location_id": "port",
+             "participant_character_ids": ["hero"]}]), accepted.turn_index + 1)
+    cut = result.state
+    assert result.status == "accepted"
+    assert len(cut.events) == 200 and cut.events[0].id == events[1].id
+    assert op.claim_available(world, cut, selected)
+    assert not op.claim_available(world, cut, other)
+    assert not pair.proposals_for(world, cut)
+    assert grant.verified_event_ids(world, cut) == {events[1].id}
+    reverse = cut.model_copy(deep=True)
+    reverse.events[0] = events[0]
+    assert not op.claim_available(world, reverse, selected)
+    assert not pair.proposals_for(world, reverse)

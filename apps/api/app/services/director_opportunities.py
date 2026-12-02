@@ -435,7 +435,7 @@ async def select_jev_opportunity(world, final, candidates: tuple[ActionProposal,
         return None
     proposal = options[selected]
     if isinstance(proposal.payload, ExternalPairPayload):
-        return proposal if pair_proposal(world, final) == proposal else None
+        return proposal if proposal in pair_proposals(world, final) else None
     if isinstance(proposal.payload, ResourceGrantPayload):
         return proposal if grant_proposals(world, final) == (proposal,) else None
     return proposal if (proposal.payload.opportunity_id not in paired_keys(world)
