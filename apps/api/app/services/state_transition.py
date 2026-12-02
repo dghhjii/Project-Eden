@@ -952,7 +952,7 @@ class StateTransitionService:
                     (child_row.goal_keys[0].character_id, child_row.goal_keys[0].goal_id): child_row
                     for child_row in children
                     if child_row is not None and child_row.lineage_kind == "split"
-                    and len(child_row.goal_keys) == 1
+                    and len(child_row.goal_keys) == 1 and len(child_row.evidence_event_ids) == 2
                 }
                 if (len(parent.child_thread_ids) != 2 or set(child_by_goal) != set(parent_keys)
                         or len(child_by_goal) != 2

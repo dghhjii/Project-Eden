@@ -1329,13 +1329,14 @@ def test_persistent_thread_closure_uses_all_work_not_story_graph_projection_cap(
             plan.model_copy(update={"status": "abandoned", "updated_turn": active.turn_index})
             for plan in active.npc_plans
         ]
+        older_turn = max(0, active.turn_index - 1)
         active.tasks[0] = active.tasks[0].model_copy(update={
-            "updated_turn": max(0, active.turn_index - 1),
+            "created_turn": older_turn, "updated_turn": older_turn,
         })
         for suffix in ("newer-a", "newer-b"):
             active.tasks.append(active.tasks[0].model_copy(update={
                 "id": suffix, "status": "completed", "progress": 100,
-                "created_turn": max(0, active.turn_index - 1),
+                "created_turn": older_turn,
                 "updated_turn": active.turn_index, "related_event_ids": [source_id],
             }))
     else:
@@ -1344,12 +1345,13 @@ def test_persistent_thread_closure_uses_all_work_not_story_graph_projection_cap(
                                      "updated_turn": active.turn_index})
             for task in active.tasks
         ]
+        older_turn = max(0, active.turn_index - 1)
         active.npc_plans[0] = active.npc_plans[0].model_copy(update={
-            "updated_turn": max(0, active.turn_index - 1),
+            "created_turn": older_turn, "updated_turn": older_turn,
         })
         for suffix in ("newer-a", "newer-b"):
             active.npc_plans.append(active.npc_plans[0].model_copy(update={
-                "id": suffix, "status": "completed", "created_turn": max(0, active.turn_index - 1),
+                "id": suffix, "status": "completed", "created_turn": older_turn,
                 "updated_turn": active.turn_index, "last_event_id": source_id,
             }))
     active = WorldState.model_validate(active.model_dump(mode="python"))
