@@ -158,7 +158,6 @@ def _fresh_obstruction(world, previous, final, patterns, primary_event_ids, delt
     return frozenset(roots)
 
 
-
 # A gameplay heuristic under F7 §5, not a player preference or a second
 # hard-legality cooldown. Measure from the accepted result, not opening.
 CLAIM_RECOVERY_MINUTES = 60
@@ -266,8 +265,9 @@ def ranked_opportunity_candidates(world, previous, final, patterns, primary_even
     recovery = _recovering_goals(world, previous, final, primary_event_ids, delta, receipts)
     obstruction = _fresh_obstruction(world, previous, final, patterns, primary_event_ids,
                                      delta, receipts)
-    # Progress suppression takes precedence, even if another plan on the
-    # same goal is obstructed. Do not synthesize a remedy or force intervention.
+    # Both progress and recovery suppression take precedence over ranking,
+    # even when another plan on the same goal is obstructed.
+    withheld = progress | recovery
     def priority(item):
         key, _, spec = item
         return ((spec.goal_character_id, spec.goal_id) not in obstruction, key)
@@ -275,7 +275,7 @@ def ranked_opportunity_candidates(world, previous, final, patterns, primary_even
     proposals = []
     digest = snapshot_digest(final)
     for key, entity, spec in sorted(legal, key=priority):
-        if (spec.goal_character_id, spec.goal_id) in progress | recovery:
+        if (spec.goal_character_id, spec.goal_id) in withheld:
             continue
         action_id = event_id(key, final.turn_index)
         proposals.append(ActionProposal(
