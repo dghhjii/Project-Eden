@@ -315,9 +315,10 @@ def test_expiry_real_api_clock_and_denied_claim(offline, monkeypatch):
     expired_state = WorldState.model_validate(snapshot)
     expired_thread = next(row for row in summarize_goal_threads(build_story_graph(world, expired_state))
                           if row.goal_key == ("mira", "g2"))
-    assert ("slot", "expired") in expired_thread.opportunity_states
-    assert any(item.kind == "opportunity_expired" and item.record_id == "slot"
-               for item in expired_thread.milestones)
+    # V1 has clock inactivity but no accepted terminal expiry record.
+    assert ("slot", "inactive_unsettled") in expired_thread.opportunity_states
+    assert "opportunity_expired" not in expired_thread.branch_predicates
+    assert not any(item.kind == "opportunity_expired" for item in expired_thread.milestones)
     missing_expiry = expired_state.model_copy(deep=True)
     expiry_id = next(e.id for e in missing_expiry.events if "expire-opportunity-slot" in e.id)
     missing_expiry.events = [e for e in missing_expiry.events if e.id != expiry_id]

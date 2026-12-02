@@ -115,31 +115,8 @@ def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events
                 if (raw is None or raw.turn_index != revision
                         or not set(audience).issubset(raw.known_by_character_ids)):
                     return
-                if kind == "opportunity_expired":
-                    from app.domain.entities import SYSTEM
-                    from app.services.opportunity_rules import expiry_summary
-                    from app.services.state_transition import _format_world_time
-                    deadline_day, deadline_minute = divmod(record.deadline_minute, 1440)
-                    opens = [event for event in state.events
-                             if event.id == opening_event_id(key, record.opened_turn)]
-                    expected_causes = ([opening_event_id(key, record.opened_turn)] if opens else [])
-                    if (raw.event_type != "story_event" or raw.actor_ref != SYSTEM
-                            or raw.source_action_id != raw.id or raw.target_refs != [entity.ref]
-                            or raw.location_id != spec.location_id
-                            or raw.participant_character_ids or raw.participant_refs
-                            or raw.known_by_character_ids != audience
-                            or raw.known_by_refs != [
-                                EntityRef(kind="character", id=character_id)
-                                for character_id in audience
-                            ]
-                            or raw.location_ref != EntityRef(kind="location", id=spec.location_id)
-                            or raw.caused_by_event_ids != expected_causes
-                            or raw.day_index != deadline_day + 1
-                            or raw.minute_of_day != deadline_minute
-                            or raw.world_time != _format_world_time(deadline_day + 1, deadline_minute)
-                            or raw.summary != expiry_summary(entity) or raw.importance != 2
-                            or raw.inventory_effects or raw.flag_effects):
-                        return
+                if kind == "opportunity_expired" and expired_turn(record) is None:
+                    return
                 refs.append((kind, occurrence_id, raw.turn_index,
                              tuple(sorted(raw.known_by_character_ids))))
 
@@ -163,26 +140,11 @@ def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events
                 add("opportunity_claimed_by_npc", npc_claim_event_id(key, npc_turn),
                     audience, npc_turn)
             expiry = expired_turn(record)
-            expiry_ambiguous = False
             if expiry is not None:
+                # Only V5's accepted ExpiredOpportunityRecord is a terminal
+                # expiry outcome. V1/V2 clock inactivity remains unknown.
                 add("opportunity_expired", expiry_event_id(key, expiry),
                     audience, expiry, allow_raw=True)
-            else:
-                # V1/V2 records do not persist an expiry revision. For those
-                # records, only the exact deterministic expiry event in the
-                # bounded raw tail can establish the outcome; never infer it
-                # from the clock or accept a similarly named event.
-                expiry_occurrences = [
-                    (raw.turn_index, raw.id)
-                    for raw in state.events
-                    if raw.id == expiry_event_id(key, raw.turn_index)
-                ]
-                if len(expiry_occurrences) == 1:
-                    expiry, occurrence_id = expiry_occurrences[0]
-                    add("opportunity_expired", occurrence_id, audience, expiry,
-                        allow_raw=True)
-                elif len(expiry_occurrences) > 1:
-                    expiry_ambiguous = True
 
             unique = {}
             for ref in refs:
@@ -191,9 +153,7 @@ def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events
             if not refs:
                 continue
 
-            if expiry_ambiguous:
-                status = "evidence_unavailable"
-            elif record.claimed_turn is not None:
+            if record.claimed_turn is not None:
                 status = "claimed_by_player"
             elif npc_turn is not None:
                 status = "claimed_by_npc"

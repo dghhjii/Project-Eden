@@ -18,6 +18,7 @@ from app.services.opportunity_rules import (
 from app.services.prompt_builder import MAX_RECENT_EVENTS
 from app.services.state_transition import StateTransitionService, migrate_world_state
 from app.services.story_graph import build_story_graph
+from app.services.story_threads import summarize_goal_threads
 from test_director_competition import open_slot, setup, OPEN
 from test_director_decline import DECLINE, REFUSE, choices, component, response
 from test_director_obstruction import fake_api
@@ -247,16 +248,28 @@ def test_retention_excludes_attribution_without_reopening(offline, monkeypatch):
     result = both(offline, world, opened, sid, "等待", "expiry")
     state = WorldState.model_validate(result["world_state"])
     assert projection(world, state)["shared_opportunity_expiries"]
+    thread = next(row for row in summarize_goal_threads(build_story_graph(world, state))
+                  if ("slot", "expired") in row.opportunity_states)
+    assert "opportunity_expired" in thread.branch_predicates
+    assert any(item.kind == "opportunity_expired" and item.evidence_ids == (EXPIRED,)
+               for item in thread.milestones)
     state.turn_index += 1
     state.minute_of_day += 1
     def filler(i):
         return WorldEventRecord(id=f"later-{i}", turn_index=state.turn_index, day_index=state.day_index,
                                 minute_of_day=state.minute_of_day, summary="较新事实")
     state.events.extend(filler(i) for i in range(MAX_RECENT_EVENTS))
+    retained_thread = next(row for row in summarize_goal_threads(build_story_graph(world, state))
+                           if ("slot", "expired") in row.opportunity_states)
+    assert "opportunity_expired" in retained_thread.branch_predicates
     ctx = projection(world, state)
     assert len(ctx["recent_events"]) == MAX_RECENT_EVENTS
     assert ctx["shared_opportunity_expiries"] == []
     state.events = [filler(i) for i in range(200)]
+    pruned_thread = next(row for row in summarize_goal_threads(build_story_graph(world, state))
+                         if row.goal_key == ("mira", "g1"))
+    assert ("slot", "evidence_unavailable") in pruned_thread.opportunity_states
+    assert "opportunity_expired" not in pruned_thread.branch_predicates
     record = read_record(world, state, "slot", config_for(world, "slot")[1])
     assert expired_turn(record) == 6
     assert not claim_available(world, state, "slot")
