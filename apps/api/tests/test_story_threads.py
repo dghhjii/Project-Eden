@@ -183,6 +183,9 @@ class FakePrimary:
             # It cannot select g1 from a task under g2 or a missing membership.
             matching = [t for t in ctx.get("director_goal_threads", [])
                         if t["goal_key"] == ["mira", "g1"] and t["condition"] == "goal_active"
+                        and t["thread_id"].startswith("goal-thread-")
+                        and t["lifecycle_state"] in {"developing", "stalled"}
+                        and "branch_predicates" in t and "milestones" in t
                         and "inspect" in t["plan_ids"] and self.task_id in t["task_ids"]]
             if len(matching) == 1:
                 refs = [e["source"][1] for e in ctx["director_story_graph"]["edges"]

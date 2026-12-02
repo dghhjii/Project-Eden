@@ -168,7 +168,9 @@ def summarize_goal_threads(graph: StoryGraphView) -> tuple[GoalThreadSummary, ..
         for _, status in opportunity_states:
             if status == "open":
                 predicates.append("opportunity_open")
-            elif status in {"claimed_by_player", "claimed_by_npc", "declined", "expired"}:
+            elif status == "declined":
+                predicates.append("opportunity_declined_by_player")
+            elif status in {"claimed_by_player", "claimed_by_npc", "expired"}:
                 predicates.append(f"opportunity_{status}")
         if milestones:
             predicates.append("milestone_reached")
