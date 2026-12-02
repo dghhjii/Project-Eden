@@ -6,8 +6,10 @@ from dataclasses import replace
 import json
 
 import pytest
+from fastapi.testclient import TestClient
 
 from app import main as main_module
+from app.database import get_connection
 from app.domain.entities import ComponentInstance, EntityDefinition, EntityRef
 from app.repositories.sessions import get_session
 from app.schemas import StateDelta, WorldEventRecord, WorldState
@@ -15,11 +17,13 @@ from app.services import story_director
 from app.services.completion_port import ModelResult
 from app.services.actor_evidence import actor_known_events
 from app.services.decision_router import ActionRoute
-from app.services.director_opportunities import select_opportunity
+from app.services.director_opportunities import ranked_opportunity_candidates, select_opportunity
 from app.services.narrative_consistency import newly_accepted_event_ids
-from app.services.opportunity_rules import CONFIG, STATE, claim_available
+from app.services.opportunity_rules import CONFIG, STATE, claim_available, rule_id
 from app.services.state_transition import StateTransitionService, migrate_world_state
 from app.services.story_patterns import detect_story_patterns
+from app.services.story_graph import build_story_graph
+from app.services.story_threads import summarize_goal_threads
 from test_f6_exit_matrix import NEUTRAL, seed, ok
 from test_local_npc_behavior import offline
 from test_story_patterns import FakePrimary, prepare as prepare_exchange, settle
@@ -307,3 +311,242 @@ def test_expiry_real_api_clock_and_denied_claim(offline, monkeypatch):
     assert denied["world_state"]["entity_attributes"]["character:hero"]["credit"] == 0
     assert denied["world_state"]["minute_of_day"] == snapshot["minute_of_day"]
     assert fake.calls == [4, 4, 5, 5] and calls == [5, 5, 6, 6, 7, 7]
+
+
+def add_goal_opportunity(world, key, goal, label):
+    world.world_bible.entities.append(EntityDefinition(
+        ref=EntityRef(kind="opportunity", id=key), name=label,
+        components={CONFIG: ComponentInstance(type_id=CONFIG, data={
+            "mode": "optional", "location_id": "port", "goal_character_id": "mira",
+            "goal_id": goal, "not_before_turn": 5, "duration_minutes": 120,
+        })},
+    ))
+    world.world_bible.mechanics["actions"][rule_id(key)] = {
+        "label": label, "success_percent": 100, "minutes": 0,
+        "success_effects": [{"role": "actor", "attribute": "credit", "op": "add", "value": 1}],
+    }
+
+
+def terminal_goal_payload(status):
+    return {
+        "time_advance_minutes": 0,
+        "npc_goal_updates": [{
+            "character_id": "mira", "goal_id": "g1", "status": status,
+            "progress": 100 if status == "completed" else 60,
+            "source_event_id": "market-dispute",
+        }],
+    }
+
+
+class LifecyclePrimary:
+    configured = True
+    model = "fake-f7-goal-opportunity-lifecycle"
+
+    def __init__(self, payloads_by_revision):
+        self.payloads_by_revision = payloads_by_revision
+        self.calls = []
+
+    async def complete(self, messages, **kwargs):
+        revision = json.loads(messages[2]["content"].split("\\n", 1)[1])["turn_index"]
+        self.calls.append(revision)
+        delta = self.payloads_by_revision.get(revision, {"time_advance_minutes": 0})
+        return ModelResult(
+            content=json.dumps({
+                "turn": NEUTRAL.model_dump(mode="json"),
+                "state_delta": delta,
+            }),
+            model=self.model,
+            usage={"prompt_tokens": 20, "completion_tokens": 10},
+        )
+
+
+def configure_lifecycle_api(monkeypatch, payloads_by_revision):
+    fake = LifecyclePrimary(payloads_by_revision)
+    monkeypatch.setattr(story_director, "OpenAICompatibleClient", lambda: fake)
+
+    async def route(request, *, runtime_metadata=None):
+        return ActionRoute(mode="deepseek", reason="fake")
+
+    monkeypatch.setattr(main_module, "route_player_action", route)
+    social_calls = []
+    actual = main_module.run_jev_social_simulation
+
+    async def social(*args, **kwargs):
+        social_calls.append(args[3])
+        return await actual(*args, **kwargs)
+
+    monkeypatch.setattr(main_module, "run_jev_social_simulation", social)
+    return fake, social_calls
+
+
+@pytest.mark.parametrize("status,progress,condition", [
+    ("completed", 100, "goal_completed"),
+    ("failed", 60, "goal_failed"),
+    ("suspended", 60, "goal_suspended"),
+])
+def test_terminal_goal_blocks_only_its_own_new_opportunity_and_is_not_story_ending(
+    offline, monkeypatch, status, progress, condition,
+):
+    world, initial, _ = prepare()
+    configure(world, goal="g1")
+    add_goal_opportunity(world, "slot2", "g2", "领取独立目标名额")
+    payload = terminal_goal_payload(status)
+    payload["npc_goal_updates"][0]["progress"] = progress
+
+    # First exercise the exact F3 result and E04/E08 ranked consumer without
+    # allowing the director to open anything; the other active goal remains legal.
+    delta = StateDelta.model_validate(payload)
+    outcome = StateTransitionService.apply_with_outcome(
+        world, initial, delta, initial.turn_index + 1,
+    )
+    assert outcome.status == "accepted" and not outcome.warnings
+    primary_ids = newly_accepted_event_ids(initial, outcome.state)
+    candidates = ranked_opportunity_candidates(
+        world, initial, outcome.state, (), primary_ids,
+        delta=delta, receipts=outcome.receipts,
+    )
+    assert [p.payload.opportunity_id for p in candidates] == ["slot2"]
+
+    fake, _ = configure_lifecycle_api(monkeypatch, {initial.turn_index: payload})
+    sid = seed(world, initial)
+    result = both(offline, world, initial.model_dump(mode="json"), sid,
+                  "观察", "e03-terminal-" + status)
+    snapshot = result["world_state"]
+    goals = {(g["character_id"], g["goal_id"]): g for g in snapshot["npc_goals"]}
+    assert goals[("mira", "g1")]["status"] == status
+    assert goals[("mira", "g2")]["status"] == "active"
+    assert snapshot["minute_of_day"] == initial.minute_of_day
+    opened = [e["ref"]["id"] for e in snapshot["entity_states"]
+              if e["ref"]["kind"] == "opportunity"]
+    assert opened == ["slot2"]
+    openings = [e for e in snapshot["events"]
+                if e["actor_ref"] == {"kind": "system", "id": "runtime"}
+                and e["source_action_id"] == f"turn-{initial.turn_index + 1}-opportunity-slot2"]
+    assert len(openings) == 1
+    assert openings[0]["target_refs"] == [{"kind": "opportunity", "id": "slot2"}]
+
+    restored = get_session(sid)["world_state"]
+    assert restored.model_dump(mode="json") == snapshot
+    graph = build_story_graph(world, restored)
+    goal_nodes = {node.key: node for node in graph.nodes if node.key[0] == "goal"}
+    assert goal_nodes[("goal", "mira", "g1")].status == status
+    assert goal_nodes[("goal", "mira", "g2")].status == "active"
+    rows = {row.goal_key: row for row in summarize_goal_threads(graph)}
+    assert rows[("mira", "g1")].condition == condition
+    assert not hasattr(rows[("mira", "g1")], "closed")
+    assert not hasattr(rows[("mira", "g1")], "ending")
+    assert not any(node.key[0] in {"story_thread", "ending"} for node in graph.nodes)
+
+    duplicate = offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "观察", "request_id": "e03-terminal-" + status,
+    })
+    assert duplicate.status_code == 409
+    assert get_session(sid)["world_state"].model_dump(mode="json") == snapshot
+    assert fake.calls == [initial.turn_index, initial.turn_index]
+
+
+@pytest.mark.parametrize("status", ["completed", "failed", "suspended"])
+def test_previously_opened_opportunity_survives_goal_terminal_and_still_requires_f3_claim(
+    offline, monkeypatch, status,
+):
+    world, initial, _ = prepare()
+    configure(world, goal="g1")
+    fake, _ = configure_lifecycle_api(monkeypatch, {initial.turn_index + 1: terminal_goal_payload(status)})
+    sid = seed(world, initial)
+
+    opened = both(offline, world, initial.model_dump(mode="json"), sid,
+                  "观察", "e03-open-before-terminal")
+    opened_state = opened["world_state"]
+    assert opened_state["turn_index"] == initial.turn_index + 1
+    assert records(opened_state)[0]["claimed_turn"] is None
+    assert opened_state["minute_of_day"] == initial.minute_of_day
+
+    # Ephemeral calculation proves the terminal update does not revoke the
+    # already accepted opening. The saved append below is deliberately failed.
+    ephemeral = offline.post("/api/game/turn", json={
+        "world": world.model_dump(mode="json"),
+        "world_state": opened_state,
+        "player_action": "继续观察",
+    })
+    assert ephemeral.status_code == 200, ephemeral.text
+    ephemeral_result = ephemeral.json()
+    terminal_snapshot = ephemeral_result["world_state"]
+    terminal_state = WorldState.model_validate(terminal_snapshot)
+    assert next(g for g in terminal_snapshot["npc_goals"]
+                if g["character_id"] == "mira" and g["goal_id"] == "g1")["status"] == status
+    assert records(terminal_snapshot)[0]["claimed_turn"] is None
+    assert claim_available(world, terminal_state, "slot")
+    assert terminal_snapshot["minute_of_day"] == opened_state["minute_of_day"]
+    assert len([e for e in terminal_snapshot["events"]
+                if e["source_action_id"] == "turn-5-opportunity-slot"]) == 1
+
+    # A model cannot turn the opportunity into a claim without the exact player action.
+    unauthorized = StateTransitionService.apply_with_outcome(
+        world, terminal_state,
+        StateDelta(time_advance_minutes=0, rule_actions=[{"action_id": RULE, "summary": LABEL}]),
+        terminal_state.turn_index + 1, player_action="继续观察",
+    )
+    assert unauthorized.state.entity_states == terminal_state.entity_states
+    assert unauthorized.state.entity_attributes == terminal_state.entity_attributes
+    assert not any(receipt.kind == "rule_action" for receipt in unauthorized.receipts)
+
+    before_failure = get_session(sid)
+    with get_connection() as db:
+        db.execute(
+            "CREATE TRIGGER fail_e03_goal_lifecycle BEFORE INSERT ON session_turns "
+            "BEGIN SELECT RAISE(ABORT, 'synthetic E03 rollback'); END"
+        )
+    try:
+        failing_client = TestClient(main_module.app, raise_server_exceptions=False)
+        failed = failing_client.post(f"/api/sessions/{sid}/turns", json={
+            "player_action": "继续观察", "request_id": "e03-goal-terminal",
+        })
+        assert failed.status_code == 500
+        after_failure = get_session(sid)
+        assert after_failure["world_state"] == before_failure["world_state"]
+        assert after_failure["runtime_metadata"] == before_failure["runtime_metadata"]
+        assert after_failure["history"] == before_failure["history"]
+        assert after_failure["turn_count"] == before_failure["turn_count"]
+    finally:
+        with get_connection() as db:
+            db.execute("DROP TRIGGER IF EXISTS fail_e03_goal_lifecycle")
+
+    retried = offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "继续观察", "request_id": "e03-goal-terminal",
+    })
+    assert retried.status_code == 200, retried.text
+    assert retried.json()["world_state"] == terminal_snapshot
+    assert retried.json()["turn"] == ephemeral_result["turn"]
+    assert get_session(sid)["world_state"].model_dump(mode="json") == terminal_snapshot
+    assert claim_available(world, WorldState.model_validate(terminal_snapshot), "slot")
+
+    before_duplicate = get_session(sid)["world_state"].model_dump(mode="json")
+    duplicate = offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "继续观察", "request_id": "e03-goal-terminal",
+    })
+    assert duplicate.status_code == 409
+    assert get_session(sid)["world_state"].model_dump(mode="json") == before_duplicate
+    assert fake.calls == [initial.turn_index, initial.turn_index,
+                          initial.turn_index + 1, initial.turn_index + 1,
+                          initial.turn_index + 1]
+
+    # The actual player claim is still settled by the existing F3 rule path.
+    claimed = both(offline, world, terminal_snapshot, sid, LABEL, "e03-claim-after-terminal")
+    claimed_state = claimed["world_state"]
+    assert claimed_state["turn_index"] == terminal_state.turn_index + 1
+    assert claimed_state["minute_of_day"] == initial.minute_of_day
+    assert next(g for g in claimed_state["npc_goals"]
+                if g["character_id"] == "mira" and g["goal_id"] == "g1")["status"] == status
+    assert records(claimed_state)[0]["claimed_turn"] == claimed_state["turn_index"]
+    assert claimed_state["entity_attributes"]["character:hero"]["credit"] == 1
+    assert not claim_available(world, WorldState.model_validate(claimed_state), "slot")
+
+    committed = get_session(sid)["world_state"].model_dump(mode="json")
+    duplicate_claim = offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": LABEL, "request_id": "e03-claim-after-terminal",
+    })
+    assert duplicate_claim.status_code == 409
+    assert get_session(sid)["world_state"].model_dump(mode="json") == committed
+    assert fake.calls == [initial.turn_index, initial.turn_index,
+                          initial.turn_index + 1, initial.turn_index + 1,
+                          initial.turn_index + 1]
