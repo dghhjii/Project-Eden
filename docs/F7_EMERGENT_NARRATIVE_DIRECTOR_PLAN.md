@@ -549,7 +549,9 @@ Formal evidence is recorded once in [PROJECT_STATUS](PROJECT_STATUS.md#2026-12-0
 
 - Batch branch `feature/f7-b1-terminal-goal-api-consumer` is based on main `59455728b5f3a1deb5038e44406eee1f61b443fd`, after PR #249's batch policy / phase-order docs passed independent main CI.
 - `apps/api/tests/test_story_threads.py` now adds a deterministic Fake Primary through the real saved and ephemeral endpoints. It covers completed/failed × pending/clear, checks the independent g2 evidence edge, lets the existing coordinator apply the structured proposal through F3, and verifies response parity, temporary-session reload, duplicate-request rejection and unchanged game clock.
-- This is a test-only integration checkpoint so far; no production runtime change is presumed. The feature branch push / API-Web-Windows CI is pending. Do not call B1 accepted until exact PR and branch gates plus post-merge independent main CI pass.
+- **Formal limited acceptance:** PR [#251](https://github.com/dghhjii/Project-Eden/pull/251) merged to main `0299befe95427943e6ed0b76e22be0dd2ced4304`; exact head `2b353bf12f5bb2f9186f2259d47dd22bbec83860`. PR CI `46846983577`, same-head branch CI `46846130491`, and independent post-merge main CI `46847618592` all passed API / Web / Windows. Full evidence is recorded in [PR #251 acceptance comment](https://github.com/dghhjii/Project-Eden/pull/251#issuecomment-7340498711).
+- The batch remained test-only: no production runtime, schema, migration, API response or F3 settlement change. The accepted boundary is the real saved/ephemeral API consumer for terminal-goal branch context; it is not E03/E11/F7 exit.
+
 
 ### Out of scope / fail-closed boundaries
 
@@ -560,3 +562,30 @@ Formal evidence is recorded once in [PROJECT_STATUS](PROJECT_STATUS.md#2026-12-0
 ### Batch exit
 
 The batch passes only when the real saved and ephemeral API paths consume the terminal-goal branch context, Fake Primary choices differ for pending versus clear work, F3 accepts the expected state transitions, independent goal evidence remains independent, persistence/idempotency invariants hold, and exact PR/branch/main API-Web-Windows gates pass. No new production state is justified if the tests reveal no runtime defect.
+
+
+## 54. F7-E03 derived thread convergence/divergence consumer (bounded director-only projection)
+
+**Purpose:** determine and exercise whether existing accepted shared-occurrence references and direct recorded-cause edges can provide a useful cross-thread decision input to the existing primary director, without introducing a persistent StoryThread or leaking one actor's private knowledge to another.
+
+### Derived relation contract
+
+- `shared_occurrence`: two distinct owner-qualified goal threads reference the same current retained event, and that event is known by both goal owners.
+- `recorded_causal_fork`: two distinct goal threads reference different current events; both events have direct `recorded_cause` edges from the same current source event; the source, both child events and both cause edges are jointly known by both goal owners.
+- Use only the existing bounded StoryGraph (eight-event generic window), unique current goal evidence and direct edges. Cap the projection at 12 relations, deterministic ordering and IDs. No transitive closure, historical fetch, text/location/participant similarity, or inference from missing edges.
+- An empty list means no qualifying relation exists in the current bounded evidence; it does not prove independence or divergence.
+- Relation data is a director-only prompt projection. It is not persisted, not added to WorldState/API response, not sent to actor/NPC evidence, and does not grant any character new knowledge. Existing actor-known-event checks still govern what may be revealed.
+- These relations are structural planning hints only. They are not persistent thread identity, Merge/Split lineage, closure/abandonment, a global ending, player preference or a forced plot branch.
+
+### Actual consumer and acceptance
+
+- The only consumer is the existing primary director prompt reached through the saved and ephemeral API paths; no new provider or second model call is introduced.
+- Use F3-accepted synthetic goal evidence and a deterministic Fake Primary. Positive cases must prove a shared occurrence leads to a joint follow-up and a direct causal fork leads to a distinct branch choice. A private fork whose cause edges are not jointly known must produce no relation and no cross-actor knowledge leak.
+- Verify F3 accepts only the typed follow-up delta; relation projection is absent from persisted state and API response; saved/ephemeral parity, reload, duplicate-request 409, unchanged game clock and exactly one existing social pass per API turn remain intact.
+- Use temporary SQLite only. No real player save, live provider, paid call, production clock/social-round modification, schema migration or F3 bypass.
+
+### Explicit non-goals
+
+- Do not implement durable story-thread records, Merge/Split lineage fields, global-ending state, closure/abandonment or cross-save identity in this batch.
+- Do not treat lack of a relation as proof that threads are independent; do not infer preference from silence/refusal; do not expose private branch evidence to actors.
+- E03 durable closure/ending/lineage and E11 remaining exit obligations remain OPEN; this batch is not F7 exit.

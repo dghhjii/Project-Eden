@@ -1,8 +1,8 @@
-# Project Eden 开发路线（Foundation First）
+> Current status (2026-12-02): F0–F6 formally accepted; F7-B1 finite acceptance is complete via PR #251 and independent main CI `46847618592` (API / Web / Windows all success; see PROJECT_STATUS and PR #251 acceptance record). Current main `0299befe95427943e6ed0b76e22be0dd2ced4304`. The active batch is F7-E03 derived director-only thread convergence/divergence consumer on `feature/f7-e03-thread-convergence-consumer`; full E03/E11 and F7 exit remain open.
 
 > Current status (2026-12-02): F0–F6 formally accepted; #241 E11 first 4-NPC finite slice, #243 E03 goal/opportunity lifecycle, #245 E03 goal-thread progress/milestones, #248 terminal-goal director branch choice and #250 independent-goal evidence correction are finite acceptances, not F7 exit. Current code main `59455728b5f3a1deb5038e44406eee1f61b443fd`; PR #249 modular-batch / phase-order docs exact head `8e6691dd521e8fb91782df10166f49f1a6e8f718`, PR CI `46843561356` and independent main CI `46844398476` all green (API 2231 passed / 2 skipped / 1 warning; F7 580; F6 137; Web / Windows success). F7-B1 is now being implemented on a single feature branch; see PROJECT_STATUS and F7 §53. Full E03/E11 and F7 exit remain open.
 
-> **2026-12-02 最新远期顺序决定（优先于下列历史交接）：** F7 全部正式退出 → URE 正式验收 → NPL（剧情原语库与 Narrative DSL）正式验收 → F8 → F9 → F11 → F10。NPL 技术提案见 [PR #247](https://github.com/dghhjii/Project-Eden/pull/247)；当前 F7 批次为 F7-B1，详见 PROJECT_STATUS 与 F7 §53；NPL 顺序不改变当前 F7 批次，也不授权提前开展 URE/NPL。
+> **2026-12-02 最新远期顺序决定（优先于下列历史交接）：** F7 全部正式退出 → URE 正式验收 → NPL（剧情原语库与 Narrative DSL）正式验收 → F8 → F9 → F11 → F10。NPL 技术提案见 [PR #247](https://github.com/dghhjii/Project-Eden/pull/247)；当前 F7 批次为 F7-E03 派生线程关系消费者批次，详见 PROJECT_STATUS 与 F7 §54；NPL 顺序不改变当前 F7 批次，也不授权提前开展 URE/NPL。
 
 > 本文件是 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 的执行摘要，不得覆盖总方案。  
 > 当前原则：先完善底层，再向上构建游戏系统。真实模型接入验收和视觉系统完善放在最后。
@@ -11,7 +11,8 @@
 
 - 当前阶段：**F7 — 剧情图谱与叙事一致性**（F0–F6 已正式验收）。
 - 当前状态：PR #241 的 E11 首个四 NPC 合作/竞争切片、#243 的目标终止/机会生命周期、#245 的线程进展/里程碑/分支提示词消费、#248 的终止目标分支选择和 #250 的独立目标证据修正均已正式有限验收；#249 已将批次策略和 F7 → URE → NPL → F8 → F9 → F11 → F10 顺序合并。完整 E03、E11 和 F7 未退出，durable closure/abandonment、global-ending 语义、Merge/Split lineage 与 §10 其他退出义务仍 OPEN。
-- 当前批次：**F7-B1 终止目标分支的真实 saved / ephemeral API 消费者集成（实施中）**。分支 `feature/f7-b1-terminal-goal-api-consumer` 从 main `59455728b5f3a1deb5038e44406eee1f61b443fd` 创建，测试覆盖 completed/failed × pending/clear、独立 g2 证据、Fake Primary 真实 API prompt、F3 接纳、saved/ephemeral parity 与保存重载/409。当前等待批次分支 CI；无新持久字段或生产状态。
+- 最近完成批次：**F7-B1** 已由 PR #251 有限验收并通过独立 main CI `46847618592`；完整证据见 PROJECT_STATUS 与 PR #251 acceptance comment。
+- 当前批次：**F7-E03 有界导演专用线程汇合/分叉关系消费者（实施中）**。分支 `feature/f7-e03-thread-convergence-consumer` 基于 main `0299befe95427943e6ed0b76e22be0dd2ced4304`，仅从共同知情的共享 occurrence / 直接 recorded_cause edges 派生，不增加持久 lineage 或 API/F3 状态。
 - F7 全部正式退出后先开发 URE，URE 正式验收后开发 NPL，NPL 正式验收后进入 F8；现在不启动 URE/NPL。开发按模块批次组织，规则见 `AGENTS.md` §6 与 `PROJECT_MASTER_PLAN.md` §0.11。
 
 ### 历史 F3 实施记录（非当前导航）
@@ -710,3 +711,11 @@ Original #156 exact head `61db5c95c27ca0a55b5678c8a4453c1cc8060d08`, [CI 4660957
 - Entry: re-read [PR #247](https://github.com/dghhjii/Project-Eden/pull/247) and reconcile the then-current main, accepted URE/F2/F3/F6/F7 contracts, and real consumers. Define a finite scope and exact acceptance gates; do not blindly adopt the Draft interface or count.
 - Delivery direction: reusable typed world primitives and bounded declarative compositions, explicit permissions and compatibility, local/fake choice, real authoritative settlement/evidence, cross-genre regression, saved/ephemeral restore and rollback.
 - Exit: formal finite scope acceptance per master plan and AGENTS, exact PR/main CI. Only then unlock F8 (#170); no live provider prior to F10.
+
+
+### F7-E03 当前批次：导演专用线程关系消费者
+
+- 只从当前 bounded StoryGraph 中的 owner-qualified goal evidence 派生 shared occurrence 与 direct recorded-cause fork；要求相关事件及因果边对两目标 owner 共同知晓。
+- 空关系列表不是独立性/分叉证明；不做文本、人物、地点或传递路径推断。
+- 关系只进入 primary director prompt，不进入 NPC actor evidence、WorldState 或 API response；不等于线程合并/分裂、闭合或全局结局。
+- 详细边界、验收条件与本批次进度见 F7 执行方案 §54；完成后集中更新 PROJECT_STATUS。
