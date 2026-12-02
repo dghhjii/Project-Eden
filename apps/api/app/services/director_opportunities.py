@@ -18,7 +18,7 @@ from app.domain.actions import ActionProposal, OpportunityOpenPayload, ResourceG
 from app.services.external_pair import proposals_for as pair_proposals
 from app.services.external_resource_grant import (
     definitions as grant_definitions, grant_proposals, config_for as grant_config, paired_keys,
-    ComposableResourceGrantConfig, ResourceDebitConfig, ComposableResourceDebitConfig, is_composable,
+    ResourceDebitConfig, ComposableResourceDebitConfig, is_composable,
 )
 from app.domain.entities import EntityRef
 from app.services.opportunity_rules import (

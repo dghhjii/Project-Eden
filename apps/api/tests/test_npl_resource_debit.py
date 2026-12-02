@@ -233,3 +233,16 @@ def test_npl01_explicit_review_only(api, monkeypatch):
 
 
 from test_world_review_lifecycle import api
+
+
+def test_npl01_ordinary_dry_run_cannot_authorize_special_objective_consumer():
+    from test_objective_resolution import check_config
+    world, initial = debit_world()
+    final = StateTransitionService.apply_with_outcome(
+        world, initial, StateDelta(time_advance_minutes=0), initial.turn_index+1).state
+    world.world_bible.mechanics["attributes"]["aptitude"] = {
+        "kind": "integer", "label": "能力", "default": 80, "minimum": 0, "maximum": 100,
+        "unit": "skill-point"}
+    final.entity_attributes["character:hero"]["aptitude"] = 80
+    world.world_bible.mechanics["actions"][RULE]["objective_check"] = check_config()
+    assert not grant_legal(world, final, KEY) and not grant_proposals(world, final)

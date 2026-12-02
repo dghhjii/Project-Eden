@@ -138,6 +138,11 @@ def test_npl03_exact_normalized_reference_atomicity_and_retention(monkeypatch):
     changed_world = world.model_copy(deep=True)
     next(e for e in changed_world.world_bible.entities if e.ref.id == KEY).components[grant.CONFIG].data["programs"][0]["when"]["value"] = 1
     assert StateTransitionService.apply_director_external_pair(changed_world, final, proposal) == (final, ())
+    gate_changed = world.model_copy(deep=True)
+    gate_changed.world_bible.mechanics["attributes"]["qualification"]["maximum"] = 11
+    new_proposal, = pair.proposals_for(gate_changed, final)
+    assert new_proposal.payload.config_digest != proposal.payload.config_digest
+    assert StateTransitionService.apply_director_external_pair(gate_changed, final, proposal) == (final, ())
     assert StateTransitionService.apply_director_external_pair(world, changed, proposal) == (changed, ())
     opening = ActionProposal(action_id=op.event_id("slot", final.turn_index), proposal_id="standalone",
         action_kind="system.opportunity_open", target_refs=proposal.target_refs[:1], location_ref=proposal.location_ref,
@@ -283,16 +288,23 @@ def test_npl04_pair_transaction_rollback_and_restore(offline, monkeypatch):
 
 def test_npl02_program_requires_manual_review(api, monkeypatch):
     from test_world_review_lifecycle import install_mock, compile_draft, edit, confirm
+    from test_external_composer import add_slot
     world, initial, _ = prepare()
+    add_slot(world, "independent", reward=2)
     # The compiler also strips the URE gate and its action; restore explicit
     # authored mechanics as part of the manual edit, never model authority.
     raw = world.model_dump(mode="json")
     entity = next(e for e in raw["world_bible"]["entities"] if e["ref"]["id"] == KEY)
+    slot = next(e for e in raw["world_bible"]["entities"] if e["ref"]["id"] == "slot")
     install_mock(monkeypatch, copy.deepcopy(raw))
     first = ok(compile_draft(api))
-    assert not any(grant.CONFIG in e["components"] for e in first["world"]["world_bible"]["entities"])
+    bible = first["world"]["world_bible"]
+    assert not any(grant.CONFIG in e["components"] for e in bible["entities"])
+    assert {e["ref"]["id"] for e in bible["entities"] if e["ref"]["kind"] == "opportunity"} == {"independent"}
+    assert op.rule_id("slot") not in bible["mechanics"]["actions"]
+    assert op.rule_id("independent") in bible["mechanics"]["actions"]
     edited = copy.deepcopy(first["world"])
-    edited["world_bible"]["entities"].append(entity)
+    edited["world_bible"]["entities"].extend([slot, entity])
     edited["world_bible"]["mechanics"] = raw["world_bible"]["mechanics"]
     invalid = copy.deepcopy(edited)
     invalid["world_bible"]["entities"][-1]["components"][grant.CONFIG]["data"]["programs"][0]["when"]["value"] = 999
@@ -300,3 +312,42 @@ def test_npl02_program_requires_manual_review(api, monkeypatch):
     reviewed = ok(edit(api, first, edited))
     saved = ok(confirm(api, reviewed))
     assert saved["world"]["world_bible"]["entities"][-1]["components"][grant.CONFIG]["schema_version"] == 5
+
+
+def test_npl03_multiple_alternatives_normalize_and_dedup_without_erasing_distinct_gate():
+    from test_external_composer import add_slot
+    world, initial, source = prepare(qualified=2)
+    for key in ("alias", "second"):
+        add_slot(world, key)
+        world.world_bible.mechanics["actions"][op.rule_id(key)]["objective_allocation_gate"] = copy.deepcopy(
+            world.world_bible.mechanics["actions"][op.rule_id("slot")]["objective_allocation_gate"])
+    world.world_bible.mechanics["actions"][op.rule_id("second")]["objective_allocation_gate"]["difficulty"] = 2
+    source.data["programs"] = [make_program("slot"), make_program("second"), make_program("alias")]
+    source.data["programs"][-1]["effects"].reverse()
+    final = settled(world, initial)
+    proposals = pair.proposals_for(world, final)
+    assert [p.payload.opportunity_id for p in proposals] == ["alias", "second"]
+    assert len({p.payload.mechanism_digest for p in proposals}) == 2
+    assert pair.proposals_for(world, final) == proposals
+    accepted, events = StateTransitionService.apply_director_external_pair(world, final, proposals[1])
+    assert len(events) == 2 and op.claim_available(world, accepted, "second")
+    assert not op.claim_available(world, accepted, "slot") and not op.claim_available(world, accepted, "alias")
+    assert not pair.proposals_for(world, accepted)
+    assert not grant.grant_proposals(world, accepted)
+
+
+def test_npl02_malformed_compiler_program_never_releases_any_leg(api, monkeypatch):
+    from test_world_review_lifecycle import install_mock, compile_draft
+    from test_external_composer import add_slot
+    world, _, source = prepare()
+    add_slot(world, "independent", reward=2)
+    source.data["programs"][0]["when"]["value"] = True
+    # Include a same-named rule that would be ordinary without its slot.
+    world.world_bible.mechanics["actions"]["decline_opportunity_slot"] = {
+        "label": "拒绝", "minutes": 0}
+    install_mock(monkeypatch, world.model_dump(mode="json"))
+    first = ok(compile_draft(api))
+    bible = first["world"]["world_bible"]
+    assert not any(e["ref"]["kind"] in {"opportunity", "external_effect"} for e in bible["entities"])
+    assert not any(k.startswith(("opportunity_", "decline_opportunity_"))
+                   for k in bible["mechanics"]["actions"])

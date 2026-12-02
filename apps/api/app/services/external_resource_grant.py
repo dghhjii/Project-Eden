@@ -170,6 +170,12 @@ def config_for(world, key, opportunity_id=None):
         "attribute": attr.model_dump(mode="json"), "rule": rule.model_dump(mode="json"),
         "package_version": package.version,
     }
+    if isinstance(spec, ResourceDebitConfig):
+        # Bind every ordinary consumer attribute on which the detached
+        # before/after success test depends. Preserve legacy V1–3 digests.
+        bound["debit_consumer_attributes"] = {
+            effect.attribute: package.attributes[effect.attribute].model_dump(mode="json")
+            for effect in rule.success_effects}
     if isinstance(spec, PairedResourceGrantConfig):
         if opportunity_id is not None and opportunity_id != spec.paired_opportunity_id:
             raise ValueError("unauthorized static pair")
@@ -193,6 +199,9 @@ def config_for(world, key, opportunity_id=None):
             "consumer_attributes": {key: package.attributes[key].model_dump(mode="json")
                                     for key in sorted({e.attribute for e in rule.success_effects})},
         }
+        if isinstance(spec, ComposableResourceDebitConfig) and claim.objective_allocation_gate is not None:
+            gate_key = claim.objective_allocation_gate.capability_attribute
+            bound["paired_opportunity"]["allocation_attribute"] = package.attributes[gate_key].model_dump(mode="json")
     digest = sha256(json.dumps(bound, ensure_ascii=False, sort_keys=True,
                               separators=(",", ":")).encode("utf-8")).hexdigest()
     return entity, spec, player, package, attr, rule, digest
@@ -264,8 +273,9 @@ def paired_keys(world):
             raw = component.data.get("programs")
             values = [e.get("capability_id") for p in raw if isinstance(p, dict)
                       for e in p.get("effects", []) if isinstance(e, dict)
-                      and e.get("kind") == "opportunity_open"] if isinstance(raw, list) and all(
-                          isinstance(p, dict) and isinstance(p.get("effects"), list) for p in raw) else [
+                      and e.get("kind") == "opportunity_open"] if isinstance(raw, list) and 1 <= len(raw) < MAX_DEFINITIONS and all(
+                          isinstance(p, dict) and isinstance(p.get("effects"), list)
+                          and len(p["effects"]) == 2 for p in raw) else [
                               e.ref.id for e in opportunities(world)]
         else:
             continue

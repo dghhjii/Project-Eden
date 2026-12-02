@@ -308,20 +308,47 @@ async def compile_world_candidate(request: WorldCompileRequest) -> CompilationCa
                 # New NPL resource loss requires explicit authored opt-in.
                 # Remove the entire unsolicited definition, not just its version.
                 entities = bible.get("entities")
+                blocked_slots = set()
+                invalid_program = False
                 if isinstance(entities, list):
-                    def unsolicited_debit(entity):
-                        if not isinstance(entity, dict):
-                            return False
-                        components = entity.get("components")
+                    from app.domain.narrative_program import NarrativeProgram
+                    from app.services.opportunity_rules import MAX_DEFINITIONS
+                    retained = []
+                    for entity in entities:
+                        components = entity.get("components") if isinstance(entity, dict) else None
                         config = components.get("eden_external_resource_grant") if isinstance(components, dict) else None
-                        return isinstance(config, dict) and config.get("schema_version") in (4, 5)
-                    bible["entities"] = [e for e in entities if not unsolicited_debit(e)]
+                        if not isinstance(config, dict) or config.get("schema_version") not in (4, 5):
+                            retained.append(entity)
+                            continue
+                        if config.get("schema_version") == 5:
+                            data = config.get("data")
+                            raw_programs = data.get("programs") if isinstance(data, dict) else None
+                            try:
+                                if not isinstance(raw_programs, list) or not 1 <= len(raw_programs) < MAX_DEFINITIONS:
+                                    raise ValueError("invalid authored program list")
+                                blocked_slots.update(NarrativeProgram.model_validate(raw).opening_id
+                                                     for raw in raw_programs)
+                            except (ValueError, TypeError):
+                                invalid_program = True
+                    # Removing only the resource source could accidentally
+                    # release a bound opening, or its rule, as a standalone
+                    # compiler-authored capability. Remove both linked legs.
+                    def retained_entity(entity):
+                        ref = entity.get("ref") if isinstance(entity, dict) else None
+                        return (not isinstance(ref, dict) or ref.get("kind") != "opportunity"
+                                or not (invalid_program or ref.get("id") in blocked_slots))
+                    bible["entities"] = [e for e in retained if retained_entity(e)]
                 # An unsolicited objective check is not a reviewed numerical
                 # template. Drop the whole action, never convert it to guaranteed
                 # success by removing only the check predicate.
                 mechanics = bible.get("mechanics")
                 actions = mechanics.get("actions") if isinstance(mechanics, dict) else None
                 if isinstance(actions, dict):
+                    from app.services.opportunity_rules import rule_id, decline_rule_id
+                    blocked_rules = {rule_id(key) for key in blocked_slots} | {decline_rule_id(key) for key in blocked_slots}
+                    for key in tuple(actions):
+                        if key in blocked_rules or (invalid_program and key.startswith(("opportunity_", "decline_opportunity_"))):
+                            del actions[key]
                     rejected = [key for key, action in actions.items()
                                 if isinstance(action, dict) and (action.get("objective_check") is not None
                                                                   or action.get("objective_work") is not None

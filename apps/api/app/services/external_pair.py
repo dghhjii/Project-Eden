@@ -82,7 +82,7 @@ def read_pair_records(world, state, grant_key, opportunity_id=None):
 
 
 def _eligible(world, state, grant_key, key):
-    entity, spec, player, _, _, consumer, digest = grant.config_for(world, grant_key, key)
+    entity, spec, player, package, _, consumer, digest = grant.config_for(world, grant_key, key)
     if key not in grant.authorized_keys(spec):
         raise ValueError("pair not configured")
     slot, opening, claim = op.config_for(world, key)
@@ -96,7 +96,10 @@ def _eligible(world, state, grant_key, key):
                  consumer.model_dump(mode="json", exclude={"label"}))
     if isinstance(spec, grant.ComposableResourceDebitConfig):
         program, = [p for p in spec.programs if p.opening_id == key]
-        mechanism += ("debit", program.when.value)
+        gate = claim.objective_allocation_gate
+        mechanism += ("debit", program.when.value,
+                      claim.model_dump(mode="json", exclude={"label"}),
+                      package.attributes[gate.capability_attribute].model_dump(mode="json") if gate is not None else None)
     fingerprint = sha256(json.dumps(mechanism, sort_keys=True, separators=(",", ":"),
                                    ensure_ascii=False).encode("utf-8")).hexdigest()
     return entity, spec, player, slot, digest, fingerprint
