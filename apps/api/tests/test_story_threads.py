@@ -1,5 +1,6 @@
 """F7-E03-B: snapshot-only goal-thread grouping consumed by the real prompt."""
 from dataclasses import replace
+import asyncio
 import json
 
 import pytest
@@ -383,8 +384,7 @@ class TerminalGoalChoiceFakePrimary:
         )
 
 
-@pytest.mark.asyncio
-async def test_terminal_goal_work_state_changes_fake_primary_next_choice_without_global_ending():
+def test_terminal_goal_work_state_changes_fake_primary_next_choice_without_global_ending():
     world, initial = fixture()
 
     def terminal_state(*, abandon_existing_plan):
@@ -396,10 +396,19 @@ async def test_terminal_goal_work_state_changes_fake_primary_next_choice_without
                 "participant_character_ids": ["mira"],
                 "known_by_character_ids": ["mira", "hero"],
                 "importance": 2,
+            }, {
+                "id": "independent-goal-evidence",
+                "summary": "独立目标的当前进展已核验",
+                "participant_character_ids": ["mira"],
+                "known_by_character_ids": ["mira", "hero"],
+                "importance": 2,
             }],
             "npc_goal_updates": [{
                 "character_id": "mira", "goal_id": "g1", "status": "completed",
                 "progress": 100, "source_event_id": "terminal-outcome",
+            }, {
+                "character_id": "mira", "goal_id": "g2", "status": "active",
+                "progress": 10, "source_event_id": "independent-goal-evidence",
             }],
         }
         if abandon_existing_plan:
@@ -429,7 +438,7 @@ async def test_terminal_goal_work_state_changes_fake_primary_next_choice_without
     fake = TerminalGoalChoiceFakePrimary()
     for state in (pending, clear):
         request = GameTurnRequest(world=world, world_state=state, player_action="观察")
-        await fake.complete(build_story_messages(request))
+        asyncio.run(fake.complete(build_story_messages(request)))
 
     assert fake.choices == [
         ("resolve_existing_work", "g1"),
