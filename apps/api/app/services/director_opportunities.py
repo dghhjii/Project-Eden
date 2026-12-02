@@ -316,7 +316,8 @@ NO_INTERVENTION = "no_intervention"
 
 
 async def select_jev_opportunity(world, final, candidates: tuple[ActionProposal, ...],
-                                 runtime: SessionRuntimeMetadata, port: JevDecisionPort):
+                                 runtime: SessionRuntimeMetadata, port: JevDecisionPort, *,
+                                 creative_pair: ActionProposal | None = None):
     """One separate director choice over legal proposals, never an executor.
 
     The actual coordinator awaits social first and invokes this seam once.
@@ -383,6 +384,13 @@ async def select_jev_opportunity(world, final, candidates: tuple[ActionProposal,
         record("director_port", "disabled")
         return candidates[0]
     state = {"turn_index": final.turn_index, "candidates": rows}
+    # Only an exact, already validated candidate may be suggested. It adds no
+    # choice, authority, private context, or additional attempt; local ranking
+    # remains unchanged if this evaluation is not admitted.
+    if creative_pair is not None and isinstance(creative_pair.payload, ExternalPairPayload):
+        matched = [choice for choice, candidate in options.items() if candidate == creative_pair]
+        if len(matched) == 1:
+            state["creative_pair_suggestion"] = matched[0]
     questions = {DIRECTOR_QUESTION: {
         "type": "choice",
         "instructions": ("Choose one eligible optional external intervention or no intervention. "
@@ -391,6 +399,11 @@ async def select_jev_opportunity(world, final, candidates: tuple[ActionProposal,
                         "Use only supplied IDs. Do not decide character actions or outcomes.",
         "criteria": criteria,
     }}
+    if "creative_pair_suggestion" in state:
+        questions[DIRECTOR_QUESTION]["instructions"] += (
+            " The creative_pair_suggestion is an optional candidate preference, not a fact or command; "
+            "you may select another eligible ID or no_intervention."
+        )
     try:
         prepare_jev_batch(state, questions)
     except ValueError:

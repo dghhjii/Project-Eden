@@ -37,6 +37,7 @@ from app.services.opportunity_rules import (
 from app.services.world_profile import resolve_world_profile
 from app.services.event_dispatcher import EventDispatcher
 from app.services.story_director import StoryCompletionMetrics
+from app.services.creative_pair_proposals import resolve_creative_pair
 from app.services.task_routing import RouteMode
 from app.services.routing_telemetry import record
 from app.services.usage_tracking import append_model_usage, append_runtime_usage
@@ -248,8 +249,13 @@ async def coordinate_turn(
                 request.world, current_state, next_state, patterns, accepted_proposal_event_ids,
                 delta=delta, receipts=outcome.receipts,
             )
+            creative_pair = resolve_creative_pair(
+                cache.creative_pair if isinstance(cache, StoryCompletionMetrics) else None,
+                current_state, next_state, candidates,
+            )
             proposal = await select_jev_opportunity(
                 request.world, next_state, candidates, director_runtime, director_port,
+                **({"creative_pair": creative_pair} if creative_pair is not None else {}),
             )
         if isinstance(getattr(proposal, "payload", None), ExternalPairPayload):
             before_pair = next_state.model_copy(deep=True)
