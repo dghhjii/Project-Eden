@@ -662,3 +662,118 @@ def test_objective_check_failed_sqlite_commit_is_atomic(offline, monkeypatch):
         "aptitude": 80, "energy": 35, "progress": 1}
     assert saved_turn(client, sid, selection).status_code == 409
     assert not fake.calls
+
+
+def structured_work_world(kind="progress", gated=False):
+    from test_objective_work import fixture, mechanics, gated_mechanics
+    world, _ = fixture()
+    world.world_bible.mechanics = gated_mechanics(kind) if gated else mechanics(kind)
+    return world
+
+
+@pytest.mark.parametrize("kind", ["progress", "production"])
+@pytest.mark.parametrize("gated", [False, True])
+def test_structured_work_dual_api_and_exact_replay(offline, monkeypatch, kind, gated):
+    from app.services import rule_engine
+    world = structured_work_world(kind, gated)
+    sid, snapshot = contest_saved_fixture(world)
+    before = get_session(sid)
+    authored = world.model_dump_json()
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    def forbidden(*args, **kwargs):
+        pytest.fail("objective work must not instantiate RNG")
+    monkeypatch.setattr(rule_engine, "Random", forbidden)
+    saved = saved_options(offline, sid)
+    temporary = ephemeral_options(offline, world, snapshot)
+    assert saved == saved_options(offline, sid)
+    assert temporary == ephemeral_options(offline, world, snapshot)
+    assert choose(saved, "practice") != choose(temporary, "practice")
+    assert_session_unchanged(sid, before)
+    assert world.model_dump_json() == authored and not fake.calls and not calls
+    a = ok(saved_turn(offline, sid, choose(saved, "practice")))
+    b = ok(ephemeral_turn(offline, world, snapshot, choose(temporary, "practice")))
+    expected = {"energy": 0, "progress": 4} if kind == "progress" else {"energy": 1, "progress": 2}
+    if gated:
+        expected["skill"] = 6
+    for result in (a, b):
+        state = result["world_state"]
+        assert result["model"] == "local-rule-engine"
+        assert state["turn_index"] == snapshot["turn_index"] + 1
+        elapsed = (state["day_index"] - snapshot["day_index"]) * 1440 + state["minute_of_day"] - snapshot["minute_of_day"]
+        assert elapsed == (3 if kind == "progress" else 4)
+        assert state["entity_attributes"]["character:lyra"] == expected
+        event, = [e for e in state["events"] if e["id"] == "turn-1-rule-practice"]
+        assert "URE Work-v1/work-fixture-v1" in event["summary"]
+        assert "resource_limit" in event["summary"]
+        assert event["summary"] in result["turn"]["narration"]
+        assert "Synthetic constants." not in event["summary"]
+        if gated:
+            assert "URE Check-v1/gate-fixture-v1" in event["summary"]
+            assert "Private reviewer note." not in event["summary"]
+        assert state["model_usage_total_calls"] == snapshot["model_usage_total_calls"]
+    assert a["world_state"] == b["world_state"] and a["turn"] == b["turn"]
+    committed = get_session(sid)
+    assert committed["world_state"].model_dump(mode="json") == a["world_state"]
+    replay = saved_turn(offline, sid, choose(saved, "practice"))
+    assert replay.status_code == 409
+    assert replay.json()["detail"]["code"] == "request_already_committed"
+    assert saved_turn(offline, sid, choose(saved, "practice"), "stale").status_code == 409
+    assert_session_unchanged(sid, committed)
+    assert not fake.calls and calls == [1, 1]
+
+
+@pytest.mark.parametrize("kind", ["progress", "production"])
+@pytest.mark.parametrize("damage", ["empty", "full", "missing_input", "invalid_input", "gate_low", "gate_missing", "gate_invalid"])
+def test_structured_work_withholds_blocked_recipe(kind, damage):
+    from app.services.state_engine import create_initial_world_state
+    from test_objective_work import make_opening
+    world = structured_work_world(kind, gated=True)
+    state = create_initial_world_state(world, make_opening())
+    actor = state.entity_attributes["character:lyra"]
+    if damage == "empty":
+        actor["energy"] = 0
+    elif damage == "full":
+        actor["progress"] = 5
+    elif damage == "missing_input":
+        del actor["energy"]
+    elif damage == "invalid_input":
+        actor["energy"] = 101
+    elif damage == "gate_low":
+        actor["skill"] = 5
+    elif damage == "gate_missing":
+        del actor["skill"]
+    else:
+        actor["skill"] = 21
+    before = state.model_dump_json()
+    assert not action_options(world, state, ("ephemeral",))
+    assert state.model_dump_json() == before
+
+
+@pytest.mark.parametrize("field,value", [("requested_batches", 99), ("minutes", 1), ("difficulty", 0)])
+def test_structured_work_rejects_client_parameters(offline, monkeypatch, field, value):
+    world = structured_work_world("production", gated=True)
+    sid, snapshot = contest_saved_fixture(world)
+    before = get_session(sid)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    saved = choose(saved_options(offline, sid), "practice")
+    temporary = choose(ephemeral_options(offline, world, snapshot), "practice")
+    saved[field] = temporary[field] = value
+    assert saved_turn(offline, sid, saved).status_code == 422
+    assert ephemeral_turn(offline, world, snapshot, temporary).status_code == 422
+    assert_session_unchanged(sid, before)
+    assert not fake.calls and not calls
+
+
+def test_structured_work_rejects_changed_recipe_or_gate_snapshot(offline, monkeypatch):
+    world = structured_work_world("production", gated=True)
+    sid, snapshot = contest_saved_fixture(world)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    original = choose(ephemeral_options(offline, world, snapshot), "practice")
+    changed = copy.deepcopy(snapshot)
+    changed["entity_attributes"]["character:lyra"]["skill"] = 5
+    assert not ephemeral_options(offline, world, changed)["options"]
+    assert ephemeral_turn(offline, world, changed, original).status_code == 409
+    world.world_bible.mechanics["actions"]["practice"]["objective_work"]["requested_batches"] = 2
+    assert choose(ephemeral_options(offline, world, snapshot), "practice") != original
+    assert ephemeral_turn(offline, world, snapshot, original).status_code == 409
+    assert not fake.calls and not calls
