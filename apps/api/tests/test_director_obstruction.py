@@ -285,7 +285,8 @@ def test_actual_saved_and_ephemeral_consume_ranked_pool_once(offline, monkeypatc
 @pytest.mark.parametrize("case,selected,attempted", [
     ("choose_base", BASE, True), ("choose_match", MATCH, True),
     ("no_intervention", None, True), ("unknown", None, True),
-    ("low_confidence", None, True), ("timeout", None, True),
+    ("low_confidence", None, True), ("overconfidence", None, True),
+    ("bad_confidence", None, True), ("timeout", None, True),
     ("malformed", None, True), ("disabled", MATCH, False),
     ("no_candidate", None, False), ("budget_denied", None, False),
     ("social_attempt", MATCH, False),
@@ -301,9 +302,13 @@ def test_actual_fake_director_choice_and_shared_attempt(offline, monkeypatch, ca
         for suffix in ("INPUT", "OUTPUT", "CACHED_INPUT"):
             monkeypatch.setenv(prefix + "_" + suffix + "_USD_PER_MILLION", "1")
     choice = {"choose_base": "open:" + BASE, "choose_match": "open:" + MATCH,
-              "unknown": "open:unknown", "low_confidence": "open:" + BASE}.get(case, "no_intervention")
+              "unknown": "open:unknown", "low_confidence": "open:" + BASE,
+              "overconfidence": "open:" + BASE, "bad_confidence": "open:" + BASE}.get(case, "no_intervention")
     response = {"answers": {"director_opportunity": {"type": "choice", "choice": choice,
-                 "confidence": .2 if case == "low_confidence" else .95}},
+                 "confidence": {"low_confidence": .2, "overconfidence": 2.0,
+                                "bad_confidence": "0.99"}.get(case, .95),
+                 "probabilities": {choice: .99}}},
+
                 "usage": {"input_tokens": 24, "output_tokens": 2}}
     script = {"timeout": TimeoutError("synthetic"), "malformed": {"answers": {}}}.get(case, response)
     director = MockJevClient([script, script], configured=case != "disabled")
@@ -391,3 +396,84 @@ def test_director_attempt_consumes_shared_slot_and_rejects_stale_selection():
     asyncio.run(invoke())
     assert len(mock.calls) == runtime.total_calls == 1
     assert not background_jev_attempted(runtime, final.turn_index + 1)
+
+    # A director usage entry also blocks a fresh social dispatcher at the
+    # same revision, not just another invocation of the director helper.
+    from app.services.event_dispatcher import EventDispatcher
+    from app.services.runtime_scheduler import RuntimeScheduler
+    prior = initial.model_copy(update={"last_jev_evaluation_turn": 0}, deep=True)
+    accepted = final.model_copy(update={"last_jev_evaluation_turn": 0}, deep=True)
+    dispatcher = EventDispatcher(world, prior, accepted, final.turn_index,
+                                 accepted_event_ids=outcome.dispatch_event_ids)
+    scheduler = RuntimeScheduler(dispatcher, accepted, final.turn_index, runtime)
+    assert scheduler.task is None and scheduler.reason == "duplicate_attempt"
+
+
+def test_director_response_stale_during_await_is_accounted_but_not_selected():
+    import asyncio
+    from app.domain.runtime import SessionRuntimeMetadata
+    from app.services.mock_jev_client import MockJevClient
+    from app.services.director_opportunities import select_jev_opportunity
+
+    world, initial, payload = prepare()
+    delta, outcome = settle(world, initial, payload)
+    final = outcome.state.model_copy(deep=True)
+    pool = ranked_opportunity_candidates(world, initial, final, (), newly_accepted_event_ids(initial, final))
+    runtime = SessionRuntimeMetadata()
+    response = {"answers": {"director_opportunity": {"choice": "open:" + BASE, "confidence": .99}}}
+
+    class StalePort(MockJevClient):
+        async def evaluate(self, *args, **kwargs):
+            result = await super().evaluate(*args, **kwargs)
+            # Detached synthetic fault, not an allowed provider mutation.
+            final.minute_of_day += 1
+            return result
+
+    port = StalePort([response])
+    assert asyncio.run(select_jev_opportunity(world, final, pool, runtime, port)) is None
+    assert len(port.calls) == runtime.total_calls == 1
+    assert runtime.usage_ledger[0].task_type == "director_selection"
+
+
+def test_fake_director_ledger_and_opening_rollback_restore(offline, monkeypatch):
+    from functools import partial
+    from fastapi.testclient import TestClient
+    from app.database import create_database_backup, get_connection, restore_database_backup
+    from app.services.mock_jev_client import MockJevClient
+
+    world, initial, payload = prepare()
+    fake, calls = fake_api(monkeypatch, payload)
+    response = {"answers": {"director_opportunity": {"choice": "open:" + BASE, "confidence": .95}},
+                "usage": {"input_tokens": 24, "output_tokens": 2}}
+    port = MockJevClient([response, response])
+    monkeypatch.setattr(main_module, "coordinate_turn", partial(main_module.coordinate_turn, director_port=port))
+    sid = seed(world, initial)
+    before = get_session(sid)
+    with get_connection() as db:
+        db.execute("CREATE TRIGGER fail_director_append BEFORE INSERT ON session_turns "
+                   "BEGIN SELECT RAISE(ABORT, 'fixture rollback'); END")
+    client = TestClient(main_module.app, raise_server_exceptions=False)
+    url = f"/api/sessions/{sid}/turns"
+    request = {"player_action": "观察", "request_id": "director-rollback"}
+    assert client.post(url, json=request).status_code == 500
+    after = get_session(sid)
+    for field in ("world_state", "runtime_metadata", "history", "turn_count"):
+        assert after[field] == before[field]
+    assert len(port.calls) == 1
+    with get_connection() as db:
+        db.execute("DROP TRIGGER fail_director_append")
+    result = client.post(url, json=request)
+    assert result.status_code == 200, result.text
+    committed = get_session(sid)
+    assert opened_ids(result.json()["world_state"]) == [BASE]
+    assert [e.task_type for e in committed["runtime_metadata"].usage_ledger] == ["story_turn", "director_selection"]
+    assert len(port.calls) == len(fake.calls) == len(calls) == 2
+    assert client.post(url, json=request).status_code == 409
+    assert len(port.calls) == 2
+    backup = create_database_backup()
+    with get_connection() as db:
+        db.execute("DELETE FROM game_sessions")
+    assert restore_database_backup(backup) == 1
+    restored = get_session(sid)
+    for field in ("world_state", "runtime_metadata", "history", "turn_count"):
+        assert restored[field] == committed[field]

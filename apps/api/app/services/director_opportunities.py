@@ -1,7 +1,8 @@
 """F7 E04-A/E08 local admission and selection over actual legal opportunities.
 
 The only output is a proposal that the coordinator must settle through F2/F3.
-No provider, secret narration, state mutation, or persistent pacing metrics.
+Optional injected decision port only; no default director provider, secret narration,
+state mutation, or persistent pacing metrics.
 """
 import json
 from collections import Counter
@@ -298,7 +299,15 @@ async def select_jev_opportunity(world, final, candidates: tuple[ActionProposal,
     selected, confidence, _ = read_choice_answer(answer)
     if selected == NO_INTERVENTION:
         return None
-    if selected not in options or confidence < 0.75:
+    # The shared legacy parser clamps numeric confidence. For this new
+    # director contract, malformed or out-of-range confidence must not select
+    # a world-changing proposal, even if a fallback probability is present.
+    raw_confidence = answer.get("confidence") if isinstance(answer, dict) else None
+    if isinstance(answer, dict) and "confidence" not in answer:
+        probabilities = answer.get("probabilities")
+        raw_confidence = probabilities.get(selected) if isinstance(probabilities, dict) else None
+    if (selected not in options or type(raw_confidence) not in (int, float)
+            or not 0 <= raw_confidence <= 1 or confidence < 0.75):
         record("director_port", "invalid_response")
         return None
     proposal = options[selected]
