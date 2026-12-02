@@ -171,6 +171,10 @@ def test_exact_system_binding_replay_and_retention():
         assert StateTransitionService.apply_director_resource_grant(world, final, bad) == (final, None)
     stale = final.model_copy(update={"minute_of_day": final.minute_of_day + 1}, deep=True)
     assert StateTransitionService.apply_director_resource_grant(world, stale, proposal) == (stale, None)
+    changed_world = world.model_copy(deep=True)
+    changed_world.world_bible.entities[-1].components[CONFIG].data["amount"] = 3
+    assert grant_legal(changed_world, final, KEY)
+    assert StateTransitionService.apply_director_resource_grant(changed_world, final, proposal) == (final, None)
     accepted, event = StateTransitionService.apply_director_resource_grant(world, final, proposal)
     assert event is not None and final.model_dump_json() == before
     assert accepted.turn_index == final.turn_index and accepted.minute_of_day == final.minute_of_day
@@ -200,6 +204,7 @@ def test_exact_system_binding_replay_and_retention():
     pruned.events = [WorldEventRecord(id=f"later-{i}", summary="后续事件", turn_index=pruned.turn_index,
                     day_index=pruned.day_index, minute_of_day=pruned.minute_of_day) for i in range(200)]
     assert read_record(world, pruned, KEY).after == 2
+    assert not verified_event_ids(world, pruned)
     assert not grant_proposals(world, pruned)
 
 
@@ -267,3 +272,30 @@ def test_resource_grant_atomic_append_rollback_and_restore(offline, monkeypatch)
     restored = get_session(sid)
     for field in ("world_state", "runtime_metadata", "history", "turn_count"):
         assert restored[field] == committed[field]
+
+
+@pytest.mark.parametrize("selection", ["local", "open:slot", "grant:supply", "no_intervention"])
+def test_actual_mixed_director_pool_selects_at_most_one(offline, monkeypatch, selection):
+    world, initial = prepare(opportunity=True)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    port = None
+    if selection != "local":
+        reply = {"answers": {"director_opportunity": {"choice": selection, "confidence": .95}},
+                 "usage": {"input_tokens": 20, "output_tokens": 2}}
+        port = MockJevClient([reply, reply])
+        monkeypatch.setattr(main_module, "coordinate_turn",
+                            partial(main_module.coordinate_turn, director_port=port))
+    sid = seed(world, initial)
+    result = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "mixed-pool")
+    state = result["world_state"]
+    assert len(accepted_grants(state)) == int(selection == "grant:supply")
+    assert balance(state) == (2 if selection == "grant:supply" else 0)
+    openings = [event for event in state["events"] if event["actor_ref"] == {"kind": "system", "id": "runtime"}
+                and any(ref["kind"] == "opportunity" for ref in event["target_refs"])]
+    assert len(openings) == int(selection in {"local", "open:slot"})
+    assert state["minute_of_day"] == initial.minute_of_day
+    assert len(fake.calls) == len(calls) == 2
+    if port is not None:
+        assert len(port.calls) == 2
+        assert all(set(c.questions["director_opportunity"]["criteria"]) == {
+            "open:slot", "grant:supply", "no_intervention"} for c in port.calls)

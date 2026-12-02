@@ -238,13 +238,14 @@ def grant_proposals(world, state):
     entries = definitions(world)
     if len(entries) != 1 or not grant_legal(world, state, entries[0].ref.id):
         return ()
-    entity, spec, player, _, _, _, _ = config_for(world, entries[0].ref.id)
+    entity, spec, player, _, _, _, digest = config_for(world, entries[0].ref.id)
     occurrence = event_id(entity.ref.id, state.turn_index)
     return (ActionProposal(
         action_id=occurrence, proposal_id=occurrence, action_kind="system.resource_grant",
         target_refs=[entity.ref, EntityRef(kind="character", id=player.id)],
         location_ref=EntityRef(kind="location", id=spec.location_id),
-        payload=ResourceGrantPayload(grant_id=entity.ref.id, base_digest=snapshot_digest(state)),
+        payload=ResourceGrantPayload(grant_id=entity.ref.id, base_digest=snapshot_digest(state),
+                                     config_digest=digest),
     ),)
 
 
@@ -272,7 +273,9 @@ def verified_event_ids(world, state):
     try:
         record = read_record(world, state, entries[0].ref.id)
         if record is not None:
-            return frozenset({event_id(entries[0].ref.id, record.applied_turn)})
+            occurrence = event_id(entries[0].ref.id, record.applied_turn)
+            if any(event.id == occurrence for event in state.events):
+                return frozenset({occurrence})
     except (ValueError, TypeError, KeyError):
         pass
     return frozenset()
