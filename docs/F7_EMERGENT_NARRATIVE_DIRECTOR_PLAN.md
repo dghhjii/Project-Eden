@@ -540,10 +540,16 @@ Formal evidence is recorded once in [PROJECT_STATUS](PROJECT_STATUS.md#2026-12-0
 ### In scope
 
 - Exercise the existing `direct_story_turn` → `coordinate_turn` path through both `/api/game/turn` and `/api/sessions/{id}/turns`, injecting only a deterministic Fake Primary and deterministic route.
-- Cover completed and failed goal states with both `terminal_goal_work_pending` and `goal_terminal_work_clear`; use separately accepted evidence for the independent active goal, reusing/reviewing the unmerged #248 branch-only evidence correction where appropriate.
+- Cover completed and failed goal states with both `terminal_goal_work_pending` and `goal_terminal_work_clear`; use separately accepted evidence for the independent active goal, following the independent-evidence correction merged in PR #250.
 - Prove the Fake Primary sees the actual `director_goal_threads` and policy, chooses the corresponding existing-work or independent-goal proposal, and F3 accepts only the typed delta with correct task/plan/goal receipts.
 - Verify saved/ephemeral parity, reload and duplicate-request behavior for the exercised turn, independent active-goal eligibility, unchanged game clock, and no extra provider/social invocation. Use synthetic worlds, fake ports and temporary SQLite only.
 - Run focused tests for each touched path while implementing; perform the full API/Web/Windows review and CI once this batch reaches its acceptance boundary; update status and this plan in the same PR.
+
+### Implementation checkpoint (2026-12-02)
+
+- Batch branch `feature/f7-b1-terminal-goal-api-consumer` is based on main `59455728b5f3a1deb5038e44406eee1f61b443fd`, after PR #249's batch policy / phase-order docs passed independent main CI.
+- `apps/api/tests/test_story_threads.py` now adds a deterministic Fake Primary through the real saved and ephemeral endpoints. It covers completed/failed × pending/clear, checks the independent g2 evidence edge, lets the existing coordinator apply the structured proposal through F3, and verifies response parity, temporary-session reload, duplicate-request rejection and unchanged game clock.
+- This is a test-only integration checkpoint so far; no production runtime change is presumed. The feature branch push / API-Web-Windows CI is pending. Do not call B1 accepted until exact PR and branch gates plus post-merge independent main CI pass.
 
 ### Out of scope / fail-closed boundaries
 
