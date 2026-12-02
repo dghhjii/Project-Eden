@@ -281,6 +281,13 @@ async def coordinate_turn(
             if opening is not None:
                 accepted_opening = opening.model_dump_json()
 
+    accepted_thread_events = newly_accepted_event_ids(current_state, next_state)
+    next_state, thread_warnings = StateTransitionService.apply_story_thread_reconciliation(
+        request.world, current_state, next_state, delta, outcome.receipts,
+        accepted_proposal_event_ids, accepted_thread_events,
+    )
+    warnings.extend(thread_warnings)
+
     context = AcceptedNarrativeContext(
         world=request.world,
         current_state=current_state,

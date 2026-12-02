@@ -15,14 +15,14 @@ from app.services.actor_evidence import eligible_recollections, eligible_retaine
 from app.services.state_engine import resolve_npc_presence
 from app.services.event_semantics import retained_event_semantics
 from app.services.story_graph import (MAX_RECENT_EVENTS, build_story_graph, director_graph_context, recent_event_window)
-from app.services.story_threads import director_thread_context, director_thread_relation_context
+from app.services.story_threads import director_thread_context, director_thread_relation_context, director_persistent_thread_context
 from app.services.compilation_source import (
     MAX_SOURCE_CHARACTERS, MAX_SOURCE_SAMPLE_COUNT, CompilationSourceInput,
     build_compilation_source_input,
     render_legacy_sample,
 )
 
-PROMPT_VERSION = "eden-director-v18"
+PROMPT_VERSION = "eden-director-v19"
 WORLD_COMPILER_PROMPT_VERSION = "eden-world-compiler-v13"
 MAX_RECENT_ACTIONS = 6
 MAX_NPC_MEMORIES = 12
@@ -448,6 +448,18 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "这些关系是只读导演规划线索，不是持久线程身份、Merge/Split 谱系、线程闭合、全局结局、人物动机或玩家偏好；不得自动创建事件或改变状态。"
             "关系不会授予任何人物新知识；不得向人物泄露其 actor_known_events 未授权的其他人物私有目标或事件。"
         )
+        persistent_threads = director_persistent_thread_context(state)
+        if persistent_threads:
+            dynamic_state["director_story_threads"] = persistent_threads
+            dynamic_state["director_story_thread_policy"] = (
+                "仅供导演的持久线程身份与谱系。goal_keys 是人物所有者限定的目标身份；parent_thread_ids/child_thread_ids 是 F3 已接受且不可改写的谱系边。"
+                "merged/split 是已被后继线程取代的父节点，不可重新激活；应沿 child_thread_ids 读取当前叶节点。"
+                "resolved/failed/abandoned 是持久终态，不得重新开启或再次触发；abandoned 只来自 F3 接受的目标所有者本回合明确行动，不代表玩家偏好。"
+                "resolving 表示目标已终止但仍有活动计划、任务或开放机会；不得提前宣称闭合。"
+                "last_progress_event_id 仅为身份引用；事件已裁剪或不在当前有界图时，不得重放或声称知道其细节。"
+                "线程闭合、失败、放弃和谱系仅描述局部剧情线程，不是全局结局；不得由单一线程终止推断游戏结束。"
+                "此上下文仅供导演，绝不传给 NPC/Actor，也不授予角色新知识；新状态仍须通过 F3。"
+            )
     interruption_context = _plan_interruption_context(request)
     if interruption_context:
         dynamic_state["npc_plan_interruption_context"] = interruption_context

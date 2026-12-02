@@ -734,6 +734,155 @@ class StateTransitionService:
         return state, warnings
 
     @staticmethod
+    def apply_story_thread_reconciliation(
+        world: WorldDefinition,
+        previous_state: WorldState,
+        candidate_state: WorldState,
+        delta: StateDelta,
+        receipts: tuple[ProposalAcceptance, ...],
+        primary_event_ids: frozenset[str],
+        accepted_event_ids: frozenset[str],
+    ) -> tuple[WorldState, tuple[str, ...]]:
+        """F3-authorized, same-transaction persistence of derived thread lifecycle."""
+        from app.services.story_threads import (
+            _stable_id, reconcile_persistent_story_threads, summarize_thread_relations,
+        )
+        previous, _ = migrate_world_state(world, previous_state)
+        candidate, _ = migrate_world_state(world, candidate_state)
+        if candidate.turn_index != previous.turn_index + 1:
+            return candidate, ()
+        try:
+            records, warnings = reconcile_persistent_story_threads(
+                world, previous, candidate, delta, receipts,
+                primary_event_ids, accepted_event_ids,
+            )
+            StateTransitionService._validate_story_thread_lineage(
+                world, previous, candidate, records, _stable_id, summarize_thread_relations,
+            )
+            updated = candidate.model_copy(update={"story_threads": list(records)}, deep=True)
+            updated = WorldState.model_validate(updated.model_dump(mode="python"))
+            return updated, warnings
+        except (ValueError, TypeError):
+            return candidate, ("持久剧情线程状态转移未通过 F3 校验，本回合未写入线程变更。",)
+
+    @staticmethod
+    def _validate_story_thread_lineage(
+        world: WorldDefinition,
+        previous_state: WorldState,
+        candidate_state: WorldState,
+        records: tuple,
+        stable_id,
+        summarize_relations,
+    ) -> None:
+        from collections import Counter
+        from app.services.story_graph import build_story_graph
+
+        if len(records) > 128:
+            raise ValueError("story-thread capacity exceeded")
+        previous = {item.id: item for item in previous_state.story_threads}
+        current = {item.id: item for item in records}
+        if len(current) != len(records):
+            raise ValueError("duplicate thread identity")
+        definitions = Counter(
+            (character.id, goal.id)
+            for character in world.world_bible.characters for goal in character.goals
+        )
+        events = {event.id: event for event in candidate_state.events}
+        graph_relations = summarize_relations(build_story_graph(world, candidate_state))
+        for item in records:
+            if (item.created_turn > item.updated_turn or item.updated_turn > candidate_state.turn_index
+                    or item.last_progress_turn > item.updated_turn):
+                raise ValueError("thread revision outside accepted timeline")
+            keys = tuple((goal.character_id, goal.goal_id) for goal in item.goal_keys)
+            if len(keys) != len(set(keys)) or any(definitions[key] != 1 for key in keys):
+                raise ValueError("thread references an unknown or ambiguous goal")
+            old = previous.get(item.id)
+            if old is not None:
+                if (old.lineage_kind != item.lineage_kind
+                        or old.goal_keys != item.goal_keys
+                        or old.parent_thread_ids != item.parent_thread_ids
+                        or old.created_turn != item.created_turn
+                        or not set(old.evidence_event_ids).issubset(set(item.evidence_event_ids))
+                        or item.updated_turn < old.updated_turn
+                        or item.last_progress_turn < old.last_progress_turn):
+                    raise ValueError("immutable thread identity/evidence was rewritten")
+                if old.state in {"resolved", "failed", "abandoned", "merged", "split"} and item.state != old.state:
+                    raise ValueError("terminal or superseded thread cannot be reopened")
+                continue
+            if any(event_id not in events for event_id in item.evidence_event_ids):
+                raise ValueError("new thread lineage must cite retained accepted evidence")
+            if item.last_progress_event_id and item.last_progress_event_id not in events:
+                raise ValueError("new thread progress must cite retained accepted evidence")
+            if item.lineage_kind == "goal":
+                if (len(keys) != 1 or item.parent_thread_ids
+                        or item.id != stable_id("goal-thread", *keys[0])):
+                    raise ValueError("invalid goal-rooted thread identity")
+            elif item.lineage_kind == "merge":
+                if len(item.parent_thread_ids) != 2:
+                    raise ValueError("merge requires exactly two parent identities")
+                expected = stable_id("story-thread-merge", *item.parent_thread_ids, *item.evidence_event_ids)
+                if item.id != expected:
+                    raise ValueError("merge identity is not deterministic")
+                parents = [current.get(key) for key in item.parent_thread_ids]
+                if any(parent is None or parent.state != "merged" or item.id not in parent.child_thread_ids
+                       for parent in parents):
+                    raise ValueError("merge parent transition is not reciprocal")
+                owners = {owner for owner, _ in keys}
+                if len(item.evidence_event_ids) != 1:
+                    raise ValueError("merge requires one shared-occurrence anchor")
+                shared = events.get(item.evidence_event_ids[0])
+                if shared is None or not owners.issubset(set(shared.known_by_character_ids)):
+                    raise ValueError("merge evidence is not jointly known")
+                if not any(relation.kind == "shared_occurrence"
+                           and set(relation.goal_keys) == set(keys)
+                           and relation.evidence_event_ids == (item.evidence_event_ids[0],)
+                           for relation in graph_relations):
+                    raise ValueError("merge lacks a current exact shared-occurrence relation")
+            elif item.lineage_kind == "split":
+                if len(item.parent_thread_ids) != 1 or len(item.evidence_event_ids) != 2:
+                    raise ValueError("split requires one parent and source/child evidence")
+                parent = current.get(item.parent_thread_ids[0])
+                if parent is None or parent.state != "split" or item.id not in parent.child_thread_ids:
+                    raise ValueError("split parent transition is not reciprocal")
+                source_id, child_id = item.evidence_event_ids
+                source, child = events.get(source_id), events.get(child_id)
+                owners = {owner for owner, _ in parent.goal_keys}
+                if (source is None or child is None or source_id not in parent.evidence_event_ids
+                        or source_id not in child.caused_by_event_ids
+                        or not owners.issubset(set(source.known_by_character_ids))
+                        or not owners.issubset(set(child.known_by_character_ids))):
+                    raise ValueError("split evidence is not a jointly-known direct causal fork")
+                if not any(relation.kind == "recorded_causal_fork"
+                           and set(relation.goal_keys) == set((g.character_id, g.goal_id)
+                                                              for g in parent.goal_keys)
+                           and source_id in relation.evidence_event_ids
+                           and child_id in relation.evidence_event_ids
+                           for relation in graph_relations):
+                    raise ValueError("split lacks a current exact causal-fork relation")
+        for item in records:
+            for parent_id in item.parent_thread_ids:
+                parent = current.get(parent_id)
+                if parent is None or item.id not in parent.child_thread_ids:
+                    raise ValueError("missing reciprocal parent thread")
+            for child_id in item.child_thread_ids:
+                child = current.get(child_id)
+                if child is None or item.id not in child.parent_thread_ids:
+                    raise ValueError("missing reciprocal child thread")
+        visiting, visited = set(), set()
+        def visit(thread_id):
+            if thread_id in visiting:
+                raise ValueError("cyclic thread lineage")
+            if thread_id in visited:
+                return
+            visiting.add(thread_id)
+            for child_id in current[thread_id].child_thread_ids:
+                visit(child_id)
+            visiting.remove(thread_id)
+            visited.add(thread_id)
+        for thread_id in current:
+            visit(thread_id)
+
+    @staticmethod
     def apply_with_outcome(
         world: WorldDefinition, current_state: WorldState,
         delta: StateDelta, turn_index: int, *, player_action: str | None = None,

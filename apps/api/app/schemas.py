@@ -545,6 +545,8 @@ class StoryThreadRecord(BaseModel):
     parent_thread_ids: list[str] = Field(default_factory=list, max_length=4)
     child_thread_ids: list[str] = Field(default_factory=list, max_length=4)
     evidence_event_ids: list[str] = Field(default_factory=list, max_length=16)
+    last_progress_turn: int = Field(default=0, ge=0)
+    last_progress_event_id: str = Field(default="", max_length=96)
     created_turn: int = Field(ge=0)
     updated_turn: int = Field(ge=0)
 
@@ -793,7 +795,8 @@ class WorldState(BaseModel):
                 raise ValueError("Lineage parent must retain its child thread identities")
             if item.terminal_outcome is not None and item.state not in terminal:
                 raise ValueError("Only terminal story threads may retain a terminal outcome")
-            if item.created_turn > item.updated_turn or item.updated_turn > self.turn_index:
+            if (item.created_turn > item.updated_turn or item.updated_turn > self.turn_index
+                    or item.last_progress_turn > item.updated_turn):
                 raise ValueError("Story-thread revision is outside the WorldState timeline")
             for parent_id in item.parent_thread_ids:
                 parent = by_id.get(parent_id)

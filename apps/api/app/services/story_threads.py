@@ -9,12 +9,16 @@ from dataclasses import dataclass
 from hashlib import sha256
 from typing import Literal
 
-from app.services.story_graph import GRAPH_VERSION, StoryGraphView
+from app.schemas import StoryThreadGoalRef, StoryThreadRecord, StateDelta, WorldDefinition, WorldState
+from app.services.story_graph import (
+    GRAPH_VERSION, StoryGraphView, build_story_graph,
+)
 
 Condition = Literal["goal_active", "goal_suspended", "goal_completed",
-                    "goal_failed", "evidence_unavailable"]
+                    "goal_failed", "goal_abandoned", "evidence_unavailable"]
 LifecycleState = Literal["developing", "stalled", "dormant", "resolving",
-                         "goal_terminal", "evidence_unavailable"]
+                         "resolved", "failed", "abandoned", "evidence_unavailable"]
+MAX_STORY_THREAD_RECORDS = 128
 OPPORTUNITY_MILESTONE_KINDS = frozenset({
     "opportunity_opened", "opportunity_claimed_by_player",
     "opportunity_claimed_by_npc", "opportunity_declined_by_player",
@@ -61,7 +65,7 @@ def summarize_goal_threads(graph: StoryGraphView) -> tuple[GoalThreadSummary, ..
     terminal goal with open work is resolving; a terminal goal alone is not
     a thread closure or world ending.
     """
-    if graph.version != GRAPH_VERSION or graph.state_schema_version != 13:
+    if graph.version != GRAPH_VERSION or graph.state_schema_version != 14:
         return ()
     counts = Counter(n.key for n in graph.nodes)
     nodes = {n.key: n for n in graph.nodes if counts[n.key] == 1
@@ -69,7 +73,8 @@ def summarize_goal_threads(graph: StoryGraphView) -> tuple[GoalThreadSummary, ..
     edges = {(e.kind, e.source, e.target) for e in graph.edges
              if e.source in nodes and e.target in nodes}
     conditions = {"active": "goal_active", "suspended": "goal_suspended",
-                  "completed": "goal_completed", "failed": "goal_failed"}
+                  "completed": "goal_completed", "failed": "goal_failed",
+                  "abandoned": "goal_abandoned"}
 
     def members(root, kind):
         return tuple(sorted(key[1] for key in nodes
@@ -106,13 +111,16 @@ def summarize_goal_threads(graph: StoryGraphView) -> tuple[GoalThreadSummary, ..
         ))
 
         active_work = (any(node.status in {"active", "paused"} for node in plan_nodes)
-                       or any(node.status in {"open", "in_progress", "blocked"} for node in task_nodes))
+                       or any(node.status in {"open", "in_progress", "blocked"} for node in task_nodes)
+                       or any(status == "open" for _, status in opportunity_states))
         blocked_work = (any(node.status == "paused" for node in plan_nodes)
                         or any(node.status == "blocked" for node in task_nodes))
         if condition == "evidence_unavailable":
             lifecycle_state = "evidence_unavailable"
-        elif goal.status in {"completed", "failed"}:
-            lifecycle_state = "resolving" if active_work else "goal_terminal"
+        elif goal.status in {"completed", "failed", "abandoned"}:
+            lifecycle_state = "resolving" if active_work else {
+                "completed": "resolved", "failed": "failed", "abandoned": "abandoned",
+            }[goal.status]
         elif goal.status == "suspended":
             lifecycle_state = "stalled" if active_work else "dormant"
         elif blocked_work:
@@ -131,7 +139,7 @@ def summarize_goal_threads(graph: StoryGraphView) -> tuple[GoalThreadSummary, ..
                 kind, record_id, revision, evidence_ids,
             ))
 
-        if condition in {"goal_completed", "goal_failed"}:
+        if condition in {"goal_completed", "goal_failed", "goal_abandoned"}:
             add_milestone(condition, f"{owner}:{goal_id}", goal.revision, evidence)
 
         for record_id, node in zip(plan_ids, plan_nodes):
@@ -164,7 +172,7 @@ def summarize_goal_threads(graph: StoryGraphView) -> tuple[GoalThreadSummary, ..
                 predicates.append("work_in_progress")
             if lifecycle_state == "resolving":
                 predicates.append("terminal_goal_work_pending")
-            elif lifecycle_state == "goal_terminal":
+            elif lifecycle_state in {"resolved", "failed", "abandoned"}:
                 predicates.append("goal_terminal_work_clear")
             elif lifecycle_state == "dormant":
                 predicates.append("goal_dormant")
@@ -240,7 +248,7 @@ def summarize_thread_relations(graph: StoryGraphView) -> tuple[GoalThreadRelatio
     location, participant similarity, transitive path or missing-edge inference
     is used. These are director-only projections, not persisted lineage.
     """
-    if graph.version != GRAPH_VERSION or graph.state_schema_version != 13:
+    if graph.version != GRAPH_VERSION or graph.state_schema_version != 14:
         return ()
 
     counts = Counter(node.key for node in graph.nodes)
@@ -360,3 +368,342 @@ def director_thread_relation_context(graph: StoryGraphView) -> list[dict]:
         "evidence_event_ids": list(relation.evidence_event_ids),
         "observed_turn": relation.observed_turn,
     } for relation in summarize_thread_relations(graph)]
+
+
+def director_persistent_thread_context(state: WorldState) -> list[dict]:
+    """Compact director-only view of durable identities and accepted lineage."""
+    return [{
+        "thread_id": item.id,
+        "lineage_kind": item.lineage_kind,
+        "goal_keys": [[goal.character_id, goal.goal_id] for goal in item.goal_keys],
+        "state": item.state,
+        "terminal_outcome": item.terminal_outcome,
+        "parent_thread_ids": list(item.parent_thread_ids),
+        "child_thread_ids": list(item.child_thread_ids),
+        "evidence_event_ids": list(item.evidence_event_ids),
+        "last_progress_turn": item.last_progress_turn,
+        "last_progress_event_id": item.last_progress_event_id,
+        "created_turn": item.created_turn,
+        "updated_turn": item.updated_turn,
+    } for item in sorted(state.story_threads, key=lambda row: (row.created_turn, row.id))]
+
+
+def _aggregate_thread_state(summaries: tuple[GoalThreadSummary, ...]) -> tuple[str | None, str | None]:
+    if not summaries or any(row.condition == "evidence_unavailable" for row in summaries):
+        return None, None
+    conditions = {row.condition for row in summaries}
+    states = {row.lifecycle_state for row in summaries}
+    if "resolving" in states:
+        return "resolving", None
+    if "goal_active" in conditions:
+        return ("stalled" if "stalled" in states else "developing"), None
+    if "goal_suspended" in conditions:
+        return ("stalled" if "stalled" in states else "dormant"), None
+    if conditions == {"goal_abandoned"}:
+        return "abandoned", "abandoned"
+    if conditions == {"goal_failed"}:
+        return "failed", "failed"
+    if conditions == {"goal_completed"}:
+        return "resolved", "completed"
+    if conditions.issubset({"goal_completed", "goal_failed", "goal_abandoned"}):
+        return "resolved", "mixed"
+    return None, None
+
+
+def _summary_evidence(row: GoalThreadSummary) -> tuple[str, ...]:
+    return tuple(dict.fromkeys((
+        *row.goal_evidence_ids,
+        *(event_id for milestone in row.milestones for event_id in milestone.evidence_ids),
+    )))
+
+
+def _latest_progress_event(
+    goal_keys: tuple[tuple[str, str], ...],
+    summaries: dict[tuple[str, str], GoalThreadSummary],
+    triggered_events: dict[tuple[str, str], set[str]],
+    event_turns: dict[str, int],
+) -> tuple[int, str]:
+    candidates = set()
+    for key in goal_keys:
+        row = summaries.get(key)
+        if row is not None:
+            candidates.update(row.goal_evidence_ids)
+        candidates.update(triggered_events.get(key, ()))
+    if not candidates:
+        return 0, ""
+    event_id = max(candidates, key=lambda key: (event_turns.get(key, -1), key))
+    return event_turns.get(event_id, 0), event_id
+
+
+def reconcile_persistent_story_threads(
+    world: WorldDefinition,
+    previous_state: WorldState,
+    final_state: WorldState,
+    delta: StateDelta,
+    receipts: tuple,
+    primary_event_ids: frozenset[str],
+    accepted_event_ids: frozenset[str],
+) -> tuple[tuple[StoryThreadRecord, ...], tuple[str, ...]]:
+    """Persist bounded thread lifecycle and lineage from current F3-accepted facts.
+
+    Goal identities are stable roots. A shared accepted occurrence may merge
+    two active leaves; a later jointly-known direct causal fork may split only
+    that exact merged parent. Closure/abandonment is reconstructed from
+    authoritative goal, plan, task and opportunity state. No old relation is
+    backfilled after migration or reconstructed after its source was pruned.
+    """
+    from app.services.accepted_effects import accepted_effect_links
+
+    if final_state.turn_index != previous_state.turn_index + 1:
+        return tuple(final_state.story_threads), ()
+    links = accepted_effect_links(
+        previous_state, final_state, delta, receipts, primary_event_ids,
+    )
+    final_graph = build_story_graph(world, final_state)
+    previous_graph = build_story_graph(world, previous_state)
+    summaries = {row.goal_key: row for row in summarize_goal_threads(final_graph)}
+    previous_relation_ids = {
+        row.relation_id for row in summarize_thread_relations(previous_graph)
+    }
+    new_relations = tuple(
+        row for row in summarize_thread_relations(final_graph)
+        if row.relation_id not in previous_relation_ids
+    )
+    event_turns = {event.id: event.turn_index for event in final_state.events}
+    triggered_events: dict[tuple[str, str], set[str]] = {}
+    triggered_goals: set[tuple[str, str]] = set()
+
+    for link in links:
+        if link.goal_key is not None and link.is_final_record:
+            triggered_goals.add(link.goal_key)
+            triggered_events.setdefault(link.goal_key, set()).add(link.event_id)
+
+    memberships = {
+        edge.source: edge.target[1:]
+        for edge in final_graph.edges
+        if edge.kind == "belongs_to_goal" and len(edge.target) == 3 and edge.target[0] == "goal"
+    }
+    lifecycle_kinds = {
+        "record_reference", "opportunity_opened", "opportunity_claimed_by_player",
+        "opportunity_claimed_by_npc", "opportunity_declined_by_player", "opportunity_expired",
+    }
+    for edge in final_graph.edges:
+        if (edge.kind not in lifecycle_kinds or len(edge.source) != 2
+                or edge.source[0] != "event" or edge.source[1] not in accepted_event_ids):
+            continue
+        if len(edge.target) == 3 and edge.target[0] == "goal":
+            key = (edge.target[1], edge.target[2])
+        else:
+            key = memberships.get(edge.target)
+        if key is not None:
+            triggered_goals.add(key)
+            triggered_events.setdefault(key, set()).add(edge.source[1])
+
+    records = list(final_state.story_threads)
+    warnings: list[str] = []
+    by_id = {item.id: item for item in records}
+    terminal_states = {"resolved", "failed", "abandoned", "merged", "split"}
+
+    def summaries_for(keys):
+        rows = tuple(summaries.get(key) for key in keys)
+        if any(row is None or row.condition == "evidence_unavailable" for row in rows):
+            return ()
+        return tuple(row for row in rows if row is not None)
+
+    def active_leaf_for_goal(key):
+        rows = [item for item in records
+                if key in {(goal.character_id, goal.goal_id) for goal in item.goal_keys}
+                and item.state not in {"merged", "split"}]
+        return rows[0] if len(rows) == 1 else None
+
+    # Seed a root only when this turn contains a current accepted effect for
+    # the exact goal; never backfill legacy event history after migration.
+    for key in sorted(triggered_goals):
+        row = summaries.get(key)
+        if row is None or row.condition == "evidence_unavailable":
+            continue
+        if any(key in {(goal.character_id, goal.goal_id) for goal in item.goal_keys}
+               for item in records):
+            continue
+        if len(records) >= MAX_STORY_THREAD_RECORDS:
+            warnings.append("持久剧情线程达到容量上限，本回合未创建新的根线程。")
+            continue
+        progress_turn, progress_event = _latest_progress_event((key,), summaries, triggered_events, event_turns)
+        record = StoryThreadRecord(
+            id=row.thread_id,
+            lineage_kind="goal",
+            goal_keys=[StoryThreadGoalRef(character_id=key[0], goal_id=key[1])],
+            state=row.lifecycle_state,
+            terminal_outcome=(
+                "completed" if row.condition == "goal_completed" and row.lifecycle_state == "resolved"
+                else "failed" if row.lifecycle_state == "failed"
+                else "abandoned" if row.lifecycle_state == "abandoned"
+                else None
+            ),
+            evidence_event_ids=list(_summary_evidence(row)[-16:]),
+            last_progress_turn=progress_turn,
+            last_progress_event_id=progress_event,
+            created_turn=final_state.turn_index,
+            updated_turn=final_state.turn_index,
+        )
+        records.append(record)
+        by_id[record.id] = record
+
+    # Update active leaves only when an accepted effect changed one of their
+    # member goal/work/opportunity records in this invocation.
+    for index, record in enumerate(tuple(records)):
+        if record.state in terminal_states:
+            continue
+        keys = tuple((goal.character_id, goal.goal_id) for goal in record.goal_keys)
+        if not set(keys).intersection(triggered_goals):
+            continue
+        rows = summaries_for(keys)
+        if not rows:
+            continue
+        state, outcome = _aggregate_thread_state(rows)
+        if state is None:
+            continue
+        progress_turn, progress_event = _latest_progress_event(
+            keys, summaries, triggered_events, event_turns,
+        )
+        updated = record.model_copy(update={
+            "state": state,
+            "terminal_outcome": outcome,
+            "last_progress_turn": max(record.last_progress_turn, progress_turn),
+            "last_progress_event_id": progress_event or record.last_progress_event_id,
+            "updated_turn": final_state.turn_index,
+        })
+        records[index] = updated
+        by_id[updated.id] = updated
+
+    # Merge only a newly formed shared occurrence between two one-goal active
+    # leaves. Nested or ambiguous merges remain ordinary read-only relations.
+    for relation in new_relations:
+        if relation.kind != "shared_occurrence" or not set(relation.goal_keys).intersection(triggered_goals):
+            continue
+        parents = [active_leaf_for_goal(key) for key in relation.goal_keys]
+        if any(parent is None or parent.state in terminal_states for parent in parents):
+            continue
+        if any(len(parent.goal_keys) != 1
+               or (parent.goal_keys[0].character_id, parent.goal_keys[0].goal_id) != key
+               for parent, key in zip(parents, relation.goal_keys)):
+            continue
+        parent_ids = tuple(sorted(parent.id for parent in parents if parent is not None))
+        if len(parent_ids) != 2 or parent_ids[0] == parent_ids[1]:
+            continue
+        child_id = _stable_id("story-thread-merge", *parent_ids, *relation.evidence_event_ids)
+        if child_id in by_id:
+            continue
+        rows = summaries_for(relation.goal_keys)
+        if not rows:
+            continue
+        merged_state, outcome = _aggregate_thread_state(rows)
+        shared_id = relation.evidence_event_ids[0]
+        if merged_state is None or shared_id not in event_turns:
+            continue
+        if len(records) >= MAX_STORY_THREAD_RECORDS:
+            warnings.append("持久剧情线程达到容量上限，本回合未记录合并谱系。")
+            continue
+        for parent_id in parent_ids:
+            parent = by_id[parent_id]
+            updated_parent = parent.model_copy(update={
+                "state": "merged", "terminal_outcome": None,
+                "child_thread_ids": sorted(set((*parent.child_thread_ids, child_id))),
+                "updated_turn": final_state.turn_index,
+            })
+            records[records.index(parent)] = updated_parent
+            by_id[parent_id] = updated_parent
+        progress_turn, progress_event = _latest_progress_event(
+            relation.goal_keys, summaries, triggered_events, event_turns,
+        )
+        merged = StoryThreadRecord(
+            id=child_id,
+            lineage_kind="merge",
+            goal_keys=[StoryThreadGoalRef(character_id=key[0], goal_id=key[1])
+                       for key in relation.goal_keys],
+            state=merged_state,
+            terminal_outcome=outcome,
+            parent_thread_ids=list(parent_ids),
+            evidence_event_ids=list(relation.evidence_event_ids),
+            last_progress_turn=max(progress_turn, relation.observed_turn),
+            last_progress_event_id=progress_event or shared_id,
+            created_turn=final_state.turn_index,
+            updated_turn=final_state.turn_index,
+        )
+        records.append(merged)
+        by_id[child_id] = merged
+
+    # Split only a persisted merged leaf whose own shared anchor directly
+    # causes two new, jointly-known goal-evidence events this turn.
+    for relation in new_relations:
+        if relation.kind != "recorded_causal_fork" or len(relation.evidence_event_ids) != 3:
+            continue
+        source_id, left_event_id, right_event_id = relation.evidence_event_ids
+        parents = [
+            item for item in records
+            if item.lineage_kind == "merge" and item.state not in terminal_states
+            and {(goal.character_id, goal.goal_id) for goal in item.goal_keys} == set(relation.goal_keys)
+            and source_id in item.evidence_event_ids
+        ]
+        if len(parents) != 1:
+            continue
+        parent = parents[0]
+        if any(active_leaf_for_goal(key) is None
+               or active_leaf_for_goal(key).id != parent.id for key in relation.goal_keys):
+            continue
+        goal_links = {
+            key: [link for link in links if link.kind == "npc_goal_update"
+                  and link.goal_key == key and link.is_final_record]
+            for key in relation.goal_keys
+        }
+        if (not any(link.event_id == left_event_id for link in goal_links[relation.goal_keys[0]])
+                or not any(link.event_id == right_event_id for link in goal_links[relation.goal_keys[1]])
+                or any(event_id not in accepted_event_ids for event_id in (left_event_id, right_event_id))):
+            continue
+        if len(records) + 2 > MAX_STORY_THREAD_RECORDS:
+            warnings.append("持久剧情线程达到容量上限，本回合未记录分裂谱系。")
+            continue
+        child_ids = []
+        for key, child_event_id in zip(relation.goal_keys, (left_event_id, right_event_id)):
+            child_id = _stable_id(
+                "story-thread-split", parent.id, key[0], key[1], source_id, child_event_id,
+            )
+            if child_id in by_id:
+                child_ids.append(child_id)
+                continue
+            row = summaries.get(key)
+            if row is None or row.condition == "evidence_unavailable":
+                child_ids = []
+                break
+            child = StoryThreadRecord(
+                id=child_id,
+                lineage_kind="split",
+                goal_keys=[StoryThreadGoalRef(character_id=key[0], goal_id=key[1])],
+                state=row.lifecycle_state,
+                terminal_outcome=(
+                    "completed" if row.condition == "goal_completed" and row.lifecycle_state == "resolved"
+                    else "failed" if row.lifecycle_state == "failed"
+                    else "abandoned" if row.lifecycle_state == "abandoned"
+                    else None
+                ),
+                parent_thread_ids=[parent.id],
+                evidence_event_ids=[source_id, child_event_id],
+                last_progress_turn=event_turns.get(child_event_id, final_state.turn_index),
+                last_progress_event_id=child_event_id,
+                created_turn=final_state.turn_index,
+                updated_turn=final_state.turn_index,
+            )
+            records.append(child)
+            by_id[child_id] = child
+            child_ids.append(child_id)
+        if len(child_ids) != 2:
+            continue
+        updated_parent = parent.model_copy(update={
+            "state": "split", "terminal_outcome": None,
+            "child_thread_ids": sorted(set((*parent.child_thread_ids, *child_ids))),
+            "updated_turn": final_state.turn_index,
+        })
+        records[records.index(parent)] = updated_parent
+        by_id[parent.id] = updated_parent
+
+    return tuple(records), tuple(dict.fromkeys(warnings))
