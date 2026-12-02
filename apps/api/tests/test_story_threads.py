@@ -394,13 +394,13 @@ def test_terminal_goal_work_state_changes_fake_primary_next_choice_without_globa
                 "id": "terminal-outcome",
                 "summary": "目标终止结果已由规则确认",
                 "participant_character_ids": ["mira"],
-                "known_by_character_ids": ["mira", "hero"],
+                "known_by_character_ids": ["mira"],
                 "importance": 2,
             }, {
                 "id": "independent-goal-evidence",
                 "summary": "独立目标的当前进展已核验",
                 "participant_character_ids": ["mira"],
-                "known_by_character_ids": ["mira", "hero"],
+                "known_by_character_ids": ["mira"],
                 "importance": 2,
             }],
             "npc_goal_updates": [{
