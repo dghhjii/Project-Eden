@@ -17,8 +17,11 @@ from app.services.usage_tracking import append_runtime_usage
 from app.domain.actions import ActionProposal, OpportunityOpenPayload
 from app.domain.entities import EntityRef
 from app.services.opportunity_rules import (
-    MAX_DEFINITIONS, config_for, definitions, event_id, open_legal, snapshot_digest,
+    MAX_DEFINITIONS, clock, config_for, definitions, event_id, open_legal,
+    protagonist, read_record, rule_id, snapshot_digest,
 )
+from app.services.narrative_consistency import AcceptedNarrativeContext, confirmed_rule_receipt
+from app.services.shared_opportunity_evidence import shared_claim_evidence
 from app.services.story_graph import build_story_graph
 from app.services.actor_evidence import eligible_retained_events
 from app.services.story_patterns import JointTaskProgress, GoalExecutionObstruction, detect_goal_execution_obstruction
@@ -155,6 +158,80 @@ def _fresh_obstruction(world, previous, final, patterns, primary_event_ids, delt
     return frozenset(roots)
 
 
+# A gameplay heuristic under F7 §5, not a player preference or a second
+# hard-legality cooldown. Measure from the accepted result, not opening.
+CLAIM_RECOVERY_MINUTES = 60
+
+
+def _recovering_goals(world, previous, final, primary_event_ids, delta, receipts):
+    """Withhold same-goal intervention briefly after a visible player claim.
+
+    Only configured, retained accepted claims with matching slot records count.
+    Current claims require the exact primary successful receipt; older claims
+    require an unchanged retained occurrence and record. Missing evidence is
+    unknown, not an inferred milestone. No history replay or persistent timer.
+    """
+    player = protagonist(world)
+    if player is None or final.turn_index != previous.turn_index + 1:
+        return frozenset()
+    entities = definitions(world)
+    if not 1 <= len(entities) <= MAX_DEFINITIONS:
+        return frozenset()
+    verified, _ = shared_claim_evidence(world, final)
+    if not verified:
+        return frozenset()
+    events = {e.id: e for e in eligible_retained_events(final)}
+    prior = {e.id: e for e in eligible_retained_events(previous)}
+    previous_verified = None
+    context = (AcceptedNarrativeContext(world, previous, delta, final, primary_event_ids, receipts)
+               if delta is not None and receipts is not None else None)
+    roots = set()
+    for entity in entities:
+        key = entity.ref.id
+        try:
+            _, spec, _ = config_for(world, key)
+            current = read_record(world, final, key, spec)
+            if current is None or current.claimed_turn is None or spec.mode != "optional":
+                continue
+            revision = current.claimed_turn
+            occurrence_id = f"turn-{revision}-rule-{rule_id(key)}"
+            occurrence = events.get(occurrence_id)
+            if (occurrence_id not in verified or occurrence is None
+                    or player.id not in occurrence.known_by_character_ids):
+                continue
+            stamp = (occurrence.day_index - 1) * 1440 + occurrence.minute_of_day
+            if not 0 <= clock(final) - stamp < CLAIM_RECOVERY_MINUTES:
+                continue
+            old = read_record(world, previous, key, spec)
+            if old is None:
+                continue
+            if revision == final.turn_index:
+                if (context is None or old.claimed_turn is not None
+                        or type(old) is not type(current)
+                        or old.model_copy(update={"claimed_turn": revision}) != current):
+                    continue
+                # A duplicate or missing matching receipt must not supply the
+                # signal, even if another proposal happens to share its rule ID.
+                accepted = [r for i, action in enumerate(delta.rule_actions)
+                            if action.action_id == rule_id(key)
+                            for r in [confirmed_rule_receipt(context, i)]
+                            if r is not None and r.outcome == "success"
+                            and r.event_id == occurrence_id]
+                if len(accepted) != 1:
+                    continue
+            else:
+                # The time is a retained fact, not a reconstructed old receipt.
+                if previous_verified is None:
+                    previous_verified, _ = shared_claim_evidence(world, previous)
+                if (old != current or occurrence_id not in previous_verified
+                        or prior.get(occurrence_id) != occurrence):
+                    continue
+            roots.add((spec.goal_character_id, spec.goal_id))
+        except (ValueError, TypeError, KeyError):
+            continue
+    return frozenset(roots)
+
+
 def ranked_opportunity_candidates(world, previous, final, patterns, primary_event_ids, *,
                                   delta=None, receipts=None) -> tuple[ActionProposal, ...]:
     """Bounded invocation-local proposals for the actual director selection.
@@ -166,7 +243,9 @@ def ranked_opportunity_candidates(world, previous, final, patterns, primary_even
     legality establish the candidate set. Fresh progress suppresses an
     otherwise legal intervention. Fresh verified obstruction prioritizes an
     already legal, non-suppressed matching goal; it never grants eligibility.
-    Stable ID breaks ties. No-intervention remains valid.
+    Recent verified player claims also withhold same-goal candidates for a
+    bounded recovery period; other goals remain eligible. Stable ID breaks
+    ties. No-intervention remains valid.
     """
     if final.turn_index != previous.turn_index + 1:
         return ()
@@ -183,10 +262,12 @@ def ranked_opportunity_candidates(world, previous, final, patterns, primary_even
     if not legal:
         return ()
     progress = _fresh_progress(world, previous, final, patterns, primary_event_ids)
+    recovery = _recovering_goals(world, previous, final, primary_event_ids, delta, receipts)
     obstruction = _fresh_obstruction(world, previous, final, patterns, primary_event_ids,
                                      delta, receipts)
-    # Progress suppression takes precedence, even if another plan on the
-    # same goal is obstructed. Do not synthesize a remedy or force intervention.
+    # Both progress and recovery suppression take precedence over ranking,
+    # even when another plan on the same goal is obstructed.
+    withheld = progress | recovery
     def priority(item):
         key, _, spec = item
         return ((spec.goal_character_id, spec.goal_id) not in obstruction, key)
@@ -194,7 +275,7 @@ def ranked_opportunity_candidates(world, previous, final, patterns, primary_even
     proposals = []
     digest = snapshot_digest(final)
     for key, entity, spec in sorted(legal, key=priority):
-        if (spec.goal_character_id, spec.goal_id) in progress:
+        if (spec.goal_character_id, spec.goal_id) in withheld:
             continue
         action_id = event_id(key, final.turn_index)
         proposals.append(ActionProposal(

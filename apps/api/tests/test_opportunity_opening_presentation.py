@@ -23,7 +23,7 @@ from test_event_semantics import dynamic
 from test_f6_exit_matrix import NEUTRAL, seed
 from test_local_npc_behavior import offline
 from test_opportunity_mechanism_dedup import (
-    add_definition, opt_in_refusal, ALIAS, ALIAS_LABEL,
+    add_definition, add_refusal_alias, opt_in_refusal, ALIAS, ALIAS_LABEL,
 )
 
 NOTICE = f"现在可以选择：{LABEL}。"
@@ -116,9 +116,18 @@ def test_opening_appends_to_existing_primary_rule_reconciliation(offline, monkey
     assert fake.calls == [4, 4, 4, 4] and calls == [5, 5, 5, 5]
 
 
-def test_local_claim_receipt_preserved_when_distinct_slot_opens(offline, monkeypatch):
-    world, initial = versioned_world(3)
-    add_definition(world).data["duration_minutes"] = 180
+@pytest.mark.parametrize("version", [1, 2, 3, 4])
+@pytest.mark.parametrize("same_goal", [False, True])
+def test_local_claim_receipt_preserved_when_distinct_slot_opens(offline, monkeypatch, version, same_goal):
+    from app.services.opportunity_rules import open_legal
+
+    world, initial = versioned_world(version)
+    other = add_definition(world)
+    other.data["duration_minutes"] = 180
+    if not same_goal:
+        other.data["goal_id"] = "g2"
+    if version in {2, 4}:
+        add_refusal_alias(world)
     fake, calls = make_fake(monkeypatch, {"time_advance_minutes": 0})
     sid = seed(world, initial)
     opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open")
@@ -129,12 +138,32 @@ def test_local_claim_receipt_preserved_when_distinct_slot_opens(offline, monkeyp
     state = result["world_state"]
     event, = [e for e in state["events"] if e["id"] == "turn-7-rule-opportunity_slot"]
     assert result["model"] == "local-rule-engine"
-    assert result["turn"]["narration"] == event["summary"] + "\n\n" + f"现在可以选择：{ALIAS_LABEL}。"
     assert result["turn"]["chapter"].startswith("行动结算")
-    assert opened_ids(state) == ["slot", ALIAS]
     assert credit(state, "hero") == 1 and credit(state, "mira") == 0
-    assert choices(result) == {"director-opportunity-" + ALIAS: ALIAS_LABEL}
+    expected_choices = {"director-opportunity-" + ALIAS: ALIAS_LABEL}
+    if version in {2, 4}:
+        expected_choices["director-opportunity-decline-" + ALIAS] = "不参加另一个活动"
     assert fake.calls == [4, 4, 5, 5] and calls == [5, 5, 6, 6, 7, 7]
+    if not same_goal:
+        # Preserve the previously accepted simultaneous presentation invariant
+        # whenever a genuinely distinct eligible goal may open immediately.
+        assert result["turn"]["narration"] == event["summary"] + "\n\n" + f"现在可以选择：{ALIAS_LABEL}。"
+        assert opened_ids(state) == ["slot", ALIAS]
+        assert choices(result) == expected_choices
+    else:
+        # The new pacing policy is separate from hard legality; the already
+        # settled player claim is still rendered without a fabricated notice.
+        assert open_legal(world, WorldState.model_validate(state), ALIAS)
+        assert result["turn"]["narration"] == event["summary"]
+        assert opened_ids(state) == ["slot"] and not choices(result)
+        response(fake, monkeypatch, {"time_advance_minutes": 60})
+        later = both(offline, world, state, sid, "等待", "recovered")
+        assert opened_ids(later["world_state"]) == ["slot", ALIAS]
+        assert choices(later) == expected_choices
+        assert later["turn"]["narration"] == NEUTRAL.narration + "\n\n" + f"现在可以选择：{ALIAS_LABEL}。"
+        assert [e for e in later["world_state"]["events"] if e["id"] == event["id"]] == [event]
+        assert credit(later["world_state"], "hero") == 1 and credit(later["world_state"], "mira") == 0
+        assert fake.calls == [4, 4, 5, 5, 7, 7] and calls == [5, 5, 6, 6, 7, 7, 8, 8]
 
 
 @pytest.mark.parametrize("fault", ["rejected", "missing_return", "wrong_return",

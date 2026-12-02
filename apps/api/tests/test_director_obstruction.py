@@ -477,3 +477,125 @@ def test_fake_director_ledger_and_opening_rollback_restore(offline, monkeypatch)
     restored = get_session(sid)
     for field in ("world_state", "runtime_metadata", "history", "turn_count"):
         assert restored[field] == committed[field]
+
+
+@pytest.mark.parametrize("same_goal", [True, False])
+@pytest.mark.parametrize("inject_director", [False, True])
+def test_actual_claim_recovery_filters_local_and_fake_director_pool(offline, monkeypatch, same_goal, inject_director):
+    """The claim happens after the opening cooldown, so legality alone permits a new slot."""
+    from functools import partial
+    from app.schemas import WorldState
+    from app.services.mock_jev_client import MockJevClient
+    from test_director_decline import response, choices
+
+    world, initial, _ = prepare()
+    if same_goal:
+        world.world_bible.entities[-1].components[CONFIG].data["goal_id"] = "g2"
+    # Distinct mechanism (reward amount), no duplicate-mechanism exclusion.
+    fake, calls = fake_api(monkeypatch, {"time_advance_minutes": 0})
+    sid = seed(world, initial)
+    opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "recovery-open")
+    assert opened_ids(opened["world_state"]) == [BASE]
+    response(fake, monkeypatch, {"time_advance_minutes": 60})
+    waited = both(offline, world, opened["world_state"], sid, "等待", "recovery-wait")
+    before = waited["world_state"]
+    assert opened_ids(before) == [BASE]
+    port = None
+    if inject_director:
+        reply = {"answers": {"director_opportunity": {
+            "choice": "open:" + MATCH, "confidence": .95}},
+            "usage": {"input_tokens": 24, "output_tokens": 2}}
+        port = MockJevClient([reply, reply])
+        monkeypatch.setattr(main_module, "coordinate_turn",
+                            partial(main_module.coordinate_turn, director_port=port))
+    claimed = both(offline, world, before, sid, LABEL, "recovery-claim")
+    after = claimed["world_state"]
+    assert claimed["model"] == "local-rule-engine"
+    assert after["entity_attributes"]["character:hero"]["credit"] == 1
+    assert (after["day_index"], after["minute_of_day"]) == (before["day_index"], before["minute_of_day"])
+    assert opened_ids(after) == ([BASE] if same_goal else [BASE, MATCH])
+    assert len(opening_events(after)) == (1 if same_goal else 2)
+    assert choices(claimed) == ({} if same_goal else {"director-opportunity-" + MATCH: MATCH_LABEL})
+    if port is not None:
+        assert len(port.calls) == (0 if same_goal else 2)
+    if same_goal:
+        assert open_legal(world, WorldState.model_validate(after), MATCH)
+        # Repeated zero-time turns do not consume the game-time recovery window.
+        response(fake, monkeypatch, {"time_advance_minutes": 0})
+        quiet = both(offline, world, after, sid, "观察", "recovery-zero")
+        assert opened_ids(quiet["world_state"]) == [BASE] and not choices(quiet)
+        response(fake, monkeypatch, {"time_advance_minutes": 59})
+        almost = both(offline, world, quiet["world_state"], sid, "等待", "recovery-59")
+        assert opened_ids(almost["world_state"]) == [BASE] and not choices(almost)
+        assert almost["world_state"]["minute_of_day"] == before["minute_of_day"] + 59
+        if port is not None:
+            assert not port.calls
+        response(fake, monkeypatch, {"time_advance_minutes": 1})
+        released = both(offline, world, almost["world_state"], sid, "等待", "recovery-60")
+        assert opened_ids(released["world_state"]) == [BASE, MATCH]
+        assert choices(released) == {"director-opportunity-" + MATCH: MATCH_LABEL}
+        assert released["world_state"]["minute_of_day"] == before["minute_of_day"] + 60
+        assert len(opening_events(released["world_state"])) == 2
+        if port is not None:
+            assert len(port.calls) == 2
+            assert all(set(call.questions["director_opportunity"]["criteria"]) == {
+                "no_intervention", "open:" + MATCH} for call in port.calls)
+        assert get_session(sid)["world_state"].model_dump(mode="json") == released["world_state"]
+    n = len(calls)
+    assert offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": LABEL, "request_id": "recovery-claim",
+    }).status_code == 409
+    assert len(calls) == n
+
+
+def test_claim_recovery_requires_exact_primary_receipt_and_unchanged_retained_claim():
+    from app.schemas import StateDelta
+    from app.services.opportunity_rules import rule_id
+    from app.services.director_opportunities import _recovering_goals
+
+    world, initial, _ = prepare()
+    world.world_bible.entities[-1].components[CONFIG].data["goal_id"] = "g2"
+    delta, outcome = settle(world, initial, {"time_advance_minutes": 0})
+    proposal = select_opportunity(world, initial, outcome.state, (),
+                                  newly_accepted_event_ids(initial, outcome.state))
+    assert proposal.payload.opportunity_id == BASE
+    opened, event = StateTransitionService.apply_director_opportunity(world, outcome.state, proposal)
+    assert event is not None
+    wait = StateTransitionService.apply_with_outcome(
+        world, opened, StateDelta(time_advance_minutes=60), opened.turn_index + 1)
+    prior = wait.state
+    claim_delta = StateDelta(time_advance_minutes=0, rule_actions=[
+        {"action_id": rule_id(BASE), "summary": LABEL},
+    ])
+    claim = StateTransitionService.apply_with_outcome(
+        world, prior, claim_delta, prior.turn_index + 1, player_action=LABEL)
+    final = claim.state
+    ids = newly_accepted_event_ids(prior, final)
+    expected = frozenset({("mira", "g2")})
+    assert open_legal(world, final, MATCH)
+    assert _recovering_goals(world, prior, final, ids, claim_delta, claim.receipts) == expected
+    assert not ranked_opportunity_candidates(world, prior, final, (), ids,
+                                             delta=claim_delta, receipts=claim.receipts)
+    for receipts, current_ids in [((), ids), (claim.receipts * 2, ids), (claim.receipts, frozenset())]:
+        assert not _recovering_goals(world, prior, final, current_ids, claim_delta, receipts)
+        pool = ranked_opportunity_candidates(world, prior, final, (), current_ids,
+                                             delta=claim_delta, receipts=receipts)
+        assert [p.payload.opportunity_id for p in pool] == [MATCH]
+    later = StateTransitionService.apply_with_outcome(
+        world, final, StateDelta(time_advance_minutes=1), final.turn_index + 1).state
+    assert _recovering_goals(world, final, later, frozenset(), None, None) == expected
+    occurrence_id = f"turn-{final.turn_index}-rule-{rule_id(BASE)}"
+    for defect in ("changed", "private", "duplicate", "future", "missing"):
+        broken = later.model_copy(deep=True)
+        occurrence = next(e for e in broken.events if e.id == occurrence_id)
+        if defect == "changed":
+            occurrence.summary = "不是接受结果"
+        elif defect == "private":
+            occurrence.known_by_character_ids = ["mira"]
+        elif defect == "duplicate":
+            broken.events.append(occurrence.model_copy(deep=True))
+        elif defect == "future":
+            occurrence.minute_of_day = broken.minute_of_day + 1
+        else:
+            broken.events.remove(occurrence)
+        assert not _recovering_goals(world, final, broken, frozenset(), None, None)
