@@ -354,9 +354,12 @@ def _open(world, state, offline, fake, sid, cooperative):
 
 
 def _assert_threads(fake):
-    contexts = [dynamic for turn, dynamic in fake.contexts if turn == 8]
+    contexts = [dynamic for turn, dynamic in fake.contexts if turn == 6]
     assert contexts
-    rows = {tuple(row["goal_key"]): row for row in contexts[-1]["director_goal_threads"]}
+    context = contexts[-1]
+    recent_ids = {event["id"] for event in context["recent_events"]}
+    assert {"market-dispute", "worker-duty", "slot-interest", "noah-evidence"} <= recent_ids
+    rows = {tuple(row["goal_key"]): row for row in context["director_goal_threads"]}
     assert set(rows) == {("mira", "g1"), ("worker", "g_worker"), ("ivy", "g_slot"), ("noah", "g_noah")}
     assert rows[("mira", "g1")]["plan_ids"] == ["inspect"]
     assert rows[("mira", "g1")]["task_ids"] == ["shared"]
