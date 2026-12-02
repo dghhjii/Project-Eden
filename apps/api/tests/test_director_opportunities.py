@@ -347,7 +347,7 @@ class LifecyclePrimary:
         self.calls = []
 
     async def complete(self, messages, **kwargs):
-        revision = json.loads(messages[2]["content"].split("\\n", 1)[1])["turn_index"]
+        revision = json.loads(messages[2]["content"].split("\n", 1)[1])["turn_index"]
         self.calls.append(revision)
         delta = self.payloads_by_revision.get(revision, {"time_advance_minutes": 0})
         return ModelResult(
