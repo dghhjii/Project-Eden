@@ -406,3 +406,45 @@ Next unique task: **F7-E10 组合创意提案的玩家可见证据与实际结�
 [#238 formal limited acceptance](https://github.com/dghhjii/Project-Eden/pull/238#issuecomment-7335153392), exact main `96c6dd868bd03d2d405d4d3bbcf3c5af65b7f080`; [full evidence in PROJECT_STATUS](PROJECT_STATUS.md). Ten regressions in existing `apps/api/tests/test_external_composer.py`, actual saved/ephemeral response/reload and next prompt: selected pair/alternative, none, stale, not-due, event capacity and actual F2 partial detached candidate rejection; exact dual canonical notices and gated choices, actor knowledge, independent primary accepted fact/choice, temporary SQLite append failure/retry/restore/409. Real game clock +59/+60 cooldown after independent slot is inactive; paired private V1 deadline-1/deadline and actual expired claim rejected without reward or fabricated expiry receipt. Historical actual opening/grant retained, unavailable claim removed from choice/action projection. Test-only, no runtime modification, arbitrary free-text semantic proof, new provider/clock/primitive/field or real user save. Limited E10 slice, not full E10/E03–E11/F7 exit. Exact PR/branch/main all green: API 2209 / 2 skipped / 1 warning, F7 558, F6 137.
 
 Next unique task: **F7-E11 三至五 NPC 的端到端合作/竞争闭环首个有限验收切片**. Under §10 E11, first audit actual 3–5 NPC fixture and lawful F2/F3/F6/E05–E10 consumers, then implement a narrow deterministic model-free/fake saved/ephemeral multi-turn comparison with distinct goals/profiles, at least two supported action types and one supported external lifecycle, actual accepted cooperation/competition under controlled variation, no_action/refusal and legal outcomes, knowledge scope, 409/reload/temporary rollback without extra clock, social dispatch or calls. Do not prescribe a plot or infer preferences/intent. Remaining E03 closure/milestone/branch/ending/lineage and other §10 exit obligations stay explicitly OPEN; document any reproducible gap and address in its owning slice, no F7 exit or F8 adoption. #215 unadopted Draft, #170 locked; F9→F11→F10.
+
+
+## 48. F7-E11 first finite 4-NPC loop formal limited acceptance 2026-12-02
+
+### Exact GitHub and CI evidence
+
+- PR [#241](https://github.com/dghhjii/Project-Eden/pull/241) merged to main.
+- Base: `1631ce550ac1f3b6bc797a06303dcbf8231dfd0f`.
+- Exact PR head: `b8937a2167685ac26f030f10469107f23c922ffa`.
+- Merge / main SHA: `86cfe5cc9ac3ee3cbce00e3046832087ad7a71d7`.
+- Compare: 8 ahead / 0 behind; two files, +633 / -1: `apps/api/tests/test_f7_e11_multi_npc.py` plus one CI command update to include that file in the F7 focused suite. No production runtime or schema files changed.
+- Formal acceptance comment: [PR #241 limited acceptance](https://github.com/dghhjii/Project-Eden/pull/241#issuecomment-7336545231).
+- Exact PR CI [46820026060](https://github.com/dghhjii/Project-Eden/actions/runs/46820026060), same-head branch CI [46820017607](https://github.com/dghhjii/Project-Eden/actions/runs/46820017607), and independent merge/main CI [46820895408](https://github.com/dghhjii/Project-Eden/actions/runs/46820895408) all completed successfully on their respective exact commits. Main API: 2220 passed / 2 skipped / 1 warning; F7 focused: 569 passed / 1 warning; F6 focused: 137 passed; Web and Windows all success. The API warning is the existing Starlette/httpx TestClient deprecation warning; Actions also reports a Node.js 20 deprecation warning. Neither is a failed check.
+
+### What this first finite slice actually proves
+
+- Four synthetic NPCs with separate goals/evidence: Mira and Worker exercise a cooperative action/task path; Ivy is the designated competitor for one existing capacity-one opportunity; Noah retains a separate private goal thread and is not forced into an action.
+- The 2×2×2 matrix independently varies Mira's cooperative goal/plan, Ivy's explicit achievement eligibility, and Worker's psychology profile. It does not infer preferences from silence, refusal, or behavior.
+- The deterministic fake primary proposal is test infrastructure only. Its cooperative proposal is conditional on the configured goal, plan action/target, shared task ownership/progress and accepted evidence; it is not a production plot script and does not call a real model. JEV is disabled.
+- Tests traverse the real saved and ephemeral API paths. F6 local behavior is exercised through `select_local_plan_starts`; Ivy's existing explicit profile/goal/location/event/capacity eligibility is exercised through `select_local_opportunity_claims`. These are existing local rules, not a new NPC allocation engine.
+- Accepted Mira/Worker actions and the existing opportunity lifecycle pass through the current F2/F3 settlement paths. F7's actual `JointTaskProgress` detector and `director_goal_threads` prompt projection are observed from the accepted state.
+- Coverage includes player refusal without suppressing Ivy's eligible claim, player-first claim preemption, a legal no-action/quiet path, actual opportunity expiry, distinct actor knowledge scope, event/clock uniqueness, saved/ephemeral parity and reload, duplicate request 409, and temporary SQLite append-failure rollback followed by same-request retry.
+- The new test file is included in the dedicated F7 CI command as well as the full API suite.
+
+### Explicit scope boundary — not full E11 or F7 exit
+
+- Competition in this slice is one designated NPC versus the player for one existing capacity-one slot. It does not implement arbitrary multi-NPC allocation, multi-capacity scheduling, or a new opportunity primitive.
+- This is only E11's first finite integration slice. It does not complete all E11 exit requirements and does not authorize F7 exit or F8 adoption.
+- No production code, schema, real user save, real model/provider, paid service, production clock, extra social round, or event primitive was added.
+- E03 closure/milestone/branch/ending/merge-split lineage and the remaining §10 exit obligations remain explicitly OPEN.
+
+### E03 reconciliation and next unique task
+
+- The earlier E03-C audit's same-invocation E02 observation binding now has a real bounded consumer: `turn_coordinator.coordinate_turn` derives patterns from the final accepted state/receipts and passes them with exact primary event IDs to `ranked_opportunity_candidates`; its `_fresh_progress` / `_fresh_obstruction` checks gate the existing E04/E08 opportunity candidate path. This is an eligibility consumer, not a thread lifecycle.
+- `story_threads.summarize_goal_threads` remains a snapshot projection of current goals, evidence, plans and tasks. It does not provide durable thread resolution/failure/abandonment, merge/split lineage, milestone lifecycle, branch predicates, or global ending predicates. A goal becoming completed is not automatically a story-thread closure or a game ending.
+- **Next unique task: F7-E03 remaining closure/milestone/branch/ending/lineage consumer audit.** Start from actual E04/E08 candidate decisions and E05/E06 accepted opportunity outcomes. Trace an existing consumer that can make a meaningful branch/closure/ending decision; only then define the smallest typed predicate and authoritative F3 settlement path. If no real consumer exists, document the evidence and keep the capability OPEN; do not add unused persistent fields or a parallel graph store. Preserve stable identity, deduplication, retention/pruning and restore semantics as explicit future acceptance criteria.
+
+### Project sequence decision
+
+- The user explicitly requires: after **all F7 development and formal F7 exit criteria** are complete, develop the general objective mathematical reasoning system (URE), then proceed to F8. URE must not start during F7.
+- At URE phase entry, read and reconcile the user's latest URE proposal specification. The currently visible [PR #240](https://github.com/dghhjii/Project-Eden/pull/240) is Draft / unadopted and must not be treated as an approved final specification; re-check the latest version at that time.
+- F8 [#170](https://github.com/dghhjii/Project-Eden/pull/170) remains locked until URE is completed and formally accepted. PR #215 remains unadopted Draft. The later sequence F9 → F11 → F10 is unchanged; F10 remains the final real-model/provider phase.
