@@ -42,7 +42,7 @@ def contest_config(**overrides):
 
 def mechanics(**overrides):
     spec = contest_config(**overrides)
-    return {
+    config = {
         "version": 1,
         "attributes": {
             "match_score": {"label": "竞赛积分", "kind": "integer", "default": 0,
@@ -54,6 +54,11 @@ def mechanics(**overrides):
                                   "requires_target": True, "distinct_target": True, "same_location": True,
                                   "objective_contest": spec}},
     }
+    if spec.get("readiness_attribute"):
+        config["attributes"][spec["readiness_attribute"]] = {
+            "label": "竞赛准备度", "kind": "integer", "default": 10000,
+            "minimum": 0, "maximum": 10000, "unit": "contest_readiness_bp"}
+    return config
 
 
 @pytest.fixture(autouse=True)
@@ -239,3 +244,85 @@ def test_actual_saved_and_ephemeral_contest(monkeypatch, genre):
     duplicate = client.post(f"/api/sessions/{sid}/turns", json={"player_action": "练习", "request_id": "contest"})
     assert duplicate.status_code == 409
     assert get_session(sid)["world_state"].model_dump(mode="json") == saved.json()["world_state"]
+
+
+def test_directed_game_readiness_is_simultaneous_and_bounded():
+    spec = ObjectiveContestSpec.model_validate(contest_config(
+        readiness_attribute="match_ready", objective_points=20, round_budget=10,
+        actor=side(points_per_round=4, readiness_debit_bp=5000),
+        target=side(points_per_round=4, readiness_debit_bp=5000)))
+    start = ContestCounters(0, 4, 10000)
+    result = compute_contest(spec, start, start)
+    assert result.actor_after == result.target_after == ContestCounters(6, 2, 0)
+    assert result.rounds == 2 and result.outcome == "stalemate"
+    assert start == ContestCounters(0, 4, 10000)
+    assert "准备度=10000→0/10000→0bp" in result.public_summary()
+
+
+def test_readiness_and_direction_do_not_bypass_zero_compatibility():
+    spec = ObjectiveContestSpec.model_validate(contest_config(
+        readiness_attribute="match_ready", objective_points=20, round_budget=1,
+        actor=side(cohort_count=10000, participation_cap=3, points_per_round=4,
+                   compatibility_bp=0, readiness_debit_bp=10000),
+        target=side(points_per_round=4, compatibility_bp=7500, readiness_debit_bp=2500)))
+    result = compute_contest(spec, ContestCounters(0, 4, 10000), ContestCounters(0, 4, 5000))
+    assert result.actor_after == ContestCounters(0, 4, 7500)
+    assert result.target_after == ContestCounters(1, 3, 5000)
+    assert result.outcome == "ongoing"
+
+
+def test_distinct_contests_cannot_share_counters():
+    config = mechanics()
+    config["actions"]["other"] = {**config["actions"]["practice"], "label": "第二竞赛"}
+    with pytest.raises(ValidationError):
+        RulePackage.model_validate(config)
+
+
+def test_readiness_requires_explicit_unit_and_scope():
+    with pytest.raises(ValidationError):
+        ObjectiveContestSpec.model_validate(contest_config(actor=side(readiness_debit_bp=1)))
+    config = mechanics(readiness_attribute="match_ready")
+    config["attributes"]["match_ready"]["unit"] = "other"
+    with pytest.raises(ValidationError):
+        RulePackage.model_validate(config)
+
+
+def test_actual_contest_resumes_from_persisted_dynamic_counters(monkeypatch):
+    world = actual_world(readiness_attribute="match_ready", objective_points=6, round_budget=1,
+                         actor=side(points_per_round=4, readiness_debit_bp=2500),
+                         target=side(points_per_round=2, readiness_debit_bp=5000))
+    sid = create_session(world, make_opening())["session_id"]
+    primary = MockDeepSeekClient([envelope(story_payload())])
+    jev = MockJevClient(configured=False)
+    monkeypatch.setattr(main_module, "route_player_action", partial(route_player_action, jev_client=jev))
+    monkeypatch.setattr(main_module, "direct_story_turn", partial(direct_story_turn, completion_client=primary))
+    monkeypatch.setattr(main_module, "run_jev_social_simulation", partial(run_jev_social_simulation, jev_client=jev))
+    client = TestClient(main_module.app)
+    initial = get_session(sid)["world_state"]
+    path = f"/api/sessions/{sid}/turns"
+    first = client.post(path, json={"player_action": "练习", "request_id": "match-1"})
+    assert first.status_code == 200, first.text
+    first_state = get_session(sid)["world_state"]
+    assert first_state.entity_attributes["character:lyra"] == {
+        "match_score": 4, "match_credit": 3, "match_ready": 5000}
+    assert first_state.entity_attributes["character:mira"] == {
+        "match_score": 2, "match_credit": 3, "match_ready": 7500}
+    assert "ongoing" in first.text
+    assert client.post(path, json={"player_action": "练习", "request_id": "match-1"}).status_code == 409
+    assert get_session(sid)["world_state"] == first_state
+    second = client.post(path, json={"player_action": "练习", "request_id": "match-2"})
+    assert second.status_code == 200, second.text
+    second_state = get_session(sid)["world_state"]
+    assert second_state.entity_attributes["character:lyra"] == {
+        "match_score": 6, "match_credit": 2, "match_ready": 0}
+    assert second_state.entity_attributes["character:mira"] == {
+        "match_score": 3, "match_credit": 2, "match_ready": 5000}
+    assert second_state.minute_of_day == initial.minute_of_day + 2
+    assert "actor_objective" in second.text
+    third = client.post(path, json={"player_action": "练习", "request_id": "match-3"})
+    assert third.status_code == 200, third.text
+    terminal = get_session(sid)["world_state"]
+    assert terminal.entity_attributes == second_state.entity_attributes
+    assert terminal.minute_of_day == second_state.minute_of_day
+    assert not any(e.id == "turn-3-rule-practice" for e in terminal.events)
+    assert not primary.calls and not jev.calls

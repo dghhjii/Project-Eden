@@ -8,7 +8,7 @@
 - 本批次 main 基线 `c2a8042a97c2b74f94435fa4a1b4e7ef9f924157`；F0–F7 已正式退出（[#260](https://github.com/dghhjii/Project-Eden/pull/260#issuecomment-7350759788)），F7 E01–E11 证据见 [退出矩阵](F7_ACCEPTANCE_MATRIX.md)。
 - **URE-01 已有限验收完成**，证据见 [#259](https://github.com/dghhjii/Project-Eden/pull/259#issuecomment-7351322947)。
 - **URE-02 已有限验收完成。** [#261 URE-02 正式验收](https://github.com/dghhjii/Project-Eden/pull/261#issuecomment-7351902199)：head `e1f2f2bda99d2107d53421edfd559763897650ac`，merge/main `c2a8042a97c2b74f94435fa4a1b4e7ef9f924157`，PR CI 46923096842 / branch CI 46922838712 / independent main CI 46924458689 均 API/Web/Windows success；API 2341 passed / 2 skipped / 1 warning，URE-02 30、URE-01 40、F7 613、F6 137、F5 193 passed。
-- **当前唯一任务 URE-03 Contest**（[URE 专项方案](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md)，来源 #240）。分支 feature/ure-03-objective-contest；候选代码尚未验收。采用公开、预授权的虚构竞赛专用积分/额度，固定角色对手与同地点条件，双方同轮结算、匿名参与容量、方向兼容/免疫、有界目标和停止条件。实际 local saved/ephemeral fake、F2/F3 权威、存档与重复请求、审核与越权负向测试。
+- **当前唯一任务 URE-03 Contest**（[URE 专项方案](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md)，来源 #240）。分支 feature/ure-03-objective-contest；候选代码尚未验收。采用公开、预授权的虚构竞赛专用积分/额度，固定角色对手与同地点条件，双方同轮结算、匿名参与容量、方向兼容/免疫、有界目标和停止条件；可选独立竞赛准备度，仅作用于游戏计数。损坏计数拒绝回合而非恢复初值，独立竞赛不得共用计数。实际 local saved/ephemeral fake、F2/F3 权威、存档与重复请求、审核与越权负向测试。
 - 有限候选不模拟真实对抗、伤亡、装备、军队、行动战术、NPC 自主同意、真实组织成员或独立调度；没有新持久 schema、真实 provider/存档。专项及全量 CI、完整审查、正常合并及独立 main CI 后才能有限验收；不得把有限积分赛等同于整个提案的所有对抗设想。URE-04 仅在 URE-03 适用验收闭合后启动；NPL/F8 继续锁定，F9 → F11 → F10 不变。
 
 ### 历次实施与验收记录

@@ -132,6 +132,7 @@ class RulePackage(StrictModel):
                 c.isalnum() or c in "_-" for c in key
             ):
                 raise ValueError("invalid rule or attribute id")
+        contest_keys: set[str] = set()
         for rule in self.actions.values():
             check = rule.objective_check
             if check is not None:
@@ -146,6 +147,10 @@ class RulePackage(StrictModel):
                 validate_work_binding(self, rule)
             if rule.objective_contest is not None:
                 validate_contest_binding(self, rule)
+                keys = set(rule.objective_contest.counter_keys)
+                if contest_keys & keys:
+                    raise RuleError("distinct contest rules require dedicated counters")
+                contest_keys.update(keys)
             for condition in rule.conditions:
                 spec = self.attributes.get(condition.attribute)
                 if spec is None:
@@ -263,10 +268,11 @@ def validate_contest_binding(package: RulePackage, rule: ActionRule) -> None:
             or rule.success_percent != 100 or rule.costs or rule.success_effects
             or rule.failure_effects or rule.minutes != contest.round_budget):
         raise RuleError("contest requires fixed co-present target and exclusive counter settlement")
-    for key, unit, cap in (
-        (contest.score_attribute, "contest_point", contest.objective_points),
-        (contest.credit_attribute, "contest_credit", None),
-    ):
+    bindings = [(contest.score_attribute, "contest_point", contest.objective_points),
+                (contest.credit_attribute, "contest_credit", None)]
+    if contest.readiness_attribute is not None:
+        bindings.append((contest.readiness_attribute, "contest_readiness_bp", 10000))
+    for key, unit, cap in bindings:
         attr = package.attributes.get(key)
         if (attr is None or attr.kind != "integer" or attr.unit != unit
                 or attr.minimum != 0 or attr.maximum is None
@@ -285,23 +291,26 @@ def resolve_objective_contest(package: RulePackage, rule: ActionRule,
     if target_key != contest.target_key:
         raise RuleError("contest target identity mismatch")
 
-    def counters(values: dict[str, Scalar]) -> ContestCounters:
-        result = []
-        for key in (contest.score_attribute, contest.credit_attribute):
-            attr = package.attributes[key]
-            # No automatic initialization for a missing contest counter at
-            # execution: the accepted world/profile initializes it first.
-            if key not in values:
-                raise RuleError("contest counter missing")
-            value = values[key]
-            attr.check(value)
-            result.append(value)
-        return ContestCounters(*result)
-
     try:
-        return compute_contest(contest, counters(actor), counters(target))
+        return compute_contest(contest, read_contest_counters(package, contest, actor),
+                               read_contest_counters(package, contest, target))
     except ValueError as exc:
         raise RuleError("invalid contest snapshot") from exc
+
+
+def read_contest_counters(package: RulePackage, contest: ObjectiveContestSpec,
+                          values: dict[str, Scalar]) -> ContestCounters:
+    result = []
+    for key in contest.counter_keys:
+        attr = package.attributes[key]
+        # Initial world creation materializes these values; later missing or
+        # corrupt values must never silently reset a match.
+        if key not in values:
+            raise RuleError("contest counter missing")
+        value = values[key]
+        attr.check(value)
+        result.append(value)
+    return ContestCounters(*result)
 
 
 @dataclass(frozen=True)
@@ -403,8 +412,8 @@ def execute_action(
             if not contest.executed:
                 raise RuleError(f"objective_contest_blocked:{contest.outcome}")
             for role, counters in (("actor", contest.actor_after), ("target", contest.target_after)):
-                write(role, contest.spec.score_attribute, counters.score)
-                write(role, contest.spec.credit_attribute, counters.credits)
+                for key, value in counters.attributes(contest.spec).items():
+                    write(role, key, value)
             # Success here means the reviewed contest interval settled, not a win.
             return ActionResult("success", state, contest.rounds)
         work = resolve_objective_work(package, rule, entity("actor").attributes)

@@ -21,10 +21,15 @@ class ContestSideSpec(BaseModel):
     points_per_round: StrictInt = Field(ge=0, le=1000)
     compatibility_bp: StrictInt = Field(ge=0, le=10000)
     credit_cost: StrictInt = Field(ge=0, le=1000)
+    readiness_debit_bp: StrictInt = Field(default=0, ge=0, le=BASIS_POINTS)
 
     @property
     def directed_points(self) -> int:
-        return min(self.cohort_count, self.participation_cap) * self.points_per_round * self.compatibility_bp // BASIS_POINTS
+        return self.points_at_readiness(BASIS_POINTS)
+
+    def points_at_readiness(self, readiness_bp: int) -> int:
+        participation_bp = min(self.cohort_count * readiness_bp, self.participation_cap * BASIS_POINTS)
+        return participation_bp * self.points_per_round * self.compatibility_bp // (BASIS_POINTS ** 2)
 
 
 class ObjectiveContestSpec(BaseModel):
@@ -34,6 +39,7 @@ class ObjectiveContestSpec(BaseModel):
     target_character_id: str = Field(min_length=1, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")
     score_attribute: str = Field(min_length=1, max_length=24, pattern=r"^[A-Za-z0-9_-]+$")
     credit_attribute: str = Field(min_length=1, max_length=24, pattern=r"^[A-Za-z0-9_-]+$")
+    readiness_attribute: str | None = Field(default=None, min_length=1, max_length=24, pattern=r"^[A-Za-z0-9_-]+$")
     objective_points: StrictInt = Field(gt=0, le=MAX_CHECK_VALUE)
     actor: ContestSideSpec
     target: ContestSideSpec
@@ -48,7 +54,16 @@ class ObjectiveContestSpec(BaseModel):
         if (self.score_attribute == self.credit_attribute or not self.public_trace
                 or not self.preauthorized_fixture or not self.source_note.strip()):
             raise ValueError("contest requires distinct public counters and reviewed fixture permission")
+        if self.readiness_attribute in {self.score_attribute, self.credit_attribute}:
+            raise ValueError("contest readiness requires a distinct attribute")
+        if self.readiness_attribute is None and (self.actor.readiness_debit_bp or self.target.readiness_debit_bp):
+            raise ValueError("directed game-counter effect requires a readiness attribute")
         return self
+
+    @property
+    def counter_keys(self) -> tuple[str, ...]:
+        return (self.score_attribute, self.credit_attribute, *(
+            (self.readiness_attribute,) if self.readiness_attribute is not None else ()))
 
     @property
     def target_key(self) -> str:
@@ -59,6 +74,15 @@ class ObjectiveContestSpec(BaseModel):
 class ContestCounters:
     score: int
     credits: int
+    readiness_bp: int | None = None
+
+    def attributes(self, spec: ObjectiveContestSpec) -> dict[str, int]:
+        values = {spec.score_attribute: self.score, spec.credit_attribute: self.credits}
+        if spec.readiness_attribute is not None:
+            if self.readiness_bp is None:
+                raise ValueError("missing contest readiness")
+            values[spec.readiness_attribute] = self.readiness_bp
+        return values
 
 
 @dataclass(frozen=True)
@@ -78,14 +102,19 @@ class ContestResult:
 
     def public_summary(self) -> str:
         source = "设计默认" if self.spec.parameter_source == "curated_default" else "审核设定"
+        readiness = (
+            f"准备度={self.actor_before.readiness_bp}→{self.actor_after.readiness_bp}/"
+            f"{self.target_before.readiness_bp}→{self.target_after.readiness_bp}bp；"
+            if self.spec.readiness_attribute is not None else ""
+        )
         return (
             f"【URE Contest-v1/{self.spec.profile_version}；{source}；目标={self.spec.objective_points}；"
-            f"双方每轮积分={self.spec.actor.directed_points}/{self.spec.target.directed_points}；"
+            f"双方满准备度每轮潜在积分={self.spec.actor.directed_points}/{self.spec.target.directed_points}；"
             f"积分={self.actor_before.score}→{self.actor_after.score}/"
             f"{self.target_before.score}→{self.target_after.score}；"
             f"专用额度={self.actor_before.credits}→{self.actor_after.credits}/"
             f"{self.target_before.credits}→{self.target_after.credits}；"
-            f"轮次={self.rounds}/{self.spec.round_budget}；{self.outcome}】"
+            f"{readiness}轮次={self.rounds}/{self.spec.round_budget}；{self.outcome}】"
         )
 
 
@@ -98,6 +127,25 @@ def compute_contest(spec: ObjectiveContestSpec, actor: ContestCounters,
         if (type(side.score) is not int or not 0 <= side.score <= goal
                 or type(side.credits) is not int or not 0 <= side.credits <= MAX_CHECK_VALUE):
             raise ValueError("invalid contest counters")
+        if spec.readiness_attribute is None:
+            if side.readiness_bp is not None:
+                raise ValueError("unexpected readiness")
+        elif type(side.readiness_bp) is not int or not 0 <= side.readiness_bp <= BASIS_POINTS:
+            raise ValueError("invalid contest readiness")
+
+    def available(side_spec: ContestSideSpec, counters: ContestCounters) -> int:
+        readiness = BASIS_POINTS if counters.readiness_bp is None else counters.readiness_bp
+        return side_spec.points_at_readiness(readiness) if counters.credits >= side_spec.credit_cost else 0
+
+    def advance(counters: ContestCounters, side_spec: ContestSideSpec,
+                own_points: int, other_points: int, other_spec: ContestSideSpec) -> ContestCounters:
+        readiness = counters.readiness_bp
+        if readiness is not None and other_points:
+            readiness = max(0, readiness - other_spec.readiness_debit_bp)
+        return ContestCounters(min(goal, counters.score + own_points),
+                               counters.credits - side_spec.credit_cost if own_points else counters.credits,
+                               readiness)
+
     a, b = actor, target
     rounds = 0
     outcome = "ongoing"
@@ -105,14 +153,14 @@ def compute_contest(spec: ObjectiveContestSpec, actor: ContestCounters,
         outcome = "already_terminal"
     else:
         for _ in range(spec.round_budget):
-            da = spec.actor.directed_points if a.credits >= spec.actor.credit_cost else 0
-            db = spec.target.directed_points if b.credits >= spec.target.credit_cost else 0
+            da = available(spec.actor, a)
+            db = available(spec.target, b)
             if da == db == 0:
                 outcome = "stalemate"
                 break
             a, b = (
-                ContestCounters(min(goal, a.score + da), a.credits - spec.actor.credit_cost if da else a.credits),
-                ContestCounters(min(goal, b.score + db), b.credits - spec.target.credit_cost if db else b.credits),
+                advance(a, spec.actor, da, db, spec.target),
+                advance(b, spec.target, db, da, spec.actor),
             )
             rounds += 1
             if a.score == goal and b.score == goal:
@@ -126,7 +174,6 @@ def compute_contest(spec: ObjectiveContestSpec, actor: ContestCounters,
                 break
         else:
             # Exhaustion at the last round is still a real stalemate, not a winner.
-            if ((not spec.actor.directed_points or a.credits < spec.actor.credit_cost)
-                    and (not spec.target.directed_points or b.credits < spec.target.credit_cost)):
+            if not available(spec.actor, a) and not available(spec.target, b):
                 outcome = "stalemate"
     return ContestResult(spec, actor, target, a, b, rounds, outcome)

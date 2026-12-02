@@ -53,3 +53,19 @@ def test_contest_requires_authored_condition():
     assert result.state.entity_attributes == initial.entity_attributes
     assert result.state.minute_of_day == initial.minute_of_day
     assert not any(e.id == "turn-1-rule-practice" for e in result.state.events)
+
+
+@pytest.mark.parametrize("damage", ["missing", "corrupt"])
+def test_corrupt_contest_counter_cannot_be_reset_by_retry(damage):
+    world = actual_world()
+    initial = create_initial_world_state(world, make_opening())
+    if damage == "missing":
+        del initial.entity_attributes["character:mira"]["match_credit"]
+    else:
+        initial.entity_attributes["character:mira"]["match_credit"] = 999
+    original = initial.model_copy(deep=True)
+    for action in ("练习", "观察"):
+        outcome = StateTransitionService.apply_with_outcome(
+            world, initial, delta(), initial.turn_index + 1, player_action=action)
+        assert outcome.status == "rejected"
+        assert outcome.state == original

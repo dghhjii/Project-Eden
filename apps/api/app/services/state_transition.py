@@ -11,7 +11,7 @@ from app.compat.legacy_entities import (
 )
 from app.domain.actions import ActionRequest, ActionProposal
 from app.domain.entities import EntityRef
-from app.services.rule_engine import RuleError, RulePackage, resolve_objective_check, resolve_objective_work, resolve_objective_contest
+from app.services.rule_engine import RuleError, RulePackage, resolve_objective_check, resolve_objective_work, resolve_objective_contest, read_contest_counters
 from app.services.world_profile import resolve_world_profile
 from app.services.inventory_transition import (
     bind_inventory_groups, inventory_proposal_json, settle_inventory_group,
@@ -1058,6 +1058,28 @@ class StateTransitionService:
         if rule_package is None:
             warnings.append("世界规则包格式无效，本回合已停用通用规则行动。")
         else:
+            # Contest counters have already been materialized when the world
+            # was initialized. Reject corrupt opt-in snapshots before legacy
+            # sanitation can reset an in-progress or exhausted match.
+            contests = [r.objective_contest for r in rule_package.actions.values()
+                        if r.objective_contest is not None]
+            if contests:
+                actors = [c for c in world.world_bible.characters
+                          if c.name == world.protagonist_name]
+                try:
+                    if len(actors) != 1:
+                        raise RuleError("invalid contest actor identity")
+                    actor_key = f"character:{actors[0].id}"
+                    for contest in contests:
+                        targets = [c for c in world.world_bible.characters
+                                   if c.id == contest.target_character_id]
+                        if len(targets) != 1 or contest.target_key == actor_key:
+                            raise RuleError("invalid contest target identity")
+                        for key in (actor_key, contest.target_key):
+                            read_contest_counters(rule_package, contest,
+                                                  current_state.entity_attributes.get(key, {}))
+                except (RuleError, ValueError, TypeError):
+                    return current_state.model_copy(deep=True), ["竞赛快照计数或身份无效，拒绝本回合，未重置计数。"]
             warnings.extend(_ensure_entity_attributes(state, world, rule_package))
         rule_action_elapsed = 0
         objective_work_attempt = False
@@ -2015,10 +2037,7 @@ class StateTransitionService:
                             (f"character:{protagonist_id}", contest_report.actor_after),
                             (spec.target_key, contest_report.target_after),
                         ):
-                            expected_attributes[key].update({
-                                spec.score_attribute: counters.score,
-                                spec.credit_attribute: counters.credits,
-                            })
+                            expected_attributes[key].update(counters.attributes(spec))
                         if (not preconditions.is_valid or not contest_report.executed or result.outcome != "success"
                                 or result.consumed_minutes != contest_report.rounds
                                 or result.candidate_state.entity_attributes != expected_attributes):
