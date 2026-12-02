@@ -41,6 +41,7 @@ from app.services.rule_engine import (
     resolve_objective_check,
     resolve_objective_work,
     resolve_objective_contest,
+    resolve_allocation_gate,
 )
 
 
@@ -305,6 +306,10 @@ class RulePackageActionHandler:
             # invalid authored objective capability at execution time.
             resolve_objective_check(package, rule, context.state.entity_attributes.get(request.actor_ref.storage_key, {}))
             resolve_objective_work(package, rule, context.state.entity_attributes.get(request.actor_ref.storage_key, {}))
+            gate = resolve_allocation_gate(package, proposal.payload.rule_id, rule,
+                context.state.entity_attributes.get(request.actor_ref.storage_key, {}))
+            if gate is not None and not gate.success:
+                raise RuleError("allocation_gate_not_met")
             if rule.objective_contest is not None:
                 target_key = request.target_refs[0].storage_key
                 resolve_objective_contest(package, rule,

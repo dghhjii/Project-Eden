@@ -302,3 +302,19 @@ def test_f3_gated_work_rejects_forged_candidate(monkeypatch):
     assert result.state.entity_attributes == initial.entity_attributes
     assert result.state.minute_of_day == initial.minute_of_day
     assert not any(e.id == "turn-1-rule-practice" for e in result.state.events)
+
+
+@pytest.mark.parametrize("bad", ["missing", "corrupt"])
+def test_gated_work_invalid_snapshot_does_not_reset_on_unrelated_turn(bad):
+    world, _ = fixture()
+    world.world_bible.mechanics = gated_mechanics()
+    initial = create_initial_world_state(world, make_opening())
+    if bad == "missing":
+        del initial.entity_attributes["character:lyra"]["skill"]
+    else:
+        initial.entity_attributes["character:lyra"]["skill"] = 99
+    for label in ("观察", "练习"):
+        result = StateTransitionService.apply_with_outcome(
+            world, initial, StateDelta(time_advance_minutes=0),
+            initial.turn_index + 1, player_action=label)
+        assert result.state == initial

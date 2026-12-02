@@ -428,3 +428,35 @@ def test_objective_contest_requires_fixed_reviewed_counterpart(api, monkeypatch)
     saved = ok(confirm(api, reviewed))
     assert saved["world"]["world_bible"]["mechanics"]["actions"]["practice"]["objective_contest"]["target_character_id"] == counterpart
     assert ok(api.get("/api/sessions/" + saved["session_id"]))["world"] == saved["world"]
+
+
+def test_gated_work_requires_explicit_review(api, monkeypatch):
+    from test_objective_work import gated_mechanics
+    source = draft()
+    source["world_bible"]["mechanics"] = gated_mechanics()
+    install_mock(monkeypatch, source)
+    first = ok(compile_draft(api))
+    assert "practice" not in first["world"]["world_bible"]["mechanics"].get("actions", {})
+    edited = copy.deepcopy(first["world"])
+    edited["world_bible"]["mechanics"] = gated_mechanics()
+    invalid = copy.deepcopy(edited)
+    invalid["world_bible"]["mechanics"]["actions"]["practice"]["objective_work_gate"]["unit"] = "other"
+    assert edit(api, first, invalid).status_code == 409
+    reviewed = ok(edit(api, first, edited))
+    saved = ok(confirm(api, reviewed))
+    assert saved["world"]["world_bible"]["mechanics"]["actions"]["practice"]["objective_work_gate"]["difficulty"] == 6
+
+
+def test_allocation_gate_without_real_definition_rejected_at_review(api, monkeypatch):
+    from test_objective_resolution import check_config, mechanics
+    config = mechanics()
+    config["actions"] = {"opportunity_missing": {
+        "label": "领取", "minutes": 0, "objective_allocation_gate": check_config()}}
+    source = draft()
+    source["world_bible"]["mechanics"] = config
+    install_mock(monkeypatch, source)
+    first = ok(compile_draft(api))
+    assert "opportunity_missing" not in first["world"]["world_bible"]["mechanics"].get("actions", {})
+    edited = copy.deepcopy(first["world"])
+    edited["world_bible"]["mechanics"] = config
+    assert edit(api, first, edited).status_code == 409

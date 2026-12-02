@@ -689,3 +689,76 @@ def test_evidence_backed_stalled_goal_prioritizes_only_otherwise_legal_opportuni
     assert [item.payload.opportunity_id for item in candidates_without_evidence] == [
         "a-developing", "z-stalled",
     ]
+
+
+def configure_numeric_allocation(world, state, *, qualified=0):
+    from test_objective_resolution import check_config
+    mechanics = world.world_bible.mechanics
+    mechanics["attributes"]["qualification"] = {
+        "label": "资格积分", "kind": "integer", "default": 0,
+        "minimum": 0, "maximum": 10, "unit": "qualification"}
+    mechanics["attributes"]["aptitude"] = {
+        "label": "能力", "kind": "integer", "default": 80,
+        "minimum": 0, "maximum": 100, "unit": "skill-point"}
+    mechanics["actions"][RULE]["objective_allocation_gate"] = check_config(
+        profile_version="allocation-fixture-v1", capability_attribute="qualification",
+        unit="qualification", difficulty=1, efficiency_bp=10000)
+    mechanics["actions"]["qualify"] = {
+        "label": "资格审核", "minutes": 0,
+        "objective_check": check_config(),
+        "success_effects": [{"attribute": "qualification", "op": "set", "value": 1}]}
+    values = state.entity_attributes.setdefault("character:hero", {})
+    values.update(credit=0, qualification=qualified, aptitude=80)
+    return world
+
+
+def test_numeric_transition_allocation_actual_both_apis(offline, monkeypatch):
+    from app.services.shared_opportunity_evidence import shared_claim_evidence
+    from test_director_decline import response
+    world, initial, payload = prepare()
+    configure(world, goal="g2")
+    configure_numeric_allocation(world, initial)
+    fake, calls = configure_api(monkeypatch, payload)
+    sid = seed(world, initial)
+    denied = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "numeric-open-denied")
+    assert not records(denied["world_state"])
+    assert not any(c["id"] == "director-opportunity-slot" for c in denied["turn"]["choices"])
+    response(fake, monkeypatch, {"time_advance_minutes": 0, "rule_actions": [
+        {"action_id": "qualify", "summary": "资格审核"}]})
+    qualified = both(offline, world, denied["world_state"], sid, "资格审核", "numeric-qualify")
+    before = qualified["world_state"]
+    assert before["entity_attributes"]["character:hero"]["qualification"] == 1
+    trace = next(e for e in before["events"] if e["id"] == "turn-6-rule-qualify")
+    assert "URE Check-v1" in trace["summary"] and "；通过】" in trace["summary"]
+    assert records(before)[0]["claimed_turn"] is None
+    assert any(c["id"] == "director-opportunity-slot" for c in qualified["turn"]["choices"])
+    restored = WorldState.model_validate(before)
+    assert claim_available(world, restored, "slot")
+    restored.entity_attributes["character:hero"]["qualification"] = 0
+    assert not claim_available(world, restored, "slot")
+    # Historical opening is still evidence; a later loss of qualification
+    # does not delete it, reserve another slot or authorize an NPC.
+    verified, _ = shared_claim_evidence(world, restored)
+    assert "turn-6-opportunity-slot" in verified
+    claimed = both(offline, world, before, sid, LABEL, "numeric-claim")
+    snapshot = claimed["world_state"]
+    assert records(snapshot)[0]["claimed_turn"] == 7
+    assert snapshot["entity_attributes"]["character:hero"]["credit"] == 1
+    verified, _ = shared_claim_evidence(world, WorldState.model_validate(snapshot))
+    assert "turn-7-rule-opportunity_slot" in verified
+    assert not claim_available(world, WorldState.model_validate(snapshot), "slot")
+    assert offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": LABEL, "request_id": "numeric-claim"}).status_code == 409
+    assert get_session(sid)["world_state"].model_dump(mode="json") == snapshot
+
+
+def test_numeric_gate_invalid_snapshot_cannot_become_default_on_retry():
+    world, initial, _ = prepare()
+    configure(world, goal="g2")
+    configure_numeric_allocation(world, initial)
+    initial.entity_attributes["character:hero"]["qualification"] = 999
+    for label in (LABEL, "观察"):
+        result = StateTransitionService.apply_with_outcome(
+            world, initial, StateDelta(time_advance_minutes=0),
+            initial.turn_index + 1, player_action=label)
+        assert result.state == initial

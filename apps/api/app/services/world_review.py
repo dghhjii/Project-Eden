@@ -197,6 +197,18 @@ class ReviewWorkspace:
             # Fixed contest counterpart is reviewed by canonical identity,
             # never silently retargeted by normalization.
             package = resolve_world_profile(bible).rule_package
+            if package is not None:
+                from app.services.opportunity_rules import config_for, definitions, rule_id
+                gated_ids = [key for key, rule in package.actions.items()
+                             if rule.objective_allocation_gate is not None]
+                try:
+                    for key in gated_ids:
+                        matches = [e.ref.id for e in definitions(world) if rule_id(e.ref.id) == key]
+                        if len(matches) != 1:
+                            raise ValueError("missing allocation definition")
+                        config_for(world, matches[0])
+                except (ValueError, TypeError, KeyError) as error:
+                    raise ReviewConflict("数值分配门槛必须绑定唯一且有效的既有机会。") from error
             contests = [r.objective_contest for r in package.actions.values()
                         if r.objective_contest is not None] if package is not None else []
             for contest in contests:

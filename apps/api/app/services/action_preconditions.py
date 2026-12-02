@@ -865,13 +865,21 @@ def validate_rule_action(
         return output
 
     from app.services.opportunity_rules import (
-        opportunity_rule_available, is_opportunity_rule, is_decline_rule, protagonist,
+        opportunity_rule_available, is_opportunity_rule, is_claim_rule, is_decline_rule, protagonist,
     )
     if is_opportunity_rule(context.world, proposal.payload.rule_id) and not opportunity_rule_available(
         context.world, context.state, proposal.payload.rule_id
     ):
         _add_issue(output, code="opportunity_claim_unavailable", field="proposal.payload.rule_id",
                    message="This opportunity is not open, in scope and available.")
+    if rule.objective_allocation_gate is not None:
+        player = protagonist(context.world)
+        if (not is_claim_rule(context.world, proposal.payload.rule_id)
+                or player is None or request.requested_by != "player"
+                or request.actor_ref != EntityRef(kind="character", id=player.id)
+                or request.intent != rule.label):
+            _add_issue(output, code="objective_allocation_authority", field="request.actor_ref",
+                       message="Gated allocation requires the exact configured player claim.")
     if is_decline_rule(context.world, proposal.payload.rule_id):
         player = protagonist(context.world)
         if (player is None or request.requested_by != "player"

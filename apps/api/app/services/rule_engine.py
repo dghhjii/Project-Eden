@@ -107,6 +107,7 @@ class ActionRule(StrictModel):
     objective_check: ObjectiveCheckSpec | None = None
     objective_work: ObjectiveWorkSpec | None = None
     objective_work_gate: ObjectiveCheckSpec | None = None
+    objective_allocation_gate: ObjectiveCheckSpec | None = None
     objective_contest: ObjectiveContestSpec | None = None
     minutes: int = Field(default=0, ge=0, le=720)
 
@@ -134,7 +135,9 @@ class RulePackage(StrictModel):
             ):
                 raise ValueError("invalid rule or attribute id")
         contest_keys: set[str] = set()
-        for rule in self.actions.values():
+        for rule_id, rule in self.actions.items():
+            if rule.objective_allocation_gate is not None:
+                validate_allocation_binding(self, rule_id, rule)
             check = rule.objective_check
             if check is not None:
                 spec = self.attributes.get(check.capability_attribute)
@@ -223,6 +226,46 @@ def resolve_objective_check(package: RulePackage, rule: ActionRule,
         raise RuleError("invalid_objective_input") from exc
 
 
+def validate_allocation_binding(package: RulePackage, rule_id: str, rule: ActionRule) -> None:
+    """Opt-in eligibility only: existing F7 opportunity owns the slot."""
+    gate = rule.objective_allocation_gate
+    if gate is None:
+        return
+    attr = package.attributes.get(gate.capability_attribute)
+    if (not rule_id.startswith("opportunity_") or rule.requires_target or rule.same_location
+            or rule.minutes != 0 or rule.success_percent != 100 or rule.conditions
+            or rule.costs or rule.failure_effects or rule.objective_check is not None
+            or rule.objective_work is not None or rule.objective_work_gate is not None
+            or rule.objective_contest is not None or len(rule.success_effects) > 1
+            or attr is None or attr.kind != "integer" or attr.unit != gate.unit
+            or attr.minimum is None or attr.maximum is None
+            or not 0 <= attr.minimum <= attr.maximum <= MAX_CHECK_VALUE):
+        raise RuleError("allocation gate requires a bounded zero-time opportunity claim")
+    for effect in rule.success_effects:
+        if (effect.role != "actor" or effect.op != "add" or type(effect.value) is not int
+                or not 1 <= effect.value <= 20 or effect.attribute == gate.capability_attribute):
+            raise RuleError("allocation gate requires a separate bounded claim reward")
+
+
+def resolve_present_gate(package: RulePackage, gate: ObjectiveCheckSpec,
+                         attributes: dict[str, Scalar]) -> ObjectiveCheckResult:
+    key = gate.capability_attribute
+    attr = package.attributes.get(key)
+    if attr is None or key not in attributes:
+        raise RuleError("objective_gate_snapshot_missing")
+    attr.check(attributes[key])
+    return compute_check(gate, attributes[key], unit=attr.unit, value_source="snapshot")
+
+
+def resolve_allocation_gate(package: RulePackage, rule_id: str, rule: ActionRule,
+                            attributes: dict[str, Scalar]) -> ObjectiveCheckResult | None:
+    gate = rule.objective_allocation_gate
+    if gate is None:
+        return None
+    validate_allocation_binding(package, rule_id, rule)
+    return resolve_present_gate(package, gate, attributes)
+
+
 def validate_work_binding(package: RulePackage, rule: ActionRule) -> None:
     work = rule.objective_work
     if work is None:
@@ -267,13 +310,7 @@ def resolve_objective_work(package: RulePackage, rule: ActionRule,
         gate_result = None
         gate = rule.objective_work_gate
         if gate is not None:
-            key = gate.capability_attribute
-            if key not in attributes:
-                raise RuleError("work_gate_snapshot_missing")
-            attr = package.attributes[key]
-            attr.check(attributes[key])
-            gate_result = compute_check(gate, attributes[key], unit=attr.unit,
-                                        value_source="snapshot")
+            gate_result = resolve_present_gate(package, gate, attributes)
             if not gate_result.success:
                 raise RuleError("work_gate_not_met")
         result = compute_work(work, values, output_max=package.attributes[work.output_attribute].maximum,
@@ -454,6 +491,9 @@ def execute_action(
             for key, value in work.after:
                 write("actor", key, value)
             return ActionResult("success", state, work.minutes)
+        allocation = resolve_allocation_gate(package, request.rule_id, rule, entity("actor").attributes)
+        if allocation is not None and not allocation.success:
+            raise RuleError("allocation_gate_not_met")
         check = resolve_objective_check(package, rule, entity("actor").attributes)
         for cost in rule.costs:
             apply(cost)

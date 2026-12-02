@@ -11,7 +11,12 @@ from app.compat.legacy_entities import (
 )
 from app.domain.actions import ActionRequest, ActionProposal
 from app.domain.entities import EntityRef
-from app.services.rule_engine import RuleError, RulePackage, resolve_objective_check, resolve_objective_work, resolve_objective_contest, read_contest_counters
+from app.services.rule_engine import (
+    RuleError, RulePackage, MechanicsState, EntityState as MechanicsEntityState,
+    RuleActionRequest, execute_action, resolve_objective_check, resolve_objective_work,
+    resolve_objective_contest, read_contest_counters, resolve_present_gate,
+    resolve_allocation_gate,
+)
 from app.services.world_profile import resolve_world_profile
 from app.services.inventory_transition import (
     bind_inventory_groups, inventory_proposal_json, settle_inventory_group,
@@ -1080,10 +1085,25 @@ class StateTransitionService:
                                                   current_state.entity_attributes.get(key, {}))
                 except (RuleError, ValueError, TypeError):
                     return current_state.model_copy(deep=True), ["竞赛快照计数或身份无效，拒绝本回合，未重置计数。"]
+            gates = [gate for rule in rule_package.actions.values()
+                     for gate in (rule.objective_work_gate, rule.objective_allocation_gate)
+                     if gate is not None]
+            if gates:
+                actors = [c for c in world.world_bible.characters
+                          if c.name == world.protagonist_name]
+                try:
+                    if len(actors) != 1:
+                        raise RuleError("invalid gated actor")
+                    values = current_state.entity_attributes.get(f"character:{actors[0].id}", {})
+                    for gate in gates:
+                        resolve_present_gate(rule_package, gate, values)
+                except (RuleError, ValueError, TypeError):
+                    return current_state.model_copy(deep=True), ["客观门槛快照无效，拒绝本回合，未重置数值。"]
             warnings.extend(_ensure_entity_attributes(state, world, rule_package))
         rule_action_elapsed = 0
         objective_work_attempt = False
         contest_attempt = False
+        allocation_attempt = False
         location_ids = {item.id for item in world.world_bible.locations}
         character_ids = {item.id for item in world.world_bible.characters}
         faction_definitions = {item.id: item for item in world.world_bible.factions}
@@ -1848,7 +1868,7 @@ class StateTransitionService:
                     "rule": RulePackageActionHandler(execution_turn_index=turn_index),
                 })
                 from app.services.opportunity_rules import (
-                    is_opportunity_rule, is_decline_rule, match_opportunity_rule, opportunity_rule_candidate,
+                    is_opportunity_rule, is_claim_rule, is_decline_rule, match_opportunity_rule, opportunity_rule_candidate,
                 )
                 for proposal_index, proposal in enumerate(delta.rule_actions):
                     opportunity_claim = is_opportunity_rule(world, proposal.action_id)
@@ -1856,13 +1876,18 @@ class StateTransitionService:
                     objective_report = None
                     work_report = None
                     contest_report = None
+                    allocation_report = None
                     if objective_rule is not None and (objective_rule.objective_check is not None
                                                        or objective_rule.objective_work is not None
-                                                       or objective_rule.objective_contest is not None):
+                                                       or objective_rule.objective_contest is not None
+                                                       or objective_rule.objective_allocation_gate is not None):
                         # Explicit player intent and actor-only public checks; a
                         # model proposal cannot initiate or choose the result.
                         label = objective_rule.label.strip()
-                        if (opportunity_claim or not label or (_player_action or "").strip() != label
+                        gated_claim = objective_rule.objective_allocation_gate is not None
+                        if ((opportunity_claim and not gated_claim)
+                                or (gated_claim and not is_claim_rule(world, proposal.action_id))
+                                or not label or (_player_action or "").strip() != label
                                 or proposal.summary.strip() != label
                                 or sum(r.label.strip().casefold() == label.casefold()
                                        for r in rule_package.actions.values()) != 1):
@@ -1870,7 +1895,19 @@ class StateTransitionService:
                             continue
                         objective_work_attempt = objective_rule.objective_work is not None
                         contest_attempt = objective_rule.objective_contest is not None
+                        allocation_attempt = gated_claim
                         try:
+                            if gated_claim:
+                                actor_key = f"character:{protagonist_id}"
+                                allocation_report = resolve_allocation_gate(
+                                    rule_package, proposal.action_id, objective_rule,
+                                    current_state.entity_attributes.get(actor_key, {}))
+                                projected_gate = resolve_allocation_gate(
+                                    rule_package, proposal.action_id, objective_rule,
+                                    state.entity_attributes.get(actor_key, {}))
+                                if (allocation_report is None or not allocation_report.success
+                                        or allocation_report != projected_gate):
+                                    raise RuleError("allocation gate not met or snapshot changed")
                             # Inspect original attributes before legacy sanitation can
                             # replace a corrupt input with the configured default.
                             objective_report = resolve_objective_check(
@@ -2027,11 +2064,32 @@ class StateTransitionService:
                     if result.outcome not in ("success", "failure"):
                         warnings.append("通用行动未执行：缺少有效结算结果。")
                         continue
-                    if objective_report is not None and (
-                            result.outcome != ("success" if objective_report.success else "failure")
-                            or result.consumed_minutes != objective_rule.minutes):
-                        warnings.append("客观检定候选与权威数值结算不一致，未接受。")
-                        continue
+                    if objective_report is not None or allocation_report is not None:
+                        # A checked state transition (including a gated claim)
+                        # must match the exact detached rule effects, not just
+                        # an asserted success/failure and duration.
+                        actor_key = f"character:{protagonist_id}"
+                        try:
+                            pure = execute_action(
+                                rule_package,
+                                MechanicsState(entities={actor_key: MechanicsEntityState(
+                                    attributes=dict(state.entity_attributes[actor_key]),
+                                    location_id=actor_location_id)}),
+                                RuleActionRequest(rule_id=proposal.action_id, actor_id=actor_key),
+                                seed=0,
+                            )
+                            expected_attributes = {key: dict(values) for key, values in state.entity_attributes.items()}
+                            expected_attributes[actor_key] = dict(pure.state.entities[actor_key].attributes)
+                            if (not preconditions.is_valid or pure.status == "blocked"
+                                    or result.outcome != pure.status
+                                    or result.consumed_minutes != pure.minutes
+                                    or result.candidate_state.entity_attributes != expected_attributes
+                                    or (objective_report is not None and pure.status != (
+                                        "success" if objective_report.success else "failure"))):
+                                raise RuleError("checked transition mismatch")
+                        except (ValueError, TypeError, KeyError):
+                            warnings.append("客观检定或分配候选与权威数值结算不一致，未接受。")
+                            continue
                     if work_report is not None:
                         expected_attributes = {key: dict(values) for key, values in state.entity_attributes.items()}
                         expected_attributes[f"character:{protagonist_id}"].update(dict(work_report.after))
@@ -2147,7 +2205,7 @@ class StateTransitionService:
         requested_elapsed = max(0, min(delta.time_advance_minutes, 720))
         # Explicit reviewed work owns the action interval; a model cannot add
         # unused time to partial work or advance a blocked attempt.
-        elapsed = min(rule_action_elapsed, 720) if (objective_work_attempt or contest_attempt) else max(requested_elapsed, min(rule_action_elapsed, 720))
+        elapsed = min(rule_action_elapsed, 720) if (objective_work_attempt or contest_attempt or allocation_attempt) else max(requested_elapsed, min(rule_action_elapsed, 720))
         absolute_minutes = previous_absolute_minutes + elapsed
         state.day_index = absolute_minutes // 1440 + 1
         state.minute_of_day = absolute_minutes % 1440

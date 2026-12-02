@@ -10,7 +10,9 @@
 - **URE-02 已有限验收完成。** [#261 URE-02 正式验收](https://github.com/dghhjii/Project-Eden/pull/261#issuecomment-7351902199)：head `e1f2f2bda99d2107d53421edfd559763897650ac`，merge/main `c2a8042a97c2b74f94435fa4a1b4e7ef9f924157`，PR CI 46923096842 / branch CI 46922838712 / independent main CI 46924458689 均 API/Web/Windows success；API 2341 passed / 2 skipped / 1 warning，URE-02 30、URE-01 40、F7 613、F6 137、F5 193 passed。
 - **URE-03 已正式有限阶段退出。** [#263 总体验收](https://github.com/dghhjii/Project-Eden/pull/263#issuecomment-7357623396) 合并 #262 与 #263 证据；#263 exact head `34da749c6c16e76f2e8960c3ee29c2a15f7bdf59`，merge/main `8061c13cbf3f2c81e6d1ba5ebf6cac08c807a0d7`；branch 46955717641、PR 46955783484、Ready PR 46958727500、independent main 46960586908 全绿，API 2397 / URE-03 55 / URE-02 30 / URE-01 40 / F7 613 / F6 137 / F5 194。有限公开虚构积分竞赛，不宣称完成历史扩展。
 - **当前唯一任务：URE-04 第一组合批次**（feature/ure-04-gated-work）。候选为审核配置的 actor-only Check 作为零时间只读 Work 入口门槛，复用既有 Progress/Production、同一原始快照和 F2/F3 结算；门槛未通过/无工作产出不扣该行动资源和时间，实际已结算工作使用双原语公开证据。仅允许显式审核配置，禁止模型自创，保存/临时 fake 路径与完整原子性测试；无新持久 schema 或 provider 调用。候选待审查与 CI。
-- 后续 URE-04 适用批次：复用既有 Allocation/Transition，F5 证据映射，F6/F7 实际消费者及整体 saved/ephemeral 验收。不得用第一组合批次代替 URE-04 退出；NPL → F8 → F9 → F11 → F10 不变。参见 [URE 专项方案](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md)。
+- #264 第一提交 `4dd41dd620232afa35b420fea424038af2bfe086` 的 branch 46963479670 / PR 46963532891 全部通过（API 2412 / Work 45 / Check 40 / Contest 55；2 skipped / 1 warning）；仅为分支内验证，不合并、不正式验收。继续同一 PR/分支。
+- 第二候选：既有 Check 的完整作用写集由 F3 复算验证；可选只读数值分配门槛仅绑定真实已有 opportunity claim，开立及领取均重新检定，保持原有名额、授权、过期、领取事件和 F6 自主选择。补齐无效门槛快照防重置、审核拒绝孤立配置、真实双 API 资格→名额→领取和 NPC 仍可独立领取测试。候选未获 CI 验收。
+- 剩余：明确 F5 证据/参数映射及 F6/F7 消费者联合证据、完整 URE-04 退出矩阵与精确最终 head 全门槛。不得用中间绿 CI 代替阶段验收；NPL → F8 → F9 → F11 → F10 不变。参见 [URE 专项方案](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md)。
 
 ### 历次实施与验收记录
 

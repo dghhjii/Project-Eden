@@ -85,6 +85,7 @@ def has_configured_objective_action(mechanics: dict) -> bool:
         isinstance(action, dict) and (action.get("objective_check") is not None
                                       or action.get("objective_work") is not None
                                       or action.get("objective_work_gate") is not None
+                                      or action.get("objective_allocation_gate") is not None
                                       or action.get("objective_contest") is not None)
         for action in actions.values()
     )
