@@ -344,3 +344,96 @@ def test_branch_predicates_survive_bounded_milestone_display_cap():
     assert not any(item.kind == "opportunity_declined_by_player" for item in row.milestones)
     assert "opportunity_declined_by_player" in row.branch_predicates
     assert "opportunity_claimed_by_npc" in row.branch_predicates
+
+
+class TerminalGoalChoiceFakePrimary:
+    configured = True
+    model = "fake-f7-terminal-goal-choice"
+
+    def __init__(self):
+        self.choices = []
+        self.contexts = []
+
+    async def complete(self, messages, **kwargs):
+        ctx = dynamic(messages)
+        self.contexts.append(ctx)
+        rows = ctx.get("director_goal_threads", [])
+        g1 = next(row for row in rows if row["goal_key"] == ["mira", "g1"])
+        g2 = next(row for row in rows if row["goal_key"] == ["mira", "g2"])
+        predicates = set(g1["branch_predicates"])
+        if "terminal_goal_work_pending" in predicates:
+            choice = ("resolve_existing_work", "g1")
+        elif "goal_terminal_work_clear" in predicates:
+            choice = ("advance_independent_goal", "g2")
+        else:
+            raise AssertionError(f"terminal branch missing: {predicates}")
+        assert g2["condition"] == "goal_active"
+        assert g2["lifecycle_state"] == "developing"
+        policy = ctx["director_goal_thread_policy"]
+        assert "terminal_goal_work_pending" in policy
+        assert "goal_terminal_work_clear" in policy
+        assert "global_ending" not in ctx
+        assert "world_ending" not in ctx
+        self.choices.append(choice)
+        return ModelResult(
+            content=json.dumps({"turn": NEUTRAL.model_dump(mode="json"),
+                                "state_delta": {"time_advance_minutes": 0}}),
+            model=self.model,
+            usage={"prompt_tokens": 20, "completion_tokens": 10},
+        )
+
+
+@pytest.mark.asyncio
+async def test_terminal_goal_work_state_changes_fake_primary_next_choice_without_global_ending():
+    world, initial = fixture()
+
+    def terminal_state(*, abandon_existing_plan):
+        payload = {
+            "time_advance_minutes": 0,
+            "events": [{
+                "id": "terminal-outcome",
+                "summary": "目标终止结果已由规则确认",
+                "participant_character_ids": ["mira"],
+                "known_by_character_ids": ["mira", "hero"],
+                "importance": 2,
+            }],
+            "npc_goal_updates": [{
+                "character_id": "mira", "goal_id": "g1", "status": "completed",
+                "progress": 100, "source_event_id": "terminal-outcome",
+            }],
+        }
+        if abandon_existing_plan:
+            payload["npc_plan_status_updates"] = [{
+                "plan_id": "inspect", "status": "abandoned",
+                "reason": "目标终止后明确收束既有计划",
+                "source_event_id": "terminal-outcome",
+            }]
+        state, _ = accepted(world, initial, payload)
+        assert state.turn_index == initial.turn_index + 1
+        assert (state.day_index, state.minute_of_day) == (initial.day_index, initial.minute_of_day)
+        return state
+
+    pending = terminal_state(abandon_existing_plan=False)
+    clear = terminal_state(abandon_existing_plan=True)
+    pending_row = thread(summarize_goal_threads(build_story_graph(world, pending)))
+    clear_row = thread(summarize_goal_threads(build_story_graph(world, clear)))
+    assert pending_row.lifecycle_state == "resolving"
+    assert "terminal_goal_work_pending" in pending_row.branch_predicates
+    assert "goal_terminal_work_clear" not in pending_row.branch_predicates
+    assert clear_row.lifecycle_state == "goal_terminal"
+    assert "goal_terminal_work_clear" in clear_row.branch_predicates
+    assert "terminal_goal_work_pending" not in clear_row.branch_predicates
+    assert thread(summarize_goal_threads(build_story_graph(world, pending)), "g2").condition == "goal_active"
+    assert thread(summarize_goal_threads(build_story_graph(world, clear)), "g2").condition == "goal_active"
+
+    fake = TerminalGoalChoiceFakePrimary()
+    for state in (pending, clear):
+        request = GameTurnRequest(world=world, world_state=state, player_action="观察")
+        await fake.complete(build_story_messages(request))
+
+    assert fake.choices == [
+        ("resolve_existing_work", "g1"),
+        ("advance_independent_goal", "g2"),
+    ]
+    assert all("global_ending" not in ctx and "world_ending" not in ctx
+               for ctx in fake.contexts)
