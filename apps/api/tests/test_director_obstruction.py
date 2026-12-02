@@ -642,7 +642,15 @@ def test_explicit_preference_actual_both_apis_no_inference(offline, monkeypatch,
     assert choices(saved) == ({"director-opportunity-" + expected:
                                MATCH_LABEL if expected == MATCH else LABEL} if expected else {})
     assert (state["day_index"], state["minute_of_day"]) == (initial.day_index, initial.minute_of_day)
-    assert state["entity_attributes"] == snapshot["entity_attributes"]
+    # The first accepted F3 transition initializes declared default attributes.
+    # Compare the actual neutral settlement, not the pre-normalization empty map.
+    from app.schemas import StateDelta
+    neutral = StateTransitionService.apply_with_outcome(
+        world, initial, StateDelta(time_advance_minutes=0), initial.turn_index + 1,
+        player_action=action,
+    ).state
+    assert state["entity_attributes"] == neutral.entity_attributes
+    assert state["entity_attributes"]["character:hero"]["credit"] == 0
     assert fake.calls == [initial.turn_index, initial.turn_index] and calls == [initial.turn_index+1]*2
     if port is not None:
         assert len(port.calls) == (0 if preference else 2)
