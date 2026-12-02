@@ -9,9 +9,9 @@ import pytest
 from app import main as main_module
 from app.domain.entities import ComponentInstance, EntityDefinition, EntityRef
 from app.repositories.sessions import get_session
-from app.services import story_director, turn_coordinator
+from app.services import director_opportunities, story_director, turn_coordinator
 from app.services.decision_router import ActionRoute
-from app.services.director_opportunities import select_opportunity
+from app.services.director_opportunities import ranked_opportunity_candidates, select_opportunity
 from app.services.narrative_consistency import newly_accepted_event_ids
 from app.services.opportunity_rules import CONFIG, STATE, open_legal
 from app.services.state_transition import StateTransitionService
@@ -211,3 +211,72 @@ def test_obstruction_requires_exact_pattern_and_receipt_bound_graph():
     accepted, event = StateTransitionService.apply_director_opportunity(world, final, proposal)
     assert event is not None and opened_ids(accepted.model_dump(mode="json")) == [MATCH]
     assert StateTransitionService.apply_director_opportunity(world, accepted, proposal) == (accepted, None)
+
+
+@pytest.mark.parametrize("case,expected", [
+    ("valid", (MATCH, BASE)), ("no_pattern", (BASE, MATCH)),
+    ("not_due", (BASE,)), ("opt_out", (BASE,)),
+    ("all_opt_out", ()), ("stale", ()),
+    ("duplicate_definition", ()), ("over_cap", ()),
+])
+def test_ranked_pool_is_bounded_legal_and_snapshot_bound(case, expected):
+    world, initial, payload = prepare()
+    delta, outcome = settle(world, initial, payload)
+    final = outcome.state
+    ids = newly_accepted_event_ids(initial, final)
+    patterns = detect_story_patterns(world, initial, final, delta, outcome.receipts, ids)
+    if case == "no_pattern":
+        patterns = ()
+    elif case == "not_due":
+        world.world_bible.entities[-1].components[CONFIG].data["not_before_turn"] = 7
+    elif case in {"opt_out", "all_opt_out"}:
+        world.world_bible.entities[-1].components[CONFIG].data["mode"] = "no_intervention"
+        if case == "all_opt_out":
+            world.world_bible.entities[-2].components[CONFIG].data["mode"] = "no_intervention"
+    elif case == "stale":
+        initial = final
+    elif case == "duplicate_definition":
+        world.world_bible.entities.append(world.world_bible.entities[-1].model_copy(deep=True))
+    elif case == "over_cap":
+        world.world_bible.entities.extend(world.world_bible.entities[-1].model_copy(deep=True) for _ in range(7))
+    before = final.model_dump_json()
+    kwargs = {"delta": delta, "receipts": outcome.receipts}
+    pool = ranked_opportunity_candidates(world, initial, final, patterns, ids, **kwargs)
+    assert tuple(p.payload.opportunity_id for p in pool) == expected
+    assert select_opportunity(world, initial, final, patterns, ids, **kwargs) == (pool[0] if pool else None)
+    assert final.model_dump_json() == before
+    for proposal in pool:
+        assert open_legal(world, final, proposal.payload.opportunity_id)
+        accepted, event = StateTransitionService.apply_director_opportunity(world, final, proposal)
+        assert event is not None
+        assert opened_ids(accepted.model_dump(mode="json")) == [proposal.payload.opportunity_id]
+        stale = final.model_copy(update={"minute_of_day": final.minute_of_day + 1}, deep=True)
+        assert StateTransitionService.apply_director_opportunity(world, stale, proposal) == (stale, None)
+    assert final.model_dump_json() == before
+
+
+def test_actual_saved_and_ephemeral_consume_ranked_pool_once(offline, monkeypatch):
+    world, initial, payload = prepare()
+    observed = []
+    actual = director_opportunities.ranked_opportunity_candidates
+
+    def observe(*args, **kwargs):
+        pool = actual(*args, **kwargs)
+        observed.append(tuple(p.payload.opportunity_id for p in pool))
+        return pool
+
+    monkeypatch.setattr(director_opportunities, "ranked_opportunity_candidates", observe)
+    fake, calls = fake_api(monkeypatch, payload)
+    sid = seed(world, initial)
+    result = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "ranked-pool")
+    assert observed == [(MATCH, BASE), (MATCH, BASE)]
+    assert opened_ids(result["world_state"]) == [MATCH]
+    assert len(opening_events(result["world_state"])) == 1
+    assert [c["id"] for c in result["turn"]["choices"] if c["id"].startswith("director-opportunity-")] == ["director-opportunity-" + MATCH]
+    assert fake.calls == [initial.turn_index, initial.turn_index]
+    assert calls == [initial.turn_index + 1, initial.turn_index + 1]
+    assert offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "观察", "request_id": "ranked-pool",
+    }).status_code == 409
+    assert observed == [(MATCH, BASE), (MATCH, BASE)]
+    assert get_session(sid)["world_state"].model_dump(mode="json") == result["world_state"]
