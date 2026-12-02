@@ -5,12 +5,12 @@
 
 ## 当前快照
 
-- 本批次 main 基线 `681b87e6ea627daf84dc736bfc7667e3f2fe96d3`；F0–F7 已正式退出（[#260](https://github.com/dghhjii/Project-Eden/pull/260#issuecomment-7350759788)），F7 E01–E11 证据见 [退出矩阵](F7_ACCEPTANCE_MATRIX.md)。
+- 本批次 main 基线 `8061c13cbf3f2c81e6d1ba5ebf6cac08c807a0d7`；F0–F7 已正式退出（[#260](https://github.com/dghhjii/Project-Eden/pull/260#issuecomment-7350759788)），F7 E01–E11 证据见 [退出矩阵](F7_ACCEPTANCE_MATRIX.md)。
 - **URE-01 已有限验收完成**，证据见 [#259](https://github.com/dghhjii/Project-Eden/pull/259#issuecomment-7351322947)。
 - **URE-02 已有限验收完成。** [#261 URE-02 正式验收](https://github.com/dghhjii/Project-Eden/pull/261#issuecomment-7351902199)：head `e1f2f2bda99d2107d53421edfd559763897650ac`，merge/main `c2a8042a97c2b74f94435fa4a1b4e7ef9f924157`，PR CI 46923096842 / branch CI 46922838712 / independent main CI 46924458689 均 API/Web/Windows success；API 2341 passed / 2 skipped / 1 warning，URE-02 30、URE-01 40、F7 613、F6 137、F5 193 passed。
-- **URE-03 #262 有限实现批次已验收。** [正式验收及交接](https://github.com/dghhjii/Project-Eden/pull/262#issuecomment-7356573498)：base `c2a8042a97c2b74f94435fa4a1b4e7ef9f924157`，head `165fc37e84c05dbdfb18fdd381c90ae65dced648`，merge/main `681b87e6ea627daf84dc736bfc7667e3f2fe96d3`；PR CI 46950980053、branch CI 46932380997、independent main CI 46952932534 全绿，API 2386 / URE-03 44 / URE-02 30 / URE-01 40 / F7 613 / F6 137。详细日志与事故说明见验收评论，不把历史失败或延迟当作当前失败。
-- **当前唯一任务：URE-03 有限退出补齐批次**（feature/ure-03-contest-exit-evidence）。保留 #262 公式、审核、状态所有权、唯一固定对手、专用积分与额度及有界匿名竞赛；补齐可读的有界输入/初始约束/终止原因报告和实际不同积分参数的架空历史节庆、奇幻解谜消费者测试。补充离散轮次分段一致性、极值报告长度、单侧聚合拒绝重复成员/分组输入。没有新持久字段、真实对抗或伤亡模型、真实 provider/存档、独立调度或 URE-04 工作。
-- 逐项退出矩阵见 [URE 专项方案](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md) 最后一个批次；候选未经 CI 验收。新批次必须通过 exact-head PR/branch API/Web/Windows、完整审查和合并后独立 main CI；验收后再正式决定 URE-03 有限退出并进入 URE-04。NPL → F8 → F9 → F11 → F10 保持锁定顺序。
+- **URE-03 已正式有限阶段退出。** [#263 总体验收](https://github.com/dghhjii/Project-Eden/pull/263#issuecomment-7357623396) 合并 #262 与 #263 证据；#263 exact head `34da749c6c16e76f2e8960c3ee29c2a15f7bdf59`，merge/main `8061c13cbf3f2c81e6d1ba5ebf6cac08c807a0d7`；branch 46955717641、PR 46955783484、Ready PR 46958727500、independent main 46960586908 全绿，API 2397 / URE-03 55 / URE-02 30 / URE-01 40 / F7 613 / F6 137 / F5 194。有限公开虚构积分竞赛，不宣称完成历史扩展。
+- **当前唯一任务：URE-04 第一组合批次**（feature/ure-04-gated-work）。候选为审核配置的 actor-only Check 作为零时间只读 Work 入口门槛，复用既有 Progress/Production、同一原始快照和 F2/F3 结算；门槛未通过/无工作产出不扣该行动资源和时间，实际已结算工作使用双原语公开证据。仅允许显式审核配置，禁止模型自创，保存/临时 fake 路径与完整原子性测试；无新持久 schema 或 provider 调用。候选待审查与 CI。
+- 后续 URE-04 适用批次：复用既有 Allocation/Transition，F5 证据映射，F6/F7 实际消费者及整体 saved/ephemeral 验收。不得用第一组合批次代替 URE-04 退出；NPL → F8 → F9 → F11 → F10 不变。参见 [URE 专项方案](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md)。
 
 ### 历次实施与验收记录
 

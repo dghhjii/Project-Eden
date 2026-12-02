@@ -1894,7 +1894,8 @@ class StateTransitionService:
                                 if (work_report is None or projected_work is None
                                         or work_report.before != projected_work.before
                                         or work_report.after != projected_work.after
-                                        or work_report.minutes != projected_work.minutes):
+                                        or work_report.minutes != projected_work.minutes
+                                        or work_report.entry_gate != projected_work.entry_gate):
                                     raise RuleError("objective work snapshot changed")
                                 for condition in objective_rule.conditions:
                                     attr = rule_package.attributes[condition.attribute]
@@ -1902,6 +1903,15 @@ class StateTransitionService:
                                     attr.check(before)
                                     if projected_values.get(condition.attribute, attr.default) != before:
                                         raise RuleError("objective work condition changed")
+                                    if work_report.entry_gate is not None:
+                                        passed = (
+                                            before == condition.value if condition.op == "eq" else
+                                            before != condition.value if condition.op == "ne" else
+                                            before >= condition.value if condition.op == "gte" else
+                                            before <= condition.value
+                                        )
+                                        if not passed:
+                                            raise RuleError("gated work condition failed")
                             if contest_attempt:
                                 spec = objective_rule.objective_contest
                                 actor_key = f"character:{protagonist_id}"
@@ -2026,6 +2036,7 @@ class StateTransitionService:
                         expected_attributes = {key: dict(values) for key, values in state.entity_attributes.items()}
                         expected_attributes[f"character:{protagonist_id}"].update(dict(work_report.after))
                         if (not work_report.executed or result.outcome != "success"
+                                or (work_report.entry_gate is not None and not preconditions.is_valid)
                                 or result.consumed_minutes != work_report.minutes
                                 or result.candidate_state.entity_attributes != expected_attributes):
                             warnings.append("客观工作候选与权威资源/时间结算不一致，未接受。")

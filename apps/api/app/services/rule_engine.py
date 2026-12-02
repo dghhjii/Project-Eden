@@ -6,7 +6,7 @@ owns the compatibility integration with the existing WorldState.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from random import Random
 from typing import Literal
 
@@ -106,6 +106,7 @@ class ActionRule(StrictModel):
     success_percent: int = Field(default=100, ge=0, le=100)
     objective_check: ObjectiveCheckSpec | None = None
     objective_work: ObjectiveWorkSpec | None = None
+    objective_work_gate: ObjectiveCheckSpec | None = None
     objective_contest: ObjectiveContestSpec | None = None
     minutes: int = Field(default=0, ge=0, le=720)
 
@@ -143,6 +144,8 @@ class RulePackage(StrictModel):
                     raise ValueError("objective check requires a bounded compatible integer capability")
                 if rule.requires_target or rule.same_location or rule.success_percent != 100:
                     raise ValueError("URE-01 supports only actor-only deterministic checks")
+            if rule.objective_work_gate is not None and rule.objective_work is None:
+                raise RuleError("work gate requires an objective work recipe")
             if rule.objective_work is not None:
                 validate_work_binding(self, rule)
             if rule.objective_contest is not None:
@@ -236,6 +239,13 @@ def validate_work_binding(package: RulePackage, rule: ActionRule) -> None:
                 or attr.minimum != 0 or attr.maximum is None
                 or not 0 <= attr.maximum <= MAX_CHECK_VALUE):
             raise RuleError("objective work requires bounded compatible nonnegative attributes")
+    gate = rule.objective_work_gate
+    if gate is not None:
+        attr = package.attributes.get(gate.capability_attribute)
+        if (attr is None or attr.kind != "integer" or attr.unit != gate.unit
+                or attr.minimum is None or attr.maximum is None
+                or not 0 <= attr.minimum <= attr.maximum <= MAX_CHECK_VALUE):
+            raise RuleError("work gate requires a bounded compatible integer capability")
 
 
 def resolve_objective_work(package: RulePackage, rule: ActionRule,
@@ -252,9 +262,30 @@ def resolve_objective_work(package: RulePackage, rule: ActionRule,
         attr.check(value)
         values[key] = value
     try:
-        return compute_work(work, values, output_max=package.attributes[work.output_attribute].maximum,
-                            requested_minutes=rule.minutes,
-                            defaulted=tuple(key for key in keys if key not in attributes))
+        # URE-04 fixed two-stage composition: a read-only, zero-time entry
+        # Check on the same original snapshot, then the existing Work solver.
+        gate_result = None
+        gate = rule.objective_work_gate
+        if gate is not None:
+            key = gate.capability_attribute
+            if key not in attributes:
+                raise RuleError("work_gate_snapshot_missing")
+            attr = package.attributes[key]
+            attr.check(attributes[key])
+            gate_result = compute_check(gate, attributes[key], unit=attr.unit,
+                                        value_source="snapshot")
+            if not gate_result.success:
+                raise RuleError("work_gate_not_met")
+        result = compute_work(work, values, output_max=package.attributes[work.output_attribute].maximum,
+                              requested_minutes=rule.minutes,
+                              defaulted=tuple(key for key in keys if key not in attributes))
+        if gate_result is not None:
+            result = replace(result, entry_gate=gate_result)
+            if len(result.public_summary()) > 500:
+                raise RuleError("work_gate_report_too_long")
+        return result
+    except RuleError:
+        raise
     except ValueError as exc:
         raise RuleError("invalid_objective_work_input") from exc
 

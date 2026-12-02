@@ -145,9 +145,10 @@ def test_rule_execution_and_blocking(kind):
 
 
 @pytest.mark.parametrize("kind", ["progress", "production"])
-def test_actual_saved_and_ephemeral_work(kind, monkeypatch):
+@pytest.mark.parametrize("gated", [False, True])
+def test_actual_saved_and_ephemeral_work(kind, gated, monkeypatch):
     world, _ = fixture()
-    world.world_bible.mechanics = mechanics(kind)
+    world.world_bible.mechanics = gated_mechanics(kind) if gated else mechanics(kind)
     sid = create_session(world, make_opening())["session_id"]
     initial = get_session(sid)
     fake_payload = json.loads(story_payload())
@@ -170,13 +171,20 @@ def test_actual_saved_and_ephemeral_work(kind, monkeypatch):
     before = initial["world_state"]
     for response in (saved, ephemeral):
         state = response.json()["world_state"]
-        assert state["entity_attributes"]["character:lyra"] == (
-            {"energy": 0, "progress": 4} if kind == "progress" else {"energy": 1, "progress": 2})
+        expected = {"energy": 0, "progress": 4} if kind == "progress" else {"energy": 1, "progress": 2}
+        if gated:
+            expected["skill"] = 6
+        assert state["entity_attributes"]["character:lyra"] == expected
         elapsed = (state["day_index"] - before.day_index) * 1440 + state["minute_of_day"] - before.minute_of_day
         assert elapsed == (3 if kind == "progress" else 4)
         event = next(e for e in state["events"] if e["id"] == "turn-1-rule-practice")
         assert "URE Work-v1/work-fixture-v1" in event["summary"] and "resource_limit" in event["summary"]
         assert "Synthetic constants." not in event["summary"]
+        if gated:
+            assert "URE Check-v1/gate-fixture-v1" in event["summary"]
+            assert "通过" in event["summary"] and "Private reviewer note." not in event["summary"]
+            assert "URE Check-v1/gate-fixture-v1" in response.json()["turn"]["narration"]
+            assert len(event["summary"]) <= 500 and event["summary"].endswith("】")
         assert "UNTRUSTED_ALL_WORK_DONE" not in response.text
     assert get_session(sid)["world_state"].model_dump(mode="json") == saved.json()["world_state"]
     duplicate = client.post(f"/api/sessions/{sid}/turns", json={"player_action": "练习", "request_id": "ure-work"})
@@ -212,3 +220,85 @@ def test_f3_rejects_corrupt_snapshot_and_model_selected_work():
                                                         player_action="练习")
     assert not any(e.id == "turn-1-rule-practice" for e in corrupt.state.events)
     assert corrupt.state.entity_attributes["character:lyra"]["progress"] == 1
+
+
+def gated_mechanics(kind="progress", **gate_overrides):
+    config = mechanics(kind)
+    config["attributes"]["skill"] = {
+        "label": "技能", "kind": "integer", "default": 6,
+        "minimum": 0, "maximum": 20, "unit": "skill"}
+    config["actions"]["practice"]["objective_work_gate"] = {
+        "profile_version": "gate-fixture-v1", "capability_attribute": "skill",
+        "unit": "skill", "difficulty": 6, "efficiency_bp": 10000,
+        "compatibility_bp": 10000, "parameter_source": "reviewed_setting",
+        "source_note": "Private reviewer note.", "public_trace": True,
+        **gate_overrides}
+    return config
+
+
+@pytest.mark.parametrize("kind", ["progress", "production"])
+@pytest.mark.parametrize("bad", ["low", "missing", "invalid"])
+def test_gated_work_fails_closed_before_settlement(kind, bad):
+    package = RulePackage.model_validate(gated_mechanics(kind))
+    values = {"energy": 5, "progress": 1, "skill": 5}
+    if bad == "missing":
+        del values["skill"]
+    if bad == "invalid":
+        values["skill"] = 99
+    initial = MechanicsState.model_validate({"entities": {"a": {"attributes": values}}})
+    result = execute_action(package, initial, ActionRequest(rule_id="practice", actor_id="a"), seed=0)
+    assert result.status == "blocked" and result.minutes == 0 and result.state == initial
+
+
+@pytest.mark.parametrize("change", ["standalone", "unknown", "unit", "private"])
+def test_gated_work_invalid_binding(change):
+    config = gated_mechanics()
+    rule = config["actions"]["practice"]
+    if change == "standalone":
+        del rule["objective_work"]
+    elif change == "unknown":
+        rule["objective_work_gate"]["capability_attribute"] = "unknown"
+    elif change == "unit":
+        rule["objective_work_gate"]["unit"] = "other"
+    else:
+        rule["objective_work_gate"]["public_trace"] = False
+    with pytest.raises(ValidationError):
+        RulePackage.model_validate(config)
+
+
+@pytest.mark.parametrize("kind", ["progress", "production"])
+def test_f3_failed_entry_gate_has_no_action_time_or_cost(kind):
+    world, _ = fixture()
+    world.world_bible.mechanics = gated_mechanics(kind, difficulty=7)
+    initial = create_initial_world_state(world, make_opening())
+    delta = StateDelta(time_advance_minutes=99, rule_actions=[{"action_id": "practice", "summary": "练习"}])
+    result = StateTransitionService.apply_with_outcome(world, initial, delta, initial.turn_index + 1,
+                                                       player_action="练习")
+    assert result.state.entity_attributes == initial.entity_attributes
+    assert (result.state.day_index, result.state.minute_of_day) == (initial.day_index, initial.minute_of_day)
+    assert not any(e.id == "turn-1-rule-practice" for e in result.state.events)
+
+
+def test_f3_gated_work_rejects_forged_candidate(monkeypatch):
+    from app.services.action_executor import ActionExecutor
+    world, _ = fixture()
+    world.world_bible.mechanics = gated_mechanics()
+    initial = create_initial_world_state(world, make_opening())
+    real = ActionExecutor.execute
+    called = []
+
+    def forged(self, *args, **kwargs):
+        result = real(self, *args, **kwargs)
+        if result.status == "accepted" and result.outcome == "success":
+            called.append(True)
+            result.candidate_state.entity_attributes["character:lyra"]["skill"] = 20
+        return result
+
+    monkeypatch.setattr(ActionExecutor, "execute", forged)
+    delta = StateDelta(time_advance_minutes=99, rule_actions=[{"action_id": "practice", "summary": "练习"}])
+    result = StateTransitionService.apply_with_outcome(world, initial, delta, initial.turn_index + 1,
+                                                       player_action="练习")
+    assert called
+    assert result.state.entity_attributes == initial.entity_attributes
+    assert result.state.minute_of_day == initial.minute_of_day
+    assert not any(e.id == "turn-1-rule-practice" for e in result.state.events)

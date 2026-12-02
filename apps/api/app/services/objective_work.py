@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_validator
 
-from app.services.objective_resolution import DENOMINATOR, MAX_CHECK_VALUE
+from app.services.objective_resolution import DENOMINATOR, MAX_CHECK_VALUE, ObjectiveCheckResult
 
 
 class WorkInput(BaseModel):
@@ -78,6 +78,7 @@ class ObjectiveWorkResult:
     requested_minutes: int
     batches: int
     limit: str
+    entry_gate: ObjectiveCheckResult | None = None
 
     @property
     def executed(self) -> bool:
@@ -95,7 +96,8 @@ class ObjectiveWorkResult:
         detail = (f"速率={self.spec.rate}/分钟" if self.spec.kind == "progress"
                   else f"批次={self.batches}/{self.spec.requested_batches}")
         source = "设计默认" if self.spec.parameter_source == "curated_default" else "审核设定"
-        return (f"【URE Work-v1/{self.spec.profile_version}；{self.spec.kind}；{source}；"
+        gate_trace = self.entry_gate.public_summary() if self.entry_gate is not None else ""
+        return gate_trace + (f"【URE Work-v1/{self.spec.profile_version}；{self.spec.kind}；{source}；"
                 f"{detail}；时间={self.minutes}/{self.requested_minutes}分钟；"
                 f"{self.limit}；{changes}】")
 
