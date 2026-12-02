@@ -83,9 +83,6 @@ def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events
         return {}
     goal_counts = Counter((goal.character_id, goal.goal_id) for goal in state.npc_goals)
     raw_events = {event.id: event for event in state.events}
-    # Include only the bounded tail of raw accepted events for lifecycle actions
-    # that the character-facing semantic filter intentionally withholds.
-    raw_recent_ids = {event.id for event in state.events[-MAX_RECENT_EVENTS:]}
     grouped = {}
     for entity in definitions(world):
         key = entity.ref.id
@@ -115,10 +112,34 @@ def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events
                 if not allow_raw:
                     return
                 raw = raw_events.get(occurrence_id)
-                if (raw is None or occurrence_id not in raw_recent_ids
-                        or raw.turn_index != revision
+                if (raw is None or raw.turn_index != revision
                         or not set(audience).issubset(raw.known_by_character_ids)):
                     return
+                if kind == "opportunity_expired":
+                    from app.domain.entities import SYSTEM
+                    from app.services.opportunity_rules import expiry_summary
+                    from app.services.state_transition import _format_world_time
+                    deadline_day, deadline_minute = divmod(record.deadline_minute, 1440)
+                    opens = [event for event in state.events
+                             if event.id == opening_event_id(key, record.opened_turn)]
+                    expected_causes = ([opening_event_id(key, record.opened_turn)] if opens else [])
+                    if (raw.event_type != "story_event" or raw.actor_ref != SYSTEM
+                            or raw.source_action_id != raw.id or raw.target_refs != [entity.ref]
+                            or raw.location_id != spec.location_id
+                            or raw.participant_character_ids or raw.participant_refs
+                            or raw.known_by_character_ids != audience
+                            or raw.known_by_refs != [
+                                EntityRef(kind="character", id=character_id)
+                                for character_id in audience
+                            ]
+                            or raw.location_ref != EntityRef(kind="location", id=spec.location_id)
+                            or raw.caused_by_event_ids != expected_causes
+                            or raw.day_index != deadline_day + 1
+                            or raw.minute_of_day != deadline_minute
+                            or raw.world_time != _format_world_time(deadline_day + 1, deadline_minute)
+                            or raw.summary != expiry_summary(entity) or raw.importance != 2
+                            or raw.inventory_effects or raw.flag_effects):
+                        return
                 refs.append((kind, occurrence_id, raw.turn_index,
                              tuple(sorted(raw.known_by_character_ids))))
 
@@ -153,7 +174,7 @@ def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events
                 # from the clock or accept a similarly named event.
                 expiry_occurrences = [
                     (raw.turn_index, raw.id)
-                    for raw in state.events[-MAX_RECENT_EVENTS:]
+                    for raw in state.events
                     if raw.id == expiry_event_id(key, raw.turn_index)
                 ]
                 if len(expiry_occurrences) == 1:
