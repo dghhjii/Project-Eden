@@ -1889,7 +1889,9 @@ def test_same_world_player_action_changes_accepted_ending(offline, monkeypatch, 
             ctx = dynamic(messages)
             self.contexts.append(ctx)
             assert ctx["director_story_result"] is None
-            choice = ctx["player_action"]
+            assert messages[-1]["role"] == "user"
+            choice = json.loads(messages[-1]["content"])["player_action"]
+            ctx["observed_player_action"] = choice
             chosen = {"帮助第二条故事线": "completed", "阻止第二条故事线": "failed",
                       "保持观望": "active"}[choice]
             payload = ({"time_advance_minutes": 0} if chosen == "active" else
@@ -1924,4 +1926,5 @@ def test_same_world_player_action_changes_accepted_ending(offline, monkeypatch, 
         assert result["rule_id"] == rule_id
         assert result["outcome"] == ("completed" if status == "completed" else "mixed")
         assert get_session(sid)["current_turn"].story_result.model_dump(mode="json") == result
-    assert [ctx["player_action"] for ctx in fake.contexts] == [action, action]
+    assert [ctx["observed_player_action"] for ctx in fake.contexts] == [action, action]
+    assert saved["model"] == ep["model"] == fake.model

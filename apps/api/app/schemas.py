@@ -232,6 +232,7 @@ class WorldBible(BaseModel):
                 raise ValueError("story anchor link references an unknown or ambiguous definition")
         for rule in self.story_result_rules:
             if any(goal_keys.count((item.character_id, item.goal_id)) != 1
+                   or sum(c.id == item.character_id for c in self.characters) != 1
                    for item in rule.conditions):
                 raise ValueError("story result rule references an unknown or ambiguous goal")
 

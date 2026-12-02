@@ -9,6 +9,7 @@
 - F0–F6 已正式验收。F7 尚未整体退出；#257 全局/分支结果已正式有限验收，见 [精确 head、PR/branch/main CI 及范围](https://github.com/dghhjii/Project-Eden/pull/257#issuecomment-7349042804)。main API 2263 passed / 2 skipped / 1 warning，F7 608 passed，Web/Windows success。
 - E11 #241 四 NPC 矩阵复用；#251/#252/#253/#257 已验收消费者、关系、持久线程与结局。当前退出审计发现原总方案 StoryHook/Conflict 与 Goal/Task/Event 的显式关联此前仅有静态设定而无图谱消费者，且 #257 的不同结局测试未从同一世界的不同玩家行动真实走完 API。正在 feature/f7-exit-graph-anchors 中补齐这两个缺口；最终证据矩阵见 [F7_ACCEPTANCE_MATRIX.md](F7_ACCEPTANCE_MATRIX.md)，不将候选当作 main 功能。
 - 新增范围：显式世界配置 story_anchor_links，图谱 v4 只读关联边，导演实际消费；无新增 WorldState/SQLite 字段、写入路径、强制剧情或模型调用。旧世界缺省空链接；章节仍为 StoryTurn 演出标签，动态节点是已接受里程碑而非固定章节脚本。实际 Fake Primary 对同世界的三种玩家行动走 saved/ephemeral API，验证不同 F3 目标结果和结局。
+- #258 已创建，初始 head 2d217181 的 API collection 导入错误已修复；bb7335e3 的 F7 610 passed / 3 failed 为新增 fake 读取玩家行动消息位置错误，已在本分支修正，另补审核 ID 规范化绑定保护。最新 head 须重新完成所有门槛。
 - 下一唯一任务：完成该退出补缺批次精确 PR/branch/main CI、审查及合并，并按 §10 全部证据完成正式 F7 退出；URE/NPL 尚未启动。
 
 ### 历次实施与验收记录

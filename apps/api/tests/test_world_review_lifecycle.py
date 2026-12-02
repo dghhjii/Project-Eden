@@ -343,6 +343,15 @@ def test_explicit_story_result_rules_can_be_reviewed_but_model_claims_are_ignore
     invalid = copy.deepcopy(edited)
     invalid["world_bible"]["story_result_rules"][0]["conditions"][1]["goal_id"] = "unknown"
     assert edit(api, first, invalid).status_code == 422
+    # The authored anchor and result owner must survive ID normalization.
+    # A longer ID is valid in the input schema but would be truncated.
+    changed = copy.deepcopy(edited)
+    long_id = "x" * 50
+    changed["world_bible"]["characters"][-2]["id"] = long_id
+    changed["world_bible"]["story_result_rules"][0]["conditions"][0]["character_id"] = long_id
+    changed["world_bible"]["story_anchor_links"][0]["character_id"] = long_id
+    assert edit(api, first, changed).status_code == 409
+    # Failed normalization must not consume the current review revision.
     pending = ok(edit(api, first, edited))
     assert pending["world"]["world_bible"]["story_result_rules"] == [rule]
     assert pending["world"]["world_bible"]["story_anchor_links"] == [link]
