@@ -783,29 +783,72 @@ class WorldState(BaseModel):
                     or len(item.evidence_event_ids) != len(set(item.evidence_event_ids))):
                 raise ValueError("Story-thread lineage contains duplicate references")
             goals = [(goal.character_id, goal.goal_id) for goal in item.goal_keys]
-            if len(goals) != len(set(goals)):
-                raise ValueError("Story-thread identity contains duplicate goal keys")
+            if len(goals) != len(set(goals)) or goals != sorted(goals):
+                raise ValueError("Story-thread identity contains duplicate or unordered goal keys")
+            if item.parent_thread_ids != sorted(item.parent_thread_ids) or item.child_thread_ids != sorted(item.child_thread_ids):
+                raise ValueError("Story-thread lineage references must use canonical ordering")
             if item.lineage_kind == "goal" and (len(goals) != 1 or item.parent_thread_ids):
                 raise ValueError("Goal-rooted story threads require one goal and no parents")
-            if item.lineage_kind == "merge" and (len(goals) < 2 or len(item.parent_thread_ids) < 2):
-                raise ValueError("Merged story threads require multiple goals and parents")
+            if item.lineage_kind == "merge" and (len(goals) != 2 or len(item.parent_thread_ids) != 2):
+                raise ValueError("Merge threads require exactly two goals and two parents")
             if item.lineage_kind == "split" and (len(goals) != 1 or len(item.parent_thread_ids) != 1):
                 raise ValueError("Split story threads require one goal and one parent")
-            if item.state in {"merged", "split"} and not item.child_thread_ids:
-                raise ValueError("Lineage parent must retain its child thread identities")
-            if item.terminal_outcome is not None and item.state not in terminal:
+            if item.state == "merged":
+                if len(item.child_thread_ids) != 1:
+                    raise ValueError("A merged parent must retain exactly one merge child")
+            elif item.state == "split":
+                if len(item.child_thread_ids) != 2:
+                    raise ValueError("A split parent must retain exactly two split children")
+            elif item.child_thread_ids:
+                raise ValueError("Only merged or split threads may retain child identities")
+            if item.lineage_kind == "goal" and item.state == "split":
+                raise ValueError("A goal-rooted thread cannot be a split parent")
+            if item.lineage_kind == "merge" and item.state == "merged":
+                raise ValueError("A merge thread cannot be merged into another merge")
+            if item.lineage_kind == "split" and item.state == "split":
+                raise ValueError("A split child cannot itself be split")
+            if item.state == "resolved" and item.terminal_outcome not in {"completed", "mixed"}:
+                raise ValueError("Resolved threads require a completed or mixed outcome")
+            if item.state == "failed" and item.terminal_outcome != "failed":
+                raise ValueError("Failed threads require a failed outcome")
+            if item.state == "abandoned" and item.terminal_outcome != "abandoned":
+                raise ValueError("Abandoned threads require an abandoned outcome")
+            if item.state not in terminal and item.terminal_outcome is not None:
                 raise ValueError("Only terminal story threads may retain a terminal outcome")
+            if item.state in {"merged", "split"} and item.terminal_outcome is not None:
+                raise ValueError("Superseded lineage parents cannot retain a terminal outcome")
             if (item.created_turn > item.updated_turn or item.updated_turn > self.turn_index
                     or item.last_progress_turn > item.updated_turn):
                 raise ValueError("Story-thread revision is outside the WorldState timeline")
-            for parent_id in item.parent_thread_ids:
-                parent = by_id.get(parent_id)
-                if parent is None or item.id not in parent.child_thread_ids:
-                    raise ValueError("Story-thread parent/child references must be reciprocal")
-            for child_id in item.child_thread_ids:
-                child = by_id.get(child_id)
-                if child is None or item.id not in child.parent_thread_ids:
-                    raise ValueError("Story-thread child/parent references must be reciprocal")
+            parents = [by_id.get(parent_id) for parent_id in item.parent_thread_ids]
+            if any(parent is None or item.id not in parent.child_thread_ids for parent in parents):
+                raise ValueError("Story-thread parent/child references must be reciprocal")
+            children = [by_id.get(child_id) for child_id in item.child_thread_ids]
+            if any(child is None or item.id not in child.parent_thread_ids for child in children):
+                raise ValueError("Story-thread child/parent references must be reciprocal")
+            if item.lineage_kind == "merge":
+                parent_keys = []
+                for parent in parents:
+                    parent_goal_keys = [(goal.character_id, goal.goal_id) for goal in parent.goal_keys]
+                    if (parent.lineage_kind not in {"goal", "split"} or len(parent_goal_keys) != 1
+                            or parent.state != "merged" or parent.child_thread_ids != [item.id]
+                            or parent.updated_turn != item.created_turn):
+                        raise ValueError("Merge parents must be distinct one-goal leaves superseded by this merge")
+                    parent_keys.extend(parent_goal_keys)
+                if len(set(parent_keys)) != 2 or set(parent_keys) != set(goals):
+                    raise ValueError("Merge goal identities must equal the exact union of its parents")
+            elif item.lineage_kind == "split":
+                parent = parents[0]
+                parent_keys = [(goal.character_id, goal.goal_id) for goal in parent.goal_keys]
+                child_keys = [
+                    (child.goal_keys[0].character_id, child.goal_keys[0].goal_id)
+                    for child in children if child.lineage_kind == "split" and len(child.goal_keys) == 1
+                ]
+                if (parent.lineage_kind != "merge" or parent.state != "split"
+                        or goals[0] not in parent_keys or len(children) != 2
+                        or len(child_keys) != 2 or set(child_keys) != set(parent_keys)
+                        or any(child.created_turn != parent.updated_turn for child in children)):
+                    raise ValueError("Split children must partition the exact persisted merge parent goals")
 
         visiting: set[str] = set()
         visited: set[str] = set()

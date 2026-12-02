@@ -767,12 +767,16 @@ class StateTransitionService:
             )
             StateTransitionService._validate_story_thread_lineage(
                 world, previous, candidate, records, _stable_id, summarize_thread_relations,
+                delta, receipts, primary_event_ids, accepted_event_ids,
             )
             updated = candidate.model_copy(update={"story_threads": list(records)}, deep=True)
             updated = WorldState.model_validate(updated.model_dump(mode="python"))
             return updated, warnings
         except (ValueError, TypeError):
-            return candidate, ("持久剧情线程状态转移未通过 F3 校验，本回合未写入线程变更。",)
+            preserved = candidate.model_copy(
+                update={"story_threads": list(previous.story_threads)}, deep=True,
+            )
+            return preserved, ("持久剧情线程状态转移未通过 F3 校验，本回合未写入线程变更。",)
 
     @staticmethod
     def _validate_story_thread_lineage(
@@ -782,8 +786,13 @@ class StateTransitionService:
         records: tuple,
         stable_id,
         summarize_relations,
+        delta: StateDelta,
+        receipts: tuple[ProposalAcceptance, ...],
+        primary_event_ids: frozenset[str],
+        accepted_event_ids: frozenset[str],
     ) -> None:
         from collections import Counter
+        from app.services.accepted_effects import accepted_effect_links
         from app.services.story_graph import build_story_graph
 
         if len(records) > 128:
@@ -792,19 +801,44 @@ class StateTransitionService:
         current = {item.id: item for item in records}
         if len(current) != len(records):
             raise ValueError("duplicate thread identity")
+        if not set(previous).issubset(current):
+            raise ValueError("persisted story-thread history cannot be deleted")
         definitions = Counter(
             (character.id, goal.id)
             for character in world.world_bible.characters for goal in character.goals
         )
+        state_goals = Counter(
+            (goal.character_id, goal.goal_id) for goal in candidate_state.npc_goals
+        )
         events = {event.id: event for event in candidate_state.events}
         graph_relations = summarize_relations(build_story_graph(world, candidate_state))
+        links = accepted_effect_links(
+            previous_state, candidate_state, delta, receipts, primary_event_ids,
+        )
+        accepted_goal_effects = {
+            (link.goal_key, link.event_id)
+            for link in links if link.goal_key is not None and link.is_final_record
+        }
+        accepted_goal_updates = {
+            (link.goal_key, link.event_id)
+            for link in links
+            if link.kind == "npc_goal_update" and link.goal_key is not None and link.is_final_record
+        }
+        terminal = {"resolved", "failed", "abandoned", "merged", "split"}
+        current_turn = candidate_state.turn_index
+
+        def owner_knows(key, event_id):
+            event = events.get(event_id)
+            return event is not None and key[0] in event.known_by_character_ids
+
         for item in records:
-            if (item.created_turn > item.updated_turn or item.updated_turn > candidate_state.turn_index
+            if (item.created_turn > item.updated_turn or item.updated_turn > current_turn
                     or item.last_progress_turn > item.updated_turn):
                 raise ValueError("thread revision outside accepted timeline")
             keys = tuple((goal.character_id, goal.goal_id) for goal in item.goal_keys)
-            if len(keys) != len(set(keys)) or any(definitions[key] != 1 for key in keys):
-                raise ValueError("thread references an unknown or ambiguous goal")
+            if (len(keys) != len(set(keys)) or keys != tuple(sorted(keys))
+                    or any(definitions[key] != 1 or state_goals[key] != 1 for key in keys)):
+                raise ValueError("thread references an unknown, ambiguous or unordered goal")
             old = previous.get(item.id)
             if old is not None:
                 if (old.lineage_kind != item.lineage_kind
@@ -812,66 +846,127 @@ class StateTransitionService:
                         or old.parent_thread_ids != item.parent_thread_ids
                         or old.created_turn != item.created_turn
                         or not set(old.evidence_event_ids).issubset(set(item.evidence_event_ids))
+                        or not set(old.child_thread_ids).issubset(set(item.child_thread_ids))
                         or item.updated_turn < old.updated_turn
                         or item.last_progress_turn < old.last_progress_turn):
-                    raise ValueError("immutable thread identity/evidence was rewritten")
-                if old.state in {"resolved", "failed", "abandoned", "merged", "split"} and item.state != old.state:
-                    raise ValueError("terminal or superseded thread cannot be reopened")
+                    raise ValueError("immutable thread identity/evidence/lineage was rewritten")
+                if old.state in terminal and (
+                    item.state != old.state or item.terminal_outcome != old.terminal_outcome
+                ):
+                    raise ValueError("terminal or superseded thread cannot be reopened or rewritten")
+                if item.state in {"merged", "split"} and old.state not in terminal:
+                    if item.updated_turn != current_turn:
+                        raise ValueError("lineage parent transition must occur in the current F3 turn")
                 continue
-            if any(event_id not in events for event_id in item.evidence_event_ids):
-                raise ValueError("new thread lineage must cite retained accepted evidence")
+
+            if (item.created_turn != current_turn or item.updated_turn != current_turn
+                    or not item.evidence_event_ids
+                    or any(event_id not in events for event_id in item.evidence_event_ids)):
+                raise ValueError("new thread lineage must cite retained current F3 evidence")
             if item.last_progress_event_id and item.last_progress_event_id not in events:
                 raise ValueError("new thread progress must cite retained accepted evidence")
+
             if item.lineage_kind == "goal":
                 if (len(keys) != 1 or item.parent_thread_ids
                         or item.id != stable_id("goal-thread", *keys[0])):
                     raise ValueError("invalid goal-rooted thread identity")
-            elif item.lineage_kind == "merge":
-                if len(item.parent_thread_ids) != 2:
-                    raise ValueError("merge requires exactly two parent identities")
-                expected = stable_id("story-thread-merge", *item.parent_thread_ids, *item.evidence_event_ids)
-                if item.id != expected:
-                    raise ValueError("merge identity is not deterministic")
-                parents = [current.get(key) for key in item.parent_thread_ids]
-                if any(parent is None or parent.state != "merged" or item.id not in parent.child_thread_ids
-                       for parent in parents):
-                    raise ValueError("merge parent transition is not reciprocal")
-                owners = {owner for owner, _ in keys}
-                if len(item.evidence_event_ids) != 1:
-                    raise ValueError("merge requires one shared-occurrence anchor")
-                shared = events.get(item.evidence_event_ids[0])
-                if shared is None or not owners.issubset(set(shared.known_by_character_ids)):
-                    raise ValueError("merge evidence is not jointly known")
-                if not any(relation.kind == "shared_occurrence"
-                           and set(relation.goal_keys) == set(keys)
-                           and relation.evidence_event_ids == (item.evidence_event_ids[0],)
-                           for relation in graph_relations):
-                    raise ValueError("merge lacks a current exact shared-occurrence relation")
-            elif item.lineage_kind == "split":
-                if len(item.parent_thread_ids) != 1 or len(item.evidence_event_ids) != 2:
-                    raise ValueError("split requires one parent and source/child evidence")
-                parent = current.get(item.parent_thread_ids[0])
-                if parent is None or parent.state != "split" or item.id not in parent.child_thread_ids:
-                    raise ValueError("split parent transition is not reciprocal")
-                source_id, child_id = item.evidence_event_ids
-                source, child = events.get(source_id), events.get(child_id)
                 key = keys[0]
+                if not any(
+                    owner_knows(key, event_id)
+                    and ((key, event_id) in accepted_goal_effects or event_id in accepted_event_ids)
+                    for event_id in item.evidence_event_ids
+                ):
+                    raise ValueError("goal root lacks a current owner-known F3-accepted effect")
+            elif item.lineage_kind == "merge":
+                if len(keys) != 2 or len(item.parent_thread_ids) != 2:
+                    raise ValueError("merge requires exactly two goal and parent identities")
+                if item.parent_thread_ids != sorted(item.parent_thread_ids):
+                    raise ValueError("merge parent identities must be canonically ordered")
+                expected = stable_id("story-thread-merge", *item.parent_thread_ids, *item.evidence_event_ids)
+                if item.id != expected or len(item.evidence_event_ids) != 1:
+                    raise ValueError("merge identity/evidence is not deterministic")
+                parents = [current.get(key) for key in item.parent_thread_ids]
+                parent_keys = []
+                for parent in parents:
+                    if (parent is None or parent.lineage_kind not in {"goal", "split"}
+                            or len(parent.goal_keys) != 1 or parent.state != "merged"
+                            or parent.child_thread_ids != [item.id]
+                            or parent.updated_turn != current_turn):
+                        raise ValueError("merge parent transition is not a current one-goal leaf")
+                    old_parent = previous.get(parent.id)
+                    if old_parent is not None:
+                        if old_parent.state in terminal or old_parent.child_thread_ids:
+                            raise ValueError("merge cannot supersede an already terminal or linked parent")
+                    elif parent.lineage_kind != "goal" or parent.created_turn != current_turn:
+                        raise ValueError("new merge parents must be current F3 goal roots")
+                    parent_keys.extend(
+                        (goal.character_id, goal.goal_id) for goal in parent.goal_keys
+                    )
+                if len(set(parent_keys)) != 2 or set(parent_keys) != set(keys):
+                    raise ValueError("merge goals must equal the exact union of its two parents")
+                shared_id = item.evidence_event_ids[0]
+                shared = events.get(shared_id)
+                owners = {owner for owner, _ in keys}
+                if (shared_id not in accepted_event_ids or shared is None
+                        or not owners.issubset(set(shared.known_by_character_ids))
+                        or any((key, shared_id) not in accepted_goal_updates for key in keys)
+                        or not any(
+                            relation.kind == "shared_occurrence"
+                            and relation.goal_keys == keys
+                            and relation.evidence_event_ids == (shared_id,)
+                            for relation in graph_relations
+                        )):
+                    raise ValueError("merge lacks a current F3-accepted jointly-known shared occurrence")
+            elif item.lineage_kind == "split":
+                if len(keys) != 1 or len(item.parent_thread_ids) != 1 or len(item.evidence_event_ids) != 2:
+                    raise ValueError("split requires one parent and source/child evidence")
+                parent_id = item.parent_thread_ids[0]
+                parent = current.get(parent_id)
+                old_parent = previous.get(parent_id)
+                if (parent is None or old_parent is None or old_parent.lineage_kind != "merge"
+                        or old_parent.state in terminal or old_parent.child_thread_ids
+                        or parent.lineage_kind != "merge" or parent.state != "split"
+                        or parent.goal_keys != old_parent.goal_keys
+                        or parent.updated_turn != current_turn):
+                    raise ValueError("split requires the exact previously persisted active merge parent")
+                key = keys[0]
+                parent_keys = tuple((goal.character_id, goal.goal_id) for goal in parent.goal_keys)
+                if key not in parent_keys:
+                    raise ValueError("split child goal must belong to its exact merge parent")
+                source_id, child_id = item.evidence_event_ids
                 expected = stable_id("story-thread-split", parent.id, key[0], key[1], source_id, child_id)
-                if item.id != expected:
-                    raise ValueError("split identity is not deterministic")
-                owners = {owner for owner, _ in parent.goal_keys}
-                if (source is None or child is None or source_id not in parent.evidence_event_ids
-                        or source_id not in child.caused_by_event_ids
+                source, child = events.get(source_id), events.get(child_id)
+                if (item.id != expected or source_id not in old_parent.evidence_event_ids
+                        or child_id not in accepted_event_ids
+                        or (key, child_id) not in accepted_goal_updates
+                        or source is None or child is None
+                        or source_id not in child.caused_by_event_ids):
+                    raise ValueError("split identity lacks its persisted source or accepted child event")
+                owners = {owner for owner, _ in parent_keys}
+                if (len(owners) != 2
                         or not owners.issubset(set(source.known_by_character_ids))
                         or not owners.issubset(set(child.known_by_character_ids))):
-                    raise ValueError("split evidence is not a jointly-known direct causal fork")
-                if not any(relation.kind == "recorded_causal_fork"
-                           and set(relation.goal_keys) == set((g.character_id, g.goal_id)
-                                                              for g in parent.goal_keys)
-                           and source_id in relation.evidence_event_ids
-                           and child_id in relation.evidence_event_ids
-                           for relation in graph_relations):
-                    raise ValueError("split lacks a current exact causal-fork relation")
+                    raise ValueError("split evidence is not jointly known by all goal owners")
+                children = [current.get(child_key) for child_key in parent.child_thread_ids]
+                child_by_goal = {
+                    (child_row.goal_keys[0].character_id, child_row.goal_keys[0].goal_id): child_row
+                    for child_row in children
+                    if child_row is not None and child_row.lineage_kind == "split"
+                    and len(child_row.goal_keys) == 1
+                }
+                if (len(parent.child_thread_ids) != 2 or set(child_by_goal) != set(parent_keys)
+                        or len(child_by_goal) != 2
+                        or any(child_row.created_turn != current_turn for child_row in child_by_goal.values())):
+                    raise ValueError("split children must partition the exact merge parent goals")
+                ordered_children = tuple(child_by_goal[key].evidence_event_ids[1] for key in sorted(parent_keys))
+                if not any(
+                    relation.kind == "recorded_causal_fork"
+                    and relation.goal_keys == tuple(sorted(parent_keys))
+                    and relation.evidence_event_ids == (source_id, *ordered_children)
+                    for relation in graph_relations
+                ):
+                    raise ValueError("split lacks the exact jointly-known direct causal fork")
+
         for item in records:
             for parent_id in item.parent_thread_ids:
                 parent = current.get(parent_id)
@@ -882,7 +977,8 @@ class StateTransitionService:
                 if child is None or item.id not in child.parent_thread_ids:
                     raise ValueError("missing reciprocal child thread")
         visiting, visited = set(), set()
-        def visit(thread_id):
+
+        def visit(thread_id: str) -> None:
             if thread_id in visiting:
                 raise ValueError("cyclic thread lineage")
             if thread_id in visited:
@@ -892,6 +988,7 @@ class StateTransitionService:
                 visit(child_id)
             visiting.remove(thread_id)
             visited.add(thread_id)
+
         for thread_id in current:
             visit(thread_id)
 
