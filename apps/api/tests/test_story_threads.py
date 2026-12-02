@@ -857,7 +857,7 @@ def _thread_relation_fixture(kind):
                 {"id": "fork-ivy", "summary": "Ivy 的后续分支",
                  "participant_character_ids": ivy_audience,
                  "known_by_character_ids": ivy_audience,
-                 "caused_by_event_ids": ["fork-root"], "importance": 2},
+                 "caused_by_event_ids": [root_event_id], "importance": 2},
             ],
             "npc_goal_updates": [
                 {"character_id": "mira", "goal_id": "g1", "status": "active",
@@ -902,8 +902,10 @@ def test_thread_relations_use_only_shared_occurrence_or_jointly_known_direct_cau
         assert relations == ()
         mira_events = {item.id for item in actor_known_events(state, "mira")}
         ivy_events = {item.id for item in actor_known_events(state, "ivy")}
-        assert _event_id_with_suffix(state, "fork-mira") in mira_events\n        assert _event_id_with_suffix(state, "fork-ivy") not in mira_events
-        assert _event_id_with_suffix(state, "fork-ivy") in ivy_events\n        assert _event_id_with_suffix(state, "fork-mira") not in ivy_events
+        assert _event_id_with_suffix(state, "fork-mira") in mira_events
+        assert _event_id_with_suffix(state, "fork-ivy") not in mira_events
+        assert _event_id_with_suffix(state, "fork-ivy") in ivy_events
+        assert _event_id_with_suffix(state, "fork-mira") not in ivy_events
         return
 
     assert len(relations) == 1
@@ -924,7 +926,11 @@ def test_thread_relations_use_only_shared_occurrence_or_jointly_known_direct_cau
         )
         assert summarize_thread_relations(without_references) == ()
     else:
-        assert set(relation.evidence_event_ids) == {\n            _event_id_with_suffix(state, "fork-root"),\n            _event_id_with_suffix(state, "fork-mira"),\n            _event_id_with_suffix(state, "fork-ivy"),\n        }
+        assert set(relation.evidence_event_ids) == {
+            _event_id_with_suffix(state, "fork-root"),
+            _event_id_with_suffix(state, "fork-mira"),
+            _event_id_with_suffix(state, "fork-ivy"),
+        }
         without_causes = replace(
             graph, edges=tuple(edge for edge in graph.edges if edge.kind != "recorded_cause"),
         )
@@ -1064,12 +1070,15 @@ def test_director_thread_relations_reach_api_prompt_without_persistence_or_leaka
         assert goals[("mira", "g1")]["progress"] == 40
         assert goals[("ivy", "g3")]["progress"] == 40
         assert sum(item["id"].endswith("joint-followup") for item in final["events"]) == 1
-        assert "joint-followup" in mira_events and "joint-followup" in ivy_events
+        assert any(item.endswith("joint-followup") for item in mira_events)
+        assert any(item.endswith("joint-followup") for item in ivy_events)
     elif kind == "fork":
         assert goals[("mira", "g1")]["progress"] == 40
         assert goals[("ivy", "g3")]["progress"] == 20
-        assert any(item.endswith("mira-followup") for item in mira_events)\n        assert not any(item.endswith("mira-followup") for item in ivy_events)
+        assert any(item.endswith("mira-followup") for item in mira_events)
+        assert not any(item.endswith("mira-followup") for item in ivy_events)
     else:
         assert goals[("mira", "g1")]["progress"] == 20
         assert goals[("ivy", "g3")]["progress"] == 20
-        assert not any(item.endswith("fork-ivy") for item in mira_events)\n        assert not any(item.endswith("fork-mira") for item in ivy_events)
+        assert not any(item.endswith("fork-ivy") for item in mira_events)
+        assert not any(item.endswith("fork-mira") for item in ivy_events)
