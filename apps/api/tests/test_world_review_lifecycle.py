@@ -460,3 +460,89 @@ def test_allocation_gate_without_real_definition_rejected_at_review(api, monkeyp
     edited = copy.deepcopy(first["world"])
     edited["world_bible"]["mechanics"] = config
     assert edit(api, first, edited).status_code == 409
+
+
+def test_ure04_literal_parameter_binding_is_reviewed_and_frozen(api, monkeypatch):
+    from test_objective_resolution import mechanics
+    from app.repositories.sessions import get_session
+    from app.domain.source_provenance import validate_world_source_spans
+    from app.schemas import GameTurnRequest
+    from app.services.prompt_builder import build_story_messages
+
+    text = "港口开放。资格审核采用七十二点作为门槛。港口关闭。"
+    quote = "资格审核采用七十二点作为门槛"
+    start = text.index(quote)
+    config = mechanics(parameter_source="reviewed_setting")
+    action = config["actions"]["practice"]
+    action["objective_parameter_evidence"] = [{
+        "parameter_path": "objective_check.difficulty", "value": 72,
+        "source_span": {"char_start": start, "char_end": start + len(quote)}}]
+    source = draft()
+    source["world_bible"]["mechanics"] = config
+    install_mock(monkeypatch, source)
+    first = ok(compile_draft(api, source=text))
+    assert "practice" not in first["world"]["world_bible"]["mechanics"].get("actions", {})
+    edited = copy.deepcopy(first["world"])
+    edited["world_bible"]["mechanics"] = config
+    for fault in ("changed_value", "wrong_path", "duplicate", "outside", "stale_digest", "curated"):
+        invalid = copy.deepcopy(edited)
+        rule = invalid["world_bible"]["mechanics"]["actions"]["practice"]
+        entry = rule["objective_parameter_evidence"][0]
+        if fault == "changed_value":
+            rule["objective_check"]["difficulty"] = 73
+        elif fault == "wrong_path":
+            entry["parameter_path"] = "objective_check.source_note"
+        elif fault == "duplicate":
+            rule["objective_parameter_evidence"].append(copy.deepcopy(entry))
+        elif fault == "outside":
+            entry["source_span"] = {"char_start": len(text), "char_end": len(text) + 1}
+        elif fault == "stale_digest":
+            entry["excerpt_sha256"] = "0" * 64
+        else:
+            rule["objective_check"]["parameter_source"] = "curated_default"
+        assert edit(api, first, invalid).status_code == 409, fault
+    reviewed = ok(edit(api, first, edited))
+    entries = reviewed["world"]["world_bible"]["mechanics"]["actions"]["practice"]["objective_parameter_evidence"]
+    assert entries[0]["excerpt_sha256"] == digest_text(quote)
+    report, = reviewed["candidates"]["objective_parameters"]
+    assert report["action_id"] == "practice"
+    assert report["bindings"] == [{**entries[0], "semantic_support": "not_verified"}]
+    assert report["reviewed_without_literal_count"] > 0
+    assert counts() == (0, 0, 0, 0, 0)
+    saved = ok(confirm(api, reviewed))
+    sid = saved["session_id"]
+    assert ok(api.get("/api/sessions/" + sid))["world"] == saved["world"]
+    assert receipt(api, sid)["review"]["history"][-1]["source_sha256"] == digest_text(text)
+    record = get_session(sid)
+    validate_world_source_spans(record["world"], text)
+    with pytest.raises(ValueError):
+        validate_world_source_spans(record["world"], text.replace("七十二", "七十三"))
+    request = GameTurnRequest(world=record["world"], world_state=record["world_state"], player_action="练习")
+    messages = build_story_messages(request)
+    assert "objective_parameter_evidence" not in messages[1]["content"]
+    assert entries[0]["excerpt_sha256"] not in messages[1]["content"]
+
+
+@pytest.mark.parametrize("kind,path,value", [
+    ("work", "objective_work.inputs.0.amount", 1),
+    ("contest", "objective_contest.actor.points_per_round", 2),
+    ("gate", "objective_work_gate.difficulty", 6),
+    ("attribute", "attributes.skill.default", 6),
+])
+def test_ure04_parameter_mapping_exact_typed_leaves(kind, path, value):
+    from app.services.rule_engine import RulePackage, reviewed_objective_parameters
+    from pydantic import ValidationError
+    from test_objective_work import gated_mechanics
+    from test_objective_contest import mechanics as contest_mechanics
+    config = contest_mechanics() if kind == "contest" else gated_mechanics()
+    action = config["actions"]["practice"]
+    if kind != "contest":
+        action["objective_work"]["parameter_source"] = "reviewed_setting"
+    entry = {"parameter_path": path, "value": value,
+             "source_span": {"char_start": 0, "char_end": 1}}
+    action["objective_parameter_evidence"] = [entry]
+    package = RulePackage.model_validate(config)
+    assert reviewed_objective_parameters(package, package.actions["practice"])[path] == value
+    action["objective_parameter_evidence"][0]["value"] = value + 1
+    with pytest.raises(ValidationError):
+        RulePackage.model_validate(config)

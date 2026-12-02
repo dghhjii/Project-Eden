@@ -12,7 +12,9 @@
 - **当前唯一任务：URE-04 第一组合批次**（feature/ure-04-gated-work）。候选为审核配置的 actor-only Check 作为零时间只读 Work 入口门槛，复用既有 Progress/Production、同一原始快照和 F2/F3 结算；门槛未通过/无工作产出不扣该行动资源和时间，实际已结算工作使用双原语公开证据。仅允许显式审核配置，禁止模型自创，保存/临时 fake 路径与完整原子性测试；无新持久 schema 或 provider 调用。候选待审查与 CI。
 - #264 第一提交 `4dd41dd620232afa35b420fea424038af2bfe086` 的 branch 46963479670 / PR 46963532891 全部通过（API 2412 / Work 45 / Check 40 / Contest 55；2 skipped / 1 warning）；仅为分支内验证，不合并、不正式验收。继续同一 PR/分支。
 - 第二候选：既有 Check 的完整作用写集由 F3 复算验证；可选只读数值分配门槛仅绑定真实已有 opportunity claim，开立及领取均重新检定，保持原有名额、授权、过期、领取事件和 F6 自主选择。补齐无效门槛快照防重置、审核拒绝孤立配置、真实双 API 资格→名额→领取和 NPC 仍可独立领取测试。候选未获 CI 验收。
-- 剩余：明确 F5 证据/参数映射及 F6/F7 消费者联合证据、完整 URE-04 退出矩阵与精确最终 head 全门槛。不得用中间绿 CI 代替阶段验收；NPL → F8 → F9 → F11 → F10 不变。参见 [URE 专项方案](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md)。
+- #264 第二提交 `d1ae8a17d0a50b879e7136290cb148797268eabe` branch 46965549587 / PR 46965561958 均全绿（API 2420 / F5 196 / F6 137 / F7 616 / Check 41 / Work 47 / Contest 55；2 skipped / 1 warning）。仅为中间验证，保持 Draft。
+- 第三候选：复用 F5 真实原文 manifest 和审核版本，按已审核的数值参数路径/精确整数/原文区间绑定摘要，确认后保存在既有 WorldBible JSON 与审核凭证中；源文字面位置不是语义证明，未映射及 curated 默认值不伪装成原著事实。导入模型不授予配置权限。补齐实际 Work→资格→开立→撤销→F6 自主选择→F7 接受证据的双 API 联合测试，以及独立 URE-04 专项 CI 步骤。
+- 完整 URE-04 退出矩阵候选见专项方案；尚待精确新 head 验证、最终差异审查及消费者证据闭合。不得用中间绿 CI 代替阶段验收；NPL → F8 → F9 → F11 → F10 不变。参见 [URE 专项方案](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md)。
 
 ### 历次实施与验收记录
 

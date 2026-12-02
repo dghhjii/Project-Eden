@@ -24,7 +24,7 @@ from app.services import world_compiler
 from app.services.objective_resolution import has_configured_objective_action
 from app.services.world_profile import resolve_world_profile
 from app.services.compilation_source import build_compilation_source_input
-from app.services.source_evidence import classify_world_provenance
+from app.services.source_evidence import classify_world_provenance, bind_objective_parameter_sources
 from app.services.world_review_candidates import build_world_review_candidates
 
 MAX_DRAFTS = 8
@@ -219,17 +219,30 @@ class ReviewWorkspace:
             world = world_compiler._normalize_world(world)
             if any(record.id != original_id for record, original_id in bound_records):
                 raise ReviewConflict("剧情关联或结局规则引用的 ID 在规范化后发生变化，请先使用稳定且唯一的 ID。")
-            # Revalidate the final definitions, not only the input revision.
+            # Revalidate final allocation identities and literal parameter
+            # evidence after normalization. The source is the same F5 manifest.
             try:
+                final_package = resolve_world_profile(world.world_bible).rule_package
+                if has_configured_objective_action(world.world_bible.mechanics) and final_package is None:
+                    raise ValueError("invalid normalized objective profile")
+                if final_package is not None:
+                    for key, rule in final_package.actions.items():
+                        if rule.objective_allocation_gate is not None:
+                            matches = [e.ref.id for e in definitions(world) if rule_id(e.ref.id) == key]
+                            if len(matches) != 1:
+                                raise ValueError("normalized allocation identity mismatch")
+                            config_for(world, matches[0])
+                objective_parameters = bind_objective_parameter_sources(world, source)
                 world = WorldDefinition.model_validate_json(world.model_dump_json())
-            except ValueError as error:
-                raise ReviewConflict("规范化后的世界关联或定义无效，请修订。") from error
+            except (ValueError, TypeError, KeyError) as error:
+                raise ReviewConflict("规范化后的世界关联、数值来源或定义无效，请修订。") from error
             return self._install(prior.request, world, {
                 "extraction": None, "entity_groups": None,
                 "provenance_bindings": [asdict(item) for item in bindings],
                 "review_candidates": asdict(report),
                 "unreviewed_links": None,
                 "previous_model_candidates_invalidated": True,
+                "objective_parameters": objective_parameters,
             }, prior.generation, draft_id, request.expected_revision_id, "manual_edit")
 
     def discard(self, draft_id, expected_revision_id):

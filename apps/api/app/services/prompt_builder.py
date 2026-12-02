@@ -238,6 +238,13 @@ def _plan_interruption_context(request: GameTurnRequest) -> list[dict[str, Any]]
 
 def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
     world_context: dict[str, Any] = request.world.model_dump(mode="json")
+    # Review-only source locators are not director evidence or character knowledge.
+    mechanics = world_context["world_bible"].get("mechanics")
+    actions = mechanics.get("actions") if isinstance(mechanics, dict) else None
+    if isinstance(actions, dict):
+        for action in actions.values():
+            if isinstance(action, dict):
+                action.pop("objective_parameter_evidence", None)
     stable_world_prefix = "WORLD BIBLE — STABLE SESSION CONTEXT\n" + json.dumps(
         world_context,
         ensure_ascii=False,

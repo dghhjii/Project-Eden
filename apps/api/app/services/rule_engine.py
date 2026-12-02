@@ -12,6 +12,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, model_validator
 
+from app.domain.source_provenance import ObjectiveParameterEvidence
 from app.services.objective_resolution import (
     MAX_CHECK_VALUE, ObjectiveCheckSpec, ObjectiveCheckResult, compute_check,
 )
@@ -109,6 +110,7 @@ class ActionRule(StrictModel):
     objective_work_gate: ObjectiveCheckSpec | None = None
     objective_allocation_gate: ObjectiveCheckSpec | None = None
     objective_contest: ObjectiveContestSpec | None = None
+    objective_parameter_evidence: list[ObjectiveParameterEvidence] = Field(default_factory=list, max_length=32)
     minutes: int = Field(default=0, ge=0, le=720)
 
     @model_validator(mode="after")
@@ -174,11 +176,70 @@ class RulePackage(StrictModel):
                     raise ValueError("arithmetic requires integer")
                 elif effect.op == "transfer" and effect.value <= 0:
                     raise ValueError("transfer amount must be positive")
+            if rule.objective_parameter_evidence:
+                permitted = reviewed_objective_parameters(self, rule)
+                paths = [item.parameter_path for item in rule.objective_parameter_evidence]
+                if len(paths) != len(set(paths)) or any(
+                        item.parameter_path not in permitted
+                        or permitted[item.parameter_path] != item.value
+                        for item in rule.objective_parameter_evidence):
+                    raise RuleError("numeric evidence must identify an exact reviewed parameter value")
             # Costs are debits only; a failed check must never create value.
             for cost in rule.costs:
                 if cost.op != "add" or type(cost.value) is not int or cost.value >= 0:
                     raise ValueError("costs must be negative integer additions")
         return self
+
+
+def reviewed_objective_parameters(package: RulePackage, rule: ActionRule) -> dict[str, int]:
+    """Explicit finite numeric leaves, never evaluate an authored path.
+
+    Curated formula constants remain design defaults. Only reviewed-setting
+    primitives permit literal source references; related authored attributes
+    and action costs/effects are reviewable design choices, not source facts.
+    """
+    values: dict[str, int] = {}
+    related: set[str] = set()
+
+    def add(prefix, obj, names):
+        for name in names:
+            value = getattr(obj, name)
+            if type(value) is int:
+                values[f"{prefix}.{name}"] = value
+
+    for name in ("objective_check", "objective_work_gate", "objective_allocation_gate"):
+        spec = getattr(rule, name)
+        if spec is not None and spec.parameter_source == "reviewed_setting":
+            add(name, spec, ("difficulty", "efficiency_bp", "compatibility_bp"))
+            related.add(spec.capability_attribute)
+    work = rule.objective_work
+    if work is not None and work.parameter_source == "reviewed_setting":
+        add("objective_work", work, ("base_rate", "efficiency_bp", "compatibility_bp",
+            "yield_per_batch", "minutes_per_batch", "requested_batches", "capacity_batches"))
+        related.add(work.output_attribute)
+        for index, item in enumerate(work.inputs):
+            related.add(item.attribute)
+            add(f"objective_work.inputs.{index}", item, ("amount",))
+    contest = rule.objective_contest
+    if contest is not None and contest.parameter_source == "reviewed_setting":
+        add("objective_contest", contest, ("objective_points", "round_budget"))
+        related.update(contest.counter_keys)
+        for side in ("actor", "target"):
+            add(f"objective_contest.{side}", getattr(contest, side),
+                ("cohort_count", "participation_cap", "points_per_round",
+                 "compatibility_bp", "credit_cost", "readiness_debit_bp"))
+    if not values:
+        return values
+    values["minutes"] = rule.minutes
+    for group in ("conditions", "costs", "success_effects", "failure_effects"):
+        for index, item in enumerate(getattr(rule, group)):
+            related.add(item.attribute)
+            add(f"{group}.{index}", item, ("value",))
+    for key in sorted(related):
+        attr = package.attributes.get(key)
+        if attr is not None:
+            add(f"attributes.{key}", attr, ("default", "minimum", "maximum"))
+    return values
 
 
 class EntityState(StrictModel):

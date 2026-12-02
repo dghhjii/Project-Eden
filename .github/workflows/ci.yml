@@ -86,6 +86,8 @@ jobs:
         run: pytest -q tests/test_objective_work.py
       - name: URE-03 exact fictional contest regression
         run: pytest -q tests/test_objective_contest.py tests/test_objective_contest_authority.py
+      - name: URE-04 composition source mapping and joint consumer regression
+        run: pytest -q tests/test_objective_resolution.py tests/test_objective_work.py tests/test_world_review_lifecycle.py tests/test_director_opportunities.py tests/test_director_competition.py
       - name: Run tests
         run: pytest -q
 
