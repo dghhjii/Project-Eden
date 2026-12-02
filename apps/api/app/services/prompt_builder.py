@@ -16,7 +16,7 @@ from app.services.state_engine import resolve_npc_presence
 from app.services.event_semantics import retained_event_semantics
 from app.services.story_graph import (MAX_RECENT_EVENTS, build_story_graph, director_graph_context, recent_event_window)
 from app.services.story_threads import director_thread_context, director_thread_relation_context, director_persistent_thread_context
-from app.services.story_outcomes import evaluate_story_outcome
+from app.services.story_outcomes import evaluate_story_outcome, story_outcome_history
 from app.services.compilation_source import (
     MAX_SOURCE_CHARACTERS, MAX_SOURCE_SAMPLE_COUNT, CompilationSourceInput,
     build_compilation_source_input,
@@ -464,14 +464,17 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "线程闭合、失败、放弃和谱系仅描述局部剧情线程，不是全局结局；不得由单一线程终止推断游戏结束。"
             "此上下文仅供导演，绝不传给 NPC/Actor，也不授予角色新知识；新状态仍须通过 F3。"
         )
-    story_outcome = evaluate_story_outcome(request.world, state)
-    if story_outcome is not None:
-        dynamic_state["director_story_outcome"] = story_outcome.model_dump(mode="json")
+    resolved_outcomes = story_outcome_history(state)
+    if resolved_outcomes:
+        dynamic_state["director_story_outcomes"] = [
+            item.model_dump(mode="json") for item in resolved_outcomes
+        ]
+        dynamic_state["director_story_outcome"] = resolved_outcomes[-1].model_dump(mode="json")
         dynamic_state["director_story_outcome_policy"] = (
-            "这是后端只读派生的全局分支/结局结果，不是模型提议，也不是新状态写入。"
-            "它只来自 World Bible 中明确的多目标规则、F3 接受的目标终态、持久线程叶节点和仍保留且玩家知晓的证据。"
-            "不得重新选择、修改或撤销；不得泄露底层 NPC 私人目标或事件。"
-            "kind=ending 时只能继续一致的尾声，不得反转结局；kind=branch 时围绕该分支结果展开后续影响。"
+            "这些是 F3 已持久化的全局分支/结局结果账本，不是模型提议或当前推断。"
+            "规则 ID、独立线程、目标身份和接受事件证据已随存档保存；不得重新选择、修改、删除或撤销。"
+            "不得泄露底层 NPC 私人目标或事件。kind=ending 时只能继续一致的尾声，不得反转结局；"
+            "kind=branch 时围绕已确定分支展开后续影响，并保留此前所有分支结果。"
         )
     interruption_context = _plan_interruption_context(request)
     if interruption_context:

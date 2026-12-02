@@ -39,6 +39,7 @@ from app.schemas import (
     WorldDefinition,
     WorldEventRecord,
     WorldState,
+    StoryOutcomeRecord,
     NPCPresenceRecord,
 )
 
@@ -47,7 +48,7 @@ MAX_NPC_MEMORIES = 500
 MAX_WORLD_TASKS = 100
 MAX_INVENTORY_ITEMS = 100
 MAX_WORLD_FLAGS = 200
-CURRENT_WORLD_STATE_SCHEMA_VERSION = 14
+CURRENT_WORLD_STATE_SCHEMA_VERSION = 15
 _ID_PATTERN = re.compile(r"[^a-zA-Z0-9_-]+")
 
 
@@ -83,11 +84,15 @@ def migrate_world_state(
         state = raw_state.model_copy(deep=True)
         source_version = state.schema_version
         had_entity_states = True
-        had_story_threads = source_version >= CURRENT_WORLD_STATE_SCHEMA_VERSION
-        if source_version < CURRENT_WORLD_STATE_SCHEMA_VERSION:
+        had_story_threads = source_version >= 14
+        had_story_results = source_version >= 15
+        if source_version < 14:
             # A same-named key in a legacy snapshot was an ignored extension,
             # not an accepted F7 thread record. Never promote it during upgrade.
             state.story_threads = []
+        if source_version < 15:
+            # The result ledger is authoritative only in v15+ snapshots.
+            state.story_results = []
     else:
         if not isinstance(raw_state, dict):
             raise ValueError("WorldState snapshot must be a JSON object")
@@ -95,12 +100,15 @@ def migrate_world_state(
         if type(source_version) is not int:
             raise ValueError("WorldState schema_version must be an integer")
         had_entity_states = "entity_states" in raw_state
-        had_story_threads = (
-            source_version >= CURRENT_WORLD_STATE_SCHEMA_VERSION
-            and "story_threads" in raw_state
-        )
-        if source_version < CURRENT_WORLD_STATE_SCHEMA_VERSION and "story_threads" in raw_state:
-            raw_state = {key: value for key, value in raw_state.items() if key != "story_threads"}
+        had_story_threads = source_version >= 14 and "story_threads" in raw_state
+        had_story_results = source_version >= 15
+        discarded = set()
+        if source_version < 14:
+            discarded.add("story_threads")
+        if source_version < 15:
+            discarded.add("story_results")
+        if discarded.intersection(raw_state):
+            raw_state = {key: value for key, value in raw_state.items() if key not in discarded}
         if source_version < 13 and isinstance(raw_state.get("events"), list):
             # These keys were not part of the old wire contract. Do not
             # promote ignored legacy extras into authoritative metadata.
@@ -123,6 +131,7 @@ def migrate_world_state(
         source_version < CURRENT_WORLD_STATE_SCHEMA_VERSION
         or not had_entity_states
         or not had_story_threads
+        or not had_story_results
     )
     for event in state.events:
         if event.sync_legacy_event_refs(legacy_only=source_version < 13):
@@ -777,6 +786,44 @@ class StateTransitionService:
                 update={"story_threads": list(previous.story_threads)}, deep=True,
             )
             return preserved, ("持久剧情线程状态转移未通过 F3 校验，本回合未写入线程变更。",)
+
+    @staticmethod
+    def apply_story_outcome_reconciliation(
+        world: WorldDefinition,
+        previous_state: WorldState,
+        candidate_state: WorldState,
+    ) -> tuple[WorldState, tuple[str, ...]]:
+        """F3-only append of one unambiguous, evidence-backed global result.
+
+        Existing records are immutable. Branch results may accumulate; once
+        an ending is recorded, no later global result can be appended.
+        """
+        from app.services.story_outcomes import find_story_outcome_candidate
+
+        previous, _ = migrate_world_state(world, previous_state)
+        candidate, _ = migrate_world_state(world, candidate_state)
+        if candidate.turn_index != previous.turn_index + 1:
+            return candidate, ()
+        existing = list(previous.story_results)
+        # Ignore any candidate-side attempt to replace or forge the ledger.
+        candidate = candidate.model_copy(update={"story_results": existing}, deep=True)
+        if any(item.kind == "ending" for item in existing):
+            return candidate, ()
+
+        record: StoryOutcomeRecord | None = find_story_outcome_candidate(
+            world, candidate,
+            excluded_definition_ids={item.definition_id for item in existing},
+        )
+        if record is None:
+            return candidate, ()
+        try:
+            updated = candidate.model_copy(
+                update={"story_results": [*existing, record]}, deep=True,
+            )
+            updated = WorldState.model_validate(updated.model_dump(mode="python"))
+            return updated, ()
+        except (ValueError, TypeError):
+            return candidate, ("全局剧情结果未通过 F3 校验，本回合未写入结果记录。",)
 
     @staticmethod
     def _validate_story_thread_lineage(

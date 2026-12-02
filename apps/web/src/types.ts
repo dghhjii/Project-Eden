@@ -129,6 +129,22 @@ export interface StoryOutcomeView {
   goal_count: number;
 }
 
+export interface StoryOutcomeThreadEvidence {
+  goal_ref: { character_id: string; goal_id: string };
+  thread_id: string;
+  goal_event_id: string;
+  closure_event_id: string;
+}
+
+export interface StoryOutcomeRecord {
+  definition_id: string;
+  kind: "branch" | "ending";
+  title: string;
+  description: string;
+  resolved_turn: number;
+  thread_evidence: StoryOutcomeThreadEvidence[];
+}
+
 export interface WorldBible {
   genre: string;
   era: string;
@@ -414,6 +430,7 @@ export interface WorldState {
   budget_unpriced_calls?: number;
   inventory: InventoryItemState[];
   flags: Record<string, string>;
+  story_results?: StoryOutcomeRecord[];
 }
 
 export interface SimulationDecisionState {

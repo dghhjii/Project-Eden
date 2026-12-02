@@ -321,6 +321,10 @@ async def coordinate_turn(
         accepted_proposal_event_ids, accepted_thread_events,
     )
     warnings.extend(thread_warnings)
+    next_state, result_warnings = StateTransitionService.apply_story_outcome_reconciliation(
+        request.world, current_state, next_state,
+    )
+    warnings.extend(result_warnings)
     # F3 and the intervention reconciliation compare complete snapshots. Project
     # the detached runtime ledger only after that exact comparison.
     if director_runtime is not None:
@@ -328,7 +332,7 @@ async def coordinate_turn(
     turn = normalize_scene_plan(request.world, next_state, turn)
     # The player-facing result is derived only after F3 has persisted the
     # accepted thread lifecycle; no separate world-ending state writer exists.
-    turn = turn.model_copy(update={"story_outcome": evaluate_story_outcome(request.world, next_state)})
+    turn = turn.model_copy(update={"story_outcome": evaluate_story_outcome(next_state)})
     # Present only actually claimable, player-scoped configured choices.
     # Never expose private goal/pattern IDs or replace ordinary player choices.
     opportunity_entities = definitions(request.world)

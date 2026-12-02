@@ -1,12 +1,14 @@
-"""F7-E03-G: read-only global branch/ending projection over F3-accepted goal threads.
-
-No world-ending state is written here. A result exists only when exactly one
-explicit World Bible rule matches multiple independent, player-known, terminal
-thread leaves and their retained F3 evidence.
-"""
+"""F7-E03-G: durable global branch/ending results derived from F3-authoritative threads."""
 from collections import Counter, defaultdict
 
-from app.schemas import StoryOutcomeView, WorldDefinition, WorldState
+from app.schemas import (
+    StoryOutcomeRecord,
+    StoryOutcomeThreadEvidence,
+    StoryOutcomeView,
+    StoryThreadGoalRef,
+    WorldDefinition,
+    WorldState,
+)
 from app.services.story_threads import persistent_goal_thread_summary
 
 
@@ -18,20 +20,17 @@ _TERMINAL_THREAD_STATES = {
 _SUPERSEDED_THREAD_STATES = {"merged", "split"}
 
 
-def evaluate_story_outcome(
+def find_story_outcome_candidate(
     world: WorldDefinition,
     state: WorldState,
-) -> StoryOutcomeView | None:
-    """Return one unambiguous result, or None when any evidence is missing.
-
-    A single goal is never a global outcome. Each configured requirement must
-    resolve to its own active leaf, with a matching F3 goal record, terminal
-    persistent thread, no remaining plan/task/travel/opportunity work, and
-    retained terminal/closure events known to both the goal owner and player.
-    """
+    *,
+    excluded_definition_ids: set[str] | None = None,
+) -> StoryOutcomeRecord | None:
+    """Build one F3-eligible result record, or fail closed on missing/ambiguous evidence."""
     definitions = world.world_bible.story_outcomes
     if state.schema_version < 14 or not definitions:
         return None
+    excluded = excluded_definition_ids or set()
 
     protagonists = [
         character for character in world.world_bible.characters
@@ -71,13 +70,15 @@ def evaluate_story_outcome(
         if event.id and event_counts[event.id] == 1
     }
 
-    matches: list[tuple[object, list, list]] = []
+    matches: list[StoryOutcomeRecord] = []
     for definition in definitions:
+        if definition.id in excluded:
+            continue
         requirements = definition.required_goal_outcomes
         if not definition.id or len(requirements) < 2:
             continue
         used_thread_ids: set[str] = set()
-        matched_goals = []
+        evidence = []
         matched_threads = []
         valid = True
 
@@ -104,9 +105,8 @@ def evaluate_story_outcome(
                 valid = False
                 break
 
-            # Recompute current lifecycle from the complete F3 state. This
-            # independently blocks a terminal goal with active plans, tasks,
-            # journeys, or configured opportunities.
+            # Recompute current lifecycle from complete F3 state. Active plans,
+            # tasks, travel or configured opportunities keep the goal resolving.
             summary = persistent_goal_thread_summary(
                 world, state, requirement.character_id, requirement.goal_id,
             )
@@ -155,22 +155,48 @@ def evaluate_story_outcome(
                 break
 
             used_thread_ids.add(thread.id)
-            matched_goals.append(goal)
             matched_threads.append(thread)
+            evidence.append(StoryOutcomeThreadEvidence(
+                goal_ref=StoryThreadGoalRef(
+                    character_id=requirement.character_id,
+                    goal_id=requirement.goal_id,
+                ),
+                thread_id=thread.id,
+                goal_event_id=goal_event_id,
+                closure_event_id=closure_event_id,
+            ))
 
         if valid:
-            matches.append((definition, matched_goals, matched_threads))
+            evidence.sort(key=lambda item: (item.goal_ref.character_id, item.goal_ref.goal_id))
+            matches.append(StoryOutcomeRecord(
+                definition_id=definition.id,
+                kind=definition.kind,
+                title=definition.title,
+                description=definition.description,
+                resolved_turn=max(thread.updated_turn for thread in matched_threads),
+                thread_evidence=evidence,
+            ))
 
-    # Never choose arbitrarily when two authored result rules overlap.
-    if len(matches) != 1:
-        return None
+    # Multiple simultaneous matches are ambiguous; never select by list order.
+    return matches[0] if len(matches) == 1 else None
 
-    definition, matched_goals, matched_threads = matches[0]
-    return StoryOutcomeView(
-        id=definition.id,
-        kind=definition.kind,
-        title=definition.title,
-        description=definition.description,
-        resolved_turn=max(thread.updated_turn for thread in matched_threads),
-        goal_count=len(matched_goals),
-    )
+
+def story_outcome_history(state: WorldState) -> list[StoryOutcomeView]:
+    """Player-safe view of the append-only F3 result ledger."""
+    return [
+        StoryOutcomeView(
+            id=record.definition_id,
+            kind=record.kind,
+            title=record.title,
+            description=record.description,
+            resolved_turn=record.resolved_turn,
+            goal_count=len(record.thread_evidence),
+        )
+        for record in state.story_results
+    ]
+
+
+def evaluate_story_outcome(state: WorldState) -> StoryOutcomeView | None:
+    """Return the latest already-persisted outcome; never infer or write one."""
+    history = story_outcome_history(state)
+    return history[-1] if history else None

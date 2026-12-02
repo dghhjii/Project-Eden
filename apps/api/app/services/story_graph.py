@@ -209,7 +209,7 @@ def build_story_graph(world: WorldDefinition, state: WorldState) -> StoryGraphVi
     co-location, inferred cause, or historical receipt replay.
     """
     clock = (state.day_index, state.minute_of_day)
-    if not 1 <= state.schema_version <= 14:
+    if not 1 <= state.schema_version <= 15:
         return StoryGraphView(GRAPH_VERSION, state.schema_version, state.turn_index, clock, (), ())
     window = recent_event_window(state)
     semantics = {e.event_id: e for e in retained_event_semantics(world, state)}
@@ -223,7 +223,7 @@ def build_story_graph(world: WorldDefinition, state: WorldState) -> StoryGraphVi
 
     # A legacy snapshot may still have valid event/knowledge records, but
     # do not promote its goal/plan/task graph until existing migration runs.
-    if state.schema_version in {13, 14}:
+    if state.schema_version in {13, 14, 15}:
         opportunities_by_goal = _opportunity_graph_records(world, state, events)
         bible = world.world_bible
         character_counts = Counter(c.id for c in bible.characters)

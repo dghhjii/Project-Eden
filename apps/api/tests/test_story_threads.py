@@ -105,7 +105,7 @@ def test_group_membership_and_evidence_fail_closed(defect):
             final.events.extend(event(f"later-{i}", turn=final.turn_index, minute=final.minute_of_day,
                                       participants=("hero",), known=("hero",)) for i in range(8))
         else:
-            final.schema_version = 12 if defect == "legacy" else 15
+            final.schema_version = 12 if defect == "legacy" else 16
         graph = build_story_graph(world, final)
     rows = summarize_goal_threads(graph)
     assert not any("shared" in t.task_ids for t in rows if t.goal_key == ("mira", "g1"))

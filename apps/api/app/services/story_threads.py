@@ -66,7 +66,7 @@ def summarize_goal_threads(graph: StoryGraphView) -> tuple[GoalThreadSummary, ..
     terminal goal with open work is resolving; a terminal goal alone is not
     a thread closure or world ending.
     """
-    if graph.version != GRAPH_VERSION or graph.state_schema_version not in {13, 14}:
+    if graph.version != GRAPH_VERSION or graph.state_schema_version not in {13, 14, 15}:
         return ()
     counts = Counter(n.key for n in graph.nodes)
     nodes = {n.key: n for n in graph.nodes if counts[n.key] == 1
@@ -249,7 +249,7 @@ def summarize_thread_relations(graph: StoryGraphView) -> tuple[GoalThreadRelatio
     location, participant similarity, transitive path or missing-edge inference
     is used. These are director-only projections, not persisted lineage.
     """
-    if graph.version != GRAPH_VERSION or graph.state_schema_version not in {13, 14}:
+    if graph.version != GRAPH_VERSION or graph.state_schema_version not in {13, 14, 15}:
         return ()
 
     counts = Counter(node.key for node in graph.nodes)
@@ -373,7 +373,7 @@ def director_thread_relation_context(graph: StoryGraphView) -> list[dict]:
 
 def director_persistent_thread_context(state: WorldState) -> list[dict]:
     """Compact director-only view of durable identities and accepted lineage."""
-    if state.schema_version != 14:
+    if state.schema_version != 15:
         return []
     return [{
         "thread_id": item.id,

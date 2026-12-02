@@ -207,7 +207,7 @@ class FakePrimary:
                            model=self.model, usage={"prompt_tokens": 20, "completion_tokens": 10})
 
 
-@pytest.mark.parametrize("legacy", [None, 12, 13])
+@pytest.mark.parametrize("legacy", [None, 12, 13, 14])
 def test_saved_ephemeral_restore_and_idempotent_replay_graph(offline, monkeypatch, legacy):
     world, state, payload = prepare()
     sid = seed(world, state)

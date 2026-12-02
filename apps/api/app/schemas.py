@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, SecretStr, StrictBool, StrictInt, StrictStr, model_validator
+from pydantic import BaseModel, Field, SecretStr, StrictBool, StrictInt, StrictStr, model_serializer, model_validator
 
 from app.domain.entities import EntityDefinition, EntityRef, EntityState, LEGACY_ENTITY_KINDS
 
@@ -274,6 +274,13 @@ class StoryTurn(BaseModel):
     scene: ScenePlan = Field(default_factory=ScenePlan)
     # Backend-derived presentation projection; never accepted from model output.
     story_outcome: StoryOutcomeView | None = None
+
+    @model_serializer(mode="wrap")
+    def omit_empty_story_outcome(self, handler):
+        data = handler(self)
+        if self.story_outcome is None:
+            data.pop("story_outcome", None)
+        return data
 
 
 class CacheMetrics(BaseModel):
@@ -611,6 +618,41 @@ class StoryThreadRecord(BaseModel):
     updated_turn: int = Field(ge=0)
 
 
+class StoryOutcomeThreadEvidence(BaseModel):
+    """F3-accepted identity and audience-checked evidence for one terminal thread."""
+
+    goal_ref: StoryThreadGoalRef
+    thread_id: str = Field(min_length=1, max_length=96)
+    goal_event_id: str = Field(min_length=1, max_length=96)
+    closure_event_id: str = Field(min_length=1, max_length=96)
+
+
+class StoryOutcomeRecord(BaseModel):
+    """Immutable F3 result ledger entry; evidence IDs survive event-window pruning."""
+
+    definition_id: str = Field(min_length=1, max_length=64)
+    kind: Literal["branch", "ending"]
+    title: str = Field(min_length=1, max_length=100)
+    description: str = Field(min_length=1, max_length=400)
+    resolved_turn: int = Field(ge=1)
+    thread_evidence: list[StoryOutcomeThreadEvidence] = Field(min_length=2, max_length=4)
+
+    @model_validator(mode="after")
+    def validate_independent_evidence(self) -> StoryOutcomeRecord:
+        goal_keys = [
+            (item.goal_ref.character_id, item.goal_ref.goal_id)
+            for item in self.thread_evidence
+        ]
+        thread_ids = [item.thread_id for item in self.thread_evidence]
+        if len(goal_keys) != len(set(goal_keys)) or goal_keys != sorted(goal_keys):
+            raise ValueError("global outcomes require sorted, distinct owner-qualified goals")
+        if len(thread_ids) != len(set(thread_ids)):
+            raise ValueError("global outcomes require distinct persistent thread identities")
+        if any(not item.goal_event_id or not item.closure_event_id for item in self.thread_evidence):
+            raise ValueError("global outcome evidence requires both goal and closure events")
+        return self
+
+
 class WorldTaskRecord(BaseModel):
     id: str
     title: str
@@ -775,7 +817,7 @@ class SimulationDecisionRecord(BaseModel):
 
 
 class WorldState(BaseModel):
-    schema_version: int = 14
+    schema_version: int = 15
     turn_index: int = Field(default=0, ge=0)
     world_time: str = Field(default="第 1 天 08:00", max_length=120)
     day_index: int = Field(default=1, ge=1)
@@ -788,6 +830,8 @@ class WorldState(BaseModel):
     npc_goals: list[NPCGoalRecord] = Field(default_factory=list, max_length=100)
     # Canonical durable thread identity/lineage; the detailed graph remains derived.
     story_threads: list[StoryThreadRecord] = Field(default_factory=list, max_length=128)
+    # Append-only F3 result ledger consumed by the director and player UI.
+    story_results: list[StoryOutcomeRecord] = Field(default_factory=list, max_length=16)
     npc_plans: list[NPCPlanRecord] = Field(default_factory=list, max_length=50)
     npc_travel: list[NPCTravelRecord] = Field(default_factory=list, max_length=100)
     faction_states: list[FactionStateRecord] = Field(default_factory=list, max_length=50)
@@ -818,13 +862,20 @@ class WorldState(BaseModel):
 
     @model_validator(mode="before")
     @classmethod
-    def discard_legacy_story_thread_extensions(cls, value: Any) -> Any:
-        # Legacy wire input did not authorize this v14 field. Strip before
-        # Pydantic parses its records, including ephemeral GameTurnRequest.
-        if isinstance(value, dict) and type(value.get("schema_version")) is int \
-                and value["schema_version"] < 14 and "story_threads" in value:
-            return {key: item for key, item in value.items() if key != "story_threads"}
-        return value
+    def discard_legacy_story_extensions(cls, value: Any) -> Any:
+        # v14 introduced authoritative thread lineage; v15 introduced the
+        # F3-only outcome ledger. Older same-named extras are never promoted.
+        if not isinstance(value, dict) or type(value.get("schema_version")) is not int:
+            return value
+        version = value["schema_version"]
+        discarded = set()
+        if version < 14:
+            discarded.add("story_threads")
+        if version < 15:
+            discarded.add("story_results")
+        if not discarded.intersection(value):
+            return value
+        return {key: item for key, item in value.items() if key not in discarded}
 
     @model_validator(mode="after")
     def validate_extension_state_ownership(self) -> WorldState:
@@ -939,6 +990,33 @@ class WorldState(BaseModel):
         for thread_id in ids:
             visit(thread_id)
         return self
+
+    @model_validator(mode="after")
+    def validate_story_results(self) -> WorldState:
+        definition_ids = [item.definition_id for item in self.story_results]
+        if len(definition_ids) != len(set(definition_ids)):
+            raise ValueError("WorldState contains duplicate global story result definitions")
+        resolved_turns = [item.resolved_turn for item in self.story_results]
+        if resolved_turns != sorted(resolved_turns) or any(
+            turn > self.turn_index for turn in resolved_turns
+        ):
+            raise ValueError("Global story result chronology is outside the WorldState timeline")
+        ending_indices = [
+            index for index, item in enumerate(self.story_results)
+            if item.kind == "ending"
+        ]
+        if ending_indices and (
+            len(ending_indices) != 1 or ending_indices[0] != len(self.story_results) - 1
+        ):
+            raise ValueError("A world ending must be the final global story result")
+        return self
+
+    @model_serializer(mode="wrap")
+    def omit_empty_story_results(self, handler):
+        data = handler(self)
+        if not self.story_results:
+            data.pop("story_results", None)
+        return data
 
 
 class StateDelta(BaseModel):
