@@ -168,10 +168,15 @@ def summarize_goal_threads(graph: StoryGraphView) -> tuple[GoalThreadSummary, ..
         for _, status in opportunity_states:
             if status == "open":
                 predicates.append("opportunity_open")
-            elif status == "declined":
-                predicates.append("opportunity_declined_by_player")
-            elif status in {"claimed_by_player", "claimed_by_npc", "expired"}:
-                predicates.append(f"opportunity_{status}")
+        # Preserve every exact accepted lifecycle outcome in the branch facts.
+        # A later NPC claim may follow a player-only waiver; it must not erase
+        # the earlier decline fact, and neither fact implies player preference.
+        for milestone in milestones:
+            if milestone.kind in {
+                "opportunity_claimed_by_player", "opportunity_claimed_by_npc",
+                "opportunity_declined_by_player", "opportunity_expired",
+            }:
+                predicates.append(milestone.kind)
         if milestones:
             predicates.append("milestone_reached")
 
