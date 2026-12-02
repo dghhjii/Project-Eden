@@ -777,3 +777,176 @@ def test_structured_work_rejects_changed_recipe_or_gate_snapshot(offline, monkey
     assert choose(ephemeral_options(offline, world, snapshot), "practice") != original
     assert ephemeral_turn(offline, world, snapshot, original).status_code == 409
     assert not fake.calls and not calls
+
+
+def open_structured_slot(offline, monkeypatch, *, gated=False):
+    from test_director_opportunities import prepare, configure, configure_numeric_allocation, both, records
+    from test_f6_exit_matrix import seed
+    world, initial, payload = prepare()
+    configure(world, goal="g2")
+    if gated:
+        configure_numeric_allocation(world, initial, qualified=1)
+    fake, calls = configure_api(monkeypatch, payload)
+    sid = seed(world, initial)
+    assert not saved_options(offline, sid)["options"]
+    opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open")
+    snapshot = opened["world_state"]
+    assert records(snapshot)[0]["claimed_turn"] is None
+    return world, initial, snapshot, sid, fake, calls
+
+
+@pytest.mark.parametrize("kind", ["claim", "gated_claim", "decline"])
+def test_structured_opportunity_actual_dual_api_lifecycle(offline, monkeypatch, kind):
+    from app.services import rule_engine
+    from app.services.opportunity_rules import claim_available, decline_available
+    from test_director_decline import open_slot, component, DECLINE, REFUSE
+    from test_director_opportunities import RULE as CLAIM, LABEL, records
+    if kind == "decline":
+        world, initial, snapshot, sid, fake, calls = open_slot(offline, monkeypatch)
+        key, label = DECLINE, REFUSE
+    else:
+        world, initial, snapshot, sid, fake, calls = open_structured_slot(
+            offline, monkeypatch, gated=kind == "gated_claim")
+        key, label = CLAIM, LABEL
+    before = get_session(sid)
+    authored = world.model_dump_json()
+    start_calls = list(calls)
+    start_fake = list(fake.calls)
+    def no_rng(*args, **kwargs):
+        pytest.fail("structured opportunity must not draw RNG")
+    monkeypatch.setattr(rule_engine, "Random", no_rng)
+    saved = saved_options(offline, sid)
+    ephemeral = ephemeral_options(offline, world, snapshot)
+    assert saved == saved_options(offline, sid)
+    assert ephemeral == ephemeral_options(offline, world, snapshot)
+    assert choose(saved, key) != choose(ephemeral, key)
+    assert_session_unchanged(sid, before)
+    assert world.model_dump_json() == authored
+    assert fake.calls == start_fake and calls == start_calls
+    a = ok(saved_turn(offline, sid, choose(saved, key)))
+    b = ok(ephemeral_turn(offline, world, snapshot, choose(ephemeral, key)))
+    assert a["world_state"] == b["world_state"] and a["turn"] == b["turn"]
+    after = a["world_state"]
+    rev = snapshot["turn_index"] + 1
+    assert after["turn_index"] == rev
+    assert (after["day_index"], after["minute_of_day"]) == (snapshot["day_index"], snapshot["minute_of_day"])
+    assert a["model"] == b["model"] == "local-rule-engine"
+    event, = [e for e in after["events"] if e["id"] == f"turn-{rev}-rule-{key}"]
+    assert event["actor_ref"] == {"kind": "character", "id": "hero"}
+    assert label in event["summary"] and label in a["turn"]["narration"]
+    if kind == "decline":
+        assert component(after)["schema_version"] == 2
+        assert component(after)["data"] == {**component(snapshot)["data"], "declined_turn": rev}
+        assert after["entity_attributes"] == snapshot["entity_attributes"]
+    else:
+        assert records(after)[0]["claimed_turn"] == rev
+        assert after["entity_attributes"]["character:hero"]["credit"] == 1
+        if kind == "gated_claim":
+            assert after["entity_attributes"]["character:hero"]["qualification"] == 1
+    state = WorldState.model_validate(after)
+    assert not claim_available(world, state, "slot")
+    assert not decline_available(world, state, "slot")
+    assert not {CLAIM, DECLINE} & {o["selection"]["action_id"] for o in saved_options(offline, sid)["options"]}
+    committed = get_session(sid)
+    assert committed["history"][-1] == label
+    assert committed["world_state"].model_dump(mode="json") == after
+    assert saved_turn(offline, sid, choose(saved, key)).json()["detail"]["code"] == "request_already_committed"
+    assert saved_turn(offline, sid, choose(saved, key), "stale").status_code == 409
+    assert ephemeral_turn(offline, world, after, choose(ephemeral, key)).status_code == 409
+    assert_session_unchanged(sid, committed)
+    assert fake.calls == start_fake and calls == start_calls + [rev, rev]
+
+
+@pytest.mark.parametrize("fault", ["expired", "missing_event", "wrong_location", "duplicate_record",
+                                   "duplicate_definition", "duplicate_label", "wrong_actor", "duplicate_actor",
+                                   "reward_full", "gate_lost", "gate_missing", "gate_invalid"])
+def test_structured_opportunity_rejects_unavailable_or_invalid_snapshot(offline, monkeypatch, fault):
+    from test_director_opportunities import RULE as CLAIM, OPEN
+    world, initial, snapshot, sid, fake, calls = open_structured_slot(
+        offline, monkeypatch, gated=fault.startswith("gate_"))
+    before = get_session(sid)
+    start_calls, start_fake = list(calls), list(fake.calls)
+    original = choose(ephemeral_options(offline, world, snapshot), CLAIM)
+    state = WorldState.model_validate(snapshot)
+    if fault == "expired":
+        state.minute_of_day += 120
+    elif fault == "missing_event":
+        state.events = [e for e in state.events if e.id != OPEN]
+    elif fault == "wrong_location":
+        state.current_location_id = None
+    elif fault == "duplicate_record":
+        state.entity_states.append(next(e for e in state.entity_states if e.ref.kind == "opportunity").model_copy(deep=True))
+    elif fault == "duplicate_definition":
+        world.world_bible.entities.append(next(e for e in world.world_bible.entities if e.ref.kind == "opportunity").model_copy(deep=True))
+    elif fault == "duplicate_label":
+        world.world_bible.mechanics["actions"]["duplicate"] = copy.deepcopy(world.world_bible.mechanics["actions"][CLAIM])
+    elif fault == "wrong_actor":
+        world.protagonist_name = next(c.name for c in world.world_bible.characters if c.id == "mira")
+    elif fault == "duplicate_actor":
+        world.world_bible.characters.append(next(c for c in world.world_bible.characters if c.id == "hero").model_copy(deep=True))
+    elif fault == "reward_full":
+        state.entity_attributes["character:hero"]["credit"] = 10
+    elif fault == "gate_lost":
+        state.entity_attributes["character:hero"]["qualification"] = 0
+    elif fault == "gate_missing":
+        del state.entity_attributes["character:hero"]["qualification"]
+    else:
+        state.entity_attributes["character:hero"]["qualification"] = 999
+    prior = state.model_dump_json()
+    authored = world.model_dump_json()
+    assert CLAIM not in {o.selection.action_id for o in action_options(world, state, ("ephemeral",))}
+    assert state.model_dump_json() == prior and world.model_dump_json() == authored
+    # Invalid duplicate definitions/records can also be rejected by request
+    # schema validation before structured eligibility is reached.
+    result = ephemeral_turn(offline, world, state.model_dump(mode="json"), original)
+    assert result.status_code in {409, 422}, result.text
+    assert_session_unchanged(sid, before)
+    assert fake.calls == start_fake and calls == start_calls
+
+
+@pytest.mark.parametrize("fault,status", [
+    ("forged", 409), ("cross_scope", 409), ("actor", 422),
+    ("target", 422), ("amount", 422), ("mixed_intent", 422),
+])
+def test_structured_opportunity_rejects_untrusted_intent(offline, monkeypatch, fault, status):
+    from test_director_opportunities import RULE as CLAIM
+    world, initial, snapshot, sid, fake, calls = open_structured_slot(offline, monkeypatch)
+    before = get_session(sid)
+    start_calls, start_fake = list(calls), list(fake.calls)
+    saved = choose(saved_options(offline, sid), CLAIM)
+    temporary = choose(ephemeral_options(offline, world, snapshot), CLAIM)
+    extra = {}
+    if fault == "forged":
+        saved["option_id"] = temporary["option_id"] = "0" * 64
+    elif fault == "cross_scope":
+        saved, temporary = temporary, saved
+    elif fault == "mixed_intent":
+        extra["player_action"] = "拒绝领取"
+    else:
+        field = {"actor": "actor_id", "target": "target_id", "amount": "amount"}[fault]
+        saved[field] = temporary[field] = 99 if fault == "amount" else "mira"
+    assert saved_turn(offline, sid, saved, **extra).status_code == status
+    assert ephemeral_turn(offline, world, snapshot, temporary, **extra).status_code == status
+    assert_session_unchanged(sid, before)
+    assert fake.calls == start_fake and calls == start_calls
+
+
+def test_structured_opportunity_claim_rollback_retry(offline, monkeypatch):
+    from test_director_opportunities import RULE as CLAIM, records
+    world, initial, snapshot, sid, fake, calls = open_structured_slot(offline, monkeypatch)
+    before = get_session(sid)
+    start_fake = list(fake.calls)
+    selection = choose(saved_options(offline, sid), CLAIM)
+    with get_connection() as db:
+        db.execute("CREATE TRIGGER fail_slot BEFORE INSERT ON session_turns "
+                   "BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END")
+    client = TestClient(main_module.app, raise_server_exceptions=False)
+    assert saved_turn(client, sid, selection).status_code == 500
+    assert_session_unchanged(sid, before)
+    with get_connection() as db:
+        db.execute("DROP TRIGGER fail_slot")
+    result = ok(saved_turn(client, sid, selection))
+    assert records(result["world_state"])[0]["claimed_turn"] == snapshot["turn_index"] + 1
+    assert result["world_state"]["entity_attributes"]["character:hero"]["credit"] == 1
+    assert saved_turn(client, sid, selection).status_code == 409
+    assert fake.calls == start_fake
