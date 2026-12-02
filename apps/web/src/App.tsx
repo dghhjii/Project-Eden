@@ -291,7 +291,7 @@ export default function App() {
       } else {
         const result = ephemeralMode === "offline"
           ? { turn: advanceLocally(world, action, (worldState?.turn_index ?? 0) + 1), world_state: null }
-          : await requestNextTurn(world, history, action, ephemeralMode === "server" ? worldState : null, !currentOptions?.length);
+          : await requestNextTurn(world, history, action, ephemeralMode === "server" ? worldState : null, currentOptions === null);
         nextTurn = result.turn;
         if (result.world_state) {
           setWorldState(result.world_state);
