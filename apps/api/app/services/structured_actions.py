@@ -8,7 +8,9 @@ from hashlib import sha256
 
 from app.schemas import GameTurnRequest, StructuredActionOption, StructuredActionSelection
 from app.services.decision_router import ActionRoute
-from app.services.opportunity_rules import is_opportunity_rule
+from app.services.opportunity_rules import (
+    is_opportunity_rule, match_opportunity_rule, opportunity_rule_candidate,
+)
 from app.services.rule_engine import (
     MechanicsState, EntityState as MechanicsEntityState, RuleActionRequest, execute_action, resolve_objective_check,
 )
@@ -48,12 +50,33 @@ def action_options(world, state, scope):
         return ()
     eligible = []
     for key, rule in sorted(package.actions.items()):
-        # Only the existing reviewed URE fixed counterpart is admitted.
+        # F7 owns reserved opportunities, including zero-time refusal and
+        # gated claims. Its exact lifecycle validation is mandatory, not a
+        # bypass through the ordinary label or effect policy.
+        if is_opportunity_rule(world, key):
+            try:
+                match = match_opportunity_rule(world, rule.label)
+                if match is None or match[0] != key or rule.label != rule.label.strip():
+                    continue
+                lifecycle = opportunity_rule_candidate(world, state, key, state.turn_index + 1)
+                if lifecycle.entity_states == state.entity_states:
+                    continue
+                mechanics = MechanicsState(entities={actor_key: MechanicsEntityState(
+                    location_id=state.current_location_id, attributes=dict(values))})
+                probe = execute_action(package, mechanics,
+                    RuleActionRequest(rule_id=key, actor_id=actor_key), seed=0)
+                if probe.status != "success":
+                    continue
+            except (ValueError, TypeError, KeyError):
+                continue
+            eligible.append((key, rule, None))
+            if len(eligible) > MAX_OPTIONS:
+                return ()
+            continue
         # General target selection and arbitrary parameters remain withheld.
         contest = rule.objective_contest
         if ((contest is None and (rule.requires_target or rule.same_location))
                 or rule.objective_allocation_gate is not None
-                or is_opportunity_rule(world, key)
                 or rule.label != rule.label.strip() or not (rule.minutes or rule.costs or rule.success_effects or rule.failure_effects)):
             continue
         policy = classify_player_task(GameTurnRequest(world=world, world_state=state, player_action=rule.label))
