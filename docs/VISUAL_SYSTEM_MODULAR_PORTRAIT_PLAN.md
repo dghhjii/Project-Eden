@@ -8,14 +8,13 @@
 
 The user has chosen a **modular, layered character portrait workflow** for Project Eden. Instead of drawing or generating every complete character portrait as an unrelated image, create reusable visual parts and assemble them into a consistent static portrait.
 
-The confirmed decision is the modular production method. The following remain open and must not be silently treated as approved:
+The confirmed decision is the modular production method. All characters use modular portraits in V1; bespoke overrides are excluded by the user decision of 2026-12-02. The following remain open and must not be silently treated as approved:
 
-- Whether every character must be modular, or whether major characters may receive bespoke overrides.
 - The final asset art direction details, body proportions, exact canvas size, number of poses, and initial catalogue size.
 - Whether a future distributable asset pack will be stored in Git LFS, an external local asset directory, or another packaging mechanism.
 - Whether color variants are produced as separate art assets or derived from carefully validated masks.
 
-A hybrid policy (bespoke art for selected major characters plus modular generation for other characters) is a reasonable **proposal**, not a confirmed requirement.
+The 2026-12-02 [product experience plan](PRODUCT_EXPERIENCE_AND_PRESENTATION_PLAN.md) confirms Japanese anime half-body portraits, compatible independent eye/brow/mouth expression parts, age/identity/clothing appearance changes, static artwork with lightweight stage translation/zoom/shake/fades, no music/voice, no bespoke portraits. Important scenes use composed existing assets and effects, not independently illustrated CGs. These are deferred F11 product requirements, not implementation evidence.
 
 ### Product constraints inherited from the master plan
 
@@ -281,7 +280,7 @@ Acceptance checks:
 9. The result is visually acceptable at the actual 16:9 scene-slot display size, not only when inspected as a large source image.
 10. Provenance and usage/license status are recorded for every asset.
 
-A later F11 milestone can expand the catalogue, add more poses and theme packs, and evaluate the proposed bespoke-character override policy.
+A later F11 milestone can expand the catalogue, add more poses and theme packs, within the confirmed all-modular V1 policy.
 
 ## 12. Suggested F11 task sequence
 
@@ -315,6 +314,6 @@ Do not start these tasks until the project reaches F11 under the master roadmap,
 
 **CONFIRMED (2026-12-01):** Project Eden character portraits will use a modular, layered asset-composition production method. ChatGPT in-chat image generation is the initial artwork-generation route discussed for the prototype; code will handle segmentation support, validation, deterministic composition, and integration.
 
-**PROPOSED / OPEN:** the exact layer granularity, art template, initial catalogue, asset packaging, and whether major characters receive bespoke overrides.
+**PROPOSED / OPEN:** the exact layer granularity, art template, initial catalogue, and asset packaging. Bespoke overrides are excluded from V1 (2026-12-02).
 
 **IMPLEMENTATION STATUS:** design documentation only. No new artwork, raster assets, compositor, UI, save-schema change, or production code is included in this plan.
