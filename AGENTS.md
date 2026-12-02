@@ -116,7 +116,12 @@ Do not prioritize a playable vertical slice or new gameplay feature while its lo
 
 - Daily project direction and development should continue in the current ChatGPT chat mode against `dghhjii/Project-Eden`.
 - Do not silently switch the main development workflow to Work, Codex, or another environment. Codex may be used for later verification when the user chooses.
-- Use small, reviewable branches and pull requests.
+- Organize implementation by coherent module batches: group dependent subtasks that share a module, contract boundary and meaningful acceptance outcome. Keep one feature branch and one PR for the completed batch, not a separate PR for every micro-task. Keep the subtask history clear with sequential commits on that branch.
+- Each subtask still receives its own focused regression tests and code / interface / architecture checks. Fix ordinary defects on the current batch branch instead of opening a new branch or PR for routine corrections. Where practical, accumulate the batch commits and push at a checkpoint; do not disable or bypass existing automatic CI triggers.
+- At the batch boundary, perform the complete code review and exact-head API / Web / Windows PR and branch CI gates. Merge only after all existing gates pass, then verify the independent main CI. Never reduce the required checks to save time or quota.
+- Include necessary contract, status and handoff updates in the same batch PR whenever practical. Maintain one current status entry point; avoid a separate pure-documentation PR for each code batch. A standalone documentation PR is appropriate only for a genuinely independent cross-module decision or proposal whose separate review has material value.
+- Keep database migrations, security-boundary changes, core architecture changes and high-risk state-settlement changes under independent risk review and acceptance when warranted. Batch grouping must not conceal or dilute those risks.
+- Before every write, refresh main, open PRs and the target branch head. Never overwrite a commit from another session; if the branch advanced, inspect and reconcile the new commit before proceeding.
 - Do not push feature implementation directly to `main`.
 - PR descriptions must state the master-plan phase, scope, acceptance criteria, and test evidence. Necessary contract/status updates may accompany code; a separate documentation PR is not mandatory for every code PR. Existing CI gates still apply.
 - Apply the authorization in master plan §0.9; merge reviewed work within scope only after current-head checks pass. Escalate changes beyond that scope.
