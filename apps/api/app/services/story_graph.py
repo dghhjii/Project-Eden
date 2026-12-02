@@ -100,7 +100,7 @@ def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events
 
             refs = []
 
-            def add(kind, occurrence_id, audience, revision):
+            def add(kind, occurrence_id, audience, revision, *, allow_raw=False):
                 semantic = events.get(occurrence_id)
                 if semantic is not None:
                     if (semantic.turn_index != revision
@@ -109,8 +109,11 @@ def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events
                     refs.append((kind, occurrence_id, semantic.turn_index,
                                  semantic.known_by_character_ids))
                     return
-                # Director-only lifecycle evidence can include an exact private
-                # player waiver or system expiry excluded from character semantics.
+                # Raw fallback is restricted to record-validated personal waiver
+                # and deterministic system expiry occurrences. Ordinary open,
+                # claim and V2 decline events must pass retained semantics.
+                if not allow_raw:
+                    return
                 raw = raw_events.get(occurrence_id)
                 if (raw is None or occurrence_id not in raw_recent_ids
                         or raw.turn_index != revision
@@ -131,7 +134,8 @@ def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events
             for turn in sorted(t for t in declined_turns if t is not None):
                 add("opportunity_declined_by_player",
                     f"turn-{turn}-rule-{decline_rule_id(key)}",
-                    (player.id,), turn)
+                    (player.id,), turn,
+                    allow_raw=(player_declined_turn(record) == turn))
 
             npc_turn = npc_claimed_turn(record)
             if npc_turn is not None:
@@ -141,25 +145,21 @@ def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events
             expiry_ambiguous = False
             if expiry is not None:
                 add("opportunity_expired", expiry_event_id(key, expiry),
-                    audience, expiry)
+                    audience, expiry, allow_raw=True)
             else:
                 # V1/V2 records do not persist an expiry revision. For those
-                # records, only the exact accepted expiry event can establish
-                # the outcome; never infer it from the clock alone.
-                suffix = f"-expire-opportunity-{key}"
-                expiry_occurrences = []
-                for occurrence_id in raw_recent_ids:
-                    if not occurrence_id.startswith("turn-") or not occurrence_id.endswith(suffix):
-                        continue
-                    turn_text = occurrence_id[5:-len(suffix)]
-                    if not turn_text.isdigit():
-                        continue
-                    candidate_turn = int(turn_text)
-                    if expiry_event_id(key, candidate_turn) == occurrence_id:
-                        expiry_occurrences.append((candidate_turn, occurrence_id))
+                # records, only the exact deterministic expiry event in the
+                # bounded raw tail can establish the outcome; never infer it
+                # from the clock or accept a similarly named event.
+                expiry_occurrences = [
+                    (raw.turn_index, raw.id)
+                    for raw in state.events[-MAX_RECENT_EVENTS:]
+                    if raw.id == expiry_event_id(key, raw.turn_index)
+                ]
                 if len(expiry_occurrences) == 1:
                     expiry, occurrence_id = expiry_occurrences[0]
-                    add("opportunity_expired", occurrence_id, audience, expiry)
+                    add("opportunity_expired", occurrence_id, audience, expiry,
+                        allow_raw=True)
                 elif len(expiry_occurrences) > 1:
                     expiry_ambiguous = True
 

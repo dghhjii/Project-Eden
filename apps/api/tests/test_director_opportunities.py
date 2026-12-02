@@ -626,7 +626,7 @@ def test_evidence_backed_stalled_goal_prioritizes_only_otherwise_legal_opportuni
         if (plan.character_id, plan.goal_id) == ("mira", "g1"):
             plan.last_event_id = "missing-work-evidence"
     for task in missing.tasks:
-        if (task.character_id, task.goal_id) == ("mira", "g1"):
+        if (task.goal_character_id, task.goal_id) == ("mira", "g1"):
             task.related_event_ids = ["missing-work-evidence"]
     candidates_without_evidence = ranked_opportunity_candidates(
         world, previous, missing, (), frozenset(), delta=None, receipts=None,
