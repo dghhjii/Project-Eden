@@ -11,6 +11,8 @@
 - **当前唯一任务 URE-03 Contest**（[URE 专项方案](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md)，来源 #240）。分支 feature/ure-03-objective-contest；候选代码尚未验收。采用公开、预授权的虚构竞赛专用积分/额度，固定角色对手与同地点条件，双方同轮结算、匿名参与容量、方向兼容/免疫、有界目标和停止条件；可选独立竞赛准备度，仅作用于游戏计数。损坏计数拒绝回合而非恢复初值，独立竞赛不得共用计数。实际 local saved/ephemeral fake、F2/F3 权威、存档与重复请求、审核与越权负向测试。
 - 有限候选不模拟真实对抗、伤亡、装备、军队、行动战术、NPC 自主同意、真实组织成员或独立调度；没有新持久 schema、真实 provider/存档。专项及全量 CI、完整审查、正常合并及独立 main CI 后才能有限验收；不得把有限积分赛等同于整个提案的所有对抗设想。URE-04 仅在 URE-03 适用验收闭合后启动；NPL/F8 继续锁定，F9 → F11 → F10 不变。
 
+- **URE-03 当前交接（2026-12-03）：** [#262](https://github.com/dghhjii/Project-Eden/pull/262) 已 Ready，完整实现与审查已提交；上一 head `6473561c12fa86ed203d39ffea189577a9ffcafe` 的 [branch CI 46931235792](https://github.com/dghhjii/Project-Eden/actions/runs/46931235792) 三项通过（API 2386 passed / 2 skipped / 1 warning；URE-03 44、URE-02 30、URE-01 40、F7 613、F6 137）。[PR 事件故障记录](https://github.com/dghhjii/Project-Eden/pull/262#issuecomment-7352975189) 记录 Ready/reopened 和增量触发条件；截至本交接未发现独立 PR run，根因未证实，详细 branch protection 不可见。AGENTS §6 与主方案 §0.11 明确 PR/branch/main 三套门槛，本次不改动验收规则。此交接通过 Contents API 在同一分支提交，作为另一条正常 synchronize 触发路径；以上测试仅属于上一 head，新提交须重新验证。唯一下一任务：取得本 PR 当前 head 的完整 branch/PR CI 后正常合并，再独立 main 验收；URE-04 仍锁定。
+
 ### 历次实施与验收记录
 
 以下条目保留各批次当时的基线、任务和证据。恢复开发请从上方当前快照进入。
