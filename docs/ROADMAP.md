@@ -719,3 +719,8 @@ Original #156 exact head `61db5c95c27ca0a55b5678c8a4453c1cc8060d08`, [CI 4660957
 - 空关系列表不是独立性/分叉证明；不做文本、人物、地点或传递路径推断。
 - 关系只进入 primary director prompt，不进入 NPC actor evidence、WorldState 或 API response；不等于线程合并/分裂、闭合或全局结局。
 - 详细边界、验收条件与本批次进度见 F7 执行方案 §54；完成后集中更新 PROJECT_STATUS。
+
+
+### E11 3–5 NPC requirement reconciliation
+
+The existing PR #241 four-NPC 2×2×2 synthetic matrix already meets the minimum count and first finite integration obligations; no duplicate NPC-count expansion or arbitrary allocation engine is justified. E11 overall remains open as a first finite slice until any remaining §10 exit condition is specifically identified and accepted.

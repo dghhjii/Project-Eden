@@ -584,6 +584,12 @@ The batch passes only when the real saved and ephemeral API paths consume the te
 - Verify F3 accepts only the typed follow-up delta; relation projection is absent from persisted state and API response; saved/ephemeral parity, reload, duplicate-request 409, unchanged game clock and exactly one existing social pass per API turn remain intact.
 - Use temporary SQLite only. No real player save, live provider, paid call, production clock/social-round modification, schema migration or F3 bypass.
 
+### E11 3–5 NPC matrix reconciliation after B1
+
+- Re-read §10 and the complete accepted PR [#241](https://github.com/dghhjii/Project-Eden/pull/241) test matrix / [formal limited acceptance](https://github.com/dghhjii/Project-Eden/pull/241#issuecomment-7336545231).
+- The existing four-NPC 2×2×2 matrix already meets the 3–5 NPC minimum: Mira + Worker cooperative task, Ivy competition for one capacity-one opportunity, and Noah's independent private goal. The accepted path includes task/plan action plus opportunity claim, the existing opportunity open/claim/expiry lifecycle, refusal, player-first claim, NPC claim, expiry, no-action, actor knowledge, saved/ephemeral API, reload, duplicate 409 and temporary SQLite rollback/retry.
+- Therefore do not repeat the NPC-count matrix or expand into arbitrary multi-NPC allocation. This confirms the finite 3–5 NPC minimum only; PR #241 explicitly remains the first finite E11 slice, so E11 overall is not marked exited. Any remaining E11 blocker must be tied to a specific uncovered §10 criterion, not a desire to add more NPCs.
+
 ### Explicit non-goals
 
 - Do not implement durable story-thread records, Merge/Split lineage fields, global-ending state, closure/abandonment or cross-save identity in this batch.
