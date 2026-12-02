@@ -586,7 +586,7 @@ The batch passes only when the real saved and ephemeral API paths consume the te
 
 ### E11 3–5 NPC matrix reconciliation after B1 — finite criteria accepted
 
-- Re-read §10 and the complete accepted PR [#241](https://github.com/dghhjii/Project-Eden/pull/241) test matrix / [formal limited acceptance](https://github.com/dghhjii/Project-Eden/pull/241#issuecomment-7336545231).
+- Re-read §10 and the complete accepted PR [#241](https://github.com/dghhjii/Project-Eden/pull/241) test matrix / [original limited acceptance](https://github.com/dghhjii/Project-Eden/pull/241#issuecomment-7336545231) and [post-#253 E11 re-audit](https://github.com/dghhjii/Project-Eden/pull/241#issuecomment-7346899552).
 - The four-NPC 2×2×2 matrix covers Mira + Worker cooperation, Ivy competition for one capacity-one opportunity, Noah's independent private goal, distinct profiles/goals, task/plan action plus opportunity claim, opportunity open/claim/expiry, refusal, player-first claim, NPC claim, no-action, actor knowledge, saved/ephemeral API, reload, duplicate 409 and temporary SQLite rollback/retry.
 - The matrix was rerun under the WorldState v14 / durable-thread implementation by #253 independent main CI [46889748689](https://github.com/dghhjii/Project-Eden/actions/runs/46889748689): F7 focused 600 passed. This confirms compatibility without duplicating the matrix.
 - No §10 E11-row criterion remains specifically uncovered in the stated finite scope. The one-NPC-versus-player capacity-one competition limit is explicit; §10 does not require arbitrary NPC allocation or multi-capacity scheduling. Mark the finite E11 matrix accepted and reuse #241 evidence. This does not imply F7 overall exit.
