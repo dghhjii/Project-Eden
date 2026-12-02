@@ -318,6 +318,10 @@ async def coordinate_turn(
         accepted_proposal_event_ids, accepted_thread_events,
     )
     warnings.extend(thread_warnings)
+    # Replace any model-supplied result with the authoritative F3 projection.
+    turn = turn.model_copy(update={"story_result": StateTransitionService.project_story_result(
+        request.world, next_state,
+    )})
     # F3 and the intervention reconciliation compare complete snapshots. Project
     # the detached runtime ledger only after that exact comparison.
     if director_runtime is not None:

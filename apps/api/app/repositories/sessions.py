@@ -47,6 +47,8 @@ def create_session(
     session_title = (title or world.title or "未命名故事").strip()[:80]
     validate_world_source_spans(world, source_text)
     world_json = _json(world.model_dump(mode="json"))
+    # A caller or opening generator cannot predeclare a settled result.
+    opening_turn = opening_turn.model_copy(update={"story_result": None})
     world_state = create_initial_world_state(world, opening_turn)
     runtime_metadata = runtime_metadata_from_legacy_state(world_state)
     world_record_id = world.id
@@ -201,6 +203,13 @@ def get_session(session_id: str) -> dict[str, Any] | None:
         world_state = projected_state
 
         current_turn = StoryTurn.model_validate(json.loads(row["current_turn_json"]))
+        # Current turn is a presentation snapshot, never a second result authority.
+        # Rebuild from the canonical loaded state rather than trusting stale or
+        # legacy presentation metadata. No history or stored world facts change.
+        from app.services.story_results import project_story_result
+        current_turn = current_turn.model_copy(update={
+            "story_result": project_story_result(world, world_state),
+        })
         history = json.loads(row["history_json"])
         turn_count = int(row["turn_count"])
         created_at = row["created_at"]

@@ -1567,3 +1567,296 @@ def test_f3_reconciliation_cannot_delete_thread_history_or_parent_child_edges():
         )
         assert warnings
         assert updated.story_threads == previous.story_threads
+
+
+# F7-E03: actual F3-derived result selection, not a model-authored ending.
+def _story_result_world(scope="global", second_status="completed"):
+    from app.schemas import StoryResultRule, StoryResultCondition
+    world, state = _two_goal_base()
+    # The F3 initializer recreates any defined but missing goal. This fixture
+    # intentionally declares exactly two goals, unlike the shared lineage fixture.
+    mira = next(actor for actor in world.world_bible.characters if actor.id == "mira")
+    mira.goals = [goal for goal in mira.goals if goal.id == "g1"]
+    rule = StoryResultRule(
+        id="two-goal-result", title="共同故事结果", scope=scope,
+        conditions=[
+            StoryResultCondition(character_id="mira", goal_id="g1", status="completed"),
+            StoryResultCondition(character_id="ivy", goal_id="g3", status=second_status),
+        ],
+    )
+    world.world_bible.story_result_rules = [rule]
+    return world, state
+
+
+def _ending_goal_payload(owner, goal_id, status, event_id):
+    return {
+        "time_advance_minutes": 0,
+        "events": [{
+            "id": event_id, "summary": "已接受目标结果",
+            "participant_character_ids": [owner], "importance": 2,
+        }],
+        "npc_goal_updates": [{
+            "character_id": owner, "goal_id": goal_id, "status": status,
+            "progress": 100 if status == "completed" else 40, "source_event_id": event_id,
+        }],
+    }
+
+
+@pytest.mark.parametrize("second_status,outcome", [("completed", "completed"), ("failed", "mixed")])
+def test_story_result_uses_two_distinct_f3_terminal_leaves_and_survives_pruning(second_status, outcome):
+    world, state = _story_result_world(second_status=second_status)
+    world = type(world).model_validate_json(world.model_dump_json())
+    partial, _, _ = _apply_and_reconcile_threads(
+        world, state, _ending_goal_payload("mira", "g1", "completed", "first-ending"),
+    )
+    assert StateTransitionService.project_story_result(world, partial) is None
+    final, _, _ = _apply_and_reconcile_threads(
+        world, partial, _ending_goal_payload("ivy", "g3", second_status, "second-ending"),
+    )
+    assert {(g.character_id, g.goal_id): g.status for g in final.npc_goals} == {
+        ("mira", "g1"): "completed", ("ivy", "g3"): second_status,
+    }
+    assert len(final.story_threads) == 2
+    assert all(row.terminal_outcome in {"completed", "failed"} for row in final.story_threads)
+    result = StateTransitionService.project_story_result(world, final)
+    assert result is not None and result.scope == "global" and result.outcome == outcome
+    assert result.resolved_turn == final.turn_index
+    assert len(final.story_threads) == 2
+    assert StateTransitionService.project_story_result(world, final) == result
+    # A duplicate matching rule cannot silently choose an arbitrary result.
+    ambiguous = world.model_copy(deep=True)
+    ambiguous.world_bible.story_result_rules.append(
+        ambiguous.world_bible.story_result_rules[0].model_copy(update={"id": "other-result"})
+    )
+    assert StateTransitionService.project_story_result(ambiguous, final) is None
+    # Old/pruned events are opaque references in canonical F3 goal/leaf records.
+    restored = WorldState.model_validate_json(final.model_dump_json())
+    restored.events = []
+    assert StateTransitionService.project_story_result(world, restored) == result
+    # Reproduce F3 retention clearing the goal event pointer. The persisted
+    # terminal leaf still carries accepted progress/evidence references.
+    for goal in restored.npc_goals:
+        goal.last_event_id = ""
+    assert StateTransitionService.project_story_result(world, restored) == result
+    missing = restored.model_copy(deep=True)
+    missing.story_threads = missing.story_threads[:-1]
+    assert StateTransitionService.project_story_result(world, missing) is None
+    legacy_world = world.model_dump(mode="json")
+    legacy_world["world_bible"].pop("story_result_rules")
+    assert StateTransitionService.project_story_result(type(world).model_validate(legacy_world), final) is None
+
+
+def test_global_result_needs_work_clear_and_branch_does_not_claim_global():
+    from app.schemas import WorldTaskRecord
+    world, state = _story_result_world()
+    partial, _, _ = _apply_and_reconcile_threads(
+        world, state, _ending_goal_payload("mira", "g1", "completed", "first-ending"),
+    )
+    final, _, _ = _apply_and_reconcile_threads(
+        world, partial, _ending_goal_payload("ivy", "g3", "completed", "second-ending"),
+    )
+    assert StateTransitionService.project_story_result(world, final) is not None
+    final.tasks.append(WorldTaskRecord(id="unrelated", title="仍有其他工作", status="open"))
+    assert StateTransitionService.project_story_result(world, final) is None
+    branch = world.model_copy(deep=True)
+    branch.world_bible.story_result_rules = [
+        branch.world_bible.story_result_rules[0].model_copy(update={"scope": "branch"})
+    ]
+    result = StateTransitionService.project_story_result(branch, final)
+    assert result is not None and result.scope == "branch"
+    final.tasks[0].goal_character_id = "mira"
+    final.tasks[0].goal_id = "g1"
+    assert StateTransitionService.project_story_result(branch, final) is None
+
+
+@pytest.mark.parametrize("malformed_claim", [False, True])
+def test_actual_game_turn_result_replaces_model_claim_and_reloads(offline, monkeypatch, malformed_claim):
+    world, state = _story_result_world()
+    partial, _, _ = _apply_and_reconcile_threads(
+        world, state, _ending_goal_payload("mira", "g1", "completed", "first-ending"),
+    )
+
+    class ResultPrimary:
+        configured = True
+        model = "fake-f7-story-result"
+
+        def __init__(self):
+            self.contexts = []
+
+        async def complete(self, messages, **kwargs):
+            ctx = dynamic(messages)
+            self.contexts.append(ctx)
+            turn = NEUTRAL.model_dump(mode="json")
+            turn["story_result"] = {
+                "rule_id": "forged", "title": "模型不得决定结局",
+                "scope": "global", "outcome": "failed", "resolved_turn": 1,
+            }
+            if malformed_claim:
+                turn["story_result"] = {"scope": "invalid", "outcome": ["invented"]}
+            payload = (
+                {"time_advance_minutes": 0}
+                if ctx["director_story_result"] is not None
+                else _ending_goal_payload("ivy", "g3", "completed", "second-ending")
+            )
+            return ModelResult(
+                content=json.dumps({"turn": turn, "state_delta": payload}),
+                model=self.model, usage={"prompt_tokens": 20, "completion_tokens": 10},
+            )
+
+    fake = ResultPrimary()
+    monkeypatch.setattr(story_director, "OpenAICompatibleClient", lambda: fake)
+
+    async def route(request, *, runtime_metadata=None):
+        return ActionRoute(mode="deepseek", reason="fake-story-result")
+
+    monkeypatch.setattr(main_module, "route_player_action", route)
+    session_id = seed(world, partial)
+    body = {"player_action": "推进第二条故事线", "request_id": "f7-story-result"}
+    ephemeral = ok(offline.post("/api/game/turn", json={
+        "world": world.model_dump(mode="json"),
+        "world_state": partial.model_dump(mode="json"),
+        "player_action": body["player_action"],
+    }))
+    from fastapi.testclient import TestClient
+    from app.database import get_connection
+    before = get_session(session_id)
+    with get_connection() as db:
+        db.execute("CREATE TRIGGER fail_story_result_append BEFORE INSERT ON session_turns "
+                   "BEGIN SELECT RAISE(ABORT, 'synthetic result rollback'); END")
+    try:
+        failure = TestClient(main_module.app, raise_server_exceptions=False).post(
+            f"/api/sessions/{session_id}/turns", json=body,
+        )
+        assert failure.status_code == 500
+    finally:
+        with get_connection() as db:
+            db.execute("DROP TRIGGER fail_story_result_append")
+    after = get_session(session_id)
+    for key in ("world_state", "runtime_metadata", "history", "turn_count", "current_turn"):
+        assert after[key] == before[key]
+    saved = ok(offline.post(f"/api/sessions/{session_id}/turns", json=body))
+    assert all(ctx["director_story_result"] is None for ctx in fake.contexts[:3])
+    result = saved["turn"]["story_result"]
+    assert result == ephemeral["turn"]["story_result"]
+    assert result["rule_id"] == "two-goal-result" and result["outcome"] == "completed"
+    assert get_session(session_id)["current_turn"].story_result.model_dump(mode="json") == result
+    assert offline.post(f"/api/sessions/{session_id}/turns", json=body).status_code == 409
+    follow = ok(offline.post(f"/api/sessions/{session_id}/turns", json={
+        "player_action": "观察后续", "request_id": "f7-story-result-next",
+    }))
+    assert fake.contexts[-1]["director_story_result"] == result
+    assert follow["turn"]["story_result"] == result
+
+
+@pytest.mark.parametrize("second_status,expected", [("abandoned", "abandoned"), ("failed", "mixed")])
+def test_story_result_abandonment_requires_accepted_owner_action_and_closed_work(second_status, expected):
+    from app.schemas import StoryResultRule, StoryResultCondition
+    from test_state_engine import _make_plan
+
+    # Two distinct goals/threads, deliberately one NPC owner: neither a
+    # duplicate goal nor a reused event may substitute for the second thread.
+    world = travel_test_world()
+    world.protagonist_name = "米拉"
+    _add_test_goals(world)
+    _add_plan_schedules(world)
+    lyra, mira = world.world_bible.characters
+    mira.goals = []
+    lyra.goals.append(lyra.goals[0].model_copy(update={"id": "second-goal", "title": "独立目标"}))
+    world.world_bible.story_result_rules = [StoryResultRule(
+        id="abandon-result", title="主动放弃路线", scope="global",
+        conditions=[
+            StoryResultCondition(character_id="lyra", goal_id="recover-map", status="abandoned"),
+            StoryResultCondition(character_id="lyra", goal_id="second-goal", status=second_status),
+        ],
+    )]
+    world = type(world).model_validate_json(world.model_dump_json())
+    state = create_initial_world_state(world, make_opening())
+    invalid = StateDelta.model_validate(_ending_goal_payload(
+        "lyra", "recover-map", "abandoned", "forged-abandon",
+    ))
+    rejected = StateTransitionService.apply_with_outcome(world, state, invalid, state.turn_index + 1)
+    assert rejected.status == "accepted"
+    assert any("本回合已接受的 NPC 行动" in warning for warning in rejected.warnings)
+    ids = newly_accepted_event_ids(state, rejected.state)
+    state, warnings = StateTransitionService.apply_story_thread_reconciliation(
+        world, state, rejected.state, invalid, rejected.receipts, ids, ids,
+    )
+    assert not warnings
+    assert state.npc_goals[0].status == "active"
+    assert StateTransitionService.project_story_result(world, state) is None
+
+    for goal_id, status, plan_id in [
+        ("recover-map", "abandoned", "lyra-map-plan"),
+        ("second-goal", second_status, "second-plan"),
+    ]:
+        if status == "failed":
+            state, _, _ = _apply_and_reconcile_threads(
+                world, state, _ending_goal_payload("lyra", goal_id, status, "independent-failure"),
+            )
+            continue
+        plan = _make_plan(plan_id)
+        plan["goal_id"] = goal_id
+        state, _, _ = _apply_and_reconcile_threads(world, state, {
+            "time_advance_minutes": 0, "npc_plan_creations": [plan],
+        })
+        action_id = plan_id + "-abandon"
+        pending, _, _ = _apply_and_reconcile_threads(world, state, {
+            "time_advance_minutes": 0,
+            "npc_actions": [{
+                "id": action_id, "character_id": "lyra", "plan_id": plan_id,
+                "step_id": "inspect-harbor-records", "action_type": "investigate",
+                "status": "completed", "progress": 100,
+                "summary": "明确停止追查该目标路线。", "source_event_id": "opening-scene",
+            }],
+            "npc_goal_updates": [{
+                "character_id": "lyra", "goal_id": goal_id, "status": "abandoned",
+                "progress": 20, "source_event_id": action_id,
+            }],
+        })
+        goal = next(g for g in pending.npc_goals if g.goal_id == goal_id)
+        leaf = next(row for row in pending.story_threads if any(
+            key.goal_id == goal_id for key in row.goal_keys))
+        assert goal.status == "abandoned" and goal.last_event_id.endswith(action_id)
+        assert leaf.state == "resolving" and leaf.terminal_outcome is None
+        assert StateTransitionService.project_story_result(world, pending) is None
+        close_id = plan_id + "-closed"
+        state, _, _ = _apply_and_reconcile_threads(world, pending, {
+            "time_advance_minutes": 0,
+            "events": [{"id": close_id, "summary": "收束剩余计划。",
+                        "participant_character_ids": ["lyra"], "caused_by_event_ids": [goal.last_event_id]}],
+            "npc_plan_status_updates": [{
+                "plan_id": plan_id, "status": "abandoned", "reason": "剩余工作取消。",
+                "source_event_id": close_id,
+            }],
+        })
+        leaf = next(row for row in state.story_threads if row.id == leaf.id)
+        assert leaf.state == leaf.terminal_outcome == "abandoned"
+
+    assert len(state.story_threads) == 2
+    result = StateTransitionService.project_story_result(world, state)
+    assert result is not None and result.outcome == expected and result.scope == "global"
+    ctx = dynamic(build_story_messages(GameTurnRequest(world=world, world_state=state, player_action="观察")))
+    assert ctx["director_story_result"] == result.model_dump(mode="json")
+
+
+def test_story_result_does_not_double_count_merged_parents_and_accepts_split_leaves():
+    from app.schemas import StoryResultRule, StoryResultCondition
+    world, merged, split, _, _ = _persistent_split_state()
+    world.world_bible.story_result_rules = [StoryResultRule(
+        id="split-result", title="独立分支收束", scope="branch",
+        conditions=[
+            StoryResultCondition(character_id="mira", goal_id="g1", status="completed"),
+            StoryResultCondition(character_id="ivy", goal_id="g3", status="completed"),
+        ],
+    )]
+    for state, expected in [(merged, False), (split, True)]:
+        final, _, _ = _apply_and_reconcile_threads(
+            world, state, _ending_goal_payload("mira", "g1", "completed", "left-terminal"),
+        )
+        final, _, _ = _apply_and_reconcile_threads(
+            world, final, _ending_goal_payload("ivy", "g3", "completed", "right-terminal"),
+        )
+        result = StateTransitionService.project_story_result(world, final)
+        assert (result is not None) == expected
+        if expected:
+            assert result.scope == "branch" and result.outcome == "completed"

@@ -312,3 +312,31 @@ def test_review_workspace_limits_before_provider_call(api, monkeypatch, kind):
     assert len(mock.calls) == 1
     assert counts() == (0, 0, 0, 0, 0)
     assert ok(confirm(api, first))["review"]["confirmed_revision_id"] == first["revision"]["revision_id"]
+
+
+def test_explicit_story_result_rules_can_be_reviewed_but_model_claims_are_ignored(api, monkeypatch):
+    world = draft()
+    world["world_bible"]["story_result_rules"] = {"untrusted": "malformed model claim"}
+    install_mock(monkeypatch, world)
+    first = ok(compile_draft(api))
+    assert first["world"]["world_bible"]["story_result_rules"] == []
+    edited = copy.deepcopy(first["world"])
+    characters = edited["world_bible"]["characters"]
+    for index in range(2):
+        characters.append({
+            "id": "result-npc-" + str(index), "name": "结局测试人物" + str(index),
+            "goals": [{"id": "goal", "title": "测试目标", "description": "独立目标"}],
+        })
+    rule = {"id": "result", "title": "公开结果", "scope": "global", "conditions": [
+        {"character_id": "result-npc-0", "goal_id": "goal", "status": "completed"},
+        {"character_id": "result-npc-1", "goal_id": "goal", "status": "failed"},
+    ]}
+    edited["world_bible"]["story_result_rules"] = [rule]
+    invalid = copy.deepcopy(edited)
+    invalid["world_bible"]["story_result_rules"][0]["conditions"][1]["goal_id"] = "unknown"
+    assert edit(api, first, invalid).status_code == 422
+    pending = ok(edit(api, first, edited))
+    assert pending["world"]["world_bible"]["story_result_rules"] == [rule]
+    saved = ok(confirm(api, pending))
+    assert saved["opening_turn"]["story_result"] is None
+    assert ok(api.get("/api/sessions/" + saved["session_id"]))["world"]["world_bible"]["story_result_rules"] == [rule]

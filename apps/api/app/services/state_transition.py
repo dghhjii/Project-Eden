@@ -743,6 +743,12 @@ class StateTransitionService:
         return state, warnings
 
     @staticmethod
+    def project_story_result(world: WorldDefinition, accepted_state: WorldState):
+        """Read-only F3 result selection after accepted thread reconciliation."""
+        from app.services.story_results import project_story_result
+        return project_story_result(world, accepted_state)
+
+    @staticmethod
     def apply_story_thread_reconciliation(
         world: WorldDefinition,
         previous_state: WorldState,

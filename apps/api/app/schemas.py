@@ -123,6 +123,37 @@ class StoryHook(BaseModel):
     provenance: Provenance = Field(default_factory=Provenance)
 
 
+class StoryResultCondition(BaseModel):
+    """Owner-qualified terminal goal predicate; no executable expressions."""
+    character_id: str = Field(min_length=1, max_length=64)
+    goal_id: str = Field(min_length=1, max_length=64)
+    status: Literal["completed", "failed", "abandoned"]
+
+
+class StoryResultRule(BaseModel):
+    id: str = Field(min_length=1, max_length=64)
+    # Explicitly player-facing text, not a private goal or evidence description.
+    title: str = Field(min_length=1, max_length=120)
+    scope: Literal["branch", "global"]
+    conditions: list[StoryResultCondition] = Field(min_length=2, max_length=8)
+
+    @model_validator(mode="after")
+    def unique_goals(self) -> StoryResultRule:
+        keys = [(item.character_id, item.goal_id) for item in self.conditions]
+        if len(keys) != len(set(keys)):
+            raise ValueError("story result predicates must reference distinct goals")
+        return self
+
+
+class StoryResult(BaseModel):
+    """Backend-derived player-facing projection, never a StateDelta proposal."""
+    rule_id: str = Field(min_length=1, max_length=64)
+    title: str = Field(min_length=1, max_length=120)
+    scope: Literal["branch", "global"]
+    outcome: Literal["completed", "failed", "abandoned", "mixed"]
+    resolved_turn: int = Field(ge=1)
+
+
 class WorldBible(BaseModel):
     genre: str = "未明确"
     era: str = "未明确"
@@ -137,6 +168,8 @@ class WorldBible(BaseModel):
     entities: list[EntityDefinition] = Field(default_factory=list, max_length=2_000)
     conflicts: list[WorldConflict] = Field(default_factory=list)
     story_hooks: list[StoryHook] = Field(default_factory=list)
+    # Empty means no configured branch/global result, including older worlds.
+    story_result_rules: list[StoryResultRule] = Field(default_factory=list, max_length=16)
     # Strictly validated by the local rule interpreter; never executable code.
     mechanics: dict[str, Any] = Field(default_factory=dict)
     unresolved_questions: list[str] = Field(default_factory=list)
@@ -165,6 +198,18 @@ class WorldBible(BaseModel):
             if key in seen:
                 raise ValueError(f"WorldBible contains duplicate entity reference: {key}")
             seen.add(key)
+
+        rule_ids = [rule.id for rule in self.story_result_rules]
+        if len(rule_ids) != len(set(rule_ids)):
+            raise ValueError("duplicate story result rule identity")
+        goal_keys = [
+            (character.id, goal.id)
+            for character in self.characters for goal in character.goals
+        ]
+        for rule in self.story_result_rules:
+            if any(goal_keys.count((item.character_id, item.goal_id)) != 1
+                   for item in rule.conditions):
+                raise ValueError("story result rule references an unknown or ambiguous goal")
 
         if len(seen) > 2_000:
             raise ValueError("WorldBible exceeds the 2,000 entity catalog limit")
@@ -214,6 +259,7 @@ class StoryTurn(BaseModel):
     dialogue: str
     choices: list[Choice] = Field(default_factory=list)
     scene: ScenePlan = Field(default_factory=ScenePlan)
+    story_result: StoryResult | None = None
 
 
 class CacheMetrics(BaseModel):
