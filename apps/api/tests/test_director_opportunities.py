@@ -622,7 +622,12 @@ def test_evidence_backed_stalled_goal_prioritizes_only_otherwise_legal_opportuni
     # If the exact blocked-work occurrence is unavailable, the branch is
     # unknown and stable ID ordering resumes; no stale text or guess is used.
     missing = outcome.state.model_copy(deep=True)
-    missing.events = [event for event in missing.events if event.id != "turn-6-new-evidence"]
+    for plan in missing.npc_plans:
+        if (plan.character_id, plan.goal_id) == ("mira", "g1"):
+            plan.last_event_id = "missing-work-evidence"
+    for task in missing.npc_tasks:
+        if (task.character_id, task.goal_id) == ("mira", "g1"):
+            task.related_event_ids = ["missing-work-evidence"]
     candidates_without_evidence = ranked_opportunity_candidates(
         world, previous, missing, (), frozenset(), delta=None, receipts=None,
     )

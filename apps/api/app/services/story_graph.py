@@ -123,9 +123,30 @@ def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events
                 add("opportunity_claimed_by_npc", npc_claim_event_id(key, npc_turn),
                     audience, npc_turn)
             expiry = expired_turn(record)
+            expiry_ambiguous = False
             if expiry is not None:
                 add("opportunity_expired", expiry_event_id(key, expiry),
                     audience, expiry)
+            else:
+                # V1/V2 records do not persist an expiry revision. For those
+                # records, only the exact accepted expiry event can establish
+                # the outcome; never infer it from the clock alone.
+                suffix = f"-expire-opportunity-{key}"
+                expiry_occurrences = []
+                for occurrence_id in events:
+                    if not occurrence_id.startswith("turn-") or not occurrence_id.endswith(suffix):
+                        continue
+                    turn_text = occurrence_id[5:-len(suffix)]
+                    if not turn_text.isdigit():
+                        continue
+                    candidate_turn = int(turn_text)
+                    if expiry_event_id(key, candidate_turn) == occurrence_id:
+                        expiry_occurrences.append((candidate_turn, occurrence_id))
+                if len(expiry_occurrences) == 1:
+                    expiry, occurrence_id = expiry_occurrences[0]
+                    add("opportunity_expired", occurrence_id, audience, expiry)
+                elif len(expiry_occurrences) > 1:
+                    expiry_ambiguous = True
 
             unique = {}
             for ref in refs:
@@ -134,7 +155,9 @@ def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events
             if not refs:
                 continue
 
-            if record.claimed_turn is not None:
+            if expiry_ambiguous:
+                status = "evidence_unavailable"
+            elif record.claimed_turn is not None:
                 status = "claimed_by_player"
             elif npc_turn is not None:
                 status = "claimed_by_npc"

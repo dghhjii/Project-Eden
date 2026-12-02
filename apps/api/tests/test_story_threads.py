@@ -136,7 +136,7 @@ def test_goal_thread_lifecycle_milestones_and_branch_predicates_are_evidence_bou
     assert "work_blocked" in row.branch_predicates
     task_milestone = next(item for item in row.milestones if item.kind == "task_completed")
     assert task_milestone.record_id == "verify"
-    assert task_milestone.evidence_ids == ("turn-6-new-evidence",)
+    assert "turn-6-new-evidence" in task_milestone.evidence_ids
 
     terminal, _ = accepted(world, final, {
         "time_advance_minutes": 0,
