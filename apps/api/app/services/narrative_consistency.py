@@ -446,10 +446,17 @@ def reconcile_rule_action_outcome(
     turn: StoryTurn, context: AcceptedNarrativeContext,
 ) -> StoryTurn:
     """Discard untrusted prose on rejected, failed or no-longer-evidenced rules."""
-    for index, _proposal in enumerate(context.proposed_delta.rule_actions):
+    for index, proposal in enumerate(context.proposed_delta.rule_actions):
         receipt = confirmed_rule_receipt(context, index)
         if receipt is None or receipt.outcome != "success":
             return safe_rule_outcome_turn(context.accepted_state, receipt)
+        from app.services.world_profile import resolve_world_profile
+        package = resolve_world_profile(context.world.world_bible).rule_package
+        rule = package.actions.get(proposal.action_id) if package is not None else None
+        if rule is not None and rule.objective_work is not None:
+            return safe_outcome_turn(context.accepted_state, chapter="客观工作结算",
+                                     narration=receipt.event_summary,
+                                     dialogue="本次只完成已结算的工作量；请根据实际状态决定下一步。")
     return turn
 
 

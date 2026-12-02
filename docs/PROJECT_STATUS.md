@@ -5,12 +5,11 @@
 
 ## 当前快照
 
-- 日期：2026-12-02；本批次核验并整合的 main 基线 `026135088e55ae9ef7d082ddc338e8a65a4a2568`。
-- **F0–F7 全部正式退出。** [#260 formal exit](https://github.com/dghhjii/Project-Eden/pull/260#issuecomment-7350759788); head `d0bac7c78d886a65e81749ad5db983d6f0859327`, merge `026135088e55ae9ef7d082ddc338e8a65a4a2568`, PR CI [46913800339](https://github.com/dghhjii/Project-Eden/actions/runs/46913800339), branch CI [46913949934](https://github.com/dghhjii/Project-Eden/actions/runs/46913949934), independent main CI [46915656242](https://github.com/dghhjii/Project-Eden/actions/runs/46915656242). All API/Web/Windows gates success; API 2268 passed / 2 skipped / 1 warning, F7 613 passed / 1 warning, F6 137 passed. 详细证据见 [F7 退出矩阵](F7_ACCEPTANCE_MATRIX.md)。
-- F7 E01–E11 与原总方案逐项退出证据见 [F7_ACCEPTANCE_MATRIX.md](F7_ACCEPTANCE_MATRIX.md)。复用 #241/#251/#252/#253/#257，不重复实现。#258 补齐配置化 hook/conflict 与目标/任务/事件图谱关联和相同世界不同玩家行动的真实 API 结局比较。
-- **当前阶段 URE，首批 URE-01。** 已读 #240 最新 head `84fa35d240a4691e6a1d244d6ff68129f12f4f5f` 并按现有主架构审查采纳有限执行路线：[URE 专项方案](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md)。原 Draft 保留历史，不合并其过时基线。
-- 实施分支 `feature/ure-01-objective-check`，首个生产代码提交 `e419408fabeb7205a36c1e809e550642c88c3fcf`。纯整数定点 Check（能力 × 效率 × 兼容性 ≥ 难度），审核配置、单位/边界/来源校验；接入现有 F2/F3 规则执行和已接受事件。只支持显式玩家选择、单角色、公开数值、确定性检定；无第二权威状态、无 SQLite 或 WorldState 迁移、无 provider、无真实存档、无战斗界面。补齐纯计算、合法失败成本、原子阻止、越权、实际 saved/ephemeral API、恢复、旧世界与审核回归。
-- **下一唯一任务：** 完成 URE-01 本批次精确 PR/branch CI、完整审查、合并及独立 main CI 后正式有限验收；随后 URE-02 Progress/Production。当前 #259 分支原 head `506703d90cb6b9a91d7a9eb0f9fc550f5a3ebf74` 的 PR CI 46914072545 / branch CI 46914056894 已通过，但早于 #260 正式退出，不能代替整合后新 head 的测试；本次保留原代码与测试、合入 #260 最新 main、修正文档引用并重新验收。当前分支代码不得描述为已合并或通过验收。NPL/F8 保持锁定，F9、F11、F10 顺序不变。
+- 本批次 main 基线 `d6083c242d172a1c143399b6e3d83ef5d38f215d`；F0–F7 已正式退出（[#260](https://github.com/dghhjii/Project-Eden/pull/260#issuecomment-7350759788)），F7 E01–E11 证据见 [退出矩阵](F7_ACCEPTANCE_MATRIX.md)。
+- **URE-01 已有限验收完成。** [#259 URE-01 formal acceptance](https://github.com/dghhjii/Project-Eden/pull/259#issuecomment-7351322947)：head `d558b153eee213f5f6afb3719ce69133fc53b35b`，merge/main `d6083c242d172a1c143399b6e3d83ef5d38f215d`，PR CI 46918218305 / branch CI 46918189488 / independent main CI 46919402340 均 API/Web/Windows success；API 2309 passed / 2 skipped / 1 warning，URE-01 40、F7 613、F6 137 passed。详细证据集中见验收评论。
+- **当前唯一任务 URE-02 Progress/Production**（[URE 专项方案](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md)，来源 #240）。功能分支 feature/ure-02-objective-work，候选代码尚未验收。
+- 有限候选：公开、角色自身、已审核的整数定点进度和整数批次生产；资源、产出空间、配置时长共同限制实际时间/产出；零产出不收费不计时，实际部分产出不冒充整体完成。F2/F3 权威原子结算、精确事件证据、saved/ephemeral API 和旧规则回归；无新迁移、真实 provider/真实存档、后台全局模拟或随机品质。测试与审查通过后正常合并并独立 main CI，之后才进入 URE-03 Contest。
+- URE-02 工程细节和范围见专项方案新增批次；NPL、F8 仍锁定，F9 → F11 → F10 不变。
 
 ### 历次实施与验收记录
 

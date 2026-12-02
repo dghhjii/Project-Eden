@@ -379,3 +379,22 @@ def test_objective_check_requires_explicit_review(api, monkeypatch):
     saved = ok(confirm(api, reviewed))
     assert saved["world"]["world_bible"]["mechanics"]["actions"]["practice"]["objective_check"]["difficulty"] == 72
     assert ok(api.get("/api/sessions/" + saved["session_id"]))["world"] == saved["world"]
+
+
+@pytest.mark.parametrize("kind", ["progress", "production"])
+def test_objective_work_requires_explicit_review(api, monkeypatch, kind):
+    from test_objective_work import mechanics
+
+    source = draft()
+    source["world_bible"]["mechanics"] = mechanics(kind)
+    install_mock(monkeypatch, source)
+    first = ok(compile_draft(api))
+    assert "practice" not in first["world"]["world_bible"]["mechanics"].get("actions", {})
+    edited = copy.deepcopy(first["world"])
+    edited["world_bible"]["mechanics"] = mechanics(kind)
+    invalid = copy.deepcopy(edited)
+    invalid["world_bible"]["mechanics"]["attributes"]["energy"]["unit"] = "other"
+    assert edit(api, first, invalid).status_code == 409
+    reviewed = ok(edit(api, first, edited))
+    saved = ok(confirm(api, reviewed))
+    assert saved["world"]["world_bible"]["mechanics"]["actions"]["practice"]["objective_work"]["kind"] == kind

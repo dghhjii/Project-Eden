@@ -21,7 +21,7 @@ from app.domain.world_review import (
 from app.repositories.sessions import create_session
 from app.schemas import StoryTurn, WorldCompileRequest, WorldDefinition
 from app.services import world_compiler
-from app.services.objective_resolution import has_configured_check
+from app.services.objective_resolution import has_configured_objective_action
 from app.services.world_profile import resolve_world_profile
 from app.services.compilation_source import build_compilation_source_input
 from app.services.source_evidence import classify_world_provenance
@@ -191,9 +191,9 @@ class ReviewWorkspace:
             bound_records.extend((record, record.id) for kind, records in (
                 ("story_hook", bible.story_hooks), ("conflict", bible.conflicts)
             ) for record in records if (kind, record.id) in anchor_keys)
-            if (has_configured_check(bible.mechanics)
+            if (has_configured_objective_action(bible.mechanics)
                     and resolve_world_profile(bible).rule_package is None):
-                raise ReviewConflict("客观检定数值配置无效，请修订后重新审核。")
+                raise ReviewConflict("客观推演数值配置无效，请修订后重新审核。")
             world = world_compiler._normalize_world(world)
             if any(record.id != original_id for record, original_id in bound_records):
                 raise ReviewConflict("剧情关联或结局规则引用的 ID 在规范化后发生变化，请先使用稳定且唯一的 ID。")

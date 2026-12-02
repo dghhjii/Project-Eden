@@ -11,7 +11,7 @@ from app.compat.legacy_entities import (
 )
 from app.domain.actions import ActionRequest, ActionProposal
 from app.domain.entities import EntityRef
-from app.services.rule_engine import RuleError, RulePackage, resolve_objective_check
+from app.services.rule_engine import RuleError, RulePackage, resolve_objective_check, resolve_objective_work
 from app.services.world_profile import resolve_world_profile
 from app.services.inventory_transition import (
     bind_inventory_groups, inventory_proposal_json, settle_inventory_group,
@@ -1060,6 +1060,7 @@ class StateTransitionService:
         else:
             warnings.extend(_ensure_entity_attributes(state, world, rule_package))
         rule_action_elapsed = 0
+        objective_work_attempt = False
         location_ids = {item.id for item in world.world_bible.locations}
         character_ids = {item.id for item in world.world_bible.characters}
         faction_definitions = {item.id: item for item in world.world_bible.factions}
@@ -1830,7 +1831,9 @@ class StateTransitionService:
                     opportunity_claim = is_opportunity_rule(world, proposal.action_id)
                     objective_rule = rule_package.actions.get(proposal.action_id)
                     objective_report = None
-                    if objective_rule is not None and objective_rule.objective_check is not None:
+                    work_report = None
+                    if objective_rule is not None and (objective_rule.objective_check is not None
+                                                       or objective_rule.objective_work is not None):
                         # Explicit player intent and actor-only public checks; a
                         # model proposal cannot initiate or choose the result.
                         label = objective_rule.label.strip()
@@ -1840,6 +1843,7 @@ class StateTransitionService:
                                        for r in rule_package.actions.values()) != 1):
                             warnings.append("客观检定需要玩家明确选择已配置的行动。")
                             continue
+                        objective_work_attempt = objective_rule.objective_work is not None
                         try:
                             # Inspect original attributes before legacy sanitation can
                             # replace a corrupt input with the configured default.
@@ -1851,9 +1855,27 @@ class StateTransitionService:
                                 rule_package, objective_rule,
                                 state.entity_attributes.get(f"character:{protagonist_id}", {}),
                             )
-                            if (objective_report is None or projected_report is None
+                            if objective_rule.objective_check is not None and (
+                                    objective_report is None or projected_report is None
                                     or objective_report.capability != projected_report.capability):
                                 raise RuleError("objective snapshot changed")
+                            if objective_work_attempt:
+                                actor_key = f"character:{protagonist_id}"
+                                original_values = current_state.entity_attributes.get(actor_key, {})
+                                projected_values = state.entity_attributes.get(actor_key, {})
+                                work_report = resolve_objective_work(rule_package, objective_rule, original_values)
+                                projected_work = resolve_objective_work(rule_package, objective_rule, projected_values)
+                                if (work_report is None or projected_work is None
+                                        or work_report.before != projected_work.before
+                                        or work_report.after != projected_work.after
+                                        or work_report.minutes != projected_work.minutes):
+                                    raise RuleError("objective work snapshot changed")
+                                for condition in objective_rule.conditions:
+                                    attr = rule_package.attributes[condition.attribute]
+                                    before = original_values.get(condition.attribute, attr.default)
+                                    attr.check(before)
+                                    if projected_values.get(condition.attribute, attr.default) != before:
+                                        raise RuleError("objective work condition changed")
                         except (RuleError, ValueError, TypeError):
                             warnings.append("客观检定数值或单位无效，未执行。")
                             continue
@@ -1932,6 +1954,14 @@ class StateTransitionService:
                             or result.consumed_minutes != objective_rule.minutes):
                         warnings.append("客观检定候选与权威数值结算不一致，未接受。")
                         continue
+                    if work_report is not None:
+                        expected_attributes = {key: dict(values) for key, values in state.entity_attributes.items()}
+                        expected_attributes[f"character:{protagonist_id}"].update(dict(work_report.after))
+                        if (not work_report.executed or result.outcome != "success"
+                                or result.consumed_minutes != work_report.minutes
+                                or result.candidate_state.entity_attributes != expected_attributes):
+                            warnings.append("客观工作候选与权威资源/时间结算不一致，未接受。")
+                            continue
                     # F3 independently revalidates the exact single-slot change.
                     # No unrelated extension state can be copied from a handler.
                     if opportunity_claim:
@@ -1973,6 +2003,9 @@ class StateTransitionService:
                     if target_name:
                         summary += f"（目标：{target_name}）"
                     summary += f"，{result_label}。"
+                    if work_report is not None:
+                        trace = work_report.public_summary()
+                        summary = summary[:500 - len(trace)] + trace
                     if objective_report is not None:
                         trace = objective_report.public_summary()
                         summary = summary[:500 - len(trace)] + trace
@@ -2015,7 +2048,9 @@ class StateTransitionService:
 
         previous_absolute_minutes = (state.day_index - 1) * 1440 + state.minute_of_day
         requested_elapsed = max(0, min(delta.time_advance_minutes, 720))
-        elapsed = max(requested_elapsed, min(rule_action_elapsed, 720))
+        # Explicit reviewed work owns the action interval; a model cannot add
+        # unused time to partial work or advance a blocked attempt.
+        elapsed = min(rule_action_elapsed, 720) if objective_work_attempt else max(requested_elapsed, min(rule_action_elapsed, 720))
         absolute_minutes = previous_absolute_minutes + elapsed
         state.day_index = absolute_minutes // 1440 + 1
         state.minute_of_day = absolute_minutes % 1440

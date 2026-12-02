@@ -63,6 +63,9 @@ def _escalate(category: TaskCategory, reason: EligibilityReason) -> TaskEligibil
 def _high_impact(rule: ActionRule, text: str) -> bool:
     if any(marker in text for marker in _HIGH_IMPACT):
         return True
+    if (rule.objective_work is not None
+            and rule.objective_work.effect_bound(rule.minutes) > MAX_FAST_PATH_ABSOLUTE_EFFECT):
+        return True
     effects = [*rule.costs, *rule.success_effects, *rule.failure_effects]
     return (
         rule.minutes > MAX_FAST_PATH_MINUTES

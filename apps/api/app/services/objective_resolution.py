@@ -79,9 +79,10 @@ def compute_check(spec: ObjectiveCheckSpec, capability: int, *, unit: str,
                                 numerator >= spec.difficulty * DENOMINATOR)
 
 
-def has_configured_check(mechanics: dict) -> bool:
+def has_configured_objective_action(mechanics: dict) -> bool:
     actions = mechanics.get("actions") if isinstance(mechanics, dict) else None
     return isinstance(actions, dict) and any(
-        isinstance(action, dict) and action.get("objective_check") is not None
+        isinstance(action, dict) and (action.get("objective_check") is not None
+                                      or action.get("objective_work") is not None)
         for action in actions.values()
     )
