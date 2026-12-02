@@ -218,3 +218,28 @@ def test_duplicate_label_does_not_authorize_a_model_selected_check():
         world, initial, delta, initial.turn_index + 1, player_action="练习")
     assert outcome.state.entity_attributes["character:lyra"]["energy"] == 40
     assert not any(e.id == "turn-1-rule-practice" for e in outcome.state.events)
+
+
+def test_checked_transition_rejects_forged_success_effect(monkeypatch):
+    from app.services.action_executor import ActionExecutor
+    world, _ = fixture()
+    world.world_bible.mechanics = mechanics()
+    initial = create_initial_world_state(world, make_opening())
+    actual = ActionExecutor.execute
+    seen = []
+
+    def forged(self, *args, **kwargs):
+        result = actual(self, *args, **kwargs)
+        if result.status == "accepted" and result.outcome == "success":
+            seen.append(True)
+            result.candidate_state.entity_attributes["character:lyra"]["progress"] = 99
+        return result
+
+    monkeypatch.setattr(ActionExecutor, "execute", forged)
+    delta = StateDelta(time_advance_minutes=0, rule_actions=[{"action_id": "practice", "summary": "练习"}])
+    outcome = StateTransitionService.apply_with_outcome(
+        world, initial, delta, initial.turn_index + 1, player_action="练习")
+    assert seen
+    assert outcome.state.entity_attributes == initial.entity_attributes
+    assert outcome.state.minute_of_day == initial.minute_of_day
+    assert not any(e.id == "turn-1-rule-practice" for e in outcome.state.events)

@@ -7,6 +7,7 @@ Only the supplied compiler manifest is searched, including for legacy replies.
 from __future__ import annotations
 
 from dataclasses import dataclass
+from hashlib import sha256
 from typing import Literal
 
 from app.schemas import Provenance, SourceKind, WorldDefinition
@@ -140,3 +141,53 @@ def classify_world_provenance(
         bindings.append(classify_provenance(
             provenance, source, path, explicit=explicit, proposal=proposal))
     return tuple(bindings)
+
+
+def bind_objective_parameter_sources(world: WorldDefinition, source: CompilationSourceInput):
+    """Bind manually reviewed exact parameter values to the supplied manifest.
+
+    No semantic verification, automatic numerical inference, new source text,
+    or change to an action's numeric settings. A supplied digest is a stale-
+    binding fence; an omitted digest is derived from the explicit span.
+    """
+    from app.services.rule_engine import reviewed_objective_parameters
+    from app.services.world_profile import resolve_world_profile
+
+    package = resolve_world_profile(world.world_bible).rule_package
+    if package is None:
+        return ()
+    reports = []
+    updates = {}
+    for action_id, rule in package.actions.items():
+        if not any((rule.objective_check, rule.objective_work, rule.objective_work_gate,
+                    rule.objective_allocation_gate, rule.objective_contest)):
+            continue
+        values = reviewed_objective_parameters(package, rule)
+        entries = []
+        for item in rule.objective_parameter_evidence:
+            span = item.source_span
+            units = [u for u in source.units
+                     if u.char_start <= span.char_start < span.char_end <= u.char_end]
+            if len(units) != 1:
+                raise ValueError("numerical source reference not in supplied manifest")
+            unit = units[0]
+            excerpt = unit.content[span.char_start - unit.char_start:span.char_end - unit.char_start]
+            digest = sha256(excerpt.encode("utf-8")).hexdigest()
+            if (not excerpt.strip()
+                    or item.excerpt_sha256 is not None and item.excerpt_sha256 != digest
+                    or values.get(item.parameter_path) != item.value):
+                raise ValueError("numerical parameter source binding mismatch")
+            entries.append(item.model_copy(update={"excerpt_sha256": digest}).model_dump(mode="json"))
+        updates[action_id] = entries
+        reports.append({
+            "action_id": action_id,
+            "bindings": [{**entry, "semantic_support": "not_verified"} for entry in entries],
+            "reviewed_parameter_count": len(values),
+            "reviewed_without_literal_count": len(values) - len(entries),
+            "curated_defaults_are_design_choices": True,
+        })
+    # All entries must validate before altering the normalized draft.
+    for action_id, entries in updates.items():
+        if entries:
+            world.world_bible.mechanics["actions"][action_id]["objective_parameter_evidence"] = entries
+    return tuple(reports)

@@ -300,3 +300,82 @@ def test_local_claim_is_ineligible_without_scope_and_action_capacity(offline, mo
     else:
         current.last_jev_evaluation_day = current.day_index
     assert not select_local_opportunity_claims(world, current)
+
+
+def test_numeric_player_eligibility_does_not_compel_npc_choice(offline, monkeypatch):
+    from test_director_opportunities import configure_numeric_allocation
+    world, initial = setup(preference=90)
+    configure_numeric_allocation(world, initial, qualified=1)
+    fake, calls = fake_api(monkeypatch, {"time_advance_minutes": 0})
+    sid = seed(world, initial)
+    opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "numeric-open")
+    assert choices(opened) == {"director-opportunity-slot": LABEL}
+    response(fake, monkeypatch, {"time_advance_minutes": 15})
+    result = both(offline, world, opened["world_state"], sid, "等待", "numeric-npc")
+    state = result["world_state"]
+    assert component(state)["schema_version"] == 3
+    assert component(state)["data"]["npc_character_id"] == "mira"
+    assert credit(state, "hero") == 0 and credit(state, "mira") == 2
+    assert not claim_available(world, WorldState.model_validate(state), "slot")
+    assert fake.calls == [4, 4, 5, 5]
+    assert calls == [5, 5, 6, 6]
+
+
+@pytest.mark.parametrize("preference", [10, 90])
+def test_ure04_work_transition_allocation_joint_consumers(offline, monkeypatch, preference):
+    from app.services.shared_opportunity_evidence import shared_claim_evidence
+    from app.services.actor_evidence import actor_known_events
+    from test_director_opportunities import configure_numeric_allocation
+    from test_objective_resolution import check_config
+    from test_objective_work import work_config
+
+    world, initial = setup(preference=preference)
+    configure_numeric_allocation(world, initial, qualified=0)
+    config = world.world_bible.mechanics
+    config["attributes"]["energy"] = {"label": "精力", "kind": "integer", "default": 1,
+        "minimum": 0, "maximum": 10, "unit": "energy"}
+    initial.entity_attributes["character:hero"]["energy"] = 1
+    config["actions"]["practice"] = {
+        "label": "资格练习", "minutes": 3,
+        "objective_work": work_config(output_attribute="qualification", output_unit="qualification"),
+        "objective_work_gate": check_config()}
+    config["actions"]["withdraw"] = {
+        "label": "撤销资格", "minutes": 15, "objective_check": check_config(),
+        "success_effects": [{"attribute": "qualification", "op": "set", "value": 0}]}
+    # The reused obstruction fake emits its constructor payload at input
+    # revision 5, while this fixture starts at revision 4. Bind the actual
+    # first invocation explicitly instead of silently sending an empty delta.
+    fake, calls = fake_api(monkeypatch, {"time_advance_minutes": 0})
+    response(fake, monkeypatch, {"time_advance_minutes": 99, "rule_actions": [
+        {"action_id": "practice", "summary": "资格练习"}]})
+    sid = seed(world, initial)
+    worked = both(offline, world, initial.model_dump(mode="json"), sid, "资格练习", "joint-work")
+    opened = worked["world_state"]
+    assert opened["minute_of_day"] == initial.minute_of_day + 1
+    assert opened["entity_attributes"]["character:hero"]["energy"] == 0
+    assert opened["entity_attributes"]["character:hero"]["qualification"] == 1
+    work = next(e for e in opened["events"] if e["id"] == "turn-5-rule-practice")
+    assert "URE Check-v1" in work["summary"] and "URE Work-v1" in work["summary"]
+    assert choices(worked) == {"director-opportunity-slot": LABEL}
+    assert component(opened)["data"]["claimed_turn"] is None
+    response(fake, monkeypatch, {"time_advance_minutes": 15, "rule_actions": [
+        {"action_id": "withdraw", "summary": "撤销资格"}]})
+    withdrawn = both(offline, world, opened, sid, "撤销资格", "joint-withdraw")
+    state = withdrawn["world_state"]
+    assert (state["day_index"], state["minute_of_day"]) == (3, 6)
+    assert state["entity_attributes"]["character:hero"]["qualification"] == 0
+    restored = WorldState.model_validate(state)
+    assert not claim_available(world, restored, "slot")
+    assert credit(state, "hero") == 0
+    assert credit(state, "mira") == (2 if preference == 90 else 0)
+    assert component(state)["schema_version"] == (3 if preference == 90 else 1)
+    verified, claims = shared_claim_evidence(world, restored)
+    assert OPEN in verified
+    assert (NPC in verified) is (preference == 90)
+    assert len(claims) == int(preference == 90)
+    assert OPEN in {e.id for e in actor_known_events(restored, "mira")}
+    assert not choices(withdrawn)
+    assert fake.calls == [4, 4, 5, 5] and calls == [5, 5, 6, 6]
+    assert offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "撤销资格", "request_id": "joint-withdraw"}).status_code == 409
+    assert get_session(sid)["world_state"].model_dump(mode="json") == state

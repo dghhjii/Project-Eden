@@ -703,6 +703,8 @@ Original #156 exact head `61db5c95c27ca0a55b5678c8a4453c1cc8060d08`, [CI 4660957
 
 ## 7.1 URE — Universal Resolution Engine (active)
 
+URE-01/02 finite acceptance complete; URE-03 [formal finite exit](https://github.com/dghhjii/Project-Eden/pull/263#issuecomment-7357623396). Current task URE-04 composition, first gated Work candidate; detailed dynamic evidence in PROJECT_STATUS and URE plan.
+
 Current scope: [adopted execution plan](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md), derived from exact #240 proposal. URE-01 Check; URE-02 Progress and Production; URE-03 bounded fictional Contest; URE-04 composition, existing Allocation/Transition integration and phase acceptance. Reuse actual F2/F3 consumers, local synthetic/fake only, exact PR/branch/main gates. No new authority or migrations without separate review.
 
 ## 8. NPL — Narrative Primitive Library / Narrative DSL (scheduled, blocked)

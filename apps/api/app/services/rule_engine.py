@@ -6,12 +6,13 @@ owns the compatibility integration with the existing WorldState.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from random import Random
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, model_validator
 
+from app.domain.source_provenance import ObjectiveParameterEvidence
 from app.services.objective_resolution import (
     MAX_CHECK_VALUE, ObjectiveCheckSpec, ObjectiveCheckResult, compute_check,
 )
@@ -106,7 +107,10 @@ class ActionRule(StrictModel):
     success_percent: int = Field(default=100, ge=0, le=100)
     objective_check: ObjectiveCheckSpec | None = None
     objective_work: ObjectiveWorkSpec | None = None
+    objective_work_gate: ObjectiveCheckSpec | None = None
+    objective_allocation_gate: ObjectiveCheckSpec | None = None
     objective_contest: ObjectiveContestSpec | None = None
+    objective_parameter_evidence: list[ObjectiveParameterEvidence] = Field(default_factory=list, max_length=32)
     minutes: int = Field(default=0, ge=0, le=720)
 
     @model_validator(mode="after")
@@ -133,7 +137,9 @@ class RulePackage(StrictModel):
             ):
                 raise ValueError("invalid rule or attribute id")
         contest_keys: set[str] = set()
-        for rule in self.actions.values():
+        for rule_id, rule in self.actions.items():
+            if rule.objective_allocation_gate is not None:
+                validate_allocation_binding(self, rule_id, rule)
             check = rule.objective_check
             if check is not None:
                 spec = self.attributes.get(check.capability_attribute)
@@ -143,6 +149,8 @@ class RulePackage(StrictModel):
                     raise ValueError("objective check requires a bounded compatible integer capability")
                 if rule.requires_target or rule.same_location or rule.success_percent != 100:
                     raise ValueError("URE-01 supports only actor-only deterministic checks")
+            if rule.objective_work_gate is not None and rule.objective_work is None:
+                raise RuleError("work gate requires an objective work recipe")
             if rule.objective_work is not None:
                 validate_work_binding(self, rule)
             if rule.objective_contest is not None:
@@ -168,11 +176,70 @@ class RulePackage(StrictModel):
                     raise ValueError("arithmetic requires integer")
                 elif effect.op == "transfer" and effect.value <= 0:
                     raise ValueError("transfer amount must be positive")
+            if rule.objective_parameter_evidence:
+                permitted = reviewed_objective_parameters(self, rule)
+                paths = [item.parameter_path for item in rule.objective_parameter_evidence]
+                if len(paths) != len(set(paths)) or any(
+                        item.parameter_path not in permitted
+                        or permitted[item.parameter_path] != item.value
+                        for item in rule.objective_parameter_evidence):
+                    raise RuleError("numeric evidence must identify an exact reviewed parameter value")
             # Costs are debits only; a failed check must never create value.
             for cost in rule.costs:
                 if cost.op != "add" or type(cost.value) is not int or cost.value >= 0:
                     raise ValueError("costs must be negative integer additions")
         return self
+
+
+def reviewed_objective_parameters(package: RulePackage, rule: ActionRule) -> dict[str, int]:
+    """Explicit finite numeric leaves, never evaluate an authored path.
+
+    Curated formula constants remain design defaults. Only reviewed-setting
+    primitives permit literal source references; related authored attributes
+    and action costs/effects are reviewable design choices, not source facts.
+    """
+    values: dict[str, int] = {}
+    related: set[str] = set()
+
+    def add(prefix, obj, names):
+        for name in names:
+            value = getattr(obj, name)
+            if type(value) is int:
+                values[f"{prefix}.{name}"] = value
+
+    for name in ("objective_check", "objective_work_gate", "objective_allocation_gate"):
+        spec = getattr(rule, name)
+        if spec is not None and spec.parameter_source == "reviewed_setting":
+            add(name, spec, ("difficulty", "efficiency_bp", "compatibility_bp"))
+            related.add(spec.capability_attribute)
+    work = rule.objective_work
+    if work is not None and work.parameter_source == "reviewed_setting":
+        add("objective_work", work, ("base_rate", "efficiency_bp", "compatibility_bp",
+            "yield_per_batch", "minutes_per_batch", "requested_batches", "capacity_batches"))
+        related.add(work.output_attribute)
+        for index, item in enumerate(work.inputs):
+            related.add(item.attribute)
+            add(f"objective_work.inputs.{index}", item, ("amount",))
+    contest = rule.objective_contest
+    if contest is not None and contest.parameter_source == "reviewed_setting":
+        add("objective_contest", contest, ("objective_points", "round_budget"))
+        related.update(contest.counter_keys)
+        for side in ("actor", "target"):
+            add(f"objective_contest.{side}", getattr(contest, side),
+                ("cohort_count", "participation_cap", "points_per_round",
+                 "compatibility_bp", "credit_cost", "readiness_debit_bp"))
+    if not values:
+        return values
+    values["minutes"] = rule.minutes
+    for group in ("conditions", "costs", "success_effects", "failure_effects"):
+        for index, item in enumerate(getattr(rule, group)):
+            related.add(item.attribute)
+            add(f"{group}.{index}", item, ("value",))
+    for key in sorted(related):
+        attr = package.attributes.get(key)
+        if attr is not None:
+            add(f"attributes.{key}", attr, ("default", "minimum", "maximum"))
+    return values
 
 
 class EntityState(StrictModel):
@@ -220,6 +287,46 @@ def resolve_objective_check(package: RulePackage, rule: ActionRule,
         raise RuleError("invalid_objective_input") from exc
 
 
+def validate_allocation_binding(package: RulePackage, rule_id: str, rule: ActionRule) -> None:
+    """Opt-in eligibility only: existing F7 opportunity owns the slot."""
+    gate = rule.objective_allocation_gate
+    if gate is None:
+        return
+    attr = package.attributes.get(gate.capability_attribute)
+    if (not rule_id.startswith("opportunity_") or rule.requires_target or rule.same_location
+            or rule.minutes != 0 or rule.success_percent != 100 or rule.conditions
+            or rule.costs or rule.failure_effects or rule.objective_check is not None
+            or rule.objective_work is not None or rule.objective_work_gate is not None
+            or rule.objective_contest is not None or len(rule.success_effects) > 1
+            or attr is None or attr.kind != "integer" or attr.unit != gate.unit
+            or attr.minimum is None or attr.maximum is None
+            or not 0 <= attr.minimum <= attr.maximum <= MAX_CHECK_VALUE):
+        raise RuleError("allocation gate requires a bounded zero-time opportunity claim")
+    for effect in rule.success_effects:
+        if (effect.role != "actor" or effect.op != "add" or type(effect.value) is not int
+                or not 1 <= effect.value <= 20 or effect.attribute == gate.capability_attribute):
+            raise RuleError("allocation gate requires a separate bounded claim reward")
+
+
+def resolve_present_gate(package: RulePackage, gate: ObjectiveCheckSpec,
+                         attributes: dict[str, Scalar]) -> ObjectiveCheckResult:
+    key = gate.capability_attribute
+    attr = package.attributes.get(key)
+    if attr is None or key not in attributes:
+        raise RuleError("objective_gate_snapshot_missing")
+    attr.check(attributes[key])
+    return compute_check(gate, attributes[key], unit=attr.unit, value_source="snapshot")
+
+
+def resolve_allocation_gate(package: RulePackage, rule_id: str, rule: ActionRule,
+                            attributes: dict[str, Scalar]) -> ObjectiveCheckResult | None:
+    gate = rule.objective_allocation_gate
+    if gate is None:
+        return None
+    validate_allocation_binding(package, rule_id, rule)
+    return resolve_present_gate(package, gate, attributes)
+
+
 def validate_work_binding(package: RulePackage, rule: ActionRule) -> None:
     work = rule.objective_work
     if work is None:
@@ -236,6 +343,13 @@ def validate_work_binding(package: RulePackage, rule: ActionRule) -> None:
                 or attr.minimum != 0 or attr.maximum is None
                 or not 0 <= attr.maximum <= MAX_CHECK_VALUE):
             raise RuleError("objective work requires bounded compatible nonnegative attributes")
+    gate = rule.objective_work_gate
+    if gate is not None:
+        attr = package.attributes.get(gate.capability_attribute)
+        if (attr is None or attr.kind != "integer" or attr.unit != gate.unit
+                or attr.minimum is None or attr.maximum is None
+                or not 0 <= attr.minimum <= attr.maximum <= MAX_CHECK_VALUE):
+            raise RuleError("work gate requires a bounded compatible integer capability")
 
 
 def resolve_objective_work(package: RulePackage, rule: ActionRule,
@@ -252,9 +366,24 @@ def resolve_objective_work(package: RulePackage, rule: ActionRule,
         attr.check(value)
         values[key] = value
     try:
-        return compute_work(work, values, output_max=package.attributes[work.output_attribute].maximum,
-                            requested_minutes=rule.minutes,
-                            defaulted=tuple(key for key in keys if key not in attributes))
+        # URE-04 fixed two-stage composition: a read-only, zero-time entry
+        # Check on the same original snapshot, then the existing Work solver.
+        gate_result = None
+        gate = rule.objective_work_gate
+        if gate is not None:
+            gate_result = resolve_present_gate(package, gate, attributes)
+            if not gate_result.success:
+                raise RuleError("work_gate_not_met")
+        result = compute_work(work, values, output_max=package.attributes[work.output_attribute].maximum,
+                              requested_minutes=rule.minutes,
+                              defaulted=tuple(key for key in keys if key not in attributes))
+        if gate_result is not None:
+            result = replace(result, entry_gate=gate_result)
+            if len(result.public_summary()) > 500:
+                raise RuleError("work_gate_report_too_long")
+        return result
+    except RuleError:
+        raise
     except ValueError as exc:
         raise RuleError("invalid_objective_work_input") from exc
 
@@ -423,6 +552,9 @@ def execute_action(
             for key, value in work.after:
                 write("actor", key, value)
             return ActionResult("success", state, work.minutes)
+        allocation = resolve_allocation_gate(package, request.rule_id, rule, entity("actor").attributes)
+        if allocation is not None and not allocation.success:
+            raise RuleError("allocation_gate_not_met")
         check = resolve_objective_check(package, rule, entity("actor").attributes)
         for cost in rule.costs:
             apply(cost)

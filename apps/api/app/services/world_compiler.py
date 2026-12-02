@@ -314,7 +314,10 @@ async def compile_world_candidate(request: WorldCompileRequest) -> CompilationCa
                     rejected = [key for key, action in actions.items()
                                 if isinstance(action, dict) and (action.get("objective_check") is not None
                                                                   or action.get("objective_work") is not None
-                                                                  or action.get("objective_contest") is not None)]
+                                                                  or action.get("objective_work_gate") is not None
+                                                                  or action.get("objective_allocation_gate") is not None
+                                                                  or action.get("objective_contest") is not None
+                                                                  or bool(action.get("objective_parameter_evidence")))]
                     for key in rejected:
                         del actions[key]
             if isinstance(bible, dict) and isinstance(bible.get("characters"), list):

@@ -15,6 +15,7 @@ from pydantic import Field, StrictInt, StrictStr
 from app.domain.entities import ComponentInstance, DomainModel, EntityRef, EntityState
 from app.schemas import WorldDefinition, WorldEventRecord, WorldState
 from app.services.world_profile import resolve_world_profile
+from app.services.rule_engine import resolve_allocation_gate
 
 CONFIG = "eden_director_opportunity"
 STATE = "eden_director_opportunity_state"
@@ -504,6 +505,18 @@ def reward_possible(world: WorldDefinition, state: WorldState, rule) -> bool:
     if player is None or package is None:
         return False
     try:
+        # Gated rules are admitted only as real configured claims. Check the
+        # player snapshot both at opening and again at claim; NPC autonomy
+        # and all retained historical records remain independent.
+        gate = rule.objective_allocation_gate
+        if gate is not None:
+            keys = [key for key, candidate in package.actions.items() if candidate == rule]
+            if len(keys) != 1 or not is_claim_rule(world, keys[0]):
+                return False
+            report = resolve_allocation_gate(package, keys[0], rule,
+                state.entity_attributes.get(f"character:{player.id}", {}))
+            if report is None or not report.success:
+                return False
         for effect in rule.success_effects:
             attribute = package.attributes[effect.attribute]
             old = state.entity_attributes.get(f"character:{player.id}", {}).get(effect.attribute, attribute.default)
