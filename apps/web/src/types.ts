@@ -159,6 +159,14 @@ export interface ScenePlan {
   characters: SceneCharacterPlan[];
 }
 
+export interface StoryResult {
+  rule_id: string;
+  title: string;
+  scope: "branch" | "global";
+  outcome: "completed" | "failed" | "abandoned" | "mixed";
+  resolved_turn: number;
+}
+
 export interface StoryTurn {
   chapter: string;
   narration: string;
@@ -167,6 +175,7 @@ export interface StoryTurn {
   dialogue: string;
   choices: Choice[];
   scene?: ScenePlan;
+  story_result?: StoryResult | null;
 }
 
 export interface EventEntityRef {

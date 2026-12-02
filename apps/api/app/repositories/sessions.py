@@ -47,6 +47,8 @@ def create_session(
     session_title = (title or world.title or "未命名故事").strip()[:80]
     validate_world_source_spans(world, source_text)
     world_json = _json(world.model_dump(mode="json"))
+    # A caller or opening generator cannot predeclare a settled result.
+    opening_turn = opening_turn.model_copy(update={"story_result": None})
     world_state = create_initial_world_state(world, opening_turn)
     runtime_metadata = runtime_metadata_from_legacy_state(world_state)
     world_record_id = world.id

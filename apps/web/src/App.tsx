@@ -1761,6 +1761,14 @@ function GameView(props: GameViewProps) {
         </aside>
         <section className="dialogue-panel" aria-live="polite">
           <div className="dialogue-copy">
+            {props.turn.story_result && (
+              <div className="world-state-relationship" role="status" aria-label="剧情结果">
+                <small>{props.turn.story_result.scope === "global" ? "全局结局" : "分支结果"} · {
+                  {completed: "完成", failed: "失败", abandoned: "放弃", mixed: "混合结果"}[props.turn.story_result.outcome]
+                }</small>
+                <b>{props.turn.story_result.title}</b>
+              </div>
+            )}
             <div className="narration-label"><span /> 旁白</div>
             <p className="narration-text">{props.turn.narration}</p>
             <div className="speaker-line"><strong>{props.turn.speaker_name}</strong><span>{props.turn.speaker_role}</span></div>

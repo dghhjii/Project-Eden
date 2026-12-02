@@ -1567,3 +1567,147 @@ def test_f3_reconciliation_cannot_delete_thread_history_or_parent_child_edges():
         )
         assert warnings
         assert updated.story_threads == previous.story_threads
+
+
+# F7-E03: actual F3-derived result selection, not a model-authored ending.
+def _story_result_world(scope="global", second_status="completed"):
+    from app.schemas import StoryResultRule, StoryResultCondition
+    world, state = _two_goal_base()
+    rule = StoryResultRule(
+        id="two-goal-result", title="共同故事结果", scope=scope,
+        conditions=[
+            StoryResultCondition(character_id="mira", goal_id="g1", status="completed"),
+            StoryResultCondition(character_id="ivy", goal_id="g3", status=second_status),
+        ],
+    )
+    world.world_bible.story_result_rules = [rule]
+    return world, state
+
+
+def _ending_goal_payload(owner, goal_id, status, event_id):
+    return {
+        "time_advance_minutes": 0,
+        "events": [{
+            "id": event_id, "summary": "已接受目标结果",
+            "participant_character_ids": [owner], "importance": 2,
+        }],
+        "npc_goal_updates": [{
+            "character_id": owner, "goal_id": goal_id, "status": status,
+            "progress": 100 if status == "completed" else 40, "source_event_id": event_id,
+        }],
+    }
+
+
+@pytest.mark.parametrize("second_status,outcome", [("completed", "completed"), ("failed", "mixed")])
+def test_story_result_uses_two_distinct_f3_terminal_leaves_and_survives_pruning(second_status, outcome):
+    world, state = _story_result_world(second_status=second_status)
+    world = type(world).model_validate_json(world.model_dump_json())
+    partial, _, _ = _apply_and_reconcile_threads(
+        world, state, _ending_goal_payload("mira", "g1", "completed", "first-ending"),
+    )
+    assert StateTransitionService.project_story_result(world, partial) is None
+    final, _, _ = _apply_and_reconcile_threads(
+        world, partial, _ending_goal_payload("ivy", "g3", second_status, "second-ending"),
+    )
+    result = StateTransitionService.project_story_result(world, final)
+    assert result is not None and result.scope == "global" and result.outcome == outcome
+    assert result.resolved_turn == final.turn_index
+    assert len(final.story_threads) == 2
+    assert StateTransitionService.project_story_result(world, final) == result
+    # A duplicate matching rule cannot silently choose an arbitrary result.
+    ambiguous = world.model_copy(deep=True)
+    ambiguous.world_bible.story_result_rules.append(
+        ambiguous.world_bible.story_result_rules[0].model_copy(update={"id": "other-result"})
+    )
+    assert StateTransitionService.project_story_result(ambiguous, final) is None
+    # Old/pruned events are opaque references in canonical F3 goal/leaf records.
+    restored = WorldState.model_validate_json(final.model_dump_json())
+    restored.events = []
+    assert StateTransitionService.project_story_result(world, restored) == result
+    # No ending inferred when the authoritative goal evidence reference is absent.
+    missing = restored.model_copy(deep=True)
+    missing.npc_goals[0].last_event_id = ""
+    assert StateTransitionService.project_story_result(world, missing) is None
+
+
+def test_global_result_needs_work_clear_and_branch_does_not_claim_global():
+    from app.schemas import WorldTaskRecord
+    world, state = _story_result_world()
+    partial, _, _ = _apply_and_reconcile_threads(
+        world, state, _ending_goal_payload("mira", "g1", "completed", "first-ending"),
+    )
+    final, _, _ = _apply_and_reconcile_threads(
+        world, partial, _ending_goal_payload("ivy", "g3", "completed", "second-ending"),
+    )
+    assert StateTransitionService.project_story_result(world, final) is not None
+    final.tasks.append(WorldTaskRecord(id="unrelated", title="仍有其他工作", status="open"))
+    assert StateTransitionService.project_story_result(world, final) is None
+    branch = world.model_copy(deep=True)
+    branch.world_bible.story_result_rules = [
+        branch.world_bible.story_result_rules[0].model_copy(update={"scope": "branch"})
+    ]
+    result = StateTransitionService.project_story_result(branch, final)
+    assert result is not None and result.scope == "branch"
+    final.tasks[0].goal_character_id = "mira"
+    final.tasks[0].goal_id = "g1"
+    assert StateTransitionService.project_story_result(branch, final) is None
+
+
+def test_actual_game_turn_result_replaces_model_claim_and_reloads(offline, monkeypatch):
+    world, state = _story_result_world()
+    partial, _, _ = _apply_and_reconcile_threads(
+        world, state, _ending_goal_payload("mira", "g1", "completed", "first-ending"),
+    )
+
+    class ResultPrimary:
+        configured = True
+        model = "fake-f7-story-result"
+
+        def __init__(self):
+            self.contexts = []
+
+        async def complete(self, messages, **kwargs):
+            ctx = dynamic(messages)
+            self.contexts.append(ctx)
+            turn = NEUTRAL.model_dump(mode="json")
+            turn["story_result"] = {
+                "rule_id": "forged", "title": "模型不得决定结局",
+                "scope": "global", "outcome": "failed", "resolved_turn": 1,
+            }
+            payload = (
+                {"time_advance_minutes": 0}
+                if ctx["director_story_result"] is not None
+                else _ending_goal_payload("ivy", "g3", "completed", "second-ending")
+            )
+            return ModelResult(
+                content=json.dumps({"turn": turn, "state_delta": payload}),
+                model=self.model, usage={"prompt_tokens": 20, "completion_tokens": 10},
+            )
+
+    fake = ResultPrimary()
+    monkeypatch.setattr(story_director, "OpenAICompatibleClient", lambda: fake)
+
+    async def route(request, *, runtime_metadata=None):
+        return ActionRoute(mode="deepseek", reason="fake-story-result")
+
+    monkeypatch.setattr(main_module, "route_player_action", route)
+    session_id = seed(world, partial)
+    body = {"player_action": "推进第二条故事线", "request_id": "f7-story-result"}
+    ephemeral = ok(offline.post("/api/game/turn", json={
+        "world": world.model_dump(mode="json"),
+        "world_state": partial.model_dump(mode="json"),
+        "player_action": body["player_action"],
+    }))
+    saved = ok(offline.post(f"/api/sessions/{session_id}/turns", json=body))
+    assert fake.contexts[0]["director_story_result"] is None
+    assert fake.contexts[1]["director_story_result"] is None
+    result = saved["turn"]["story_result"]
+    assert result == ephemeral["turn"]["story_result"]
+    assert result["rule_id"] == "two-goal-result" and result["outcome"] == "completed"
+    assert get_session(session_id)["current_turn"].story_result.model_dump(mode="json") == result
+    assert offline.post(f"/api/sessions/{session_id}/turns", json=body).status_code == 409
+    follow = ok(offline.post(f"/api/sessions/{session_id}/turns", json={
+        "player_action": "观察后续", "request_id": "f7-story-result-next",
+    }))
+    assert fake.contexts[-1]["director_story_result"] == result
+    assert follow["turn"]["story_result"] == result

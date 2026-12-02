@@ -460,6 +460,18 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "线程闭合、失败、放弃和谱系仅描述局部剧情线程，不是全局结局；不得由单一线程终止推断游戏结束。"
             "此上下文仅供导演，绝不传给 NPC/Actor，也不授予角色新知识；新状态仍须通过 F3。"
         )
+    if world_context["world_bible"].get("story_result_rules"):
+        from app.services.story_results import project_story_result
+        result = project_story_result(request.world, state)
+        dynamic_state["director_story_result"] = (
+            result.model_dump(mode="json") if result is not None else None
+        )
+        dynamic_state["director_story_result_policy"] = (
+            "仅供导演：此结果由 F3 已接受的持久线程及世界规则判定。"
+            "null 表示未得到唯一有效结果；不得宣告全局结局。"
+            "branch 仅表示局部分支结果，global 表示已满足配置的全局结果条件。"
+            "不要修改结局、重放已裁剪事件、强迫人物选择或将该结果当作人物知识。"
+        )
     interruption_context = _plan_interruption_context(request)
     if interruption_context:
         dynamic_state["npc_plan_interruption_context"] = interruption_context

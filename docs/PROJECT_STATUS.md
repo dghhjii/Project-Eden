@@ -5,6 +5,8 @@
 
 ## 当前快照
 
+> 在途 F7-E03 分支 `feature/f7-e03-world-story-results`（base `1e9c8e160be80f8e8bcfa2d7fff67b0e2a2987c8`）：实现 WorldBible 有界 branch/global 结果条件、F3 已接受目标及持久叶线程只读结果选择、StoryTurn/GameView 和后续导演消费；不新增 WorldState 字段或 SQLite 迁移。新增正反例、保存/重载、409、Fake Primary 替换伪造结果回归，尚待精确 PR/branch CI 与合并后独立 main CI，不能视为 main 已实现或 F7 退出。全局结果为配置条件达成，不擅自规定游戏永久停止；无配置世界行为保持原样。下一任务为完成该批次审查、测试及正式有限验收，随后核对 F7 §10。
+
 - 日期：2026-12-02
 - 仓库：dghhjii/Project-Eden
 - 当前阶段为 **F7 剧情图谱与叙事一致性**。F0–F6 已正式验收；F7 尚未整体退出。
