@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { SceneStage } from "./components/SceneStage";
 import { demoWorld } from "./data/demoWorld";
+import { advanceLocally } from "./lib/localRuntime";
 import { selectPendingSavedTurn, SavedTurnRequestError, type PendingSavedTurn, type StructuredActionOption } from "./lib/sessionTurnRequest";
 import { projectPlayerVisibleEvents } from "./lib/playerVisibleEvents";
 import { requestActionOptions, requestEphemeralStructuredTurn, openingTurn, compileReviewWorld, editReviewWorld, confirmReviewWorld, discardReviewWorld, requestNextTurn, listSavedSessions, createSavedSession, loadSavedSession, deleteSavedSession, requestSavedSessionTurn, getProviderSettings, saveProviderSettings, testProviderConnection, getJevSettings, saveJevSettings, testJevConnection, getBudgetSettings, saveBudgetSettings, createLocalInitialWorldState, downloadDatabaseBackup, restoreDatabaseBackup } from "./lib/worldClient";
@@ -35,6 +36,7 @@ export default function App() {
   const [savedSessions, setSavedSessions] = useState<SessionSummary[]>([]);
   const [loadingSaves, setLoadingSaves] = useState(true);
   const [optionRefresh, setOptionRefresh] = useState(0);
+  const [ephemeralMode, setEphemeralMode] = useState<"initial" | "server" | "offline">("initial");
   const [optionPool, setOptionPool] = useState<{ world: WorldDefinition; state: WorldState; sessionId: string | null; options: StructuredActionOption[]; refresh: number } | null>(null);
   const [optionNotice, setOptionNotice] = useState("");
   const [structuredRetry, setStructuredRetry] = useState<StructuredActionOption | null>(null);
@@ -44,10 +46,15 @@ export default function App() {
 
   useEffect(() => {
     if (screen !== "game" || !world || !worldState || busy || structuredRetry) return;
+    if (!sessionId && ephemeralMode === "offline") {
+      setOptionPool(null);
+      setOptionNotice("离线预览不提供可信行动。");
+      return;
+    }
     const controller = new AbortController();
     setOptionPool(null);
     setOptionNotice("正在读取可信行动……");
-    void requestActionOptions(world, worldState, sessionId, controller.signal).then(result => {
+    void requestActionOptions(world, !sessionId && ephemeralMode === "initial" ? null : worldState, sessionId, controller.signal).then(result => {
       if (controller.signal.aborted) return;
       if (result.revision !== worldState.turn_index) {
         setOptionNotice("存档状态已变化，请重新载入存档。");
@@ -59,7 +66,7 @@ export default function App() {
       if (!controller.signal.aborted) setOptionNotice("可信行动读取失败，可刷新重试。");
     });
     return () => controller.abort();
-  }, [screen, world, worldState, sessionId, busy, optionRefresh, structuredRetry]);
+  }, [screen, world, worldState, sessionId, busy, optionRefresh, structuredRetry, ephemeralMode]);
 
   const refreshSavedSessions = async () => {
     const sessions = await listSavedSessions();
@@ -104,6 +111,7 @@ export default function App() {
     }
     pendingSavedTurnRef.current = null;
     setNoDirectorIntervention(false);
+    setEphemeralMode("initial");
     setSessionId(created?.session_id ?? null);
     setWorldState(created?.world_state ?? createLocalInitialWorldState(nextWorld, opening));
     setSourceIndex(created?.source_index ?? null);
@@ -129,6 +137,7 @@ export default function App() {
       }
       pendingSavedTurnRef.current = null;
       setNoDirectorIntervention(false);
+      setEphemeralMode("initial");
       setSessionId(saved.session_id);
       setPendingWorld(null);
       setPendingReview(null);
@@ -275,16 +284,26 @@ export default function App() {
         pendingSavedTurnRef.current = null;
         setNoDirectorIntervention(false);
       } else if (option && worldState) {
-        const result = await requestEphemeralStructuredTurn(world, worldState, history, option.selection);
+        const result = await requestEphemeralStructuredTurn(world, ephemeralMode === "initial" ? null : worldState, history, option.selection);
         nextTurn = result.turn;
         setWorldState(result.world_state);
+        setEphemeralMode("server");
       } else {
-        nextTurn = await requestNextTurn(world, history, action);
+        const result = ephemeralMode === "offline"
+          ? { turn: advanceLocally(world, action, (worldState?.turn_index ?? 0) + 1), world_state: null }
+          : await requestNextTurn(world, history, action, ephemeralMode === "server" ? worldState : null, !currentOptions?.length);
+        nextTurn = result.turn;
+        if (result.world_state) {
+          setWorldState(result.world_state);
+          setEphemeralMode("server");
+        } else {
+          setEphemeralMode("offline");
         setWorldState((current) => current ? {
           ...current,
           turn_index: current.turn_index + 1,
           world_time: "第 " + (current.turn_index + 1) + " 回合"
         } : current);
+        }
       }
       setStructuredRetry(null);
       setHistory((current) => [...current, action].slice(-6));
