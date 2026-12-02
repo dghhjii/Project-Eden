@@ -28,6 +28,7 @@ from app.services.opportunity_rules import (
 from app.services.narrative_consistency import AcceptedNarrativeContext, confirmed_rule_receipt
 from app.services.shared_opportunity_evidence import shared_claim_evidence
 from app.services.story_graph import build_story_graph
+from app.services.story_threads import summarize_goal_threads
 from app.services.actor_evidence import eligible_retained_events
 from app.services.story_patterns import JointTaskProgress, GoalExecutionObstruction, detect_goal_execution_obstruction
 
@@ -274,11 +275,17 @@ def ranked_opportunity_candidates(world, previous, final, patterns, primary_even
     obstruction = _fresh_obstruction(world, previous, final, patterns, primary_event_ids,
                                      delta, receipts)
     # Both progress and recovery suppression take precedence over ranking,
-    # even when another plan on the same goal is obstructed.
+    # even when another plan on the same goal is obstructed. Fresh verified
+    # obstruction ranks first; otherwise a retained blocked/paused goal thread
+    # ranks ahead of ordinary legal candidates. This changes ordering only.
+    thread_rows = summarize_goal_threads(build_story_graph(world, final))
+    stalled_goals = {row.goal_key for row in thread_rows
+                     if row.lifecycle_state == "stalled"}
     withheld = progress | recovery
     def priority(item):
         key, _, spec = item
-        return ((spec.goal_character_id, spec.goal_id) not in obstruction, key)
+        goal_key = (spec.goal_character_id, spec.goal_id)
+        return (goal_key not in obstruction, goal_key not in stalled_goals, key)
 
     proposals = []
     digest = snapshot_digest(final)

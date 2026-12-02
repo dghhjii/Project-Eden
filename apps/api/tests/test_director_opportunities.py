@@ -27,6 +27,7 @@ from app.services.story_threads import summarize_goal_threads
 from test_f6_exit_matrix import NEUTRAL, seed, ok
 from test_local_npc_behavior import offline
 from test_story_patterns import FakePrimary, prepare as prepare_exchange, settle
+from test_goal_obstruction import prepare as prepare_obstruction
 
 RULE = "opportunity_slot"
 LABEL = "领取试行名额"
@@ -311,6 +312,19 @@ def test_expiry_real_api_clock_and_denied_claim(offline, monkeypatch):
     assert denied["world_state"]["entity_attributes"]["character:hero"]["credit"] == 0
     assert denied["world_state"]["minute_of_day"] == snapshot["minute_of_day"]
     assert fake.calls == [4, 4, 5, 5] and calls == [5, 5, 6, 6, 7, 7]
+    expired_state = WorldState.model_validate(snapshot)
+    expired_thread = next(row for row in summarize_goal_threads(build_story_graph(world, expired_state))
+                          if row.goal_key == ("mira", "g2"))
+    assert ("slot", "expired") in expired_thread.opportunity_states
+    assert any(item.kind == "opportunity_expired" and item.record_id == "slot"
+               for item in expired_thread.milestones)
+    missing_expiry = expired_state.model_copy(deep=True)
+    expiry_id = next(e.id for e in missing_expiry.events if "expire-opportunity-slot" in e.id)
+    missing_expiry.events = [e for e in missing_expiry.events if e.id != expiry_id]
+    missing_thread = next(row for row in summarize_goal_threads(build_story_graph(world, missing_expiry))
+                          if row.goal_key == ("mira", "g2"))
+    assert not any(item.kind == "opportunity_expired" for item in missing_thread.milestones)
+    assert "opportunity_expired" not in missing_thread.branch_predicates
 
 
 def add_goal_opportunity(world, key, goal, label):
@@ -460,6 +474,13 @@ def test_previously_opened_opportunity_survives_goal_terminal_and_still_requires
     assert opened_state["turn_index"] == initial.turn_index + 1
     assert records(opened_state)[0]["claimed_turn"] is None
     assert opened_state["minute_of_day"] == initial.minute_of_day
+    opened_thread = next(row for row in summarize_goal_threads(
+        build_story_graph(world, WorldState.model_validate(opened_state)))
+        if row.goal_key == ("mira", "g1"))
+    assert ("slot", "open") in opened_thread.opportunity_states
+    assert "opportunity_open" in opened_thread.branch_predicates
+    assert any(item.kind == "opportunity_opened" and item.record_id == "slot"
+               for item in opened_thread.milestones)
 
     # Ephemeral calculation proves the terminal update does not revoke the
     # already accepted opening. The saved append below is deliberately failed.
@@ -540,6 +561,13 @@ def test_previously_opened_opportunity_survives_goal_terminal_and_still_requires
     assert records(claimed_state)[0]["claimed_turn"] == claimed_state["turn_index"]
     assert claimed_state["entity_attributes"]["character:hero"]["credit"] == 1
     assert not claim_available(world, WorldState.model_validate(claimed_state), "slot")
+    claimed_thread = next(row for row in summarize_goal_threads(
+        build_story_graph(world, WorldState.model_validate(claimed_state)))
+        if row.goal_key == ("mira", "g1"))
+    assert ("slot", "claimed_by_player") in claimed_thread.opportunity_states
+    claim_event_id = f"turn-{claimed_state['turn_index']}-rule-{rule_id('slot')}"
+    assert any(item.kind == "opportunity_claimed_by_player"
+               and item.evidence_ids == (claim_event_id,) for item in claimed_thread.milestones)
 
     committed = get_session(sid)["world_state"].model_dump(mode="json")
     duplicate_claim = offline.post(f"/api/sessions/{sid}/turns", json={
@@ -550,3 +578,54 @@ def test_previously_opened_opportunity_survives_goal_terminal_and_still_requires
     assert fake.calls == [initial.turn_index, initial.turn_index,
                           initial.turn_index + 1, initial.turn_index + 1,
                           initial.turn_index + 1]
+
+
+
+def test_evidence_backed_stalled_goal_prioritizes_only_otherwise_legal_opportunities():
+    world, previous, payload = prepare_obstruction()
+    previous.current_location_id = "port"
+    previous.explored_location_ids = ["port"]
+    configure(world, goal="g1")
+    slot = next(entity for entity in world.world_bible.entities
+                if entity.ref == EntityRef(kind="opportunity", id="slot"))
+    world.world_bible.entities = [
+        entity.model_copy(update={"ref": EntityRef(kind="opportunity", id="z-stalled")})
+        if entity.ref == slot.ref else entity
+        for entity in world.world_bible.entities
+    ]
+    actions = world.world_bible.mechanics["actions"]
+    actions[rule_id("z-stalled")] = actions.pop(rule_id("slot"))
+    add_goal_opportunity(world, "a-developing", "g2", "普通目标名额")
+    payload["npc_goal_updates"] = [{
+        "character_id": "mira", "goal_id": "g1", "status": "active",
+        "progress": 80, "source_event_id": "market-dispute",
+    }]
+
+    delta = StateDelta.model_validate(payload)
+    outcome = StateTransitionService.apply_with_outcome(
+        world, previous, delta, previous.turn_index + 1,
+    )
+    assert outcome.status == "accepted" and not outcome.warnings
+    row = next(row for row in summarize_goal_threads(build_story_graph(world, outcome.state))
+               if row.goal_key == ("mira", "g1"))
+    assert row.lifecycle_state == "stalled"
+
+    # No fresh E02 pattern is supplied: current accepted blocked/paused
+    # records alone make the stalled thread the first otherwise-legal choice.
+    candidates = ranked_opportunity_candidates(
+        world, previous, outcome.state, (), frozenset(), delta=None, receipts=None,
+    )
+    assert [item.payload.opportunity_id for item in candidates] == [
+        "z-stalled", "a-developing",
+    ]
+
+    # If the exact blocked-work occurrence is unavailable, the branch is
+    # unknown and stable ID ordering resumes; no stale text or guess is used.
+    missing = outcome.state.model_copy(deep=True)
+    missing.events = [event for event in missing.events if event.id != "turn-6-new-evidence"]
+    candidates_without_evidence = ranked_opportunity_candidates(
+        world, previous, missing, (), frozenset(), delta=None, receipts=None,
+    )
+    assert [item.payload.opportunity_id for item in candidates_without_evidence] == [
+        "a-developing", "z-stalled",
+    ]

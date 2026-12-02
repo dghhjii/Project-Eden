@@ -119,6 +119,51 @@ def test_actual_goal_record_condition_not_inferred_ending(status, progress, cond
     assert row.condition == "evidence_unavailable" and not row.goal_evidence_ids
 
 
+def test_goal_thread_lifecycle_milestones_and_branch_predicates_are_evidence_bound():
+    world, current, payload = obstruction_fixture()
+    payload["npc_goal_updates"] = [{
+        "character_id": "mira", "goal_id": "g1", "status": "active",
+        "progress": 80, "source_event_id": "market-dispute",
+    }]
+    payload["task_updates"][0]["status"] = "completed"
+    payload["task_updates"][0]["progress"] = 100
+    final, _ = accepted(world, current, payload)
+
+    row = thread(summarize_goal_threads(build_story_graph(world, final)))
+    assert row.thread_id.startswith("goal-thread-")
+    assert row.condition == "goal_active"
+    assert row.lifecycle_state == "stalled"  # The accepted plan is paused.
+    assert "work_blocked" in row.branch_predicates
+    task_milestone = next(item for item in row.milestones if item.kind == "task_completed")
+    assert task_milestone.record_id == "verify"
+    assert task_milestone.evidence_ids == ("turn-6-new-evidence",)
+
+    terminal, _ = accepted(world, final, {
+        "time_advance_minutes": 0,
+        "npc_goal_updates": [{
+            "character_id": "mira", "goal_id": "g1", "status": "completed",
+            "progress": 100, "source_event_id": "turn-6-new-evidence",
+        }],
+    })
+    terminal_row = thread(summarize_goal_threads(build_story_graph(world, terminal)))
+    assert terminal_row.lifecycle_state == "resolving"  # Paused work is still open.
+    assert "goal_completed" in terminal_row.branch_predicates
+    assert "terminal_goal_work_pending" in terminal_row.branch_predicates
+    assert not any("closed" in item.kind or "ending" in item.kind
+                   for item in terminal_row.milestones)
+
+    restored = WorldState.model_validate_json(terminal.model_dump_json())
+    restored_row = thread(summarize_goal_threads(build_story_graph(world, restored)))
+    assert restored_row.thread_id == terminal_row.thread_id
+    assert restored_row.milestones == terminal_row.milestones
+
+    terminal.npc_goals[0].last_event_id = "missing"
+    missing_row = thread(summarize_goal_threads(build_story_graph(world, terminal)))
+    assert missing_row.condition == "evidence_unavailable"
+    assert missing_row.lifecycle_state == "evidence_unavailable"
+    assert "goal_completed" not in missing_row.branch_predicates
+
+
 class FakePrimary:
     configured = True
     model = "fake-f7-threads"

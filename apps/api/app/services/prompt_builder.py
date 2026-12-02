@@ -420,17 +420,19 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
         dynamic_state["director_story_graph_policy"] = (
             "仅供导演使用：有界只读当前快照索引，不是独立世界状态、历史回执或新增剧情。"
             "recorded_cause 仅为 E01 已验证的保留直接因果记录；record_reference 仅为目标、计划或任务现有证据引用；"
-            "belongs_to_goal 仅表示明确记录的目标归属，后二者均不证明因果、成功或人物互知。"
-            "事件知情范围仍以 recent_event_semantics 为准；目标、计划和任务节点是导演专用，不得自动透露给人物。"
+            "opportunity_* 仅为经过规则校验的机会生命周期事件引用，不表示因果；belongs_to_goal 仅表示明确配置的目标归属。"
+            "事件知情范围仍以 recent_event_semantics 为准；目标、计划、任务和机会节点是导演专用，不得自动透露给人物。"
             "缺失节点、超出窗口或证据被裁剪表示未知，不能据此判定完成、失败、结束或重放旧事件。"
         )
     threads = director_thread_context(graph)
     if threads:
         dynamic_state["director_goal_threads"] = threads
         dynamic_state["director_goal_thread_policy"] = (
-            "仅供导演：plan_ids/task_ids 只索引 director_story_graph 中明确归属于该人物目标的记录，不能跨目标混用。"
-            "条件来自当前目标记录及其保留证据，不是新发生事件、角色知情、剧情结局或强制分支。"
-            "evidence_unavailable 表示目标自身证据不可用；计划、任务或其他目标的状态不能代替。"
+            "仅供导演：thread_id 是人物+目标的稳定派生标识；plan_ids/task_ids/opportunity_states 只索引 director_story_graph 中明确归属该目标的记录。"
+            "lifecycle_state、milestones 和 branch_predicates 是由当前已接受记录及保留事件派生的只读条件，不是新事件、人物动机或强制分支。"
+            "goal_terminal 仅表示目标记录已终止，不等于剧情线程闭合或全局结局；resolving 表示目标终止但仍有活动工作。"
+            "evidence_unavailable 表示目标自身证据不可用；计划、任务或机会状态不能代替目标证据。"
+            "机会领取、拒绝和过期仅是已记录事实；尤其不得从玩家拒绝或行为推断偏好、厌恶、无聊或未来选择。"
             "此处没有当次或历史 E02 模式回执；不得将旧条件或关联当作本回合新进展或重复触发事件。未列出的目标状态未知。"
         )
     interruption_context = _plan_interruption_context(request)

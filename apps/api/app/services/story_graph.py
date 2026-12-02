@@ -12,11 +12,12 @@ from app.schemas import WorldDefinition, WorldState
 from app.services.actor_evidence import eligible_retained_events
 from app.services.event_semantics import retained_event_semantics
 
-GRAPH_VERSION = 1
+GRAPH_VERSION = 2
 MAX_RECENT_EVENTS = 8
 MAX_GOALS = 4
 MAX_PLANS_PER_GOAL = 2
 MAX_TASKS_PER_GOAL = 2
+MAX_OPPORTUNITIES_PER_GOAL = 2
 MAX_EVIDENCE_PER_RECORD = 2
 NodeKey = tuple[str, ...]
 
@@ -34,7 +35,10 @@ class GraphNode:
 
 @dataclass(frozen=True)
 class GraphEdge:
-    kind: Literal["recorded_cause", "record_reference", "belongs_to_goal"]
+    kind: Literal["recorded_cause", "record_reference", "belongs_to_goal",
+                  "opportunity_opened", "opportunity_claimed_by_player",
+                  "opportunity_claimed_by_npc", "opportunity_declined_by_player",
+                  "opportunity_expired"]
     source: NodeKey
     target: NodeKey
     known_by: tuple[str, ...] | None = None
@@ -61,6 +65,110 @@ def _valid_id(value, limit=64):
     return isinstance(value, str) and 0 < len(value) <= limit and value == value.strip()
 
 
+def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events):
+    """Return validated retained opportunity occurrences attached to configured goals.
+
+    The opportunity component is authoritative for its lifecycle, but a branch
+    predicate is exposed only when its exact occurrence is still in the bounded
+    event window and the relevant audience is known. Pruned outcomes stay unknown.
+    """
+    from app.services.opportunity_rules import (
+        config_for, definitions, decline_rule_id, declined_turn, event_id as opening_event_id,
+        expired_turn, expiry_event_id, is_active, npc_claim_event_id, npc_claimed_turn,
+        opening_audience, player_declined_turn, protagonist, read_record, rule_id,
+    )
+
+    player = protagonist(world)
+    if player is None:
+        return {}
+    goal_counts = Counter((goal.character_id, goal.goal_id) for goal in state.npc_goals)
+    grouped = {}
+    for entity in definitions(world):
+        key = entity.ref.id
+        try:
+            _, spec, _ = config_for(world, key)
+            goal_key = (spec.goal_character_id, spec.goal_id)
+            if goal_counts[goal_key] != 1:
+                continue
+            record = read_record(world, state, key, spec)
+            if record is None:
+                continue
+
+            refs = []
+
+            def add(kind, occurrence_id, audience, revision):
+                semantic = events.get(occurrence_id)
+                if (semantic is None or semantic.turn_index != revision
+                        or not set(audience).issubset(semantic.known_by_character_ids)):
+                    return
+                refs.append((kind, occurrence_id, semantic.turn_index,
+                             semantic.known_by_character_ids))
+
+            audience = opening_audience(world, spec)
+            add("opportunity_opened", opening_event_id(key, record.opened_turn),
+                audience, record.opened_turn)
+            if record.claimed_turn is not None:
+                add("opportunity_claimed_by_player",
+                    f"turn-{record.claimed_turn}-rule-{rule_id(key)}",
+                    (player.id,), record.claimed_turn)
+
+            declined_turns = {declined_turn(record), player_declined_turn(record)}
+            for turn in sorted(t for t in declined_turns if t is not None):
+                add("opportunity_declined_by_player",
+                    f"turn-{turn}-rule-{decline_rule_id(key)}",
+                    (player.id,), turn)
+
+            npc_turn = npc_claimed_turn(record)
+            if npc_turn is not None:
+                add("opportunity_claimed_by_npc", npc_claim_event_id(key, npc_turn),
+                    audience, npc_turn)
+            expiry = expired_turn(record)
+            if expiry is not None:
+                add("opportunity_expired", expiry_event_id(key, expiry),
+                    audience, expiry)
+
+            unique = {}
+            for ref in refs:
+                unique[(ref[0], ref[1], ref[2])] = ref
+            refs = sorted(unique.values(), key=lambda ref: (ref[2], ref[0], ref[1]))
+            if not refs:
+                continue
+
+            if record.claimed_turn is not None:
+                status = "claimed_by_player"
+            elif npc_turn is not None:
+                status = "claimed_by_npc"
+            elif expiry is not None:
+                status = "expired"
+            elif any(turn is not None for turn in declined_turns):
+                status = "declined"
+            elif is_active(record, state):
+                status = "open"
+            else:
+                status = "inactive_unsettled"
+
+            required_edge = {
+                "claimed_by_player": "opportunity_claimed_by_player",
+                "claimed_by_npc": "opportunity_claimed_by_npc",
+                "declined": "opportunity_declined_by_player",
+                "expired": "opportunity_expired",
+                "open": "opportunity_opened",
+            }.get(status)
+            if required_edge and not any(ref[0] == required_edge for ref in refs):
+                status = "evidence_unavailable"
+
+            node = GraphNode(("opportunity", key), max(ref[2] for ref in refs), status)
+            grouped.setdefault(goal_key, []).append((node, tuple(refs)))
+        except (ValueError, TypeError, KeyError):
+            continue
+
+    return {
+        goal_key: tuple(sorted(records, key=lambda pair: (-pair[0].revision, pair[0].key))
+                        [:MAX_OPPORTUNITIES_PER_GOAL])
+        for goal_key, records in grouped.items()
+    }
+
+
 def build_story_graph(world: WorldDefinition, state: WorldState) -> StoryGraphView:
     """Goal-rooted induced subgraph over the existing eight-event window.
 
@@ -84,6 +192,7 @@ def build_story_graph(world: WorldDefinition, state: WorldState) -> StoryGraphVi
     # A legacy snapshot may still have valid event/knowledge records, but
     # do not promote its goal/plan/task graph until existing migration runs.
     if state.schema_version == 13:
+        opportunities_by_goal = _opportunity_graph_records(world, state, events)
         bible = world.world_bible
         character_counts = Counter(c.id for c in bible.characters)
         character_counts.update(e.ref.id for e in bible.entities if e.ref.kind == "character")
@@ -107,6 +216,12 @@ def build_story_graph(world: WorldDefinition, state: WorldState) -> StoryGraphVi
                 edges.append(GraphEdge("belongs_to_goal", node.key, root))
             for key in refs:
                 edges.append(GraphEdge("record_reference", ("event", key), node.key))
+
+        def add_opportunity(node, refs, root):
+            nodes.append(node)
+            edges.append(GraphEdge("belongs_to_goal", node.key, root))
+            for kind, event_key, _, audience in refs:
+                edges.append(GraphEdge(kind, ("event", event_key), node.key, audience))
 
         groups = []
         for goal in state.npc_goals:
@@ -144,19 +259,23 @@ def build_story_graph(world: WorldDefinition, state: WorldState) -> StoryGraphVi
                 if refs:
                     tasks.append((GraphNode(("task", task.id), task.updated_turn,
                                              task.status, task.progress), refs))
-            if not (goal_refs or plans or tasks):
+            opportunities = opportunities_by_goal.get(key, ())
+            if not (goal_refs or plans or tasks or opportunities):
                 continue
             sort_record = lambda pair: (-pair[0].revision, pair[0].key)
             plans = sorted(plans, key=sort_record)[:MAX_PLANS_PER_GOAL]
             tasks = sorted(tasks, key=sort_record)[:MAX_TASKS_PER_GOAL]
-            latest = max([goal.last_updated_turn, *(n.revision for n, _ in plans + tasks)])
+            latest = max([goal.last_updated_turn,
+                          *(n.revision for n, _ in plans + tasks + opportunities)])
             groups.append((-latest, root, GraphNode(root, goal.last_updated_turn,
                                                    goal.status, goal.progress),
-                           goal_refs, plans, tasks))
-        for _, root, goal_node, goal_refs, plans, tasks in sorted(groups, key=lambda g: g[:2])[:MAX_GOALS]:
+                           goal_refs, plans, tasks, opportunities))
+        for _, root, goal_node, goal_refs, plans, tasks, opportunities in sorted(groups, key=lambda g: g[:2])[:MAX_GOALS]:
             add_record(goal_node, goal_refs)
             for node, refs in plans + tasks:
                 add_record(node, refs, root)
+            for node, refs in opportunities:
+                add_opportunity(node, refs, root)
 
     return StoryGraphView(GRAPH_VERSION, state.schema_version, state.turn_index, clock,
                           tuple(nodes), tuple(edges))
