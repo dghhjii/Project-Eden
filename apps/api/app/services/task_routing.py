@@ -106,7 +106,15 @@ def classify_player_task(request: GameTurnRequest) -> TaskEligibility:
     if len(matches) != 1:
         return _escalate("ambiguous", "ambiguous_rule")
     action_id, rule = matches[0]
-    if rule.requires_target or rule.same_location:
+    if rule.objective_contest is not None:
+        # Narrow reviewed fixed-target fictional fixture; never relax ordinary
+        # targeted-action admission or allow a model to choose the target.
+        contest = rule.objective_contest
+        if (not exact or request.player_action.strip() != rule.label.strip()
+                or not any(c.id == contest.target_character_id and c.name != request.world.protagonist_name
+                           for c in request.world.world_bible.characters)):
+            return _escalate("target_required", "target_required")
+    elif rule.requires_target or rule.same_location:
         return _escalate("target_required", "target_required")
     if _high_impact(rule, rule.label.casefold()):
         return _escalate("high_impact", "high_impact")

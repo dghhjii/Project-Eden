@@ -40,6 +40,7 @@ from app.services.rule_engine import (
     execute_action,
     resolve_objective_check,
     resolve_objective_work,
+    resolve_objective_contest,
 )
 
 
@@ -304,6 +305,11 @@ class RulePackageActionHandler:
             # invalid authored objective capability at execution time.
             resolve_objective_check(package, rule, context.state.entity_attributes.get(request.actor_ref.storage_key, {}))
             resolve_objective_work(package, rule, context.state.entity_attributes.get(request.actor_ref.storage_key, {}))
+            if rule.objective_contest is not None:
+                target_key = request.target_refs[0].storage_key
+                resolve_objective_contest(package, rule,
+                    context.state.entity_attributes.get(request.actor_ref.storage_key, {}),
+                    context.state.entity_attributes.get(target_key, {}), target_key=target_key)
             warnings = _initialize_rule_attributes(candidate_state, context.world, package)
             mechanics = _build_mechanics_state(
                 context.world, candidate_state, presence_by_id

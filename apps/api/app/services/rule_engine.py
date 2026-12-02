@@ -17,6 +17,9 @@ from app.services.objective_resolution import (
 )
 
 from app.services.objective_work import ObjectiveWorkSpec, ObjectiveWorkResult, compute_work
+from app.services.objective_contest import (
+    ObjectiveContestSpec, ContestCounters, ContestResult, compute_contest,
+)
 
 Scalar = StrictInt | StrictBool | StrictStr
 Role = Literal["actor", "target"]
@@ -103,6 +106,7 @@ class ActionRule(StrictModel):
     success_percent: int = Field(default=100, ge=0, le=100)
     objective_check: ObjectiveCheckSpec | None = None
     objective_work: ObjectiveWorkSpec | None = None
+    objective_contest: ObjectiveContestSpec | None = None
     minutes: int = Field(default=0, ge=0, le=720)
 
     @model_validator(mode="after")
@@ -140,6 +144,8 @@ class RulePackage(StrictModel):
                     raise ValueError("URE-01 supports only actor-only deterministic checks")
             if rule.objective_work is not None:
                 validate_work_binding(self, rule)
+            if rule.objective_contest is not None:
+                validate_contest_binding(self, rule)
             for condition in rule.conditions:
                 spec = self.attributes.get(condition.attribute)
                 if spec is None:
@@ -248,6 +254,56 @@ def resolve_objective_work(package: RulePackage, rule: ActionRule,
         raise RuleError("invalid_objective_work_input") from exc
 
 
+def validate_contest_binding(package: RulePackage, rule: ActionRule) -> None:
+    contest = rule.objective_contest
+    if contest is None:
+        return
+    if (rule.objective_check is not None or rule.objective_work is not None
+            or not rule.requires_target or not rule.distinct_target or not rule.same_location
+            or rule.success_percent != 100 or rule.costs or rule.success_effects
+            or rule.failure_effects or rule.minutes != contest.round_budget):
+        raise RuleError("contest requires fixed co-present target and exclusive counter settlement")
+    for key, unit, cap in (
+        (contest.score_attribute, "contest_point", contest.objective_points),
+        (contest.credit_attribute, "contest_credit", None),
+    ):
+        attr = package.attributes.get(key)
+        if (attr is None or attr.kind != "integer" or attr.unit != unit
+                or attr.minimum != 0 or attr.maximum is None
+                or not 0 <= attr.maximum <= MAX_CHECK_VALUE
+                or (cap is not None and attr.maximum != cap)):
+            raise RuleError("contest requires bounded dedicated score and credit attributes")
+
+
+def resolve_objective_contest(package: RulePackage, rule: ActionRule,
+                              actor: dict[str, Scalar], target: dict[str, Scalar],
+                              *, target_key: str | None) -> ContestResult | None:
+    contest = rule.objective_contest
+    if contest is None:
+        return None
+    validate_contest_binding(package, rule)
+    if target_key != contest.target_key:
+        raise RuleError("contest target identity mismatch")
+
+    def counters(values: dict[str, Scalar]) -> ContestCounters:
+        result = []
+        for key in (contest.score_attribute, contest.credit_attribute):
+            attr = package.attributes[key]
+            # No automatic initialization for a missing contest counter at
+            # execution: the accepted world/profile initializes it first.
+            if key not in values:
+                raise RuleError("contest counter missing")
+            value = values[key]
+            attr.check(value)
+            result.append(value)
+        return ContestCounters(*result)
+
+    try:
+        return compute_contest(contest, counters(actor), counters(target))
+    except ValueError as exc:
+        raise RuleError("invalid contest snapshot") from exc
+
+
 @dataclass(frozen=True)
 class ActionResult:
     status: Literal["blocked", "success", "failure"]
@@ -339,6 +395,18 @@ def execute_action(
         # Compute from pre-cost attributes, after hard conditions. An executed
         # failed check still pays ordinary configured costs; invalid effects
         # and unaffordable costs roll back the whole private candidate.
+        if rule.objective_contest is not None:
+            contest = resolve_objective_contest(
+                package, rule, entity("actor").attributes, entity("target").attributes,
+                target_key=request.target_id,
+            )
+            if not contest.executed:
+                raise RuleError(f"objective_contest_blocked:{contest.outcome}")
+            for role, counters in (("actor", contest.actor_after), ("target", contest.target_after)):
+                write(role, contest.spec.score_attribute, counters.score)
+                write(role, contest.spec.credit_attribute, counters.credits)
+            # Success here means the reviewed contest interval settled, not a win.
+            return ActionResult("success", state, contest.rounds)
         work = resolve_objective_work(package, rule, entity("actor").attributes)
         if work is not None:
             if not work.executed:

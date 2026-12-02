@@ -398,3 +398,33 @@ def test_objective_work_requires_explicit_review(api, monkeypatch, kind):
     reviewed = ok(edit(api, first, edited))
     saved = ok(confirm(api, reviewed))
     assert saved["world"]["world_bible"]["mechanics"]["actions"]["practice"]["objective_work"]["kind"] == kind
+
+
+def test_objective_contest_requires_fixed_reviewed_counterpart(api, monkeypatch):
+    from test_objective_contest import mechanics
+
+    source = draft()
+    source["world_bible"]["mechanics"] = mechanics()
+    install_mock(monkeypatch, source)
+    first = ok(compile_draft(api))
+    assert "practice" not in first["world"]["world_bible"]["mechanics"].get("actions", {})
+    edited = copy.deepcopy(first["world"])
+    candidates = [c for c in edited["world_bible"]["characters"]
+                  if c["name"] != edited["protagonist_name"]]
+    if not candidates:
+        edited["world_bible"]["characters"].append(
+            {"id": "contest-rival", "name": "竞赛对手", "role": "虚构竞赛参与者"})
+        counterpart = "contest-rival"
+    else:
+        counterpart = candidates[0]["id"]
+    edited["world_bible"]["mechanics"] = mechanics(target_character_id=counterpart)
+    invalid = copy.deepcopy(edited)
+    invalid["world_bible"]["mechanics"]["actions"]["practice"]["objective_contest"]["target_character_id"] = "missing-target"
+    assert edit(api, first, invalid).status_code == 409
+    invalid = copy.deepcopy(edited)
+    invalid["world_bible"]["mechanics"]["attributes"]["match_score"]["unit"] = "other"
+    assert edit(api, first, invalid).status_code == 409
+    reviewed = ok(edit(api, first, edited))
+    saved = ok(confirm(api, reviewed))
+    assert saved["world"]["world_bible"]["mechanics"]["actions"]["practice"]["objective_contest"]["target_character_id"] == counterpart
+    assert ok(api.get("/api/sessions/" + saved["session_id"]))["world"] == saved["world"]

@@ -194,6 +194,16 @@ class ReviewWorkspace:
             if (has_configured_objective_action(bible.mechanics)
                     and resolve_world_profile(bible).rule_package is None):
                 raise ReviewConflict("客观推演数值配置无效，请修订后重新审核。")
+            # Fixed contest counterpart is reviewed by canonical identity,
+            # never silently retargeted by normalization.
+            package = resolve_world_profile(bible).rule_package
+            contests = [r.objective_contest for r in package.actions.values()
+                        if r.objective_contest is not None] if package is not None else []
+            for contest in contests:
+                matches = [c for c in bible.characters if c.id == contest.target_character_id]
+                if len(matches) != 1 or matches[0].name == world.protagonist_name:
+                    raise ReviewConflict("竞赛对手必须是明确且唯一的非玩家角色。")
+                bound_records.append((matches[0], matches[0].id))
             world = world_compiler._normalize_world(world)
             if any(record.id != original_id for record, original_id in bound_records):
                 raise ReviewConflict("剧情关联或结局规则引用的 ID 在规范化后发生变化，请先使用稳定且唯一的 ID。")

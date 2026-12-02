@@ -21,6 +21,7 @@ from app.services.task_routing import (
 from app.compat.legacy_runtime import budget_metadata_from_legacy_state
 from app.domain.runtime import SessionRuntimeMetadata
 from app.services.budget_manager import check_runtime_budget
+from app.services.world_profile import resolve_world_profile
 from app.services.narrative_consistency import (
     AcceptedNarrativeContext, confirmed_rule_receipt, safe_rule_outcome_turn,
 )
@@ -207,11 +208,16 @@ def build_local_action_turn(
             transition="cut",
         ),
     )
+    package = resolve_world_profile(request.world.world_bible).rule_package
+    rule = package.actions.get(route.action_id) if package is not None else None
+    target = (rule.objective_contest.target_key if rule is not None
+              and rule.objective_contest is not None else None)
     delta = StateDelta(
         time_advance_minutes=0,
         rule_actions=[{
             "action_id": route.action_id,
             "summary": route.action_label,
+            **({"target_entity_id": target} if target is not None else {}),
             "importance": 2,
         }],
     )

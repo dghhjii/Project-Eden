@@ -5,11 +5,11 @@
 
 ## 当前快照
 
-- 本批次 main 基线 `d6083c242d172a1c143399b6e3d83ef5d38f215d`；F0–F7 已正式退出（[#260](https://github.com/dghhjii/Project-Eden/pull/260#issuecomment-7350759788)），F7 E01–E11 证据见 [退出矩阵](F7_ACCEPTANCE_MATRIX.md)。
-- **URE-01 已有限验收完成。** [#259 URE-01 formal acceptance](https://github.com/dghhjii/Project-Eden/pull/259#issuecomment-7351322947)：head `d558b153eee213f5f6afb3719ce69133fc53b35b`，merge/main `d6083c242d172a1c143399b6e3d83ef5d38f215d`，PR CI 46918218305 / branch CI 46918189488 / independent main CI 46919402340 均 API/Web/Windows success；API 2309 passed / 2 skipped / 1 warning，URE-01 40、F7 613、F6 137 passed。详细证据集中见验收评论。
-- **当前唯一任务 URE-02 Progress/Production**（[URE 专项方案](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md)，来源 #240）。功能分支 feature/ure-02-objective-work，候选代码尚未验收。
-- 有限候选：公开、角色自身、已审核的整数定点进度和整数批次生产；资源、产出空间、配置时长共同限制实际时间/产出；零产出不收费不计时，实际部分产出不冒充整体完成。F2/F3 权威原子结算、精确事件证据、saved/ephemeral API 和旧规则回归；无新迁移、真实 provider/真实存档、后台全局模拟或随机品质。测试与审查通过后正常合并并独立 main CI，之后才进入 URE-03 Contest。
-- URE-02 工程细节和范围见专项方案新增批次；NPL、F8 仍锁定，F9 → F11 → F10 不变。
+- 本批次 main 基线 `c2a8042a97c2b74f94435fa4a1b4e7ef9f924157`；F0–F7 已正式退出（[#260](https://github.com/dghhjii/Project-Eden/pull/260#issuecomment-7350759788)），F7 E01–E11 证据见 [退出矩阵](F7_ACCEPTANCE_MATRIX.md)。
+- **URE-01 已有限验收完成**，证据见 [#259](https://github.com/dghhjii/Project-Eden/pull/259#issuecomment-7351322947)。
+- **URE-02 已有限验收完成。** [#261 URE-02 正式验收](https://github.com/dghhjii/Project-Eden/pull/261#issuecomment-7351902199)：head `e1f2f2bda99d2107d53421edfd559763897650ac`，merge/main `c2a8042a97c2b74f94435fa4a1b4e7ef9f924157`，PR CI 46923096842 / branch CI 46922838712 / independent main CI 46924458689 均 API/Web/Windows success；API 2341 passed / 2 skipped / 1 warning，URE-02 30、URE-01 40、F7 613、F6 137、F5 193 passed。
+- **当前唯一任务 URE-03 Contest**（[URE 专项方案](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md)，来源 #240）。分支 feature/ure-03-objective-contest；候选代码尚未验收。采用公开、预授权的虚构竞赛专用积分/额度，固定角色对手与同地点条件，双方同轮结算、匿名参与容量、方向兼容/免疫、有界目标和停止条件。实际 local saved/ephemeral fake、F2/F3 权威、存档与重复请求、审核与越权负向测试。
+- 有限候选不模拟真实对抗、伤亡、装备、军队、行动战术、NPC 自主同意、真实组织成员或独立调度；没有新持久 schema、真实 provider/存档。专项及全量 CI、完整审查、正常合并及独立 main CI 后才能有限验收；不得把有限积分赛等同于整个提案的所有对抗设想。URE-04 仅在 URE-03 适用验收闭合后启动；NPL/F8 继续锁定，F9 → F11 → F10 不变。
 
 ### 历次实施与验收记录
 
