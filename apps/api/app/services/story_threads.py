@@ -582,6 +582,18 @@ def _persistent_goal_summary(
     )
 
 
+def persistent_goal_thread_summary(
+    world: WorldDefinition,
+    state: WorldState,
+    character_id: str,
+    goal_id: str,
+) -> GoalThreadSummary | None:
+    """Recompute one durable goal's lifecycle from F3 state without writing it."""
+    return _persistent_goal_summary(
+        world, state, (character_id, goal_id), list(state.story_threads), {},
+    )
+
+
 def _latest_progress_event(
     goal_keys: tuple[tuple[str, str], ...],
     summaries: dict[tuple[str, str], GoalThreadSummary],

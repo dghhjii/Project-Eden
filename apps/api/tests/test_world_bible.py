@@ -1,3 +1,5 @@
+import pytest
+
 from app.schemas import (
     Choice,
     WorldCompileRequest,
@@ -236,3 +238,49 @@ def test_world_mechanics_are_validated_and_invalid_rules_are_disabled() -> None:
     normalized = normalize_world(world)
     assert normalized.world_bible.mechanics == {}
     assert any("通用行动规则" in item for item in normalized.world_bible.unresolved_questions)
+
+
+def test_story_outcomes_require_two_distinct_existing_owner_qualified_goals() -> None:
+    from pydantic import ValidationError
+    from app.schemas import NPCGoalDefinition, StoryOutcomeDefinition, StoryOutcomeGoalRequirement
+
+    characters = [
+        CharacterProfile(
+            id="mira", name="米拉",
+            goals=[NPCGoalDefinition(id="g1", title="找回档案", description="找回失落档案")],
+        ),
+        CharacterProfile(
+            id="ivy", name="艾薇",
+            goals=[NPCGoalDefinition(id="g3", title="保护证人", description="保护关键证人")],
+        ),
+    ]
+    outcome = StoryOutcomeDefinition(
+        id="ending-mixed", kind="ending", title="两线交汇",
+        description="两条独立目标线形成最终结果。",
+        required_goal_outcomes=[
+            StoryOutcomeGoalRequirement(character_id="mira", goal_id="g1", outcome="completed"),
+            StoryOutcomeGoalRequirement(character_id="ivy", goal_id="g3", outcome="abandoned"),
+        ],
+    )
+    bible = WorldBible(characters=characters, story_outcomes=[outcome])
+    assert bible.story_outcomes[0].required_goal_outcomes[1].outcome == "abandoned"
+
+    with pytest.raises(ValidationError):
+        StoryOutcomeDefinition(
+            id="single-goal", kind="ending", title="单目标结局",
+            description="不能由一个局部目标决定世界结局。",
+            required_goal_outcomes=[
+                StoryOutcomeGoalRequirement(character_id="mira", goal_id="g1", outcome="completed")
+            ],
+        )
+    with pytest.raises(ValidationError):
+        WorldBible(characters=characters, story_outcomes=[
+            StoryOutcomeDefinition(
+                id="unknown-goal", kind="ending", title="无效引用",
+                description="引用不存在的目标。",
+                required_goal_outcomes=[
+                    StoryOutcomeGoalRequirement(character_id="mira", goal_id="missing", outcome="completed"),
+                    StoryOutcomeGoalRequirement(character_id="ivy", goal_id="g3", outcome="abandoned"),
+                ],
+            )
+        ])

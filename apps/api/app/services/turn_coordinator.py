@@ -30,6 +30,7 @@ from app.services.state_transition import (
     CURRENT_WORLD_STATE_SCHEMA_VERSION, StateTransitionService, migrate_world_state,
 )
 from app.services.story_patterns import StoryPattern, detect_story_patterns
+from app.services.story_outcomes import evaluate_story_outcome
 from app.services.director_opportunities import ranked_opportunity_candidates, select_opportunity, select_jev_opportunity
 from app.services.jev_port import JevDecisionPort
 from app.services.opportunity_rules import (
@@ -157,6 +158,8 @@ async def coordinate_turn(
     else:
         turn, delta, model, cache = await direct_story(request, runtime_metadata=runtime)
 
+    # A model may not author or forge the global branch/ending result.
+    turn = turn.model_copy(update={"story_outcome": None})
     outcome = StateTransitionService.apply_with_outcome(
         request.world, current_state, delta, turn_index, player_action=request.player_action,
     )
@@ -323,6 +326,9 @@ async def coordinate_turn(
     if director_runtime is not None:
         next_state = project_runtime_metadata_to_legacy_state(next_state, director_runtime)
     turn = normalize_scene_plan(request.world, next_state, turn)
+    # The player-facing result is derived only after F3 has persisted the
+    # accepted thread lifecycle; no separate world-ending state writer exists.
+    turn = turn.model_copy(update={"story_outcome": evaluate_story_outcome(request.world, next_state)})
     # Present only actually claimable, player-scoped configured choices.
     # Never expose private goal/pattern IDs or replace ordinary player choices.
     opportunity_entities = definitions(request.world)

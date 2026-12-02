@@ -376,3 +376,10 @@ def test_world_flag_prompt_requires_atomic_current_source_and_stable_prefix():
     assert "complete flag_effects list" in first[0]["content"]
     assert "Inventory and flag effects declared by the same event settle together" in first[0]["content"]
 
+
+
+def test_world_compiler_prompt_defines_optional_multi_thread_story_outcomes() -> None:
+    assert '"story_outcomes"' in WORLD_COMPILER_SYSTEM_PROMPT
+    assert "至少两条不同的角色目标线" in WORLD_COMPILER_SYSTEM_PROMPT
+    assert "player refusal" in WORLD_COMPILER_SYSTEM_PROMPT
+    assert "completed, failed or abandoned" in WORLD_COMPILER_SYSTEM_PROMPT

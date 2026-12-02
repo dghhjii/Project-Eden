@@ -123,6 +123,40 @@ class StoryHook(BaseModel):
     provenance: Provenance = Field(default_factory=Provenance)
 
 
+class StoryOutcomeGoalRequirement(BaseModel):
+    character_id: str = Field(min_length=1, max_length=64)
+    goal_id: str = Field(min_length=1, max_length=64)
+    outcome: Literal["completed", "failed", "abandoned"]
+
+
+class StoryOutcomeDefinition(BaseModel):
+    id: str = ""
+    kind: Literal["branch", "ending"]
+    title: str = Field(min_length=1, max_length=100)
+    description: str = Field(min_length=1, max_length=400)
+    required_goal_outcomes: list[StoryOutcomeGoalRequirement] = Field(min_length=2, max_length=4)
+    provenance: Provenance = Field(default_factory=Provenance)
+
+    @model_validator(mode="after")
+    def validate_distinct_goal_requirements(self) -> StoryOutcomeDefinition:
+        keys = [
+            (item.character_id, item.goal_id)
+            for item in self.required_goal_outcomes
+        ]
+        if len(keys) != len(set(keys)):
+            raise ValueError("story outcome requirements must reference distinct owner-qualified goals")
+        return self
+
+
+class StoryOutcomeView(BaseModel):
+    id: str = Field(min_length=1, max_length=64)
+    kind: Literal["branch", "ending"]
+    title: str = Field(min_length=1, max_length=100)
+    description: str = Field(min_length=1, max_length=400)
+    resolved_turn: int = Field(ge=1)
+    goal_count: int = Field(ge=2, le=4)
+
+
 class WorldBible(BaseModel):
     genre: str = "未明确"
     era: str = "未明确"
@@ -137,6 +171,8 @@ class WorldBible(BaseModel):
     entities: list[EntityDefinition] = Field(default_factory=list, max_length=2_000)
     conflicts: list[WorldConflict] = Field(default_factory=list)
     story_hooks: list[StoryHook] = Field(default_factory=list)
+    # Optional, source-reviewed outcome predicates; they are definitions, not current world state.
+    story_outcomes: list[StoryOutcomeDefinition] = Field(default_factory=list, max_length=16)
     # Strictly validated by the local rule interpreter; never executable code.
     mechanics: dict[str, Any] = Field(default_factory=dict)
     unresolved_questions: list[str] = Field(default_factory=list)
@@ -168,6 +204,28 @@ class WorldBible(BaseModel):
 
         if len(seen) > 2_000:
             raise ValueError("WorldBible exceeds the 2,000 entity catalog limit")
+        return self
+
+    @model_validator(mode="after")
+    def validate_story_outcomes(self) -> WorldBible:
+        goals_by_key: dict[tuple[str, str], int] = {}
+        for character in self.characters:
+            for goal in character.goals:
+                if character.id and goal.id:
+                    key = (character.id, goal.id)
+                    goals_by_key[key] = goals_by_key.get(key, 0) + 1
+        for outcome in self.story_outcomes:
+            keys = [
+                (item.character_id, item.goal_id)
+                for item in outcome.required_goal_outcomes
+            ]
+            if len(keys) < 2 or len(keys) != len(set(keys)):
+                raise ValueError("story outcomes require at least two distinct owner-qualified goals")
+            for key in keys:
+                if goals_by_key.get(key, 0) != 1:
+                    raise ValueError(
+                        f"story outcome '{outcome.id}' references an unknown or ambiguous goal: {key[0]}/{key[1]}"
+                    )
         return self
 
 
@@ -214,6 +272,8 @@ class StoryTurn(BaseModel):
     dialogue: str
     choices: list[Choice] = Field(default_factory=list)
     scene: ScenePlan = Field(default_factory=ScenePlan)
+    # Backend-derived presentation projection; never accepted from model output.
+    story_outcome: StoryOutcomeView | None = None
 
 
 class CacheMetrics(BaseModel):

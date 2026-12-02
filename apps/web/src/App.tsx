@@ -1128,6 +1128,7 @@ function WorldPreview({ world, review, busy, error, onBack, onEdit, onAbandon, o
   const [editJson, setEditJson] = useState("");
   const [editError, setEditError] = useState("");
   const bible = world.world_bible;
+  const storyOutcomes = bible.story_outcomes ?? [];
   const report = review?.candidates.review_candidates;
   const stats = [
     { label: "人物", count: bible.characters.length },
@@ -1135,7 +1136,8 @@ function WorldPreview({ world, review, busy, error, onBack, onEdit, onAbandon, o
     { label: "势力", count: bible.factions.length },
     { label: "世界规则", count: bible.rules.length },
     { label: "历史事件", count: bible.history.length },
-    { label: "故事线索", count: bible.story_hooks.length }
+    { label: "故事线索", count: bible.story_hooks.length },
+    { label: "结局规则", count: storyOutcomes.length }
   ];
 
   return (
@@ -1297,6 +1299,33 @@ function WorldPreview({ world, review, busy, error, onBack, onEdit, onAbandon, o
               <ProvenanceNote provenance={hook.provenance} />
             </article>
           ))}
+        </div>
+      </section>
+
+      <section className="preview-unresolved">
+        <span className="section-kicker">STORY OUTCOMES</span>
+        <h2>全局分支与世界结局</h2>
+        <p>每条规则都需要至少两条不同的角色目标线分别达到明确终态；单个目标完成、失败或放弃不会自动结束世界。</p>
+        <div className="preview-grid">
+          {storyOutcomes.length === 0 ? <PreviewEmpty label="全局分支/结局规则" /> : storyOutcomes.map((outcome) => {
+            const requirements = outcome.required_goal_outcomes.map((requirement) => {
+              const character = bible.characters.find((item) => item.id === requirement.character_id);
+              const goal = character?.goals?.find((item) => item.id === requirement.goal_id);
+              const outcomeLabel = {
+                completed: "完成", failed: "失败", abandoned: "明确放弃"
+              }[requirement.outcome];
+              return `${character?.name || requirement.character_id} · ${goal?.title || requirement.goal_id} → ${outcomeLabel}`;
+            }).join("；");
+            return (
+              <article className="preview-card" key={outcome.id}>
+                <span className="preview-card-kicker">{outcome.kind === "ending" ? "世界结局" : "全局分支结果"}</span>
+                <h3>{outcome.title}</h3>
+                <p>{outcome.description}</p>
+                <p><b>触发条件：</b>{requirements}</p>
+                {outcome.provenance && <ProvenanceNote provenance={outcome.provenance} />}
+              </article>
+            );
+          })}
         </div>
       </section>
 
@@ -1761,6 +1790,14 @@ function GameView(props: GameViewProps) {
         </aside>
         <section className="dialogue-panel" aria-live="polite">
           <div className="dialogue-copy">
+            {props.turn.story_outcome && (
+              <div className={`story-outcome ${props.turn.story_outcome.kind === "ending" ? "is-ending" : "is-branch"}`} role="status">
+                <span>{props.turn.story_outcome.kind === "ending" ? "世界结局" : "全局分支结果"}</span>
+                <strong>{props.turn.story_outcome.title}</strong>
+                <p>{props.turn.story_outcome.description}</p>
+                <small>{props.turn.story_outcome.goal_count} 条独立剧情线 · 第 {props.turn.story_outcome.resolved_turn} 回合达成</small>
+              </div>
+            )}
             <div className="narration-label"><span /> 旁白</div>
             <p className="narration-text">{props.turn.narration}</p>
             <div className="speaker-line"><strong>{props.turn.speaker_name}</strong><span>{props.turn.speaker_role}</span></div>

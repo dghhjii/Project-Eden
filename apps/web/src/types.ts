@@ -105,6 +105,30 @@ export interface StoryHook {
   provenance: Provenance;
 }
 
+export interface StoryOutcomeGoalRequirement {
+  character_id: string;
+  goal_id: string;
+  outcome: "completed" | "failed" | "abandoned";
+}
+
+export interface StoryOutcomeDefinition {
+  id: string;
+  kind: "branch" | "ending";
+  title: string;
+  description: string;
+  required_goal_outcomes: StoryOutcomeGoalRequirement[];
+  provenance?: Provenance;
+}
+
+export interface StoryOutcomeView {
+  id: string;
+  kind: "branch" | "ending";
+  title: string;
+  description: string;
+  resolved_turn: number;
+  goal_count: number;
+}
+
 export interface WorldBible {
   genre: string;
   era: string;
@@ -117,6 +141,7 @@ export interface WorldBible {
   characters: CharacterProfile[];
   conflicts: WorldConflict[];
   story_hooks: StoryHook[];
+  story_outcomes?: StoryOutcomeDefinition[];
   unresolved_questions: string[];
 }
 
@@ -167,6 +192,7 @@ export interface StoryTurn {
   dialogue: string;
   choices: Choice[];
   scene?: ScenePlan;
+  story_outcome?: StoryOutcomeView | null;
 }
 
 export interface EventEntityRef {

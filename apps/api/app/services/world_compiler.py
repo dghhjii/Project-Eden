@@ -114,6 +114,7 @@ def _normalize_world(world: WorldDefinition) -> WorldDefinition:
         (bible.characters, "character", "name"),
         (bible.conflicts, "conflict", "title"),
         (bible.story_hooks, "hook", "title"),
+        (bible.story_outcomes, "outcome", "title"),
     ]
     for items, prefix, label_attribute in collections:
         _make_unique_ids(items, prefix, label_attribute)
