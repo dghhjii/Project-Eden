@@ -1060,6 +1060,7 @@ class StateTransitionService:
         state, _ = migrate_world_state(world, current_state)
         warnings: list[str] = []
         rule_package = _validated_rule_package(world)
+        composed_transition_ids: set[str] = set()
         if rule_package is None:
             warnings.append("世界规则包格式无效，本回合已停用通用规则行动。")
         else:
@@ -1095,15 +1096,36 @@ class StateTransitionService:
                     if len(actors) != 1:
                         raise RuleError("invalid gated actor")
                     values = current_state.entity_attributes.get(f"character:{actors[0].id}", {})
+                    gate_keys = {gate.capability_attribute for gate in gates}
                     for gate in gates:
                         resolve_present_gate(rule_package, gate, values)
-                except (RuleError, ValueError, TypeError):
+                    # The legacy initializer may repair ordinary attributes.
+                    # For this opt-in composition it must not replenish a
+                    # damaged input or reset an upstream qualification check.
+                    protected = set(gate_keys)
+                    for rule_id, rule in rule_package.actions.items():
+                        effects = [*rule.costs, *rule.success_effects, *rule.failure_effects]
+                        feeds_gate = rule.objective_check is not None and any(
+                            effect.attribute in gate_keys for effect in effects)
+                        if feeds_gate:
+                            composed_transition_ids.add(rule_id)
+                            protected.add(rule.objective_check.capability_attribute)
+                        if feeds_gate or rule.objective_work_gate is not None or rule.objective_allocation_gate is not None:
+                            protected.update(item.attribute for item in [*rule.conditions, *effects])
+                            if rule.objective_work is not None:
+                                protected.add(rule.objective_work.output_attribute)
+                                protected.update(item.attribute for item in rule.objective_work.inputs)
+                    for key in protected:
+                        if key in values:
+                            rule_package.attributes[key].check(values[key])
+                except (RuleError, ValueError, TypeError, KeyError):
                     return current_state.model_copy(deep=True), ["客观门槛快照无效，拒绝本回合，未重置数值。"]
             warnings.extend(_ensure_entity_attributes(state, world, rule_package))
         rule_action_elapsed = 0
         objective_work_attempt = False
         contest_attempt = False
         allocation_attempt = False
+        composed_transition_attempt = False
         location_ids = {item.id for item in world.world_bible.locations}
         character_ids = {item.id for item in world.world_bible.characters}
         faction_definitions = {item.id: item for item in world.world_bible.factions}
@@ -1896,6 +1918,7 @@ class StateTransitionService:
                         objective_work_attempt = objective_rule.objective_work is not None
                         contest_attempt = objective_rule.objective_contest is not None
                         allocation_attempt = gated_claim
+                        composed_transition_attempt = proposal.action_id in composed_transition_ids
                         try:
                             if gated_claim:
                                 actor_key = f"character:{protagonist_id}"
@@ -2205,7 +2228,9 @@ class StateTransitionService:
         requested_elapsed = max(0, min(delta.time_advance_minutes, 720))
         # Explicit reviewed work owns the action interval; a model cannot add
         # unused time to partial work or advance a blocked attempt.
-        elapsed = min(rule_action_elapsed, 720) if (objective_work_attempt or contest_attempt or allocation_attempt) else max(requested_elapsed, min(rule_action_elapsed, 720))
+        elapsed = (min(rule_action_elapsed, 720)
+                   if (objective_work_attempt or contest_attempt or allocation_attempt or composed_transition_attempt)
+                   else max(requested_elapsed, min(rule_action_elapsed, 720)))
         absolute_minutes = previous_absolute_minutes + elapsed
         state.day_index = absolute_minutes // 1440 + 1
         state.minute_of_day = absolute_minutes % 1440

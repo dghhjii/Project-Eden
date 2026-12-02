@@ -237,3 +237,10 @@ Joint actual API fixtures exercise partial gated Work -> qualification -> existi
 | End-to-end and regressions | Exact URE-04 targeted CI plus all existing F5/F6/F7/URE and API/Web/Windows checks, code review, final same-head PR/branch, Ready-triggered run if applicable, independent merged-main and formal whole URE exit. |
 
 The finite architecture does not implement arbitrary workflow graphs, recursive calls, automatic source-derived balancing, generalized allocation across many actors, private inference, a second scheduler, new schema version, or actual provider execution. Do not treat any candidate row as accepted before final validation. No NPL/F8 until formal URE exit.
+
+
+### Final-review composition snapshot and interval hardening candidate
+
+Head `ac2d6023df6636d69be3f761e88f0ff4716e3966` branch 46968434902 and PR 46968445816 both green (API 2427, URE-04 157, F5 201, F6 137, F7 618; 2 skipped / 1 warning). Joint Work/Transition/Allocation tests, including unchanged exact minute/resource/qualification assertions, passed after the fake proposal revision fix.
+
+Final audit identified a narrower remaining integration risk: legacy attribute initialization can repair a corrupt upstream Check capability/cost before an opt-in qualification workflow's subsequent retry. Protect present actor attributes of gated Work/Allocation and deterministic Checks that write a gate attribute, before initialization. The gate itself still requires a present snapshot; ordinary missing non-gate values retain existing configured-default semantics. Reject invalid present dependencies atomically, including on an unrelated intervening turn. Checked transitions feeding a gate use the actual authoritative interval, not model-requested extra time; lawful executed failure retains configured costs, insufficient costs block without action time or cost. Standalone URE-01 and disabled-world initialization/clock semantics remain unchanged. Tests exercise corrupt capability and resource across retry, lawful success/failure and blocked action with a forged 99-minute delta. All final head gates remain required.

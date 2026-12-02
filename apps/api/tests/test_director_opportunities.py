@@ -762,3 +762,49 @@ def test_numeric_gate_invalid_snapshot_cannot_become_default_on_retry():
             world, initial, StateDelta(time_advance_minutes=0),
             initial.turn_index + 1, player_action=label)
         assert result.state == initial
+
+
+@pytest.mark.parametrize("bad_key", ["aptitude", "credit"])
+def test_numeric_transition_corruption_cannot_reset_into_qualification(bad_key):
+    world, initial, _ = prepare()
+    configure(world, goal="g2")
+    configure_numeric_allocation(world, initial)
+    rule = world.world_bible.mechanics["actions"]["qualify"]
+    rule.update(minutes=3, costs=[{"attribute": "credit", "op": "add", "value": -1}])
+    initial.entity_attributes["character:hero"]["credit"] = 1
+    initial.entity_attributes["character:hero"][bad_key] = 999
+    for label in ("观察", "资格审核"):
+        delta = StateDelta(time_advance_minutes=99, rule_actions=(
+            [{"action_id": "qualify", "summary": label}] if label == "资格审核" else []))
+        result = StateTransitionService.apply_with_outcome(
+            world, initial, delta, initial.turn_index + 1, player_action=label)
+        assert result.status == "rejected"
+        assert result.state == initial
+        assert not result.receipts
+        initial = result.state
+
+
+@pytest.mark.parametrize("difficulty,credit,elapsed,qualified,remaining", [
+    (72, 1, 3, 1, 0),
+    (73, 1, 3, 0, 0),
+    (72, 0, 0, 0, 0),
+])
+def test_numeric_transition_owns_interval_and_lawful_failure_cost(
+        difficulty, credit, elapsed, qualified, remaining):
+    world, initial, _ = prepare()
+    configure(world, goal="g2")
+    configure_numeric_allocation(world, initial)
+    rule = world.world_bible.mechanics["actions"]["qualify"]
+    rule["objective_check"]["difficulty"] = difficulty
+    rule.update(minutes=3, costs=[{"attribute": "credit", "op": "add", "value": -1}])
+    initial.entity_attributes["character:hero"]["credit"] = credit
+    delta = StateDelta(time_advance_minutes=99, rule_actions=[
+        {"action_id": "qualify", "summary": "资格审核"}])
+    result = StateTransitionService.apply_with_outcome(
+        world, initial, delta, initial.turn_index + 1, player_action="资格审核")
+    state = result.state
+    assert result.status == "accepted"
+    assert (state.day_index - initial.day_index) * 1440 + state.minute_of_day - initial.minute_of_day == elapsed
+    assert state.entity_attributes["character:hero"]["qualification"] == qualified
+    assert state.entity_attributes["character:hero"]["credit"] == remaining
+    assert any(e.id == f"turn-{initial.turn_index + 1}-rule-qualify" for e in state.events) == bool(elapsed)
