@@ -760,13 +760,22 @@ def test_creative_pair_actual_social_attempt_owns_shared_slot_and_final_eligibil
     world, initial, _ = prepare()
     at_boundary(world, initial)
     if case == "social_capacity":
-        # Leave exactly two free event positions before the accepted social
-        # transition. Keep the real historical source in the recent window.
+        # The primary clock crossing itself emits scheduled-work events.
+        # Calibrate fixture padding against that real accepted transition,
+        # leaving two slots only AFTER primary, before social acceptance.
+        from app.schemas import StateDelta
+        primary_outcome = StateTransitionService.apply_with_outcome(
+            world, initial, StateDelta(time_advance_minutes=15), initial.turn_index + 1,
+            player_action="观察",
+        )
+        assert primary_outcome.status == "accepted"
+        padding = 198 - len(primary_outcome.state.events)
+        assert padding > 0
         original = initial.events[0]
         initial.events = [original.model_copy(deep=True, update={
             "id": f"fixture-filler-{i}", "summary": "无关的历史记录",
             "known_by_character_ids": ["hero"], "importance": 1,
-        }) for i in range(197)] + initial.events
+        }) for i in range(padding)] + initial.events
     _priced_budget(monkeypatch, "10")
     fake, social_calls, _ = _creative_primary(monkeypatch, initial, {"time_advance_minutes": 15})
 
@@ -815,9 +824,9 @@ def test_creative_pair_actual_social_attempt_owns_shared_slot_and_final_eligibil
     for _, payload, questions in social.calls:
         assert "creative_pair" not in json.dumps([payload, questions])
     for (before_count, before_keys), after_count, after_keys in observed:
-        assert set(before_keys) == {SLOT, "second"}
+        assert set(before_keys) == {SLOT, "second"}, observed
         if case == "social_capacity":
-            assert before_count == 198 and after_count > 198 and not after_keys
+            assert before_count == 198 and after_count > 198 and not after_keys, observed
         else:
             assert set(after_keys) == {SLOT, "second"}
     if case == "social_capacity":
