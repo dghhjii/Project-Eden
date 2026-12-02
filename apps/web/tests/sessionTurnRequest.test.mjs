@@ -60,3 +60,15 @@ test("legacy stale-turn and malformed error responses stay readable", () => {
   assert.match(savedTurnHttpError(422, [{ msg: "invalid" }]).message, /422/);
   assert.match(savedTurnHttpError(503, undefined).message, /503/);
 });
+
+
+test("explicit director opt-in is part of saved request identity", () => {
+  let generated = 0;
+  const create = () => "request-" + ++generated;
+  const plain = selectPendingSavedTurn(null, "save-a", "观察", create);
+  const quiet = selectPendingSavedTurn(plain, "save-a", "观察", create, "no_intervention");
+  assert.notEqual(quiet.requestId, plain.requestId);
+  assert.equal(quiet.directorPreference, "no_intervention");
+  assert.equal(selectPendingSavedTurn(quiet, "save-a", "观察", create, "no_intervention"), quiet);
+  assert.notEqual(selectPendingSavedTurn(quiet, "save-a", "观察", create).requestId, quiet.requestId);
+});

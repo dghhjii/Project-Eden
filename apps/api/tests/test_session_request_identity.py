@@ -220,3 +220,32 @@ def test_api_rejects_invalid_request_ids_before_provider_work(saved, mock_provid
     assert response.status_code == 422
     assert mock_providers == []
     assert _rows(sid)[1] == []
+
+
+def test_preference_identity_legacy_hash_and_transaction_recheck(saved):
+    sid = saved["session_id"]
+    action = "调查"
+    check_turn_request(sid, "preference-race", action, director_preference="no_intervention")
+    check_turn_request(sid, "preference-race", action)
+    assert append_turn(
+        session_id=sid, player_action=action, turn=_turn(), history=[action],
+        world_state=saved["world_state"].model_copy(update={"turn_index": 1}, deep=True),
+        expected_turn_count=0, request_id="preference-race",
+        director_preference="no_intervention",
+    ) == 1
+    before = _rows(sid)
+    expected = hashlib.sha256(json.dumps(
+        {"player_action": action, "director_preference": "no_intervention"},
+        ensure_ascii=False, sort_keys=True, separators=(",", ":"),
+    ).encode("utf-8")).hexdigest()
+    assert before[1][0]["request_hash"] == expected
+    with pytest.raises(TurnRequestIdentityError) as duplicate:
+        check_turn_request(sid, "preference-race", action, director_preference="no_intervention")
+    assert duplicate.value.code == "request_already_committed"
+    with pytest.raises(TurnRequestIdentityError) as conflict:
+        check_turn_request(sid, "preference-race", action)
+    assert conflict.value.code == "idempotency_conflict"
+    with pytest.raises(TurnRequestIdentityError) as commit:
+        _append(saved, action, "preference-race")
+    assert commit.value.code == "idempotency_conflict"
+    assert _rows(sid) == before

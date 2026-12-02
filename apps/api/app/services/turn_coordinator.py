@@ -87,6 +87,9 @@ async def coordinate_turn(
     if (route_player is None) != (runtime_metadata is None):
         raise ValueError("Saved turn routing and runtime metadata must be supplied together")
 
+    # Capture the validated caller preference, then remove it from the model-facing
+    # request. Neither player prose, model output nor history can set this gate.
+    director_preference = request.director_preference
     current_state = request.world_state
     runtime = None
     if runtime_metadata is None:
@@ -94,7 +97,7 @@ async def coordinate_turn(
     else:
         runtime = prepare_runtime_budget(runtime_metadata, current_state.turn_index)
         current_state = project_runtime_metadata_to_legacy_state(current_state, runtime)
-    request = request.model_copy(update={"world_state": current_state})
+    request = request.model_copy(update={"world_state": current_state, "director_preference": None})
     turn_index = current_state.turn_index + 1
 
     route = None
@@ -223,7 +226,9 @@ async def coordinate_turn(
     opening_key = None
     accepted_opening = None
     director_runtime = None
-    if not cache.budget_blocked:
+    # Opt-in only suppresses NEW director interventions. Existing accepted facts,
+    # claim/refusal choices, primary/social settlement and clocks remain unchanged.
+    if not cache.budget_blocked and director_preference != "no_intervention":
         if director_port is None:
             # Production remains deterministic until the separate F10 provider gate.
             proposal = select_opportunity(request.world, current_state, next_state,

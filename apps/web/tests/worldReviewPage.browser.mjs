@@ -52,6 +52,13 @@ test("actual review page: preview, recompile, edit and explicit confirmation", {
           world_state: null, source_index: null, review: { status: "user_confirmed", draft_id: draftId,
             confirmed_revision_id: current.revision.revision_id, history: current.history } } });
       }
+      if (method === "POST" && path === "/api/sessions/review-browser-session/turns") {
+        const count = calls.filter(c => c.path.endsWith("/turns")).length;
+        if (count === 1) return route.fulfill({ status: 503, json: { detail: "测试暂时失败" } });
+        return route.fulfill({ json: { session_id: "review-browser-session", turn_index: count - 1,
+          turn: { chapter: "测试回合", narration: "测试叙述", speaker_name: world.protagonist_name,
+            speaker_role: world.protagonist_role, dialogue: "继续", choices: [] }, world_state: null } });
+      }
       return route.fulfill({ status: 500, json: { detail: "unexpected fixture request" } });
     });
     const writes = () => calls.filter(call => call.method === "POST");
@@ -98,6 +105,29 @@ test("actual review page: preview, recompile, edit and explicit confirmation", {
       "/api/worlds/review/" + draftId + "/confirm"
     ]);
     for (const call of writes().slice(3)) assert.deepEqual(call.body, { expected_revision_id: "3".repeat(32), confirmed: true });
+    const preference = page.getByRole("checkbox", { name: /本回合不新增导演机会/ });
+    assert.equal(await preference.isChecked(), false);
+    await preference.check();
+    const action = page.getByRole("textbox", { name: "输入自己的行动" });
+    await action.fill("观察");
+    const submit = page.getByRole("button", { name: "提交行动" });
+    await submit.click();
+    await page.getByRole("alert").filter({ hasText: "测试暂时失败" }).waitFor();
+    assert.equal(await preference.isChecked(), true);
+    assert.equal(await preference.isDisabled(), true);
+    await submit.click();
+    await page.getByText("测试叙述", { exact: true }).waitFor();
+    await preference.waitFor();
+    assert.equal(await preference.isChecked(), false);
+    await action.fill("等待");
+    await Promise.all([page.waitForResponse(response => response.url().endsWith("/turns") && response.status() === 200), submit.click()]);
+    const turns = writes().filter(c => c.path.endsWith("/turns"));
+    assert.equal(turns.length, 3);
+    assert.equal(turns[0].body.director_preference, "no_intervention");
+    assert.deepEqual(turns[0].body, turns[1].body);
+    assert.equal(turns[2].body.player_action, "等待");
+    assert.equal("director_preference" in turns[2].body, false);
+    assert.notEqual(turns[2].body.request_id, turns[0].body.request_id);
   } finally {
     await browser?.close();
     await server.close();

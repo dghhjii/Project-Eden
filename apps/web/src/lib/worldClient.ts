@@ -1,6 +1,6 @@
 import type { BudgetSettings, BudgetSettingsInput, JevSettings, JevSettingsInput, JevTestResult, ProviderSettings, ProviderSettingsInput, ProviderTestResult, SessionCreateResult, SessionDetail, SessionSummary, SessionTurnResult, StoryTurn, WorldDefinition, WorldState } from "../types";
 import { advanceLocally, createOpeningTurn } from "./localRuntime";
-import { savedTurnHttpError } from "./sessionTurnRequest";
+import { savedTurnHttpError, type DirectorPreference } from "./sessionTurnRequest";
 import { createReviewClient } from "./worldReviewClient";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
@@ -233,12 +233,13 @@ export async function deleteSavedSession(sessionId: string): Promise<boolean> {
 export async function requestSavedSessionTurn(
   sessionId: string,
   playerAction: string,
-  requestId: string
+  requestId: string,
+  directorPreference?: DirectorPreference
 ): Promise<SessionTurnResult> {
   const response = await fetch(apiUrl("/api/sessions/" + encodeURIComponent(sessionId) + "/turns"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ player_action: playerAction, request_id: requestId })
+    body: JSON.stringify({ player_action: playerAction, request_id: requestId, director_preference: directorPreference })
   });
   if (!response.ok) {
     const payload = await response.json().catch(() => ({}));

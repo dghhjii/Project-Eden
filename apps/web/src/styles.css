@@ -153,6 +153,8 @@ a { color: inherit; text-decoration: none; }
 .choice-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .choice-heading span { color: #d3c49f; font: 8px var(--mono); letter-spacing: .13em; }
 .choice-heading small { color: #77798f; font-size: 9px; }
+.director-preference { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; color: #d3d1df; font-size: 10px; }
+.director-preference input { accent-color: var(--gold); }
 .choice-list { display: flex; flex-direction: column; gap: 5px; }
 .choice-button { display: grid; grid-template-columns: 28px 1fr 16px; align-items: center; gap: 8px; min-height: 34px; padding: 5px 10px; border: 1px solid rgba(202, 203, 232, .12); background: rgba(255, 255, 255, .025); color: #d3d1df; text-align: left; font-size: 10px; cursor: pointer; transition: background .2s, border-color .2s; }
 .choice-button:hover:not(:disabled) { border-color: rgba(215, 195, 154, .45); background: rgba(215, 195, 154, .08); }

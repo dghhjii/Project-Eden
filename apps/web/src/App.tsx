@@ -21,6 +21,7 @@ export default function App() {
   const submittingRef = useRef(false);
   const pendingSavedTurnRef = useRef<PendingSavedTurn | null>(null);
   const [playerInput, setPlayerInput] = useState("");
+  const [noDirectorIntervention, setNoDirectorIntervention] = useState(false);
   const [world, setWorld] = useState<WorldDefinition | null>(null);
   const [pendingWorld, setPendingWorld] = useState<WorldDefinition | null>(null);
   const [pendingReview, setPendingReview] = useState<ReviewDraft | null>(null);
@@ -76,6 +77,7 @@ export default function App() {
       setReviewBusy(false);
     }
     pendingSavedTurnRef.current = null;
+    setNoDirectorIntervention(false);
     setSessionId(created?.session_id ?? null);
     setWorldState(created?.world_state ?? createLocalInitialWorldState(nextWorld, opening));
     setSourceIndex(created?.source_index ?? null);
@@ -100,6 +102,7 @@ export default function App() {
         return;
       }
       pendingSavedTurnRef.current = null;
+      setNoDirectorIntervention(false);
       setSessionId(saved.session_id);
       setPendingWorld(null);
       setPendingReview(null);
@@ -235,12 +238,14 @@ export default function App() {
     try {
       let nextTurn: StoryTurn;
       if (sessionId) {
-        const pending = selectPendingSavedTurn(pendingSavedTurnRef.current, sessionId, action);
+        const pending = selectPendingSavedTurn(pendingSavedTurnRef.current, sessionId, action, undefined,
+          noDirectorIntervention ? "no_intervention" : undefined);
         pendingSavedTurnRef.current = pending;
-        const result = await requestSavedSessionTurn(sessionId, action, pending.requestId);
+        const result = await requestSavedSessionTurn(sessionId, action, pending.requestId, pending.directorPreference);
         nextTurn = result.turn;
         setWorldState(result.world_state);
         pendingSavedTurnRef.current = null;
+        setNoDirectorIntervention(false);
       } else {
         nextTurn = await requestNextTurn(world, history, action);
         setWorldState((current) => current ? {
@@ -268,6 +273,7 @@ export default function App() {
           setHistory(saved.history);
           setPlayerInput("");
           pendingSavedTurnRef.current = null;
+          setNoDirectorIntervention(false);
           setError("行动已保存，已重新载入最新存档。");
           void refreshSavedSessions();
         } catch {
@@ -340,6 +346,9 @@ export default function App() {
         busy={busy}
         playerInput={playerInput}
         setPlayerInput={setPlayerInput}
+        noDirectorIntervention={noDirectorIntervention}
+        setNoDirectorIntervention={setNoDirectorIntervention}
+        preferenceLocked={pendingSavedTurnRef.current !== null}
         onAction={submitAction}
         onSubmit={handleActionSubmit}
         sessionSaved={Boolean(sessionId)}
@@ -347,6 +356,7 @@ export default function App() {
         onExit={() => {
           if (submittingRef.current) return;
           pendingSavedTurnRef.current = null;
+          setNoDirectorIntervention(false);
           setScreen("landing");
           setPendingWorld(null);
           setPendingReview(null);
@@ -1351,6 +1361,9 @@ interface GameViewProps {
   error: string;
   playerInput: string;
   setPlayerInput: (value: string) => void;
+  noDirectorIntervention: boolean;
+  setNoDirectorIntervention: (value: boolean) => void;
+  preferenceLocked: boolean;
   onAction: (action: string) => Promise<void>;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onExit: () => void;
@@ -1755,6 +1768,12 @@ function GameView(props: GameViewProps) {
           </div>
           <div className="player-actions">
             <div className="choice-heading"><span>接下来，你要怎么做？</span><small>选择行动，或写下自己的决定</small></div>
+            {props.sessionSaved && <label className="director-preference">
+              <input type="checkbox" checked={props.noDirectorIntervention}
+                disabled={props.busy || props.preferenceLocked}
+                onChange={event => props.setNoDirectorIntervention(event.currentTarget.checked)} />
+              本回合不新增导演机会（已有机会与人物行动不变）
+            </label>}
             <div className="choice-list">
               {props.turn.choices.map((choice, index) => (
                 <button className="choice-button" key={choice.id} disabled={props.busy} onClick={() => void props.onAction(choice.label)}><span className="choice-index">0{index + 1}</span><span>{choice.label}</span><b>↗</b></button>

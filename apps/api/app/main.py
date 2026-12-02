@@ -551,6 +551,7 @@ async def create_session_turn_endpoint(
         try:
             if not check_turn_request(
                 session_id, request.request_id, request.player_action,
+                director_preference=request.director_preference,
                 expected_database_generation=session["database_generation"],
             ):
                 raise HTTPException(
@@ -589,6 +590,7 @@ async def create_session_turn_endpoint(
         source_context=source_context,
         history=session["history"],
         player_action=request.player_action,
+        director_preference=request.director_preference,
     )
     try:
         candidate = await coordinate_turn(
@@ -614,6 +616,7 @@ async def create_session_turn_endpoint(
             world_state=candidate.world_state,
             expected_turn_count=session["turn_count"],
             request_id=request.request_id,
+            director_preference=request.director_preference,
             runtime_metadata=candidate.runtime_metadata,
             expected_database_generation=session["database_generation"],
             expected_runtime_metadata=session["runtime_metadata"],

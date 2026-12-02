@@ -785,12 +785,17 @@ class SourceIndexSummary(BaseModel):
     indexed_at: str
 
 
+DirectorPreference = Literal["no_intervention"]
+
+
 class GameTurnRequest(BaseModel):
     world: WorldDefinition
     world_state: WorldState = Field(default_factory=WorldState)
     source_context: list[SourceExcerpt] = Field(default_factory=list, max_length=3)
     history: list[str] = Field(default_factory=list)
     player_action: str = Field(min_length=1, max_length=180)
+    # Explicit per-request player opt-in; absent/null means unknown.
+    director_preference: DirectorPreference | None = None
 
 
 class GameTurnResponse(BaseModel):
@@ -847,6 +852,7 @@ class SessionDetail(BaseModel):
 
 class SessionTurnRequest(BaseModel):
     player_action: str = Field(min_length=1, max_length=180)
+    director_preference: DirectorPreference | None = None
     request_id: str | None = Field(
         default=None, min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$"
     )

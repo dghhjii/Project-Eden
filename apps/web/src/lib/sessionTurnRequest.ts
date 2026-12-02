@@ -1,7 +1,10 @@
+export type DirectorPreference = "no_intervention";
+
 export interface PendingSavedTurn {
   sessionId: string;
   action: string;
   requestId: string;
+  directorPreference?: DirectorPreference;
 }
 
 function createRequestId(): string {
@@ -16,12 +19,14 @@ export function selectPendingSavedTurn(
   pending: PendingSavedTurn | null,
   sessionId: string,
   action: string,
-  createId: () => string = createRequestId
+  createId: () => string = createRequestId,
+  directorPreference?: DirectorPreference
 ): PendingSavedTurn {
-  if (pending?.sessionId === sessionId && pending.action === action) {
+  if (pending?.sessionId === sessionId && pending.action === action &&
+      pending.directorPreference === directorPreference) {
     return pending;
   }
-  return { sessionId, action, requestId: createId() };
+  return { sessionId, action, requestId: createId(), directorPreference };
 }
 
 export class SavedTurnRequestError extends Error {
