@@ -479,6 +479,8 @@ def test_cross_genre_mixed_pool_actual_choice_and_shared_limits(
     ("not_due", "none", None, None),
     ("local", "local", "second", None),
     ("opt_out", "none", None, None),
+    ("budget_denied", "hint", None, None),
+    ("director_disabled", "hint", "second", None),
 ])
 def test_primary_creative_pair_actual_bounded_consumer(offline, monkeypatch, case, selection, expected, hint):
     import json
@@ -523,7 +525,12 @@ def test_primary_creative_pair_actual_bounded_consumer(offline, monkeypatch, cas
                                   "usage": {"input_tokens": 20, "output_tokens": 2}})
             return await super().evaluate(state, questions, **kwargs)
 
-    port = ChoosingMock()
+    port = ChoosingMock(configured=case != "director_disabled")
+    if case == "budget_denied":
+        from types import SimpleNamespace
+        from app.services import director_opportunities
+        monkeypatch.setattr(director_opportunities, "check_runtime_budget",
+                            lambda *args, **kwargs: SimpleNamespace(allowed=False))
     if selection != "local":
         monkeypatch.setattr(main_module, "coordinate_turn",
                             partial(main_module.coordinate_turn, director_port=port))
@@ -545,7 +552,7 @@ def test_primary_creative_pair_actual_bounded_consumer(offline, monkeypatch, cas
     else:
         assert all({"grant_id": KEY, "opportunity_id": SLOT} not in prompt["director_creative_pair_refs"]
                    for prompt in prompts)
-    assert len(port.calls) == (0 if case in {"local", "opt_out"} else 2)
+    assert len(port.calls) == (0 if case in {"local", "opt_out", "budget_denied", "director_disabled"} else 2)
     for call in port.calls:
         context = json.loads(call.state)
         assert context.get("creative_pair_suggestion") == hint
@@ -563,3 +570,32 @@ def test_primary_creative_pair_actual_bounded_consumer(offline, monkeypatch, cas
         "player_action": LABEL, "request_id": "creative"}).status_code == 409
     assert get_session(sid)["world_state"] == before["world_state"]
     assert len(fake.calls) == 2
+
+
+def test_creative_pair_exact_source_config_and_candidate_fences():
+    from dataclasses import replace
+    from app.services.creative_pair_proposals import (
+        authorized_creative_pairs, bind_creative_pair, resolve_creative_pair,
+    )
+
+    world, initial, _ = prepare()
+    raw = {"schema_version": 1, "kind": "external_pair", "source_turn": initial.turn_index,
+           "grant_id": KEY, "opportunity_id": SLOT}
+    refs = authorized_creative_pairs(world)
+    bound = bind_creative_pair(raw, initial.turn_index, op.snapshot_digest(initial), refs)
+    assert bound is not None
+    final = final_snapshot(world, initial)
+    pool = ranked_opportunity_candidates(world, initial, final, (), frozenset())
+    selected = resolve_creative_pair(bound, initial, final, pool)
+    assert selected is not None and selected.payload.opportunity_id == SLOT
+    assert resolve_creative_pair(bound, initial, final, pool + (selected,)) is None
+    assert resolve_creative_pair(bound, initial, final, tuple(p for p in pool if p != selected)) is None
+    assert resolve_creative_pair(replace(bound, config_digest="0" * 64), initial, final, pool) is None
+    assert resolve_creative_pair(bound, initial.model_copy(update={"minute_of_day": initial.minute_of_day + 1}),
+                                 final, pool) is None
+    assert resolve_creative_pair(bound, initial, final.model_copy(update={"minute_of_day": final.minute_of_day + 1}),
+                                 pool) is None
+    assert resolve_creative_pair(bound, final, final, pool) is None
+    for invalid in ([], {**raw, "schema_version": True}, {**raw, "kind": "resource_grant"},
+                    {**raw, "opportunity_id": "x" * 49}, {**raw, "effects": []}):
+        assert bind_creative_pair(invalid, initial.turn_index, op.snapshot_digest(initial), refs) is None
