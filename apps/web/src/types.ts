@@ -105,6 +105,13 @@ export interface StoryHook {
   provenance: Provenance;
 }
 
+export interface StoryAnchorLink {
+  kind: "story_hook" | "conflict";
+  anchor_id: string;
+  character_id: string;
+  goal_id: string;
+}
+
 export interface StoryResultCondition {
   character_id: string;
   goal_id: string;
@@ -131,6 +138,7 @@ export interface WorldBible {
   conflicts: WorldConflict[];
   story_hooks: StoryHook[];
   story_result_rules?: StoryResultRule[];
+  story_anchor_links?: StoryAnchorLink[];
   unresolved_questions: string[];
 }
 

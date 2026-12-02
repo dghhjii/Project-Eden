@@ -317,9 +317,11 @@ def test_review_workspace_limits_before_provider_call(api, monkeypatch, kind):
 def test_explicit_story_result_rules_can_be_reviewed_but_model_claims_are_ignored(api, monkeypatch):
     world = draft()
     world["world_bible"]["story_result_rules"] = {"untrusted": "malformed model claim"}
+    world["world_bible"]["story_anchor_links"] = {"untrusted": "malformed model claim"}
     install_mock(monkeypatch, world)
     first = ok(compile_draft(api))
     assert first["world"]["world_bible"]["story_result_rules"] == []
+    assert first["world"]["world_bible"]["story_anchor_links"] == []
     edited = copy.deepcopy(first["world"])
     characters = edited["world_bible"]["characters"]
     for index in range(2):
@@ -332,11 +334,20 @@ def test_explicit_story_result_rules_can_be_reviewed_but_model_claims_are_ignore
         {"character_id": "result-npc-1", "goal_id": "goal", "status": "failed"},
     ]}
     edited["world_bible"]["story_result_rules"] = [rule]
+    hook_id = edited["world_bible"]["story_hooks"][0]["id"]
+    link = {"kind": "story_hook", "anchor_id": hook_id, "character_id": "result-npc-0", "goal_id": "goal"}
+    edited["world_bible"]["story_anchor_links"] = [link]
+    invalid_link = copy.deepcopy(edited)
+    invalid_link["world_bible"]["story_anchor_links"][0]["anchor_id"] = "unknown"
+    assert edit(api, first, invalid_link).status_code == 422
     invalid = copy.deepcopy(edited)
     invalid["world_bible"]["story_result_rules"][0]["conditions"][1]["goal_id"] = "unknown"
     assert edit(api, first, invalid).status_code == 422
     pending = ok(edit(api, first, edited))
     assert pending["world"]["world_bible"]["story_result_rules"] == [rule]
+    assert pending["world"]["world_bible"]["story_anchor_links"] == [link]
     saved = ok(confirm(api, pending))
     assert saved["opening_turn"]["story_result"] is None
-    assert ok(api.get("/api/sessions/" + saved["session_id"]))["world"]["world_bible"]["story_result_rules"] == [rule]
+    loaded_bible = ok(api.get("/api/sessions/" + saved["session_id"]))["world"]["world_bible"]
+    assert loaded_bible["story_result_rules"] == [rule]
+    assert loaded_bible["story_anchor_links"] == [link]

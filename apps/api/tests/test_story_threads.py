@@ -1860,3 +1860,68 @@ def test_story_result_does_not_double_count_merged_parents_and_accepts_split_lea
         assert (result is not None) == expected
         if expected:
             assert result.scope == "branch" and result.outcome == "completed"
+
+
+@pytest.mark.parametrize("action,status,rule_id", [
+    ("帮助第二条故事线", "completed", "two-goal-result"),
+    ("阻止第二条故事线", "failed", "alternative-result"),
+    ("保持观望", "active", None),
+])
+def test_same_world_player_action_changes_accepted_ending(offline, monkeypatch, action, status, rule_id):
+    world, state = _story_result_world()
+    rule = world.world_bible.story_result_rules[0]
+    alternative = rule.model_copy(deep=True)
+    alternative.id = "alternative-result"
+    alternative.title = "另一条故事结果"
+    alternative.conditions[1].status = "failed"
+    world.world_bible.story_result_rules.append(alternative)
+    world = type(world).model_validate_json(world.model_dump_json())
+    partial, _, _ = _apply_and_reconcile_threads(
+        world, state, _ending_goal_payload("mira", "g1", "completed", "first-ending"),
+    )
+
+    class PlayerPrimary:
+        configured = True
+        model = "fake-player-trajectory"
+        contexts = []
+
+        async def complete(self, messages, **kwargs):
+            ctx = dynamic(messages)
+            self.contexts.append(ctx)
+            assert ctx["director_story_result"] is None
+            choice = ctx["player_action"]
+            chosen = {"帮助第二条故事线": "completed", "阻止第二条故事线": "failed",
+                      "保持观望": "active"}[choice]
+            payload = ({"time_advance_minutes": 0} if chosen == "active" else
+                       _ending_goal_payload("ivy", "g3", chosen, "second-ending"))
+            draft = NEUTRAL.model_dump(mode="json")
+            # A forged result cannot override the outcome selected by F3.
+            draft["story_result"] = {"rule_id": "fake", "title": "伪造", "scope": "global",
+                                     "outcome": "completed", "resolved_turn": 1}
+            return ModelResult(content=json.dumps({"turn": draft, "state_delta": payload}),
+                               model=self.model, usage={"prompt_tokens": 20, "completion_tokens": 10})
+
+    fake = PlayerPrimary()
+    monkeypatch.setattr(story_director, "OpenAICompatibleClient", lambda: fake)
+    async def route(request, *, runtime_metadata=None):
+        return ActionRoute(mode="deepseek", reason="fake-player-trajectory")
+    monkeypatch.setattr(main_module, "route_player_action", route)
+    sid = seed(world, partial)
+    ep = ok(offline.post("/api/game/turn", json={
+        "world": world.model_dump(mode="json"), "world_state": partial.model_dump(mode="json"),
+        "player_action": action,
+    }))
+    saved = ok(offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": action, "request_id": "f7-player-trajectory",
+    }))
+    assert ep["world_state"] == saved["world_state"]
+    assert ep["turn"]["story_result"] == saved["turn"]["story_result"]
+    assert next(g["status"] for g in saved["world_state"]["npc_goals"] if g["character_id"] == "ivy") == status
+    result = saved["turn"]["story_result"]
+    if rule_id is None:
+        assert result is None and get_session(sid)["current_turn"].story_result is None
+    else:
+        assert result["rule_id"] == rule_id
+        assert result["outcome"] == ("completed" if status == "completed" else "mixed")
+        assert get_session(sid)["current_turn"].story_result.model_dump(mode="json") == result
+    assert [ctx["player_action"] for ctx in fake.contexts] == [action, action]
