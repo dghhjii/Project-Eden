@@ -245,6 +245,16 @@ class ResourceGrantPayload(DomainModel):
     config_digest: StrictStr = Field(pattern=r"^[a-f0-9]{64}$")
 
 
+class ExternalPairPayload(DomainModel):
+    """Exactly one authored opportunity plus one bounded grant, not an effect list."""
+    kind: Literal["external_pair"] = "external_pair"
+    opportunity_id: StrictStr = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$")
+    grant_id: StrictStr = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$")
+    base_digest: StrictStr = Field(pattern=r"^[a-f0-9]{64}$")
+    config_digest: StrictStr = Field(pattern=r"^[a-f0-9]{64}$")
+    mechanism_digest: StrictStr = Field(pattern=r"^[a-f0-9]{64}$")
+
+
 ActionPayload = Annotated[
     RuleActionPayload
     | InteractionActionPayload
@@ -252,7 +262,8 @@ ActionPayload = Annotated[
     | GroupOperationActionPayload
     | OpportunityOpenPayload
     | OpportunityNpcClaimPayload
-    | ResourceGrantPayload,
+    | ResourceGrantPayload
+    | ExternalPairPayload,
     Field(discriminator="kind"),
 ]
 

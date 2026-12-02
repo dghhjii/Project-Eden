@@ -587,6 +587,32 @@ class StateTransitionService:
             return current_state, None
 
     @staticmethod
+    def apply_director_external_pair(world: WorldDefinition, current_state: WorldState, proposal):
+        """One F2/F3 admission; both canonical occurrences or neither."""
+        from app.domain.actions import ExternalPairPayload
+        from app.services.action_executor import ActionExecutor
+        from app.services.action_preconditions import build_action_validation_context, validate_action_preconditions
+        from app.services.external_pair import request_for, candidate, settled_candidate
+        if (not isinstance(proposal.payload, ExternalPairPayload)
+                or _historical_event_rejection(current_state) is not None):
+            return current_state, ()
+        try:
+            request = request_for(world, current_state, proposal)
+            context = build_action_validation_context(world, current_state)
+            checks = validate_action_preconditions(context, request, proposal)
+            result = ActionExecutor().execute(context, request, proposal, checks)
+            if (result.status != "accepted" or result.outcome != "success"
+                    or result.consumed_minutes or result.candidate_state != candidate(world, current_state, proposal)):
+                return current_state, ()
+            expected, events = settled_candidate(world, current_state, proposal)
+            validate_extension_entity_states(world, expected)
+            if len(expected.events) > MAX_WORLD_EVENTS or _historical_event_rejection(expected) is not None:
+                return current_state, ()
+            return expected, events
+        except (ValueError, TypeError, KeyError):
+            return current_state, ()
+
+    @staticmethod
     def apply_npc_opportunity_claim(world: WorldDefinition, current_state: WorldState, proposal):
         """Accept one exact local NPC application via F2 and F3."""
         from app.domain.actions import OpportunityNpcClaimPayload
