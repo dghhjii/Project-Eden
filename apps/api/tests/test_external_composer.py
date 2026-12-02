@@ -599,3 +599,231 @@ def test_creative_pair_exact_source_config_and_candidate_fences():
     for invalid in ([], {**raw, "schema_version": True}, {**raw, "kind": "resource_grant"},
                     {**raw, "opportunity_id": "x" * 49}, {**raw, "effects": []}):
         assert bind_creative_pair(invalid, initial.turn_index, op.snapshot_digest(initial), refs) is None
+
+
+# E09 follow-up: real transition/ledger gates. Only transport and the existing
+# route selection are faked; neither budget decisions nor F2/F3 are stubbed.
+def _creative_primary(monkeypatch, initial, delta, *, replay=False):
+    import json
+    from app.services.completion_port import ModelResult
+    from test_f6_exit_matrix import NEUTRAL
+
+    fake, social_calls = configure_api(monkeypatch, delta)
+    prompts = []
+    raw = {"schema_version": 1, "kind": "external_pair",
+           "source_turn": initial.turn_index, "grant_id": KEY, "opportunity_id": SLOT}
+
+    async def complete(messages, **kwargs):
+        context = json.loads(messages[2]["content"].split("\n", 1)[1])
+        revision = context["turn_index"]
+        fake.calls.append(revision)
+        prompts.append((messages, kwargs))
+        payload = {"turn": NEUTRAL.model_dump(mode="json"),
+                   "state_delta": delta if revision == initial.turn_index else {"time_advance_minutes": 0}}
+        if revision == initial.turn_index or replay:
+            payload["creative_pair"] = raw
+        return ModelResult(content=json.dumps(payload), model=fake.model,
+                           usage={"prompt_tokens": 20, "completion_tokens": 10,
+                                  "prompt_tokens_details": {"cached_tokens": 5}})
+    monkeypatch.setattr(fake, "complete", complete)
+    return fake, social_calls, prompts
+
+
+def _none_director(monkeypatch, count):
+    reply = {"answers": {"director_opportunity": {"choice": "no_intervention", "confidence": .95}},
+             "usage": {"input_tokens": 20, "output_tokens": 2}}
+    port = MockJevClient([reply] * count)
+    monkeypatch.setattr(main_module, "coordinate_turn",
+                        partial(main_module.coordinate_turn, director_port=port))
+    return port
+
+
+def _priced_budget(monkeypatch, limit):
+    # Synthetic prices, not a provider tariff. Zero input price isolates exact
+    # output-token preflight and reported-usage arithmetic.
+    for key, value in {
+        "EDEN_BUDGET_ENABLED": "true",
+        "EDEN_SESSION_BUDGET_USD": str(limit),
+        "EDEN_STORY_RESERVE_RATIO": "0.5",
+        "EDEN_PRIMARY_MAX_OUTPUT_TOKENS": "256",
+        "EDEN_PRIMARY_INPUT_USD_PER_MILLION": "0",
+        "EDEN_PRIMARY_CACHED_INPUT_USD_PER_MILLION": "0",
+        "EDEN_PRIMARY_OUTPUT_USD_PER_MILLION": "1000",
+        "EDEN_JEV_INPUT_USD_PER_MILLION": "0",
+        "EDEN_JEV_CACHED_INPUT_USD_PER_MILLION": "0",
+        "EDEN_JEV_OUTPUT_USD_PER_MILLION": "1500",
+    }.items():
+        monkeypatch.setenv(key, value)
+
+
+def test_creative_pair_actual_primary_progress_withholds_only_suggested_leg(offline, monkeypatch):
+    import json
+    from test_story_patterns import prepare as prepare_exchange
+
+    world, initial, _ = prepare()
+    _, _, delta = prepare_exchange()
+    # Only the suggested leg is associated with the goal that actually progresses.
+    next(e for e in world.world_bible.entities if e.ref.id == SLOT).components[op.CONFIG].data["goal_id"] = "g1"
+    assert {p.payload.opportunity_id for p in pair.proposals_for(world, final_snapshot(world, initial))} == {SLOT, "second"}
+    fake, social_calls, prompts = _creative_primary(monkeypatch, initial, delta)
+    port = _none_director(monkeypatch, 2)
+    sid = seed(world, initial)
+    result = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "creative-progress")
+    state = result["world_state"]
+    assert len(port.calls) == len(fake.calls) == len(social_calls) == 2
+    assert next(t for t in state["tasks"] if t["id"] == "shared")["progress"] == 40
+    assert any(e["id"] == "turn-5-npc-action-exchange-step" for e in state["events"])
+    for call, (messages, _) in zip(port.calls, prompts):
+        offered = json.loads(messages[2]["content"].split("\n", 1)[1])
+        assert {"grant_id": KEY, "opportunity_id": SLOT} in offered["director_creative_pair_refs"]
+        context = json.loads(call.state)
+        assert "creative_pair_suggestion" not in context
+        assert set(call.questions["director_opportunity"]["criteria"]) == {"no_intervention", "pair:supply:second"}
+    assert not records(state) and not accepted_grants(state) and balance(state) == 0
+    assert state["minute_of_day"] == initial.minute_of_day
+
+
+@pytest.mark.parametrize("limit,admitted", [("0.30", False), ("0.32", True)])
+@pytest.mark.parametrize("replay", [False, True])
+def test_creative_pair_real_reserve_ledger_and_next_turn_no_carryover(offline, monkeypatch, limit, admitted, replay):
+    import json
+    from app.repositories.sessions import get_session
+    from app.services.budget_manager import check_runtime_budget
+    from app.domain.runtime import SessionBudgetMetadata
+
+    world, initial, _ = prepare()
+    _priced_budget(monkeypatch, limit)
+    fake, social_calls, prompts = _creative_primary(monkeypatch, initial, {"time_advance_minutes": 0}, replay=replay)
+    port = _none_director(monkeypatch, 4 if admitted else 2)
+    sid = seed(world, initial)
+    result = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "creative-budget-1")
+    first = result["world_state"]
+    runtime = get_session(sid)["runtime_metadata"]
+    # Primary preflight costs .256; actual 10 output tokens cost .010.
+    # Director preflight costs .144 plus half the limit as story reserve.
+    # With .30 the remaining .29 is insufficient, but without the newly
+    # booked primary charge .30 would suffice. With .32 it is sufficient.
+    unspent = SessionBudgetMetadata(enabled=True, limit_usd=float(limit))
+    spent = unspent.model_copy(update={"spent_usd": .01})
+    assert check_runtime_budget(unspent, "jev", "", 96, reserve_story_budget=True).allowed
+    assert check_runtime_budget(spent, "jev", "", 96, reserve_story_budget=True).allowed is admitted
+    assert runtime.budget.enabled and runtime.budget.tracking_started_turn == initial.turn_index + 1
+    assert runtime.budget.spent_usd == pytest.approx(.013 if admitted else .01)
+    assert runtime.total_estimated_cost_usd == runtime.budget.spent_usd
+    assert first["budget_spent_usd"] == runtime.budget.spent_usd
+    assert [x.task_type for x in runtime.usage_ledger] == (["story_turn", "director_selection"] if admitted else ["story_turn"])
+    primary = runtime.usage_ledger[0]
+    assert (primary.input_tokens, primary.output_tokens, primary.cached_input_tokens) == (20, 10, 5)
+    assert primary.cost_source == "reported_usage" and primary.estimated_cost_usd == pytest.approx(.01)
+    if admitted:
+        assert runtime.usage_ledger[1].estimated_cost_usd == pytest.approx(.003)
+        assert all(json.loads(call.state)["creative_pair_suggestion"] == "pair:supply:slot" for call in port.calls)
+    else:
+        assert not port.calls
+    assert len(fake.calls) == len(social_calls) == 2
+    assert result["cache"]["cached_input_tokens"] == 5
+    assert not records(first) and not accepted_grants(first)
+
+    # Explicit test-only budget change permits the next invocation. The old
+    # hint was either omitted or explicitly replayed with its original turn.
+    monkeypatch.setenv("EDEN_SESSION_BUDGET_USD", "0.50")
+    second = both(offline, world, first, sid, "观察", "creative-budget-2")
+    loaded = get_session(sid)["runtime_metadata"]
+    new_calls = port.calls[2:] if admitted else port.calls
+    assert len(new_calls) == 2 and all("creative_pair_suggestion" not in json.loads(c.state) for c in new_calls)
+    assert loaded.budget.tracking_started_turn == runtime.budget.tracking_started_turn
+    assert loaded.budget.spent_usd == pytest.approx(runtime.budget.spent_usd + .013)
+    assert loaded.usage_ledger[:len(runtime.usage_ledger)] == runtime.usage_ledger
+    assert [x.task_type for x in loaded.usage_ledger[len(runtime.usage_ledger):]] == ["story_turn", "director_selection"]
+    assert all(x.turn_index == first["turn_index"] + 1 for x in loaded.usage_ledger[len(runtime.usage_ledger):])
+    assert loaded.total_calls == runtime.total_calls + 2
+    assert len(fake.calls) == len(social_calls) == 4
+    assert all(kwargs == {"max_tokens": 256} for _, kwargs in prompts)
+    assert all(messages[:2] == prompts[0][0][:2] for messages, _ in prompts)
+    assert prompts[0][0][2] != prompts[-1][0][2]
+    assert not records(second["world_state"]) and not accepted_grants(second["world_state"])
+    before = get_session(sid)
+    assert offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "观察", "request_id": "creative-budget-2"}).status_code == 409
+    assert get_session(sid)["runtime_metadata"] == before["runtime_metadata"]
+    assert len(fake.calls) == 4
+
+
+@pytest.mark.parametrize("case", ["social_success", "social_timeout", "social_capacity"])
+def test_creative_pair_actual_social_attempt_owns_shared_slot_and_final_eligibility(offline, monkeypatch, case):
+    import json
+    from app.repositories.sessions import get_session
+    from app.services import jev_simulation
+    from test_f6_exit_matrix import Social
+    from test_local_npc_behavior import at_boundary
+
+    world, initial, _ = prepare()
+    at_boundary(world, initial)
+    if case == "social_capacity":
+        # Leave exactly two free event positions before the accepted social
+        # transition. Keep the real historical source in the recent window.
+        original = initial.events[0]
+        initial.events = [original.model_copy(deep=True, update={
+            "id": f"fixture-filler-{i}", "summary": "无关的历史记录",
+            "known_by_character_ids": ["hero"], "importance": 1,
+        }) for i in range(197)] + initial.events
+    _priced_budget(monkeypatch, "10")
+    fake, social_calls, _ = _creative_primary(monkeypatch, initial, {"time_advance_minutes": 15})
+
+    class SocialTransport(Social):
+        async def evaluate(self, payload, questions):
+            if case == "social_timeout":
+                self.calls.append((payload["turn_index"], payload, questions))
+                raise TimeoutError("synthetic timeout")
+            return await super().evaluate(payload, questions)
+
+    social = SocialTransport()
+    monkeypatch.setattr(jev_simulation, "JevClient", lambda: social)
+    port = _none_director(monkeypatch, 0)
+    observed = []
+    actual_social = main_module.run_jev_social_simulation
+
+    async def inspect_social(*args, **kwargs):
+        # Read-only observer of the actual F3 accepted primary and social
+        # snapshots, not a fabricated replacement state.
+        world_arg, _, primary, _ = args[:4]
+        before = (len(primary.events), tuple(p.payload.opportunity_id for p in pair.proposals_for(world_arg, primary)))
+        after, warnings = await actual_social(*args, **kwargs)
+        observed.append((before, len(after.events), tuple(p.payload.opportunity_id for p in pair.proposals_for(world_arg, after))))
+        return after, warnings
+
+    monkeypatch.setattr(main_module, "run_jev_social_simulation", inspect_social)
+    sid = seed(world, initial)
+    result = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "creative-social")
+    state = result["world_state"]
+    assert len(fake.calls) == len(social_calls) == len(social.calls) == len(observed) == 2
+    assert not port.calls  # even a failed transport consumes the shared attempt
+    assert state["last_jev_evaluation_turn"] == initial.turn_index + 1
+    assert (state["day_index"], state["minute_of_day"]) == (3, 5)
+    runtime = get_session(sid)["runtime_metadata"]
+    assert [entry.task_type for entry in runtime.usage_ledger] == ["story_turn", "social_simulation"]
+    assert runtime.total_calls == 2
+    social_entry = runtime.usage_ledger[-1]
+    if case == "social_timeout":
+        question_count = len(social.calls[-1][2])
+        assert social_entry.cost_source == "preflight_estimate" and not social_entry.usage_reported
+        assert social_entry.estimated_cost_usd == pytest.approx((64 + question_count * 32) * .0015)
+    else:
+        assert social_entry.cost_source == "reported_usage"
+        assert social_entry.estimated_cost_usd == pytest.approx(.003)
+    assert runtime.budget.spent_usd == pytest.approx(.01 + social_entry.estimated_cost_usd)
+    for _, payload, questions in social.calls:
+        assert "creative_pair" not in json.dumps([payload, questions])
+    for (before_count, before_keys), after_count, after_keys in observed:
+        assert set(before_keys) == {SLOT, "second"}
+        if case == "social_capacity":
+            assert before_count == 198 and after_count > 198 and not after_keys
+        else:
+            assert set(after_keys) == {SLOT, "second"}
+    if case == "social_capacity":
+        assert not records(state) and not accepted_grants(state) and balance(state) == 0
+        assert not any(c["id"].startswith("director-opportunity-") for c in result["turn"]["choices"])
+    else:
+        # Unchanged deterministic local ranking, never the unadmitted hint.
+        assert balance(state) == 2 and len(records(state)) == 1
+        assert [e["ref"]["id"] for e in state["entity_states"] if e["ref"]["kind"] == "opportunity"] == ["second"]
