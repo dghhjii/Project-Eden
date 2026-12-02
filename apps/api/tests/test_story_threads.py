@@ -735,7 +735,15 @@ def test_terminal_goal_branch_choice_flows_through_saved_and_ephemeral_api_paths
         }
         assert goals[("mira", "g1")]["status"] == goal_status
         assert goals[("mira", "g2")]["status"] == "active"
-        assert goals[("mira", "g2")]["last_event_id"] == g2_goal.last_event_id
+        expected_g2_event = (
+            g2_goal.last_event_id
+            if work_state == "pending"
+            else f"turn-{final['turn_index']}-independent-goal-progress"
+        )
+        assert goals[("mira", "g2")]["last_event_id"] == expected_g2_event
+        assert goals[("mira", "g2")]["last_event_id"] != (
+            f"turn-{final['turn_index']}-terminal-outcome"
+        )
         assert final["turn_index"] == state.turn_index + 1
         assert (final["day_index"], final["minute_of_day"]) == (
             state.day_index, state.minute_of_day,
