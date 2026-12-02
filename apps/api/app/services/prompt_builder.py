@@ -6,6 +6,7 @@ from typing import Any
 from app.schemas import EVENT_REFERENCE_FIELDS, GameTurnRequest, WorldCompileRequest
 from app.services.world_profile import resolve_world_profile
 from app.services.opportunity_rules import CONFIG, definitions, opportunity_rule_available
+from app.services.creative_pair_proposals import authorized_creative_pairs
 from app.services.shared_opportunity_evidence import (
     shared_claim_evidence, shared_event_allowed, recent_shared_claim_context, recent_shared_expiry_context,
 )
@@ -399,6 +400,19 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "拒绝事件只由其实际知情者使用，不能自动透露给 NPC。"
             "shared_opportunity_expiries 仅表示保留且已核验的实际到期事件，非本回合新事件或故事结束。"
             "缺少领取记录、超窗或已经过期的旧档均不能证明发生到期事件；不得补造、重放或推断人物目标结局。"
+        )
+    creative_refs = authorized_creative_pairs(request.world)
+    if creative_refs:
+        dynamic_state["director_creative_pair_refs"] = [
+            {"grant_id": key, "opportunity_id": slot} for key, slot, _ in creative_refs
+        ]
+        dynamic_state["director_creative_pair_policy"] = (
+            "Optional director-only proposal, not an event or fact. If useful, add one top-level "
+            "creative_pair object alongside turn and state_delta with exactly schema_version:1, "
+            "kind:external_pair, source_turn:the supplied turn_index, grant_id and opportunity_id "
+            "copied from one listed pair. These are configured references, not current availability. "
+            "Omit if uncertain. Do not add effects, code, new IDs or prose, or narrate the suggestion "
+            "as an occurrence. Backend rechecks actual accepted state and may defer or decline."
         )
     graph = build_story_graph(request.world, state)
     if graph.edges:

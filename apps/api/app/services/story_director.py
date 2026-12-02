@@ -16,6 +16,10 @@ from app.services.budget_manager import check_runtime_budget, load_budget_config
 from app.services.llm_client import OpenAICompatibleClient, cache_metrics_from_usage, parse_json_content
 from app.services.completion_port import CompletionPort, CompletionResponseError, ModelResult
 from app.services.prompt_builder import build_story_messages
+from app.services.creative_pair_proposals import (
+    BoundCreativePair, authorized_creative_pairs, bind_creative_pair,
+)
+from app.services.opportunity_rules import snapshot_digest
 from app.services.state_engine import build_fallback_state_delta
 from app.services.scene_director import normalize_scene_plan
 from app.services.routing_telemetry import record, record_port_error
@@ -33,6 +37,11 @@ class StoryCompletionAttempt:
 class StoryCompletionMetrics(CacheMetrics):
     # Keep the existing four-tuple and public CacheMetrics wire contract.
     _attempt: StoryCompletionAttempt | None = PrivateAttr(default=None)
+    _creative_pair: BoundCreativePair | None = PrivateAttr(default=None)
+
+    @property
+    def creative_pair(self) -> BoundCreativePair | None:
+        return self._creative_pair
 
     @property
     def attempt(self) -> StoryCompletionAttempt | None:
@@ -62,6 +71,9 @@ async def direct_story_turn(
     fallback_cache: CacheMetrics = CacheMetrics()
     if client.configured:
         messages = build_story_messages(request)
+        creative_refs = authorized_creative_pairs(request.world)
+        creative_turn = request.world_state.turn_index
+        creative_digest = snapshot_digest(request.world_state) if creative_refs else ""
         budget_config = load_budget_config()
         budget_decision = check_runtime_budget(
             runtime_metadata.budget if runtime_metadata is not None
@@ -110,12 +122,14 @@ async def direct_story_turn(
                 output.turn,
             )
             record("story_port", "parsed")
-            return (
-                normalized_turn,
-                output.state_delta,
-                result.model,
-                _attempt_metrics(result.model, result.usage, budget_decision.estimated_cost_usd),
-            )
+            metrics = _attempt_metrics(result.model, result.usage, budget_decision.estimated_cost_usd)
+            # Optional malformed creative output must not discard a valid primary turn.
+            # Only the canonical envelope can carry this invocation-local suggestion.
+            if creative_refs and isinstance(payload.get("turn"), dict):
+                metrics._creative_pair = bind_creative_pair(
+                    payload.get("creative_pair"), creative_turn, creative_digest, creative_refs,
+                )
+            return normalized_turn, output.state_delta, result.model, metrics
         except Exception as error:
             record_port_error("story_port", error)
             record_port_error("story_fallback", error)

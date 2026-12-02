@@ -462,3 +462,104 @@ def test_cross_genre_mixed_pool_actual_choice_and_shared_limits(
     assert offline.post(f"/api/sessions/{sid}/turns", json={
         "player_action": consumer, "request_id": "mixed-debit"}).status_code == 409
     assert get_session(sid)["world_state"].model_dump(mode="json") == consumed
+
+
+
+# E09 uses the actual primary parser and independently admitted director port.
+@pytest.mark.parametrize("case,selection,expected,hint", [
+    ("valid", "hint", "slot", "pair:supply:slot"),
+    ("valid", "other", "second", "pair:supply:slot"),
+    ("valid", "none", None, "pair:supply:slot"),
+    ("unknown", "none", None, None),
+    ("stale", "none", None, None),
+    ("effect", "none", None, None),
+    ("code", "none", None, None),
+    ("wrong_type", "none", None, None),
+    ("unlisted", "none", None, None),
+    ("not_due", "none", None, None),
+    ("local", "local", "second", None),
+    ("opt_out", "none", None, None),
+])
+def test_primary_creative_pair_actual_bounded_consumer(offline, monkeypatch, case, selection, expected, hint):
+    import json
+    from app.services.completion_port import ModelResult
+    from test_f6_exit_matrix import NEUTRAL, ok
+    from app.repositories.sessions import get_session
+
+    world, initial, source = prepare()
+    if case == "unlisted":
+        source.data["paired_opportunity_ids"] = ["second"]
+    if case == "not_due":
+        next(e for e in world.world_bible.entities if e.ref.id == SLOT).components[op.CONFIG].data["not_before_turn"] = 6
+    fake, social_calls = configure_api(monkeypatch, ACTION)
+    prompts = []
+    raw = {"schema_version": 1, "kind": "external_pair", "source_turn": initial.turn_index,
+           "grant_id": KEY, "opportunity_id": SLOT}
+    if case == "unknown":
+        raw["grant_id"] = "missing"
+    elif case == "stale":
+        raw["source_turn"] -= 1
+    elif case == "effect":
+        raw["amount"] = 100
+    elif case == "code":
+        raw["code"] = "execute arbitrary code"
+    elif case == "wrong_type":
+        raw["source_turn"] = str(raw["source_turn"])
+
+    async def complete(messages, **kwargs):
+        dynamic = json.loads(messages[2]["content"].split("\\n", 1)[1])
+        prompts.append(dynamic)
+        fake.calls.append(dynamic["turn_index"])
+        return ModelResult(content=json.dumps({"turn": NEUTRAL.model_dump(mode="json"),
+                            "state_delta": ACTION, "creative_pair": raw}),
+                           model=fake.model, usage={"prompt_tokens": 20, "completion_tokens": 10})
+    monkeypatch.setattr(fake, "complete", complete)
+
+    class ChoosingMock(MockJevClient):
+        async def evaluate(self, state, questions, **kwargs):
+            choice = (state.get("creative_pair_suggestion", "no_intervention") if selection == "hint"
+                      else "pair:supply:second" if selection == "other" else "no_intervention")
+            self._replies.append({"answers": {"director_opportunity": {"choice": choice, "confidence": .95}},
+                                  "usage": {"input_tokens": 20, "output_tokens": 2}})
+            return await super().evaluate(state, questions, **kwargs)
+
+    port = ChoosingMock()
+    if selection != "local":
+        monkeypatch.setattr(main_module, "coordinate_turn",
+                            partial(main_module.coordinate_turn, director_port=port))
+    sid = seed(world, initial)
+    if case == "opt_out":
+        quiet = {"player_action": LABEL, "director_preference": "no_intervention"}
+        ep = ok(offline.post("/api/game/turn", json={**quiet, "world": world.model_dump(mode="json"),
+                                      "world_state": initial.model_dump(mode="json")}))
+        result = ok(offline.post(f"/api/sessions/{sid}/turns", json={**quiet, "request_id": "creative"}))
+        assert ep["world_state"] == result["world_state"] and ep["turn"] == result["turn"]
+    else:
+        result = both(offline, world, initial.model_dump(mode="json"), sid, LABEL, "creative")
+    state = result["world_state"]
+    assert fake.calls == [initial.turn_index] * 2 and social_calls == [state["turn_index"]] * 2
+    assert all("director_creative_pair_refs" in prompt for prompt in prompts)
+    if case not in {"unlisted"}:
+        assert all({"grant_id": KEY, "opportunity_id": SLOT} in prompt["director_creative_pair_refs"]
+                   for prompt in prompts)
+    else:
+        assert all({"grant_id": KEY, "opportunity_id": SLOT} not in prompt["director_creative_pair_refs"]
+                   for prompt in prompts)
+    assert len(port.calls) == (0 if case in {"local", "opt_out"} else 2)
+    for call in port.calls:
+        context = json.loads(call.state)
+        assert context.get("creative_pair_suggestion") == hint
+        assert "no_intervention" in call.questions["director_opportunity"]["criteria"]
+        assert set(context) <= {"turn_index", "candidates", "creative_pair_suggestion"}
+        assert "creative_pair_suggestion" not in context or hint in call.questions["director_opportunity"]["criteria"]
+    assert balance(state) == (2 if expected else 0)
+    assert len(records(state)) == len(accepted_grants(state)) == int(expected is not None)
+    assert [e["ref"]["id"] for e in state["entity_states"] if e["ref"]["kind"] == "opportunity"] == (
+        [expected] if expected else [])
+    assert "creative_pair" not in result["cache"] and "creative_pair" not in state
+    assert state["minute_of_day"] == initial.minute_of_day
+    before = get_session(sid)
+    assert offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": LABEL, "request_id": "creative"}).status_code == 409
+    assert get_session(sid)["world_state"] == before["world_state"]
+    assert len(fake.calls) == 2
