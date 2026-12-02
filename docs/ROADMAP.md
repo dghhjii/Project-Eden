@@ -691,3 +691,13 @@ Original #156 exact head `61db5c95c27ca0a55b5678c8a4453c1cc8060d08`, [CI 4660957
 ### F6 心理行为引擎
 
 重整 [#173](https://github.com/dghhjii/Project-Eden/pull/173) 为 [当前 F6 执行方案](F6_PSYCHOLOGICAL_BEHAVIOR_ENGINE_PLAN.md)。现有受控行为复用，首次实现仅人工可选偏好、本地选择已接受计划步骤、既有 F4 调度和 F3 接纳闭环。后续按该方案补齐 F6 有限验收。F6 退出后 F7 #176 → F8 #170 设计复审；两者本轮不动。
+
+
+## 7. F7 — Emergent Narrative Director (active; not formally exited)
+
+- **Accepted finite slices:** PR #241's first four-NPC integration slice; PR #243's goal-termination / pre-authorized opportunity lifecycle boundary; PR #245's goal-thread progress, milestones, branch predicates and director-consumption slice. These are bounded acceptances, not F7 exit.
+- **Current implementation:** the primary director receives derived goal-thread context with numeric progress, plan/task state, milestones and factual branch predicates. Stalled/blocked goals may prioritize only otherwise-legal opportunity candidates; existing eligibility and progress/recovery suppression remain authoritative. F3 remains the sole settlement authority.
+- **Evidence boundary:** generic event/cause graph and `recent_event_semantics` stay within the eight-event prompt window. Only the V4 player-only waiver and V5 expiry special lifecycle occurrences may use exact `read_record`-validated references from the current `WorldState.events` retained list (max 200); no history fetch, generic recent-event expansion or automatic NPC disclosure. Once pruned, the state is `evidence_unavailable`.
+- **Still open:** E03 durable story-thread completion/abandonment/closure, branch-result versus global-ending semantics, Merge/Split lineage, durable cross-save identity and restore/recovery; E11 remaining acceptance; all other F7 §10 exit obligations. F7 is not exited.
+- **Next unique task:** F7-E03 remaining lifecycle consumer audit. Trace whether actual consumers exist for terminal goal/thread closure, abandonment, branch-result/global-ending and Merge/Split lineage. Add no persistent field or parallel graph unless a concrete downstream consumer and authoritative F3 evidence path are demonstrated.
+- **Required sequence:** F7 development and formal exit → URE (review and adjust the latest proposal #240 at phase entry) → F8 (#170 remains locked until then) → F9 → F11 portrait/visual system → F10 real-model/provider validation last. PR #215 remains unadopted Draft; PR #235 remains closed.

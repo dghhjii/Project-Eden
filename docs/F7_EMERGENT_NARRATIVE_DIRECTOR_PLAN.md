@@ -477,3 +477,42 @@ This is only the E03 goal-to-opportunity lifecycle slice. Durable story-thread c
 **Next unique task: F7-E03 remaining lifecycle consumer audit.** Start from actual E05/E06 accepted opportunity claim, refusal and expiry outcomes; identify a real downstream closure/milestone/branch/ending/lineage decision consumer and its authoritative F3 evidence. Only then add the smallest typed predicate/settlement. If no consumer exists, keep the capability OPEN and add no dead persistent field or parallel graph.
 
 URE remains blocked until all F7 development and formal exit criteria are complete; at URE entry, re-read the user's latest proposal (#240 is still Draft/unadopted). F8 #170 remains locked; #215 remains unadopted Draft. The later order F9 → F11 → F10 is unchanged, with F10 last.
+
+
+## 50. F7-E03 opportunity lifecycle milestones and director consumption — finite acceptance (2026-12-02)
+
+Formal limited acceptance: [PR #245 acceptance record](https://github.com/dghhjii/Project-Eden/pull/245#issuecomment-7338667570).
+
+### Accepted implementation and actual consumers
+
+- The existing derived `GoalThreadSummary` now carries numeric goal progress through graph nodes, goal condition/lifecycle state, plan/task IDs and state, typed milestones, and factual branch predicates. No separate persistent thread or parallel graph store is created.
+- The primary director prompt receives `director_story_graph` and `director_goal_threads`. The fake primary verifies branch-specific work-blocked / work-in-progress inputs before selecting a goal-owned task. The deterministic opportunity selector uses stalled/blocked goal state to rank only candidates already admitted by existing `open_legal`; it does not broaden eligibility or bypass progress/recovery suppression.
+- Goal/plan/task and accepted opportunity lifecycle evidence remains owner-qualified and record-bound. The displayed milestone list is capped at eight, but branch predicates are derived from all still-retained milestones before display truncation so a valid branch fact is not lost solely because other milestones occupy the display budget.
+- A deterministic projection ID is derived from the owner-qualified goal identity and reconstructs across reload of the same state. It is not a persisted story-thread ID and does not provide cross-save identity or Merge/Split lineage.
+
+### Explicit evidence-window refinement to E03-A
+
+- Generic event nodes, recorded-cause edges and `recent_event_semantics` retain the existing eight-event prompt window.
+- Only the V4 player-only waiver and V5 system expiry are eligible for the narrow raw lifecycle fallback. Their exact occurrence IDs must first be validated by the existing F3 `read_record` against the current `WorldState.events` retained list (maximum 200). This is not a history fetch, not a generic expansion of the eight-event window, and does not add old events to `recent_event_semantics` or NPC knowledge.
+- Ordinary opening, player/NPC claim and legacy V2 decline continue to use their existing retained semantic / eight-event evidence rules. A V4 waiver or V5 expiry whose exact occurrence has been pruned from the current retained list becomes `evidence_unavailable`; clock passage, silence or behavior cannot manufacture a terminal outcome.
+- This narrow exception allows an already accepted private waiver or system expiry to remain a director branch fact after it leaves the generic recent-event prompt window, while still failing closed when the underlying event is pruned. It uses only existing F3 records and the current snapshot.
+
+### Exact acceptance evidence
+
+- Base: `3152954d9559df1c638348f19593e023bf05f358`
+- PR exact head: `0c15bcfc7d606f5dc0f0855f3d9d6c2bafaa83c8`
+- Merge/main SHA: `90b5daef013dd0dc44b825b6adabc64d2e2b8aa5`
+- PR CI [46834776412](https://github.com/dghhjii/Project-Eden/actions/runs/46834776412), branch-push CI [46834768332](https://github.com/dghhjii/Project-Eden/actions/runs/46834768332), and independent post-merge main CI [46835455155](https://github.com/dghhjii/Project-Eden/actions/runs/46835455155) all passed API / Web / Windows.
+- API full suite: 2,229 passed, 2 skipped, 1 warning. F7 focused suite: 578 passed, 1 warning. The warning is the existing Starlette/httpx deprecation; no test failed.
+
+### Scope limits and remaining work
+
+- No new persistent field, API response contract, F3 settlement path, provider call, paid service, real player save, production clock change or extra social round.
+- This accepts only the opportunity/goal-thread progress, milestone and branch-consumer slice. It does not accept durable story-thread completion/failure/abandonment/closure, branch-result versus global-ending semantics, Merge/Split lineage, or durable cross-save identity/restore. A completed goal is not automatically a closed story thread or game ending.
+- E11 and F7 overall exit remain open.
+
+**Next unique task: F7-E03 remaining lifecycle consumer audit.** Trace actual consumers for goal/thread closure, abandonment, branch-result/global-ending and Merge/Split lineage. Define no new state until a concrete downstream consumer and authoritative F3 evidence/settlement path are demonstrated.
+
+### Project sequence
+
+After all F7 development and formal exit criteria are complete, enter URE and re-read/reconcile the latest proposal (#240 remains Draft/unadopted now). Then F8 (#170 remains locked), F9, F11 portrait/visual system, and F10 real-model/provider validation last. PR #215 remains unadopted Draft; PR #235 remains closed.
