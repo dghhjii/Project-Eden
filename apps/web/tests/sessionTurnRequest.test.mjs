@@ -9,7 +9,7 @@ const source = await readFile(new URL("../src/lib/sessionTurnRequest.ts", import
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext }
 });
-const { selectPendingSavedTurn, savedTurnHttpError, SavedTurnRequestError } =
+const { selectPendingSavedTurn, savedTurnHttpError, SavedTurnRequestError, playerIntentBody } =
   await import("data:text/javascript;base64," + Buffer.from(outputText).toString("base64"));
 
 test("same session and exact action retry reuses original identity", () => {
@@ -71,4 +71,29 @@ test("explicit director opt-in is part of saved request identity", () => {
   assert.equal(quiet.directorPreference, "no_intervention");
   assert.equal(selectPendingSavedTurn(quiet, "save-a", "观察", create, "no_intervention"), quiet);
   assert.notEqual(selectPendingSavedTurn(quiet, "save-a", "观察", create).requestId, quiet.requestId);
+});
+
+test("structured selection never serializes its display label as player_action", () => {
+  const selection = { action_id: "rest", revision: 4, option_id: "a".repeat(64) };
+  assert.deepEqual(playerIntentBody("休息", selection), { structured_action: selection });
+  assert.deepEqual(playerIntentBody("休息"), { player_action: "休息" });
+});
+
+test("structured retry binds the complete reference, not its label", () => {
+  let generated = 0;
+  const create = () => "id-" + ++generated;
+  const selection = { action_id: "rest", revision: 4, option_id: "a".repeat(64) };
+  const first = selectPendingSavedTurn(null, "save-a", "休息", create, undefined, selection);
+  assert.equal(selectPendingSavedTurn(first, "save-a", "休息", create, undefined, { ...selection }), first);
+  for (const changed of [{ ...selection, revision: 5 }, { ...selection, action_id: "wait" }, { ...selection, option_id: "b".repeat(64) }, undefined]) {
+    assert.notEqual(selectPendingSavedTurn(first, "save-a", "休息", create, undefined, changed).requestId, first.requestId);
+  }
+  assert.notEqual(selectPendingSavedTurn(first, "save-b", "休息", create, undefined, selection).requestId, first.requestId);
+});
+
+test("option conflict retains HTTP status without claiming a committed turn", () => {
+  const error = savedTurnHttpError(409, { code: "invalid_action_option", message: "已失效" });
+  assert.equal(error.status, 409);
+  assert.equal(error.code, "invalid_action_option");
+  assert.equal(error.reloadRequired, false);
 });
