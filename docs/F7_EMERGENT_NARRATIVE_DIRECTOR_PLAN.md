@@ -103,7 +103,7 @@ Story presentation may condense routine, focus on existing relevant thread, show
 
 ## 10. Ordered implementation slices and finite gates
 
-Each slice has actual consumer, positive and negative acceptance tests, independent PR(s) with exact reviewed head, API/Web/Windows CI and main CI per AGENTS. Re-audit after F6 exit. Names illustrative, do not create unused layers. F7 original graph/ending/choice/knowledge/consistency criteria remain.
+Each slice requires an actual consumer plus positive and negative acceptance tests. E01–E11 are capability/acceptance obligations, not a quota of separate PRs: group dependent work into coherent module batches on one feature branch, with distinct subtask commits and targeted tests after each task. At the batch boundary, perform complete code review and exact-head API/Web/Windows PR and branch CI; after merge, verify independent main CI per AGENTS §6 / master plan §0.11. Ordinary fixes and necessary docs stay in the same batch. Migrations, security boundaries, core architecture and high-risk state settlement retain independent risk review. Re-audit after F6 exit. Names illustrative, do not create unused layers. F7 original graph/ending/choice/knowledge/consistency criteria remain.
 | Task | Deliverable / minimum acceptance |
 |---|---|
 | F7-E01 | Typed semantic view of accepted events/receipts and participant/goal/visibility links. Reject invalid/stale/future/missing evidence; no text-based invented cause. |
@@ -516,4 +516,41 @@ Formal limited acceptance: [PR #245 acceptance record](https://github.com/dghhji
 
 ### Project sequence
 
-After all F7 development and formal exit criteria are complete, enter URE and re-read/reconcile the latest proposal (#240 remains Draft/unadopted now). Then F8 (#170 remains locked), F9, F11 portrait/visual system, and F10 real-model/provider validation last. PR #215 remains unadopted Draft; PR #235 remains closed.
+After all F7 development and formal exit criteria are complete, enter URE and re-read/reconcile the latest proposal (#240 remains Draft/unadopted now). After URE formal acceptance, enter NPL (narrative primitive library and Narrative DSL; see #247, technical details unadopted); only after formal NPL acceptance enter F8 (#170 remains locked until then), F9, F11 portrait/visual system, and F10 real-model/provider validation last. PR #215 remains unadopted Draft; PR #235 remains closed.
+
+## 51. Later phase-order decision — NPL after URE, before F8 (2026-12-02)
+
+User explicitly scheduled the narrative primitive library and bounded Narrative DSL after URE formal acceptance and before F8. See master plan §25 and §27 and the preserved Draft [PR #247](https://github.com/dghhjii/Project-Eden/pull/247). This later decision supersedes earlier sequence-only notes that send URE directly to F8; it does not adopt the Draft's technical details, revise F7 scope or exit obligations, or alter the then-current E03 task. After the #248/#250 finite acceptances, the active batch is F7-B1 as defined in §53. No URE or NPL implementation before formal F7 exit; no NPL before formal URE acceptance. #170 stays locked until both pass. F9 → F11 → F10 unchanged.
+
+
+## 52. F7-E03 terminal-goal resolution branch choice — formal limited acceptance (2026-12-02)
+
+Formal evidence is recorded once in [PROJECT_STATUS](PROJECT_STATUS.md#2026-12-02--f7-e03-terminal-goal-branch-choice--formal-limited-acceptance-248).
+
+- PR [#248](https://github.com/dghhjii/Project-Eden/pull/248) merged to main: base `f3b2c59d3d25a0ae2dfc1fc7b9c0fac65e2bf270`, exact head `025755ab335ad5a610ea76c9cb6df986d4df77db`, merge/main `1b432c3b970d3234bd3f32b67da58c32c82b0064`.
+- Exact PR / same-head branch / independent main CI: [46839973291](https://github.com/dghhjii/Project-Eden/actions/runs/46839973291) / [46839968988](https://github.com/dghhjii/Project-Eden/actions/runs/46839968988) / [46840641308](https://github.com/dghhjii/Project-Eden/actions/runs/46840641308), all API / Web / Windows success. API 2,231 passed / 2 skipped / 1 warning; F7 580 passed; F6 137 passed.
+- The primary-director policy distinguishes `terminal_goal_work_pending` (completed/failed goal with active work) from `goal_terminal_work_clear` (completed/failed goal with no active work). A synthetic Fake Primary consumes the actual prompt-builder projection, selects between continuing existing work and advancing another active goal, and returns a structured proposal accepted by existing F3 settlement. Both completed and failed goal states are covered.
+- **Boundary:** the test calls `build_story_messages` and the Fake Primary directly, then applies F3; it does not exercise the actual saved/ephemeral API call path or `direct_story_turn` / `coordinate_turn`. It adds no persistent StoryThread, schema or API field, provider, real save, production clock or social round. Full E03/E11/F7 exit remains open.
+- The initial branch-only evidence correction was not merged as commit `15b8e35`; its substance was re-reviewed and re-applied in [PR #250](https://github.com/dghhjii/Project-Eden/pull/250), base `1b432c3b970d3234bd3f32b67da58c32c82b0064`, exact head `9105ac2249b4cec5ab6a7c8dd99a5f6e7ae39cc1`, merge/main `410b772ddd5575d6af509aa74639abd7b1409ffb`. PR / branch / independent main CI [46841827613](https://github.com/dghhjii/Project-Eden/actions/runs/46841827613) / [46841781981](https://github.com/dghhjii/Project-Eden/actions/runs/46841781981) / [46842612563](https://github.com/dghhjii/Project-Eden/actions/runs/46842612563) all passed API / Web / Windows; API 2,231 passed / 2 skipped, F7 580 passed. The test now gives g2 its own accepted `independent-goal-evidence` event and links the terminal-outcome evidence only to g1; test-only, no runtime/schema change.
+
+## 53. First F7 module batch — terminal-goal branch actual API consumer (F7-B1)
+
+**Goal:** close the remaining integration gap between the #248 prompt-level terminal-goal branch predicates and the actual game-turn consumer. This is a bounded E03/E11 dependency batch, not a new persistence layer.
+
+### In scope
+
+- Exercise the existing `direct_story_turn` → `coordinate_turn` path through both `/api/game/turn` and `/api/sessions/{id}/turns`, injecting only a deterministic Fake Primary and deterministic route.
+- Cover completed and failed goal states with both `terminal_goal_work_pending` and `goal_terminal_work_clear`; use separately accepted evidence for the independent active goal, reusing/reviewing the unmerged #248 branch-only evidence correction where appropriate.
+- Prove the Fake Primary sees the actual `director_goal_threads` and policy, chooses the corresponding existing-work or independent-goal proposal, and F3 accepts only the typed delta with correct task/plan/goal receipts.
+- Verify saved/ephemeral parity, reload and duplicate-request behavior for the exercised turn, independent active-goal eligibility, unchanged game clock, and no extra provider/social invocation. Use synthetic worlds, fake ports and temporary SQLite only.
+- Run focused tests for each touched path while implementing; perform the full API/Web/Windows review and CI once this batch reaches its acceptance boundary; update status and this plan in the same PR.
+
+### Out of scope / fail-closed boundaries
+
+- No new persistent StoryThread, branch-result/global-ending field, merge/split store, migration, API response field or alternate F3 settlement path.
+- No inference of preference, motive or intent from silence/refusal/behavior; no forced plot, extra model call, production clock/social-round change, real player save, real provider or paid call.
+- Durable closure/abandonment, global ending, Merge/Split lineage and cross-save identity remain OPEN unless the audit identifies a real consumer and authoritative evidence. E11's remaining 3–5 NPC obligations are assessed from the current test matrix after B1; do not expand B1 into arbitrary NPC allocation or a full F7 exit claim.
+
+### Batch exit
+
+The batch passes only when the real saved and ephemeral API paths consume the terminal-goal branch context, Fake Primary choices differ for pending versus clear work, F3 accepts the expected state transitions, independent goal evidence remains independent, persistence/idempotency invariants hold, and exact PR/branch/main API-Web-Windows gates pass. No new production state is justified if the tests reveal no runtime defect.
