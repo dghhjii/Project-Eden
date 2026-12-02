@@ -244,3 +244,30 @@ def test_structured_sqlite_rollback_retry_and_restore_epoch(offline, monkeypatch
     assert fresh["option_id"] != selection["option_id"]
     assert ok(saved_turn(client, sid, fresh))["world_state"]["entity_attributes"]["character:hero"]["supply"] == 0
     assert not fake.calls
+
+
+def test_ephemeral_initial_options_and_mixed_turns_keep_authoritative_snapshot(offline, monkeypatch):
+    world = world_fixture()
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    body = {"world": world.model_dump(mode="json")}
+    first = ok(offline.post("/api/game/action-options", json=body))
+    assert first == ok(offline.post("/api/game/action-options", json=body))
+    assert first["revision"] == 0
+    result = ok(offline.post("/api/game/turn", json={
+        **body, "structured_action": choose(first)}))
+    state = result["world_state"]
+    assert state["turn_index"] == 1
+    assert state["entity_attributes"]["character:hero"]["supply"] == 0
+    stale = ephemeral_turn(offline, world, state, choose(first))
+    assert stale.status_code == 409
+    text = ok(offline.post("/api/game/turn", json={
+        **body, "world_state": state, "player_action": "观察"}))
+    after = text["world_state"]
+    assert after["turn_index"] == 2
+    assert after["entity_attributes"]["character:hero"]["supply"] == 0
+    options = ephemeral_options(offline, world, after)
+    assert options["revision"] == 2
+    assert [o["selection"]["action_id"] for o in options["options"]] == ["inspect"]
+    final = ok(ephemeral_turn(offline, world, after, choose(options, "inspect")))
+    assert final["world_state"]["turn_index"] == 3
+    assert final["world_state"]["entity_attributes"]["character:hero"]["supply"] == 0
