@@ -1,4 +1,4 @@
-"""F8-INTENT-01A: bounded, snapshot-bound ordinary action options.
+"""F8-INTENT: bounded, snapshot-bound ordinary action options.
 
 No option is stored or issued by a model. Recompute the exact permitted pool
 at submission; the existing F2/F3 path, not this preflight, settles effects.
@@ -47,25 +47,44 @@ def action_options(world, state, scope):
         return ()
     eligible = []
     for key, rule in sorted(package.actions.items()):
-        # This first batch intentionally excludes all parameterized, stochastic,
-        # objective and reserved opportunity actions. Their own later admission
-        # must preserve the already accepted URE/F7 authority.
-        if (rule.success_percent != 100 or rule.requires_target or rule.same_location
+        # Stochastic ordinary rules are admitted only when every possible
+        # outcome is legal. Specialized and targeted rules remain withheld.
+        if (rule.requires_target or rule.same_location
                 or rule.objective_check is not None or rule.objective_work is not None
                 or rule.objective_work_gate is not None or rule.objective_allocation_gate is not None
                 or rule.objective_contest is not None or is_opportunity_rule(world, key)
-                or rule.label != rule.label.strip() or not (rule.minutes or rule.costs or rule.success_effects)):
+                or rule.label != rule.label.strip() or not (rule.minutes or rule.costs or rule.success_effects or rule.failure_effects)):
             continue
         policy = classify_player_task(GameTurnRequest(world=world, world_state=state, player_action=rule.label))
-        if policy.route != "local" or policy.candidate is None or policy.candidate.action_id != key:
+        if (policy.route not in {"local", "jev"} or policy.candidate is None
+                or policy.candidate.action_id != key):
+            continue
+        # JEV is unnecessary for interpreting an exact server-authored option;
+        # the player explicitly selected it, not an ambiguous natural-language intent.
+        if policy.route == "jev" and not 0 < rule.success_percent < 100:
             continue
         try:
             # Deterministic detached eligibility probe only. The executor
             # repeats the actual legality and commits via F3, not this result.
             mechanics = MechanicsState(entities={actor_key: MechanicsEntityState(
                 location_id=state.current_location_id, attributes=dict(values))})
-            probe = execute_action(package, mechanics, RuleActionRequest(rule_id=key, actor_id=actor_key), seed=0)
-            if probe.status != "success" or (probe.minutes == 0 and probe.state == mechanics):
+            # Force each reachable branch only on a detached eligibility
+            # package. Never preview the real F3 seed, expose a predicted
+            # outcome, or pass this altered rule into actual execution.
+            outcomes = ([0, 100] if 0 < rule.success_percent < 100
+                        else [rule.success_percent])
+            legal = True
+            for chance in outcomes:
+                branch_rule = rule.model_copy(update={"success_percent": chance})
+                branch_package = package.model_copy(update={"actions": {
+                    **package.actions, key: branch_rule}})
+                probe = execute_action(branch_package, mechanics,
+                    RuleActionRequest(rule_id=key, actor_id=actor_key), seed=0)
+                expected = "success" if chance == 100 else "failure"
+                if probe.status != expected or (probe.minutes == 0 and probe.state == mechanics):
+                    legal = False
+                    break
+            if not legal:
                 continue
         except (ValueError, TypeError, KeyError):
             continue
