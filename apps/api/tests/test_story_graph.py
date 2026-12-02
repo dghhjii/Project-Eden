@@ -36,7 +36,7 @@ def test_actual_accepted_goal_plan_task_links_not_historical_receipts():
     world, state = graph_fixture()
     before = state.model_dump_json()
     graph = build_story_graph(world, state)
-    assert graph.version == 3
+    assert graph.version == 4
     goal = ("goal", "mira", "g1")
     plan = ("plan", "inspect")
     task = ("task", "verify")
@@ -265,3 +265,95 @@ def test_saved_ephemeral_restore_and_idempotent_replay_graph(offline, monkeypatc
     for context, graph in zip(fake.contexts, [expected[0], expected[0], expected[1], expected[1]]):
         assert context["director_story_graph"] == graph
     assert any(n["key"] == ["task", "verify"] for n in expected[1]["nodes"])
+
+
+def _configured_anchors(world):
+    from app.schemas import StoryHook, WorldConflict, StoryAnchorLink
+    world.world_bible.story_hooks = [
+        StoryHook(id="hook", title="线索", description="可探索的背景"),
+        StoryHook(id="unbound", title="其他线索", description="尚未关联"),
+    ]
+    world.world_bible.conflicts = [
+        WorldConflict(id="conflict", title="利益冲突", description="背景"),
+    ]
+    world.world_bible.story_anchor_links = [
+        StoryAnchorLink(kind="story_hook", anchor_id="hook", character_id="mira", goal_id="g1"),
+        StoryAnchorLink(kind="conflict", anchor_id="conflict", character_id="mira", goal_id="g1"),
+    ]
+    return type(world).model_validate_json(world.model_dump_json())
+
+
+def test_configured_story_anchors_link_to_accepted_goal_task_event_without_disclosure():
+    world, state = graph_fixture()
+    world = _configured_anchors(world)
+    before = state.model_dump_json()
+    graph = build_story_graph(world, state)
+    root = ("goal", "mira", "g1")
+    anchor_edges = {(("story_hook", "hook"), root), (("conflict", "conflict"), root)}
+    assert edges(graph, "configured_anchor_goal") == anchor_edges
+    assert (("task", "verify"), root) in edges(graph, "belongs_to_goal")
+    assert any(target == root and source[0] == "event" for source, target in edges(graph, "record_reference"))
+    assert not any(n.key == ("story_hook", "unbound") for n in graph.nodes)
+    assert all(n.status == "configured" and n.revision == 0 and n.known_by is None
+               for n in graph.nodes if n.key[0] in {"story_hook", "conflict"})
+    assert all(e.known_by is None for e in graph.edges if e.kind == "configured_anchor_goal")
+    assert all(n.key[0] == "event" for n in character_event_graph(graph, "mira").nodes)
+    assert not edges(character_event_graph(graph, "mira"), "configured_anchor_goal")
+    assert graph == build_story_graph(world, WorldState.model_validate_json(before))
+    assert state.model_dump_json() == before
+    # No accepted evidence => no goal node and no inferred thematic occurrence.
+    pruned = state.model_copy(update={"events": []})
+    assert not edges(build_story_graph(world, pruned), "configured_anchor_goal")
+    bad = world.model_copy(deep=True)
+    bad.world_bible.story_hooks.append(bad.world_bible.story_hooks[0].model_copy())
+    assert (("story_hook", "hook"), root) not in edges(build_story_graph(bad, state), "configured_anchor_goal")
+    with pytest.raises(ValueError):
+        type(world).model_validate_json(bad.model_dump_json())
+    legacy = world.model_dump(mode="json")
+    legacy["world_bible"].pop("story_anchor_links")
+    assert not edges(build_story_graph(type(world).model_validate(legacy), state), "configured_anchor_goal")
+
+
+def test_actual_director_consumes_configured_anchors_only_as_associations(offline, monkeypatch):
+    world, state = graph_fixture()
+    world = _configured_anchors(world)
+
+    class AnchorPrimary:
+        configured = True
+        model = "fake-anchor-consumer"
+        contexts = []
+
+        async def complete(self, messages, **kwargs):
+            ctx = dynamic(messages)
+            self.contexts.append(ctx)
+            graph = ctx["director_story_graph"]
+            has_anchor = any(edge["kind"] == "configured_anchor_goal"
+                             and edge["source"] == ["story_hook", "hook"]
+                             and edge["target"] == ["goal", "mira", "g1"] for edge in graph["edges"])
+            assert has_anchor
+            # A real director consumer may foreground the existing theme, not
+            # pretend the hook has occurred or completed the goal.
+            draft = NEUTRAL.model_copy(update={"chapter": "继续核验线索"})
+            return ModelResult(content=json.dumps({"turn": draft.model_dump(mode="json"),
+                               "state_delta": {"time_advance_minutes": 0}}),
+                               model=self.model, usage={"prompt_tokens": 20, "completion_tokens": 10})
+
+    fake = AnchorPrimary()
+    monkeypatch.setattr(story_director, "OpenAICompatibleClient", lambda: fake)
+    async def route(request, *, runtime_metadata=None):
+        return ActionRoute(mode="deepseek", reason="fake-anchor")
+    monkeypatch.setattr(main_module, "route_player_action", route)
+    sid = seed(world, state)
+    ep = ok(offline.post("/api/game/turn", json={
+        "world": world.model_dump(mode="json"), "world_state": state.model_dump(mode="json"),
+        "player_action": "继续观察",
+    }))
+    saved = ok(offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "继续观察", "request_id": "f7-anchor-consumer",
+    }))
+    assert ep["turn"]["chapter"] == saved["turn"]["chapter"] == "继续核验线索"
+    assert ep["world_state"] == saved["world_state"]
+    assert get_session(sid)["current_turn"].chapter == "继续核验线索"
+    assert len(fake.contexts) == 2
+    assert fake.contexts[0]["director_story_graph"] == fake.contexts[1]["director_story_graph"]
+    assert "story_anchor_links" not in saved["world_state"]

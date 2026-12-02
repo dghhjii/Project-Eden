@@ -421,7 +421,8 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "仅供导演使用：有界只读当前快照索引，不是独立世界状态、历史回执或新增剧情。"
             "recorded_cause 仅为 E01 已验证的保留直接因果记录；record_reference 仅为目标、计划或任务现有证据引用；"
             "opportunity_* 仅为经过规则校验的机会生命周期事件引用，不表示因果；belongs_to_goal 仅表示明确配置的目标归属。"
-            "事件知情范围仍以 recent_event_semantics 为准；目标、计划、任务和机会节点是导演专用，不得自动透露给人物。"
+            "configured_anchor_goal 仅表示世界配置明确关联的故事钩子或利益冲突与已存在的目标；configured 节点不是事件、触发条件、任务完成或因果。"
+            "事件知情范围仍以 recent_event_semantics 为准；目标、计划、任务、机会、钩子及冲突节点是导演专用，不得自动透露给人物。"
             "普通事件和因果边仍限于八事件近期窗口；机会生命周期仅可按精确 F3 记录从当前 WorldState.events 保留列表（最多200条）恢复，不额外拉取历史，也不扩展 recent_event_semantics。"
             "通用事件超出八事件窗口或机会事件已从200条保留列表裁剪，均表示未知，不能据此判定完成、失败、结束或重放旧事件。"
         )

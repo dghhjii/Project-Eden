@@ -12,7 +12,7 @@ from app.schemas import WorldDefinition, WorldState
 from app.services.actor_evidence import eligible_retained_events
 from app.services.event_semantics import retained_event_semantics
 
-GRAPH_VERSION = 3
+GRAPH_VERSION = 4
 MAX_RECENT_EVENTS = 8
 MAX_GOALS = 4
 MAX_PLANS_PER_GOAL = 2
@@ -38,7 +38,7 @@ class GraphEdge:
     kind: Literal["recorded_cause", "record_reference", "belongs_to_goal",
                   "opportunity_opened", "opportunity_claimed_by_player",
                   "opportunity_claimed_by_npc", "opportunity_declined_by_player",
-                  "opportunity_expired"]
+                  "opportunity_expired", "configured_anchor_goal"]
     source: NodeKey
     target: NodeKey
     known_by: tuple[str, ...] | None = None
@@ -322,6 +322,32 @@ def build_story_graph(world: WorldDefinition, state: WorldState) -> StoryGraphVi
                 add_record(node, refs, root)
             for node, refs in opportunities:
                 add_opportunity(node, refs, root)
+
+    # Static reviewed hooks/conflicts are associations, not causal evidence.
+    # Attach only to existing evidence-bound goal nodes; do not create a goal
+    # or replay an occurrence merely because a theme is configured.
+    if state.schema_version in {13, 14}:
+        bible = world.world_bible
+        goal_nodes = {n.key for n in nodes if n.key[0] == "goal"}
+        counts = Counter((kind, record.id) for kind, records in (
+            ("story_hook", bible.story_hooks), ("conflict", bible.conflicts)
+        ) for record in records)
+        seen = set()
+        if len(bible.story_anchor_links) <= 32:
+            for link in sorted(bible.story_anchor_links, key=lambda row: (
+                row.kind, row.anchor_id, row.character_id, row.goal_id,
+            )):
+                anchor = (link.kind, link.anchor_id)
+                goal = ("goal", link.character_id, link.goal_id)
+                pair = (anchor, goal)
+                if pair in seen or counts[anchor] != 1 or goal not in goal_nodes:
+                    continue
+                if not _valid_id(link.anchor_id):
+                    continue
+                if not any(n.key == anchor for n in nodes):
+                    nodes.append(GraphNode(anchor, 0, "configured"))
+                edges.append(GraphEdge("configured_anchor_goal", anchor, goal))
+                seen.add(pair)
 
     return StoryGraphView(GRAPH_VERSION, state.schema_version, state.turn_index, clock,
                           tuple(nodes), tuple(edges))

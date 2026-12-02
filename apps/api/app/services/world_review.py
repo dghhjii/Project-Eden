@@ -177,7 +177,26 @@ class ReviewWorkspace:
             source = build_compilation_source_input(prior.request.source_text)
             bindings = classify_world_provenance(world, source)
             report = build_world_review_candidates(source, world)
+            # Normalization can sanitize/truncate/deduplicate IDs. A reviewed
+            # link or ending must not silently switch to a different definition.
+            bible = world.world_bible
+            owner_ids = {link.character_id for link in bible.story_anchor_links}
+            owner_ids.update(cond.character_id for rule in bible.story_result_rules
+                             for cond in rule.conditions)
+            anchor_keys = {(link.kind, link.anchor_id) for link in bible.story_anchor_links}
+            bound_records = [(record, record.id) for record in bible.characters
+                             if record.id in owner_ids]
+            bound_records.extend((record, record.id) for kind, records in (
+                ("story_hook", bible.story_hooks), ("conflict", bible.conflicts)
+            ) for record in records if (kind, record.id) in anchor_keys)
             world = world_compiler._normalize_world(world)
+            if any(record.id != original_id for record, original_id in bound_records):
+                raise ReviewConflict("剧情关联或结局规则引用的 ID 在规范化后发生变化，请先使用稳定且唯一的 ID。")
+            # Revalidate the final definitions, not only the input revision.
+            try:
+                world = WorldDefinition.model_validate_json(world.model_dump_json())
+            except ValueError as error:
+                raise ReviewConflict("规范化后的世界关联或定义无效，请修订。") from error
             return self._install(prior.request, world, {
                 "extraction": None, "entity_groups": None,
                 "provenance_bindings": [asdict(item) for item in bindings],

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, SecretStr, StrictBool, StrictInt, StrictStr, model_validator
+from pydantic import BaseModel, Field, SecretStr, StrictBool, StrictInt, StrictStr, model_validator, ConfigDict
 
 from app.domain.entities import EntityDefinition, EntityRef, EntityState, LEGACY_ENTITY_KINDS
 
@@ -123,6 +123,15 @@ class StoryHook(BaseModel):
     provenance: Provenance = Field(default_factory=Provenance)
 
 
+class StoryAnchorLink(BaseModel):
+    """Explicit static theme association, never an accepted event or cause."""
+    model_config = ConfigDict(extra="forbid")
+    kind: Literal["story_hook", "conflict"]
+    anchor_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    character_id: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    goal_id: str = Field(min_length=1, max_length=64)
+
+
 class StoryResultCondition(BaseModel):
     """Owner-qualified terminal goal predicate; no executable expressions."""
     character_id: str = Field(min_length=1, max_length=64)
@@ -170,6 +179,7 @@ class WorldBible(BaseModel):
     story_hooks: list[StoryHook] = Field(default_factory=list)
     # Empty means no configured branch/global result, including older worlds.
     story_result_rules: list[StoryResultRule] = Field(default_factory=list, max_length=16)
+    story_anchor_links: list[StoryAnchorLink] = Field(default_factory=list, max_length=32)
     # Strictly validated by the local rule interpreter; never executable code.
     mechanics: dict[str, Any] = Field(default_factory=dict)
     unresolved_questions: list[str] = Field(default_factory=list)
@@ -206,8 +216,23 @@ class WorldBible(BaseModel):
             (character.id, goal.id)
             for character in self.characters for goal in character.goals
         ]
+        anchor_keys = [
+            (kind, record.id)
+            for kind, records in (("story_hook", self.story_hooks), ("conflict", self.conflicts))
+            for record in records
+        ]
+        links = [(link.kind, link.anchor_id, link.character_id, link.goal_id)
+                 for link in self.story_anchor_links]
+        if len(links) != len(set(links)):
+            raise ValueError("duplicate story anchor link")
+        for kind, anchor, owner, goal in links:
+            if (anchor_keys.count((kind, anchor)) != 1
+                    or goal_keys.count((owner, goal)) != 1
+                    or sum(c.id == owner for c in self.characters) != 1):
+                raise ValueError("story anchor link references an unknown or ambiguous definition")
         for rule in self.story_result_rules:
             if any(goal_keys.count((item.character_id, item.goal_id)) != 1
+                   or sum(c.id == item.character_id for c in self.characters) != 1
                    for item in rule.conditions):
                 raise ValueError("story result rule references an unknown or ambiguous goal")
 

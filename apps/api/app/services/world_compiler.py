@@ -304,6 +304,7 @@ async def compile_world_candidate(request: WorldCompileRequest) -> CompilationCa
             # implicit model-authored fate or source-extraction claim.
             if isinstance(bible, dict):
                 bible.pop("story_result_rules", None)
+                bible.pop("story_anchor_links", None)
             if isinstance(bible, dict) and isinstance(bible.get("characters"), list):
                 for character in bible["characters"]:
                     if isinstance(character, dict):
