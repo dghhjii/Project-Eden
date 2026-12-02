@@ -372,6 +372,8 @@ def director_thread_relation_context(graph: StoryGraphView) -> list[dict]:
 
 def director_persistent_thread_context(state: WorldState) -> list[dict]:
     """Compact director-only view of durable identities and accepted lineage."""
+    if state.schema_version != 14:
+        return []
     return [{
         "thread_id": item.id,
         "lineage_kind": item.lineage_kind,

@@ -1003,7 +1003,7 @@ def test_persistent_thread_closure_waits_for_accepted_work_to_finish():
     # The original goal/plan/task evidence has been pruned from the bounded
     # event window. The persisted thread record must still support later F3 closure.
     active.events = []
-    assert summarize_goal_threads(build_story_graph(world, active))[0].condition == "evidence_unavailable"
+    assert not summarize_goal_threads(build_story_graph(world, active))
     terminal, _, _ = _apply_and_reconcile_threads(world, active, {
         "time_advance_minutes": 0,
         "events": [{
@@ -1019,7 +1019,7 @@ def test_persistent_thread_closure_waits_for_accepted_work_to_finish():
     assert root.state == "resolving" and root.terminal_outcome is None
 
     terminal.events = []
-    assert summarize_goal_threads(build_story_graph(world, terminal))[0].condition == "evidence_unavailable"
+    assert not summarize_goal_threads(build_story_graph(world, terminal))
     closed, _, _ = _apply_and_reconcile_threads(world, terminal, {
         "time_advance_minutes": 0,
         "events": [{
@@ -1412,7 +1412,7 @@ def test_shared_occurrence_relation_does_not_merge_without_both_current_goal_upd
         "time_advance_minutes": 0,
         "npc_goal_updates": [{
             "character_id": "ivy", "goal_id": "g3", "status": "active",
-            "progress": 30, "source_event_id": "shared-old-anchor",
+            "progress": 30, "source_event_id": _event_id_with_suffix(prior, "shared-old-anchor"),
         }],
     })
     assert len(final.story_threads) == before

@@ -207,13 +207,13 @@ class FakePrimary:
                            model=self.model, usage={"prompt_tokens": 20, "completion_tokens": 10})
 
 
-@pytest.mark.parametrize("legacy", [False, True])
+@pytest.mark.parametrize("legacy", [None, 12, 13])
 def test_saved_ephemeral_restore_and_idempotent_replay_graph(offline, monkeypatch, legacy):
     world, state, payload = prepare()
     sid = seed(world, state)
-    if legacy:
+    if legacy is not None:
         raw = state.model_dump(mode="json")
-        raw["schema_version"] = 12
+        raw["schema_version"] = legacy
         # This is a disposable synthetic SQLite fixture, never an actual save.
         with get_connection() as conn:
             conn.execute("UPDATE game_sessions SET world_state_json=? WHERE id=?", (json.dumps(raw), sid))
@@ -226,10 +226,12 @@ def test_saved_ephemeral_restore_and_idempotent_replay_graph(offline, monkeypatc
         return ActionRoute(mode="deepseek", reason="fake")
     monkeypatch.setattr(main_module, "route_player_action", route)
     snapshot = state.model_dump(mode="json")
+    if legacy is not None:
+        snapshot["schema_version"] = legacy
     expected = []
     for revision in (5, 6):
         expected.append(json.loads(json.dumps(director_graph_context(
-            build_story_graph(world, WorldState.model_validate(snapshot))))))
+            build_story_graph(world, migrate_world_state(world, snapshot)[0])))))
         ep = ok(offline.post("/api/game/turn", json={"world": world.model_dump(mode="json"),
                     "world_state": snapshot, "player_action": "观察"}))
         body = {"player_action": "观察", "request_id": f"graph-{revision}"}
