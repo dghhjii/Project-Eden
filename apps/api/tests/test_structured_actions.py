@@ -1,5 +1,6 @@
-"""F8-INTENT-01A: real API option discovery, exact admission and local settlement."""
+"""F8-INTENT: real API option discovery, exact admission and local settlement."""
 import copy
+from random import Random
 
 import pytest
 from fastapi.testclient import TestClient
@@ -172,7 +173,7 @@ def test_ephemeral_exact_world_and_snapshot_binding(offline, monkeypatch, fault)
     assert not fake.calls and not calls
 
 
-@pytest.mark.parametrize("case", ["blocked", "missing", "invalid", "target", "probability",
+@pytest.mark.parametrize("case", ["blocked", "missing", "invalid", "target", "invalid_probability_branch",
     "high_impact", "duplicate_label", "no_op", "overflow", "objective", "opportunity"])
 def test_pool_excludes_unsupported_or_non_executable_actions(case):
     from app.services.state_engine import create_initial_world_state
@@ -190,8 +191,9 @@ def test_pool_excludes_unsupported_or_non_executable_actions(case):
         state.entity_attributes["character:hero"]["supply"] = 99
     elif case == "target":
         rule["requires_target"] = True
-    elif case == "probability":
+    elif case == "invalid_probability_branch":
         rule["success_percent"] = 50
+        rule["failure_effects"] = [{"role": "actor", "attribute": "supply", "op": "add", "value": -1}]
     elif case == "high_impact":
         rule["minutes"] = 120
     elif case == "duplicate_label":
@@ -271,3 +273,107 @@ def test_ephemeral_initial_options_and_mixed_turns_keep_authoritative_snapshot(o
     final = ok(ephemeral_turn(offline, world, after, choose(options, "inspect")))
     assert final["world_state"]["turn_index"] == 3
     assert final["world_state"]["entity_attributes"]["character:hero"]["supply"] == 0
+
+
+def probability_world(percent=50):
+    world = world_fixture()
+    rule = world.world_bible.mechanics["actions"][RULE]
+    rule["success_percent"] = percent
+    rule["success_effects"] = [{"role": "actor", "attribute": "supply", "op": "add", "value": 3}]
+    rule["failure_effects"] = [{"role": "actor", "attribute": "supply", "op": "add", "value": 1}]
+    return world
+
+
+@pytest.mark.parametrize("percent,branch,allowed", [
+    (50, "success", False), (50, "failure", False),
+    (100, "failure", True), (0, "success", True),
+    (50, None, True), (0, None, True), (100, None, True),
+])
+def test_probability_reachable_branches_and_no_random_discovery(offline, monkeypatch, percent, branch, allowed):
+    from app.services import rule_engine
+    world = probability_world(percent)
+    if branch:
+        world.world_bible.mechanics["actions"][RULE][branch + "_effects"][0]["value"] = -1
+    sid, snapshot = saved_fixture(world)
+    before = get_session(sid)
+    def forbidden(*args, **kwargs):
+        pytest.fail("option discovery must not instantiate an RNG")
+    monkeypatch.setattr(rule_engine, "Random", forbidden)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    for discovery in (lambda: saved_options(offline, sid),
+                      lambda: ephemeral_options(offline, world, snapshot)):
+        first = discovery()
+        assert discovery() == first
+        options = [o for o in first["options"] if o["selection"]["action_id"] == RULE]
+        assert bool(options) == allowed
+        for option in options:
+            assert set(option) == {"selection", "label", "minutes"}
+            assert set(option["selection"]) == {"action_id", "revision", "option_id"}
+    after = get_session(sid)
+    for field in ("world_state", "history", "runtime_metadata", "turn_count"):
+        assert after[field] == before[field]
+    assert not fake.calls and not calls
+
+
+@pytest.mark.parametrize("draw,expected_value", [(0, 3), (99, 1)])
+def test_probability_actual_dual_api_settlement_and_saved_replay(offline, monkeypatch, draw, expected_value):
+    from app.services import rule_engine
+    world = probability_world()
+    sid, snapshot = saved_fixture(world)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    draws = []
+
+    class TracedRandom:
+        def __init__(self, seed):
+            self.seed = seed
+        def randrange(self, stop):
+            assert stop == 100
+            draws.append(self.seed)
+            return draw
+
+    monkeypatch.setattr(rule_engine, "Random", TracedRandom)
+    saved = choose(saved_options(offline, sid))
+    temporary = choose(ephemeral_options(offline, world, snapshot))
+    assert not draws and not calls and not fake.calls
+    a = ok(saved_turn(offline, sid, saved))
+    assert len(draws) == 1
+    b = ok(ephemeral_turn(offline, world, snapshot, temporary))
+    assert len(draws) == 2 and draws[0] == draws[1]
+    for result in (a, b):
+        state = result["world_state"]
+        assert state["turn_index"] == snapshot["turn_index"] + 1
+        assert state["minute_of_day"] == snapshot["minute_of_day"] + 10
+        assert state["entity_attributes"]["character:hero"]["supply"] == expected_value
+        assert result["model"] == "local-rule-engine"
+        event, = [e for e in state["events"] if e["id"] == f"turn-{state['turn_index']}-rule-{RULE}"]
+        assert event["summary"] in result["turn"]["narration"]
+    assert a["world_state"] == b["world_state"]
+    assert a["turn"] == b["turn"]
+    committed = get_session(sid)
+    replay = saved_turn(offline, sid, saved)
+    assert replay.status_code == 409
+    assert replay.json()["detail"]["code"] == "request_already_committed"
+    stale = saved_turn(offline, sid, saved, "another-id")
+    assert stale.status_code == 409
+    assert stale.json()["detail"]["code"] == "invalid_action_option"
+    after = get_session(sid)
+    for field in ("world_state", "history", "runtime_metadata", "turn_count"):
+        assert after[field] == committed[field]
+    assert len(draws) == 2 and calls == [1, 1] and not fake.calls
+
+
+@pytest.mark.parametrize("percent", [0, 1, 50, 99, 100])
+def test_probability_endpoint_optimization_preserves_seeded_f2_outcome(percent):
+    from app.services.rule_engine import MechanicsState, EntityState, RuleActionRequest, execute_action
+    from app.services.world_profile import resolve_world_profile
+    world = probability_world(percent)
+    package = resolve_world_profile(world.world_bible).rule_package
+    actor = "character:hero"
+    state = MechanicsState(entities={actor: EntityState(location_id="here", attributes={"supply": 2})})
+    for seed in range(100):
+        expected = Random(seed).randrange(100) < percent
+        result = execute_action(package, state, RuleActionRequest(rule_id=RULE, actor_id=actor), seed=seed)
+        assert result.status == ("success" if expected else "failure")
+        assert result.minutes == 10
+        assert result.state.entities[actor].attributes["supply"] == (3 if expected else 1)
+        assert state.entities[actor].attributes["supply"] == 2
