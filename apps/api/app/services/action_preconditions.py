@@ -14,6 +14,7 @@ from app.domain.actions import (
     InteractionActionPayload,
     OpportunityOpenPayload,
     OpportunityNpcClaimPayload,
+    ResourceGrantPayload,
     PlanStepActionPayload,
     RuleActionPayload,
 )
@@ -433,6 +434,12 @@ def validate_action_preconditions(
             _add_issue(issues, code="opportunity_not_eligible", field="proposal.payload",
                        message="The configured opportunity or exact snapshot is not eligible.")
 
+    elif isinstance(proposal.payload, ResourceGrantPayload):
+        from app.services.external_resource_grant import validate_binding
+        if not validate_binding(context.world, context.state, request, proposal):
+            _add_issue(issues, code="resource_grant_not_eligible", field="proposal.payload",
+                       message="The configured grant or exact snapshot is not eligible.")
+
     elif isinstance(proposal.payload, OpportunityNpcClaimPayload):
         from app.services.local_opportunity_behavior import validate_npc_claim_binding
         if not validate_npc_claim_binding(context.world, context.state, request, proposal):
@@ -783,6 +790,7 @@ def _check_payload_action_binding(
         "group_operation": ("group.operation", "group"),
         "opportunity_open": ("system.opportunity_open", "system"),
         "opportunity_npc_claim": ("npc.opportunity_claim", "npc"),
+        "resource_grant": ("system.resource_grant", "system"),
     }[proposal.payload.kind]
     expected_action_kind, expected_source = expected
     if proposal.action_kind != expected_action_kind:

@@ -77,7 +77,7 @@ jobs:
       - name: F6 local behavior regression
         run: pytest -q tests/test_local_npc_behavior.py tests/test_actor_evidence.py tests/test_npc_appraisal.py tests/test_local_first_social.py tests/test_local_wait_relevance.py tests/test_local_npc_planner.py tests/test_local_plan_lifecycle.py tests/test_jev_semantic_completion.py tests/test_primary_interruption_context.py tests/test_f6_exit_matrix.py
       - name: F7 retained event semantics regression
-        run: pytest -q tests/test_event_semantics.py tests/test_accepted_effects.py tests/test_story_patterns.py tests/test_goal_obstruction.py tests/test_story_graph.py tests/test_story_threads.py tests/test_director_opportunities.py tests/test_director_obstruction.py tests/test_director_decline.py tests/test_director_competition.py tests/test_shared_opportunity_presentation.py tests/test_shared_opportunity_waiver.py tests/test_shared_opportunity_expiry.py tests/test_opportunity_mechanism_dedup.py tests/test_opportunity_opening_presentation.py
+        run: pytest -q tests/test_event_semantics.py tests/test_accepted_effects.py tests/test_story_patterns.py tests/test_goal_obstruction.py tests/test_story_graph.py tests/test_story_threads.py tests/test_director_opportunities.py tests/test_director_obstruction.py tests/test_director_decline.py tests/test_director_competition.py tests/test_shared_opportunity_presentation.py tests/test_shared_opportunity_waiver.py tests/test_shared_opportunity_expiry.py tests/test_opportunity_mechanism_dedup.py tests/test_opportunity_opening_presentation.py tests/test_external_resource_grant.py
       - name: Run tests
         run: pytest -q
 

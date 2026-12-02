@@ -14,6 +14,7 @@ from app.compat.legacy_runtime import (
     project_runtime_metadata_to_legacy_state, runtime_metadata_from_legacy_state,
 )
 from app.domain.runtime import SessionRuntimeMetadata
+from app.domain.actions import ResourceGrantPayload
 from app.schemas import CacheMetrics, Choice, GameTurnRequest, StateDelta, StoryTurn, WorldState
 from app.services.budget_manager import prepare_budget_state, prepare_runtime_budget
 from app.services.decision_router import (
@@ -22,7 +23,7 @@ from app.services.decision_router import (
 from app.services.narrative_consistency import (
     AcceptedNarrativeContext, newly_accepted_event_ids, reconcile_story_turn,
     reconcile_shared_opportunity_result, reconcile_shared_opportunity_expiry,
-    reconcile_director_opening,
+    reconcile_director_opening, reconcile_director_grant,
 )
 from app.services.scene_director import normalize_scene_plan
 from app.services.state_transition import StateTransitionService
@@ -225,6 +226,9 @@ async def coordinate_turn(
     before_opening = None
     opening_key = None
     accepted_opening = None
+    before_grant = None
+    grant_key = None
+    accepted_grant = None
     director_runtime = None
     # Opt-in only suppresses NEW director interventions. Existing accepted facts,
     # claim/refusal choices, primary/social settlement and clocks remain unchanged.
@@ -244,7 +248,15 @@ async def coordinate_turn(
             proposal = await select_jev_opportunity(
                 request.world, next_state, candidates, director_runtime, director_port,
             )
-        if proposal is not None:
+        if isinstance(getattr(proposal, "payload", None), ResourceGrantPayload):
+            before_grant = next_state.model_copy(deep=True)
+            grant_key = proposal.payload.grant_id
+            next_state, grant = StateTransitionService.apply_director_resource_grant(
+                request.world, next_state, proposal,
+            )
+            if grant is not None:
+                accepted_grant = grant.model_dump_json()
+        elif proposal is not None:
             before_opening = next_state.model_copy(deep=True)
             opening_key = proposal.payload.opportunity_id
             next_state, opening = StateTransitionService.apply_director_opportunity(
@@ -270,7 +282,8 @@ async def coordinate_turn(
     turn, unconfirmed_openings = reconcile_director_opening(
         turn, context, before_opening, opening_key, accepted_opening,
     )
-    # F3 and the opening reconciliation compare complete snapshots. Project
+    turn = reconcile_director_grant(turn, context, before_grant, grant_key, accepted_grant)
+    # F3 and the intervention reconciliation compare complete snapshots. Project
     # the detached runtime ledger only after that exact comparison.
     if director_runtime is not None:
         next_state = project_runtime_metadata_to_legacy_state(next_state, director_runtime)

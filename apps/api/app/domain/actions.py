@@ -236,13 +236,23 @@ class OpportunityNpcClaimPayload(DomainModel):
     base_digest: StrictStr = Field(pattern=r"^[a-f0-9]{64}$")
 
 
+class ResourceGrantPayload(DomainModel):
+    """Snapshot-bound system-only one-shot effect; not a model StateDelta field."""
+
+    kind: Literal["resource_grant"] = "resource_grant"
+    grant_id: StrictStr = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$")
+    base_digest: StrictStr = Field(pattern=r"^[a-f0-9]{64}$")
+    config_digest: StrictStr = Field(pattern=r"^[a-f0-9]{64}$")
+
+
 ActionPayload = Annotated[
     RuleActionPayload
     | InteractionActionPayload
     | PlanStepActionPayload
     | GroupOperationActionPayload
     | OpportunityOpenPayload
-    | OpportunityNpcClaimPayload,
+    | OpportunityNpcClaimPayload
+    | ResourceGrantPayload,
     Field(discriminator="kind"),
 ]
 
