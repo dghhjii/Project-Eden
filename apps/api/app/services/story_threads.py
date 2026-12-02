@@ -215,3 +215,148 @@ def director_thread_context(graph: StoryGraphView) -> list[dict]:
         } for milestone in thread.milestones],
         "branch_predicates": thread.branch_predicates,
     } for thread in summarize_goal_threads(graph)]
+
+
+ThreadRelationKind = Literal["shared_occurrence", "recorded_causal_fork"]
+MAX_THREAD_RELATIONS = 12
+
+
+@dataclass(frozen=True)
+class GoalThreadRelation:
+    relation_id: str
+    kind: ThreadRelationKind
+    thread_ids: tuple[str, str]
+    goal_keys: tuple[tuple[str, str], tuple[str, str]]
+    evidence_event_ids: tuple[str, ...]
+    observed_turn: int
+
+
+def summarize_thread_relations(graph: StoryGraphView) -> tuple[GoalThreadRelation, ...]:
+    """Derive bounded cross-thread relations from exact, jointly-known graph evidence.
+
+    shared_occurrence requires two owner-qualified goals to reference the same
+    retained event. recorded_causal_fork requires two distinct goal-evidence
+    events to have the same direct, jointly-known recorded cause. No text,
+    location, participant similarity, transitive path or missing-edge inference
+    is used. These are director-only projections, not persisted lineage.
+    """
+    if graph.version != GRAPH_VERSION or graph.state_schema_version != 13:
+        return ()
+
+    counts = Counter(node.key for node in graph.nodes)
+    nodes = {
+        node.key: node for node in graph.nodes
+        if counts[node.key] == 1 and node.revision <= graph.turn_index
+    }
+    event_nodes = {
+        key[1]: node for key, node in nodes.items()
+        if len(key) == 2 and key[0] == "event"
+    }
+    threads = tuple(sorted(
+        (thread for thread in summarize_goal_threads(graph)
+         if thread.condition != "evidence_unavailable"),
+        key=lambda thread: thread.goal_key,
+    ))
+    if len(threads) < 2:
+        return ()
+
+    evidence_by_goal: dict[tuple[str, str], tuple[str, ...]] = {}
+    event_threads: dict[str, list[GoalThreadSummary]] = {}
+    for thread in threads:
+        owner = thread.goal_key[0]
+        evidence = tuple(sorted({
+            event_id for event_id in thread.goal_evidence_ids
+            if event_id in event_nodes
+            and event_nodes[event_id].known_by is not None
+            and owner in event_nodes[event_id].known_by
+        }))
+        evidence_by_goal[thread.goal_key] = evidence
+        for event_id in evidence:
+            event_threads.setdefault(event_id, []).append(thread)
+
+    relations: list[GoalThreadRelation] = []
+    seen: set[tuple] = set()
+
+    def add_relation(kind: ThreadRelationKind, left: GoalThreadSummary,
+                     right: GoalThreadSummary, evidence: tuple[str, ...]) -> None:
+        left, right = sorted((left, right), key=lambda thread: thread.goal_key)
+        key = (kind, left.goal_key, right.goal_key, evidence)
+        if key in seen:
+            return
+        evidence_nodes = [event_nodes.get(event_id) for event_id in evidence]
+        if any(node is None for node in evidence_nodes):
+            return
+        seen.add(key)
+        relations.append(GoalThreadRelation(
+            _stable_id("thread-relation", kind, left.thread_id, right.thread_id, *evidence),
+            kind,
+            (left.thread_id, right.thread_id),
+            (left.goal_key, right.goal_key),
+            evidence,
+            max(node.revision for node in evidence_nodes if node is not None),
+        ))
+
+    # Convergence is an exact shared occurrence referenced by two distinct goals.
+    for event_id, linked in sorted(event_threads.items()):
+        node = event_nodes[event_id]
+        linked = sorted(linked, key=lambda thread: thread.goal_key)
+        for index, left in enumerate(linked):
+            for right in linked[index + 1:]:
+                owners = {left.goal_key[0], right.goal_key[0]}
+                if node.known_by is None or not owners.issubset(set(node.known_by)):
+                    continue
+                add_relation("shared_occurrence", left, right, (event_id,))
+
+    # Divergence is a direct causal fork: one retained source event directly
+    # causes two distinct goal-evidence events, with the entire fork jointly known.
+    causes_by_child: dict[str, list[tuple[str, set[str]]]] = {}
+    for edge in graph.edges:
+        if (edge.kind != "recorded_cause" or len(edge.source) != 2
+                or len(edge.target) != 2 or edge.source[0] != "event"
+                or edge.target[0] != "event" or edge.source not in nodes
+                or edge.target not in nodes or edge.known_by is None):
+            continue
+        causes_by_child.setdefault(edge.target[1], []).append(
+            (edge.source[1], set(edge.known_by))
+        )
+
+    for index, left in enumerate(threads):
+        for right in threads[index + 1:]:
+            owners = {left.goal_key[0], right.goal_key[0]}
+            for left_event in evidence_by_goal.get(left.goal_key, ()):
+                for right_event in evidence_by_goal.get(right.goal_key, ()):
+                    if left_event == right_event:
+                        continue
+                    for left_parent, left_audience in causes_by_child.get(left_event, ()):
+                        for right_parent, right_audience in causes_by_child.get(right_event, ()):
+                            if (left_parent != right_parent
+                                    or not owners.issubset(left_audience)
+                                    or not owners.issubset(right_audience)):
+                                continue
+                            evidence = (left_parent, left_event, right_event)
+                            evidence_nodes = [event_nodes.get(event_id) for event_id in evidence]
+                            if any(node is None or node.known_by is None
+                                   or not owners.issubset(set(node.known_by))
+                                   for node in evidence_nodes):
+                                continue
+                            add_relation("recorded_causal_fork", left, right, evidence)
+
+    return tuple(sorted(
+        relations,
+        key=lambda relation: (
+            -relation.observed_turn, relation.kind,
+            relation.goal_keys, relation.evidence_event_ids,
+        ),
+    )[:MAX_THREAD_RELATIONS])
+
+
+def director_thread_relation_context(graph: StoryGraphView) -> list[dict]:
+    """JSON-safe director-only relation projection; never persisted or actor-scoped."""
+    return [{
+        "relation_id": relation.relation_id,
+        "kind": relation.kind,
+        "thread_ids": list(relation.thread_ids),
+        "goal_keys": [list(key) for key in relation.goal_keys],
+        "evidence_event_ids": list(relation.evidence_event_ids),
+        "observed_turn": relation.observed_turn,
+    } for relation in summarize_thread_relations(graph)]

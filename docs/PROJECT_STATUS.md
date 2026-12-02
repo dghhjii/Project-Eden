@@ -7,10 +7,10 @@
 
 - 日期：2026-12-02
 - 仓库：dghhjii/Project-Eden
-- 最近代码验收 main 基线（PR #249 模块化开发策略/阶段顺序交接）：`59455728b5f3a1deb5038e44406eee1f61b443fd`；PR #249 exact head `8e6691dd521e8fb91782df10166f49f1a6e8f718`、PR CI `46843561356` 与独立 main CI `46844398476` 全部 API/Web/Windows 成功；API 2231 passed / 2 skipped / 1 warning，F7 580 passed，F6 137 passed。该 Main 已正式包含 AGENTS §6 批次规则、主计划 §0.11 与 F7 → URE → NPL → F8 → F9 → F11 → F10 顺序。
+- 最近代码验收 main 基线（F7-B1 有限验收）：`0299befe95427943e6ed0b76e22be0dd2ced4304`；PR #251 base `59455728b5f3a1deb5038e44406eee1f61b443fd`、exact head `2b353bf12f5bb2f9186f2259d47dd22bbec83860`、merge/main `0299befe95427943e6ed0b76e22be0dd2ced4304`；PR CI `46846983577`、same-head branch CI `46846130491`、独立 main CI `46847618592` 的 API/Web/Windows 全部成功。完整证据见 [PR #251 正式有限验收记录](https://github.com/dghhjii/Project-Eden/pull/251#issuecomment-7340498711)。
 - 当前阶段：**F7 — 剧情图谱与叙事一致性（F0–F6 已正式验收）**。
-- 当前唯一批次：**F7-B1 终止目标分支真实 API 消费者集成（实施中）**。功能分支 `feature/f7-b1-terminal-goal-api-consumer` 从 main `59455728b5f3a1deb5038e44406eee1f61b443fd` 创建；新增真实 `/api/game/turn` 与 `/api/sessions/{id}/turns` 路径的 Fake Primary 回归，覆盖 completed/failed × pending/clear、#250 独立 g2 证据、F3 接纳、saved/ephemeral parity、reload/409 与时钟不变。当前分支/PR CI 待运行，尚未构成正式验收。
-- 当前状态导航：F0–F6 正式验收；#241 E11 首个四 NPC 有限切片、#243 E03 目标终止/机会授权边界、#245 E03 线程进展/里程碑/分支导演消费、#248 E03 终止目标分支选择、#250 独立目标证据修正均为有限验收；详见本文件 §52 与 F7 执行方案 §52。完整 E03/E11 与 §10 其余退出义务仍 OPEN；#240 URE、#247 NPL 技术提案均为 Draft/未采纳；#215 未采纳 Draft，F8 #170 锁定至 URE 与 NPL 均正式验收，#235 保持关闭。正式顺序 F7 → URE → NPL → F8 → F9 → F11 → F10，F10 最后。
+- 当前唯一批次：**F7-E03 有界导演专用线程汇合/分叉关系消费者（实施中）**。分支 `feature/f7-e03-thread-convergence-consumer` 从 main `0299befe95427943e6ed0b76e22be0dd2ced4304` 创建；仅从当前 StoryGraph 的共同知情共享事件引用与直接记录因果边派生关系，不增加持久线程、Merge/Split 字段、API 响应或 F3 结算路径。
+- 当前状态导航：F0–F6 正式验收；F7-B1 已由 PR #251 正式有限验收；#241 E11 四 NPC 2×2×2 有限矩阵已覆盖 §10 的 3–5 NPC 最低数量及合作/竞争、两类合法行动、机会生命周期、拒绝/无行动、早结算/到期、保存/重载/回滚和 API 路径，不重复扩建任意 NPC 分配。E11 整体仍未正式退出；E03 持久闭合/放弃、全局结局与 Merge/Split 谱系仍 OPEN。当前只推进 F7-E03 派生线程关系消费者审计与有限实现；URE #240、NPL #247 仍 Draft/未采纳；F8 #170 锁定；正式顺序 F7 → URE → NPL → F8 → F9 → F11 → F10，F10 最后。
 - F2.4-D 已完成并合并：PR #68 玩家 RulePackage facade（`152a2290f5e7f18d3db4e0795e1ceb138d57818d`）；PR #70 组织行动 facade（`d181b7de82fe80640a7f5d71d4684f3503390ea0`）；PR #71 NPC 计划 facade（`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`）；PR #72 NPC 互动 facade（`111d2da82fd759f6532383c4c465769f9d4d8ef6`）。
 - PR #72 exact-head workflow [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；合并后 main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部成功。
 - F2.4-E 覆盖：ActionExecutor dispatch / detached candidate / blocked rollback；RuleEngine 同 seed 重放与失败效果原子回滚；StateEngine 互动、计划、组织行动、玩家规则完整 WorldState 重放；五类题材下新 facade 与旧 RuleEngine 结果等价。
@@ -1536,3 +1536,28 @@ Next unique task: **F7-E11 三至五 NPC 的端到端合作/竞争闭环首个�
 - Batch branch: `feature/f7-b1-terminal-goal-api-consumer`, based on the above main. The test addition in `apps/api/tests/test_story_threads.py` injects a deterministic Fake Primary through the real saved and ephemeral API endpoints, so the existing `direct_story_turn` / `coordinate_turn` path must build and consume the terminal-goal prompt.
 - Coverage: completed and failed goals × pending and clear existing work; the independent g2 goal retains its own accepted evidence from #250; Fake Primary selects either existing-work continuation or independent-goal advancement; the real coordinator applies the proposal through F3; saved/ephemeral parity, temporary-session reload, duplicate request rejection, one-call accounting and unchanged game clock are checked.
 - This is synthetic/fake/temp-only. No production runtime, schema, persistent StoryThread, real save, provider, paid call, social simulation, or F3 authority change is included. The branch has not yet passed its batch CI and is not accepted; full exact-head PR/branch and post-merge main API/Web/Windows gates remain mandatory.
+
+
+## 2026-12-02 — F7-B1 终止目标分支真实 API 消费者正式有限验收
+
+- 正式证据集中记录于 [PR #251 acceptance comment](https://github.com/dghhjii/Project-Eden/pull/251#issuecomment-7340498711)：PR #251 已合并，PR / same-head branch / 独立 main 三层 API、Web、Windows CI 全绿。
+- 该批次仅增加真实 saved / ephemeral API 集成测试及同批状态/路线/F7 文档；没有生产运行时、schema、迁移、API 契约或 F3 settlement 修改。B1 只验收终止目标分支上下文真实进入 primary director prompt，并由 Fake Primary 选择对应后续；不代表 E03/E11/F7 整体退出。
+- 后续 E03 closure/abandonment、global ending、Merge/Split lineage 与 E11 剩余退出义务继续 OPEN。
+
+## 2026-12-02 — F7-E03 有界线程汇合/分叉消费者批次（实施中）
+
+- 分支：`feature/f7-e03-thread-convergence-consumer`；base `0299befe95427943e6ed0b76e22be0dd2ced4304`。
+- 当前假设待验收：已有 F3 接受的 goal evidence、共同 occurrence 引用和直接 recorded_cause 边，可以支持只读、短窗、导演专用的 derived relation；不得把关系持久化为 thread lineage，也不得把关系投放到 NPC/actor knowledge。
+- 仅接受两类严格证据：`shared_occurrence`（两个不同 owner-qualified goal 引用同一个当前保留且双方共同知晓的事件）；`recorded_causal_fork`（两个不同 goal 分别引用不同事件，且两个事件都由同一当前来源事件通过直接 recorded_cause 边导致，来源/子事件/两条边均对双方共同知晓）。
+- 空关系列表表示当前有界证据不足，不证明目标独立或发生分叉。禁止使用传递闭包、同人物/地点/参与者/文本相似度或缺失边推断关系。
+- 真实消费者必须是现有 primary director prompt，通过 saved / ephemeral API + Fake Primary 验证；关系不进入 WorldState/API response/actor evidence，不授权人物获知其他人的私有事件。F3 仍是唯一结算入口。
+- 使用合成 WorldState、Fake Primary、临时 SQLite；禁止真实 provider、付费调用、真实玩家存档、生产时钟/社交轮次改动。批次验收需覆盖正向 shared occurrence、正向 direct causal fork、私有分支负例、F3 accepted follow-up、saved/ephemeral parity、reload/409、时钟不变及无额外 provider/social invocation。
+- 此批次不实现持久线程、Merge/Split lineage、closure/abandonment、global ending，不完成 E03/E11/F7 退出。
+
+
+### E11 3–5 NPC 最低矩阵核对（B1 后复核）
+
+- 已复读 F7 §10、PR [#241](https://github.com/dghhjii/Project-Eden/pull/241) 完整测试与 [正式有限验收记录](https://github.com/dghhjii/Project-Eden/pull/241#issuecomment-7336545231)。
+- #241 已有四名合成 NPC（Mira、Worker、Ivy、Noah）及 2×2×2 独立变化矩阵；包含 Mira/Worker 合作任务、Ivy 对容量一机会的竞争、Noah 独立私有目标；实际任务/计划行动与机会领取构成至少两种合法行动，且使用现有机会开立/领取/到期生命周期。
+- 已覆盖玩家拒绝后 NPC 仍可推进、玩家先领取、NPC 领取与到期、无行动、不同 actor knowledge、保存/重载、重复请求 409、临时 SQLite 回滚/重试及 saved/ephemeral API。故 §10 的 3–5 NPC 数量和首个有限矩阵不需要重复实现或扩成任意 NPC 分配。
+- PR #241 自身明确标注为 E11 首个有限集成切片，不是 E11/F7 整体退出；因此这里只确认 3–5 NPC 最低矩阵已有证据，不把 E11 整体改为完成。若后续 E11 仍有阻塞，必须指出未覆盖的具体 §10 退出条件，不得仅因“还可增加 NPC 数量”而扩测。

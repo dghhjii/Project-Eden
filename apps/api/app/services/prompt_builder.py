@@ -15,14 +15,14 @@ from app.services.actor_evidence import eligible_recollections, eligible_retaine
 from app.services.state_engine import resolve_npc_presence
 from app.services.event_semantics import retained_event_semantics
 from app.services.story_graph import (MAX_RECENT_EVENTS, build_story_graph, director_graph_context, recent_event_window)
-from app.services.story_threads import director_thread_context
+from app.services.story_threads import director_thread_context, director_thread_relation_context
 from app.services.compilation_source import (
     MAX_SOURCE_CHARACTERS, MAX_SOURCE_SAMPLE_COUNT, CompilationSourceInput,
     build_compilation_source_input,
     render_legacy_sample,
 )
 
-PROMPT_VERSION = "eden-director-v17"
+PROMPT_VERSION = "eden-director-v18"
 WORLD_COMPILER_PROMPT_VERSION = "eden-world-compiler-v13"
 MAX_RECENT_ACTIONS = 6
 MAX_NPC_MEMORIES = 12
@@ -438,6 +438,15 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "机会领取、拒绝和过期仅是已记录事实；尤其不得从玩家拒绝或行为推断偏好、厌恶、无聊或未来选择。"
             "普通事件和因果边限于八事件近期窗口；机会生命周期只从当前 WorldState.events 保留列表（最多200条）读取经 read_record 精确验证的 occurrence，不额外拉取历史，也不把旧事件加入 recent_event_semantics；被裁剪后必须标为 evidence_unavailable。"
             "此处没有当次或历史 E02 模式回执；不得将旧条件或关联当作本回合新进展或重复触发事件。未列出的目标状态未知。"
+        )
+        dynamic_state["director_thread_relations"] = director_thread_relation_context(graph)
+        dynamic_state["director_thread_relation_policy"] = (
+            "仅供导演：shared_occurrence 只表示两个不同 owner-qualified 目标引用同一个当前保留且双方共同知晓的已接受事件。"
+            "recorded_causal_fork 只表示两个不同目标各自引用不同的当前事件，且两者分别由同一个当前来源事件通过直接 recorded_cause 边导致；来源、两个后续事件及两条因果边都必须对双方共同知晓。"
+            "只使用当前有界图和直接边，不做传递闭包；不得根据相同人物、地点、参与者、文本相似或缺失边推断关系。"
+            "空列表只表示当前有界证据中没有符合条件的关系，不证明目标彼此独立，也不证明发生分叉。"
+            "这些关系是只读导演规划线索，不是持久线程身份、Merge/Split 谱系、线程闭合、全局结局、人物动机或玩家偏好；不得自动创建事件或改变状态。"
+            "关系不会授予任何人物新知识；不得向人物泄露其 actor_known_events 未授权的其他人物私有目标或事件。"
         )
     interruption_context = _plan_interruption_context(request)
     if interruption_context:
