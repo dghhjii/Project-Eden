@@ -151,6 +151,14 @@ def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events
                 unique[(ref[0], ref[1], ref[2])] = ref
             refs = sorted(unique.values(), key=lambda ref: (ref[2], ref[0], ref[1]))
             if not refs:
+                # The accepted opportunity record may outlive its event evidence.
+                # Preserve only an explicit unknown marker; never infer a branch.
+                revisions = [record.opened_turn]
+                revisions.extend(turn for turn in (
+                    record.claimed_turn, npc_turn, expiry, *declined_turns
+                ) if turn is not None)
+                node = GraphNode(("opportunity", key), max(revisions), "evidence_unavailable")
+                grouped.setdefault(goal_key, []).append((node, ()))
                 continue
 
             if record.claimed_turn is not None:
