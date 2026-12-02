@@ -1641,6 +1641,7 @@ def test_abandoned_goal_requires_owner_action_and_is_terminal() -> None:
             }],
         )
     from app.services.narrative_consistency import newly_accepted_event_ids
+    from app.services.state_transition import StateTransitionService
     outcome = StateTransitionService.apply_with_outcome(
         world, planned, abandon_delta, turn_index=2,
     )

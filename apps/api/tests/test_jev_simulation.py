@@ -239,7 +239,7 @@ def test_jev_simulation_records_probabilistic_tendencies_only(monkeypatch) -> No
     )
 
     assert warnings == []
-    assert result.schema_version == 13
+    assert result.schema_version == 14
     assert result.last_jev_evaluation_day == 2
     assert result.last_jev_evaluation_turn == 5
     assert len(result.simulation_decisions) == 2
