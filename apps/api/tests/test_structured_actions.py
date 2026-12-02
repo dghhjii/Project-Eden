@@ -346,7 +346,15 @@ def test_probability_actual_dual_api_settlement_and_saved_replay(offline, monkey
         assert state["entity_attributes"]["character:hero"]["supply"] == expected_value
         assert result["model"] == "local-rule-engine"
         event, = [e for e in state["events"] if e["id"] == f"turn-{state['turn_index']}-rule-{RULE}"]
-        assert event["summary"] in result["turn"]["narration"]
+        if draw < 50:
+            assert event["summary"] in result["turn"]["narration"]
+            assert result["turn"]["chapter"].startswith("行动结算")
+        else:
+            assert "未达成预期" in event["summary"]
+            # A retained failure receipt deliberately renders the generic
+            # safe outcome, not the success-path event-summary narration.
+            assert result["turn"]["chapter"] == "行动未达成预期"
+            assert result["turn"]["narration"] == "行动已经结算，但未达成预期。已接受的世界变化仍然保留。"
     assert a["world_state"] == b["world_state"]
     assert a["turn"] == b["turn"]
     committed = get_session(sid)
