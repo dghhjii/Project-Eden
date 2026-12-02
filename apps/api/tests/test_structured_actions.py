@@ -208,7 +208,7 @@ def test_pool_excludes_unsupported_or_non_executable_actions(case):
         mechanics["attributes"]["aptitude"] = {"kind": "integer", "label": "能力",
             "default": 80, "minimum": 0, "maximum": 100, "unit": "skill-point"}
         state.entity_attributes["character:hero"]["aptitude"] = 80
-        rule["objective_check"] = check_config()
+        rule["objective_check"] = check_config(unit="wrong-unit")
     else:
         configure(world)
         state = create_initial_world_state(world)
@@ -528,3 +528,137 @@ def test_fixed_contest_digest_binds_snapshot_and_configured_parameters(offline, 
     assert configured != original
     assert ephemeral_turn(offline, world, snapshot, original).status_code == 409
     assert not fake.calls and not calls
+
+
+def checked_world(difficulty=72):
+    from test_objective_resolution import fixture, mechanics
+    world, _ = fixture()
+    world.world_bible.mechanics = mechanics(difficulty=difficulty)
+    return world
+
+
+@pytest.mark.parametrize("difficulty,gain", [(72, 10), (73, 1)])
+def test_objective_check_structured_dual_api_and_replay(offline, monkeypatch, difficulty, gain):
+    from app.services import rule_engine
+    world = checked_world(difficulty)
+    sid, snapshot = contest_saved_fixture(world)
+    before = get_session(sid)
+    original_world = world.model_dump_json()
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    def forbidden(*args, **kwargs):
+        pytest.fail("objective check must not instantiate RNG")
+    monkeypatch.setattr(rule_engine, "Random", forbidden)
+    saved = saved_options(offline, sid)
+    temporary = ephemeral_options(offline, world, snapshot)
+    assert saved == saved_options(offline, sid)
+    assert temporary == ephemeral_options(offline, world, snapshot)
+    assert choose(saved, "practice") != choose(temporary, "practice")
+    assert_session_unchanged(sid, before)
+    assert world.model_dump_json() == original_world
+    assert not fake.calls and not calls
+    a = ok(saved_turn(offline, sid, choose(saved, "practice")))
+    b = ok(ephemeral_turn(offline, world, snapshot, choose(temporary, "practice")))
+    for result in (a, b):
+        state = result["world_state"]
+        assert result["model"] == "local-rule-engine"
+        assert state["turn_index"] == snapshot["turn_index"] + 1
+        assert (state["day_index"] - snapshot["day_index"]) * 1440 + state["minute_of_day"] - snapshot["minute_of_day"] == 15
+        assert state["entity_attributes"]["character:lyra"] == {
+            "aptitude": 80, "energy": 35, "progress": gain}
+        event, = [e for e in state["events"] if e["id"] == "turn-1-rule-practice"]
+        assert "URE Check-v1/fixture-v1" in event["summary"]
+        assert "有效值=72" in event["summary"]
+        assert ("；通过】" if gain == 10 else "；未通过】") in event["summary"]
+        if gain == 10:
+            assert event["summary"] in result["turn"]["narration"]
+        else:
+            assert result["turn"]["chapter"] == "行动未达成预期"
+            assert result["turn"]["narration"] == "行动已经结算，但未达成预期。已接受的世界变化仍然保留。"
+        assert state["model_usage_total_calls"] == snapshot["model_usage_total_calls"]
+    assert a["world_state"] == b["world_state"] and a["turn"] == b["turn"]
+    committed = get_session(sid)
+    assert committed["world_state"].model_dump(mode="json") == a["world_state"]
+    replay = saved_turn(offline, sid, choose(saved, "practice"))
+    assert replay.status_code == 409
+    assert replay.json()["detail"]["code"] == "request_already_committed"
+    assert saved_turn(offline, sid, choose(saved, "practice"), "stale").status_code == 409
+    assert_session_unchanged(sid, committed)
+    assert not fake.calls and calls == [1, 1]
+
+
+@pytest.mark.parametrize("difficulty,damage", [
+    (72, "missing"), (72, "invalid"), (72, "energy"),
+    (72, "overflow"), (73, "overflow"), (72, "wrong_unit"),
+])
+def test_objective_check_withholds_illegal_snapshot_or_settlement(difficulty, damage):
+    from app.services.state_engine import create_initial_world_state
+    from test_objective_resolution import make_opening
+    world = checked_world(difficulty)
+    state = create_initial_world_state(world, make_opening())
+    actor = state.entity_attributes["character:lyra"]
+    if damage == "missing":
+        del actor["aptitude"]
+    elif damage == "invalid":
+        actor["aptitude"] = 999
+    elif damage == "energy":
+        actor["energy"] = 4
+    elif damage == "overflow":
+        actor["progress"] = 100
+    else:
+        world.world_bible.mechanics["actions"]["practice"]["objective_check"]["unit"] = "wrong-unit"
+    prior = state.model_dump_json()
+    authored = world.model_dump_json()
+    assert not action_options(world, state, ("ephemeral",))
+    assert state.model_dump_json() == prior and world.model_dump_json() == authored
+
+
+@pytest.mark.parametrize("field,value", [("difficulty", 0), ("efficiency_bp", 20000), ("outcome", "success")])
+def test_objective_check_rejects_client_parameters(offline, monkeypatch, field, value):
+    world = checked_world(73)
+    sid, snapshot = contest_saved_fixture(world)
+    before = get_session(sid)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    saved = choose(saved_options(offline, sid), "practice")
+    temporary = choose(ephemeral_options(offline, world, snapshot), "practice")
+    saved[field] = temporary[field] = value
+    assert saved_turn(offline, sid, saved).status_code == 422
+    assert ephemeral_turn(offline, world, snapshot, temporary).status_code == 422
+    assert_session_unchanged(sid, before)
+    assert not fake.calls and not calls
+
+
+def test_objective_check_parameter_and_snapshot_binding(offline, monkeypatch):
+    world = checked_world(73)
+    sid, snapshot = contest_saved_fixture(world)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    original = choose(ephemeral_options(offline, world, snapshot), "practice")
+    changed = copy.deepcopy(snapshot)
+    changed["entity_attributes"]["character:lyra"]["aptitude"] = 90
+    assert choose(ephemeral_options(offline, world, changed), "practice") != original
+    assert ephemeral_turn(offline, world, changed, original).status_code == 409
+    world.world_bible.mechanics["actions"]["practice"]["objective_check"]["difficulty"] = 72
+    assert choose(ephemeral_options(offline, world, snapshot), "practice") != original
+    assert ephemeral_turn(offline, world, snapshot, original).status_code == 409
+    assert not fake.calls and not calls
+
+
+def test_objective_check_failed_sqlite_commit_is_atomic(offline, monkeypatch):
+    world = checked_world(73)
+    sid, snapshot = contest_saved_fixture(world)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    selection = choose(saved_options(offline, sid), "practice")
+    before = get_session(sid)
+    with get_connection() as db:
+        db.execute("CREATE TRIGGER fail_check BEFORE INSERT ON session_turns "
+                   "BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END")
+    client = TestClient(main_module.app, raise_server_exceptions=False)
+    assert saved_turn(client, sid, selection).status_code == 500
+    assert_session_unchanged(sid, before)
+    assert get_session(sid)["world_state"].model_dump(mode="json") == snapshot
+    with get_connection() as db:
+        db.execute("DROP TRIGGER fail_check")
+    result = ok(saved_turn(client, sid, selection))
+    assert result["world_state"]["entity_attributes"]["character:lyra"] == {
+        "aptitude": 80, "energy": 35, "progress": 1}
+    assert saved_turn(client, sid, selection).status_code == 409
+    assert not fake.calls
