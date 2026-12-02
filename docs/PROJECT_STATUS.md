@@ -7,10 +7,10 @@
 
 - 日期：2026-12-02
 - 仓库：dghhjii/Project-Eden
-- 已验收 main 基线（#241 F7-E11 首个有限切片）：`86cfe5cc9ac3ee3cbce00e3046832087ad7a71d7`，[正式有限验收](https://github.com/dghhjii/Project-Eden/pull/241#issuecomment-7336545231)；exact PR/branch/main CI 46820026060 / 46820017607 / 46820895408 全绿；API 2220 passed / 2 skipped / 1 warning，F7 569，F6 137；Web / Windows 全部成功；仅为 E11 首个有限切片，不代表完整 E11 或 F7 退出。
+- 最近代码验收 main 基线（PR #243 F7-E03 目标终止状态与机会生命周期有限切片）：`f386e7bdb171093a1464b5db7f9366eb707bebb4`；[正式有限验收](https://github.com/dghhjii/Project-Eden/pull/243#issuecomment-7337351008)；exact PR / branch / 独立 main CI `46825850399` / `46825821071` / `46826379487` 全部成功；API 2226 passed / 2 skipped / 1 warning，F7 575 passed，F6 137 passed；Web / Windows 全部成功。#241 的 E11 首个四 NPC 有限切片仍有效；#243 仅验收 E03 目标/机会生命周期，不代表完整 E03、E11 或 F7 退出。
 - 当前阶段：**F7 — 剧情图谱与叙事一致性（F0–F6 已正式验收）**。
-- 当前唯一任务：**F7-E03 剩余闭环/里程碑/分支/结局/谱系消费者审计**。#241 已完成 E11 首个有限切片，但完整 E11/F7 未退出。E02 同回合观察已由实际 E04/E08 opportunity candidate gate 消费；当前 goal-thread projection 仍是 snapshot-only，不构成 durable thread lifecycle、branch/ending 或 merge/split lineage。先追踪 E04/E08 候选决策与 E05/E06 已接受机会生命周期，确认真实消费者，再决定最小 typed predicate / F3 settlement slice；若无消费者则保持 OPEN，不新增无消费者的持久字段或并行图存储。其余 E03 closure/milestone/branch/ending/lineage 与 §10 其他 exit obligations 保持 OPEN，不得宣称 F7 退出。F7 完整退出后才启动 URE，再进入 F8；现在不启动 URE。进入 URE 时先读取用户最新提案；当前 #240 仍为 Draft/未采纳。#215 未采纳 Draft，F8 #170 锁定；F9→F11→F10。
-- 当前状态导航：F0–F6 正式验收；#241 E11 首个有限切片已验收；[F7 §48](F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md#48-f7-e11-first-finite-4-npc-loop-formal-limited-acceptance-2026-12-02) 当前导航。完整 E03/E04/E05/E06/E07/E08/E09/E10/E11 仍 OPEN；#215 未采纳 Draft，F8 #170 locked，#240 URE 提案仍为 Draft/延后；顺序 F0–F7 → URE → F8 → F9 → F11 → F10。
+- 当前唯一任务：**F7-E03 剩余故事线程闭合/放弃、里程碑、分支结果/全局结局、Merge/Split 谱系与稳定身份/恢复消费者审计**。#243 已有限验收：目标 completed/failed/suspended 会阻止该目标的新 E04/E08 机会；独立活跃目标仍可开立机会；目标终止不撤销此前合法开放的机会，领取仍由现有显式玩家行动与 F3 结算控制。下一步从 E05/E06 已接受机会的领取/拒绝/过期结果追踪真实下游消费者；只有确认消费者与权威证据后才定义最小 predicate / F3 settlement。若没有真实消费者，保持 OPEN，不新增无人消费的持久字段或平行 StoryGraph。完整 E03/E11 与 §10 其余退出义务仍 OPEN，F7 未退出。URE 仅在 F7 全部正式退出后启动；现在不启动。进入 URE 时重新读取用户最新提案；#240 仍 Draft/未采纳。#215 未采纳 Draft，F8 #170 锁定；F9→F11→F10，F10 最后。
+- 当前状态导航：F0–F6 正式验收；#241 E11 首个四 NPC 有限切片与 #243 E03 目标/机会生命周期有限切片已验收；详见 [PROJECT_STATUS §49](#2026-12-02--f7-e03-目标终止状态与机会生命周期有限验收) 与 [F7 §49](F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md#49-f7-e03-goal-termination-and-opportunity-lifecycle-finite-acceptance-2026-12-02)。完整 E03/E11 与 §10 其余 F7 退出义务仍 OPEN；#215 未采纳 Draft，F8 #170 locked，#240 URE 提案仍为 Draft/延后；顺序 F0–F7 → URE → F8 → F9 → F11 → F10。
 - F2.4-D 已完成并合并：PR #68 玩家 RulePackage facade（`152a2290f5e7f18d3db4e0795e1ceb138d57818d`）；PR #70 组织行动 facade（`d181b7de82fe80640a7f5d71d4684f3503390ea0`）；PR #71 NPC 计划 facade（`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`）；PR #72 NPC 互动 facade（`111d2da82fd759f6532383c4c465769f9d4d8ef6`）。
 - PR #72 exact-head workflow [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；合并后 main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部成功。
 - F2.4-E 覆盖：ActionExecutor dispatch / detached candidate / blocked rollback；RuleEngine 同 seed 重放与失败效果原子回滚；StateEngine 互动、计划、组织行动、玩家规则完整 WorldState 重放；五类题材下新 facade 与旧 RuleEngine 结果等价。
@@ -1477,3 +1477,16 @@ Next unique task: **F7-E11 三至五 NPC 的端到端合作/竞争闭环首个�
 - E03 对照：E02 同回合观察现已由实际 E04/E08 opportunity candidate gate 消费；但 `story_threads.summarize_goal_threads` 仍是快照投影，没有持久线程生命周期、merge/split lineage 或 branch/ending predicate consumer。E03 closure/milestone/branch/ending/lineage 与 §10 其他退出义务继续 OPEN。
 - 下一唯一任务：**F7-E03 剩余闭环/里程碑/分支/结局/谱系消费者审计**。以当前真实 E04/E08 候选决策和 E05/E06 已接受机会生命周期为入口，确认是否存在实际消费者；只有证明消费者和权威证据后，才设计最小 typed predicate / F3 settlement slice。无真实消费者则保持 OPEN，不增加无消费者持久字段或并行图存储。
 - 顺序决定：F7 全部开发及正式退出后，先开发 URE，再进入 F8。现在不启动 URE；进入该阶段时先读取用户最新 URE 提案。当前 PR #240 仍是 Draft / 未采纳，不视为已批准规范。F8 #170 继续锁定，#215 继续未采纳 Draft；后续 F9 → F11 → F10 不变，F10 最后。
+
+
+## 2026-12-02 — F7-E03 目标终止状态与机会生命周期有限验收
+
+- 正式验收记录：[PR #243 有限验收评论](https://github.com/dghhjii/Project-Eden/pull/243#issuecomment-7337351008)。
+- 精确 GitHub 证据：base `b48c9bdac1465f4f88a26e6ba9f799cf1b680fff`；PR head `6c3ecca2d74989852bb8abe82b3e16061017ef58`；merge/main `f386e7bdb171093a1464b5db7f9366eb707bebb4`。Compare 2 ahead / 0 behind；1 file，+245 / -2，仅 `apps/api/tests/test_director_opportunities.py`。Reviews 与未解决 review threads 均为空。
+- 精确 CI：PR `46825850399`、same-head branch `46825821071`、合并后独立 main `46826379487` 三层 API / Web / Windows 全部 completed / success。三份 API 日志均为 2226 passed / 2 skipped / 1 warning；F7 专项 575 passed / 1 warning；F6 专项 137 passed / 1 warning。唯一 API warning 为既有 Starlette/httpx TestClient 弃用提示；Actions 的 Node.js 20 弃用提示也不是失败。
+- 覆盖事实：真实 F3 goal update 接纳 completed / failed / suspended；同目标新机会在 E04/E08 `ranked_opportunity_candidates` 被阻止，另一独立 active goal 仍可产生并实际开立机会；目标终止前已合法开放的机会不会仅因来源目标状态改变而被撤销；领取仍要求精确玩家行动并通过既有 F3 rule settlement。StoryGraph / `summarize_goal_threads` 仅投影 `goal_completed` / `goal_failed` / `goal_suspended`，不声称 thread closed 或 global ending。
+- API 覆盖：saved / ephemeral parity、SQLite 保存恢复、重复 request 409、临时数据库 append 失败注入后的 state / runtime metadata / history / turn_count 原子回滚、同 request_id 重试成功、已提交请求重复拒绝。6 个参数化用例全部通过。
+- 仅 synthetic / fake / temporary SQLite；无生产代码、WorldState / SQLite schema、API contract、时钟、过期/冷却语义、事件原语、provider、付费调用或真实玩家存档改动。
+- 有限边界：只验收 NPC goal terminal status 与既有机会开立/领取的生命周期关系；不代表 durable StoryThread 完成/失败/放弃/闭合、milestone、branch predicate / branch result、global ending、Merge/Split lineage、稳定身份/恢复已实现；E03、E11 和 F7 整体仍未退出。
+- 下一唯一任务：**F7-E03 剩余生命周期消费者审计**，从 E05/E06 实际已接受机会的领取、拒绝与过期结果追踪真实 closure / milestone / branch / ending / lineage 决策消费者；证明消费者和 F3 权威证据后才实施最小 typed predicate / settlement，否则保持 OPEN，不增加死字段或平行图。
+- 顺序不变：F7 全部正式退出后才启动 URE；进入 URE 时重新读取用户最新提案，#240 当前仍为 Draft / 未采纳。F8 #170 锁定，#215 未采纳 Draft；F9 → F11 → F10，F10 最后。
