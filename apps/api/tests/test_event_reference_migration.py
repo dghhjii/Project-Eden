@@ -45,7 +45,7 @@ def test_legacy_event_projection_is_lossless_and_idempotent(version):
     raw["events"][0]["target_refs"] = "ignored old unknown field"
     original = json.dumps(raw)
     migrated, changed = migrate_world_state(world, raw)
-    assert changed and migrated.schema_version == 13
+    assert changed and migrated.schema_version == 14
     assert json.dumps(raw) == original
     record = migrated.events[0]
     assert record.participant_character_ids == ["hero", "hero", "bad id"]
@@ -116,7 +116,7 @@ def test_v13_new_event_projection_preserves_old_causal_evidence_and_rejects_futu
          "known_by_character_ids": ["hero"], "caused_by_event_ids": ["new"]},
     ])
     result, warnings = apply_state_delta(world, initial, delta, 4)
-    assert result.schema_version == 13
+    assert result.schema_version == 14
     events = {event.id: event for event in result.events}
     assert events["turn-4-new"].caused_by_event_ids == ["past"]
     assert events["turn-4-follow"].caused_by_event_ids == ["turn-4-new"]
@@ -142,13 +142,13 @@ def test_v12_save_migration_survives_sqlite_backup_restore(tmp_path, monkeypatch
         )
     backup = create_database_backup()
     loaded = get_session(session_id)
-    assert loaded["world_state"].schema_version == 13
+    assert loaded["world_state"].schema_version == 14
     assert loaded["world_state"].events[0].participant_refs == [EntityRef(kind="character", id="hero")]
     with get_connection() as connection:
         stored = json.loads(connection.execute(
             "SELECT world_state_json FROM game_sessions WHERE id = ?", (session_id,),
         ).fetchone()["world_state_json"])
-        assert stored["schema_version"] == 13
+        assert stored["schema_version"] == 14
         assert stored["events"][0]["participant_refs"] == [{"kind": "character", "id": "hero"}]
         assert connection.execute("PRAGMA user_version").fetchone()[0] == 6
     assert restore_database_backup(backup) == 1
@@ -175,4 +175,4 @@ def test_v13_stale_wire_projection_marks_snapshot_for_repair():
 
 def test_future_world_state_version_cannot_be_downgraded():
     with pytest.raises(ValueError, match="newer Eden version"):
-        migrate_world_state(make_world(), {"schema_version": 14, "events": []})
+        migrate_world_state(make_world(), {"schema_version": 15, "events": []})

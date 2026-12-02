@@ -112,7 +112,7 @@ def restored_v4(tmp_path, monkeypatch):
         assert connection.execute("SELECT runtime_metadata_json FROM game_sessions").fetchone()[0] is None
     loaded = client.get(f"/api/sessions/{sid}")
     assert loaded.status_code == 200, loaded.text
-    assert loaded.json()["world_state"]["schema_version"] == 13
+    assert loaded.json()["world_state"]["schema_version"] == 14
     assert loaded.json()["world_state"]["flags"] == {"legacy": "retained"}
     assert loaded.json()["source_index"]["source_name"] == "fixture.txt"
     assert _assert_consistent(sid, 1) == expected_runtime

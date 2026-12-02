@@ -74,7 +74,7 @@ def test_lazy_import_preserves_cumulative_totals_and_is_idempotent(saved):
     expected = runtime_metadata_from_legacy_state(legacy)
     row = _row(sid)
     assert first.flags == {"story": "retained"}
-    assert first.schema_version == 13
+    assert first.schema_version == 14
     assert load_persisted_runtime_metadata(row["runtime_metadata_json"]) == expected
     assert first.model_usage_total_calls == 550
     assert first.budget_spent_usd == 3.75
