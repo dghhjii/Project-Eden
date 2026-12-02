@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { SceneStage } from "./components/SceneStage";
 import { demoWorld } from "./data/demoWorld";
-import { selectPendingSavedTurn, SavedTurnRequestError, type PendingSavedTurn } from "./lib/sessionTurnRequest";
+import { selectPendingSavedTurn, SavedTurnRequestError, type PendingSavedTurn, type StructuredActionOption } from "./lib/sessionTurnRequest";
 import { projectPlayerVisibleEvents } from "./lib/playerVisibleEvents";
-import { openingTurn, compileReviewWorld, editReviewWorld, confirmReviewWorld, discardReviewWorld, requestNextTurn, listSavedSessions, createSavedSession, loadSavedSession, deleteSavedSession, requestSavedSessionTurn, getProviderSettings, saveProviderSettings, testProviderConnection, getJevSettings, saveJevSettings, testJevConnection, getBudgetSettings, saveBudgetSettings, createLocalInitialWorldState, downloadDatabaseBackup, restoreDatabaseBackup } from "./lib/worldClient";
+import { requestActionOptions, requestEphemeralStructuredTurn, openingTurn, compileReviewWorld, editReviewWorld, confirmReviewWorld, discardReviewWorld, requestNextTurn, listSavedSessions, createSavedSession, loadSavedSession, deleteSavedSession, requestSavedSessionTurn, getProviderSettings, saveProviderSettings, testProviderConnection, getJevSettings, saveJevSettings, testJevConnection, getBudgetSettings, saveBudgetSettings, createLocalInitialWorldState, downloadDatabaseBackup, restoreDatabaseBackup } from "./lib/worldClient";
 import type { BudgetSettings, BudgetSettingsInput, ModelPriceSettings, JevSettings, JevTestResult, ProviderSettings, ProviderTestResult, ReviewDraft, SessionCreateResult, SessionSummary, SourceIndexSummary, StoryTurn, WorldDefinition, WorldState } from "./types";
 
 type Screen = "landing" | "setup" | "preview" | "settings" | "game";
@@ -34,6 +34,32 @@ export default function App() {
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [savedSessions, setSavedSessions] = useState<SessionSummary[]>([]);
   const [loadingSaves, setLoadingSaves] = useState(true);
+  const [optionRefresh, setOptionRefresh] = useState(0);
+  const [optionPool, setOptionPool] = useState<{ world: WorldDefinition; state: WorldState; sessionId: string | null; options: StructuredActionOption[]; refresh: number } | null>(null);
+  const [optionNotice, setOptionNotice] = useState("");
+  const [structuredRetry, setStructuredRetry] = useState<StructuredActionOption | null>(null);
+  const currentOptions = optionPool && optionPool.world === world && optionPool.state === worldState &&
+    optionPool.sessionId === sessionId && optionPool.refresh === optionRefresh ? optionPool.options : null;
+  const refreshOptions = () => setOptionRefresh(n => n + 1);
+
+  useEffect(() => {
+    if (screen !== "game" || !world || !worldState || busy || structuredRetry) return;
+    const controller = new AbortController();
+    setOptionPool(null);
+    setOptionNotice("正在读取可信行动……");
+    void requestActionOptions(world, worldState, sessionId, controller.signal).then(result => {
+      if (controller.signal.aborted) return;
+      if (result.revision !== worldState.turn_index) {
+        setOptionNotice("存档状态已变化，请重新载入存档。");
+        return;
+      }
+      setOptionPool({ world, state: worldState, sessionId, options: result.options, refresh: optionRefresh });
+      setOptionNotice(result.options.length ? "" : "当前没有可信行动，可继续选择剧情或自由输入。");
+    }).catch(() => {
+      if (!controller.signal.aborted) setOptionNotice("可信行动读取失败，可刷新重试。");
+    });
+    return () => controller.abort();
+  }, [screen, world, worldState, sessionId, busy, optionRefresh, structuredRetry]);
 
   const refreshSavedSessions = async () => {
     const sessions = await listSavedSessions();
@@ -229,9 +255,11 @@ export default function App() {
     }
   };
 
-  const submitAction = async (rawAction: string) => {
+  const submitAction = async (rawAction: string, option?: StructuredActionOption) => {
     const action = rawAction.trim();
     if (!world || !turn || !action || submittingRef.current) return;
+    if (structuredRetry && option !== structuredRetry) return;
+    if (option && (!worldState || (option !== structuredRetry && !currentOptions?.includes(option)))) return;
     // React state may not have rendered yet when a second click arrives.
     submittingRef.current = true;
     setBusy(true);
@@ -239,13 +267,17 @@ export default function App() {
       let nextTurn: StoryTurn;
       if (sessionId) {
         const pending = selectPendingSavedTurn(pendingSavedTurnRef.current, sessionId, action, undefined,
-          noDirectorIntervention ? "no_intervention" : undefined);
+          noDirectorIntervention ? "no_intervention" : undefined, option?.selection);
         pendingSavedTurnRef.current = pending;
-        const result = await requestSavedSessionTurn(sessionId, action, pending.requestId, pending.directorPreference);
+        const result = await requestSavedSessionTurn(sessionId, action, pending.requestId, pending.directorPreference, pending.selection);
         nextTurn = result.turn;
         setWorldState(result.world_state);
         pendingSavedTurnRef.current = null;
         setNoDirectorIntervention(false);
+      } else if (option && worldState) {
+        const result = await requestEphemeralStructuredTurn(world, worldState, history, option.selection);
+        nextTurn = result.turn;
+        setWorldState(result.world_state);
       } else {
         nextTurn = await requestNextTurn(world, history, action);
         setWorldState((current) => current ? {
@@ -254,13 +286,14 @@ export default function App() {
           world_time: "第 " + (current.turn_index + 1) + " 回合"
         } : current);
       }
+      setStructuredRetry(null);
       setHistory((current) => [...current, action].slice(-6));
       setTurn(nextTurn);
       setPlayerInput("");
       setError("");
       if (sessionId) void refreshSavedSessions();
     } catch (actionError) {
-      if (sessionId && actionError instanceof SavedTurnRequestError && actionError.reloadRequired) {
+      if (sessionId && actionError instanceof SavedTurnRequestError && (actionError.reloadRequired || (option && actionError.status === 409))) {
         try {
           // A previous attempt committed, but its response was lost. Load the
           // authoritative snapshot instead of inventing a new local turn.
@@ -274,15 +307,24 @@ export default function App() {
           setPlayerInput("");
           pendingSavedTurnRef.current = null;
           setNoDirectorIntervention(false);
-          setError("行动已保存，已重新载入最新存档。");
+          setStructuredRetry(null);
+          setError(actionError.reloadRequired ? "行动已保存，已重新载入最新存档。" : "行动状态冲突，已重新载入存档；请重新选择。");
           void refreshSavedSessions();
         } catch {
           // Keep the same pending ID until a retry can reload the saved state.
-          setError("此行动已提交，但重新载入存档失败。请重试同一行动。");
+          if (option) setStructuredRetry(option);
+          setError("重新载入存档失败。请重试同一行动，或退出后重新载入存档。");
         }
       } else {
         // A network failure does not prove that the server did not commit.
         // Retain the pending ID for another submission of this exact action.
+        if (option) {
+          if (actionError instanceof SavedTurnRequestError && actionError.status >= 400 && actionError.status < 500) {
+            setStructuredRetry(null);
+            pendingSavedTurnRef.current = null;
+            refreshOptions();
+          } else setStructuredRetry(option);
+        }
         setError(actionError instanceof Error ? actionError.message : "行动未能保存，请稍后重试。");
       }
     } finally {
@@ -349,6 +391,11 @@ export default function App() {
         noDirectorIntervention={noDirectorIntervention}
         setNoDirectorIntervention={setNoDirectorIntervention}
         preferenceLocked={pendingSavedTurnRef.current !== null}
+        options={currentOptions ?? []}
+        optionNotice={optionNotice}
+        structuredRetry={structuredRetry}
+        onRefreshOptions={refreshOptions}
+        onStructuredAction={option => submitAction(option.label, option)}
         onAction={submitAction}
         onSubmit={handleActionSubmit}
         sessionSaved={Boolean(sessionId)}
@@ -360,6 +407,8 @@ export default function App() {
           setScreen("landing");
           setPendingWorld(null);
           setPendingReview(null);
+          setStructuredRetry(null);
+          setOptionPool(null);
           setSessionId(null);
           setWorldState(null);
           setSourceIndex(null);
@@ -1364,6 +1413,11 @@ interface GameViewProps {
   noDirectorIntervention: boolean;
   setNoDirectorIntervention: (value: boolean) => void;
   preferenceLocked: boolean;
+  options: StructuredActionOption[];
+  optionNotice: string;
+  structuredRetry: StructuredActionOption | null;
+  onRefreshOptions: () => void;
+  onStructuredAction: (option: StructuredActionOption) => Promise<void>;
   onAction: (action: string) => Promise<void>;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
   onExit: () => void;
@@ -1782,14 +1836,20 @@ function GameView(props: GameViewProps) {
                 onChange={event => props.setNoDirectorIntervention(event.currentTarget.checked)} />
               本回合不新增导演机会（已有机会与人物行动不变）
             </label>}
+            <div className="choice-list" aria-label="可信行动">
+              <div className="choice-heading"><span>可信行动</span><button type="button" className="button-quiet" disabled={props.busy || !!props.structuredRetry} onClick={props.onRefreshOptions}>刷新行动</button></div>
+              {props.optionNotice && <small role="status">{props.optionNotice}</small>}
+              {props.structuredRetry ? <button type="button" className="choice-button" disabled={props.busy} onClick={() => void props.onStructuredAction(props.structuredRetry!)}>重试：{props.structuredRetry.label}</button> :
+                props.options.map(option => <button type="button" className="choice-button" key={option.selection.option_id} disabled={props.busy} onClick={() => void props.onStructuredAction(option)}><span>{option.label}</span><small>{option.minutes} 分钟</small></button>)}
+            </div>
             <div className="choice-list">
               {props.turn.choices.map((choice, index) => (
-                <button className="choice-button" key={choice.id} disabled={props.busy} onClick={() => void props.onAction(choice.label)}><span className="choice-index">0{index + 1}</span><span>{choice.label}</span><b>↗</b></button>
+                <button className="choice-button" key={choice.id} disabled={props.busy || !!props.structuredRetry} onClick={() => void props.onAction(choice.label)}><span className="choice-index">0{index + 1}</span><span>{choice.label}</span><b>↗</b></button>
               ))}
             </div>
             <form className="free-action-form" onSubmit={props.onSubmit}>
               <input value={props.playerInput} onChange={(event) => props.setPlayerInput(event.currentTarget.value)} placeholder="或者，写下你自己的行动……" aria-label="输入自己的行动" maxLength={180} />
-              <button type="submit" disabled={props.busy || !props.playerInput.trim()} aria-label="提交行动">{props.busy ? "…" : "↑"}</button>
+              <button type="submit" disabled={props.busy || !!props.structuredRetry || !props.playerInput.trim()} aria-label="提交行动">{props.busy ? "…" : "↑"}</button>
             </form>
             {props.error && <p className="form-error save-error" role="alert">{props.error}</p>}
           </div>
