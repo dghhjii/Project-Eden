@@ -6,7 +6,7 @@ from typing import Any
 from app.schemas import EVENT_REFERENCE_FIELDS, GameTurnRequest, WorldCompileRequest
 from app.services.world_profile import resolve_world_profile
 from app.services.opportunity_rules import CONFIG, definitions, opportunity_rule_available
-from app.services.creative_pair_proposals import authorized_creative_pairs
+from app.services.creative_pair_proposals import authorized_creative_pairs, authorized_narrative_programs
 from app.services.shared_opportunity_evidence import (
     shared_claim_evidence, shared_event_allowed, recent_shared_claim_context, recent_shared_expiry_context,
 )
@@ -420,6 +420,16 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "copied from one listed pair. These are configured references, not current availability. "
             "Omit if uncertain. Do not add effects, code, new IDs or prose, or narrate the suggestion "
             "as an occurrence. Backend rechecks actual accepted state and may defer or decline."
+        )
+    narrative_refs = authorized_narrative_programs(request.world)
+    if narrative_refs:
+        dynamic_state["director_narrative_programs"] = [p.normalized() for p, _ in narrative_refs]
+        dynamic_state["director_narrative_program_policy"] = (
+            "Optional director-only suggestion, not an accepted fact. Copy exactly one listed program "
+            "into top-level narrative_program with schema_version:2, kind:narrative_program, "
+            "source_turn:the supplied turn_index, program:the listed object. "
+            "Do not invent amounts, conditions, capabilities, effects or execute code. "
+            "Actual final eligibility and independent director choice may decline it."
         )
     graph = build_story_graph(request.world, state)
     if graph.edges:

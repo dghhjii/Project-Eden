@@ -942,8 +942,10 @@ def reconcile_director_pair(turn, context, before, proposal, accepted_events):
             if (expected == final and all(e.id in ids for e in events)
                     and tuple(e.model_dump_json() for e in events) == accepted_events):
                 notice = "\n".join(e.summary for e in events)
-                _, _, _, _, _, rule, _ = grant.config_for(world, proposal.payload.grant_id)
-                if not any(c.label == rule.label for c in choices):
+                _, spec, _, _, _, rule, _ = grant.config_for(world, proposal.payload.grant_id)
+                if isinstance(spec, grant.ResourceDebitConfig):
+                    choices = [c for c in choices if c.label != rule.label]
+                elif not any(c.label == rule.label for c in choices):
                     choices.append(Choice(id="director-resource-grant-" + proposal.payload.grant_id,
                                           label=rule.label, intent="opportunity"))
         except (ValueError, TypeError, KeyError, AttributeError):

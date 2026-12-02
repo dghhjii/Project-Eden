@@ -7,8 +7,15 @@
 
 - 2026-12-03，本批次基线 main `129f3e65b3b7cffd8afbd602eec56b42547bea32`；F0–F7 已正式退出（[F7 总验收](https://github.com/dghhjii/Project-Eden/pull/260#issuecomment-7350759788)）。
 - **URE-01→04 已正式有限整体验收完成。** [#264 正式退出](https://github.com/dghhjii/Project-Eden/pull/264#issuecomment-7359226118)；最终 head `5e99dbeef0fc94a14d89ea2d0e6409ecb0c25228`，merge/main `129f3e65b3b7cffd8afbd602eec56b42547bea32`；exact branch 46970327705、PR 46970337387、Ready PR 46971755841、main 46972761024 全绿，API 2432 / 2 skipped / 1 warning；URE-04 162、URE-03 55、URE-02 47、URE-01 41、F5 201、F6 137、F7 623 passed。有限范围见正式记录，不宣称实现历史扩展。
+- **当前唯一阶段：NPL，#265 同分支模块批次**（`feature/npl-01-bounded-resource-debit`）。NPL-01 初始 head `d7f0a04704e940fb856c32c80bd4e4c2219afe06` 的 branch 46975565743 / PR 46975627558 均 API/Web/Windows 全绿（API 2455 / 2 skipped / 1 warning；NPL-01 23、URE-04 162、URE-03 55、URE-02 47、URE-01 41、F5 201、F6 137、F7 623）。六 Job 完整日志已读取；仅中间验收，不解除 Draft。
+- 本候选将 NPL-02/03/04 合并为相邻依赖批次：V5 审核的严格声明式 program（恰好资源减损＋既有机会开立、一个只读资源阈值）；能力引用和条件不得由模型创设，允许规范化效果顺序；复用 pair/F2/F3 完整写集和双事件回执、既有冷却与权限，禁止拆腿独立结算。Primary 同一调用可建议精确审核 program，按原始 snapshot/config 和最终已验证候选绑定既有 Fake JEV 可选 hint，不额外增加模型调用。URE 仅通过独立授权 Check/Allocation 门槛消费；普通减损消费者禁止误用专用 URE 试算。F5 编译剔除 V4/V5，既有手工审核验证；F6 独立计划/任务、F7 已接受事实和私有知识、双 API 后续行动及保存/回滚恢复联合测试。见 [NPL 方案](NARRATIVE_PRIMITIVE_LIBRARY_PLAN.md)。
+- 新 head 的 NPL-02/03/04 针对性测试已编写，尚待实际 CI 与最终退出矩阵审查。保持 #265 Draft，不开并行 PR、不合并、不新增 schema/真实 provider；F8 #170 继续锁定，直到 NPL 正式验收。后续唯一任务：读取精确新 head 的全部 CI 日志，修复任何失败，逐项审核退出矩阵后才 Ready/独立 main 验收。
+
+### NPL-01 首批历史快照
+
 - **当前唯一阶段：NPL，NPL-01 首批**（`feature/npl-01-bounded-resource-debit`）。已审阅 [#247 exact proposal](https://github.com/dghhjii/Project-Eden/blob/b79e3b519187228530aae645884148aecedd8818/docs/DEFERRED_NARRATIVE_PRIMITIVE_DSL_PROPOSAL.md)，沿 [NPL 有限执行方案](NARRATIVE_PRIMITIVE_LIBRARY_PLAN.md) 推进；不合并过时历史草案。V4 明确配置的一次性外部资源损耗仅在既有行动由可执行变为资源不足时合法，沿用既有 F2/F3、一次性记录/共享冷却、数值边界、真实消费者和知识保护；不强制玩家或 NPC 行动。编译器删除未经审核的 V4 定义，实际审核入口校验，原始资源异常拒绝；新增真实双 API、跨题材、伪造、重放、回滚和恢复测试及 NPL 专项 CI。候选尚待精确 PR/branch/full API/Web/Windows 验证；没有新的 schema 迁移或 provider 调用。
 - 下一批依赖首批结果：NPL-02 受限类型化 capability/DSL 规范与实际选择绑定；后续 NPL-03 有界条件组合与原子兼容，NPL-04 联合真实消费者和整体退出。不得提前开展 F8（#170）、F9、F11、F10。保留阶段顺序。
+
 
 ### URE-04 合并前历史快照（已被上方正式记录取代）
 

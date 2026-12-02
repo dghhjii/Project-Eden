@@ -18,7 +18,7 @@ from app.domain.actions import ActionProposal, OpportunityOpenPayload, ResourceG
 from app.services.external_pair import proposals_for as pair_proposals
 from app.services.external_resource_grant import (
     definitions as grant_definitions, grant_proposals, config_for as grant_config, paired_keys,
-    ComposableResourceGrantConfig, ResourceDebitConfig,
+    ComposableResourceGrantConfig, ResourceDebitConfig, ComposableResourceDebitConfig, is_composable,
 )
 from app.domain.entities import EntityRef
 from app.services.opportunity_rules import (
@@ -353,7 +353,7 @@ async def select_jev_opportunity(world, final, candidates: tuple[ActionProposal,
             _, spec, _, _, attr, consumer, _ = grant_config(
                 world, proposal.payload.grant_id, proposal.payload.opportunity_id)
             choice = "pair:" + proposal.payload.grant_id
-            if isinstance(spec, ComposableResourceGrantConfig):
+            if is_composable(spec):
                 choice += ":" + proposal.payload.opportunity_id
                 # The shared choice parser bounds probability keys to 64
                 # characters. Keep short IDs readable; long references use
@@ -362,9 +362,17 @@ async def select_jev_opportunity(world, final, candidates: tuple[ActionProposal,
                 if len(choice) > 64:
                     choice = "pair:" + proposal.proposal_id[-59:]
             _, opening, claim = config_for(world, proposal.payload.opportunity_id)
-            label = f"{claim.label}; {attr.label} +{spec.amount}; enables {consumer.label}"[:240]
-            row = {"effect": "external_pair", "amount": spec.amount,
-                   "duration_minutes": opening.duration_minutes}
+            if isinstance(spec, ComposableResourceDebitConfig):
+                choice = "debit-" + choice
+                if len(choice) > 64:
+                    choice = "debit-pair:" + proposal.proposal_id[-53:]
+                label = f"{claim.label}; {attr.label} -{spec.amount}; blocks {consumer.label}"[:240]
+                row = {"effect": "resource_debit_pair", "amount": spec.amount,
+                       "duration_minutes": opening.duration_minutes}
+            else:
+                label = f"{claim.label}; {attr.label} +{spec.amount}; enables {consumer.label}"[:240]
+                row = {"effect": "external_pair", "amount": spec.amount,
+                       "duration_minutes": opening.duration_minutes}
         elif isinstance(proposal.payload, ResourceGrantPayload):
             key = proposal.payload.grant_id
             choice = "grant:" + key

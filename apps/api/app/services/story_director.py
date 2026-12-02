@@ -18,6 +18,7 @@ from app.services.completion_port import CompletionPort, CompletionResponseError
 from app.services.prompt_builder import build_story_messages
 from app.services.creative_pair_proposals import (
     BoundCreativePair, authorized_creative_pairs, bind_creative_pair,
+    authorized_narrative_programs, bind_narrative_program,
 )
 from app.services.opportunity_rules import snapshot_digest
 from app.services.state_engine import build_fallback_state_delta
@@ -73,7 +74,8 @@ async def direct_story_turn(
         messages = build_story_messages(request)
         creative_refs = authorized_creative_pairs(request.world)
         creative_turn = request.world_state.turn_index
-        creative_digest = snapshot_digest(request.world_state) if creative_refs else ""
+        narrative_refs = authorized_narrative_programs(request.world)
+        creative_digest = snapshot_digest(request.world_state) if creative_refs or narrative_refs else ""
         budget_config = load_budget_config()
         budget_decision = check_runtime_budget(
             runtime_metadata.budget if runtime_metadata is not None
@@ -133,6 +135,9 @@ async def direct_story_turn(
                 metrics._creative_pair = bind_creative_pair(
                     payload.get("creative_pair"), creative_turn, creative_digest, creative_refs,
                 )
+            if narrative_refs and isinstance(payload.get("turn"), dict):
+                metrics._creative_pair = bind_narrative_program(
+                    payload.get("narrative_program"), creative_turn, creative_digest, narrative_refs)
             return normalized_turn, output.state_delta, result.model, metrics
         except Exception as error:
             record_port_error("story_port", error)

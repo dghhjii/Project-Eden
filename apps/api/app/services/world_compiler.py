@@ -314,7 +314,7 @@ async def compile_world_candidate(request: WorldCompileRequest) -> CompilationCa
                             return False
                         components = entity.get("components")
                         config = components.get("eden_external_resource_grant") if isinstance(components, dict) else None
-                        return isinstance(config, dict) and config.get("schema_version") == 4
+                        return isinstance(config, dict) and config.get("schema_version") in (4, 5)
                     bible["entities"] = [e for e in entities if not unsolicited_debit(e)]
                 # An unsolicited objective check is not a reviewed numerical
                 # template. Drop the whole action, never convert it to guaranteed
