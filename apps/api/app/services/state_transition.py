@@ -845,14 +845,12 @@ class StateTransitionService:
                         or old.goal_keys != item.goal_keys
                         or old.parent_thread_ids != item.parent_thread_ids
                         or old.created_turn != item.created_turn
-                        or not set(old.evidence_event_ids).issubset(set(item.evidence_event_ids))
+                        or old.evidence_event_ids != item.evidence_event_ids
                         or not set(old.child_thread_ids).issubset(set(item.child_thread_ids))
                         or item.updated_turn < old.updated_turn
                         or item.last_progress_turn < old.last_progress_turn):
                     raise ValueError("immutable thread identity/evidence/lineage was rewritten")
-                if old.state in terminal and (
-                    item.state != old.state or item.terminal_outcome != old.terminal_outcome
-                ):
+                if old.state in terminal and item != old:
                     raise ValueError("terminal or superseded thread cannot be reopened or rewritten")
                 if item.state in {"merged", "split"} and old.state not in terminal:
                     if item.updated_turn != current_turn:

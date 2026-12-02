@@ -756,6 +756,16 @@ class WorldState(BaseModel):
     # Dynamic state for WorldBible.entities only; legacy entity state remains in its existing fields.
     entity_states: list[EntityState] = Field(default_factory=list, max_length=2_000)
 
+    @model_validator(mode="before")
+    @classmethod
+    def discard_legacy_story_thread_extensions(cls, value: Any) -> Any:
+        # Legacy wire input did not authorize this v14 field. Strip before
+        # Pydantic parses its records, including ephemeral GameTurnRequest.
+        if isinstance(value, dict) and type(value.get("schema_version")) is int \
+                and value["schema_version"] < 14 and "story_threads" in value:
+            return {key: item for key, item in value.items() if key != "story_threads"}
+        return value
+
     @model_validator(mode="after")
     def validate_extension_state_ownership(self) -> WorldState:
         keys = [item.ref.storage_key for item in self.entity_states]
@@ -841,7 +851,9 @@ class WorldState(BaseModel):
                 parent = parents[0]
                 parent_keys = [(goal.character_id, goal.goal_id) for goal in parent.goal_keys]
                 # Validate the merge parent's complete sibling set, not this split leaf's children.
-                children = [by_id[child_id] for child_id in parent.child_thread_ids]
+                children = [by_id.get(child_id) for child_id in parent.child_thread_ids]
+                if any(child is None for child in children):
+                    raise ValueError("Split parent references an unknown child")
                 child_keys = [
                     (child.goal_keys[0].character_id, child.goal_keys[0].goal_id)
                     for child in children if child.lineage_kind == "split" and len(child.goal_keys) == 1

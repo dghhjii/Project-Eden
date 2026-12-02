@@ -1461,14 +1461,19 @@ def test_world_state_rejects_parent_child_goal_identity_mismatch():
 def test_f3_reconciliation_cannot_delete_thread_history_or_parent_child_edges():
     world, _, previous, _, _ = _persistent_split_state()
     delta = StateDelta(time_advance_minutes=0)
-    for defect in ("record", "child_edge"):
+    for defect in ("record", "child_edge", "terminal_progress", "evidence_append"):
         candidate = previous.model_copy(deep=True)
         candidate.turn_index += 1
         if defect == "record":
             candidate.story_threads = candidate.story_threads[:-1]
         else:
             parent = next(item for item in candidate.story_threads if item.state == "split")
-            parent.child_thread_ids = []
+            if defect == "child_edge":
+                parent.child_thread_ids = []
+            elif defect == "terminal_progress":
+                parent.last_progress_event_id = "forged-history"
+            else:
+                parent.evidence_event_ids.append("forged-anchor")
         updated, warnings = StateTransitionService.apply_story_thread_reconciliation(
             world, previous, candidate, delta, (), frozenset(), frozenset(),
         )

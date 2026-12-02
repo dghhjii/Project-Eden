@@ -188,6 +188,10 @@ def test_v13_same_named_story_threads_extension_is_ignored_for_dict_and_model():
         # extension data must not become authoritative v14 thread history.
         "story_threads": [{"legacy_extension": "not a v14 thread"}],
     }
+    # Typed API input is parsed before the coordinator migrates it.
+    parsed = WorldState.model_validate(raw)
+    assert parsed.schema_version == 13 and parsed.story_threads == []
+    assert raw["story_threads"] == [{"legacy_extension": "not a v14 thread"}]
     migrated, changed = migrate_world_state(world, raw)
     assert changed
     assert migrated.schema_version == 14
