@@ -13,7 +13,7 @@ from app.services.decision_router import ActionRoute
 from app.services.narrative_consistency import newly_accepted_event_ids
 from app.services.prompt_builder import build_story_messages
 from app.services.state_transition import StateTransitionService
-from app.services.story_graph import GraphEdge, build_story_graph
+from app.services.story_graph import GRAPH_VERSION, GraphEdge, GraphNode, StoryGraphView, build_story_graph
 from app.services.story_patterns import detect_story_patterns
 from app.services.story_threads import director_thread_context, summarize_goal_threads
 from test_f6_exit_matrix import NEUTRAL, seed, ok
@@ -119,6 +119,62 @@ def test_actual_goal_record_condition_not_inferred_ending(status, progress, cond
     assert row.condition == "evidence_unavailable" and not row.goal_evidence_ids
 
 
+def test_goal_thread_lifecycle_milestones_and_branch_predicates_are_evidence_bound():
+    world, current, payload = obstruction_fixture()
+    payload["npc_goal_updates"] = [{
+        "character_id": "mira", "goal_id": "g1", "status": "active",
+        "progress": 80, "source_event_id": "market-dispute",
+    }]
+    payload["task_updates"][0]["status"] = "completed"
+    payload["task_updates"][0]["progress"] = 100
+    final, _ = accepted(world, current, payload)
+
+    row = thread(summarize_goal_threads(build_story_graph(world, final)))
+    assert row.thread_id.startswith("goal-thread-")
+    assert row.condition == "goal_active"
+    assert row.lifecycle_state == "stalled"  # The accepted plan is paused.
+    assert "work_blocked" in row.branch_predicates
+    task_milestone = next(item for item in row.milestones if item.kind == "task_completed")
+    assert task_milestone.record_id == "verify"
+    assert "turn-6-new-evidence" in task_milestone.evidence_ids
+    prompt_context = dynamic(build_story_messages(GameTurnRequest(
+        world=world, world_state=final, player_action="观察",
+    )))
+    prompt_thread = next(t for t in prompt_context["director_goal_threads"]
+                         if t["goal_key"] == ["mira", "g1"])
+    assert "work_blocked" in prompt_thread["branch_predicates"]
+    assert any(m["kind"] == "task_completed" and m["record_id"] == "verify"
+               for m in prompt_thread["milestones"])
+    prompt_goal = next(n for n in prompt_context["director_story_graph"]["nodes"]
+                       if n["key"] == ["goal", "mira", "g1"])
+    assert prompt_goal["progress"] == 80
+
+    terminal, _ = accepted(world, final, {
+        "time_advance_minutes": 0,
+        "npc_goal_updates": [{
+            "character_id": "mira", "goal_id": "g1", "status": "completed",
+            "progress": 100, "source_event_id": "turn-6-new-evidence",
+        }],
+    })
+    terminal_row = thread(summarize_goal_threads(build_story_graph(world, terminal)))
+    assert terminal_row.lifecycle_state == "resolving"  # Paused work is still open.
+    assert "goal_completed" in terminal_row.branch_predicates
+    assert "terminal_goal_work_pending" in terminal_row.branch_predicates
+    assert not any("closed" in item.kind or "ending" in item.kind
+                   for item in terminal_row.milestones)
+
+    restored = WorldState.model_validate_json(terminal.model_dump_json())
+    restored_row = thread(summarize_goal_threads(build_story_graph(world, restored)))
+    assert restored_row.thread_id == terminal_row.thread_id
+    assert restored_row.milestones == terminal_row.milestones
+
+    terminal.npc_goals[0].last_event_id = "missing"
+    missing_row = thread(summarize_goal_threads(build_story_graph(world, terminal)))
+    assert missing_row.condition == "evidence_unavailable"
+    assert missing_row.lifecycle_state == "evidence_unavailable"
+    assert "goal_completed" not in missing_row.branch_predicates
+
+
 class FakePrimary:
     configured = True
     model = "fake-f7-threads"
@@ -136,8 +192,13 @@ class FakePrimary:
         else:
             # This fake model actually branches on the new prompt field.
             # It cannot select g1 from a task under g2 or a missing membership.
+            required_predicate = "work_blocked" if self.task_id == "verify" else "work_in_progress"
             matching = [t for t in ctx.get("director_goal_threads", [])
                         if t["goal_key"] == ["mira", "g1"] and t["condition"] == "goal_active"
+                        and t["thread_id"].startswith("goal-thread-")
+                        and t["lifecycle_state"] in {"developing", "stalled"}
+                        and required_predicate in t["branch_predicates"]
+                        and isinstance(t["milestones"], list)
                         and "inspect" in t["plan_ids"] and self.task_id in t["task_ids"]]
             if len(matching) == 1:
                 refs = [e["source"][1] for e in ctx["director_story_graph"]["edges"]
@@ -222,3 +283,64 @@ def test_real_prompt_consumer_changes_only_matching_goal_and_no_pattern_replay(o
     assert row["task_ids"] == ([] if mode == "different_goal" else [task_id])
     if mode == "different_goal":
         assert next(t for t in expected[1] if t["goal_key"] == ["mira", "g2"])["task_ids"] == [task_id]
+
+
+def test_branch_predicates_survive_bounded_milestone_display_cap():
+    root = ("goal", "mira", "g1")
+    nodes = [GraphNode(root, 10, "completed", 100)]
+    edges = []
+
+    def add_event(event_id, revision):
+        key = ("event", event_id)
+        nodes.append(GraphNode(key, revision, known_by=("mira",)))
+        return key
+
+    goal_event = add_event("goal-completed", 10)
+    edges.append(GraphEdge("record_reference", goal_event, root))
+
+    for index, revision in enumerate((6, 7)):
+        plan = ("plan", f"plan-{index}")
+        evidence = add_event(f"plan-evidence-{index}", revision)
+        nodes.append(GraphNode(plan, revision, "completed"))
+        edges.extend((
+            GraphEdge("belongs_to_goal", plan, root),
+            GraphEdge("record_reference", evidence, plan),
+        ))
+
+    for index, revision in enumerate((8, 9)):
+        task = ("task", f"task-{index}")
+        evidence = add_event(f"task-evidence-{index}", revision)
+        nodes.append(GraphNode(task, revision, "completed", 100))
+        edges.extend((
+            GraphEdge("belongs_to_goal", task, root),
+            GraphEdge("record_reference", evidence, task),
+        ))
+
+    first = ("opportunity", "slot")
+    second = ("opportunity", "slot-2")
+    nodes.extend((
+        GraphNode(first, 4, "claimed_by_npc"),
+        GraphNode(second, 5, "claimed_by_npc"),
+    ))
+    edges.extend((
+        GraphEdge("belongs_to_goal", first, root),
+        GraphEdge("belongs_to_goal", second, root),
+        GraphEdge("opportunity_declined_by_player", add_event("old-waiver", 1), first),
+        GraphEdge("opportunity_claimed_by_npc", add_event("npc-claim", 2), first),
+        GraphEdge("opportunity_opened", add_event("opened", 3), second),
+        GraphEdge("opportunity_claimed_by_npc", add_event("npc-claim-2", 5), second),
+    ))
+
+    graph = StoryGraphView(
+        version=GRAPH_VERSION,
+        state_schema_version=13,
+        turn_index=10,
+        game_clock=(3, 0),
+        nodes=tuple(nodes),
+        edges=tuple(edges),
+    )
+    row = thread(summarize_goal_threads(graph))
+    assert len(row.milestones) == 8
+    assert not any(item.kind == "opportunity_declined_by_player" for item in row.milestones)
+    assert "opportunity_declined_by_player" in row.branch_predicates
+    assert "opportunity_claimed_by_npc" in row.branch_predicates

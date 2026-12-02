@@ -36,6 +36,7 @@ def test_actual_accepted_goal_plan_task_links_not_historical_receipts():
     world, state = graph_fixture()
     before = state.model_dump_json()
     graph = build_story_graph(world, state)
+    assert graph.version == 2
     goal = ("goal", "mira", "g1")
     plan = ("plan", "inspect")
     task = ("task", "verify")

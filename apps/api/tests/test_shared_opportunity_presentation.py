@@ -11,6 +11,7 @@ from app.services.completion_port import ModelResult
 from app.services.event_semantics import retained_event_semantics
 from app.services.prompt_builder import build_story_messages, MAX_RECENT_EVENTS
 from app.services.story_graph import build_story_graph
+from app.services.story_threads import summarize_goal_threads
 from app.services.opportunity_rules import claim_available
 from test_director_competition import open_slot, NPC, OPEN, credit
 from test_director_decline import choices, component, response
@@ -54,6 +55,12 @@ def expected_claim(event, actor, claimant):
 def test_npc_allocation_current_turn_and_next_real_prompt(offline, monkeypatch):
     world, opened, sid, fake, calls, result = npc_win(offline, monkeypatch, malicious=True)
     state = result["world_state"]
+    npc_thread = next(row for row in summarize_goal_threads(
+        build_story_graph(world, WorldState.model_validate(state)))
+        if ("slot", "claimed_by_npc") in row.opportunity_states)
+    assert "opportunity_claimed_by_npc" in npc_thread.branch_predicates
+    assert any(item.kind == "opportunity_claimed_by_npc" and item.evidence_ids == (NPC,)
+               for item in npc_thread.milestones)
     turn = result["turn"]
     assert turn["narration"] == NOTICE + "该名额已不可领取。已接受的其他世界变化仍然保留。"
     assert turn["speaker_name"] == "旁白"

@@ -13,6 +13,8 @@ from app.services.opportunity_rules import (
 )
 from app.services.state_transition import StateTransitionService, migrate_world_state
 from app.services.actor_evidence import actor_known_events
+from app.services.story_graph import build_story_graph
+from app.services.story_threads import summarize_goal_threads
 from test_director_obstruction import prepare, fake_api, BASE, MATCH, opened_ids
 from test_director_opportunities import both, LABEL
 from test_f6_exit_matrix import NEUTRAL, seed
@@ -90,6 +92,12 @@ def test_explicit_decline_closes_slot_without_reward_or_same_turn_replacement(of
     assert (after["day_index"], after["minute_of_day"]) == (before["day_index"], before["minute_of_day"])
     assert opened_ids(after) == [BASE] and choices(declined) == {}
     event, = [e for e in after["events"] if e["id"] == f"turn-{rev}-rule-{DECLINE}"]
+    declined_thread = next(row for row in summarize_goal_threads(
+        build_story_graph(world, WorldState.model_validate(after)))
+        if (BASE, "declined") in row.opportunity_states)
+    assert "opportunity_declined_by_player" in declined_thread.branch_predicates
+    assert any(item.kind == "opportunity_declined_by_player"
+               and item.evidence_ids == (event["id"],) for item in declined_thread.milestones)
     assert event["event_type"] == "rule_action"
     assert event["actor_ref"] == {"kind": "character", "id": "hero"}
     assert event["participant_character_ids"] == event["known_by_character_ids"] == ["hero"]
