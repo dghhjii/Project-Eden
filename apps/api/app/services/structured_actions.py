@@ -52,8 +52,7 @@ def action_options(world, state, scope):
         # General target selection and arbitrary parameters remain withheld.
         contest = rule.objective_contest
         if ((contest is None and (rule.requires_target or rule.same_location))
-                or rule.objective_work is not None
-                or rule.objective_work_gate is not None or rule.objective_allocation_gate is not None
+                or rule.objective_allocation_gate is not None
                 or is_opportunity_rule(world, key)
                 or rule.label != rule.label.strip() or not (rule.minutes or rule.costs or rule.success_effects or rule.failure_effects)):
             continue
@@ -98,7 +97,7 @@ def action_options(world, state, scope):
                 # Reviewed objective checks own their deterministic outcome;
                 # do not replace their authored parameters or probability.
                 branch_package = package
-                if check is None and contest is None:
+                if check is None and contest is None and rule.objective_work is None:
                     branch_rule = rule.model_copy(update={"success_percent": chance})
                     branch_package = package.model_copy(update={"actions": {
                         **package.actions, key: branch_rule}})
