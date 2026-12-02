@@ -431,7 +431,7 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
         dynamic_state["director_goal_thread_policy"] = (
             "仅供导演：thread_id 是人物+目标的稳定派生标识；plan_ids/task_ids/opportunity_states 只索引 director_story_graph 中明确归属该目标的记录。"
             "lifecycle_state、milestones 和 branch_predicates 是由当前已接受记录及保留事件派生的只读条件，不是新事件、人物动机或强制分支。"
-            "临时图的 resolved/failed/abandoned 仅表示有界投影内的终止条件，不等于持久线程闭合或全局结局；resolving 表示投影仍有活动工作。"
+            "临时图的 resolved/failed/abandoned 仅表示有界投影内的终止条件，不等于剧情线程闭合或全局结局；resolving 表示投影仍有活动工作。"
             "terminal_goal_work_pending 表示已完成/失败/放弃目标仍有活动计划、任务或机会；下一选择应先检查并处理这些既有工作，不得为该终止目标新开机会。"
             "goal_terminal_work_clear 仅表示有界图内未发现活动工作，不证明全部工作已清空。若存在 director_story_threads，持久叶节点状态优先于临时图；resolving 不得被临时 resolved/failed/abandoned 覆盖。单个目标终止绝不代表全局结局或游戏结束。"
             "evidence_unavailable 表示目标自身证据不可用；计划、任务或机会状态不能代替目标证据。"

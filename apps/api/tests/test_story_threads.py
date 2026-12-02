@@ -1415,6 +1415,12 @@ def test_persistent_thread_closure_uses_all_work_not_story_graph_projection_cap(
     assert projected.lifecycle_state == "resolved"  # The bounded display omitted the older active record.
     root = next(item for item in terminal.story_threads if item.id == root.id)
     assert root.state == "resolving" and root.terminal_outcome is None
+    ctx = dynamic(build_story_messages(GameTurnRequest(
+        world=world, world_state=terminal, player_action="观察",
+    )))
+    assert next(row for row in ctx["director_story_threads"] if row["thread_id"] == root.id)["state"] == "resolving"
+    assert "持久叶节点状态优先于临时图" in ctx["director_goal_thread_policy"]
+    assert "不等于剧情线程闭合或全局结局" in ctx["director_goal_thread_policy"]
 
 
 def test_shared_occurrence_relation_does_not_merge_without_both_current_goal_updates():
