@@ -42,6 +42,11 @@ class ResourceGrantConfig(DomainModel):
     not_before_turn: StrictInt = Field(ge=1)
 
 
+class PairedResourceGrantConfig(ResourceGrantConfig):
+    """V2 explicit pair-only activation; V1 independent definitions unchanged."""
+    paired_opportunity_id: StrictStr = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$")
+
+
 class ResourceGrantRecord(DomainModel):
     applied_turn: StrictInt = Field(ge=1)
     applied_minute: StrictInt = Field(ge=0)
@@ -77,9 +82,10 @@ def config_for(world, key):
         raise ValueError("unsupported resource grant identity or capacity")
     entity = entries[0]
     component = entity.components[CONFIG]
-    if (component.schema_version != 1 or entity.attribute_schema or set(entity.components) != {CONFIG}):
+    if (component.schema_version not in {1, 2} or entity.attribute_schema or set(entity.components) != {CONFIG}):
         raise ValueError("unsupported resource grant definition")
-    spec = ResourceGrantConfig.model_validate(component.data)
+    model = {1: ResourceGrantConfig, 2: PairedResourceGrantConfig}[component.schema_version]
+    spec = model.model_validate(component.data)
     player = protagonist(world)
     if (player is None or spec.beneficiary_character_id != player.id
             or sum(l.id == spec.location_id for l in world.world_bible.locations) != 1):
@@ -103,11 +109,25 @@ def config_for(world, key):
             or any(e.attribute == spec.attribute_id for e in rule.success_effects)):
         raise ValueError("consumer must debit the granted resource")
     # The authored source and its ordinary consumer are bound to the record.
-    digest = sha256(json.dumps({
+    bound = {
         "definition": entity.model_dump(mode="json"),
         "attribute": attr.model_dump(mode="json"), "rule": rule.model_dump(mode="json"),
         "package_version": package.version,
-    }, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+    }
+    if isinstance(spec, PairedResourceGrantConfig):
+        from app.services.opportunity_rules import CONFIG as OP_CONFIG
+        slot, opening, claim = opportunity_config(world, spec.paired_opportunity_id)
+        writes = {effect.attribute for effect in claim.success_effects}
+        if (slot.components[OP_CONFIG].schema_version != 1
+                or opening.location_id != spec.location_id or opening.mode != spec.mode
+                or writes.intersection({spec.attribute_id, *(e.attribute for e in rule.success_effects)})):
+            raise ValueError("incompatible paired opportunity")
+        bound["paired_opportunity"] = {
+            "definition": slot.model_dump(mode="json"), "rule": claim.model_dump(mode="json"),
+            "reward_attributes": {key: package.attributes[key].model_dump(mode="json") for key in sorted(writes)},
+        }
+    digest = sha256(json.dumps(bound, ensure_ascii=False, sort_keys=True,
+                              separators=(",", ":")).encode("utf-8")).hexdigest()
     return entity, spec, player, package, attr, rule, digest
 
 
@@ -125,7 +145,7 @@ def _event(entity, spec, player, attr, rule, record):
     )
 
 
-def read_record(world, state, key):
+def _read_record(world, state, key):
     entity, spec, player, _, attr, rule, digest = config_for(world, key)
     stored = [e for e in state.entity_states if e.ref == entity.ref]
     occurrences = [e for e in state.events if reserved_event(world, e.id)
@@ -152,6 +172,23 @@ def read_record(world, state, key):
     if occurrences != [expected] and (occurrences or not _pruned_occurrence(state, record.applied_turn)):
         raise ValueError("invalid or missing accepted grant occurrence")
     return record
+
+
+def paired_keys(world):
+    """Declared pair-only legs, including malformed V2 config with a valid reference."""
+    return frozenset(value for e in definitions(world) if e.components[CONFIG].schema_version == 2
+                     if isinstance(value := e.components[CONFIG].data.get("paired_opportunity_id"), str))
+
+
+def pair_only(world, key):
+    return any(e.ref.id == key and e.components[CONFIG].schema_version == 2 for e in definitions(world))
+
+
+def read_record(world, state, key):
+    if pair_only(world, key):
+        from app.services.external_pair import read_pair_records
+        return read_pair_records(world, state, key)[1]
+    return _read_record(world, state, key)
 
 
 def blocks_opportunity_opening(world, state):
@@ -236,7 +273,8 @@ def canonical_event(world, state, key):
 
 def grant_proposals(world, state):
     entries = definitions(world)
-    if len(entries) != 1 or not grant_legal(world, state, entries[0].ref.id):
+    if (len(entries) != 1 or pair_only(world, entries[0].ref.id)
+            or not grant_legal(world, state, entries[0].ref.id)):
         return ()
     entity, spec, player, _, _, _, digest = config_for(world, entries[0].ref.id)
     occurrence = event_id(entity.ref.id, state.turn_index)

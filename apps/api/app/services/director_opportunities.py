@@ -14,9 +14,10 @@ from app.services.routing_telemetry import record, record_port_error
 from app.services.runtime_scheduler import background_jev_attempted
 from app.services.usage_tracking import append_runtime_usage
 
-from app.domain.actions import ActionProposal, OpportunityOpenPayload, ResourceGrantPayload
+from app.domain.actions import ActionProposal, OpportunityOpenPayload, ResourceGrantPayload, ExternalPairPayload
+from app.services.external_pair import proposal_for as pair_proposal
 from app.services.external_resource_grant import (
-    definitions as grant_definitions, grant_proposals, config_for as grant_config,
+    definitions as grant_definitions, grant_proposals, config_for as grant_config, paired_keys,
 )
 from app.domain.entities import EntityRef
 from app.services.opportunity_rules import (
@@ -256,6 +257,7 @@ def ranked_opportunity_candidates(world, previous, final, patterns, primary_even
     if not 1 <= len(entities) + len(grant_definitions(world)) <= MAX_DEFINITIONS:
         return ()
     grants = grant_proposals(world, final)
+    paired = paired_keys(world)
     legal = []
     for entity in entities:
         key = entity.ref.id
@@ -280,6 +282,11 @@ def ranked_opportunity_candidates(world, previous, final, patterns, primary_even
     digest = snapshot_digest(final)
     for key, entity, spec in sorted(legal, key=priority):
         if (spec.goal_character_id, spec.goal_id) in withheld:
+            continue
+        if key in paired:
+            pair = pair_proposal(world, final)
+            if pair is not None and pair.payload.opportunity_id == key:
+                proposals.append(pair)
             continue
         action_id = event_id(key, final.turn_index)
         proposals.append(ActionProposal(
@@ -319,17 +326,26 @@ async def select_jev_opportunity(world, final, candidates: tuple[ActionProposal,
     options = {}
     rows = []
     criteria = {NO_INTERVENTION: ("Do not introduce an external effect this turn."
-                                 if any(isinstance(p.payload, ResourceGrantPayload) for p in candidates)
+                                 if any(isinstance(p.payload, (ResourceGrantPayload, ExternalPairPayload)) for p in candidates)
                                  else "Do not introduce an opportunity this turn.")}
     for rank, proposal in enumerate(candidates, 1):
         if isinstance(proposal.payload, OpportunityOpenPayload):
             key = proposal.payload.opportunity_id
             choice = "open:" + key
-            if not open_legal(world, final, key):
+            if key in paired_keys(world) or not open_legal(world, final, key):
                 return None
             _, spec, rule = config_for(world, key)
             label = rule.label
             row = {"duration_minutes": spec.duration_minutes}
+        elif isinstance(proposal.payload, ExternalPairPayload):
+            if pair_proposal(world, final) != proposal:
+                return None
+            choice = "pair:" + proposal.payload.grant_id
+            _, spec, _, _, attr, consumer, _ = grant_config(world, proposal.payload.grant_id)
+            _, opening, claim = config_for(world, proposal.payload.opportunity_id)
+            label = f"{claim.label}; {attr.label} +{spec.amount}; enables {consumer.label}"[:240]
+            row = {"effect": "external_pair", "amount": spec.amount,
+                   "duration_minutes": opening.duration_minutes}
         elif isinstance(proposal.payload, ResourceGrantPayload):
             key = proposal.payload.grant_id
             choice = "grant:" + key
@@ -359,7 +375,7 @@ async def select_jev_opportunity(world, final, candidates: tuple[ActionProposal,
     questions = {DIRECTOR_QUESTION: {
         "type": "choice",
         "instructions": ("Choose one eligible optional external intervention or no intervention. "
-                         if any(isinstance(p.payload, ResourceGrantPayload) for p in candidates)
+                         if any(isinstance(p.payload, (ResourceGrantPayload, ExternalPairPayload)) for p in candidates)
                          else "Choose one eligible optional opportunity or no intervention. ") +
                         "Use only supplied IDs. Do not decide character actions or outcomes.",
         "criteria": criteria,
@@ -413,6 +429,9 @@ async def select_jev_opportunity(world, final, candidates: tuple[ActionProposal,
         record("director_port", "invalid_response")
         return None
     proposal = options[selected]
+    if isinstance(proposal.payload, ExternalPairPayload):
+        return proposal if pair_proposal(world, final) == proposal else None
     if isinstance(proposal.payload, ResourceGrantPayload):
         return proposal if grant_proposals(world, final) == (proposal,) else None
-    return proposal if open_legal(world, final, proposal.payload.opportunity_id) else None
+    return proposal if (proposal.payload.opportunity_id not in paired_keys(world)
+                        and open_legal(world, final, proposal.payload.opportunity_id)) else None

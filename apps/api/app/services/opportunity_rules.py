@@ -253,7 +253,7 @@ def _pruned_occurrence(state: WorldState, revision: int) -> bool:
             and len({e.id for e in state.events}) == MAX_WORLD_EVENTS)
 
 
-def read_record(world: WorldDefinition, state: WorldState, key: str, spec: OpportunityConfig):
+def _read_record(world: WorldDefinition, state: WorldState, key: str, spec: OpportunityConfig):
     ref = EntityRef(kind="opportunity", id=key)
     records = [e for e in state.entity_states if e.ref == ref]
     if not records:
@@ -476,6 +476,17 @@ def read_record(world: WorldDefinition, state: WorldState, key: str, spec: Oppor
                             > record.crossed_from_minute)):
                     raise ValueError("contradictory shared expiry occurrence")
     return record
+
+
+def read_record(world: WorldDefinition, state: WorldState, key: str, spec: OpportunityConfig):
+    from app.services.external_resource_grant import paired_keys, definitions as grants
+    if key in paired_keys(world):
+        from app.services.external_pair import read_pair_records
+        entries = grants(world)
+        if len(entries) != 1:
+            raise ValueError("ambiguous paired opportunity")
+        return read_pair_records(world, state, entries[0].ref.id)[0]
+    return _read_record(world, state, key, spec)
 
 
 def is_active(record: OpportunityRecord, state: WorldState) -> bool:
@@ -715,6 +726,9 @@ def validate_open_binding(world: WorldDefinition, state: WorldState, request, pr
     if not isinstance(proposal.payload, OpportunityOpenPayload):
         return False
     key = proposal.payload.opportunity_id
+    from app.services.external_resource_grant import paired_keys
+    if key in paired_keys(world):
+        return False
     try:
         entity, spec, _ = config_for(world, key)
         occurrence = event_id(key, state.turn_index)

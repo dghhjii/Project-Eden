@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 
 from app.schemas import Choice, ScenePlan, StateDelta, StoryTurn, WorldDefinition, WorldState
+from app.domain.entities import EntityRef
 from app.services.accepted_effects import accepted_effect_links
 from app.services.inventory_transition import inventory_proposal_json
 from app.services.flag_transition import flag_proposal_json
@@ -798,7 +799,8 @@ def reconcile_director_opening(
     )
 
     world, previous, final = context.world, context.current_state, context.accepted_state
-    entities = definitions(world)
+    from app.services.external_resource_grant import paired_keys
+    entities = tuple(e for e in definitions(world) if e.ref.id not in paired_keys(world))
     if not entities:
         return turn, frozenset()
     prior_refs = {stored.ref.storage_key for stored in previous.entity_states}
@@ -850,7 +852,8 @@ def reconcile_director_grant(turn, context, before, key, accepted_event):
         STATE, definitions, event_id, grant_candidate, canonical_event, config_for,
     )
     world, previous, final = context.world, context.current_state, context.accepted_state
-    entries = definitions(world)
+    from app.services.external_resource_grant import pair_only
+    entries = tuple(e for e in definitions(world) if not pair_only(world, e.ref.id))
     if not entries:
         return turn
     # The ordinary consumer is not reserved. Only the backend-owned generated
@@ -885,3 +888,52 @@ def reconcile_director_grant(turn, context, before, key, accepted_event):
         notice = "本回合无法核验外部补给的结算结果。"
     narration = turn.narration + "\n\n" + notice if turn.narration else notice
     return turn.model_copy(update={"narration": narration, "choices": choices})
+
+
+def reconcile_director_pair(turn, context, before, proposal, accepted_events):
+    """Both actual occurrence receipts and the complete final snapshot or no notice."""
+    from app.services import external_resource_grant as grant, opportunity_rules as op
+    from app.services.external_pair import settled_candidate
+    world, previous, final = context.world, context.current_state, context.accepted_state
+    entries = tuple(e for e in grant.definitions(world) if grant.pair_only(world, e.ref.id))
+    if not entries:
+        return turn, frozenset()
+    keys = grant.paired_keys(world)
+    choices = [c for c in turn.choices if not c.id.startswith("director-resource-grant-")]
+    ids = newly_accepted_event_ids(previous, final)
+    old_refs = {e.ref.storage_key for e in previous.entity_states}
+    fresh_slots = frozenset(key for key in keys
+        if op.event_id(key, final.turn_index) in ids
+        or any(e.ref == EntityRef(kind="opportunity", id=key) and op.STATE in e.components
+               and (e.ref.storage_key not in old_refs
+                    or e.components[op.STATE].data.get("opened_turn") == final.turn_index)
+               for e in final.entity_states))
+    fresh_grants = frozenset(e.ref.id for e in entries
+        if grant.event_id(e.ref.id, final.turn_index) in ids
+        or any(stored.ref == e.ref and grant.STATE in stored.components
+               and (stored.ref.storage_key not in old_refs
+                    or stored.components[grant.STATE].data.get("applied_turn") == final.turn_index)
+               for stored in final.entity_states))
+    if not fresh_slots and not fresh_grants and not accepted_events:
+        return turn.model_copy(update={"choices": choices}), frozenset()
+    notice = None
+    if (before is not None and proposal is not None and len(accepted_events) == 2
+            and final.turn_index == before.turn_index == previous.turn_index + 1
+            and fresh_slots == {proposal.payload.opportunity_id}
+            and fresh_grants == {proposal.payload.grant_id}):
+        try:
+            expected, events = settled_candidate(world, before, proposal)
+            if (expected == final and all(e.id in ids for e in events)
+                    and tuple(e.model_dump_json() for e in events) == accepted_events):
+                notice = "\n".join(e.summary for e in events)
+                _, _, _, _, _, rule, _ = grant.config_for(world, proposal.payload.grant_id)
+                if not any(c.label == rule.label for c in choices):
+                    choices.append(Choice(id="director-resource-grant-" + proposal.payload.grant_id,
+                                          label=rule.label, intent="opportunity"))
+        except (ValueError, TypeError, KeyError, AttributeError):
+            pass
+    denied = frozenset() if notice is not None else fresh_slots | keys
+    if notice is None:
+        notice = "本回合无法核验组合外部事件的完整结算结果。"
+    narration = turn.narration + "\n\n" + notice if turn.narration else notice
+    return turn.model_copy(update={"narration": narration, "choices": choices}), denied
