@@ -1598,9 +1598,13 @@ def test_v13_world_state_migrates_to_v14_without_fabricating_thread_history() ->
     assert migrated.npc_goals == state.npc_goals
 
 
-def test_abandoned_goal_requires_owner_action_and_is_terminal() -> None:
+@pytest.mark.parametrize("remaining_work", [False, True])
+def test_abandoned_goal_requires_owner_action_and_is_terminal(remaining_work) -> None:
     world = make_world()
+    # Lyra must be an actual NPC, not the legacy protagonist compatibility path.
+    world.protagonist_name = "米拉"
     _add_test_goals(world)
+    _add_plan_schedules(world)
     initial = create_initial_world_state(world, make_opening())
 
     rejected, warnings = apply_state_delta(
@@ -1615,9 +1619,12 @@ def test_abandoned_goal_requires_owner_action_and_is_terminal() -> None:
     assert rejected.npc_goals[0].status == "active"
     assert any("本回合已接受的 NPC 行动" in warning for warning in warnings)
 
+    plan_proposal = _make_plan()
+    if not remaining_work:
+        plan_proposal["steps"] = plan_proposal["steps"][:1]
     planned, warnings = apply_state_delta(
         world, initial,
-        StateDelta(time_advance_minutes=0, npc_plan_creations=[_make_plan()]),
+        StateDelta(time_advance_minutes=0, npc_plan_creations=[plan_proposal]),
         turn_index=1,
     )
     assert warnings == []
@@ -1654,7 +1661,12 @@ def test_abandoned_goal_requires_owner_action_and_is_terminal() -> None:
     goal = next(item for item in abandoned.npc_goals if item.goal_id == "recover-map")
     assert goal.status == "abandoned"
     assert goal.last_event_id.endswith("abandon-goal-action")
-    assert next(item for item in abandoned.story_threads if item.lineage_kind == "goal").state == "abandoned"
+    root = next(item for item in abandoned.story_threads if item.lineage_kind == "goal")
+    assert root.state == ("resolving" if remaining_work else "abandoned")
+    assert root.terminal_outcome == (None if remaining_work else "abandoned")
+    assert next(p for p in abandoned.npc_plans if p.id == "lyra-map-plan").status == (
+        "active" if remaining_work else "completed"
+    )
 
     reopened, warnings = apply_state_delta(
         world,
@@ -1667,6 +1679,25 @@ def test_abandoned_goal_requires_owner_action_and_is_terminal() -> None:
     )
     assert next(item for item in reopened.npc_goals if item.goal_id == "recover-map").status == "abandoned"
     assert any("不能重新开启" in warning for warning in warnings)
+    if remaining_work:
+        close_delta = StateDelta(time_advance_minutes=0, events=[{
+            "id": "close-abandoned-plan", "summary": "莉雅收束剩余计划。",
+            "participant_character_ids": ["lyra"],
+            "caused_by_event_ids": [goal.last_event_id],
+        }], npc_plan_status_updates=[{
+            "plan_id": "lyra-map-plan", "status": "abandoned",
+            "reason": "剩余工作明确取消。", "source_event_id": "close-abandoned-plan",
+        }])
+        closed = StateTransitionService.apply_with_outcome(world, reopened, close_delta, turn_index=4)
+        assert closed.status == "accepted" and not closed.warnings
+        ids = newly_accepted_event_ids(reopened, closed.state)
+        final, thread_warnings = StateTransitionService.apply_story_thread_reconciliation(
+            world, reopened, closed.state, close_delta, closed.receipts, ids, ids,
+        )
+        assert not thread_warnings
+        terminal = next(item for item in final.story_threads if item.id == root.id)
+        assert terminal.state == terminal.terminal_outcome == "abandoned"
+        assert next(p for p in final.npc_plans if p.id == "lyra-map-plan").status == "abandoned"
 
 
 def test_blocked_plan_can_be_paused_abandoned_and_replaced_with_evidence() -> None:
