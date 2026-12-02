@@ -1,6 +1,6 @@
 # Project Eden 本地运行与游戏架构
 
-> 更新时间：2026-12-01。  
+> 本页按代码职责导航。运行路径核对基线为 [main `30a4e39`](https://github.com/dghhjii/Project-Eden/tree/30a4e39bfc95b517195a6c68b926efed66302d9a)。
 > 本文描述当前仓库中的实际技术架构。产品 / 架构原则以 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 为准，F0 模块依赖和状态所有权契约见 [FOUNDATION_CONTRACTS.md](FOUNDATION_CONTRACTS.md)，当前进度以 [PROJECT_STATUS.md](PROJECT_STATUS.md) 为准，开发顺序见 [ROADMAP.md](ROADMAP.md)。
 
 ## 1. 架构决策
@@ -18,64 +18,29 @@ Project Eden 是单用户、本机优先的 Windows 应用。玩家通过浏览�
 - API 地址：http://127.0.0.1:8000/。
 - 界面语言：简体中文。
 
-## 2. 系统组件
+## 2. 运行架构与代码地图
 
-### 浏览器界面 — apps/web
+Eden 采用单机模块化单体。前端向本机 API 提交请求。构筑服务负责创建世界；游戏开始后，回合协调器组织提议、规则结算和叙事校正；存档仓库负责把最终结果作为一个事务提交。下表按一次修改需要承担的责任列出入口。
 
-负责：
+| 要修改的行为 | 代码入口与边界 | 对应验证 |
+| --- | --- | --- |
+| 从小说或设定创建世界并审核 | [WorldCompiler](../apps/api/app/services/world_compiler.py) 构造世界资料；[审核服务](../apps/api/app/services/world_review.py) 管理草稿与确认；[原文索引](../apps/api/app/services/source_indexer.py) 提供可回查的原文片段。 | [审核生命周期](../apps/api/tests/test_world_review_lifecycle.py)、[来源证据](../apps/api/tests/test_compiler_source_evidence.py) |
+| 扩展实体、关系、资源或行动的表达 | [领域类型](../apps/api/app/domain)、[API 与快照契约](../apps/api/app/schemas.py)、[旧格式适配](../apps/api/app/compat)共同定义输入和兼容边界。 | [领域资源](../apps/api/tests/test_domain_resources.py)、[旧资源适配](../apps/api/tests/test_legacy_resources.py) |
+| 判断行动能否执行、效果能否成为事实 | [ActionExecutor](../apps/api/app/services/action_executor.py)执行类型化处理器并返回候选；[StateTransitionService](../apps/api/app/services/state_transition.py)验证提议并给出接受结果与回执。 | [执行边界](../apps/api/tests/test_action_executor.py)、[状态转移](../apps/api/tests/test_state_engine.py) |
+| 改变一个回合如何路由、计费和推进 | [API](../apps/api/app/main.py)组织请求；[TurnCoordinator](../apps/api/app/services/turn_coordinator.py)调用本地规则或剧情导演，并协调社会模拟、叙事校正与场景规范化。[DecisionRouter](../apps/api/app/services/decision_router.py)处理符合条件的存档行动。 | [回合协调](../apps/api/tests/test_turn_coordinator.py)、[运行元数据](../apps/api/tests/test_runtime_metadata_persistence.py) |
+| 调整人物行为或导演可用的剧情证据 | [人物证据](../apps/api/app/services/actor_evidence.py)限制角色能使用的信息；[本地 NPC 规划](../apps/api/app/services/local_npc_planner.py)产生候选行动；[StoryGraph](../apps/api/app/services/story_graph.py)、[StoryThreads](../apps/api/app/services/story_threads.py)和[提示词构建](../apps/api/app/services/prompt_builder.py)供导演使用有界证据。导演看到的关系不能自动成为角色知识。 | [人物证据](../apps/api/tests/test_actor_evidence.py)、[本地规划](../apps/api/tests/test_local_npc_planner.py)、[线程消费](../apps/api/tests/test_story_threads.py) |
+| 改变提交、重载或旧存档兼容 | [会话仓库](../apps/api/app/repositories/sessions.py)负责事务提交；[数据库](../apps/api/app/database.py)负责版本迁移和备份恢复。已提交回合取自 `session_turns`，`history_json` 是有界提示词缓存。 | [请求身份](../apps/api/tests/test_session_request_identity.py)、[回合原子性](../apps/api/tests/test_session_turn_atomicity.py)、[迁移](../apps/api/tests/test_database_migrations.py) |
+| 改变玩家看到的场景和操作 | [React 应用](../apps/web/src/App.tsx)处理交互；[SceneStage](../apps/web/src/components/SceneStage.tsx)呈现场景；[可见事件投影](../apps/web/src/lib/playerVisibleEvents.ts)按玩家视角取数。世界事实由 API 返回。 | [Web 测试](../apps/web/tests)、[CI 的 Web 与 Windows 检查](../.github/workflows/ci.yml) |
 
-- 世界创建、小说导入和档案预览。
-- 游戏首页、存档列表、继续和删除。
-- 当前剧情、人物对白、行动选项和自由输入。
-- 当前地点、时间、事件、人物关系、任务、NPC 计划、组织状态和模型用量摘要。
-- 模型设置、JEV 设置、预算设置和存档备份 / 恢复入口。
-- ScenePlan 的最小舞台渲染。
-
-前端不负责决定世界事实，不直接持有模型 API Key，也不独立保存权威 WorldState。
-
-### 本机后端 — apps/api
-
-主要职责：
-
-- FastAPI：本机 API 和请求生命周期。
-- schemas.py：WorldBible、StoryTurn、WorldState、StateDelta、ScenePlan、存档和设置契约。
-- WorldCompiler：把原创设定或原著资料整理为结构化世界草稿。
-- StoryDirector：根据世界、当前状态、近期行动和原文证据提出剧情回合与状态变化。
-- narrative_consistency.py：在状态提议经过后端接受后，依据 proposed StateDelta 与 accepted WorldState 对受保护的 StoryTurn 声明执行确定性叙事校正；通过 typed AcceptedNarrativeContext 和 reconcile_story_turn 统一编排，不负责接受或持久化世界事实。
-- state_transition.py：`StateTransitionService.apply_legacy_delta` 持有当前确定性状态转移实现；`state_engine.apply_state_delta` 保留旧签名并单次委派。
-- action_executor.py：RulePackage、组织行动、NPC 计划步骤和 NPC 互动的 typed handler 只返回 detached candidate，不直接持久化或创建 Accepted Event。
-- rule_engine.py：受限通用行动规则解释器。
-- jev_client.py / jev_simulation.py：可选 JEV 结构化决策和相关 NPC / 组织社会模拟。
-- decision_router.py：对符合条件的简单玩家行动进行结构化路由。
-- budget_manager.py / usage tracking：模型用量、估算费用和单存档预算。
-- repositories：SQLite 存档、回合和原著资料读写。
-
-### 本机数据层
-
-- 默认 SQLite：仓库根目录 .eden/data/eden.db。
-- 当前数据库 schema：v5（`database.py:CURRENT_SCHEMA_VERSION`）；v4 引入请求身份，v5 引入独立 `runtime_metadata_json`。
-- 当前 WorldState JSON schema：v13。
-- SQLite 保存 worlds、game_sessions、session_turns，以及小说原文与索引相关表。`runtime_metadata_json` 非 NULL 时为运行时用量和预算的持久化权威；WorldState 中对应旧字段仅作兼容投影，SQL NULL 才允许首读导入。
-- WorldBible 和动态 WorldState 以 JSON 快照保存在现有记录中；不要求把每个 NPC / 事件拆成独立关系表。
-- .eden、.venv、node_modules 和 .env 已加入 .gitignore。
-- 原著文本和索引保存在本机 SQLite；用户启用外部模型时，构筑抽样和检索片段会随提示词发送给对应模型服务商。
+**两种版本号各有职责。** [数据库版本](../apps/api/app/database.py)控制 SQLite 表结构，v6 增加 `world_reviews`；[WorldState](../apps/api/app/schemas.py) 的 `schema_version` 控制单个存档里的 JSON 快照。基线中两者分别是 v6 和 v13。用量与预算的持久化权威在 `runtime_metadata_json`，兼容读取由[会话仓库](../apps/api/app/repositories/sessions.py)处理。
 
 ## 3. 游戏回合与状态流程
 
-当前目标流程：
-
-1. 浏览器提交玩家选择或自由输入。
-2. 后端读取存档、WorldBible、WorldState 和近期行动。
-3. 对符合条件的简单行动，尝试走本地规则 / JEV 快速路径；复杂或不适用行动进入剧情导演路径。
-4. StoryDirector 返回结构化 StoryTurn 和 StateDelta 提议。
-5. `StateTransitionService.apply_legacy_delta` 在 detached WorldState 上验证并接受兼容 StateDelta；typed ActionExecutor handler 产生的候选状态由 facade 校验后接受，事件、因果、知情和记忆由后端处理。
-6. 合格的 JEV 社会模拟根据触发条件评估相关次要 NPC / 组织；其行动提议仍由后端验证。
-7. 接受的状态变化更新当前 WorldState。
-8. JEV 社会模拟（如启用）完成后，`narrative_consistency.reconcile_story_turn` 根据本次接纳回执、来源与最终 WorldState 核验受保护声明；当前覆盖还包括规则行动、组织行动、玩家关系、库存、标记和记忆/目标/任务等路径（后者见 #155）。具体范围以代码和最新验收表为准，不宣称自由文本语义已完全验证。
-9. ScenePlan 规范化；持久化回合将 StoryTurn、行动历史和 WorldState 在 SQLite 同一事务中提交。
-10. 前端显示与已接受状态一致的剧情和状态摘要。
-
-实现要求：模型叙事不能把被后端拒绝的状态提议描述为已经发生。主体框架开发优先保证本地规则、状态验证、事务和回退路径；真实服务商调用验收延期。
+1. **接收请求。** 临时回合 `POST /api/game/turn` 使用请求中的世界和状态。存档回合 `POST /api/sessions/{session_id}/turns` 读取已提交快照，检查请求身份，并按需检索原文。
+2. **产生提议。** 两个入口都调用 `coordinate_turn`。匹配的本地规则或剧情导演产生回合与状态变化提议；存档入口还提供行动路由和独立预算账本。
+3. **接受效果。** `StateTransitionService.apply_with_outcome` 校验主提议，返回接受状态和回执。协调器据此继续有界社会模拟及适用的导演干预。后续叙事以实际接受的事件、效果和知情范围为依据。
+4. **生成可呈现的回合。** [叙事校正](../apps/api/app/services/narrative_consistency.py)处理受保护的剧情声明，协调器规范化场景、筛选机会选项并返回 `CandidateTurn`。此时仍未提交存档。
+5. **区分返回与提交。** 临时入口直接返回结果。存档入口调用 `append_turn`，在同一 SQLite 事务内提交世界状态、当前剧情、回合历史及运行元数据。已提交的重复请求或写入冲突按 API 契约返回 409，由客户端重新读取存档。
 
 ## 4. 状态所有权和规则边界
 
@@ -156,7 +121,7 @@ JEV 的代码路径已实现批量结构化判断、玩家简单行动路由、�
 
 ## 10. 视觉系统边界
 
-ScenePlan、SceneStage 和 PixiJS 背景骨架已经存在，当前用于承载场景位置、人物槽位、情绪氛围和转场信息。主体框架阶段只保留可读、稳定的基础舞台；正式背景、立绘、表情差分、CG 和高级镜头编排属于最后阶段 F11。
+ScenePlan、SceneStage 和 PixiJS 背景骨架已经存在，当前用于承载场景位置、人物槽位、情绪氛围和转场信息。主体框架阶段只保留可读、稳定的基础舞台；正式背景、立绘、表情差分、CG 和高级镜头编排属于 F11；其验收在 F10 真实模型验收之前。
 
 ## 11. 安全与非目标
 

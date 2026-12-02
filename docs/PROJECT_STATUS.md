@@ -7,10 +7,16 @@
 
 - 日期：2026-12-02
 - 仓库：dghhjii/Project-Eden
-- 最近代码验收 main 基线（F7-B1 有限验收）：`0299befe95427943e6ed0b76e22be0dd2ced4304`；PR #251 base `59455728b5f3a1deb5038e44406eee1f61b443fd`、exact head `2b353bf12f5bb2f9186f2259d47dd22bbec83860`、merge/main `0299befe95427943e6ed0b76e22be0dd2ced4304`；PR CI `46846983577`、same-head branch CI `46846130491`、独立 main CI `46847618592` 的 API/Web/Windows 全部成功。完整证据见 [PR #251 正式有限验收记录](https://github.com/dghhjii/Project-Eden/pull/251#issuecomment-7340498711)。
-- 当前阶段：**F7 — 剧情图谱与叙事一致性（F0–F6 已正式验收）**。
-- 当前唯一批次：**F7-E03 有界导演专用线程汇合/分叉关系消费者（实施中）**。分支 `feature/f7-e03-thread-convergence-consumer` 从 main `0299befe95427943e6ed0b76e22be0dd2ced4304` 创建；仅从当前 StoryGraph 的共同知情共享事件引用与直接记录因果边派生关系，不增加持久线程、Merge/Split 字段、API 响应或 F3 结算路径。
-- 当前状态导航：F0–F6 正式验收；F7-B1 已由 PR #251 正式有限验收；#241 E11 四 NPC 2×2×2 有限矩阵已覆盖 §10 的 3–5 NPC 最低数量及合作/竞争、两类合法行动、机会生命周期、拒绝/无行动、早结算/到期、保存/重载/回滚和 API 路径，不重复扩建任意 NPC 分配。E11 整体仍未正式退出；E03 持久闭合/放弃、全局结局与 Merge/Split 谱系仍 OPEN。当前只推进 F7-E03 派生线程关系消费者审计与有限实现；URE #240、NPL #247 仍 Draft/未采纳；F8 #170 锁定；正式顺序 F7 → URE → NPL → F8 → F9 → F11 → F10，F10 最后。
+- 当前阶段为 **F7 剧情图谱与叙事一致性**。F0–F6 已正式验收。F7 的 E03、E11 及整阶段退出仍待验收。
+- 最近正式验收的代码基线为 `30a4e39bfc95b517195a6c68b926efed66302d9a`。[#252 有限验收](https://github.com/dghhjii/Project-Eden/pull/252#issuecomment-7341733297)确认导演能读取有共同证据的线程汇合、分叉关系。既有四 NPC 测试矩阵的覆盖范围见 [#241 验收](https://github.com/dghhjii/Project-Eden/pull/241#issuecomment-7336545231)。
+- **下一项开发工作**由 [F7-E03 #253](https://github.com/dghhjii/Project-Eden/pull/253) 承接。按该批次核验线程关闭、放弃及持久汇合／分叉的实际消费者、F3 证据和旧存档兼容。全局结局语义和 E11 其余退出条件仍须分别举证。
+- 后续依赖见[路线图](ROADMAP.md)。与 F7 并行登记的[产品体验设计 #254](https://github.com/dghhjii/Project-Eden/pull/254)有独立范围和审阅记录。
+- 本次跨模块文档整理在 `feature/docs-architecture-navigation` 上完成。README、路线图和[运行架构](ARCHITECTURE.md)统一指向本快照；实现与测试的入口见运行架构中的对照表。验证范围与 CI 见[整理分支的 PR](https://github.com/dghhjii/Project-Eden/pulls?q=is%3Apr+head%3Afeature%2Fdocs-architecture-navigation)。
+
+### 历次实施与验收记录
+
+以下条目保留各批次当时的基线、任务和证据。恢复开发请从上方当前快照进入。
+
 - F2.4-D 已完成并合并：PR #68 玩家 RulePackage facade（`152a2290f5e7f18d3db4e0795e1ceb138d57818d`）；PR #70 组织行动 facade（`d181b7de82fe80640a7f5d71d4684f3503390ea0`）；PR #71 NPC 计划 facade（`0bd77a8fb98ade560bf1fea03c63e5fa2c801cc6`）；PR #72 NPC 互动 facade（`111d2da82fd759f6532383c4c465769f9d4d8ef6`）。
 - PR #72 exact-head workflow [46478089734](https://github.com/dghhjii/Project-Eden/actions/runs/46478089734) API 513 passed / 1 warning，Web / Windows 成功；合并后 main CI [46478539646](https://github.com/dghhjii/Project-Eden/actions/runs/46478539646) 三项全部成功。
 - F2.4-E 覆盖：ActionExecutor dispatch / detached candidate / blocked rollback；RuleEngine 同 seed 重放与失败效果原子回滚；StateEngine 互动、计划、组织行动、玩家规则完整 WorldState 重放；五类题材下新 facade 与旧 RuleEngine 结果等价。
