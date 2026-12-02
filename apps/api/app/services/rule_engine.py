@@ -16,6 +16,8 @@ from app.services.objective_resolution import (
     MAX_CHECK_VALUE, ObjectiveCheckSpec, ObjectiveCheckResult, compute_check,
 )
 
+from app.services.objective_work import ObjectiveWorkSpec, ObjectiveWorkResult, compute_work
+
 Scalar = StrictInt | StrictBool | StrictStr
 Role = Literal["actor", "target"]
 Key = str
@@ -100,6 +102,7 @@ class ActionRule(StrictModel):
     failure_effects: list[Effect] = Field(default_factory=list, max_length=24)
     success_percent: int = Field(default=100, ge=0, le=100)
     objective_check: ObjectiveCheckSpec | None = None
+    objective_work: ObjectiveWorkSpec | None = None
     minutes: int = Field(default=0, ge=0, le=720)
 
     @model_validator(mode="after")
@@ -135,6 +138,8 @@ class RulePackage(StrictModel):
                     raise ValueError("objective check requires a bounded compatible integer capability")
                 if rule.requires_target or rule.same_location or rule.success_percent != 100:
                     raise ValueError("URE-01 supports only actor-only deterministic checks")
+            if rule.objective_work is not None:
+                validate_work_binding(self, rule)
             for condition in rule.conditions:
                 spec = self.attributes.get(condition.attribute)
                 if spec is None:
@@ -202,6 +207,45 @@ def resolve_objective_check(package: RulePackage, rule: ActionRule,
                              value_source="snapshot" if present else "configured_default")
     except ValueError as exc:
         raise RuleError("invalid_objective_input") from exc
+
+
+def validate_work_binding(package: RulePackage, rule: ActionRule) -> None:
+    work = rule.objective_work
+    if work is None:
+        return
+    if (rule.objective_check is not None or rule.requires_target or rule.same_location
+            or rule.success_percent != 100 or rule.costs or rule.success_effects
+            or rule.failure_effects or rule.minutes == 0):
+        raise RuleError("objective work must own its exact costs, effects and duration")
+    bindings = [(work.output_attribute, work.output_unit),
+                *((x.attribute, x.unit) for x in work.inputs)]
+    for key, unit in bindings:
+        attr = package.attributes.get(key)
+        if (attr is None or attr.kind != "integer" or attr.unit != unit
+                or attr.minimum != 0 or attr.maximum is None
+                or not 0 <= attr.maximum <= MAX_CHECK_VALUE):
+            raise RuleError("objective work requires bounded compatible nonnegative attributes")
+
+
+def resolve_objective_work(package: RulePackage, rule: ActionRule,
+                           attributes: dict[str, Scalar]) -> ObjectiveWorkResult | None:
+    work = rule.objective_work
+    if work is None:
+        return None
+    validate_work_binding(package, rule)
+    keys = [work.output_attribute, *(x.attribute for x in work.inputs)]
+    values = {}
+    for key in keys:
+        attr = package.attributes[key]
+        value = attributes.get(key, attr.default)
+        attr.check(value)
+        values[key] = value
+    try:
+        return compute_work(work, values, output_max=package.attributes[work.output_attribute].maximum,
+                            requested_minutes=rule.minutes,
+                            defaulted=tuple(key for key in keys if key not in attributes))
+    except ValueError as exc:
+        raise RuleError("invalid_objective_work_input") from exc
 
 
 @dataclass(frozen=True)
@@ -295,6 +339,13 @@ def execute_action(
         # Compute from pre-cost attributes, after hard conditions. An executed
         # failed check still pays ordinary configured costs; invalid effects
         # and unaffordable costs roll back the whole private candidate.
+        work = resolve_objective_work(package, rule, entity("actor").attributes)
+        if work is not None:
+            if not work.executed:
+                raise RuleError(f"objective_work_blocked:{work.limit}")
+            for key, value in work.after:
+                write("actor", key, value)
+            return ActionResult("success", state, work.minutes)
         check = resolve_objective_check(package, rule, entity("actor").attributes)
         for cost in rule.costs:
             apply(cost)
