@@ -1026,7 +1026,7 @@ PR #17 已加入 ScenePlan 和静态舞台基础；正式人物立绘、背景�
 
 `F0 → F1 → F2 → F3 → F4 → F5 → F6 → F7 → URE → NPL → F8 → F9 → F11 → F10`
 
-F0–F9 是主体框架和稳定性工作。**2026-12-02 用户新增明确顺序决定：F7 的全部开发和正式退出标准完成后，必须先开发通用客观数学推演系统（URE），再进入 F8；URE 是 F7 与 F8 之间的必经工作，不改变 F0–F11 编号。** F7 未整体正式退出前不得启动 URE；进入 URE 阶段时必须先读取用户最新 URE 提案规范。F7 已按 #258 正式整体退出；用户要求直接进入 URE。已复审 [PR #240](https://github.com/dghhjii/Project-Eden/pull/240) 最新规范，按 [URE 专项有限执行方案](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md) 推进；原 Draft 并非所有公式与参数的独立冻结授权。**2026-12-02 用户随后明确批准：在 URE 正式验收后、F8 开始前开发剧情原语库与 Narrative DSL（简称 NPL），作为 F8 的新增强制前置，不改变 F0–F11 编号。** F8 #170 继续锁定，直到 URE 与 NPL 均正式验收。NPL 不得在 F7 或 URE 期间启动；详细方案参考 [PR #247](https://github.com/dghhjii/Project-Eden/pull/247)（Draft，技术细节尚未采纳，届时重新核对现行代码与最新提案）。**2026-12-01 用户决定继续有效：保留任务编号，先完成 F11 视觉系统（含角色立绘）并正式验收，再进入整个项目最后的 F10 真实模型 / provider 验证。** F0–F9、F11 全程只使用确定性本地逻辑和 fake/mock 游戏模型端口，不得提前调用真实 provider 或开展真实模型验证；F11 原创图像制作方式仍依既有专项规范，不构成游戏模型/provider 验收授权。
+F0–F9 是主体框架和稳定性工作。**2026-12-02 用户新增明确顺序决定：F7 的全部开发和正式退出标准完成后，必须先开发通用客观数学推演系统（URE），再进入 F8；URE 是 F7 与 F8 之间的必经工作，不改变 F0–F11 编号。** F7 未整体正式退出前不得启动 URE；进入 URE 阶段时必须先读取用户最新 URE 提案规范。F7 已按 #260 正式整体退出；用户要求直接进入 URE。已复审 [PR #240](https://github.com/dghhjii/Project-Eden/pull/240) 最新规范，按 [URE 专项有限执行方案](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md) 推进；原 Draft 并非所有公式与参数的独立冻结授权。**2026-12-02 用户随后明确批准：在 URE 正式验收后、F8 开始前开发剧情原语库与 Narrative DSL（简称 NPL），作为 F8 的新增强制前置，不改变 F0–F11 编号。** F8 #170 继续锁定，直到 URE 与 NPL 均正式验收。NPL 不得在 F7 或 URE 期间启动；详细方案参考 [PR #247](https://github.com/dghhjii/Project-Eden/pull/247)（Draft，技术细节尚未采纳，届时重新核对现行代码与最新提案）。**2026-12-01 用户决定继续有效：保留任务编号，先完成 F11 视觉系统（含角色立绘）并正式验收，再进入整个项目最后的 F10 真实模型 / provider 验证。** F0–F9、F11 全程只使用确定性本地逻辑和 fake/mock 游戏模型端口，不得提前调用真实 provider 或开展真实模型验证；F11 原创图像制作方式仍依既有专项规范，不构成游戏模型/provider 验收授权。
 
 ### F0 — 架构审计与契约冻结
 
@@ -1237,7 +1237,7 @@ F7-EMERGENT 的 E01–E11 依 [复审后的专项方案](F7_EMERGENT_NARRATIVE_D
 
 ### URE — 通用客观数学推演系统
 
-**阶段入口：** F7 正式退出记录见 [#258](https://github.com/dghhjii/Project-Eden/pull/258#issuecomment-7349927413)。依据用户最新决定，#240 最新提案复审后进入实际开发；具体数学常数是可审查工程选择，不是假定原著事实或真实世界预测。
+**阶段入口：** F7 正式退出记录见 [#260](https://github.com/dghhjii/Project-Eden/pull/260#issuecomment-7350759788)。依据用户最新决定，#240 最新提案复审后进入实际开发；具体数学常数是可审查工程选择，不是假定原著事实或真实世界预测。
 
 **目标：** 本地、可解释、题材无关地计算有权限的客观结果；模型只提议与叙述，F2/F3 执行与提交。复用既有 WorldBible、WorldState、RulePackage、ActionExecutor、单时钟与存档事务，不另建状态引擎或战斗游戏。
 
