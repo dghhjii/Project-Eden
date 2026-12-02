@@ -1,0 +1,246 @@
+"""F8-INTENT-01A: real API option discovery, exact admission and local settlement."""
+import copy
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import main as main_module
+from app.database import create_database_backup, get_connection, restore_database_backup
+from app.repositories.sessions import create_session, get_session
+from app.schemas import StructuredActionSelection, WorldState
+from app.services.structured_actions import action_options
+from test_f6_exit_matrix import NEUTRAL, ok
+from test_local_npc_behavior import fixture, offline
+from test_director_opportunities import configure_api
+from test_external_resource_grant import RULE
+
+
+def world_fixture(resource="supply", label="补给", consumer="使用补给"):
+    world, _ = fixture()
+    world.world_bible.entities = []
+    world.world_bible.mechanics = {
+        "version": 1,
+        "attributes": {resource: {"kind": "integer", "label": label, "default": 2,
+                                  "minimum": 0, "maximum": 5}},
+        "actions": {
+            RULE: {"label": consumer, "minutes": 10,
+                   "costs": [{"role": "actor", "attribute": resource, "op": "add", "value": -2}]},
+            "inspect": {"label": "检查库存", "minutes": 1},
+        },
+    }
+    return world
+
+
+def saved_fixture(world):
+    sid = create_session(world, NEUTRAL)["session_id"]
+    return sid, get_session(sid)["world_state"].model_dump(mode="json")
+
+
+def saved_options(client, sid):
+    return ok(client.get(f"/api/sessions/{sid}/action-options"))
+
+
+def ephemeral_options(client, world, snapshot):
+    return ok(client.post("/api/game/action-options", json={
+        "world": world.model_dump(mode="json"), "world_state": snapshot}))
+
+
+def choose(options, key=RULE):
+    return next(o["selection"] for o in options["options"] if o["selection"]["action_id"] == key)
+
+
+def saved_turn(client, sid, selection, request_id="option", **extra):
+    return client.post(f"/api/sessions/{sid}/turns", json={
+        "structured_action": selection, "request_id": request_id, **extra})
+
+
+def ephemeral_turn(client, world, snapshot, selection, **extra):
+    return client.post("/api/game/turn", json={"world": world.model_dump(mode="json"),
+        "world_state": snapshot, "structured_action": selection, **extra})
+
+
+@pytest.mark.parametrize("genre,resource,label,consumer", [
+    ("historical-fiction", "grain", "粮食", "领取口粮"),
+    ("science-fiction", "charge", "电量", "启动终端"),
+])
+def test_actual_structured_saved_ephemeral_local_consumer(offline, monkeypatch, genre, resource, label, consumer):
+    world = world_fixture(resource, label, consumer)
+    world.world_bible.genre = genre
+    sid, snapshot = saved_fixture(world)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    saved = saved_options(offline, sid)
+    ephemeral = ephemeral_options(offline, world, snapshot)
+    assert saved == saved_options(offline, sid) and ephemeral == ephemeral_options(offline, world, snapshot)
+    assert saved["revision"] == ephemeral["revision"] == snapshot["turn_index"]
+    assert [o["selection"]["action_id"] for o in saved["options"]] == ["inspect", RULE]
+    assert choose(saved)["option_id"] != choose(ephemeral)["option_id"]
+    assert get_session(sid)["world_state"].model_dump(mode="json") == snapshot
+    assert not fake.calls and not calls
+    a = ok(saved_turn(offline, sid, choose(saved)))
+    b = ok(ephemeral_turn(offline, world, snapshot, choose(ephemeral)))
+    for result in (a, b):
+        state = result["world_state"]
+        assert result["model"] == "local-rule-engine"
+        assert state["turn_index"] == snapshot["turn_index"] + 1
+        assert state["entity_attributes"]["character:hero"][resource] == 0
+        assert state["minute_of_day"] == snapshot["minute_of_day"] + 10
+        event, = [e for e in state["events"] if e["id"] == f"turn-{state['turn_index']}-rule-{RULE}"]
+        assert event["summary"] in result["turn"]["narration"]
+        assert state["model_usage_total_calls"] == 0
+    assert a["world_state"] == b["world_state"] and a["turn"] == b["turn"]
+    assert not fake.calls and calls == [1, 1]
+    committed = get_session(sid)
+    assert committed["history"][-1] == consumer
+    assert committed["world_state"].model_dump(mode="json") == a["world_state"]
+    assert [o["selection"]["action_id"] for o in saved_options(offline, sid)["options"]] == ["inspect"]
+    dup = saved_turn(offline, sid, choose(saved))
+    assert dup.status_code == 409 and dup.json()["detail"]["code"] == "request_already_committed"
+    conflict = saved_turn(offline, sid, choose(saved, "inspect"))
+    assert conflict.status_code == 409 and conflict.json()["detail"]["code"] == "idempotency_conflict"
+    stale = saved_turn(offline, sid, choose(saved), "stale")
+    assert stale.status_code == 409 and stale.json()["detail"]["code"] == "invalid_action_option"
+    assert get_session(sid)["world_state"] == committed["world_state"]
+    assert not fake.calls and calls == [1, 1]
+    # Legacy free-text still uses its existing routing path.
+    legacy = ok(offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "观察", "request_id": "legacy"}))
+    assert legacy["world_state"]["turn_index"] == 2 and fake.calls == [1]
+
+
+@pytest.mark.parametrize("fault,status", [
+    ("unknown", 409), ("forged", 409), ("revision", 409), ("cross_session", 409),
+    ("ephemeral", 409), ("target", 422), ("effect", 422), ("bool_revision", 422),
+    ("ambiguous_input", 422), ("missing_identity", 422), ("missing_selection", 422),
+])
+def test_reject_before_route_story_social_or_commit(offline, monkeypatch, fault, status):
+    world = world_fixture()
+    sid, snapshot = saved_fixture(world)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    option = choose(saved_options(offline, sid))
+    body = {"structured_action": copy.deepcopy(option), "request_id": "bad"}
+    selected = body["structured_action"]
+    if fault == "unknown":
+        selected["action_id"] = "unknown"
+    elif fault == "forged":
+        selected["option_id"] = "0" * 64
+    elif fault == "revision":
+        selected["revision"] += 1
+    elif fault == "cross_session":
+        other, _ = saved_fixture(world)
+        body["structured_action"] = choose(saved_options(offline, other))
+    elif fault == "ephemeral":
+        body["structured_action"] = choose(ephemeral_options(offline, world, snapshot))
+    elif fault == "target":
+        selected["target_id"] = "mira"
+    elif fault == "effect":
+        selected["amount"] = 10
+    elif fault == "bool_revision":
+        selected["revision"] = False
+    elif fault == "ambiguous_input":
+        body["player_action"] = "另一项行动"
+    elif fault == "missing_identity":
+        del body["request_id"]
+    else:
+        del body["structured_action"]
+    before = get_session(sid)
+    result = offline.post(f"/api/sessions/{sid}/turns", json=body)
+    assert result.status_code == status, result.text
+    after = get_session(sid)
+    for field in ("world_state", "history", "runtime_metadata", "turn_count"):
+        assert after[field] == before[field]
+    assert not fake.calls and not calls
+
+
+@pytest.mark.parametrize("fault", ["world", "state", "location", "blocked", "cross_api"])
+def test_ephemeral_exact_world_and_snapshot_binding(offline, monkeypatch, fault):
+    world = world_fixture()
+    sid, snapshot = saved_fixture(world)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    option = choose(ephemeral_options(offline, world, snapshot))
+    if fault == "world":
+        world.world_bible.mechanics["actions"][RULE]["minutes"] = 11
+    elif fault == "state":
+        snapshot["minute_of_day"] += 1
+    elif fault == "location":
+        snapshot["current_location_id"] = None
+    elif fault == "blocked":
+        snapshot["entity_attributes"]["character:hero"]["supply"] = 1
+    else:
+        option = choose(saved_options(offline, sid))
+    response = ephemeral_turn(offline, world, snapshot, option)
+    assert response.status_code == 409, response.text
+    assert not fake.calls and not calls
+
+
+@pytest.mark.parametrize("case", ["blocked", "missing", "invalid", "target", "probability",
+    "high_impact", "duplicate_label", "no_op", "overflow", "objective", "opportunity"])
+def test_pool_excludes_unsupported_or_non_executable_actions(case):
+    from app.services.state_engine import create_initial_world_state
+    from test_objective_resolution import check_config
+    from test_director_opportunities import configure
+    world = world_fixture()
+    state = create_initial_world_state(world)
+    mechanics = world.world_bible.mechanics
+    rule = mechanics["actions"][RULE]
+    if case == "blocked":
+        state.entity_attributes["character:hero"]["supply"] = 1
+    elif case == "missing":
+        state.entity_attributes["character:hero"].pop("supply")
+    elif case == "invalid":
+        state.entity_attributes["character:hero"]["supply"] = 99
+    elif case == "target":
+        rule["requires_target"] = True
+    elif case == "probability":
+        rule["success_percent"] = 50
+    elif case == "high_impact":
+        rule["minutes"] = 120
+    elif case == "duplicate_label":
+        mechanics["actions"]["alias"] = copy.deepcopy(rule)
+    elif case == "no_op":
+        rule["minutes"] = 0
+        rule["costs"][0]["value"] = 0
+    elif case == "overflow":
+        for i in range(19):
+            mechanics["actions"][f"extra_{i}"] = {"label": f"检查区域{i}", "minutes": 1}
+    elif case == "objective":
+        mechanics["attributes"]["aptitude"] = {"kind": "integer", "label": "能力",
+            "default": 80, "minimum": 0, "maximum": 100, "unit": "skill-point"}
+        state.entity_attributes["character:hero"]["aptitude"] = 80
+        rule["objective_check"] = check_config()
+    else:
+        configure(world)
+        state = create_initial_world_state(world)
+    prior = state.model_dump_json()
+    options = action_options(world, state, ("ephemeral",))
+    assert RULE not in {o.selection.action_id for o in options}
+    if case in {"overflow", "invalid", "missing", "opportunity"}:
+        assert not options
+    assert state.model_dump_json() == prior
+
+
+def test_structured_sqlite_rollback_retry_and_restore_epoch(offline, monkeypatch):
+    world = world_fixture()
+    sid, snapshot = saved_fixture(world)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    selection = choose(saved_options(offline, sid))
+    before = get_session(sid)
+    backup = create_database_backup()
+    with get_connection() as db:
+        db.execute("CREATE TRIGGER fail_structured BEFORE INSERT ON session_turns "
+                   "BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END")
+    client = TestClient(main_module.app, raise_server_exceptions=False)
+    assert saved_turn(client, sid, selection).status_code == 500
+    after = get_session(sid)
+    for field in ("world_state", "history", "runtime_metadata", "turn_count"):
+        assert after[field] == before[field]
+    with get_connection() as db:
+        db.execute("DROP TRIGGER fail_structured")
+    accepted = ok(saved_turn(client, sid, selection))
+    assert accepted["world_state"]["entity_attributes"]["character:hero"]["supply"] == 0
+    assert restore_database_backup(backup) == 1
+    assert get_session(sid)["world_state"].model_dump(mode="json") == snapshot
+    assert saved_turn(client, sid, selection).status_code == 409
+    fresh = choose(saved_options(client, sid))
+    assert fresh["option_id"] != selection["option_id"]
+    assert ok(saved_turn(client, sid, fresh))["world_state"]["entity_attributes"]["character:hero"]["supply"] == 0
+    assert not fake.calls

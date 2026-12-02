@@ -277,7 +277,7 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 
 ## 依赖顺序
 
-`F0 → F1 → F2 → F3 → F4 → F5 → F6 → F7 → F8 → F9 → F11 → F10`
+`F0 → F1 → F2 → F3 → F4 → F5 → F6 → F7 → URE → NPL → F8 → F9 → F11 → F10`
 
 如果某项工作有独立性，可以提前做不改变契约的研究或测试夹具；不能提前把上层功能接入不稳定的底层接口。
 
@@ -707,12 +707,16 @@ URE-01→04 [formal finite exit](https://github.com/dghhjii/Project-Eden/pull/26
 
 Current scope: [adopted execution plan](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md), derived from exact #240 proposal. URE-01 Check; URE-02 Progress and Production; URE-03 bounded fictional Contest; URE-04 composition, existing Allocation/Transition integration and phase acceptance. Reuse actual F2/F3 consumers, local synthetic/fake only, exact PR/branch/main gates. No new authority or migrations without separate review.
 
-## 8. NPL — Narrative Primitive Library / Narrative DSL (active)
+## 8. NPL — Narrative Primitive Library / Narrative DSL (formal finite exit)
 
-- Owner: active independent work package after formal URE exit, before F8; no F-stage renumbering.
-- Entry reconciled against #247 and accepted current main. See [NPL finite execution plan](NARRATIVE_PRIMITIVE_LIBRARY_PLAN.md) for batch boundaries and exit matrix; current task and evidence in PROJECT_STATUS.
-- Delivery direction: reusable typed world primitives and bounded declarative compositions, explicit permissions and compatibility, local/fake choice, real authoritative settlement/evidence, cross-genre regression, saved/ephemeral restore and rollback.
-- Exit: formal finite scope acceptance per master plan and AGENTS, exact PR/main CI. Only then unlock F8 (#170); no live provider prior to F10.
+- [Formal NPL-01–04 exit #265](https://github.com/dghhjii/Project-Eden/pull/265#issuecomment-7360320165); exact evidence in PROJECT_STATUS and [NPL finite execution plan](NARRATIVE_PRIMITIVE_LIBRARY_PLAN.md). V4 debit and V5 typed guarded composition within finite accepted scope; not a general script system.
+- F8 unlocked only after #265 independent main CI and formal record.
+
+## 8.1 F8 — player-facing integration (active)
+
+- Mandatory F8-INTENT-01, reconciled from exact historical #170; see [F8 execution plan](F8_PLAYER_INTEGRATION_PLAN.md) for supported first batch, structured option UI, bounded free-text resolver and actual product-flow exit. Old proposal is not merged.
+- First candidate INTENT-01A backend ordinary rule options via saved/ephemeral APIs, explicit action ID/revision/exact snapshot binding, local F2/F3 and saved request identity; no provider calls for this local route. Full code/CI evidence in PROJECT_STATUS; pending acceptance.
+- F8 remains open until the entire player flow and intent exit matrix pass. F9 then F11 then F10; no live game provider before F10.
 
 
 ### F7-E03 已验收批次 #252：导演专用线程关系消费者

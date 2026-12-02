@@ -80,6 +80,7 @@ async def coordinate_turn(
     route_player: RouteCall | None = None,
     runtime_metadata: SessionRuntimeMetadata | None = None,
     director_port: JevDecisionPort | None = None,
+    structured_route: ActionRoute | None = None,
 ) -> CandidateTurn:
     """Execute one detached candidate; returning it does not commit a save.
 
@@ -113,7 +114,14 @@ async def coordinate_turn(
 
     route = None
     explicit_claim = match_opportunity_rule(request.world, request.player_action)
-    if explicit_claim is not None:
+    if structured_route is not None:
+        # Only the API supplies an exact server-recomputed route. It still
+        # follows the ordinary local F2/F3 execution and receipt pipeline.
+        if (structured_route.mode != "local" or structured_route.reason != "deterministic_rule"
+                or structured_route.action_label != request.player_action or explicit_claim is not None):
+            raise TurnRejected("primary_rejected")
+        route = structured_route
+    elif explicit_claim is not None:
         action_id, action_rule = explicit_claim
         route = ActionRoute(mode="local", reason="deterministic_rule", action_id=action_id,
                             action_label=action_rule.label, confidence=1.0, model="local-rule-engine",

@@ -5,12 +5,20 @@
 
 ## 当前快照
 
+- 2026-12-03，当前批次基线 main `e9a7dcf696fa0789bf4ad2a7d0cf450fbb34d9d7`；F0–F7、URE-01–04 已正式退出（[F7](https://github.com/dghhjii/Project-Eden/pull/260#issuecomment-7350759788)、[URE](https://github.com/dghhjii/Project-Eden/pull/264#issuecomment-7359226118)）。
+- **NPL-01–04 正式有限整体验收完成**：[PR #265 正式退出](https://github.com/dghhjii/Project-Eden/pull/265#issuecomment-7360320165)；base `129f3e65b3b7cffd8afbd602eec56b42547bea32`、final head `4002cff8e36c9967df93afab247377be504c9d4e`、merge/main `e9a7dcf696fa0789bf4ad2a7d0cf450fbb34d9d7`；exact branch 46978747078、PR 46978757432、Ready 46979996056、independent main 46981159875 均 API/Web/Windows success；API 2489 passed / 2 skipped / 1 warning，NPL 57，URE-01 41、URE-02 47、URE-03 55、URE-04 162、F5 201、F6 137、F7 623。完整日志已读，有限范围及矩阵见正式记录。无通用脚本系统、无新状态 schema 或真实 provider。
+- **当前唯一阶段 F8**。已复审 [#170](https://github.com/dghhjii/Project-Eden/pull/170) exact historical head `a8ad5b26cccf13c7366f443a4fdb708726dde76a` 及当代总方案/代码，旧 Draft 冲突、不合并；将认可方向重整至 [F8 执行方案](F8_PLAYER_INTEGRATION_PLAN.md) 和总方案 §15.1。
+- 首批 F8-INTENT-01A 候选，分支 `feature/f8-intent-structured-options`：后端双 API 有界候选查询与 ID-only 提交；只准当前可执行的目标自由、确定性低影响普通规则，完整 pool 超限拒绝；绑定 exact world/state/scope/revision，saved 绑定 session/数据库 generation，请求身份含结构化选择；既有 F2/F3、事务、叙事、社会调度与预算，不增加模型调用；旧自由文本兼容。测试已编写，尚待精确 CI；非 F8 整体退出。下一批先完成当前验收，再扩展真实 Web 消费、自由文本多候选及完整玩家流程。F9/F11/F10 保持锁定。
+
+### NPL 合并前历史快照（已被上方正式记录取代）
+
 - 2026-12-03，本批次基线 main `129f3e65b3b7cffd8afbd602eec56b42547bea32`；F0–F7 已正式退出（[F7 总验收](https://github.com/dghhjii/Project-Eden/pull/260#issuecomment-7350759788)）。
 - **URE-01→04 已正式有限整体验收完成。** [#264 正式退出](https://github.com/dghhjii/Project-Eden/pull/264#issuecomment-7359226118)；最终 head `5e99dbeef0fc94a14d89ea2d0e6409ecb0c25228`，merge/main `129f3e65b3b7cffd8afbd602eec56b42547bea32`；exact branch 46970327705、PR 46970337387、Ready PR 46971755841、main 46972761024 全绿，API 2432 / 2 skipped / 1 warning；URE-04 162、URE-03 55、URE-02 47、URE-01 41、F5 201、F6 137、F7 623 passed。有限范围见正式记录，不宣称实现历史扩展。
 - **当前唯一阶段：NPL，#265 同分支模块批次**（`feature/npl-01-bounded-resource-debit`）。NPL-01 初始 head `d7f0a04704e940fb856c32c80bd4e4c2219afe06` 的 branch 46975565743 / PR 46975627558 均 API/Web/Windows 全绿（API 2455 / 2 skipped / 1 warning；NPL-01 23、URE-04 162、URE-03 55、URE-02 47、URE-01 41、F5 201、F6 137、F7 623）。六 Job 完整日志已读取；仅中间验收，不解除 Draft。
 - 本候选将 NPL-02/03/04 合并为相邻依赖批次：V5 审核的严格声明式 program（恰好资源减损＋既有机会开立、一个只读资源阈值）；能力引用和条件不得由模型创设，允许规范化效果顺序；复用 pair/F2/F3 完整写集和双事件回执、既有冷却与权限，禁止拆腿独立结算。Primary 同一调用可建议精确审核 program，按原始 snapshot/config 和最终已验证候选绑定既有 Fake JEV 可选 hint，不额外增加模型调用。URE 仅通过独立授权 Check/Allocation 门槛消费；普通减损消费者禁止误用专用 URE 试算。F5 编译剔除 V4/V5，既有手工审核验证；F6 独立计划/任务、F7 已接受事实和私有知识、双 API 后续行动及保存/回滚恢复联合测试。见 [NPL 方案](NARRATIVE_PRIMITIVE_LIBRARY_PLAN.md)。
 - 第二候选 head `d50d7d19b61378336707eb534fec5110be80d6d5` branch 46977607337 / PR 46977617225 均 API/Web/Windows 全绿（API 2486 / NPL 54 / URE-04 162 / F5 201 / F6 137 / F7 623；2 skipped / 1 warning）。全日志已读取；31 项新测试含实际 Primary/Fake JEV/URE/F6/F7/双 API 组合全部通过，仅为中间验证。
 - 最终审查补强候选：绑定 V4/V5 普通消费者成功效果属性定义及 V5 allocation gate 依赖定义；V5 机制指纹包含完整 gate 契约，不误合并不同资格机制；编译器剔除未经审核 V5 时同时删除绑定机会与其保留行动规则，无法解析的 V5 列表对本次编译的机会权限保守拒绝，保留明确不相关的有效 V1 机会；新增多候选去重/独立 gate、畸形编译器、普通试算不得授权 URE 消费者测试，扩充精确配置重放及手工审核断言。候选需重新执行精确新 head 完整 CI。保持 #265 Draft，不开并行 PR、不合并、不新增 schema/真实 provider；F8 #170 继续锁定，直到 NPL 正式验收。后续唯一任务：读取精确新 head 的全部 CI 日志，修复任何失败，逐项审核退出矩阵后才 Ready/独立 main 验收。
+
 
 ### NPL-01 首批历史快照
 
