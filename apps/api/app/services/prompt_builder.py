@@ -432,6 +432,8 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "仅供导演：thread_id 是人物+目标的稳定派生标识；plan_ids/task_ids/opportunity_states 只索引 director_story_graph 中明确归属该目标的记录。"
             "lifecycle_state、milestones 和 branch_predicates 是由当前已接受记录及保留事件派生的只读条件，不是新事件、人物动机或强制分支。"
             "goal_terminal 仅表示目标记录已终止，不等于剧情线程闭合或全局结局；resolving 表示目标终止但仍有活动工作。"
+            "terminal_goal_work_pending 表示已完成/失败目标仍有活动计划或任务；下一选择应先检查并处理这些既有工作，或在规则允许时明确安全收束，不得把线程当作已清空，也不得为该终止目标新开机会。"
+            "goal_terminal_work_clear 表示已完成/失败目标已无活动计划/任务；导演可以转向其他独立活跃目标，但单个目标终止绝不代表全局结局或游戏结束。"
             "evidence_unavailable 表示目标自身证据不可用；计划、任务或机会状态不能代替目标证据。"
             "机会领取、拒绝和过期仅是已记录事实；尤其不得从玩家拒绝或行为推断偏好、厌恶、无聊或未来选择。"
             "普通事件和因果边限于八事件近期窗口；机会生命周期只从当前 WorldState.events 保留列表（最多200条）读取经 read_record 精确验证的 occurrence，不额外拉取历史，也不把旧事件加入 recent_event_semantics；被裁剪后必须标为 evidence_unavailable。"
