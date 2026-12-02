@@ -232,3 +232,41 @@ def test_composer_selected_pair_retention_cut_and_standalone_fence():
     reverse.events[0] = events[0]
     assert not op.claim_available(world, reverse, selected)
     assert not pair.proposals_for(world, reverse)
+
+
+
+def test_long_composition_choice_probability_key_matches_actual_selection(offline, monkeypatch):
+    from hashlib import sha256
+
+    world, initial, source = prepare()
+    grant_key = "g" * 48
+    slot_key = "s" * 48
+    entity = next(e for e in world.world_bible.entities if e.ref.id == KEY)
+    entity.ref = EntityRef(kind="external_effect", id=grant_key)
+    add_slot(world, slot_key, reward=3)
+    source.data["paired_opportunity_ids"] = [SLOT, slot_key]
+    occurrence = grant.event_id(grant_key, initial.turn_index + 1)
+    digest = sha256(f"{occurrence}:{slot_key}".encode("utf-8")).hexdigest()
+    alias = "pair:" + digest[-59:]
+    assert len(alias) == 64
+    fake, calls = configure_api(monkeypatch, ACTION)
+    # Existing JEV parser supports probabilities without explicit confidence.
+    answer = {"answers": {"director_opportunity": {"choice": alias,
+              "probabilities": {alias: .95}}},
+              "usage": {"input_tokens": 20, "output_tokens": 2}}
+    port = MockJevClient([answer, answer])
+    monkeypatch.setattr(main_module, "coordinate_turn",
+                        partial(main_module.coordinate_turn, director_port=port))
+    sid = seed(world, initial)
+    first = both(offline, world, initial.model_dump(mode="json"), sid, LABEL, "long-pair")
+    state = first["world_state"]
+    assert calls == [state["turn_index"]] * 2
+    assert len(port.calls) == 2
+    assert all(alias in call.questions["director_opportunity"]["criteria"]
+               and all(len(k) <= 64 for k in call.questions["director_opportunity"]["criteria"])
+               for call in port.calls)
+    assert balance(state) == 2
+    assert [e["ref"]["id"] for e in state["entity_states"]
+            if e["ref"]["kind"] == "opportunity"] == [slot_key]
+    assert len([e for e in state["events"] if e["id"] == occurrence]) == 1
+    assert len([e for e in state["events"] if e["id"] == op.event_id(slot_key, state["turn_index"])]) == 1

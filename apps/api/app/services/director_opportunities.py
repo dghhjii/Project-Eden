@@ -347,6 +347,12 @@ async def select_jev_opportunity(world, final, candidates: tuple[ActionProposal,
             choice = "pair:" + proposal.payload.grant_id
             if isinstance(spec, ComposableResourceGrantConfig):
                 choice += ":" + proposal.payload.opportunity_id
+                # The shared choice parser bounds probability keys to 64
+                # characters. Keep short IDs readable; long references use
+                # the already snapshot-bound proposal's compact digest alias.
+                # options below rejects any duplicate alias rather than guessing.
+                if len(choice) > 64:
+                    choice = "pair:" + proposal.proposal_id[-59:]
             _, opening, claim = config_for(world, proposal.payload.opportunity_id)
             label = f"{claim.label}; {attr.label} +{spec.amount}; enables {consumer.label}"[:240]
             row = {"effect": "external_pair", "amount": spec.amount,
