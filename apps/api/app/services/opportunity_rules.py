@@ -196,7 +196,8 @@ def config_for(world: WorldDefinition, key: str):
     package = resolve_world_profile(world.world_bible).rule_package
     rule = package.actions.get(rule_id(key)) if package is not None else None
     if (rule is None or rule.requires_target or rule.same_location or rule.minutes != 0
-            or rule.success_percent != 100 or rule.costs or rule.conditions or rule.failure_effects
+            or rule.success_percent != 100 or rule.objective_check is not None
+            or rule.costs or rule.conditions or rule.failure_effects
             or len(rule.success_effects) > 1
             or not rule.label.strip() or rule.label != rule.label.strip()
             or sum(r.label.strip().casefold() == rule.label.casefold()
@@ -224,7 +225,8 @@ def _decline_rule(package, key):
     action_id = decline_rule_id(key)
     rule = package.actions.get(action_id) if package is not None else None
     if (len(action_id) > 64 or rule is None or rule.requires_target or rule.same_location
-            or rule.minutes != 0 or rule.success_percent != 100 or rule.costs or rule.conditions
+            or rule.minutes != 0 or rule.success_percent != 100 or rule.objective_check is not None
+            or rule.costs or rule.conditions
             or rule.success_effects or rule.failure_effects
             or not rule.label.strip() or rule.label != rule.label.strip()
             or sum(r.label.strip().casefold() == rule.label.casefold()
