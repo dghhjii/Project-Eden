@@ -10,7 +10,7 @@ from app.schemas import GameTurnRequest, StructuredActionOption, StructuredActio
 from app.services.decision_router import ActionRoute
 from app.services.opportunity_rules import is_opportunity_rule
 from app.services.rule_engine import (
-    MechanicsState, EntityState as MechanicsEntityState, RuleActionRequest, execute_action,
+    MechanicsState, EntityState as MechanicsEntityState, RuleActionRequest, execute_action, resolve_objective_check,
 )
 from app.services.state_engine import resolve_npc_presence
 from app.services.state_transition import CURRENT_WORLD_STATE_SCHEMA_VERSION
@@ -52,7 +52,7 @@ def action_options(world, state, scope):
         # General target selection and arbitrary parameters remain withheld.
         contest = rule.objective_contest
         if ((contest is None and (rule.requires_target or rule.same_location))
-                or rule.objective_check is not None or rule.objective_work is not None
+                or rule.objective_work is not None
                 or rule.objective_work_gate is not None or rule.objective_allocation_gate is not None
                 or is_opportunity_rule(world, key)
                 or rule.label != rule.label.strip() or not (rule.minutes or rule.costs or rule.success_effects or rule.failure_effects)):
@@ -90,13 +90,18 @@ def action_options(world, state, scope):
             # Force each reachable branch only on a detached eligibility
             # package. Never preview the real F3 seed, expose a predicted
             # outcome, or pass this altered rule into actual execution.
-            outcomes = ([0, 100] if 0 < rule.success_percent < 100
-                        else [rule.success_percent])
+            check = resolve_objective_check(package, rule, values)
+            outcomes = ([100 if check.success else 0] if check is not None else
+                        [0, 100] if 0 < rule.success_percent < 100 else [rule.success_percent])
             legal = True
             for chance in outcomes:
-                branch_rule = rule.model_copy(update={"success_percent": chance})
-                branch_package = package.model_copy(update={"actions": {
-                    **package.actions, key: branch_rule}})
+                # Reviewed objective checks own their deterministic outcome;
+                # do not replace their authored parameters or probability.
+                branch_package = package
+                if check is None and contest is None:
+                    branch_rule = rule.model_copy(update={"success_percent": chance})
+                    branch_package = package.model_copy(update={"actions": {
+                        **package.actions, key: branch_rule}})
                 probe = execute_action(branch_package, mechanics,
                     RuleActionRequest(rule_id=key, actor_id=actor_key, target_id=target_key), seed=0)
                 expected = "success" if chance == 100 else "failure"
