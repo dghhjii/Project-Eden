@@ -5,6 +5,8 @@ on:
     branches: [main, "feature/**"]
   pull_request:
     branches: [main]
+    # Preserve all default PR events; also validate when a draft becomes ready.
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
