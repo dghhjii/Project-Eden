@@ -1043,10 +1043,17 @@ def test_persistent_thread_closure_waits_for_accepted_work_to_finish():
     assert root.updated_turn == closed.turn_index
 
 
+@pytest.mark.parametrize("pruned", [False, True])
 def test_primary_director_consumes_persistent_merge_split_lineage_in_saved_and_ephemeral_paths(
-    offline, monkeypatch,
+    offline, monkeypatch, pruned,
 ):
     world, _, state, _, _ = _persistent_split_state()
+    if pruned:
+        state.events = []
+        assert not summarize_goal_threads(build_story_graph(world, state))
+        state = WorldState.model_validate_json(state.model_dump_json())
+        assert not actor_known_events(state, "mira")
+        assert not actor_known_events(state, "ivy")
 
     class PersistentLineagePrimary:
         configured = True
@@ -1071,6 +1078,10 @@ def test_primary_director_consumes_persistent_merge_split_lineage_in_saved_and_e
             }
             assert "仅供导演" in ctx["director_story_thread_policy"]
             assert "不得重新开启" in ctx["director_story_thread_policy"]
+            if pruned:
+                assert "director_goal_threads" not in ctx
+                assert "director_story_graph" not in ctx
+                assert not ctx.get("recent_event_semantics")
             return ModelResult(
                 content=json.dumps({
                     "turn": NEUTRAL.model_dump(mode="json"),
