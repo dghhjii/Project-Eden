@@ -12,6 +12,7 @@ from app.services.opportunity_rules import is_opportunity_rule
 from app.services.rule_engine import (
     MechanicsState, EntityState as MechanicsEntityState, RuleActionRequest, execute_action,
 )
+from app.services.state_engine import resolve_npc_presence
 from app.services.state_transition import CURRENT_WORLD_STATE_SCHEMA_VERSION
 from app.services.task_routing import classify_player_task
 from app.services.world_profile import resolve_world_profile
@@ -47,12 +48,13 @@ def action_options(world, state, scope):
         return ()
     eligible = []
     for key, rule in sorted(package.actions.items()):
-        # Stochastic ordinary rules are admitted only when every possible
-        # outcome is legal. Specialized and targeted rules remain withheld.
-        if (rule.requires_target or rule.same_location
+        # Only the existing reviewed URE fixed counterpart is admitted.
+        # General target selection and arbitrary parameters remain withheld.
+        contest = rule.objective_contest
+        if ((contest is None and (rule.requires_target or rule.same_location))
                 or rule.objective_check is not None or rule.objective_work is not None
                 or rule.objective_work_gate is not None or rule.objective_allocation_gate is not None
-                or rule.objective_contest is not None or is_opportunity_rule(world, key)
+                or is_opportunity_rule(world, key)
                 or rule.label != rule.label.strip() or not (rule.minutes or rule.costs or rule.success_effects or rule.failure_effects)):
             continue
         policy = classify_player_task(GameTurnRequest(world=world, world_state=state, player_action=rule.label))
@@ -68,6 +70,23 @@ def action_options(world, state, scope):
             # repeats the actual legality and commits via F3, not this result.
             mechanics = MechanicsState(entities={actor_key: MechanicsEntityState(
                 location_id=state.current_location_id, attributes=dict(values))})
+            target_key = None
+            if contest is not None:
+                target_key = contest.target_key
+                if (target_key == actor_key
+                        or sum(c.id == contest.target_character_id for c in world.world_bible.characters) != 1
+                        or not any(p.character_id == contest.target_character_id
+                                   and p.location_id == state.current_location_id
+                                   for p in resolve_npc_presence(world, state.day_index,
+                                                                state.minute_of_day, state.npc_travel))):
+                    continue
+                target_values = state.entity_attributes.get(target_key, {})
+                if set(target_values) != set(package.attributes):
+                    continue
+                for attr, value in target_values.items():
+                    package.attributes[attr].check(value)
+                mechanics.entities[target_key] = MechanicsEntityState(
+                    location_id=state.current_location_id, attributes=dict(target_values))
             # Force each reachable branch only on a detached eligibility
             # package. Never preview the real F3 seed, expose a predicted
             # outcome, or pass this altered rule into actual execution.
@@ -79,7 +98,7 @@ def action_options(world, state, scope):
                 branch_package = package.model_copy(update={"actions": {
                     **package.actions, key: branch_rule}})
                 probe = execute_action(branch_package, mechanics,
-                    RuleActionRequest(rule_id=key, actor_id=actor_key), seed=0)
+                    RuleActionRequest(rule_id=key, actor_id=actor_key, target_id=target_key), seed=0)
                 expected = "success" if chance == 100 else "failure"
                 if probe.status != expected or (probe.minutes == 0 and probe.state == mechanics):
                     legal = False
@@ -88,7 +107,7 @@ def action_options(world, state, scope):
                 continue
         except (ValueError, TypeError, KeyError):
             continue
-        eligible.append((key, rule))
+        eligible.append((key, rule, target_key))
         if len(eligible) > MAX_OPTIONS:
             return ()
     if not eligible:
@@ -97,9 +116,10 @@ def action_options(world, state, scope):
                      "snapshot": state.model_dump(mode="json")})
     return tuple(StructuredActionOption(
         selection=StructuredActionSelection(action_id=key, revision=state.turn_index,
-            option_id=_digest({"bound": bound, "action_id": key})),
+            option_id=_digest({"bound": bound, "action_id": key,
+                               **({"target": target_key} if target_key is not None else {})})),
         label=rule.label, minutes=rule.minutes,
-    ) for key, rule in eligible)
+    ) for key, rule, target_key in eligible)
 
 
 def resolve_selection(world, state, selection, scope):
