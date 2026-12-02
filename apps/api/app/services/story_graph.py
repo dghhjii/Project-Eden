@@ -223,7 +223,7 @@ def build_story_graph(world: WorldDefinition, state: WorldState) -> StoryGraphVi
 
     # A legacy snapshot may still have valid event/knowledge records, but
     # do not promote its goal/plan/task graph until existing migration runs.
-    if state.schema_version == 14:
+    if state.schema_version in {13, 14}:
         opportunities_by_goal = _opportunity_graph_records(world, state, events)
         bible = world.world_bible
         character_counts = Counter(c.id for c in bible.characters)

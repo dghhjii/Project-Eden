@@ -281,13 +281,6 @@ async def coordinate_turn(
             if opening is not None:
                 accepted_opening = opening.model_dump_json()
 
-    accepted_thread_events = newly_accepted_event_ids(current_state, next_state)
-    next_state, thread_warnings = StateTransitionService.apply_story_thread_reconciliation(
-        request.world, current_state, next_state, delta, outcome.receipts,
-        accepted_proposal_event_ids, accepted_thread_events,
-    )
-    warnings.extend(thread_warnings)
-
     context = AcceptedNarrativeContext(
         world=request.world,
         current_state=current_state,
@@ -308,6 +301,14 @@ async def coordinate_turn(
     turn = reconcile_director_grant(turn, context, before_grant, grant_key, accepted_grant)
     turn, denied_pair = reconcile_director_pair(turn, context, before_pair, selected_pair, accepted_pair)
     unconfirmed_openings |= denied_pair
+    # Durable thread reconciliation is a separate F3 write. Preserve the exact
+    # pre/post intervention snapshots used by narrative settlement above.
+    accepted_thread_events = newly_accepted_event_ids(current_state, next_state)
+    next_state, thread_warnings = StateTransitionService.apply_story_thread_reconciliation(
+        request.world, current_state, next_state, delta, outcome.receipts,
+        accepted_proposal_event_ids, accepted_thread_events,
+    )
+    warnings.extend(thread_warnings)
     # F3 and the intervention reconciliation compare complete snapshots. Project
     # the detached runtime ledger only after that exact comparison.
     if director_runtime is not None:

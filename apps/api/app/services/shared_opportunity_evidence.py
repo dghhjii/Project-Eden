@@ -31,7 +31,7 @@ def shared_claim_evidence(world: WorldDefinition, state: WorldState):
     valid = set()
     claims = []
     entities = definitions(world)
-    if state.schema_version != 13 or not 1 <= len(entities) <= MAX_DEFINITIONS:
+    if state.schema_version != 14 or not 1 <= len(entities) <= MAX_DEFINITIONS:
         return frozenset(), ()
     retained = {e.id: e for e in eligible_retained_events(state)}
     for entity in entities:

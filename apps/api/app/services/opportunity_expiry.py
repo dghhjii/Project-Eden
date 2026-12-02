@@ -15,7 +15,7 @@ def crossing_candidate(world, previous, after):
     Require the actual prior opening retained in both snapshots. Never infer an
     expiry from the clock of an already expired restored slot.
     """
-    if (previous.schema_version != 13 or after.schema_version != 13
+    if (previous.schema_version != 14 or after.schema_version != 14
             or after.turn_index != previous.turn_index + 1
             or not 0 < clock(after) - clock(previous) <= 720
             or not 1 <= len(definitions(world)) <= MAX_DEFINITIONS
