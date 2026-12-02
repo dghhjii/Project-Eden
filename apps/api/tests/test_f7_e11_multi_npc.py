@@ -385,16 +385,24 @@ def _assert_known_scope(snapshot):
 
 
 @pytest.mark.parametrize(
-    "cooperative,ivy_achievement,worker_preference,expected_claim,expected_worker_plan",
+    "cooperative,ivy_achievement,worker_preference",
     [
-        (True, 90, "protect", True, "worker-protect"),
-        (False, 10, "investigate", False, "worker-investigate"),
+        # Orthogonal 2x2x2 matrix: each system-owned input varies independently.
+        (True, 90, "protect"),
+        (True, 10, "protect"),
+        (False, 90, "protect"),
+        (False, 10, "protect"),
+        (True, 90, "investigate"),
+        (True, 10, "investigate"),
+        (False, 90, "investigate"),
+        (False, 10, "investigate"),
     ],
 )
 def test_e11_four_npc_goal_profile_driven_cooperation_and_competition(
     offline, monkeypatch, cooperative, ivy_achievement, worker_preference,
-    expected_claim, expected_worker_plan,
 ):
+    expected_claim = ivy_achievement >= 60
+    expected_worker_plan = f"worker-{worker_preference}"
     world, initial = prepare_world(
         cooperative=cooperative, ivy_achievement=ivy_achievement,
         worker_preference=worker_preference, worker_plans=True,
