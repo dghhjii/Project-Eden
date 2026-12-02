@@ -182,6 +182,11 @@ class ReviewWorkspace:
             # Normalization can sanitize/truncate/deduplicate IDs. A reviewed
             # link or ending must not silently switch to a different definition.
             bible = world.world_bible
+            from app.services.external_resource_grant import validate_debit_definitions
+            try:
+                validate_debit_definitions(world)
+            except (ValueError, TypeError, KeyError) as error:
+                raise ReviewConflict("外部损耗必须绑定唯一的有效资源、地点和现有消耗行动。") from error
             owner_ids = {link.character_id for link in bible.story_anchor_links}
             owner_ids.update(cond.character_id for rule in bible.story_result_rules
                              for cond in rule.conditions)
@@ -232,6 +237,7 @@ class ReviewWorkspace:
                             if len(matches) != 1:
                                 raise ValueError("normalized allocation identity mismatch")
                             config_for(world, matches[0])
+                validate_debit_definitions(world)
                 objective_parameters = bind_objective_parameter_sources(world, source)
                 world = WorldDefinition.model_validate_json(world.model_dump_json())
             except (ValueError, TypeError, KeyError) as error:

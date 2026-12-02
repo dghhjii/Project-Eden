@@ -61,7 +61,7 @@ Eden 采用单机模块化单体。前端向本机 API 提交请求。构筑服�
 - NPC 自主行动、NPC 互动和组织行动目前仍有专门的提议与验证逻辑，尚未全部统一到通用 RulePackage 执行器。
 - 不允许建立第二套持久化 MechanicsState。
 
-URE 的可选数学求解器通过同一 RulePackage → F2 → F3 路径消费：已验收 Check/Progress/Production，候选 Contest 仅为显式审核的虚构竞赛积分与额度结算。实际验收范围见 [URE 专项方案](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md) 与当前状态，不由本架构导航声明完成。没有第二套状态引擎或新存档结构。
+URE 的可选数学求解器通过同一 RulePackage → F2 → F3 路径消费；[正式有限验收](https://github.com/dghhjii/Project-Eden/pull/264#issuecomment-7359226118) 覆盖 Check/Progress/Production、虚构竞赛与有界组合。NPL 当前候选沿用 [外部效果](../apps/api/app/services/external_resource_grant.py)、[导演候选](../apps/api/app/services/director_opportunities.py)、[组合结算](../apps/api/app/services/external_pair.py) 与 F2/F3，按 [NPL 专项方案](NARRATIVE_PRIMITIVE_LIBRARY_PLAN.md) 逐批验证。没有第二套状态引擎或新存档结构。
 
 详见 [GENRE_NEUTRAL_ENGINE.md](GENRE_NEUTRAL_ENGINE.md)。
 

@@ -10,6 +10,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, ValidationError
 
 from app.domain.actions import ExternalPairPayload
+from app.domain.narrative_program import NarrativeProgram
 from app.services import external_resource_grant as grant, opportunity_rules as op
 
 
@@ -83,3 +84,44 @@ def resolve_creative_pair(bound, previous, final, candidates):
                and p.payload.config_digest == bound.config_digest
                and p.payload.base_digest == digest]
     return matches[0] if len(matches) == 1 else None
+
+
+class NarrativeProgramProposal(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    schema_version: StrictInt = Field(ge=2, le=2)
+    kind: Literal["narrative_program"]
+    source_turn: StrictInt = Field(ge=0)
+    program: NarrativeProgram
+
+
+def authorized_narrative_programs(world):
+    entries = grant.definitions(world)
+    if len(entries) != 1:
+        return ()
+    key = entries[0].ref.id
+    try:
+        _, spec, *_ = grant.config_for(world, key)
+        if not isinstance(spec, grant.ComposableResourceDebitConfig) or spec.mode != "optional":
+            return ()
+        return tuple((p, grant.config_for(world, key, p.opening_id)[-1])
+                     for p in sorted(spec.programs, key=lambda p: p.identity()))
+    except (ValueError, TypeError, KeyError):
+        return ()
+
+
+def bind_narrative_program(raw, source_turn, source_digest, authorized):
+    """Normalize typed references, then use the existing exact pair fence."""
+    if not isinstance(raw, dict):
+        return None
+    try:
+        proposed = NarrativeProgramProposal.model_validate(raw)
+    except ValidationError:
+        return None
+    if proposed.source_turn != source_turn:
+        return None
+    matches = [digest for p, digest in authorized if p.identity() == proposed.program.identity()]
+    if len(matches) != 1:
+        return None
+    spec = CreativePairSpec(schema_version=1, kind="external_pair", source_turn=source_turn,
+                           grant_id=proposed.program.debit_id, opportunity_id=proposed.program.opening_id)
+    return BoundCreativePair(spec, source_digest, matches[0])

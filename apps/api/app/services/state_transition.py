@@ -1120,6 +1120,11 @@ class StateTransitionService:
                             rule_package.attributes[key].check(values[key])
                 except (RuleError, ValueError, TypeError, KeyError):
                     return current_state.model_copy(deep=True), ["客观门槛快照无效，拒绝本回合，未重置数值。"]
+            from app.services.external_resource_grant import validate_debit_snapshot
+            try:
+                validate_debit_snapshot(world, current_state)
+            except (ValueError, TypeError, KeyError):
+                return current_state.model_copy(deep=True), ["外部损耗所需原始资源快照无效，拒绝本回合。"]
             warnings.extend(_ensure_entity_attributes(state, world, rule_package))
         rule_action_elapsed = 0
         objective_work_attempt = False

@@ -14,6 +14,7 @@ from typing import Literal
 from pydantic import Field, StrictInt, StrictStr
 
 from app.domain.actions import ActionProposal, ActionRequest, ResourceGrantPayload
+from app.domain.narrative_program import NarrativeProgram
 from app.domain.entities import ComponentInstance, DomainModel, EntityRef, EntityState
 from app.schemas import WorldEventRecord
 from app.services.opportunity_rules import (
@@ -42,6 +43,21 @@ class ResourceGrantConfig(DomainModel):
     not_before_turn: StrictInt = Field(ge=1)
 
 
+class ResourceDebitConfig(ResourceGrantConfig):
+    """NPL-01 V4: explicit one-shot loss, never a negative legacy grant."""
+    operation: Literal["debit"]
+
+
+def resource_delta(spec):
+    return -spec.amount if isinstance(spec, ResourceDebitConfig) else spec.amount
+
+
+def crosses_consumer_threshold(spec, rule, before, after):
+    cost = -rule.costs[0].value
+    return (after < cost <= before if isinstance(spec, ResourceDebitConfig)
+            else before < cost <= after)
+
+
 class PairedResourceGrantConfig(ResourceGrantConfig):
     """V2 explicit pair-only activation; V1 independent definitions unchanged."""
     paired_opportunity_id: StrictStr = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$")
@@ -52,7 +68,18 @@ class ComposableResourceGrantConfig(ResourceGrantConfig):
     paired_opportunity_ids: list[StrictStr] = Field(min_length=1, max_length=MAX_DEFINITIONS - 1)
 
 
+class ComposableResourceDebitConfig(ResourceDebitConfig):
+    """V5: reviewed programs referencing only one debit and existing slots."""
+    programs: list[NarrativeProgram] = Field(min_length=1, max_length=MAX_DEFINITIONS - 1)
+
+
+def is_composable(spec):
+    return isinstance(spec, (ComposableResourceGrantConfig, ComposableResourceDebitConfig))
+
+
 def authorized_keys(spec):
+    if isinstance(spec, ComposableResourceDebitConfig):
+        return tuple(sorted(p.opening_id for p in spec.programs))
     if isinstance(spec, PairedResourceGrantConfig):
         return (spec.paired_opportunity_id,)
     if isinstance(spec, ComposableResourceGrantConfig):
@@ -96,10 +123,11 @@ def config_for(world, key, opportunity_id=None):
         raise ValueError("unsupported resource grant identity or capacity")
     entity = entries[0]
     component = entity.components[CONFIG]
-    if (component.schema_version not in {1, 2, 3} or entity.attribute_schema or set(entity.components) != {CONFIG}):
+    if (component.schema_version not in {1, 2, 3, 4, 5} or entity.attribute_schema or set(entity.components) != {CONFIG}):
         raise ValueError("unsupported resource grant definition")
     model = {1: ResourceGrantConfig, 2: PairedResourceGrantConfig,
-             3: ComposableResourceGrantConfig}[component.schema_version]
+             3: ComposableResourceGrantConfig, 4: ResourceDebitConfig,
+             5: ComposableResourceDebitConfig}[component.schema_version]
     spec = model.model_validate(component.data)
     player = protagonist(world)
     if (player is None or spec.beneficiary_character_id != player.id
@@ -123,12 +151,31 @@ def config_for(world, key, opportunity_id=None):
             or type(cost.value) is not int or not 1 <= -cost.value <= 20
             or any(e.attribute == spec.attribute_id for e in rule.success_effects)):
         raise ValueError("consumer must debit the granted resource")
+    if isinstance(spec, ResourceDebitConfig) and any((
+            rule.objective_check, rule.objective_work, rule.objective_work_gate,
+            rule.objective_allocation_gate, rule.objective_contest)):
+        raise ValueError("debit requires ordinary non-URE consumer")
+    if isinstance(spec, ComposableResourceDebitConfig):
+        keys = authorized_keys(spec)
+        if len(keys) != len(set(keys)) or any(
+                p.debit_id != key or p.when.value > attr.maximum for p in spec.programs):
+            raise ValueError("invalid or duplicate narrative capability binding")
+        # Verify every configured leg, even if no candidate is currently due.
+        for slot_key in keys:
+            if sum(e.ref.id == slot_key for e in opportunities(world)) != 1:
+                raise ValueError("missing authorized opportunity")
     # The authored source and its ordinary consumer are bound to the record.
     bound = {
         "definition": entity.model_dump(mode="json"),
         "attribute": attr.model_dump(mode="json"), "rule": rule.model_dump(mode="json"),
         "package_version": package.version,
     }
+    if isinstance(spec, ResourceDebitConfig):
+        # Bind every ordinary consumer attribute on which the detached
+        # before/after success test depends. Preserve legacy V1–3 digests.
+        bound["debit_consumer_attributes"] = {
+            effect.attribute: package.attributes[effect.attribute].model_dump(mode="json")
+            for effect in rule.success_effects}
     if isinstance(spec, PairedResourceGrantConfig):
         if opportunity_id is not None and opportunity_id != spec.paired_opportunity_id:
             raise ValueError("unauthorized static pair")
@@ -141,7 +188,10 @@ def config_for(world, key, opportunity_id=None):
         writes = {effect.attribute for effect in claim.success_effects}
         if (slot.components[OP_CONFIG].schema_version != 1
                 or opening.location_id != spec.location_id or opening.mode != spec.mode
-                or writes.intersection({spec.attribute_id, *(e.attribute for e in rule.success_effects)})):
+                or writes.intersection({spec.attribute_id, *(e.attribute for e in rule.success_effects)})
+                or (isinstance(spec, ComposableResourceDebitConfig)
+                    and claim.objective_allocation_gate is not None
+                    and claim.objective_allocation_gate.capability_attribute == spec.attribute_id)):
             raise ValueError("incompatible paired opportunity")
         bound["paired_opportunity"] = {
             "definition": slot.model_dump(mode="json"), "rule": claim.model_dump(mode="json"),
@@ -149,6 +199,9 @@ def config_for(world, key, opportunity_id=None):
             "consumer_attributes": {key: package.attributes[key].model_dump(mode="json")
                                     for key in sorted({e.attribute for e in rule.success_effects})},
         }
+        if isinstance(spec, ComposableResourceDebitConfig) and claim.objective_allocation_gate is not None:
+            gate_key = claim.objective_allocation_gate.capability_attribute
+            bound["paired_opportunity"]["allocation_attribute"] = package.attributes[gate_key].model_dump(mode="json")
     digest = sha256(json.dumps(bound, ensure_ascii=False, sort_keys=True,
                               separators=(",", ":")).encode("utf-8")).hexdigest()
     return entity, spec, player, package, attr, rule, digest
@@ -156,9 +209,12 @@ def config_for(world, key, opportunity_id=None):
 
 def _event(entity, spec, player, attr, rule, record):
     occurrence = event_id(entity.ref.id, record.applied_turn)
+    summary = (f"外部损耗“{entity.name}”：{attr.label}减少{spec.amount}。{rule.label}所需资源不足。"
+               if isinstance(spec, ResourceDebitConfig)
+               else f"补给“{entity.name}”：{attr.label}增加{spec.amount}。现在可尝试：{rule.label}。")
     return WorldEventRecord(
         id=occurrence, turn_index=record.applied_turn, event_type="story_event",
-        summary=f"补给“{entity.name}”：{attr.label}增加{spec.amount}。现在可尝试：{rule.label}。"[:500],
+        summary=summary[:500],
         location_id=spec.location_id, known_by_character_ids=[player.id],
         participant_character_ids=[], importance=2, world_time=record.world_time,
         day_index=record.applied_minute // 1440 + 1,
@@ -188,9 +244,13 @@ def _read_record(world, state, key, opportunity_id=None):
     if (record.config_digest != digest or spec.mode != "optional"
             or not spec.not_before_turn <= record.applied_turn <= state.turn_index
             or record.applied_minute > clock(state)
-            or checked_integer_add(attr, record.before, spec.amount) != record.after
-            or not record.before < -rule.costs[0].value <= record.after):
+            or checked_integer_add(attr, record.before, resource_delta(spec)) != record.after
+            or not crosses_consumer_threshold(spec, rule, record.before, record.after)):
         raise ValueError("invalid grant arithmetic or chronology")
+    if isinstance(spec, ComposableResourceDebitConfig):
+        guards = [p.when.value for p in spec.programs if p.opening_id == opportunity_id]
+        if len(guards) != 1 or record.before < guards[0]:
+            raise ValueError("invalid recorded narrative guard")
     expected = _event(entity, spec, player, attr, rule, record)
     if occurrences != [expected] and (occurrences or not _pruned_occurrence(state, record.applied_turn)):
         raise ValueError("invalid or missing accepted grant occurrence")
@@ -207,6 +267,16 @@ def paired_keys(world):
         elif component.schema_version == 3:
             raw = component.data.get("paired_opportunity_ids")
             values = raw if isinstance(raw, list) else []
+        elif component.schema_version == 5:
+            # Fail closed even when a declared program is malformed. Do not
+            # promote its referenced slot into a standalone authorization.
+            raw = component.data.get("programs")
+            values = [e.get("capability_id") for p in raw if isinstance(p, dict)
+                      for e in p.get("effects", []) if isinstance(e, dict)
+                      and e.get("kind") == "opportunity_open"] if isinstance(raw, list) and 1 <= len(raw) < MAX_DEFINITIONS and all(
+                          isinstance(p, dict) and isinstance(p.get("effects"), list)
+                          and len(p["effects"]) == 2 for p in raw) else [
+                              e.ref.id for e in opportunities(world)]
         else:
             continue
         keys.update(value for value in values if isinstance(value, str)
@@ -215,7 +285,7 @@ def paired_keys(world):
 
 
 def pair_only(world, key):
-    return any(e.ref.id == key and e.components[CONFIG].schema_version in {2, 3}
+    return any(e.ref.id == key and e.components[CONFIG].schema_version in {2, 3, 5}
                for e in definitions(world))
 
 
@@ -241,7 +311,7 @@ def blocks_opportunity_opening(world, state):
 
 def _eligible(world, state, key, opportunity_id=None):
     entity, spec, player, package, attr, rule, digest = config_for(world, key, opportunity_id)
-    if isinstance(spec, ComposableResourceGrantConfig) and opportunity_id is None:
+    if is_composable(spec) and opportunity_id is None:
         raise ValueError("selection required for composable grant")
     if (state.schema_version != 14 or spec.mode != "optional"
             or state.turn_index < spec.not_before_turn or state.current_location_id != spec.location_id
@@ -267,19 +337,24 @@ def _eligible(world, state, key, opportunity_id=None):
     for name, value in values.items():
         package.attributes[name].check(value)
     before = values[spec.attribute_id]
-    after = checked_integer_add(attr, before, spec.amount)
-    if not before < -rule.costs[0].value <= after:
-        raise ValueError("grant does not unlock a resource-blocked action")
+    if isinstance(spec, ComposableResourceDebitConfig):
+        program, = [p for p in spec.programs if p.opening_id == opportunity_id]
+        if before < program.when.value:
+            raise ValueError("reviewed resource guard not satisfied")
+    after = checked_integer_add(attr, before, resource_delta(spec))
+    if not crosses_consumer_threshold(spec, rule, before, after):
+        raise ValueError("resource effect does not cross the actual consumer threshold")
     # Dry-run the actual existing DSL against a detached target-free player
     # projection. Neither the debit nor any success effects are applied here.
     mechanics = MechanicsState(entities={actor: MechanicsEntityState(
         location_id=spec.location_id, attributes=dict(values))})
     action = RuleActionRequest(rule_id=spec.consumer_rule_id, actor_id=actor)
-    if execute_action(package, mechanics, action, seed=0).status != "blocked":
-        raise ValueError("consumer already legal")
+    debit = isinstance(spec, ResourceDebitConfig)
+    if execute_action(package, mechanics, action, seed=0).status != ("success" if debit else "blocked"):
+        raise ValueError("invalid initial consumer eligibility")
     mechanics.entities[actor].attributes[spec.attribute_id] = after
-    if execute_action(package, mechanics, action, seed=0).status != "success":
-        raise ValueError("grant cannot make consumer legal")
+    if execute_action(package, mechanics, action, seed=0).status != ("blocked" if debit else "success"):
+        raise ValueError("resource effect does not change actual consumer eligibility")
     record = ResourceGrantRecord(applied_turn=state.turn_index, applied_minute=clock(state),
                                  world_time=state.world_time, before=before, after=after, config_digest=digest)
     return entity, spec, player, attr, rule, record
@@ -324,11 +399,45 @@ def grant_proposals(world, state):
     ),)
 
 
+def debit_definitions(world):
+    return tuple(e for e in definitions(world) if e.components[CONFIG].schema_version in {4, 5})
+
+
+def validate_debit_definitions(world):
+    """Reuse the actual configured consumer and canonical scope checks."""
+    for entity in debit_definitions(world):
+        _, spec, *_ = config_for(world, entity.ref.id)
+        for key in authorized_keys(spec):
+            config_for(world, entity.ref.id, key)
+
+
+def validate_debit_snapshot(world, state):
+    """Do not let legacy normalization repair a missing/corrupt debit balance."""
+    for entity in debit_definitions(world):
+        try:
+            _, spec, player, package, _, _, _ = config_for(world, entity.ref.id)
+        except (ValueError, TypeError, KeyError):
+            continue  # malformed/unsupported opt-in never becomes a proposal
+        if spec.mode != "optional":
+            continue
+        values = state.entity_attributes.get(f"character:{player.id}", {})
+        if spec.attribute_id not in values:
+            raise ValueError("missing debit owner balance")
+        package.attributes[spec.attribute_id].check(values[spec.attribute_id])
+        rule = package.actions[spec.consumer_rule_id]
+        for effect in rule.success_effects:
+            if effect.attribute in values:
+                package.attributes[effect.attribute].check(values[effect.attribute])
+
+
 def grant_request(world, state, proposal):
     if grant_proposals(world, state) != (proposal,):
         raise ValueError("invalid grant proposal")
+    _, spec, _, _, _, _, _ = config_for(world, proposal.payload.grant_id)
     return ActionRequest(
-        action_id=proposal.action_id, intent="apply configured external resource grant",
+        action_id=proposal.action_id,
+        intent=("apply configured external resource debit" if isinstance(spec, ResourceDebitConfig)
+                else "apply configured external resource grant"),
         actor_ref=SYSTEM, requested_by="system", target_refs=proposal.target_refs,
         location_ref=proposal.location_ref, expected_turn_index=state.turn_index,
     )
