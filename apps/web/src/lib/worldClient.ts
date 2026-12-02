@@ -32,41 +32,45 @@ export async function compileWorld(
 export const { compileReviewWorld, editReviewWorld, confirmReviewWorld, discardReviewWorld } =
   createReviewClient(apiUrl, USE_LOCAL_API, compileWorldLocally);
 
+// Null authoritative snapshot means the backend must initialize its own state.
 export async function requestNextTurn(
   world: WorldDefinition,
   history: string[],
-  playerAction: string
-): Promise<StoryTurn> {
+  playerAction: string,
+  state: WorldState | null = null,
+  allowOffline = true
+): Promise<{ turn: StoryTurn; world_state: WorldState | null }> {
   if (USE_LOCAL_API) {
     try {
       const response = await fetch(apiUrl("/api/game/turn"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ world: world, history: history.slice(-6), player_action: playerAction })
+        body: JSON.stringify({ world, history: history.slice(-6), player_action: playerAction, world_state: state ?? undefined })
       });
-      if (!response.ok) throw new Error("Story director returned HTTP " + response.status);
+      if (!response.ok) throw savedTurnHttpError(response.status, (await response.json().catch(() => ({})))?.detail);
       const payload = await response.json();
-      return payload.turn as StoryTurn;
+      return { turn: payload.turn, world_state: payload.world_state };
     } catch (error) {
+      if (!allowOffline || state) throw error;
       console.warn("Local API unavailable; using local turn.", error);
     }
   }
-  return advanceLocally(world, playerAction, history.length + 1);
+  return { turn: advanceLocally(world, playerAction, history.length + 1), world_state: null };
 }
 
-export async function requestActionOptions(world: WorldDefinition, state: WorldState, sessionId: string | null, signal?: AbortSignal): Promise<ActionOptionsResponse> {
-  if (!USE_LOCAL_API) return { revision: state.turn_index, options: [] };
+export async function requestActionOptions(world: WorldDefinition, state: WorldState | null, sessionId: string | null, signal?: AbortSignal): Promise<ActionOptionsResponse> {
+  if (!USE_LOCAL_API) return { revision: state?.turn_index ?? 0, options: [] };
   const response = await fetch(apiUrl(sessionId ? "/api/sessions/" + encodeURIComponent(sessionId) + "/action-options" : "/api/game/action-options"),
-    sessionId ? { signal } : { signal, method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ world, world_state: state }) });
+    sessionId ? { signal } : { signal, method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ world, world_state: state ?? undefined }) });
   if (!response.ok) throw savedTurnHttpError(response.status, (await response.json().catch(() => ({})))?.detail);
   return await response.json() as ActionOptionsResponse;
 }
 
-export async function requestEphemeralStructuredTurn(world: WorldDefinition, state: WorldState, history: string[], selection: StructuredActionSelection): Promise<{ turn: StoryTurn; world_state: WorldState }> {
+export async function requestEphemeralStructuredTurn(world: WorldDefinition, state: WorldState | null, history: string[], selection: StructuredActionSelection): Promise<{ turn: StoryTurn; world_state: WorldState }> {
   if (!USE_LOCAL_API) throw new Error("可信行动需要本机 API。");
   const response = await fetch(apiUrl("/api/game/turn"), {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ world, world_state: state, history: history.slice(-6), ...playerIntentBody("", selection) })
+    body: JSON.stringify({ world, world_state: state ?? undefined, history: history.slice(-6), ...playerIntentBody("", selection) })
   });
   if (!response.ok) throw savedTurnHttpError(response.status, (await response.json().catch(() => ({})))?.detail);
   return await response.json();
