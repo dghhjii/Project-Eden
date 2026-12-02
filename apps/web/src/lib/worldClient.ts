@@ -41,19 +41,20 @@ export async function requestNextTurn(
   allowOffline = true
 ): Promise<{ turn: StoryTurn; world_state: WorldState | null }> {
   if (USE_LOCAL_API) {
+    let response: Response | undefined;
+    // Only an actual transport failure permits an initial offline preview.
+    // An authoritative rejection or malformed response must never manufacture
+    // a successful local turn, even when the option pool was empty.
+    const body = JSON.stringify({ world, history: history.slice(-6), player_action: playerAction, world_state: state ?? undefined });
     try {
-      const response = await fetch(apiUrl("/api/game/turn"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ world, history: history.slice(-6), player_action: playerAction, world_state: state ?? undefined })
+      response = await fetch(apiUrl("/api/game/turn"), {
+        method: "POST", headers: { "Content-Type": "application/json" }, body
       });
-      if (!response.ok) throw savedTurnHttpError(response.status, (await response.json().catch(() => ({})))?.detail);
-      const payload = await response.json();
-      return { turn: payload.turn, world_state: payload.world_state };
     } catch (error) {
-      if (!allowOffline || state) throw error;
+      if (!allowOffline || state || !(error instanceof TypeError)) throw error;
       console.warn("Local API unavailable; using local turn.", error);
     }
+    if (response) return readAuthoritativeTurn(response);
   }
   return { turn: advanceLocally(world, playerAction, history.length + 1), world_state: null };
 }
@@ -72,8 +73,19 @@ export async function requestEphemeralStructuredTurn(world: WorldDefinition, sta
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ world, world_state: state ?? undefined, history: history.slice(-6), ...playerIntentBody("", selection) })
   });
+  return readAuthoritativeTurn(response);
+}
+
+async function readAuthoritativeTurn(response: Response): Promise<{ turn: StoryTurn; world_state: WorldState }> {
   if (!response.ok) throw savedTurnHttpError(response.status, (await response.json().catch(() => ({})))?.detail);
-  return await response.json();
+  const payload = await response.json();
+  if (!payload?.turn || typeof payload.turn.narration !== "string" ||
+      !Array.isArray(payload.turn.choices) || !payload.world_state ||
+      !Number.isInteger(payload.world_state.turn_index) || payload.world_state.turn_index < 0 ||
+      !Number.isInteger(payload.world_state.schema_version)) {
+    throw new Error("本机 API 返回的回合状态不完整，本回合未应用。");
+  }
+  return { turn: payload.turn, world_state: payload.world_state };
 }
 
 export function openingTurn(world: WorldDefinition): StoryTurn {
