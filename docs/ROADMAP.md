@@ -1,6 +1,6 @@
 # Project Eden 开发路线（Foundation First）
 
-> Current status (2026-12-02): F0–F6 formally accepted; [#238 E10 composed creative pair visible evidence formal limited acceptance](https://github.com/dghhjii/Project-Eden/pull/238#issuecomment-7335153392), exact PR/branch/main CI all green. #215 unadopted Draft, #170 locked. Next: E11 first finite actual multi-NPC cooperation/competition loop. [PROJECT_STATUS](PROJECT_STATUS.md), [F7 §47](F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md#47-f7-e10-composed-creative-pair-visible-evidence--formal-limited-acceptance-2026-12-02). Final sequence F9 → F11 → F10.
+> Current status (2026-12-02): F0–F6 formally accepted; [#241 F7-E11 first finite 4-NPC loop limited acceptance](https://github.com/dghhjii/Project-Eden/pull/241#issuecomment-7336545231), main `86cfe5cc9ac3ee3cbce00e3046832087ad7a71d7`; exact PR/branch/main CI 46820026060 / 46820017607 / 46820895408 all green (API 2220 passed / 2 skipped / 1 warning; F7 569; Web / Windows success). This is not full E11 or F7 exit. Next: F7-E03 remaining closure/milestone/branch/ending/lineage consumer audit. #240 URE proposal remains Draft/deferred; read the latest user proposal only after F7 formal exit. URE precedes F8; #215 unadopted Draft, #170 locked. Final sequence F0–F7 → URE → F8 → F9 → F11 → F10.
 
 > 本文件是 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 的执行摘要，不得覆盖总方案。  
 > 当前原则：先完善底层，再向上构建游戏系统。真实模型接入验收和视觉系统完善放在最后。
@@ -8,7 +8,9 @@
 ## 当前状态
 
 - 当前阶段：**F7 — 剧情图谱与叙事一致性**（F0–F6 已正式验收）。
-- 当前唯一任务：**F7-E11 三至五 NPC 的端到端合作/竞争闭环首个有限验收切片**。#238 已有限验收；完整 E03–E11/F7 未退出；#215 未采纳，F8 #170 锁定。详见 [PROJECT_STATUS](PROJECT_STATUS.md) 与 F7 §47。
+- 当前状态：PR #241 的 F7-E11 首个四 NPC 合作/竞争有限切片已正式验收，但完整 E11 和 F7 未退出；剩余 E03 closure/milestone/branch/ending/lineage 与 §10 其他退出义务继续 OPEN。
+- 当前唯一任务：**F7-E03 剩余闭环/里程碑/分支/结局/谱系消费者审计**。核验 E04/E08 候选决策与 E05/E06 已接受机会生命周期是否存在真实 branch/ending/closure 消费者；先证明消费链，再确定最小 typed predicate / F3 settlement slice，无真实消费者则保持 OPEN。
+- F7 完整退出后先开发 URE，再进入 F8；现在不启动 URE。当前 PR [#240](https://github.com/dghhjii/Project-Eden/pull/240) 仍为 Draft / 未采纳，进入 URE 阶段时重新读取并核验用户最新提案。#215 未采纳 Draft，F8 #170 锁定；后续顺序 F9 → F11 → F10。详见 [PROJECT_STATUS](PROJECT_STATUS.md) 与 [F7 §48](F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md#48-f7-e11-first-finite-4-npc-loop-formal-limited-acceptance-2026-12-02).
 
 ### 历史 F3 实施记录（非当前导航）
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
