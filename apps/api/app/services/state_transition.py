@@ -846,6 +846,10 @@ class StateTransitionService:
                     raise ValueError("split parent transition is not reciprocal")
                 source_id, child_id = item.evidence_event_ids
                 source, child = events.get(source_id), events.get(child_id)
+                key = keys[0]
+                expected = stable_id("story-thread-split", parent.id, key[0], key[1], source_id, child_id)
+                if item.id != expected:
+                    raise ValueError("split identity is not deterministic")
                 owners = {owner for owner, _ in parent.goal_keys}
                 if (source is None or child is None or source_id not in parent.evidence_event_ids
                         or source_id not in child.caused_by_event_ids

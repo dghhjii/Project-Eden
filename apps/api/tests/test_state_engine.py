@@ -1621,10 +1621,7 @@ def test_abandoned_goal_requires_owner_action_and_is_terminal() -> None:
         turn_index=1,
     )
     assert warnings == []
-    abandoned, warnings = apply_state_delta(
-        world,
-        planned,
-        StateDelta(
+    abandon_delta = StateDelta(
             time_advance_minutes=0,
             npc_actions=[{
                 "id": "abandon-goal-action",
@@ -1642,13 +1639,21 @@ def test_abandoned_goal_requires_owner_action_and_is_terminal() -> None:
                 "progress": 20, "current_step": "明确放弃该目标。",
                 "source_event_id": "abandon-goal-action",
             }],
-        ),
-        turn_index=2,
+        )
+    from app.services.narrative_consistency import newly_accepted_event_ids
+    outcome = StateTransitionService.apply_with_outcome(
+        world, planned, abandon_delta, turn_index=2,
     )
-    assert warnings == []
+    assert outcome.status == "accepted" and not outcome.warnings
+    accepted_ids = newly_accepted_event_ids(planned, outcome.state)
+    abandoned, thread_warnings = StateTransitionService.apply_story_thread_reconciliation(
+        world, planned, outcome.state, abandon_delta, outcome.receipts, accepted_ids, accepted_ids,
+    )
+    assert not thread_warnings
     goal = next(item for item in abandoned.npc_goals if item.goal_id == "recover-map")
     assert goal.status == "abandoned"
     assert goal.last_event_id.endswith("abandon-goal-action")
+    assert next(item for item in abandoned.story_threads if item.lineage_kind == "goal").state == "abandoned"
 
     reopened, warnings = apply_state_delta(
         world,

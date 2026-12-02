@@ -22,6 +22,7 @@ from app.services.story_patterns import detect_story_patterns
 from app.services.story_threads import (
     director_thread_context,
     director_thread_relation_context,
+    director_persistent_thread_context,
     summarize_goal_threads,
     summarize_thread_relations,
 )
@@ -404,7 +405,7 @@ class TerminalGoalChoiceFakePrimary:
                 }],
             }
         elif "goal_terminal_work_clear" in predicates:
-            assert g1["lifecycle_state"] == "goal_terminal"
+            assert g1["lifecycle_state"] in {"resolved", "failed"}
             assert "terminal_goal_work_pending" not in predicates
             choice = ("advance_independent_goal", "g2")
             delta = {
@@ -512,7 +513,7 @@ def test_terminal_goal_work_state_changes_fake_primary_next_choice_without_globa
     assert "terminal_goal_work_pending" in pending_row.branch_predicates
     assert "goal_terminal_work_clear" not in pending_row.branch_predicates
     assert clear_row.condition == pending_row.condition
-    assert clear_row.lifecycle_state == "goal_terminal"
+    assert clear_row.lifecycle_state == ("resolved" if goal_status == "completed" else "failed")
     assert "goal_terminal_work_clear" in clear_row.branch_predicates
     assert "terminal_goal_work_pending" not in clear_row.branch_predicates
     assert thread(summarize_goal_threads(build_story_graph(world, pending)), "g2").condition == "goal_active"
@@ -682,7 +683,7 @@ def test_terminal_goal_branch_choice_flows_through_saved_and_ephemeral_api_paths
                     }],
                 }
             elif "goal_terminal_work_clear" in predicates:
-                assert terminal["lifecycle_state"] == "goal_terminal"
+                assert terminal["lifecycle_state"] in {"resolved", "failed"}
                 assert "terminal_goal_work_pending" not in predicates
                 self.choices.append(("advance_independent_active_goal", "g2"))
                 delta = {
@@ -772,7 +773,9 @@ def test_terminal_goal_branch_choice_flows_through_saved_and_ephemeral_api_paths
 
         expected_event = f"turn-{final['turn_index']}-{event_suffix}"
         assert sum(event["id"] == expected_event for event in final["events"]) == 1
-        assert not any(key in final for key in ("story_threads", "global_ending", "world_ending", "ending"))
+        assert "story_threads" in final
+        assert all(item["lineage_kind"] in {"goal", "merge", "split"} for item in final["story_threads"])
+        assert not any(key in final for key in ("global_ending", "world_ending", "ending"))
 
         duplicate = offline.post(f"/api/sessions/{session_id}/turns", json=request_body)
         assert duplicate.status_code == 409
@@ -938,7 +941,7 @@ def test_thread_relations_use_only_shared_occurrence_or_jointly_known_direct_cau
 
 
 @pytest.mark.parametrize("kind", ["shared", "fork", "private_fork"])
-def test_director_thread_relations_reach_api_prompt_without_persistence_or_leakage(
+def test_director_thread_relations_reach_api_prompt_without_actor_knowledge_leakage(
     offline, monkeypatch, kind,
 ):
     world, state = _thread_relation_fixture(kind)

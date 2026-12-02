@@ -1,7 +1,7 @@
-"""F7-E03-A: bounded snapshot graph, not a persisted thread lifecycle.
+"""F7-E03: bounded derived graph over WorldState and retained accepted semantics.
 
-WorldState and E01 retained semantics are the only sources. The graph cannot
-reconstruct invocation receipts, E02 observations or pruned history. Its
+The graph cannot reconstruct invocation receipts, E02 observations or pruned
+history. Durable thread identities and lineage live separately in WorldState;
 record-reference edges are not causal claims or new accepted occurrences.
 """
 from collections import Counter
