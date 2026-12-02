@@ -584,14 +584,36 @@ The batch passes only when the real saved and ephemeral API paths consume the te
 - Verify F3 accepts only the typed follow-up delta; relation projection is absent from persisted state and API response; saved/ephemeral parity, reload, duplicate-request 409, unchanged game clock and exactly one existing social pass per API turn remain intact.
 - Use temporary SQLite only. No real player save, live provider, paid call, production clock/social-round modification, schema migration or F3 bypass.
 
-### E11 3–5 NPC matrix reconciliation after B1
+### E11 3–5 NPC matrix reconciliation after B1 — finite criteria accepted
 
-- Re-read §10 and the complete accepted PR [#241](https://github.com/dghhjii/Project-Eden/pull/241) test matrix / [formal limited acceptance](https://github.com/dghhjii/Project-Eden/pull/241#issuecomment-7336545231).
-- The existing four-NPC 2×2×2 matrix already meets the 3–5 NPC minimum: Mira + Worker cooperative task, Ivy competition for one capacity-one opportunity, and Noah's independent private goal. The accepted path includes task/plan action plus opportunity claim, the existing opportunity open/claim/expiry lifecycle, refusal, player-first claim, NPC claim, expiry, no-action, actor knowledge, saved/ephemeral API, reload, duplicate 409 and temporary SQLite rollback/retry.
-- Therefore do not repeat the NPC-count matrix or expand into arbitrary multi-NPC allocation. This confirms the finite 3–5 NPC minimum only; PR #241 explicitly remains the first finite E11 slice, so E11 overall is not marked exited. Any remaining E11 blocker must be tied to a specific uncovered §10 criterion, not a desire to add more NPCs.
+- Re-read §10 and the complete accepted PR [#241](https://github.com/dghhjii/Project-Eden/pull/241) test matrix / [original limited acceptance](https://github.com/dghhjii/Project-Eden/pull/241#issuecomment-7336545231) and [post-#253 E11 re-audit](https://github.com/dghhjii/Project-Eden/pull/241#issuecomment-7346899552).
+- The four-NPC 2×2×2 matrix covers Mira + Worker cooperation, Ivy competition for one capacity-one opportunity, Noah's independent private goal, distinct profiles/goals, task/plan action plus opportunity claim, opportunity open/claim/expiry, refusal, player-first claim, NPC claim, no-action, actor knowledge, saved/ephemeral API, reload, duplicate 409 and temporary SQLite rollback/retry.
+- The matrix was rerun under the WorldState v14 / durable-thread implementation by #253 independent main CI [46889748689](https://github.com/dghhjii/Project-Eden/actions/runs/46889748689): F7 focused 600 passed. This confirms compatibility without duplicating the matrix.
+- No §10 E11-row criterion remains specifically uncovered in the stated finite scope. The one-NPC-versus-player capacity-one competition limit is explicit; §10 does not require arbitrary NPC allocation or multi-capacity scheduling. Mark the finite E11 matrix accepted and reuse #241 evidence. This does not imply F7 overall exit.
 
 ### Explicit non-goals
 
 - Do not implement durable story-thread records, Merge/Split lineage fields, global-ending state, closure/abandonment or cross-save identity in this batch.
 - Do not treat lack of a relation as proof that threads are independent; do not infer preference from silence/refusal; do not expose private branch evidence to actors.
-- E03 durable closure/ending/lineage and E11 remaining exit obligations remain OPEN; this batch is not F7 exit.
+- At the time of #252, E03 durable closure/lineage and global ending remained open. PR #253 has since accepted durable local closure/abandonment and Merge/Split lineage; global-ending/branch-result semantics remain open. The #241 finite E11 matrix criteria are now re-audited as satisfied. Neither batch is F7 exit.
+
+## 55. F7-E03 durable thread lifecycle and Merge/Split lineage — formal limited acceptance (2026-12-02)
+
+### Exact GitHub and CI evidence
+
+- PR [#253](https://github.com/dghhjii/Project-Eden/pull/253) merged. Base `8445da754bbf21b701625ab525e7de1f5535a938`; exact PR head `c8bff0697854b8da1f0950d07132a8542a42618e`; merge/main `8d853d119c06f88a49ce059c02a1810f3fc8fa47`.
+- Exact PR CI [46888807866](https://github.com/dghhjii/Project-Eden/actions/runs/46888807866), same-head branch CI [46888797320](https://github.com/dghhjii/Project-Eden/actions/runs/46888797320), and independent main CI [46889748689](https://github.com/dghhjii/Project-Eden/actions/runs/46889748689) all completed API / Web / Windows success. Each API run: 2,254 passed / 2 skipped / 1 warning; F7 focused: 600 passed / 1 warning.
+- Formal scope/evidence: [#253 acceptance comment](https://github.com/dghhjii/Project-Eden/pull/253#issuecomment-7346754666). The API warning is the existing Starlette/httpx TestClient deprecation; the Actions Node.js 20 deprecation is non-failing.
+
+### Accepted behavior
+
+- WorldState v14 adds bounded `story_threads` (max 128). v13→v14 is additive JSON migration; SQLite schema remains v6. No historical lineage is fabricated.
+- F3 reconciliation is the only writer. It creates stable owner-qualified goal roots from current accepted effects; Merge requires a newly accepted jointly-known shared occurrence; Split requires the exact persisted merge parent and jointly-known direct causal fork. Identity, reciprocal parent/child edges, acyclic lineage, terminal non-reopening and idempotency are validated.
+- Completed/failed/abandoned goals remain `resolving` while accepted plans, tasks, open opportunities or in-flight travel remain. Abandoning a plan does not cancel a journey already in progress; only backend-accepted arrival permits that work to clear.
+- Primary Director receives director-only persistent identity/lineage. The persisted leaf state takes precedence over the bounded temporary graph. Actor/NPC evidence is unchanged. Saved/ephemeral parity, reload, duplicate 409, rollback/retry and event-pruning are covered.
+
+### Explicit limits and next task
+
+- This acceptance is local thread lifecycle and lineage only. It does not implement global-ending/branch-result semantics, player-facing ending UI, F9 long-run cross-genre acceptance or F7 overall exit.
+- Global ending remains in F7 under master plan / §10 E03. Next unique task: audit an actual global-ending or branch-result consumer, define testable world-level preconditions from F3-accepted facts across independent threads, then design a typed F3 settlement contract. Test negative cases where one local thread ends but another remains active, plus positive world-level completion, player-altered trajectories, reload, rollback and idempotency. Do not add an unconsumed global-ending field.
+- The finite E11 matrix obligations are accepted via #241; no arbitrary multi-NPC allocation or duplicate matrix expansion is required. F7 overall remains open until global-ending/branch-result and all other §10 exit criteria pass.
