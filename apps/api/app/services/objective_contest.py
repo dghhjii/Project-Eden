@@ -85,6 +85,35 @@ class ContestCounters:
         return values
 
 
+def _available_score(side: ContestSideSpec, counters: ContestCounters) -> tuple[int, str]:
+    """Return eligible game points and one deterministic primary constraint."""
+    readiness = BASIS_POINTS if counters.readiness_bp is None else counters.readiness_bp
+    if side.compatibility_bp == 0:
+        return 0, "方向不兼容"
+    if side.points_per_round == 0:
+        return 0, "基础积分为零"
+    if side.participation_cap == 0:
+        return 0, "名额为零"
+    if readiness == 0:
+        return 0, "准备度为零"
+    if counters.credits < side.credit_cost:
+        return 0, "额度不足"
+    points = side.points_at_readiness(readiness)
+    if not points:
+        return 0, "整数舍入为零"
+    if side.cohort_count * readiness > side.participation_cap * BASIS_POINTS:
+        return points, "名额上限"
+    if readiness < BASIS_POINTS:
+        return points, "准备度约束"
+    return points, "正常"
+
+
+def _public_inputs(side: ContestSideSpec) -> str:
+    # Fixed numeric fields only; never copy the author's free-text source note.
+    return (f"{side.cohort_count}/{side.participation_cap}/{side.points_per_round}/"
+            f"{side.compatibility_bp}/{side.credit_cost}/{side.readiness_debit_bp}")
+
+
 @dataclass(frozen=True)
 class ContestResult:
     spec: ObjectiveContestSpec
@@ -107,9 +136,23 @@ class ContestResult:
             f"{self.target_before.readiness_bp}→{self.target_after.readiness_bp}bp；"
             if self.spec.readiness_attribute is not None else ""
         )
+        if self.outcome == "already_terminal":
+            initial = "初始已结束；"
+        else:
+            ap, ar = _available_score(self.spec.actor, self.actor_before)
+            bp, br = _available_score(self.spec.target, self.target_before)
+            initial = f"初始未截顶可计分={ap}/{bp}；约束={ar}/{br}；"
+        stop = ""
+        if self.outcome == "stalemate":
+            _, ar = _available_score(self.spec.actor, self.actor_after)
+            _, br = _available_score(self.spec.target, self.target_after)
+            stop = f"末态零分原因={ar}/{br}；"
         return (
             f"【URE Contest-v1/{self.spec.profile_version}；{source}；目标={self.spec.objective_points}；"
             f"双方满准备度每轮潜在积分={self.spec.actor.directed_points}/{self.spec.target.directed_points}；"
+            f"输入(份数/名额/每份积分/方向bp/额度费/准备度扣减bp)："
+            f"{_public_inputs(self.spec.actor)}|{_public_inputs(self.spec.target)}；"
+            f"{initial}{stop}"
             f"积分={self.actor_before.score}→{self.actor_after.score}/"
             f"{self.target_before.score}→{self.target_after.score}；"
             f"专用额度={self.actor_before.credits}→{self.actor_after.credits}/"
@@ -134,8 +177,7 @@ def compute_contest(spec: ObjectiveContestSpec, actor: ContestCounters,
             raise ValueError("invalid contest readiness")
 
     def available(side_spec: ContestSideSpec, counters: ContestCounters) -> int:
-        readiness = BASIS_POINTS if counters.readiness_bp is None else counters.readiness_bp
-        return side_spec.points_at_readiness(readiness) if counters.credits >= side_spec.credit_cost else 0
+        return _available_score(side_spec, counters)[0]
 
     def advance(counters: ContestCounters, side_spec: ContestSideSpec,
                 own_points: int, other_points: int, other_spec: ContestSideSpec) -> ContestCounters:
