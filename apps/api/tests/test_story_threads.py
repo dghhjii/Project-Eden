@@ -17,6 +17,7 @@ from app.services.narrative_consistency import newly_accepted_event_ids
 from app.services.actor_evidence import actor_known_events
 from app.services.prompt_builder import build_story_messages
 from app.services.state_transition import StateTransitionService
+from app.services.state_engine import create_initial_world_state
 from app.services.story_graph import GRAPH_VERSION, GraphEdge, GraphNode, StoryGraphView, build_story_graph
 from app.services.story_patterns import detect_story_patterns
 from app.services.story_threads import (
@@ -31,6 +32,9 @@ from test_local_npc_behavior import fixture, offline
 from test_story_patterns import prepare as progress_fixture
 from test_goal_obstruction import prepare as obstruction_fixture
 from test_event_semantics import dynamic, event
+from test_state_engine import (
+    _add_plan_schedules, _add_test_goals, make_opening, make_world as travel_test_world,
+)
 
 
 def accepted(world, current, payload):
@@ -985,6 +989,84 @@ def test_f3_persists_merge_then_split_lineage_and_survives_event_pruning():
     context = director_persistent_thread_context(restored)
     assert any(item["state"] == "split" for item in context)
     assert all(item["thread_id"] for item in context)
+
+
+def test_terminal_goal_waits_for_in_flight_travel_after_plan_abandonment():
+    world = travel_test_world()
+    _add_test_goals(world)
+    _add_plan_schedules(world)
+    initial = create_initial_world_state(world, make_opening())
+
+    active, _, _ = _apply_and_reconcile_threads(world, initial, {
+        "time_advance_minutes": 0,
+        "events": [{
+            "id": "travel-goal-start", "summary": "莉雅开始寻找星图",
+            "participant_character_ids": ["lyra"], "importance": 2,
+        }],
+        "npc_goal_updates": [{
+            "character_id": "lyra", "goal_id": "recover-map", "status": "active",
+            "progress": 20, "source_event_id": "travel-goal-start",
+        }],
+    })
+    root = next(item for item in active.story_threads if item.lineage_kind == "goal")
+    assert root.state == "developing"
+
+    departed, _, _ = _apply_and_reconcile_threads(world, active, {
+        "time_advance_minutes": 0,
+        "npc_plan_creations": [{
+            "id": "abandoned-travel-plan", "character_id": "lyra", "goal_id": "recover-map",
+            "title": "前往档案馆", "source_event_id": "opening-scene",
+            "steps": [
+                {"id": "travel-to-archive", "title": "前往档案馆", "action_type": "travel",
+                 "location_id": "archive", "depends_on_step_ids": []},
+                {"id": "inspect-archive", "title": "检查档案馆记录", "action_type": "investigate",
+                 "location_id": "archive", "depends_on_step_ids": ["travel-to-archive"]},
+            ],
+        }],
+        "npc_actions": [{
+            "id": "start-archive-trip", "character_id": "lyra",
+            "plan_id": "abandoned-travel-plan", "step_id": "travel-to-archive",
+            "action_type": "travel", "status": "in_progress", "progress": 0,
+            "summary": "莉雅从港口出发前往档案馆。",
+            "source_event_id": "opening-scene", "travel_minutes": 60,
+        }],
+    })
+    assert departed.npc_travel[0].status == "traveling"
+
+    completed, _, _ = _apply_and_reconcile_threads(world, departed, {
+        "time_advance_minutes": 0,
+        "events": [{
+            "id": "travel-goal-completed", "summary": "星图已核验",
+            "participant_character_ids": ["lyra"], "importance": 2,
+        }],
+        "npc_goal_updates": [{
+            "character_id": "lyra", "goal_id": "recover-map", "status": "completed",
+            "progress": 100, "source_event_id": "travel-goal-completed",
+        }],
+    })
+    root = next(item for item in completed.story_threads if item.id == root.id)
+    assert root.state == "resolving"
+
+    abandoned, _, _ = _apply_and_reconcile_threads(world, completed, {
+        "time_advance_minutes": 0,
+        "npc_plan_status_updates": [{
+            "plan_id": "abandoned-travel-plan", "status": "abandoned",
+            "reason": "目标完成后停止后续调查，但不取消已经开始的旅程",
+            "source_event_id": departed.npc_travel[0].departure_event_id,
+        }],
+    })
+    assert abandoned.npc_plans[0].status == "abandoned"
+    assert abandoned.npc_travel[0].status == "traveling"
+    root = next(item for item in abandoned.story_threads if item.id == root.id)
+    assert root.state == "resolving" and root.terminal_outcome is None
+
+    arrived, _, _ = _apply_and_reconcile_threads(world, abandoned, {
+        "time_advance_minutes": 60,
+    })
+    assert arrived.npc_plans[0].status == "abandoned"
+    assert arrived.npc_travel[0].status == "arrived"
+    root = next(item for item in arrived.story_threads if item.id == root.id)
+    assert root.state == "resolved" and root.terminal_outcome == "completed"
 
 
 def test_persistent_thread_closure_waits_for_accepted_work_to_finish():

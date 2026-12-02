@@ -498,6 +498,26 @@ def _persistent_goal_summary(
             active_work = True
             blocked_work = blocked_work or task.status == "blocked"
 
+    # A plan can be abandoned while an already-started physical journey keeps
+    # running (F3 deliberately does not cancel in-flight travel). That journey
+    # remains accepted work for the plan's goal until its backend arrival event.
+    travel_counts = Counter((travel.character_id, travel.plan_id) for travel in state.npc_travel)
+    for travel in state.npc_travel:
+        if travel.character_id != owner or travel.status != "traveling":
+            continue
+        matching_plans = [plan for plan in state.npc_plans if plan.id == travel.plan_id]
+        if (len(matching_plans) != 1
+                or matching_plans[0].character_id != owner
+                or travel_counts[(owner, travel.plan_id)] != 1
+                or travel.created_turn > state.turn_index
+                or travel.arrival_absolute_minute <= travel.departure_absolute_minute):
+            # An orphaned or contradictory in-flight journey is not proof that
+            # the owner's terminal thread has no remaining work.
+            active_work = True
+            blocked_work = True
+        elif matching_plans[0].goal_id == goal_id:
+            active_work = True
+
     opportunity_states = []
     from app.services import opportunity_rules
     for entity in opportunity_rules.definitions(world):
