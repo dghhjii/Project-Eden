@@ -56,12 +56,15 @@ def project_story_result(world: WorldDefinition, state: WorldState) -> StoryResu
             if goal_counts[key] != 1 or definitions[key] != 1:
                 return False
             goal = goals[key]
-            if (goal.status not in GOAL_THREAD_STATE or not goal.last_event_id
+            if (goal.status not in GOAL_THREAD_STATE
                     or not 0 < goal.last_updated_turn <= row.updated_turn):
                 return False
+            # F3 clears goal.last_event_id when its event ages out. The immutable
+            # terminal leaf and its accepted progress/evidence references remain
+            # the authoritative closure; never require the pruned event body.
             evidence = events.get(goal.last_event_id)
             if evidence is not None and (
-                    evidence.turn_index != goal.last_updated_turn
+                    evidence.turn_index > goal.last_updated_turn
                     or key[0] not in evidence.known_by_character_ids):
                 return False
             # Reuse the full F3 work/identity projection (not the short prompt
@@ -77,7 +80,9 @@ def project_story_result(world: WorldDefinition, state: WorldState) -> StoryResu
     def global_work_clear():
         # A global result is stricter than a branch: unfinished accepted work
         # or any active/suspended goal elsewhere keeps the world open.
-        if (any(goal.status not in GOAL_THREAD_STATE for goal in state.npc_goals)
+        if (definitions != goal_counts
+                or any(sum(key in keys(row) for row in leaves) != 1 for key in goal_counts)
+                or any(goal.status not in GOAL_THREAD_STATE for goal in state.npc_goals)
                 or any(plan.status in {"active", "paused"} for plan in state.npc_plans)
                 or any(task.status in {"open", "in_progress", "blocked"} for task in state.tasks)
                 or any(travel.status == "traveling" for travel in state.npc_travel)

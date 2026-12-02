@@ -109,11 +109,15 @@ async def direct_story_turn(
                 result = await client.complete(messages)
             record("story_port", "received")
             payload = parse_json_content(result.content)
+            # story_result is a backend projection, not a model response field.
+            # Ignore even malformed claims before validation; they must not
+            # discard an otherwise lawful turn or its accepted effects.
             if isinstance(payload.get("turn"), dict):
+                payload["turn"].pop("story_result", None)
                 output = StoryDirectorOutput.model_validate(payload)
             else:
                 output = StoryDirectorOutput(
-                    turn=StoryTurn.model_validate(payload),
+                    turn=StoryTurn.model_validate({k: v for k, v in payload.items() if k != "story_result"}),
                     state_delta=StateDelta.model_validate(payload.get("state_delta") or {}),
                 )
             normalized_turn = normalize_scene_plan(

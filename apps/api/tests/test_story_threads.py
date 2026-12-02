@@ -1573,6 +1573,10 @@ def test_f3_reconciliation_cannot_delete_thread_history_or_parent_child_edges():
 def _story_result_world(scope="global", second_status="completed"):
     from app.schemas import StoryResultRule, StoryResultCondition
     world, state = _two_goal_base()
+    # The F3 initializer recreates any defined but missing goal. This fixture
+    # intentionally declares exactly two goals, unlike the shared lineage fixture.
+    mira = next(actor for actor in world.world_bible.characters if actor.id == "mira")
+    mira.goals = [goal for goal in mira.goals if goal.id == "g1"]
     rule = StoryResultRule(
         id="two-goal-result", title="共同故事结果", scope=scope,
         conditions=[
@@ -1609,6 +1613,11 @@ def test_story_result_uses_two_distinct_f3_terminal_leaves_and_survives_pruning(
     final, _, _ = _apply_and_reconcile_threads(
         world, partial, _ending_goal_payload("ivy", "g3", second_status, "second-ending"),
     )
+    assert {(g.character_id, g.goal_id): g.status for g in final.npc_goals} == {
+        ("mira", "g1"): "completed", ("ivy", "g3"): second_status,
+    }
+    assert len(final.story_threads) == 2
+    assert all(row.terminal_outcome in {"completed", "failed"} for row in final.story_threads)
     result = StateTransitionService.project_story_result(world, final)
     assert result is not None and result.scope == "global" and result.outcome == outcome
     assert result.resolved_turn == final.turn_index
@@ -1624,10 +1633,17 @@ def test_story_result_uses_two_distinct_f3_terminal_leaves_and_survives_pruning(
     restored = WorldState.model_validate_json(final.model_dump_json())
     restored.events = []
     assert StateTransitionService.project_story_result(world, restored) == result
-    # No ending inferred when the authoritative goal evidence reference is absent.
+    # Reproduce F3 retention clearing the goal event pointer. The persisted
+    # terminal leaf still carries accepted progress/evidence references.
+    for goal in restored.npc_goals:
+        goal.last_event_id = ""
+    assert StateTransitionService.project_story_result(world, restored) == result
     missing = restored.model_copy(deep=True)
-    missing.npc_goals[0].last_event_id = ""
+    missing.story_threads = missing.story_threads[:-1]
     assert StateTransitionService.project_story_result(world, missing) is None
+    legacy_world = world.model_dump(mode="json")
+    legacy_world["world_bible"].pop("story_result_rules")
+    assert StateTransitionService.project_story_result(type(world).model_validate(legacy_world), final) is None
 
 
 def test_global_result_needs_work_clear_and_branch_does_not_claim_global():
@@ -1653,7 +1669,8 @@ def test_global_result_needs_work_clear_and_branch_does_not_claim_global():
     assert StateTransitionService.project_story_result(branch, final) is None
 
 
-def test_actual_game_turn_result_replaces_model_claim_and_reloads(offline, monkeypatch):
+@pytest.mark.parametrize("malformed_claim", [False, True])
+def test_actual_game_turn_result_replaces_model_claim_and_reloads(offline, monkeypatch, malformed_claim):
     world, state = _story_result_world()
     partial, _, _ = _apply_and_reconcile_threads(
         world, state, _ending_goal_payload("mira", "g1", "completed", "first-ending"),
@@ -1674,6 +1691,8 @@ def test_actual_game_turn_result_replaces_model_claim_and_reloads(offline, monke
                 "rule_id": "forged", "title": "模型不得决定结局",
                 "scope": "global", "outcome": "failed", "resolved_turn": 1,
             }
+            if malformed_claim:
+                turn["story_result"] = {"scope": "invalid", "outcome": ["invented"]}
             payload = (
                 {"time_advance_minutes": 0}
                 if ctx["director_story_result"] is not None
@@ -1698,9 +1717,25 @@ def test_actual_game_turn_result_replaces_model_claim_and_reloads(offline, monke
         "world_state": partial.model_dump(mode="json"),
         "player_action": body["player_action"],
     }))
+    from fastapi.testclient import TestClient
+    from app.database import get_connection
+    before = get_session(session_id)
+    with get_connection() as db:
+        db.execute("CREATE TRIGGER fail_story_result_append BEFORE INSERT ON session_turns "
+                   "BEGIN SELECT RAISE(ABORT, 'synthetic result rollback'); END")
+    try:
+        failure = TestClient(main_module.app, raise_server_exceptions=False).post(
+            f"/api/sessions/{session_id}/turns", json=body,
+        )
+        assert failure.status_code == 500
+    finally:
+        with get_connection() as db:
+            db.execute("DROP TRIGGER fail_story_result_append")
+    after = get_session(session_id)
+    for key in ("world_state", "runtime_metadata", "history", "turn_count", "current_turn"):
+        assert after[key] == before[key]
     saved = ok(offline.post(f"/api/sessions/{session_id}/turns", json=body))
-    assert fake.contexts[0]["director_story_result"] is None
-    assert fake.contexts[1]["director_story_result"] is None
+    assert all(ctx["director_story_result"] is None for ctx in fake.contexts[:3])
     result = saved["turn"]["story_result"]
     assert result == ephemeral["turn"]["story_result"]
     assert result["rule_id"] == "two-goal-result" and result["outcome"] == "completed"
