@@ -47,7 +47,7 @@ MAX_NPC_MEMORIES = 500
 MAX_WORLD_TASKS = 100
 MAX_INVENTORY_ITEMS = 100
 MAX_WORLD_FLAGS = 200
-CURRENT_WORLD_STATE_SCHEMA_VERSION = 13
+CURRENT_WORLD_STATE_SCHEMA_VERSION = 14
 _ID_PATTERN = re.compile(r"[^a-zA-Z0-9_-]+")
 
 
@@ -83,6 +83,7 @@ def migrate_world_state(
         state = raw_state.model_copy(deep=True)
         source_version = state.schema_version
         had_entity_states = True
+        had_story_threads = source_version >= 14
     else:
         if not isinstance(raw_state, dict):
             raise ValueError("WorldState snapshot must be a JSON object")
@@ -90,6 +91,7 @@ def migrate_world_state(
         if type(source_version) is not int:
             raise ValueError("WorldState schema_version must be an integer")
         had_entity_states = "entity_states" in raw_state
+        had_story_threads = "story_threads" in raw_state
         if source_version < 13 and isinstance(raw_state.get("events"), list):
             # These keys were not part of the old wire contract. Do not
             # promote ignored legacy extras into authoritative metadata.
@@ -111,6 +113,7 @@ def migrate_world_state(
     migrated = (
         source_version < CURRENT_WORLD_STATE_SCHEMA_VERSION
         or not had_entity_states
+        or not had_story_threads
     )
     for event in state.events:
         if event.sync_legacy_event_refs(legacy_only=source_version < 13):
@@ -2252,10 +2255,11 @@ class StateTransitionService:
                 ))
 
         goal_status_transitions = {
-            "active": {"active", "suspended", "completed", "failed"},
-            "suspended": {"suspended", "active", "completed", "failed"},
+            "active": {"active", "suspended", "completed", "failed", "abandoned"},
+            "suspended": {"suspended", "active", "completed", "failed", "abandoned"},
             "completed": set(),
             "failed": set(),
+            "abandoned": set(),
         }
         def apply_goal_update(proposal, records, *, report=True, proposal_index=None):
             def report_warning(message):
@@ -2293,8 +2297,18 @@ class StateTransitionService:
                 report_warning("忽略了目标记录不唯一或超出当前版本的进度更新。")
                 return False
             record = records[goal_key]
-            if record.status in {"completed", "failed"}:
-                report_warning("已完成或已失败的人物目标不能重新开启。")
+            if record.status in {"completed", "failed", "abandoned"}:
+                report_warning("已完成、已失败或已放弃的人物目标不能重新开启。")
+                return False
+            if proposal.status == "abandoned" and (
+                source_event.id not in accepted_occurrence_by_id
+                or source_event.event_type != "npc_action"
+                or source_event.actor_ref is None
+                or source_event.actor_ref.kind != "character"
+                or source_event.actor_ref.id != character_id
+                or not source_event.source_action_id
+            ):
+                report_warning("放弃人物目标必须由目标所有者本回合已接受的 NPC 行动明确支持。")
                 return False
             if proposal.status not in goal_status_transitions[record.status]:
                 report_warning("忽略了不允许的人物目标状态转换。")

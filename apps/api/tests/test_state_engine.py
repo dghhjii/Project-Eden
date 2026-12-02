@@ -1579,6 +1579,90 @@ def test_npc_plan_action_progress_is_monotonic_and_retries_are_deterministic() -
     assert any("不能倒退" in warning for warning in warnings)
 
 
+
+def test_v13_world_state_migrates_to_v14_without_fabricating_thread_history() -> None:
+    from app.services.state_transition import migrate_world_state
+
+    world = make_world()
+    state = create_initial_world_state(world, make_opening())
+    legacy = state.model_dump(mode="json")
+    legacy["schema_version"] = 13
+    legacy.pop("story_threads", None)
+
+    migrated, changed = migrate_world_state(world, legacy)
+
+    assert changed is True
+    assert migrated.schema_version == 14
+    assert migrated.story_threads == []
+    assert migrated.events == state.events
+    assert migrated.npc_goals == state.npc_goals
+
+
+def test_abandoned_goal_requires_owner_action_and_is_terminal() -> None:
+    world = make_world()
+    _add_test_goals(world)
+    initial = create_initial_world_state(world, make_opening())
+
+    rejected, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(time_advance_minutes=0, npc_goal_updates=[{
+            "character_id": "lyra", "goal_id": "recover-map", "status": "abandoned",
+            "progress": 20, "source_event_id": "opening-scene",
+        }]),
+        turn_index=1,
+    )
+    assert rejected.npc_goals[0].status == "active"
+    assert any("本回合已接受的 NPC 行动" in warning for warning in warnings)
+
+    planned, warnings = apply_state_delta(
+        world, initial,
+        StateDelta(time_advance_minutes=0, npc_plan_creations=[_make_plan()]),
+        turn_index=1,
+    )
+    assert warnings == []
+    abandoned, warnings = apply_state_delta(
+        world,
+        planned,
+        StateDelta(
+            time_advance_minutes=0,
+            npc_actions=[{
+                "id": "abandon-goal-action",
+                "character_id": "lyra",
+                "plan_id": "lyra-map-plan",
+                "step_id": "inspect-harbor-records",
+                "action_type": "investigate",
+                "status": "completed",
+                "progress": 100,
+                "summary": "莉雅明确停止追查这条目标路线。",
+                "source_event_id": "opening-scene",
+            }],
+            npc_goal_updates=[{
+                "character_id": "lyra", "goal_id": "recover-map", "status": "abandoned",
+                "progress": 20, "current_step": "明确放弃该目标。",
+                "source_event_id": "abandon-goal-action",
+            }],
+        ),
+        turn_index=2,
+    )
+    assert warnings == []
+    goal = next(item for item in abandoned.npc_goals if item.goal_id == "recover-map")
+    assert goal.status == "abandoned"
+    assert goal.last_event_id.endswith("abandon-goal-action")
+
+    reopened, warnings = apply_state_delta(
+        world,
+        abandoned,
+        StateDelta(time_advance_minutes=0, npc_goal_updates=[{
+            "character_id": "lyra", "goal_id": "recover-map", "status": "active",
+            "progress": 30, "source_event_id": goal.last_event_id,
+        }]),
+        turn_index=3,
+    )
+    assert next(item for item in reopened.npc_goals if item.goal_id == "recover-map").status == "abandoned"
+    assert any("不能重新开启" in warning for warning in warnings)
+
+
 def test_blocked_plan_can_be_paused_abandoned_and_replaced_with_evidence() -> None:
     world = make_world()
     _add_test_goals(world)

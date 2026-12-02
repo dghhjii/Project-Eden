@@ -510,7 +510,7 @@ class RuleActionProposal(BaseModel):
 class NPCGoalRecord(BaseModel):
     character_id: str = Field(min_length=1, max_length=64)
     goal_id: str = Field(min_length=1, max_length=64)
-    status: Literal["active", "suspended", "completed", "failed"] = "active"
+    status: Literal["active", "suspended", "completed", "failed", "abandoned"] = "active"
     progress: int = Field(default=0, ge=0, le=100)
     current_step: str = Field(default="", max_length=240)
     last_event_id: str = Field(default="", max_length=96)
@@ -520,10 +520,33 @@ class NPCGoalRecord(BaseModel):
 class NPCGoalUpdateProposal(BaseModel):
     character_id: str = Field(min_length=1, max_length=64)
     goal_id: str = Field(min_length=1, max_length=64)
-    status: Literal["active", "suspended", "completed", "failed"]
+    status: Literal["active", "suspended", "completed", "failed", "abandoned"]
     progress: int = Field(ge=0, le=100)
     current_step: str = Field(default="", max_length=240)
     source_event_id: str = Field(min_length=1, max_length=96)
+
+
+class StoryThreadGoalRef(BaseModel):
+    character_id: str = Field(min_length=1, max_length=64)
+    goal_id: str = Field(min_length=1, max_length=64)
+
+
+class StoryThreadRecord(BaseModel):
+    """Durable director-only thread identity and accepted merge/split lineage."""
+
+    id: str = Field(min_length=1, max_length=96)
+    lineage_kind: Literal["goal", "merge", "split"] = "goal"
+    goal_keys: list[StoryThreadGoalRef] = Field(min_length=1, max_length=4)
+    state: Literal[
+        "developing", "stalled", "dormant", "resolving",
+        "resolved", "failed", "abandoned", "merged", "split",
+    ]
+    terminal_outcome: Literal["completed", "failed", "abandoned", "mixed"] | None = None
+    parent_thread_ids: list[str] = Field(default_factory=list, max_length=4)
+    child_thread_ids: list[str] = Field(default_factory=list, max_length=4)
+    evidence_event_ids: list[str] = Field(default_factory=list, max_length=16)
+    created_turn: int = Field(ge=0)
+    updated_turn: int = Field(ge=0)
 
 
 class WorldTaskRecord(BaseModel):
@@ -690,7 +713,7 @@ class SimulationDecisionRecord(BaseModel):
 
 
 class WorldState(BaseModel):
-    schema_version: int = 13
+    schema_version: int = 14
     turn_index: int = Field(default=0, ge=0)
     world_time: str = Field(default="第 1 天 08:00", max_length=120)
     day_index: int = Field(default=1, ge=1)
@@ -701,6 +724,8 @@ class WorldState(BaseModel):
     events: list[WorldEventRecord] = Field(default_factory=list, max_length=200)
     npc_memories: list[NPCMemoryRecord] = Field(default_factory=list, max_length=500)
     npc_goals: list[NPCGoalRecord] = Field(default_factory=list, max_length=100)
+    # Canonical durable thread identity/lineage; the detailed graph remains derived.
+    story_threads: list[StoryThreadRecord] = Field(default_factory=list, max_length=128)
     npc_plans: list[NPCPlanRecord] = Field(default_factory=list, max_length=50)
     npc_travel: list[NPCTravelRecord] = Field(default_factory=list, max_length=100)
     faction_states: list[FactionStateRecord] = Field(default_factory=list, max_length=50)
@@ -738,6 +763,61 @@ class WorldState(BaseModel):
             raise ValueError(
                 "WorldState.entity_states is reserved for non-legacy extension entities"
             )
+        return self
+
+    @model_validator(mode="after")
+    def validate_story_thread_lineage(self) -> WorldState:
+        records = self.story_threads
+        ids = [item.id for item in records]
+        if len(ids) != len(set(ids)):
+            raise ValueError("WorldState contains duplicate story-thread identities")
+        by_id = {item.id: item for item in records}
+        terminal = {"resolved", "failed", "abandoned"}
+        for item in records:
+            if item.id in item.parent_thread_ids or item.id in item.child_thread_ids:
+                raise ValueError("Story-thread lineage cannot reference itself")
+            if (len(item.parent_thread_ids) != len(set(item.parent_thread_ids))
+                    or len(item.child_thread_ids) != len(set(item.child_thread_ids))
+                    or len(item.evidence_event_ids) != len(set(item.evidence_event_ids))):
+                raise ValueError("Story-thread lineage contains duplicate references")
+            goals = [(goal.character_id, goal.goal_id) for goal in item.goal_keys]
+            if len(goals) != len(set(goals)):
+                raise ValueError("Story-thread identity contains duplicate goal keys")
+            if item.lineage_kind == "goal" and (len(goals) != 1 or item.parent_thread_ids):
+                raise ValueError("Goal-rooted story threads require one goal and no parents")
+            if item.lineage_kind == "merge" and (len(goals) < 2 or len(item.parent_thread_ids) < 2):
+                raise ValueError("Merged story threads require multiple goals and parents")
+            if item.lineage_kind == "split" and (len(goals) != 1 or len(item.parent_thread_ids) != 1):
+                raise ValueError("Split story threads require one goal and one parent")
+            if item.state in {"merged", "split"} and not item.child_thread_ids:
+                raise ValueError("Lineage parent must retain its child thread identities")
+            if item.terminal_outcome is not None and item.state not in terminal:
+                raise ValueError("Only terminal story threads may retain a terminal outcome")
+            if item.created_turn > item.updated_turn or item.updated_turn > self.turn_index:
+                raise ValueError("Story-thread revision is outside the WorldState timeline")
+            for parent_id in item.parent_thread_ids:
+                parent = by_id.get(parent_id)
+                if parent is None or item.id not in parent.child_thread_ids:
+                    raise ValueError("Story-thread parent/child references must be reciprocal")
+            for child_id in item.child_thread_ids:
+                child = by_id.get(child_id)
+                if child is None or item.id not in child.parent_thread_ids:
+                    raise ValueError("Story-thread child/parent references must be reciprocal")
+
+        visiting: set[str] = set()
+        visited: set[str] = set()
+        def visit(thread_id: str) -> None:
+            if thread_id in visiting:
+                raise ValueError("Story-thread lineage cannot contain cycles")
+            if thread_id in visited:
+                return
+            visiting.add(thread_id)
+            for child_id in by_id[thread_id].child_thread_ids:
+                visit(child_id)
+            visiting.remove(thread_id)
+            visited.add(thread_id)
+        for thread_id in ids:
+            visit(thread_id)
         return self
 
 
