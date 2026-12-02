@@ -1,6 +1,6 @@
 # Project Eden 开发路线（Foundation First）
 
-> Current status (2026-12-02): F0–F6 formally accepted; #241 E11 first 4-NPC finite slice, #243 E03 goal/opportunity lifecycle, #245 E03 goal-thread progress/milestones, #248 terminal-goal director branch choice and #250 independent-goal evidence correction are finite acceptances, not F7 exit. Current code main `410b772ddd5575d6af509aa74639abd7b1409ffb`; #248 PR/branch/main CI `46839973291` / `46839968988` / `46840641308` and #250 PR/branch/main CI `46841827613` / `46841781981` / `46842612563` all green (API 2231 passed / 2 skipped / 1 warning; F7 580; F6 137; Web / Windows success). Next batch F7-B1: exercise terminal-goal branch choice through actual saved/ephemeral API and `direct_story_turn` / `coordinate_turn`; preserve F3 authority and add no new persistence. Full E03/E11 and F7 exit remain open.
+> Current status (2026-12-02): F0–F6 formally accepted; #241 E11 first 4-NPC finite slice, #243 E03 goal/opportunity lifecycle, #245 E03 goal-thread progress/milestones, #248 terminal-goal director branch choice and #250 independent-goal evidence correction are finite acceptances, not F7 exit. Current code main `59455728b5f3a1deb5038e44406eee1f61b443fd`; PR #249 modular-batch / phase-order docs exact head `8e6691dd521e8fb91782df10166f49f1a6e8f718`, PR CI `46843561356` and independent main CI `46844398476` all green (API 2231 passed / 2 skipped / 1 warning; F7 580; F6 137; Web / Windows success). F7-B1 is now being implemented on a single feature branch; see PROJECT_STATUS and F7 §53. Full E03/E11 and F7 exit remain open.
 
 > **2026-12-02 最新远期顺序决定（优先于下列历史交接）：** F7 全部正式退出 → URE 正式验收 → NPL（剧情原语库与 Narrative DSL）正式验收 → F8 → F9 → F11 → F10。NPL 技术提案见 [PR #247](https://github.com/dghhjii/Project-Eden/pull/247)；当前 F7 批次为 F7-B1，详见 PROJECT_STATUS 与 F7 §53；NPL 顺序不改变当前 F7 批次，也不授权提前开展 URE/NPL。
 
@@ -10,8 +10,8 @@
 ## 当前状态
 
 - 当前阶段：**F7 — 剧情图谱与叙事一致性**（F0–F6 已正式验收）。
-- 当前状态：PR #241 的 E11 首个四 NPC 合作/竞争切片、#243 的目标终止/机会生命周期、#245 的线程进展/里程碑/分支提示词消费、#248 的终止目标分支选择和 #250 的独立目标证据修正均已正式有限验收；完整 E03、E11 和 F7 未退出，durable closure/abandonment、global-ending 语义、Merge/Split lineage 与 §10 其他退出义务仍 OPEN。
-- 当前批次：**F7-B1 终止目标分支的真实 saved / ephemeral API 消费者集成**。#248 已在 prompt builder/F3 层有限验收，#250 已保证 g2 使用独立 accepted evidence；B1 通过真实 API 与 `direct_story_turn` / `coordinate_turn` 路径验证 completed/failed × pending/clear、Fake Primary 选择、F3 接纳、saved/ephemeral parity 和保存重载/409。之后再按真实消费者审计 E03 剩余 closure/lineage 与 E11 退出缺口；无消费者则保持 OPEN，不增加死字段或平行图。
+- 当前状态：PR #241 的 E11 首个四 NPC 合作/竞争切片、#243 的目标终止/机会生命周期、#245 的线程进展/里程碑/分支提示词消费、#248 的终止目标分支选择和 #250 的独立目标证据修正均已正式有限验收；#249 已将批次策略和 F7 → URE → NPL → F8 → F9 → F11 → F10 顺序合并。完整 E03、E11 和 F7 未退出，durable closure/abandonment、global-ending 语义、Merge/Split lineage 与 §10 其他退出义务仍 OPEN。
+- 当前批次：**F7-B1 终止目标分支的真实 saved / ephemeral API 消费者集成（实施中）**。分支 `feature/f7-b1-terminal-goal-api-consumer` 从 main `59455728b5f3a1deb5038e44406eee1f61b443fd` 创建，测试覆盖 completed/failed × pending/clear、独立 g2 证据、Fake Primary 真实 API prompt、F3 接纳、saved/ephemeral parity 与保存重载/409。当前等待批次分支 CI；无新持久字段或生产状态。
 - F7 全部正式退出后先开发 URE，URE 正式验收后开发 NPL，NPL 正式验收后进入 F8；现在不启动 URE/NPL。开发按模块批次组织，规则见 `AGENTS.md` §6 与 `PROJECT_MASTER_PLAN.md` §0.11。
 
 ### 历史 F3 实施记录（非当前导航）

@@ -553,3 +553,224 @@ def test_terminal_goal_work_state_changes_fake_primary_next_choice_without_globa
         assert rows[("mira", "g2")]["condition"] == "goal_active"
         assert "goal_active" in rows[("mira", "g2")]["branch_predicates"]
         assert "global_ending" not in ctx and "world_ending" not in ctx
+
+@pytest.mark.parametrize("goal_status", ["completed", "failed"])
+def test_terminal_goal_branch_choice_flows_through_saved_and_ephemeral_api_paths(
+    offline, monkeypatch, goal_status,
+):
+    world, initial = fixture()
+    work_started, _ = accepted(world, initial, {
+        "time_advance_minutes": 0,
+        "events": [
+            {
+                "id": "work-started", "summary": "既有任务开始",
+                "participant_character_ids": ["mira"], "importance": 2,
+            },
+            {
+                "id": "independent-goal-evidence", "summary": "另一项目标获得独立证据",
+                "participant_character_ids": ["mira"], "importance": 2,
+            },
+        ],
+        "task_updates": [{
+            "id": "verify", "title": "核查", "owner_character_ids": ["mira"],
+            "goal_character_id": "mira", "goal_id": "g1", "location_id": "port",
+            "status": "in_progress", "progress": 40, "source_event_id": "work-started",
+        }],
+        "npc_goal_updates": [{
+            "character_id": "mira", "goal_id": "g2", "status": "active",
+            "progress": 10, "source_event_id": "independent-goal-evidence",
+        }],
+    })
+    g1_plan = next(plan for plan in work_started.npc_plans if plan.goal_id == "g1")
+    g2_goal = next(goal for goal in work_started.npc_goals if goal.goal_id == "g2")
+    assert g2_goal.last_event_id.endswith("independent-goal-evidence")
+    assert g2_goal.last_event_id != g1_plan.last_event_id
+
+    def terminal_state(*, clear_existing_work):
+        payload = {
+            "time_advance_minutes": 0,
+            "events": [{
+                "id": "terminal-outcome",
+                "summary": "目标终止结果已由规则确认",
+                "participant_character_ids": ["mira"],
+                "caused_by_event_ids": [g1_plan.last_event_id],
+                "importance": 2,
+            }],
+            "npc_goal_updates": [{
+                "character_id": "mira", "goal_id": "g1", "status": goal_status,
+                "progress": 100 if goal_status == "completed" else 60,
+                "source_event_id": "terminal-outcome",
+            }],
+        }
+        if clear_existing_work:
+            payload["npc_plan_status_updates"] = [{
+                "plan_id": "inspect", "status": "abandoned",
+                "reason": "目标终止后明确收束既有计划",
+                "source_event_id": "terminal-outcome",
+            }]
+            payload["task_updates"] = [{
+                "id": "verify", "title": "核查", "owner_character_ids": ["mira"],
+                "goal_character_id": "mira", "goal_id": "g1", "location_id": "port",
+                "status": "completed", "progress": 100, "source_event_id": "terminal-outcome",
+            }]
+        state, _ = accepted(world, work_started, payload)
+        assert state.turn_index == work_started.turn_index + 1
+        assert (state.day_index, state.minute_of_day) == (
+            work_started.day_index, work_started.minute_of_day,
+        )
+        independent = next(goal for goal in state.npc_goals if goal.goal_id == "g2")
+        assert independent.last_event_id == g2_goal.last_event_id
+        return state
+
+    class TerminalGoalApiFakePrimary:
+        configured = True
+        model = "fake-f7-terminal-goal-api"
+
+        def __init__(self):
+            self.contexts = []
+            self.choices = []
+
+        async def complete(self, messages, **kwargs):
+            ctx = dynamic(messages)
+            self.contexts.append(ctx)
+            rows = {tuple(row["goal_key"]): row for row in ctx["director_goal_threads"]}
+            terminal = rows[("mira", "g1")]
+            independent = rows[("mira", "g2")]
+            predicates = set(terminal["branch_predicates"])
+            assert terminal["condition"] in {"goal_completed", "goal_failed"}
+            assert independent["condition"] == "goal_active"
+            assert "goal_active" in independent["branch_predicates"]
+            assert "不等于剧情线程闭合或全局结局" in ctx["director_goal_thread_policy"]
+            assert "global_ending" not in ctx and "world_ending" not in ctx
+            assert not ({"closed", "ending", "global_ending"} & set(terminal))
+            graph = ctx["director_story_graph"]
+            assert any(
+                edge["kind"] == "record_reference"
+                and edge["source"] == ["event", g2_goal.last_event_id]
+                and edge["target"] == ["goal", "mira", "g2"]
+                for edge in graph["edges"]
+            )
+            assert not any(node["key"][0] in {"story_thread", "ending"} for node in graph["nodes"])
+            assert "current_patterns" not in json.dumps(ctx)
+
+            if "terminal_goal_work_pending" in predicates:
+                assert terminal["lifecycle_state"] == "resolving"
+                assert "goal_terminal_work_clear" not in predicates
+                assert terminal["plan_ids"] == ["inspect"]
+                assert terminal["task_ids"] == ["verify"]
+                self.choices.append(("continue_terminal_goal_work", "g1"))
+                delta = {
+                    "time_advance_minutes": 0,
+                    "events": [{
+                        "id": "pending-work-progress", "summary": "继续处理既有任务",
+                        "participant_character_ids": ["mira"], "importance": 2,
+                    }],
+                    "task_updates": [{
+                        "id": "verify", "title": "核查",
+                        "owner_character_ids": ["mira"],
+                        "goal_character_id": "mira", "goal_id": "g1",
+                        "location_id": "port", "status": "in_progress",
+                        "progress": 60, "source_event_id": "pending-work-progress",
+                    }],
+                }
+            elif "goal_terminal_work_clear" in predicates:
+                assert terminal["lifecycle_state"] == "goal_terminal"
+                assert "terminal_goal_work_pending" not in predicates
+                self.choices.append(("advance_independent_active_goal", "g2"))
+                delta = {
+                    "time_advance_minutes": 0,
+                    "events": [{
+                        "id": "independent-goal-progress", "summary": "推进另一项独立目标",
+                        "participant_character_ids": ["mira"], "importance": 2,
+                    }],
+                    "npc_goal_updates": [{
+                        "character_id": "mira", "goal_id": "g2", "status": "active",
+                        "progress": 20, "source_event_id": "independent-goal-progress",
+                    }],
+                }
+            else:
+                pytest.fail(f"terminal-goal branch predicate missing: {predicates}")
+
+            return ModelResult(
+                content=json.dumps({
+                    "turn": NEUTRAL.model_dump(mode="json"),
+                    "state_delta": delta,
+                }),
+                model=self.model,
+                usage={"prompt_tokens": 20, "completion_tokens": 10},
+            )
+
+    fake = TerminalGoalApiFakePrimary()
+    monkeypatch.setattr(story_director, "OpenAICompatibleClient", lambda: fake)
+
+    async def route(request, *, runtime_metadata=None):
+        return ActionRoute(mode="deepseek", reason="fake-terminal-goal-api")
+
+    monkeypatch.setattr(main_module, "route_player_action", route)
+
+    for work_state, expected_choice in (
+        ("pending", ("continue_terminal_goal_work", "g1")),
+        ("clear", ("advance_independent_active_goal", "g2")),
+    ):
+        state = terminal_state(clear_existing_work=(work_state == "clear"))
+        session_id = seed(world, state)
+        request_id = f"f7-b1-terminal-{goal_status}-{work_state}"
+        ephemeral = ok(offline.post("/api/game/turn", json={
+            "world": world.model_dump(mode="json"),
+            "world_state": state.model_dump(mode="json"),
+            "player_action": "观察",
+        }))
+        request_body = {"player_action": "观察", "request_id": request_id}
+        saved = ok(offline.post(f"/api/sessions/{session_id}/turns", json=request_body))
+        assert saved["model"] == ephemeral["model"] == fake.model
+        assert saved["turn"] == ephemeral["turn"]
+        assert saved["world_state"] == ephemeral["world_state"]
+        assert not saved.get("warnings") and not ephemeral.get("warnings")
+        assert not saved.get("state_warnings") and not ephemeral.get("state_warnings")
+
+        final = saved["world_state"]
+        goals = {
+            (item["character_id"], item["goal_id"]): item
+            for item in final["npc_goals"]
+        }
+        assert goals[("mira", "g1")]["status"] == goal_status
+        assert goals[("mira", "g2")]["status"] == "active"
+        assert goals[("mira", "g2")]["last_event_id"] == g2_goal.last_event_id
+        assert final["turn_index"] == state.turn_index + 1
+        assert (final["day_index"], final["minute_of_day"]) == (
+            state.day_index, state.minute_of_day,
+        )
+
+        task = next(item for item in final["tasks"] if item["id"] == "verify")
+        plan = next(item for item in final["npc_plans"] if item["goal_id"] == "g1")
+        if work_state == "pending":
+            assert task["status"] == "in_progress" and task["progress"] == 60
+            assert plan["status"] == "active"
+            assert goals[("mira", "g2")]["progress"] == 10
+            event_suffix = "pending-work-progress"
+        else:
+            assert task["status"] == "completed" and task["progress"] == 100
+            assert plan["status"] == "abandoned"
+            assert goals[("mira", "g2")]["progress"] == 20
+            event_suffix = "independent-goal-progress"
+
+        expected_event = f"turn-{final['turn_index']}-{event_suffix}"
+        assert sum(event["id"] == expected_event for event in final["events"]) == 1
+        assert not any(key in final for key in ("story_threads", "global_ending", "world_ending", "ending"))
+
+        duplicate = offline.post(f"/api/sessions/{session_id}/turns", json=request_body)
+        assert duplicate.status_code == 409
+        restored = get_session(session_id)
+        assert restored["world_state"].model_dump(mode="json") == final
+        assert restored["turn_count"] == final["turn_index"]
+        assert restored["runtime_metadata"].total_calls == 1
+        assert len(fake.contexts) == (2 if work_state == "pending" else 4)
+        assert fake.choices[-2:] == [expected_choice, expected_choice]
+
+    assert len(fake.contexts) == 4
+    assert fake.choices == [
+        ("continue_terminal_goal_work", "g1"),
+        ("continue_terminal_goal_work", "g1"),
+        ("advance_independent_active_goal", "g2"),
+        ("advance_independent_active_goal", "g2"),
+    ]
