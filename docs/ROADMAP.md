@@ -2,7 +2,7 @@
 
 > Current status (2026-12-02): F0–F6 formally accepted; #241 E11 first 4-NPC finite slice, #243 E03 goal/opportunity lifecycle, #245 E03 goal-thread progress/milestones, #248 terminal-goal director branch choice and #250 independent-goal evidence correction are finite acceptances, not F7 exit. Current code main `410b772ddd5575d6af509aa74639abd7b1409ffb`; #248 PR/branch/main CI `46839973291` / `46839968988` / `46840641308` and #250 PR/branch/main CI `46841827613` / `46841781981` / `46842612563` all green (API 2231 passed / 2 skipped / 1 warning; F7 580; F6 137; Web / Windows success). Next batch F7-B1: exercise terminal-goal branch choice through actual saved/ephemeral API and `direct_story_turn` / `coordinate_turn`; preserve F3 authority and add no new persistence. Full E03/E11 and F7 exit remain open.
 
-> **2026-12-02 最新远期顺序决定（优先于下列历史交接）：** F7 全部正式退出 → URE 正式验收 → NPL（剧情原语库与 Narrative DSL）正式验收 → F8 → F9 → F11 → F10。NPL 技术提案见 [PR #247](https://github.com/dghhjii/Project-Eden/pull/247)；当前 F7 唯一任务不变，不提前开展 URE/NPL。
+> **2026-12-02 最新远期顺序决定（优先于下列历史交接）：** F7 全部正式退出 → URE 正式验收 → NPL（剧情原语库与 Narrative DSL）正式验收 → F8 → F9 → F11 → F10。NPL 技术提案见 [PR #247](https://github.com/dghhjii/Project-Eden/pull/247)；当前 F7 批次为 F7-B1，详见 PROJECT_STATUS 与 F7 §53；NPL 顺序不改变当前 F7 批次，也不授权提前开展 URE/NPL。
 
 > 本文件是 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 的执行摘要，不得覆盖总方案。  
 > 当前原则：先完善底层，再向上构建游戏系统。真实模型接入验收和视觉系统完善放在最后。

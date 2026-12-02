@@ -1509,7 +1509,7 @@ Next unique task: **F7-E11 三至五 NPC 的端到端合作/竞争闭环首个�
 
 - User expressly requested the previously discussed primitive library / Narrative DSL work be placed on the development roadmap after URE and before F8. See master plan §25/§27 and [PR #247](https://github.com/dghhjii/Project-Eden/pull/247) for the preserved technical discussion. This confirms sequence and work-package scope only; the detailed Draft is not adopted.
 - Documentation-only baseline main `f3b2c59d3d25a0ae2dfc1fc7b9c0fac65e2bf270`; the active F7-E03 terminal-goal resolution branch consumer finite acceptance (separate PR #248) is unchanged. No production code, runtime settings, schema, actual save, live provider, or implementation test change. PR #247 remains an independent Draft design reference; #240 remains Draft, #215 remains unadopted, #170 locked. CI evidence for this scheduling document must be recorded from exact checks when available, not inferred here.
-- Current next unique task remains the existing F7-E03 finite acceptance; no URE/NPL execution during F7. New required order: F7 formal exit → URE formal acceptance → NPL formal acceptance → F8 → F9 → F11 → F10.
+- At the time of the original NPL sequence decision, F7-E03 was the active task. After the finite #248/#250 acceptances, the current batch is F7-B1 actual saved/ephemeral terminal-goal API consumer integration; see the current snapshot above and F7 plan §53.
 
 
 ## 2026-12-02 — F7-E03 terminal-goal branch choice — formal limited acceptance (#248)
