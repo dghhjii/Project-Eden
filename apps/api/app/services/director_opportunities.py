@@ -146,9 +146,12 @@ def _fresh_obstruction(world, previous, final, patterns, primary_event_ids, delt
     return frozenset(roots)
 
 
-def select_opportunity(world, previous, final, patterns, primary_event_ids, *,
-                       delta=None, receipts=None):
-    """At most one local opening. Absence of evidence is not a trigger.
+def ranked_opportunity_candidates(world, previous, final, patterns, primary_event_ids, *,
+                                  delta=None, receipts=None) -> tuple[ActionProposal, ...]:
+    """Bounded invocation-local proposals for the actual director selection.
+
+    Absence of evidence is not a trigger. No candidate is an accepted fact;
+    F3 must revalidate whichever proposal is selected.
 
     Explicit opt-in, configured time/location/goal/rule and independent hard
     legality establish the candidate set. Fresh progress suppresses an
@@ -157,10 +160,10 @@ def select_opportunity(world, previous, final, patterns, primary_event_ids, *,
     Stable ID breaks ties. No-intervention remains valid.
     """
     if final.turn_index != previous.turn_index + 1:
-        return None
+        return ()
     entities = definitions(world)
     if not 1 <= len(entities) <= MAX_DEFINITIONS:
-        return None
+        return ()
     legal = []
     for entity in entities:
         key = entity.ref.id
@@ -169,7 +172,7 @@ def select_opportunity(world, previous, final, patterns, primary_event_ids, *,
         _, spec, _ = config_for(world, key)
         legal.append((key, entity, spec))
     if not legal:
-        return None
+        return ()
     progress = _fresh_progress(world, previous, final, patterns, primary_event_ids)
     obstruction = _fresh_obstruction(world, previous, final, patterns, primary_event_ids,
                                      delta, receipts)
@@ -179,13 +182,25 @@ def select_opportunity(world, previous, final, patterns, primary_event_ids, *,
         key, _, spec = item
         return ((spec.goal_character_id, spec.goal_id) not in obstruction, key)
 
+    proposals = []
+    digest = snapshot_digest(final)
     for key, entity, spec in sorted(legal, key=priority):
         if (spec.goal_character_id, spec.goal_id) in progress:
             continue
         action_id = event_id(key, final.turn_index)
-        return ActionProposal(
+        proposals.append(ActionProposal(
             action_id=action_id, proposal_id=action_id, action_kind="system.opportunity_open",
             target_refs=[entity.ref], location_ref=EntityRef(kind="location", id=spec.location_id),
-            payload=OpportunityOpenPayload(opportunity_id=key, base_digest=snapshot_digest(final)),
-        )
-    return None
+            payload=OpportunityOpenPayload(opportunity_id=key, base_digest=digest),
+        ))
+    return tuple(proposals)
+
+
+def select_opportunity(world, previous, final, patterns, primary_event_ids, *,
+                       delta=None, receipts=None):
+    """Choose at most one proposal from the ranked legal pool; F3 settles it."""
+    candidates = ranked_opportunity_candidates(
+        world, previous, final, patterns, primary_event_ids,
+        delta=delta, receipts=receipts,
+    )
+    return candidates[0] if candidates else None
