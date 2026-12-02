@@ -385,3 +385,146 @@ def test_probability_endpoint_optimization_preserves_seeded_f2_outcome(percent):
         assert result.minutes == 10
         assert result.state.entities[actor].attributes["supply"] == (3 if expected else 1)
         assert state.entities[actor].attributes["supply"] == 2
+
+
+def contest_saved_fixture(world):
+    from test_objective_contest import make_opening
+    sid = create_session(world, make_opening())["session_id"]
+    return sid, get_session(sid)["world_state"].model_dump(mode="json")
+
+
+def assert_session_unchanged(sid, before):
+    after = get_session(sid)
+    for field in ("world_state", "history", "runtime_metadata", "turn_count"):
+        assert after[field] == before[field]
+
+
+@pytest.mark.parametrize("actor_wins", [True, False])
+def test_fixed_contest_real_dual_api_and_replay(offline, monkeypatch, actor_wins):
+    from test_objective_contest import actual_world, side
+    from app.services import rule_engine
+    world = actual_world(**({} if actor_wins else {
+        "actor": side(compatibility_bp=0), "target": side(points_per_round=2)}))
+    sid, snapshot = contest_saved_fixture(world)
+    before = get_session(sid)
+    original_world = world.model_dump_json()
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    def forbidden(*args, **kwargs):
+        pytest.fail("deterministic contest must not instantiate RNG")
+    monkeypatch.setattr(rule_engine, "Random", forbidden)
+    saved = saved_options(offline, sid)
+    temporary = ephemeral_options(offline, world, snapshot)
+    assert saved == saved_options(offline, sid)
+    assert temporary == ephemeral_options(offline, world, snapshot)
+    assert choose(saved, "practice") != choose(temporary, "practice")
+    assert_session_unchanged(sid, before)
+    assert world.model_dump_json() == original_world and not fake.calls and not calls
+    a = ok(saved_turn(offline, sid, choose(saved, "practice")))
+    b = ok(ephemeral_turn(offline, world, snapshot, choose(temporary, "practice")))
+    for result in (a, b):
+        state = result["world_state"]
+        assert result["model"] == "local-rule-engine"
+        assert state["turn_index"] == snapshot["turn_index"] + 1
+        assert (state["day_index"] - snapshot["day_index"]) * 1440 + state["minute_of_day"] - snapshot["minute_of_day"] == 3
+        assert state["entity_attributes"]["character:lyra"] == (
+            {"match_score": 5, "match_credit": 1} if actor_wins else {"match_score": 0, "match_credit": 4})
+        assert state["entity_attributes"]["character:mira"] == (
+            {"match_score": 3, "match_credit": 1} if actor_wins else {"match_score": 5, "match_credit": 1})
+        event, = [e for e in state["events"] if e["id"] == "turn-1-rule-practice"]
+        assert "mira" in event["participant_character_ids"]
+        assert ("actor_objective" if actor_wins else "target_objective") in event["summary"]
+        assert event["summary"] in result["turn"]["narration"]
+        assert state["model_usage_total_calls"] == snapshot["model_usage_total_calls"]
+    assert a["world_state"] == b["world_state"] and a["turn"] == b["turn"]
+    committed = get_session(sid)
+    assert committed["world_state"].model_dump(mode="json") == a["world_state"]
+    replay = saved_turn(offline, sid, choose(saved, "practice"))
+    assert replay.status_code == 409
+    assert replay.json()["detail"]["code"] == "request_already_committed"
+    assert saved_turn(offline, sid, choose(saved, "practice"), "stale").status_code == 409
+    assert not saved_options(offline, sid)["options"]
+    assert_session_unchanged(sid, committed)
+    assert not fake.calls and calls == [1, 1]
+
+
+@pytest.mark.parametrize("fault,status", [
+    ("forged", 409), ("revision", 409), ("cross_session", 409),
+    ("cross_api", 409), ("target_id", 422), ("round_budget", 422),
+    ("points_per_round", 422),
+])
+def test_fixed_contest_rejects_untrusted_selection(offline, monkeypatch, fault, status):
+    from test_objective_contest import actual_world
+    world = actual_world()
+    sid, snapshot = contest_saved_fixture(world)
+    before = get_session(sid)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    saved = choose(saved_options(offline, sid), "practice")
+    temporary = choose(ephemeral_options(offline, world, snapshot), "practice")
+    if fault == "cross_session":
+        other, _ = contest_saved_fixture(world)
+        saved = choose(saved_options(offline, other), "practice")
+    elif fault == "cross_api":
+        saved, temporary = temporary, saved
+    elif fault == "forged":
+        saved["option_id"] = temporary["option_id"] = "0" * 64
+    elif fault == "revision":
+        saved["revision"] += 1
+        temporary["revision"] += 1
+    else:
+        saved[fault] = temporary[fault] = "character:lyra" if fault == "target_id" else 99
+    assert saved_turn(offline, sid, saved).status_code == status
+    if fault != "cross_session":
+        assert ephemeral_turn(offline, world, snapshot, temporary).status_code == status
+    assert_session_unchanged(sid, before)
+    assert not fake.calls and not calls
+
+
+@pytest.mark.parametrize("fault", ["missing_target", "duplicate_target", "away", "self",
+    "missing_value", "invalid_value", "terminal", "stalemate", "condition"])
+def test_fixed_contest_withholds_unavailable_counterpart(fault):
+    from test_objective_contest import actual_world, make_opening, side
+    from app.schemas import NPCScheduleEntry
+    from app.services.state_engine import create_initial_world_state
+    world = actual_world(**({"actor": side(compatibility_bp=0),
+                             "target": side(compatibility_bp=0)} if fault == "stalemate" else {}))
+    state = create_initial_world_state(world, make_opening())
+    rival = next(c for c in world.world_bible.characters if c.id == "mira")
+    rule = world.world_bible.mechanics["actions"]["practice"]
+    if fault == "missing_target":
+        world.world_bible.characters = [c for c in world.world_bible.characters if c.id != "mira"]
+    elif fault == "duplicate_target":
+        world.world_bible.characters.append(rival.model_copy(deep=True))
+    elif fault == "away":
+        rival.daily_schedule = [NPCScheduleEntry(id="away", start_minute=0, end_minute=1439,
+                                                location_id="archive", activity="阅读")]
+    elif fault == "self":
+        rule["objective_contest"]["target_character_id"] = "lyra"
+    elif fault == "missing_value":
+        del state.entity_attributes["character:mira"]["match_credit"]
+    elif fault == "invalid_value":
+        state.entity_attributes["character:mira"]["match_credit"] = 999
+    elif fault == "terminal":
+        state.entity_attributes["character:mira"]["match_score"] = 5
+    elif fault == "condition":
+        rule["conditions"] = [{"role": "target", "attribute": "match_credit", "op": "gte", "value": 5}]
+    before = state.model_dump_json()
+    assert not action_options(world, state, ("ephemeral",))
+    assert state.model_dump_json() == before
+
+
+def test_fixed_contest_digest_binds_snapshot_and_configured_parameters(offline, monkeypatch):
+    from test_objective_contest import actual_world
+    world = actual_world()
+    sid, snapshot = contest_saved_fixture(world)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    original = choose(ephemeral_options(offline, world, snapshot), "practice")
+    changed = copy.deepcopy(snapshot)
+    changed["entity_attributes"]["character:mira"]["match_credit"] = 5
+    fresh = choose(ephemeral_options(offline, world, changed), "practice")
+    assert fresh["revision"] == original["revision"] and fresh != original
+    assert ephemeral_turn(offline, world, changed, original).status_code == 409
+    world.world_bible.mechanics["actions"]["practice"]["objective_contest"]["target"]["points_per_round"] = 2
+    configured = choose(ephemeral_options(offline, world, snapshot), "practice")
+    assert configured != original
+    assert ephemeral_turn(offline, world, snapshot, original).status_code == 409
+    assert not fake.calls and not calls
