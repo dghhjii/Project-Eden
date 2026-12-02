@@ -7,17 +7,24 @@ import pytest
 
 from app import main as main_module
 from app.repositories.sessions import get_session
-from app.schemas import CharacterProfile, GameTurnRequest, NPCGoalDefinition, NPCGoalRecord, StateDelta, WorldState
+from app.schemas import (
+    CharacterProfile, GameTurnRequest, NPCGoalDefinition, NPCGoalRecord, StateDelta, WorldState,
+)
 from app.services import story_director
 from app.services.completion_port import ModelResult
 from app.services.decision_router import ActionRoute
 from app.services.narrative_consistency import newly_accepted_event_ids
-from app.services.actor_evidence import actor_evidence, actor_known_events
+from app.services.actor_evidence import actor_known_events
 from app.services.prompt_builder import build_story_messages
 from app.services.state_transition import StateTransitionService
 from app.services.story_graph import GRAPH_VERSION, GraphEdge, GraphNode, StoryGraphView, build_story_graph
 from app.services.story_patterns import detect_story_patterns
-from app.services.story_threads import (director_thread_context, director_thread_relation_context, summarize_goal_threads, summarize_thread_relations)
+from app.services.story_threads import (
+    director_thread_context,
+    director_thread_relation_context,
+    summarize_goal_threads,
+    summarize_thread_relations,
+)
 from test_f6_exit_matrix import NEUTRAL, seed, ok
 from test_local_npc_behavior import fixture, offline
 from test_story_patterns import prepare as progress_fixture
@@ -837,6 +844,7 @@ def _thread_relation_fixture(kind):
                 "importance": 2,
             }],
         })
+        root_event_id = _event_id_with_suffix(state, "fork-root")
         mira_audience = ["mira"] if kind == "private_fork" else ["mira", "ivy"]
         ivy_audience = ["ivy"] if kind == "private_fork" else ["mira", "ivy"]
         state, _ = accepted(world, state, {
@@ -845,7 +853,7 @@ def _thread_relation_fixture(kind):
                 {"id": "fork-mira", "summary": "Mira 的后续分支",
                  "participant_character_ids": mira_audience,
                  "known_by_character_ids": mira_audience,
-                 "caused_by_event_ids": ["fork-root"], "importance": 2},
+                 "caused_by_event_ids": [root_event_id], "importance": 2},
                 {"id": "fork-ivy", "summary": "Ivy 的后续分支",
                  "participant_character_ids": ivy_audience,
                  "known_by_character_ids": ivy_audience,
@@ -859,6 +867,17 @@ def _thread_relation_fixture(kind):
             ],
         })
     return world, state
+
+
+def _event_id_with_suffix(state, suffix):
+    return next(item.id for item in state.events if item.id.endswith(suffix))
+
+
+def _goal_event_id(state, character_id, goal_id):
+    return next(
+        goal.last_event_id for goal in state.npc_goals
+        if (goal.character_id, goal.goal_id) == (character_id, goal_id)
+    )
 
 
 @pytest.mark.parametrize(
@@ -883,8 +902,8 @@ def test_thread_relations_use_only_shared_occurrence_or_jointly_known_direct_cau
         assert relations == ()
         mira_events = {item.id for item in actor_known_events(state, "mira")}
         ivy_events = {item.id for item in actor_known_events(state, "ivy")}
-        assert "fork-mira" in mira_events and "fork-ivy" not in mira_events
-        assert "fork-ivy" in ivy_events and "fork-mira" not in ivy_events
+        assert _event_id_with_suffix(state, "fork-mira") in mira_events\n        assert _event_id_with_suffix(state, "fork-ivy") not in mira_events
+        assert _event_id_with_suffix(state, "fork-ivy") in ivy_events\n        assert _event_id_with_suffix(state, "fork-mira") not in ivy_events
         return
 
     assert len(relations) == 1
@@ -899,13 +918,13 @@ def test_thread_relations_use_only_shared_occurrence_or_jointly_known_direct_cau
     assert context[0]["goal_keys"] == [["ivy", "g3"], ["mira", "g1"]]
 
     if kind == "shared":
-        assert relation.evidence_event_ids == ("shared-occurrence",)
+        assert relation.evidence_event_ids == (_goal_event_id(state, "mira", "g1"),)
         without_references = replace(
             graph, edges=tuple(edge for edge in graph.edges if edge.kind != "record_reference"),
         )
         assert summarize_thread_relations(without_references) == ()
     else:
-        assert set(relation.evidence_event_ids) == {"fork-root", "fork-mira", "fork-ivy"}
+        assert set(relation.evidence_event_ids) == {\n            _event_id_with_suffix(state, "fork-root"),\n            _event_id_with_suffix(state, "fork-mira"),\n            _event_id_with_suffix(state, "fork-ivy"),\n        }
         without_causes = replace(
             graph, edges=tuple(edge for edge in graph.edges if edge.kind != "recorded_cause"),
         )
@@ -913,10 +932,12 @@ def test_thread_relations_use_only_shared_occurrence_or_jointly_known_direct_cau
 
 
 @pytest.mark.parametrize("kind", ["shared", "fork", "private_fork"])
-def test_director_thread_relations_are_consumed_by_saved_and_ephemeral_api_without_persistence_or_leakage(
+def test_director_thread_relations_reach_api_prompt_without_persistence_or_leakage(
     offline, monkeypatch, kind,
 ):
     world, state = _thread_relation_fixture(kind)
+    shared_event_id = _goal_event_id(state, "mira", "g1")
+    mira_evidence_event_id = _goal_event_id(state, "mira", "g1")
 
     class FakeThreadRelationPrimary:
         configured = True
@@ -945,7 +966,7 @@ def test_director_thread_relations_are_consumed_by_saved_and_ephemeral_api_witho
                         "id": "joint-followup", "summary": "共同目标的后续行动",
                         "participant_character_ids": ["mira", "ivy"],
                         "known_by_character_ids": ["mira", "ivy"],
-                        "caused_by_event_ids": ["shared-occurrence"], "importance": 2,
+                        "caused_by_event_ids": [shared_event_id], "importance": 2,
                     }],
                     "npc_goal_updates": [
                         {"character_id": "mira", "goal_id": "g1", "status": "active",
@@ -963,7 +984,7 @@ def test_director_thread_relations_are_consumed_by_saved_and_ephemeral_api_witho
                         "id": "mira-followup", "summary": "仅向 Mira 开放的后续线索",
                         "participant_character_ids": ["mira"],
                         "known_by_character_ids": ["mira"],
-                        "caused_by_event_ids": ["fork-mira"], "importance": 2,
+                        "caused_by_event_ids": [mira_evidence_event_id], "importance": 2,
                     }],
                     "npc_goal_updates": [{
                         "character_id": "mira", "goal_id": "g1", "status": "active",
@@ -1021,7 +1042,10 @@ def test_director_thread_relations_are_consumed_by_saved_and_ephemeral_api_witho
     assert "director_thread_relations" not in saved
     assert "director_thread_relations" not in final
     assert len(fake.contexts) == 2
-    assert fake.contexts[0]["director_thread_relations"] == fake.contexts[1]["director_thread_relations"]
+    assert (
+        fake.contexts[0]["director_thread_relations"]
+        == fake.contexts[1]["director_thread_relations"]
+    )
     assert len(social_calls) == 2
 
     duplicate = offline.post(f"/api/sessions/{session_id}/turns", json=request_body)
@@ -1039,13 +1063,13 @@ def test_director_thread_relations_are_consumed_by_saved_and_ephemeral_api_witho
     if kind == "shared":
         assert goals[("mira", "g1")]["progress"] == 40
         assert goals[("ivy", "g3")]["progress"] == 40
-        assert sum(item["id"] == "joint-followup" for item in final["events"]) == 1
+        assert sum(item["id"].endswith("joint-followup") for item in final["events"]) == 1
         assert "joint-followup" in mira_events and "joint-followup" in ivy_events
     elif kind == "fork":
         assert goals[("mira", "g1")]["progress"] == 40
         assert goals[("ivy", "g3")]["progress"] == 20
-        assert "mira-followup" in mira_events and "mira-followup" not in ivy_events
+        assert any(item.endswith("mira-followup") for item in mira_events)\n        assert not any(item.endswith("mira-followup") for item in ivy_events)
     else:
         assert goals[("mira", "g1")]["progress"] == 20
         assert goals[("ivy", "g3")]["progress"] == 20
-        assert "fork-ivy" not in mira_events and "fork-mira" not in ivy_events
+        assert not any(item.endswith("fork-ivy") for item in mira_events)\n        assert not any(item.endswith("fork-mira") for item in ivy_events)
