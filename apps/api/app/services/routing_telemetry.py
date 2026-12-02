@@ -22,7 +22,7 @@ from app.services.task_routing import (
 
 Stage = Literal[
     "initial_route", "task_category", "eligibility", "route_decision",
-    "selected_route", "final_route", "route_port", "story_port", "social_port",
+    "selected_route", "final_route", "route_port", "story_port", "social_port", "director_port",
     "story_fallback", "dispatch", "claim", "schedule", "scheduled_candidates",
     "primary_acceptance", "primary_receipts", "background_batch",
     "background_events", "final_events", "story_patterns", "candidate", "turn_end",

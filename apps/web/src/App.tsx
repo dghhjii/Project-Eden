@@ -1530,7 +1530,8 @@ function GameView(props: GameViewProps) {
                     .map((record) => {
                       const taskLabel = record.task_type === "story_turn"
                         ? "主叙事"
-                        : record.task_type === "action_routing" ? "行动路由" : "社会模拟";
+                        : record.task_type === "action_routing" ? "行动路由"
+                        : record.task_type === "director_selection" ? "剧情导演" : "社会模拟";
                       return <div className="world-model-usage-row" key={record.id}>
                         <div>
                           <b>{record.provider === "jev" ? "JEV" : "主模型"} · {taskLabel}</b>

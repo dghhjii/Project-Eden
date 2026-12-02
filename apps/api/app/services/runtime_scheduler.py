@@ -58,9 +58,16 @@ def unique_question_items(*groups: Sequence[T]) -> tuple[list[T], ...]:
     return tuple([item for item in group if counts[item[0]] == 1] for group in groups)
 
 
-def _prior_social_attempt(runtime: SessionRuntimeMetadata, turn_index: int) -> bool:
-    return any(entry.turn_index == turn_index and entry.task_type == "social_simulation"
-               for entry in runtime.usage_ledger)
+def background_jev_attempted(runtime: SessionRuntimeMetadata, turn_index: int) -> bool:
+    """A completed or failed background attempt owns this revision's one slot.
+
+    Social reserves before await and records even failed attempts. The
+    coordinator awaits social before director selection; player action routing
+    is a separate pre-primary budgeted task.
+    """
+    return any(entry.turn_index == turn_index and entry.task_type in {
+        "social_simulation", "director_selection",
+    } for entry in runtime.usage_ledger)
 
 
 class RuntimeScheduler:
@@ -77,7 +84,7 @@ class RuntimeScheduler:
         if self._task is None or self._task.turn_index != turn_index:
             self._task = None
             self.reason = "not_due_or_stale"
-        elif _prior_social_attempt(runtime, turn_index):
+        elif background_jev_attempted(runtime, turn_index):
             self._task = None
             self.reason = "duplicate_attempt"
         if self._task is None:
@@ -103,7 +110,7 @@ class RuntimeScheduler:
             return self._admission(self.reason)
         if task.base_digest != social_proposal_base_digest(state):
             return self._admission("not_due_or_stale")
-        if self.attempts >= SOCIAL_LIMITS.model_calls or _prior_social_attempt(self._runtime, task.turn_index):
+        if self.attempts >= SOCIAL_LIMITS.model_calls or background_jev_attempted(self._runtime, task.turn_index):
             return self._admission("duplicate_attempt")
         count = len(questions)
         if not count:

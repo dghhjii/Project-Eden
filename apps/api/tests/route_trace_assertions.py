@@ -22,7 +22,7 @@ def count(trace, stage, code):
 
 
 def attempts(trace):
-    return sum(count(trace, stage, "attempted") for stage in ("route_port", "story_port", "social_port"))
+    return sum(count(trace, stage, "attempted") for stage in ("route_port", "story_port", "social_port", "director_port"))
 
 
 def assert_trace(trace, path, end, calls, final=None):
