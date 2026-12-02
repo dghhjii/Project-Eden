@@ -4,34 +4,18 @@ Project Eden 是一款 Windows 本地运行、通过浏览器访问的 AI 原生
 
 **产品定位、架构原则和开发路线以 [项目总方案](docs/PROJECT_MASTER_PLAN.md) 为唯一权威。** 本项目支持任意题材，不是《十字军之王》式全世界宏观模拟器；只模拟与玩家故事相关的人物、地点、事件和有限组织。
 
-## 项目连续性与权威文档
+## 从哪里开始
 
-1. [项目总方案（产品 / 架构 / 决策 / 开发路线）](docs/PROJECT_MASTER_PLAN.md)
-2. [当前进度与聊天交接状态](docs/PROJECT_STATUS.md)
-3. [开发路线](docs/ROADMAP.md)
-4. [当前架构审计](docs/ARCHITECTURE_AUDIT_2026-11-30.md)
-5. [F0 基础架构契约与模块依赖审计](docs/FOUNDATION_CONTRACTS.md)
-6. [历史讨论与决策摘要](docs/PROJECT_HISTORY_AND_DECISIONS.md)
-7. [工程规则与强制连续性协议](AGENTS.md)
+| 想了解什么 | 应该看哪里 |
+| --- | --- |
+| Eden 要做成什么、功能属于哪个阶段 | [项目总方案](docs/PROJECT_MASTER_PLAN.md) 定义产品、架构原则与阶段顺序。[路线图](docs/ROADMAP.md) 展开各阶段的交付和验收。 |
+| 接手今天的工作 | [项目状态 · 当前快照](docs/PROJECT_STATUS.md#当前快照) 给出最近验收和唯一在办批次。打开其中的 PR 核对最新提交与验收记录。 |
+| 一个游戏回合如何运行、应改哪段代码 | [运行架构与代码地图](docs/ARCHITECTURE.md) 把职责、实现文件和回归测试放在一起。[基础契约](docs/FOUNDATION_CONTRACTS.md) 解释状态所有权和依赖边界。 |
+| 核实一个能力是否验收、当时测了哪些路径 | 查 [F3 状态与持久化](docs/F3_ACCEPTANCE_MATRIX.md)、[F4 协调与路由](docs/F4_ACCEPTANCE_MATRIX.md)、[F5 世界构筑](docs/F5_ACCEPTANCE_MATRIX.md)、[F6 人物](docs/F6_ACCEPTANCE_MATRIX.md)的验收矩阵。F7 的退出条件见[导演计划 §10](docs/F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md)，实际通过范围见项目状态所链的验收记录。 |
+| 追溯一次设计调整 | 查[历史决策](docs/PROJECT_HISTORY_AND_DECISIONS.md)和相关合并 PR。[2026-11-30 架构审计](docs/ARCHITECTURE_AUDIT_2026-11-30.md)保留当时的基线。 |
+| 开始一个开发批次 | 按[工程规则](AGENTS.md)核对总方案、交接快照、工作分支及验收门槛。 |
 
-**新聊天窗口必须先读取上述文档，再检查 GitHub 当前状态，最后从 PROJECT_STATUS.md 记录的下一任务继续。不得凭聊天记忆重新设计项目。**
-
-## 当前开发优先级
-
-自底向上推进：
-
-1. F0 架构契约与依赖审计
-2. F1 通用领域 / 数据内核
-3. F2 通用行动与规则执行
-4. F3 状态、事件和持久化运行时
-5. F4 运行时协调与 JEV / DeepSeek 路由接口
-6. F5 世界构筑与题材 Profile
-7. F6 人物与有限组织系统
-8. F7 剧情图谱与叙事一致性
-9. F8 玩家可玩流程
-10. F9 多题材与长回合验收
-11. **F10 真实模型接入验收（最后阶段）**
-12. **F11 视觉系统完善（最后阶段）**
+阶段顺序见[总方案 §25](docs/PROJECT_MASTER_PLAN.md#25-总开发顺序)。F7 完整验收后依次进入 URE（客观结果判定）、NPL（剧情原语库与受限描述语言）、F8 玩家流程、F9 跨题材与长回合验证、F11 视觉系统，最后是 F10 真实模型验收。
 
 ## 技术架构
 
