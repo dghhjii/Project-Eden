@@ -1,6 +1,6 @@
 # Project Eden 开发路线（Foundation First）
 
-> Current status (2026-12-02): F0–F6 formally accepted; [#231 cross-genre mixed-pool formal limited acceptance](https://github.com/dghhjii/Project-Eden/pull/231#issuecomment-7333609226), exact PR/branch/main CI all green. #215 unadopted Draft, #170 locked. Next: E09 existing primary completion typed creative proposal and concrete bounded consumer. [PROJECT_STATUS](PROJECT_STATUS.md), [F7 §44](F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md). Final sequence F9 → F11 → F10.
+> Current status (2026-12-02): F0–F6 formally accepted; [#233 first E09 slice formal limited acceptance](https://github.com/dghhjii/Project-Eden/pull/233#issuecomment-7334070936), exact PR/branch/main CI all green. #215 unadopted Draft, #170 locked. Next: E09 actual post-social eligibility invalidation and shared admission/budget/no-carryover verification. [PROJECT_STATUS](PROJECT_STATUS.md), [F7 §45](F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md#45-f7-e09-first-typed-primary-suggestion--formal-limited-acceptance-2026-12-02). Final sequence F9 → F11 → F10.
 
 > 本文件是 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 的执行摘要，不得覆盖总方案。  
 > 当前原则：先完善底层，再向上构建游戏系统。真实模型接入验收和视觉系统完善放在最后。
@@ -8,7 +8,7 @@
 ## 当前状态
 
 - 当前阶段：**F7 — 剧情图谱与叙事一致性**（F0–F6 已正式验收）。
-- 当前唯一任务：**F7-E09 复用现有 primary completion 的有界创意提案契约与实际消费者**。#231 已有限验收，完整 E07/F7 未退出；#215 未采纳，F8 #170 锁定。
+- 当前唯一任务：**F7-E09 实际后置资格失效与共享调用额度有限验收**。#233 已有限验收，完整 E09/E07/F7 未退出；#215 未采纳，F8 #170 锁定。详见 [PROJECT_STATUS](PROJECT_STATUS.md)。
 
 ### 历史 F3 实施记录（非当前导航）
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
