@@ -10,7 +10,9 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Literal
 
-from app.compat.legacy_runtime import project_runtime_metadata_to_legacy_state
+from app.compat.legacy_runtime import (
+    project_runtime_metadata_to_legacy_state, runtime_metadata_from_legacy_state,
+)
 from app.domain.runtime import SessionRuntimeMetadata
 from app.schemas import CacheMetrics, Choice, GameTurnRequest, StateDelta, StoryTurn, WorldState
 from app.services.budget_manager import prepare_budget_state, prepare_runtime_budget
@@ -25,7 +27,8 @@ from app.services.narrative_consistency import (
 from app.services.scene_director import normalize_scene_plan
 from app.services.state_transition import StateTransitionService
 from app.services.story_patterns import StoryPattern, detect_story_patterns
-from app.services.director_opportunities import select_opportunity
+from app.services.director_opportunities import ranked_opportunity_candidates, select_opportunity, select_jev_opportunity
+from app.services.jev_port import JevDecisionPort
 from app.services.opportunity_rules import (
     CONFIG, claim_available, config_for, definitions, is_opportunity_rule, match_opportunity_rule,
     decline_available, decline_rule_for,
@@ -72,6 +75,7 @@ async def coordinate_turn(
     run_social: SocialCall,
     route_player: RouteCall | None = None,
     runtime_metadata: SessionRuntimeMetadata | None = None,
+    director_port: JevDecisionPort | None = None,
 ) -> CandidateTurn:
     """Execute one detached candidate; returning it does not commit a save.
 
@@ -218,10 +222,23 @@ async def coordinate_turn(
     before_opening = None
     opening_key = None
     accepted_opening = None
+    director_runtime = None
     if not cache.budget_blocked:
-        proposal = select_opportunity(request.world, current_state, next_state,
-                                      patterns, accepted_proposal_event_ids,
-                                      delta=delta, receipts=outcome.receipts)
+        if director_port is None:
+            # Production remains deterministic until the separate F10 provider gate.
+            proposal = select_opportunity(request.world, current_state, next_state,
+                                          patterns, accepted_proposal_event_ids,
+                                          delta=delta, receipts=outcome.receipts)
+        else:
+            # Explicit injection is exercised only by fake ports in this slice.
+            director_runtime = runtime if runtime is not None else runtime_metadata_from_legacy_state(next_state)
+            candidates = ranked_opportunity_candidates(
+                request.world, current_state, next_state, patterns, accepted_proposal_event_ids,
+                delta=delta, receipts=outcome.receipts,
+            )
+            proposal = await select_jev_opportunity(
+                request.world, next_state, candidates, director_runtime, director_port,
+            )
         if proposal is not None:
             before_opening = next_state.model_copy(deep=True)
             opening_key = proposal.payload.opportunity_id
@@ -248,6 +265,10 @@ async def coordinate_turn(
     turn, unconfirmed_openings = reconcile_director_opening(
         turn, context, before_opening, opening_key, accepted_opening,
     )
+    # F3 and the opening reconciliation compare complete snapshots. Project
+    # the detached runtime ledger only after that exact comparison.
+    if director_runtime is not None:
+        next_state = project_runtime_metadata_to_legacy_state(next_state, director_runtime)
     turn = normalize_scene_plan(request.world, next_state, turn)
     # Present only actually claimable, player-scoped configured choices.
     # Never expose private goal/pattern IDs or replace ordinary player choices.

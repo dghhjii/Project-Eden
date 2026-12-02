@@ -3,7 +3,15 @@
 The only output is a proposal that the coordinator must settle through F2/F3.
 No provider, secret narration, state mutation, or persistent pacing metrics.
 """
+import json
 from collections import Counter
+
+from app.domain.runtime import SessionRuntimeMetadata
+from app.services.budget_manager import check_runtime_budget
+from app.services.jev_port import JevDecisionPort, JevResult, prepare_jev_batch, read_choice_answer
+from app.services.routing_telemetry import record, record_port_error
+from app.services.runtime_scheduler import background_jev_attempted
+from app.services.usage_tracking import append_runtime_usage
 
 from app.domain.actions import ActionProposal, OpportunityOpenPayload
 from app.domain.entities import EntityRef
@@ -204,3 +212,94 @@ def select_opportunity(world, previous, final, patterns, primary_event_ids, *,
         delta=delta, receipts=receipts,
     )
     return candidates[0] if candidates else None
+
+
+DIRECTOR_QUESTION = "director_opportunity"
+NO_INTERVENTION = "no_intervention"
+
+
+async def select_jev_opportunity(world, final, candidates: tuple[ActionProposal, ...],
+                                 runtime: SessionRuntimeMetadata, port: JevDecisionPort):
+    """One separate director choice over legal proposals, never an executor.
+
+    The actual coordinator awaits social first and invokes this seam once.
+    No production director provider is constructed or injected by default.
+    """
+    if not 1 <= len(candidates) <= MAX_DEFINITIONS:
+        return None
+    digest = snapshot_digest(final)
+    options = {}
+    rows = []
+    criteria = {NO_INTERVENTION: "Do not introduce an opportunity this turn."}
+    for rank, proposal in enumerate(candidates, 1):
+        if not isinstance(proposal.payload, OpportunityOpenPayload):
+            return None
+        key = proposal.payload.opportunity_id
+        choice = "open:" + key
+        if (choice in options or proposal.payload.base_digest != digest
+                or not open_legal(world, final, key)):
+            return None
+        _, spec, rule = config_for(world, key)
+        options[choice] = proposal
+        # No social batch, private memory, raw events, player prose or credentials.
+        rows.append({"choice_id": choice, "local_rank": rank, "label": rule.label,
+                     "duration_minutes": spec.duration_minutes})
+        criteria[choice] = rule.label
+    if background_jev_attempted(runtime, final.turn_index):
+        record("director_port", "duplicate_attempt")
+        if any(entry.turn_index == final.turn_index and entry.task_type == "director_selection"
+               for entry in runtime.usage_ledger):
+            return None
+        return candidates[0]  # social has priority, deterministic local fallback
+    if not port.configured:
+        record("director_port", "disabled")
+        return candidates[0]
+    state = {"turn_index": final.turn_index, "candidates": rows}
+    questions = {DIRECTOR_QUESTION: {
+        "type": "choice",
+        "instructions": "Choose one eligible optional opportunity or no intervention. "
+                        "Use only supplied IDs. Do not decide character actions or outcomes.",
+        "criteria": criteria,
+    }}
+    try:
+        prepare_jev_batch(state, questions)
+    except ValueError:
+        record("director_port", "invalid_request")
+        return None
+    budget = check_runtime_budget(
+        runtime.budget, "jev",
+        json.dumps({"state": state, "questions": questions}, ensure_ascii=False, separators=(",", ":")),
+        96, reserve_story_budget=True,
+    )
+    if not budget.allowed:
+        record("director_port", "budget_denied")
+        return None
+    # One sequential invocation, with no retry or recursive dispatch.
+    record("director_port", "attempted", 1)
+    turn_index = final.turn_index
+    try:
+        result = await port.evaluate(state, questions)
+        if not isinstance(result, JevResult):
+            raise ValueError("invalid director response")
+    except Exception as error:
+        record_port_error("director_port", error)
+        append_runtime_usage(runtime, turn_index=turn_index, provider="jev",
+                             task_type="director_selection", model=port.model, usage=None,
+                             estimated_cost_usd=budget.estimated_cost_usd)
+        return None
+    record("director_port", "received")
+    append_runtime_usage(runtime, turn_index=turn_index, provider="jev",
+                         task_type="director_selection", model=result.model, usage=result.usage,
+                         estimated_cost_usd=budget.estimated_cost_usd)
+    if final.turn_index != turn_index or snapshot_digest(final) != digest:
+        record("director_port", "not_due_or_stale")
+        return None
+    answer = result.answers.get(DIRECTOR_QUESTION) if isinstance(result.answers, dict) else None
+    selected, confidence, _ = read_choice_answer(answer)
+    if selected == NO_INTERVENTION:
+        return None
+    if selected not in options or confidence < 0.75:
+        record("director_port", "invalid_response")
+        return None
+    proposal = options[selected]
+    return proposal if open_legal(world, final, proposal.payload.opportunity_id) else None

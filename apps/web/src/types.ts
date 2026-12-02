@@ -344,7 +344,7 @@ export interface ModelUsageState {
   id: string;
   turn_index: number;
   provider: "primary" | "jev";
-  task_type: "story_turn" | "action_routing" | "social_simulation";
+  task_type: "story_turn" | "action_routing" | "social_simulation" | "director_selection";
   model: string;
   input_tokens: number;
   output_tokens: number;
