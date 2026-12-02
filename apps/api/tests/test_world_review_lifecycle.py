@@ -360,3 +360,22 @@ def test_explicit_story_result_rules_can_be_reviewed_but_model_claims_are_ignore
     loaded_bible = ok(api.get("/api/sessions/" + saved["session_id"]))["world"]["world_bible"]
     assert loaded_bible["story_result_rules"] == [rule]
     assert loaded_bible["story_anchor_links"] == [link]
+
+
+def test_objective_check_requires_explicit_review(api, monkeypatch):
+    from test_objective_resolution import mechanics
+
+    source = draft()
+    source["world_bible"]["mechanics"] = mechanics()
+    install_mock(monkeypatch, source)
+    first = ok(compile_draft(api))
+    assert "practice" not in first["world"]["world_bible"]["mechanics"].get("actions", {})
+    edited = copy.deepcopy(first["world"])
+    edited["world_bible"]["mechanics"] = mechanics()
+    invalid = copy.deepcopy(edited)
+    invalid["world_bible"]["mechanics"]["attributes"]["aptitude"]["unit"] = "other"
+    assert edit(api, first, invalid).status_code == 409
+    reviewed = ok(edit(api, first, edited))
+    saved = ok(confirm(api, reviewed))
+    assert saved["world"]["world_bible"]["mechanics"]["actions"]["practice"]["objective_check"]["difficulty"] == 72
+    assert ok(api.get("/api/sessions/" + saved["session_id"]))["world"] == saved["world"]

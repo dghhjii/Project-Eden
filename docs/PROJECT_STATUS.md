@@ -5,12 +5,12 @@
 
 ## 当前快照
 
-- 日期：2026-12-02；当前 main `ab3482d6abd02b5d95fa242d8dd56fdf44964e28`。
-- F0–F6 已正式验收。F7 尚未整体退出；#257 全局/分支结果已正式有限验收，见 [精确 head、PR/branch/main CI 及范围](https://github.com/dghhjii/Project-Eden/pull/257#issuecomment-7349042804)。main API 2263 passed / 2 skipped / 1 warning，F7 608 passed，Web/Windows success。
-- E11 #241 四 NPC 矩阵复用；#251/#252/#253/#257 已验收消费者、关系、持久线程与结局。当前退出审计发现原总方案 StoryHook/Conflict 与 Goal/Task/Event 的显式关联此前仅有静态设定而无图谱消费者，且 #257 的不同结局测试未从同一世界的不同玩家行动真实走完 API。正在 feature/f7-exit-graph-anchors 中补齐这两个缺口；最终证据矩阵见 [F7_ACCEPTANCE_MATRIX.md](F7_ACCEPTANCE_MATRIX.md)，不将候选当作 main 功能。
-- 新增范围：显式世界配置 story_anchor_links，图谱 v4 只读关联边，导演实际消费；无新增 WorldState/SQLite 字段、写入路径、强制剧情或模型调用。旧世界缺省空链接；章节仍为 StoryTurn 演出标签，动态节点是已接受里程碑而非固定章节脚本。实际 Fake Primary 对同世界的三种玩家行动走 saved/ephemeral API，验证不同 F3 目标结果和结局。
-- #258 已创建，初始 head 2d217181 的 API collection 导入错误已修复；bb7335e3 的 F7 610 passed / 3 failed 为新增 fake 读取玩家行动消息位置错误，已在本分支修正，另补审核 ID 规范化绑定保护。最新 head 须重新完成所有门槛。
-- 下一唯一任务：完成该退出补缺批次精确 PR/branch/main CI、审查及合并，并按 §10 全部证据完成正式 F7 退出；URE/NPL 尚未启动。
+- 日期：2026-12-02；本批次基线 main `27ecc8183068a41e85d6b6e7e4efc84116a2d4d4`。
+- **F0–F7 全部正式退出。** [#258 formal exit](https://github.com/dghhjii/Project-Eden/pull/258#issuecomment-7349927413); head `2a0f22e4fc485e2c7cf58e2a22aa578f6352cf30`, merge `27ecc8183068a41e85d6b6e7e4efc84116a2d4d4`, PR CI [46909766225](https://github.com/dghhjii/Project-Eden/actions/runs/46909766225), branch CI [46909750851](https://github.com/dghhjii/Project-Eden/actions/runs/46909750851), independent main CI [46910815262](https://github.com/dghhjii/Project-Eden/actions/runs/46910815262). All three API/Web/Windows gates success; API 2268 passed / 2 skipped / 1 warning, F7 613 passed. Full diff reviewed, zero submitted reviews or unresolved review comments.
+- F7 E01–E11 与原总方案逐项退出证据见 [F7_ACCEPTANCE_MATRIX.md](F7_ACCEPTANCE_MATRIX.md)。复用 #241/#251/#252/#253/#257，不重复实现。#258 补齐配置化 hook/conflict 与目标/任务/事件图谱关联和相同世界不同玩家行动的真实 API 结局比较。
+- **当前阶段 URE，首批 URE-01。** 已读 #240 最新 head `84fa35d240a4691e6a1d244d6ff68129f12f4f5f` 并按现有主架构审查采纳有限执行路线：[URE 专项方案](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md)。原 Draft 保留历史，不合并其过时基线。
+- 实施分支 `feature/ure-01-objective-check`，首个生产代码提交 `e419408fabeb7205a36c1e809e550642c88c3fcf`。纯整数定点 Check（能力 × 效率 × 兼容性 ≥ 难度），审核配置、单位/边界/来源校验；接入现有 F2/F3 规则执行和已接受事件。只支持显式玩家选择、单角色、公开数值、确定性检定；无第二权威状态、无 SQLite 或 WorldState 迁移、无 provider、无真实存档、无战斗界面。补齐纯计算、合法失败成本、原子阻止、越权、实际 saved/ephemeral API、恢复、旧世界与审核回归。
+- **下一唯一任务：** 完成 URE-01 本批次精确 PR/branch CI、完整审查、合并及独立 main CI 后正式有限验收；随后 URE-02 Progress/Production。当前分支代码不得描述为已合并或通过验收。NPL/F8 保持锁定，F9、F11、F10 顺序不变。
 
 ### 历次实施与验收记录
 
