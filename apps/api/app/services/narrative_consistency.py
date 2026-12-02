@@ -457,6 +457,10 @@ def reconcile_rule_action_outcome(
             return safe_outcome_turn(context.accepted_state, chapter="客观工作结算",
                                      narration=receipt.event_summary,
                                      dialogue="本次只完成已结算的工作量；请根据实际状态决定下一步。")
+        if rule is not None and rule.objective_contest is not None:
+            return safe_outcome_turn(context.accepted_state, chapter="客观竞赛结算",
+                                     narration=receipt.event_summary,
+                                     dialogue="本次只确认已结算的竞赛区间；请根据实际结果决定下一步。")
     return turn
 
 

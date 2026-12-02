@@ -11,7 +11,7 @@ from app.compat.legacy_entities import (
 )
 from app.domain.actions import ActionRequest, ActionProposal
 from app.domain.entities import EntityRef
-from app.services.rule_engine import RuleError, RulePackage, resolve_objective_check, resolve_objective_work
+from app.services.rule_engine import RuleError, RulePackage, resolve_objective_check, resolve_objective_work, resolve_objective_contest, read_contest_counters
 from app.services.world_profile import resolve_world_profile
 from app.services.inventory_transition import (
     bind_inventory_groups, inventory_proposal_json, settle_inventory_group,
@@ -1058,9 +1058,32 @@ class StateTransitionService:
         if rule_package is None:
             warnings.append("世界规则包格式无效，本回合已停用通用规则行动。")
         else:
+            # Contest counters have already been materialized when the world
+            # was initialized. Reject corrupt opt-in snapshots before legacy
+            # sanitation can reset an in-progress or exhausted match.
+            contests = [r.objective_contest for r in rule_package.actions.values()
+                        if r.objective_contest is not None]
+            if contests:
+                actors = [c for c in world.world_bible.characters
+                          if c.name == world.protagonist_name]
+                try:
+                    if len(actors) != 1:
+                        raise RuleError("invalid contest actor identity")
+                    actor_key = f"character:{actors[0].id}"
+                    for contest in contests:
+                        targets = [c for c in world.world_bible.characters
+                                   if c.id == contest.target_character_id]
+                        if len(targets) != 1 or contest.target_key == actor_key:
+                            raise RuleError("invalid contest target identity")
+                        for key in (actor_key, contest.target_key):
+                            read_contest_counters(rule_package, contest,
+                                                  current_state.entity_attributes.get(key, {}))
+                except (RuleError, ValueError, TypeError):
+                    return current_state.model_copy(deep=True), ["竞赛快照计数或身份无效，拒绝本回合，未重置计数。"]
             warnings.extend(_ensure_entity_attributes(state, world, rule_package))
         rule_action_elapsed = 0
         objective_work_attempt = False
+        contest_attempt = False
         location_ids = {item.id for item in world.world_bible.locations}
         character_ids = {item.id for item in world.world_bible.characters}
         faction_definitions = {item.id: item for item in world.world_bible.factions}
@@ -1832,8 +1855,10 @@ class StateTransitionService:
                     objective_rule = rule_package.actions.get(proposal.action_id)
                     objective_report = None
                     work_report = None
+                    contest_report = None
                     if objective_rule is not None and (objective_rule.objective_check is not None
-                                                       or objective_rule.objective_work is not None):
+                                                       or objective_rule.objective_work is not None
+                                                       or objective_rule.objective_contest is not None):
                         # Explicit player intent and actor-only public checks; a
                         # model proposal cannot initiate or choose the result.
                         label = objective_rule.label.strip()
@@ -1844,6 +1869,7 @@ class StateTransitionService:
                             warnings.append("客观检定需要玩家明确选择已配置的行动。")
                             continue
                         objective_work_attempt = objective_rule.objective_work is not None
+                        contest_attempt = objective_rule.objective_contest is not None
                         try:
                             # Inspect original attributes before legacy sanitation can
                             # replace a corrupt input with the configured default.
@@ -1876,8 +1902,50 @@ class StateTransitionService:
                                     attr.check(before)
                                     if projected_values.get(condition.attribute, attr.default) != before:
                                         raise RuleError("objective work condition changed")
+                            if contest_attempt:
+                                spec = objective_rule.objective_contest
+                                actor_key = f"character:{protagonist_id}"
+                                target_key = (proposal.target_entity_id or "").strip()
+                                if (target_key != spec.target_key or target_key == actor_key
+                                        or spec.target_character_id not in character_ids):
+                                    raise RuleError("contest target mismatch")
+                                if (not current_state.current_location_id
+                                        or state.current_location_id != current_state.current_location_id
+                                        or not any(p.character_id == spec.target_character_id
+                                                   and p.location_id == current_state.current_location_id
+                                                   for p in start_presence)):
+                                    raise RuleError("contest counterpart not co-present at start")
+                                # Original snapshot is mandatory for both sides;
+                                # never accept a sanitized/reset contest counter.
+                                contest_report = resolve_objective_contest(
+                                    rule_package, objective_rule,
+                                    current_state.entity_attributes.get(actor_key, {}),
+                                    current_state.entity_attributes.get(target_key, {}),
+                                    target_key=target_key)
+                                projected_contest = resolve_objective_contest(
+                                    rule_package, objective_rule,
+                                    state.entity_attributes.get(actor_key, {}),
+                                    state.entity_attributes.get(target_key, {}),
+                                    target_key=target_key)
+                                if contest_report != projected_contest:
+                                    raise RuleError("contest snapshot changed")
+                                for condition in objective_rule.conditions:
+                                    key = actor_key if condition.role == "actor" else target_key
+                                    attr = rule_package.attributes[condition.attribute]
+                                    before = current_state.entity_attributes.get(key, {}).get(condition.attribute, attr.default)
+                                    attr.check(before)
+                                    if state.entity_attributes.get(key, {}).get(condition.attribute, attr.default) != before:
+                                        raise RuleError("contest condition changed")
+                                    passed = (
+                                        before == condition.value if condition.op == "eq" else
+                                        before != condition.value if condition.op == "ne" else
+                                        before >= condition.value if condition.op == "gte" else
+                                        before <= condition.value
+                                    )
+                                    if not passed:
+                                        raise RuleError("contest condition failed")
                         except (RuleError, ValueError, TypeError):
-                            warnings.append("客观检定数值或单位无效，未执行。")
+                            warnings.append("客观推演数值、身份或单位无效，未执行。")
                             continue
                     opportunity_decline = is_decline_rule(world, proposal.action_id)
                     if opportunity_claim:
@@ -1962,6 +2030,19 @@ class StateTransitionService:
                                 or result.candidate_state.entity_attributes != expected_attributes):
                             warnings.append("客观工作候选与权威资源/时间结算不一致，未接受。")
                             continue
+                    if contest_report is not None:
+                        expected_attributes = {key: dict(values) for key, values in state.entity_attributes.items()}
+                        spec = contest_report.spec
+                        for key, counters in (
+                            (f"character:{protagonist_id}", contest_report.actor_after),
+                            (spec.target_key, contest_report.target_after),
+                        ):
+                            expected_attributes[key].update(counters.attributes(spec))
+                        if (not preconditions.is_valid or not contest_report.executed or result.outcome != "success"
+                                or result.consumed_minutes != contest_report.rounds
+                                or result.candidate_state.entity_attributes != expected_attributes):
+                            warnings.append("客观竞赛候选与权威积分/额度/时间结算不一致，未接受。")
+                            continue
                     # F3 independently revalidates the exact single-slot change.
                     # No unrelated extension state can be copied from a handler.
                     if opportunity_claim:
@@ -1999,10 +2080,15 @@ class StateTransitionService:
                         faction_definitions[target_faction_id].name if target_faction_id in faction_definitions else ""
                     )
                     result_label = "行动成功" if result.outcome == "success" else "行动未达成预期"
+                    if contest_report is not None:
+                        result_label = "竞赛区间已结算"
                     summary = f"{actor.name}尝试{proposal.summary.strip()[:240]}"
                     if target_name:
                         summary += f"（目标：{target_name}）"
                     summary += f"，{result_label}。"
+                    if contest_report is not None:
+                        trace = contest_report.public_summary()
+                        summary = summary[:500 - len(trace)] + trace
                     if work_report is not None:
                         trace = work_report.public_summary()
                         summary = summary[:500 - len(trace)] + trace
@@ -2050,7 +2136,7 @@ class StateTransitionService:
         requested_elapsed = max(0, min(delta.time_advance_minutes, 720))
         # Explicit reviewed work owns the action interval; a model cannot add
         # unused time to partial work or advance a blocked attempt.
-        elapsed = min(rule_action_elapsed, 720) if objective_work_attempt else max(requested_elapsed, min(rule_action_elapsed, 720))
+        elapsed = min(rule_action_elapsed, 720) if (objective_work_attempt or contest_attempt) else max(requested_elapsed, min(rule_action_elapsed, 720))
         absolute_minutes = previous_absolute_minutes + elapsed
         state.day_index = absolute_minutes // 1440 + 1
         state.minute_of_day = absolute_minutes % 1440

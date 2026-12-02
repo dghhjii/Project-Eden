@@ -5,6 +5,8 @@ on:
     branches: [main, "feature/**"]
   pull_request:
     branches: [main]
+    # Preserve all default PR events; also validate when a draft becomes ready.
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
@@ -82,6 +84,8 @@ jobs:
         run: pytest -q tests/test_objective_resolution.py
       - name: URE-02 exact objective work regression
         run: pytest -q tests/test_objective_work.py
+      - name: URE-03 exact fictional contest regression
+        run: pytest -q tests/test_objective_contest.py tests/test_objective_contest_authority.py
       - name: Run tests
         run: pytest -q
 
