@@ -486,7 +486,7 @@ def read_record(world: WorldDefinition, state: WorldState, key: str, spec: Oppor
         entries = grants(world)
         if len(entries) != 1:
             raise ValueError("ambiguous paired opportunity")
-        return read_pair_records(world, state, entries[0].ref.id)[0]
+        return read_pair_records(world, state, entries[0].ref.id, key)[0]
     return _read_record(world, state, key, spec)
 
 

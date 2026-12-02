@@ -47,6 +47,20 @@ class PairedResourceGrantConfig(ResourceGrantConfig):
     paired_opportunity_id: StrictStr = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$")
 
 
+class ComposableResourceGrantConfig(ResourceGrantConfig):
+    """V3: one one-shot grant, a bounded list of authorized alternative legs."""
+    paired_opportunity_ids: list[StrictStr] = Field(min_length=1, max_length=MAX_DEFINITIONS - 1)
+
+
+def authorized_keys(spec):
+    if isinstance(spec, PairedResourceGrantConfig):
+        return (spec.paired_opportunity_id,)
+    if isinstance(spec, ComposableResourceGrantConfig):
+        return tuple(sorted({key for key in spec.paired_opportunity_ids
+                             if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,47}$", key)}))
+    return ()
+
+
 class ResourceGrantRecord(DomainModel):
     applied_turn: StrictInt = Field(ge=1)
     applied_minute: StrictInt = Field(ge=0)
@@ -72,7 +86,7 @@ def reserved_event(world, value):
     ))
 
 
-def config_for(world, key):
+def config_for(world, key, opportunity_id=None):
     # This first slice permits one explicit source per world, not a renewable
     # grant registry or an unrestricted money/resource creation mechanism.
     entries = definitions(world)
@@ -82,9 +96,10 @@ def config_for(world, key):
         raise ValueError("unsupported resource grant identity or capacity")
     entity = entries[0]
     component = entity.components[CONFIG]
-    if (component.schema_version not in {1, 2} or entity.attribute_schema or set(entity.components) != {CONFIG}):
+    if (component.schema_version not in {1, 2, 3} or entity.attribute_schema or set(entity.components) != {CONFIG}):
         raise ValueError("unsupported resource grant definition")
-    model = {1: ResourceGrantConfig, 2: PairedResourceGrantConfig}[component.schema_version]
+    model = {1: ResourceGrantConfig, 2: PairedResourceGrantConfig,
+             3: ComposableResourceGrantConfig}[component.schema_version]
     spec = model.model_validate(component.data)
     player = protagonist(world)
     if (player is None or spec.beneficiary_character_id != player.id
@@ -115,8 +130,14 @@ def config_for(world, key):
         "package_version": package.version,
     }
     if isinstance(spec, PairedResourceGrantConfig):
+        if opportunity_id is not None and opportunity_id != spec.paired_opportunity_id:
+            raise ValueError("unauthorized static pair")
+        opportunity_id = spec.paired_opportunity_id
+    if opportunity_id is not None:
+        if opportunity_id not in authorized_keys(spec):
+            raise ValueError("unauthorized pair")
         from app.services.opportunity_rules import CONFIG as OP_CONFIG
-        slot, opening, claim = opportunity_config(world, spec.paired_opportunity_id)
+        slot, opening, claim = opportunity_config(world, opportunity_id)
         writes = {effect.attribute for effect in claim.success_effects}
         if (slot.components[OP_CONFIG].schema_version != 1
                 or opening.location_id != spec.location_id or opening.mode != spec.mode
@@ -147,8 +168,8 @@ def _event(entity, spec, player, attr, rule, record):
     )
 
 
-def _read_record(world, state, key):
-    entity, spec, player, _, attr, rule, digest = config_for(world, key)
+def _read_record(world, state, key, opportunity_id=None):
+    entity, spec, player, _, attr, rule, digest = config_for(world, key, opportunity_id)
     stored = [e for e in state.entity_states if e.ref == entity.ref]
     occurrences = [e for e in state.events if reserved_event(world, e.id)
                    or reserved_event(world, e.source_action_id)]
@@ -177,14 +198,25 @@ def _read_record(world, state, key):
 
 
 def paired_keys(world):
-    """Declared pair-only legs, including malformed V2 config with a valid reference."""
-    return frozenset(value for e in definitions(world) if e.components[CONFIG].schema_version == 2
-                     if isinstance(value := e.components[CONFIG].data.get("paired_opportunity_id"), str)
-                     and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,47}", value))
+    """All declared existing pair-only legs, even if the list is invalid."""
+    keys = set()
+    for entity in definitions(world):
+        component = entity.components[CONFIG]
+        if component.schema_version == 2:
+            values = [component.data.get("paired_opportunity_id")]
+        elif component.schema_version == 3:
+            raw = component.data.get("paired_opportunity_ids")
+            values = raw if isinstance(raw, list) else []
+        else:
+            continue
+        keys.update(value for value in values if isinstance(value, str)
+                    and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,47}$", value))
+    return frozenset(keys)
 
 
 def pair_only(world, key):
-    return any(e.ref.id == key and e.components[CONFIG].schema_version == 2 for e in definitions(world))
+    return any(e.ref.id == key and e.components[CONFIG].schema_version in {2, 3}
+               for e in definitions(world))
 
 
 def read_record(world, state, key):
@@ -207,8 +239,10 @@ def blocks_opportunity_opening(world, state):
         return True
 
 
-def _eligible(world, state, key):
-    entity, spec, player, package, attr, rule, digest = config_for(world, key)
+def _eligible(world, state, key, opportunity_id=None):
+    entity, spec, player, package, attr, rule, digest = config_for(world, key, opportunity_id)
+    if isinstance(spec, ComposableResourceGrantConfig) and opportunity_id is None:
+        raise ValueError("selection required for composable grant")
     if (state.schema_version != 13 or spec.mode != "optional"
             or state.turn_index < spec.not_before_turn or state.current_location_id != spec.location_id
             or len(state.events) >= 200 or len(state.entity_states) >= 2000
@@ -251,16 +285,16 @@ def _eligible(world, state, key):
     return entity, spec, player, attr, rule, record
 
 
-def grant_legal(world, state, key):
+def grant_legal(world, state, key, opportunity_id=None):
     try:
-        _eligible(world, state, key)
+        _eligible(world, state, key, opportunity_id)
         return True
     except (ValueError, TypeError, KeyError):
         return False
 
 
-def grant_candidate(world, state, key):
-    entity, spec, player, _, _, record = _eligible(world, state, key)
+def grant_candidate(world, state, key, opportunity_id=None):
+    entity, spec, player, _, _, record = _eligible(world, state, key, opportunity_id)
     candidate = state.model_copy(deep=True)
     candidate.entity_attributes[f"character:{player.id}"][spec.attribute_id] = record.after
     candidate.entity_states.append(EntityState(
@@ -270,8 +304,8 @@ def grant_candidate(world, state, key):
     return candidate
 
 
-def canonical_event(world, state, key):
-    return _event(*_eligible(world, state, key))
+def canonical_event(world, state, key, opportunity_id=None):
+    return _event(*_eligible(world, state, key, opportunity_id))
 
 
 def grant_proposals(world, state):

@@ -15,9 +15,10 @@ from app.services.runtime_scheduler import background_jev_attempted
 from app.services.usage_tracking import append_runtime_usage
 
 from app.domain.actions import ActionProposal, OpportunityOpenPayload, ResourceGrantPayload, ExternalPairPayload
-from app.services.external_pair import proposal_for as pair_proposal
+from app.services.external_pair import proposals_for as pair_proposals
 from app.services.external_resource_grant import (
     definitions as grant_definitions, grant_proposals, config_for as grant_config, paired_keys,
+    ComposableResourceGrantConfig,
 )
 from app.domain.entities import EntityRef
 from app.services.opportunity_rules import (
@@ -258,6 +259,7 @@ def ranked_opportunity_candidates(world, previous, final, patterns, primary_even
         return ()
     grants = grant_proposals(world, final)
     paired = paired_keys(world)
+    pairs = {p.payload.opportunity_id: p for p in pair_proposals(world, final)}
     legal = []
     for entity in entities:
         key = entity.ref.id
@@ -284,8 +286,8 @@ def ranked_opportunity_candidates(world, previous, final, patterns, primary_even
         if (spec.goal_character_id, spec.goal_id) in withheld:
             continue
         if key in paired:
-            pair = pair_proposal(world, final)
-            if pair is not None and pair.payload.opportunity_id == key:
+            pair = pairs.get(key)
+            if pair is not None:
                 proposals.append(pair)
             continue
         action_id = event_id(key, final.turn_index)
@@ -338,10 +340,13 @@ async def select_jev_opportunity(world, final, candidates: tuple[ActionProposal,
             label = rule.label
             row = {"duration_minutes": spec.duration_minutes}
         elif isinstance(proposal.payload, ExternalPairPayload):
-            if pair_proposal(world, final) != proposal:
+            if proposal not in pair_proposals(world, final):
                 return None
+            _, spec, _, _, attr, consumer, _ = grant_config(
+                world, proposal.payload.grant_id, proposal.payload.opportunity_id)
             choice = "pair:" + proposal.payload.grant_id
-            _, spec, _, _, attr, consumer, _ = grant_config(world, proposal.payload.grant_id)
+            if isinstance(spec, ComposableResourceGrantConfig):
+                choice += ":" + proposal.payload.opportunity_id
             _, opening, claim = config_for(world, proposal.payload.opportunity_id)
             label = f"{claim.label}; {attr.label} +{spec.amount}; enables {consumer.label}"[:240]
             row = {"effect": "external_pair", "amount": spec.amount,
@@ -430,7 +435,7 @@ async def select_jev_opportunity(world, final, candidates: tuple[ActionProposal,
         return None
     proposal = options[selected]
     if isinstance(proposal.payload, ExternalPairPayload):
-        return proposal if pair_proposal(world, final) == proposal else None
+        return proposal if proposal in pair_proposals(world, final) else None
     if isinstance(proposal.payload, ResourceGrantPayload):
         return proposal if grant_proposals(world, final) == (proposal,) else None
     return proposal if (proposal.payload.opportunity_id not in paired_keys(world)
