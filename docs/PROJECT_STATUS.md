@@ -5,6 +5,13 @@
 
 ## 当前快照
 
+- 2026-12-03，本批次基线 main `129f3e65b3b7cffd8afbd602eec56b42547bea32`；F0–F7 已正式退出（[F7 总验收](https://github.com/dghhjii/Project-Eden/pull/260#issuecomment-7350759788)）。
+- **URE-01→04 已正式有限整体验收完成。** [#264 正式退出](https://github.com/dghhjii/Project-Eden/pull/264#issuecomment-7359226118)；最终 head `5e99dbeef0fc94a14d89ea2d0e6409ecb0c25228`，merge/main `129f3e65b3b7cffd8afbd602eec56b42547bea32`；exact branch 46970327705、PR 46970337387、Ready PR 46971755841、main 46972761024 全绿，API 2432 / 2 skipped / 1 warning；URE-04 162、URE-03 55、URE-02 47、URE-01 41、F5 201、F6 137、F7 623 passed。有限范围见正式记录，不宣称实现历史扩展。
+- **当前唯一阶段：NPL，NPL-01 首批**（`feature/npl-01-bounded-resource-debit`）。已审阅 [#247 exact proposal](https://github.com/dghhjii/Project-Eden/blob/b79e3b519187228530aae645884148aecedd8818/docs/DEFERRED_NARRATIVE_PRIMITIVE_DSL_PROPOSAL.md)，沿 [NPL 有限执行方案](NARRATIVE_PRIMITIVE_LIBRARY_PLAN.md) 推进；不合并过时历史草案。V4 明确配置的一次性外部资源损耗仅在既有行动由可执行变为资源不足时合法，沿用既有 F2/F3、一次性记录/共享冷却、数值边界、真实消费者和知识保护；不强制玩家或 NPC 行动。编译器删除未经审核的 V4 定义，实际审核入口校验，原始资源异常拒绝；新增真实双 API、跨题材、伪造、重放、回滚和恢复测试及 NPL 专项 CI。候选尚待精确 PR/branch/full API/Web/Windows 验证；没有新的 schema 迁移或 provider 调用。
+- 下一批依赖首批结果：NPL-02 受限类型化 capability/DSL 规范与实际选择绑定；后续 NPL-03 有界条件组合与原子兼容，NPL-04 联合真实消费者和整体退出。不得提前开展 F8（#170）、F9、F11、F10。保留阶段顺序。
+
+### URE-04 合并前历史快照（已被上方正式记录取代）
+
 - 本批次 main 基线 `8061c13cbf3f2c81e6d1ba5ebf6cac08c807a0d7`；F0–F7 已正式退出（[#260](https://github.com/dghhjii/Project-Eden/pull/260#issuecomment-7350759788)），F7 E01–E11 证据见 [退出矩阵](F7_ACCEPTANCE_MATRIX.md)。
 - **URE-01 已有限验收完成**，证据见 [#259](https://github.com/dghhjii/Project-Eden/pull/259#issuecomment-7351322947)。
 - **URE-02 已有限验收完成。** [#261 URE-02 正式验收](https://github.com/dghhjii/Project-Eden/pull/261#issuecomment-7351902199)：head `e1f2f2bda99d2107d53421edfd559763897650ac`，merge/main `c2a8042a97c2b74f94435fa4a1b4e7ef9f924157`，PR CI 46923096842 / branch CI 46922838712 / independent main CI 46924458689 均 API/Web/Windows success；API 2341 passed / 2 skipped / 1 warning，URE-02 30、URE-01 40、F7 613、F6 137、F5 193 passed。

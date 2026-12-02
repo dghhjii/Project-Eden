@@ -305,6 +305,17 @@ async def compile_world_candidate(request: WorldCompileRequest) -> CompilationCa
             if isinstance(bible, dict):
                 bible.pop("story_result_rules", None)
                 bible.pop("story_anchor_links", None)
+                # New NPL resource loss requires explicit authored opt-in.
+                # Remove the entire unsolicited definition, not just its version.
+                entities = bible.get("entities")
+                if isinstance(entities, list):
+                    def unsolicited_debit(entity):
+                        if not isinstance(entity, dict):
+                            return False
+                        components = entity.get("components")
+                        config = components.get("eden_external_resource_grant") if isinstance(components, dict) else None
+                        return isinstance(config, dict) and config.get("schema_version") == 4
+                    bible["entities"] = [e for e in entities if not unsolicited_debit(e)]
                 # An unsolicited objective check is not a reviewed numerical
                 # template. Drop the whole action, never convert it to guaranteed
                 # success by removing only the check predicate.

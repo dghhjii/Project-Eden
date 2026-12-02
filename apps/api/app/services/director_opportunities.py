@@ -18,7 +18,7 @@ from app.domain.actions import ActionProposal, OpportunityOpenPayload, ResourceG
 from app.services.external_pair import proposals_for as pair_proposals
 from app.services.external_resource_grant import (
     definitions as grant_definitions, grant_proposals, config_for as grant_config, paired_keys,
-    ComposableResourceGrantConfig,
+    ComposableResourceGrantConfig, ResourceDebitConfig,
 )
 from app.domain.entities import EntityRef
 from app.services.opportunity_rules import (
@@ -371,8 +371,13 @@ async def select_jev_opportunity(world, final, candidates: tuple[ActionProposal,
             if grant_proposals(world, final) != (proposal,):
                 return None
             entity, spec, _, _, attr, rule, _ = grant_config(world, key)
-            label = f"{entity.name}: {attr.label} +{spec.amount}; enables {rule.label}"[:240]
-            row = {"effect": "resource_grant", "amount": spec.amount}
+            if isinstance(spec, ResourceDebitConfig):
+                choice = "debit:" + key
+                label = f"{entity.name}: {attr.label} -{spec.amount}; blocks {rule.label}"[:240]
+                row = {"effect": "resource_debit", "amount": spec.amount}
+            else:
+                label = f"{entity.name}: {attr.label} +{spec.amount}; enables {rule.label}"[:240]
+                row = {"effect": "resource_grant", "amount": spec.amount}
         else:
             return None
         if choice in options or proposal.payload.base_digest != digest:

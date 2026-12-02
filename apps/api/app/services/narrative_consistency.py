@@ -860,7 +860,7 @@ def reconcile_director_opening(
 def reconcile_director_grant(turn, context, before, key, accepted_event):
     """Only exact accepted same-invocation grant can announce or add its choice."""
     from app.services.external_resource_grant import (
-        STATE, definitions, event_id, grant_candidate, canonical_event, config_for,
+        STATE, definitions, event_id, grant_candidate, canonical_event, config_for, ResourceDebitConfig,
     )
     world, previous, final = context.world, context.current_state, context.accepted_state
     from app.services.external_resource_grant import pair_only
@@ -889,14 +889,19 @@ def reconcile_director_grant(turn, context, before, key, accepted_event):
             if (expected == final and event.id in ids
                     and not any(e.id == event.id for e in before.events)
                     and event.model_dump_json() == accepted_event):
-                _, _, _, _, _, rule, _ = config_for(world, key)
+                _, spec, _, _, _, rule, _ = config_for(world, key)
                 notice = event.summary
-                if not any(c.label == rule.label for c in choices):
+                if isinstance(spec, ResourceDebitConfig):
+                    # Loss removes the now-ineligible ordinary action from the
+                    # current choices, but cannot force another player action.
+                    choices = [c for c in choices if c.label != rule.label]
+                elif not any(c.label == rule.label for c in choices):
                     choices.append(Choice(id="director-resource-grant-" + key, label=rule.label, intent="opportunity"))
         except (ValueError, TypeError, KeyError, AttributeError):
             pass
     if notice is None:
-        notice = "本回合无法核验外部补给的结算结果。"
+        notice = ("本回合无法核验外部损耗的结算结果。" if any(e.components["eden_external_resource_grant"].schema_version == 4 for e in entries)
+                  else "本回合无法核验外部补给的结算结果。")
     narration = turn.narration + "\n\n" + notice if turn.narration else notice
     return turn.model_copy(update={"narration": narration, "choices": choices})
 

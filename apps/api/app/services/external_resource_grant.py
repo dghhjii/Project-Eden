@@ -42,6 +42,21 @@ class ResourceGrantConfig(DomainModel):
     not_before_turn: StrictInt = Field(ge=1)
 
 
+class ResourceDebitConfig(ResourceGrantConfig):
+    """NPL-01 V4: explicit one-shot loss, never a negative legacy grant."""
+    operation: Literal["debit"]
+
+
+def resource_delta(spec):
+    return -spec.amount if isinstance(spec, ResourceDebitConfig) else spec.amount
+
+
+def crosses_consumer_threshold(spec, rule, before, after):
+    cost = -rule.costs[0].value
+    return (after < cost <= before if isinstance(spec, ResourceDebitConfig)
+            else before < cost <= after)
+
+
 class PairedResourceGrantConfig(ResourceGrantConfig):
     """V2 explicit pair-only activation; V1 independent definitions unchanged."""
     paired_opportunity_id: StrictStr = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$")
@@ -96,10 +111,10 @@ def config_for(world, key, opportunity_id=None):
         raise ValueError("unsupported resource grant identity or capacity")
     entity = entries[0]
     component = entity.components[CONFIG]
-    if (component.schema_version not in {1, 2, 3} or entity.attribute_schema or set(entity.components) != {CONFIG}):
+    if (component.schema_version not in {1, 2, 3, 4} or entity.attribute_schema or set(entity.components) != {CONFIG}):
         raise ValueError("unsupported resource grant definition")
     model = {1: ResourceGrantConfig, 2: PairedResourceGrantConfig,
-             3: ComposableResourceGrantConfig}[component.schema_version]
+             3: ComposableResourceGrantConfig, 4: ResourceDebitConfig}[component.schema_version]
     spec = model.model_validate(component.data)
     player = protagonist(world)
     if (player is None or spec.beneficiary_character_id != player.id
@@ -156,9 +171,12 @@ def config_for(world, key, opportunity_id=None):
 
 def _event(entity, spec, player, attr, rule, record):
     occurrence = event_id(entity.ref.id, record.applied_turn)
+    summary = (f"外部损耗“{entity.name}”：{attr.label}减少{spec.amount}。{rule.label}所需资源不足。"
+               if isinstance(spec, ResourceDebitConfig)
+               else f"补给“{entity.name}”：{attr.label}增加{spec.amount}。现在可尝试：{rule.label}。")
     return WorldEventRecord(
         id=occurrence, turn_index=record.applied_turn, event_type="story_event",
-        summary=f"补给“{entity.name}”：{attr.label}增加{spec.amount}。现在可尝试：{rule.label}。"[:500],
+        summary=summary[:500],
         location_id=spec.location_id, known_by_character_ids=[player.id],
         participant_character_ids=[], importance=2, world_time=record.world_time,
         day_index=record.applied_minute // 1440 + 1,
@@ -188,8 +206,8 @@ def _read_record(world, state, key, opportunity_id=None):
     if (record.config_digest != digest or spec.mode != "optional"
             or not spec.not_before_turn <= record.applied_turn <= state.turn_index
             or record.applied_minute > clock(state)
-            or checked_integer_add(attr, record.before, spec.amount) != record.after
-            or not record.before < -rule.costs[0].value <= record.after):
+            or checked_integer_add(attr, record.before, resource_delta(spec)) != record.after
+            or not crosses_consumer_threshold(spec, rule, record.before, record.after)):
         raise ValueError("invalid grant arithmetic or chronology")
     expected = _event(entity, spec, player, attr, rule, record)
     if occurrences != [expected] and (occurrences or not _pruned_occurrence(state, record.applied_turn)):
@@ -267,19 +285,20 @@ def _eligible(world, state, key, opportunity_id=None):
     for name, value in values.items():
         package.attributes[name].check(value)
     before = values[spec.attribute_id]
-    after = checked_integer_add(attr, before, spec.amount)
-    if not before < -rule.costs[0].value <= after:
-        raise ValueError("grant does not unlock a resource-blocked action")
+    after = checked_integer_add(attr, before, resource_delta(spec))
+    if not crosses_consumer_threshold(spec, rule, before, after):
+        raise ValueError("resource effect does not cross the actual consumer threshold")
     # Dry-run the actual existing DSL against a detached target-free player
     # projection. Neither the debit nor any success effects are applied here.
     mechanics = MechanicsState(entities={actor: MechanicsEntityState(
         location_id=spec.location_id, attributes=dict(values))})
     action = RuleActionRequest(rule_id=spec.consumer_rule_id, actor_id=actor)
-    if execute_action(package, mechanics, action, seed=0).status != "blocked":
-        raise ValueError("consumer already legal")
+    debit = isinstance(spec, ResourceDebitConfig)
+    if execute_action(package, mechanics, action, seed=0).status != ("success" if debit else "blocked"):
+        raise ValueError("invalid initial consumer eligibility")
     mechanics.entities[actor].attributes[spec.attribute_id] = after
-    if execute_action(package, mechanics, action, seed=0).status != "success":
-        raise ValueError("grant cannot make consumer legal")
+    if execute_action(package, mechanics, action, seed=0).status != ("blocked" if debit else "success"):
+        raise ValueError("resource effect does not change actual consumer eligibility")
     record = ResourceGrantRecord(applied_turn=state.turn_index, applied_minute=clock(state),
                                  world_time=state.world_time, before=before, after=after, config_digest=digest)
     return entity, spec, player, attr, rule, record
@@ -324,11 +343,39 @@ def grant_proposals(world, state):
     ),)
 
 
+def debit_definitions(world):
+    return tuple(e for e in definitions(world) if e.components[CONFIG].schema_version == 4)
+
+
+def validate_debit_definitions(world):
+    """Reuse the actual configured consumer and canonical scope checks."""
+    for entity in debit_definitions(world):
+        config_for(world, entity.ref.id)
+
+
+def validate_debit_snapshot(world, state):
+    """Do not let legacy normalization repair a missing/corrupt debit balance."""
+    for entity in debit_definitions(world):
+        try:
+            _, spec, player, package, _, _, _ = config_for(world, entity.ref.id)
+        except (ValueError, TypeError, KeyError):
+            continue  # malformed/unsupported opt-in never becomes a proposal
+        if spec.mode != "optional":
+            continue
+        values = state.entity_attributes.get(f"character:{player.id}", {})
+        if spec.attribute_id not in values:
+            raise ValueError("missing debit owner balance")
+        package.attributes[spec.attribute_id].check(values[spec.attribute_id])
+
+
 def grant_request(world, state, proposal):
     if grant_proposals(world, state) != (proposal,):
         raise ValueError("invalid grant proposal")
+    _, spec, _, _, _, _, _ = config_for(world, proposal.payload.grant_id)
     return ActionRequest(
-        action_id=proposal.action_id, intent="apply configured external resource grant",
+        action_id=proposal.action_id,
+        intent=("apply configured external resource debit" if isinstance(spec, ResourceDebitConfig)
+                else "apply configured external resource grant"),
         actor_ref=SYSTEM, requested_by="system", target_refs=proposal.target_refs,
         location_ref=proposal.location_ref, expected_turn_index=state.turn_index,
     )
