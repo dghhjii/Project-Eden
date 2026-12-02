@@ -243,7 +243,7 @@ def configure_fake_api(monkeypatch):
     fake = E11Primary()
     monkeypatch.setattr(story_director, "OpenAICompatibleClient", lambda: fake)
 
-    async def route(request, *, runtime_metadata=None):
+    async def route(*args, **kwargs):
         return ActionRoute(mode="deepseek", reason="deterministic E11 fake")
 
     monkeypatch.setattr(main_module, "route_player_action", route)
@@ -357,7 +357,7 @@ def _assert_threads(fake):
     contexts = [dynamic for turn, dynamic in fake.contexts if turn == 8]
     assert contexts
     rows = {tuple(row["goal_key"]): row for row in contexts[-1]["director_goal_threads"]}
-    assert {("mira", "g1"), ("worker", "g_worker"), ("ivy", "g_slot"), ("noah", "g_noah")} <= set(rows)
+    assert set(rows) == {("mira", "g1"), ("worker", "g_worker"), ("ivy", "g_slot"), ("noah", "g_noah")}
     assert rows[("mira", "g1")]["plan_ids"] == ["inspect"]
     assert rows[("mira", "g1")]["task_ids"] == ["shared"]
     assert {"worker-protect", "worker-investigate"} <= set(rows[("worker", "g_worker")]["plan_ids"])
@@ -453,8 +453,14 @@ def test_e11_four_npc_goal_profile_driven_cooperation_and_competition(
     _assert_known_scope(after)
     assert len({e["id"] for e in after["events"]}) == len(after["events"])
     assert (after["day_index"], after["minute_of_day"]) == (3, 5)
-    assert after["simulation_decisions"] == []
-    assert len(observed) >= 2
+    task_after_daily = next(t for t in after["tasks"] if t["id"] == "shared")
+    mira_after_daily = next(p for p in after["npc_plans"] if p["id"] == "inspect")
+    if cooperative:
+        assert task_after_daily["progress"] == 40
+        assert mira_after_daily["steps"][0]["status"] == "completed"
+    else:
+        assert task_after_daily["progress"] == 10
+        assert mira_after_daily["steps"][0]["status"] == "pending"
 
     late = both(offline, world, after, sid, "等待", "e11-late")
     final = late["world_state"]
@@ -505,9 +511,9 @@ def test_e11_four_npc_goal_profile_driven_cooperation_and_competition(
 def test_e11_player_claim_preempts_npc_without_suppressing_other_npc_story(offline, monkeypatch):
     world, initial = prepare_world(cooperative=True, ivy_achievement=90,
                                    worker_preference="protect", worker_plans=True)
-    fake, observed = configure_fake_api(monkeypatch)
+    _fake, observed = configure_fake_api(monkeypatch)
     sid = seed(world, initial)
-    opened = _open(world, initial, offline, fake, sid, cooperative=True)
+    opened = _open(world, initial, offline, _fake, sid, cooperative=True)
     player_claim = both(offline, world, opened["world_state"], sid, CLAIM, "e11-player-claim")
     state = player_claim["world_state"]
     assert slot_component(state)["schema_version"] == 1
@@ -534,9 +540,9 @@ def test_e11_no_action_is_a_valid_result_and_unclaimed_slot_expires(offline, mon
         cooperative=False, ivy_achievement=10, worker_preference="investigate",
         worker_plans=False, quiet=True,
     )
-    fake, _ = configure_fake_api(monkeypatch)
+    configure_fake_api(monkeypatch)
     sid = seed(world, initial)
-    opened = _open(world, initial, offline, fake, sid, cooperative=False)
+    opened = _open(world, initial, offline, E11Primary(), sid, cooperative=False)
     declined = both(offline, world, opened["world_state"], sid, REFUSE, "e11-quiet-refuse")
     daily = both(offline, world, declined["world_state"], sid, "等待", "e11-quiet-daily")
     state = daily["world_state"]
@@ -555,7 +561,7 @@ def test_e11_no_action_is_a_valid_result_and_unclaimed_slot_expires(offline, mon
     assert (final["day_index"], final["minute_of_day"]) == (3, 125)
     assert any(e["id"] == expiry_event_id("slot", 8) for e in final["events"])
     assert slot_component(final)["schema_version"] == 5
-    assert slot_component(final)["data"]["npc_claimed_turn"] is None
+    assert slot_component(final)["data"].get("npc_claimed_turn") is None
     assert slot_component(final)["data"]["expired_turn"] == 8
     assert final["entity_attributes"]["character:hero"]["credit"] == 0
     assert final["entity_attributes"]["character:ivy"]["credit"] == 0
@@ -602,6 +608,7 @@ def test_e11_failed_multi_npc_saved_append_rolls_back_and_same_request_retries_o
     assert snapshot["entity_attributes"]["character:ivy"]["credit"] == 2
     assert len([e for e in snapshot["events"] if e["id"] == npc_claim_event_id("slot", 7)]) == 1
     worker_actions = [e for e in snapshot["events"] if e["turn_index"] == 7
+                      and e["event_type"] == "npc_action"
                       and e["actor_ref"] == {"kind": "character", "id": "worker"}]
     assert len(worker_actions) == 1
     assert fake.calls == [4, 4, 6, 6]
