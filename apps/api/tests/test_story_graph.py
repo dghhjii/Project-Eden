@@ -36,7 +36,7 @@ def test_actual_accepted_goal_plan_task_links_not_historical_receipts():
     world, state = graph_fixture()
     before = state.model_dump_json()
     graph = build_story_graph(world, state)
-    assert graph.version == 2
+    assert graph.version == 3
     goal = ("goal", "mira", "g1")
     plan = ("plan", "inspect")
     task = ("task", "verify")
@@ -168,10 +168,10 @@ def test_old_schema_is_event_only_until_existing_migration_and_future_is_empty()
     assert graph.nodes and all(n.key[0] == "event" for n in graph.nodes)
     assert all(e.kind == "recorded_cause" for e in graph.edges)
     migrated, changed = migrate_world_state(world, raw)
-    assert changed and migrated.schema_version == 13
+    assert changed and migrated.schema_version == 14
     assert all(e.actor_ref is None and not e.target_refs and e.source_action_id is None for e in migrated.events)
     assert build_story_graph(world, migrated) == build_story_graph(world, state)
-    future = state.model_copy(update={"schema_version": 14})
+    future = state.model_copy(update={"schema_version": 15})
     assert not build_story_graph(world, future).nodes
     assert not build_story_graph(world, future).edges
 
@@ -207,18 +207,18 @@ class FakePrimary:
                            model=self.model, usage={"prompt_tokens": 20, "completion_tokens": 10})
 
 
-@pytest.mark.parametrize("legacy", [False, True])
+@pytest.mark.parametrize("legacy", [None, 12, 13])
 def test_saved_ephemeral_restore_and_idempotent_replay_graph(offline, monkeypatch, legacy):
     world, state, payload = prepare()
     sid = seed(world, state)
-    if legacy:
+    if legacy is not None:
         raw = state.model_dump(mode="json")
-        raw["schema_version"] = 12
+        raw["schema_version"] = legacy
         # This is a disposable synthetic SQLite fixture, never an actual save.
         with get_connection() as conn:
             conn.execute("UPDATE game_sessions SET world_state_json=? WHERE id=?", (json.dumps(raw), sid))
         state = get_session(sid)["world_state"]
-        assert state.schema_version == 13
+        assert state.schema_version == 14
         assert all(e.actor_ref is None and e.source_action_id is None for e in state.events)
     fake = FakePrimary(payload)
     monkeypatch.setattr(story_director, "OpenAICompatibleClient", lambda: fake)
@@ -226,10 +226,12 @@ def test_saved_ephemeral_restore_and_idempotent_replay_graph(offline, monkeypatc
         return ActionRoute(mode="deepseek", reason="fake")
     monkeypatch.setattr(main_module, "route_player_action", route)
     snapshot = state.model_dump(mode="json")
+    if legacy is not None:
+        snapshot["schema_version"] = legacy
     expected = []
     for revision in (5, 6):
         expected.append(json.loads(json.dumps(director_graph_context(
-            build_story_graph(world, WorldState.model_validate(snapshot))))))
+            build_story_graph(world, migrate_world_state(world, snapshot)[0])))))
         ep = ok(offline.post("/api/game/turn", json={"world": world.model_dump(mode="json"),
                     "world_state": snapshot, "player_action": "观察"}))
         body = {"player_action": "观察", "request_id": f"graph-{revision}"}

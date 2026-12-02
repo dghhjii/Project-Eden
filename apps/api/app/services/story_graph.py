@@ -1,7 +1,7 @@
-"""F7-E03-A: bounded snapshot graph, not a persisted thread lifecycle.
+"""F7-E03: bounded derived graph over WorldState and retained accepted semantics.
 
-WorldState and E01 retained semantics are the only sources. The graph cannot
-reconstruct invocation receipts, E02 observations or pruned history. Its
+The graph cannot reconstruct invocation receipts, E02 observations or pruned
+history. Durable thread identities and lineage live separately in WorldState;
 record-reference edges are not causal claims or new accepted occurrences.
 """
 from collections import Counter
@@ -12,7 +12,7 @@ from app.schemas import WorldDefinition, WorldState
 from app.services.actor_evidence import eligible_retained_events
 from app.services.event_semantics import retained_event_semantics
 
-GRAPH_VERSION = 2
+GRAPH_VERSION = 3
 MAX_RECENT_EVENTS = 8
 MAX_GOALS = 4
 MAX_PLANS_PER_GOAL = 2
@@ -65,7 +65,7 @@ def _valid_id(value, limit=64):
     return isinstance(value, str) and 0 < len(value) <= limit and value == value.strip()
 
 
-def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events):
+def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events, *, display_limit=True):
     """Return validated lifecycle occurrences attached to configured goals.
 
     This narrow projection may read only exact occurrences validated by the
@@ -192,7 +192,7 @@ def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events
 
     return {
         goal_key: tuple(sorted(records, key=lambda pair: (-pair[0].revision, pair[0].key))
-                        [:MAX_OPPORTUNITIES_PER_GOAL])
+                        [:MAX_OPPORTUNITIES_PER_GOAL if display_limit else len(records)])
         for goal_key, records in grouped.items()
     }
 
@@ -209,7 +209,7 @@ def build_story_graph(world: WorldDefinition, state: WorldState) -> StoryGraphVi
     co-location, inferred cause, or historical receipt replay.
     """
     clock = (state.day_index, state.minute_of_day)
-    if not 1 <= state.schema_version <= 13:
+    if not 1 <= state.schema_version <= 14:
         return StoryGraphView(GRAPH_VERSION, state.schema_version, state.turn_index, clock, (), ())
     window = recent_event_window(state)
     semantics = {e.event_id: e for e in retained_event_semantics(world, state)}
@@ -223,7 +223,7 @@ def build_story_graph(world: WorldDefinition, state: WorldState) -> StoryGraphVi
 
     # A legacy snapshot may still have valid event/knowledge records, but
     # do not promote its goal/plan/task graph until existing migration runs.
-    if state.schema_version == 13:
+    if state.schema_version in {13, 14}:
         opportunities_by_goal = _opportunity_graph_records(world, state, events)
         bible = world.world_bible
         character_counts = Counter(c.id for c in bible.characters)

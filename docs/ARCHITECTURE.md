@@ -32,7 +32,7 @@ Eden 采用单机模块化单体。前端向本机 API 提交请求。构筑服�
 | 改变提交、重载或旧存档兼容 | [会话仓库](../apps/api/app/repositories/sessions.py)负责事务提交；[数据库](../apps/api/app/database.py)负责版本迁移和备份恢复。已提交回合取自 `session_turns`，`history_json` 是有界提示词缓存。 | [请求身份](../apps/api/tests/test_session_request_identity.py)、[回合原子性](../apps/api/tests/test_session_turn_atomicity.py)、[迁移](../apps/api/tests/test_database_migrations.py) |
 | 改变玩家看到的场景和操作 | [React 应用](../apps/web/src/App.tsx)处理交互；[SceneStage](../apps/web/src/components/SceneStage.tsx)呈现场景；[可见事件投影](../apps/web/src/lib/playerVisibleEvents.ts)按玩家视角取数。世界事实由 API 返回。 | [Web 测试](../apps/web/tests)、[CI 的 Web 与 Windows 检查](../.github/workflows/ci.yml) |
 
-**两种版本号各有职责。** [数据库版本](../apps/api/app/database.py)控制 SQLite 表结构，v6 增加 `world_reviews`；[WorldState](../apps/api/app/schemas.py) 的 `schema_version` 控制单个存档里的 JSON 快照。基线中两者分别是 v6 和 v13。用量与预算的持久化权威在 `runtime_metadata_json`，兼容读取由[会话仓库](../apps/api/app/repositories/sessions.py)处理。
+**两种版本号各有职责。** [数据库版本](../apps/api/app/database.py)控制 SQLite 表结构，v6 增加 `world_reviews`；[WorldState](../apps/api/app/schemas.py) 的 `schema_version` 控制单个存档里的 JSON 快照。本批次 #253 将 WorldState JSON 从 v13 升为 v14，SQLite 仍为 v6。旧快照不回填剧情线程历史；持久线程身份和谱系由 F3 校验后保存在 `story_threads`（最多 128 条），Primary Director 单独读取，Actor 知情证据与近期八事件窗口不变。批次验收以当前状态快照和 PR 证据为准。用量与预算的持久化权威在 `runtime_metadata_json`，兼容读取由[会话仓库](../apps/api/app/repositories/sessions.py)处理。
 
 ## 3. 游戏回合与状态流程
 

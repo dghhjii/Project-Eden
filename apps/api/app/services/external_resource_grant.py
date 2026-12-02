@@ -243,7 +243,7 @@ def _eligible(world, state, key, opportunity_id=None):
     entity, spec, player, package, attr, rule, digest = config_for(world, key, opportunity_id)
     if isinstance(spec, ComposableResourceGrantConfig) and opportunity_id is None:
         raise ValueError("selection required for composable grant")
-    if (state.schema_version != 13 or spec.mode != "optional"
+    if (state.schema_version != 14 or spec.mode != "optional"
             or state.turn_index < spec.not_before_turn or state.current_location_id != spec.location_id
             or len(state.events) >= 200 or len(state.entity_states) >= 2000
             or len(event_id(key, state.turn_index)) > 96

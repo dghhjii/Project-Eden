@@ -17,11 +17,13 @@ from app.services.narrative_consistency import newly_accepted_event_ids
 from app.services.actor_evidence import actor_known_events
 from app.services.prompt_builder import build_story_messages
 from app.services.state_transition import StateTransitionService
+from app.services.state_engine import create_initial_world_state
 from app.services.story_graph import GRAPH_VERSION, GraphEdge, GraphNode, StoryGraphView, build_story_graph
 from app.services.story_patterns import detect_story_patterns
 from app.services.story_threads import (
     director_thread_context,
     director_thread_relation_context,
+    director_persistent_thread_context,
     summarize_goal_threads,
     summarize_thread_relations,
 )
@@ -30,6 +32,9 @@ from test_local_npc_behavior import fixture, offline
 from test_story_patterns import prepare as progress_fixture
 from test_goal_obstruction import prepare as obstruction_fixture
 from test_event_semantics import dynamic, event
+from test_state_engine import (
+    _add_plan_schedules, _add_test_goals, make_opening, make_world as travel_test_world,
+)
 
 
 def accepted(world, current, payload):
@@ -100,7 +105,7 @@ def test_group_membership_and_evidence_fail_closed(defect):
             final.events.extend(event(f"later-{i}", turn=final.turn_index, minute=final.minute_of_day,
                                       participants=("hero",), known=("hero",)) for i in range(8))
         else:
-            final.schema_version = 12 if defect == "legacy" else 14
+            final.schema_version = 12 if defect == "legacy" else 15
         graph = build_story_graph(world, final)
     rows = summarize_goal_threads(graph)
     assert not any("shared" in t.task_ids for t in rows if t.goal_key == ("mira", "g1"))
@@ -404,7 +409,7 @@ class TerminalGoalChoiceFakePrimary:
                 }],
             }
         elif "goal_terminal_work_clear" in predicates:
-            assert g1["lifecycle_state"] == "goal_terminal"
+            assert g1["lifecycle_state"] in {"resolved", "failed"}
             assert "terminal_goal_work_pending" not in predicates
             choice = ("advance_independent_goal", "g2")
             delta = {
@@ -512,7 +517,7 @@ def test_terminal_goal_work_state_changes_fake_primary_next_choice_without_globa
     assert "terminal_goal_work_pending" in pending_row.branch_predicates
     assert "goal_terminal_work_clear" not in pending_row.branch_predicates
     assert clear_row.condition == pending_row.condition
-    assert clear_row.lifecycle_state == "goal_terminal"
+    assert clear_row.lifecycle_state == ("resolved" if goal_status == "completed" else "failed")
     assert "goal_terminal_work_clear" in clear_row.branch_predicates
     assert "terminal_goal_work_pending" not in clear_row.branch_predicates
     assert thread(summarize_goal_threads(build_story_graph(world, pending)), "g2").condition == "goal_active"
@@ -682,7 +687,7 @@ def test_terminal_goal_branch_choice_flows_through_saved_and_ephemeral_api_paths
                     }],
                 }
             elif "goal_terminal_work_clear" in predicates:
-                assert terminal["lifecycle_state"] == "goal_terminal"
+                assert terminal["lifecycle_state"] in {"resolved", "failed"}
                 assert "terminal_goal_work_pending" not in predicates
                 self.choices.append(("advance_independent_active_goal", "g2"))
                 delta = {
@@ -772,7 +777,9 @@ def test_terminal_goal_branch_choice_flows_through_saved_and_ephemeral_api_paths
 
         expected_event = f"turn-{final['turn_index']}-{event_suffix}"
         assert sum(event["id"] == expected_event for event in final["events"]) == 1
-        assert not any(key in final for key in ("story_threads", "global_ending", "world_ending", "ending"))
+        assert "story_threads" in final
+        assert all(item["lineage_kind"] in {"goal", "merge", "split"} for item in final["story_threads"])
+        assert not any(key in final for key in ("global_ending", "world_ending", "ending"))
 
         duplicate = offline.post(f"/api/sessions/{session_id}/turns", json=request_body)
         assert duplicate.status_code == 409
@@ -880,6 +887,348 @@ def _goal_event_id(state, character_id, goal_id):
     )
 
 
+def _two_goal_base():
+    world, state = fixture()
+    state.npc_goals = [
+        goal.model_copy(deep=True) for goal in state.npc_goals
+        if (goal.character_id, goal.goal_id) == ("mira", "g1")
+    ]
+    state.npc_plans = []
+    state.tasks = []
+    ivy = CharacterProfile(
+        id="ivy", name="艾薇", role="supporting NPC",
+        goals=[NPCGoalDefinition(id="g3", title="独立目标", description="由独立证据推进的目标")],
+    )
+    world.world_bible.characters.append(ivy)
+    state.npc_goals.append(NPCGoalRecord(character_id="ivy", goal_id="g3"))
+    return world, WorldState.model_validate(state.model_dump(mode="python"))
+
+
+def _apply_and_reconcile_threads(world, current, payload):
+    delta = StateDelta.model_validate(payload)
+    outcome = StateTransitionService.apply_with_outcome(
+        world, current, delta, current.turn_index + 1,
+    )
+    assert outcome.status == "accepted" and not outcome.warnings
+    accepted_ids = newly_accepted_event_ids(current, outcome.state)
+    final, warnings = StateTransitionService.apply_story_thread_reconciliation(
+        world, current, outcome.state, delta, outcome.receipts, accepted_ids, accepted_ids,
+    )
+    assert not warnings
+    return final, delta, outcome
+
+
+def _persistent_split_state():
+    world, current = _two_goal_base()
+    shared, _, _ = _apply_and_reconcile_threads(world, current, {
+        "time_advance_minutes": 0,
+        "events": [{
+            "id": "shared-occurrence", "summary": "双方共同见证的公开事件",
+            "participant_character_ids": ["mira", "ivy"],
+            "known_by_character_ids": ["mira", "ivy"], "importance": 2,
+        }],
+        "npc_goal_updates": [
+            {"character_id": "mira", "goal_id": "g1", "status": "active",
+             "progress": 20, "source_event_id": "shared-occurrence"},
+            {"character_id": "ivy", "goal_id": "g3", "status": "active",
+             "progress": 20, "source_event_id": "shared-occurrence"},
+        ],
+    })
+    merge = next(item for item in shared.story_threads if item.lineage_kind == "merge")
+    assert merge.state == "developing"
+    shared_event_id = _event_id_with_suffix(shared, "shared-occurrence")
+    split, split_delta, split_outcome = _apply_and_reconcile_threads(world, shared, {
+        "time_advance_minutes": 0,
+        "events": [
+            {"id": "split-mira", "summary": "Mira 的独立后续分支",
+             "participant_character_ids": ["mira", "ivy"],
+             "known_by_character_ids": ["mira", "ivy"],
+             "caused_by_event_ids": [shared_event_id], "importance": 2},
+            {"id": "split-ivy", "summary": "Ivy 的独立后续分支",
+             "participant_character_ids": ["mira", "ivy"],
+             "known_by_character_ids": ["mira", "ivy"],
+             "caused_by_event_ids": [shared_event_id], "importance": 2},
+        ],
+        "npc_goal_updates": [
+            {"character_id": "mira", "goal_id": "g1", "status": "active",
+             "progress": 40, "source_event_id": "split-mira"},
+            {"character_id": "ivy", "goal_id": "g3", "status": "active",
+             "progress": 40, "source_event_id": "split-ivy"},
+        ],
+    })
+    return world, shared, split, split_delta, split_outcome
+
+
+def test_f3_persists_merge_then_split_lineage_and_survives_event_pruning():
+    world, merged_state, split_state, split_delta, split_outcome = _persistent_split_state()
+    merge = next(item for item in split_state.story_threads if item.lineage_kind == "merge")
+    assert merge.state == "split"
+    assert len(merge.child_thread_ids) == 2
+    children = [item for item in split_state.story_threads if item.id in merge.child_thread_ids]
+    assert len(children) == 2
+    assert all(item.lineage_kind == "split" and item.parent_thread_ids == [merge.id] for item in children)
+    assert {tuple((g.character_id, g.goal_id) for g in item.goal_keys) for item in children} == {
+        (("mira", "g1"),), (("ivy", "g3"),),
+    }
+
+    accepted_ids = newly_accepted_event_ids(merged_state, split_outcome.state)
+    repeated, warnings = StateTransitionService.apply_story_thread_reconciliation(
+        world, merged_state, split_outcome.state, split_delta, split_outcome.receipts,
+        accepted_ids, accepted_ids,
+    )
+    assert not warnings
+    assert repeated.story_threads == split_state.story_threads
+
+    evidence_ids = {
+        event_id for item in split_state.story_threads for event_id in item.evidence_event_ids
+    }
+    pruned = split_state.model_copy(deep=True)
+    pruned.events = [event for event in pruned.events if event.id not in evidence_ids]
+    restored = WorldState.model_validate_json(pruned.model_dump_json())
+    assert restored.story_threads == split_state.story_threads
+    context = director_persistent_thread_context(restored)
+    assert any(item["state"] == "split" for item in context)
+    assert all(item["thread_id"] for item in context)
+
+
+def test_terminal_goal_waits_for_in_flight_travel_after_plan_abandonment():
+    world = travel_test_world()
+    _add_test_goals(world)
+    _add_plan_schedules(world)
+    initial = create_initial_world_state(world, make_opening())
+
+    active, _, _ = _apply_and_reconcile_threads(world, initial, {
+        "time_advance_minutes": 0,
+        "events": [{
+            "id": "travel-goal-start", "summary": "莉雅开始寻找星图",
+            "participant_character_ids": ["lyra"], "importance": 2,
+        }],
+        "npc_goal_updates": [{
+            "character_id": "lyra", "goal_id": "recover-map", "status": "active",
+            "progress": 20, "source_event_id": "travel-goal-start",
+        }],
+    })
+    root = next(item for item in active.story_threads if item.lineage_kind == "goal")
+    assert root.state == "developing"
+
+    departed, _, _ = _apply_and_reconcile_threads(world, active, {
+        "time_advance_minutes": 0,
+        "npc_plan_creations": [{
+            "id": "abandoned-travel-plan", "character_id": "lyra", "goal_id": "recover-map",
+            "title": "前往档案馆", "source_event_id": "opening-scene",
+            "steps": [
+                {"id": "travel-to-archive", "title": "前往档案馆", "action_type": "travel",
+                 "location_id": "archive", "depends_on_step_ids": []},
+                {"id": "inspect-archive", "title": "检查档案馆记录", "action_type": "investigate",
+                 "location_id": "archive", "depends_on_step_ids": ["travel-to-archive"]},
+            ],
+        }],
+        "npc_actions": [{
+            "id": "start-archive-trip", "character_id": "lyra",
+            "plan_id": "abandoned-travel-plan", "step_id": "travel-to-archive",
+            "action_type": "travel", "status": "in_progress", "progress": 0,
+            "summary": "莉雅从港口出发前往档案馆。",
+            "source_event_id": "opening-scene", "travel_minutes": 60,
+        }],
+    })
+    assert departed.npc_travel[0].status == "traveling"
+
+    completed, _, _ = _apply_and_reconcile_threads(world, departed, {
+        "time_advance_minutes": 0,
+        "events": [{
+            "id": "travel-goal-completed", "summary": "星图已核验",
+            "participant_character_ids": ["lyra"], "importance": 2,
+        }],
+        "npc_goal_updates": [{
+            "character_id": "lyra", "goal_id": "recover-map", "status": "completed",
+            "progress": 100, "source_event_id": "travel-goal-completed",
+        }],
+    })
+    root = next(item for item in completed.story_threads if item.id == root.id)
+    assert root.state == "resolving"
+
+    abandoned, _, _ = _apply_and_reconcile_threads(world, completed, {
+        "time_advance_minutes": 0,
+        "npc_plan_status_updates": [{
+            "plan_id": "abandoned-travel-plan", "status": "abandoned",
+            "reason": "目标完成后停止后续调查，但不取消已经开始的旅程",
+            "source_event_id": departed.npc_travel[0].departure_event_id,
+        }],
+    })
+    assert abandoned.npc_plans[0].status == "abandoned"
+    assert abandoned.npc_travel[0].status == "traveling"
+    root = next(item for item in abandoned.story_threads if item.id == root.id)
+    assert root.state == "resolving" and root.terminal_outcome is None
+
+    arrived, _, _ = _apply_and_reconcile_threads(world, abandoned, {
+        "time_advance_minutes": 60,
+    })
+    assert arrived.npc_plans[0].status == "abandoned"
+    assert arrived.npc_travel[0].status == "arrived"
+    root = next(item for item in arrived.story_threads if item.id == root.id)
+    assert root.state == "resolved" and root.terminal_outcome == "completed"
+
+
+def test_persistent_thread_closure_waits_for_accepted_work_to_finish():
+    world, current, payload = obstruction_fixture()
+    payload["npc_goal_updates"] = [{
+        "character_id": "mira", "goal_id": "g1", "status": "active",
+        "progress": 60, "source_event_id": "market-dispute",
+    }]
+    payload["task_updates"][0]["status"] = "in_progress"
+    payload["task_updates"][0]["progress"] = 60
+    active, _, _ = _apply_and_reconcile_threads(world, current, payload)
+    root = next(item for item in active.story_threads if item.lineage_kind == "goal")
+    assert root.state in {"developing", "stalled"}
+
+    plan = next(item for item in active.npc_plans if item.goal_id == "g1")
+    # Prune the original goal evidence, but retain the accepted plan anchor:
+    # F3 must still require a newer direct causal event to abandon that plan.
+    active.events = [e for e in active.events if e.id == plan.last_event_id]
+    assert len(active.events) == 1
+    assert thread(summarize_goal_threads(build_story_graph(world, active))).condition == "evidence_unavailable"
+    terminal, _, _ = _apply_and_reconcile_threads(world, active, {
+        "time_advance_minutes": 0,
+        "events": [{
+            "id": "thread-terminal", "summary": "目标已完成，但既有工作仍未收束",
+            "participant_character_ids": ["mira"], "importance": 2,
+        }],
+        "npc_goal_updates": [{
+            "character_id": "mira", "goal_id": "g1", "status": "completed",
+            "progress": 100, "source_event_id": "thread-terminal",
+        }],
+    })
+    root = next(item for item in terminal.story_threads if item.id == root.id)
+    assert root.state == "resolving" and root.terminal_outcome is None
+
+    # Keep the real plan anchor outside the recent-eight display window.
+    # The goal terminal event is no longer retained; unrelated accepted events
+    # fill the window without inventing any goal or plan progress.
+    terminal.events = [e for e in terminal.events if e.id == plan.last_event_id]
+    terminal, _, _ = _apply_and_reconcile_threads(world, terminal, {
+        "time_advance_minutes": 0,
+        "events": [{"id": f"unrelated-{i}", "summary": "无关观察",
+                    "participant_character_ids": ["hero"], "importance": 1}
+                   for i in range(8)],
+    })
+    assert not summarize_goal_threads(build_story_graph(world, terminal))
+    close_payload = {
+        "time_advance_minutes": 0,
+        "events": [{
+            "id": "thread-work-closed", "summary": "计划与任务均已明确收束",
+            "participant_character_ids": ["mira"], "importance": 2,
+            "caused_by_event_ids": [plan.last_event_id],
+        }],
+        "npc_plan_status_updates": [{
+            "plan_id": plan.id, "status": "abandoned",
+            "reason": "目标完成后不再需要原计划",
+            "source_event_id": "thread-work-closed",
+        }],
+        "task_updates": [{
+            "id": "verify", "title": "核查", "owner_character_ids": ["mira"],
+            "goal_character_id": "mira", "goal_id": "g1", "location_id": "port",
+            "status": "completed", "progress": 100, "source_event_id": "thread-work-closed",
+        }],
+    }
+    # The same proposed closure without the retained plan anchor must not
+    # circumvent F3. The durable thread remains resolving even if the task ends.
+    missing = terminal.model_copy(deep=True)
+    missing.events = [e for e in missing.events if e.id != plan.last_event_id]
+    rejected_delta = StateDelta.model_validate(close_payload)
+    rejected = StateTransitionService.apply_with_outcome(world, missing, rejected_delta, missing.turn_index + 1)
+    assert rejected.status == "accepted" and rejected.warnings
+    assert next(p for p in rejected.state.npc_plans if p.id == plan.id).status == "paused"
+    ids = newly_accepted_event_ids(missing, rejected.state)
+    still_open, warnings = StateTransitionService.apply_story_thread_reconciliation(
+        world, missing, rejected.state, rejected_delta, rejected.receipts, ids, ids)
+    assert not warnings
+    assert next(item for item in still_open.story_threads if item.id == root.id).state == "resolving"
+
+    closed, _, _ = _apply_and_reconcile_threads(world, terminal, close_payload)
+    assert next(p for p in closed.npc_plans if p.id == plan.id).status == "abandoned"
+    assert next(t for t in closed.tasks if t.id == "verify").status == "completed"
+    root = next(item for item in closed.story_threads if item.id == root.id)
+    assert root.state == "resolved"
+    assert root.terminal_outcome == "completed"
+    assert root.updated_turn == closed.turn_index
+
+
+@pytest.mark.parametrize("pruned", [False, True])
+def test_primary_director_consumes_persistent_merge_split_lineage_in_saved_and_ephemeral_paths(
+    offline, monkeypatch, pruned,
+):
+    world, _, state, _, _ = _persistent_split_state()
+    if pruned:
+        state.events = []
+        assert not summarize_goal_threads(build_story_graph(world, state))
+        state = WorldState.model_validate_json(state.model_dump_json())
+        assert not actor_known_events(state, "mira")
+        assert not actor_known_events(state, "ivy")
+
+    class PersistentLineagePrimary:
+        configured = True
+        model = "fake-f7-persistent-lineage"
+
+        def __init__(self):
+            self.contexts = []
+
+        async def complete(self, messages, **kwargs):
+            ctx = dynamic(messages)
+            self.contexts.append(ctx)
+            rows = ctx["director_story_threads"]
+            by_id = {row["thread_id"]: row for row in rows}
+            parent = next(row for row in rows if row["lineage_kind"] == "merge")
+            assert parent["state"] == "split"
+            assert len(parent["child_thread_ids"]) == 2
+            children = [by_id[key] for key in parent["child_thread_ids"]]
+            assert all(row["lineage_kind"] == "split" for row in children)
+            assert all(row["parent_thread_ids"] == [parent["thread_id"]] for row in children)
+            assert {tuple(tuple(goal) for goal in row["goal_keys"]) for row in children} == {
+                (("mira", "g1"),), (("ivy", "g3"),),
+            }
+            assert "仅供导演" in ctx["director_story_thread_policy"]
+            assert "不得重新开启" in ctx["director_story_thread_policy"]
+            if pruned:
+                assert "director_goal_threads" not in ctx
+                assert "director_story_graph" not in ctx
+                assert not ctx.get("recent_event_semantics")
+            return ModelResult(
+                content=json.dumps({
+                    "turn": NEUTRAL.model_dump(mode="json"),
+                    "state_delta": {"time_advance_minutes": 0},
+                }),
+                model=self.model,
+                usage={"prompt_tokens": 20, "completion_tokens": 10},
+            )
+
+    fake = PersistentLineagePrimary()
+    monkeypatch.setattr(story_director, "OpenAICompatibleClient", lambda: fake)
+
+    async def route(request, *, runtime_metadata=None):
+        return ActionRoute(mode="deepseek", reason="fake-persistent-lineage")
+
+    monkeypatch.setattr(main_module, "route_player_action", route)
+    session_id = seed(world, state)
+    request_body = {"player_action": "观察", "request_id": "f7-e03-persistent-lineage"}
+    ephemeral = ok(offline.post("/api/game/turn", json={
+        "world": world.model_dump(mode="json"),
+        "world_state": state.model_dump(mode="json"),
+        "player_action": "观察",
+    }))
+    saved = ok(offline.post(f"/api/sessions/{session_id}/turns", json=request_body))
+
+    assert len(fake.contexts) == 2
+    assert fake.contexts[0]["director_story_threads"] == fake.contexts[1]["director_story_threads"]
+    assert saved["world_state"] == ephemeral["world_state"]
+    assert saved["world_state"]["story_threads"] == state.model_dump(mode="json")["story_threads"]
+    duplicate = offline.post(f"/api/sessions/{session_id}/turns", json=request_body)
+    assert duplicate.status_code == 409
+    restored = get_session(session_id)
+    assert restored["world_state"].story_threads == state.story_threads
+    assert restored["turn_count"] == state.turn_index + 1
+
+
+
 @pytest.mark.parametrize(
     ("kind", "expected_relation"),
     [
@@ -938,7 +1287,7 @@ def test_thread_relations_use_only_shared_occurrence_or_jointly_known_direct_cau
 
 
 @pytest.mark.parametrize("kind", ["shared", "fork", "private_fork"])
-def test_director_thread_relations_reach_api_prompt_without_persistence_or_leakage(
+def test_director_thread_relations_reach_api_prompt_without_actor_knowledge_leakage(
     offline, monkeypatch, kind,
 ):
     world, state = _thread_relation_fixture(kind)
@@ -1082,3 +1431,139 @@ def test_director_thread_relations_reach_api_prompt_without_persistence_or_leaka
         assert goals[("ivy", "g3")]["progress"] == 20
         assert not any(item.endswith("fork-ivy") for item in mira_events)
         assert not any(item.endswith("fork-mira") for item in ivy_events)
+
+
+@pytest.mark.parametrize("projection_kind", ["task", "plan"])
+def test_persistent_thread_closure_uses_all_work_not_story_graph_projection_cap(projection_kind):
+    world, current, payload = obstruction_fixture()
+    payload["npc_goal_updates"] = [{
+        "character_id": "mira", "goal_id": "g1", "status": "active",
+        "progress": 60, "source_event_id": "market-dispute",
+    }]
+    payload["task_updates"][0]["status"] = "in_progress"
+    payload["task_updates"][0]["progress"] = 60
+    active, _, _ = _apply_and_reconcile_threads(world, current, payload)
+    root = next(item for item in active.story_threads if item.lineage_kind == "goal")
+    source_id = active.tasks[0].related_event_ids[-1]
+    if projection_kind == "task":
+        active.npc_plans = [
+            plan.model_copy(update={"status": "abandoned", "updated_turn": active.turn_index})
+            for plan in active.npc_plans
+        ]
+        older_turn = max(0, active.turn_index - 1)
+        active.tasks[0] = active.tasks[0].model_copy(update={
+            "created_turn": older_turn, "updated_turn": older_turn,
+        })
+        for suffix in ("newer-a", "newer-b"):
+            active.tasks.append(active.tasks[0].model_copy(update={
+                "id": suffix, "status": "completed", "progress": 100,
+                "created_turn": older_turn,
+                "updated_turn": active.turn_index, "related_event_ids": [source_id],
+            }))
+    else:
+        active.tasks = [
+            task.model_copy(update={"status": "completed", "progress": 100,
+                                     "updated_turn": active.turn_index})
+            for task in active.tasks
+        ]
+        older_turn = max(0, active.turn_index - 1)
+        active.npc_plans[0] = active.npc_plans[0].model_copy(update={
+            "created_turn": older_turn, "updated_turn": older_turn,
+        })
+        for suffix in ("newer-a", "newer-b"):
+            active.npc_plans.append(active.npc_plans[0].model_copy(update={
+                "id": suffix, "status": "completed", "created_turn": older_turn,
+                "updated_turn": active.turn_index, "last_event_id": source_id,
+            }))
+    active = WorldState.model_validate(active.model_dump(mode="python"))
+    terminal, _, _ = _apply_and_reconcile_threads(world, active, {
+        "time_advance_minutes": 0,
+        "events": [{
+            "id": f"thread-projection-cap-{projection_kind}",
+            "summary": "目标完成，但旧活动工作仍存在",
+            "participant_character_ids": ["mira"], "importance": 2,
+        }],
+        "npc_goal_updates": [{
+            "character_id": "mira", "goal_id": "g1", "status": "completed",
+            "progress": 100, "source_event_id": f"thread-projection-cap-{projection_kind}",
+        }],
+    })
+    projected = next(row for row in summarize_goal_threads(build_story_graph(world, terminal))
+                     if row.goal_key == ("mira", "g1"))
+    if projection_kind == "task":
+        assert "verify" not in projected.task_ids
+    else:
+        assert "inspect" not in projected.plan_ids
+    assert projected.lifecycle_state == "resolved"  # The bounded display omitted the older active record.
+    root = next(item for item in terminal.story_threads if item.id == root.id)
+    assert root.state == "resolving" and root.terminal_outcome is None
+    ctx = dynamic(build_story_messages(GameTurnRequest(
+        world=world, world_state=terminal, player_action="观察",
+    )))
+    assert next(row for row in ctx["director_story_threads"] if row["thread_id"] == root.id)["state"] == "resolving"
+    assert "持久叶节点状态优先于临时图" in ctx["director_goal_thread_policy"]
+    assert "不等于剧情线程闭合或全局结局" in ctx["director_goal_thread_policy"]
+
+
+def test_shared_occurrence_relation_does_not_merge_without_both_current_goal_updates():
+    world, current = _two_goal_base()
+    prior, _, _ = _apply_and_reconcile_threads(world, current, {
+        "time_advance_minutes": 0,
+        "events": [
+            {"id": "shared-old-anchor", "summary": "双方知晓但尚未共同绑定的旧事件",
+             "participant_character_ids": ["mira", "ivy"],
+             "known_by_character_ids": ["mira", "ivy"], "importance": 2},
+            {"id": "ivy-private-goal", "summary": "Ivy 的独立目标证据",
+             "participant_character_ids": ["ivy"], "known_by_character_ids": ["ivy"], "importance": 2},
+        ],
+        "npc_goal_updates": [
+            {"character_id": "mira", "goal_id": "g1", "status": "active",
+             "progress": 20, "source_event_id": "shared-old-anchor"},
+            {"character_id": "ivy", "goal_id": "g3", "status": "active",
+             "progress": 20, "source_event_id": "ivy-private-goal"},
+        ],
+    })
+    before = len(prior.story_threads)
+    final, _, _ = _apply_and_reconcile_threads(world, prior, {
+        "time_advance_minutes": 0,
+        "npc_goal_updates": [{
+            "character_id": "ivy", "goal_id": "g3", "status": "active",
+            "progress": 30, "source_event_id": _event_id_with_suffix(prior, "shared-old-anchor"),
+        }],
+    })
+    assert len(final.story_threads) == before
+    assert all(item.lineage_kind == "goal" for item in final.story_threads)
+
+
+def test_world_state_rejects_parent_child_goal_identity_mismatch():
+    world, _, split_state, _, _ = _persistent_split_state()
+    merge = next(item for item in split_state.story_threads if item.lineage_kind == "merge")
+    bad_merge = merge.model_copy(update={
+        "goal_keys": [merge.goal_keys[0], merge.goal_keys[1].model_copy(update={"goal_id": "other-goal"})],
+    })
+    rows = [bad_merge if item.id == merge.id else item for item in split_state.story_threads]
+    with pytest.raises(ValueError):
+        WorldState.model_validate(split_state.model_copy(update={"story_threads": rows}).model_dump(mode="python"))
+
+
+def test_f3_reconciliation_cannot_delete_thread_history_or_parent_child_edges():
+    world, _, previous, _, _ = _persistent_split_state()
+    delta = StateDelta(time_advance_minutes=0)
+    for defect in ("record", "child_edge", "terminal_progress", "evidence_append"):
+        candidate = previous.model_copy(deep=True)
+        candidate.turn_index += 1
+        if defect == "record":
+            candidate.story_threads = candidate.story_threads[:-1]
+        else:
+            parent = next(item for item in candidate.story_threads if item.state == "split")
+            if defect == "child_edge":
+                parent.child_thread_ids = []
+            elif defect == "terminal_progress":
+                parent.last_progress_event_id = "forged-history"
+            else:
+                parent.evidence_event_ids.append("forged-anchor")
+        updated, warnings = StateTransitionService.apply_story_thread_reconciliation(
+            world, previous, candidate, delta, (), frozenset(), frozenset(),
+        )
+        assert warnings
+        assert updated.story_threads == previous.story_threads

@@ -391,7 +391,7 @@ def test_world_clock_advances_across_midnight() -> None:
     assert result.day_index == 2
     assert result.minute_of_day == 20
     assert result.world_time == "第 2 天 00:20"
-    assert result.schema_version == 13
+    assert result.schema_version == 14
     assert warnings == []
 
 
@@ -585,7 +585,7 @@ def test_npc_interaction_requires_same_location_and_creates_private_causal_memor
     assert not any(memory.character_id == "sora" and memory.source_event_id == interaction.id
                    for memory in result.npc_memories)
     assert result.world_time == "第 1 天 08:15"
-    assert result.schema_version == 13
+    assert result.schema_version == 14
     assert warnings == []
 
 
@@ -809,7 +809,7 @@ def test_old_world_event_json_gets_safe_causality_defaults() -> None:
     upgraded, _ = apply_state_delta(
         make_world(), legacy, StateDelta(time_advance_minutes=0), turn_index=2
     )
-    assert upgraded.schema_version == 13
+    assert upgraded.schema_version == 14
 
 
 def _add_test_goals(world: WorldDefinition) -> None:
@@ -841,7 +841,7 @@ def test_character_goals_initialize_and_legacy_world_state_upgrades_additively()
     world = make_world()
     _add_test_goals(world)
     initial = create_initial_world_state(world, make_opening())
-    assert initial.schema_version == 13
+    assert initial.schema_version == 14
     assert {(item.character_id, item.goal_id) for item in initial.npc_goals} == {
         ("lyra", "recover-map"),
         ("mira", "audit-records"),
@@ -860,7 +860,7 @@ def test_character_goals_initialize_and_legacy_world_state_upgrades_additively()
     upgraded, warnings = apply_state_delta(
         world, legacy, StateDelta(time_advance_minutes=0), turn_index=1
     )
-    assert upgraded.schema_version == 13
+    assert upgraded.schema_version == 14
     assert upgraded.npc_plans == []
     assert upgraded.npc_travel == []
     assert {(item.character_id, item.goal_id) for item in upgraded.npc_goals} == {
@@ -1579,6 +1579,137 @@ def test_npc_plan_action_progress_is_monotonic_and_retries_are_deterministic() -
     assert any("不能倒退" in warning for warning in warnings)
 
 
+
+def test_v13_world_state_migrates_to_v14_without_fabricating_thread_history() -> None:
+    from app.services.state_transition import migrate_world_state
+
+    world = make_world()
+    state = create_initial_world_state(world, make_opening())
+    legacy = state.model_dump(mode="json")
+    legacy["schema_version"] = 13
+    legacy.pop("story_threads", None)
+
+    migrated, changed = migrate_world_state(world, legacy)
+
+    assert changed is True
+    assert migrated.schema_version == 14
+    assert migrated.story_threads == []
+    assert migrated.events == state.events
+    assert migrated.npc_goals == state.npc_goals
+
+
+def test_abandoned_goal_requires_owner_action_and_is_terminal() -> None:
+    world = make_world()
+    # Lyra must be an actual NPC, not the legacy protagonist compatibility path.
+    world.protagonist_name = "米拉"
+    _add_test_goals(world)
+    _add_plan_schedules(world)
+    initial = create_initial_world_state(world, make_opening())
+
+    rejected, warnings = apply_state_delta(
+        world,
+        initial,
+        StateDelta(time_advance_minutes=0, npc_goal_updates=[{
+            "character_id": "lyra", "goal_id": "recover-map", "status": "abandoned",
+            "progress": 20, "source_event_id": "opening-scene",
+        }]),
+        turn_index=1,
+    )
+    assert rejected.npc_goals[0].status == "active"
+    assert any("本回合已接受的 NPC 行动" in warning for warning in warnings)
+
+    plan_proposal = _make_plan()
+    planned, warnings = apply_state_delta(
+        world, initial,
+        StateDelta(time_advance_minutes=0, npc_plan_creations=[plan_proposal]),
+        turn_index=1,
+    )
+    assert warnings == []
+    abandon_delta = StateDelta(
+            time_advance_minutes=0,
+            npc_actions=[{
+                "id": "abandon-goal-action",
+                "character_id": "lyra",
+                "plan_id": "lyra-map-plan",
+                "step_id": "inspect-harbor-records",
+                "action_type": "investigate",
+                "status": "completed",
+                "progress": 100,
+                "summary": "莉雅明确停止追查这条目标路线。",
+                "source_event_id": "opening-scene",
+            }],
+            npc_goal_updates=[{
+                "character_id": "lyra", "goal_id": "recover-map", "status": "abandoned",
+                "progress": 20, "current_step": "明确放弃该目标。",
+                "source_event_id": "abandon-goal-action",
+            }],
+        )
+    from app.services.narrative_consistency import newly_accepted_event_ids
+    from app.services.state_transition import StateTransitionService
+    outcome = StateTransitionService.apply_with_outcome(
+        world, planned, abandon_delta, turn_index=2,
+    )
+    assert outcome.status == "accepted" and not outcome.warnings
+    accepted_ids = newly_accepted_event_ids(planned, outcome.state)
+    abandoned, thread_warnings = StateTransitionService.apply_story_thread_reconciliation(
+        world, planned, outcome.state, abandon_delta, outcome.receipts, accepted_ids, accepted_ids,
+    )
+    assert not thread_warnings
+    goal = next(item for item in abandoned.npc_goals if item.goal_id == "recover-map")
+    assert goal.status == "abandoned"
+    assert goal.last_event_id.endswith("abandon-goal-action")
+    root = next(item for item in abandoned.story_threads if item.lineage_kind == "goal")
+    assert root.state == "resolving" and root.terminal_outcome is None
+    assert next(p for p in abandoned.npc_plans if p.id == "lyra-map-plan").status == "active"
+
+    reopened, warnings = apply_state_delta(
+        world,
+        abandoned,
+        StateDelta(time_advance_minutes=0, npc_goal_updates=[{
+            "character_id": "lyra", "goal_id": "recover-map", "status": "active",
+            "progress": 30, "source_event_id": goal.last_event_id,
+        }]),
+        turn_index=3,
+    )
+    assert next(item for item in reopened.npc_goals if item.goal_id == "recover-map").status == "abandoned"
+    assert any("不能重新开启" in warning for warning in warnings)
+    close_delta = StateDelta(time_advance_minutes=0, events=[{
+        "id": "close-abandoned-plan", "summary": "莉雅收束剩余计划。",
+        "participant_character_ids": ["lyra"],
+        "caused_by_event_ids": [goal.last_event_id],
+    }], npc_plan_status_updates=[{
+        "plan_id": "lyra-map-plan", "status": "abandoned",
+        "reason": "剩余工作明确取消。", "source_event_id": "close-abandoned-plan",
+    }])
+    closed = StateTransitionService.apply_with_outcome(world, reopened, close_delta, turn_index=4)
+    assert closed.status == "accepted" and not closed.warnings
+    ids = newly_accepted_event_ids(reopened, closed.state)
+    final, thread_warnings = StateTransitionService.apply_story_thread_reconciliation(
+        world, reopened, closed.state, close_delta, closed.receipts, ids, ids,
+    )
+    assert not thread_warnings
+    terminal = next(item for item in final.story_threads if item.id == root.id)
+    assert terminal.state == terminal.terminal_outcome == "abandoned"
+    assert next(p for p in final.npc_plans if p.id == "lyra-map-plan").status == "abandoned"
+    # Even a fresh owner-known event cannot reopen the terminal goal or thread.
+    retry_delta = StateDelta(time_advance_minutes=0, events=[{
+        "id": "try-reopening", "summary": "新的观察",
+        "participant_character_ids": ["lyra"],
+    }], npc_goal_updates=[{
+        "character_id": "lyra", "goal_id": "recover-map", "status": "active",
+        "progress": 30, "source_event_id": "try-reopening",
+    }])
+    retry = StateTransitionService.apply_with_outcome(world, final, retry_delta, turn_index=5)
+    assert retry.status == "accepted"
+    assert any("不能重新开启" in warning for warning in retry.warnings)
+    retry_ids = newly_accepted_event_ids(final, retry.state)
+    preserved, thread_warnings = StateTransitionService.apply_story_thread_reconciliation(
+        world, final, retry.state, retry_delta, retry.receipts, retry_ids, retry_ids,
+    )
+    assert not thread_warnings
+    assert next(item for item in preserved.story_threads if item.id == root.id) == terminal
+
+
 def test_blocked_plan_can_be_paused_abandoned_and_replaced_with_evidence() -> None:
     world = make_world()
     _add_test_goals(world)
@@ -1793,7 +1924,7 @@ def test_faction_state_initializes_from_world_bible_and_upgrades_legacy_saves() 
 
     world = make_faction_world()
     initial = create_initial_world_state(world, make_opening())
-    assert initial.schema_version == 13
+    assert initial.schema_version == 14
     states = {item.faction_id: item for item in initial.faction_states}
     assert states["archive-guild"].member_character_ids == ["lyra"]
     assert states["harbor-union"].member_character_ids == ["mira"]
@@ -1812,7 +1943,7 @@ def test_faction_state_initializes_from_world_bible_and_upgrades_legacy_saves() 
     upgraded, warnings = apply_state_delta(
         world, legacy, StateDelta(time_advance_minutes=0), turn_index=1
     )
-    assert upgraded.schema_version == 13
+    assert upgraded.schema_version == 14
     assert {item.faction_id for item in upgraded.faction_states} == {
         "archive-guild", "harbor-union"
     }
@@ -2041,7 +2172,7 @@ def test_generic_rule_action_updates_existing_world_state_and_clock() -> None:
     assert action_events[0].target_refs == []
     assert action_events[0].source_action_id == action_events[0].id
     assert initial.entity_attributes["character:lyra"]["energy"] == 40
-    assert result.schema_version == 13
+    assert result.schema_version == 14
 
 
 def test_generic_rule_action_rejects_unknown_targets_and_unaffordable_actions() -> None:
@@ -2090,7 +2221,7 @@ def test_legacy_world_state_initializes_generic_attributes_without_losing_old_st
     assert result.turn_index == 5
     assert result.flags == {"clue": "known"}
     assert result.entity_attributes["character:lyra"] == {"focus": 50}
-    assert result.schema_version == 13
+    assert result.schema_version == 14
     assert warnings == []
 
 

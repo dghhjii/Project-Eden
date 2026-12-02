@@ -26,7 +26,9 @@ from app.services.narrative_consistency import (
     reconcile_director_opening, reconcile_director_grant, reconcile_director_pair,
 )
 from app.services.scene_director import normalize_scene_plan
-from app.services.state_transition import StateTransitionService
+from app.services.state_transition import (
+    CURRENT_WORLD_STATE_SCHEMA_VERSION, StateTransitionService, migrate_world_state,
+)
 from app.services.story_patterns import StoryPattern, detect_story_patterns
 from app.services.director_opportunities import ranked_opportunity_candidates, select_opportunity, select_jev_opportunity
 from app.services.jev_port import JevDecisionPort
@@ -93,6 +95,13 @@ async def coordinate_turn(
     # request. Neither player prose, model output nor history can set this gate.
     director_preference = request.director_preference
     current_state = request.world_state
+    # Saved snapshots are migrated on load; ephemeral legacy input must use
+    # the same canonical snapshot before prompts, receipts and F3 comparisons.
+    if current_state.schema_version < CURRENT_WORLD_STATE_SCHEMA_VERSION:
+        try:
+            current_state, _ = migrate_world_state(request.world, current_state)
+        except (ValueError, TypeError):
+            raise TurnRejected("primary_rejected") from None
     runtime = None
     if runtime_metadata is None:
         current_state = prepare_budget_state(current_state)
@@ -301,6 +310,14 @@ async def coordinate_turn(
     turn = reconcile_director_grant(turn, context, before_grant, grant_key, accepted_grant)
     turn, denied_pair = reconcile_director_pair(turn, context, before_pair, selected_pair, accepted_pair)
     unconfirmed_openings |= denied_pair
+    # Durable thread reconciliation is a separate F3 write. Preserve the exact
+    # pre/post intervention snapshots used by narrative settlement above.
+    accepted_thread_events = newly_accepted_event_ids(current_state, next_state)
+    next_state, thread_warnings = StateTransitionService.apply_story_thread_reconciliation(
+        request.world, current_state, next_state, delta, outcome.receipts,
+        accepted_proposal_event_ids, accepted_thread_events,
+    )
+    warnings.extend(thread_warnings)
     # F3 and the intervention reconciliation compare complete snapshots. Project
     # the detached runtime ledger only after that exact comparison.
     if director_runtime is not None:

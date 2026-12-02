@@ -510,7 +510,7 @@ class RuleActionProposal(BaseModel):
 class NPCGoalRecord(BaseModel):
     character_id: str = Field(min_length=1, max_length=64)
     goal_id: str = Field(min_length=1, max_length=64)
-    status: Literal["active", "suspended", "completed", "failed"] = "active"
+    status: Literal["active", "suspended", "completed", "failed", "abandoned"] = "active"
     progress: int = Field(default=0, ge=0, le=100)
     current_step: str = Field(default="", max_length=240)
     last_event_id: str = Field(default="", max_length=96)
@@ -520,10 +520,35 @@ class NPCGoalRecord(BaseModel):
 class NPCGoalUpdateProposal(BaseModel):
     character_id: str = Field(min_length=1, max_length=64)
     goal_id: str = Field(min_length=1, max_length=64)
-    status: Literal["active", "suspended", "completed", "failed"]
+    status: Literal["active", "suspended", "completed", "failed", "abandoned"]
     progress: int = Field(ge=0, le=100)
     current_step: str = Field(default="", max_length=240)
     source_event_id: str = Field(min_length=1, max_length=96)
+
+
+class StoryThreadGoalRef(BaseModel):
+    character_id: str = Field(min_length=1, max_length=64)
+    goal_id: str = Field(min_length=1, max_length=64)
+
+
+class StoryThreadRecord(BaseModel):
+    """Durable director-only thread identity and accepted merge/split lineage."""
+
+    id: str = Field(min_length=1, max_length=96)
+    lineage_kind: Literal["goal", "merge", "split"] = "goal"
+    goal_keys: list[StoryThreadGoalRef] = Field(min_length=1, max_length=4)
+    state: Literal[
+        "developing", "stalled", "dormant", "resolving",
+        "resolved", "failed", "abandoned", "merged", "split",
+    ]
+    terminal_outcome: Literal["completed", "failed", "abandoned", "mixed"] | None = None
+    parent_thread_ids: list[str] = Field(default_factory=list, max_length=4)
+    child_thread_ids: list[str] = Field(default_factory=list, max_length=4)
+    evidence_event_ids: list[str] = Field(default_factory=list, max_length=16)
+    last_progress_turn: int = Field(default=0, ge=0)
+    last_progress_event_id: str = Field(default="", max_length=96)
+    created_turn: int = Field(ge=0)
+    updated_turn: int = Field(ge=0)
 
 
 class WorldTaskRecord(BaseModel):
@@ -690,7 +715,7 @@ class SimulationDecisionRecord(BaseModel):
 
 
 class WorldState(BaseModel):
-    schema_version: int = 13
+    schema_version: int = 14
     turn_index: int = Field(default=0, ge=0)
     world_time: str = Field(default="第 1 天 08:00", max_length=120)
     day_index: int = Field(default=1, ge=1)
@@ -701,6 +726,8 @@ class WorldState(BaseModel):
     events: list[WorldEventRecord] = Field(default_factory=list, max_length=200)
     npc_memories: list[NPCMemoryRecord] = Field(default_factory=list, max_length=500)
     npc_goals: list[NPCGoalRecord] = Field(default_factory=list, max_length=100)
+    # Canonical durable thread identity/lineage; the detailed graph remains derived.
+    story_threads: list[StoryThreadRecord] = Field(default_factory=list, max_length=128)
     npc_plans: list[NPCPlanRecord] = Field(default_factory=list, max_length=50)
     npc_travel: list[NPCTravelRecord] = Field(default_factory=list, max_length=100)
     faction_states: list[FactionStateRecord] = Field(default_factory=list, max_length=50)
@@ -729,6 +756,16 @@ class WorldState(BaseModel):
     # Dynamic state for WorldBible.entities only; legacy entity state remains in its existing fields.
     entity_states: list[EntityState] = Field(default_factory=list, max_length=2_000)
 
+    @model_validator(mode="before")
+    @classmethod
+    def discard_legacy_story_thread_extensions(cls, value: Any) -> Any:
+        # Legacy wire input did not authorize this v14 field. Strip before
+        # Pydantic parses its records, including ephemeral GameTurnRequest.
+        if isinstance(value, dict) and type(value.get("schema_version")) is int \
+                and value["schema_version"] < 14 and "story_threads" in value:
+            return {key: item for key, item in value.items() if key != "story_threads"}
+        return value
+
     @model_validator(mode="after")
     def validate_extension_state_ownership(self) -> WorldState:
         keys = [item.ref.storage_key for item in self.entity_states]
@@ -738,6 +775,109 @@ class WorldState(BaseModel):
             raise ValueError(
                 "WorldState.entity_states is reserved for non-legacy extension entities"
             )
+        return self
+
+    @model_validator(mode="after")
+    def validate_story_thread_lineage(self) -> WorldState:
+        records = self.story_threads
+        ids = [item.id for item in records]
+        if len(ids) != len(set(ids)):
+            raise ValueError("WorldState contains duplicate story-thread identities")
+        by_id = {item.id: item for item in records}
+        terminal = {"resolved", "failed", "abandoned"}
+        for item in records:
+            if item.id in item.parent_thread_ids or item.id in item.child_thread_ids:
+                raise ValueError("Story-thread lineage cannot reference itself")
+            if (len(item.parent_thread_ids) != len(set(item.parent_thread_ids))
+                    or len(item.child_thread_ids) != len(set(item.child_thread_ids))
+                    or len(item.evidence_event_ids) != len(set(item.evidence_event_ids))):
+                raise ValueError("Story-thread lineage contains duplicate references")
+            goals = [(goal.character_id, goal.goal_id) for goal in item.goal_keys]
+            if len(goals) != len(set(goals)) or goals != sorted(goals):
+                raise ValueError("Story-thread identity contains duplicate or unordered goal keys")
+            if item.parent_thread_ids != sorted(item.parent_thread_ids) or item.child_thread_ids != sorted(item.child_thread_ids):
+                raise ValueError("Story-thread lineage references must use canonical ordering")
+            if item.lineage_kind == "goal" and (len(goals) != 1 or item.parent_thread_ids):
+                raise ValueError("Goal-rooted story threads require one goal and no parents")
+            if item.lineage_kind == "merge" and (len(goals) != 2 or len(item.parent_thread_ids) != 2):
+                raise ValueError("Merge threads require exactly two goals and two parents")
+            if item.lineage_kind == "split" and (len(goals) != 1 or len(item.parent_thread_ids) != 1):
+                raise ValueError("Split story threads require one goal and one parent")
+            if item.state == "merged":
+                if len(item.child_thread_ids) != 1:
+                    raise ValueError("A merged parent must retain exactly one merge child")
+            elif item.state == "split":
+                if len(item.child_thread_ids) != 2:
+                    raise ValueError("A split parent must retain exactly two split children")
+            elif item.child_thread_ids:
+                raise ValueError("Only merged or split threads may retain child identities")
+            if item.lineage_kind == "goal" and item.state == "split":
+                raise ValueError("A goal-rooted thread cannot be a split parent")
+            if item.lineage_kind == "merge" and item.state == "merged":
+                raise ValueError("A merge thread cannot be merged into another merge")
+            if item.lineage_kind == "split" and item.state == "split":
+                raise ValueError("A split child cannot itself be split")
+            if item.state == "resolved" and item.terminal_outcome not in {"completed", "mixed"}:
+                raise ValueError("Resolved threads require a completed or mixed outcome")
+            if item.state == "failed" and item.terminal_outcome != "failed":
+                raise ValueError("Failed threads require a failed outcome")
+            if item.state == "abandoned" and item.terminal_outcome != "abandoned":
+                raise ValueError("Abandoned threads require an abandoned outcome")
+            if item.state not in terminal and item.terminal_outcome is not None:
+                raise ValueError("Only terminal story threads may retain a terminal outcome")
+            if item.state in {"merged", "split"} and item.terminal_outcome is not None:
+                raise ValueError("Superseded lineage parents cannot retain a terminal outcome")
+            if (item.created_turn > item.updated_turn or item.updated_turn > self.turn_index
+                    or item.last_progress_turn > item.updated_turn):
+                raise ValueError("Story-thread revision is outside the WorldState timeline")
+            parents = [by_id.get(parent_id) for parent_id in item.parent_thread_ids]
+            if any(parent is None or item.id not in parent.child_thread_ids for parent in parents):
+                raise ValueError("Story-thread parent/child references must be reciprocal")
+            children = [by_id.get(child_id) for child_id in item.child_thread_ids]
+            if any(child is None or item.id not in child.parent_thread_ids for child in children):
+                raise ValueError("Story-thread child/parent references must be reciprocal")
+            if item.lineage_kind == "merge":
+                parent_keys = []
+                for parent in parents:
+                    parent_goal_keys = [(goal.character_id, goal.goal_id) for goal in parent.goal_keys]
+                    if (parent.lineage_kind not in {"goal", "split"} or len(parent_goal_keys) != 1
+                            or parent.state != "merged" or parent.child_thread_ids != [item.id]
+                            or parent.updated_turn != item.created_turn):
+                        raise ValueError("Merge parents must be distinct one-goal leaves superseded by this merge")
+                    parent_keys.extend(parent_goal_keys)
+                if len(set(parent_keys)) != 2 or set(parent_keys) != set(goals):
+                    raise ValueError("Merge goal identities must equal the exact union of its parents")
+            elif item.lineage_kind == "split":
+                parent = parents[0]
+                parent_keys = [(goal.character_id, goal.goal_id) for goal in parent.goal_keys]
+                # Validate the merge parent's complete sibling set, not this split leaf's children.
+                children = [by_id.get(child_id) for child_id in parent.child_thread_ids]
+                if any(child is None for child in children):
+                    raise ValueError("Split parent references an unknown child")
+                child_keys = [
+                    (child.goal_keys[0].character_id, child.goal_keys[0].goal_id)
+                    for child in children if child.lineage_kind == "split" and len(child.goal_keys) == 1
+                ]
+                if (parent.lineage_kind != "merge" or parent.state != "split"
+                        or goals[0] not in parent_keys or len(children) != 2
+                        or len(child_keys) != 2 or set(child_keys) != set(parent_keys)
+                        or any(child.created_turn != parent.updated_turn for child in children)):
+                    raise ValueError("Split children must partition the exact persisted merge parent goals")
+
+        visiting: set[str] = set()
+        visited: set[str] = set()
+        def visit(thread_id: str) -> None:
+            if thread_id in visiting:
+                raise ValueError("Story-thread lineage cannot contain cycles")
+            if thread_id in visited:
+                return
+            visiting.add(thread_id)
+            for child_id in by_id[thread_id].child_thread_ids:
+                visit(child_id)
+            visiting.remove(thread_id)
+            visited.add(thread_id)
+        for thread_id in ids:
+            visit(thread_id)
         return self
 
 

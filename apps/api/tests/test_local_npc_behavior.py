@@ -12,6 +12,7 @@ from app.schemas import (
 )
 from app.services import jev_simulation, story_director, llm_client
 from app.services.local_npc_behavior import select_local_plan_starts
+from app.services.state_transition import CURRENT_WORLD_STATE_SCHEMA_VERSION
 from test_jev_simulation import make_world, make_state
 
 
@@ -26,7 +27,7 @@ def fixture():
     actor.daily_schedule = [NPCScheduleEntry(id="duty", start_minute=0, end_minute=1440,
                                             location_id="port", activity="巡查")]
     state = make_state(day=2)
-    state.schema_version = 13
+    state.schema_version = CURRENT_WORLD_STATE_SCHEMA_VERSION
     state.npc_goals = [NPCGoalRecord(character_id=actor.id, goal_id=g.id) for g in actor.goals]
     state.npc_plans = [NPCPlanRecord(
         id=key, character_id=actor.id, goal_id=goal, title=key, current_step_id="start",

@@ -821,7 +821,7 @@ def reconcile_director_opening(
     if (before_opening is not None and opening_key is not None
             and accepted_opening is not None and fresh == {opening_key}
             and 1 <= len(entities) <= MAX_DEFINITIONS
-            and previous.schema_version == before_opening.schema_version == final.schema_version == 13
+            and previous.schema_version == before_opening.schema_version == final.schema_version == 14
             and final.turn_index == before_opening.turn_index == previous.turn_index + 1):
         try:
             # Re-derive the exact detached F2 candidate, not a second action.
