@@ -448,3 +448,32 @@ Next unique task: **F7-E11 三至五 NPC 的端到端合作/竞争闭环首个�
 - The user explicitly requires: after **all F7 development and formal F7 exit criteria** are complete, develop the general objective mathematical reasoning system (URE), then proceed to F8. URE must not start during F7.
 - At URE phase entry, read and reconcile the user's latest URE proposal specification. The currently visible [PR #240](https://github.com/dghhjii/Project-Eden/pull/240) is Draft / unadopted and must not be treated as an approved final specification; re-check the latest version at that time.
 - F8 [#170](https://github.com/dghhjii/Project-Eden/pull/170) remains locked until URE is completed and formally accepted. PR #215 remains unadopted Draft. The later sequence F9 → F11 → F10 is unchanged; F10 remains the final real-model/provider phase.
+
+
+## 49. F7-E03 finite goal termination and opportunity lifecycle acceptance (2026-12-02)
+
+[Formal limited acceptance: PR #243](https://github.com/dghhjii/Project-Eden/pull/243#issuecomment-7337351008). Exact base/head/merge SHA, compare, PR/branch/main CI and test counts are recorded once in [PROJECT_STATUS §49](PROJECT_STATUS.md).
+
+### Confirmed existing consumer semantics
+
+- E04/E08 `ranked_opportunity_candidates` uses `opportunity_rules.open_legal` as the hard eligibility gate. It requires exactly one matching NPC goal record, current status `active`, and a goal revision no later than the current state revision. Therefore completed, failed and suspended goals cannot authorize a new opportunity for that same goal.
+- Eligibility is goal-scoped, not character-global: another independent active goal may still produce its own opportunity if its independent definition and existing hard gates are satisfied.
+- An already accepted opening is a separate opportunity lifecycle record. `claim_available` intentionally checks the existing active opportunity record, deadline, current location, reward feasibility and unique active-slot constraint; it does not re-require the source NPC goal to remain active. The source goal becoming completed/failed/suspended therefore does not retroactively revoke an already authorized opening. Claim still requires the exact player action and the existing F3 rule settlement.
+- `StoryGraph` / `story_threads.summarize_goal_threads` project the goal's own current condition only. `goal_completed`, `goal_failed` or `goal_suspended` is not story-thread closure, abandonment, branch resolution or global ending.
+
+### Accepted finite test scope
+
+- Actual F3 goal update acceptance for completed / failed / suspended.
+- Actual E04/E08 ranked candidate gate: terminal target goal excluded, separate active goal remains a candidate and is opened through saved/ephemeral API paths.
+- A pre-existing F3-accepted opening survives later source-goal status changes and remains claimable under the unchanged explicit-action/F3 contract.
+- Goal-specific StoryGraph projection does not synthesize a thread-closed or ending node.
+- Saved/ephemeral parity, persisted reload, duplicate request 409, temporary SQLite append-failure rollback, same-request retry, and post-commit duplicate rejection.
+- Synthetic worlds, fake primary output, disabled JEV/network and temporary SQLite only. No production runtime, WorldState / SQLite schema, API contract, provider, paid call, production clock, expiry/cooldown semantic change, or new event primitive.
+
+### Explicit boundary and next unique task
+
+This is only the E03 goal-to-opportunity lifecycle slice. Durable story-thread completion/failure/abandonment/closure, milestones, branch predicates and branch-result/global-ending distinction, Merge/Split lineage, stable identity and restore/recovery remain OPEN. E03 overall, E11 overall and F7 exit are not accepted.
+
+**Next unique task: F7-E03 remaining lifecycle consumer audit.** Start from actual E05/E06 accepted opportunity claim, refusal and expiry outcomes; identify a real downstream closure/milestone/branch/ending/lineage decision consumer and its authoritative F3 evidence. Only then add the smallest typed predicate/settlement. If no consumer exists, keep the capability OPEN and add no dead persistent field or parallel graph.
+
+URE remains blocked until all F7 development and formal exit criteria are complete; at URE entry, re-read the user's latest proposal (#240 is still Draft/unadopted). F8 #170 remains locked; #215 remains unadopted Draft. The later order F9 → F11 → F10 is unchanged, with F10 last.
