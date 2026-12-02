@@ -203,6 +203,13 @@ def get_session(session_id: str) -> dict[str, Any] | None:
         world_state = projected_state
 
         current_turn = StoryTurn.model_validate(json.loads(row["current_turn_json"]))
+        # Current turn is a presentation snapshot, never a second result authority.
+        # Rebuild from the canonical loaded state rather than trusting stale or
+        # legacy presentation metadata. No history or stored world facts change.
+        from app.services.story_results import project_story_result
+        current_turn = current_turn.model_copy(update={
+            "story_result": project_story_result(world, world_state),
+        })
         history = json.loads(row["history_json"])
         turn_count = int(row["turn_count"])
         created_at = row["created_at"]

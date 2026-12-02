@@ -14,6 +14,8 @@ test("actual review page: preview, recompile, edit and explicit confirmation", {
     const draftId = "a".repeat(32);
     const calls = [];
     let current;
+    let latestTurn;
+    let turnCount = 0;
     function revision(nextWorld, origin) {
       const previous = current;
       const number = (previous?.revision.number ?? 0) + 1;
@@ -34,7 +36,17 @@ test("actual review page: preview, recompile, edit and explicit confirmation", {
       const method = req.method();
       const body = method === "POST" ? req.postDataJSON() : null;
       calls.push({ path, method, body });
-      if (method === "GET" && path === "/api/sessions") return route.fulfill({ json: { sessions: [] } });
+      if (method === "GET" && path === "/api/sessions") return route.fulfill({ json: { sessions: latestTurn ? [{
+        session_id: "review-browser-session", world_id: world.id, title: "结局交互存档",
+        world_title: current.world.title, turn_count: turnCount, created_at: "2026-01-01T00:00:00Z",
+        updated_at: "2026-01-01T00:00:00Z",
+      }] : [] } });
+      if (method === "GET" && path === "/api/sessions/review-browser-session") {
+        return route.fulfill({ json: { session_id: "review-browser-session", world_id: world.id,
+          title: "结局交互存档", world: current.world, current_turn: latestTurn,
+          turn_count: turnCount, history: ["观察", "等待"], world_state: null,
+          created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z" } });
+      }
       if (method === "POST" && path === "/api/worlds/review/compile") {
         return route.fulfill({ json: revision({ ...world, title: current ? "重新构筑版" : "审核初版" }, current ? "recompile" : "compile") });
       }
@@ -55,9 +67,16 @@ test("actual review page: preview, recompile, edit and explicit confirmation", {
       if (method === "POST" && path === "/api/sessions/review-browser-session/turns") {
         const count = calls.filter(c => c.path.endsWith("/turns")).length;
         if (count === 1) return route.fulfill({ status: 503, json: { detail: "测试暂时失败" } });
-        return route.fulfill({ json: { session_id: "review-browser-session", turn_index: count - 1,
-          turn: { chapter: "测试回合", narration: "测试叙述", speaker_name: world.protagonist_name,
-            speaker_role: world.protagonist_role, dialogue: "继续", choices: [] }, world_state: null } });
+        turnCount = count - 1;
+        latestTurn = { chapter: "测试回合", narration: "测试叙述", speaker_name: world.protagonist_name,
+          speaker_role: world.protagonist_role, dialogue: "继续",
+          choices: [{ id: "continue", label: "继续探索", intent: "neutral" }],
+          story_result: count === 2
+            ? { rule_id: "branch", title: "放弃旧路线", scope: "branch", outcome: "abandoned", resolved_turn: 1 }
+            : { rule_id: "ending", title: "共同结局", scope: "global", outcome: "completed", resolved_turn: 2 },
+        };
+        return route.fulfill({ json: { session_id: "review-browser-session", turn_index: turnCount,
+          turn: latestTurn, world_state: null } });
       }
       return route.fulfill({ status: 500, json: { detail: "unexpected fixture request" } });
     });
@@ -105,6 +124,8 @@ test("actual review page: preview, recompile, edit and explicit confirmation", {
       "/api/worlds/review/" + draftId + "/confirm"
     ]);
     for (const call of writes().slice(3)) assert.deepEqual(call.body, { expected_revision_id: "3".repeat(32), confirmed: true });
+    const result = page.getByRole("status", { name: "剧情结果" });
+    assert.equal(await result.count(), 0);
     const preference = page.getByRole("checkbox", { name: /本回合不新增导演机会/ });
     assert.equal(await preference.isChecked(), false);
     await preference.check();
@@ -117,6 +138,9 @@ test("actual review page: preview, recompile, edit and explicit confirmation", {
     assert.equal(await preference.isDisabled(), true);
     await submit.click();
     await page.getByText("测试叙述", { exact: true }).waitFor();
+    await result.getByText("分支结果 · 放弃", { exact: true }).waitFor();
+    await result.getByText("放弃旧路线", { exact: true }).waitFor();
+    assert.equal(await result.getByText(/全局结局/).count(), 0);
     await preference.waitFor();
     assert.equal(await preference.isChecked(), false);
     await action.fill("等待");
@@ -128,6 +152,17 @@ test("actual review page: preview, recompile, edit and explicit confirmation", {
     assert.equal(turns[2].body.player_action, "等待");
     assert.equal("director_preference" in turns[2].body, false);
     assert.notEqual(turns[2].body.request_id, turns[0].body.request_id);
+    await result.getByText("全局结局 · 完成", { exact: true }).waitFor();
+    await result.getByText("共同结局", { exact: true }).waitFor();
+    assert.equal(await result.getByText("放弃旧路线", { exact: true }).count(), 0);
+    // Reload through the actual saved-session entry, not a detached component.
+    await page.reload();
+    await page.getByRole("button", { name: "继续故事" }).click();
+    await result.getByText("全局结局 · 完成", { exact: true }).waitFor();
+    await result.getByText("共同结局", { exact: true }).waitFor();
+    await page.getByRole("button", { name: /继续探索/ }).click();
+    await result.getByText("共同结局", { exact: true }).waitFor();
+    assert.equal(writes().filter(c => c.path.endsWith("/turns")).at(-1).body.player_action, "继续探索");
   } finally {
     await browser?.close();
     await server.close();

@@ -1746,3 +1746,117 @@ def test_actual_game_turn_result_replaces_model_claim_and_reloads(offline, monke
     }))
     assert fake.contexts[-1]["director_story_result"] == result
     assert follow["turn"]["story_result"] == result
+
+
+@pytest.mark.parametrize("second_status,expected", [("abandoned", "abandoned"), ("failed", "mixed")])
+def test_story_result_abandonment_requires_accepted_owner_action_and_closed_work(second_status, expected):
+    from app.schemas import StoryResultRule, StoryResultCondition
+    from test_state_engine import _make_plan
+
+    # Two distinct goals/threads, deliberately one NPC owner: neither a
+    # duplicate goal nor a reused event may substitute for the second thread.
+    world = travel_test_world()
+    world.protagonist_name = "米拉"
+    _add_test_goals(world)
+    _add_plan_schedules(world)
+    lyra, mira = world.world_bible.characters
+    mira.goals = []
+    lyra.goals.append(lyra.goals[0].model_copy(update={"id": "second-goal", "title": "独立目标"}))
+    world.world_bible.story_result_rules = [StoryResultRule(
+        id="abandon-result", title="主动放弃路线", scope="global",
+        conditions=[
+            StoryResultCondition(character_id="lyra", goal_id="recover-map", status="abandoned"),
+            StoryResultCondition(character_id="lyra", goal_id="second-goal", status=second_status),
+        ],
+    )]
+    world = type(world).model_validate_json(world.model_dump_json())
+    state = create_initial_world_state(world, make_opening())
+    invalid = StateDelta.model_validate(_ending_goal_payload(
+        "lyra", "recover-map", "abandoned", "forged-abandon",
+    ))
+    rejected = StateTransitionService.apply_with_outcome(world, state, invalid, state.turn_index + 1)
+    assert rejected.status == "accepted"
+    assert any("本回合已接受的 NPC 行动" in warning for warning in rejected.warnings)
+    ids = newly_accepted_event_ids(state, rejected.state)
+    state, warnings = StateTransitionService.apply_story_thread_reconciliation(
+        world, state, rejected.state, invalid, rejected.receipts, ids, ids,
+    )
+    assert not warnings
+    assert state.npc_goals[0].status == "active"
+    assert StateTransitionService.project_story_result(world, state) is None
+
+    for goal_id, status, plan_id in [
+        ("recover-map", "abandoned", "lyra-map-plan"),
+        ("second-goal", second_status, "second-plan"),
+    ]:
+        if status == "failed":
+            state, _, _ = _apply_and_reconcile_threads(
+                world, state, _ending_goal_payload("lyra", goal_id, status, "independent-failure"),
+            )
+            continue
+        plan = _make_plan(plan_id)
+        plan["goal_id"] = goal_id
+        state, _, _ = _apply_and_reconcile_threads(world, state, {
+            "time_advance_minutes": 0, "npc_plan_creations": [plan],
+        })
+        action_id = plan_id + "-abandon"
+        pending, _, _ = _apply_and_reconcile_threads(world, state, {
+            "time_advance_minutes": 0,
+            "npc_actions": [{
+                "id": action_id, "character_id": "lyra", "plan_id": plan_id,
+                "step_id": "inspect-harbor-records", "action_type": "investigate",
+                "status": "completed", "progress": 100,
+                "summary": "明确停止追查该目标路线。", "source_event_id": "opening-scene",
+            }],
+            "npc_goal_updates": [{
+                "character_id": "lyra", "goal_id": goal_id, "status": "abandoned",
+                "progress": 20, "source_event_id": action_id,
+            }],
+        })
+        goal = next(g for g in pending.npc_goals if g.goal_id == goal_id)
+        leaf = next(row for row in pending.story_threads if any(
+            key.goal_id == goal_id for key in row.goal_keys))
+        assert goal.status == "abandoned" and goal.last_event_id.endswith(action_id)
+        assert leaf.state == "resolving" and leaf.terminal_outcome is None
+        assert StateTransitionService.project_story_result(world, pending) is None
+        close_id = plan_id + "-closed"
+        state, _, _ = _apply_and_reconcile_threads(world, pending, {
+            "time_advance_minutes": 0,
+            "events": [{"id": close_id, "summary": "收束剩余计划。",
+                        "participant_character_ids": ["lyra"], "caused_by_event_ids": [goal.last_event_id]}],
+            "npc_plan_status_updates": [{
+                "plan_id": plan_id, "status": "abandoned", "reason": "剩余工作取消。",
+                "source_event_id": close_id,
+            }],
+        })
+        leaf = next(row for row in state.story_threads if row.id == leaf.id)
+        assert leaf.state == leaf.terminal_outcome == "abandoned"
+
+    assert len(state.story_threads) == 2
+    result = StateTransitionService.project_story_result(world, state)
+    assert result is not None and result.outcome == expected and result.scope == "global"
+    ctx = dynamic(build_story_messages(GameTurnRequest(world=world, world_state=state, player_action="观察")))
+    assert ctx["director_story_result"] == result.model_dump(mode="json")
+
+
+def test_story_result_does_not_double_count_merged_parents_and_accepts_split_leaves():
+    from app.schemas import StoryResultRule, StoryResultCondition
+    world, merged, split, _, _ = _persistent_split_state()
+    world.world_bible.story_result_rules = [StoryResultRule(
+        id="split-result", title="独立分支收束", scope="branch",
+        conditions=[
+            StoryResultCondition(character_id="mira", goal_id="g1", status="completed"),
+            StoryResultCondition(character_id="ivy", goal_id="g3", status="completed"),
+        ],
+    )]
+    for state, expected in [(merged, False), (split, True)]:
+        final, _, _ = _apply_and_reconcile_threads(
+            world, state, _ending_goal_payload("mira", "g1", "completed", "left-terminal"),
+        )
+        final, _, _ = _apply_and_reconcile_threads(
+            world, final, _ending_goal_payload("ivy", "g3", "completed", "right-terminal"),
+        )
+        result = StateTransitionService.project_story_result(world, final)
+        assert (result is not None) == expected
+        if expected:
+            assert result.scope == "branch" and result.outcome == "completed"

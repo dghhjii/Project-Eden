@@ -300,6 +300,10 @@ async def compile_world_candidate(request: WorldCompileRequest) -> CompilationCa
             # Typed preferences are explicitly authored via review/edit, not
             # inferred from a model's prose or source-extraction candidates.
             bible = world_payload.get("world_bible")
+            # Result predicates are an explicit world configuration, not an
+            # implicit model-authored fate or source-extraction claim.
+            if isinstance(bible, dict):
+                bible.pop("story_result_rules", None)
             if isinstance(bible, dict) and isinstance(bible.get("characters"), list):
                 for character in bible["characters"]:
                     if isinstance(character, dict):

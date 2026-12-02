@@ -105,6 +105,19 @@ export interface StoryHook {
   provenance: Provenance;
 }
 
+export interface StoryResultCondition {
+  character_id: string;
+  goal_id: string;
+  status: "completed" | "failed" | "abandoned";
+}
+
+export interface StoryResultRule {
+  id: string;
+  title: string;
+  scope: "branch" | "global";
+  conditions: StoryResultCondition[];
+}
+
 export interface WorldBible {
   genre: string;
   era: string;
@@ -117,6 +130,7 @@ export interface WorldBible {
   characters: CharacterProfile[];
   conflicts: WorldConflict[];
   story_hooks: StoryHook[];
+  story_result_rules?: StoryResultRule[];
   unresolved_questions: string[];
 }
 
