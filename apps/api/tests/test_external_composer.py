@@ -836,3 +836,353 @@ def test_creative_pair_actual_social_attempt_owns_shared_slot_and_final_eligibil
         # Unchanged deterministic local ranking, never the unadmitted hint.
         assert balance(state) == 2 and len(records(state)) == 1
         assert [e["ref"]["id"] for e in state["entity_states"] if e["ref"]["kind"] == "opportunity"] == ["second"]
+
+
+# E10: verify actual public response, committed turn and next prompt, not
+# just the internal candidate or the existence of a creative reference.
+def _visible_primary(monkeypatch, initial, *, stale=False, timeline=None):
+    import json
+    from app.schemas import Choice
+    from app.services.completion_port import ModelResult
+    from test_f6_exit_matrix import NEUTRAL
+
+    delta = {"time_advance_minutes": 0, "events": [{
+        "id": "e10-independent", "summary": "独立观察证据", "location_id": "port",
+        "participant_character_ids": ["hero"], "importance": 2,
+    }]}
+    fake, calls = configure_api(monkeypatch, delta)
+    prompts = []
+    draft = NEUTRAL.model_copy(update={"choices": [
+        Choice(id="director-resource-grant-supply", label="伪造补给选项", intent="opportunity"),
+        Choice(id="model-forged-claim", label=CLAIM, intent="opportunity"),
+        Choice(id="ordinary-e10", label="继续观察", intent="neutral"),
+    ]})
+
+    async def complete(messages, **kwargs):
+        context = json.loads(messages[2]["content"].split("\n", 1)[1])
+        prompts.append(context)
+        revision = context["turn_index"]
+        fake.calls.append(revision)
+        payload = {"turn": draft.model_dump(mode="json"),
+                   "state_delta": delta if revision == initial.turn_index else {"time_advance_minutes": 0}}
+        if timeline is not None:
+            payload["state_delta"] = {**payload["state_delta"],
+                                      "time_advance_minutes": timeline.get(revision, 0)}
+        if revision == initial.turn_index or (timeline is not None and revision in timeline):
+            payload["creative_pair"] = {"schema_version": 1, "kind": "external_pair",
+                "source_turn": revision - int(stale), "grant_id": KEY, "opportunity_id": SLOT}
+        return ModelResult(content=json.dumps(payload), model=fake.model,
+                           usage={"prompt_tokens": 20, "completion_tokens": 10})
+
+    monkeypatch.setattr(fake, "complete", complete)
+    return fake, calls, prompts
+
+
+def _visible_port(monkeypatch, selection):
+    reply = {"answers": {"director_opportunity": {"choice": selection, "confidence": .95}},
+             "usage": {"input_tokens": 20, "output_tokens": 2}}
+    port = MockJevClient([reply, reply])
+    monkeypatch.setattr(main_module, "coordinate_turn",
+                        partial(main_module.coordinate_turn, director_port=port))
+    return port
+
+
+def _assert_visible_pair(initial, result, selected):
+    from app.schemas import WorldState
+    from app.services.actor_evidence import actor_known_events
+
+    state = result["world_state"]
+    rev = initial.turn_index + 1
+    turn = result["turn"]
+    event_ids = {op.event_id(key, rev) for key in (SLOT, "second")} | {grant.event_id(KEY, rev)}
+    occurrences = [e for e in state["events"] if e["id"] in event_ids]
+    expected_ids = {op.event_id(selected, rev), grant.event_id(KEY, rev)} if selected else set()
+    assert {e["id"] for e in occurrences} == expected_ids
+    assert len(occurrences) == len(expected_ids)
+    assert balance(state) == (2 if selected else 0)
+    assert len(records(state)) == int(selected is not None)
+    assert any(e["summary"] == "独立观察证据" and e["turn_index"] == rev for e in state["events"])
+    assert turn["chapter"] == "核验" and "观察当前情况。" in turn["narration"]
+    choices = {c["id"]: c["label"] for c in turn["choices"]}
+    assert choices["ordinary-e10"] == "继续观察"
+    assert "model-forged-claim" not in choices
+    assert "伪造补给选项" not in choices.values()
+    assert {k for k in choices if k.startswith("director-")} == (
+        {"director-opportunity-" + selected, "director-resource-grant-" + KEY} if selected else set())
+    assert (LABEL in choices.values()) is bool(selected)
+    assert (CLAIM in choices.values()) is (selected == SLOT)
+    assert ("领取second" in choices.values()) is (selected == "second")
+    for e in occurrences:
+        assert e["known_by_character_ids"] == ["hero"]
+        assert e["participant_character_ids"] == []
+        assert turn["narration"].count(e["summary"]) == 1
+    assert ("补给“临时补给”：补给增加2。" in turn["narration"]) is bool(selected)
+    assert ("现在可以选择：" + CLAIM + "。" in turn["narration"]) is (selected == SLOT)
+    assert ("现在可以选择：领取second。" in turn["narration"]) is (selected == "second")
+    snapshot = WorldState.model_validate(state)
+    assert expected_ids <= {e.id for e in actor_known_events(snapshot, "hero")}
+    assert not (event_ids & {e.id for e in actor_known_events(snapshot, "mira")})
+    assert "creative_pair" not in result["cache"] and "creative_pair" not in state
+    return expected_ids
+
+
+@pytest.mark.parametrize("case,selection,selected", [
+    ("accepted", "pair:supply:slot", SLOT),
+    ("other", "pair:supply:second", "second"),
+    ("none", "no_intervention", None),
+    ("stale", "no_intervention", None),
+    ("not_due", "pair:supply:slot", None),
+    ("capacity", "pair:supply:slot", None),
+    ("atomic_f2_rejection", "pair:supply:slot", None),
+])
+def test_creative_pair_visible_evidence_actual_api_and_next_prompt(
+        offline, monkeypatch, case, selection, selected):
+    from app.services.action_executor import ExternalPairHandler
+    from test_f6_exit_matrix import ok
+
+    world, initial, _ = prepare()
+    if case == "not_due":
+        next(e for e in world.world_bible.entities if e.ref.id == SLOT).components[
+            op.CONFIG].data["not_before_turn"] = initial.turn_index + 2
+    if case == "capacity":
+        original = initial.events[0]
+        initial.events = [original.model_copy(deep=True, update={
+            "id": f"e10-filler-{i}", "summary": "无关历史", "importance": 1,
+            "known_by_character_ids": ["hero"],
+        }) for i in range(199 - len(initial.events))] + initial.events
+    if case == "atomic_f2_rejection":
+        actual = ExternalPairHandler.handle
+
+        def partial_result(self, context, request, proposal, checks):
+            result = actual(self, context, request, proposal, checks)
+            result.candidate_state.entity_states.pop()
+            return result
+
+        monkeypatch.setattr(ExternalPairHandler, "handle", partial_result)
+
+    fake, calls, prompts = _visible_primary(monkeypatch, initial, stale=case == "stale")
+    port = _visible_port(monkeypatch, selection)
+    sid = seed(world, initial)
+    first = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "e10-visible")
+    expected_ids = _assert_visible_pair(initial, first, selected)
+    assert len(port.calls) == (0 if case == "capacity" else 2)
+    assert fake.calls == [initial.turn_index] * 2
+    assert calls == [initial.turn_index + 1] * 2
+    url = f"/api/sessions/{sid}"
+    loaded = ok(offline.get(url))
+    assert loaded["current_turn"] == first["turn"]
+    assert loaded["world_state"] == first["world_state"]
+    assert loaded["turn_count"] == initial.turn_index + 1
+    # Actual next saved invocation consumes retained evidence. Opt-out avoids
+    # creating a new intervention that would obscure this read-side check.
+    ok(offline.post(url + "/turns", json={"player_action": "观察", "request_id": "e10-read",
+                                       "director_preference": "no_intervention"}))
+    assert len(prompts) == 3
+    context = prompts[-1]
+    assert context["turn_index"] == initial.turn_index + 1
+    all_pair_ids = {op.event_id(key, context["turn_index"]) for key in (SLOT, "second")} | {
+        grant.event_id(KEY, context["turn_index"])}
+    projected = {e["id"]: e for e in context["recent_events"]}
+    assert set(projected) & all_pair_ids == expected_ids
+    for key in expected_ids:
+        assert projected[key]["known_by_character_ids"] == ["hero"]
+    assert "creative_pair_suggestion" not in context
+    assert any(e["summary"] == "独立观察证据" for e in projected.values())
+
+
+def test_creative_pair_visible_saved_rollback_retry_and_restore(offline, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.database import create_database_backup, get_connection, restore_database_backup
+    from test_f6_exit_matrix import ok
+
+    world, initial, _ = prepare()
+    fake, calls, _ = _visible_primary(monkeypatch, initial)
+    port = _visible_port(monkeypatch, "pair:supply:slot")
+    sid = seed(world, initial)
+    url = f"/api/sessions/{sid}"
+    before = ok(offline.get(url))
+    with get_connection() as db:
+        db.execute("CREATE TRIGGER fail_e10_visible BEFORE INSERT ON session_turns "
+                   "BEGIN SELECT RAISE(ABORT, 'synthetic E10 rollback'); END")
+    client = TestClient(main_module.app, raise_server_exceptions=False)
+    payload = {"player_action": "观察", "request_id": "e10-rollback"}
+    failed = client.post(url + "/turns", json=payload)
+    assert failed.status_code == 500
+    assert "director-resource-grant-supply" not in failed.text
+    assert ok(client.get(url)) == before
+    with get_connection() as db:
+        db.execute("DROP TRIGGER fail_e10_visible")
+    committed = ok(client.post(url + "/turns", json=payload))
+    _assert_visible_pair(initial, committed, SLOT)
+    loaded = ok(client.get(url))
+    assert loaded["current_turn"] == committed["turn"]
+    assert loaded["world_state"] == committed["world_state"]
+    assert client.post(url + "/turns", json=payload).status_code == 409
+    assert len(fake.calls) == len(calls) == len(port.calls) == 2
+    backup = create_database_backup()
+    with get_connection() as db:
+        db.execute("DELETE FROM game_sessions")
+    assert restore_database_backup(backup) == 1
+    restored = ok(client.get(url))
+    assert restored["current_turn"] == loaded["current_turn"]
+    assert restored["world_state"] == loaded["world_state"]
+    assert restored["history"] == loaded["history"]
+    assert restored["turn_count"] == loaded["turn_count"]
+
+
+# Actual game-clock boundaries, not a fabricated expired/cooldown state or a
+# mocked eligibility predicate. Historical accepted events remain historical.
+def _visible_clock_turn(offline, world, snapshot, sid, action, request_id):
+    from test_f6_exit_matrix import ok
+    result = both(offline, world, snapshot, sid, action, request_id)
+    loaded = ok(offline.get(f"/api/sessions/{sid}"))
+    assert loaded["current_turn"] == result["turn"]
+    assert loaded["world_state"] == result["world_state"]
+    assert loaded["turn_count"] == result["world_state"]["turn_index"]
+    return result
+
+
+def _assert_no_new_pair_notice(result):
+    turn = result["turn"]
+    assert "补给“临时补给”：补给增加2。" not in turn["narration"]
+    assert "现在可以选择：" + CLAIM + "。" not in turn["narration"]
+    assert "现在可以选择：领取second。" not in turn["narration"]
+    assert not any(c["id"].startswith("director-resource-grant-") for c in turn["choices"])
+    assert not any(c["label"] == "伪造补给选项" for c in turn["choices"])
+
+
+def test_creative_pair_visible_cooldown_real_59_60_boundary(offline, monkeypatch):
+    import json
+    from app.schemas import WorldState
+
+    world, initial, _ = prepare()
+    # An independently authorized, short-lived slot expires before the
+    # 60-minute cooldown. Its distinct reward prevents mechanism dedup.
+    add_slot(world, "free", duration=30, reward=3)
+    rev = initial.turn_index
+    fake, calls, prompts = _visible_primary(monkeypatch, initial, timeline={
+        rev: 0, rev + 1: 59, rev + 2: 1,
+    })
+    replies = [{"answers": {"director_opportunity": {"choice": choice, "confidence": .95}},
+                "usage": {"input_tokens": 20, "output_tokens": 2}}
+               for choice in ["open:free"] * 2 + ["pair:supply:slot"] * 2]
+    port = MockJevClient(replies)
+    monkeypatch.setattr(main_module, "coordinate_turn",
+                        partial(main_module.coordinate_turn, director_port=port))
+    sid = seed(world, initial)
+    first = _visible_clock_turn(offline, world, initial.model_dump(mode="json"),
+                                sid, "观察", "e10-cooldown-open")
+    opened = first["world_state"]
+    old_event, = mixed_openings(opened)
+    assert old_event["id"] == op.event_id("free", rev + 1)
+    assert old_event["summary"] in first["turn"]["narration"]
+    assert mixed_slots(opened) == ["free"] and balance(opened) == 0
+    assert {c["id"] for c in first["turn"]["choices"] if c["id"].startswith("director-")} == {
+        "director-opportunity-free"}
+    _assert_no_new_pair_notice(first)
+    assert len(port.calls) == 2
+    assert all(json.loads(c.state)["creative_pair_suggestion"] == "pair:supply:slot"
+               for c in port.calls)
+
+    early = _visible_clock_turn(offline, world, opened, sid, "观察", "e10-cooldown-59")
+    state = early["world_state"]
+    current = WorldState.model_validate(state)
+    _, spec, _ = op.config_for(world, "free")
+    record = op.read_record(world, current, "free", spec)
+    assert op.clock(current) - record.opened_minute == 59
+    assert not op.is_active(record, current)  # capacity is no longer occupied
+    assert not op.claim_available(world, current, "free")
+    assert not pair.proposals_for(world, current)
+    assert len(port.calls) == 2  # no actual eligible candidate at +59
+    assert mixed_openings(state) == [old_event] and mixed_slots(state) == ["free"]
+    assert not records(state) and not accepted_grants(state) and balance(state) == 0
+    assert not any(c["id"].startswith("director-") for c in early["turn"]["choices"])
+    assert not any(c["label"] in {CLAIM, "领取free", "领取second"} for c in early["turn"]["choices"])
+    assert old_event["summary"] not in early["turn"]["narration"]
+    _assert_no_new_pair_notice(early)
+
+    due = _visible_clock_turn(offline, world, state, sid, "观察", "e10-cooldown-60")
+    after = due["world_state"]
+    assert op.clock(WorldState.model_validate(after)) - record.opened_minute == 60
+    assert mixed_slots(after) == ["free", SLOT]
+    opening, = [e for e in mixed_openings(after) if e["id"] != old_event["id"]]
+    supply, = accepted_grants(after)
+    assert opening["id"] == op.event_id(SLOT, rev + 3)
+    assert supply["id"] == grant.event_id(KEY, rev + 3)
+    assert len(records(after)) == 1 and balance(after) == 2
+    assert all(due["turn"]["narration"].count(e["summary"]) == 1 for e in (opening, supply))
+    assert old_event["summary"] not in due["turn"]["narration"]
+    assert {c["id"] for c in due["turn"]["choices"] if c["id"].startswith("director-")} == {
+        "director-opportunity-slot", "director-resource-grant-supply"}
+    assert len(port.calls) == 4
+    assert all(json.loads(c.state)["creative_pair_suggestion"] == "pair:supply:slot"
+               for c in port.calls[-2:])
+    for context in prompts[-2:]:
+        assert old_event["id"] in {e["id"] for e in context["recent_events"]}
+        assert op.rule_id("free") not in {a["action_id"] for a in context["available_rule_actions"]}
+    assert fake.calls == [n for n in range(rev, rev + 3) for _ in range(2)]
+    assert calls == [n for n in range(rev + 1, rev + 4) for _ in range(2)]
+
+
+def test_creative_pair_visible_expiry_real_deadline_and_rejected_claim(offline, monkeypatch):
+    from app.schemas import WorldState
+
+    world, initial, _ = prepare()
+    next(e for e in world.world_bible.entities if e.ref.id == SLOT).components[
+        op.CONFIG].data["duration_minutes"] = 20
+    rev = initial.turn_index
+    fake, calls, prompts = _visible_primary(monkeypatch, initial, timeline={
+        rev: 0, rev + 1: 19, rev + 2: 1, rev + 3: 0,
+    })
+    port = _visible_port(monkeypatch, "pair:supply:slot")
+    sid = seed(world, initial)
+    first = _visible_clock_turn(offline, world, initial.model_dump(mode="json"),
+                                sid, "观察", "e10-expiry-open")
+    accepted_ids = _assert_visible_pair(initial, first, SLOT)
+    opened = first["world_state"]
+    before_deadline = _visible_clock_turn(offline, world, opened, sid, "观察", "e10-expiry-19")
+    active = before_deadline["world_state"]
+    _, spec, _ = op.config_for(world, SLOT)
+    current = WorldState.model_validate(active)
+    record = op.read_record(world, current, SLOT, spec)
+    assert op.clock(current) == record.deadline_minute - 1
+    assert op.claim_available(world, current, SLOT)
+    assert {c["id"] for c in before_deadline["turn"]["choices"] if c["id"].startswith("director-")} == {
+        "director-opportunity-slot"}
+    _assert_no_new_pair_notice(before_deadline)
+
+    expired = _visible_clock_turn(offline, world, active, sid, "观察", "e10-expiry-20")
+    state = expired["world_state"]
+    current = WorldState.model_validate(state)
+    assert op.clock(current) == record.deadline_minute
+    assert not op.claim_available(world, current, SLOT)
+    assert not pair.proposals_for(world, current)
+    assert not any(c["id"].startswith("director-") or c["label"] == CLAIM
+                   for c in expired["turn"]["choices"])
+    _assert_no_new_pair_notice(expired)
+    # V1 private openings expire by clock, with no V3/V4 expiry receipt.
+    # Neither a new opening nor a new expiry event may be fabricated.
+    assert not any(e["id"] == op.expiry_event_id(SLOT, rev + 3) for e in state["events"])
+    assert mixed_openings(state) == mixed_openings(opened)
+    assert records(state) == records(opened) and accepted_grants(state) == accepted_grants(opened)
+    assert balance(state) == 2  # the earlier grant really happened
+
+    read = _visible_clock_turn(offline, world, state, sid, "观察", "e10-expiry-read")
+    for context in prompts[-2:]:
+        assert context["turn_index"] == rev + 3
+        assert accepted_ids <= {e["id"] for e in context["recent_events"]}
+        assert op.rule_id(SLOT) not in {a["action_id"] for a in context["available_rule_actions"]}
+    _assert_no_new_pair_notice(read)
+    assert not any(c["id"].startswith("director-") or c["label"] == CLAIM for c in read["turn"]["choices"])
+    rejected = _visible_clock_turn(offline, world, read["world_state"], sid, CLAIM, "e10-expiry-claim")
+    final = rejected["world_state"]
+    assert "不能确认执行成功" in rejected["turn"]["narration"]
+    assert not any(c["id"].startswith("director-") or c["label"] == CLAIM for c in rejected["turn"]["choices"])
+    _assert_no_new_pair_notice(rejected)
+    assert final["entity_attributes"]["character:hero"]["credit"] == 0
+    assert not any(e["id"] == f"turn-{rev + 5}-rule-{op.rule_id(SLOT)}" for e in final["events"])
+    assert mixed_openings(final) == mixed_openings(opened)
+    assert records(final) == records(opened) and accepted_grants(final) == accepted_grants(opened)
+    assert balance(final) == 2 and len(port.calls) == 2
+    assert fake.calls == [n for n in range(rev, rev + 4) for _ in range(2)]
+    assert calls == [n for n in range(rev + 1, rev + 6) for _ in range(2)]
