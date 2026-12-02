@@ -1556,12 +1556,12 @@ Next unique task: **F7-E11 三至五 NPC 的端到端合作/竞争闭环首个�
 ## 2026-12-02 — F7-E03 有界线程汇合/分叉消费者批次（PR #252 已正式有限验收）
 
 - 分支：`feature/f7-e03-thread-convergence-consumer`；base `0299befe95427943e6ed0b76e22be0dd2ced4304`。
-- 当前假设待验收：已有 F3 接受的 goal evidence、共同 occurrence 引用和直接 recorded_cause 边，可以支持只读、短窗、导演专用的 derived relation；不得把关系持久化为 thread lineage，也不得把关系投放到 NPC/actor knowledge。
+- 已验收范围：已有 F3 接受的 goal evidence、共同 occurrence 引用和直接 recorded_cause 边，支持只读、短窗、导演专用的 derived relation；该关系不持久化为 thread lineage，也不投放到 NPC/actor knowledge。PR #252 已于 merge/main `30a4e39bfc95b517195a6c68b926efed66302d9a` 合并，正式结论见 [#252 acceptance](https://github.com/dghhjii/Project-Eden/pull/252#issuecomment-7341733297)。
 - 仅接受两类严格证据：`shared_occurrence`（两个不同 owner-qualified goal 引用同一个当前保留且双方共同知晓的事件）；`recorded_causal_fork`（两个不同 goal 分别引用不同事件，且两个事件都由同一当前来源事件通过直接 recorded_cause 边导致，来源/子事件/两条边均对双方共同知晓）。
 - 空关系列表表示当前有界证据不足，不证明目标独立或发生分叉。禁止使用传递闭包、同人物/地点/参与者/文本相似度或缺失边推断关系。
-- 真实消费者必须是现有 primary director prompt，通过 saved / ephemeral API + Fake Primary 验证；关系不进入 WorldState/API response/actor evidence，不授权人物获知其他人的私有事件。F3 仍是唯一结算入口。
+- 已验证的真实消费者为现有 primary director prompt；saved / ephemeral API + Fake Primary 正向/负向回归通过。关系不进入 WorldState/API response/actor evidence，不授权人物获知其他人的私有事件。F3 仍是唯一结算入口。
 - 使用合成 WorldState、Fake Primary、临时 SQLite；禁止真实 provider、付费调用、真实玩家存档、生产时钟/社交轮次改动。批次验收需覆盖正向 shared occurrence、正向 direct causal fork、私有分支负例、F3 accepted follow-up、saved/ephemeral parity、reload/409、时钟不变及无额外 provider/social invocation。
-- 此批次不实现持久线程、Merge/Split lineage、closure/abandonment、global ending，不完成 E03/E11/F7 退出。
+- #252 自身不实现持久线程、Merge/Split lineage、closure/abandonment 或 global ending。后续 PR #253 已实现并验收前四项中的局部持久线程生命周期与谱系；global ending 仍是 F7-E03 未完成项，E03/E11/F7 整体退出不得据此宣称完成。
 
 
 ### E11 3–5 NPC 有限矩阵正式复核（复用 #241）
