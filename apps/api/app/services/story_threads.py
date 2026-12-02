@@ -11,8 +11,9 @@ from typing import Literal
 
 from app.schemas import StoryThreadGoalRef, StoryThreadRecord, StateDelta, WorldDefinition, WorldState
 from app.services.story_graph import (
-    GRAPH_VERSION, StoryGraphView, build_story_graph,
+    GRAPH_VERSION, StoryGraphView, build_story_graph, _opportunity_graph_records,
 )
+from app.services.event_semantics import retained_event_semantics
 
 Condition = Literal["goal_active", "goal_suspended", "goal_completed",
                     "goal_failed", "goal_abandoned", "evidence_unavailable"]
@@ -641,6 +642,19 @@ def reconcile_persistent_story_threads(
         if key is not None:
             triggered_goals.add(key)
             triggered_events.setdefault(key, set()).add(edge.source[1])
+
+    # Opportunity settlement is authoritative even when its goal or slot is
+    # omitted from the director's display cap. Reuse the same record/occurrence
+    # validation over the bounded retained ledger, without expanding the prompt.
+    retained = {row.event_id: row for row in retained_event_semantics(world, final_state)}
+    for key, opportunities in _opportunity_graph_records(
+        world, final_state, retained, display_limit=False,
+    ).items():
+        for _, refs in opportunities:
+            for _, event_id, revision, _ in refs:
+                if event_id in accepted_event_ids and revision == final_state.turn_index:
+                    triggered_goals.add(key)
+                    triggered_events.setdefault(key, set()).add(event_id)
 
     records = list(final_state.story_threads)
     warnings: list[str] = []

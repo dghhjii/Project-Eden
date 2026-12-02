@@ -12,7 +12,7 @@ from app import main as main_module
 from app.database import get_connection
 from app.domain.entities import ComponentInstance, EntityDefinition, EntityRef
 from app.repositories.sessions import get_session
-from app.schemas import StateDelta, WorldEventRecord, WorldState
+from app.schemas import NPCGoalDefinition, NPCGoalRecord, StateDelta, WorldEventRecord, WorldState
 from app.services import story_director
 from app.services.completion_port import ModelResult
 from app.services.actor_evidence import actor_known_events
@@ -575,6 +575,65 @@ def test_previously_opened_opportunity_survives_goal_terminal_and_still_requires
                           initial.turn_index + 1, initial.turn_index + 1,
                           initial.turn_index + 1]
 
+
+
+def test_durable_thread_closes_on_f3_claim_outside_bounded_goal_projection():
+    world, initial, _ = prepare()
+    configure(world, goal="g1")
+    initial.npc_plans = []
+    initial.tasks = []
+    mira = next(c for c in world.world_bible.characters if c.id == "mira")
+    other_keys = [f"a{i}" for i in range(4)]
+    for key in other_keys:
+        mira.goals.append(NPCGoalDefinition(id=key, title=key, description="独立目标"))
+        initial.npc_goals.append(NPCGoalRecord(character_id="mira", goal_id=key))
+
+    # Open the genuine slot through F2/F3, then terminally settle its goal.
+    _, no_op = settle(world, initial, {"time_advance_minutes": 0})
+    proposal = select_opportunity(world, initial, no_op.state, (),
+                                  newly_accepted_event_ids(initial, no_op.state))
+    opened, opening = StateTransitionService.apply_director_opportunity(world, no_op.state, proposal)
+    assert opening is not None and claim_available(world, opened, "slot")
+    delta, outcome = settle(world, opened, terminal_goal_payload("completed"))
+    assert not outcome.warnings
+    ids = newly_accepted_event_ids(opened, outcome.state)
+    terminal, warnings = StateTransitionService.apply_story_thread_reconciliation(
+        world, opened, outcome.state, delta, outcome.receipts, ids, ids,
+    )
+    assert not warnings
+    root = next(row for row in terminal.story_threads
+                if [(g.character_id, g.goal_id) for g in row.goal_keys] == [("mira", "g1")])
+    assert root.state == "resolving"
+
+    # Four other genuine accepted goal updates have the same new revision.
+    # They sort ahead of g1 and consume all four display groups.
+    claim = StateDelta(time_advance_minutes=0,
+        rule_actions=[{"action_id": RULE, "summary": LABEL}],
+        events=[{"id": "other-goal-progress", "summary": "独立目标进展",
+                 "participant_character_ids": ["mira"]}],
+        npc_goal_updates=[{"character_id": "mira", "goal_id": key, "status": "active",
+                           "progress": 20, "source_event_id": "other-goal-progress"}
+                          for key in other_keys],
+    )
+    outcome = StateTransitionService.apply_with_outcome(
+        world, terminal, claim, terminal.turn_index + 1, player_action=LABEL,
+    )
+    assert outcome.status == "accepted" and not outcome.warnings
+    assert records(outcome.state.model_dump(mode="json"))[0]["claimed_turn"] == outcome.state.turn_index
+    graph = build_story_graph(world, outcome.state)
+    assert {row.goal_key for row in summarize_goal_threads(graph)} == {
+        ("mira", key) for key in other_keys
+    }
+    ids = newly_accepted_event_ids(terminal, outcome.state)
+    final, warnings = StateTransitionService.apply_story_thread_reconciliation(
+        world, terminal, outcome.state, claim, outcome.receipts, ids, ids,
+    )
+    assert not warnings
+    closed = next(row for row in final.story_threads if row.id == root.id)
+    assert closed.state == "resolved" and closed.terminal_outcome == "completed"
+    assert closed.last_progress_event_id == f"turn-{final.turn_index}-rule-{RULE}"
+    assert not claim_available(world, final, "slot")
+    assert ("goal", "mira", "g1") not in {node.key for node in build_story_graph(world, final).nodes}
 
 
 def test_evidence_backed_stalled_goal_prioritizes_only_otherwise_legal_opportunities():

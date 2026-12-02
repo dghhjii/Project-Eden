@@ -65,7 +65,7 @@ def _valid_id(value, limit=64):
     return isinstance(value, str) and 0 < len(value) <= limit and value == value.strip()
 
 
-def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events):
+def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events, *, display_limit=True):
     """Return validated lifecycle occurrences attached to configured goals.
 
     This narrow projection may read only exact occurrences validated by the
@@ -192,7 +192,7 @@ def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events
 
     return {
         goal_key: tuple(sorted(records, key=lambda pair: (-pair[0].revision, pair[0].key))
-                        [:MAX_OPPORTUNITIES_PER_GOAL])
+                        [:MAX_OPPORTUNITIES_PER_GOAL if display_limit else len(records)])
         for goal_key, records in grouped.items()
     }
 
