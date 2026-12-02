@@ -1,6 +1,6 @@
 import type { BudgetSettings, BudgetSettingsInput, JevSettings, JevSettingsInput, JevTestResult, ProviderSettings, ProviderSettingsInput, ProviderTestResult, SessionCreateResult, SessionDetail, SessionSummary, SessionTurnResult, StoryTurn, WorldDefinition, WorldState } from "../types";
 import { advanceLocally, createOpeningTurn } from "./localRuntime";
-import { savedTurnHttpError, type DirectorPreference } from "./sessionTurnRequest";
+import { savedTurnHttpError, playerIntentBody, type DirectorPreference, type StructuredActionSelection, type ActionOptionsResponse } from "./sessionTurnRequest";
 import { createReviewClient } from "./worldReviewClient";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
@@ -52,6 +52,24 @@ export async function requestNextTurn(
     }
   }
   return advanceLocally(world, playerAction, history.length + 1);
+}
+
+export async function requestActionOptions(world: WorldDefinition, state: WorldState, sessionId: string | null, signal?: AbortSignal): Promise<ActionOptionsResponse> {
+  if (!USE_LOCAL_API) return { revision: state.turn_index, options: [] };
+  const response = await fetch(apiUrl(sessionId ? "/api/sessions/" + encodeURIComponent(sessionId) + "/action-options" : "/api/game/action-options"),
+    sessionId ? { signal } : { signal, method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ world, world_state: state }) });
+  if (!response.ok) throw savedTurnHttpError(response.status, (await response.json().catch(() => ({})))?.detail);
+  return await response.json() as ActionOptionsResponse;
+}
+
+export async function requestEphemeralStructuredTurn(world: WorldDefinition, state: WorldState, history: string[], selection: StructuredActionSelection): Promise<{ turn: StoryTurn; world_state: WorldState }> {
+  if (!USE_LOCAL_API) throw new Error("可信行动需要本机 API。");
+  const response = await fetch(apiUrl("/api/game/turn"), {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ world, world_state: state, history: history.slice(-6), ...playerIntentBody("", selection) })
+  });
+  if (!response.ok) throw savedTurnHttpError(response.status, (await response.json().catch(() => ({})))?.detail);
+  return await response.json();
 }
 
 export function openingTurn(world: WorldDefinition): StoryTurn {
@@ -234,12 +252,13 @@ export async function requestSavedSessionTurn(
   sessionId: string,
   playerAction: string,
   requestId: string,
-  directorPreference?: DirectorPreference
+  directorPreference?: DirectorPreference,
+  selection?: StructuredActionSelection
 ): Promise<SessionTurnResult> {
   const response = await fetch(apiUrl("/api/sessions/" + encodeURIComponent(sessionId) + "/turns"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ player_action: playerAction, request_id: requestId, director_preference: directorPreference })
+    body: JSON.stringify({ ...playerIntentBody(playerAction, selection), request_id: requestId, director_preference: directorPreference })
   });
   if (!response.ok) {
     const payload = await response.json().catch(() => ({}));
