@@ -509,9 +509,10 @@ Formal limited acceptance: [PR #245 acceptance record](https://github.com/dghhji
 
 - No new persistent field, API response contract, F3 settlement path, provider call, paid service, real player save, production clock change or extra social round.
 - This accepts only the opportunity/goal-thread progress, milestone and branch-consumer slice. It does not accept durable story-thread completion/failure/abandonment/closure, branch-result versus global-ending semantics, Merge/Split lineage, or durable cross-save identity/restore. A completed goal is not automatically a closed story thread or game ending.
+- Read-only residual audit: `NPCGoalRecord` has active/suspended/completed/failed only; `NPCPlanRecord` has abandoned, but there is no persisted StoryThread entity or WorldState thread/ending field. The current database has no thread table; the current story-director, scene-director and narrative-consistency services have no global-ending, branch-result or Merge/Split consumer. These capabilities remain OPEN; no new state is justified.
 - E11 and F7 overall exit remain open.
 
-**Next unique task: F7-E03 remaining lifecycle consumer audit.** Trace actual consumers for goal/thread closure, abandonment, branch-result/global-ending and Merge/Split lineage. Define no new state until a concrete downstream consumer and authoritative F3 evidence/settlement path are demonstrated.
+**Next unique task: F7-E03 terminal-goal resolution branch consumer finite acceptance.** Use synthetic/fake accepted goal states to exercise `terminal_goal_work_pending` (completed/failed goal with remaining active work) versus `goal_terminal_work_clear` (completed/failed goal with no active work) in the actual primary-director prompt. Prove the fake primary changes its next choice accordingly, never treats one terminal goal as a global ending, and preserves independent active-goal eligibility and existing F3 settlement.
 
 ### Project sequence
 
