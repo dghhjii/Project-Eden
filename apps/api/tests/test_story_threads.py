@@ -1000,10 +1000,11 @@ def test_persistent_thread_closure_waits_for_accepted_work_to_finish():
     assert root.state in {"developing", "stalled"}
 
     plan = next(item for item in active.npc_plans if item.goal_id == "g1")
-    # The original goal/plan/task evidence has been pruned from the bounded
-    # event window. The persisted thread record must still support later F3 closure.
-    active.events = []
-    assert not summarize_goal_threads(build_story_graph(world, active))
+    # Prune the original goal evidence, but retain the accepted plan anchor:
+    # F3 must still require a newer direct causal event to abandon that plan.
+    active.events = [e for e in active.events if e.id == plan.last_event_id]
+    assert len(active.events) == 1
+    assert thread(summarize_goal_threads(build_story_graph(world, active))).condition == "evidence_unavailable"
     terminal, _, _ = _apply_and_reconcile_threads(world, active, {
         "time_advance_minutes": 0,
         "events": [{
@@ -1018,13 +1019,23 @@ def test_persistent_thread_closure_waits_for_accepted_work_to_finish():
     root = next(item for item in terminal.story_threads if item.id == root.id)
     assert root.state == "resolving" and root.terminal_outcome is None
 
-    terminal.events = []
+    # Keep the real plan anchor outside the recent-eight display window.
+    # The goal terminal event is no longer retained; unrelated accepted events
+    # fill the window without inventing any goal or plan progress.
+    terminal.events = [e for e in terminal.events if e.id == plan.last_event_id]
+    terminal, _, _ = _apply_and_reconcile_threads(world, terminal, {
+        "time_advance_minutes": 0,
+        "events": [{"id": f"unrelated-{i}", "summary": "无关观察",
+                    "participant_character_ids": ["hero"], "importance": 1}
+                   for i in range(8)],
+    })
     assert not summarize_goal_threads(build_story_graph(world, terminal))
-    closed, _, _ = _apply_and_reconcile_threads(world, terminal, {
+    close_payload = {
         "time_advance_minutes": 0,
         "events": [{
             "id": "thread-work-closed", "summary": "计划与任务均已明确收束",
             "participant_character_ids": ["mira"], "importance": 2,
+            "caused_by_event_ids": [plan.last_event_id],
         }],
         "npc_plan_status_updates": [{
             "plan_id": plan.id, "status": "abandoned",
@@ -1036,7 +1047,24 @@ def test_persistent_thread_closure_waits_for_accepted_work_to_finish():
             "goal_character_id": "mira", "goal_id": "g1", "location_id": "port",
             "status": "completed", "progress": 100, "source_event_id": "thread-work-closed",
         }],
-    })
+    }
+    # The same proposed closure without the retained plan anchor must not
+    # circumvent F3. The durable thread remains resolving even if the task ends.
+    missing = terminal.model_copy(deep=True)
+    missing.events = [e for e in missing.events if e.id != plan.last_event_id]
+    rejected_delta = StateDelta.model_validate(close_payload)
+    rejected = StateTransitionService.apply_with_outcome(world, missing, rejected_delta, missing.turn_index + 1)
+    assert rejected.status == "accepted" and rejected.warnings
+    assert next(p for p in rejected.state.npc_plans if p.id == plan.id).status == "paused"
+    ids = newly_accepted_event_ids(missing, rejected.state)
+    still_open, warnings = StateTransitionService.apply_story_thread_reconciliation(
+        world, missing, rejected.state, rejected_delta, rejected.receipts, ids, ids)
+    assert not warnings
+    assert next(item for item in still_open.story_threads if item.id == root.id).state == "resolving"
+
+    closed, _, _ = _apply_and_reconcile_threads(world, terminal, close_payload)
+    assert next(p for p in closed.npc_plans if p.id == plan.id).status == "abandoned"
+    assert next(t for t in closed.tasks if t.id == "verify").status == "completed"
     root = next(item for item in closed.story_threads if item.id == root.id)
     assert root.state == "resolved"
     assert root.terminal_outcome == "completed"
