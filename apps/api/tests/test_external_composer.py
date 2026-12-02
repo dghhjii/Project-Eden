@@ -270,3 +270,195 @@ def test_long_composition_choice_probability_key_matches_actual_selection(offlin
             if e["ref"]["kind"] == "opportunity"] == [slot_key]
     assert len([e for e in state["events"] if e["id"] == occurrence]) == 1
     assert len([e for e in state["events"] if e["id"] == op.event_id(slot_key, state["turn_index"])]) == 1
+
+
+# Same typed mechanics, different actual configured attributes, labels and
+# setting. The two fixtures deliberately reuse the same structural topology.
+GENRES = [
+    ("奇幻", "魔法时代", "法师学院", "mana", "renown", "魔力", "声望", "施展法术"),
+    ("科幻", "星际时代", "轨道研究站", "energy", "research_credit", "能源", "科研积分", "启动扫描仪"),
+]
+
+
+def mixed_world(genre, free_key):
+    world, initial, source = prepare()
+    add_slot(world, "alias", reward=1)
+    add_slot(world, "late", reward=4, due=99)
+    add_slot(world, "incompatible", reward=5, mode="no_intervention")
+    add_slot(world, free_key, reward=3)
+    # Duplicate reference, equivalent mechanism, not-due, incompatible,
+    # and missing reference; none may emerge as an independent bound leg.
+    source.data["paired_opportunity_ids"] = [
+        "slot", "second", "alias", "late", "incompatible", "absent", "slot",
+    ]
+    name, era, place, resource, reward, resource_label, reward_label, consumer = genre
+    bible = world.world_bible
+    world.id = "mixed-" + resource
+    world.title = place
+    world.setting = place
+    bible.genre, bible.era, bible.central_premise = name, era, place
+    bible.locations[0].name = place
+    bible.factions[0].name = place + "管理组"
+    bible.characters[1].role = place + "负责人"
+    source.data["attribute_id"] = resource
+    attributes = bible.mechanics["attributes"]
+    attributes[resource] = attributes.pop("supply")
+    attributes[resource]["label"] = resource_label
+    attributes[reward] = attributes.pop("credit")
+    attributes[reward]["label"] = reward_label
+    for values in initial.entity_attributes.values():
+        for before, after in (("supply", resource), ("credit", reward)):
+            if before in values:
+                values[after] = values.pop(before)
+    actions = bible.mechanics["actions"]
+    actions["use_supply"]["label"] = consumer
+    actions["use_supply"]["costs"][0]["attribute"] = resource
+    for entity in op.definitions(world):
+        key = entity.ref.id
+        entity.name = place + key
+        rule = actions[op.rule_id(key)]
+        rule["label"] = place + "申请" + key
+        rule["success_effects"][0]["attribute"] = reward
+    world.world_bible = type(bible).model_validate(bible.model_dump(mode="json"))
+    return world, initial
+
+
+def mixed_slots(snapshot):
+    return [e["ref"]["id"] for e in snapshot["entity_states"]
+            if e["ref"]["kind"] == "opportunity"]
+
+
+def mixed_openings(snapshot):
+    return [e for e in snapshot["events"] if e["id"].startswith("turn-")
+            and "-opportunity-" in e["id"]]
+
+
+@pytest.mark.parametrize("genre", GENRES, ids=["fantasy", "science-fiction"])
+@pytest.mark.parametrize("selection,free_key,selected", [
+    ("local", "free", "alias"),
+    ("local", "a-free", "a-free"),
+    ("pair:supply:second", "free", "second"),
+    ("open:free", "free", "free"),
+    ("no_intervention", "free", None),
+    ("open:slot", "free", None),
+])
+def test_cross_genre_mixed_pool_actual_choice_and_shared_limits(
+        offline, monkeypatch, genre, selection, free_key, selected):
+    import json
+    from app.repositories.sessions import get_session
+    from app.schemas import StateDelta, WorldState
+    from app.services.world_profile import resolve_world_profile
+
+    world, initial = mixed_world(genre, free_key)
+    _, _, _, resource, reward, _, _, consumer = genre
+    profile = resolve_world_profile(world.world_bible)
+    assert profile.genre == genre[0] and profile.mechanics_mode == "enabled"
+    assert set(profile.rule_package.attributes) == {resource, reward}
+
+    # Exact same finite typed pool in both reskins. Not merely a genre label:
+    # the bound resource and reward attributes and actual rule labels differ.
+    final = final_snapshot(world, initial)
+    ranked = ranked_opportunity_candidates(world, initial, final, (), frozenset())
+    expected = sorted(["alias", "second", free_key])
+    assert [p.payload.opportunity_id for p in ranked] == expected
+    assert [p.action_kind for p in ranked] == [
+        "system.opportunity_open" if key == free_key else "system.external_pair"
+        for key in expected]
+    assert len({p.proposal_id for p in ranked}) == 3
+    assert len({p.payload.mechanism_digest for p in ranked
+                if p.action_kind == "system.external_pair"}) == 2
+    assert ranked_opportunity_candidates(world, initial, final, (), frozenset()) == ranked
+
+    neutral = {"time_advance_minutes": 0}
+    fake, calls = configure_api(monkeypatch, neutral)
+    original = main_module.coordinate_turn
+    port = None
+    if selection != "local":
+        reply = {"answers": {"director_opportunity": {"choice": selection, "confidence": .95}},
+                 "usage": {"input_tokens": 20, "output_tokens": 2}}
+        port = MockJevClient([reply, reply])
+        monkeypatch.setattr(main_module, "coordinate_turn", partial(original, director_port=port))
+    sid = seed(world, initial)
+    first = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "mixed-first")
+    state = first["world_state"]
+    rev = initial.turn_index + 1
+    assert (state["turn_index"], state["day_index"], state["minute_of_day"]) == (
+        rev, initial.day_index, initial.minute_of_day)
+    assert fake.calls == [initial.turn_index] * 2 and calls == [rev] * 2
+    assert mixed_slots(state) == ([selected] if selected else [])
+    openings = mixed_openings(state)
+    assert len(openings) == int(selected is not None)
+    composed = selected in {"alias", "second"}
+    assert len(records(state)) == len(accepted_grants(state)) == int(composed)
+    owner = state["entity_attributes"]["character:hero"]
+    assert owner[resource] == (2 if composed else 0) and owner[reward] == 0
+    if port is not None:
+        assert len(port.calls) == 2
+        expected_ids = ["open:" + key if key == free_key else "pair:supply:" + key
+                        for key in expected]
+        for call in port.calls:
+            assert set(call.questions["director_opportunity"]["criteria"]) == {
+                *expected_ids, "no_intervention"}
+            rows = json.loads(call.state)["candidates"]
+            assert [row["choice_id"] for row in rows] == expected_ids
+            assert [row["local_rank"] for row in rows] == [1, 2, 3]
+        # Subsequent legitimate turns use the same local candidate consumer.
+        monkeypatch.setattr(main_module, "coordinate_turn", original)
+    if selected is None:
+        return
+    opening, = openings
+    assert opening["id"] == op.event_id(selected, rev)
+    assert opening["known_by_character_ids"] == ["hero"]
+    assert opening["summary"] in first["turn"]["narration"]
+    if composed:
+        supply, = accepted_grants(state)
+        assert (supply["turn_index"], supply["day_index"], supply["minute_of_day"]) == (
+            rev, initial.day_index, initial.minute_of_day)
+        assert supply["summary"] in first["turn"]["narration"]
+
+    # At 60 elapsed minutes an unclaimed 120-minute slot still consumes
+    # capacity, independently of the 60-minute opening cooldown.
+    active = WorldState.model_validate(state)
+    later = StateTransitionService.apply_with_outcome(
+        world, active, StateDelta(time_advance_minutes=60), rev + 1).state
+    assert op.clock(later) == op.clock(active) + 60
+    assert not ranked_opportunity_candidates(world, active, later, (), frozenset())
+
+    # Real API claim followed by two genuine clock advances. At +59 neither
+    # kind can open; at +60 the other kind may open, not a second grant.
+    claim_label = world.world_bible.mechanics["actions"][op.rule_id(selected)]["label"]
+    claimed = both(offline, world, state, sid, claim_label, "mixed-claim")["world_state"]
+    assert claimed["entity_attributes"]["character:hero"][reward] == (
+        3 if selected == free_key else 2 if selected == "second" else 1)
+    assert mixed_slots(claimed) == [selected]
+    assert claimed["minute_of_day"] == state["minute_of_day"]
+    response(fake, monkeypatch, {"time_advance_minutes": 59})
+    early = both(offline, world, claimed, sid, "观察", "mixed-59")["world_state"]
+    assert mixed_slots(early) == [selected]
+    assert accepted_grants(early) == accepted_grants(state)
+    assert early["minute_of_day"] == state["minute_of_day"] + 59
+    response(fake, monkeypatch, {"time_advance_minutes": 1})
+    due = both(offline, world, early, sid, "观察", "mixed-60")["world_state"]
+    other = free_key if composed else "alias"
+    assert mixed_slots(due) == [selected, other]
+    assert [e["id"] for e in mixed_openings(due)] == [
+        op.event_id(selected, rev), op.event_id(other, rev + 3)]
+    assert due["minute_of_day"] == state["minute_of_day"] + 60
+    assert len(records(due)) == len(accepted_grants(due)) == 1
+    assert due["entity_attributes"]["character:hero"][resource] == 2
+    assert calls == [n for n in range(rev, rev + 4) for _ in range(2)]
+    assert fake.calls == [n for n in (rev - 1, rev + 1, rev + 2) for _ in range(2)]
+
+    # The actual ordinary debit consumer still works in either genre;
+    # no duplicate grant, and the persisted accepted snapshot is authoritative.
+    response(fake, monkeypatch, {"time_advance_minutes": 0, "rule_actions": [
+        {"action_id": "use_supply", "summary": consumer}]})
+    consumed = both(offline, world, due, sid, consumer, "mixed-debit")["world_state"]
+    assert consumed["entity_attributes"]["character:hero"][resource] == 0
+    assert accepted_grants(consumed) == accepted_grants(due)
+    assert records(consumed) == records(due)
+    assert mixed_slots(consumed) == mixed_slots(due)
+    assert calls[-2:] == [rev + 4] * 2
+    assert offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": consumer, "request_id": "mixed-debit"}).status_code == 409
+    assert get_session(sid)["world_state"].model_dump(mode="json") == consumed
