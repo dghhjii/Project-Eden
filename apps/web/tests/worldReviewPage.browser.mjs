@@ -168,3 +168,115 @@ test("actual review page: preview, recompile, edit and explicit confirmation", {
     await server.close();
   }
 });
+
+
+// Exercise the actual App, not a detached button component. HTTP fixtures are
+// deterministic; the backend admission/rollback contract is tested in pytest.
+for (const saved of [true, false]) {
+  test("F8 trusted action browser flow: " + (saved ? "saved" : "ephemeral"), { timeout: 90000 }, async () => {
+    const server = await createServer({ logLevel: "error", server: { host: "127.0.0.1", port: 0, strictPort: true } });
+    let browser;
+    try {
+      await server.listen();
+      const { demoWorld: world } = await server.ssrLoadModule("/src/data/demoWorld.ts");
+      const { createLocalInitialWorldState, openingTurn } = await server.ssrLoadModule("/src/lib/worldClient.ts");
+      const opening = openingTurn(world);
+      const initial = { ...createLocalInitialWorldState(world, opening), schema_version: 14 };
+      let state = initial, turn = opening, generation = 1, optionQueries = 0, fail = false, conflict = false;
+      const submissions = [], queries = [];
+      const sid = "f8-browser";
+      const selection = () => ({ action_id: "inspect", revision: state.turn_index, option_id: String(generation).repeat(64) });
+      const snapshot = () => ({ session_id: sid, world, world_id: world.id, title: world.title, world_state: state,
+        current_turn: turn, history: [], turn_count: state.turn_index, source_index: null });
+      function advance() {
+        state = { ...state, turn_index: state.turn_index + 1, world_time: "权威时间-" + (state.turn_index + 1),
+          flags: { ...state.flags, server_marker: "accepted-" + (state.turn_index + 1) } };
+        turn = { ...opening, narration: "权威叙事-" + state.turn_index, choices: [{ id: "story", label: "继续剧情", intent: "neutral" }] };
+        generation++;
+      }
+      browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
+      const page = await browser.newPage();
+      await page.route("**/api/**", async route => {
+        const req = route.request(), path = new URL(req.url()).pathname, method = req.method();
+        const body = method === "POST" ? req.postDataJSON() : null;
+        if (path === "/api/sessions" && method === "GET") return route.fulfill({ json: { sessions: [] } });
+        if (path === "/api/sessions" && method === "POST") return route.fulfill({ json: saved ? { ...snapshot(), opening_turn: opening } : {} });
+        if (path === "/api/sessions/" + sid && method === "GET") return route.fulfill({ json: snapshot() });
+        if (path.endsWith("/action-options")) {
+          queries.push(body);
+          optionQueries++;
+          return route.fulfill({ json: { revision: state.turn_index, options: state.turn_index >= 2 ? [] :
+            [{ label: "可信检查-" + generation, minutes: 1, selection: selection() }] } });
+        }
+        if (path.endsWith("/turns") || path === "/api/game/turn") {
+          submissions.push(body);
+          if (fail) { fail = false; return route.abort("failed"); }
+          if (conflict) {
+            conflict = false;
+            if (saved) advance();
+            return route.fulfill({ status: 409, json: { detail: { code: "invalid_action_option", message: "选项失效" } } });
+          }
+          if (body.structured_action && JSON.stringify(body.structured_action) !== JSON.stringify(selection()))
+            return route.fulfill({ status: 409, json: { detail: { code: "invalid_action_option", message: "选项失效" } } });
+          advance();
+          return route.fulfill({ json: { turn, world_state: state, turn_index: state.turn_index } });
+        }
+        return route.fulfill({ status: 500, json: { detail: "unexpected fixture request" } });
+      });
+      await page.goto("http://127.0.0.1:" + server.httpServer.address().port);
+      await page.getByRole("button", { name: /进入序章试玩/ }).click();
+      const trusted = page.locator('[aria-label="可信行动"]');
+      await trusted.getByRole("button", { name: /可信检查-1/ }).waitFor();
+      if (!saved) assert.equal("world_state" in queries[0], false);
+      generation++;
+      await trusted.getByRole("button", { name: "刷新行动" }).click();
+      const fresh = trusted.getByRole("button", { name: /可信检查-2/ });
+      await fresh.waitFor();
+      assert.equal(await trusted.getByRole("button", { name: /可信检查-1/ }).count(), 0);
+      assert.ok(optionQueries >= 2);
+      fail = true;
+      await fresh.click();
+      const retry = trusted.getByRole("button", { name: /重试：可信检查-2/ });
+      await retry.waitFor();
+      assert.equal(await page.getByRole("button", { name: "提交行动" }).isDisabled(), true);
+      await retry.click();
+      await page.getByText("权威叙事-1", { exact: true }).waitFor();
+      assert.deepEqual(submissions[0], submissions[1]);
+      assert.equal("player_action" in submissions[1], false);
+      assert.equal(submissions[1].structured_action.option_id, "2".repeat(64));
+      if (saved) assert.match(submissions[1].request_id, /^[a-f0-9]{32}$/);
+      else assert.equal("world_state" in submissions[1], false);
+      const next = trusted.getByRole("button", { name: /可信检查-3/ });
+      await next.waitFor();
+      if (!saved) assert.deepEqual(queries.at(-1).world_state, state);
+      conflict = true;
+      await next.click();
+      if (saved) {
+        await page.getByText("权威叙事-2", { exact: true }).waitFor();
+        await page.getByRole("alert").filter({ hasText: "行动状态冲突" }).waitFor();
+      } else {
+        await page.getByRole("alert").filter({ hasText: "选项失效" }).waitFor();
+        await next.waitFor();
+        assert.equal(await page.getByText("权威叙事-1", { exact: true }).count(), 1);
+        await next.click();
+        await page.getByText("权威叙事-2", { exact: true }).waitFor();
+      }
+      await trusted.getByText(/当前没有可信行动/).waitFor();
+      const beforeText = structuredClone(state);
+      await page.getByRole("textbox", { name: "输入自己的行动" }).fill("自由观察");
+      await page.getByRole("button", { name: "提交行动" }).click();
+      await page.getByText("权威叙事-3", { exact: true }).waitFor();
+      assert.equal(submissions.at(-1).player_action, "自由观察");
+      assert.equal("structured_action" in submissions.at(-1), false);
+      if (!saved) assert.deepEqual(submissions.at(-1).world_state, beforeText);
+      const beforeStory = structuredClone(state);
+      await page.getByRole("button", { name: /继续剧情/ }).click();
+      await page.getByText("权威叙事-4", { exact: true }).waitFor();
+      assert.equal(submissions.at(-1).player_action, "继续剧情");
+      if (!saved) assert.deepEqual(submissions.at(-1).world_state, beforeStory);
+    } finally {
+      await browser?.close();
+      await server.close();
+    }
+  });
+}
