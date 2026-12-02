@@ -14,7 +14,10 @@ from app.services.routing_telemetry import record, record_port_error
 from app.services.runtime_scheduler import background_jev_attempted
 from app.services.usage_tracking import append_runtime_usage
 
-from app.domain.actions import ActionProposal, OpportunityOpenPayload
+from app.domain.actions import ActionProposal, OpportunityOpenPayload, ResourceGrantPayload
+from app.services.external_resource_grant import (
+    definitions as grant_definitions, grant_proposals, config_for as grant_config,
+)
 from app.domain.entities import EntityRef
 from app.services.opportunity_rules import (
     MAX_DEFINITIONS, clock, config_for, definitions, event_id, open_legal,
@@ -250,8 +253,9 @@ def ranked_opportunity_candidates(world, previous, final, patterns, primary_even
     if final.turn_index != previous.turn_index + 1:
         return ()
     entities = definitions(world)
-    if not 1 <= len(entities) <= MAX_DEFINITIONS:
+    if not 1 <= len(entities) + len(grant_definitions(world)) <= MAX_DEFINITIONS:
         return ()
+    grants = grant_proposals(world, final)
     legal = []
     for entity in entities:
         key = entity.ref.id
@@ -260,7 +264,7 @@ def ranked_opportunity_candidates(world, previous, final, patterns, primary_even
         _, spec, _ = config_for(world, key)
         legal.append((key, entity, spec))
     if not legal:
-        return ()
+        return grants
     progress = _fresh_progress(world, previous, final, patterns, primary_event_ids)
     recovery = _recovering_goals(world, previous, final, primary_event_ids, delta, receipts)
     obstruction = _fresh_obstruction(world, previous, final, patterns, primary_event_ids,
@@ -283,7 +287,9 @@ def ranked_opportunity_candidates(world, previous, final, patterns, primary_even
             target_refs=[entity.ref], location_ref=EntityRef(kind="location", id=spec.location_id),
             payload=OpportunityOpenPayload(opportunity_id=key, base_digest=digest),
         ))
-    return tuple(proposals)
+    # Existing eligible story opportunities take deterministic precedence;
+    # the same bounded fake director may choose either kind or no intervention.
+    return tuple(proposals) + grants
 
 
 def select_opportunity(world, previous, final, patterns, primary_event_ids, *,
@@ -312,21 +318,34 @@ async def select_jev_opportunity(world, final, candidates: tuple[ActionProposal,
     digest = snapshot_digest(final)
     options = {}
     rows = []
-    criteria = {NO_INTERVENTION: "Do not introduce an opportunity this turn."}
+    criteria = {NO_INTERVENTION: ("Do not introduce an external effect this turn."
+                                 if any(isinstance(p.payload, ResourceGrantPayload) for p in candidates)
+                                 else "Do not introduce an opportunity this turn.")}
     for rank, proposal in enumerate(candidates, 1):
-        if not isinstance(proposal.payload, OpportunityOpenPayload):
+        if isinstance(proposal.payload, OpportunityOpenPayload):
+            key = proposal.payload.opportunity_id
+            choice = "open:" + key
+            if not open_legal(world, final, key):
+                return None
+            _, spec, rule = config_for(world, key)
+            label = rule.label
+            row = {"duration_minutes": spec.duration_minutes}
+        elif isinstance(proposal.payload, ResourceGrantPayload):
+            key = proposal.payload.grant_id
+            choice = "grant:" + key
+            if grant_proposals(world, final) != (proposal,):
+                return None
+            entity, spec, _, _, attr, rule, _ = grant_config(world, key)
+            label = f"{entity.name}: {attr.label} +{spec.amount}; enables {rule.label}"[:240]
+            row = {"effect": "resource_grant", "amount": spec.amount}
+        else:
             return None
-        key = proposal.payload.opportunity_id
-        choice = "open:" + key
-        if (choice in options or proposal.payload.base_digest != digest
-                or not open_legal(world, final, key)):
+        if choice in options or proposal.payload.base_digest != digest:
             return None
-        _, spec, rule = config_for(world, key)
         options[choice] = proposal
         # No social batch, private memory, raw events, player prose or credentials.
-        rows.append({"choice_id": choice, "local_rank": rank, "label": rule.label,
-                     "duration_minutes": spec.duration_minutes})
-        criteria[choice] = rule.label
+        rows.append({"choice_id": choice, "local_rank": rank, "label": label, **row})
+        criteria[choice] = label
     if background_jev_attempted(runtime, final.turn_index):
         record("director_port", "duplicate_attempt")
         if any(entry.turn_index == final.turn_index and entry.task_type == "director_selection"
@@ -339,7 +358,9 @@ async def select_jev_opportunity(world, final, candidates: tuple[ActionProposal,
     state = {"turn_index": final.turn_index, "candidates": rows}
     questions = {DIRECTOR_QUESTION: {
         "type": "choice",
-        "instructions": "Choose one eligible optional opportunity or no intervention. "
+        "instructions": ("Choose one eligible optional external intervention or no intervention. "
+                         if any(isinstance(p.payload, ResourceGrantPayload) for p in candidates)
+                         else "Choose one eligible optional opportunity or no intervention. ") +
                         "Use only supplied IDs. Do not decide character actions or outcomes.",
         "criteria": criteria,
     }}
@@ -392,4 +413,6 @@ async def select_jev_opportunity(world, final, candidates: tuple[ActionProposal,
         record("director_port", "invalid_response")
         return None
     proposal = options[selected]
+    if isinstance(proposal.payload, ResourceGrantPayload):
+        return proposal if grant_proposals(world, final) == (proposal,) else None
     return proposal if open_legal(world, final, proposal.payload.opportunity_id) else None

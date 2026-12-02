@@ -57,6 +57,16 @@ class AttributeSpec(StrictModel):
             raise RuleError(f"invalid value for {self.label}")
 
 
+def checked_integer_add(spec: AttributeSpec, old: Scalar, amount: Scalar) -> int:
+    """Shared bounded integer arithmetic for ordinary and authorized system effects."""
+    spec.check(old)
+    if spec.kind != "integer" or type(old) is not int or type(amount) is not int:
+        raise RuleError("arithmetic requires integer")
+    result = old + amount
+    spec.check(result)
+    return result
+
+
 class Condition(StrictModel):
     role: Role = "actor"
     attribute: str = Field(min_length=1, max_length=64)
@@ -213,7 +223,8 @@ def execute_action(
         if effect.op == "set":
             write(effect.role, effect.attribute, effect.value)
         elif effect.op == "add":
-            write(effect.role, effect.attribute, old + effect.value)
+            write(effect.role, effect.attribute,
+                  checked_integer_add(package.attributes[effect.attribute], old, effect.value))
         else:
             other: Role = "target" if effect.role == "actor" else "actor"
             if roles[effect.role] == roles[other]:

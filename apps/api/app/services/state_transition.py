@@ -559,6 +559,34 @@ class StateTransitionService:
             return current_state, None
 
     @staticmethod
+    def apply_director_resource_grant(world: WorldDefinition, current_state: WorldState, proposal):
+        """Accept one same-revision external effect atomically with its occurrence."""
+        from app.domain.actions import ResourceGrantPayload
+        from app.services.action_executor import ActionExecutor
+        from app.services.action_preconditions import build_action_validation_context, validate_action_preconditions
+        from app.services.external_resource_grant import grant_request, grant_candidate, canonical_event
+        if (not isinstance(proposal.payload, ResourceGrantPayload)
+                or _historical_event_rejection(current_state) is not None):
+            return current_state, None
+        try:
+            request = grant_request(world, current_state, proposal)
+            context = build_action_validation_context(world, current_state)
+            checks = validate_action_preconditions(context, request, proposal)
+            result = ActionExecutor().execute(context, request, proposal, checks)
+            expected = grant_candidate(world, current_state, proposal.payload.grant_id)
+            if (result.status != "accepted" or result.outcome != "success"
+                    or result.consumed_minutes or result.candidate_state != expected):
+                return current_state, None
+            event = canonical_event(world, current_state, proposal.payload.grant_id)
+            expected.events.append(event)
+            validate_extension_entity_states(world, expected)
+            if len(expected.events) > MAX_WORLD_EVENTS or _historical_event_rejection(expected) is not None:
+                return current_state, None
+            return expected, event
+        except (ValueError, TypeError, KeyError):
+            return current_state, None
+
+    @staticmethod
     def apply_npc_opportunity_claim(world: WorldDefinition, current_state: WorldState, proposal):
         """Accept one exact local NPC application via F2 and F3."""
         from app.domain.actions import OpportunityNpcClaimPayload
@@ -1954,7 +1982,12 @@ class StateTransitionService:
             proposed_id = proposal.id.strip()
             safe_id = _safe_id(proposed_id)
             from app.services.opportunity_rules import reserved_competition_event
-            if reserved_competition_event(world, f"turn-{turn_index}-{safe_id}"[:96], turn_index):
+            from app.services.external_resource_grant import reserved_event as reserved_grant_event
+            occurrence_id = f"turn-{turn_index}-{safe_id}"[:96]
+            if reserved_grant_event(world, occurrence_id):
+                warnings.append("忽略了模型伪造的外部补给事件。")
+                continue
+            if reserved_competition_event(world, occurrence_id, turn_index):
                 warnings.append("忽略了模型伪造的共享机会行动事件。")
                 continue
             if not safe_id:

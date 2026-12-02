@@ -646,6 +646,24 @@ class OpportunityNpcClaimHandler:
                                      outcome="success", candidate_state=candidate)
 
 
+class ResourceGrantHandler:
+    """Prepare one detached, authorized resource change; F3 accepts its event."""
+
+    def handle(self, context: ActionExecutionContext, request: ActionRequest,
+               proposal: ActionProposal, precondition_result: ActionPreconditionResult) -> ActionExecutionResult:
+        from app.services.external_resource_grant import grant_candidate, validate_binding
+        _validate_correlation(request, proposal, precondition_result)
+        if not precondition_result.is_valid or not validate_binding(context.world, context.state, request, proposal):
+            return _blocked_result(context, request, proposal, precondition_result, "resource_grant_not_eligible")
+        try:
+            candidate = grant_candidate(context.world, context.state, proposal.payload.grant_id)
+        except (ValueError, TypeError, KeyError):
+            return _blocked_result(context, request, proposal, precondition_result, "resource_grant_not_eligible")
+        return ActionExecutionResult(action_id=request.action_id, proposal_id=proposal.proposal_id,
+                                     precondition_result=precondition_result, status="accepted",
+                                     outcome="success", candidate_state=candidate)
+
+
 class ActionExecutor:
     """Dispatch typed payloads to explicitly registered deterministic handlers."""
 
@@ -663,6 +681,7 @@ class ActionExecutor:
                 "interaction": InteractionActionHandler(),
                 "opportunity_open": OpportunityOpenHandler(),
                 "opportunity_npc_claim": OpportunityNpcClaimHandler(),
+                "resource_grant": ResourceGrantHandler(),
             }
         )
 

@@ -519,6 +519,9 @@ def _mechanism_key(entity, spec: OpportunityConfig, rule) -> tuple:
 def open_legal(world: WorldDefinition, state: WorldState, key: str) -> bool:
     """Hard legality independent of the existence/absence of a story pattern."""
     try:
+        from app.services.external_resource_grant import blocks_opportunity_opening
+        if blocks_opportunity_opening(world, state):
+            return False
         entities = definitions(world)
         if not 1 <= len(entities) <= MAX_DEFINITIONS or len(state.events) >= 200 or len(state.entity_states) >= 2000:
             return False

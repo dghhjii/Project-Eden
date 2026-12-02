@@ -842,3 +842,46 @@ def reconcile_director_opening(
     # and ordinary choices. The final legal-choice consumer runs next.
     narration = turn.narration + "\n\n" + notice if turn.narration else notice
     return turn.model_copy(update={"narration": narration}), denied
+
+
+def reconcile_director_grant(turn, context, before, key, accepted_event):
+    """Only exact accepted same-invocation grant can announce or add its choice."""
+    from app.services.external_resource_grant import (
+        STATE, definitions, event_id, grant_candidate, canonical_event, config_for,
+    )
+    world, previous, final = context.world, context.current_state, context.accepted_state
+    entries = definitions(world)
+    if not entries:
+        return turn
+    # The ordinary consumer is not reserved. Only the backend-owned generated
+    # choice ID is reserved, so the model cannot impersonate this presentation.
+    choices = [c for c in turn.choices if not c.id.startswith("director-resource-grant-")]
+    prior_refs = {e.ref.storage_key for e in previous.entity_states}
+    ids = newly_accepted_event_ids(previous, final)
+    fresh = {e.ref.id for e in entries if event_id(e.ref.id, final.turn_index) in ids
+             or any(stored.ref == e.ref and STATE in stored.components
+                    and (stored.ref.storage_key not in prior_refs
+                         or stored.components[STATE].data.get("applied_turn") == final.turn_index)
+                    for stored in final.entity_states)}
+    if not fresh and accepted_event is None:
+        return turn.model_copy(update={"choices": choices}) if choices != turn.choices else turn
+    notice = None
+    if (before is not None and key is not None and accepted_event is not None
+            and fresh == {key} and final.turn_index == before.turn_index == previous.turn_index + 1):
+        try:
+            expected = grant_candidate(world, before, key)
+            event = canonical_event(world, before, key)
+            expected.events.append(event)
+            if (expected == final and event.id in ids
+                    and not any(e.id == event.id for e in before.events)
+                    and event.model_dump_json() == accepted_event):
+                _, _, _, _, _, rule, _ = config_for(world, key)
+                notice = event.summary
+                if not any(c.label == rule.label for c in choices):
+                    choices.append(Choice(id="director-resource-grant-" + key, label=rule.label, intent="opportunity"))
+        except (ValueError, TypeError, KeyError, AttributeError):
+            pass
+    if notice is None:
+        notice = "本回合无法核验外部补给的结算结果。"
+    narration = turn.narration + "\n\n" + notice if turn.narration else notice
+    return turn.model_copy(update={"narration": narration, "choices": choices})

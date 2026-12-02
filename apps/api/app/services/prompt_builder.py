@@ -9,6 +9,7 @@ from app.services.opportunity_rules import CONFIG, definitions, opportunity_rule
 from app.services.shared_opportunity_evidence import (
     shared_claim_evidence, shared_event_allowed, recent_shared_claim_context, recent_shared_expiry_context,
 )
+from app.services.external_resource_grant import verified_event_ids as verified_grants, event_allowed as grant_event_allowed
 from app.services.actor_evidence import eligible_recollections, eligible_retained_events, fresh_plan_evidence
 from app.services.state_engine import resolve_npc_presence
 from app.services.event_semantics import retained_event_semantics
@@ -190,7 +191,9 @@ def _plan_interruption_context(request: GameTurnRequest) -> list[dict[str, Any]]
         world, state.day_index, state.minute_of_day, state.npc_travel
     ) if p.location_id == state.current_location_id}
     verified, _ = shared_claim_evidence(world, state)
-    retained = tuple(e for e in eligible_retained_events(state) if shared_event_allowed(world, e, verified))
+    grants = verified_grants(world, state)
+    retained = tuple(e for e in eligible_retained_events(state) if shared_event_allowed(world, e, verified)
+                     and grant_event_allowed(world, e, grants))
     known_by_id = {e.id: e for e in retained}
     contexts = []
     for plan in sorted(state.npc_plans, key=lambda p: (p.created_turn, p.id)):

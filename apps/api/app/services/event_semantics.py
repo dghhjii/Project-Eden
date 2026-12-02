@@ -7,6 +7,7 @@ from collections import Counter
 from dataclasses import dataclass
 
 from app.schemas import WorldDefinition, WorldState
+from app.services.external_resource_grant import verified_event_ids as verified_grants, event_allowed as grant_event_allowed
 from app.services.actor_evidence import eligible_retained_events
 from app.services.shared_opportunity_evidence import shared_claim_evidence, shared_event_allowed
 
@@ -44,7 +45,9 @@ def retained_event_semantics(world: WorldDefinition, state: WorldState) -> tuple
     known_characters = {key for (kind, key), n in counts.items() if kind == "character" and n == 1}
     known_locations = {key for (kind, key), n in counts.items() if kind == "location" and n == 1}
     verified, _ = shared_claim_evidence(world, state)
-    retained = tuple(e for e in eligible_retained_events(state) if shared_event_allowed(world, e, verified))
+    grants = verified_grants(world, state)
+    retained = tuple(e for e in eligible_retained_events(state) if shared_event_allowed(world, e, verified)
+                     and grant_event_allowed(world, e, grants))
     by_id = {e.id: e for e in retained}
     positions = {e.id: i for i, e in enumerate(retained)}
 
