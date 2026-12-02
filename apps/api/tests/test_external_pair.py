@@ -225,3 +225,53 @@ def test_explicit_opt_out_and_atomic_append_rollback_restore(offline, monkeypatc
     restored = get_session(sid)
     for field in ("world_state", "runtime_metadata", "history", "turn_count"):
         assert restored[field] == committed[field]
+
+
+def test_actual_retention_cut_between_pair_occurrences_preserves_live_slot():
+    world, initial = prepare()
+    final = final_snapshot(world, initial)
+    p = pair.proposal_for(world, final)
+    accepted, events = StateTransitionService.apply_director_external_pair(world, final, p)
+    # A full synthetic ledger: opening then grant then newer occurrences.
+    # Apply a real F3 transition that removes only its oldest opening.
+    accepted.turn_index += 1
+    accepted.events = list(events) + [
+        WorldEventRecord(id=f"later-{i}", summary="fixture", turn_index=accepted.turn_index,
+                         day_index=accepted.day_index, minute_of_day=accepted.minute_of_day)
+        for i in range(198)]
+    result = StateTransitionService.apply_with_outcome(
+        world, accepted, StateDelta(time_advance_minutes=0, events=[
+            {"id": "retention-cut", "summary": "保留边界", "location_id": "port",
+             "participant_character_ids": ["hero"]}]), accepted.turn_index + 1)
+    cut = result.state
+    assert result.status == "accepted"
+    assert len(cut.events) == 200 and cut.events[0].id == events[1].id
+    assert events[0].id not in {e.id for e in cut.events}
+    assert op.claim_available(world, cut, SLOT)
+    assert not pair.proposal_for(world, cut)
+    assert grant.verified_event_ids(world, cut) == {events[1].id}
+    assert events[0].id not in shared_claim_evidence(world, cut)[0]
+    # A missing grant with the earlier opening still retained is not this cut.
+    reverse = cut.model_copy(deep=True)
+    reverse.events[0] = events[0]
+    assert not op.claim_available(world, reverse, SLOT)
+    assert not pair.proposal_for(world, reverse)
+    # Nor is an arbitrary missing opening in a small ledger.
+    missing = cut.model_copy(deep=True)
+    missing.events.pop()
+    assert not op.claim_available(world, missing, SLOT)
+
+
+def test_primitive_write_set_rejects_extra_balance_change(monkeypatch):
+    world, initial = prepare()
+    final = final_snapshot(world, initial)
+    p = pair.proposal_for(world, final)
+    actual = grant.grant_candidate
+    def injected(world, state, key):
+        prepared = actual(world, state, key)
+        prepared.entity_attributes["character:hero"]["credit"] += 1
+        return prepared
+    monkeypatch.setattr(grant, "grant_candidate", injected)
+    before = final.model_dump_json()
+    assert StateTransitionService.apply_director_external_pair(world, final, p) == (final, ())
+    assert final.model_dump_json() == before

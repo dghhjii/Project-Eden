@@ -125,6 +125,8 @@ def config_for(world, key):
         bound["paired_opportunity"] = {
             "definition": slot.model_dump(mode="json"), "rule": claim.model_dump(mode="json"),
             "reward_attributes": {key: package.attributes[key].model_dump(mode="json") for key in sorted(writes)},
+            "consumer_attributes": {key: package.attributes[key].model_dump(mode="json")
+                                    for key in sorted({e.attribute for e in rule.success_effects})},
         }
     digest = sha256(json.dumps(bound, ensure_ascii=False, sort_keys=True,
                               separators=(",", ":")).encode("utf-8")).hexdigest()
@@ -177,7 +179,8 @@ def _read_record(world, state, key):
 def paired_keys(world):
     """Declared pair-only legs, including malformed V2 config with a valid reference."""
     return frozenset(value for e in definitions(world) if e.components[CONFIG].schema_version == 2
-                     if isinstance(value := e.components[CONFIG].data.get("paired_opportunity_id"), str))
+                     if isinstance(value := e.components[CONFIG].data.get("paired_opportunity_id"), str)
+                     and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,47}", value))
 
 
 def pair_only(world, key):

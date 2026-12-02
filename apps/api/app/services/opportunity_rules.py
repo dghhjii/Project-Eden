@@ -253,7 +253,8 @@ def _pruned_occurrence(state: WorldState, revision: int) -> bool:
             and len({e.id for e in state.events}) == MAX_WORLD_EVENTS)
 
 
-def _read_record(world: WorldDefinition, state: WorldState, key: str, spec: OpportunityConfig):
+def _read_record(world: WorldDefinition, state: WorldState, key: str, spec: OpportunityConfig, *,
+                 paired_opening_pruned: bool = False):
     ref = EntityRef(kind="opportunity", id=key)
     records = [e for e in state.entity_states if e.ref == ref]
     if not records:
@@ -326,7 +327,7 @@ def _read_record(world: WorldDefinition, state: WorldState, key: str, spec: Oppo
     # The component is authoritative after retention. If the original occurrence
     # still exists, do not accept a contradictory source identity or time.
     opens = [e for e in state.events if e.id == event_id(key, record.opened_turn)]
-    if not opens and not _pruned_occurrence(state, record.opened_turn):
+    if not opens and not paired_opening_pruned and not _pruned_occurrence(state, record.opened_turn):
         raise ValueError("missing opening occurrence")
     player = protagonist(world)
     if opens and (len(opens) != 1 or player is None or opens[0].actor_ref != SYSTEM

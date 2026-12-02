@@ -20,8 +20,19 @@ def read_pair_records(world, state, grant_key):
         raise ValueError("not a pair-only grant")
     key = spec.paired_opportunity_id
     _, opening, _ = op.config_for(world, key)
-    slot = op._read_record(world, state, key, opening)
     supply = grant._read_record(world, state, grant_key)
+    # Opening precedes grant in the same accepted pair. At the exact ledger
+    # boundary, the first row may be its verified grant sibling while every
+    # later row is strictly newer. That proves only retention of the opening
+    # record, never a retained opening occurrence or the reverse ordering.
+    opening_pruned = bool(supply is not None
+        and len(state.events) == 200
+        and state.events[0].id == grant.event_id(grant_key, supply.applied_turn)
+        and len({e.id for e in state.events}) == len(state.events)
+        and all(supply.applied_turn < e.turn_index <= state.turn_index
+                and (e.day_index - 1) * 1440 + e.minute_of_day <= op.clock(state)
+                for e in state.events[1:]))
+    slot = op._read_record(world, state, key, opening, paired_opening_pruned=opening_pruned)
     if (slot is None) != (supply is None):
         raise ValueError("partial pair record")
     if slot is None:
@@ -105,6 +116,11 @@ def candidate(world, state, proposal):
     request_for(world, state, proposal)
     opened = op.open_candidate(world, state, proposal.payload.opportunity_id)
     supplied = grant.grant_candidate(world, state, proposal.payload.grant_id)
+    _, spec, player, _, attr, _, _ = grant.config_for(world, proposal.payload.grant_id)
+    owner = f"character:{player.id}"
+    expected_attributes = {key: dict(values) for key, values in state.entity_attributes.items()}
+    expected_attributes[owner][spec.attribute_id] = grant.checked_integer_add(
+        attr, expected_attributes[owner][spec.attribute_id], spec.amount)
     # Both constructors revalidate against the original state. Check their
     # detached write sets before combining them.
     if (len(opened.entity_states) != len(state.entity_states) + 1
@@ -114,7 +130,9 @@ def candidate(world, state, proposal):
             or opened.model_copy(update={"entity_states": state.entity_states}) != state
             or supplied.model_copy(update={"entity_states": state.entity_states,
                                           "entity_attributes": state.entity_attributes}) != state
-            or opened.entity_states[-1].ref == supplied.entity_states[-1].ref):
+            or supplied.entity_attributes != expected_attributes
+            or opened.entity_states[-1].ref != EntityRef(kind="opportunity", id=proposal.payload.opportunity_id)
+            or supplied.entity_states[-1].ref != EntityRef(kind="external_effect", id=proposal.payload.grant_id)):
         raise ValueError("unexpected primitive write set")
     opened.entity_states.append(supplied.entity_states[-1])
     opened.entity_attributes = supplied.entity_attributes
