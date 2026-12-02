@@ -333,3 +333,9 @@ Next unique task: E04 bounded meaningful pacing and actual eligibility/choice co
 ## 36. E04 claim-relative same-goal recovery — candidate 2026-12-02
 
 Under §5/§20, distinguish existing 60-minute hard opening cooldown from a read-side 60-minute recovery after an accepted player claim. A genuinely distinct eligible opportunity on the same owner-qualified goal is temporarily removed from the ranked pool (local and fake director); other goals stay eligible. Require exact current successful primary receipt and slot transition, or unchanged verified retained historical occurrence/record. Missing evidence is unknown, no inferred preference, no refusal/NPC/expiry recovery in this limited slice. No new state/timer, clock pass or provider. Candidate CI pending; [PROJECT_STATUS](PROJECT_STATUS.md). #215 not adopted; #170 locked; F9→F11→F10.
+
+## 37. E04 claim-relative recovery accepted; explicit turn opt-in candidate — 2026-12-02
+
+[#221 formal limited acceptance](https://github.com/dghhjii/Project-Eden/pull/221#issuecomment-7331073615), main `e379bcd564278e0dd877fda49dcb9554b723d694`, [exact evidence](PROJECT_STATUS.md). Claim-relative same-goal recovery accepted only within configured opportunity path; no full E04/F7 exit.
+
+Explicit player preference: validated optional request-scoped `director_preference: no_intervention | null` on both API paths, default unknown. Capture once and strip before model-facing request, actual coordinator suppresses new local/fake openings before selection; already accepted player/NPC outcomes and existing legal choices remain. Saved semantic identity includes explicit opt-in only, preserving historical hashes and duplicate/atomic commit guards. Minimal saved-game explicit one-turn checkbox, not durable preference or F8 redesign; offline preview unchanged. No inference, model calls, state schema or clock addition. Candidate tests/CI pending. #215 unadopted Draft; #170 locked; F9→F11→F10.

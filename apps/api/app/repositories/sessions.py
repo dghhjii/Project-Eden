@@ -16,7 +16,7 @@ from app.domain.runtime import (
     SessionRuntimeMetadata, load_persisted_runtime_metadata, runtime_continues,
     validate_runtime_money,
 )
-from app.schemas import StoryTurn, WorldDefinition, WorldState
+from app.schemas import DirectorPreference, StoryTurn, WorldDefinition, WorldState
 from app.domain.source_provenance import validate_world_source_spans
 from app.domain.world_review import WorldReviewReceipt, validate_review_snapshot
 from app.services.state_engine import create_initial_world_state, migrate_world_state
@@ -239,11 +239,16 @@ class TurnRequestIdentityError(Exception):
         self.turn_index = turn_index
 
 
-def _request_hash(player_action: str) -> str:
-    # The validated action is the entire current semantic request payload.
-    # Preserve its exact text; do not equate distinct inputs by trimming them.
+def _request_hash(player_action: str, director_preference: DirectorPreference | None = None) -> str:
+    # Preserve exact action text and legacy hashes for omitted/null preference.
+    # An explicit opt-in changes the semantic request and must not reuse its ID.
+    semantic = {"player_action": player_action}
+    if director_preference is not None:
+        if director_preference != "no_intervention":
+            raise ValueError("unsupported director preference")
+        semantic["director_preference"] = director_preference
     payload = json.dumps(
-        {"player_action": player_action},
+        semantic,
         ensure_ascii=False,
         sort_keys=True,
         separators=(",", ":"),
@@ -276,10 +281,11 @@ def _check_turn_request(
 
 def check_turn_request(
     session_id: str, request_id: str, player_action: str,
-    *, expected_database_generation: int | None = None,
+    *, director_preference: DirectorPreference | None = None,
+    expected_database_generation: int | None = None,
 ) -> bool:
     """Read-only preflight; false means the loaded snapshot was superseded."""
-    request_hash = _request_hash(player_action)
+    request_hash = _request_hash(player_action, director_preference)
     with get_connection() as connection:
         if (expected_database_generation is not None
                 and get_database_generation() != expected_database_generation):
@@ -297,11 +303,12 @@ def append_turn(
     expected_turn_count: int,
     request_id: str | None = None,
     *,
+    director_preference: DirectorPreference | None = None,
     runtime_metadata: SessionRuntimeMetadata | None = None,
     expected_database_generation: int | None = None,
     expected_runtime_metadata: SessionRuntimeMetadata | None = None,
 ) -> int | None:
-    request_hash = _request_hash(player_action) if request_id is not None else None
+    request_hash = _request_hash(player_action, director_preference) if request_id is not None else None
     now = _now()
     next_turn_index = expected_turn_count + 1
     stored_history = history[-MAX_STORED_ACTIONS:]

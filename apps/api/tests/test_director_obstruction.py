@@ -599,3 +599,115 @@ def test_claim_recovery_requires_exact_primary_receipt_and_unchanged_retained_cl
         else:
             broken.events.remove(occurrence)
         assert not _recovering_goals(world, final, broken, frozenset(), None, None)
+
+
+
+@pytest.mark.parametrize("inject_director", [False, True])
+@pytest.mark.parametrize("preference", [None, "no_intervention"])
+def test_explicit_preference_actual_both_apis_no_inference(offline, monkeypatch, inject_director, preference):
+    """Identical legal pool/action: only the typed caller opt-in can withhold opening."""
+    from functools import partial
+    from app.services.mock_jev_client import MockJevClient
+    from test_director_decline import choices
+    from test_f6_exit_matrix import ok
+
+    world, initial, _ = prepare()
+    # Text is intentionally the same in every case, and is not a preference.
+    action = "等待，不要干预剧情"
+    fake, calls = fake_api(monkeypatch, {"time_advance_minutes": 0})
+    port = None
+    if inject_director:
+        reply = {"answers": {"director_opportunity": {
+            "choice": "open:" + MATCH, "confidence": .95}},
+            "usage": {"input_tokens": 24, "output_tokens": 2}}
+        port = MockJevClient([reply, reply])
+        monkeypatch.setattr(main_module, "coordinate_turn",
+                            partial(main_module.coordinate_turn, director_port=port))
+    sid = seed(world, initial)
+    snapshot = initial.model_dump(mode="json")
+    request = {"player_action": action}
+    if preference is not None:
+        request["director_preference"] = preference
+    ep = ok(offline.post("/api/game/turn", json={
+        **request, "world": world.model_dump(mode="json"), "world_state": snapshot,
+    }))
+    saved = ok(offline.post(f"/api/sessions/{sid}/turns", json={
+        **request, "request_id": "explicit-preference",
+    }))
+    assert ep["world_state"] == saved["world_state"] and ep["turn"] == saved["turn"]
+    expected = None if preference else MATCH if inject_director else BASE
+    state = saved["world_state"]
+    assert opened_ids(state) == ([expected] if expected else [])
+    assert len(opening_events(state)) == int(expected is not None)
+    assert choices(saved) == ({"director-opportunity-" + expected:
+                               MATCH_LABEL if expected == MATCH else LABEL} if expected else {})
+    assert (state["day_index"], state["minute_of_day"]) == (initial.day_index, initial.minute_of_day)
+    assert state["entity_attributes"] == snapshot["entity_attributes"]
+    assert fake.calls == [initial.turn_index, initial.turn_index] and calls == [initial.turn_index+1]*2
+    if port is not None:
+        assert len(port.calls) == (0 if preference else 2)
+    committed = get_session(sid)
+    assert committed["world_state"].model_dump(mode="json") == state
+    assert committed["history"][-1] == action
+    assert "director_preference" not in state
+    for alternate, code in [(preference, "request_already_committed"),
+                             (None if preference else "no_intervention", "idempotency_conflict")]:
+        duplicate = offline.post(f"/api/sessions/{sid}/turns", json={
+            "player_action": action, "request_id": "explicit-preference",
+            "director_preference": alternate,
+        })
+        assert duplicate.status_code == 409 and duplicate.json()["detail"]["code"] == code
+    assert get_session(sid)["world_state"] == committed["world_state"]
+    assert fake.calls == [initial.turn_index, initial.turn_index] and len(calls) == 2
+    if preference:
+        # The next turn omits preference. No remembered opt-out or inferred
+        # desire for peace: default legal opening resumes.
+        follow = both(offline, world, state, sid, "等待", "unset-next")
+        assert opened_ids(follow["world_state"]) == [MATCH if inject_director else BASE]
+        if port is not None:
+            assert len(port.calls) == 2
+
+
+@pytest.mark.parametrize("invalid", [True, 1, "", "quiet", {}, ["no_intervention"]])
+def test_invalid_explicit_preference_rejected_before_providers(offline, monkeypatch, invalid):
+    world, initial, _ = prepare()
+    fake, calls = fake_api(monkeypatch, {"time_advance_minutes": 0})
+    sid = seed(world, initial)
+    payload = {"player_action": "观察", "director_preference": invalid}
+    assert offline.post("/api/game/turn", json={
+        **payload, "world": world.model_dump(mode="json"), "world_state": initial.model_dump(mode="json"),
+    }).status_code == 422
+    assert offline.post(f"/api/sessions/{sid}/turns", json={
+        **payload, "request_id": "invalid-pref",
+    }).status_code == 422
+    assert fake.calls == calls == []
+    assert get_session(sid)["world_state"] == initial
+
+
+def test_opt_out_preserves_existing_claim_choice_and_primary_settlement(offline, monkeypatch):
+    from test_director_decline import response, choices
+    from test_f6_exit_matrix import ok
+
+    world, initial, _ = prepare()
+    fake, calls = fake_api(monkeypatch, {"time_advance_minutes": 0})
+    sid = seed(world, initial)
+    opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "existing-open")
+    response(fake, monkeypatch, {"time_advance_minutes": 60})
+    def opted(state, action, rid):
+        payload = {"player_action": action, "director_preference": "no_intervention"}
+        ep = ok(offline.post("/api/game/turn", json={
+            **payload, "world": world.model_dump(mode="json"), "world_state": state,
+        }))
+        saved = ok(offline.post(f"/api/sessions/{sid}/turns", json={**payload, "request_id": rid}))
+        assert ep["world_state"] == saved["world_state"] and ep["turn"] == saved["turn"]
+        return saved
+    waited = opted(opened["world_state"], "等待", "quiet-existing")
+    assert choices(waited) == {"director-opportunity-" + BASE: LABEL}
+    claimed = opted(waited["world_state"], LABEL, "quiet-claim")
+    assert claimed["model"] == "local-rule-engine"
+    assert claimed["world_state"]["entity_attributes"]["character:hero"]["credit"] == 1
+    assert opened_ids(claimed["world_state"]) == [BASE] and not choices(claimed)
+    event, = [e for e in claimed["world_state"]["events"]
+              if e["id"] == f"turn-{claimed['world_state']['turn_index']}-rule-opportunity_slot"]
+    assert event["summary"] in claimed["turn"]["narration"]
+    assert get_session(sid)["world_state"].model_dump(mode="json") == claimed["world_state"]
