@@ -271,7 +271,7 @@ class E11Primary:
     async def complete(self, messages, **kwargs):
         stable = json.loads(messages[1]["content"].split("\n", 1)[1])
         dynamic = json.loads(messages[2]["content"].split("\n", 1)[1])
-        world = stable["world"]
+        world = stable
         turn_index = dynamic["turn_index"]
         self.calls.append(turn_index)
         self.contexts.append((turn_index, dynamic))
