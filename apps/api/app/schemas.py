@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, SecretStr, StrictBool, StrictInt, StrictStr, model_validator
+from pydantic import BaseModel, Field, SecretStr, StrictBool, StrictInt, StrictStr, model_validator, ConfigDict
 
 from app.domain.entities import EntityDefinition, EntityRef, EntityState, LEGACY_ENTITY_KINDS
 
