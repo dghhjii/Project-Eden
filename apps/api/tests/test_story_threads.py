@@ -440,11 +440,18 @@ def test_terminal_goal_work_state_changes_fake_primary_next_choice_without_globa
         "events": [{
             "id": "work-started", "summary": "既有任务开始",
             "participant_character_ids": ["mira"], "importance": 2,
+        }, {
+            "id": "independent-goal-evidence", "summary": "独立目标的当前进展已核验",
+            "participant_character_ids": ["mira"], "importance": 2,
         }],
         "task_updates": [{
             "id": "verify", "title": "核查", "owner_character_ids": ["mira"],
             "goal_character_id": "mira", "goal_id": "g1", "location_id": "port",
             "status": "in_progress", "progress": 40, "source_event_id": "work-started",
+        }],
+        "npc_goal_updates": [{
+            "character_id": "mira", "goal_id": "g2", "status": "active",
+            "progress": 10, "source_event_id": "independent-goal-evidence",
         }],
     })
     g1_plan = next(plan for plan in work_started.npc_plans if plan.goal_id == "g1")
@@ -464,10 +471,6 @@ def test_terminal_goal_work_state_changes_fake_primary_next_choice_without_globa
                     "character_id": "mira", "goal_id": "g1", "status": goal_status,
                     "progress": 100 if goal_status == "completed" else 60,
                     "source_event_id": "terminal-outcome",
-                },
-                {
-                    "character_id": "mira", "goal_id": "g2", "status": "active",
-                    "progress": 10, "source_event_id": "terminal-outcome",
                 },
             ],
         }
