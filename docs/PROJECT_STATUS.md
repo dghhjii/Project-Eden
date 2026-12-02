@@ -7,10 +7,12 @@
 
 - 日期：2026-12-02
 - 仓库：dghhjii/Project-Eden
-- 当前阶段为 **F7 剧情图谱与叙事一致性**。F0–F6 已正式验收。F7 的 E03、E11 及整阶段退出仍待验收。
-- 最近正式验收的代码基线为 `30a4e39bfc95b517195a6c68b926efed66302d9a`。[#252 有限验收](https://github.com/dghhjii/Project-Eden/pull/252#issuecomment-7341733297)确认导演能读取有共同证据的线程汇合、分叉关系。既有四 NPC 测试矩阵的覆盖范围见 [#241 验收](https://github.com/dghhjii/Project-Eden/pull/241#issuecomment-7336545231)。
-- **当前开发批次**为 [F7-E03 #253](https://github.com/dghhjii/Project-Eden/pull/253)。WorldState v14 持久线程及 F3 谱系校验、Primary 独立消费、旧档迁移和回归修复已提交；正式有限验收以最新精确 PR CI、审查、合并后 main CI 为准，不以此条文档代替验证。全局结局语义和 E11 其余退出条件仍须分别举证。
-- #253 回归证据：旧 head `d584d7f0` 的 F7 CI [46877721111](https://github.com/dghhjii/Project-Eden/actions/runs/46877721111) 为 284 failed / 312 passed；`37ec5c16` 的 [46879258958](https://github.com/dghhjii/Project-Eden/actions/runs/46879258958) 为 262 failed / 334 passed；同步 main 文档后的 `7738fd09` 在 [46880547584](https://github.com/dghhjii/Project-Eden/actions/runs/46880547584) 降至 1 failed / 597 passed，Web / Windows 成功。剩余失败是计划锚点裁剪后的无关中断证据，`4b28ff20` 保留 F3 因果门槛、补正向及拒绝回归。`cf19d753` 的精确 PR CI [46883287678](https://github.com/dghhjii/Project-Eden/actions/runs/46883287678) 与分支 CI [46883277492](https://github.com/dghhjii/Project-Eden/actions/runs/46883277492) 均为 API 2252 passed / 2 skipped / 1 warning、F7 598 passed、Web / Windows 成功。合并前审查发现持久机会结算仍受展示容量限制；`2b85ddbe` 修复并增加实际 F3 领取回归，分支 CI [46885579347](https://github.com/dghhjii/Project-Eden/actions/runs/46885579347) 新增测试成功但既有提示词兼容断言导致 4 failed / 595 passed，已保留原安全约束措辞并增加持久状态优先回归。后续最新精确 CI 与最终审查证据集中记录在 #253；旧 head 的成功不得替代最新 head。
+- 当前阶段为 **F7 剧情图谱与叙事一致性**。F0–F6 已正式验收；F7 尚未整体退出。
+- 当前 main：`8d853d119c06f88a49ce059c02a1810f3fc8fa47`。F7-E03 的局部持久线程生命周期、owner-action abandonment、Merge/Split 谱系和保存恢复已由 [PR #253](https://github.com/dghhjii/Project-Eden/pull/253) 正式有限验收；完整证据见 [#253 验收记录](https://github.com/dghhjii/Project-Eden/pull/253#issuecomment-7346754666)。
+- #253 精确 PR CI [46888807866](https://github.com/dghhjii/Project-Eden/actions/runs/46888807866)、同 head 分支 CI [46888797320](https://github.com/dghhjii/Project-Eden/actions/runs/46888797320)、合并后独立 main CI [46889748689](https://github.com/dghhjii/Project-Eden/actions/runs/46889748689) 均通过：API 2254 passed / 2 skipped / 1 warning，F7 专项 600 passed / 1 warning，Web / Windows success。合并 SHA 即当前 main。
+- **仍属 F7 的下一唯一缺口**是分支结果与全局结局语义：目前只有局部线程终态，没有可验证的全局结局条件、跨独立线程的结局决策消费者或 F3 权威结局结算。不得从单一线程终态推断游戏结束，也不得在找到真实消费者前添加无人消费的全局结局字段。
+- **E11 复核结论**：#241 四 NPC 2×2×2 矩阵覆盖 §10 所列有限集成条件；#253 main CI 又在 WorldState v14 / 持久线程实现上重跑并通过 F7 600 项。E11 的 3–5 NPC 矩阵验收已满足，不需要重复矩阵或实现任意多 NPC 分配引擎。F7 整体仍未退出。
+- 当前下一任务：按 F7 执行蓝图 §10 E03 审计真实全局结局/分支结果消费者，先定义可证伪的正反条件和 F3 结算路径；继续使用 synthetic/fake/temp 测试，不调用真实 provider。URE / NPL 仍须等 F7 正式退出后再开始。
 - 后续依赖见[路线图](ROADMAP.md)。与 F7 并行登记的[产品体验设计 #254](https://github.com/dghhjii/Project-Eden/pull/254)有独立范围和审阅记录。
 - 本次跨模块文档整理在 `feature/docs-architecture-navigation` 上完成。README、路线图和[运行架构](ARCHITECTURE.md)统一指向本快照；实现与测试的入口见运行架构中的对照表。验证范围与 CI 见[整理分支的 PR](https://github.com/dghhjii/Project-Eden/pulls?q=is%3Apr+head%3Afeature%2Fdocs-architecture-navigation)。
 
@@ -1551,7 +1553,7 @@ Next unique task: **F7-E11 三至五 NPC 的端到端合作/竞争闭环首个�
 - 该批次仅增加真实 saved / ephemeral API 集成测试及同批状态/路线/F7 文档；没有生产运行时、schema、迁移、API 契约或 F3 settlement 修改。B1 只验收终止目标分支上下文真实进入 primary director prompt，并由 Fake Primary 选择对应后续；不代表 E03/E11/F7 整体退出。
 - 后续 E03 closure/abandonment、global ending、Merge/Split lineage 与 E11 剩余退出义务继续 OPEN。
 
-## 2026-12-02 — F7-E03 有界线程汇合/分叉消费者批次（实施中）
+## 2026-12-02 — F7-E03 有界线程汇合/分叉消费者批次（PR #252 已正式有限验收）
 
 - 分支：`feature/f7-e03-thread-convergence-consumer`；base `0299befe95427943e6ed0b76e22be0dd2ced4304`。
 - 当前假设待验收：已有 F3 接受的 goal evidence、共同 occurrence 引用和直接 recorded_cause 边，可以支持只读、短窗、导演专用的 derived relation；不得把关系持久化为 thread lineage，也不得把关系投放到 NPC/actor knowledge。
@@ -1562,9 +1564,19 @@ Next unique task: **F7-E11 三至五 NPC 的端到端合作/竞争闭环首个�
 - 此批次不实现持久线程、Merge/Split lineage、closure/abandonment、global ending，不完成 E03/E11/F7 退出。
 
 
-### E11 3–5 NPC 最低矩阵核对（B1 后复核）
+### E11 3–5 NPC 有限矩阵正式复核（复用 #241）
 
-- 已复读 F7 §10、PR [#241](https://github.com/dghhjii/Project-Eden/pull/241) 完整测试与 [正式有限验收记录](https://github.com/dghhjii/Project-Eden/pull/241#issuecomment-7336545231)。
-- #241 已有四名合成 NPC（Mira、Worker、Ivy、Noah）及 2×2×2 独立变化矩阵；包含 Mira/Worker 合作任务、Ivy 对容量一机会的竞争、Noah 独立私有目标；实际任务/计划行动与机会领取构成至少两种合法行动，且使用现有机会开立/领取/到期生命周期。
-- 已覆盖玩家拒绝后 NPC 仍可推进、玩家先领取、NPC 领取与到期、无行动、不同 actor knowledge、保存/重载、重复请求 409、临时 SQLite 回滚/重试及 saved/ephemeral API。故 §10 的 3–5 NPC 数量和首个有限矩阵不需要重复实现或扩成任意 NPC 分配。
-- PR #241 自身明确标注为 E11 首个有限集成切片，不是 E11/F7 整体退出；因此这里只确认 3–5 NPC 最低矩阵已有证据，不把 E11 整体改为完成。若后续 E11 仍有阻塞，必须指出未覆盖的具体 §10 退出条件，不得仅因“还可增加 NPC 数量”而扩测。
+- 复核依据：F7 §10、PR [#241](https://github.com/dghhjii/Project-Eden/pull/241) 完整测试及[原有限验收记录](https://github.com/dghhjii/Project-Eden/pull/241#issuecomment-7336545231)。原记录称“首个有限切片”时，E03 durable closure/lineage 与其他 §10 项仍未完成；PR #253 现已补齐其中的局部持久线程生命周期与 Merge/Split lineage。
+- #241 的四 NPC（Mira、Worker、Ivy、Noah）2×2×2 独立变化矩阵覆盖合作任务、容量一机会竞争、独立私有目标、至少两类合法行动及既有机会开立/领取/到期生命周期。
+- 同一测试覆盖玩家拒绝后 NPC 仍可推进、玩家先领取、NPC 领取、到期、无行动、actor knowledge 隔离、saved/ephemeral API、保存重载、重复请求 409、临时 SQLite 回滚/同请求重试、事件唯一与时钟边界。PR #253 的独立 main CI [46889748689](https://github.com/dghhjii/Project-Eden/actions/runs/46889748689) 在新 WorldState v14 / 持久线程实现下重跑 F7 专项 600 passed，其中包含 #241 的 E11 文件。
+- 对照 §10 E11 条目，没有发现需要额外开发的 E11 专属验收条件。单个指定 NPC 与玩家争夺容量一名额是该有限矩阵的明确范围；§10 未要求任意 NPC 分配/多容量调度，因此不得把该非目标扩成新引擎。
+- 结论：E11 的 3–5 NPC 有限矩阵验收条件已满足，复用 #241 证据，不重复扩测。此结论不代表 F7 整体退出；全局结局/分支结果及其他 §10 条件仍须独立验收。
+
+## 2026-12-02 — F7-E03 durable thread lifecycle and Merge/Split lineage 正式有限验收
+
+- PR [#253](https://github.com/dghhjii/Project-Eden/pull/253) 已合并。base `8445da754bbf21b701625ab525e7de1f5535a938`；exact head `c8bff0697854b8da1f0950d07132a8542a42618e`；merge/main `8d853d119c06f88a49ce059c02a1810f3fc8fa47`。Compare 21 ahead / 0 behind，23 files，+1,790 / -79。正式记录见 [#253 acceptance comment](https://github.com/dghhjii/Project-Eden/pull/253#issuecomment-7346754666)。
+- 精确 PR CI [46888807866](https://github.com/dghhjii/Project-Eden/actions/runs/46888807866)、same-head branch CI [46888797320](https://github.com/dghhjii/Project-Eden/actions/runs/46888797320)、独立 main CI [46889748689](https://github.com/dghhjii/Project-Eden/actions/runs/46889748689) 全部 API / Web / Windows success；各自 API 2,254 passed / 2 skipped / 1 warning，F7 focused 600 passed / 1 warning。
+- WorldState v14 新增有界 `story_threads`（128）；v13→v14 为 additive JSON migration，SQLite schema 仍为 v6，无 DDL；旧档不伪造历史线程。F3 reconciliation 是唯一线程记录写入入口，校验 owner-qualified stable identity、终态不可复活、父子边互惠、无环、精确接受证据、幂等和 all-or-none。
+- 已验收：F3 当前接受的 goal/plan/task/opportunity effects 创建稳定根线程；只有新接受的 jointly-known shared occurrence 才能 Merge；只有精确持久 merge parent 的 jointly-known direct causal fork 才能 Split。完成/失败/放弃目标在活动计划、任务、开放机会或 in-flight travel 存在时保持 resolving；计划放弃不取消已开始的物理旅行，必须等后端接受 arrival 才能闭合。
+- Primary Director 只读取 director-only 持久身份/谱系；持久叶节点状态优先于有界临时图，Actor/NPC 不获得额外知识。保存/恢复、事件裁剪、重复请求 409、saved/ephemeral parity、rollback/retry 与提示词消费均有回归。
+- **不在本批次范围内**：global-ending/branch-result semantics、玩家结局 UI、F9 长程跨题材验收、F7 整体退出。单一局部线程终态不得推断全局结局。下一任务是审计真实全局结局消费者并定义 F3 权威结果契约；不得先添加无人消费的字段。
