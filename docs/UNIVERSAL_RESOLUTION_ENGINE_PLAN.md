@@ -1,0 +1,148 @@
+# Universal Resolution Engine (URE) — deferred architecture proposal
+
+Date: 2026-12-02 | Status: PROPOSED / documentation only / not implemented / not an active task.
+Repository: dghhjii/Project-Eden.
+Design reference main: 1631ce550ac1f3b6bc797a06303dcbf8231dfd0f.
+
+## 0. Scope, decisions and scheduling lock
+
+User requirements from the current design discussion:
+- The story should have locally computed, explainable outcomes, especially for battles and wars. The user does NOT want a separate battle game, battle-control UI, tactical map, or grand-strategy simulator.
+- The same mathematical framework should accommodate individual and aggregate participants, technological/equipment differences, training, commanders, morale, terrain and fictional supernatural differences. No mandatory ten-tier scale or universal exponential power ladder; the user delegated formula design.
+- Explain why an outcome occurred and where numerical inputs came from; do not let the narrative model invent the winner.
+- Generalize the underlying mechanism beyond combat to cultivation, learning, production, research, competition and other story-relevant actions.
+- Record the discussion in GitHub without disrupting ongoing development.
+
+Engineering proposal (not a claim of user approval of every formula or parameter): optional Universal Resolution Engine (URE), reusing existing foundations. All sample constants and formulas below are initial candidates requiring validation. Inspiration: CK3-style abstraction of groups, commanders and environment; Age of Wonders-style capabilities, resistance and equipment components. No copying proprietary assets, code or exact balancing rules. This is fictional game mathematics, not a real-world military, economic or medical forecasting tool.
+
+**Scheduling lock:** at the reference snapshot, F0–F6 formally accepted; #238 limited acceptance; active task F7-E11 first finite actual 3–5 NPC cooperation/competition loop; F7 remains OPEN. #215 unadopted, #170 locked. This proposal must not modify the active task, reopen accepted stages, unlock F8, or block any current PR. Existing order F0–F9 → F11 → F10 remains authoritative. Suggested review checkpoint: after formal F7 exit, before committing to any additional implementation; decide placement and finite scope against then-current master plan, dependencies and user authorization. Do not infer a new mandatory phase from this draft. Real model/provider verification remains F10, after F11 formal portrait/visual acceptance. No actual user saves or live providers during URE prototype work.
+
+## 1. Architecture and ownership
+
+WorldBible / reviewed WorldProfile: relatively stable optional numerical templates, capability definitions, provenance, rule/formula versions, permitted transitions and domain-specific parameters. WorldState: sole authoritative dynamic state (attributes, inventories, resource balances, progress, status, accepted events). URE is a pure bounded computation library, not a second world state engine, database, scheduler, agent fleet or economy simulator.
+
+Pipeline:
+1. F5 extracts evidence, proposes typed template/parameter candidates with sources and uncertainty; review, validate and freeze the applicable numerical profile.
+2. F1 resolves existing canonical entity refs, attributes and components. Numerical snapshot is a read-side projection of the authoritative revision.
+3. F6 / player / F7 propose an intent through existing F4 and F2 action contracts. No model-selected arbitrary formula, arbitrary writes or winner.
+4. F2 validates permission, presence, knowledge, action prerequisites, resource ownership, request and rule identity; URE computes only within authorized scope.
+5. F3 revalidates exact snapshot/config/version and atomically accepts legitimate state deltas and event evidence through existing settlement, persistence and replay fences.
+6. F6 consumes accepted facts; F7 presents only accepted results within actor/player knowledge. A report or simulated outcome is not itself an accepted event.
+
+Reuse RuleEngine, ActionExecutor, StateTransitionService, existing coordinator, entity catalog, resource/progress and opportunity mechanisms. Audit exact current paths and tests before choosing a new interface. Proposed module names are logical responsibilities only: NumericalProfile/Calibrator, CapabilityProjection, ResolverRegistry, BoundedComposition, ResolutionReport. Do not introduce files/classes without actual consumers. Optional mechanics disabled by default for worlds lacking the rule. Local fallback; no provider calls by solver; no per-NPC call. JEV chooses lawful intents or director candidates, DeepSeek extracts evidence or narrates, neither settles math. Preserve existing F4 admission budgets.
+
+## 2. Typed numerical model and provenance
+
+Five categories: stable attributes (aptitude, proficiency, base condition), capabilities (rate or effect, channel, eligibility, target and coverage), resources (balances, quantities, units), transient states (fatigue, integrity, morale, availability), environment (compatibility, difficulty, capacity). Separate base values from derived values and temporary modifiers. No genre-specific hardcoded class hierarchy or fixed universal power scale.
+
+Suggested profile contracts (names not final wire schema):
+- AttributeSpec: id, value type, unit, domain bounds, aggregation semantics, mutability, source rule.
+- CapabilityTemplate: id/version, base parameters, required attributes, equipment/component contributions, cost model, effect channel, supported targets, constraints and solver id.
+- EvidenceRef: source span or accepted event, extraction method, status (explicit / inferred / default / generated / user-reviewed), uncertainty interval, assumptions, profile version.
+- EntityCapabilityProjection: canonical entity ref, active template and modifiers, derived capability values, resource/state refs. No duplicated authority.
+- EnvironmentProfile: scoped compatibility/capacity/difficulty, effective interval, source, unit.
+- ResolutionRequest: authorized action identity, actor/targets, domain solver/version, duration, goal and current snapshot digest; no free-form state writes.
+- CandidateResolution: typed outcome, proposed scoped deltas, actual duration/cost, provenance, calculation trace, limitation/uncertainty, terminal reason. Acceptance belongs exclusively to F2/F3.
+- ResolutionReport: accepted occurrence/revision binding, input snapshot/config identity, formula version and seed, actual before/after, rejected/blocked reason, dominant factors, optional bounded counterfactuals, audience/knowledge policy.
+
+Use explicit dimension and unit checks, integer quantities where necessary, fixed precision or documented rounding for resources, finite numbers, bounded ranges, zero handling. Do not add incompatible quantities. Any persistence fields/migrations require separate contract audit and compatibility/backup tests; prefer existing WorldBible/WorldState representations where lawful. Historical events retain the formula/profile version that produced them; recalibration cannot retroactively rewrite accepted history.
+
+### 2.1 Numerical initialization and calibration
+
+The objective calculation must not acquire arbitrary input numbers when conflict begins. Generate values before the action or at authorized first materialization under a frozen template; reuse existing values on reencounter/reload. Base defaults are game design choices, not facts from a novel. Extract relative relationships and qualitative traits, not fabricated exact numbers. Example: ordinary Foundation Establishment vs Golden Core cultivation; advanced fictional industry vs traditional industry; novice vs expert proficiency. A phrase such as "much stronger" is not evidence of exactly 3x. A prior win alone does not identify attack and defense separately.
+
+For positive scalar parameters with meaningful ratio comparisons:
+  x_i = ln(B_i)
+  ln(r_min) <= x_j - x_i <= ln(r_max)
+  minimize sum_i w_i * (x_i - x_i_prior)^2 + bounded soft-constraint penalties.
+
+Fix an anchor per comparable unit/channel to avoid arbitrary scale. Ordinal evidence yields order constraints or disclosed priors, not precise ratio constraints; hard rules only from reviewed explicit settings. Detect contradiction/infeasibility, preserve evidence, expose unresolved assumptions rather than silently overriding. Treat zero/absolute immunity as categorical constraints, not log values. A solver is optional after MVP: curated, reviewed bounded templates and simple validation suffice initially. Do not imply an optimization result has been measured from a novel.
+
+A candidate derived rate: B = B0 * I * G + E, where I is bounded individual variation, G authorized growth, E compatible additive equipment effect. Equipment granting a new capability creates a component, not a mandatory scalar bonus. For nonlinear stacking use explicitly registered rules. Template-generated variation uses stable entity identity/seed and is saved once when authorized. If an important unknown could alter the result, return insufficient_data or a disclosed scenario interval rather than claim certainty. Distinguish world truth, actor belief and visible information.
+
+### 2.2 Growth and state lifecycle
+
+Authorized experience x can use a bounded curve:
+  A(x) = A0 + (Amax - A0) * (1 - exp(-k*x)).
+Amax is the current stage ceiling, not an eternal global cap. Advance only with accepted actual effort, elapsed time and resources; transitions unlock reviewed new template/stage ranges. Injury/fatigue affects current usable performance without rewriting permanent ability. No double charging one factor through several modifiers. No free increases on model narration, retries or time replay. A materialized attribute change must have a lawful source and before/after evidence. Persist only story-relevant entities and activities.
+
+## 3. Common mathematical protocol
+
+World state update: S_next = ApplyAccepted(S, deltaS), NOT arbitrary numerical addition over the entire world.
+Generic rate-based action: V_potential = B * F * K * t_eff.
+B is rate in effect units/time; F is bounded efficiency (skill, organization, condition, as applicable); K is scoped interaction/environment compatibility; t_eff is actual eligible duration.
+V_actual = min(V_potential, applicable resource, capacity and target limits in the same effect unit).
+Where rates/costs depend on state, solve by bounded substeps instead of the closed form. Hard eligibility gates precede probabilistic or quantitative evaluation. A resource limit is derived from actual balances and cost rates, not guessed. Define zero-rate/zero-cost conventions and clamp to lawful nonnegative quantities. No assumption all six primitives must use exactly the same formula. Domain-specific transformations of effective performance into effects are registered, typed, versioned and deterministic.
+
+Outcome types distinguish invalid/blocked (not executed), completed success, executed failure (legitimate costs may be retained), partial, ongoing, stalemate, insufficient_data. Separate rejected proposal from failed in-world action. Never force a winner or success merely because a computation budget expires.
+
+## 4. Solver registry — six logical primitives
+
+### 4.1 Check (ability versus difficulty)
+X = B * F * K; hard gates first. Deterministic pass if X >= D. Optional calibrated game probability p = sigmoid((X-D)/s), s > 0, only where rules authorize uncertainty; stable numerical implementation. Bound sampling, use canonical event/attempt seed and exactly one accepted draw. Not a real-world probability claim. Example: a student with capability 80, efficiency .9 and K=1 has X=72; threshold 65 passes a deterministic check. Optional sigmoid with s=10 gives about 66.82%, only if that stochastic rule is explicitly chosen. No random bypass of qualifications.
+
+### 4.2 Contest (directed effects, dynamic state)
+For abstract fictional confrontation, not an operational combat simulator:
+  N_eff = min(N0 * H, C_participation)
+  P_A_to_B = N_eff_A * A_A * F_A * K_AB
+  P_B_to_A = N_eff_B * A_B * F_B * K_BA
+  deltaH_B = min(H_B, P_A_to_B * dt / D_total_B)
+  H_next = max(0, H - deltaH)
+  M_next = clamp(M - alpha * deltaH + R, 0, 1).
+
+N0 is original cohort count; H in [0,1] is abstract usable state, not directly deaths. D_total = N0 * D_unit for a homogeneous cohort; define D_total consistently for equipment/structures. Do not multiply H again if already represented in N_eff. A is per-unit effect rate, F includes only applicable independent proficiency/coordination/command/morale/resource factors, K is target-specific interaction after permission and hard immunity. N_eff is a participation budget, not a claim that fractional persons exist. A target's aggregate state and count must not both be decremented from the same abstract loss. Any actual named injury/death/personnel or inventory changes require separately lawful mappings, consistent accounting and F3 evidence; no fabricated casualties.
+
+Use a single beginning-of-step snapshot for simultaneous effects and atomic updates. Per-effect coverage limits and finite use/cost budgets prevent a single-target effect from being spread across unlimited targets or all members from acting independently of eligibility. When needed use homogeneous cohorts by capability/equipment/state and independent important NPCs; no duplicate membership or averaging incompatible capabilities. Identical cohort split/merge must not create extra budget; compute caps and shared resources once at the appropriate scope. Hard immunity K=0 cannot be overcome just by adding numbers or randomness; distinct supported ability channels can have different K. An invulnerable unit is not necessarily the winner: objective, reach, coverage and endurance matter. No universal power tier or fixed realm multiplier. No tactical planning, maps, weapon performance databases, real-world military calibration or independent battle UI.
+
+Morale responds to actual abstract state loss and accepted events, not unconditional decay from mere relative strength. R is an explicitly authorized bounded recovery/pressure term; commander influence assigned to defined factors, not repeated generic bonuses. For non-biological units use applicable status/control or omit morale. If both sides cannot act, stalemate or ongoing; if both lose ability, mutual termination; if objectives satisfied, return objective-specific outcome; if step budget exhausted, ongoing/indeterminate, not invented victory. Handle objective-based retreat/disengagement through existing autonomy and legal state transitions.
+
+Illustrative one-on-one fictional cultivation fixture (not calibrated): A_A=D_A=300, A_B=D_B=100, N=1, H=1, proficiency=.9, morale=.8, K=1, dt=.2, alpha=1.2, R=0. First-step P values 216 and 72; deltaH_A=.048, deltaH_B=.432; H_A=.952, H_B=.568; M_A=.7424, M_B=.2816. This is arithmetic from assumed values, not evidence for a real novel's realm ratio. Later stages must recompute from new states. Historical-flavored fictional fixture should vary equipment, training, morale, organization, commander and environment independently; an inferior group can lose despite more participants without hardcoding its defeat. Test abstract individual vs 10,000-member cohort and two-group interactions for bounded computation and immutable categorical gates. Do not create a military simulation system or a strategy-game UI.
+
+Other contests (sports, competitions, negotiation and commercial comparisons) can reuse directed comparison and outcome contracts, not necessarily damage or morale equations. Independent NPC consent and personality are not reducible to scores.
+
+### 4.3 Progress (time, effort and resources)
+rate = base_rate * F * K
+t_eff = min(requested_duration, available_actor_time, applicable resource balance / per-time cost, remaining_progress / rate).
+delta_progress = rate * t_eff.
+All relevant rates must be positive for division; a zero rate means no progress, zero-cost resources impose no limit. Rules specify costs for attempted but unproductive activity. Example: base 12/hour, F=.75, K=1.25, requested 4h, balance 18, cost 6/h, initial 60/100. t_eff=3h; cost 18, gain 33.75, progress 93.75. No extra world clock advance. Supports cultivation, learning, training, research, construction. Completion does not automatically authorize a separate breakthrough.
+
+### 4.4 Production (bounded resource conversion)
+batches = min(requested_batches, floor(R_i/c_i) over positive costs, capacity, time limit).
+input consumed = batches * per-batch cost; output from registered deterministic yield or seeded quality check, with explicit integer rounding and failure/byproduct policy. Example: 32 material, 10 energy, costs 4 and 2 per batch, capacity 6, time sufficient, requested >=5. Five batches; 20 material +10 energy consumed; with fixed one product/batch and .8 aggregate qualified fraction, four qualified and one unqualified output. Remaining 12 material, zero energy. No real chemical recipes or manufacturing claims. Input and output dimensions need not match; balance each resource according to explicit sources, sinks and transformation recipe, not universal conservation of all abstract resource types.
+
+### 4.5 Allocation (scarce opportunities)
+Filter eligibility, participation and consent. For comparable normalized features, score_i = sum(w_j * z_ij), w_j >= 0, sum w=1; deterministic tie rule or permitted fixed-seed lottery. Apply capacity, unique identity, reservation, acceptance/decline and expiration through existing F7/F2/F3 opportunity and allocation authority. Do not implement a second allocation ledger. Scoring does not compel a person's choice.
+
+### 4.6 Transition (gated state change)
+G = all(required_predicates) (equivalent to product of binary gates). If G false, transition blocked; if true, run registered success rule/check if necessary, consume allowed costs and commit actual transition. Examples: cultivation breakthrough, technology unlock, project milestone, qualification. No hidden arbitrary model writes or unearned promotion.
+
+## 5. Composition and time
+
+Use bounded typed acyclic workflows or explicitly bounded state transitions, not generated executable code, arbitrary DSL expressions, recursive calls or generic scripting VM. A workflow may use the above primitives in order, with conditional branches and a declared shared resource ledger, time budget, effect write set and atomicity policy. Examples: study -> progress -> check; cultivation -> progress -> prerequisite check -> breakthrough transition; fictional production -> eligibility -> resource conversion -> quality check; competition -> scores -> existing allocation. Each primitive needs a real consumer; avoid adding dormant components.
+
+Reuse existing world clock, actor plans and accepted event intervals. A pure calculation receives lawful interval; it cannot independently advance time or dispatch another social pass. For stable rate integrate directly, otherwise bounded steps up to next meaningful condition (completion, exhaustion, interruption). Concurrent actors share resources/reservations and cannot overbook the same time or inventory. Same elapsed interval cannot be processed twice across save/reload, retries, or an aggregate catch-up. Event-driven story-relevant actors only; no permanent world-wide background tick, large independent NPC simulation, real market or military campaign system.
+
+## 6. Explanation, uncertainty and replay
+
+Report initial inputs and evidence/default assumptions, formula/profile version, before/after, constraints that bound action, actual resource/time effects, terminal condition and accepted event identity. Include intermediate traces only within bounded size. For positive multiplicative terms log(P_A/P_B) = sum log(x_Ai/x_Bi) explains initial factor ratios, not exact causal shares of final victory. Zero and categorical gates need explicit reason codes. For nonlinear interactions optional bounded counterfactual re-runs on detached input use identical seed/versions, change one well-defined factor, never write state. Counterfactual results are predictions, not facts; no claim of precise attribution percentages without defined attribution algorithm.
+
+Distinguish uncertainty of missing data, stochastic execution and autonomous intent. Fix materialized values once under reviewed ranges; never repeatedly reroll an entity to fit plot. Preserve exact seed and RNG algorithm/version for authorized stochastic occurrence; idempotency must prevent retry rerolls. For unresolved critical data, fail closed or report range/sensitivity; don't invent precision. Reports may be player-visible only through actual knowledge scopes; hidden true capabilities used by engine must not leak through full calculation trace, prompt or UI. Narrative distinguishes accepted facts, predictions and character beliefs.
+
+## 7. Finite implementation proposal (not scheduled)
+
+Review prerequisites against latest main and use concrete consumers:
+- URE-01: minimal typed numerical contract, curated templates/provenance, pure Check and actual lawful accepted action on saved and ephemeral paths; old disabled profile unchanged.
+- URE-02: Progress and bounded Production with actual consumer, time/resource conservation, completion and exhausted/blocked/failure outcomes; use existing F3 commit and accepted events.
+- URE-03: Contest pure solver, directed capability, immunity, aggregate capacity/coverage, objective-based termination and bounded reason report; synthetic individual, historical-flavored groups and fictional supernatural mismatch cases. No combat gameplay/UI, real-world calibration or large population runtime.
+- URE-04: bounded workflow composition, reuse existing Allocation/Transition, F5 evidence mapping, F6/F7 consumers, saved/ephemeral joint acceptance. Integrate only supported domain formulas; other domains opt out.
+- Defer automatic optimization, advanced growth, sophisticated attribution, general economics and all additional domains until real need. No mandatory universal full simulation. Avoid endless speculative abstraction or PR per minor variant. One cohesive independently testable slice at a time, with exact existing PR/main CI gates and concise handoff.
+
+Suggested finite validation matrix: deterministic same input/version/seed, actor and target ownership, hard prerequisites, zero/negative/nonfinite invalid inputs, unit compatibility, exact bounds/rounding, monotone direct effects with fixed other inputs, symmetry in symmetric inputs, hard immunity, both-zero/stalemate, no forced winner, finite step budget, stable step refinement within stated tolerances, aggregate split/merge consistency within stated precision, no duplicate named member, no duplicate resource or time usage, legal executed-failure costs, illegal proposal no costs, rollback/stale revision/409/replay/reload, no prediction-as-fact, private knowledge, no additional provider call, disabled-world compatibility. Validate synthetic historical/fantasy/modern/campus/scifi examples on same mathematical kernel (not real-world predictions). Numerical constants, tolerances and performance budgets must be recorded when tested, not asserted now. Full F9 cross-genre requirements remain unchanged, F11 then F10.
+
+## 8. Non-goals and handoff
+
+No fixed universal 1–10 scale; no military strategy, tactical simulation, battle-control UI, independent scheduler, physical/world-economy simulator, generated executable code, alternate database or authoritative state. Do not make affection, consent or personality a deterministic score threshold. The proposal is a lightweight optional objective resolution capability for story-relevant events. Local mathematical consistency is not real-world predictive validity.
+
+Open questions for later review: exact existing attribute units and typed extension seams; minimum profile representation and old-save compatibility; which numerical templates can be automatically accepted vs reviewed; actual choice of rounding/RNG/step tolerance; report privacy and persistence; how much aggregate state maps to actual effects; proposed placement relative to F8. Do not start implementation until the ongoing task and formal phase exit allow review and the master plan/status/roadmap are updated under existing authorization.
+
+Documentation-only handoff: independent draft branch; no modifications to main, active work branch, master plan, status, roadmap, phase gate or production code. Current active work stays F7-E11 per PROJECT_STATUS at reference snapshot; subsequent main changes take precedence. This separate proposal is not a development handoff replacing PROJECT_STATUS. No implementation, local or CI test result, model/provider run, actual save access, merge or URE acceptance is claimed. At adoption, re-read latest source/tests/contracts and resolve phase ownership before updating authoritative navigation.
