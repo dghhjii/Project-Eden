@@ -1,0 +1,142 @@
+"""E07 bounded composition: actual saved/ephemeral choice and reload."""
+from functools import partial
+
+import pytest
+
+from app import main as main_module
+from app.domain.entities import EntityRef
+from app.services import external_pair as pair, external_resource_grant as grant, opportunity_rules as op
+from app.services.director_opportunities import ranked_opportunity_candidates
+from app.services.mock_jev_client import MockJevClient
+from app.services.state_transition import StateTransitionService, migrate_world_state
+from test_external_pair import prepare as static, final_snapshot, KEY, SLOT
+from test_external_resource_grant import ACTION, LABEL, balance, records, accepted_grants
+from test_director_opportunities import both, configure_api, LABEL as CLAIM
+from test_f6_exit_matrix import seed
+from test_director_decline import response
+from test_local_npc_behavior import offline
+
+
+def add_slot(world, key, duration=120, *, reward=1, due=5, mode="optional"):
+    original = next(e for e in world.world_bible.entities if e.ref.id == SLOT)
+    new = original.model_copy(deep=True, update={"ref": EntityRef(kind="opportunity", id=key),
+                                               "name": key})
+    new.components[op.CONFIG].data.update(duration_minutes=duration, not_before_turn=due, mode=mode)
+    world.world_bible.entities.append(new)
+    action = {"label": "领取" + key, "success_percent": 100, "minutes": 0,
+              "success_effects": [{"role": "actor", "attribute": "credit", "op": "add", "value": reward}]}
+    world.world_bible.mechanics["actions"][op.rule_id(key)] = action
+
+
+def prepare():
+    world, initial = static()
+    source = next(e for e in world.world_bible.entities if e.ref.id == KEY).components[grant.CONFIG]
+    source.schema_version = 3
+    source.data.pop("paired_opportunity_id")
+    source.data["paired_opportunity_ids"] = ["slot", "second"]
+    add_slot(world, "second", reward=2)
+    return world, initial, source
+
+
+@pytest.mark.parametrize("selection,selected", [("local", "second"), ("pair:supply:slot", "slot"),
+    ("pair:supply:second", "second"), ("no_intervention", None), ("pair:supply", None),
+    ("open:slot", None), ("grant:supply", None)])
+def test_actual_selected_pair_only(offline, monkeypatch, selection, selected):
+    world, initial, source = prepare()
+    fake, calls = configure_api(monkeypatch, ACTION)
+    if selection != "local":
+        answer = {"answers": {"director_opportunity": {"choice": selection, "confidence": .95}},
+                  "usage": {"input_tokens": 20, "output_tokens": 2}}
+        port = MockJevClient([answer, answer])
+        monkeypatch.setattr(main_module, "coordinate_turn",
+                            partial(main_module.coordinate_turn, director_port=port))
+    sid = seed(world, initial)
+    first = both(offline, world, initial.model_dump(mode="json"), sid, LABEL, "compose")
+    state = first["world_state"]
+    assert state["turn_index"] == initial.turn_index + 1
+    assert state["minute_of_day"] == initial.minute_of_day
+    assert calls == [state["turn_index"]] * 2
+    assert balance(state) == (2 if selected else 0)
+    assert len(records(state)) == len(accepted_grants(state)) == int(selected is not None)
+    actual = [e["ref"]["id"] for e in state["entity_states"] if e["ref"]["kind"] == "opportunity"]
+    assert actual == ([selected] if selected else [])
+    assert {c["id"] for c in first["turn"]["choices"] if c["id"].startswith("director-opportunity-")} == (
+        {"director-opportunity-" + selected} if selected else set())
+    if selection != "local":
+        assert len(port.calls) == 2
+        assert all(set(c.questions["director_opportunity"]["criteria"]) == {
+            "pair:supply:slot", "pair:supply:second", "no_intervention"} for c in port.calls)
+    if selected:
+        response(fake, monkeypatch, ACTION)
+        second = both(offline, world, state, sid, LABEL, "consume")
+        assert balance(second["world_state"]) == 0
+        assert records(second["world_state"]) == records(state)
+        assert accepted_grants(second["world_state"]) == accepted_grants(state)
+        claimed = both(offline, world, second["world_state"], sid,
+                       CLAIM if selected == "slot" else "领取second", "claim-selected")
+        assert claimed["world_state"]["entity_attributes"]["character:hero"]["credit"] == (
+            1 if selected == "slot" else 2)
+
+
+def test_bounded_candidates_dedup_compatibility_and_exact_binding():
+    world, initial, source = prepare()
+    add_slot(world, "duplicate", reward=1)
+    add_slot(world, "late", reward=3, due=99)
+    add_slot(world, "incompatible", reward=4, mode="no_intervention")
+    source.data["paired_opportunity_ids"] = ["slot", "second", "slot", "duplicate",
+                                            "late", "incompatible", "absent"]
+    final = final_snapshot(world, initial)
+    before = final.model_dump_json()
+    candidates = pair.proposals_for(world, final)
+    assert [p.payload.opportunity_id for p in candidates] == ["duplicate", "second"]
+    assert len({p.proposal_id for p in candidates}) == 2
+    assert tuple(ranked_opportunity_candidates(world, initial, final, (), frozenset())) == candidates
+    assert final.model_dump_json() == before
+    chosen = candidates[1]
+    assert StateTransitionService.apply_director_external_pair(
+        world, final, chosen.model_copy(update={"payload": chosen.payload.model_copy(
+            update={"opportunity_id": "slot"})})) == (final, ())
+    stale = final.model_copy(deep=True, update={"minute_of_day": final.minute_of_day + 1})
+    assert StateTransitionService.apply_director_external_pair(world, stale, chosen) == (stale, ())
+    accepted, events = StateTransitionService.apply_director_external_pair(world, final, chosen)
+    assert len(events) == 2
+    restored, _ = migrate_world_state(world, accepted.model_dump(mode="json"))
+    assert restored == accepted
+    assert op.claim_available(world, restored, "second")
+    assert not op.claim_available(world, restored, "duplicate")
+    assert not pair.proposals_for(world, restored)
+    assert StateTransitionService.apply_director_external_pair(world, restored, chosen) == (restored, ())
+    # Changing the actual selected config cannot turn a prior grant into a new one.
+    changed = world.model_copy(deep=True)
+    next(e for e in changed.world_bible.entities if e.ref.id == "second").components[
+        op.CONFIG].data["duration_minutes"] += 1
+    assert not grant.verified_event_ids(changed, restored)
+    assert not op.claim_available(changed, restored, "second")
+    # Oversized explicit authorization is rejected, not truncated into an action.
+    source.data["paired_opportunity_ids"].append("other")
+    assert not pair.proposals_for(world, final)
+    assert not ranked_opportunity_candidates(world, initial, final, (), frozenset())
+    source.data["paired_opportunity_ids"] = []
+    assert not ranked_opportunity_candidates(world, initial, final, (), frozenset())
+
+
+def test_composer_atomic_fault_and_unselected_record_fence(monkeypatch):
+    from app.services.action_executor import ExternalPairHandler
+    world, initial, _ = prepare()
+    final = final_snapshot(world, initial)
+    first, second = pair.proposals_for(world, final)
+    accepted, events = StateTransitionService.apply_director_external_pair(world, final, second)
+    alternative, _ = StateTransitionService.apply_director_external_pair(world, final, first)
+    broken = accepted.model_copy(deep=True)
+    broken.entity_states += [e for e in alternative.entity_states
+                             if e.ref.kind == "opportunity"]
+    assert not grant.verified_event_ids(world, broken)
+    assert not op.claim_available(world, broken, "slot")
+    assert not pair.proposals_for(world, broken)
+    actual = ExternalPairHandler.handle
+    def fault(self, context, request, proposal, checks):
+        result = actual(self, context, request, proposal, checks)
+        result.candidate_state.entity_states.pop()
+        return result
+    monkeypatch.setattr(ExternalPairHandler, "handle", fault)
+    assert StateTransitionService.apply_director_external_pair(world, final, second) == (final, ())

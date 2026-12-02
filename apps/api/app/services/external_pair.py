@@ -13,14 +13,38 @@ from app.domain.entities import EntityRef
 from app.services import opportunity_rules as op, external_resource_grant as grant
 
 
-def read_pair_records(world, state, grant_key):
-    """Require both terminal identities, including after bounded retention."""
+def read_pair_records(world, state, grant_key, opportunity_id=None):
+    """Validate exactly one selected leg, never infer a second activation.
+
+    V3 selection is reconstructed from the sole actual paired slot record and
+    verified by the existing grant config digest bound to that exact slot.
+    Unselected legs must have neither records nor reserved occurrences.
+    """
     _, spec, _, _, _, _, _ = grant.config_for(world, grant_key)
-    if not isinstance(spec, grant.PairedResourceGrantConfig):
+    if not isinstance(spec, (grant.PairedResourceGrantConfig, grant.ComposableResourceGrantConfig)):
         raise ValueError("not a pair-only grant")
-    key = spec.paired_opportunity_id
+    keys = grant.authorized_keys(spec)
+    if isinstance(spec, grant.PairedResourceGrantConfig):
+        key = spec.paired_opportunity_id
+    else:
+        selected = [e.ref.id for e in state.entity_states
+                    if e.ref.kind == "opportunity" and e.ref.id in keys]
+        if len(selected) > 1:
+            raise ValueError("multiple selected pair legs")
+        key = selected[0] if selected else None
+    for other in keys:
+        if other == key:
+            continue
+        pattern = r"turn-[0-9]+-(?:opportunity-|rule-opportunity_)" + re.escape(other)
+        if any(re.fullmatch(pattern, value) for e in state.events
+               for value in (e.id, e.source_action_id or "")):
+            raise ValueError("unselected pair occurrence")
+    supply = grant._read_record(world, state, grant_key, key)
+    if key is None:
+        if supply is not None:
+            raise ValueError("missing selected pair leg")
+        return None, None
     _, opening, _ = op.config_for(world, key)
-    supply = grant._read_record(world, state, grant_key)
     # Opening precedes grant in the same accepted pair. At the exact ledger
     # boundary, the first row may be its verified grant sibling while every
     # later row is strictly newer. That proves only retention of the opening
@@ -54,19 +78,18 @@ def read_pair_records(world, state, grant_key):
             or re.fullmatch(pattern, e.source_action_id or "")]
     if rows and rows != [expected]:
         raise ValueError("contradictory pair opening")
-    return slot, supply
+    return (slot if opportunity_id is None or opportunity_id == key else None), supply
 
 
-def _eligible(world, state, grant_key):
-    entity, spec, player, _, _, consumer, digest = grant.config_for(world, grant_key)
-    if not isinstance(spec, grant.PairedResourceGrantConfig):
+def _eligible(world, state, grant_key, key):
+    entity, spec, player, _, _, consumer, digest = grant.config_for(world, grant_key, key)
+    if key not in grant.authorized_keys(spec):
         raise ValueError("pair not configured")
-    key = spec.paired_opportunity_id
     slot, opening, claim = op.config_for(world, key)
     # One director admission, one active slot, two actual retained rows/events.
     if (len(state.events) > 198 or len(state.entity_states) > 1998
             or not op.open_legal(world, state, key)
-            or not grant.grant_legal(world, state, grant_key)):
+            or not grant.grant_legal(world, state, grant_key, key)):
         raise ValueError("pair not jointly eligible")
     mechanism = (op._mechanism_key(slot, opening, claim), spec.beneficiary_character_id,
                  spec.location_id, spec.attribute_id, spec.amount,
@@ -76,27 +99,48 @@ def _eligible(world, state, grant_key):
     return entity, spec, player, slot, digest, fingerprint
 
 
-def proposal_for(world, state):
+def proposals_for(world, state):
+    """Bounded deterministic enumeration, deduplicated by actual mechanism."""
     entries = grant.definitions(world)
     if len(entries) != 1 or not grant.pair_only(world, entries[0].ref.id):
-        return None
+        return ()
+    grant_key = entries[0].ref.id
     try:
-        entity, spec, player, slot, digest, fingerprint = _eligible(world, state, entries[0].ref.id)
-        occurrence = grant.event_id(entity.ref.id, state.turn_index)
-        return ActionProposal(
-            action_id=occurrence, proposal_id=occurrence, action_kind="system.external_pair",
-            target_refs=[slot.ref, entity.ref, EntityRef(kind="character", id=player.id)],
-            location_ref=EntityRef(kind="location", id=spec.location_id),
-            payload=ExternalPairPayload(opportunity_id=slot.ref.id, grant_id=entity.ref.id,
-                                        base_digest=op.snapshot_digest(state), config_digest=digest,
-                                        mechanism_digest=fingerprint),
-        )
+        _, configured, _, _, _, _, _ = grant.config_for(world, grant_key)
     except (ValueError, TypeError, KeyError):
-        return None
+        return ()
+    proposals = []
+    seen = set()
+    for key in grant.authorized_keys(configured):
+        try:
+            entity, spec, player, slot, digest, fingerprint = _eligible(world, state, grant_key, key)
+            if fingerprint in seen:
+                continue
+            occurrence = grant.event_id(entity.ref.id, state.turn_index)
+            identity = (occurrence if isinstance(spec, grant.PairedResourceGrantConfig)
+                        else "pair-" + sha256(f"{occurrence}:{key}".encode("utf-8")).hexdigest())
+            proposals.append(ActionProposal(
+                action_id=occurrence, proposal_id=identity, action_kind="system.external_pair",
+                target_refs=[slot.ref, entity.ref, EntityRef(kind="character", id=player.id)],
+                location_ref=EntityRef(kind="location", id=spec.location_id),
+                payload=ExternalPairPayload(opportunity_id=slot.ref.id, grant_id=entity.ref.id,
+                                            base_digest=op.snapshot_digest(state), config_digest=digest,
+                                            mechanism_digest=fingerprint),
+            ))
+            seen.add(fingerprint)
+        except (ValueError, TypeError, KeyError):
+            continue
+    return tuple(proposals)
+
+
+def proposal_for(world, state):
+    """Legacy single-choice helper; actual director consumes proposals_for."""
+    candidates = proposals_for(world, state)
+    return candidates[0] if candidates else None
 
 
 def request_for(world, state, proposal):
-    if not isinstance(proposal.payload, ExternalPairPayload) or proposal_for(world, state) != proposal:
+    if not isinstance(proposal.payload, ExternalPairPayload) or proposal not in proposals_for(world, state):
         raise ValueError("invalid external pair proposal")
     return ActionRequest(
         action_id=proposal.action_id, intent="apply configured atomic external pair",
@@ -115,8 +159,10 @@ def validate_binding(world, state, request, proposal):
 def candidate(world, state, proposal):
     request_for(world, state, proposal)
     opened = op.open_candidate(world, state, proposal.payload.opportunity_id)
-    supplied = grant.grant_candidate(world, state, proposal.payload.grant_id)
-    _, spec, player, _, attr, _, _ = grant.config_for(world, proposal.payload.grant_id)
+    _, spec, player, _, attr, _, _ = grant.config_for(
+        world, proposal.payload.grant_id, proposal.payload.opportunity_id)
+    args = ((proposal.payload.opportunity_id,) if isinstance(spec, grant.ComposableResourceGrantConfig) else ())
+    supplied = grant.grant_candidate(world, state, proposal.payload.grant_id, *args)
     owner = f"character:{player.id}"
     expected_attributes = {key: dict(values) for key, values in state.entity_attributes.items()}
     expected_attributes[owner][spec.attribute_id] = grant.checked_integer_add(
@@ -143,7 +189,7 @@ def settled_candidate(world, state, proposal):
     """Pure F3/reconciliation expectation, not another executor or writer."""
     expected = candidate(world, state, proposal)
     events = (op.canonical_opening_event(world, state, proposal.payload.opportunity_id),
-              grant.canonical_event(world, state, proposal.payload.grant_id))
+              grant.canonical_event(world, state, proposal.payload.grant_id, proposal.payload.opportunity_id))
     expected.events.extend(events)
     slot, supply = read_pair_records(world, expected, proposal.payload.grant_id)
     if (slot is None or supply is None
