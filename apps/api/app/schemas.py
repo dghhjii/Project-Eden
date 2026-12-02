@@ -840,6 +840,8 @@ class WorldState(BaseModel):
             elif item.lineage_kind == "split":
                 parent = parents[0]
                 parent_keys = [(goal.character_id, goal.goal_id) for goal in parent.goal_keys]
+                # Validate the merge parent's complete sibling set, not this split leaf's children.
+                children = [by_id[child_id] for child_id in parent.child_thread_ids]
                 child_keys = [
                     (child.goal_keys[0].character_id, child.goal_keys[0].goal_id)
                     for child in children if child.lineage_kind == "split" and len(child.goal_keys) == 1
