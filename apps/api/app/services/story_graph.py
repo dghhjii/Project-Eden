@@ -82,6 +82,10 @@ def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events
     if player is None:
         return {}
     goal_counts = Counter((goal.character_id, goal.goal_id) for goal in state.npc_goals)
+    raw_events = {event.id: event for event in state.events}
+    # Include only the bounded tail of raw accepted events for lifecycle actions
+    # that the character-facing semantic filter intentionally withholds.
+    raw_recent_ids = {event.id for event in state.events[-MAX_RECENT_EVENTS:]}
     grouped = {}
     for entity in definitions(world):
         key = entity.ref.id
@@ -98,11 +102,22 @@ def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events
 
             def add(kind, occurrence_id, audience, revision):
                 semantic = events.get(occurrence_id)
-                if (semantic is None or semantic.turn_index != revision
-                        or not set(audience).issubset(semantic.known_by_character_ids)):
+                if semantic is not None:
+                    if (semantic.turn_index != revision
+                            or not set(audience).issubset(semantic.known_by_character_ids)):
+                        return
+                    refs.append((kind, occurrence_id, semantic.turn_index,
+                                 semantic.known_by_character_ids))
                     return
-                refs.append((kind, occurrence_id, semantic.turn_index,
-                             semantic.known_by_character_ids))
+                # Director-only lifecycle evidence can include an exact private
+                # player waiver or system expiry excluded from character semantics.
+                raw = raw_events.get(occurrence_id)
+                if (raw is None or occurrence_id not in raw_recent_ids
+                        or raw.turn_index != revision
+                        or not set(audience).issubset(raw.known_by_character_ids)):
+                    return
+                refs.append((kind, occurrence_id, raw.turn_index,
+                             tuple(sorted(raw.known_by_character_ids))))
 
             audience = opening_audience(world, spec)
             add("opportunity_opened", opening_event_id(key, record.opened_turn),
@@ -133,7 +148,7 @@ def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events
                 # the outcome; never infer it from the clock alone.
                 suffix = f"-expire-opportunity-{key}"
                 expiry_occurrences = []
-                for occurrence_id in events:
+                for occurrence_id in raw_recent_ids:
                     if not occurrence_id.startswith("turn-") or not occurrence_id.endswith(suffix):
                         continue
                     turn_text = occurrence_id[5:-len(suffix)]
@@ -240,11 +255,25 @@ def build_story_graph(world: WorldDefinition, state: WorldState) -> StoryGraphVi
             for key in refs:
                 edges.append(GraphEdge("record_reference", ("event", key), node.key))
 
+        event_node_keys = {node.key for node in nodes if node.key[0] == "event"}
+        raw_events_by_id = {event.id: event for event in state.events}
+
         def add_opportunity(node, refs, root):
             nodes.append(node)
             edges.append(GraphEdge("belongs_to_goal", node.key, root))
-            for kind, event_key, _, audience in refs:
-                edges.append(GraphEdge(kind, ("event", event_key), node.key, audience))
+            for kind, event_key, revision, audience in refs:
+                event_key_tuple = ("event", event_key)
+                if event_key_tuple not in event_node_keys:
+                    raw = raw_events_by_id.get(event_key)
+                    if (raw is not None and raw.turn_index == revision
+                            and set(audience).issubset(raw.known_by_character_ids)):
+                        nodes.append(GraphNode(
+                            event_key_tuple, raw.turn_index, raw.event_type,
+                            known_by=tuple(sorted(raw.known_by_character_ids)),
+                        ))
+                        event_node_keys.add(event_key_tuple)
+                if event_key_tuple in event_node_keys:
+                    edges.append(GraphEdge(kind, event_key_tuple, node.key, audience))
 
         groups = []
         for goal in state.npc_goals:
