@@ -453,10 +453,14 @@ def reconcile_rule_action_outcome(
         from app.services.world_profile import resolve_world_profile
         package = resolve_world_profile(context.world.world_bible).rule_package
         rule = package.actions.get(proposal.action_id) if package is not None else None
-        if rule is not None and (rule.objective_work is not None or rule.objective_contest is not None):
-            return safe_outcome_turn(context.accepted_state, chapter="客观行动结算",
+        if rule is not None and rule.objective_work is not None:
+            return safe_outcome_turn(context.accepted_state, chapter="客观工作结算",
                                      narration=receipt.event_summary,
-                                     dialogue="本次只确认已结算的客观结果；请根据实际状态决定下一步。")
+                                     dialogue="本次只完成已结算的工作量；请根据实际状态决定下一步。")
+        if rule is not None and rule.objective_contest is not None:
+            return safe_outcome_turn(context.accepted_state, chapter="客观竞赛结算",
+                                     narration=receipt.event_summary,
+                                     dialogue="本次只确认已结算的竞赛区间；请根据实际结果决定下一步。")
     return turn
 
 

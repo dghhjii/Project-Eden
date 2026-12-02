@@ -1887,6 +1887,12 @@ class StateTransitionService:
                                 if (target_key != spec.target_key or target_key == actor_key
                                         or spec.target_character_id not in character_ids):
                                     raise RuleError("contest target mismatch")
+                                if (not current_state.current_location_id
+                                        or state.current_location_id != current_state.current_location_id
+                                        or not any(p.character_id == spec.target_character_id
+                                                   and p.location_id == current_state.current_location_id
+                                                   for p in start_presence)):
+                                    raise RuleError("contest counterpart not co-present at start")
                                 # Original snapshot is mandatory for both sides;
                                 # never accept a sanitized/reset contest counter.
                                 contest_report = resolve_objective_contest(
@@ -1908,6 +1914,14 @@ class StateTransitionService:
                                     attr.check(before)
                                     if state.entity_attributes.get(key, {}).get(condition.attribute, attr.default) != before:
                                         raise RuleError("contest condition changed")
+                                    passed = (
+                                        before == condition.value if condition.op == "eq" else
+                                        before != condition.value if condition.op == "ne" else
+                                        before >= condition.value if condition.op == "gte" else
+                                        before <= condition.value
+                                    )
+                                    if not passed:
+                                        raise RuleError("contest condition failed")
                         except (RuleError, ValueError, TypeError):
                             warnings.append("客观推演数值、身份或单位无效，未执行。")
                             continue
@@ -2005,7 +2019,7 @@ class StateTransitionService:
                                 spec.score_attribute: counters.score,
                                 spec.credit_attribute: counters.credits,
                             })
-                        if (not contest_report.executed or result.outcome != "success"
+                        if (not preconditions.is_valid or not contest_report.executed or result.outcome != "success"
                                 or result.consumed_minutes != contest_report.rounds
                                 or result.candidate_state.entity_attributes != expected_attributes):
                             warnings.append("客观竞赛候选与权威积分/额度/时间结算不一致，未接受。")

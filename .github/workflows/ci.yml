@@ -83,7 +83,7 @@ jobs:
       - name: URE-02 exact objective work regression
         run: pytest -q tests/test_objective_work.py
       - name: URE-03 exact fictional contest regression
-        run: pytest -q tests/test_objective_contest.py
+        run: pytest -q tests/test_objective_contest.py tests/test_objective_contest_authority.py
       - name: Run tests
         run: pytest -q
 
