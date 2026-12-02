@@ -176,3 +176,35 @@ def test_v13_stale_wire_projection_marks_snapshot_for_repair():
 def test_future_world_state_version_cannot_be_downgraded():
     with pytest.raises(ValueError, match="newer Eden version"):
         migrate_world_state(make_world(), {"schema_version": 15, "events": []})
+
+
+def test_v13_same_named_story_threads_extension_is_ignored_for_dict_and_model():
+    world = make_world()
+    raw = {
+        "schema_version": 13,
+        "turn_index": 3,
+        "events": [],
+        # This key was not part of the v13 contract. Even malformed legacy
+        # extension data must not become authoritative v14 thread history.
+        "story_threads": [{"legacy_extension": "not a v14 thread"}],
+    }
+    migrated, changed = migrate_world_state(world, raw)
+    assert changed
+    assert migrated.schema_version == 14
+    assert migrated.story_threads == []
+
+    legacy_model = WorldState.model_validate({
+        "schema_version": 13,
+        "turn_index": 3,
+        "story_threads": [{
+            "id": "legacy-thread",
+            "goal_keys": [{"character_id": "hero", "goal_id": "g1"}],
+            "state": "developing",
+            "created_turn": 0,
+            "updated_turn": 0,
+        }],
+    })
+    migrated_model, model_changed = migrate_world_state(world, legacy_model)
+    assert model_changed
+    assert migrated_model.schema_version == 14
+    assert migrated_model.story_threads == []

@@ -83,7 +83,11 @@ def migrate_world_state(
         state = raw_state.model_copy(deep=True)
         source_version = state.schema_version
         had_entity_states = True
-        had_story_threads = source_version >= 14
+        had_story_threads = source_version >= CURRENT_WORLD_STATE_SCHEMA_VERSION
+        if source_version < CURRENT_WORLD_STATE_SCHEMA_VERSION:
+            # A same-named key in a legacy snapshot was an ignored extension,
+            # not an accepted F7 thread record. Never promote it during upgrade.
+            state.story_threads = []
     else:
         if not isinstance(raw_state, dict):
             raise ValueError("WorldState snapshot must be a JSON object")
@@ -91,7 +95,12 @@ def migrate_world_state(
         if type(source_version) is not int:
             raise ValueError("WorldState schema_version must be an integer")
         had_entity_states = "entity_states" in raw_state
-        had_story_threads = "story_threads" in raw_state
+        had_story_threads = (
+            source_version >= CURRENT_WORLD_STATE_SCHEMA_VERSION
+            and "story_threads" in raw_state
+        )
+        if source_version < CURRENT_WORLD_STATE_SCHEMA_VERSION and "story_threads" in raw_state:
+            raw_state = {key: value for key, value in raw_state.items() if key != "story_threads"}
         if source_version < 13 and isinstance(raw_state.get("events"), list):
             # These keys were not part of the old wire contract. Do not
             # promote ignored legacy extras into authoritative metadata.

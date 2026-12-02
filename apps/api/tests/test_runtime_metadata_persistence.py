@@ -358,7 +358,7 @@ def test_runtime_corrupt_nonnull_or_unrecoverable_world_never_overwrites_live_ba
     else:
         state = json.loads(before["world_state_json"])
         if case == "bad_world_version":
-            state["schema_version"] = 14
+            state["schema_version"] = 15
         else:
             state["flags"] = ["bad"]
         _write_raw(sid,state_json=json.dumps(state))
