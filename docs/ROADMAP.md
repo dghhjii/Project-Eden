@@ -1,6 +1,6 @@
 # Project Eden 开发路线（Foundation First）
 
-> Current status (2026-12-02): F0–F6 formally accepted; [#222 formal limited acceptance](https://github.com/dghhjii/Project-Eden/pull/222#issuecomment-7331295995), exact PR/branch/main CI all green. #215 unadopted Draft, #170 locked. Next: E05/E06 second bounded external effect primitive with actual legal-action consumer. [PROJECT_STATUS](PROJECT_STATUS.md), [F7 §38](F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md). Final sequence F9 → F11 → F10.
+> Current status (2026-12-02): F0–F6 formally accepted; [#224 formal limited acceptance](https://github.com/dghhjii/Project-Eden/pull/224#issuecomment-7331983929), exact PR/branch/main CI all green. #215 unadopted Draft, #170 locked. Next: E07 bounded actual composition of existing opportunity/resource primitives with atomic consumer. [PROJECT_STATUS](PROJECT_STATUS.md), [F7 §40](F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md). Final sequence F9 → F11 → F10.
 
 > 本文件是 [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md) 的执行摘要，不得覆盖总方案。  
 > 当前原则：先完善底层，再向上构建游戏系统。真实模型接入验收和视觉系统完善放在最后。
@@ -8,7 +8,7 @@
 ## 当前状态
 
 - 当前阶段：**F7 — 剧情图谱与叙事一致性**（F0–F6 已正式验收）。
-- 当前唯一任务：**F7-E05/E06 第二种有界外部效果原语与实际行动消费**。#222 已有限验收，完整 F7 未退出；#215 未采纳，F8 #170 锁定。
+- 当前唯一任务：**F7-E07 现有两种外部原语的有界真实组合与原子消费**。#224 已有限验收，完整 F7 未退出；#215 未采纳，F8 #170 锁定。
 
 ### 历史 F3 实施记录（非当前导航）
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
