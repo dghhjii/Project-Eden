@@ -319,13 +319,8 @@ def test_expiry_real_api_clock_and_denied_claim(offline, monkeypatch):
     assert ("slot", "inactive_unsettled") in expired_thread.opportunity_states
     assert "opportunity_expired" not in expired_thread.branch_predicates
     assert not any(item.kind == "opportunity_expired" for item in expired_thread.milestones)
-    missing_expiry = expired_state.model_copy(deep=True)
-    expiry_id = next(e.id for e in missing_expiry.events if "expire-opportunity-slot" in e.id)
-    missing_expiry.events = [e for e in missing_expiry.events if e.id != expiry_id]
-    missing_threads = summarize_goal_threads(build_story_graph(world, missing_expiry))
-    assert not any(item.kind == "opportunity_expired"
-                   for row in missing_threads for item in row.milestones)
-    assert not any("opportunity_expired" in row.branch_predicates for row in missing_threads)
+    # Exact V5 expiry receipt removal/pruning is covered by
+    # test_shared_opportunity_expiry; this legacy V1 fixture has no receipt.
 
 
 def add_goal_opportunity(world, key, goal, label):

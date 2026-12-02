@@ -422,7 +422,8 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "recorded_cause 仅为 E01 已验证的保留直接因果记录；record_reference 仅为目标、计划或任务现有证据引用；"
             "opportunity_* 仅为经过规则校验的机会生命周期事件引用，不表示因果；belongs_to_goal 仅表示明确配置的目标归属。"
             "事件知情范围仍以 recent_event_semantics 为准；目标、计划、任务和机会节点是导演专用，不得自动透露给人物。"
-            "缺失节点、超出窗口或证据被裁剪表示未知，不能据此判定完成、失败、结束或重放旧事件。"
+            "普通事件和因果边仍限于八事件近期窗口；机会生命周期仅可按精确 F3 记录从当前 WorldState.events 保留列表（最多200条）恢复，不额外拉取历史，也不扩展 recent_event_semantics。"
+            "通用事件超出八事件窗口或机会事件已从200条保留列表裁剪，均表示未知，不能据此判定完成、失败、结束或重放旧事件。"
         )
     threads = director_thread_context(graph)
     if threads:
@@ -433,6 +434,7 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "goal_terminal 仅表示目标记录已终止，不等于剧情线程闭合或全局结局；resolving 表示目标终止但仍有活动工作。"
             "evidence_unavailable 表示目标自身证据不可用；计划、任务或机会状态不能代替目标证据。"
             "机会领取、拒绝和过期仅是已记录事实；尤其不得从玩家拒绝或行为推断偏好、厌恶、无聊或未来选择。"
+            "普通事件和因果边限于八事件近期窗口；机会生命周期只从当前 WorldState.events 保留列表（最多200条）读取经 read_record 精确验证的 occurrence，不额外拉取历史，也不把旧事件加入 recent_event_semantics；被裁剪后必须标为 evidence_unavailable。"
             "此处没有当次或历史 E02 模式回执；不得将旧条件或关联当作本回合新进展或重复触发事件。未列出的目标状态未知。"
         )
     interruption_context = _plan_interruption_context(request)

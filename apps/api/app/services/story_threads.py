@@ -148,9 +148,12 @@ def summarize_goal_threads(graph: StoryGraphView) -> tuple[GoalThreadSummary, ..
             if (target in opportunity_keys and kind in OPPORTUNITY_MILESTONE_KINDS
                     and source in nodes and len(source) == 2 and source[0] == "event"):
                 add_milestone(kind, target[1], nodes[source].revision, (source[1],))
-        milestones = tuple(sorted(
+        all_milestones = tuple(sorted(
             milestones, key=lambda item: (item.revision, item.kind, item.record_id, item.id)
-        )[-MAX_MILESTONES_PER_THREAD:])
+        ))
+        # The displayed milestone list is capped; branch facts remain derived
+        # from every still-retained, record-validated lifecycle occurrence.
+        milestones = all_milestones[-MAX_MILESTONES_PER_THREAD:]
 
         predicates = []
         if condition != "evidence_unavailable":
@@ -171,13 +174,13 @@ def summarize_goal_threads(graph: StoryGraphView) -> tuple[GoalThreadSummary, ..
         # Preserve every exact accepted lifecycle outcome in the branch facts.
         # A later NPC claim may follow a player-only waiver; it must not erase
         # the earlier decline fact, and neither fact implies player preference.
-        for milestone in milestones:
+        for milestone in all_milestones:
             if milestone.kind in {
                 "opportunity_claimed_by_player", "opportunity_claimed_by_npc",
                 "opportunity_declined_by_player", "opportunity_expired",
             }:
                 predicates.append(milestone.kind)
-        if milestones:
+        if all_milestones:
             predicates.append("milestone_reached")
 
         summaries.append(GoalThreadSummary(

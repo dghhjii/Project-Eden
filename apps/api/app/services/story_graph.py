@@ -66,11 +66,12 @@ def _valid_id(value, limit=64):
 
 
 def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events):
-    """Return validated retained opportunity occurrences attached to configured goals.
+    """Return validated lifecycle occurrences attached to configured goals.
 
-    The opportunity component is authoritative for its lifecycle, but a branch
-    predicate is exposed only when its exact occurrence is still in the bounded
-    event window and the relevant audience is known. Pruned outcomes stay unknown.
+    This narrow projection may read only exact occurrences validated by the
+    existing F3 opportunity record from the current WorldState.events retention
+    (max 200). It does not widen generic event/cause edges or recent-event
+    semantics. Pruned outcomes stay unknown.
     """
     from app.services.opportunity_rules import (
         config_for, definitions, decline_rule_id, declined_turn, event_id as opening_event_id,
@@ -106,9 +107,9 @@ def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events
                     refs.append((kind, occurrence_id, semantic.turn_index,
                                  semantic.known_by_character_ids))
                     return
-                # Raw fallback is restricted to record-validated personal waiver
-                # and deterministic system expiry occurrences. Ordinary open,
-                # claim and V2 decline events must pass retained semantics.
+                # Raw fallback is restricted to exact lifecycle occurrences
+                # already validated by read_record. It is not a generic event
+                # fallback and cannot expose the event as recent-event semantics.
                 if not allow_raw:
                     return
                 raw = raw_events.get(occurrence_id)
@@ -197,11 +198,15 @@ def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events
 
 
 def build_story_graph(world: WorldDefinition, state: WorldState) -> StoryGraphView:
-    """Goal-rooted induced subgraph over the existing eight-event window.
+    """Goal-rooted graph over the eight-event prompt window plus a narrow,
+    record-validated opportunity lifecycle projection.
 
-    Record references are checked against owner knowledge and record revision.
-    Missing/pruned/out-of-window links are unknown; not resolved or failed.
-    No labels, prose, co-location, inferred cause, or historical receipt replay.
+    Ordinary event nodes and recorded-cause edges use the existing eight-event
+    window. Opportunity lifecycle nodes may add only exact F3 occurrences
+    validated by read_record from the current WorldState.events retention
+    (max 200); this is not a history fetch or generic recent-event expansion.
+    Once an occurrence is pruned, its outcome is unknown. No labels, prose,
+    co-location, inferred cause, or historical receipt replay.
     """
     clock = (state.day_index, state.minute_of_day)
     if not 1 <= state.schema_version <= 13:

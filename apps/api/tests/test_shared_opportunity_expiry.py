@@ -265,6 +265,10 @@ def test_retention_excludes_attribution_without_reopening(offline, monkeypatch):
     ctx = projection(world, state)
     assert len(ctx["recent_events"]) == MAX_RECENT_EVENTS
     assert ctx["shared_opportunity_expiries"] == []
+    assert EXPIRED not in {item["event_id"] for item in ctx["recent_event_semantics"]}
+    director_thread = next(row for row in ctx["director_goal_threads"]
+                           if row["goal_key"] == ["mira", "g1"])
+    assert "opportunity_expired" in director_thread["branch_predicates"]
     state.events = [filler(i) for i in range(200)]
     pruned_thread = next(row for row in summarize_goal_threads(build_story_graph(world, state))
                          if row.goal_key == ("mira", "g1"))
