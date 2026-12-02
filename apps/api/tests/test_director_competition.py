@@ -342,7 +342,11 @@ def test_ure04_work_transition_allocation_joint_consumers(offline, monkeypatch, 
     config["actions"]["withdraw"] = {
         "label": "撤销资格", "minutes": 15, "objective_check": check_config(),
         "success_effects": [{"attribute": "qualification", "op": "set", "value": 0}]}
-    fake, calls = fake_api(monkeypatch, {"time_advance_minutes": 99, "rule_actions": [
+    # The reused obstruction fake emits its constructor payload at input
+    # revision 5, while this fixture starts at revision 4. Bind the actual
+    # first invocation explicitly instead of silently sending an empty delta.
+    fake, calls = fake_api(monkeypatch, {"time_advance_minutes": 0})
+    response(fake, monkeypatch, {"time_advance_minutes": 99, "rule_actions": [
         {"action_id": "practice", "summary": "资格练习"}]})
     sid = seed(world, initial)
     worked = both(offline, world, initial.model_dump(mode="json"), sid, "资格练习", "joint-work")
