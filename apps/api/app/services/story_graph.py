@@ -259,7 +259,7 @@ def build_story_graph(world: WorldDefinition, state: WorldState) -> StoryGraphVi
                 if refs:
                     tasks.append((GraphNode(("task", task.id), task.updated_turn,
                                              task.status, task.progress), refs))
-            opportunities = opportunities_by_goal.get(key, ())
+            opportunities = list(opportunities_by_goal.get(key, ()))
             if not (goal_refs or plans or tasks or opportunities):
                 continue
             sort_record = lambda pair: (-pair[0].revision, pair[0].key)
