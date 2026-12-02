@@ -540,9 +540,9 @@ def test_e11_no_action_is_a_valid_result_and_unclaimed_slot_expires(offline, mon
         cooperative=False, ivy_achievement=10, worker_preference="investigate",
         worker_plans=False, quiet=True,
     )
-    configure_fake_api(monkeypatch)
+    _fake, _ = configure_fake_api(monkeypatch)
     sid = seed(world, initial)
-    opened = _open(world, initial, offline, E11Primary(), sid, cooperative=False)
+    opened = _open(world, initial, offline, _fake, sid, cooperative=False)
     declined = both(offline, world, opened["world_state"], sid, REFUSE, "e11-quiet-refuse")
     daily = both(offline, world, declined["world_state"], sid, "等待", "e11-quiet-daily")
     state = daily["world_state"]
