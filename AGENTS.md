@@ -102,7 +102,9 @@ Follow F0–F11 in `docs/PROJECT_MASTER_PLAN.md` and `docs/ROADMAP.md`. The curr
 - F4 runtime coordination and mock decision routing;
 - F5 world compiler and genre profiles;
 - F6 character and bounded group systems;
-- F7 story graph and narrative consistency;
+- F7 story graph and narrative consistency (full formal exit required before URE);
+- URE objective mathematical resolution (formal acceptance required before NPL);
+- NPL narrative primitive library and bounded declarative Narrative DSL (formal acceptance required before F8; detailed proposal #247 remains unadopted; do not start during F7 or URE);
 - F8 player-facing game integration;
 - F9 cross-genre and long-run verification;
 - F11 visual system completion (including modular portrait acceptance);
