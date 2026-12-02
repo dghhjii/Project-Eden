@@ -3,6 +3,8 @@
 > 本文件是动态状态快照。每次项目工作结束时必须更新。
 > 产品和架构目标以 PROJECT_MASTER_PLAN.md 为准。
 
+> 2026-12-02 E10 candidate (not accepted): branch `feature/f7-e10-creative-pair-visible-evidence`, code commit `8f4b4a3155c7fc6c8997936c8dc989ddb0eaed6b`, base `f34a8e740e0b8866caa47533f22df5dcdfbde451`. Eight proposed regressions in existing `test_external_composer.py`: actual saved/ephemeral response, spoofed reserved choices, two selected outcomes and none/stale/not-due/capacity/F2 partial candidate rejection, independent primary event/choice, next saved prompt and actor scope, temporary SQLite append failure/retry/restore. No production changes; CI pending, no local test claim. E10 remains sole next task until exact gates and remaining cooldown/expiry visibility are reviewed. #215 untouched, #170 locked, F9→F11→F10.
+
 ## 当前快照
 
 - 日期：2026-12-02
