@@ -17,6 +17,8 @@ from app.services.opportunity_rules import (
     player_declined_turn, npc_claimed_turn,
 )
 from app.services.prompt_builder import build_story_messages
+from app.services.story_graph import build_story_graph
+from app.services.story_threads import summarize_goal_threads
 from app.services.state_transition import migrate_world_state
 from test_director_competition import setup, OPEN, credit
 from test_director_decline import DECLINE, REFUSE, REFUSAL_CHOICE, choices, component, response
@@ -97,6 +99,22 @@ def test_personal_waiver_does_not_assign_npc_winner_both_apis(offline, monkeypat
     final = result["world_state"]
     assert component(final)["schema_version"] == 4
     assert component(final)["data"]["player_declined_turn"] == 6
+    final_state = WorldState.model_validate(final)
+    if preference >= 60:
+        thread = next(row for row in summarize_goal_threads(build_story_graph(world, final_state))
+                      if ("slot", "claimed_by_npc") in row.opportunity_states)
+        assert "opportunity_claimed_by_npc" in thread.branch_predicates
+        assert "opportunity_declined_by_player" in thread.branch_predicates
+        assert any(item.kind == "opportunity_claimed_by_npc" and item.evidence_ids == (NPC,)
+                   for item in thread.milestones)
+        assert any(item.kind == "opportunity_declined_by_player" and item.evidence_ids == (WAIVER,)
+                   for item in thread.milestones)
+    else:
+        thread = next(row for row in summarize_goal_threads(build_story_graph(world, final_state))
+                      if ("slot", "declined") in row.opportunity_states)
+        assert "opportunity_declined_by_player" in thread.branch_predicates
+        assert any(item.kind == "opportunity_declined_by_player" and item.evidence_ids == (WAIVER,)
+                   for item in thread.milestones)
     assert not choices(result)
     assert (final["day_index"], final["minute_of_day"]) == (3, 5)
     assert final["last_jev_evaluation_turn"] == 7
