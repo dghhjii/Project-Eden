@@ -507,7 +507,7 @@ def test_primary_creative_pair_actual_bounded_consumer(offline, monkeypatch, cas
         raw["source_turn"] = str(raw["source_turn"])
 
     async def complete(messages, **kwargs):
-        dynamic = json.loads(messages[2]["content"].split("\\n", 1)[1])
+        dynamic = json.loads(messages[2]["content"].split("\n", 1)[1])
         prompts.append(dynamic)
         fake.calls.append(dynamic["turn_index"])
         return ModelResult(content=json.dumps({"turn": NEUTRAL.model_dump(mode="json"),
