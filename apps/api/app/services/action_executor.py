@@ -38,6 +38,7 @@ from app.services.rule_engine import (
     RuleError,
     RulePackage,
     execute_action,
+    resolve_objective_check,
 )
 
 
@@ -298,6 +299,9 @@ class RulePackageActionHandler:
 
         candidate_state = context.state.model_copy(deep=True)
         try:
+            # Do not let legacy attribute sanitation choose a value for an
+            # invalid authored objective capability at execution time.
+            resolve_objective_check(package, rule, context.state.entity_attributes.get(request.actor_ref.storage_key, {}))
             warnings = _initialize_rule_attributes(candidate_state, context.world, package)
             mechanics = _build_mechanics_state(
                 context.world, candidate_state, presence_by_id

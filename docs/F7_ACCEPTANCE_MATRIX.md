@@ -72,3 +72,8 @@ All 40 implementation PR head/merge identities were refreshed against GitHub PR 
 ## Final functional closure and formal exit
 
 #258 independent main API log: 2268 passed / 2 skipped / 1 warning; focused F7 613 passed / 1 warning; F6 137 passed. Web and Windows success. Review and branch/main run binding are recorded in the linked acceptance comment. No remaining supported-path defect was identified in the finite exit audit. This record becomes the formal F7 phase exit upon its own merge and successful independent main CI. No production code or test changes are made by this record. URE is the next phase only after that gate; F9/F11/F10 later-stage obligations remain unchanged.
+
+
+## Formal phase exit effective
+
+[#260 formal exit](https://github.com/dghhjii/Project-Eden/pull/260#issuecomment-7350759788): exact head `d0bac7c78d886a65e81749ad5db983d6f0859327`, merge `026135088e55ae9ef7d082ddc338e8a65a4a2568`, PR CI [46913800339](https://github.com/dghhjii/Project-Eden/actions/runs/46913800339), branch CI [46913949934](https://github.com/dghhjii/Project-Eden/actions/runs/46913949934), independent main CI [46915656242](https://github.com/dghhjii/Project-Eden/actions/runs/46915656242). All API/Web/Windows passed; API 2268 passed / 2 skipped / 1 warning, F7 613 passed, F6 137 passed. The formal exit record is now effective. #258 is the functional closure batch; #260 is the phase gate. URE is unlocked.

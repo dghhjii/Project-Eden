@@ -12,6 +12,10 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, model_validator
 
+from app.services.objective_resolution import (
+    MAX_CHECK_VALUE, ObjectiveCheckSpec, ObjectiveCheckResult, compute_check,
+)
+
 Scalar = StrictInt | StrictBool | StrictStr
 Role = Literal["actor", "target"]
 Key = str
@@ -32,6 +36,7 @@ class AttributeSpec(StrictModel):
     minimum: int | None = None
     maximum: int | None = None
     allowed: list[StrictStr] = Field(default_factory=list, max_length=64)
+    unit: str | None = Field(default=None, min_length=1, max_length=24, pattern=r"^[A-Za-z0-9_-]+$")
 
     @model_validator(mode="after")
     def validate_spec(self):
@@ -39,6 +44,8 @@ class AttributeSpec(StrictModel):
             raise ValueError("numeric bounds require integer attribute")
         if self.minimum is not None and self.maximum is not None and self.minimum > self.maximum:
             raise ValueError("inverted attribute bounds")
+        if self.unit is not None and self.kind != "integer":
+            raise ValueError("units require integer attributes")
         if self.kind != "label" and self.allowed:
             raise ValueError("allowed values require label attribute")
         self.check(self.default)
@@ -92,6 +99,7 @@ class ActionRule(StrictModel):
     success_effects: list[Effect] = Field(default_factory=list, max_length=24)
     failure_effects: list[Effect] = Field(default_factory=list, max_length=24)
     success_percent: int = Field(default=100, ge=0, le=100)
+    objective_check: ObjectiveCheckSpec | None = None
     minutes: int = Field(default=0, ge=0, le=720)
 
     @model_validator(mode="after")
@@ -118,6 +126,15 @@ class RulePackage(StrictModel):
             ):
                 raise ValueError("invalid rule or attribute id")
         for rule in self.actions.values():
+            check = rule.objective_check
+            if check is not None:
+                spec = self.attributes.get(check.capability_attribute)
+                if (spec is None or spec.kind != "integer" or spec.unit != check.unit
+                        or spec.minimum is None or spec.maximum is None
+                        or not 0 <= spec.minimum <= spec.maximum <= MAX_CHECK_VALUE):
+                    raise ValueError("objective check requires a bounded compatible integer capability")
+                if rule.requires_target or rule.same_location or rule.success_percent != 100:
+                    raise ValueError("URE-01 supports only actor-only deterministic checks")
             for condition in rule.conditions:
                 spec = self.attributes.get(condition.attribute)
                 if spec is None:
@@ -163,6 +180,28 @@ class RuleActionRequest(StrictModel):
 # Backwards-compatible name for callers using the original mechanics API.
 # The generic request contract now lives in app.domain.actions.ActionRequest.
 ActionRequest = RuleActionRequest
+
+
+def resolve_objective_check(package: RulePackage, rule: ActionRule,
+                            attributes: dict[str, Scalar]) -> ObjectiveCheckResult | None:
+    """Resolve a configured check from the beginning-of-action actor snapshot."""
+    check = rule.objective_check
+    if check is None:
+        return None
+    spec = package.attributes.get(check.capability_attribute)
+    if (spec is None or spec.kind != "integer" or spec.unit != check.unit
+            or spec.minimum is None or spec.maximum is None
+            or not 0 <= spec.minimum <= spec.maximum <= MAX_CHECK_VALUE
+            or rule.requires_target or rule.same_location or rule.success_percent != 100):
+        raise RuleError("invalid_objective_configuration")
+    present = check.capability_attribute in attributes
+    value = attributes.get(check.capability_attribute, spec.default)
+    spec.check(value)
+    try:
+        return compute_check(check, value, unit=spec.unit,
+                             value_source="snapshot" if present else "configured_default")
+    except ValueError as exc:
+        raise RuleError("invalid_objective_input") from exc
 
 
 @dataclass(frozen=True)
@@ -253,9 +292,13 @@ def execute_action(
                 passed = actual <= wanted
             if not passed:
                 raise RuleError(f"condition_failed:{condition.attribute}")
+        # Compute from pre-cost attributes, after hard conditions. An executed
+        # failed check still pays ordinary configured costs; invalid effects
+        # and unaffordable costs roll back the whole private candidate.
+        check = resolve_objective_check(package, rule, entity("actor").attributes)
         for cost in rule.costs:
             apply(cost)
-        success = Random(seed).randrange(100) < rule.success_percent
+        success = check.success if check is not None else Random(seed).randrange(100) < rule.success_percent
         for effect in rule.success_effects if success else rule.failure_effects:
             apply(effect)
         return ActionResult("success" if success else "failure", state, rule.minutes)

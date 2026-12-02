@@ -305,6 +305,16 @@ async def compile_world_candidate(request: WorldCompileRequest) -> CompilationCa
             if isinstance(bible, dict):
                 bible.pop("story_result_rules", None)
                 bible.pop("story_anchor_links", None)
+                # An unsolicited objective check is not a reviewed numerical
+                # template. Drop the whole action, never convert it to guaranteed
+                # success by removing only the check predicate.
+                mechanics = bible.get("mechanics")
+                actions = mechanics.get("actions") if isinstance(mechanics, dict) else None
+                if isinstance(actions, dict):
+                    rejected = [key for key, action in actions.items()
+                                if isinstance(action, dict) and action.get("objective_check") is not None]
+                    for key in rejected:
+                        del actions[key]
             if isinstance(bible, dict) and isinstance(bible.get("characters"), list):
                 for character in bible["characters"]:
                     if isinstance(character, dict):

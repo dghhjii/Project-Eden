@@ -6,9 +6,9 @@
 | --- | --- |
 | F0–F4 | 基础契约 → 领域数据 → 行动规则 → 状态与持久化 → 回合协调与决策路由 |
 | F5–F7 | 世界构筑 → 人物与有限组织 → 剧情图谱与叙事一致性 |
-| F7 完整退出之后 | URE → NPL → F8 玩家流程 → F9 跨题材与长回合 → F11 视觉 → F10 真实模型 |
+| F7 已正式退出 | URE → NPL → F8 玩家流程 → F9 跨题材与长回合 → F11 视觉 → F10 真实模型 |
 
-URE 与 NPL 的排期见[总方案](PROJECT_MASTER_PLAN.md)。两份详细提案各自保留审阅状态，见 [URE #240](https://github.com/dghhjii/Project-Eden/pull/240) 和 [NPL #247](https://github.com/dghhjii/Project-Eden/pull/247)。
+URE 与 NPL 的排期见[总方案](PROJECT_MASTER_PLAN.md)。URE 现行有限执行路线见 [URE 专项方案](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md)（来源 #240），NPL 提案仍待阶段入口审阅，见 [NPL #247](https://github.com/dghhjii/Project-Eden/pull/247)。
 
 ### 历史 F3 实施记录（非当前导航）
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
@@ -691,15 +691,19 @@ Original #156 exact head `61db5c95c27ca0a55b5678c8a4453c1cc8060d08`, [CI 4660957
 重整 [#173](https://github.com/dghhjii/Project-Eden/pull/173) 为 [当前 F6 执行方案](F6_PSYCHOLOGICAL_BEHAVIOR_ENGINE_PLAN.md)。现有受控行为复用，首次实现仅人工可选偏好、本地选择已接受计划步骤、既有 F4 调度和 F3 接纳闭环。后续按该方案补齐 F6 有限验收。F6 退出后 F7 #176 → F8 #170 设计复审；两者本轮不动。
 
 
-## 7. F7 — Emergent Narrative Director (formal exit record)
+## 7. F7 — Emergent Narrative Director (formally accepted)
 
 - **Accepted finite slices:** PR #241's four-NPC 2×2×2 E11 matrix; PR #243 goal-termination / pre-authorized opportunity lifecycle; PR #245 goal-thread progress/milestones/branch predicates; PR #248 terminal-goal branch-choice prompt/F3; PR #250 independent-goal evidence integrity; PR #252 director-only read-only thread relations; PR #253 durable local thread lifecycle and Merge/Split lineage. These are bounded acceptances, not F7 exit.
 - **Current implementation:** the primary director receives bounded derived goal-thread context and director-only persistent thread identity/lineage. F3 is the sole authority for accepted goal, plan, task, opportunity, travel-arrival and durable-thread settlement. Persistent leaf state takes precedence over the bounded temporary projection; actor/NPC knowledge is unchanged.
 - **Evidence boundary:** generic event/cause graph and `recent_event_semantics` stay within the eight-event prompt window. Exact opportunity lifecycle references remain limited to validated current `WorldState.events` retention (max 200); no history fetch, generic recent-event expansion or automatic NPC disclosure. Durable thread IDs/lineage survive event pruning, but pruned evidence details must not be replayed or inferred.
-- **Formal exit:** all applicable E01–E11 obligations are covered by the [F7 acceptance matrix](F7_ACCEPTANCE_MATRIX.md); #258 closed the last graph-anchor and same-world trajectory gaps and passed independent main CI. Phase exit takes effect after this record is merged and its independent main CI succeeds.
-- **Next phase:** URE objective mathematical resolution, reconcile latest #240 with current code and finite acceptance; no URE implementation before this formal record passes. See [current snapshot](PROJECT_STATUS.md#当前快照).
+- **Formal exit:** all applicable E01–E11 obligations are covered by the [F7 acceptance matrix](F7_ACCEPTANCE_MATRIX.md). #258 functional closure accepted; #260 formal record merged and independent main CI passed. See [final acceptance](https://github.com/dghhjii/Project-Eden/pull/260#issuecomment-7350759788).
+- **Next phase:** URE, current candidate #259; not accepted until its own exact gates.
 - **E11 reconciliation:** #241 already satisfies the §10 finite 3–5 NPC matrix. Its exact test file is included in the F7 focused suite and was rerun under #253 main CI (600 F7 tests passed). No E11-specific criterion remains uncovered in the stated finite scope; arbitrary multi-NPC allocation is not a §10 requirement and must not be invented. See [#241 original acceptance](https://github.com/dghhjii/Project-Eden/pull/241#issuecomment-7336545231) and [post-#253 E11 re-audit](https://github.com/dghhjii/Project-Eden/pull/241#issuecomment-7346899552).
 - **Required sequence:** F7 development and formal exit → URE (review and adjust the latest proposal #240 at phase entry) → NPL (review and reconcile #247 after URE formal acceptance; bounded world primitive composition and Narrative DSL) → F8 (#170 remains locked until both URE and NPL formally pass) → F9 → F11 portrait/visual system → F10 real-model/provider validation last. PR #215 remains unadopted Draft; PR #235 remains closed.
+
+## 7.1 URE — Universal Resolution Engine (active)
+
+Current scope: [adopted execution plan](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md), derived from exact #240 proposal. URE-01 Check; URE-02 Progress and Production; URE-03 bounded fictional Contest; URE-04 composition, existing Allocation/Transition integration and phase acceptance. Reuse actual F2/F3 consumers, local synthetic/fake only, exact PR/branch/main gates. No new authority or migrations without separate review.
 
 ## 8. NPL — Narrative Primitive Library / Narrative DSL (scheduled, blocked)
 

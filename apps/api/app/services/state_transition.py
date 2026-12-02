@@ -11,7 +11,7 @@ from app.compat.legacy_entities import (
 )
 from app.domain.actions import ActionRequest, ActionProposal
 from app.domain.entities import EntityRef
-from app.services.rule_engine import RuleError, RulePackage
+from app.services.rule_engine import RuleError, RulePackage, resolve_objective_check
 from app.services.world_profile import resolve_world_profile
 from app.services.inventory_transition import (
     bind_inventory_groups, inventory_proposal_json, settle_inventory_group,
@@ -1828,6 +1828,35 @@ class StateTransitionService:
                 )
                 for proposal_index, proposal in enumerate(delta.rule_actions):
                     opportunity_claim = is_opportunity_rule(world, proposal.action_id)
+                    objective_rule = rule_package.actions.get(proposal.action_id)
+                    objective_report = None
+                    if objective_rule is not None and objective_rule.objective_check is not None:
+                        # Explicit player intent and actor-only public checks; a
+                        # model proposal cannot initiate or choose the result.
+                        label = objective_rule.label.strip()
+                        if (opportunity_claim or not label or (_player_action or "").strip() != label
+                                or proposal.summary.strip() != label
+                                or sum(r.label.strip().casefold() == label.casefold()
+                                       for r in rule_package.actions.values()) != 1):
+                            warnings.append("客观检定需要玩家明确选择已配置的行动。")
+                            continue
+                        try:
+                            # Inspect original attributes before legacy sanitation can
+                            # replace a corrupt input with the configured default.
+                            objective_report = resolve_objective_check(
+                                rule_package, objective_rule,
+                                current_state.entity_attributes.get(f"character:{protagonist_id}", {}),
+                            )
+                            projected_report = resolve_objective_check(
+                                rule_package, objective_rule,
+                                state.entity_attributes.get(f"character:{protagonist_id}", {}),
+                            )
+                            if (objective_report is None or projected_report is None
+                                    or objective_report.capability != projected_report.capability):
+                                raise RuleError("objective snapshot changed")
+                        except (RuleError, ValueError, TypeError):
+                            warnings.append("客观检定数值或单位无效，未执行。")
+                            continue
                     opportunity_decline = is_decline_rule(world, proposal.action_id)
                     if opportunity_claim:
                         matched = match_opportunity_rule(world, _player_action or "")
@@ -1898,6 +1927,11 @@ class StateTransitionService:
                     if result.outcome not in ("success", "failure"):
                         warnings.append("通用行动未执行：缺少有效结算结果。")
                         continue
+                    if objective_report is not None and (
+                            result.outcome != ("success" if objective_report.success else "failure")
+                            or result.consumed_minutes != objective_rule.minutes):
+                        warnings.append("客观检定候选与权威数值结算不一致，未接受。")
+                        continue
                     # F3 independently revalidates the exact single-slot change.
                     # No unrelated extension state can be copied from a handler.
                     if opportunity_claim:
@@ -1939,6 +1973,9 @@ class StateTransitionService:
                     if target_name:
                         summary += f"（目标：{target_name}）"
                     summary += f"，{result_label}。"
+                    if objective_report is not None:
+                        trace = objective_report.public_summary()
+                        summary = summary[:500 - len(trace)] + trace
                     state.events.append(WorldEventRecord(
                         id=event_id, turn_index=turn_index, summary=summary[:500],
                         location_id=event_location_id, participant_character_ids=participants,

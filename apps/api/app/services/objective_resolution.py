@@ -1,0 +1,87 @@
+"""URE-01: bounded, pure, deterministic capability-vs-difficulty calculation.
+
+No provider, clock, state mutation, effects or authorization. The existing F2
+interpreter consumes the outcome and F3 independently binds the public trace
+to an actual accepted rule occurrence. Integer basis points avoid float drift.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_validator
+
+MAX_CHECK_VALUE = 1_000_000_000
+BASIS_POINTS = 10_000
+DENOMINATOR = BASIS_POINTS * BASIS_POINTS
+
+
+class ObjectiveCheckSpec(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    formula_version: Literal[1] = 1
+    profile_version: str = Field(min_length=1, max_length=32, pattern=r"^[A-Za-z0-9_-]+$")
+    capability_attribute: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    unit: str = Field(min_length=1, max_length=24, pattern=r"^[A-Za-z0-9_-]+$")
+    difficulty: StrictInt = Field(ge=0, le=MAX_CHECK_VALUE)
+    efficiency_bp: StrictInt = Field(ge=0, le=20_000)
+    compatibility_bp: StrictInt = Field(ge=0, le=20_000)
+    parameter_source: Literal["curated_default", "reviewed_setting"]
+    source_note: str = Field(min_length=1, max_length=120)
+    # This finite slice only supports an explicitly authored PUBLIC check.
+    # Private numerical reports, hidden opponent values and beliefs are not
+    # supported by v1; never assume ordinary event witnesses know those.
+    public_trace: StrictBool
+
+    @model_validator(mode="after")
+    def validate_public_scope(self):
+        if not self.public_trace or not self.source_note.strip():
+            raise ValueError("objective check requires explicit public inputs and a source note")
+        return self
+
+
+@dataclass(frozen=True)
+class ObjectiveCheckResult:
+    spec: ObjectiveCheckSpec
+    capability: int
+    value_source: Literal["snapshot", "configured_default"]
+    effective_numerator: int
+    success: bool
+
+    def public_summary(self) -> str:
+        """Exact bounded arithmetic, no raw source note or unrelated attributes."""
+        whole, fraction = divmod(self.effective_numerator, DENOMINATOR)
+        effective = str(whole) if not fraction else f"{whole}.{fraction:08d}".rstrip("0")
+        origin = "当前状态" if self.value_source == "snapshot" else "配置初值"
+        source = "设计默认参数" if self.spec.parameter_source == "curated_default" else "审核设定参数"
+        return (
+            f"【URE Check-v{self.spec.formula_version}/{self.spec.profile_version}；{source}；"
+            f"能力={self.capability}（{origin}）；效率={self.spec.efficiency_bp}/10000；"
+            f"兼容={self.spec.compatibility_bp}/10000；有效值={effective}；"
+            f"难度={self.spec.difficulty}；单位={self.spec.unit}；"
+            f"{'通过' if self.success else '未通过'}】"
+        )
+
+
+def compute_check(spec: ObjectiveCheckSpec, capability: int, *, unit: str,
+                  value_source: Literal["snapshot", "configured_default"]) -> ObjectiveCheckResult:
+    """Exact B * F * K >= D; eligibility and costs are outside this function."""
+    # The public function also refuses a malformed/mutated caller spec.
+    spec = ObjectiveCheckSpec.model_validate(spec.model_dump())
+    if type(capability) is not int or not 0 <= capability <= MAX_CHECK_VALUE:
+        raise ValueError("invalid objective capability")
+    if unit != spec.unit:
+        raise ValueError("incompatible objective units")
+    if value_source not in ("snapshot", "configured_default"):
+        raise ValueError("invalid capability provenance")
+    numerator = capability * spec.efficiency_bp * spec.compatibility_bp
+    return ObjectiveCheckResult(spec, capability, value_source, numerator,
+                                numerator >= spec.difficulty * DENOMINATOR)
+
+
+def has_configured_check(mechanics: dict) -> bool:
+    actions = mechanics.get("actions") if isinstance(mechanics, dict) else None
+    return isinstance(actions, dict) and any(
+        isinstance(action, dict) and action.get("objective_check") is not None
+        for action in actions.values()
+    )

@@ -11,7 +11,7 @@ Project Eden 是一款 Windows 本地运行、通过浏览器访问的 AI 原生
 | Eden 要做成什么、功能属于哪个阶段 | [项目总方案](docs/PROJECT_MASTER_PLAN.md) 定义产品、架构原则与阶段顺序。[路线图](docs/ROADMAP.md) 展开各阶段的交付和验收。 |
 | 接手今天的工作 | [项目状态 · 当前快照](docs/PROJECT_STATUS.md#当前快照) 给出最近验收和唯一在办批次。打开其中的 PR 核对最新提交与验收记录。 |
 | 一个游戏回合如何运行、应改哪段代码 | [运行架构与代码地图](docs/ARCHITECTURE.md) 把职责、实现文件和回归测试放在一起。[基础契约](docs/FOUNDATION_CONTRACTS.md) 解释状态所有权和依赖边界。 |
-| 核实一个能力是否验收、当时测了哪些路径 | 查 [F3 状态与持久化](docs/F3_ACCEPTANCE_MATRIX.md)、[F4 协调与路由](docs/F4_ACCEPTANCE_MATRIX.md)、[F5 世界构筑](docs/F5_ACCEPTANCE_MATRIX.md)、[F6 人物](docs/F6_ACCEPTANCE_MATRIX.md)的验收矩阵。F7 的退出条件见[导演计划 §10](docs/F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md)，实际通过范围见项目状态所链的验收记录。 |
+| 核实一个能力是否验收、当时测了哪些路径 | 查 [F3 状态与持久化](docs/F3_ACCEPTANCE_MATRIX.md)、[F4 协调与路由](docs/F4_ACCEPTANCE_MATRIX.md)、[F5 世界构筑](docs/F5_ACCEPTANCE_MATRIX.md)、[F6 人物](docs/F6_ACCEPTANCE_MATRIX.md)的验收矩阵。F7 见 [F7 正式退出矩阵](docs/F7_ACCEPTANCE_MATRIX.md) 与[导演计划 §10](docs/F7_EMERGENT_NARRATIVE_DIRECTOR_PLAN.md)。URE 当前专项见 [URE 执行方案](docs/UNIVERSAL_RESOLUTION_ENGINE_PLAN.md)。 |
 | 追溯一次设计调整 | 查[历史决策](docs/PROJECT_HISTORY_AND_DECISIONS.md)和相关合并 PR。[2026-11-30 架构审计](docs/ARCHITECTURE_AUDIT_2026-11-30.md)保留当时的基线。 |
 | 开始一个开发批次 | 按[工程规则](AGENTS.md)核对总方案、交接快照、工作分支及验收门槛。 |
 
