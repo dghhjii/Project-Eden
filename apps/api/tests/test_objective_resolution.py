@@ -206,3 +206,15 @@ def test_f3_rejects_unauthorized_or_corrupt_input(action, summary, corrupt):
     assert outcome.state.entity_attributes["character:lyra"]["energy"] == 40
     assert outcome.state.entity_attributes["character:lyra"]["progress"] == 0
     assert not any(e.id == "turn-1-rule-practice" for e in outcome.state.events)
+
+
+def test_duplicate_label_does_not_authorize_a_model_selected_check():
+    world, _ = fixture()
+    world.world_bible.mechanics = mechanics()
+    world.world_bible.mechanics["actions"]["other"] = {"label": "练习"}
+    initial = create_initial_world_state(world, make_opening())
+    delta = StateDelta(time_advance_minutes=0, rule_actions=[{"action_id": "practice", "summary": "练习"}])
+    outcome = StateTransitionService.apply_with_outcome(
+        world, initial, delta, initial.turn_index + 1, player_action="练习")
+    assert outcome.state.entity_attributes["character:lyra"]["energy"] == 40
+    assert not any(e.id == "turn-1-rule-practice" for e in outcome.state.events)

@@ -1833,8 +1833,11 @@ class StateTransitionService:
                     if objective_rule is not None and objective_rule.objective_check is not None:
                         # Explicit player intent and actor-only public checks; a
                         # model proposal cannot initiate or choose the result.
-                        if (opportunity_claim or (_player_action or "").strip() != objective_rule.label.strip()
-                                or proposal.summary.strip() != objective_rule.label.strip()):
+                        label = objective_rule.label.strip()
+                        if (opportunity_claim or not label or (_player_action or "").strip() != label
+                                or proposal.summary.strip() != label
+                                or sum(r.label.strip().casefold() == label.casefold()
+                                       for r in rule_package.actions.values()) != 1):
                             warnings.append("客观检定需要玩家明确选择已配置的行动。")
                             continue
                         try:
