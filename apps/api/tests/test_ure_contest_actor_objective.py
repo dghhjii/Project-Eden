@@ -213,14 +213,32 @@ def test_saved_actor_objective_clamps_independently_and_preserves_history(
     # audit and cannot alter the immutable historical proof for turn one.
     first_row = _audit_row(sid, 1)
     ordinary_pool = saved_options(client, sid)
-    ordinary_selection = next(
-        item["selection"] for item in ordinary_pool["options"]
-        if item["selection"]["action_id"] == "inspect"
+    # The reviewed layered fixture actually defines the ordinary v2 stow
+    # action (one minute, gear_slot -> none), not world_fixture's inspect.
+    choices = [item for item in ordinary_pool["options"]
+               if item["selection"]["action_id"] == "stow"]
+    assert len(choices) == 1, ordinary_pool
+    choice = choices[0]
+    assert choice["selection"]["revision"] == 1
+    assert choice["minutes"] == 1
+    assert state["entity_attributes"]["character:lyra"]["gear_slot"] == "tool"
+    ordinary_response = saved_turn(
+        client, sid, choice["selection"], "actor-objective-ordinary"
     )
-    ordinary = ok(saved_turn(client, sid, ordinary_selection, "actor-objective-ordinary"))
-    assert ordinary["turn_index"] == ordinary["world_state"]["turn_index"] == 2
+    ordinary = ok(ordinary_response)
+    contest_http.private_absent(ordinary_response, audit)
+    ordinary_state = ordinary["world_state"]
+    assert ordinary["turn_index"] == ordinary_state["turn_index"] == 2
+    assert contest_http.clock(ordinary_state) - contest_http.clock(state) == 1
+    ordinary_expected = deepcopy(expected)
+    ordinary_expected["character:lyra"]["gear_slot"] = "none"
+    assert ordinary_state["entity_attributes"] == ordinary_expected
     assert read_contest_audit(sid, 2) is None
+    assert _audit_row(sid, 2) == (2, None, None, None)
     assert read_contest_audit(sid, 1) == audit
     assert _audit_row(sid, 1) == first_row
+    assert first_row is not None
+    assert committed["session_turns"][0] in contest_http.db_snapshot()["session_turns"]
+    assert ok(client.get(f"/api/sessions/{sid}"))["world_state"] == ordinary_state
     assert ok(client.get(f"/api/sessions/{sid}/world-review")) == receipt
     assert len(mock.calls) == 1
