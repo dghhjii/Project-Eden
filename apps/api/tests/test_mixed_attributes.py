@@ -12,7 +12,7 @@ from app.services.rule_engine import (
 from app.services.ure_math import Probability, Quantity
 from app.services.world_profile import resolve_world_profile
 from app.repositories.sessions import get_session
-from test_ure_math import v2_world, v2_mechanics, v2_request, v2_identity, accepted_v2_event, verify_v2_event
+from test_ure_math import v2_world, v2_mechanics, v2_request, accepted_v2_event, verify_v2_event
 from test_local_npc_behavior import offline
 from test_structured_actions import (
     contest_saved_fixture, saved_options, ephemeral_options, choose, saved_turn, ephemeral_turn,
@@ -33,7 +33,7 @@ def mixed_world():
     practice = rules["actions"]["practice"]
     practice["objective_check"]["mixed_attributes"] = {
         "version": 1, "gear_attribute": "gear_slot", "gear_contributions": {"none": 0, "tool": 20},
-        "condition_attribute": "readiness", "environment_factors_bp": {"library": 12500},
+        "condition_attribute": "readiness", "environment_factors_bp": {"harbor": 12500},
         "capability_cap": 500, "interaction_gate": {"attribute": "permitted", "value": True},
         "source_note": "Synthetic reviewed channel policy.",
     }
@@ -44,9 +44,17 @@ def mixed_world():
 
 def mixed_state(**changes):
     state = v2_mechanics()
+    state.entities["character:lyra"].location_id = "harbor"
     state.entities["character:lyra"].attributes.update(
         {"gear_slot": "tool", "readiness": 8000, "permitted": True, **changes})
     return state
+
+
+def v2_identity(package, state):
+    actor = state.entities["character:lyra"]
+    return check_replay_identity(package, "practice", actor.attributes, actor.location_id,
+                                 world_id="world-1", scope=("saved", "save-1"),
+                                 attempt_id="turn-1-rule-practice", actor_key="character:lyra")
 
 
 def projected(package, state):
@@ -64,12 +72,12 @@ def test_exact_single_count_floor_cap(base, gear, condition, environment, cap):
     raw = mixed_world().world_bible.mechanics
     mixed = raw["actions"]["practice"]["objective_check"]["mixed_attributes"]
     mixed["gear_contributions"]["tool"] = gear
-    mixed["environment_factors_bp"]["library"] = environment
+    mixed["environment_factors_bp"]["harbor"] = environment
     mixed["capability_cap"] = cap
     package = RulePackage.model_validate(raw)
     spec = package.actions["practice"].objective_check.mixed_attributes
     values = mixed_state(readiness=condition).entities["character:lyra"].attributes
-    result = compose_capability(spec, base, unit="skill-point", values=values, location_id="library")
+    result = compose_capability(spec, base, unit="skill-point", values=values, location_id="harbor")
     reference = Fraction((base + gear) * condition * environment, 10000**2)
     assert Fraction(result.exact.mantissa, result.exact.scale) == reference
     assert result.capability == min(cap, reference.numerator // reference.denominator)
@@ -96,7 +104,7 @@ def test_mixed_binding_rejects_invalid_configuration(fault):
     elif fault == "version":
         m["version"] = 2
     elif fault == "float_factor":
-        m["environment_factors_bp"]["library"] = 12500.0
+        m["environment_factors_bp"]["harbor"] = 12500.0
     elif fault == "unbounded_condition":
         del raw["attributes"]["readiness"]["maximum"]
     elif fault == "negative_gear":
@@ -111,6 +119,7 @@ def test_mixed_world_round_trip_and_unknown_environment():
     world = mixed_world()
     package = resolve_world_profile(world.world_bible).rule_package
     assert package is not None
+    assert {loc.id for loc in world.world_bible.locations} == {"harbor", "archive"}
     assert isinstance(package.actions["practice"].objective_check, MixedObjectiveCheckSpec)
     assert RulePackage.model_validate(package.model_dump(mode="json")) == package
     assert package.model_dump(mode="json")["actions"]["practice"]["objective_check"]["mixed_attributes"]
@@ -130,7 +139,7 @@ def test_mixed_independent_inputs_and_configuration_commitments():
         assert projected(package, changed).capability == value
         assert v2_identity(package, changed).snapshot_digest != original.snapshot_digest
     raw = mixed_world().world_bible.mechanics
-    raw["actions"]["practice"]["objective_check"]["mixed_attributes"]["environment_factors_bp"]["library"] = 10000
+    raw["actions"]["practice"]["objective_check"]["mixed_attributes"]["environment_factors_bp"]["harbor"] = 10000
     other = RulePackage.model_validate(raw)
     assert projected(other, state).capability == 80
     assert v2_identity(other, state).configuration_digest != original.configuration_digest
@@ -217,6 +226,8 @@ def test_mixed_ephemeral_options_require_all_current_values(offline, monkeypatch
     def forbidden(*args, **kwargs):
         pytest.fail("preview must not draw")
     monkeypatch.setattr(rule_engine, "sample_replay", forbidden)
+    assert snapshot["current_location_id"] == "harbor"
+    assert choose(ephemeral_options(offline, world, snapshot), "practice")
     for change in ({"permitted": False}, {"gear_slot": "unknown"}, {"readiness": 20001}):
         damaged = deepcopy(snapshot)
         damaged["entity_attributes"]["character:lyra"].update(change)
