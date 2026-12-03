@@ -50,6 +50,11 @@ def create_session(
     now = _now()
     session_id = "session-" + uuid.uuid4().hex[:16]
     session_title = (title or world.title or "未命名故事").strip()[:80]
+    from app.services.rule_engine import has_directed_contest, ContestReviewRequired
+    if has_directed_contest(world):
+        # No runtime is activated before the reviewed-binding consumer lands.
+        # This fail-closed entry will be replaced by exact F5 receipt validation.
+        raise ContestReviewRequired("directed contest requires confirmed reviewed binding")
     validate_world_source_spans(world, source_text)
     world_json = _json(world.model_dump(mode="json"))
     # A caller or opening generator cannot predeclare a settled result.

@@ -203,6 +203,62 @@ class GradedActionRule(ActionRule):
         return self
 
 
+class DirectedContestSpec(StrictModel):
+    """Explicit v1 dispatch and dedicated write reservation; never approval."""
+    version: Literal[1]
+    counter_keys: list[StrictStr] = Field(min_length=1, max_length=50)
+
+    @model_validator(mode="before")
+    @classmethod
+    def exact_version(cls, value):
+        if isinstance(value, dict) and type(value.get("version")) is not int:
+            raise ValueError("explicit integer directed contest version required")
+        return value
+
+    @model_validator(mode="after")
+    def unique_keys(self):
+        if len(set(self.counter_keys)) != len(self.counter_keys):
+            raise ValueError("duplicate directed contest counters")
+        return self
+
+
+class DirectedContestActionRule(ActionRule):
+    """Additive opt-in, exclusively settled by the reviewed U05 runtime."""
+    directed_contest: DirectedContestSpec
+
+    @model_validator(mode="after")
+    def exclusive_slot(self):
+        if (not self.requires_target or not self.distinct_target
+                or self.success_percent != 100 or not 1 <= self.minutes <= 60
+                or any((self.conditions, self.costs, self.success_effects,
+                        self.failure_effects, self.objective_check,
+                        self.objective_work, self.objective_work_gate,
+                        self.objective_allocation_gate, self.objective_contest,
+                        self.objective_parameter_evidence))):
+            raise ValueError("directed contest requires exclusive fixed reviewed action slot")
+        return self
+
+
+def directed_contest_keys(package):
+    return {key for rule in package.actions.values() if isinstance(rule, DirectedContestActionRule)
+            for key in rule.directed_contest.counter_keys}
+
+
+def has_directed_contest(world):
+    """Detect reserved authored marker even in malformed/unvalidated worlds."""
+    raw = world.world_bible.mechanics
+    actions = raw.get("actions") if isinstance(raw, dict) else None
+    return ((isinstance(actions, dict) and any(isinstance(rule, dict) and
+             "directed_contest" in rule for rule in actions.values()))
+            or any(e.ref.storage_key == "system:ure-contest-review-binding"
+                   or "eden_ure_contest_review_binding" in e.components
+                   for e in world.world_bible.entities))
+
+
+class ContestReviewRequired(ValueError):
+    """Reserved contest definition without trusted confirmed runtime review."""
+
+
 def rule_effects(rule: ActionRule) -> list[Effect]:
     if isinstance(rule, GradedActionRule):
         return [e for g in rule.graded_check.settlements() for e in [*g.costs, *g.effects]]
@@ -212,7 +268,7 @@ def rule_effects(rule: ActionRule) -> list[Effect]:
 class RulePackage(StrictModel):
     version: Literal[1] = 1
     attributes: dict[str, AttributeSpec | TypedAttributeSpec] = Field(default_factory=dict, max_length=128)
-    actions: dict[str, ActionRule | GradedActionRule] = Field(default_factory=dict, max_length=128)
+    actions: dict[str, ActionRule | GradedActionRule | DirectedContestActionRule] = Field(default_factory=dict, max_length=128)
 
     @model_validator(mode="after")
     def validate_references(self):
@@ -304,6 +360,40 @@ class RulePackage(StrictModel):
                 seen.add(identity)
             if contest_keys.intersection(e.attribute for e in rule_effects(rule)):
                 raise RuleError("graded settlement cannot change dedicated contest counters")
+        reserved = directed_contest_keys(self)
+        if reserved:
+            owner_keys = [key for rule in self.actions.values()
+                          if isinstance(rule, DirectedContestActionRule)
+                          for key in rule.directed_contest.counter_keys]
+            if len(owner_keys) != len(reserved) or reserved & contest_keys:
+                raise RuleError("distinct contests require dedicated counter ownership")
+            for key in reserved:
+                spec = self.attributes.get(key)
+                if (spec is None or spec.kind != "integer" or spec.minimum != 0
+                        or spec.maximum is None or not 0 <= spec.maximum <= 10**12-1):
+                    raise RuleError("directed contest requires bounded dedicated integer counters")
+                if spec.maximum > MAX_CHECK_VALUE and spec.unit != "contest_carry":
+                    raise RuleError("only explicit contest carry may exceed ordinary counter bounds")
+            for rule_id, rule in self.actions.items():
+                if isinstance(rule, DirectedContestActionRule):
+                    event_key = rule_id.strip("-_")
+                    if not event_key or sum(k.strip("-_") == event_key for k in self.actions) != 1:
+                        raise RuleError("ambiguous directed contest occurrence identity")
+                writes = {e.attribute for e in rule_effects(rule)}
+                if rule.objective_work is not None:
+                    writes.add(rule.objective_work.output_attribute)
+                    writes.update(i.attribute for i in rule.objective_work.inputs)
+                if rule.objective_contest is not None:
+                    writes.update(rule.objective_contest.counter_keys)
+                if writes & reserved:
+                    raise RuleError("directed contest counters require exclusive U05 settlement")
+                check = rule.objective_check
+                if check is not None:
+                    inputs = {check.capability_attribute}
+                    if isinstance(check, LayeredObjectiveCheckSpec):
+                        inputs.update(check.layered_attributes.input_keys)
+                    if inputs & reserved:
+                        raise RuleError("directed contest counters cannot alias check inputs")
         validate_protected_layered_writes(self)
         return self
 
@@ -465,6 +555,7 @@ def validate_layered_binding(package: RulePackage, check: LayeredObjectiveCheckS
 def protected_layered_keys(package: RulePackage) -> set[str]:
     """Only new opt-in typed/layered fields; never change legacy rule admission."""
     keys = {key for key, attr in package.attributes.items() if isinstance(attr, TypedAttributeSpec)}
+    keys.update(directed_contest_keys(package))
     for rule in package.actions.values():
         check = rule.objective_check
         if isinstance(check, LayeredObjectiveCheckSpec):
@@ -889,6 +980,8 @@ def execute_action(
         return ActionResult("blocked", current.model_copy(deep=True), 0, "unknown_rule")
     if isinstance(rule, GradedActionRule):
         return ActionResult("blocked", current.model_copy(deep=True), 0, "graded settlement requires trusted runtime")
+    if isinstance(rule, DirectedContestActionRule):
+        return ActionResult("blocked", current.model_copy(deep=True), 0, "directed contest requires trusted reviewed runtime")
     if request.actor_id not in current.entities:
         return ActionResult("blocked", current.model_copy(deep=True), 0, "unknown_actor")
     if rule.requires_target:

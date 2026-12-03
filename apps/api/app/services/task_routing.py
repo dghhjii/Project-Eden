@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from app.schemas import GameTurnRequest
-from app.services.rule_engine import ActionRule, RulePackage, is_v2_check, GradedActionRule, rule_effects
+from app.services.rule_engine import ActionRule, RulePackage, is_v2_check, GradedActionRule, DirectedContestActionRule, rule_effects
 from app.services.objective_resolution import LayeredObjectiveCheckSpec
 from app.services.world_profile import resolve_world_profile
 
@@ -149,6 +149,10 @@ def classify_player_task(request: GameTurnRequest) -> TaskEligibility:
     if len(matches) != 1:
         return _escalate("ambiguous", "ambiguous_rule")
     action_id, rule = matches[0]
+    if isinstance(rule, DirectedContestActionRule):
+        # The trusted reviewed saved-option path will own this new action.
+        # Ordinary free-text/model routing cannot choose its target or authority.
+        return _escalate("target_required", "target_required")
     if rule.objective_contest is not None:
         # Narrow reviewed fixed-target fictional fixture; never relax ordinary
         # targeted-action admission or allow a model to choose the target.
