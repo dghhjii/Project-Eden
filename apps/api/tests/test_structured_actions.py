@@ -1095,3 +1095,129 @@ def test_semantic_pool_reuses_exact_ordinary_eligibility(fault):
     expected = {"valid": ["inspect", "rest"], "blocked": ["inspect"]}.get(fault, [])
     assert [o.selection.action_id for o in options] == expected
     assert request.model_dump_json() == before
+
+
+@pytest.mark.parametrize("reply,local", [
+    ({"type": "choice", "choice": "local_1", "confidence": .9}, True),
+    ({"type": "choice", "choice": "none", "confidence": .99}, False),
+    ({"type": "choice", "choice": "ambiguous", "confidence": .99}, False),
+    ({"type": "choice", "choice": "deepseek", "confidence": .99}, False),
+    ({"type": "choice", "choice": "local_2", "confidence": 1}, False),
+    ({"type": "choice", "choice": "local_1", "confidence": .74}, False),
+    ({"type": "choice", "choice": "local_1", "confidence": 2}, False),
+    ({"type": "choice", "choice": "local_1", "confidence": True}, False),
+    ({"type": "choice", "choice": "local_1", "confidence": .99, "target_id": "mira"}, False),
+    ({"type": "choice", "choice": "local_1", "confidence": .99, "parameters": {"amount": 3}}, False),
+    ({"type": "choice", "choice": "local_1", "confidence": .99, "probabilities": {"local_0": .9, "local_1": .9}}, False),
+    (TimeoutError("synthetic timeout"), False),
+])
+def test_semantic_ephemeral_actual_router_and_ledger(offline, monkeypatch, reply, local):
+    import json
+    from functools import partial
+    from app.services.decision_router import route_player_action
+    from app.services.mock_jev_client import MockJevClient
+
+    world = semantic_world()
+    sid, snapshot = saved_fixture(world)
+    before = get_session(sid)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    answer = reply if isinstance(reply, Exception) else {"answers": {"route": reply},
+                         "usage": {"input_tokens": 12, "output_tokens": 2}}
+    jev = MockJevClient([answer, answer])
+    monkeypatch.setattr(main_module, "route_player_action", partial(route_player_action, jev_client=jev))
+    body = {"world": world.model_dump(mode="json"), "world_state": snapshot,
+            "player_action": "我想歇一会儿"}
+    ephemeral = ok(offline.post("/api/game/turn", json=body))
+    assert_session_unchanged(sid, before)
+    state = ephemeral["world_state"]
+    assert len(jev.calls) == 1
+    assert set(jev.calls[0].questions["route"]["criteria"]) == {
+        "local_0", "local_1", "none", "ambiguous", "deepseek"}
+    assert [c["id"] for c in json.loads(jev.calls[0].state)["candidate_actions"]] == ["inspect", "rest"]
+    assert state["entity_attributes"]["character:hero"]["supply"] == (3 if local else 2)
+    assert any(e["id"] == "turn-1-rule-rest" for e in state["events"]) is local
+    assert state["turn_index"] == snapshot["turn_index"] + 1
+    assert len(fake.calls) == int(not local) and calls == [1]
+    entries = [e for e in state["model_usage"] if e["task_type"] == "action_routing"]
+    assert len(entries) == 1 and entries[0]["turn_index"] == 1
+    assert state["model_usage_total_calls"] == 1 + int(not local)
+    # The separate saved turn must consume the same bounded semantic policy.
+    saved = ok(offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": body["player_action"], "request_id": "semantic-ep-compare"}))
+    assert saved["world_state"] == state and saved["turn"] == ephemeral["turn"]
+    assert len(jev.calls) == 2 and len(fake.calls) == 2 * int(not local)
+    assert calls == [1, 1]
+
+
+@pytest.mark.parametrize("phrase", [
+    "休息", "我想休息", "我不想歇一会儿", "我想歇一会儿还是散步",
+    "我想如果下雨就歇会儿", "我想先歇会儿然后走", "我想歇10分钟",
+    "我想知道怎么歇会儿", "我想歇会儿？", "陌生行动",
+])
+def test_ephemeral_semantic_preserves_legacy_direct_story(offline, monkeypatch, phrase):
+    world = semantic_world()
+    sid, snapshot = saved_fixture(world)
+    before = get_session(sid)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    async def forbidden(*args, **kwargs):
+        pytest.fail("legacy ephemeral text must not invoke the semantic router")
+    monkeypatch.setattr(main_module, "route_player_action", forbidden)
+    data = ok(offline.post("/api/game/turn", json={
+        "world": world.model_dump(mode="json"), "world_state": snapshot, "player_action": phrase}))
+    assert data["world_state"]["entity_attributes"]["character:hero"]["supply"] == 2
+    assert not any(e["task_type"] == "action_routing" for e in data["world_state"]["model_usage"])
+    assert len(fake.calls) == 1 and calls == [1]
+    assert_session_unchanged(sid, before)
+
+
+def test_ephemeral_semantic_carries_usage_and_eligibility_across_turns(offline, monkeypatch):
+    from functools import partial
+    from app.services.decision_router import route_player_action
+    from app.services.mock_jev_client import MockJevClient
+    world = semantic_world()
+    sid, snapshot = saved_fixture(world)
+    before = get_session(sid)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    reply = {"answers": {"route": {"type": "choice", "choice": "local_1", "confidence": .9}},
+             "usage": {"input_tokens": 12, "output_tokens": 2}}
+    jev = MockJevClient([reply, reply, reply])
+    monkeypatch.setattr(main_module, "route_player_action", partial(route_player_action, jev_client=jev))
+    state = snapshot
+    for revision in range(1, 4):
+        data = ok(offline.post("/api/game/turn", json={
+            "world": world.model_dump(mode="json"), "world_state": state, "player_action": "我想歇一会儿"}))
+        state = data["world_state"]
+        assert state["turn_index"] == revision
+        assert state["entity_attributes"]["character:hero"]["supply"] == 2 + revision
+        assert state["model_usage_total_calls"] == revision
+        assert [e["turn_index"] for e in state["model_usage"] if e["task_type"] == "action_routing"] == list(range(1, revision+1))
+    assert len(jev.calls) == 3 and not fake.calls and calls == [1, 2, 3]
+    pool = ephemeral_options(offline, world, state)
+    assert [o["selection"]["action_id"] for o in pool["options"]] == ["inspect"]
+    assert_session_unchanged(sid, before)
+
+
+def test_ephemeral_semantic_budget_gate_never_attempts_unpriced_jev(offline, monkeypatch):
+    from functools import partial
+    from app.services.decision_router import route_player_action
+    from app.services.mock_jev_client import MockJevClient
+    world = semantic_world()
+    sid, snapshot = saved_fixture(world)
+    before = get_session(sid)
+    fake, _ = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    monkeypatch.setenv("EDEN_BUDGET_ENABLED", "true")
+    monkeypatch.setenv("EDEN_SESSION_BUDGET_USD", "1")
+    monkeypatch.setenv("EDEN_JEV_INPUT_USD_PER_MILLION", "")
+    monkeypatch.setenv("EDEN_JEV_OUTPUT_USD_PER_MILLION", "")
+    monkeypatch.setenv("EDEN_PRIMARY_INPUT_USD_PER_MILLION", "")
+    monkeypatch.setenv("EDEN_PRIMARY_OUTPUT_USD_PER_MILLION", "")
+    jev = MockJevClient([])
+    monkeypatch.setattr(main_module, "route_player_action", partial(route_player_action, jev_client=jev))
+    data = ok(offline.post("/api/game/turn", json={
+        "world": world.model_dump(mode="json"), "world_state": snapshot, "player_action": "我想歇一会儿"}))
+    state = data["world_state"]
+    assert not jev.calls and not fake.calls
+    assert state["model_usage_total_calls"] == 0
+    assert state["entity_attributes"]["character:hero"]["supply"] == 2
+    assert any("预算" in warning for warning in data["state_warnings"])
+    assert_session_unchanged(sid, before)
