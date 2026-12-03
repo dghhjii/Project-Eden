@@ -182,3 +182,87 @@ def test_v6_backup_migrates_only_private_nullable_columns(offline, monkeypatch, 
     assert_session_unchanged(sid, before)
     assert rows(sid) == [(1, None, None, None)]
     assert read_graded_audit(sid, 1) is None
+
+
+
+def test_capacity_rejects_first_audit_before_commit_without_pruning(offline, monkeypatch):
+    from app import database
+    world = graded_world()
+    sid, _ = contest_saved_fixture(world)
+    configure_api(monkeypatch, {"time_advance_minutes": 0})
+    before = get_session(sid)
+    # Exercise the real transaction/aggregate SQLite size policy with a tiny
+    # test-only cap; do not allocate a 100MB synthetic database.
+    with get_connection() as conn:
+        size = conn.execute("PRAGMA page_count").fetchone()[0] * conn.execute("PRAGMA page_size").fetchone()[0]
+    option = choose(saved_options(offline, sid), "practice")
+    monkeypatch.setattr(database, "MAX_DATABASE_BACKUP_BYTES", size - 1)
+    failed = saved_turn(offline, sid, option, "capacity")
+    assert failed.status_code == 409, failed.text
+    assert failed.json()["detail"]["code"] == "audit_backup_capacity"
+    assert_session_unchanged(sid, before)
+    assert rows(sid) == []
+    monkeypatch.setattr(database, "MAX_DATABASE_BACKUP_BYTES", 100*1024*1024)
+    assert saved_turn(offline, sid, option, "capacity").status_code == 200
+    stored = rows(sid)
+    assert read_graded_audit(sid, 1) is not None
+    # All subsequent writes in this database count, including other saves and
+    # ordinary narrative; do not evict earlier proof to fit a new record.
+    with get_connection() as conn:
+        size = conn.execute("PRAGMA page_count").fetchone()[0] * conn.execute("PRAGMA page_size").fetchone()[0]
+    before = get_session(sid)
+    monkeypatch.setattr(database, "MAX_DATABASE_BACKUP_BYTES", size - 1)
+    plain = offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "观察周围", "request_id": "capacity-ordinary"})
+    assert plain.status_code == 409
+    assert plain.json()["detail"]["code"] == "audit_backup_capacity"
+    assert_session_unchanged(sid, before)
+    assert rows(sid) == stored
+
+
+def test_restore_endpoint_redacts_invalid_private_codec_input(offline, monkeypatch, tmp_path):
+    world = graded_world()
+    sid, _ = contest_saved_fixture(world)
+    configure_api(monkeypatch, {"time_advance_minutes": 0})
+    run_check(offline, sid, "private")
+    path = tmp_path / "bad-private.db"
+    path.write_bytes(create_database_backup())
+    secret = "PRIVATE_SYNTHETIC_AUDIT_SENTINEL"
+    with sqlite3.connect(path) as conn:
+        conn.execute("UPDATE session_turns SET graded_audit_json=? WHERE session_id=?",
+                     (json.dumps({"private": secret}), sid))
+    response = offline.post("/api/system/restore", content=path.read_bytes())
+    assert response.status_code == 422
+    assert secret not in response.text
+    private_fields_absent(response.text)
+    assert read_graded_audit(sid, 1) is not None
+
+
+def test_v7_ddl_failure_is_atomic(offline, tmp_path):
+    from app.database import _ensure_schema
+    with get_connection():
+        pass
+    path = tmp_path / "migration-fault.db"
+    path.write_bytes(create_database_backup())
+    with sqlite3.connect(path) as conn:
+        for name in ("graded_audit_json", "graded_audit_action_id", "graded_audit_commitment"):
+            conn.execute(f"ALTER TABLE session_turns DROP COLUMN {name}")
+        conn.execute("PRAGMA user_version=6")
+    with sqlite3.connect(path) as conn:
+        alters = []
+        def authorizer(action, arg1, arg2, dbname, trigger):
+            if action == sqlite3.SQLITE_ALTER_TABLE:
+                alters.append((arg1, arg2))
+                if len(alters) == 2:
+                    return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+        conn.set_authorizer(authorizer)
+        with pytest.raises(sqlite3.DatabaseError):
+            _ensure_schema(conn)
+        conn.set_authorizer(None)
+        assert len(alters) == 2
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 6
+        assert not any(row[1].startswith("graded_audit_")
+                       for row in conn.execute("PRAGMA table_info(session_turns)"))
+        _ensure_schema(conn)
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 7

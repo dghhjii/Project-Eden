@@ -264,6 +264,24 @@ def validate_saved_reviews(connection: sqlite3.Connection) -> None:
         )
 
 
+class AuditStorageCapacityError(ValueError):
+    """The existing private database must remain within its restore envelope."""
+
+
+def _check_audit_backup_capacity(connection: sqlite3.Connection) -> None:
+    # SQLite page count includes all sessions, worlds, sources, indices and
+    # freelist pages, not just payload bytes. It is the consistent backup size.
+    pages = connection.execute("PRAGMA page_count").fetchone()[0]
+    page_size = connection.execute("PRAGMA page_size").fetchone()[0]
+    if pages * page_size <= MAX_DATABASE_BACKUP_BYTES:
+        return
+    if connection.execute(
+        "SELECT 1 FROM session_turns WHERE graded_audit_json IS NOT NULL "
+        "OR graded_audit_action_id IS NOT NULL OR graded_audit_commitment IS NOT NULL LIMIT 1"
+    ).fetchone() is not None:
+        raise AuditStorageCapacityError("Private audit save exceeds supported backup capacity")
+
+
 @contextmanager
 def get_connection() -> Iterator[sqlite3.Connection]:
     # Eden is a single-user local application. Serialize database lifecycle operations
@@ -280,6 +298,8 @@ def get_connection() -> Iterator[sqlite3.Connection]:
             connection.execute("PRAGMA journal_mode = WAL")
             _ensure_schema(connection)
             yield connection
+            if connection.total_changes and connection.in_transaction:
+                _check_audit_backup_capacity(connection)
             connection.commit()
         except Exception:
             connection.rollback()
@@ -306,6 +326,10 @@ def create_database_backup() -> bytes:
             try:
                 source.backup(destination)
                 destination.commit()
+                # Old pre-v7 databases may be backed up before first open.
+                # Preserve their legacy path; v7 private audit files are bounded.
+                if destination.execute("PRAGMA user_version").fetchone()[0] >= 7:
+                    _check_audit_backup_capacity(destination)
             finally:
                 destination.close()
                 source.close()
@@ -378,7 +402,12 @@ def restore_database_backup(data: bytes) -> int:
 
                 validate_saved_reviews(connection)
                 from app.repositories.graded_audits import validate_saved_graded_audits
-                validate_saved_graded_audits(connection)
+                try:
+                    validate_saved_graded_audits(connection)
+                    _check_audit_backup_capacity(connection)
+                except (ValueError, TypeError, KeyError, OverflowError, RecursionError):
+                    # Private codec/parser failures may include original inputs.
+                    raise ValueError("备份私有检定证据无效或超出容量限制，已拒绝恢复。") from None
                 # Opt-in cohort records are not generic JSON: reject corrupted
                 # allocations before replacing the live database. Legacy rows
                 # are untouched. Imports stay local to avoid a dependency cycle.

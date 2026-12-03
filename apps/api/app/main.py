@@ -14,7 +14,8 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.domain.source_provenance import SourceSpanMismatch
-from app.database import MAX_DATABASE_BACKUP_BYTES, create_database_backup, restore_database_backup
+from app.database import (MAX_DATABASE_BACKUP_BYTES, AuditStorageCapacityError,
+                          create_database_backup, restore_database_backup)
 from app.schemas import (
     BudgetSettingsRequest,
     BudgetSettingsResponse,
@@ -97,6 +98,8 @@ def health() -> dict[str, str]:
 def download_database_backup_endpoint() -> Response:
     try:
         payload = create_database_backup()
+    except AuditStorageCapacityError:
+        raise HTTPException(status_code=409, detail="私有检定存档超过可恢复备份容量。") from None
     except OSError:
         raise HTTPException(status_code=500, detail="创建本机存档备份失败。") from None
 
@@ -544,6 +547,8 @@ def create_session_endpoint(request: SessionCreateRequest) -> SessionCreateRespo
         raise HTTPException(status_code=422, detail="来源坐标与原文不匹配。") from error
     except InitializationReviewRequired as error:
         raise HTTPException(status_code=409, detail="初始数值配置必须经当前世界审核确认。") from error
+    except AuditStorageCapacityError:
+        raise HTTPException(status_code=409, detail="存档容量已达可恢复备份上限，未创建新存档。") from None
     return SessionCreateResponse(**created)
 
 
@@ -683,6 +688,9 @@ async def create_session_turn_endpoint(
         )
     except TurnRequestIdentityError as error:
         raise _turn_identity_http_error(error) from None
+    except AuditStorageCapacityError:
+        raise HTTPException(status_code=409, detail={"code": "audit_backup_capacity",
+            "message": "存档容量已达可恢复备份上限，本回合未提交。"}) from None
     except ValueError:
         raise HTTPException(
             status_code=409, detail={"code": "invalid_save_snapshot",

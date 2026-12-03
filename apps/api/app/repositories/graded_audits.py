@@ -14,9 +14,18 @@ MAX_GRADED_AUDIT_BYTES = 256 * 1024
 MARKER = "【URE Check-graded-v1；"
 
 
-def _marked_events(state, turn_index=None):
+def _marked_events(world, state, turn_index=None):
+    from app.services.rule_engine import GradedActionRule
+    from app.services.world_profile import resolve_world_profile
+    from app.services.state_transition import _safe_id
+    package = resolve_world_profile(world.world_bible).rule_package
+    if package is None:
+        return ()
+    keys = tuple(_safe_id(key) for key, rule in package.actions.items()
+                 if isinstance(rule, GradedActionRule))
     return tuple(e for e in state.events if e.event_type == "rule_action"
-                 and MARKER in e.summary
+                 and MARKER in e.summary and e.source_action_id == e.id
+                 and any(e.id == f"turn-{e.turn_index}-rule-{key}"[:96] for key in keys)
                  and (turn_index is None or e.turn_index == turn_index))
 
 
@@ -38,8 +47,11 @@ def _verify_row(world, session_id, turn_index, payload, action_id, commitment, *
             or any(c not in "0123456789abcdef" for c in commitment)):
         raise ValueError("Invalid private graded audit storage")
     from app.services.ure_check_audit import verify_graded_audit
-    verified = verify_graded_audit(world, payload, session_id=session_id,
-        turn_index=turn_index, action_id=action_id, expected_receipt_commitment=commitment)
+    try:
+        verified = verify_graded_audit(world, payload, session_id=session_id,
+            turn_index=turn_index, action_id=action_id, expected_receipt_commitment=commitment)
+    except (ValueError, TypeError, KeyError, OverflowError, RecursionError):
+        raise ValueError("Invalid private graded audit replay evidence") from None
     if state is not None:
         matches = [e for e in state.events if e.id == action_id]
         if len(matches) > 1:
@@ -55,7 +67,11 @@ def prepare_committed_graded_audit(session_id, turn_index, existing, projected_s
     """Called before SQL UPDATE/INSERT under the existing write transaction."""
     from app.services.state_transition import GradedAuditCapture, migrate_world_state
     from app.services.ure_check_runtime import RuntimeGradedReceipt
-    events = _marked_events(projected_state, turn_index)
+    if not captures and not any(e.event_type == "rule_action" and MARKER in e.summary
+                                and e.turn_index == turn_index for e in projected_state.events):
+        return None, None, None
+    world = WorldDefinition.model_validate_json(existing["world_json"])
+    events = _marked_events(world, projected_state, turn_index)
     if type(captures) is not tuple or len(captures) > 1 or len(events) != len(captures):
         raise ValueError("Missing or duplicate accepted graded audit capture")
     if not captures:
@@ -64,15 +80,17 @@ def prepare_committed_graded_audit(session_id, turn_index, existing, projected_s
     if (type(capture) is not GradedAuditCapture or type(capture.receipt) is not RuntimeGradedReceipt
             or capture.event_id != capture.request.action_id or events[0].id != capture.event_id):
         raise ValueError("Invalid accepted graded audit capture")
-    world = WorldDefinition.model_validate_json(existing["world_json"])
     old_payload, _, _ = decode_runtime_snapshot(existing["world_state_json"], existing["runtime_metadata_json"])
     original, _ = migrate_world_state(world, old_payload)
     if original.turn_index != turn_index - 1:
         raise ValueError("Invalid graded audit original revision")
     from app.services.ure_check_audit import encode_graded_audit
-    payload = encode_graded_audit(world, original, capture.request, capture.proposal,
-        scope=("saved", session_id), receipt=capture.receipt,
-        after_attributes=capture.after_attributes, consumed_minutes=capture.minutes)
+    try:
+        payload = encode_graded_audit(world, original, capture.request, capture.proposal,
+            scope=("saved", session_id), receipt=capture.receipt,
+            after_attributes=capture.after_attributes, consumed_minutes=capture.minutes)
+    except (ValueError, TypeError, KeyError, OverflowError, RecursionError):
+        raise ValueError("Invalid or oversized private graded audit capture") from None
     commitment = capture.receipt.commitment
     verified = _verify_row(world, session_id, turn_index, payload, capture.event_id,
                            commitment, state=projected_state)
@@ -102,13 +120,13 @@ def read_graded_audit(session_id: str, turn_index: int):
         payload, action_id, commitment = row[0], row[1], row[2]
         state_payload, _, _ = decode_runtime_snapshot(row[4], row[5])
         state = WorldState.model_validate(state_payload)
+        world = WorldDefinition.model_validate_json(row[3])
         if all(value is None for value in (payload, action_id, commitment)):
-            if _marked_events(state, turn_index):
+            if _marked_events(world, state, turn_index):
                 raise ValueError("Missing retained graded audit evidence")
             return None
         if turn_index > row[6] or state.turn_index != row[6]:
             raise ValueError("Invalid historical graded audit revision")
-        world = WorldDefinition.model_validate_json(row[3])
         return _verify_row(world, session_id, turn_index, payload, action_id, commitment, state=state)
 
 
@@ -131,7 +149,7 @@ def validate_saved_graded_audits(connection):
         state = WorldState.model_validate(state_payload)
         if state.turn_index != count:
             raise ValueError("Invalid graded audit save revision")
-        pending = {e.id for e in _marked_events(state)}
+        pending = {e.id for e in _marked_events(world, state)}
         for turn_index, payload, action_id, commitment in connection.execute(
             "SELECT turn_index,graded_audit_json,graded_audit_action_id,graded_audit_commitment "
             "FROM session_turns WHERE session_id=? AND (graded_audit_json IS NOT NULL "
