@@ -41,8 +41,6 @@ def evaluate_progress_conditions(
         spec = package.attributes.get(condition.attribute)
         if spec is None or condition.attribute not in actor_values:
             return False
-        if condition.op in {"gte", "lte"} and spec.kind != "integer":
-            return False
         actual = actor_values[condition.attribute]
         try:
             spec.check(condition.value)
