@@ -2022,8 +2022,8 @@ class StateTransitionService:
                         label = objective_rule.label.strip()
                         expected_player_label = label
                         if directed_attempt and _contest_disengage:
-                            from app.services.ure_contest_disengagement import LABEL
-                            expected_player_label = LABEL
+                            from app.services.ure_contest_disengagement import withdrawal_identity
+                            expected_player_label = withdrawal_identity(rule_package)[1]
                         gated_claim = objective_rule.objective_allocation_gate is not None
                         if ((opportunity_claim and not gated_claim)
                                 or (gated_claim and not is_claim_rule(world, proposal.action_id))
