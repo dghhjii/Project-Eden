@@ -37,6 +37,9 @@ export default function App() {
   const [loadingSaves, setLoadingSaves] = useState(true);
   const [optionRefresh, setOptionRefresh] = useState(0);
   const [ephemeralMode, setEphemeralMode] = useState<"initial" | "server" | "offline">("initial");
+  // A contacted backend remains authoritative for this playthrough, even
+  // after a failed refresh, an empty pool, or an invalid response.
+  const serverContactRef = useRef(false);
   const [optionPool, setOptionPool] = useState<{ world: WorldDefinition; state: WorldState; sessionId: string | null; options: StructuredActionOption[]; refresh: number } | null>(null);
   const [optionNotice, setOptionNotice] = useState("");
   const [structuredRetry, setStructuredRetry] = useState<StructuredActionOption | null>(null);
@@ -54,7 +57,9 @@ export default function App() {
     const controller = new AbortController();
     setOptionPool(null);
     setOptionNotice("正在读取可信行动……");
-    void requestActionOptions(world, !sessionId && ephemeralMode === "initial" ? null : worldState, sessionId, controller.signal).then(result => {
+    void requestActionOptions(world, !sessionId && ephemeralMode === "initial" ? null : worldState, sessionId, controller.signal, () => {
+      if (!controller.signal.aborted) serverContactRef.current = true;
+    }).then(result => {
       if (controller.signal.aborted) return;
       if (result.revision !== worldState.turn_index) {
         setOptionNotice("存档状态已变化，请重新载入存档。");
@@ -111,6 +116,7 @@ export default function App() {
     }
     pendingSavedTurnRef.current = null;
     setNoDirectorIntervention(false);
+    serverContactRef.current = false;
     setEphemeralMode("initial");
     setSessionId(created?.session_id ?? null);
     setWorldState(created?.world_state ?? createLocalInitialWorldState(nextWorld, opening));
@@ -137,7 +143,8 @@ export default function App() {
       }
       pendingSavedTurnRef.current = null;
       setNoDirectorIntervention(false);
-      setEphemeralMode("initial");
+      serverContactRef.current = false;
+    setEphemeralMode("initial");
       setSessionId(saved.session_id);
       setPendingWorld(null);
       setPendingReview(null);
@@ -291,7 +298,8 @@ export default function App() {
       } else {
         const result = ephemeralMode === "offline"
           ? { turn: advanceLocally(world, action, (worldState?.turn_index ?? 0) + 1), world_state: null }
-          : await requestNextTurn(world, history, action, ephemeralMode === "server" ? worldState : null, currentOptions === null);
+          : await requestNextTurn(world, history, action, ephemeralMode === "server" ? worldState : null,
+            !serverContactRef.current, () => { serverContactRef.current = true; });
         nextTurn = result.turn;
         if (result.world_state) {
           setWorldState(result.world_state);
@@ -428,6 +436,7 @@ export default function App() {
           setPendingReview(null);
           setStructuredRetry(null);
           setOptionPool(null);
+          serverContactRef.current = false;
           setSessionId(null);
           setWorldState(null);
           setSourceIndex(null);
