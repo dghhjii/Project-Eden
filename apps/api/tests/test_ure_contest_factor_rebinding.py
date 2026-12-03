@@ -13,6 +13,7 @@ from app.schemas import WorldDefinition
 from app.services.rule_engine import directed_contest_keys
 from app.services.ure_contest_channels import RATE_SCALE
 from app.services.world_profile import resolve_world_profile
+from test_local_npc_behavior import offline
 from test_structured_actions import saved_turn
 from test_ure_contest_api_integration import (
     accepted_stage,
