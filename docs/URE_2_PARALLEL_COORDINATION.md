@@ -1,0 +1,189 @@
+# Project-wide dependency-driven coordination — authoritative ownership register
+
+User decision 2026-12-03, superseding former current-phase-only scheduling. Existing document path retained; [live #268 table](https://github.com/dghhjii/Project-Eden/pull/268) and [exact global reconciliation #7371836091](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7371836091) are the current dispatch ledger. A alone owns management docs/integration/CI. Five actual Chat windows; no real provider/user save. All old tables below are historical, not live ownership. This doc-only candidate is based on main, not a merge of runtime; preserve #268 and reconcile docs at subsequent authorized integration.
+
+## Baseline and dependencies
+
+Main `582616060904798c1b5d66c3b61747c92c772ac4`, independent Main CI47015833113 green; F0–F7, URE1, NPL1, F8 formally finitely accepted. #268 `eff7ec4e9aeabf1d7210f7dbab6f6b5d42bc3168` frozen Draft, exact Branch47052079119/PR47052085563 six green (API3210/U05 150); later cancelled same-head observations not acceptance evidence. U01–U04 Draft-module acceptance only, U05 and URE2 not exited. READY = prerequisites for named slice met, registered owner before writes; HOLD = immutable source waiting exact CI/review; BLOCKED = actual dependency with single resolver and recovery; UNCLAIMED = no writes until registration. Child green does not mean merged-main acceptance.
+
+```mermaid
+flowchart TD
+ F8[Accepted F8 and 1.0] --> U1[U01-U04 pinned math attributes calibration checks]
+ F8 --> N1[N01-A V5 registry dispatch]
+ F8 --> N7A[N07-A clock conditions candidate]
+ U1 --> U5[U05 actual contest]
+ U1 --> U6[U06 progress]
+ U1 --> U7[U07 production]
+ U1 --> U8[U08 allocation]
+ U1 --> U9[U09 evolution]
+ U5 --> U10[U10 actual composition]
+ U6 --> U10
+ U7 --> U10
+ U8 --> U10
+ U9 --> U10
+ U10 --> U11[U11 AI interface]
+ U11 --> U12[U12 URE2 formal exit]
+ N1 --> N2[N02-N05 operation consumers]
+ N1 --> N6[N06 typed DSL]
+ N7A --> N7[N07 full conditions]
+ N6 --> N7
+ N2 --> N8[N08 composition]
+ N7 --> N8
+ N8 --> N9[N09-N11 lifecycle evolution lineage]
+ N9 --> N12[N12-N13 director and recipes]
+ N12 --> N14[N14 integration and N15 formal exit]
+ U12 --> N14
+ U12 --> F9[F9 formal entry]
+ N14 --> F9
+ F9 --> F11[F11 formal visual acceptance]
+ F11 --> F10[F10 real provider last]
+```
+
+Edges are broad completion/consumer dependencies, not a whole-stage implementation lock. Independent subnodes may proceed with actual frozen contracts. Later-stage independent work can be registered on satisfied real prerequisites; F9/F11/F10 formal gates unchanged. No temporary public API or placeholder authority.
+
+## Five-window exact tasks (snapshot; live updates on #268)
+
+| Owner / task | Exclusive paths / branch / exact base and head | Contract, focused evidence, CI and review / recovery |
+| --- | --- | --- |
+| A global rules | feature/global-dependency-scheduling; base 582616060904798c1b5d66c3b61747c92c772ac4; this commit; AGENTS.md, docs/PROJECT_MASTER_PLAN.md, this existing register, README.md, PROJECT_STATUS.md, ROADMAP.md, URE_2_ARCHITECTURE.md, NPL_2_ARCHITECTURE.md, POST_F8_ENGINE_EXPANSION.md (docs paths except root AGENTS/README). | User §0.12 and existing gate policy; documentation-only exact diff, links/consistency, independent C review; automatic Branch/PR/Ready/main gates. No code or CI change. |
+| B N01-A #294 HOLD | feature/npl2-n01-v5-capability-dispatch; base 582616060904798c1b5d66c3b61747c92c772ac4; head 65a0e9063549265444ca22abdd8788062fef9eb9. Only apps/api/app/services/external_pair.py, npl_capability_registry.py, apps/api/tests/test_npl2_capability_registry.py. | NPL §3/§8 N01 and existing V5 NarrativeProgram/debit/open candidate. Real dispatch on saved/ephemeral positive and negative HTTP, no new authority. Branch47063415586 running; E independent review when available. No duplicate N07 assignment; N07-A unclaimed. |
+| C #293 HOLD, next Ready review rules PR | feature/ure2-u05-post-contest-opportunity; base eff7ec4e9aeabf1d7210f7dbab6f6b5d42bc3168; head 1344fb85189b5bb84788ae17188f21c5ef4bc6ff; only apps/api/tests/test_ure_contest_post_contest_opportunity.py (+128). | U05 matrix F7 coexistence, real F5/F8/F2/F3/SQL after contest and ordinary F7 opportunity claim, unchanged counters/audit and retry. Branch47063222530 running; A non-author review exact logs. C reviews A doc candidate, not own #293. |
+| D U08-A #295 HOLD | feature/ure2-u08-allocation-core; base eff7ec4e9aeabf1d7210f7dbab6f6b5d42bc3168; head 9a8cc16546568ab1d3125376b1f71c9587653db4; apps/api/app/services/ure_allocation.py, apps/api/tests/test_ure_allocation.py, docs/URE_2_U08_EXECUTION.md only. | URE §§4–5,7 U08, frozen U01 Quantity, bounded same-unit priority/fair allocation, conservation/reservations/invalid/replay/permutation tests; Branch47063417559 running. C non-author review after rules review. Actual F5/F6/F2/F3/F8 binding remains A dependency. D reviews E #292 and #291 scoped gate independently. |
+| E #292 HOLD | feature/ure2-u05-lawful-disengagement; PR base eff7ec4e9aeabf1d7210f7dbab6f6b5d42bc3168; parent 9b432400e1fa270709ef265de8727636fbaf92a0, new head 57a0a80bdb8a8acb9dbb339df7b0205b82cbaec9; ONLY new apps/api/tests/test_ure_contest_disengagement_retention.py (+240), existing blobs frozen. | #7371550084/#7371767389, real HTTP 208 new events, actual 200 boundary, backup/restore and private replay, no arbitrary tamper or reentry. Branch47063045356 running; D independent review. A no #292 writes. |
+| B #291 HOLD | feature/ure2-u05-capacity; base eff7ec4e9aeabf1d7210f7dbab6f6b5d42bc3168; head e8272d668fdf846fa7b366109b2d1a36bf352508; prompt_builder.py and 3 privacy/capacity test files preserved. | Branch47060437779 3/3, full3215; C final scoped #7371713833, D separate scoped final + B final owner pin pending; do not edit. |
+
+All file ownership in this table is disjoint. The #292 cumulative production/CI diff belongs to earlier A pin, not E's current write authority; #268 frozen, no new selector edit. B/D/C/E can seek additional registered Ready work during waiting; no duplicate candidate or self-review. Review scheduling prioritizes C docs, D #292/#291, E #294, A #293; if busy record recovery/event and another Ready node instead of stalling unrelated work.
+
+## Preserved backlog / formal gates
+
+| Node | State and exact evidence | Resolver / recovery |
+| --- | --- | --- |
+| U05 child #288 | b1ea7fcb50c94440afc5304aec698f20059ed3cc base d05415d6250bb499d1ff700a36edffae9bee23a2, Branch47051323404 green, test_ure_contest_factor_sensitivity.py | A admit exact independent evidence; no duplicate. |
+| U05 child #289 | 8038ece7445de738ec5fafec59f8986185e853a2 base eff7ec4, Branch47052209304 green, test_ure_contest_api_concurrency.py | A admit exact independent evidence. |
+| U05 child #290 | b97f3297f8ddca77cf11601ea0bf44838fc23d31 base eff7ec4, Branch47056949910 green; named_group/homogeneous_cohort tests | B owner pin, C scoped review #7371050225; A admit. |
+| U05 exit | Blocked: retention (#292), privacy (#291), #293 coexistence, actual hard gates/config and withdrawal separation, independent factors, outcomes/cross-genre/scale/performance per U05 matrix. D-292-01 closed at 9b432400, Branch47059562926 full3216/U05 156, D final #7371712877. | E/C/B/D exact gates as above; A sole resolver of shared gate contract and integrated actual consumers. No admitted=True edit before reviewed config/withdrawal contract. |
+| U06 #273 / #278 | Frozen #273 eea3d115a54538a354925ce44513a3a457413208 base 0c2c26d223e77e4e2101b99f68a0b616f3a54bed Branch47031401500 green; #278 ceb82e3e5d97a3307753e61d5593af94f95d1656 base c5fec2e9ab649d2127d956e93702189b8be9b216 Branch47037028677 green; ure_progress.py, ure_progress_runtime.py, corresponding tests/execution docs. | A preserve exact ancestry, verify actual adapter/consumer contract; no duplicate implementation, no presumed formal exit. |
+| U07 #272 | 7646b1d9cb3d51202f76a6714d989833878b54c5 base 1a1e562e0503a13e62cacadeda1be10f7f35fa2f Branch47031153652 green; ure_production_batches.py, test_ure_production_batches.py, U07 execution doc. | A arrange independent exact review, actual reviewed recipe/authority binding before integration. |
+| U08 runtime | Blocked on actual U08-A pin, reviewed binding and consumer contract. | A, then assigned owner; D only detached core. |
+| U09 | Unclaimed potential Ready local math slice on U01 Quantity/integrate_rate; actual evolution scheduler/time and persistence need reviewed producer. | A register exact local rates/limits/consumer before claim, not a placeholder. |
+| U10/U11/U12 | Blocked for complete integration/exit on relevant real solver interfaces and actual consumer evidence; independent contract preparation can be claimed only if pinned. | A assign by actual dependency; no fabricated recipe runtime. |
+| N01-N05 | N01-A underway #294; remaining registry and operation families unclaimed until specific authority/consumer pinned, not all blocked by U05. | A register next local operation with actual F5/F6/F7/URE authority. |
+| N06/N07/N08 | N07-A potential clock/boolean local slice (WorldState accepted day_index/minute_of_day, NPL §4 L85), unclaimed; N06 AST/other conditions require exact reviewed types; complete composition needs actual registry and legal effects. | A register scope/tests and owner before writes; no provisional public DSL. |
+| N09-N13 | Blocked for actual evolution/director/recipe on typed accepted effects/clock/budget/evidence, independent existing-contract slices may be registered. | A dependency-specific readiness. |
+| N14/N15 / F9 | Full URE2/NPL2 formal acceptance and joint actual integration required before F9 formal entry; F9 mandatory cross-genre/long-run matrix. | A preserves formal gates. |
+| F11/F10 | F11 formal visual acceptance after F9; F10 only after F11 incl portraits. Independent prep only when real frozen contracts support it; no live provider. | A register specific ready prework; no early formal entry or real save/provider. |
+
+Historic open docs proposals #48/#170/#173/#176/#215/#240/#247/#254 remain frozen, not new assignments or main facts. No need to merge or overwrite; their docs/** branches have no observed push run. All exact source/CI review gates must be verified if revived.
+
+## Deferred unified selector
+
+A only, at authorized integration, retain original 11-file U05 selector and append admitted unique files: factor_sensitivity, api_concurrency, named_group, homogeneous_cohort, capacity, prompt_privacy, prompt_privacy_boundary, disengagement, disengagement_retention, post_contest_opportunity (each tests/test_ure_contest_<name>.py). 21 prospective total, not current workflow. No repeated CI. U05 exit requires full matrix, not just test count.
+
+---
+
+## Historical coordination snapshot (from #268, eff7ec4e9aeabf1d7210f7dbab6f6b5d42bc3168)
+
+All historical current-phase-only statements and assignments below are superseded by the register above; preserve evidence, never interpret as live directives.
+
+# Historical: URE2 parallel coordination — authoritative Draft work ownership
+
+## Current single ownership table — 2026-12-03
+
+| Window | Exclusive current work | Exact gate / next action |
+| --- | --- | --- |
+| A | #268 integration branch, shared schema/F5/F2/F3/F8/routes/repositories/CI/docs; mandatory U05 authority/outcome and evidence matrix | d05415d 6/6 green; integrate B/D/E pinned sources and explicitly select B/D tests, then inspect new combined six logs |
+| B | #285 frozen test_ure_contest_cross_authority.py only | 9648bcf, Branch 47050075447 green, frozen #7370000124; no further old-branch edits; independent review of C #288 and report remaining normal-game evidence gaps, no new files until registration |
+| C | #288 sole new test_ure_contest_factor_sensitivity.py and read-only review of non-C work | b1ea7fcb50c94440afc5304aec698f20059ed3cc, Branch 47051323404 running at observation; freeze only after actual exact CI; review A/B/D/E, B/A independently review C's own tests |
+| D | #286 frozen test_ure_contest_v8_storage.py only | 69dc8e1, Branch 47050058182 green, frozen #7370018398; no old-branch edits; review capacity/aged-event coverage as read-only next batch; propose separate registered file if needed |
+| E | #287 frozen test_ure_contest_api_integration.py, supersedes #283 follow-up | 6a0f3b8, Branch 47050696689 green, frozen #7370054804; original #283 already integrated; preserve exact latest blob; prompt privacy deferred as separate future registered batch |
+
+All paths under apps/api/tests except A shared scope. Earlier ownership tables are historical. All three frozen child branches incorporated by ancestry only in new A candidate. No duplicate merges, no shared edits by workers, no re-run of same SHA, no real providers/saves. C #288 remains independent pending exact branch gate; include its test file only after freeze and integration. U05 mandatory evidence map: docs/URE_2_U05_ACCEPTANCE_MATRIX.md. No U05 exit from partial success; no NPL2.
+
+## 2026-12-03 — U05 replacement A / current rolling assignments
+
+The original #281/#282/#284 source pins are preserved and already integrated; never modify or remerge them. A owns shared runtime, schema, F5/F2/F3/F8, SQLite, CI and management files on #268 only. B #285 owns only `apps/api/tests/test_ure_contest_cross_authority.py` (real ordinary F7 grant/consume/open/claim in reviewed U05 world), D #286 owns only `apps/api/tests/test_ure_contest_v8_storage.py` (direct repository/SQLite open/restore, legacy/DDL/late insert/retry compatibility), E #283 owns only `apps/api/tests/test_ure_contest_api_integration.py` (real directed HTTP positive/negative stages, privacy/atomicity/retry), C is read-only independent safety reviewer. B and D initial fork 7647ffb, E uses integrated runtime via ancestry sync; do not copy over A source or each other. A's existing v7/U04 proof, DDL rollback, ordinary stray-row and incidental marker-text restore tests in `test_ure_check_audit_storage.py` are not duplicate worker deliverables. [B registration #7369429499](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7369429499), [D #7369435681](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7369435681), [A #7369441731](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7369441731), [C #7369454171](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7369454171). No module exit from partial CI; no real providers, saves, next phase or Work/Codex.
+
+2026-12-03 latest explicit user instruction: default five actual ChatGPT **chat mode** development windows, rolling replenishment after an independent deliverable is pinned and handed off. This supersedes the former U02/U03/U04-only / no-U05 restriction. [Scheduling](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7366707883) and [U05 ownership](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7366757204). One controller owns shared writes; four child windows each own one independent batch. Integration and module acceptance remain U02 → U03 → U04 → U05 when real dependencies complete. F8 → URE2 complete U01–U12 → NPL2 → F9 → F11 → F10 unchanged. No real provider, real saves, Work/Workbench/Codex.
+
+## 2026-12-03 — Five-window rolling ownership (latest user instruction)
+
+[Authoritative registration #7368978759](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7368978759). Five Chat-mode windows replace three; A alone owns integration branch/shared schema/F5/F2/F3/F8/routes/sessions/DB/CI/management docs and normal merge gates. Four workers each own only explicitly assigned new files on separate Draft branches; pin exact reviewed source/CI before ancestry-preserving integration. Replenish on completion within current formal phase, no duplicate core or next-phase work. No real providers/saves, no Work/Workbench/Codex.
+
+| Window | Branch | Exclusive current files/scope |
+|---|---|---|
+| A | feature/ure2-u01-math-core (#268) | Shared public runtime, trusted F5 receipt, actual settlement, persistence/restore/privacy, management and CI |
+| B | feature/ure2-u05-settlement | services/ure_contest_settlement.py, tests/test_ure_contest_settlement.py, docs/URE_2_U05_SETTLEMENT.md; exact detached settle/verify using #277 |
+| C | feature/ure2-u05-review-binding (#281) | services/ure_contest_review_binding.py, tests/test_ure_contest_review_binding.py, docs/URE_2_U05_REVIEW_BINDING.md; actual manual F5 review/deployment binding |
+| D | feature/ure2-u05-audit-evidence | services/ure_contest_audit_evidence.py, tests/test_ure_contest_audit_evidence.py, docs/URE_2_U05_AUDIT_EVIDENCE.md; private codec/recompute, not persistence |
+| E | feature/ure2-u05-api-acceptance | tests/test_ure_contest_api_integration.py and same-prefix new fixture(s), docs/URE_2_U05_API_ACCEPTANCE.md; actual saved F5/F8/F2/F3/retry/restore, no production or workflow writes |
+
+Paths under apps/api except docs. B/C/D/E have no shared writes, no self-merge, no Ready/force-push; no acceptance from child CI. A integrates dependencies once, independent non-author reviews high-risk storage/authority (E test authorship is not independent safety concurrence), full exact module CI. U04 accepted at c051a7a (record #7368845178); U05 source #277 integrated a3fdc8e; reservation f869eb7; actual U05 public settlement remains unaccepted. Existing frozen U06/U07 artifacts stay pinned, no NPL2 until all URE2 mandatory gates.
+
+
+## Historical branch and file ownership (retained evidence)
+
+| Window | Branch / PR | Exclusive implementation scope |
+| --- | --- | --- |
+| U02 + integration controller | feature/ure2-u01-math-core / [#268](https://github.com/dghhjii/Project-Eden/pull/268) Draft, base main | U02 mixed_attributes.py / test_mixed_attributes.py / U02 execution record; all shared contract changes and integration |
+| U03 | feature/ure2-u03-calibration-parallel / [#269](https://github.com/dghhjii/Project-Eden/pull/269) Draft, base integration branch | services/ure_calibration.py, tests/test_ure_calibration.py, docs/URE_2_U03_EXECUTION.md; other module-local files only by explicitly recording names; no shared files |
+| U04 (pinned handoff, no active child writer) | feature/ure2-u04-check-solver-parallel / [#270](https://github.com/dghhjii/Project-Eden/pull/270) Draft, base integration branch | services/ure_check_grades.py, tests/test_ure_check_grades.py, docs/URE_2_U04_EXECUTION.md; pinned `927c452498cafa65f3db0e74e237c296f970adc2`; no shared files |
+| U05 (former U04 window) | feature/ure2-u05-contest-parallel / [#271](https://github.com/dghhjii/Project-Eden/pull/271) Draft | services/ure_contest_channels.py, tests/test_ure_contest_channels.py, docs/URE_2_U05_EXECUTION.md only; no shared files |
+
+Child starting anchor `5cf23e110984af28233beb3313596045e8c50c4c` ([U01 acceptance](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7366079437)). Main `582616060904798c1b5d66c3b61747c92c772ac4`. U03 observed registration-only commit c3c13c915faef93b67811b0adfb39b509b89a9fd. U04 observed at U01 anchor. These are observations, not immutable head claims. Before each write refresh main/open PRs/target head. Single integration writer alone changes #268, common RulePackage, objective_resolution.py, rule_engine.py, action_executor.py, state_transition.py, structured_actions.py, turn_coordinator.py, main.py, world_profile.py, world_compiler.py, world_review.py, state_engine.py, schemas.py, database/session layers, existing shared tests, CI, AGENTS.md, PROJECT_STATUS.md, master plan, ROADMAP, ARCHITECTURE and this record. Child windows never push to integration or main, force-push shared refs, self-merge or retarget to main. Do not overwrite their work; no overlapping implementation.
+
+## Frozen U02-A interface (actual source, version 1, CI candidate)
+
+Reference `15f46ec30ea9eff09ea177668d55003648a0a60b`, [mixed_attributes.py](../apps/api/app/services/mixed_attributes.py), [objective_resolution.py](../apps/api/app/services/objective_resolution.py), [rule_engine.py](../apps/api/app/services/rule_engine.py).
+
+- `MixedCapabilitySpec`: explicit version=1, gear_attribute, gear_contributions (exhaustive label → integer 0..10^9; max 32), condition_attribute (bounded integer basis-point, 0..20000), environment_factors_bp (known WorldBible location ID → integer 0..20000; max 64), capability_cap (1..10^9), optional interaction_gate (typed boolean/label equality), source_note. Role keys distinct including base. Base/gear share existing explicit capability unit; no automatic conversion, no default for missing/corrupt snapshot or unmapped environment. Input keys resolve against existing reviewed RulePackage.attributes. WorldState dynamic scalar values are authoritative in entity_attributes for canonical character:/faction: keys; new approved worlds initialize existing defaults once. No retrofit/reset of old saves. A gear-slot label is an authored contribution, not proof of inventory ownership.
+- `compose_capability(spec, base, *, unit, values, location_id) -> MixedCapabilityResult`. Base integer 0..10^9; gear from label; exact Quantity with denominator 10^8; capability = min(cap, floor((base + gear) * condition_bp * environment_bp / 10^8)). Result fields base, gear, condition_bp, environment_bp, exact, capability. No draws/writes/provider/clock; invalid or gate not met raises ValueError, binding raises RuleError; actual blocked action no cost/time/draw. Derived value not persisted. No double counting. v1 of this interface remains stable; later multi-slot/typed channels need additive/versioned contracts controlled here.
+- `MixedObjectiveCheckSpec(ObjectiveCheckV2Spec)` requires mixed_attributes. Plain Check-v1 and U01 Check-v2 serialized shapes unchanged. `resolve_objective_check(package, rule, attributes, *, location_id=None)` returns existing result, mixed capability is integer A before existing check efficiency and compatibility. F2/F3 bind raw required values, actual location and rule/config digests, U01 stable receipt; F8 probes reachable branches without drawing. No new WorldState schema or second state ledger for this slice. Actual U02-A fixture repair does not change public interface.
+
+## Child handoffs and dependency integration
+
+U03: use typed unit + reviewed attribute key + world/channel/scale identity, canonical entity key and exact U01 Quantity; produce bounded evidence graph/calibration candidates and explicit infeasible/underdetermined/review flags with evidence provenance. Existing F5 CompilationSourceInput/SourceSpan, world review and initialization stay authoritative. Controller maps approved results to initial attribute values through reviewed configuration; no live save mutation or recalibration on resume. U03 candidate must publish exact input/output schema, numeric grid, confidence flags and source/identity checks; no ungrounded implicit defaults, no provisional solver results as facts. Scale identity beyond explicit existing unit is a U02 extension/integration dependency to be reviewed, not a field already implemented. Actual import/review/start/resume and template/lazy-cohort persistence remain required.
+
+U04: own pure typed deterministic/stochastic multi-grade solver and reference tests using U01 exact Probability/Quantity/ReplayIdentity/ReplaySample. Input effective capability integer + explicit unit from U02; no second mixed-attribute resolver, duplicate gear factors or independent RNG/clock/authorization. Separate eligibility/probability preview from actual outcome; F2/F3 route/accepted write-set/cost/time/trace/receipt and F8 integration remain controller-owned. Do not treat existing binary U01 check as full U04 acceptance. Publish concrete module API, grade semantics and fixtures.
+
+Integration controller: read precise child diffs from U01 anchor (not merely moving base compare), review against file ownership and mandatory scope, retain child refs, resolve only safe changes in integration branch without replacing other's work; no self-merge or phase closure on independent CI. Child branch push CI may run but PR trigger is currently main-only; do not bypass CI by retargeting. Actual dependency-complete integration on #268 needs fresh exact-head Branch and PR API/Web/Windows six logs, real consumers and compatibility/negative tests. Review high-risk schema, migrations and authority separately; maintain old U01/URE1/NPL1 evidence, no unapproved scope reduction. Only controller may record module acceptance and eventually URE2 formal exit with normal Ready/merge/independent main gates. Keep #268 Draft meanwhile.
+
+## Current gate
+
+U01 anchor accepted in Draft. U02-A `15f46ec` both API failed fixture location mismatch, 23 passed/3 failed; Web/Windows four success, full API not reached. Fix fixture under existing validation and run new exact six checks. Coordination body already published in #268; this record and AGENTS/status are committed together with repair and subject to same gates. U02 module remains incomplete. U03/U04 core development may proceed independently under this freeze. No acceptance of their code until reviewed and integrated in order.
+
+
+## Additive U02-B adapter freeze (candidate, not yet green)
+
+U02-A repair `b67787d7fda5ab0605640e72e0089f0d8dcf9798` both exact CI success, U02 26/API 2837, six logs; U01 retained. #270 observed correct independent Draft. The following concrete additive contracts are supplied by the U02-B commit; keep U02-A v1 API unchanged.
+
+- `TypedAttributeSpec(AttributeSpec)` adds required `attribute_scale: NumericScale` (version=1, dimension, channel, context, scale_version, quantum_mantissa, quantum_scale, reference_ticks, source_note), only bounded integer 0..10^9 and explicit unit. Quantum is exact Quantity. Existing raw WorldState scalar value is integer ticks. `resolve_attribute_space(package, attribute_key, world_id) -> NumericAttributeSpace`: fields world_id/attribute_key/unit/definition/minimum/maximum, property quantum; quantity(ticks) and ticks_from_quantity(value) exact bounded inverse, rejects unit mismatch/nonrepresentable values/out-of-bounds. U03 adapter constructs CalibrationSpace(world_id, definition.channel, definition.context, definition.scale_version, quantum), matches trusted reviewed identity + definition before inverse conversion, does not apply candidate to existing save. Same unit string does NOT imply same world/channel/context/reference scale. No U03 import or live initialization change.
+- `LayeredObjectiveCheckSpec(ObjectiveCheckV2Spec)` adds required layered_attributes v2, explicitly binds base channel/context/scale_version. Slots reference reviewed item IDs or "none"; equipment maps each ID to distinct ownership_attribute (boolean) + contribution_ticks; multiple slots <=4, items <=32, conditions <=2, categorical gates <=4; all distinct roles and one unique owned item contributes once. `resolve_layered_projection(package, check, attributes, *, location_id) -> LayeredCapabilityResult` has base_ticks, equipment(slot,item,ticks), conditions_bp, environment_bp, exact (physical pre-floor/cap), capability (bounded integer ticks), effective (physical Quantity after floor/cap). U04 consumes effective with reviewed same scale difficulties (ticks → Quantity), any applicable downstream efficiency/compatibility once, not duplicate modifiers. Category gate or unowned/duplicate/missing/invalid values raises ValueError/RuleError; no draw/effect/clock. Current actual binary v2 check uses same-scale ticks, not an independent physical score.
+- Protected new keys require existing explicit actor-only v2 checked effects, no ordinary/F7/NPL write bypass; F2/F3 reject bad snapshot/post-branch constraints, F8 probe no sampling. No new persistent structure or generic inventory ownership claim. U03/U04 continue module-local only; controller integrates actual consumers and reviews exact shared API before module acceptance.
+
+
+U02-B candidate CI exposed actual F8 fast-path admission gap (not a schema or pure solver issue). The repair retains all ordinary and text/target/time limits, admits only exact existing v2 actor-only checked slot/condition actions within bounded reviewed effects, and does not grant ownership through that route. The additive adapter API stays unchanged. Global scale and item ownership identity consistency and protected NPC/faction snapshot validation are enforced before sanitation. See U02 execution for exact evidence.
+
+
+Exact U02-B repair `28bec4c` six checks and complete logs green (U02 49/API 2860; see execution record). Follow-up controller-only consistency patch enforces global item/slot uniqueness across disjoint channel policies and identical protected character/faction preflight at F8; unchanged adapter API. U02 final gate awaits new exact CI/review; no child integration yet. Observed independent heads before this patch: U03 `4b84b1365e0160900ab5e9fd074b8ca9b1e96647`, U04 `927c452498cafa65f3db0e74e237c296f970adc2`; refresh before integration, never overwrite child work.
+
+
+## Rolling scheduling and U02 module acceptance
+
+**2026-12-03 user-authorized rolling parallel development:** default three actual Chat development windows, one sole integration controller and two independent implementers. After an independent deliverable is pinned, checked and handed off with its exact head, interface, files and remaining integration obligations, that window automatically claims the next unowned dependency-safe independent batch in the current formal phase. Do not idle all windows awaiting one module acceptance; do not create more than three active writers without user authorization. Each child owns one separate branch/Draft, module-local files only; no shared schema/F2/F3/F8/CI/status/AGENTS/master-plan writes, no self-merge, no Ready, no force-push. The controller alone writes the integration branch and PR, reviews cross-module architecture/security/migration and actual consumer contracts, preserves child refs, integrates pinned heads in actual dependency order with exact full API/Web/Windows gates. Core handoff/green CI is not module acceptance. An urgent fix to a pinned child requires explicit ownership transfer/coordination, not simultaneous writes. Phase order F8 → URE2 U01–U12 → NPL2 → F9 → F11 → F10 remains locked; rolling independence does not permit crossing a formal phase gate. U04 pinned at 927c452; its former window now owns U05 #271. [Current ownership and interfaces](docs/URE_2_PARALLEL_COORDINATION.md). This governs the active Draft before main publication.
+
+[U02 module acceptance #7366965200](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7366965200) exact 1a1e562e0503a13e62cacadeda1be10f7f35fa2f, Branch 47029581472 / PR 47029586927 all six success, U02 52/U01 126/API 2863. U03 #269 explicitly pinned 4b84b1365e0160900ab5e9fd074b8ca9b1e96647, exact anchor diff 9 commits, 3 added files, independent Branch 47029149373 all three success, API 2851/3 skipped (real U02 bridge absent). U04 #270 pinned 927c452, branch 47026329964 green; controller reviewed pinned handoff #7366559434, min-aggregator is a candidate correlated bottleneck, not independent probability. U05 #271 observed 60eecb0, owns only three local files, actual F2/F3/F8/F6 integration deferred. Do not duplicate or modify active child files. Controller accepts U03 pinned source via merge ancestry, then implements reviewed initialization actual consumer. U03 is not accepted until full F5/source/review/new world/resume and cohort persistence matrix passes. U04 and U05 remain independent pending dependency-complete integration.
+
+
+## Current rolling ownership and U03-B integration
+
+Exact U03-A `0c2c26d223e77e4e2101b99f68a0b616f3a54bed`, main `582616060904798c1b5d66c3b61747c92c772ac4`, synthetic merge `72ff8c99bb7e5c159e346f0dfe4d15749d0d4df7`: Branch 47030995686 / PR 47031003063 all six success; full logs API 143995528768 (740)/143995552761 (756), Web 143995528416 (766)/143995552485 (782), Windows 143995529038 (433)/143995552919 (449). Both U03 47 passed, zero skipped (actual U02 bridge included), U01 126/U02 52/F8 196, API 2910 passed/2 skipped/1 warning; Web 21/4/1 + build, Windows launcher/save/restart. U03-A actual F5 named initializer integrated, not complete module. Controller adds U03-B reviewed cohort distribution, bounded lazy promotion in F2/F3/F8, generic member read projection and save/restore guards; [risk review](URE_2_U03_INTEGRATION.md). U04 #270 and U05 #271 pinned at 927c452/60eecb0; do not duplicate. Second worker owns [U06 #273](https://github.com/dghhjii/Project-Eden/pull/273) feature/ure2-u06-progress-parallel (observed eea3d11, files services/ure_progress.py, tests/test_ure_progress.py, docs/URE_2_U06_EXECUTION.md), [registration #7367014506](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7367014506). Third worker owns [U07 #272](https://github.com/dghhjii/Project-Eden/pull/272) feature/ure2-u07-production-parallel (observed 7646b1d, branch 47031153652 jobs success, complete logs not yet reviewed), files services/ure_production_batches.py, tests/test_ure_production_batches.py, docs/URE_2_U07_EXECUTION.md; [registration #7367013721](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7367013721). Both independent only, no controller shared writes. User allows explicitly owned independent integration helper tasks with frozen interface, no competing writer of #268. New U03-B candidate CI pending. After U03 formal module acceptance, U04 runtime integration then U05 etc in dependency order.
+
+
+Exact U03-B `0dffa4c812315966d2785f2e61d2b351cd5c1e29`, main `582616060904798c1b5d66c3b61747c92c772ac4`, synthetic merge `4b72342ca1726bd524c3e62728861c865ca759fa`: Branch 47032769763 / PR 47032778068 all six success, complete logs API 144001430473 (741)/144001456994 (756), Web 144001430489 (765)/144001457106 (781), Windows 144001430162 (433)/144001456720 (449). Both U03 59/59, U02 52/U01 126/F8 196, API 2922 passed / 2 skipped / 1 warning; Web 21/4/1 + typecheck/build, Windows save persistence. U03-B follow-up closes accepted same-turn generic individual visibility and remaining histogram conservation. Frozen read-only U05 adapter: `cohort_read_summary(world,state) -> CohortReadSummary | None` with cohort_id, attribute_id, distribution_digest, exact CalibrationSpace, population, remaining_bands (nonzero sorted tick/count), promoted immutable MemberFact tuple, remaining property; population = remaining + len(promoted). `cohort_member_projections` gives individually indexed read-only generic refs; canonical child character key is metadata, not implicit legacy NPC identity or target authorization. No second balance, RNG, or writes. The public read path has no same-turn future exception; trusted internal F2 context may supply already verified accepted event scope only. New exact CI pending. Do not conflate U03 initial values with U05 current effect rates or duplicate aggregate/promoted membership.
+
+
+## U04 module exit and U05 ownership
+
+U04 formal **Draft-module** exit: tested `c051a7ae680dd7f9dd12eaec0f7bfb69197b4f19`, base/main `582616060904798c1b5d66c3b61747c92c772ac4`; Branch [47042288006](https://github.com/dghhjii/Project-Eden/actions/runs/47042288006) and PR [47042295861](https://github.com/dghhjii/Project-Eden/actions/runs/47042295861) all six complete logs green. API 3055 passed / 2 existing skipped / 1 warning, U04 125/125 (85+2 endpoint+17 codec+21 storage), U03 67, U02 52, U01 126, F8 196. [Controller acceptance](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7368845178) and [independent final review](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7368833888); third-window v7 sweep [#7368706040](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7368706040). Actual typed multi-grade, gate/reachable-branch/no-draw admission, exact receipt/cost/time, private historical evidence persisted atomically in SQLite v7 and replayed from post-turn backup/reopen including aged events, corruption/rollback/compatibility/privacy tested. No unsigned coordinated offline tamper-authentication claim; actor-only, 256KiB record and 100MiB backup envelope. URE2 overall/main exit NOT achieved. U05 unlocked: frozen #277 `344898d89dfd1504964da3c23c33da69d865cc01` (retains #274/#271) integrated once at `a3fdc8edf23e93ff77cc83e994645f2021a6d896`; no actual public settlement accepted yet. #268 remains Draft; U06/U07 independent artifacts stay pinned.
+
+Third window exclusive new services/ure_contest_review_binding.py, tests/test_ure_contest_review_binding.py, docs/URE_2_U05_REVIEW_BINDING.md on feature/ure2-u05-review-binding: reviewed manual F5 config/deployment reader and verified evidence, no shared writes. Second window independent protected-counter/legacy/authority safety review, no production writes. Controller exclusively owns public schema, F5 edit/confirm/save, F2/F3/F8, sessions, CI and integration. First concrete slice reviewed individual fixed-target contest; group/cohort/checkpoint/full mandatory matrix remain open. No inferred deployment or digest-as-approval. See coordination comment.

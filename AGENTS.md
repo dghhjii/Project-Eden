@@ -12,9 +12,9 @@ Before any design, code, refactor, or documentation work:
 4. Read relevant contracts in `docs/FOUNDATION_CONTRACTS.md` while F1–F3 domain / state / persistence work is active; consult dated `docs/ARCHITECTURE_AUDIT_2026-11-30.md` for historical evidence, `docs/VISUAL_SYSTEM_MODULAR_PORTRAIT_PLAN.md` while F11 visual work is active, and the subsystem documents relevant to the task.
 5. Inspect the latest `main` commit, recent Git history, open PRs, open issues, and the active work branch.
 6. Compare the documented status with current source code and tests.
-7. Resume from the exact phase and next task recorded in `PROJECT_STATUS.md`.
+7. Resume from current status and the exact assigned Ready node in the coordination register; preserve all other active and frozen work.
 
-At the start of a new chat window, briefly report the current phase, what is already implemented, what remains, and the single next task. Do not redesign the project from memory.
+At the start of a new chat window, briefly report the current phase, what is already implemented, what remains, and the assigned next Ready task. Do not redesign the project from memory.
 
 ### Authority and change control
 
@@ -45,7 +45,7 @@ Before ending a project work session, update `docs/PROJECT_STATUS.md` with:
 - tests run and exact results, or why they were not run;
 - implementation facts versus unverified assumptions;
 - risks, blockers, and unresolved decisions;
-- the single next recommended task.
+- the next assigned Ready task and affected blocked nodes with recovery conditions (link the register).
 
 If product or architecture decisions change, also update the master plan and relevant subsystem documents. Never claim a write, test, merge, or runtime verification succeeded unless the tool result confirms it.
 
@@ -107,7 +107,7 @@ Follow F0–F11 in `docs/PROJECT_MASTER_PLAN.md` and `docs/ROADMAP.md`. The curr
 - NPL narrative primitive library and bounded declarative Narrative DSL ([formal finite exit #265](https://github.com/dghhjii/Project-Eden/pull/265#issuecomment-7360320165); see [NPL finite plan](docs/NARRATIVE_PRIMITIVE_LIBRARY_PLAN.md));
 - F8 player-facing game integration ([formal finite exit #266](https://github.com/dghhjii/Project-Eden/pull/266#issuecomment-7364637799); [F8 execution plan](docs/F8_PLAYER_INTEGRATION_PLAN.md));
 - URE 2.0 mandatory expansion after formal F8 exit, [U01–U12 architecture and functional matrix](docs/URE_2_ARCHITECTURE.md);
-- NPL 2.0 mandatory expansion after formal URE 2.0 exit, [N01–N15 architecture and functional matrix](docs/NPL_2_ARCHITECTURE.md);
+- NPL 2.0 mandatory expansion, independent Ready slices may run concurrently with URE 2.0; actual URE-dependent consumers require frozen interfaces, [N01–N15 architecture and functional matrix](docs/NPL_2_ARCHITECTURE.md);
 - F9 cross-genre and long-run verification (blocked until both expansions formally exit);
 - F11 visual system completion (including modular portrait acceptance);
 - F10 real model acceptance (last; blocked until formal F11 acceptance).
@@ -128,6 +128,16 @@ Do not prioritize a playable vertical slice or new gameplay feature while its lo
 - PR descriptions must state the master-plan phase, scope, acceptance criteria, and test evidence. Necessary contract/status updates may accompany code; a separate documentation PR is not mandatory for every code PR. Existing CI gates still apply.
 - Apply the authorization in master plan §0.9; merge reviewed work within scope only after current-head checks pass. Escalate changes beyond that scope.
 - Never commit generated binaries, user novels, secrets, API keys, or private source material.
+
+## Dependency-driven rolling parallel execution (user decision 2026-12-03)
+
+Five Chat-mode windows by default: A is the sole project coordinator, integration, management-document and CI writer; B/C/D/E dynamically claim independent Ready work. The existing [project-wide coordination register](docs/URE_2_PARALLEL_COORDINATION.md) and [live #268 coordination](https://github.com/dghhjii/Project-Eden/pull/268) are the single ownership/dependency entry point. Before every write refresh main, open PRs, target head, existing ownership and CI. One branch/task/file set has exactly one writer. A records explicit narrow ownership transfers; no concurrent writes, force-push, self-merge or direct main commits. Independent reviewers are non-authors.
+
+- Ready means actual dependencies and interfaces for the named slice are frozen at exact source pins. Register formal contract, actual/planned downstream consumer (distinguish them), exclusive paths, base/head SHA, branch/PR, focused tests, reviewer, CI, blockers and recovery. A can pin a module-local contract derived from its formal plan; do not invent a provisional public interface or authority. Do not claim a detached solver is an actual gameplay consumer.
+- Failure or missing prerequisites pause only the affected node and actual dependent descendants, with one resolver, exact evidence and an explicit recovery condition. Keep waiting CI/review candidates immutable; while waiting, claim another nonoverlapping Ready node anywhere in the project. Do not duplicate work, repeat unchanged-SHA CI, idle all windows or create more than five active Chat windows. Parked candidates are not new concurrent writers.
+- URE2 and NPL2 independent slices may execute concurrently. Later-stage independent preparations or implementations are allowed only on real frozen interfaces and satisfied prerequisites; never early formal entry or completion. NPL URE-dependent consumers require their actual accepted producer contracts. Both complete formal URE2 and NPL2 exits precede F9 formal entry; F9 formal acceptance precedes F11 formal acceptance (including portraits), then F10 real-game-provider validation last. No real providers or user saves outside authorized gates. Product scope and all mandatory matrices remain unchanged.
+- Each slice requires focused regression, independent source/risk review and exact-head evidence. Use existing automatic Branch CI once per new head; preserve required exact Branch/PR/Ready (where applicable) API/Web/Windows and independent merged-main CI, compatibility and actual consumer evidence. A integrates admitted child pins in dependency order. Waiting or child green CI is not a phase exit.
+- A maintains live Ready/Blocked/Hold graph and coordinates one owner for each blocker, not a global pause. Current status links the register; historical assignment records never override newer exact registrations.
 
 ## 7. Quality gates
 
