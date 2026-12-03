@@ -290,6 +290,8 @@ def test_failed_reviewed_actor_condition_blocks_progress_without_time_or_writes(
 
     prepared = prepare(args)
     assert prepared.interval.eligible is False
+    assert prepared.rate.ticks_per_minute.mantissa == 0
+    assert prepared.evidence.work_gate_passed is True
     checkpoint = begin(args)
     candidate = compute(args, checkpoint)
     assert candidate.result.status == "blocked"
