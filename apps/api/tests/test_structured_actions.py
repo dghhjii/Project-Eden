@@ -1534,3 +1534,64 @@ def test_f8_reviewed_world_to_play_and_restore_actual_api(offline, monkeypatch):
         assert fourth["world_state"]["model_usage_total_calls"] == 2
         assert ok(reloaded.get("/api/sessions/" + sid))["world_state"] == fourth["world_state"]
     assert len(compiler.calls) == len(jev.calls) == len(fake.calls) == 1 and calls == [1, 2, 3, 4]
+
+
+def test_reviewed_boolean_gate_transitions_are_public_but_arbitrary_boolean_writes_are_not():
+    from test_ure_contest_api_integration import authored_contest
+    from app.services.state_engine import create_initial_world_state
+    from app.services.structured_actions import resolve_selection
+
+    world, _config = authored_contest()
+    mechanics = world.world_bible.mechanics
+    mechanics["attributes"]["admission_permit"] = {
+        "label": "Admission permit", "kind": "boolean", "default": False,
+    }
+    mechanics["attributes"]["unrelated_flag"] = {
+        "label": "Unrelated flag", "kind": "boolean", "default": False,
+    }
+    mechanics["actions"]["contest"]["conditions"] = [
+        {"role": "actor", "attribute": "admission_permit", "op": "eq", "value": True},
+    ]
+    for action_id, label, value in (
+        ("open_gate", "领取许可", True),
+        ("close_gate", "交还许可", False),
+    ):
+        rule = copy.deepcopy(mechanics["actions"]["stow"])
+        rule["label"] = label
+        rule["success_effects"] = [{
+            "role": "actor", "attribute": "admission_permit", "op": "set", "value": value,
+        }]
+        mechanics["actions"][action_id] = rule
+
+    unrelated = copy.deepcopy(mechanics["actions"]["stow"])
+    unrelated["label"] = "切换无关标记"
+    unrelated["success_effects"] = [{
+        "role": "actor", "attribute": "unrelated_flag", "op": "set", "value": True,
+    }]
+    mechanics["actions"]["unrelated_toggle"] = unrelated
+
+    unsafe = copy.deepcopy(mechanics["actions"]["stow"])
+    unsafe["label"] = "带额外成本的许可切换"
+    unsafe["costs"] = [{
+        "role": "actor", "attribute": "readiness", "op": "add", "value": -1,
+    }]
+    unsafe["success_effects"] = [{
+        "role": "actor", "attribute": "admission_permit", "op": "set", "value": True,
+    }]
+    mechanics["actions"]["unsafe_gate"] = unsafe
+
+    state = create_initial_world_state(world)
+    before_world = world.model_dump(mode="json")
+    before_state = state.model_dump(mode="json")
+    options = action_options(world, state, ("ephemeral",))
+    ids = {option.selection.action_id for option in options}
+
+    assert {"open_gate", "close_gate"}.issubset(ids)
+    assert "unrelated_toggle" not in ids
+    assert "unsafe_gate" not in ids
+    for action_id in ("open_gate", "close_gate"):
+        selection = next(o.selection for o in options if o.selection.action_id == action_id)
+        route = resolve_selection(world, state, selection, ("ephemeral",))
+        assert route is not None and route.action_id == action_id
+    assert world.model_dump(mode="json") == before_world
+    assert state.model_dump(mode="json") == before_state

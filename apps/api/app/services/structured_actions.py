@@ -43,6 +43,54 @@ def _fixed_target(world, target_key):
     raise ValueError("unknown fixed structured target")
 
 
+def _reviewed_boolean_gate_transition(package, action_id, rule):
+    """Admit only bounded, checked actor toggles that gate a reviewed contest.
+
+    This is an explicit F8 button-selection exception, not a free-text routing
+    grant. F2/F3 still revalidate the complete rule and commit its effects.
+    """
+    if (isinstance(rule, (GradedActionRule, DirectedContestActionRule))
+            or not is_v2_check(rule)
+            or rule.requires_target or rule.same_location
+            or not 1 <= rule.minutes <= 60
+            or rule.success_percent != 100
+            or rule.conditions or rule.costs or rule.failure_effects
+            or rule.objective_work is not None
+            or rule.objective_work_gate is not None
+            or rule.objective_allocation_gate is not None
+            or rule.objective_contest is not None
+            or rule.objective_parameter_evidence):
+        return False
+    if not rule.success_effects:
+        return False
+
+    changed = []
+    for effect in rule.success_effects:
+        attribute = package.attributes.get(effect.attribute)
+        if (effect.role != "actor" or effect.op != "set"
+                or type(effect.value) is not bool
+                or attribute is None or attribute.kind != "boolean"):
+            return False
+        changed.append(effect.attribute)
+    if len(changed) != len(set(changed)):
+        return False
+
+    # The boolean must be an actual actor-side condition of a distinct
+    # DirectedContestActionRule. Arbitrary boolean writes remain withheld.
+    reviewed_gate_attributes = {
+        condition.attribute
+        for other_id, other in package.actions.items()
+        if other_id != action_id and isinstance(other, DirectedContestActionRule)
+        for condition in other.conditions
+        if condition.role == "actor"
+        and condition.op in {"eq", "ne"}
+        and type(condition.value) is bool
+        and (spec := package.attributes.get(condition.attribute)) is not None
+        and spec.kind == "boolean"
+    }
+    return bool(changed) and set(changed).issubset(reviewed_gate_attributes)
+
+
 def action_options(world, state, scope, *, contest_review=None):
     """Return an entire eligible pool or no options on overflow; no truncation."""
     if (state.schema_version != CURRENT_WORLD_STATE_SCHEMA_VERSION
@@ -118,12 +166,16 @@ def action_options(world, state, scope, *, contest_review=None):
                 or rule.label != rule.label.strip() or not (isinstance(rule, GradedActionRule) or rule.minutes or rule.costs or rule.success_effects or rule.failure_effects)):
             continue
         policy = classify_player_task(GameTurnRequest(world=world, world_state=state, player_action=rule.label))
-        if (policy.route not in {"local", "jev"} or policy.candidate is None
-                or policy.candidate.action_id != key):
+        ordinary_candidate = (
+            policy.route in {"local", "jev"} and policy.candidate is not None
+            and policy.candidate.action_id == key
+        )
+        reviewed_gate_transition = _reviewed_boolean_gate_transition(package, key, rule)
+        if not ordinary_candidate and not reviewed_gate_transition:
             continue
         # JEV is unnecessary for interpreting an exact server-authored option;
         # the player explicitly selected it, not an ambiguous natural-language intent.
-        if policy.route == "jev" and not 0 < rule.success_percent < 100:
+        if ordinary_candidate and policy.route == "jev" and not 0 < rule.success_percent < 100:
             continue
         try:
             # Deterministic detached eligibility probe only. The executor
