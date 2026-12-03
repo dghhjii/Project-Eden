@@ -36,7 +36,7 @@ from app.services.rule_engine import (
     MechanicsState,
     RuleActionRequest,
     RuleError,
-    RulePackage, GradedActionRule,
+    RulePackage, GradedActionRule, DirectedContestActionRule,
     execute_action,
     resolve_objective_check,
     is_v2_check, check_replay_identity, protected_layered_keys, validate_layered_values,
@@ -203,11 +203,14 @@ class RulePackageActionHandler:
     """Execute only the player RulePackage payload using the existing interpreter."""
 
     def __init__(self, *, execution_turn_index: int | None = None,
-                 replay_scope: tuple[str, str] | None = None) -> None:
+                 replay_scope: tuple[str, str] | None = None, contest_review=None,
+                 contest_rule_id: str | None = None) -> None:
         # Trusted legacy facade may explicitly name its execution turn.
         # This is never read from model parameters or the action proposal.
         self._execution_turn_index = execution_turn_index
         self._replay_scope = replay_scope
+        self._contest_review = contest_review
+        self._contest_rule_id = contest_rule_id
 
     def handle(
         self,
@@ -253,11 +256,6 @@ class RulePackageActionHandler:
             )
         # The legacy player-rule adapter carries importance as a bounded hint.
         # It is preserved for the downstream transition layer, not applied as a DSL input.
-        if request.participant_refs or proposal.participant_refs:
-            return _blocked_result(
-                context, request, proposal, precondition_result, "rule_participants_unsupported"
-            )
-
         package = resolve_world_profile(context.world.world_bible).rule_package
         if package is None:
             return _blocked_result(
@@ -277,6 +275,10 @@ class RulePackageActionHandler:
         if rule is None:
             return _blocked_result(
                 context, request, proposal, precondition_result, "rule_not_found"
+            )
+        if (request.participant_refs or proposal.participant_refs) and not isinstance(rule, DirectedContestActionRule):
+            return _blocked_result(
+                context, request, proposal, precondition_result, "rule_participants_unsupported"
             )
         if proposal.target_refs != request.target_refs:
             return _blocked_result(
@@ -305,6 +307,23 @@ class RulePackageActionHandler:
             return _blocked_result(
                 context, request, proposal, precondition_result, "presence_context_required"
             )
+
+        if isinstance(rule, DirectedContestActionRule):
+            from app.services.ure_contest_public_runtime import bind_public_contest, contest_action_outcome
+            try:
+                if self._contest_rule_id != proposal.payload.rule_id:
+                    raise RuleError("directed contest requires a trusted structured choice")
+                from app.services.ure_contest_settlement import settle_reviewed_contest
+                binding = bind_public_contest(context.world, context.state, self._contest_review,
+                                              self._replay_scope, self._contest_rule_id)
+                candidate, receipt = settle_reviewed_contest(context.world, context.state, binding,
+                    request, proposal, scope=self._replay_scope)
+                return ActionExecutionResult(action_id=request.action_id, proposal_id=proposal.proposal_id,
+                    precondition_result=precondition_result, status="accepted",
+                    outcome=contest_action_outcome(receipt), candidate_state=candidate,
+                    consumed_minutes=receipt.result.minutes, contest_receipt=receipt)
+            except (ImportError, ValueError, TypeError, KeyError):
+                return _blocked_result(context, request, proposal, precondition_result, "directed_contest_blocked")
 
         if isinstance(rule, GradedActionRule):
             from app.services.ure_check_settlement import settle_graded_action, outcome_for_grade

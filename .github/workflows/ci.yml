@@ -108,7 +108,7 @@ jobs:
       - name: URE 2.0 U04 graded check and actual consumer regression
         run: pytest -q tests/test_ure_check_grades.py tests/test_ure_check_runtime.py tests/test_ure_check_settlement.py tests/test_ure_check_settlement_review.py tests/test_ure_check_audit.py tests/test_ure_check_audit_storage.py
       - name: URE 2.0 U05 core adapter and binding regression
-        run: pytest -q tests/test_ure_contest_channels.py tests/test_ure_contest_adapter.py tests/test_ure_contest_binding_config.py tests/test_ure_contest_public_reservation.py
+        run: pytest -q tests/test_ure_contest_channels.py tests/test_ure_contest_adapter.py tests/test_ure_contest_binding_config.py tests/test_ure_contest_public_reservation.py tests/test_ure_contest_settlement.py tests/test_ure_contest_review_binding.py tests/test_ure_contest_audit_evidence.py
       - name: F8 structured action option exact admission regression
         run: pytest -q tests/test_structured_actions.py
       - name: Run tests

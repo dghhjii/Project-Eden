@@ -429,6 +429,9 @@ def confirmed_rule_receipt(
 def safe_rule_outcome_turn(
     state: WorldState, receipt: RuleActionAcceptance | None,
 ) -> StoryTurn:
+    if receipt is not None and "【URE Contest-v2；" in receipt.event_summary:
+        return safe_outcome_turn(state, chapter="竞赛阶段结算", narration=receipt.event_summary,
+                                 dialogue="本次只确认已经结算的对抗阶段。")
     if receipt is not None and receipt.outcome == "partial":
         return safe_outcome_turn(state, chapter="行动部分达成",
                                  narration=receipt.event_summary,

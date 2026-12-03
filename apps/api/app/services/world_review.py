@@ -62,6 +62,7 @@ class ReviewEditRequest(BaseModel):
     world: WorldDefinition
     calibration_plan: InitializationPlan | None = None
     cohort_plan: CohortReviewPlan | None = None
+    contest_plan: dict[str, Any] | None = None
 
 
 class ReviewVersionRequest(BaseModel):
@@ -154,6 +155,9 @@ class ReviewWorkspace:
                 raise ReviewConflict("已达到本次审核的修订上限，请开始新的构筑。")
             if prior is None and len(self.drafts) >= MAX_DRAFTS:
                 raise ReviewConflict("待审核草稿过多，请等待旧草稿过期或完成审核。")
+            from app.services.rule_engine import has_contest_review_marker
+            if origin != "manual_edit" and has_contest_review_marker(world):
+                raise ReviewConflict("模型不能提交已审核的竞赛绑定记录。")
             history = prior.history if prior else ()
             revision = _revision(world, request, history[-1] if history else None, origin)
             draft = PendingReview(draft_id or uuid.uuid4().hex, generation,
@@ -198,7 +202,23 @@ class ReviewWorkspace:
                     raise ValueError("foreign cohort record")
                 cohort_plan = request.cohort_plan or (incoming_cohort.plan if incoming_cohort else None)
                 remove_cohort_record(world)
-            except (ValueError, TypeError, KeyError) as error:
+                from app.services.rule_engine import has_directed_contest, has_contest_review_marker
+                contest_plan = request.contest_plan
+                if (contest_plan is not None or has_contest_review_marker(world)
+                        or has_contest_review_marker(prior.world)):
+                    from app.services.ure_contest_review_binding import (
+                        read_contest_review_record, remove_contest_review_record,
+                    )
+                    incoming_contest = read_contest_review_record(world)
+                    previous_contest = read_contest_review_record(prior.world)
+                    if incoming_contest is not None and incoming_contest != previous_contest:
+                        raise ValueError("foreign contest review record")
+                    if contest_plan is None and incoming_contest is not None:
+                        contest_plan = incoming_contest.plan.model_dump(mode="json")
+                    remove_contest_review_record(world)
+                if has_directed_contest(world) != (contest_plan is not None):
+                    raise ValueError("directed contest requires explicit manual review plan")
+            except (ImportError, ValueError, TypeError, KeyError) as error:
                 raise ReviewConflict("初始数值审核记录无效，请提交校准方案而非已确认数值。") from error
             # User-edited record semantics are no longer the original model
             # proposal. Recheck literal provenance without stale coordinates;
@@ -290,8 +310,20 @@ class ReviewWorkspace:
                     cohort_report = {"cohort_id": cohort_plan.cohort_id, "size": sum(b.count for b in cohort_plan.bands),
                                      "distribution_digest": cohort_record.distribution_digest,
                                      "promotion_limit": cohort_plan.promotion_limit, "inferred": True}
+                contest_report = None
+                if contest_plan is not None:
+                    from app.services.ure_contest_review_binding import (
+                        prepare_contest_review_record, install_contest_review_record,
+                    )
+                    from app.services.ure_contest_public_runtime import validate_contest_plan_reservation
+                    contest_record = prepare_contest_review_record(world, contest_plan, prior.request.source_text)
+                    validate_contest_plan_reservation(world, contest_record.plan.config)
+                    install_contest_review_record(world, contest_record)
+                    contest_report = {"rule_id": contest_record.plan.config.rule_id,
+                                      "policy": contest_record.plan.config.policy,
+                                      "review_required": True}
                 world = WorldDefinition.model_validate_json(world.model_dump_json())
-            except (ValueError, TypeError, KeyError) as error:
+            except (ImportError, ValueError, TypeError, KeyError) as error:
                 raise ReviewConflict("规范化后的世界关联、数值来源或定义无效，请修订。") from error
             return self._install(prior.request, world, {
                 "extraction": None, "entity_groups": None,
@@ -302,6 +334,7 @@ class ReviewWorkspace:
                 "objective_parameters": objective_parameters,
                 **({"calibration": calibration_report} if calibration_report is not None else {}),
                 **({"cohort": cohort_report} if cohort_report is not None else {}),
+                **({"contest": contest_report} if contest_report is not None else {}),
             }, prior.generation, draft_id, request.expected_revision_id, "manual_edit")
 
     def discard(self, draft_id, expected_revision_id):

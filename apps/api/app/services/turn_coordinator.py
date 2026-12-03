@@ -27,7 +27,7 @@ from app.services.narrative_consistency import (
 )
 from app.services.scene_director import normalize_scene_plan
 from app.services.state_transition import (
-    CURRENT_WORLD_STATE_SCHEMA_VERSION, StateTransitionService, migrate_world_state, GradedAuditCapture,
+    CURRENT_WORLD_STATE_SCHEMA_VERSION, StateTransitionService, migrate_world_state, GradedAuditCapture, ContestAuditCapture,
 )
 from app.services.story_patterns import StoryPattern, detect_story_patterns
 from app.services.director_opportunities import ranked_opportunity_candidates, select_opportunity, select_jev_opportunity
@@ -41,7 +41,7 @@ from app.services.event_dispatcher import EventDispatcher
 from app.services.story_director import StoryCompletionMetrics
 from app.services.creative_pair_proposals import resolve_creative_pair
 from app.services.task_routing import RouteMode, classify_player_task
-from app.services.rule_engine import GradedActionRule
+from app.services.rule_engine import GradedActionRule, DirectedContestActionRule
 from app.services.structured_actions import semantic_intent_options
 from app.services.routing_telemetry import record
 from app.services.usage_tracking import append_model_usage, append_runtime_usage
@@ -65,6 +65,7 @@ class CandidateTurn:
     final_route: RouteMode = "deepseek"
     story_patterns: tuple[StoryPattern, ...] = ()
     graded_audits: tuple[GradedAuditCapture, ...] = field(default=(), repr=False)
+    contest_audits: tuple[ContestAuditCapture, ...] = field(default=(), repr=False)
 
 
 class TurnRejected(Exception):
@@ -102,6 +103,7 @@ async def coordinate_turn(
     director_port: JevDecisionPort | None = None,
     structured_route: ActionRoute | None = None,
     replay_scope: tuple[str, str] | None = None,
+    contest_review=None,
 ) -> CandidateTurn:
     """Execute one detached candidate; returning it does not commit a save.
 
@@ -141,6 +143,19 @@ async def coordinate_turn(
     turn_index = current_state.turn_index + 1
 
     route = None
+    package = resolve_world_profile(request.world.world_bible).rule_package
+    directed_rules = ({key: rule for key, rule in package.actions.items()
+                      if isinstance(rule, DirectedContestActionRule)} if package else {})
+    contest_rule_id = None
+    if structured_route is not None and structured_route.action_id in directed_rules:
+        if (runtime_metadata is None or contest_review is None or not structured_route.contest_target_key
+                or replay_scope is None or replay_scope[0] != "saved"):
+            raise TurnRejected("primary_rejected")
+        contest_rule_id = structured_route.action_id
+    elif any(r.label.strip().casefold() == request.player_action.strip().casefold()
+             for r in directed_rules.values()):
+        # Reserved exact text does not authorize a target or a reviewed action.
+        raise TurnRejected("primary_rejected")
     explicit_claim = match_opportunity_rule(request.world, request.player_action)
     if structured_route is not None:
         # Only the API supplies an exact server-recomputed route. Reserved
@@ -217,6 +232,7 @@ async def coordinate_turn(
     outcome = StateTransitionService.apply_with_outcome(
         request.world, current_state, delta, turn_index, player_action=request.player_action,
         **({"replay_scope": replay_scope} if replay_scope is not None else {}),
+        **({"contest_review": contest_review, "contest_rule_id": contest_rule_id} if contest_rule_id else {}),
     )
     if outcome.status == "rejected":
         record("primary_acceptance", "rejected")
@@ -420,4 +436,4 @@ async def coordinate_turn(
     record("candidate", "ready")
     return CandidateTurn(turn, next_state, warnings, model, cache, runtime,
                          route_decision=route, final_route=final_route, story_patterns=patterns,
-                         graded_audits=outcome.graded_audits)
+                         graded_audits=outcome.graded_audits, contest_audits=outcome.contest_audits)

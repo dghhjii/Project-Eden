@@ -14,7 +14,7 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.domain.source_provenance import SourceSpanMismatch
-from app.services.rule_engine import ContestReviewRequired
+from app.services.rule_engine import ContestReviewRequired, has_directed_contest
 from app.database import (MAX_DATABASE_BACKUP_BYTES, AuditStorageCapacityError,
                           create_database_backup, restore_database_backup)
 from app.schemas import (
@@ -463,6 +463,8 @@ def _turn_rejected_http_error(error: TurnRejected) -> HTTPException:
 
 
 def _ephemeral_snapshot(world, state):
+    if has_directed_contest(world):
+        raise HTTPException(status_code=409, detail="竞赛必须使用真实已审核存档。")
     if (state.turn_index == 0 and not state.current_location_id
             and not state.explored_location_ids and not state.events):
         if has_initialization_record(world) or has_cohort_record(world):
@@ -471,10 +473,10 @@ def _ephemeral_snapshot(world, state):
     return state
 
 
-def _structured_route_or_conflict(world, state, selection, scope):
+def _structured_route_or_conflict(world, state, selection, scope, *, contest_review=None):
     if selection is None:
         return None
-    route = resolve_selection(world, state, selection, scope)
+    route = resolve_selection(world, state, selection, scope, contest_review=contest_review)
     if route is None:
         raise HTTPException(status_code=409, detail={
             "code": "invalid_action_option",
@@ -503,7 +505,8 @@ def saved_action_options_endpoint(session_id: str) -> ActionOptionsResponse:
     if state.turn_index != session["turn_count"]:
         raise HTTPException(status_code=409, detail="存档回合编号不一致。")
     return ActionOptionsResponse(revision=state.turn_index,
-        options=list(action_options(session["world"], state, _saved_option_scope(session_id, session))))
+        options=list(action_options(session["world"], state, _saved_option_scope(session_id, session),
+            contest_review=session["world_review"])))
 
 
 @app.post("/api/game/turn", response_model=GameTurnResponse)
@@ -625,7 +628,7 @@ async def create_session_turn_endpoint(
 
     structured_route = _structured_route_or_conflict(
         session["world"], session["world_state"], request.structured_action,
-        _saved_option_scope(session_id, session))
+        _saved_option_scope(session_id, session), contest_review=session["world_review"])
     player_action = structured_route.action_label if structured_route else request.player_action
     current_location = next(
         (
@@ -664,6 +667,7 @@ async def create_session_turn_endpoint(
             route_player=route_player_action,
             runtime_metadata=session["runtime_metadata"],
             replay_scope=("saved", session_id),
+            **({"contest_review": session["world_review"]} if structured_route is not None and structured_route.contest_target_key else {}),
             **({"structured_route": structured_route} if structured_route is not None else {}),
         )
     except TurnRejected as error:
@@ -687,6 +691,7 @@ async def create_session_turn_endpoint(
             expected_database_generation=session["database_generation"],
             expected_runtime_metadata=session["runtime_metadata"],
             **({"graded_audits": candidate.graded_audits} if candidate.graded_audits else {}),
+            **({"contest_audits": candidate.contest_audits} if candidate.contest_audits else {}),
             **structured_identity,
         )
     except TurnRequestIdentityError as error:

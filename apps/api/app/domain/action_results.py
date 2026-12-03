@@ -76,6 +76,7 @@ class ActionExecutionResult(DomainModel):
         default=None, pattern=r"^[0-9a-f]{64}$", exclude=True)
 
     graded_receipt: object | None = Field(default=None, exclude=True)
+    contest_receipt: object | None = Field(default=None, exclude=True)
 
     @model_validator(mode="after")
     def validate_execution_result(self) -> ActionExecutionResult:
@@ -87,10 +88,12 @@ class ActionExecutionResult(DomainModel):
         if self.status == "accepted" and not self.precondition_result.is_valid:
             raise ValueError("an action with failed preconditions cannot be accepted")
 
-        if self.outcome == "partial" and self.graded_receipt is None:
-            raise ValueError("partial outcome requires graded receipt")
+        if self.outcome == "partial" and self.graded_receipt is None and self.contest_receipt is None:
+            raise ValueError("partial outcome requires an exact objective receipt")
+        if self.contest_receipt is not None and (self.graded_receipt is not None or self.objective_replay_commitment is not None):
+            raise ValueError("multiple settlement authorities")
         if self.status == "blocked":
-            if self.objective_replay_commitment is not None or self.graded_receipt is not None:
+            if self.objective_replay_commitment is not None or self.graded_receipt is not None or self.contest_receipt is not None:
                 raise ValueError("a blocked action cannot carry an objective replay receipt")
             if self.consumed_minutes != 0:
                 raise ValueError("a blocked action cannot consume time")

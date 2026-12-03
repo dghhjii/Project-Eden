@@ -127,7 +127,7 @@ def test_legacy_database_migrates_and_session_remains_readable(tmp_path, monkeyp
             ("legacy-session",),
         ).fetchone()
 
-    assert version == CURRENT_SCHEMA_VERSION == 7
+    assert version == CURRENT_SCHEMA_VERSION == 8
     assert "world_state_json" in columns
     assert "source_documents" in tables
     assert "source_chunks" in tables
@@ -291,12 +291,13 @@ def _create_v3_fixture(path) -> None:
 
 
 def _assert_current_schema(connection) -> None:
-    assert connection.execute("PRAGMA user_version").fetchone()[0] == 7
+    assert connection.execute("PRAGMA user_version").fetchone()[0] == 8
     assert {row[1] for row in connection.execute("PRAGMA table_info(world_reviews)")} == {"world_id", "receipt_json"}
     session_columns = {row[1]: tuple(row) for row in connection.execute("PRAGMA table_info(game_sessions)")}
     assert session_columns["runtime_metadata_json"][2:5] == ("TEXT", 0, None)
     columns = {row[1]: tuple(row) for row in connection.execute("PRAGMA table_info(session_turns)")}
-    for name in ("request_id", "request_hash", "graded_audit_json", "graded_audit_action_id", "graded_audit_commitment"):
+    for name in ("request_id", "request_hash", "graded_audit_json", "graded_audit_action_id", "graded_audit_commitment",
+                 "contest_audit_json", "contest_audit_action_id", "contest_audit_commitment"):
         assert columns[name][2:5] == ("TEXT", 0, None)
     indexes = {row[1]: tuple(row) for row in connection.execute("PRAGMA index_list(session_turns)")}
     assert indexes["idx_session_turns_request_id"][2] == 1
@@ -526,7 +527,7 @@ def test_v4_upgrade_preserves_legacy_rows_and_request_identity(tmp_path, monkeyp
         _assert_current_schema(connection)
         assert _legacy_rows(connection) == before
         assert [tuple(row) for row in connection.execute("SELECT * FROM session_turns ORDER BY id")] == [
-            turn + (None, None, None) for turn in turns
+            turn + (None, None, None, None, None, None) for turn in turns
         ]
         assert [row[0] for row in connection.execute(
             "SELECT runtime_metadata_json FROM game_sessions ORDER BY id"

@@ -244,15 +244,19 @@ def directed_contest_keys(package):
             for key in rule.directed_contest.counter_keys}
 
 
+def has_contest_review_marker(world):
+    return any(e.ref.storage_key == "system:ure-contest-review-binding"
+               or "eden_ure_contest_review_binding" in e.components
+               for e in world.world_bible.entities)
+
+
 def has_directed_contest(world):
     """Detect reserved authored marker even in malformed/unvalidated worlds."""
     raw = world.world_bible.mechanics
     actions = raw.get("actions") if isinstance(raw, dict) else None
     return ((isinstance(actions, dict) and any(isinstance(rule, dict) and
              "directed_contest" in rule for rule in actions.values()))
-            or any(e.ref.storage_key == "system:ure-contest-review-binding"
-                   or "eden_ure_contest_review_binding" in e.components
-                   for e in world.world_bible.entities))
+            or has_contest_review_marker(world))
 
 
 class ContestReviewRequired(ValueError):
@@ -392,6 +396,8 @@ class RulePackage(StrictModel):
                     inputs = {check.capability_attribute}
                     if isinstance(check, LayeredObjectiveCheckSpec):
                         inputs.update(check.layered_attributes.input_keys)
+                    elif isinstance(check, MixedObjectiveCheckSpec):
+                        inputs.update(check.mixed_attributes.input_keys)
                     if inputs & reserved:
                         raise RuleError("directed contest counters cannot alias check inputs")
         validate_protected_layered_writes(self)

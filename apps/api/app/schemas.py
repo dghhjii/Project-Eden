@@ -1013,11 +1013,18 @@ class StructuredActionTarget(BaseModel):
     name: str
 
 
+class StructuredFactionActionTarget(BaseModel):
+    """Additive fixed faction target; legacy character shape is unchanged."""
+    kind: Literal["faction"] = "faction"
+    faction_id: str
+    name: str
+
+
 class StructuredActionOption(BaseModel):
     selection: StructuredActionSelection
     label: str
     minutes: int
-    target: StructuredActionTarget | None = None
+    target: StructuredActionTarget | StructuredFactionActionTarget | None = None
     minutes_are_limit: Literal[True] | None = None
 
 

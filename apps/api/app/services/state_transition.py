@@ -12,7 +12,7 @@ from app.compat.legacy_entities import (
 from app.domain.actions import ActionRequest, ActionProposal
 from app.domain.entities import EntityRef
 from app.services.rule_engine import (
-    RuleError, RulePackage, GradedActionRule, MechanicsState, EntityState as MechanicsEntityState,
+    RuleError, RulePackage, GradedActionRule, DirectedContestActionRule, MechanicsState, EntityState as MechanicsEntityState,
     RuleActionRequest, execute_action, resolve_objective_check, resolve_objective_work,
     resolve_objective_contest, read_contest_counters, resolve_present_gate,
     resolve_allocation_gate, is_v2_check, v2_check_inputs, check_replay_identity,
@@ -410,6 +410,17 @@ class GradedAuditCapture:
 
 
 @dataclass(frozen=True)
+class ContestAuditCapture:
+    """Private accepted invocation evidence, not a wire response."""
+    request: ActionRequest = field(repr=False)
+    proposal: ActionProposal = field(repr=False)
+    candidate: object = field(repr=False)
+    candidate_state: WorldState = field(repr=False)
+    minutes: int
+    event_id: str
+
+
+@dataclass(frozen=True)
 class ProposalTransitionOutcome:
     """Internal accepted result with invocation-local event receipts."""
 
@@ -420,6 +431,7 @@ class ProposalTransitionOutcome:
     dispatch_event_ids: frozenset[str] = frozenset()
     accepted_expiry_events: tuple[str, ...] = ()
     graded_audits: tuple[GradedAuditCapture, ...] = field(default=(), repr=False)
+    contest_audits: tuple[ContestAuditCapture, ...] = field(default=(), repr=False)
 
 
 
@@ -1028,6 +1040,7 @@ class StateTransitionService:
         world: WorldDefinition, current_state: WorldState,
         delta: StateDelta, turn_index: int, *, player_action: str | None = None,
         replay_scope: tuple[str, str] | None = None,
+        contest_review=None, contest_rule_id: str | None = None,
     ) -> ProposalTransitionOutcome:
         """Return detached state and exact proposal-to-event acceptance receipts."""
         if turn_index != current_state.turn_index + 1:
@@ -1039,11 +1052,13 @@ class StateTransitionService:
         dispatch_ids: set[str] = set()
         expiry_events: list[str] = []
         graded_audits: list[GradedAuditCapture] = []
+        contest_audits: list[ContestAuditCapture] = []
         state, warnings = StateTransitionService.apply_legacy_delta(
             world, current_state, delta, turn_index, _proposal_receipts=receipts,
             _dispatch_event_ids=dispatch_ids, _player_action=player_action,
             _accepted_expiry_events=expiry_events, _replay_scope=replay_scope,
-            _graded_audits=graded_audits,
+            _graded_audits=graded_audits, _contest_audits=contest_audits,
+            _contest_review=contest_review, _contest_rule_id=contest_rule_id,
         )
         prior_ids = {event.id for event in current_state.events}
         retained_ids = {event.id for event in state.events
@@ -1053,7 +1068,9 @@ class StateTransitionService:
             if event.id in prior_ids and event.turn_index <= current_state.turn_index
         }
         if (state.turn_index != turn_index or len(graded_audits) > 1
-                or any(a.event_id not in retained_ids for a in graded_audits)):
+                or any(a.event_id not in retained_ids for a in graded_audits)
+                or len(contest_audits) > 1 or any(a.event_id not in retained_ids for a in contest_audits)
+                or (contest_rule_id is not None and len(contest_audits) != 1)):
             return ProposalTransitionOutcome(
                 current_state.model_copy(deep=True), tuple(warnings), (), "rejected",
             )
@@ -1062,7 +1079,7 @@ class StateTransitionService:
             tuple(receipt for receipt in receipts if receipt.event_id in retained_ids
                   or (isinstance(receipt, PostEventAcceptance)
                       and receipt.event_id in retained_historical_ids)),
-            "accepted", frozenset(dispatch_ids), tuple(expiry_events), tuple(graded_audits),
+            "accepted", frozenset(dispatch_ids), tuple(expiry_events), tuple(graded_audits), tuple(contest_audits),
         )
 
 
@@ -1080,6 +1097,8 @@ class StateTransitionService:
         _accepted_expiry_events: list[str] | None = None,
         _replay_scope: tuple[str, str] | None = None,
         _graded_audits: list[GradedAuditCapture] | None = None,
+        _contest_audits: list[ContestAuditCapture] | None = None,
+        _contest_review=None, _contest_rule_id: str | None = None,
     ) -> tuple[WorldState, list[str]]:
         """Validate model-proposed state changes, then apply them deterministically."""
         rejection = _historical_event_rejection(current_state)
@@ -1186,14 +1205,16 @@ class StateTransitionService:
                     if allow_npc_relationship_changes and current_state.turn_index == turn_index:
                         configured_ids = {
                             f"turn-{turn_index}-rule-{_safe_id(rule_id)}"[:96]
-                            for rule_id, rule in rule_package.actions.items() if is_v2_check(rule)
+                            for rule_id, rule in rule_package.actions.items()
+                            if is_v2_check(rule) or isinstance(rule, DirectedContestActionRule)
                         }
                         v2_event_ids.update(
                             event.id for event in current_state.events
                             if event.turn_index == turn_index and event.id in configured_ids
                             and event.event_type == "rule_action" and event.source_action_id == event.id
                             and event.actor_ref == EntityRef(kind="character", id=actors[0].id)
-                            and ("【URE Check-v2/" in event.summary or "【URE Check-graded-v1；" in event.summary)
+                            and ("【URE Check-v2/" in event.summary or "【URE Check-graded-v1；" in event.summary
+                                 or "【URE Contest-v2；" in event.summary)
                             and event.summary.endswith("】")
                         )
                 except (ValueError, TypeError, KeyError):
@@ -1202,6 +1223,7 @@ class StateTransitionService:
         rule_action_elapsed = 0
         objective_work_attempt = False
         contest_attempt = False
+        directed_attempt = False
         allocation_attempt = False
         composed_transition_attempt = False
         v2_check_attempt = False
@@ -1966,7 +1988,8 @@ class StateTransitionService:
                     )
                 }
                 executor = ActionExecutor(handlers={
-                    "rule": RulePackageActionHandler(execution_turn_index=turn_index, replay_scope=_replay_scope),
+                    "rule": RulePackageActionHandler(execution_turn_index=turn_index, replay_scope=_replay_scope,
+                        contest_review=_contest_review, contest_rule_id=_contest_rule_id),
                 })
                 from app.services.opportunity_rules import (
                     is_opportunity_rule, is_claim_rule, is_decline_rule, match_opportunity_rule, opportunity_rule_candidate,
@@ -1978,6 +2001,7 @@ class StateTransitionService:
                     expected_promotion = None
                     objective_rule = rule_package.actions.get(proposal.action_id)
                     graded_attempt = isinstance(objective_rule, GradedActionRule)
+                    directed_attempt = isinstance(objective_rule, DirectedContestActionRule)
                     objective_report = None
                     work_report = None
                     contest_report = None
@@ -1987,7 +2011,8 @@ class StateTransitionService:
                     if objective_rule is not None and (objective_rule.objective_check is not None
                                                        or objective_rule.objective_work is not None
                                                        or objective_rule.objective_contest is not None
-                                                       or objective_rule.objective_allocation_gate is not None):
+                                                       or objective_rule.objective_allocation_gate is not None
+                                                       or directed_attempt):
                         # Explicit player intent and actor-only public checks; a
                         # model proposal cannot initiate or choose the result.
                         label = objective_rule.label.strip()
@@ -2006,6 +2031,18 @@ class StateTransitionService:
                         composed_transition_attempt = proposal.action_id in composed_transition_ids
                         v2_check_attempt = is_v2_check(objective_rule)
                         try:
+                            if directed_attempt and (_contest_rule_id != proposal.action_id
+                                    or _contest_review is None or _contest_audits is None
+                                    or opportunity_claim or cohort_promotion
+                                    or current_state.entity_attributes != state.entity_attributes
+                                    or current_state.faction_states != state.faction_states
+                                    or current_state.entity_states != state.entity_states
+                                    or current_state.npc_travel != state.npc_travel
+                                    or current_state.current_location_id != state.current_location_id
+                                    or current_state.turn_index != state.turn_index
+                                    or current_state.day_index != state.day_index
+                                    or current_state.minute_of_day != state.minute_of_day):
+                                raise RuleError("directed contest requires original reviewed structured snapshot")
                             if cohort_promotion:
                                 if (opportunity_claim or not v2_check_attempt
                                         or cohort_ledger(world, current_state) != cohort_ledger(world, state)):
@@ -2167,27 +2204,34 @@ class StateTransitionService:
                                 scope=_replay_scope, attempt_id=event_id,
                                 actor_key=f"character:{protagonist_id}",
                             )
-                        context = build_action_validation_context(world, state)
-                        request = ActionRequest(
-                            action_id=event_id,
-                            intent=proposal.summary.strip() or proposal.action_id,
-                            actor_ref=EntityRef(kind="character", id=protagonist_id),
-                            target_refs=[known_entities[target_id]] if target_id else [],
-                            location_ref=EntityRef(kind="location", id=proposal.location_id or actor_location_id)
-                            if proposal.location_id or (graded_attempt and actor_location_id) else None,
-                            requested_by="player",
-                            expected_turn_index=state.turn_index,
-                            rule_version=rule_package.version,
-                        )
-                        candidate_proposal = adapt_rule_action_proposal(
-                            proposal, request, context.entity_catalog,
-                        )
+                        context = build_action_validation_context(world, current_state if directed_attempt else state)
+                        if directed_attempt:
+                            from app.services.ure_contest_public_runtime import bind_public_contest, build_directed_action_pair
+                            binding = bind_public_contest(world, current_state, _contest_review,
+                                                         _replay_scope, proposal.action_id)
+                            request, candidate_proposal = build_directed_action_pair(
+                                world, current_state, binding, proposal, context)
+                        else:
+                            request = ActionRequest(
+                                action_id=event_id,
+                                intent=proposal.summary.strip() or proposal.action_id,
+                                actor_ref=EntityRef(kind="character", id=protagonist_id),
+                                target_refs=[known_entities[target_id]] if target_id else [],
+                                location_ref=EntityRef(kind="location", id=proposal.location_id or actor_location_id)
+                                if proposal.location_id or (graded_attempt and actor_location_id) else None,
+                                requested_by="player",
+                                expected_turn_index=state.turn_index,
+                                rule_version=rule_package.version,
+                            )
+                            candidate_proposal = adapt_rule_action_proposal(
+                                proposal, request, context.entity_catalog,
+                            )
                         preconditions = validate_action_preconditions(
                             context, request, candidate_proposal,
                         )
                         result = executor.execute(context, request, candidate_proposal, preconditions)
-                    except (ValueError, TypeError) as exc:
-                        warnings.append(f"通用行动未执行：{str(exc)[:120]}。")
+                    except (ImportError, ValueError, TypeError) as exc:
+                        warnings.append("对抗行动未执行。" if directed_attempt else f"通用行动未执行：{str(exc)[:120]}。")
                         continue
                     if result.status == "blocked":
                         # Preserve legacy reason strings for shared preconditions;
@@ -2204,9 +2248,28 @@ class StateTransitionService:
                         )
                         warnings.append(f"通用行动未执行：{reason[:120]}。")
                         continue
-                    if result.outcome not in (("success", "partial", "failure") if graded_attempt else ("success", "failure")):
+                    if result.outcome not in (("success", "partial", "failure") if graded_attempt or directed_attempt else ("success", "failure")):
                         warnings.append("通用行动未执行：缺少有效结算结果。")
                         continue
+                    if directed_attempt:
+                        from app.services.ure_contest_public_runtime import (
+                            bind_public_contest, contest_action_outcome, contest_event_label, contest_event_summary,
+                        )
+                        try:
+                            from app.services.ure_contest_settlement import verify_reviewed_contest
+                            binding = bind_public_contest(world, current_state, _contest_review,
+                                                         _replay_scope, proposal.action_id)
+                            detached, directed_receipt = verify_reviewed_contest(
+                                result.contest_receipt, result.candidate_state, world, current_state,
+                                binding, request, candidate_proposal, scope=_replay_scope)
+                            if (not preconditions.is_valid
+                                    or result.outcome != contest_action_outcome(directed_receipt)
+                                    or result.consumed_minutes != directed_receipt.result.minutes
+                                    or detached.entity_attributes != result.candidate_state.entity_attributes):
+                                raise RuleError("directed contest authoritative settlement mismatch")
+                        except (ImportError, ValueError, TypeError, KeyError):
+                            warnings.append("对抗候选与权威结算不一致，未接受。")
+                            continue
                     if graded_attempt:
                         from app.services.ure_check_settlement import (
                             settle_graded_action, outcome_for_grade, graded_event_summary,
@@ -2319,6 +2382,9 @@ class StateTransitionService:
                     participants = [protagonist_id]
                     if target_character_id and target_character_id in character_ids:
                         participants.append(target_character_id)
+                    if directed_attempt:
+                        participants.extend(ref.id for ref in request.participant_refs if ref.kind == "character")
+                    participants = list(dict.fromkeys(participants))[:12]
                     event_location_id = proposal.location_id or actor_location_id
                     known_by = list(participants)
                     if event_location_id and not opportunity_decline:
@@ -2334,10 +2400,15 @@ class StateTransitionService:
                         result_label = f"已识别第{len(cohort_ledger(world, current_state).members) + 1}名群体成员"
                     if contest_report is not None:
                         result_label = "竞赛区间已结算"
+                    if directed_attempt:
+                        result_label = contest_event_label(directed_receipt)
                     summary = f"{actor.name}尝试{proposal.summary.strip()[:240]}"
                     if target_name:
                         summary += f"（目标：{target_name}）"
                     summary += f"，{result_label}。"
+                    if directed_attempt:
+                        trace = contest_event_summary(directed_receipt)
+                        summary = summary[:500 - len(trace)] + trace
                     if contest_report is not None:
                         trace = contest_report.public_summary()
                         summary = summary[:500 - len(trace)] + trace
@@ -2363,7 +2434,11 @@ class StateTransitionService:
                             receipt, dict(pure.state.entities[actor_key].attributes),
                             pure.minutes, event_id,
                         ))
-                    if v2_check_attempt:
+                    if directed_attempt and _contest_audits is not None:
+                        _contest_audits.append(ContestAuditCapture(request.model_copy(deep=True),
+                            candidate_proposal.model_copy(deep=True), directed_receipt, detached,
+                            directed_receipt.result.minutes, event_id))
+                    if v2_check_attempt or directed_attempt:
                         v2_event_ids.add(event_id)
                     if _proposal_receipts is not None:
                         _proposal_receipts.append(RuleActionAcceptance(
@@ -2398,7 +2473,7 @@ class StateTransitionService:
         # Explicit reviewed work owns the action interval; a model cannot add
         # unused time to partial work or advance a blocked attempt.
         elapsed = (min(rule_action_elapsed, 720)
-                   if (objective_work_attempt or contest_attempt or allocation_attempt or composed_transition_attempt or v2_check_attempt)
+                   if (objective_work_attempt or contest_attempt or directed_attempt or allocation_attempt or composed_transition_attempt or v2_check_attempt)
                    else max(requested_elapsed, min(rule_action_elapsed, 720)))
         absolute_minutes = previous_absolute_minutes + elapsed
         state.day_index = absolute_minutes // 1440 + 1
