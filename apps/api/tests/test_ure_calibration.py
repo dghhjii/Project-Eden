@@ -15,7 +15,7 @@ from app.services.ure_calibration import (
 )
 
 
-SPACE = CalibrationSpace("fixture", "skill", "ordinary", 1, Quantity(1, 1, "point"))
+SPACE = CalibrationSpace("fixture", "skill", "ordinary", 1, Quantity(1, 1, "point"), "fixture-scale")
 SOURCE = build_compilation_source_input("Alpha is stronger than Beta.\nBeta's claim is unverified.")
 
 
@@ -86,7 +86,8 @@ def test_exact_optimal_envelope_and_stable_tie_break():
         Constraint(curated("equality"), "a", "b", 0, 0, True),
     ))
     assert ticks(result) == (0, 0)
-    assert result.status == "review_required"
+    assert result.status == "underdetermined"
+    assert result.underdetermined_keys == ("a", "b")
     assert [(v.optimal_lower.mantissa, v.optimal_upper.mantissa) for v in result.values] == [(0, 3), (0, 3)]
 
 
@@ -102,7 +103,8 @@ def test_independent_templates_are_not_exponential_and_are_inferred():
 
 def test_missing_and_critical_attributes_require_review():
     result = solve((var("missing"), var("critical", template=Template("prior", 2, 2), critical=True)))
-    assert result.status == "review_required"
+    assert result.status == "underdetermined"
+    assert result.underdetermined_keys == ("missing",)
     assert result.affected_keys == ("critical", "missing")
 
 
@@ -146,7 +148,7 @@ def test_duplicate_or_reversed_duplicate_evidence_rejected():
 
 def test_graph_rejects_cross_channel_context_world_scale_and_unknown_identity():
     for changes in ({"channel": "magic"}, {"context": "injured"}, {"world_id": "other"},
-                    {"scale_version": 2}, {"quantum": Quantity(1, 1, "kg")}):
+                    {"scale_version": 2}, {"reference_scale": "different"}, {"quantum": Quantity(1, 1, "kg")}):
         foreign = replace(SPACE, **changes)
         with pytest.raises(ValueError):
             solve((var("a", space=foreign),))
@@ -237,3 +239,217 @@ def test_hard_comparison_does_not_turn_template_value_into_canon():
     assert result.status == "optimal"
     assert result.values[0].inferred
     assert not result.values[1].inferred
+
+
+# These use the real existing WorldDefinition / WorldProfile / RulePackage
+# and EntityRef implementations from the accepted U01 anchor, not stubs.
+from collections import Counter
+from app.schemas import WorldDefinition
+from app.services.ure_calibration import (
+    prepare_initialization, approved_initial_values, CohortBand,
+    CohortDistribution, cohort_distribution_digest, cohort_member_candidate,
+)
+from test_world_bible import make_legacy_world
+
+
+REVISION = sha256(b"synthetic review revision").hexdigest()
+SEED = "reviewed-initialization-seed"
+FRACTIONAL = replace(SPACE, quantum=Quantity(25, 100, "point"))
+CHAR = "character:alpha"
+FACTION = "faction:alpha"
+
+
+def calibration_world():
+    payload = make_legacy_world()
+    payload["id"] = SPACE.world_id
+    payload["world_bible"] = {
+        "characters": [{"id": "alpha", "name": "Alpha"}],
+        "factions": [{"id": "alpha", "name": "Guild", "goal": "fictional"}],
+        "mechanics": {
+            "version": 1,
+            "attributes": {
+                "aptitude": {"label": "Ability", "kind": "integer", "default": 4,
+                             "minimum": 0, "maximum": 100, "unit": "point"},
+                "other": {"label": "Other", "kind": "integer", "default": 4,
+                          "minimum": 0, "maximum": 100, "unit": "point"},
+                "gear": {"label": "Gear", "kind": "label", "default": "none",
+                         "allowed": ["none", "tool"]},
+            },
+        },
+    }
+    return WorldDefinition.model_validate(payload)
+
+
+def initialization_args(world=None, *, space=FRACTIONAL, critical=False):
+    world = world if world is not None else calibration_world()
+    variables = (var(CHAR, template=Template("reviewed-a", 6, 6),
+                     critical=critical, space=space),
+                 var(FACTION, template=Template("reviewed-f", 3, 3), space=space))
+    return (world, space, "aptitude", variables, (), SOURCE)
+
+
+def prep(args, *, revision=REVISION, seed=SEED, **kwargs):
+    return prepare_initialization(*args, source_revision=revision, initialization_seed=seed, **kwargs)
+
+
+def materialize(candidate, args, *, revision=REVISION, seed=SEED, **kwargs):
+    return approved_initial_values(candidate, *args, source_revision=revision,
+                                   initialization_seed=seed, **kwargs)
+
+
+def test_real_rule_package_adapter_inverse_quantization_and_canonical_identity():
+    args = initialization_args()
+    world = args[0]
+    before = world.model_dump_json()
+    candidate = prep(args)
+    assert candidate.result.status == "optimal"
+    assert candidate.result.values[0].value == Quantity(150, 100, "point")
+    assert materialize(candidate, args) == {CHAR: {"aptitude": 6}, FACTION: {"aptitude": 3}}
+    assert world.model_dump_json() == before
+    # Different exact Quantity representation, same integer tick.
+    assert FRACTIONAL.ticks(Quantity(15, 10, "point")) == 6
+    with pytest.raises(ValueError):
+        FRACTIONAL.ticks(Quantity(151, 100, "point"))
+    with pytest.raises(ValueError):
+        FRACTIONAL.ticks(Quantity(150, 100, "other"))
+    reversed_args = (*args[:3], tuple(reversed(args[3])), args[4], args[5])
+    assert prep(reversed_args) == candidate
+
+
+@pytest.mark.parametrize("bad_key", ["alpha", "character:unknown", "location:alpha", "character:Alpha"])
+def test_real_adapter_rejects_unbound_entities(bad_key):
+    args = initialization_args()
+    bad = (*args[:3], (var(bad_key, space=FRACTIONAL),), args[4], args[5])
+    with pytest.raises(ValueError):
+        prep(bad)
+
+
+@pytest.mark.parametrize("attribute_id", ["missing", "gear"])
+def test_real_adapter_rejects_unknown_or_categorical_attribute(attribute_id):
+    args = initialization_args()
+    with pytest.raises(ValueError):
+        prep((*args[:2], attribute_id, *args[3:]))
+
+
+def test_real_adapter_rejects_bounds_unit_and_world_mismatches():
+    args = initialization_args()
+    with pytest.raises(ValueError):
+        prep((*args[:3], (var(CHAR, 99, 101, space=FRACTIONAL),), args[4], args[5]))
+    for space in (replace(FRACTIONAL, world_id="different"),
+                  replace(FRACTIONAL, quantum=Quantity(1, 1, "other"))):
+        with pytest.raises(ValueError):
+            prep(initialization_args(space=space))
+
+
+def test_reviewed_digest_bound_to_exact_inputs_not_merely_same_result():
+    args = initialization_args(critical=True)
+    candidate = prep(args)
+    assert candidate.result.status == "review_required"
+    with pytest.raises(ValueError):
+        materialize(candidate, args)
+    assert materialize(candidate, args, reviewed_digest=candidate.candidate_digest)[CHAR]["aptitude"] == 6
+    for changes in ({"revision": "0"*64}, {"seed": "changed"}):
+        with pytest.raises(ValueError):
+            materialize(candidate, args, reviewed_digest=candidate.candidate_digest, **changes)
+    variants = (
+        (*args[:2], "other", *args[3:]),
+        initialization_args(space=replace(FRACTIONAL, reference_scale="revised"), critical=True),
+        (*args[:5], build_compilation_source_input("different source")),
+    )
+    for changed in variants:
+        with pytest.raises(ValueError):
+            materialize(candidate, changed, reviewed_digest=candidate.candidate_digest)
+    world = calibration_world()
+    world.world_bible.mechanics["attributes"]["aptitude"]["maximum"] = 99
+    with pytest.raises(ValueError):
+        materialize(candidate, initialization_args(world, critical=True),
+                    reviewed_digest=candidate.candidate_digest)
+    forged_value = replace(candidate.result.values[0], value=Quantity(175, 100, "point"))
+    forged = replace(candidate, result=replace(candidate.result, values=(forged_value, *candidate.result.values[1:])))
+    with pytest.raises(ValueError):
+        materialize(forged, args, reviewed_digest=candidate.candidate_digest)
+
+
+@pytest.mark.parametrize("case", ["underdetermined", "infeasible", "budget_exhausted"])
+def test_unresolved_initialization_never_materializes(case):
+    args = initialization_args()
+    world, space, attribute, _, _, source = args
+    variables = (var(CHAR, space=space),)
+    constraints = ()
+    budget = MAX_SEARCH_NODES
+    if case == "infeasible":
+        constraints = (Constraint(curated("a", space=space), CHAR, None, 2, 2, True),
+                       Constraint(curated("b", space=space), CHAR, None, 3, 3, True))
+    if case == "budget_exhausted":
+        budget = 1
+    args = (world, space, attribute, variables, constraints, source)
+    candidate = prep(args, max_search_nodes=budget)
+    assert candidate.result.status == case
+    with pytest.raises(ValueError):
+        materialize(candidate, args, reviewed_digest=candidate.candidate_digest, max_search_nodes=budget)
+
+
+def test_actual_f5_manifest_binding_in_adapter():
+    args = initialization_args()
+    evidence = literal(space=FRACTIONAL)
+    constraints = (Constraint(evidence, CHAR, FACTION, 2, None, True),)
+    args = (*args[:4], constraints, args[5])
+    candidate = prep(args)
+    assert materialize(candidate, args)[CHAR]["aptitude"] == 6
+    with pytest.raises(ValueError):
+        prep((*args[:5], build_compilation_source_input("forged source")))
+
+
+def histogram():
+    return CohortDistribution(FRACTIONAL, "aptitude", "fictional-cohort", "approved-histogram",
+                              REVISION, SEED, (CohortBand(3, 6500), CohortBand(5, 3000), CohortBand(8, 500)))
+
+
+def test_cohort_exact_quota_lazy_order_and_identity():
+    world = calibration_world()
+    distribution = histogram()
+    digest = cohort_distribution_digest(world, FRACTIONAL, distribution)
+    def member(i):
+        return cohort_member_candidate(world, FRACTIONAL, distribution, i, approved_digest=digest)
+    # A 10k fictional cohort is represented by 3 bands; single promotion
+    # uses only the requested ordinal, no saved state or global RNG.
+    one = member(9876)
+    assert one == member(9876)
+    assert one.inferred and FRACTIONAL.ticks(one.value) == one.tick
+    observed = [member(i) for i in range(distribution.size)]
+    assert Counter(v.tick for v in observed) == {3: 6500, 5: 3000, 8: 500}
+    assert len({v.member_key for v in observed}) == 10000
+    assert observed[9876] == one
+    other = replace(distribution, attribute_id="other")
+    other_digest = cohort_distribution_digest(world, FRACTIONAL, other)
+    assert cohort_member_candidate(world, FRACTIONAL, other, 9876, approved_digest=other_digest).member_key == one.member_key
+
+
+def test_cohort_prior_facts_and_stale_config_fail_closed():
+    world = calibration_world()
+    distribution = histogram()
+    digest = cohort_distribution_digest(world, FRACTIONAL, distribution)
+    member = cohort_member_candidate(world, FRACTIONAL, distribution, 11, approved_digest=digest)
+    assert cohort_member_candidate(world, FRACTIONAL, distribution, 11,
+                                   approved_digest=digest, prior_member=member,
+                                   prior_fact_tick=member.tick) == member
+    for kwargs in ({"prior_fact_tick": member.tick + 1}, {"prior_member": replace(member, ordinal=12)},
+                   {"prior_fact_tick": True}):
+        with pytest.raises(ValueError):
+            cohort_member_candidate(world, FRACTIONAL, distribution, 11, approved_digest=digest, **kwargs)
+    for ordinal in (-1, 10000, True):
+        with pytest.raises(ValueError):
+            cohort_member_candidate(world, FRACTIONAL, distribution, ordinal, approved_digest=digest)
+    changed = replace(distribution, initialization_seed="revised")
+    with pytest.raises(ValueError):
+        cohort_member_candidate(world, FRACTIONAL, changed, 11, approved_digest=digest)
+    with pytest.raises(ValueError):
+        cohort_member_candidate(world, FRACTIONAL, changed, 11,
+                               approved_digest=cohort_distribution_digest(world, FRACTIONAL, changed),
+                               prior_member=member)
+    for bands in ((CohortBand(1, 10000), CohortBand(2, 1)),
+                  (CohortBand(2, 1), CohortBand(1, 1)), (CohortBand(2, 1), CohortBand(2, 1))):
+        with pytest.raises(ValueError):
+            replace(distribution, bands=bands)
+    with pytest.raises(ValueError):
+        cohort_distribution_digest(world, FRACTIONAL, replace(distribution, bands=(CohortBand(101, 1),)))
