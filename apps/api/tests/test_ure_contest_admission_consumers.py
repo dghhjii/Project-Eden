@@ -261,31 +261,41 @@ def test_actual_detached_validator_denies_bad_gate_without_persisting_invalid_st
     assert candidate.result.minutes == 2
     assert probe_contest_option(world, state, receipt, option_scope, RULE) == binding.target.entity_key
     persisted_before = db_snapshot()
-    persisted_state_before = get_session(sid)["world_state"].model_dump(mode="python")
+    persisted_state_before = get_session(sid)["world_state"]
+    persisted_state_dump_before = persisted_state_before.model_dump(mode="python")
+    persisted_clock_before = (persisted_state_before.turn_index,
+                              persisted_state_before.day_index,
+                              persisted_state_before.minute_of_day)
+    persisted_turn_history_before = persisted_before["session_turns"]
     # Only a detached copy at the actual validator boundary is malformed.
     # Current reviewed saves materialize all attributes: no public API accepts
     # an arbitrary replacement saved snapshot, and no invalid row is inserted.
-    bad = state.model_copy(deep=True)
-    attrs = bad.entity_attributes[binding.actor.entity_key]
+    bad_state = state.model_copy(deep=True)
+    attrs = bad_state.entity_attributes[binding.actor.entity_key]
     if fault == "missing":
         del attrs[GATE]
     elif fault == "invalid":
         attrs[GATE] = "invalid"
     else:
         attrs[GATE] = GATE_CLOSED_VALUE
-    bad_before = bad.model_dump(mode="python")
-    assert probe_contest_option(world, bad, receipt, option_scope, RULE) is None
+    bad_state_before = bad_state.model_dump(mode="python")
+    assert probe_contest_option(world, bad_state, receipt, option_scope, RULE) is None
     assert RULE not in {o.selection.action_id for o in
-                        action_options(world, bad, option_scope, contest_review=receipt)}
+                        action_options(world, bad_state, option_scope, contest_review=receipt)}
     with pytest.raises(ValueError):
-        settle_reviewed_contest(world, bad, binding, request, proposal, scope=scope)
+        settle_reviewed_contest(world, bad_state, binding, request, proposal, scope=scope)
     with pytest.raises(ValueError):
-        verify_reviewed_contest(candidate, candidate_state, world, bad, binding,
+        verify_reviewed_contest(candidate, candidate_state, world, bad_state, binding,
                                 request, proposal, scope=scope)
-    assert bad.model_dump(mode="python") == bad_before
-    persisted_state_after = get_session(sid)["world_state"].model_dump(mode="python")
-    assert persisted_state_after == persisted_state_before
-    assert db_snapshot() == persisted_before
+    assert bad_state.model_dump(mode="python") == bad_state_before
+    persisted_state_after = get_session(sid)["world_state"]
+    persisted_state_dump_after = persisted_state_after.model_dump(mode="python")
+    assert persisted_state_dump_after == persisted_state_dump_before
+    assert (persisted_state_after.turn_index, persisted_state_after.day_index,
+            persisted_state_after.minute_of_day) == persisted_clock_before
+    persisted_after = db_snapshot()
+    assert persisted_after["session_turns"] == persisted_turn_history_before
+    assert persisted_after == persisted_before
 
 
 @pytest.mark.parametrize("fault", ["unknown_attribute", "invalid_value", "ordered_label"])
