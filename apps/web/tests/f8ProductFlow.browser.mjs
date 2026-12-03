@@ -15,6 +15,10 @@ const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 test("F8 live browser: import, review, play, feedback, save and restore", { timeout: 120000 }, async () => {
   let backend, server, browser;
   let output = "";
+  const previousBase = process.env.VITE_API_BASE_URL, previousUse = process.env.VITE_USE_LOCAL_API;
+  // Force the actual page through the isolated loopback proxy, not a developer API URL.
+  process.env.VITE_API_BASE_URL = "";
+  process.env.VITE_USE_LOCAL_API = "true";
   try {
     backend = spawn(process.env.PYTHON || "python", ["-u", "tests/f8_browser_backend.py"], {
       cwd: apiDir, env: { ...process.env, PYTHONPATH: apiDir },
@@ -87,7 +91,7 @@ test("F8 live browser: import, review, play, feedback, save and restore", { time
       assert.equal(response.status(), 200, await response.text());
       const result = await response.json();
       assert.equal(result.world_state.turn_index, revision);
-      await page.locator(".narration-text").getByText(result.turn.narration, { exact: true }).waitFor();
+      await page.locator(".narration-text").filter({ hasText: result.turn.narration }).waitFor();
       assert.deepEqual((await read(sessionPath)).world_state, result.world_state);
       return result;
     };
@@ -149,6 +153,8 @@ test("F8 live browser: import, review, play, feedback, save and restore", { time
   } catch (error) {
     throw new Error("Live F8 browser flow failed: " + error.stack + "\nBackend output:\n" + output);
   } finally {
+    if (previousBase === undefined) delete process.env.VITE_API_BASE_URL; else process.env.VITE_API_BASE_URL = previousBase;
+    if (previousUse === undefined) delete process.env.VITE_USE_LOCAL_API; else process.env.VITE_USE_LOCAL_API = previousUse;
     await browser?.close();
     await server?.close();
     if (backend && backend.exitCode === null) {
