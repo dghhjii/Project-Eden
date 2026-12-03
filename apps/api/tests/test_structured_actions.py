@@ -1612,9 +1612,12 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
     from test_ure_initialization_review import SOURCE
     from test_objective_resolution import check_config
 
-    # Include the boolean in the authored world before review compilation so
-    # the F5 initialization receipt and calibration candidate bind one world.
-    authored = layered_world().model_dump(mode="json")
+    # Use the same real typed DirectedContestActionRule/configuration as the
+    # existing U05 review-binding integration fixture. The boolean condition
+    # is an independent reviewed consumer of the F5 promotion effect.
+    from test_ure_contest_api_integration import authored_contest
+    authored_world, contest_config = authored_contest()
+    authored = authored_world.model_dump(mode="json")
     mechanics = authored["world_bible"]["mechanics"]
     mechanics["attributes"]["promotion_gate"] = {
         "label": "Promotion gate", "kind": "boolean", "default": False,
@@ -1629,26 +1632,22 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
             "role": "actor", "attribute": "promotion_gate", "op": "set", "value": True,
         }],
     }
-    mechanics["actions"]["promotion_gated_contest"] = {
-        "label": "参加许可对抗",
-        "requires_target": True,
-        "distinct_target": True,
-        "same_location": True,
-        "minutes": 1,
-        "conditions": [{
-            "role": "actor", "attribute": "promotion_gate", "op": "eq", "value": True,
-        }],
-        "directed_contest": {"version": 1, "counter_keys": ["aptitude"]},
-    }
+    mechanics["actions"]["contest"]["conditions"] = [{
+        "role": "actor", "attribute": "promotion_gate", "op": "eq", "value": True,
+    }]
+    contest_config["world_id"] = authored_world.id
+    contest_plan = {"version": 1, "config": contest_config, "deployment": None}
+
     install_mock(monkeypatch, authored)
-    draft = ok(compile_draft(offline, source=SOURCE))
+    source = "Lyra practiced in the harbor. Rival studied independently."
+    draft = ok(compile_draft(offline, source=source))
     raw_world = deepcopy(draft["world"])
     raw_world["world_bible"]["mechanics"] = deepcopy(mechanics)
     calibration_plan = {
         "version": 1, "attribute_id": "aptitude",
         "variables": [
             {"key": "character:lyra", "lower": 20, "upper": 100, "critical": True},
-            {"key": "character:mira", "lower": 20, "upper": 100,
+            {"key": "character:rival", "lower": 20, "upper": 100,
              "template": {"reference": "ordinary-study", "lower": 45, "upper": 45}},
         ],
         "constraints": [{
@@ -1674,6 +1673,7 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
             "world": raw_world,
             "calibration_plan": calibration_plan,
             "cohort_plan": cohort_plan,
+            "contest_plan": contest_plan,
         },
     ))
     saved = ok(confirm(offline, pending))
