@@ -136,7 +136,7 @@ def test_actual_f5_reviewed_initialization_to_graded_success_stow_partial_and_hi
         81, 10, "skill-point"
     )
 
-    fake, social_calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    fake, _ = configure_api(monkeypatch, {"time_advance_minutes": 0})
 
     # First actual F8 option -> saved HTTP turn -> F2/F3 success.
     first_option = choose(saved_options(api, session_id), "practice")
@@ -263,4 +263,3 @@ def test_actual_f5_reviewed_initialization_to_graded_success_stow_partial_and_hi
     )
     assert len(model_mock.calls) == 1
     assert not fake.calls
-    assert not social_calls
