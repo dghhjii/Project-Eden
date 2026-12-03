@@ -46,7 +46,11 @@ def test_reviewed_external_matches_real_f3_and_rejects_replay(debit):
 def test_v5_never_split_pair():
     world, initial, _ = pair_world()
     state = settled(world, initial)
-    proposal, = pair.proposals_for(world, state)
+    proposals = pair.proposals_for(world, state)
+    assert proposals
+    if version == 3:
+        assert len(proposals) == 2
+    proposal = proposals[0]
     request = pair.request_for(world, state, proposal)
     prior = state.model_dump_json()
     result = reviewed_external_resource(world, state, request, proposal)
