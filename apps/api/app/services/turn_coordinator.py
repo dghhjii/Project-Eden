@@ -41,6 +41,7 @@ from app.services.event_dispatcher import EventDispatcher
 from app.services.story_director import StoryCompletionMetrics
 from app.services.creative_pair_proposals import resolve_creative_pair
 from app.services.task_routing import RouteMode
+from app.services.structured_actions import semantic_intent_options
 from app.services.routing_telemetry import record
 from app.services.usage_tracking import append_model_usage, append_runtime_usage
 
@@ -79,18 +80,21 @@ async def coordinate_turn(
     run_social: SocialCall,
     route_player: RouteCall | None = None,
     runtime_metadata: SessionRuntimeMetadata | None = None,
+    ephemeral_semantic_route: RouteCall | None = None,
     director_port: JevDecisionPort | None = None,
     structured_route: ActionRoute | None = None,
 ) -> CandidateTurn:
     """Execute one detached candidate; returning it does not commit a save.
 
     The ephemeral compatibility path owns legacy usage projections and calls
-    StoryDirector directly. Saved turns own a detached typed ledger and retain
+    StoryDirector directly except for the admitted 01C semantic candidate pool. Saved turns own a detached typed ledger and retain
     the existing player route. Both share the authoritative acceptance and
     final narrative pipeline. Adapter exceptions propagate to the caller.
     """
     if (route_player is None) != (runtime_metadata is None):
         raise ValueError("Saved turn routing and runtime metadata must be supplied together")
+    if runtime_metadata is not None and ephemeral_semantic_route is not None:
+        raise ValueError("Ephemeral semantic routing cannot use a saved runtime ledger")
 
     # Capture the validated caller preference, then remove it from the model-facing
     # request. Neither player prose, model output nor history can set this gate.
@@ -147,6 +151,19 @@ async def coordinate_turn(
             )
         current_state = project_runtime_metadata_to_legacy_state(current_state, runtime)
         request.world_state = current_state
+    elif ephemeral_semantic_route is not None and semantic_intent_options(request):
+        # Preserve the legacy direct-story path for every input outside the
+        # new admitted paraphrase pool. One F4 decision, no secondary router.
+        route = await ephemeral_semantic_route(request, runtime_metadata=None)
+        if route.usage is not None or route.estimated_cost_usd is not None:
+            # prepare_budget_state returned a detached snapshot. Account for
+            # this attempt before the primary model checks the same budget.
+            append_model_usage(
+                current_state, turn_index=turn_index, provider="jev",
+                task_type="action_routing", model=route.model,
+                usage=route.usage, estimated_cost_usd=route.estimated_cost_usd,
+            )
+            request.world_state = current_state
 
     if route is not None:
         if route.initial_route is not None:
