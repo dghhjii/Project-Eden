@@ -4,6 +4,7 @@ Synthetic world/source, temporary SQLite, and fake model ports only. This
 reuses the accepted F5 review, U03 initialization, F8 option, F2/F3
 settlement, and private U04 audit paths; it adds no production contract.
 """
+from copy import deepcopy
 from fractions import Fraction
 from hashlib import sha256
 
@@ -40,6 +41,32 @@ def _audit_rows(session_id):
                 (session_id,),
             )
         ]
+
+
+def _persisted_rows(session_id):
+    with get_connection() as connection:
+        session = connection.execute(
+            "SELECT * FROM game_sessions WHERE id=?", (session_id,)
+        ).fetchone()
+        assert session is not None
+        turns = connection.execute(
+            "SELECT * FROM session_turns WHERE session_id=? ORDER BY turn_index",
+            (session_id,),
+        ).fetchall()
+        return dict(session), [dict(row) for row in turns]
+
+
+def _review_rows(session_id):
+    with get_connection() as connection:
+        row = connection.execute(
+            "SELECT w.world_json, r.receipt_json, d.source_text, d.source_name "
+            "FROM game_sessions s JOIN worlds w ON w.id=s.world_id "
+            "JOIN world_reviews r ON r.world_id=w.id "
+            "JOIN source_documents d ON d.session_id=s.id WHERE s.id=?",
+            (session_id,),
+        ).fetchone()
+        assert row is not None
+        return dict(row)
 
 
 def _actor(state):
@@ -121,6 +148,13 @@ def test_actual_f5_reviewed_initialization_to_graded_success_stow_partial_and_hi
     assert initial["turn_index"] == 0
     assert initial["current_location_id"] == "harbor"
     initial_attributes = _actor(initial)
+    expected_attributes = deepcopy(initial["entity_attributes"])
+    assert expected_attributes["character:mira"]["aptitude"] == 45
+    original_review_rows = _review_rows(session_id)
+    assert original_review_rows["source_text"] == SOURCE
+    original_session = get_session(session_id)
+    assert original_session["world_review"] is not None
+    assert original_session["world"] == world
     assert initial_attributes["aptitude"] == 60
     assert initial_attributes["energy"] == 40
     assert initial_attributes["progress"] == 0
@@ -146,6 +180,8 @@ def test_actual_f5_reviewed_initialization_to_graded_success_stow_partial_and_hi
     first_state = first_response.json()["world_state"]
     first_attributes = _actor(first_state)
     assert first_state["turn_index"] == 1
+    expected_attributes["character:lyra"].update(energy=37, progress=3)
+    assert first_state["entity_attributes"] == expected_attributes
     assert first_attributes["aptitude"] == 60
     assert first_attributes["energy"] == 37
     assert first_attributes["progress"] == 3
@@ -168,6 +204,8 @@ def test_actual_f5_reviewed_initialization_to_graded_success_stow_partial_and_hi
     committed_after_first = get_session(session_id)["world_state"].model_dump(
         mode="json"
     )
+    persisted_after_first = _persisted_rows(session_id)
+    first_full_row, = persisted_after_first[1]
     duplicate = saved_turn(
         api, session_id, first_option, "u12-reviewed-first-success"
     )
@@ -177,15 +215,22 @@ def test_actual_f5_reviewed_initialization_to_graded_success_stow_partial_and_hi
         committed_after_first
     )
     assert _audit_rows(session_id) == [first_row]
+    assert _persisted_rows(session_id) == persisted_after_first
 
     # A genuine ordinary F8 action changes only the equipment slot. It must
     # not create a graded audit row or rewrite the first check's old evidence.
-    stow_option = choose(saved_options(api, session_id), "stow")
+    pre_stow_options = saved_options(api, session_id)
+    pre_stow_practice = choose(pre_stow_options, "practice")
+    stow_option = choose(pre_stow_options, "stow")
+    assert pre_stow_options["revision"] == first_state["turn_index"] == 1
+    assert pre_stow_practice["revision"] == stow_option["revision"] == 1
     stow_response = saved_turn(api, session_id, stow_option, "u12-ordinary-stow")
     assert stow_response.status_code == 200, stow_response.text
     stowed_state = stow_response.json()["world_state"]
     stowed_attributes = _actor(stowed_state)
     assert stowed_state["turn_index"] == 2
+    expected_attributes["character:lyra"]["gear_slot"] = "none"
+    assert stowed_state["entity_attributes"] == expected_attributes
     assert stowed_attributes["aptitude"] == 60
     assert stowed_attributes["energy"] == 37
     assert stowed_attributes["progress"] == 3
@@ -199,13 +244,21 @@ def test_actual_f5_reviewed_initialization_to_graded_success_stow_partial_and_hi
     rows_after_stow = _audit_rows(session_id)
     assert rows_after_stow[0] == first_row
     assert rows_after_stow[1] == (2, None, None, None)
+    persisted_after_stow = _persisted_rows(session_id)
+    assert len(persisted_after_stow[1]) == 2
+    assert persisted_after_stow[1][0] == first_full_row
+    stow_full_row = persisted_after_stow[1][1]
+    for kind in ("graded", "contest"):
+        for field in ("json", "action_id", "commitment"):
+            assert stow_full_row[f"{kind}_audit_{field}"] is None
 
     # The pre-stow F8 option is now stale and cannot settle against the new
     # equipment snapshot or create another audit row.
     before_stale = get_session(session_id)["world_state"].model_dump(mode="json")
     stale_rows = _audit_rows(session_id)
+    persisted_before_stale = _persisted_rows(session_id)
     stale = saved_turn(
-        api, session_id, first_option, "u12-stale-pre-stow-option"
+        api, session_id, pre_stow_practice, "u12-stale-pre-stow-option"
     )
     assert stale.status_code == 409
     assert stale.json()["detail"]["code"] == "invalid_action_option"
@@ -213,6 +266,7 @@ def test_actual_f5_reviewed_initialization_to_graded_success_stow_partial_and_hi
         before_stale
     )
     assert _audit_rows(session_id) == stale_rows
+    assert _persisted_rows(session_id) == persisted_before_stale
 
     # A fresh option is recomputed from the changed gear: 63 ticks is above
     # partial 50 and below success 75, so only the existing partial branch
@@ -225,6 +279,8 @@ def test_actual_f5_reviewed_initialization_to_graded_success_stow_partial_and_hi
     second_state = second_response.json()["world_state"]
     second_attributes = _actor(second_state)
     assert second_state["turn_index"] == 3
+    expected_attributes["character:lyra"].update(energy=35, progress=5)
+    assert second_state["entity_attributes"] == expected_attributes
     assert second_attributes["aptitude"] == 60
     assert second_attributes["energy"] == 35
     assert second_attributes["progress"] == 5
@@ -256,5 +312,20 @@ def test_actual_f5_reviewed_initialization_to_graded_success_stow_partial_and_hi
     assert get_session(session_id)["world_state"].model_dump(mode="json") == (
         second_state
     )
+    final_persisted = _persisted_rows(session_id)
+    assert len(final_persisted[1]) == 3
+    assert final_persisted[1][:2] == [first_full_row, stow_full_row]
+    assert _review_rows(session_id) == original_review_rows
+    assert ok(api.get(f"/api/sessions/{session_id}/world-review")) == review
+    final_session = get_session(session_id)
+    assert final_session["world_review"] == original_session["world_review"]
+    assert final_session["world"] == world
+    final_initialization = read_initialization_record(final_session["world"])
+    assert final_initialization == initialization
+    assert final_initialization.source_revision == sha256(SOURCE.encode("utf-8")).hexdigest()
+    assert {item.key: item.tick for item in final_initialization.values} == {
+        "character:lyra": 60, "character:mira": 45,
+    }
+    assert final_session["world_state"].model_dump(mode="json")["entity_attributes"] == expected_attributes
     assert len(model_mock.calls) == 1
     assert not fake.calls
