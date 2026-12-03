@@ -163,12 +163,24 @@ def test_invalid_condition_value_fails_closed_even_for_malformed_package():
 
 
 def test_target_role_condition_is_rejected_for_actor_only_progress():
-    package = package_with(
-        [Condition(role="target", attribute="readiness", op="gte", value=50)],
+    package = package_with()
+    target_rule = ActionRule.model_construct(
+        label="Work",
         requires_target=True,
+        same_location=False,
+        conditions=[Condition(role="target", attribute="readiness", op="gte", value=50)],
+        costs=[],
+        success_effects=[],
+        failure_effects=[],
+        success_percent=100,
+        minutes=8,
+        objective_work=progress_work(),
+    )
+    malformed = RulePackage.model_construct(
+        version=1, attributes=package.attributes, actions={"work": target_rule},
     )
 
-    assert evaluate_progress_conditions(package, "work", {"readiness": 60}) is False
+    assert evaluate_progress_conditions(malformed, "work", {"readiness": 60}) is False
 
 
 def test_non_progress_action_is_rejected():
