@@ -2,15 +2,15 @@
 
 ## Current single ownership table — 2026-12-03
 
-| Window | Sole owned work | Observed delivery / gate |
+| Window | Exclusive current work | Exact gate / next action |
 | --- | --- | --- |
-| A | #268 integration branch, shared schema/F5/F2/F3/F8/routes/repositories/CI/docs; test_ure_contest_backup_integrity.py and mandatory exit matrix | b1b14ed six logs green; ace355 export fix; E exact source incorporated in new candidate |
-| B | #285 test_ure_contest_cross_authority.py, F7 grant/consume/opportunity coexistence incl real post-contest | 9648bcf, branch 47050075447 running, await exact pin/review |
-| C | Independent read-only source/CI review of A/B/D/E and final combined gate | #7369842128 limited review; review verified-export choice and remaining gaps |
-| D | #286 test_ure_contest_v8_storage.py, legacy migration and actual post-contest gear-change/replay repository | 69dc8e1, branch 47050058182 running, await exact pin/review |
-| E | #283 frozen test_ure_contest_api_integration.py; next separate test_ure_contest_api_history.py for group/cohort restore and model-prompt privacy (new branch after pin) | d9c1bb4 exact 3/3 green, frozen #7369832831, no further old-branch edits |
+| A | #268 integration branch, shared schema/F5/F2/F3/F8/routes/repositories/CI/docs; mandatory U05 authority/outcome and evidence matrix | d05415d 6/6 green; integrate B/D/E pinned sources and explicitly select B/D tests, then inspect new combined six logs |
+| B | #285 frozen test_ure_contest_cross_authority.py only | 9648bcf, Branch 47050075447 green, frozen #7370000124; no further old-branch edits; independent review of C #288 and report remaining normal-game evidence gaps, no new files until registration |
+| C | #288 sole new test_ure_contest_factor_sensitivity.py and read-only review of non-C work | b1ea7fcb50c94440afc5304aec698f20059ed3cc, Branch 47051323404 running at observation; freeze only after actual exact CI; review A/B/D/E, B/A independently review C's own tests |
+| D | #286 frozen test_ure_contest_v8_storage.py only | 69dc8e1, Branch 47050058182 green, frozen #7370018398; no old-branch edits; review capacity/aged-event coverage as read-only next batch; propose separate registered file if needed |
+| E | #287 frozen test_ure_contest_api_integration.py, supersedes #283 follow-up | 6a0f3b8, Branch 47050696689 green, frozen #7370054804; original #283 already integrated; preserve exact latest blob; prompt privacy deferred as separate future registered batch |
 
-Paths under apps/api/tests except A shared scope. Earlier ownership tables below are historical. No duplicate merges or shared edits by workers; B/D must preserve own ancestry. No U05 formal exit or NPL2 work. A independently implements genuine missing/partial/incompatible saved history export+restore checks; E owns positive group/cohort restore/privacy, not duplicate these negatives. B/D cover legal post-contest coexistence, not E's distinct grouped HTTP recovery. [C remaining scope #7369842128](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7369842128).
+All paths under apps/api/tests except A shared scope. Earlier ownership tables are historical. All three frozen child branches incorporated by ancestry only in new A candidate. No duplicate merges, no shared edits by workers, no re-run of same SHA, no real providers/saves. C #288 remains independent pending exact branch gate; include its test file only after freeze and integration. U05 mandatory evidence map: docs/URE_2_U05_ACCEPTANCE_MATRIX.md. No U05 exit from partial success; no NPL2.
 
 ## 2026-12-03 — U05 replacement A / current rolling assignments
 
