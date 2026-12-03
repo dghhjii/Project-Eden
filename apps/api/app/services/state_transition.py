@@ -489,21 +489,29 @@ def social_proposal_base_digest(state: WorldState) -> str:
     return sha256(state.model_dump_json().encode("utf-8")).hexdigest()
 
 
-def _retain_transition_events(state: WorldState, turn_index: int) -> set[str]:
-    """Existing bounded ledger and direct causal retention policy."""
+def _retain_transition_events(
+    state: WorldState, turn_index: int, protected_v2_ids: frozenset[str] | set[str] = frozenset(),
+) -> set[str]:
+    """Bounded ledger; retain accepted current-turn v2 replay evidence first."""
     current_action_ids = {
         event.id for event in state.events
         if event.turn_index == turn_index
         and event.event_type in {"npc_action", "faction_action"}
         and event.actor_ref is not None
     }
-    if len(state.events) > MAX_WORLD_EVENTS and current_action_ids:
-        # Supported primary + social batches have far fewer than 200
-        # actions. Keep the bound even for an oversized legacy input.
-        protected = [
-            event.id for event in state.events if event.id in current_action_ids
-        ][-MAX_WORLD_EVENTS:]
-        keep = set(protected)
+    protected_v2 = {event.id for event in state.events
+                    if event.id in protected_v2_ids and event.turn_index == turn_index
+                    and event.event_type == "rule_action"}
+    if len(state.events) > MAX_WORLD_EVENTS and (current_action_ids or protected_v2):
+        # The current v2 rule-action limit is one. Preserve its accepted proof
+        # before filling the remaining slots with existing action identities.
+        keep = set(protected_v2)
+        remaining = MAX_WORLD_EVENTS - len(keep)
+        if remaining:
+            keep.update([
+                event.id for event in state.events if event.id in current_action_ids
+                and event.id not in keep
+            ][-remaining:])
         remaining = MAX_WORLD_EVENTS - len(keep)
         if remaining:
             keep.update([
@@ -1063,6 +1071,7 @@ class StateTransitionService:
         warnings: list[str] = []
         rule_package = _validated_rule_package(world)
         composed_transition_ids: set[str] = set()
+        v2_event_ids: set[str] = set()
         if rule_package is None:
             warnings.append("世界规则包格式无效，本回合已停用通用规则行动。")
         else:
@@ -1138,6 +1147,21 @@ class StateTransitionService:
                     values = current_state.entity_attributes.get(f"character:{actors[0].id}", {})
                     for check_rule in checks_v2:
                         v2_check_inputs(rule_package, check_rule, values)
+                    # Same-turn internal social acceptance receives the already
+                    # accepted primary snapshot. Preserve its canonical v2
+                    # occurrence, not arbitrary story prose or prior-turn events.
+                    if allow_npc_relationship_changes and current_state.turn_index == turn_index:
+                        configured_ids = {
+                            f"turn-{turn_index}-rule-{_safe_id(rule_id)}"[:96]
+                            for rule_id, rule in rule_package.actions.items() if is_v2_check(rule)
+                        }
+                        v2_event_ids.update(
+                            event.id for event in current_state.events
+                            if event.turn_index == turn_index and event.id in configured_ids
+                            and event.event_type == "rule_action" and event.source_action_id == event.id
+                            and event.actor_ref == EntityRef(kind="character", id=actors[0].id)
+                            and "【URE Check-v2/" in event.summary and event.summary.endswith("】")
+                        )
                 except (ValueError, TypeError, KeyError):
                     return current_state.model_copy(deep=True), ["新版检定原始数值无效，拒绝本回合，未重置数值。"]
             warnings.extend(_ensure_entity_attributes(state, world, rule_package))
@@ -2243,6 +2267,8 @@ class StateTransitionService:
                         **_accepted_action_event_fields(request),
                     ))
                     bind_occurrence("rule_action", proposal_index, state.events[-1])
+                    if v2_check_attempt:
+                        v2_event_ids.add(event_id)
                     if _proposal_receipts is not None:
                         _proposal_receipts.append(RuleActionAcceptance(
                             kind="rule_action", proposal_index=proposal_index, event_id=event_id,
@@ -3991,7 +4017,7 @@ class StateTransitionService:
         accepted_expiry_id = None
         if expiry is not None:
             candidate, occurrence = expiry
-            _retain_transition_events(candidate, turn_index)
+            _retain_transition_events(candidate, turn_index, v2_event_ids)
             try:
                 key = next(e.target_refs[0].id for e in candidate.events if e.id == occurrence)
                 record = read_record(world, candidate, key, config_for(world, key)[1])
@@ -4002,7 +4028,7 @@ class StateTransitionService:
                 # If bounded retention cannot support a consistent terminal
                 # record, retain the old clock-based closed eligibility only.
                 pass
-        retained_event_ids = _retain_transition_events(state, turn_index)
+        retained_event_ids = _retain_transition_events(state, turn_index, v2_event_ids)
         if accepted_expiry_id is not None and _accepted_expiry_events is not None:
             _accepted_expiry_events.append(next(e.model_dump_json() for e in state.events
                                                  if e.id == accepted_expiry_id))

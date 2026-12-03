@@ -704,3 +704,55 @@ def test_v2_backup_restore_preserves_retained_proof_and_logical_attempt(offline,
     assert accepted_v2_event(reloaded) == first
     assert verify_v2_event(accepted_v2_event(reloaded), world.id, ("saved", sid)) == first_receipt
     assert not fake.calls
+
+
+def test_v2_retention_under_schedule_burst_and_same_turn_acceptance(offline, monkeypatch):
+    from app.schemas import CharacterProfile, NPCScheduleEntry
+    from app.services.state_transition import MAX_WORLD_EVENTS
+
+    world = v2_world()
+    initial = create_initial_world_state(world, make_opening())
+    start = initial.minute_of_day
+    location = initial.current_location_id
+    assert location is not None and start + 16 < 1440
+    # Real clock-derived events, not an injected oversized historical state.
+    for i in range(15):
+        world.world_bible.characters.append(CharacterProfile(
+            id=f"schedule-{i}", name=f"日程角色{i}", simulation_tier="background",
+            daily_schedule=[
+                NPCScheduleEntry(id=f"slot-{n}", start_minute=start+n,
+                                 end_minute=start+n+1, location_id=location,
+                                 activity=f"活动{n}")
+                for n in range(1, 16)
+            ],
+        ))
+    sid, snapshot = contest_saved_fixture(world)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    selection = choose(saved_options(offline, sid), "practice")
+    response = saved_turn(offline, sid, selection)
+    assert response.status_code == 200, response.text
+    payload = response.json()["world_state"]
+    proof = accepted_v2_event(payload)
+    receipt = verify_v2_event(proof, world.id, ("saved", sid))
+    assert len(payload["events"]) == MAX_WORLD_EVENTS
+    assert sum(e["event_type"] == "npc_schedule" for e in payload["events"]) == MAX_WORLD_EVENTS - 1
+    assert payload["entity_attributes"]["character:lyra"] == {
+        "aptitude": 80, "energy": 35, "progress": 10 if receipt.accepted else 1}
+    assert payload["minute_of_day"] == snapshot["minute_of_day"] + 15
+    stored = get_session(sid)["world_state"]
+    assert accepted_v2_event(stored.model_dump(mode="json")) == proof
+    # Exercise the same-turn F3 facade used by background/social acceptance.
+    delta = StateDelta(time_advance_minutes=0, events=[{
+        "id": "overflow-extra", "summary": "同回合新增事件。",
+        "location_id": location, "participant_character_ids": ["lyra"],
+        "known_by_character_ids": ["lyra"],
+    }])
+    final, _ = StateTransitionService.apply_legacy_delta(
+        world, stored, delta, 1, allow_npc_relationship_changes=True)
+    assert len(final.events) == MAX_WORLD_EVENTS
+    assert any("同回合新增事件" in event.summary for event in final.events)
+    retained = accepted_v2_event(final.model_dump(mode="json"))
+    assert retained == proof and verify_v2_event(retained, world.id, ("saved", sid)) == receipt
+    assert final.entity_attributes == stored.entity_attributes
+    assert final.minute_of_day == stored.minute_of_day
+    assert not fake.calls
