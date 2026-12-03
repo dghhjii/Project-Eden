@@ -56,6 +56,10 @@ def test_actual_named_calibration_review_start_and_resume(api, monkeypatch):
     assert state["entity_attributes"]["character:lyra"]["aptitude"] == 60
     assert state["entity_attributes"]["character:mira"]["aptitude"] == 45
     assert saved["world"] == pending["world"]
+    from app.services.ure_initialization import read_initialization_record
+    record = read_initialization_record(WorldDefinition.model_validate(saved["world"]))
+    assert {item.key: item.tick for item in record.values} == {"character:lyra": 60, "character:mira": 45}
+    assert all(item.lower <= item.tick <= item.upper for item in record.values)
     assert state["turn_index"] == 0
     actual_world = WorldDefinition.model_validate(saved["world"])
     bridge = resolve_attribute_space(resolve_world_profile(actual_world.world_bible).rule_package,

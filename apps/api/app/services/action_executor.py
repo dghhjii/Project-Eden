@@ -308,7 +308,12 @@ class RulePackageActionHandler:
 
         candidate_state = context.state.model_copy(deep=True)
         replay_identity = None
+        from app.services.ure_cohort_initialization import promotion_candidate, is_cohort_promotion_rule
+        promotion = None
         try:
+            if is_cohort_promotion_rule(context.world, proposal.payload.rule_id):
+                promotion = promotion_candidate(context.world, context.state, proposal.payload.rule_id,
+                    request.expected_turn_index + 1 if self._execution_turn_index is None else self._execution_turn_index)
             if is_v2_check(rule):
                 replay_identity = check_replay_identity(
                     package, proposal.payload.rule_id,
@@ -384,6 +389,12 @@ class RulePackageActionHandler:
                 _rule_block_reason_code(result.reason),
                 warnings=tuple([*warnings, result.reason[:240]]),
             )
+
+        if promotion is not None:
+            if result.status != "success":
+                return _blocked_result(context, request, proposal, precondition_result,
+                                       "cohort_promotion_unavailable")
+            candidate_state.entity_states = promotion.entity_states
 
         # Claim the single optional slot only on a successful configured rule.
         # F3 independently checks the exact component update before acceptance.

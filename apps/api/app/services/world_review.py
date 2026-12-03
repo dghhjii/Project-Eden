@@ -26,6 +26,10 @@ from app.services.world_profile import resolve_world_profile
 from app.services.compilation_source import build_compilation_source_input
 from app.services.source_evidence import classify_world_provenance, bind_objective_parameter_sources
 from app.services.world_review_candidates import build_world_review_candidates
+from app.services.ure_cohort_initialization import (
+    CohortReviewPlan, read_cohort_record, remove_cohort_record, prepare_cohort_record,
+    install_cohort_record,
+)
 from app.services.ure_initialization import (
     InitializationPlan, read_initialization_record, remove_initialization_record,
     prepare_review_initialization, install_initialization_record,
@@ -57,6 +61,7 @@ class ReviewEditRequest(BaseModel):
     expected_revision_id: str = Field(pattern=r"^[0-9a-f]{32}$")
     world: WorldDefinition
     calibration_plan: InitializationPlan | None = None
+    cohort_plan: CohortReviewPlan | None = None
 
 
 class ReviewVersionRequest(BaseModel):
@@ -187,6 +192,12 @@ class ReviewWorkspace:
                     raise ValueError("foreign initialization record")
                 plan = request.calibration_plan or (incoming.plan if incoming is not None else None)
                 remove_initialization_record(world)
+                incoming_cohort = read_cohort_record(world)
+                previous_cohort = read_cohort_record(prior.world)
+                if incoming_cohort is not None and incoming_cohort != previous_cohort:
+                    raise ValueError("foreign cohort record")
+                cohort_plan = request.cohort_plan or (incoming_cohort.plan if incoming_cohort else None)
+                remove_cohort_record(world)
             except (ValueError, TypeError, KeyError) as error:
                 raise ReviewConflict("初始数值审核记录无效，请提交校准方案而非已确认数值。") from error
             # User-edited record semantics are no longer the original model
@@ -216,6 +227,11 @@ class ReviewWorkspace:
                 if any(sum(key == wanted for key, _ in records) != 1 for wanted in keys):
                     raise ReviewConflict('校准对象必须是唯一且明确的角色或势力。')
                 bound_records.extend((item, item.id) for key, item in records if key in keys)
+            if cohort_plan is not None:
+                locations = [item for item in bible.locations if item.id == cohort_plan.location_id]
+                if len(locations) != 1:
+                    raise ReviewConflict("群体提升必须绑定唯一的审核地点。")
+                bound_records.append((locations[0], locations[0].id))
             bound_records.extend((record, record.id) for kind, records in (
                 ("story_hook", bible.story_hooks), ("conflict", bible.conflicts)
             ) for record in records if (kind, record.id) in anchor_keys)
@@ -267,6 +283,13 @@ class ReviewWorkspace:
                     record, candidate = prepare_review_initialization(world, plan, prior.request.source_text)
                     install_initialization_record(world, record)
                     calibration_report = asdict(candidate.result)
+                cohort_report = None
+                if cohort_plan is not None:
+                    cohort_record = prepare_cohort_record(world, cohort_plan, prior.request.source_text)
+                    install_cohort_record(world, cohort_record)
+                    cohort_report = {"cohort_id": cohort_plan.cohort_id, "size": sum(b.count for b in cohort_plan.bands),
+                                     "distribution_digest": cohort_record.distribution_digest,
+                                     "promotion_limit": cohort_plan.promotion_limit, "inferred": True}
                 world = WorldDefinition.model_validate_json(world.model_dump_json())
             except (ValueError, TypeError, KeyError) as error:
                 raise ReviewConflict("规范化后的世界关联、数值来源或定义无效，请修订。") from error
@@ -278,6 +301,7 @@ class ReviewWorkspace:
                 "previous_model_candidates_invalidated": True,
                 "objective_parameters": objective_parameters,
                 **({"calibration": calibration_report} if calibration_report is not None else {}),
+                **({"cohort": cohort_report} if cohort_report is not None else {}),
             }, prior.generation, draft_id, request.expected_revision_id, "manual_edit")
 
     def discard(self, draft_id, expected_revision_id):

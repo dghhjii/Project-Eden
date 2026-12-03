@@ -1950,6 +1950,9 @@ class StateTransitionService:
                 )
                 for proposal_index, proposal in enumerate(delta.rule_actions):
                     opportunity_claim = is_opportunity_rule(world, proposal.action_id)
+                    from app.services.ure_cohort_initialization import is_cohort_promotion_rule, promotion_candidate, cohort_ledger
+                    cohort_promotion = is_cohort_promotion_rule(world, proposal.action_id)
+                    expected_promotion = None
                     objective_rule = rule_package.actions.get(proposal.action_id)
                     objective_report = None
                     work_report = None
@@ -1979,6 +1982,11 @@ class StateTransitionService:
                         composed_transition_attempt = proposal.action_id in composed_transition_ids
                         v2_check_attempt = is_v2_check(objective_rule)
                         try:
+                            if cohort_promotion:
+                                if (opportunity_claim or not v2_check_attempt
+                                        or cohort_ledger(world, current_state) != cohort_ledger(world, state)):
+                                    raise RuleError("cohort promotion snapshot changed")
+                                expected_promotion = promotion_candidate(world, state, proposal.action_id, turn_index)
                             if gated_claim:
                                 actor_key = f"character:{protagonist_id}"
                                 allocation_report = resolve_allocation_gate(
@@ -2219,6 +2227,15 @@ class StateTransitionService:
                                 or result.candidate_state.entity_attributes != expected_attributes):
                             warnings.append("客观竞赛候选与权威积分/额度/时间结算不一致，未接受。")
                             continue
+                    # F3 independently revalidates the exact cohort promotion.
+                    # Accept only the computed ledger; unrelated extension writes
+                    # or a forged individual cannot pass candidate comparison.
+                    if cohort_promotion:
+                        if (expected_promotion is None or result.outcome != "success"
+                                or result.candidate_state.entity_states != expected_promotion.entity_states):
+                            warnings.append("群体成员提升候选与权威分配不一致，未接受。")
+                            continue
+                        state.entity_states = expected_promotion.entity_states
                     # F3 independently revalidates the exact single-slot change.
                     # No unrelated extension state can be copied from a handler.
                     if opportunity_claim:

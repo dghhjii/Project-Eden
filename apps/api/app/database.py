@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import json
 import sqlite3
 import tempfile
 import threading
@@ -353,6 +354,28 @@ def restore_database_backup(data: bytes) -> int:
                         runtime_metadata_from_legacy_payload(state_payload)
 
                 validate_saved_reviews(connection)
+                # Opt-in cohort records are not generic JSON: reject corrupted
+                # allocations before replacing the live database. Legacy rows
+                # are untouched. Imports stay local to avoid a dependency cycle.
+                from app.schemas import WorldDefinition
+                from app.services.ure_cohort_initialization import has_cohort_record, validate_cohort_snapshot
+                for raw_world, raw_state, raw_metadata, review_json in connection.execute(
+                    "SELECT w.world_json, s.world_state_json, s.runtime_metadata_json, r.receipt_json "
+                    "FROM game_sessions s JOIN worlds w ON w.id=s.world_id "
+                    "LEFT JOIN world_reviews r ON r.world_id=w.id"
+                ):
+                    raw_bible = json.loads(raw_world).get("world_bible", {})
+                    if not any(isinstance(item, dict) and (
+                        item.get("ref", {}).get("id") == "ure-cohort-initialization"
+                        or "eden_ure_cohort_definition" in item.get("components", {}))
+                        for item in raw_bible.get("entities", [])):
+                        continue
+                    world = WorldDefinition.model_validate_json(raw_world)
+                    if has_cohort_record(world):
+                        if review_json is None:
+                            raise ValueError("cohort backup lacks reviewed world")
+                        state_payload, _, _ = decode_runtime_snapshot(raw_state, raw_metadata)
+                        validate_cohort_snapshot(world, WorldState.model_validate(state_payload))
 
                 session_count = int(
                     connection.execute("SELECT COUNT(*) FROM game_sessions").fetchone()[0]

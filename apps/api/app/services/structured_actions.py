@@ -20,6 +20,7 @@ from app.services.state_engine import resolve_npc_presence
 from app.services.state_transition import CURRENT_WORLD_STATE_SCHEMA_VERSION
 from app.services.task_routing import classify_player_task
 from app.services.world_profile import resolve_world_profile
+from app.services.ure_cohort_initialization import validate_cohort_snapshot, is_cohort_promotion_rule, promotion_candidate
 
 MAX_OPTIONS = 18
 
@@ -46,6 +47,7 @@ def action_options(world, state, scope):
     if set(values) != set(package.attributes):
         return ()
     try:
+        validate_cohort_snapshot(world, state)
         for key, value in values.items():
             package.attributes[key].check(value)
         # Match F2/F3's pre-sanitization contract for opt-in protected
@@ -124,6 +126,8 @@ def action_options(world, state, scope):
             # package. Never preview the real F3 seed, expose a predicted
             # outcome, or pass this altered rule into actual execution.
             if is_v2_check(rule):
+                if is_cohort_promotion_rule(world, key):
+                    promotion_candidate(world, state, key, state.turn_index + 1)
                 if not probe_v2_check(package, mechanics, RuleActionRequest(rule_id=key, actor_id=actor_key)):
                     continue
                 eligible.append((key, rule, None))

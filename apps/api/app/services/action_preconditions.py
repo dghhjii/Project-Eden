@@ -90,6 +90,14 @@ def build_action_validation_context(
 
     entity_catalog = build_legacy_entity_catalog(world_snapshot)
     validated_entity_states = entity_catalog.validate_states(state_snapshot.entity_states)
+    # Lazy individuals are read-only generic identities projected from the
+    # accepted cohort ledger, not fabricated legacy CharacterProfiles.
+    from app.services.ure_cohort_initialization import cohort_member_projections
+    projections = cohort_member_projections(world_snapshot, state_snapshot)
+    if projections:
+        entity_catalog = EntityCatalog(definitions=[*entity_catalog.definitions,
+            *(definition for definition, _ in projections)])
+        validated_entity_states.extend(entity_state for _, entity_state in projections)
 
     entities_by_key = {
         definition.ref.storage_key: definition

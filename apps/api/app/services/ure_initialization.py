@@ -69,6 +69,18 @@ class InitializationPlan(_Strict):
     constraints: list[ConstraintInput] = Field(default_factory=list, max_length=32)
 
 
+class InitialValueEvidence(_Strict):
+    key: StrictStr
+    tick: StrictInt
+    lower: StrictInt
+    upper: StrictInt
+    evidence_refs: list[StrictStr] = Field(max_length=32)
+    template_ref: StrictStr | None = None
+    confidence_bp: StrictInt | None = None
+    inferred: StrictBool
+    review_required: StrictBool
+
+
 class InitializationRecord(_Strict):
     version: Literal[1]
     plan: InitializationPlan
@@ -76,6 +88,7 @@ class InitializationRecord(_Strict):
     initialization_seed: StrictStr = Field(pattern=r"^[0-9a-f]{64}$")
     candidate_digest: StrictStr = Field(pattern=r"^[0-9a-f]{64}$")
     status: Literal["optimal", "review_required", "underdetermined", "infeasible", "budget_exhausted"]
+    values: list[InitialValueEvidence] | None = Field(default=None, max_length=16)
 
 
 def has_initialization_record(world):
@@ -150,7 +163,12 @@ def prepare_review_initialization(world, plan, text):
                                        source, source_revision=revision, initialization_seed=seed)
     record = InitializationRecord(version=1, plan=plan, source_revision=revision,
         initialization_seed=seed, candidate_digest=candidate.candidate_digest,
-        status=candidate.result.status)
+        status=candidate.result.status, values=[InitialValueEvidence(
+            key=value.key, tick=space.ticks(value.value), lower=space.ticks(value.optimal_lower),
+            upper=space.ticks(value.optimal_upper), evidence_refs=list(value.evidence_refs),
+            template_ref=value.template_ref, confidence_bp=value.confidence_bp,
+            inferred=value.inferred, review_required=value.review_required)
+            for value in candidate.result.values])
     return record, candidate
 
 
@@ -165,7 +183,7 @@ def apply_reviewed_initialization(world, state, source_text, receipt):
             or receipt.history[-1].source_sha256 != record.source_revision):
         raise ValueError("initialization must bind the current manual source revision")
     actual, candidate = prepare_review_initialization(world, record.plan, source_text)
-    if actual != record:
+    if (actual if record.values is not None else actual.model_copy(update={"values": None})) != record:
         raise ValueError("stale initialization candidate")
     bridge, space, variables, constraints, source, revision, seed = _inputs(world, record.plan, source_text)
     approved = approved_initial_values(candidate, world, space, record.plan.attribute_id,

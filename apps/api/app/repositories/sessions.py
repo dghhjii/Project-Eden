@@ -20,7 +20,8 @@ from app.schemas import DirectorPreference, StoryTurn, WorldDefinition, WorldSta
 from app.domain.source_provenance import validate_world_source_spans
 from app.domain.world_review import WorldReviewReceipt, validate_review_snapshot
 from app.services.state_engine import create_initial_world_state, migrate_world_state
-from app.services.ure_initialization import apply_reviewed_initialization
+from app.services.ure_initialization import apply_reviewed_initialization, has_initialization_record, InitializationReviewRequired
+from app.services.ure_cohort_initialization import apply_reviewed_cohort, has_cohort_record, validate_cohort_snapshot
 from app.repositories.sources import get_source_index_summary, store_source_document
 
 MAX_STORED_ACTIONS = 2000
@@ -52,6 +53,7 @@ def create_session(
     opening_turn = opening_turn.model_copy(update={"story_result": None})
     world_state = create_initial_world_state(world, opening_turn)
     apply_reviewed_initialization(world, world_state, source_text, review_receipt)
+    apply_reviewed_cohort(world, world_state, source_text, review_receipt)
     runtime_metadata = runtime_metadata_from_legacy_state(world_state)
     world_record_id = world.id
     source_index = None
@@ -174,6 +176,8 @@ def get_session(session_id: str) -> dict[str, Any] | None:
             validate_review_snapshot(row["world_json"], review, row["review_source_text"] or "",
                                      row["review_source_name"] or "")
             validate_world_source_spans(world, row["review_source_text"] or "")
+        if (has_initialization_record(world) or has_cohort_record(world)) and review is None:
+            raise InitializationReviewRequired("opt-in initialization requires saved review receipt")
         raw_state_json = row["world_state_json"]
         raw_metadata = row["runtime_metadata_json"]
         raw_state, metadata, projection_changed = decode_runtime_snapshot(raw_state_json, raw_metadata)
@@ -352,11 +356,22 @@ def append_turn(
         if projected_state.turn_index != next_turn_index:
             return None
         existing = connection.execute(
-            "SELECT runtime_metadata_json, world_state_json FROM game_sessions WHERE id=? AND turn_count=?",
+            "SELECT s.runtime_metadata_json, s.world_state_json, w.world_json FROM game_sessions s "
+            "JOIN worlds w ON w.id=s.world_id WHERE s.id=? AND s.turn_count=?",
             (session_id, expected_turn_count),
         ).fetchone()
         if existing is None:
             return None
+        # Recheck the new opt-in ledger against the immutable reviewed world
+        # inside the same CAS transaction. Old rows keep their original path.
+        world_payload = json.loads(existing["world_json"])
+        raw_entities = world_payload.get("world_bible", {}).get("entities", [])
+        if any(isinstance(item, dict) and (item.get("ref", {}).get("id") == "ure-cohort-initialization"
+               or "eden_ure_cohort_definition" in item.get("components", {})) for item in raw_entities):
+            from app.services.ure_cohort_initialization import validate_cohort_continuation
+            world = WorldDefinition.model_validate(world_payload)
+            old_payload, _, _ = decode_runtime_snapshot(existing["world_state_json"], existing["runtime_metadata_json"])
+            validate_cohort_continuation(world, WorldState.model_validate(old_payload), projected_state)
         if existing["runtime_metadata_json"] is not None:
             prior = load_persisted_runtime_metadata(existing["runtime_metadata_json"])
             if expected_runtime_metadata is not None and prior != expected_runtime_metadata:

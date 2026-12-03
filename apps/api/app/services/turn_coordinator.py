@@ -108,6 +108,11 @@ async def coordinate_turn(
             current_state, _ = migrate_world_state(request.world, current_state)
         except (ValueError, TypeError):
             raise TurnRejected("primary_rejected") from None
+    from app.services.ure_cohort_initialization import validate_cohort_snapshot
+    try:
+        validate_cohort_snapshot(request.world, current_state)
+    except (ValueError, TypeError, KeyError):
+        raise TurnRejected("primary_rejected") from None
     runtime = None
     if runtime_metadata is None:
         current_state = prepare_budget_state(current_state)
