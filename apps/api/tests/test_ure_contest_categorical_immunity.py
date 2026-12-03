@@ -242,7 +242,6 @@ def test_reviewed_one_sided_immunity_only_active_direction_effects_and_costs(
     for table in (
         "worlds",
         "world_reviews",
-        "game_sessions",
         "source_documents",
         "source_chunks",
     ):
