@@ -403,3 +403,17 @@ This entry supersedes the previous C-review dispatch of d0c36e7 and records the 
 - NPL2 remains BLOCK at module level until V5/F3 digest negative consumer evidence closes.
 - E remains WAIT; no dependency-ready, author-safe, non-duplicate task is registered.
 - A's next integration action remains selective reconciliation of the eight U06 files only after C-CONCUR and D-CONCUR, with C helper files preserved byte-for-byte. Do not start F3 checkpoint persistence until C's four helper files are isolated and integrated. Do not merge a child branch wholesale or declare U06/NPL2/module acceptance from candidate CI.
+
+
+### Exact compare / CI correction to live #268 HEAD 2c54e891...
+
+The immediately preceding comparison table used pre-update #268 HEAD `3b14367658bf2b1f32d2a8cbb17fbecbb3239d9d`. The coordination-only commit advanced #268 to exact HEAD `2c54e891db4fbed24aaf86970f79dada86fe5b14`; main remains `9003dc784b3fa688629db21ba848ed57e48af7f3`, PR #268 Open/Draft.
+
+Exact comparisons against 2c54e891:
+- Runtime candidate f852fe475aec82b5cd22690873ae2862dcc486f5: DIVERGED 19 ahead / 113 behind, merge base `8fd78dc031aea680dc30260c1fc6799acecfa954`, exactly eight U06 paths.
+- Core #273 eea3d115a54538a354925ce44513a3a457413208: DIVERGED 1 ahead / 134 behind, merge base `5cf23e110984af28233beb3313596045e8c50c4c`, exactly three core paths.
+- PERSIST-A bab93d15174f5b3f3e6c69d7bc252c68ac1f3620: DIVERGED 14 ahead / 113 behind, merge base `8fd78dc031aea680dc30260c1fc6799acecfa954`, ten paths.
+
+Exact automatic CI for #268 HEAD 2c54e891 is still IN_PROGRESS at latest read: Branch push #47156609443 and PR-event #47156627032. The last completed integrated-tree CI remains the prior 3b143676... runs #47154801052 / #47154814514, both API FAILURE with the same four D-exclusive `test_ure_contest_admission_consumers.py` failures (4 failed / 494 passed / 1 skipped / 1 warning), Web/Windows success. Do not reuse those failed runs as evidence for 2c54e891, and do not rerun unchanged SHAs.
+
+The exact current #278 runtime candidate f852fe4 Branch CI #47156322250 remains IN_PROGRESS: Web SUCCESS, Windows SUCCESS, API still running. No PR-event run is visible for that child SHA. C remains HOLD until this exact run completes.
