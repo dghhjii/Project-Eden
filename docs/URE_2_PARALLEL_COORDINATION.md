@@ -417,3 +417,19 @@ Exact comparisons against 2c54e891:
 Exact automatic CI for #268 HEAD 2c54e891 is still IN_PROGRESS at latest read: Branch push #47156609443 and PR-event #47156627032. The last completed integrated-tree CI remains the prior 3b143676... runs #47154801052 / #47154814514, both API FAILURE with the same four D-exclusive `test_ure_contest_admission_consumers.py` failures (4 failed / 494 passed / 1 skipped / 1 warning), Web/Windows success. Do not reuse those failed runs as evidence for 2c54e891, and do not rerun unchanged SHAs.
 
 The exact current #278 runtime candidate f852fe4 Branch CI #47156322250 remains IN_PROGRESS: Web SUCCESS, Windows SUCCESS, API still running. No PR-event run is visible for that child SHA. C remains HOLD until this exact run completes.
+
+
+### Latest exact comparison / workflow correction — baseline #268 HEAD 61a85c6...
+
+Immediately before this coordination-only commit, #268 was Open/Draft at `61a85c6e581bc93af50ffeb8ee55a2e78c5d3805`, base main `9003dc784b3fa688629db21ba848ed57e48af7f3`.
+
+Exact comparisons to baseline 61a85c6:
+- U06 runtime #278 exact candidate `f852fe475aec82b5cd22690873ae2862dcc486f5`: DIVERGED 19 ahead / 114 behind, merge base `8fd78dc031aea680dc30260c1fc6799acecfa954`, exactly eight U06 paths.
+- U06 core #273 `eea3d115a54538a354925ce44513a3a457413208`: DIVERGED 1 ahead / 135 behind, merge base `5cf23e110984af28233beb3313596045e8c50c4c`, exactly three core paths.
+- PERSIST-A `bab93d15174f5b3f3e6c69d7bc252c68ac1f3620`: DIVERGED 14 ahead / 114 behind, merge base `8fd78dc031aea680dc30260c1fc6799acecfa954`, ten paths.
+- N02 resource `6f1a0bd7a8c7d5fa29ba6e46fb9348c66998da19`: 12 ahead / 0 behind exact base `65a0e9063549265444ca22abdd8788062fef9eb9`, exactly three resource paths.
+
+Workflow status on the baseline:
+- #268 branch push #47157231154 and PR-event #47157244016 were IN_PROGRESS; this new docs-only commit has its own automatic workflow and must be tracked separately.
+- #278 f852fe4 exact Branch CI #47156322250: Web SUCCESS, Windows SUCCESS, API still IN_PROGRESS. C remains HOLD until that exact run completes.
+- #268 prior completed CI on code-equivalent 3b143676... remains failed only on four D-owned `test_ure_contest_admission_consumers.py` selection_for(open_gate) tests; later 2c54e891 workflows were cancelled when superseded by 61a85c6. No same-SHA reruns.
