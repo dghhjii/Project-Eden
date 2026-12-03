@@ -21,8 +21,13 @@ from app.repositories.sessions import (
 )
 from app.schemas import StateDelta
 from app.services.state_transition import StateTransitionService
+from app.services.structured_actions import action_options
+from app.services.rule_engine import directed_contest_keys
+from app.services.world_profile import resolve_world_profile
 from test_objective_contest import make_opening
 from test_ure_check_settlement import graded_world
+from test_ure_contest_review_binding import reviewed
+from test_world_review_lifecycle import api
 
 
 CONTEST_COLUMNS = (
@@ -83,13 +88,14 @@ def _transition(sid, rule_id):
     return saved, label, outcome
 
 
-def _append(saved, label, outcome, request_id):
+def _append(saved, label, outcome, request_id, *, selection=None):
     return append_turn(
         saved["session_id"], label, make_opening(),
         saved["history"] + [label], outcome.state, saved["turn_count"], request_id,
         runtime_metadata=saved["runtime_metadata"],
         expected_runtime_metadata=saved["runtime_metadata"],
         expected_database_generation=saved["database_generation"],
+        structured_action=selection,
         graded_audits=outcome.graded_audits,
         contest_audits=outcome.contest_audits,
     )
@@ -182,10 +188,12 @@ def test_v7_entry_preserves_rows_and_allows_atomic_ordinary_continuation(
         conn.execute("DROP TRIGGER synthetic_ordinary_insert_failure")
 
     assert _append(saved, label, outcome, "v8-ordinary") == 2
+    committed_before_retry = _durable()
     with pytest.raises(TurnRequestIdentityError) as error:
         _append(saved, label, outcome, "v8-ordinary")
     assert error.value.code == "request_already_committed"
     assert error.value.turn_index == 2
+    assert _durable() == committed_before_retry
     after = _logical_session(sid)
     assert after["turn_count"] == 2
     assert after["world_state"].entity_attributes["character:lyra"]["gear_slot"] == "none"
@@ -244,3 +252,82 @@ def test_invalid_database_schema_is_refused_on_open_and_restore(
     assert _durable() == live_before
     assert _logical_session(sid) == logical
     assert read_graded_audit(sid, 1) == proof
+
+
+def test_reviewed_u05_history_replays_after_ordinary_gear_change_and_reopen(
+        api, tmp_path, monkeypatch):
+    # Reuse actual manual F5 approval, not a hand-built receipt. All turns
+    # below go directly through F8 selection, F3 and the SQLite repository;
+    # E owns HTTP turn execution, privacy and multi-stage contest coverage.
+    saved, _, _ = reviewed(api, monkeypatch)
+    sid = saved["session_id"]
+    world, original, receipt = saved["world"], saved["world_state"], saved["world_review"]
+    scope = ("saved", sid, saved["database_generation"])
+    option, = [o for o in action_options(world, original, scope, contest_review=receipt)
+               if o.selection.action_id == "contest"]
+    assert option.target.character_id == "rival"
+    outcome = StateTransitionService.apply_with_outcome(
+        world, original, StateDelta(time_advance_minutes=0, rule_actions=[{
+            "action_id": "contest", "summary": option.label, "importance": 2,
+            "target_entity_id": "character:rival", "location_id": original.current_location_id,
+        }]), 1, player_action=option.label, replay_scope=scope[:2],
+        contest_review=receipt, contest_rule_id="contest",
+    )
+    assert outcome.status == "accepted", outcome.warnings
+    capture, = outcome.contest_audits
+    assert not outcome.graded_audits
+    assert _append(saved, option.label, outcome, "historical-u05",
+                   selection=option.selection) == 1
+    proof = read_contest_audit(sid, 1)
+    assert proof is not None
+    assert proof.candidate == capture.candidate
+    assert proof.replay_inputs.original_state == original
+    assert proof.minutes == 2
+    assert proof.after_attributes["character:lyra"]["contest_credits"] == 8
+    assert proof.after_attributes["character:rival"]["contest_credits"] == 8
+    committed_first = _durable()[1]["session_turns"]
+    assert len(committed_first) == 1
+    keys = directed_contest_keys(resolve_world_profile(world.world_bible).rule_package)
+    assert keys
+    first_state = get_session(sid)["world_state"]
+    protected = {owner: {key: attrs[key] for key in keys}
+                 for owner, attrs in first_state.entity_attributes.items()}
+
+    # Gear is an actual input to the historical U02 rate calculation. The
+    # ordinary action changes that input without changing reserved counters.
+    # A replay based on today's state rather than archived inputs is wrong.
+    prior, label, ordinary = _transition(sid, "stow")
+    assert prior["world_state"] == first_state
+    assert first_state.entity_attributes["character:lyra"]["gear_slot"] == "tool"
+    assert ordinary.state.entity_attributes["character:lyra"]["gear_slot"] == "none"
+    assert not ordinary.contest_audits and not ordinary.graded_audits
+    assert _append(prior, label, ordinary, "after-contest-stow") == 2
+
+    # Repository connections have closed on return; read the actual file
+    # again via independent connections, not an in-memory outcome/cache.
+    reopened = _logical_session(sid)
+    assert reopened["turn_count"] == 2
+    assert reopened["world_state"].entity_attributes["character:lyra"]["gear_slot"] == "none"
+    assert {owner: {key: attrs[key] for key in keys}
+            for owner, attrs in reopened["world_state"].entity_attributes.items()} == protected
+    assert read_contest_audit(sid, 1) == proof
+    assert read_contest_audit(sid, 2) is None
+    with get_connection() as conn:
+        assert _rows(conn)["session_turns"][:1] == committed_first
+        assert [tuple(row) for row in conn.execute(
+            f"SELECT {','.join(CONTEST_COLUMNS)} FROM session_turns WHERE turn_index=2"
+        )] == [(None, None, None)]
+    durable = _durable()
+    backup = create_database_backup()
+    generation = get_database_generation()
+    # Restore to a different disposable SQLite file; no original live DB or
+    # in-memory receipt can supply the evidence to the historical consumer.
+    destination = tmp_path / "restored-u05.sqlite3"
+    assert not destination.exists()
+    monkeypatch.setenv("EDEN_DATABASE_PATH", str(destination))
+    assert restore_database_backup(backup) == 1
+    assert get_database_generation() == generation + 1
+    assert _durable() == durable
+    assert _logical_session(sid) == reopened
+    assert read_contest_audit(sid, 1) == proof
+    assert read_contest_audit(sid, 2) is None
