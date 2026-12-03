@@ -79,25 +79,25 @@ def test_multi_input_multi_output_and_loss_exact():
     assert request.inventory[0].balance.mantissa==9
 
 
-@pytest.mark.parametrize("request,reason",[
+@pytest.mark.parametrize("case,reason",[
     (req(stocks=(stock("ore",1),stock("product",0))),"input:ore"),
     (req(stocks=(stock("ore",20),stock("product",99))),"output:product"),
     (req(cap=0),"batch_capacity"),
     (req(minutes=1),"time_budget"),
     (req(admitted=False),"hard_gate"),
 ])
-def test_blocked_no_cost_time_or_sampling(request,reason,monkeypatch):
+def test_blocked_no_cost_time_or_sampling(case,reason,monkeypatch):
     monkeypatch.setattr(production,"sample_replay",lambda *_:pytest.fail("unexpected draw"))
-    result=compute_production(request,None)
+    result=compute_production(case,None)
     assert result.outcome=="blocked" and result.probe.minutes==0
     assert reason in result.probe.reasons and not result.batches
-    assert balances(result)=={s.key:s.balance.mantissa for s in request.inventory}
+    assert balances(result)=={s.key:s.balance.mantissa for s in case.inventory}
 
 
-@pytest.mark.parametrize("request", [req(admitted=None),req(stocks=(stock("ore",20),))])
-def test_unknown_or_missing_fails_closed(request,monkeypatch):
+@pytest.mark.parametrize("case", [req(admitted=None),req(stocks=(stock("ore",20),))])
+def test_unknown_or_missing_fails_closed(case,monkeypatch):
     monkeypatch.setattr(production,"sample_replay",lambda *_:pytest.fail("unexpected draw"))
-    result=compute_production(request,None)
+    result=compute_production(case,None)
     assert result.outcome=="insufficient_data" and result.probe.batches==0
     assert result.identity_digest is None
 
