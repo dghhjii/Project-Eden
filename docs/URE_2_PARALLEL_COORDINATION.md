@@ -433,3 +433,48 @@ Workflow status on the baseline:
 - #268 branch push #47157231154 and PR-event #47157244016 were IN_PROGRESS; this new docs-only commit has its own automatic workflow and must be tracked separately.
 - #278 f852fe4 exact Branch CI #47156322250: Web SUCCESS, Windows SUCCESS, API still IN_PROGRESS. C remains HOLD until that exact run completes.
 - #268 prior completed CI on code-equivalent 3b143676... remains failed only on four D-owned `test_ure_contest_admission_consumers.py` selection_for(open_gate) tests; later 2c54e891 workflows were cancelled when superseded by 61a85c6. No same-SHA reruns.
+
+
+## 2026-12-04 A takeover refresh — exact live refs, ownership transfer, and five-window dispatch
+
+Snapshot: 2026-12-04 17:09Z. This entry supersedes stale pending statuses above only where explicitly stated. No child branch is merged and no formal U06/URE2/NPL2 exit is claimed.
+
+### Authoritative integration anchor and current CI
+
+- Main remains `9003dc784b3fa688629db21ba848ed57e48af7f3`.
+- #268 remains Open/Draft, base `main` at that exact SHA, branch `feature/ure2-u01-math-core`, current HEAD `8bbea72fef79b8c567140ff2fa97d6ec3ca71f00`. Exact compare main...`8bbea72`: 139 ahead / 0 behind, merge base main. The latest commit changes only this coordination document.
+- Exact Branch CI #47157540436 and PR-event CI #47157557405 both completed FAILURE on checkout/head `8bbea72fef79b8c567140ff2fa97d6ec3ca71f00`. Web and Windows succeeded in both. API failed identically: 4 failed / 494 passed / 1 skipped / 1 warning. All four failures originate in the already D-exclusive `apps/api/tests/test_ure_contest_admission_consumers.py`: `selection_for(..., "open_gate")` at line 73 finds no exposed option. The four affected cases are the gate reopen/close history case and detached-validator missing/invalid/false cases. This is not a U06 runtime/core defect. D retains sole write authority for this file and is assigned the bounded repair below. Do not rerun either unchanged SHA.
+
+### U06 runtime — exact CI green; C review now authorized
+
+- #278 remains Open/Draft on `feature/ure2-u06-runtime-adapter`, exact HEAD `f852fe475aec82b5cd22690873ae2862dcc486f5`; its exact Branch CI #47156322250 is COMPLETED SUCCESS 3/3. Exact API job #144431370836 completed the full pytest run: 3085 passed / 2 skipped / 1 warning; Web job #144431369812 and Windows job #144431370258 succeeded. No same-SHA rerun.
+- Exact compare `d0c36e7041337e9271348a74b7f3fd5f66ef8d8e...`f852fe4`: 4 commits ahead / 0 behind, exactly two modified paths: `apps/api/tests/test_ure_progress_runtime.py` (+51) and `docs/URE_2_U06_RUNTIME_ADAPTER.md` (+2/-2). No production runtime file changed in this repair delta.
+- C is assigned the independent, read-only review of this exact A-owned delta only. Verify (1) documentation accurately distinguishes `evaluate_progress_conditions` pure preflight, `validate_action_preconditions` request legality/snapshot binding, and `execute_action` final complete rule validation; (2) the real `StateTransitionService.apply_with_outcome → apply_legacy_delta → ActionExecutor → RulePackageActionHandler → execute_action` false-actor-condition path; (3) rejection with zero action time, zero action writes, unchanged domain WorldState and checkpoint/original state, while separately accounting for ordinary outer-turn bookkeeping. Do not review or edit C-owned condition-helper files, do not rerun CI, and report exact-SHA CONCUR/BLOCK. Candidate review is not U06 acceptance.
+
+### U06 core — D qualification gate before any review
+
+- #273 remains Open/Draft, exact head `eea3d115a54538a354925ce44513a3a457413208`, branch `feature/ure2-u06-progress-parallel`, base ref `feature/ure2-u01-math-core` at `0c2c26d223e77e4e2101b99f68a0b616f3a54bed`; exact commit parent is accepted U01 anchor `5cf23e110984af28233beb3313596045e8c50c4c`. Its three owned paths remain `ure_progress.py`, `test_ure_progress.py`, and `URE_2_U06_EXECUTION.md`. Historical exact Branch CI #47031401500 was 3/3 success; no current GitHub PR review exists.
+- Cross-window registration #7367014506 records U06 core implementation in the separate U06-core window; D's own N02 resource author pin is #7383465832. This is evidence supporting non-author status, not a substitute for D's own current-window author-history check. D must first explicitly confirm whether it authored or edited any of the three exact #273 paths, and record exact head/base plus the evidence used. If any conflict, uncertainty, or newly existing exact-SHA review is found, stop and report; no self-review or duplicate review.
+- Only after D confirms non-author eligibility, perform a read-only narrow mathematical-risk review: exact fixed-point/integer arithmetic, carry conservation and split invariance, stage clipping/bounds, overflow and off-grid fail-closed behavior, monotonicity/rounding, stale checkpoint/config/identity rejection, and independent test-oracle quality. No code edits, no CI rerun, no runtime review. Report exact-SHA CONCUR/BLOCK.
+
+### NPL2 N01 — resolve the #7385505255 ownership issue explicitly
+
+- #294 remains Open/Draft, branch `feature/npl2-n01-v5-capability-dispatch`, exact head `65a0e9063549265444ca22abdd8788062fef9eb9`, recorded base SHA `582616060904798c1b5d66c3b61747c92c772ac4` (stale by three commits relative to current main). No PR review or PR-level comments are recorded on #294 at this refresh. Do not rebase or change the PR base as part of this task.
+- B's ownership stop #7385505255 confirms B authored/froze all three #294 paths and stopped before any writes because no explicit controller transfer existed. A now explicitly transfers **sole write ownership of only** `apps/api/tests/test_npl2_capability_registry.py` to B on the existing #294 branch, starting from exact head `65a0e9063549265444ca22abdd8788062fef9eb9`. The other two #294 paths remain frozen; no production code, public API, schema, or other test file may change.
+- B's bounded task: derive a forged `mechanism_digest` from a valid V5 proposal and drive the real `StateTransitionService.apply_director_external_pair()` F3 consumer; assert rejection and zero opportunity/resource partial rows, zero events, and serialized original-state equality. Strengthen the existing stale `config_digest` real-F3 rejection with before/after serialized-state equality. Add only these targeted tests in the transferred file, run the task's required tests on the new SHA, preserve the existing PR, and publish exact diff/head/CI handoff. No module acceptance claim.
+- N02 resource candidate `6f1a0bd7a8c7d5fa29ba6e46fb9348c66998da19` retains its previously recorded 3/3 CI and B CONCUR; that does not close N01 or NPL2. NPL2 remains BLOCK pending the V5/F3 digest-negative consumer proof.
+
+### U06 PERSIST-A and E
+
+- C retains exclusive ownership of the four checkpoint/commit helper paths on frozen candidate `bab93d15174f5b3f3e6c69d7bc252c68ac1f3620`; do not edit or transplant them while C reviews #278. Its ten-path comparison includes inherited U06 core/runtime files; no whole-branch merge is permitted. After runtime/core reviews and selective integration, A will re-check exact C helper diffs and dependencies before any helper transplant, then implement the F3 checkpoint atomic persistence consumer on A-owned files.
+- E remains WAIT: no distinct, dependency-ready, author-safe task has been established. Do not create speculative work or duplicate reviews.
+
+### Five-window ownership at this snapshot
+
+- A: sole integration/coordinator and sole writer of this coordination file/shared integration files. Selectively integrate only individually approved U06 files after C's runtime CONCUR and D's eligible core CONCUR; preserve C's helper ownership. No wholesale child-branch merge.
+- B: sole writer of the single transferred N01 test file specified above; all other #294 files frozen.
+- C: read-only exact #278 A-owned repair-delta review; retains PERSIST-A helper ownership, no edits to its own helpers during review.
+- D: first repair the four exact #268 API failures in its sole-owned admission-consumer test file on the existing authorized branch; then perform the #273 author-eligibility check and, only if clear, its narrow independent core review. Keep the two scopes/files distinct.
+- E: WAIT.
+
+All new candidate commits must receive their own automatic exact-SHA CI; never reuse CI from an ancestor. Candidate green and reviewer CONCUR are inputs to later integrated-tree testing, not formal module acceptance. Preserve the project-wide rule: development may run in parallel, while complete U05/U06/URE2/NPL2 modules receive unified formal acceptance at meaningful batch boundaries.
