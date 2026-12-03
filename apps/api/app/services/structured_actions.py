@@ -43,13 +43,14 @@ def _fixed_target(world, target_key):
     raise ValueError("unknown fixed structured target")
 
 
-def _reviewed_boolean_gate_transition(package, action_id, rule):
+def _reviewed_boolean_gate_transition(world, package, action_id, rule):
     """Admit only bounded, checked actor toggles that gate a reviewed contest.
 
     This is an explicit F8 button-selection exception, not a free-text routing
     grant. F2/F3 still revalidate the complete rule and commit its effects.
     """
-    if (isinstance(rule, (GradedActionRule, DirectedContestActionRule))
+    if (is_cohort_promotion_rule(world, action_id)
+            or isinstance(rule, (GradedActionRule, DirectedContestActionRule))
             or not is_v2_check(rule)
             or rule.requires_target or rule.same_location
             or not 1 <= rule.minutes <= 60
@@ -170,7 +171,7 @@ def action_options(world, state, scope, *, contest_review=None):
             policy.route in {"local", "jev"} and policy.candidate is not None
             and policy.candidate.action_id == key
         )
-        reviewed_gate_transition = _reviewed_boolean_gate_transition(package, key, rule)
+        reviewed_gate_transition = _reviewed_boolean_gate_transition(world, package, key, rule)
         if not ordinary_candidate and not reviewed_gate_transition:
             continue
         # JEV is unnecessary for interpreting an exact server-authored option;
