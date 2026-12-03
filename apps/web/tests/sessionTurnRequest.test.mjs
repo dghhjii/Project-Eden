@@ -9,7 +9,7 @@ const source = await readFile(new URL("../src/lib/sessionTurnRequest.ts", import
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext }
 });
-const { selectPendingSavedTurn, savedTurnHttpError, SavedTurnRequestError, playerIntentBody } =
+const { selectPendingSavedTurn, savedTurnHttpError, SavedTurnRequestError, playerIntentBody, parseActionOptions, assertStructuredTurnIdentity } =
   await import("data:text/javascript;base64," + Buffer.from(outputText).toString("base64"));
 
 test("same session and exact action retry reuses original identity", () => {
@@ -96,4 +96,42 @@ test("option conflict retains HTTP status without claiming a committed turn", ()
   assert.equal(error.status, 409);
   assert.equal(error.code, "invalid_action_option");
   assert.equal(error.reloadRequired, false);
+});
+
+
+test("bounded trusted option wire envelope rejects the entire invalid pool", () => {
+  const selection = { action_id: "rest", revision: 4, option_id: "a".repeat(64) };
+  const option = { label: "休息", minutes: 10, selection };
+  const valid = { revision: 4, options: [option] };
+  assert.deepEqual(parseActionOptions(valid), valid);
+  assert.deepEqual(parseActionOptions({ revision: 4, options: [] }), { revision: 4, options: [] });
+  const fixed = { ...option, target: { character_id: "mira", name: "米拉" }, minutes_are_limit: true };
+  assert.deepEqual(parseActionOptions({ revision: 4, options: [fixed] }).options, [fixed]);
+  for (const bad of [
+    null, {}, { ...valid, revision: -1 }, { ...valid, options: null },
+    { ...valid, options: [option, option] },
+    { ...valid, options: Array.from({ length: 19 }, (_, i) => ({ ...option,
+      selection: { ...selection, action_id: "a" + i, option_id: i.toString(16).padStart(64, "0") } })) },
+    ...[
+      { ...option, selection: { ...selection, revision: 3 } },
+      { ...option, selection: { ...selection, action_id: "bad id" } },
+      { ...option, selection: { ...selection, option_id: "bad" } },
+      { ...option, label: "" }, { ...option, minutes: -1 }, { ...option, minutes: 1.5 },
+      { ...option, target: { name: "米拉" } }, { ...option, minutes_are_limit: false },
+      null,
+    ].map(item => ({ ...valid, options: [item] })),
+  ]) assert.throws(() => parseActionOptions(bad), /可信行动列表无效/);
+});
+
+test("structured response must identify the exact successor and saved session", () => {
+  const selection = { action_id: "rest", revision: 4, option_id: "a".repeat(64) };
+  const accepted = { session_id: "save-a", turn_index: 5, world_state: { turn_index: 5 } };
+  assert.doesNotThrow(() => assertStructuredTurnIdentity(accepted, selection, "save-a"));
+  assert.doesNotThrow(() => assertStructuredTurnIdentity({ world_state: accepted.world_state }, selection));
+  for (const bad of [
+    null, {}, { ...accepted, session_id: "save-b" }, { ...accepted, turn_index: 6 },
+    { ...accepted, world_state: { turn_index: 4 } }, { ...accepted, world_state: { turn_index: 6 } },
+    { ...accepted, world_state: null },
+  ]) assert.throws(() => assertStructuredTurnIdentity(bad, selection, "save-a"), /回合身份不一致/);
+  assert.throws(() => assertStructuredTurnIdentity({ world_state: { turn_index: 4 } }, selection), /回合身份不一致/);
 });
