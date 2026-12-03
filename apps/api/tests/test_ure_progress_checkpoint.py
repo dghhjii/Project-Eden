@@ -69,3 +69,28 @@ def test_local_capacity_and_duplicate_json_fields():
     payload = encode_checkpoints((cp,), **kwargs)
     with pytest.raises(ValueError):
         decode_checkpoints(payload.replace('"carry":0', '"carry":0,"carry":0'), **kwargs)
+
+
+
+def test_decoder_rejects_noncanonical_json_aliases():
+    args = context()
+    kwargs = dict(world_id=args[0].id, scope=SCOPE)
+    payload = encode_checkpoints((begin(args),), **kwargs)
+
+    with pytest.raises(ValueError, match="noncanonical"):
+        decode_checkpoints(payload + " ", **kwargs)
+    with pytest.raises(ValueError, match="noncanonical"):
+        decode_checkpoints(payload.replace('{"carry":', '{ "carry":', 1), **kwargs)
+
+
+def test_codec_accepts_only_the_current_explicit_checkpoint_version():
+    args = context()
+    kwargs = dict(world_id=args[0].id, scope=SCOPE)
+    raw = json.loads(encode_checkpoints((begin(args),), **kwargs))
+    assert raw[0]["version"] == 2
+    raw[0]["version"] = 3
+    with pytest.raises(ValueError):
+        decode_checkpoints(json.dumps(raw, sort_keys=True, separators=(",", ":")), **kwargs)
+    raw[0]["version"] = True
+    with pytest.raises(ValueError):
+        decode_checkpoints(json.dumps(raw, sort_keys=True, separators=(",", ":")), **kwargs)
