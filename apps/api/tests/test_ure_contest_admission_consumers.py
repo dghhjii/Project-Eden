@@ -120,7 +120,7 @@ def test_real_gate_reopens_and_closes_preserving_history_and_independent_exit(cl
     first, proof = accepted_stage(client, sid, config, options(client, sid), "positive",
         opened, minutes=2, outcome="ongoing", progress=(111, 111),
         carry=(RATE_SCALE // 10, RATE_SCALE // 10))
-    assert proof.replay_inputs.original_state.entity_attributes["character:lyra"][GATE] is True
+    assert proof.replay_inputs.original_state.entity_attributes["character:lyra"][GATE] == GATE_THRESHOLD
     stale = options(client, sid, audit=proof)
     closed = ordinary_gate(client, sid, first, "close_gate", GATE_CLOSED_VALUE, "revoke")
     assert_denied(client, sid, old_selection=stale)
