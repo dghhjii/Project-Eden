@@ -16,7 +16,7 @@ from app.services.ure_math import Quantity
 from app.services.world_profile import resolve_world_profile
 from app.services.ure_cohort_initialization import (
     CohortReviewPlan, BandInput, CohortLedger, MemberFact,
-    prepare_cohort_record, install_cohort_record, cohort_ledger, promotion_candidate, _ledger_state,
+    prepare_cohort_record, install_cohort_record, cohort_ledger, _ledger_state,
 )
 from test_mixed_attributes import layered_world, scale_definition
 from test_objective_resolution import check_config
@@ -191,8 +191,18 @@ def test_real_u03_histogram_remainder_excludes_promoted_member():
     record=prepare_cohort_record(world,plan,"synthetic source")
     install_cohort_record(world,record)
     state.entity_states=[_ledger_state(CohortLedger(version=1,distribution_digest=record.distribution_digest))]
-    state=promotion_candidate(world,state,"meet_member",1)
-    state.turn_index=1
+    # U03 now requires an actual accepted occurrence, not a detached candidate
+    # with a manually advanced turn. Use the production F2/F3 transition.
+    from app.schemas import StateDelta
+    from app.services.state_transition import StateTransitionService
+    transition=StateTransitionService.apply_with_outcome(
+        world,state,StateDelta(time_advance_minutes=0,rule_actions=[
+            {"action_id":"meet_member","summary":"Meet member"}]),
+        1,player_action="Meet member",replay_scope=("saved","synthetic-save"))
+    assert transition.status=="accepted", transition.warnings
+    state=transition.state
+    assert state.turn_index==1
+    assert any(e.id=="turn-1-rule-meet_member" for e in state.events)
     action=action.model_copy(update={"expected_turn_index":1})
     ledger=cohort_ledger(world,state)
     assert len(ledger.members)==1
