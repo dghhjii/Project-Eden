@@ -4,7 +4,6 @@ F5 is the only review authority. No direct private-record installation,
 solver mocks, manufactured accepted receipts, or simulated repository writes.
 """
 from copy import deepcopy
-import sqlite3
 
 import pytest
 from fastapi.testclient import TestClient
