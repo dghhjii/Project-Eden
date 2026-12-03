@@ -672,10 +672,6 @@ async def create_session_turn_endpoint(
         )
     except TurnRejected as error:
         raise _turn_rejected_http_error(error) from None
-    # Until the private audit transaction consumer is integrated, never commit
-    # an executed directed contest without durable replay evidence.
-    if candidate.contest_audits:
-        raise HTTPException(status_code=409, detail="竞赛审计存档尚不可用，本回合未提交。")
     # Only the saved-turn caller commits. Never fall back to legacy runtime
     # metadata here: the captured typed authority must survive the candidate.
     if candidate.runtime_metadata is None:
@@ -695,6 +691,7 @@ async def create_session_turn_endpoint(
             expected_database_generation=session["database_generation"],
             expected_runtime_metadata=session["runtime_metadata"],
             **({"graded_audits": candidate.graded_audits} if candidate.graded_audits else {}),
+            **({"contest_audits": candidate.contest_audits} if candidate.contest_audits else {}),
             **structured_identity,
         )
     except TurnRequestIdentityError as error:

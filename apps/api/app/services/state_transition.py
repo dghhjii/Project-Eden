@@ -1205,14 +1205,16 @@ class StateTransitionService:
                     if allow_npc_relationship_changes and current_state.turn_index == turn_index:
                         configured_ids = {
                             f"turn-{turn_index}-rule-{_safe_id(rule_id)}"[:96]
-                            for rule_id, rule in rule_package.actions.items() if is_v2_check(rule)
+                            for rule_id, rule in rule_package.actions.items()
+                            if is_v2_check(rule) or isinstance(rule, DirectedContestActionRule)
                         }
                         v2_event_ids.update(
                             event.id for event in current_state.events
                             if event.turn_index == turn_index and event.id in configured_ids
                             and event.event_type == "rule_action" and event.source_action_id == event.id
                             and event.actor_ref == EntityRef(kind="character", id=actors[0].id)
-                            and ("【URE Check-v2/" in event.summary or "【URE Check-graded-v1；" in event.summary)
+                            and ("【URE Check-v2/" in event.summary or "【URE Check-graded-v1；" in event.summary
+                                 or "【URE Contest-v2；" in event.summary)
                             and event.summary.endswith("】")
                         )
                 except (ValueError, TypeError, KeyError):

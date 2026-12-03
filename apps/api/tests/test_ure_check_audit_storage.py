@@ -193,12 +193,13 @@ def test_v6_backup_migrates_only_private_nullable_columns(offline, monkeypatch, 
     path = tmp_path / "version6.db"
     path.write_bytes(create_database_backup())
     with edit_backup(path) as conn:
-        for name in ("graded_audit_json", "graded_audit_action_id", "graded_audit_commitment"):
+        for name in ("graded_audit_json", "graded_audit_action_id", "graded_audit_commitment",
+                     "contest_audit_json", "contest_audit_action_id", "contest_audit_commitment"):
             conn.execute(f"ALTER TABLE session_turns DROP COLUMN {name}")
         conn.execute("PRAGMA user_version=6")
     assert restore_database_backup(path.read_bytes()) == 1
     with get_connection() as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 7
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 8
     assert_session_unchanged(sid, before)
     assert rows(sid) == [(1, None, None, None)]
     assert read_graded_audit(sid, 1) is None
@@ -265,7 +266,8 @@ def test_v7_ddl_failure_is_atomic(offline, tmp_path):
     path = tmp_path / "migration-fault.db"
     path.write_bytes(create_database_backup())
     with edit_backup(path) as conn:
-        for name in ("graded_audit_json", "graded_audit_action_id", "graded_audit_commitment"):
+        for name in ("graded_audit_json", "graded_audit_action_id", "graded_audit_commitment",
+                     "contest_audit_json", "contest_audit_action_id", "contest_audit_commitment"):
             conn.execute(f"ALTER TABLE session_turns DROP COLUMN {name}")
         conn.execute("PRAGMA user_version=6")
     with edit_backup(path) as conn:
@@ -285,7 +287,7 @@ def test_v7_ddl_failure_is_atomic(offline, tmp_path):
         assert not any(row[1].startswith("graded_audit_")
                        for row in conn.execute("PRAGMA table_info(session_turns)"))
         _ensure_schema(conn)
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 7
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 8
 
 
 

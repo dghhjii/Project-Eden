@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from typing import Any, Literal, TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from app.services.state_transition import GradedAuditCapture
+    from app.services.state_transition import GradedAuditCapture, ContestAuditCapture
 
 from app.database import get_connection, get_database_generation
 from app.compat.legacy_runtime import (
@@ -189,7 +189,9 @@ def get_session(session_id: str) -> dict[str, Any] | None:
         raw_state_json = row["world_state_json"]
         raw_metadata = row["runtime_metadata_json"]
         raw_state, metadata, projection_changed = decode_runtime_snapshot(raw_state_json, raw_metadata)
-        validate_contest_snapshot(world, WorldState.model_validate(raw_state))
+        from app.services.rule_engine import has_directed_contest
+        if has_directed_contest(world):
+            validate_contest_snapshot(world, WorldState.model_validate(raw_state))
         world_state, migrated = migrate_world_state(world, raw_state)
         # Only SQL NULL authorizes legacy import. Non-NULL metadata was
         # validated before any malformed redundant fields were parsed.
@@ -216,6 +218,9 @@ def get_session(session_id: str) -> dict[str, Any] | None:
             if repaired.rowcount != 1:
                 raise ValueError("Session snapshot changed during runtime projection repair")
         world_state = projected_state
+        if has_directed_contest(world):
+            from app.repositories.contest_audits import validate_contest_history
+            validate_contest_history(connection, row["id"], world, review, world_state, int(row["turn_count"]))
 
         current_turn = StoryTurn.model_validate(json.loads(row["current_turn_json"]))
         # Current turn is a presentation snapshot, never a second result authority.
@@ -336,6 +341,7 @@ def append_turn(
     expected_runtime_metadata: SessionRuntimeMetadata | None = None,
     structured_action: StructuredActionSelection | None = None,
     graded_audits: tuple[GradedAuditCapture, ...] = (),
+    contest_audits: tuple[ContestAuditCapture, ...] = (),
 ) -> int | None:
     request_hash = (_request_hash(player_action, director_preference, structured_action)
                     if request_id is not None else None)
@@ -366,8 +372,13 @@ def append_turn(
         if projected_state.turn_index != next_turn_index:
             return None
         existing = connection.execute(
-            "SELECT s.runtime_metadata_json, s.world_state_json, w.world_json FROM game_sessions s "
-            "JOIN worlds w ON w.id=s.world_id WHERE s.id=? AND s.turn_count=?",
+            "SELECT s.runtime_metadata_json, s.world_state_json, w.world_json, "
+            "r.receipt_json AS world_review_json, d.source_text AS review_source_text, "
+            "d.source_name AS review_source_name FROM game_sessions s "
+            "JOIN worlds w ON w.id=s.world_id "
+            "LEFT JOIN world_reviews r ON r.world_id=w.id "
+            "LEFT JOIN source_documents d ON d.session_id=s.id "
+            "WHERE s.id=? AND s.turn_count=?",
             (session_id, expected_turn_count),
         ).fetchone()
         if existing is None:
@@ -401,6 +412,10 @@ def append_turn(
         from app.repositories.graded_audits import prepare_committed_graded_audit
         audit_json, audit_action, audit_commitment = prepare_committed_graded_audit(
             session_id, next_turn_index, existing, projected_state, graded_audits)
+        from app.repositories.contest_audits import prepare_committed_contest_audit
+        contest_json, contest_action, contest_commitment = prepare_committed_contest_audit(
+            connection, session_id, next_turn_index, existing, projected_state, contest_audits,
+            structured_action=structured_action, player_action=player_action)
         result = connection.execute(
             """
             UPDATE game_sessions
@@ -426,9 +441,10 @@ def append_turn(
             """
             INSERT INTO session_turns (
                 session_id, turn_index, player_action, turn_json, created_at,
-                request_id, request_hash, graded_audit_json, graded_audit_action_id, graded_audit_commitment
+                request_id, request_hash, graded_audit_json, graded_audit_action_id, graded_audit_commitment,
+                contest_audit_json, contest_audit_action_id, contest_audit_commitment
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 session_id,
@@ -439,6 +455,7 @@ def append_turn(
                 request_id,
                 request_hash,
                 audit_json, audit_action, audit_commitment,
+                contest_json, contest_action, contest_commitment,
             ),
         )
 
