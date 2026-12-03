@@ -335,3 +335,53 @@ def test_false_actor_condition_is_rejected_by_real_f2_execute_action_consumer():
     assert result.candidate_state.model_dump(mode="json") == context_before
     assert action_context.state.model_dump(mode="json") == context_before
     assert state.model_dump(mode="json") == original
+
+def test_false_actor_condition_is_rejected_through_state_transition_f2_consumer():
+    from app.schemas import RuleActionProposal, StateDelta
+    from app.services.state_transition import StateTransitionService
+
+    args = context()
+    world, state, _request, _proposal, _binding = args
+    initial_checkpoint = begin(args)
+    world.world_bible.mechanics["actions"]["project_work"]["conditions"] = [
+        {"role": "actor", "attribute": "aptitude", "op": "gte", "value": 50},
+        {"role": "actor", "attribute": "material", "op": "gte", "value": 10},
+    ]
+    state.entity_attributes["character:lyra"]["aptitude"] = 49
+    original = state.model_dump(mode="json")
+
+    outcome = StateTransitionService.apply_with_outcome(
+        world,
+        state,
+        StateDelta(
+            time_advance_minutes=0,
+            rule_actions=[
+                RuleActionProposal(action_id="project_work", summary="进行项目")
+            ],
+        ),
+        state.turn_index + 1,
+        player_action="进行项目",
+    )
+
+    # The outer turn is accepted, but the actual player rule action is rejected.
+    # The only allowed state difference is the normal turn-index increment;
+    # there is no rule-action receipt, cost/effect write or elapsed clock time.
+    assert outcome.status == "accepted"
+    assert not outcome.receipts
+    assert any(
+        "condition_failed:aptitude" in warning for warning in outcome.warnings
+    )
+    after = outcome.state.model_dump(mode="json")
+    assert after["turn_index"] == original["turn_index"] + 1
+    for key in (
+        "entity_attributes",
+        "faction_states",
+        "entity_states",
+        "current_location_id",
+        "day_index",
+        "minute_of_day",
+        "events",
+    ):
+        assert after[key] == original[key], key
+    assert state.model_dump(mode="json") == original
+    assert begin(args) == initial_checkpoint
