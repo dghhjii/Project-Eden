@@ -525,7 +525,9 @@ def test_v4_upgrade_preserves_legacy_rows_and_request_identity(tmp_path, monkeyp
     with get_connection() as connection:
         _assert_current_schema(connection)
         assert _legacy_rows(connection) == before
-        assert [tuple(row) for row in connection.execute("SELECT * FROM session_turns ORDER BY id")] == turns
+        assert [tuple(row) for row in connection.execute("SELECT * FROM session_turns ORDER BY id")] == [
+            turn + (None, None, None) for turn in turns
+        ]
         assert [row[0] for row in connection.execute(
             "SELECT runtime_metadata_json FROM game_sessions ORDER BY id"
         )] == [None, None]
