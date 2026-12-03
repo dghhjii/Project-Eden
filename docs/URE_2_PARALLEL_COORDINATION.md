@@ -595,3 +595,41 @@ This entry records C's High read-only security BLOCK on exact route candidate `2
 4. Only after exact re-review CONCUR may A mark this local F8 security blocker resolved and proceed to the next integration gate. This does not authorize merge or U05/U06/URE2 module acceptance.
 
 No PR is merged or closed by this update.
+
+## 2026-12-04 — A P0 F8 Cohort Promotion public-option boundary separation (candidate only)
+
+### Exact snapshot and automatic validation
+
+- PR #268 remains **Open / Draft**; base/main is `9003dc784b3fa688629db21ba848ed57e48af7f3`. The code candidate reviewed here is `819b142daa7989f01648591a1e92611b1e8a013d` (parent `2d454ed768e3fb6e503542bc74e65fb6e29f3608`). No merge or main write.
+- Branch CI [#47184797348](https://github.com/dghhjii/Project-Eden/actions/runs/47184797348) and PR-event CI [#47184813897](https://github.com/dghhjii/Project-Eden/actions/runs/47184813897) both completed **3/3 success** on the exact code SHA. API full suite: **3560 passed, 3 skipped, 1 Starlette deprecation warning**. The F8 exact admission regression step passed (198 passed in `test_structured_actions.py`); U03 calibration/actual review initialization passed (67); U05 adapter/binding passed (498 passed, 1 skipped). Web typecheck/production build and Windows launcher/save persistence passed.
+- Historical intermediate `2d454ed` had one API test failure because the test incorrectly expected a DirectedContestActionRule world to use the ephemeral endpoint. This was corrected in `819b142`: the saved endpoint uses the stored review receipt; the ephemeral endpoint is asserted to reject that world with the documented 409. The earlier missing-`contest_plan` fixture defect was corrected in `096c695`, whose Branch/PR CI both completed 3/3 success. No same-SHA workflow was rerun.
+- B's independent GPT-6.2 High review was requested for the exact code SHA `819b142` in [#7389503671](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7389503671); result is **pending**. This request does not pause B's NPL2 N01 work or C/D/E work.
+
+### Corrected public contract
+
+- Root cause distinction: the F5-specific candidate validator was present, and the generic F8 classification path had explicit Cohort Promotion guards, but the F5 branch still appended its option to the same public `ActionOptionsResponse.options` collection. That meant the F5 permission path was distinct internally but not distinct at the public ordinary-options boundary.
+- `action_options()` now returns ordinary F8 options only. `action_option_groups()` constructs the validated combined pool and separates ordinary options from the dedicated `cohort_promotions` group. The API response schema exposes `cohort_promotions` separately, and the UI renders a separate “群体晋升” section.
+- `resolve_selection()` still validates both groups through the same F5-specific candidate builder. The reviewed F5 `promotion_candidate` check, ActionExecutor validation, F3 StateTransitionService revalidation, F2/F3 ledger/event settlement and atomicity semantics are retained. The boolean-gate exclusion and ordinary generic-path guard remain.
+- Normal reviewed boolean-gate actions remain in ordinary `options`. The saved DirectedContest flow requires its real stored review receipt; an ephemeral DirectedContest world is rejected rather than receiving an invented review receipt. U03's ephemeral Cohort flow without DirectedContest remains covered.
+
+### A-only write set for this P0 boundary
+
+A exclusively owns the following incremental paths for this repair:
+
+- `apps/api/app/services/structured_actions.py`
+- `apps/api/app/main.py`
+- `apps/api/app/schemas.py`
+- `apps/api/tests/test_structured_actions.py`
+- `apps/api/tests/test_ure_cohort_initialization.py`
+- `apps/web/src/lib/sessionTurnRequest.ts`
+- `apps/web/src/lib/worldClient.ts`
+- `apps/web/src/App.tsx`
+- `apps/web/tests/sessionTurnRequest.test.mjs`
+- `docs/URE_2_PARALLEL_COORDINATION.md` and `docs/PROJECT_STATUS.md`
+
+C's `apps/api/app/services/ure_contest_adapter.py` source-conditions work, D's `apps/api/tests/test_ure_contest_admission_consumers.py`, and E's `apps/api/tests/test_ure_contest_source_conditions.py` remain outside this write set and were not changed by A's commits. C continues the U05 source `ActionRule.conditions` investigation, D continues its independent U05 consumer-test work, and E continues NPL2 authorization/Ready investigation.
+
+### Recovery and acceptance boundary
+
+- If B returns BLOCK, A may repair only the listed A-owned paths and must obtain new automatic Branch and PR-event CI on the new exact SHA; never rerun a same-SHA workflow.
+- Keep PR #268 Open/Draft. Do not merge. This P0 candidate validation is not formal acceptance of F8, U05, URE2 or any complete feature batch. Those remain subject to the project's complete-module acceptance policy.
