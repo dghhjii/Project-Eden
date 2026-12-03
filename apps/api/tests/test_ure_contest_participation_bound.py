@@ -146,10 +146,9 @@ def _assert_canonical_two_member_effect(audit, *, cap, target_output):
         if cap == 1:
             # Canonical key order puts Rival before Scribe. The observed exact
             # rate is Rival's 55, not Scribe's 27.5: Scribe contributed zero.
-            assert target_effect.exact_rate == audit.candidate.rates[1].rate or (
-                Fraction(target_effect.exact_rate.mantissa, target_effect.exact_rate.scale)
-                == rates[("character:rival", "craft")]
-            )
+            assert Fraction(
+                target_effect.exact_rate.mantissa, target_effect.exact_rate.scale
+            ) == rates[("character:rival", "craft")]
             assert Fraction(
                 target_effect.exact_rate.mantissa, target_effect.exact_rate.scale
             ) != rates[("character:scribe", "craft")]
