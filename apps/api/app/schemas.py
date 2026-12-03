@@ -1007,10 +1007,18 @@ class StructuredActionSelection(BaseModel):
     option_id: StrictStr = Field(pattern=r"^[a-f0-9]{64}$")
 
 
+class StructuredActionTarget(BaseModel):
+    """Read-only disclosure of the already authorized fixed counterpart."""
+    character_id: str
+    name: str
+
+
 class StructuredActionOption(BaseModel):
     selection: StructuredActionSelection
     label: str
     minutes: int
+    target: StructuredActionTarget | None = None
+    minutes_are_limit: Literal[True] | None = None
 
 
 class ActionOptionsRequest(BaseModel):
