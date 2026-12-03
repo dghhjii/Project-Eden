@@ -8,7 +8,7 @@ from app.services.npl_resource_capabilities import (
     configuration_digest, reviewed_external_resource, reviewed_player_transfer,
 )
 from app.services.state_transition import StateTransitionService
-from test_external_resource_grant import prepare as grant_world
+from test_external_resource_grant import prepare as grant_world, RULE as GRANT_CONSUMER_RULE
 from test_npl_resource_debit import debit_world
 from test_npl_narrative_program import prepare as pair_world, settled
 from test_rule_package_action_executor import make_world, make_state, make_request, make_proposal
@@ -118,7 +118,7 @@ def test_external_resource_cannot_write_reviewed_objective_contest_counter():
     contest = objective_contest_mechanics()
     world.world_bible.mechanics["attributes"].update(contest["attributes"])
     world.world_bible.mechanics["actions"]["protected_practice"] = contest["actions"]["practice"]
-    world.world_bible.mechanics["actions"][grant.RULE]["costs"][0]["attribute"] = "match_score"
+    world.world_bible.mechanics["actions"][GRANT_CONSUMER_RULE]["costs"][0]["attribute"] = "match_score"
     initial.entity_attributes["character:hero"].update(match_score=0, match_credit=4)
     state = StateTransitionService.apply_with_outcome(
         world, initial, StateDelta(time_advance_minutes=0), initial.turn_index + 1).state
