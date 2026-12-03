@@ -38,7 +38,8 @@ export async function requestNextTurn(
   history: string[],
   playerAction: string,
   state: WorldState | null = null,
-  allowOffline = true
+  allowOffline = true,
+  onServerContact?: () => void
 ): Promise<{ turn: StoryTurn; world_state: WorldState | null }> {
   if (USE_LOCAL_API) {
     let response: Response | undefined;
@@ -54,15 +55,19 @@ export async function requestNextTurn(
       if (!allowOffline || state || !(error instanceof TypeError)) throw error;
       console.warn("Local API unavailable; using local turn.", error);
     }
-    if (response) return readAuthoritativeTurn(response);
+    if (response) {
+      onServerContact?.();
+      return readAuthoritativeTurn(response);
+    }
   }
   return { turn: advanceLocally(world, playerAction, history.length + 1), world_state: null };
 }
 
-export async function requestActionOptions(world: WorldDefinition, state: WorldState | null, sessionId: string | null, signal?: AbortSignal): Promise<ActionOptionsResponse> {
+export async function requestActionOptions(world: WorldDefinition, state: WorldState | null, sessionId: string | null, signal?: AbortSignal, onServerContact?: () => void): Promise<ActionOptionsResponse> {
   if (!USE_LOCAL_API) return { revision: state?.turn_index ?? 0, options: [] };
   const response = await fetch(apiUrl(sessionId ? "/api/sessions/" + encodeURIComponent(sessionId) + "/action-options" : "/api/game/action-options"),
     sessionId ? { signal } : { signal, method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ world, world_state: state ?? undefined }) });
+  if (!signal?.aborted) onServerContact?.();
   if (!response.ok) throw savedTurnHttpError(response.status, (await response.json().catch(() => ({})))?.detail);
   return await response.json() as ActionOptionsResponse;
 }
