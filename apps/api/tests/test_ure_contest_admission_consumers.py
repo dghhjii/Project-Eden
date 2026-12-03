@@ -1,5 +1,7 @@
 """Real reviewed admission consumers; no fabricated saved rows or settlement mocks."""
 from copy import deepcopy
+from fractions import Fraction
+from math import prod
 
 import pytest
 
@@ -25,6 +27,94 @@ from test_ure_contest_disengagement import exit_option
 GATE = "readiness"
 GATE_THRESHOLD = 8000
 GATE_CLOSED_VALUE = 7000
+
+
+def exact_stage_oracle(original, world, config, minutes):
+    """Independent Fraction oracle for the reviewed layered rate and carry.
+
+    Re-derives floor capability ticks from base + owned gear, readiness/focus
+    and environment, then integrates each direction for each discrete minute.
+    It deliberately does not call the production projection, adapter or solver.
+    """
+    attributes = deepcopy(original["entity_attributes"])
+    actions = world["world_bible"]["mechanics"]["actions"]
+    sides = (config["actor"], config["target"])
+    assert all(side.get("cohort") is None and len(side["channels"]) == 1
+               for side in sides)
+    assert all(len(side["named"]) == 1 for side in sides)
+    channel_by_side = [side["channels"][0] for side in sides]
+
+    def capability_ticks(member, rate_binding):
+        values = attributes[member["entity_key"]]
+        rule = actions[rate_binding["projection_rule"]]
+        check = rule["objective_check"]
+        spec = check["layered_attributes"]
+        total = values[check["capability_attribute"]]
+        for slot, allowed in spec["gear_slots"].items():
+            selected = values[slot]
+            assert selected in allowed
+            equipment = spec["equipment"].get(selected)
+            if equipment is not None and values[equipment["ownership_attribute"]]:
+                total += equipment["contribution_ticks"]
+        factors = [values[key] for key in sorted(spec["condition_attributes"])]
+        factors.append(spec["environment_factors_bp"][config["location_id"]])
+        projected = Fraction(total * prod(factors), 10000 ** len(factors))
+        return min(spec["capability_cap"], projected.numerator // projected.denominator)
+
+    for _ in range(minutes):
+        effects = []
+        for index, side in enumerate(sides):
+            other = sides[1 - index]
+            channel = channel_by_side[index]
+            other_channel = channel_by_side[1 - index]
+            own_values = attributes[side["entity_key"]]
+            other_values = attributes[other["entity_key"]]
+            progress = own_values[channel["progress"]]
+            carry = own_values[channel["carry"]]
+            goal = channel["goal"]
+            rate_units = 0
+            remaining = min(own_values[side["participation"]],
+                            other_values[other_channel["coverage"]])
+            admitted = (own_values[side["credits"]] >= side["credit_per_minute"]
+                        and progress < goal
+                        and not other_values[other_channel["immunity"]]
+                        and other_values[other_channel["attenuation"]] > 0)
+            if admitted:
+                for member in sorted(side["named"], key=lambda item: item["entity_key"]):
+                    take = min(remaining, 1)
+                    if not take:
+                        break
+                    binding, = [item for item in member["rates"]
+                                if item["channel"] == channel["key"]]
+                    ticks = capability_ticks(member, binding)
+                    exact_units = Fraction(
+                        ticks * binding["ticks_per_minute_bp"] * take
+                        * other_values[other_channel["attenuation"]] * RATE_SCALE,
+                        10000 ** 2,
+                    )
+                    assert exact_units.denominator == 1
+                    rate_units += exact_units.numerator
+                    remaining -= take
+            generated, residual = divmod(rate_units + carry, RATE_SCALE)
+            debit = min(other_values[other_channel["protection"]], generated)
+            gain = min(goal - progress, generated - debit)
+            next_progress = progress + gain
+            next_carry = 0 if next_progress == goal else residual
+            effects.append((index, next_progress, next_carry, debit,
+                            side["credit_per_minute"] if rate_units else 0))
+        for index, progress, carry, incoming_debit, credit_debit in effects:
+            side, other = sides[index], sides[1 - index]
+            channel, other_channel = channel_by_side[index], channel_by_side[1 - index]
+            attributes[side["entity_key"]][channel["progress"]] = progress
+            attributes[side["entity_key"]][channel["carry"]] = carry
+            attributes[side["entity_key"]][side["credits"]] -= credit_debit
+            attributes[other["entity_key"]][other_channel["protection"]] -= incoming_debit
+
+    progress = tuple(attributes[side["entity_key"]][channel["progress"]]
+                     for side, channel in zip(sides, channel_by_side))
+    carry = tuple(attributes[side["entity_key"]][channel["carry"]]
+                  for side, channel in zip(sides, channel_by_side))
+    return progress, carry
 
 
 def draft_with_gate(client, monkeypatch):
@@ -117,9 +207,11 @@ def test_real_gate_reopens_and_closes_preserving_history_and_independent_exit(cl
     assert_denied(client, sid)
     assert not exit_option(client, sid)
     opened = ordinary_gate(client, sid, original, "open_gate", GATE_THRESHOLD, "permit")
+    expected_progress, expected_carry = exact_stage_oracle(
+        opened, detail["world"], config, minutes=2)
     first, proof = accepted_stage(client, sid, config, options(client, sid), "positive",
-        opened, minutes=2, outcome="ongoing", progress=(111, 111),
-        carry=(RATE_SCALE // 10, RATE_SCALE // 10))
+        opened, minutes=2, outcome="ongoing", progress=expected_progress,
+        carry=expected_carry)
     assert proof.replay_inputs.original_state.entity_attributes["character:lyra"][GATE] == GATE_THRESHOLD
     stale = options(client, sid, audit=proof)
     closed = ordinary_gate(client, sid, first, "close_gate", GATE_CLOSED_VALUE, "revoke")
@@ -141,7 +233,7 @@ def test_real_gate_reopens_and_closes_preserving_history_and_independent_exit(cl
     exit_proof = read_contest_audit(sid, final["turn_index"])
     assert exit_proof.outcome == "disengaged" and exit_proof.minutes == 0
     assert exit_proof.replay_inputs.disengage is True
-    assert exit_proof.replay_inputs.original_state.entity_attributes["character:lyra"][GATE] is False
+    assert exit_proof.replay_inputs.original_state.entity_attributes["character:lyra"][GATE] == GATE_CLOSED_VALUE
     assert all(w.before == w.after for w in exit_proof.writes)
     assert read_closure(WorldDefinition.model_validate(detail["world"]),
                         WorldState.model_validate(final)) is not None
@@ -154,7 +246,7 @@ def test_real_gate_reopens_and_closes_preserving_history_and_independent_exit(cl
 @pytest.mark.parametrize("fault", ["missing", "invalid", "false"])
 def test_actual_detached_validator_denies_bad_gate_without_persisting_invalid_state(client, monkeypatch, fault):
     sid, detail, _, _ = reviewed_gate_session(client, monkeypatch)
-    ordinary_gate(client, sid, detail["world_state"], "open_gate", True, "permit")
+    ordinary_gate(client, sid, detail["world_state"], "open_gate", GATE_THRESHOLD, "permit")
     saved = get_session(sid)
     world, state, receipt = saved["world"], saved["world_state"], saved["world_review"]
     scope = ("saved", sid)
@@ -168,7 +260,8 @@ def test_actual_detached_validator_denies_bad_gate_without_persisting_invalid_st
         world, state, binding, request, proposal, scope=scope)
     assert candidate.result.minutes == 2
     assert probe_contest_option(world, state, receipt, option_scope, RULE) == binding.target.entity_key
-    before = db_snapshot()
+    persisted_before = db_snapshot()
+    persisted_state_before = get_session(sid)["world_state"].model_dump(mode="python")
     # Only a detached copy at the actual validator boundary is malformed.
     # Current reviewed saves materialize all attributes: no public API accepts
     # an arbitrary replacement saved snapshot, and no invalid row is inserted.
@@ -190,8 +283,9 @@ def test_actual_detached_validator_denies_bad_gate_without_persisting_invalid_st
         verify_reviewed_contest(candidate, candidate_state, world, bad, binding,
                                 request, proposal, scope=scope)
     assert bad.model_dump(mode="python") == bad_before
-    assert get_session(sid)["world_state"] == state
-    assert db_snapshot() == before
+    persisted_state_after = get_session(sid)["world_state"].model_dump(mode="python")
+    assert persisted_state_after == persisted_state_before
+    assert db_snapshot() == persisted_before
 
 
 @pytest.mark.parametrize("fault", ["unknown_attribute", "invalid_value", "ordered_label"])
