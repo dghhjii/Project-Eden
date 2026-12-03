@@ -34,7 +34,8 @@ RouteDecisionReason = Literal[
 # Entire-input grammar; no substring can authorize a candidate.
 _INTENT_PREFIXES = ("我想", "我要", "我选择", "I want to ", "I choose to ")
 _DIRECT_DEDICATED_AUTHORITY_PREFIXES = (
-    "执行", "请执行", "帮我执行", "请帮我执行",
+    "执行", "请执行", "请执行一下", "请执行一下：", "请执行一下:", "请执行：", "请执行:", "执行：", "执行:",
+    "帮我执行", "请帮我执行",
     "完成", "请完成", "帮我完成", "请帮我完成",
     "我决定执行", "我决定完成", "我选择执行", "我选择完成",
     "我要执行", "我要完成", "我想执行", "我想完成",
@@ -56,6 +57,17 @@ def _direct_dedicated_authority_command(text: str, label: str) -> bool:
     )
 
 _NEGATION = ("不", "别", "拒绝", "取消", "停止", "并非", "不要", "don't", "do not", "never")
+
+
+def _contains_negation_outside_label(text: str, label: str) -> bool:
+    """Do not treat a negation marker inside the registered F5 label as negation."""
+    normalized_text = " ".join(text.split())
+    normalized_label = " ".join(label.split())
+    if normalized_label:
+        normalized_text = normalized_text.replace(normalized_label, " ")
+    return any(marker in normalized_text for marker in _NEGATION)
+
+
 _AMBIGUITY = ("或者", "还是", "如果", "也许", "可能", "是否", "要不要", "或许", "?", "？", "；", ";")
 _HIGH_IMPACT = ("杀死", "杀害", "处决", "自杀", "毁灭", "摧毁", "宣战", "永久", "暗杀",
                 "kill", "execute", "destroy", "declare war", "permanent")
@@ -145,12 +157,12 @@ def classify_player_task(request: GameTurnRequest) -> TaskEligibility:
     text = request.player_action.strip().casefold()
     if not text:
         return _escalate("unknown", "unknown_rule")
-    if any(marker in text for marker in _NEGATION):
-        return _escalate("negated", "negated_intent")
-    if any(marker in text for marker in _AMBIGUITY):
-        return _escalate("ambiguous", "ambiguous_rule")
     package = resolve_world_profile(request.world.world_bible).rule_package
     if package is None:
+        if any(marker in text for marker in _NEGATION):
+            return _escalate("negated", "negated_intent")
+        if any(marker in text for marker in _AMBIGUITY):
+            return _escalate("ambiguous", "ambiguous_rule")
         if any(marker in text for marker in _HIGH_IMPACT):
             return _escalate("high_impact", "high_impact")
         return _escalate("invalid_context", "invalid_rule_package")
@@ -164,12 +176,25 @@ def classify_player_task(request: GameTurnRequest) -> TaskEligibility:
     )
     promotion_rule = package.actions.get(promotion_rule_id) if promotion_rule_id is not None else None
     promotion_label = promotion_rule.label.strip().casefold() if promotion_rule is not None else ""
-    if promotion_label and (
+    promotion_intent = bool(promotion_label) and (
         text == promotion_label
         or any(text == prefix.casefold() + promotion_label for prefix in _INTENT_PREFIXES)
         or _direct_dedicated_authority_command(text, promotion_label)
-    ):
+    )
+    if promotion_intent:
+        # A normal rule may itself be labelled "我想" + the promotion label.
+        # That collision is ambiguous, never a grant of the dedicated F5 route.
+        conflicting_label = any(
+            key != promotion_rule_id and rule.label.strip().casefold() == text
+            for key, rule in package.actions.items()
+        )
+        if conflicting_label:
+            return _escalate("ambiguous", "ambiguous_rule")
         return _escalate("dedicated_authority", "dedicated_authority_required")
+    if _contains_negation_outside_label(text, promotion_label):
+        return _escalate("negated", "negated_intent")
+    if any(marker in text for marker in _AMBIGUITY):
+        return _escalate("ambiguous", "ambiguous_rule")
     if any(marker in text for marker in _HIGH_IMPACT):
         return _escalate("high_impact", "high_impact")
     # Consider both complete forms before selecting. An exact label that

@@ -92,6 +92,27 @@ def _explicit_graded_intent(request: GameTurnRequest) -> bool:
     return package is not None and isinstance(package.actions.get(candidate.action_id), GradedActionRule)
 
 
+def _story_director_request(request: GameTurnRequest, promotion_rule_id: str | None) -> GameTurnRequest:
+    """Hide the F5-only promotion rule from ordinary StoryDirector candidates.
+
+    This is a detached prompt projection only. The canonical WorldDefinition
+    remains intact for F2/F3 and the separately validated structured F5 route.
+    """
+    if not promotion_rule_id:
+        return request
+    mechanics = request.world.world_bible.mechanics
+    actions = mechanics.get("actions")
+    if not isinstance(actions, dict) or promotion_rule_id not in actions:
+        return request
+    filtered_actions = dict(actions)
+    filtered_actions.pop(promotion_rule_id, None)
+    filtered_mechanics = dict(mechanics)
+    filtered_mechanics["actions"] = filtered_actions
+    filtered_bible = request.world.world_bible.model_copy(update={"mechanics": filtered_mechanics})
+    filtered_world = request.world.model_copy(update={"world_bible": filtered_bible})
+    return request.model_copy(update={"world": filtered_world})
+
+
 async def coordinate_turn(
     request: GameTurnRequest,
     *,
@@ -252,10 +273,31 @@ async def coordinate_turn(
         model = ("local-rule-engine" if route.reason == "deterministic_rule"
                  else f"{route.model} + local-rule-engine")
         cache = CacheMetrics()
-    elif runtime is None:
-        turn, delta, model, cache = await direct_story(request)
     else:
-        turn, delta, model, cache = await direct_story(request, runtime_metadata=runtime)
+        # The StoryDirector receives a detached world projection with the F5
+        # promotion rule removed; its accepted F3 write still uses the canonical
+        # request.world below.
+        director_request = _story_director_request(request, cohort_promotion_rule_id)
+        if runtime is None:
+            turn, delta, model, cache = await direct_story(director_request)
+        else:
+            turn, delta, model, cache = await direct_story(
+                director_request, runtime_metadata=runtime,
+            )
+
+    dedicated_f5_selection = (
+        structured_route is not None
+        and cohort_promotion_rule_id is not None
+        and structured_route.action_id == cohort_promotion_rule_id
+        and route is not None
+        and route.mode == "local"
+        and route.action_id == cohort_promotion_rule_id
+    )
+    if (cohort_promotion_rule_id is not None and not dedicated_f5_selection
+            and any(item.action_id == cohort_promotion_rule_id for item in delta.rule_actions)):
+        # Prompt omission is defense in depth; never accept a model-authored
+        # ordinary StoryDirector rule_action for the dedicated F5 authority.
+        raise TurnRejected("primary_rejected") from None
 
     outcome = StateTransitionService.apply_with_outcome(
         request.world, current_state, delta, turn_index, player_action=request.player_action,

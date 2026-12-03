@@ -1624,7 +1624,7 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
         "label": "Promotion gate", "kind": "boolean", "default": False,
     }
     mechanics["actions"]["promote_member"] = {
-        "label": "专用编录步骤",
+        "label": "不再留级",
         "minutes": 1,
         "objective_check": check_config(
             formula_version=2, probability_exponent=1, difficulty=0,
@@ -1635,6 +1635,16 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
         "success_effects": [{
             "role": "actor", "attribute": "promotion_gate", "op": "set", "value": True,
         }],
+    }
+    mechanics["actions"]["ordinary_check"] = {
+        "label": "检查记录",
+        "minutes": 1,
+        "costs": [{"role": "actor", "attribute": "aptitude", "op": "add", "value": -1}],
+    }
+    mechanics["actions"]["ordinary_collision"] = {
+        "label": "我想不再留级",
+        "minutes": 1,
+        "costs": [{"role": "actor", "attribute": "aptitude", "op": "add", "value": -1}],
     }
     mechanics["actions"]["contest"]["conditions"] = [{
         "role": "actor", "attribute": "promotion_gate", "op": "eq", "value": True,
@@ -1761,8 +1771,10 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
 
     ordinary_texts = (
         promotion_rule.label,
-        "我想" + promotion_rule.label,
         "请执行 " + promotion_rule.label + "。",
+        "请执行一下" + promotion_rule.label,
+        "请执行：" + promotion_rule.label,
+        "请执行一下：" + promotion_rule.label,
         "请帮我完成 " + promotion_rule.label,
         "我决定执行 " + promotion_rule.label,
         "我想执行 " + promotion_rule.label,
@@ -1771,6 +1783,7 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
     # for a direct command to exercise the dedicated F5 authority.
     non_commands = (
         ("不要执行 " + promotion_rule.label, "negated_intent"),
+        ("我不想执行 " + promotion_rule.label, "negated_intent"),
         ("关于“" + promotion_rule.label + "”的讨论仍在继续。", "narrative_required"),
     )
     for player_text, expected_reason in non_commands:
@@ -1779,16 +1792,27 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
         ))
         assert eligibility.reason == expected_reason
         assert eligibility.category != "dedicated_authority"
-    ordinary_rule = next(
-        rule for action_id, rule in package.actions.items()
-        if action_id != "promote_member" and rule.label.strip()
-    )
+    # A normal F8 action remains routable; the exact ordinary-label
+    # collision with the F5 "我想" prefix is conservatively ambiguous.
     ordinary_eligibility = original_classify(GameTurnRequest(
-        world=world, world_state=state, player_action=ordinary_rule.label,
+        world=world, world_state=state, player_action="检查记录",
     ))
-    assert ordinary_eligibility.reason != "dedicated_authority_required"
-    assert (ordinary_eligibility.candidate is None
-            or ordinary_eligibility.candidate.action_id != "promote_member")
+    assert ordinary_eligibility.category == "deterministic_rule"
+    assert ordinary_eligibility.reason == "exact_rule"
+    assert ordinary_eligibility.candidate is not None
+    assert ordinary_eligibility.candidate.action_id == "ordinary_check"
+    ordinary_route = asyncio.run(route_player_action_impl(GameTurnRequest(
+        world=world, world_state=state, player_action="检查记录",
+    )))
+    assert ordinary_route.mode == "local"
+    assert ordinary_route.action_id == "ordinary_check"
+
+    collision_eligibility = original_classify(GameTurnRequest(
+        world=world, world_state=state, player_action="我想" + promotion_rule.label,
+    ))
+    assert collision_eligibility.category == "ambiguous"
+    assert collision_eligibility.reason == "ambiguous_rule"
+    assert collision_eligibility.candidate is None
 
     for player_text in ordinary_texts:
         eligibility = original_classify(GameTurnRequest(
@@ -1868,6 +1892,50 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
 
     assert route_calls == story_calls == f2_calls == f3_calls == append_calls == usage_calls == []
 
+    # A narrative mention may reach StoryDirector, but its detached prompt
+    # world must not contain the F5 action; even a forged model rule_action is
+    # rejected before F3, usage accounting or append_turn.
+    import json
+    from app.schemas import CacheMetrics
+    from app.services.prompt_builder import build_story_messages
+    story_candidate_ids = []
+
+    async def attempted_story(request, **kwargs):
+        assert "promote_member" not in request.world.world_bible.mechanics["actions"]
+        assert "promote_member" in world.world_bible.mechanics["actions"]
+        messages = build_story_messages(request)
+        projected = json.loads(messages[2]["content"].split("\n", 1)[1])
+        candidate_ids = [item["action_id"] for item in projected["available_rule_actions"]]
+        story_candidate_ids.append(candidate_ids)
+        assert "promote_member" not in candidate_ids
+        assert "ordinary_check" in candidate_ids
+        return (
+            NEUTRAL,
+            StateDelta(time_advance_minutes=0, rule_actions=[{
+                "action_id": "promote_member", "summary": promotion_rule.label,
+            }]),
+            "fake-story",
+            CacheMetrics(),
+        )
+
+    before_story_sqlite = sqlite_session_snapshot()
+    with monkeypatch.context() as patch:
+        patch.setattr(main_module, "direct_story_turn", attempted_story)
+        patch.setattr(turn_coordinator.StateTransitionService, "apply_with_outcome", forbidden_f3)
+        patch.setattr(main_module, "append_turn", forbidden_append)
+        patch.setattr(turn_coordinator, "append_runtime_usage", forbidden_usage)
+        patch.setattr(turn_coordinator, "append_model_usage", forbidden_usage)
+        narrative_rejection = offline.post(
+            f"/api/sessions/{saved['session_id']}/turns",
+            json={
+                "player_action": "我想" + promotion_rule.label,
+                "request_id": "f5-story-director-candidate-fence",
+            },
+        )
+        assert narrative_rejection.status_code == 409, narrative_rejection.text
+    assert len(story_candidate_ids) == 1
+    assert sqlite_session_snapshot() == before_story_sqlite
+
     ephemeral_response = offline.post("/api/game/action-options", json={
 
         "world": world.model_dump(mode="json"),
@@ -1908,14 +1976,16 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
     accepted_state = WorldState.model_validate(accepted_payload["world_state"])
     accepted_ledger = cohort_ledger(world, accepted_state)
     assert accepted_state.turn_index == 1
+    assert accepted_state.model_usage_total_calls == 0
+    assert get_session(saved["session_id"])["runtime_metadata"].total_calls == 0
     assert accepted_state.entity_attributes["character:lyra"]["aptitude"] == initial_aptitude - 1
     assert accepted_ledger is not None and len(accepted_ledger.members) == 1
     assert accepted_ledger.members[0].ordinal == 0
-    assert any(
+    assert sum(
         event.id == "turn-1-rule-promote_member"
         and event.source_action_id == "turn-1-rule-promote_member"
         for event in accepted_state.events
-    )
+    ) == 1
     after_f5_commit = sqlite_session_snapshot()
     assert after_f5_commit[0]["turn_count"] == 1
     assert len(after_f5_commit[1]) == len(before_f5_commit[1]) + 1
@@ -1930,10 +2000,10 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
         world,
         state,
         StateDelta(time_advance_minutes=0, rule_actions=[{
-            "action_id": "promote_member", "summary": "专用编录步骤",
+            "action_id": "promote_member", "summary": promotion_rule.label,
         }]),
         1,
-        player_action="专用编录步骤",
+        player_action=promotion_rule.label,
         replay_scope=("ephemeral", "ephemeral"),
     )
     assert outcome.state.entity_attributes["character:lyra"]["promotion_gate"] is True
