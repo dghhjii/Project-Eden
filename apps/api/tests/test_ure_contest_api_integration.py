@@ -136,10 +136,11 @@ def edit_plan(client, draft, proposed, **extra):
         "expected_revision_id": draft["revision"]["revision_id"], "world": proposed, **extra})
 
 
-def reviewed_session(client, monkeypatch, *, group=False, multi=False, cohort=False):
+def reviewed_session(client, monkeypatch, *, group=False, multi=False, cohort=False,
+                     goal=150, cohort_rate_bp=10000):
     before = db_snapshot()
     draft, proposed, config, mock = review_draft(
-        client, monkeypatch, group=group, multi=multi, cohort=cohort)
+        client, monkeypatch, group=group, multi=multi, cohort=cohort, goal=goal)
     assert db_snapshot() == before
     if cohort:
         # U03 first: a real reviewed histogram, before reserving U05.
@@ -155,7 +156,7 @@ def reviewed_session(client, monkeypatch, *, group=False, multi=False, cohort=Fa
         assert record is not None
         config["target"]["cohort"] = {"cohort_id": record.plan.cohort_id,
             "distribution_digest": record.distribution_digest, "channel": "craft",
-            "ticks_per_minute_bp": 10000}
+            "ticks_per_minute_bp": cohort_rate_bp}
         proposed["world_bible"]["mechanics"]["actions"][RULE]["directed_contest"] = marker
     deployment = None
     if group:
@@ -408,4 +409,108 @@ def test_actual_http_contest_insert_rollback_then_retry(client, monkeypatch):
     committed = db_snapshot()
     reject(saved_turn(client, sid, selection, "retry"), code="request_already_committed")
     assert db_snapshot() == committed
+    assert len(mock.calls) == 1
+
+
+
+@pytest.mark.parametrize("cohort", [False, True], ids=["faction-two-channels", "aggregate-10000"])
+def test_group_http_backup_restore_preserves_population_and_continues(client, monkeypatch, cohort):
+    """Export/restore a nonterminal group stage, then finish via fresh F8 choice.
+
+    The large group has an explicitly reviewed small per-member contribution
+    so the first interval cannot complete its objective. No state editing,
+    direct SQL writes, forged receipts, or artificial population promotion.
+    """
+    sid, detail, config, mock = reviewed_session(
+        client, monkeypatch, group=True, multi=not cohort, cohort=cohort,
+        goal=300 if cohort else 150, cohort_rate_bp=1 if cohort else 10000)
+    original = detail["world_state"]
+    from app.schemas import WorldState
+    world = WorldDefinition.model_validate(detail["world"])
+    initial_summary = cohort_read_summary(world, WorldState.model_validate(original))
+    if cohort:
+        assert initial_summary.population == initial_summary.remaining == 9999
+        assert [(b.tick, b.count) for b in initial_summary.remaining_bands] == [(40, 1), (55, 9998)]
+        assert initial_summary.promoted == ()
+    else:
+        assert initial_summary is None
+
+    # Named rate 55.55; cohort 1bp*(40+9998*55) = 54.993;
+    # total group rate 110.543, so two minutes = 221 + 0.086 carry.
+    first, first_audit = accepted_stage(
+        client, sid, config, options(client, sid, group=True), "group-first", original,
+        minutes=2, outcome="ongoing",
+        progress=(111, 221 if cohort else 111),
+        carry=(RATE_SCALE // 10, 86 * RATE_SCALE // 1000 if cohort else RATE_SCALE // 10))
+
+    def check_population(state, audit):
+        assert state["faction_states"] == original["faction_states"]
+        assert state["entity_states"] == original["entity_states"]
+        summary = cohort_read_summary(world, WorldState.model_validate(state))
+        assert summary == initial_summary
+        # Check every actual step's counted participants, not just display
+        # labels or total population; named member remains exactly one.
+        expected = 10000 if cohort else 1
+        result = audit.candidate.result
+        for side in (result.before.target, result.target_after):
+            population = side.population
+            assert sum(p.count for p in population) == expected
+            named = [p for p in population if p.named]
+            assert [(p.population_key, p.count) for p in named] == [("character:rival", 1)]
+            assert sum(p.count for p in population if not p.named) == expected - 1
+            assert len({p.population_key for p in population}) == len(population)
+        for step in result.steps:
+            assert all(e.effective_members == 1 for e in step.actor_effects)
+            assert all(e.effective_members == expected for e in step.target_effects)
+
+    check_population(first, first_audit)
+    stale = options(client, sid, group=True, audit=first_audit)
+    receipt = ok(client.get(f"/api/sessions/{sid}/world-review"))
+    before = db_snapshot()
+    first_rows = before["session_turns"]
+    assert len(first_rows) == 1
+    backup = client.get("/api/system/backup")
+    assert backup.status_code == 200, backup.text
+    assert backup.headers["content-type"].startswith("application/vnd.sqlite3")
+    assert db_snapshot() == before
+    assert client.delete(f"/api/sessions/{sid}").status_code == 200
+    assert client.get(f"/api/sessions/{sid}").status_code == 404
+    restored = ok(client.post("/api/system/restore", content=backup.content,
+        headers={"Content-Type": "application/vnd.sqlite3"}))
+    assert restored == {"restored": True, "session_count": 1}
+    loaded = client.get(f"/api/sessions/{sid}")
+    private_absent(loaded, first_audit)
+    assert loaded.json()["world_state"] == first
+    assert loaded.json()["turn_count"] == 1
+    assert ok(client.get(f"/api/sessions/{sid}/world-review")) == receipt
+    assert db_snapshot() == before
+    replayed = read_contest_audit(sid, 1)
+    assert replayed == first_audit
+    check_population(loaded.json()["world_state"], replayed)
+
+    reject(saved_turn(client, sid, stale, "group-pre-restore"), code="invalid_action_option")
+    assert db_snapshot() == before
+    fresh = options(client, sid, group=True, audit=replayed)
+    assert fresh["revision"] == stale["revision"] == 1
+    assert fresh["option_id"] != stale["option_id"]
+    final, terminal = accepted_stage(
+        client, sid, config, fresh, "group-second", first, minutes=1,
+        outcome="target_objective" if cohort else "mutual_objective",
+        progress=(166, 300) if cohort else (150, 150),
+        carry=(65 * RATE_SCALE // 100, 0) if cohort else (0, 0))
+    assert final["turn_index"] == 2
+    assert clock(final) - clock(original) == 3
+    check_population(final, terminal)
+    assert terminal.candidate.result.before.target.population == first_audit.candidate.result.target_after.population
+    assert terminal.original_turn_index == 1
+    assert read_contest_audit(sid, 1) == first_audit
+    after = db_snapshot()
+    assert len(after["session_turns"]) == 2
+    assert first_rows[0] in after["session_turns"]
+    assert ok(client.get(f"/api/sessions/{sid}/world-review")) == receipt
+    reject(saved_turn(client, sid, fresh, "group-second"), code="request_already_committed")
+    pool = client.get(f"/api/sessions/{sid}/action-options")
+    private_absent(pool, terminal)
+    assert RULE not in {o["selection"]["action_id"] for o in pool.json()["options"]}
+    assert db_snapshot() == after
     assert len(mock.calls) == 1
