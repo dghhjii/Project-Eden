@@ -14,7 +14,7 @@ from app.services.opportunity_rules import (
 )
 from app.services.rule_engine import (
     MechanicsState, EntityState as MechanicsEntityState, RuleActionRequest, execute_action, resolve_objective_check,
-    is_v2_check, probe_v2_check, protected_layered_keys, validate_layered_values,
+    is_v2_check, probe_v2_check, protected_layered_keys, validate_layered_values, GradedActionRule,
 )
 from app.services.state_engine import resolve_npc_presence
 from app.services.state_transition import CURRENT_WORLD_STATE_SCHEMA_VERSION
@@ -90,7 +90,7 @@ def action_options(world, state, scope):
         contest = rule.objective_contest
         if ((contest is None and (rule.requires_target or rule.same_location))
                 or rule.objective_allocation_gate is not None
-                or rule.label != rule.label.strip() or not (rule.minutes or rule.costs or rule.success_effects or rule.failure_effects)):
+                or rule.label != rule.label.strip() or not (isinstance(rule, GradedActionRule) or rule.minutes or rule.costs or rule.success_effects or rule.failure_effects)):
             continue
         policy = classify_player_task(GameTurnRequest(world=world, world_state=state, player_action=rule.label))
         if (policy.route not in {"local", "jev"} or policy.candidate is None
@@ -125,6 +125,14 @@ def action_options(world, state, scope):
             # Force each reachable branch only on a detached eligibility
             # package. Never preview the real F3 seed, expose a predicted
             # outcome, or pass this altered rule into actual execution.
+            if isinstance(rule, GradedActionRule):
+                from app.services.ure_check_settlement import probe_graded_option
+                if not probe_graded_option(world, state, key, rule, actors[0].id, scope):
+                    continue
+                eligible.append((key, rule, None))
+                if len(eligible) > MAX_OPTIONS:
+                    return ()
+                continue
             if is_v2_check(rule):
                 if is_cohort_promotion_rule(world, key):
                     promotion_candidate(world, state, key, state.turn_index + 1)
@@ -171,7 +179,7 @@ def action_options(world, state, scope):
         target=StructuredActionTarget(character_id=rule.objective_contest.target_character_id,
             name=next(c.name for c in world.world_bible.characters
                       if c.id == rule.objective_contest.target_character_id)) if target_key is not None else None,
-        minutes_are_limit=True if rule.objective_work is not None or target_key is not None else None,
+        minutes_are_limit=True if isinstance(rule, GradedActionRule) or rule.objective_work is not None or target_key is not None else None,
     ) for key, rule, target_key in eligible)
 
 

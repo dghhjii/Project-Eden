@@ -66,7 +66,7 @@ class ActionExecutionResult(DomainModel):
     proposal_id: StrictStr = Field(min_length=1, max_length=96)
     precondition_result: ActionPreconditionResult
     status: Literal["accepted", "blocked"]
-    outcome: Literal["success", "failure"] | None = None
+    outcome: Literal["success", "partial", "failure"] | None = None
     reason_code: StrictStr | None = Field(default=None, min_length=1, max_length=80)
     warnings: tuple[StrictStr, ...] = Field(default_factory=tuple, max_length=32)
     consumed_minutes: StrictInt = Field(default=0, ge=0)
@@ -74,6 +74,8 @@ class ActionExecutionResult(DomainModel):
     # Invocation-local proof only. Existing wire/state/save serialization is unchanged.
     objective_replay_commitment: StrictStr | None = Field(
         default=None, pattern=r"^[0-9a-f]{64}$", exclude=True)
+
+    graded_receipt: object | None = Field(default=None, exclude=True)
 
     @model_validator(mode="after")
     def validate_execution_result(self) -> ActionExecutionResult:
@@ -85,8 +87,10 @@ class ActionExecutionResult(DomainModel):
         if self.status == "accepted" and not self.precondition_result.is_valid:
             raise ValueError("an action with failed preconditions cannot be accepted")
 
+        if self.outcome == "partial" and self.graded_receipt is None:
+            raise ValueError("partial outcome requires graded receipt")
         if self.status == "blocked":
-            if self.objective_replay_commitment is not None:
+            if self.objective_replay_commitment is not None or self.graded_receipt is not None:
                 raise ValueError("a blocked action cannot carry an objective replay receipt")
             if self.consumed_minutes != 0:
                 raise ValueError("a blocked action cannot consume time")

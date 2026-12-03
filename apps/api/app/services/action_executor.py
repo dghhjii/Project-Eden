@@ -36,7 +36,7 @@ from app.services.rule_engine import (
     MechanicsState,
     RuleActionRequest,
     RuleError,
-    RulePackage,
+    RulePackage, GradedActionRule,
     execute_action,
     resolve_objective_check,
     is_v2_check, check_replay_identity, protected_layered_keys, validate_layered_values,
@@ -305,6 +305,21 @@ class RulePackageActionHandler:
             return _blocked_result(
                 context, request, proposal, precondition_result, "presence_context_required"
             )
+
+        if isinstance(rule, GradedActionRule):
+            from app.services.ure_check_settlement import settle_graded_action, outcome_for_grade
+            try:
+                settled, receipt = settle_graded_action(
+                    context.world, context.state, request, proposal, scope=self._replay_scope)
+                candidate = context.state.model_copy(deep=True)
+                key = request.actor_ref.storage_key
+                candidate.entity_attributes[key] = dict(settled.state.entities[key].attributes)
+                return ActionExecutionResult(action_id=request.action_id, proposal_id=proposal.proposal_id,
+                    precondition_result=precondition_result, status="accepted",
+                    outcome=outcome_for_grade(receipt.receipt.grade), candidate_state=candidate,
+                    consumed_minutes=settled.minutes, graded_receipt=receipt)
+            except (ValueError, TypeError, KeyError):
+                return _blocked_result(context, request, proposal, precondition_result, "graded_check_blocked")
 
         candidate_state = context.state.model_copy(deep=True)
         replay_identity = None

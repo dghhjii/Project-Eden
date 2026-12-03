@@ -10,7 +10,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from app.schemas import GameTurnRequest
-from app.services.rule_engine import ActionRule, RulePackage, is_v2_check
+from app.services.rule_engine import ActionRule, RulePackage, is_v2_check, GradedActionRule, rule_effects
 from app.services.objective_resolution import LayeredObjectiveCheckSpec
 from app.services.world_profile import resolve_world_profile
 
@@ -68,7 +68,7 @@ def _high_impact(rule: ActionRule, text: str) -> bool:
     if (rule.objective_work is not None
             and rule.objective_work.effect_bound(rule.minutes) > MAX_FAST_PATH_ABSOLUTE_EFFECT):
         return True
-    effects = [*rule.costs, *rule.success_effects, *rule.failure_effects]
+    effects = rule_effects(rule)
     return (
         rule.minutes > MAX_FAST_PATH_MINUTES
         or any(effect.role != "actor" or effect.op != "add"
@@ -84,7 +84,7 @@ def _reviewed_layered_transition(package: RulePackage, rule: ActionRule) -> bool
     effect limits. F8 probes all reachable branches and F3 still owns intent,
     costs, state invariants and replay.
     """
-    if (not is_v2_check(rule) or rule.requires_target or rule.same_location
+    if (isinstance(rule, GradedActionRule) or not is_v2_check(rule) or rule.requires_target or rule.same_location
             or rule.minutes > MAX_FAST_PATH_MINUTES or any((
                 rule.objective_work, rule.objective_work_gate,
                 rule.objective_contest, rule.objective_allocation_gate))):

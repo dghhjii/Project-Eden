@@ -12,7 +12,7 @@ from app.compat.legacy_entities import (
 from app.domain.actions import ActionRequest, ActionProposal
 from app.domain.entities import EntityRef
 from app.services.rule_engine import (
-    RuleError, RulePackage, MechanicsState, EntityState as MechanicsEntityState,
+    RuleError, RulePackage, GradedActionRule, MechanicsState, EntityState as MechanicsEntityState,
     RuleActionRequest, execute_action, resolve_objective_check, resolve_objective_work,
     resolve_objective_contest, read_contest_counters, resolve_present_gate,
     resolve_allocation_gate, is_v2_check, v2_check_inputs, check_replay_identity,
@@ -337,7 +337,7 @@ class RuleActionAcceptance(ProposalAcceptance):
     action_id: str
     execution_proposal_id: str
     proposal_json: str
-    outcome: Literal["success", "failure"]
+    outcome: Literal["success", "partial", "failure"]
     event_summary: str
     actor_key: str
     target_keys: tuple[str, ...]
@@ -1176,7 +1176,8 @@ class StateTransitionService:
                             if event.turn_index == turn_index and event.id in configured_ids
                             and event.event_type == "rule_action" and event.source_action_id == event.id
                             and event.actor_ref == EntityRef(kind="character", id=actors[0].id)
-                            and "【URE Check-v2/" in event.summary and event.summary.endswith("】")
+                            and ("【URE Check-v2/" in event.summary or "【URE Check-graded-v1；" in event.summary)
+                            and event.summary.endswith("】")
                         )
                 except (ValueError, TypeError, KeyError):
                     return current_state.model_copy(deep=True), ["新版检定原始数值无效，拒绝本回合，未重置数值。"]
@@ -1959,6 +1960,7 @@ class StateTransitionService:
                     cohort_promotion = is_cohort_promotion_rule(world, proposal.action_id)
                     expected_promotion = None
                     objective_rule = rule_package.actions.get(proposal.action_id)
+                    graded_attempt = isinstance(objective_rule, GradedActionRule)
                     objective_report = None
                     work_report = None
                     contest_report = None
@@ -2003,31 +2005,41 @@ class StateTransitionService:
                                 if (allocation_report is None or not allocation_report.success
                                         or allocation_report != projected_gate):
                                     raise RuleError("allocation gate not met or snapshot changed")
-                            # Inspect original attributes before legacy sanitation can
-                            # replace a corrupt input with the configured default.
-                            objective_report = resolve_objective_check(
-                                rule_package, objective_rule,
-                                current_state.entity_attributes.get(f"character:{protagonist_id}", {}),
-                                location_id=current_state.current_location_id,
-                            )
-                            projected_report = resolve_objective_check(
-                                rule_package, objective_rule,
-                                state.entity_attributes.get(f"character:{protagonist_id}", {}),
-                                location_id=state.current_location_id,
-                            )
-                            if objective_rule.objective_check is not None and (
-                                    objective_report is None or projected_report is None
-                                    or objective_report.capability != projected_report.capability):
-                                raise RuleError("objective snapshot changed")
-                            if v2_check_attempt:
+                            if graded_attempt:
                                 actor_key = f"character:{protagonist_id}"
-                                if (v2_check_inputs(rule_package, objective_rule,
-                                                   current_state.entity_attributes.get(actor_key, {}))
-                                        != v2_check_inputs(rule_package, objective_rule,
-                                                           state.entity_attributes.get(actor_key, {}))
-                                        or state.current_location_id != current_state.current_location_id
-                                        or objective_report != projected_report):
-                                    raise RuleError("v2 check snapshot changed")
+                                if (cohort_promotion or opportunity_claim
+                                        or current_state.entity_attributes.get(actor_key) != state.entity_attributes.get(actor_key)
+                                        or current_state.current_location_id != state.current_location_id
+                                        or current_state.turn_index != state.turn_index
+                                        or current_state.day_index != state.day_index
+                                        or current_state.minute_of_day != state.minute_of_day):
+                                    raise RuleError("graded original snapshot changed")
+                            else:
+                                # Inspect original attributes before legacy sanitation can
+                                # replace a corrupt input with the configured default.
+                                objective_report = resolve_objective_check(
+                                    rule_package, objective_rule,
+                                    current_state.entity_attributes.get(f"character:{protagonist_id}", {}),
+                                    location_id=current_state.current_location_id,
+                                )
+                                projected_report = resolve_objective_check(
+                                    rule_package, objective_rule,
+                                    state.entity_attributes.get(f"character:{protagonist_id}", {}),
+                                    location_id=state.current_location_id,
+                                )
+                                if objective_rule.objective_check is not None and (
+                                        objective_report is None or projected_report is None
+                                        or objective_report.capability != projected_report.capability):
+                                    raise RuleError("objective snapshot changed")
+                                if v2_check_attempt:
+                                    actor_key = f"character:{protagonist_id}"
+                                    if (v2_check_inputs(rule_package, objective_rule,
+                                                       current_state.entity_attributes.get(actor_key, {}))
+                                            != v2_check_inputs(rule_package, objective_rule,
+                                                               state.entity_attributes.get(actor_key, {}))
+                                            or state.current_location_id != current_state.current_location_id
+                                            or objective_report != projected_report):
+                                        raise RuleError("v2 check snapshot changed")
                             if objective_work_attempt:
                                 actor_key = f"character:{protagonist_id}"
                                 original_values = current_state.entity_attributes.get(actor_key, {})
@@ -2130,7 +2142,7 @@ class StateTransitionService:
                     # The one-rule-per-turn contract is unchanged; settlement sees
                     # the current private snapshot before the facade advances time.
                     try:
-                        if v2_check_attempt:
+                        if v2_check_attempt and not graded_attempt:
                             v2_replay_identity = check_replay_identity(
                                 rule_package, proposal.action_id,
                                 current_state.entity_attributes.get(f"character:{protagonist_id}", {}),
@@ -2144,8 +2156,8 @@ class StateTransitionService:
                             intent=proposal.summary.strip() or proposal.action_id,
                             actor_ref=EntityRef(kind="character", id=protagonist_id),
                             target_refs=[known_entities[target_id]] if target_id else [],
-                            location_ref=EntityRef(kind="location", id=proposal.location_id)
-                            if proposal.location_id else None,
+                            location_ref=EntityRef(kind="location", id=proposal.location_id or actor_location_id)
+                            if proposal.location_id or (graded_attempt and actor_location_id) else None,
                             requested_by="player",
                             expected_turn_index=state.turn_index,
                             rule_version=rule_package.version,
@@ -2175,9 +2187,31 @@ class StateTransitionService:
                         )
                         warnings.append(f"通用行动未执行：{reason[:120]}。")
                         continue
-                    if result.outcome not in ("success", "failure"):
+                    if result.outcome not in (("success", "partial", "failure") if graded_attempt else ("success", "failure")):
                         warnings.append("通用行动未执行：缺少有效结算结果。")
                         continue
+                    if graded_attempt:
+                        from app.services.ure_check_settlement import (
+                            settle_graded_action, outcome_for_grade, graded_event_summary,
+                        )
+                        from app.services.ure_check_runtime import RuntimeGradedReceipt
+                        try:
+                            pure, receipt = settle_graded_action(
+                                world, current_state, request, candidate_proposal, scope=_replay_scope)
+                            actor_key = request.actor_ref.storage_key
+                            expected = state.model_copy(deep=True)
+                            expected.entity_attributes[actor_key] = dict(pure.state.entities[actor_key].attributes)
+                            if (not preconditions.is_valid
+                                    or type(result.graded_receipt) is not RuntimeGradedReceipt
+                                    or result.graded_receipt != receipt
+                                    or result.outcome != outcome_for_grade(receipt.receipt.grade)
+                                    or result.consumed_minutes != pure.minutes
+                                    or result.candidate_state != expected):
+                                raise RuleError("graded authoritative settlement mismatch")
+                            v2_trace = graded_event_summary(receipt)
+                        except (ValueError, TypeError, KeyError):
+                            warnings.append("多等级检定候选与权威结算不一致，未接受。")
+                            continue
                     if objective_report is not None or allocation_report is not None:
                         # A checked state transition (including a gated claim)
                         # must match the exact detached rule effects, not just
@@ -2277,7 +2311,8 @@ class StateTransitionService:
                         characters_by_id[target_character_id].name if target_character_id in characters_by_id else
                         faction_definitions[target_faction_id].name if target_faction_id in faction_definitions else ""
                     )
-                    result_label = "行动成功" if result.outcome == "success" else "行动未达成预期"
+                    result_label = {"success": "行动成功", "partial": "行动部分达成",
+                                    "failure": "行动未达成预期"}[result.outcome]
                     if cohort_promotion:
                         result_label = f"已识别第{len(cohort_ledger(world, current_state).members) + 1}名群体成员"
                     if contest_report is not None:
@@ -2292,7 +2327,7 @@ class StateTransitionService:
                     if work_report is not None:
                         trace = work_report.public_summary()
                         summary = summary[:500 - len(trace)] + trace
-                    if objective_report is not None:
+                    if graded_attempt or objective_report is not None:
                         trace = v2_trace if v2_check_attempt else objective_report.public_summary()
                         summary = summary[:500 - len(trace)] + trace
                     state.events.append(WorldEventRecord(

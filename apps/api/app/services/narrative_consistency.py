@@ -429,6 +429,10 @@ def confirmed_rule_receipt(
 def safe_rule_outcome_turn(
     state: WorldState, receipt: RuleActionAcceptance | None,
 ) -> StoryTurn:
+    if receipt is not None and receipt.outcome == "partial":
+        return safe_outcome_turn(state, chapter="行动部分达成",
+                                 narration=receipt.event_summary,
+                                 dialogue="本次只确认已结算的部分成果。")
     if receipt is not None and receipt.outcome == "failure":
         return safe_outcome_turn(
             state, chapter="行动未达成预期",
@@ -453,6 +457,11 @@ def reconcile_rule_action_outcome(
         from app.services.world_profile import resolve_world_profile
         package = resolve_world_profile(context.world.world_bible).rule_package
         rule = package.actions.get(proposal.action_id) if package is not None else None
+        from app.services.rule_engine import GradedActionRule
+        if isinstance(rule, GradedActionRule):
+            return safe_outcome_turn(context.accepted_state, chapter="多等级检定结算",
+                                     narration=receipt.event_summary,
+                                     dialogue="请根据实际结算结果决定下一步。")
         if rule is not None and rule.objective_work is not None:
             return safe_outcome_turn(context.accepted_state, chapter="客观工作结算",
                                      narration=receipt.event_summary,

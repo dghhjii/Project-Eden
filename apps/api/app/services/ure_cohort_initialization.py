@@ -24,7 +24,7 @@ from app.services.ure_calibration import (
     space_from_reviewed_attribute,
 )
 from app.services.objective_resolution import ObjectiveCheckV2Spec, ObjectiveCheckV2Result
-from app.services.rule_engine import resolve_attribute_space, resolve_objective_check
+from app.services.rule_engine import resolve_attribute_space, resolve_objective_check, GradedActionRule
 from app.services.world_profile import resolve_world_profile
 
 DEFINITION = "eden_ure_cohort_definition"
@@ -149,7 +149,7 @@ def _distribution(world, plan, revision):
     # One exact actor-only certain-success check; no independent RNG or
     # overlapping F7/F6/other URE action authority. Conditions/costs remain
     # existing authored and F2/F3-validated. No hidden member number input.
-    if (rule is None or type(check) is not ObjectiveCheckV2Spec or check.difficulty != 0
+    if (rule is None or isinstance(rule, GradedActionRule) or type(check) is not ObjectiveCheckV2Spec or check.difficulty != 0
             or check.efficiency_bp == 0 or check.compatibility_bp == 0
             or rule.requires_target or rule.same_location or rule.success_percent != 100
             or not 1 <= rule.minutes <= 60 or rule.failure_effects
