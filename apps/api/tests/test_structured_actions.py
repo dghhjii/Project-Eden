@@ -1636,16 +1636,9 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
             "role": "actor", "attribute": "promotion_gate", "op": "set", "value": True,
         }],
     }
-    mechanics["actions"]["ordinary_check"] = {
-        "label": "检查记录",
-        "minutes": 1,
-        "costs": [{"role": "actor", "attribute": "aptitude", "op": "add", "value": -1}],
-    }
-    mechanics["actions"]["ordinary_collision"] = {
-        "label": "我想不再留级",
-        "minutes": 1,
-        "costs": [{"role": "actor", "attribute": "aptitude", "op": "add", "value": -1}],
-    }
+    # Reuse the existing reviewed U02 rule ID for the ordinary-label collision;
+    # its F8 source binding remains keyed by "practice", not by this display label.
+    mechanics["actions"]["practice"]["label"] = "我想不再留级"
     mechanics["actions"]["contest"]["conditions"] = [{
         "role": "actor", "attribute": "promotion_gate", "op": "eq", "value": True,
     }]
@@ -1795,17 +1788,17 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
     # A normal F8 action remains routable; the exact ordinary-label
     # collision with the F5 "我想" prefix is conservatively ambiguous.
     ordinary_eligibility = original_classify(GameTurnRequest(
-        world=world, world_state=state, player_action="检查记录",
+        world=world, world_state=state, player_action="收起工具",
     ))
     assert ordinary_eligibility.category == "deterministic_rule"
     assert ordinary_eligibility.reason == "exact_rule"
     assert ordinary_eligibility.candidate is not None
-    assert ordinary_eligibility.candidate.action_id == "ordinary_check"
+    assert ordinary_eligibility.candidate.action_id == "stow"
     ordinary_route = asyncio.run(route_player_action_impl(GameTurnRequest(
-        world=world, world_state=state, player_action="检查记录",
+        world=world, world_state=state, player_action="收起工具",
     )))
     assert ordinary_route.mode == "local"
-    assert ordinary_route.action_id == "ordinary_check"
+    assert ordinary_route.action_id == "stow"
 
     collision_eligibility = original_classify(GameTurnRequest(
         world=world, world_state=state, player_action="我想" + promotion_rule.label,
@@ -1908,7 +1901,7 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
         candidate_ids = [item["action_id"] for item in projected["available_rule_actions"]]
         story_candidate_ids.append(candidate_ids)
         assert "promote_member" not in candidate_ids
-        assert "ordinary_check" in candidate_ids
+        assert "stow" in candidate_ids
         return (
             NEUTRAL,
             StateDelta(time_advance_minutes=0, rule_actions=[{
