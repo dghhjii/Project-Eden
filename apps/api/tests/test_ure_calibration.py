@@ -511,3 +511,20 @@ def test_cohort_existing_entity_requires_matching_prior_binding():
         cohort_member_candidate(world, FRACTIONAL, distribution, 11, approved_digest=digest)
     assert cohort_member_candidate(world, FRACTIONAL, distribution, 11, approved_digest=digest,
                                    prior_member=first) == first
+
+
+def test_cohort_identity_survives_real_f5_normalization_and_scene_schema():
+    from app.schemas import CharacterProfile, SceneCharacterPlan
+    from app.services.world_compiler import normalize_world
+    from app.domain.entities import EntityRef
+    world = calibration_world()
+    distribution = histogram()
+    digest = cohort_distribution_digest(world, FRACTIONAL, distribution)
+    member = cohort_member_candidate(world, FRACTIONAL, distribution, 0, approved_digest=digest)
+    character_id = member.member_key.split(":", 1)[1]
+    assert len(character_id) <= 48
+    assert EntityRef(kind="character", id=character_id).storage_key == member.member_key
+    assert SceneCharacterPlan(character_id=character_id, slot="left").character_id == character_id
+    world.world_bible.characters.append(CharacterProfile(id=character_id, name="Synthetic member"))
+    normalized = normalize_world(world)
+    assert any(c.id == character_id for c in normalized.world_bible.characters)

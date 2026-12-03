@@ -494,7 +494,8 @@ def space_from_reviewed_attribute(world, attribute_id: str) -> CalibrationSpace:
     U01-only child has no typed attribute_scale and rejects this operation.
     Controller may cross-check the result against resolve_attribute_space.
     """
-    return _space_from_typed_spec(world.id, _reviewed_spec(world, attribute_id))
+    spec = _reviewed_spec(world, attribute_id)
+    return _space_from_typed_spec(world.id, spec)
 
 
 def _bound_spec(world, space: CalibrationSpace, attribute_id: str):
@@ -702,7 +703,10 @@ def cohort_member_candidate(
         rank -= band.count
     else:
         raise ValueError("invalid cohort histogram")
-    result = CohortMemberCandidate("character:ure-cohort-" + identity, ordinal,
+    # F5 normalizes character IDs to at most 48 ASCII characters.
+    # Keep a 144-bit digest prefix in a 47-character canonical ID; reject
+    # any collision against existing identities without a matching binding.
+    result = CohortMemberCandidate("character:ure-cohort-" + identity[:36], ordinal,
                                    distribution.attribute_id, tick, space.quantity(tick),
                                    digest, distribution.template_ref)
     if result.member_key in _canonical_entities(world) and prior_member is None:
