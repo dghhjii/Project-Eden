@@ -147,13 +147,19 @@ async def coordinate_turn(
     directed_rules = ({key: rule for key, rule in package.actions.items()
                       if isinstance(rule, DirectedContestActionRule)} if package else {})
     contest_rule_id = None
+    contest_disengage = False
+    from app.services.ure_contest_disengagement import LABEL as DISENGAGEMENT_LABEL
     if structured_route is not None and structured_route.action_id in directed_rules:
         if (runtime_metadata is None or contest_review is None or not structured_route.contest_target_key
                 or replay_scope is None or replay_scope[0] != "saved"):
             raise TurnRejected("primary_rejected")
         contest_rule_id = structured_route.action_id
-    elif any(r.label.strip().casefold() == request.player_action.strip().casefold()
-             for r in directed_rules.values()):
+        contest_disengage = structured_route.contest_disengage
+        if contest_disengage and request.player_action != DISENGAGEMENT_LABEL:
+            raise TurnRejected("primary_rejected")
+    elif (any(r.label.strip().casefold() == request.player_action.strip().casefold()
+             for r in directed_rules.values())
+          or (directed_rules and request.player_action.strip() == DISENGAGEMENT_LABEL)):
         # Reserved exact text does not authorize a target or a reviewed action.
         raise TurnRejected("primary_rejected")
     explicit_claim = match_opportunity_rule(request.world, request.player_action)
@@ -232,7 +238,8 @@ async def coordinate_turn(
     outcome = StateTransitionService.apply_with_outcome(
         request.world, current_state, delta, turn_index, player_action=request.player_action,
         **({"replay_scope": replay_scope} if replay_scope is not None else {}),
-        **({"contest_review": contest_review, "contest_rule_id": contest_rule_id} if contest_rule_id else {}),
+        **({"contest_review": contest_review, "contest_rule_id": contest_rule_id,
+            **({"contest_disengage": True} if contest_disengage else {})} if contest_rule_id else {}),
     )
     if outcome.status == "rejected":
         record("primary_acceptance", "rejected")
@@ -277,6 +284,9 @@ async def coordinate_turn(
         record("dispatch", "budget_denied")
         warnings.append("本存档预算不足，已跳过主模型调用并使用本地剧情回退。")
         jev_warnings = ["主剧情预算保护已触发，本轮同时暂停后台 JEV 社会模拟。"]
+    elif contest_disengage:
+        # A zero-time explicit decision is not an NPC scheduling interval.
+        jev_warnings = []
     else:
         # Only the post-primary accepted occurrence set may trigger this
         # invocation's social task. Background output is never redispatched.
@@ -319,7 +329,7 @@ async def coordinate_turn(
     director_runtime = None
     # Opt-in only suppresses NEW director interventions. Existing accepted facts,
     # claim/refusal choices, primary/social settlement and clocks remain unchanged.
-    if not cache.budget_blocked and director_preference != "no_intervention":
+    if not contest_disengage and not cache.budget_blocked and director_preference != "no_intervention":
         if director_port is None:
             # Production remains deterministic until the separate F10 provider gate.
             proposal = select_opportunity(request.world, current_state, next_state,

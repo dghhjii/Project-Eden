@@ -93,14 +93,15 @@ def _verify_row(world, receipt, sid, index, payload, action_id, commitment, *, s
             turn_index=index, action_id=action_id, expected_commitment=commitment)
         inputs = verified.replay_inputs
         scope = ("saved", sid)
-        _require(inputs.disengage is False, "Unapproved contest disengagement")
+        from app.services.ure_contest_disengagement import settle_disengagement
+        settle = settle_disengagement if inputs.disengage else settle_reviewed_contest
         # The encoded binding is evidence, never authority. Re-derive C's
         # reviewed binding from the immutable stored receipt and old snapshot.
         validate_contest_world_binding(world, receipt)
         actual_binding = bind_reviewed_contest(world, inputs.original_state, receipt=receipt,
                                                scope=scope, rule_id=verified.rule_id)
         _require(_exact(asdict(actual_binding), asdict(inputs.binding)), "Stale historical contest binding")
-        detached, candidate = settle_reviewed_contest(world, inputs.original_state, actual_binding,
+        detached, candidate = settle(world, inputs.original_state, actual_binding,
             inputs.request, inputs.proposal, scope=scope)
         _require(_exact(asdict(candidate), asdict(verified.candidate))
                  and _exact({key: detached.entity_attributes[key] for key in verified.after_attributes},
@@ -127,6 +128,8 @@ def _rows(connection, sid):
 
 def validate_contest_history(connection, sid, world, receipt, state, count):
     """Recompute every retained private row and check reserved counter continuity."""
+    from app.services.ure_contest_disengagement import read_closure, closure_state
+    actual_closure = read_closure(world, state)
     if not has_directed_contest(world):
         _require(_rows(connection, sid).fetchone() is None, "Contest evidence outside reviewed world")
         return
@@ -134,10 +137,16 @@ def validate_contest_history(connection, sid, world, receipt, state, count):
     validate_contest_snapshot(world, state)
     _require(type(count) is int and state.turn_index == count, "Invalid contest history revision")
     expected = _reserved_map(world)
+    expected_closure = None
     pending = {e.id for e in _events(world, state)}
     for index, payload, action_id, commitment in _rows(connection, sid):
         _require(type(index) is int and 1 <= index <= count, "Invalid contest audit history turn")
         verified = _verify_row(world, receipt, sid, index, payload, action_id, commitment, state=state)
+        _require(expected_closure is None
+                 and read_closure(world, verified.replay_inputs.original_state) is None,
+                 "Contest history after closure")
+        if verified.replay_inputs.disengage:
+            expected_closure = closure_state(verified.rule_id, verified.actor_key, verified.target_key, index)
         _require(_exact(expected, _reserved_map(world, verified.replay_inputs.original_state)),
                  "Contest counter history is not continuous")
         for write in verified.writes:
@@ -150,8 +159,9 @@ def validate_contest_history(connection, sid, world, receipt, state, count):
             initial = (verified.original_day_index - 1) * 1440 + verified.original_minute_of_day
             actual = (state.day_index - 1) * 1440 + state.minute_of_day
             _require(actual - initial == verified.minutes, "Latest contest clock mismatch")
-    _require(not pending and _exact(expected, _reserved_map(world, state)),
-             "Missing contest evidence or changed protected counters")
+    _require(not pending and actual_closure == expected_closure
+             and _exact(expected, _reserved_map(world, state)),
+             "Missing contest evidence or changed protected counters/closure")
 
 
 def prepare_committed_contest_audit(connection, sid, index, existing, projected, captures, *,
@@ -173,17 +183,19 @@ def prepare_committed_contest_audit(connection, sid, index, existing, projected,
         _require(original.turn_index == index - 1 and metadata is not None, "Invalid original contest save")
         validate_contest_history(connection, sid, world, receipt, original, index - 1)
         validate_contest_snapshot(world, projected)
+        from app.services.ure_contest_disengagement import read_closure, verify_disengagement, OPTION_ID
         events = _events(world, projected, index)
         _require(type(captures) is tuple and len(captures) <= 1 and len(captures) == len(events),
                  "Missing or duplicate accepted contest capture")
         if not captures:
-            _require(_exact(_reserved_map(world, original), _reserved_map(world, projected)),
-                     "Unapproved protected contest counter change")
+            _require(_exact(_reserved_map(world, original), _reserved_map(world, projected))
+                     and read_closure(world, original) == read_closure(world, projected),
+                     "Unapproved protected contest counter or closure change")
             return None, None, None
         capture = captures[0]
         _require(type(capture) is ContestAuditCapture and capture.event_id == capture.request.action_id == events[0].id
                  and structured_action is not None
-                 and structured_action.action_id == record.plan.config.rule_id
+                 and structured_action.action_id in (record.plan.config.rule_id, OPTION_ID)
                  and structured_action.revision == original.turn_index,
                  "Invalid accepted contest occurrence")
         from app.database import get_database_generation
@@ -201,18 +213,21 @@ def prepare_committed_contest_audit(connection, sid, index, existing, projected,
         # runtime projection using the actual old SQL ledger, never rewrite
         # any mechanical/hidden world fact to make a candidate fit.
         captured_state = project_runtime_metadata_to_legacy_state(capture.candidate_state, metadata)
-        detached, candidate = verify_reviewed_contest(capture.candidate, captured_state, world,
+        verify = verify_disengagement if route.contest_disengage else verify_reviewed_contest
+        detached, candidate = verify(capture.candidate, captured_state, world,
             original, binding, capture.request, capture.proposal, scope=scope)
         normalized = capture.proposal.model_copy(update={"payload": RuleActionPayload(rule_id=binding.rule_id)})
         _require(type(capture.minutes) is int and capture.minutes == candidate.result.minutes,
                  "Invalid contest elapsed interval")
         payload = encode_contest_audit(world, original, binding, capture.request, normalized,
             receipt=receipt, scope=scope, candidate=candidate, candidate_state=detached,
-            consumed_minutes=capture.minutes)
+            consumed_minutes=capture.minutes, disengage=route.contest_disengage)
         commitment = candidate.commitment()
         verified = _verify_row(world, receipt, sid, index, payload, capture.event_id, commitment, state=projected)
         actual_elapsed = (projected.day_index - original.day_index)*1440 + projected.minute_of_day - original.minute_of_day
+        expected_closure = read_closure(world, detached.model_copy(update={"turn_index": index}))
         _require(actual_elapsed == verified.minutes
+                 and read_closure(world, projected) == expected_closure
                  and _exact(_reserved_map(world, detached), _reserved_map(world, projected))
                  and _exact({key: projected.entity_attributes.get(key) for key in verified.after_attributes},
                             verified.after_attributes), "Final accepted contest state/time mismatch")

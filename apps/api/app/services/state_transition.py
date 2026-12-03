@@ -1041,6 +1041,7 @@ class StateTransitionService:
         delta: StateDelta, turn_index: int, *, player_action: str | None = None,
         replay_scope: tuple[str, str] | None = None,
         contest_review=None, contest_rule_id: str | None = None,
+        contest_disengage: bool = False,
     ) -> ProposalTransitionOutcome:
         """Return detached state and exact proposal-to-event acceptance receipts."""
         if turn_index != current_state.turn_index + 1:
@@ -1059,6 +1060,7 @@ class StateTransitionService:
             _accepted_expiry_events=expiry_events, _replay_scope=replay_scope,
             _graded_audits=graded_audits, _contest_audits=contest_audits,
             _contest_review=contest_review, _contest_rule_id=contest_rule_id,
+            _contest_disengage=contest_disengage,
         )
         prior_ids = {event.id for event in current_state.events}
         retained_ids = {event.id for event in state.events
@@ -1099,6 +1101,7 @@ class StateTransitionService:
         _graded_audits: list[GradedAuditCapture] | None = None,
         _contest_audits: list[ContestAuditCapture] | None = None,
         _contest_review=None, _contest_rule_id: str | None = None,
+        _contest_disengage: bool = False,
     ) -> tuple[WorldState, list[str]]:
         """Validate model-proposed state changes, then apply them deterministically."""
         rejection = _historical_event_rejection(current_state)
@@ -1989,7 +1992,8 @@ class StateTransitionService:
                 }
                 executor = ActionExecutor(handlers={
                     "rule": RulePackageActionHandler(execution_turn_index=turn_index, replay_scope=_replay_scope,
-                        contest_review=_contest_review, contest_rule_id=_contest_rule_id),
+                        contest_review=_contest_review, contest_rule_id=_contest_rule_id,
+                        contest_disengage=_contest_disengage),
                 })
                 from app.services.opportunity_rules import (
                     is_opportunity_rule, is_claim_rule, is_decline_rule, match_opportunity_rule, opportunity_rule_candidate,
@@ -2016,10 +2020,14 @@ class StateTransitionService:
                         # Explicit player intent and actor-only public checks; a
                         # model proposal cannot initiate or choose the result.
                         label = objective_rule.label.strip()
+                        expected_player_label = label
+                        if directed_attempt and _contest_disengage:
+                            from app.services.ure_contest_disengagement import LABEL
+                            expected_player_label = LABEL
                         gated_claim = objective_rule.objective_allocation_gate is not None
                         if ((opportunity_claim and not gated_claim)
                                 or (gated_claim and not is_claim_rule(world, proposal.action_id))
-                                or not label or (_player_action or "").strip() != label
+                                or not label or (_player_action or "").strip() != expected_player_label
                                 or proposal.summary.strip() != label
                                 or sum(r.label.strip().casefold() == label.casefold()
                                        for r in rule_package.actions.values()) != 1):
@@ -2259,7 +2267,9 @@ class StateTransitionService:
                             from app.services.ure_contest_settlement import verify_reviewed_contest
                             binding = bind_public_contest(world, current_state, _contest_review,
                                                          _replay_scope, proposal.action_id)
-                            detached, directed_receipt = verify_reviewed_contest(
+                            from app.services.ure_contest_disengagement import verify_disengagement
+                            verify = verify_disengagement if _contest_disengage else verify_reviewed_contest
+                            detached, directed_receipt = verify(
                                 result.contest_receipt, result.candidate_state, world, current_state,
                                 binding, request, candidate_proposal, scope=_replay_scope)
                             if (not preconditions.is_valid
@@ -2373,6 +2383,8 @@ class StateTransitionService:
                         state.entity_states = expected_claim.entity_states
                     # Only RulePackage attributes and the validated claim component
                     # are accepted here. F3 owns the actual occurrence and clock.
+                    if directed_attempt and _contest_disengage:
+                        state.entity_states = detached.entity_states
                     state.entity_attributes = result.candidate_state.entity_attributes
                     rule_action_elapsed = max(rule_action_elapsed, result.consumed_minutes)
 

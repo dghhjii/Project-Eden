@@ -61,6 +61,8 @@ def validate_contest_world_binding(world, receipt):
 
 
 def validate_contest_snapshot(world, state):
+    from app.services.ure_contest_disengagement import read_closure
+    read_closure(world, state)
     if not has_directed_contest(world):
         return
     package = resolve_world_profile(world.world_bible).rule_package
@@ -78,6 +80,9 @@ def bind_public_contest(world, state, receipt, scope, rule_id):
     if (record is None or record.plan.config.rule_id != rule_id
             or type(scope) is not tuple or len(scope) != 2 or scope[0] != "saved"):
         raise ContestReviewRequired("fixed reviewed saved contest required")
+    from app.services.ure_contest_disengagement import read_closure
+    if read_closure(world, state) is not None:
+        raise ContestReviewRequired("reviewed engagement is closed")
     from app.services.ure_contest_review_binding import bind_reviewed_contest
     return bind_reviewed_contest(world, state, receipt=receipt, scope=scope, rule_id=rule_id)
 
@@ -113,7 +118,7 @@ def build_directed_action_pair(world, state, binding, legacy, context):
     return request, proposal.validate_candidate_for_request(request)
 
 
-def probe_contest_option(world, state, receipt, scope, rule_id):
+def probe_contest_option(world, state, receipt, scope, rule_id, *, disengage=False):
     """Probe actual reviewed fixed-target settlement without a draw or mutation."""
     if type(scope) is not tuple or len(scope) != 3 or scope[0] != "saved":
         return None
@@ -131,13 +136,15 @@ def probe_contest_option(world, state, receipt, scope, rule_id):
             target_entity_id=binding.target.entity_key, location_id=binding.location_id)
         context = build_action_validation_context(world, state)
         request, proposal = build_directed_action_pair(world, state, binding, legacy, context)
-        detached, candidate = settle_reviewed_contest(world, state, binding, request, proposal, scope=scope[:2])
+        from app.services.ure_contest_disengagement import settle_disengagement
+        settle = settle_disengagement if disengage else settle_reviewed_contest
+        detached, candidate = settle(world, state, binding, request, proposal, scope=scope[:2])
         # Per-record evidence capacity is a real preflight boundary, not a
         # reason to silently drop history. No predicted outcome is returned.
         normalized = proposal.model_copy(update={"payload": RuleActionPayload(rule_id=rule_id)})
         encode_contest_audit(world, state, binding, request, normalized, receipt=receipt,
             scope=scope[:2], candidate=candidate, candidate_state=detached,
-            consumed_minutes=candidate.result.minutes)
+            consumed_minutes=candidate.result.minutes, disengage=disengage)
         return binding.target.entity_key
     except (ImportError, ValueError, TypeError, KeyError):
         return None
@@ -152,7 +159,8 @@ def contest_action_outcome(candidate):
 def contest_event_label(candidate):
     return {"actor_objective": "已达成玩家方目标", "target_objective": "对方达成目标",
             "mutual_objective": "双方均达成目标", "partial": "取得部分进展",
-            "ongoing": "对抗仍在进行", "stalemate": "对抗暂时停滞"}[candidate.result.outcome]
+            "ongoing": "对抗仍在进行", "stalemate": "对抗暂时停滞",
+            "disengaged": "玩家已合法退出对抗，未判定胜负"}[candidate.result.outcome]
 
 
 def contest_event_summary(candidate):

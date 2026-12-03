@@ -1,0 +1,84 @@
+"""Real saved F5 -> F8 -> F2/F3 -> SQL withdrawal; synthetic local only."""
+import pytest
+
+from app.database import get_connection
+from app.repositories.contest_audits import read_contest_audit
+from app.services.ure_contest_disengagement import OPTION_ID, LABEL, read_closure
+from app.services.ure_contest_channels import RATE_SCALE
+from app.schemas import WorldDefinition, WorldState
+from test_local_npc_behavior import offline
+from test_ure_contest_api_integration import (
+    client, reviewed_session, options, accepted_stage, db_snapshot, saved_turn,
+    ok, reject, private_absent, clock,
+)
+
+
+def exit_option(client, sid):
+    pool = ok(client.get(f"/api/sessions/{sid}/action-options"))
+    found = [o for o in pool["options"] if o["selection"]["action_id"] == OPTION_ID]
+    return found
+
+
+def test_actual_player_disengagement_is_not_a_win_or_another_interval(client, monkeypatch):
+    sid, detail, config, mock = reviewed_session(client, monkeypatch)
+    world = WorldDefinition.model_validate(detail["world"])
+    original = detail["world_state"]
+    assert not exit_option(client, sid)
+    first, first_proof = accepted_stage(client, sid, config, options(client, sid), "stage",
+        original, minutes=2, outcome="ongoing", progress=(111,111),
+        carry=(RATE_SCALE//10, RATE_SCALE//10))
+    withdrawal, = exit_option(client, sid)
+    assert withdrawal["label"] == LABEL and withdrawal["minutes"] == 0
+    assert withdrawal["target"] == {"character_id":"rival","name":"Rival"}
+    stale_stage = options(client, sid)
+    before = db_snapshot()
+    reject(client.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": LABEL, "request_id": "unauthorized-text"}))
+    assert db_snapshot() == before
+    forged = dict(withdrawal["selection"], option_id="0"*64)
+    reject(saved_turn(client, sid, forged, "forged"), code="invalid_action_option")
+    assert db_snapshot() == before
+    response = saved_turn(client, sid, withdrawal["selection"], "withdraw")
+    result = ok(response)
+    state = result["world_state"]
+    assert result["turn_index"] == state["turn_index"] == 2
+    assert clock(state) == clock(first)
+    assert state["entity_attributes"] == first["entity_attributes"]
+    assert state["model_usage_total_calls"] == first["model_usage_total_calls"]
+    proof = read_contest_audit(sid, 2)
+    assert proof is not None and proof.outcome == "disengaged" and proof.minutes == 0
+    assert proof.actor_key == "character:lyra" and proof.target_key == "character:rival"
+    assert proof.replay_inputs.disengage is True
+    assert all(w.before == w.after for w in proof.writes)
+    event, = [e for e in state["events"] if e["id"] == proof.action_id]
+    assert "玩家已合法退出对抗，未判定胜负" in event["summary"]
+    closure = read_closure(world, WorldState.model_validate(state))
+    assert closure is not None
+    assert read_contest_audit(sid, 1) == first_proof
+    private_absent(response, proof)
+    committed = db_snapshot()
+    reject(saved_turn(client, sid, withdrawal["selection"], "withdraw"), code="request_already_committed")
+    reject(saved_turn(client, sid, stale_stage, "stale-stage"), code="invalid_action_option")
+    assert db_snapshot() == committed
+    assert not exit_option(client, sid)
+    pool = ok(client.get(f"/api/sessions/{sid}/action-options"))
+    assert "contest" not in {o["selection"]["action_id"] for o in pool["options"]}
+    backup = client.get("/api/system/backup")
+    assert backup.status_code == 200, backup.text
+    assert client.delete(f"/api/sessions/{sid}").status_code == 200
+    assert ok(client.post("/api/system/restore", content=backup.content,
+        headers={"Content-Type":"application/vnd.sqlite3"}))["restored"]
+    assert db_snapshot() == committed
+    assert read_contest_audit(sid, 2) == proof
+    assert read_contest_audit(sid, 1) == first_proof
+    assert not exit_option(client, sid)
+    assert len(mock.calls) == 1
+    # Missing zero-time row must be detected by the persistent closure marker,
+    # despite unchanged numerical counters.
+    with get_connection() as conn:
+        conn.execute("UPDATE session_turns SET contest_audit_json=NULL, "
+                     "contest_audit_action_id=NULL, contest_audit_commitment=NULL "
+                     "WHERE session_id=? AND turn_index=2", (sid,))
+    with pytest.raises(ValueError):
+        read_contest_audit(sid, 1)
+    assert client.get("/api/system/backup").status_code == 409
