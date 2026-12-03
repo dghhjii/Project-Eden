@@ -509,6 +509,7 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
     try:
         candidate = await coordinate_turn(
             request, direct_story=direct_story_turn, run_social=run_jev_social_simulation,
+            ephemeral_semantic_route=route_player_action,
             **({"structured_route": structured_route} if structured_route is not None else {}),
         )
     except TurnRejected as error:
