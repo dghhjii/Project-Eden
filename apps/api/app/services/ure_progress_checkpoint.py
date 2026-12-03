@@ -90,6 +90,11 @@ def decode_checkpoints(payload, *, world_id, scope):
         raw = json.loads(payload, object_pairs_hook=_unique_object)
         if type(raw) is not list or len(raw) > MAX_RECORDS:
             raise ValueError("checkpoint collection capacity or type")
+        # Accept only the exact canonical representation emitted by encode.
+        # This rejects whitespace, alternate key ordering/escaping and other
+        # byte-level aliases for the same logical checkpoint collection.
+        if _dump(raw) != payload:
+            raise ValueError("noncanonical checkpoint encoding")
         records = tuple(_record(record) for record in raw)
     except (RecursionError, TypeError, OverflowError) as error:
         raise ValueError("invalid checkpoint payload") from error
