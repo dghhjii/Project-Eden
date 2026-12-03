@@ -178,6 +178,9 @@ def test_exact_fraction_carry_and_authorized_disengagement():
 
 def test_real_u03_histogram_remainder_excludes_promoted_member():
     world,state,binding,action,proposal=setup(group=True)
+    # The actual F3 transition refreshes faction membership from the authored
+    # character definitions. Explicitly declare the synthetic roster there.
+    next(c for c in world.world_bible.characters if c.id=="rival").faction_ids=["guild"]
     # Use actual U03 preparation and lazy promotion, not a copied histogram
     # solver or simulated member ledger. Fixture creates detached reviewed
     # record/empty ledger; actual public review/receipt is controller-tested.
