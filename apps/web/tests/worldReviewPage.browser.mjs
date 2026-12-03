@@ -182,7 +182,7 @@ for (const saved of [true, false]) {
       const { createLocalInitialWorldState, openingTurn } = await server.ssrLoadModule("/src/lib/worldClient.ts");
       const opening = openingTurn(world);
       const initial = { ...createLocalInitialWorldState(world, opening), schema_version: 14 };
-      let state = initial, turn = opening, generation = 1, optionQueries = 0, fail = false, conflict = false;
+      let state = initial, turn = opening, generation = 1, optionQueries = 0, fail = false, conflict = false, malformedPool = false, wrongIdentity = false;
       const submissions = [], queries = [];
       const sid = "f8-browser";
       const counterpart = world.world_bible.characters.find(c => c.name !== world.protagonist_name);
@@ -207,6 +207,7 @@ for (const saved of [true, false]) {
         if (path.endsWith("/action-options")) {
           queries.push(body);
           optionQueries++;
+          if (malformedPool) return route.fulfill({ json: { revision: state.turn_index, options: [{ label: "非法选项", minutes: 1, selection: { ...selection(), revision: state.turn_index + 1 } }] } });
           return route.fulfill({ json: { revision: state.turn_index, options: state.turn_index >= 2 ? [] :
             [{ label: "可信检查-" + generation, minutes: 1, selection: selection(),
               ...(generation === 2 ? { target: { character_id: counterpart.id, name: counterpart.name }, minutes_are_limit: true } : {}) }] } });
@@ -221,8 +222,12 @@ for (const saved of [true, false]) {
           }
           if (body.structured_action && JSON.stringify(body.structured_action) !== JSON.stringify(selection()))
             return route.fulfill({ status: 409, json: { detail: { code: "invalid_action_option", message: "选项失效" } } });
+          if (wrongIdentity) {
+            wrongIdentity = false;
+            return route.fulfill({ json: { session_id: saved ? "wrong-save" : sid, turn, world_state: state, turn_index: state.turn_index } });
+          }
           advance();
-          return route.fulfill({ json: { turn, world_state: state, turn_index: state.turn_index } });
+          return route.fulfill({ json: { session_id: sid, turn, world_state: state, turn_index: state.turn_index } });
         }
         return route.fulfill({ status: 500, json: { detail: "unexpected fixture request" } });
       });
@@ -231,6 +236,12 @@ for (const saved of [true, false]) {
       const trusted = page.locator('[aria-label="可信行动"]');
       await trusted.getByRole("button", { name: /可信检查-1/ }).waitFor();
       if (!saved) assert.equal("world_state" in queries[0], false);
+      malformedPool = true;
+      await trusted.getByRole("button", { name: "刷新行动" }).click();
+      await trusted.getByText(/可信行动读取失败/).waitFor();
+      assert.equal(await trusted.getByRole("button", { name: /非法选项|可信检查-1/ }).count(), 0);
+      assert.equal(submissions.length, 0);
+      malformedPool = false;
       generation++;
       await trusted.getByRole("button", { name: "刷新行动" }).click();
       const fresh = trusted.getByRole("button", { name: /可信检查-2/ });
@@ -246,9 +257,15 @@ for (const saved of [true, false]) {
       assert.ok((await retry.innerText()).includes("目标：" + counterpart.name));
       assert.ok((await retry.innerText()).includes("最多 1 分钟"));
       assert.equal(await page.getByRole("button", { name: "提交行动" }).isDisabled(), true);
+      wrongIdentity = true;
+      await retry.click();
+      await page.getByRole("alert").filter({ hasText: "回合身份不一致" }).waitFor();
+      await retry.waitFor();
+      assert.equal(await page.getByText("权威叙事-1", { exact: true }).count(), 0);
+      assert.deepEqual(submissions[0], submissions[1]);
       await retry.click();
       await page.getByText("权威叙事-1", { exact: true }).waitFor();
-      assert.deepEqual(submissions[0], submissions[1]);
+      assert.deepEqual(submissions[0], submissions[2]);
       assert.equal("player_action" in submissions[1], false);
       assert.equal(submissions[1].structured_action.option_id, "2".repeat(64));
       assert.deepEqual(Object.keys(submissions[1].structured_action).sort(), ["action_id", "option_id", "revision"]);
