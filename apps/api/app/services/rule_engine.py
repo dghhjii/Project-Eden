@@ -17,10 +17,11 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, Strict
 from app.domain.source_provenance import ObjectiveParameterEvidence
 from app.services.objective_resolution import (
     MAX_CHECK_VALUE, ObjectiveCheckSpec, ObjectiveCheckResult, compute_check,
-    ObjectiveCheckV2Spec, ObjectiveCheckV2Result, compute_check_v2,
+    ObjectiveCheckV2Spec, ObjectiveCheckV2Result, MixedObjectiveCheckSpec, compute_check_v2,
 )
 
 from app.services.ure_math import Probability, ReplayIdentity, ReplaySample, sample_replay
+from app.services.mixed_attributes import compose_capability
 from app.services.objective_work import ObjectiveWorkSpec, ObjectiveWorkResult, compute_work
 from app.services.objective_contest import (
     ObjectiveContestSpec, ContestCounters, ContestResult, compute_contest,
@@ -109,7 +110,7 @@ class ActionRule(StrictModel):
     success_effects: list[Effect] = Field(default_factory=list, max_length=24)
     failure_effects: list[Effect] = Field(default_factory=list, max_length=24)
     success_percent: int = Field(default=100, ge=0, le=100)
-    objective_check: ObjectiveCheckSpec | ObjectiveCheckV2Spec | None = None
+    objective_check: ObjectiveCheckSpec | ObjectiveCheckV2Spec | MixedObjectiveCheckSpec | None = None
     objective_work: ObjectiveWorkSpec | None = None
     objective_work_gate: ObjectiveCheckSpec | None = None
     objective_allocation_gate: ObjectiveCheckSpec | None = None
@@ -153,6 +154,8 @@ class RulePackage(StrictModel):
                     raise ValueError("objective check requires a bounded compatible integer capability")
                 if rule.requires_target or rule.same_location or rule.success_percent != 100:
                     raise ValueError("objective check requires an actor-only rule without legacy percent RNG")
+                if isinstance(check, MixedObjectiveCheckSpec):
+                    validate_mixed_binding(self, check)
             if rule.objective_work_gate is not None and rule.objective_work is None:
                 raise RuleError("work gate requires an objective work recipe")
             if rule.objective_work is not None:
@@ -271,8 +274,32 @@ class RuleActionRequest(StrictModel):
 ActionRequest = RuleActionRequest
 
 
+def validate_mixed_binding(package: RulePackage, check: MixedObjectiveCheckSpec) -> None:
+    """Check every role against existing authored attribute definitions."""
+    mixed = check.mixed_attributes
+    if check.capability_attribute in mixed.input_keys:
+        raise RuleError("base capability cannot also be a modifier")
+    gear = package.attributes.get(mixed.gear_attribute)
+    condition = package.attributes.get(mixed.condition_attribute)
+    if (gear is None or gear.kind != "label" or not gear.allowed
+            or len(gear.allowed) != len(set(gear.allowed))
+            or set(gear.allowed) != set(mixed.gear_contributions)):
+        raise RuleError("gear slot must have an exhaustive reviewed label mapping")
+    if (condition is None or condition.kind != "integer" or condition.unit != "basis-point"
+            or condition.minimum is None or condition.maximum is None
+            or not 0 <= condition.minimum <= condition.maximum <= 20000):
+        raise RuleError("condition requires bounded basis-point attribute")
+    if mixed.interaction_gate is not None:
+        gate = mixed.interaction_gate
+        definition = package.attributes.get(gate.attribute)
+        if (definition is None or definition.kind not in {"boolean", "label"}
+                or (definition.kind == "label" and not definition.allowed)):
+            raise RuleError("interaction gate requires a typed categorical attribute")
+        definition.check(gate.value)
+
+
 def resolve_objective_check(package: RulePackage, rule: ActionRule,
-                            attributes: dict[str, Scalar]) -> ObjectiveCheckResult | ObjectiveCheckV2Result | None:
+                            attributes: dict[str, Scalar], *, location_id: str | None = None) -> ObjectiveCheckResult | ObjectiveCheckV2Result | None:
     """Resolve a configured check from the beginning-of-action actor snapshot."""
     check = rule.objective_check
     if check is None:
@@ -289,7 +316,21 @@ def resolve_objective_check(package: RulePackage, rule: ActionRule,
         if not present:
             raise RuleError("v2 check capability missing")
         spec.check(attributes[check.capability_attribute])
-        return compute_check_v2(check, attributes[check.capability_attribute], unit=spec.unit)
+        capability = attributes[check.capability_attribute]
+        if isinstance(check, MixedObjectiveCheckSpec):
+            validate_mixed_binding(package, check)
+            for key in check.mixed_attributes.input_keys:
+                if key not in attributes:
+                    raise RuleError("mixed capability input missing")
+                package.attributes[key].check(attributes[key])
+            capability = compose_capability(check.mixed_attributes, capability,
+                                            unit=spec.unit, values=attributes,
+                                            location_id=location_id).capability
+            # The U01 math/trace format is unchanged. Its A is the derived
+            # pre-efficiency capability; the identity binds all raw inputs.
+            check = ObjectiveCheckV2Spec.model_validate(
+                check.model_dump(exclude={"mixed_attributes"}))
+        return compute_check_v2(check, capability, unit=spec.unit)
     value = attributes.get(check.capability_attribute, spec.default)
     spec.check(value)
     try:
@@ -473,6 +514,8 @@ def v2_check_inputs(package: RulePackage, rule: ActionRule,
     if not is_v2_check(rule):
         raise RuleError("expected v2 check")
     keys = {rule.objective_check.capability_attribute}
+    if isinstance(rule.objective_check, MixedObjectiveCheckSpec):
+        keys.update(rule.objective_check.mixed_attributes.input_keys)
     for item in [*rule.conditions, *rule.costs, *rule.success_effects, *rule.failure_effects]:
         keys.add(item.attribute)
     values = {}
@@ -529,7 +572,7 @@ def _prepare_v2_branches(package: RulePackage, current: MechanicsState, request:
         raise RuleError("invalid v2 check binding")
     actor = current.entities[request.actor_id]
     _v2_check_digests(package, request.rule_id, actor.attributes, actor.location_id)
-    check = resolve_objective_check(package, rule, actor.attributes)
+    check = resolve_objective_check(package, rule, actor.attributes, location_id=actor.location_id)
     if not isinstance(check, ObjectiveCheckV2Result):
         raise RuleError("invalid v2 check result")
     outcomes = []

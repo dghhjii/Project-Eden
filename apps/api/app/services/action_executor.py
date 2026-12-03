@@ -316,7 +316,8 @@ class RulePackageActionHandler:
                 )
             # Do not let legacy attribute sanitation choose a value for an
             # invalid authored objective capability at execution time.
-            resolve_objective_check(package, rule, context.state.entity_attributes.get(request.actor_ref.storage_key, {}))
+            resolve_objective_check(package, rule, context.state.entity_attributes.get(request.actor_ref.storage_key, {}),
+                                    location_id=context.state.current_location_id)
             resolve_objective_work(package, rule, context.state.entity_attributes.get(request.actor_ref.storage_key, {}))
             gate = resolve_allocation_gate(package, proposal.payload.rule_id, rule,
                 context.state.entity_attributes.get(request.actor_ref.storage_key, {}))

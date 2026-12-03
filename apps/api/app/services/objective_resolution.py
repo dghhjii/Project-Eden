@@ -18,6 +18,8 @@ from app.services.ure_math import (
     BASIS_POINTS, Quantity, Probability, ReplayIdentity, ReplaySample, sample_replay, REPLAY_ALGORITHM,
 )
 
+from app.services.mixed_attributes import MixedCapabilitySpec
+
 MAX_CHECK_VALUE = 1_000_000_000
 DENOMINATOR = BASIS_POINTS * BASIS_POINTS
 
@@ -59,6 +61,12 @@ class ObjectiveCheckV2Spec(ObjectiveCheckSpec):
                                         or value["formula_version"] != 2):
             raise ValueError("v2 check requires the explicit integer formula version 2")
         return value
+
+
+class MixedObjectiveCheckSpec(ObjectiveCheckV2Spec):
+    """Separate opt-in subtype; pre-U02 check serialization remains exact."""
+
+    mixed_attributes: MixedCapabilitySpec
 
 
 @dataclass(frozen=True)

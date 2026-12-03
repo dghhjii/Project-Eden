@@ -101,6 +101,8 @@ jobs:
         run: pytest -q tests/test_npl_resource_debit.py tests/test_npl_narrative_program.py
       - name: URE 2.0 U01 exact fixed-point math regression
         run: pytest -q tests/test_ure_math.py
+      - name: URE 2.0 U02 mixed attribute actual consumer regression
+        run: pytest -q tests/test_mixed_attributes.py
       - name: F8 structured action option exact admission regression
         run: pytest -q tests/test_structured_actions.py
       - name: Run tests

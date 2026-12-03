@@ -1984,10 +1984,12 @@ class StateTransitionService:
                             objective_report = resolve_objective_check(
                                 rule_package, objective_rule,
                                 current_state.entity_attributes.get(f"character:{protagonist_id}", {}),
+                                location_id=current_state.current_location_id,
                             )
                             projected_report = resolve_objective_check(
                                 rule_package, objective_rule,
                                 state.entity_attributes.get(f"character:{protagonist_id}", {}),
+                                location_id=state.current_location_id,
                             )
                             if objective_rule.objective_check is not None and (
                                     objective_report is None or projected_report is None
