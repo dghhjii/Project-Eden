@@ -2,16 +2,26 @@
 
 User decision 2026-12-03, superseding former current-phase-only scheduling. Existing document path retained; [live #268 table](https://github.com/dghhjii/Project-Eden/pull/268) and [exact global reconciliation #7371836091](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7371836091) are the current dispatch ledger. A alone owns management docs/integration/CI. Five actual Chat windows; no real provider/user save. All old tables below are historical, not live ownership. This doc-only candidate is based on main, not a merge of runtime; preserve #268 and reconcile docs at subsequent authorized integration.
 
-## Governing acceptance granularity — user decision 2026-12-03
+## Current governing feature-first policy — user decision 2026-12-04
+
+The authoritative rule is [PROJECT_MASTER_PLAN.md §0.14](PROJECT_MASTER_PLAN.md). It supersedes the historical acceptance and scheduling rules below wherever they conflict.
+
+- Spend at least 80% of active project effort / token budget on feature design, implementation, integration, and actual gameplay consumers. Testing, review, security acceptance, CI coordination, and reporting together stay within the remaining 20% target.
+- Each independent feature receives at most two hours of cumulative active engineering time across all windows, branches, PRs, and chats. At the limit, preserve working results, mark the unfinished remainder `PARTIAL / ABANDONED_REMAINDER`, stop work on it, and move to the next independent feature. Do not reset the clock by splitting or renaming tasks.
+- Simplify, feature-gate, use a bounded fallback, or abandon a difficult optional feature. Only its actual dependents may pause; unrelated development continues. Keep mandatory repository branch protection and CI, but do not add repeated audits or unchanged-SHA runs.
+- **U05 is ABANDONED / PARTIALLY RETAINED.** Keep only demonstrably complete functionality; freeze all unfinished remainder. No window may resume U05 work unless the user explicitly reauthorizes it. Historical U05 ownership rows below are not live assignments.
+- Functional matrices remain status maps, not a reason to block unrelated feature development. Never report a partial / abandoned module as COMPLETE.
+
+## Historical acceptance granularity — user decision 2026-12-03 (superseded by §0.14)
 
 The authoritative rule is [PROJECT_MASTER_PLAN.md §0.13](PROJECT_MASTER_PLAN.md). Development is task-sized and highly parallel; **formal review, complete CI, and merge are complete-functional-batch-sized, never micro-task-sized**.
 
-- U05 is formally reviewed and accepted once the complete U05 scope, registered consumers and required matrix are integrated. U06 and U07 follow the same whole-module rule.
+- Historical rule only: U05 was previously planned for whole-module acceptance. The 2026-12-04 user decision now abandons unfinished U05 work; see the governing policy above. U06 and U07 are subject to the two-hour feature timebox.
 - URE 2.0 receives its final phase-level matrix review after U01–U12 are integrated; NPL 2.0 receives its final phase-level matrix review after N01–N15 are integrated.
 - Each small task still needs focused tests, code/interface self-check, exact SHA, exclusive file ownership and handoff evidence. It does not create its own formal PR, non-author review, complete API/Web/Windows CI or merge.
 - A owns one integration/batch PR per completed module batch and the whole-phase exit record. Do not make a separate formal PR for every test file or micro-task. Keep dependent tasks moving while unrelated work is ready.
 - Database migrations, security/privacy/authority boundaries, core architecture and high-risk settlement may receive early, narrowly scoped risk review. This does not turn ordinary tasks into full acceptance batches.
-- Preserve all mandatory functional matrices, actual-consumer checks, compatibility, security and batch-final CI gates. This is a change to acceptance granularity, not a reduction in quality.
+- Historical note: the former full-matrix completion rule is superseded by master plan §0.14. Preserve honest implementation status and the repository's mandatory branch-protection / merge checks, but do not block unrelated feature development on unfinished matrix rows.
 
 Existing child PRs, exact commits and evidence remain available as inputs to their complete module batch; this decision does not require closing, recreating or re-reviewing them solely because the workflow changed.
 
