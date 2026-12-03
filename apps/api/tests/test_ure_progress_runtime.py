@@ -228,6 +228,10 @@ def test_recompute_binds_original_snapshot_limits_and_checkpoint():
 def test_actual_f5_reviewed_u03_saved_values_and_fixed_work_api_parity(api, monkeypatch):
     draft, world, plan, mock = review_fixture(api, monkeypatch)
     add_work(world["world_bible"]["mechanics"])
+    # F8 only issues bounded exact options. Work-v1 effect_bound is
+    # minutes * (rate + input amounts); 8 * (1 + 2) exceeds 20.
+    # Keep the actual reviewed rule below that fence; no production bypass.
+    world["world_bible"]["mechanics"]["actions"]["project_work"]["minutes"] = 6
     pending = ok(edit_plan(api, draft, world, plan))
     saved = ok(confirm(api, pending))
     sid = saved["session_id"]
@@ -247,7 +251,7 @@ def test_actual_f5_reviewed_u03_saved_values_and_fixed_work_api_parity(api, monk
     package = resolve_world_profile(world.world_bible).rule_package
     original = resolve_objective_work(package, package.actions["project_work"],
                                       state.entity_attributes["character:lyra"])
-    assert candidate.result.after == original.after and candidate.result.minutes == original.minutes
+    assert candidate.result.after == original.after and candidate.result.minutes == original.minutes == 6
     fake, _ = configure_api(monkeypatch, {"time_advance_minutes": 0})
     option = choose(saved_options(api, sid), "project_work")
     actual = ok(saved_turn(api, sid, option, "actual-legacy-work"))
