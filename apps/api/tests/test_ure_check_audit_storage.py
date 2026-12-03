@@ -266,3 +266,67 @@ def test_v7_ddl_failure_is_atomic(offline, tmp_path):
                        for row in conn.execute("PRAGMA table_info(session_turns)"))
         _ensure_schema(conn)
         assert conn.execute("PRAGMA user_version").fetchone()[0] == 7
+
+
+
+def test_ordinary_actor_name_containing_trace_marker_does_not_require_audit(offline, monkeypatch):
+    from test_mixed_attributes import layered_world
+    world = layered_world()
+    old = world.protagonist_name
+    name = old + "【URE Check-graded-v1；"
+    world.protagonist_name = name
+    for character in world.world_bible.characters:
+        if character.name == old:
+            character.name = name
+    sid, _ = contest_saved_fixture(world)
+    configure_api(monkeypatch, {"time_advance_minutes": 0})
+    response = saved_turn(offline, sid, choose(saved_options(offline, sid), "stow"), "ordinary-marker")
+    assert response.status_code == 200, response.text
+    assert any("【URE Check-graded-v1；" in e["summary"] and e["event_type"] == "rule_action"
+               for e in response.json()["world_state"]["events"])
+    assert rows(sid) == [(1, None, None, None)]
+    assert read_graded_audit(sid, 1) is None
+    assert restore_database_backup(create_database_backup()) == 1
+    assert read_graded_audit(sid, 1) is None
+
+
+def test_graded_action_identity_cannot_collide_with_ordinary_rule():
+    from copy import deepcopy
+    from app.services.rule_engine import RulePackage
+    world = graded_world()
+    ordinary = deepcopy(world.world_bible.mechanics["actions"]["practice"])
+    del ordinary["graded_check"]
+    ordinary["label"] = "另一个动作"
+    world.world_bible.mechanics["actions"]["_practice"] = ordinary
+    with pytest.raises(ValueError, match="ambiguous graded action occurrence identity"):
+        RulePackage.model_validate(world.world_bible.mechanics)
+
+
+@pytest.mark.parametrize("fault", ["missing_capture", "clock", "attributes", "event_clock"])
+def test_saved_append_rejects_tampered_final_candidate_after_actual_f3(offline, monkeypatch, fault):
+    from dataclasses import replace
+    world = graded_world()
+    sid, _ = contest_saved_fixture(world)
+    configure_api(monkeypatch, {"time_advance_minutes": 0})
+    before = get_session(sid)
+    option = choose(saved_options(offline, sid), "practice")
+    actual = main_module.coordinate_turn
+    async def corrupted(*args, **kwargs):
+        candidate = await actual(*args, **kwargs)
+        assert len(candidate.graded_audits) == 1
+        if fault == "missing_capture":
+            return replace(candidate, graded_audits=())
+        state = candidate.world_state.model_copy(deep=True)
+        if fault == "clock":
+            state.minute_of_day += 1
+        elif fault == "attributes":
+            state.entity_attributes["character:lyra"]["progress"] += 1
+        else:
+            event = next(e for e in state.events if e.id == candidate.graded_audits[0].event_id)
+            event.minute_of_day += 1
+        return replace(candidate, world_state=state)
+    monkeypatch.setattr(main_module, "coordinate_turn", corrupted)
+    result = saved_turn(offline, sid, option, "tampered")
+    assert result.status_code == 409, result.text
+    assert_session_unchanged(sid, before)
+    assert rows(sid) == []

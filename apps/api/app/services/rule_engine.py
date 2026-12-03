@@ -280,6 +280,11 @@ class RulePackage(StrictModel):
         for rule_id, rule in self.actions.items():
             if not isinstance(rule, GradedActionRule):
                 continue
+            # F3 uses the normalized action key as its accepted occurrence ID.
+            # New graded rules must not collide with any ordinary or graded rule.
+            event_key = rule_id.strip("-_")
+            if not event_key or sum(k.strip("-_") == event_key for k in self.actions) != 1:
+                raise RuleError("ambiguous graded action occurrence identity")
             ids = [c.source_rule_id for c in rule.graded_check.channels]
             if rule_id not in ids or len(ids) != len(set(ids)):
                 raise RuleError("unique graded channels must include the action itself")
