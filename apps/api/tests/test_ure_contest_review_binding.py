@@ -85,10 +85,10 @@ def reviewed(api, monkeypatch, *, group=False, cohort=False):
     pending = ok(api.post("/api/worlds/review/" + draft["draft_id"] + "/edit", json={
         "expected_revision_id": draft["revision"]["revision_id"],
         "world": world.model_dump(mode="json"), "contest_plan": raw}))
-    pending_world = WorldDefinition.model_validate(pending["world"])
-    assert read_contest_review_record(pending_world) == record
+    edited_world = WorldDefinition.model_validate(pending["world"])
+    assert read_contest_review_record(edited_world) == record
     with pytest.raises(ContestReviewRequired):
-        validate_contest_review_binding(pending_world, None)
+        validate_contest_review_binding(edited_world, None)
     assert pending["revision"]["origin"] == "manual_edit"
     confirmed = ok(confirm(api, pending))
     saved = get_session(confirmed["session_id"])

@@ -438,7 +438,7 @@ def test_v8_ddl_failure_is_atomic(offline, tmp_path):
         assert conn.execute("PRAGMA user_version").fetchone()[0] == 8
 
 
-def test_stray_contest_audit_blocks_ordinary_repository_load_and_append(offline, monkeypatch):
+def test_stray_contest_audit_blocks_ordinary_repository_load_and_append(offline, monkeypatch, tmp_path):
     from app.repositories.sessions import append_turn
     from test_mixed_attributes import layered_world
     sid, _ = contest_saved_fixture(layered_world())
@@ -446,6 +446,17 @@ def test_stray_contest_audit_blocks_ordinary_repository_load_and_append(offline,
     response = saved_turn(offline, sid, choose(saved_options(offline, sid), "stow"), "ordinary")
     assert response.status_code == 200, response.text
     before = get_session(sid)
+    # The restore path must also reject a non-NULL stray row before replacing
+    # a valid live save, even though no contest rule or receipt is present.
+    bad = tmp_path / "ordinary-stray-contest.db"
+    bad.write_bytes(create_database_backup())
+    with edit_backup(bad) as conn:
+        conn.execute("UPDATE session_turns SET contest_audit_action_id='synthetic-stray' WHERE session_id=?", (sid,))
+    generation = get_database_generation()
+    with pytest.raises(ValueError):
+        restore_database_backup(bad.read_bytes())
+    assert get_database_generation() == generation
+    assert_session_unchanged(sid, before)
     with get_connection() as conn:
         conn.execute("UPDATE session_turns SET contest_audit_action_id='synthetic-stray' WHERE session_id=?", (sid,))
     def durable():
@@ -460,3 +471,29 @@ def test_stray_contest_audit_blocks_ordinary_repository_load_and_append(offline,
                     before["world_state"].model_copy(update={"turn_index": before["turn_count"] + 1}),
                     before["turn_count"], runtime_metadata=before["runtime_metadata"])
     assert durable() == stored
+
+
+@pytest.mark.parametrize("marker", ["eden_ure_contest_review_binding", "ure-contest-review-binding"])
+def test_ordinary_legacy_marker_text_does_not_require_contest_review(offline, monkeypatch, marker):
+    from app.repositories.contest_audits import read_contest_audit
+    from app.services.rule_engine import has_directed_contest
+    from test_mixed_attributes import layered_world
+    world = layered_world()
+    world.title = "Synthetic ordinary story " + marker
+    assert not has_directed_contest(world)
+    sid, _ = contest_saved_fixture(world)
+    assert get_session(sid)["world_review"] is None
+    configure_api(monkeypatch, {"time_advance_minutes": 0})
+    response = saved_turn(offline, sid, choose(saved_options(offline, sid), "stow"), "ordinary-marker")
+    assert response.status_code == 200, response.text
+    before = get_session(sid)
+    assert read_contest_audit(sid, 1) is None
+    assert restore_database_backup(create_database_backup()) == 1
+    assert_session_unchanged(sid, before)
+    assert get_session(sid)["world_review"] is None
+    assert read_contest_audit(sid, 1) is None
+    response = offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "观察周围", "request_id": "ordinary-after-restore"})
+    assert response.status_code == 200, response.text
+    assert get_session(sid)["turn_count"] == before["turn_count"] + 1
+    assert read_contest_audit(sid, 2) is None
