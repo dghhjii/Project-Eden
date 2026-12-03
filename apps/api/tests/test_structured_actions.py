@@ -1618,7 +1618,7 @@ def test_f5_cohort_promotion_is_excluded_from_boolean_gate_exception_but_remains
         "label": "Promotion gate", "kind": "boolean", "default": False,
     }
     mechanics["actions"]["promote_member"] = {
-        "label": "认识群体成员",
+        "label": "专用编录步骤",
         "minutes": 1,
         "objective_check": check_config(
             formula_version=2, probability_exponent=1, difficulty=0,
@@ -1669,6 +1669,9 @@ def test_f5_cohort_promotion_is_excluded_from_boolean_gate_exception_but_remains
     assert not _reviewed_boolean_gate_transition(
         world, package, "promote_member", promotion_rule,
     )
+    assert "promote_member" not in {
+        option.selection.action_id for option in action_options(world, state, ("ephemeral",))
+    }
     # The independent F5 candidate validator remains live and accepts the
     # reviewed next promotion; the normal F2/F3 promotion transaction still
     # creates the canonical member fact and event.
@@ -1677,10 +1680,10 @@ def test_f5_cohort_promotion_is_excluded_from_boolean_gate_exception_but_remains
         world,
         state,
         StateDelta(time_advance_minutes=0, rule_actions=[{
-            "action_id": "promote_member", "summary": "认识群体成员",
+            "action_id": "promote_member", "summary": "专用编录步骤",
         }]),
         1,
-        player_action="认识群体成员",
+        player_action="专用编录步骤",
         replay_scope=("ephemeral", "ephemeral"),
     )
     assert outcome.state.entity_attributes["character:lyra"]["promotion_gate"] is True
