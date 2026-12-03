@@ -417,6 +417,13 @@ def test_fixed_contest_real_dual_api_and_replay(offline, monkeypatch, actor_wins
     assert saved == saved_options(offline, sid)
     assert temporary == ephemeral_options(offline, world, snapshot)
     assert choose(saved, "practice") != choose(temporary, "practice")
+    target = next(c for c in world.world_bible.characters if c.id == "mira")
+    for pool in (saved, temporary):
+        option, = pool["options"]
+        assert option["label"] == "练习" and option["minutes"] == 3
+        assert option["target"] == {"character_id": "mira", "name": target.name}
+        assert option["minutes_are_limit"] is True
+        assert set(option["selection"]) == {"action_id", "revision", "option_id"}
     assert_session_unchanged(sid, before)
     assert world.model_dump_json() == original_world and not fake.calls and not calls
     a = ok(saved_turn(offline, sid, choose(saved, "practice")))
@@ -688,6 +695,11 @@ def test_structured_work_dual_api_and_exact_replay(offline, monkeypatch, kind, g
     assert saved == saved_options(offline, sid)
     assert temporary == ephemeral_options(offline, world, snapshot)
     assert choose(saved, "practice") != choose(temporary, "practice")
+    for pool in (saved, temporary):
+        option, = pool["options"]
+        assert option["minutes"] == (8 if kind == "progress" else 6)
+        assert option["minutes_are_limit"] is True
+        assert "target" not in option
     assert_session_unchanged(sid, before)
     assert world.model_dump_json() == authored and not fake.calls and not calls
     a = ok(saved_turn(offline, sid, choose(saved, "practice")))
@@ -950,3 +962,35 @@ def test_structured_opportunity_claim_rollback_retry(offline, monkeypatch):
     assert result["world_state"]["entity_attributes"]["character:hero"]["credit"] == 1
     assert saved_turn(client, sid, selection).status_code == 409
     assert fake.calls == start_fake
+
+
+def test_fixed_contest_disclosure_binds_actual_configured_counterpart(offline, monkeypatch):
+    from test_objective_contest import actual_world
+    world = actual_world()
+    rival = next(c for c in world.world_bible.characters if c.id == "mira")
+    alternate = rival.model_copy(deep=True, update={"id": "other", "name": "新对手"})
+    for schedule in alternate.daily_schedule:
+        schedule.id = "other-harbor"
+    world.world_bible.characters.append(alternate)
+    sid, snapshot = contest_saved_fixture(world)
+    before = get_session(sid)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    old, = ephemeral_options(offline, world, snapshot)["options"]
+    assert old["target"] == {"character_id": "mira", "name": rival.name}
+    world.world_bible.mechanics["actions"]["practice"]["objective_contest"]["target_character_id"] = "other"
+    fresh, = ephemeral_options(offline, world, snapshot)["options"]
+    assert fresh["target"] == {"character_id": "other", "name": "新对手"}
+    assert fresh["selection"]["revision"] == old["selection"]["revision"]
+    assert fresh["selection"] != old["selection"]
+    assert ephemeral_turn(offline, world, snapshot, old["selection"]).status_code == 409
+    assert ephemeral_turn(offline, world, snapshot, {**fresh["selection"], "target": old["target"]}).status_code == 422
+    assert_session_unchanged(sid, before)
+    assert not fake.calls and not calls
+    result = ok(ephemeral_turn(offline, world, snapshot, fresh["selection"]))
+    values = result["world_state"]["entity_attributes"]
+    assert values["character:other"] == {"match_score": 3, "match_credit": 1}
+    assert values["character:mira"] == snapshot["entity_attributes"]["character:mira"]
+    event, = [e for e in result["world_state"]["events"] if e["id"] == "turn-1-rule-practice"]
+    assert "other" in event["participant_character_ids"]
+    assert "mira" not in event["participant_character_ids"]
+    assert not fake.calls and calls == [1]
