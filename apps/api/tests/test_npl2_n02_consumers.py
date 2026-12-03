@@ -36,8 +36,14 @@ def test_resource_effect_then_actual_f8_eligibility(offline, monkeypatch, debit)
     proposal, = grant.grant_proposals(world, candidate_input)
     request = grant.grant_request(world, candidate_input, proposal)
     candidate = reviewed_external_resource(world, candidate_input, request, proposal)
-    assert candidate.state.entity_attributes == snapshot["entity_attributes"]
-    assert candidate.state.entity_states == snapshot["entity_states"]
+    candidate_json = candidate.state.model_dump(mode="json")
+    assert candidate_json["entity_attributes"] == snapshot["entity_attributes"]
+    # F3 HTTP responses are JSON; compare the typed extension models through
+    # their canonical JSON representation, not Pydantic objects to dicts.
+    assert candidate_json["entity_states"] == snapshot["entity_states"]
+    assert (candidate_json["turn_index"], candidate_json["day_index"],
+            candidate_json["minute_of_day"]) == (
+        snapshot["turn_index"], snapshot["day_index"], snapshot["minute_of_day"])
     assert len(candidate.writes) == 1 and candidate.writes[0].after - candidate.writes[0].before == (
         grant.resource_delta(grant.config_for(world, proposal.payload.grant_id)[1]))
     assert len(records(snapshot)) == len(accepted_grants(snapshot)) == 1
