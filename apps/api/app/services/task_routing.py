@@ -198,7 +198,9 @@ def classify_player_task(request: GameTurnRequest) -> TaskEligibility:
             for key, rule in package.actions.items()
         )
         if conflicting_label:
-            return _escalate("ambiguous", "ambiguous_rule")
+            # Preserve the ambiguity classification, but do not let this F5/F8
+            # label collision fall through to StoryDirector as an ordinary turn.
+            return _escalate("ambiguous", "dedicated_authority_required")
         return _escalate("dedicated_authority", "dedicated_authority_required")
     if _contains_negation_outside_label(text, promotion_label):
         return _escalate("negated", "negated_intent")
