@@ -566,3 +566,32 @@ This entry supersedes earlier pending CI statements and stale task allocations w
 - D and E: continue their separately assigned finite Ready scans (URE2 and NPL2 respectively); do not repeat one another's scope or revive already completed scans. D retains its sole ownership of the admission consumer test file, now green without a test-file change.
 - A: sole owner of #268 integration, shared production route, and this coordination document. Wait for C's High route review, B's base-compatibility report, and D/E's distinct Ready findings before assigning the next write batch. Refresh main/#268/#294/#273/#278/PERSIST-A refs immediately before any integration write.
 - Preserve the project rule: development can run in parallel; formal acceptance is performed at meaningful complete-module boundaries. No child CI, child CONCUR, candidate review, or individual test batch is U05/U06/URE2/NPL2 module acceptance. No PR merge/closure is authorized by this update.
+
+
+## 2026-12-04 F8 High-review BLOCK — Cohort Promotion exclusion repair
+
+This entry records C's High read-only security BLOCK on exact route candidate `277613957ddb54253435d55a35cc5da24f0ec8f7` and A's bounded repair. It supersedes the earlier statement that the route candidate was merely awaiting review; do not treat the old candidate as security-approved.
+
+### Finding and security boundary
+
+- C identified that an F5-reviewed `DirectedContestActionRule` may consume a boolean attribute also written by a valid Cohort Promotion action. The generic F8 reviewed-boolean-gate exception could therefore expose the cohort promotion rule as an ordinary public toggle, bypassing the distinct cohort membership promotion authority/ledger semantics.
+- This is a blocking security boundary, not a cosmetic issue. The old route SHA `277613957...` remains immutable and BLOCKED. The separate non-blocking observation that `close_gate` can remain visible when already false is not included in this repair scope.
+
+### A-owned repair and exact candidate
+
+- A refreshed #268 after the prior coordination-only HEAD `259c8475d5d332b9a4dd1927e91f9950194d697e`; #268 remains Open/Draft against main `9003dc784b3fa688629db21ba848ed57e48af7f3`.
+- A retained exclusive write ownership of exactly `apps/api/app/services/structured_actions.py` and `apps/api/tests/test_structured_actions.py`. D's `apps/api/tests/test_ure_contest_admission_consumers.py` remains untouched and D-exclusive.
+- Production repair: `_reviewed_boolean_gate_transition` now receives the world and immediately rejects `is_cohort_promotion_rule(world, action_id)` before considering the generic boolean-gate exception. The F5 promotion validator and normal F2/F3 settlement path are unchanged.
+- Added A-owned test `test_f5_cohort_promotion_is_excluded_from_boolean_gate_exception_but_remains_authorized`. It creates a real F5-reviewed synthetic cohort with an otherwise eligible boolean-writing promotion rule and a distinct directed-contest consumer; asserts the rule is recognized as the actual cohort promotion, rejected by the special boolean-gate predicate, and absent from ordinary action options; then verifies the independent `promotion_candidate` remains valid and real F2/F3 execution still creates the canonical ledger member and source-linked event.
+- Exact code candidate HEAD: `c549119424d7b12d28e12e5bedf0e10ad6d7b231`, parent of the final test-fixture correction: `847780d985320864ec7833910ea7759e11893cd2`. The candidate is four commits ahead / zero behind the prior coordination HEAD `259c847...`; cumulative diff is exactly the two A-owned files above. No D file, F5 authority implementation, shared schema, or unrelated path changed.
+- Exact automatic CI on `c549119...`: Branch push #47170494474 and PR-event #47170506011. At the time of this coordination entry both workflows are IN_PROGRESS; Windows Branch job has completed SUCCESS, while API and Web jobs remain in progress in both workflows. Do not call this green or infer a targeted-test result until the API logs complete. The new targeted test is included in full API pytest. No same-SHA rerun was triggered.
+- Intermediate SHA `847780d...` and earlier route candidates are superseded for current review; the frozen review target is `c549119...`.
+
+### Recovery / next gate
+
+1. Wait for both exact automatic workflows #47170494474 and #47170506011 to complete. Inspect complete API logs for the new F5 promotion negative test, existing Cohort Promotion regressions, and D's unchanged admission consumer suite; record exact pass/fail counts.
+2. If any failure occurs, A repairs only the two A-owned paths on a new exact SHA. Do not alter D's file, weaken the consumer tests, or bypass F5 authorization.
+3. After both exact workflows are green, request C's independent High re-review of the exact incremental security repair; do not treat the previous BLOCK as cleared merely because CI passes.
+4. Only after exact re-review CONCUR may A mark this local F8 security blocker resolved and proceed to the next integration gate. This does not authorize merge or U05/U06/URE2 module acceptance.
+
+No PR is merged or closed by this update.
