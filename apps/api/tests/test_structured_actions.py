@@ -1639,6 +1639,13 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
     # Reuse the existing reviewed U02 rule ID for the ordinary-label collision;
     # its F8 source binding remains keyed by "practice", not by this display label.
     mechanics["actions"]["practice"]["label"] = "我想不再留级"
+    mechanics["attributes"]["supply"] = {
+        "label": "补给", "kind": "integer", "default": 2, "minimum": 0, "maximum": 5,
+    }
+    mechanics["actions"]["use_supply"] = {
+        "label": "使用补给", "minutes": 10,
+        "costs": [{"role": "actor", "attribute": "supply", "op": "add", "value": -2}],
+    }
     mechanics["actions"]["contest"]["conditions"] = [{
         "role": "actor", "attribute": "promotion_gate", "op": "eq", "value": True,
     }]
@@ -1783,7 +1790,10 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
         "我想" + promotion_rule.label,
         "我想" + promotion_rule.label + "。",
     )
-    saved_rejection_texts = ordinary_texts + ambiguous_texts
+    ambiguous_action_queries = (
+        "使用补给？", "使用补给?", "使用补给；", "使用补给;",
+    )
+    saved_rejection_texts = ordinary_texts + ambiguous_texts + ambiguous_action_queries
     # Mention, negation and unrelated ordinary actions must not be mistaken
     # for a direct command to exercise the dedicated F5 authority.
     non_commands = (
@@ -1819,6 +1829,21 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
         assert collision_eligibility.category == "ambiguous"
         assert collision_eligibility.reason == "dedicated_authority_required"
         assert collision_eligibility.candidate is None
+
+    supply_value = state.entity_attributes["character:lyra"]["supply"]
+    assert supply_value == 2
+    exact_supply = original_classify(GameTurnRequest(
+        world=world, world_state=state, player_action="使用补给",
+    ))
+    assert exact_supply.category == "deterministic_rule"
+    assert exact_supply.candidate is not None and exact_supply.candidate.action_id == "use_supply"
+    for query_text in ambiguous_action_queries:
+        query_eligibility = original_classify(GameTurnRequest(
+            world=world, world_state=state, player_action=query_text,
+        ))
+        assert query_eligibility.category == "ambiguous"
+        assert query_eligibility.reason == "dedicated_authority_required"
+        assert query_eligibility.candidate is None
 
     for player_text in ordinary_texts:
         eligibility = original_classify(GameTurnRequest(
@@ -1902,6 +1927,9 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
             assert after_sqlite == before_sqlite
             persisted_state = WorldState.model_validate_json(after_sqlite[0]["world_state_json"])
             assert persisted_state.entity_attributes["character:lyra"]["aptitude"] == initial_aptitude
+            assert persisted_state.entity_attributes["character:lyra"]["supply"] == supply_value
+            assert persisted_state.turn_index == state.turn_index
+            assert persisted_state.minute_of_day == state.minute_of_day
             assert after_sqlite[0]["runtime_metadata_json"] == before_sqlite[0]["runtime_metadata_json"]
 
     assert route_calls == story_calls == f2_calls == f3_calls == append_calls == usage_calls == []

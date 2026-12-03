@@ -33,11 +33,17 @@ RouteDecisionReason = Literal[
 ]
 # Normalize only terminal punctuation before applying the entire-input grammar.
 # This keeps punctuation variants from falling through to StoryDirector as narrative.
-_TERMINAL_PUNCTUATION = "。.!！?？；;，,:：、…⋯"
+_PROMOTION_TERMINAL_PUNCTUATION = "。.!！"
 
 
 def _normalize_task_text(value: str) -> str:
-    return " ".join(value.split()).casefold().rstrip(_TERMINAL_PUNCTUATION).strip()
+    """Normalize whitespace/case only; retain punctuation for ambiguity checks."""
+    return " ".join(value.split()).casefold()
+
+
+def _normalize_promotion_intent_text(value: str) -> str:
+    """Ignore only terminal sentence stops for the dedicated Promotion grammar."""
+    return _normalize_task_text(value).rstrip(_PROMOTION_TERMINAL_PUNCTUATION).strip()
 
 
 # Entire-input grammar; no substring can authorize a candidate.
@@ -55,8 +61,8 @@ _DIRECT_DEDICATED_AUTHORITY_PREFIXES = (
 
 def _direct_dedicated_authority_command(text: str, label: str) -> bool:
     """Match only a complete imperative/request naming the F5-only label."""
-    normalized_text = _normalize_task_text(text)
-    normalized_label = _normalize_task_text(label)
+    normalized_text = _normalize_promotion_intent_text(text)
+    normalized_label = _normalize_promotion_intent_text(label)
     if not normalized_label:
         return False
     return any(
@@ -164,6 +170,7 @@ def _reviewed_layered_transition(package: RulePackage, rule: ActionRule) -> bool
 
 def classify_player_task(request: GameTurnRequest) -> TaskEligibility:
     text = _normalize_task_text(request.player_action)
+    promotion_text = _normalize_promotion_intent_text(request.player_action)
     if not text:
         return _escalate("unknown", "unknown_rule")
     package = resolve_world_profile(request.world.world_bible).rule_package
@@ -184,17 +191,17 @@ def classify_player_task(request: GameTurnRequest) -> TaskEligibility:
         cohort_record.plan.promotion_rule_id if cohort_record is not None else None
     )
     promotion_rule = package.actions.get(promotion_rule_id) if promotion_rule_id is not None else None
-    promotion_label = _normalize_task_text(promotion_rule.label) if promotion_rule is not None else ""
+    promotion_label = _normalize_promotion_intent_text(promotion_rule.label) if promotion_rule is not None else ""
     promotion_intent = bool(promotion_label) and (
-        text == promotion_label
-        or any(text == prefix.casefold() + promotion_label for prefix in _INTENT_PREFIXES)
+        promotion_text == promotion_label
+        or any(promotion_text == prefix.casefold() + promotion_label for prefix in _INTENT_PREFIXES)
         or _direct_dedicated_authority_command(text, promotion_label)
     )
     if promotion_intent:
         # A normal rule may itself be labelled "我想" + the promotion label.
         # That collision is ambiguous, never a grant of the dedicated F5 route.
         conflicting_label = any(
-            key != promotion_rule_id and _normalize_task_text(rule.label) == text
+            key != promotion_rule_id and _normalize_task_text(rule.label) == promotion_text
             for key, rule in package.actions.items()
         )
         if conflicting_label:
@@ -205,6 +212,15 @@ def classify_player_task(request: GameTurnRequest) -> TaskEligibility:
     if _contains_negation_outside_label(text, promotion_label):
         return _escalate("negated", "negated_intent")
     if any(marker in text for marker in _AMBIGUITY):
+        # Exact action-label queries are ambiguous, never deterministic commands.
+        # The existing pre-route fence rejects them without time or persistence.
+        query_suffixes = ("?", "？", ";", "；")
+        if any(
+            (label := _normalize_task_text(rule.label))
+            and text in {label + suffix for suffix in query_suffixes}
+            for rule in package.actions.values()
+        ):
+            return _escalate("ambiguous", "dedicated_authority_required")
         return _escalate("ambiguous", "ambiguous_rule")
     if any(marker in text for marker in _HIGH_IMPACT):
         return _escalate("high_impact", "high_impact")
