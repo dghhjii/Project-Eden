@@ -116,3 +116,41 @@ def test_capacity_before_new_candidate_and_no_mutation():
         prepare(compute(args, cp), args, records, new=True)
     assert args[1].model_dump_json() == before
     assert len(records) == MAX_RECORDS
+
+
+
+@pytest.mark.parametrize(
+    ("next_minute", "attempt", "message"),
+    [
+        (482, "project-overlap", "overlapping or repeated"),
+        (483, "project-first", "overlapping or repeated"),
+    ],
+)
+def test_resume_rejects_overlapping_interval_and_replayed_attempt(next_minute, attempt, message):
+    args = context()
+    first = prepare(compute(args, begin(args)), args, (), new=True)
+    world, original, *_ = args
+    advanced = original.model_copy(deep=True)
+    for owner, key, old, new_value in first.writes:
+        assert advanced.entity_attributes[owner][key] == old
+        advanced.entity_attributes[owner][key] = new_value
+    advanced.turn_index = 1
+    advanced.minute_of_day = next_minute
+    resumed = context(world, advanced, attempt=attempt)
+
+    with pytest.raises(ValueError, match=message):
+        compute(resumed, first.checkpoints_after[0])
+
+
+def test_commit_rejects_revision_boolean_and_request_revision_drift():
+    args = context()
+    cp = begin(args)
+    candidate = compute(args, cp)
+    with pytest.raises(ValueError, match="stale progress revision"):
+        prepare_progress_commit(candidate, *args, scope=SCOPE, limits=LIMITS,
+            checkpoints=(cp,), expected_revision=True)
+    stale_request = list(args)
+    stale_request[2] = replace(args[2], expected_turn_index=1)
+    with pytest.raises(ValueError, match="stale progress revision"):
+        prepare_progress_commit(candidate, *stale_request, scope=SCOPE, limits=LIMITS,
+            checkpoints=(cp,), expected_revision=0)
