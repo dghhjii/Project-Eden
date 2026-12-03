@@ -20,6 +20,7 @@ from app.schemas import DirectorPreference, StoryTurn, WorldDefinition, WorldSta
 from app.domain.source_provenance import validate_world_source_spans
 from app.domain.world_review import WorldReviewReceipt, validate_review_snapshot
 from app.services.state_engine import create_initial_world_state, migrate_world_state
+from app.services.ure_initialization import apply_reviewed_initialization
 from app.repositories.sources import get_source_index_summary, store_source_document
 
 MAX_STORED_ACTIONS = 2000
@@ -50,6 +51,7 @@ def create_session(
     # A caller or opening generator cannot predeclare a settled result.
     opening_turn = opening_turn.model_copy(update={"story_result": None})
     world_state = create_initial_world_state(world, opening_turn)
+    apply_reviewed_initialization(world, world_state, source_text, review_receipt)
     runtime_metadata = runtime_metadata_from_legacy_state(world_state)
     world_record_id = world.id
     source_index = None

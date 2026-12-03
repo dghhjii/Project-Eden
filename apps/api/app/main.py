@@ -62,6 +62,7 @@ from app.services.world_review import (
     ReviewConflict, review_workspace,
 )
 from app.services.state_engine import create_initial_world_state
+from app.services.ure_initialization import InitializationReviewRequired, has_initialization_record
 from app.services.structured_actions import action_options, resolve_selection
 
 logger = logging.getLogger(__name__)
@@ -459,6 +460,8 @@ def _turn_rejected_http_error(error: TurnRejected) -> HTTPException:
 def _ephemeral_snapshot(world, state):
     if (state.turn_index == 0 and not state.current_location_id
             and not state.explored_location_ids and not state.events):
+        if has_initialization_record(world):
+            raise HTTPException(status_code=409, detail="请使用已确认校准的新存档初始快照；临时空白请求不能确认审核。")
         return create_initial_world_state(world)
     return state
 
@@ -538,6 +541,8 @@ def create_session_endpoint(request: SessionCreateRequest) -> SessionCreateRespo
         )
     except SourceSpanMismatch as error:
         raise HTTPException(status_code=422, detail="来源坐标与原文不匹配。") from error
+    except InitializationReviewRequired as error:
+        raise HTTPException(status_code=409, detail="初始数值配置必须经当前世界审核确认。") from error
     return SessionCreateResponse(**created)
 
 

@@ -316,6 +316,12 @@ async def compile_world_candidate(request: WorldCompileRequest) -> CompilationCa
                     retained = []
                     for entity in entities:
                         components = entity.get("components") if isinstance(entity, dict) else None
+                        ref = entity.get("ref") if isinstance(entity, dict) else None
+                        # U03 initialization records are issued only by the
+                        # trusted local review workspace, never the compiler.
+                        if ((isinstance(ref, dict) and ref.get("kind") == "system" and ref.get("id") == "ure-initialization")
+                                or (isinstance(components, dict) and "eden_ure_initialization" in components)):
+                            continue
                         config = components.get("eden_external_resource_grant") if isinstance(components, dict) else None
                         if not isinstance(config, dict) or config.get("schema_version") not in (4, 5):
                             retained.append(entity)

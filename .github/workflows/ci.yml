@@ -103,6 +103,8 @@ jobs:
         run: pytest -q tests/test_ure_math.py
       - name: URE 2.0 U02 mixed attribute actual consumer regression
         run: pytest -q tests/test_mixed_attributes.py
+      - name: URE 2.0 U03 calibration and actual review initialization regression
+        run: pytest -q tests/test_ure_calibration.py tests/test_ure_initialization_review.py
       - name: F8 structured action option exact admission regression
         run: pytest -q tests/test_structured_actions.py
       - name: Run tests

@@ -26,6 +26,10 @@ from app.services.world_profile import resolve_world_profile
 from app.services.compilation_source import build_compilation_source_input
 from app.services.source_evidence import classify_world_provenance, bind_objective_parameter_sources
 from app.services.world_review_candidates import build_world_review_candidates
+from app.services.ure_initialization import (
+    InitializationPlan, read_initialization_record, remove_initialization_record,
+    prepare_review_initialization, install_initialization_record,
+)
 
 MAX_DRAFTS = 8
 DRAFT_TTL_SECONDS = 1800
@@ -52,6 +56,7 @@ class ReviewEditRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     expected_revision_id: str = Field(pattern=r"^[0-9a-f]{32}$")
     world: WorldDefinition
+    calibration_plan: InitializationPlan | None = None
 
 
 class ReviewVersionRequest(BaseModel):
@@ -173,6 +178,17 @@ class ReviewWorkspace:
             if request.world.id != prior.world.id:
                 raise ReviewConflict("不能在修订中更改世界身份。")
             world = request.world.model_copy(deep=True)
+            # The local edit may propose a graph, but may not submit an
+            # already-approved record or a forged backend candidate digest.
+            try:
+                incoming = read_initialization_record(world)
+                previous = read_initialization_record(prior.world)
+                if incoming is not None and incoming != previous:
+                    raise ValueError("foreign initialization record")
+                plan = request.calibration_plan or (incoming.plan if incoming is not None else None)
+                remove_initialization_record(world)
+            except (ValueError, TypeError, KeyError) as error:
+                raise ReviewConflict("初始数值审核记录无效，请提交校准方案而非已确认数值。") from error
             # User-edited record semantics are no longer the original model
             # proposal. Recheck literal provenance without stale coordinates;
             # extraction/group/opposition reports do not carry over.
@@ -193,6 +209,13 @@ class ReviewWorkspace:
             anchor_keys = {(link.kind, link.anchor_id) for link in bible.story_anchor_links}
             bound_records = [(record, record.id) for record in bible.characters
                              if record.id in owner_ids]
+            if plan is not None:
+                keys = {variable.key for variable in plan.variables}
+                records = [(kind + ':' + item.id, item) for kind, items in (
+                    ('character', bible.characters), ('faction', bible.factions)) for item in items]
+                if any(sum(key == wanted for key, _ in records) != 1 for wanted in keys):
+                    raise ReviewConflict('校准对象必须是唯一且明确的角色或势力。')
+                bound_records.extend((item, item.id) for key, item in records if key in keys)
             bound_records.extend((record, record.id) for kind, records in (
                 ("story_hook", bible.story_hooks), ("conflict", bible.conflicts)
             ) for record in records if (kind, record.id) in anchor_keys)
@@ -239,6 +262,11 @@ class ReviewWorkspace:
                             config_for(world, matches[0])
                 validate_debit_definitions(world)
                 objective_parameters = bind_objective_parameter_sources(world, source)
+                calibration_report = None
+                if plan is not None:
+                    record, candidate = prepare_review_initialization(world, plan, prior.request.source_text)
+                    install_initialization_record(world, record)
+                    calibration_report = asdict(candidate.result)
                 world = WorldDefinition.model_validate_json(world.model_dump_json())
             except (ValueError, TypeError, KeyError) as error:
                 raise ReviewConflict("规范化后的世界关联、数值来源或定义无效，请修订。") from error
@@ -249,6 +277,7 @@ class ReviewWorkspace:
                 "unreviewed_links": None,
                 "previous_model_candidates_invalidated": True,
                 "objective_parameters": objective_parameters,
+                **({"calibration": calibration_report} if calibration_report is not None else {}),
             }, prior.generation, draft_id, request.expected_revision_id, "manual_edit")
 
     def discard(self, draft_id, expected_revision_id):
