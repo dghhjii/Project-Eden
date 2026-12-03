@@ -10,6 +10,8 @@ export interface StructuredActionOption {
   selection: StructuredActionSelection;
   label: string;
   minutes: number;
+  target?: { character_id: string; name: string };
+  minutes_are_limit?: true;
 }
 
 export interface ActionOptionsResponse {
