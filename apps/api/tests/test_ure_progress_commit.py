@@ -150,7 +150,7 @@ def test_commit_rejects_revision_boolean_and_request_revision_drift():
         prepare_progress_commit(candidate, *args, scope=SCOPE, limits=LIMITS,
             checkpoints=(cp,), expected_revision=True)
     stale_request = list(args)
-    stale_request[2] = replace(args[2], expected_turn_index=1)
+    stale_request[2] = args[2].model_copy(update={"expected_turn_index": 1})
     with pytest.raises(ValueError, match="stale progress revision"):
         prepare_progress_commit(candidate, *stale_request, scope=SCOPE, limits=LIMITS,
             checkpoints=(cp,), expected_revision=0)
