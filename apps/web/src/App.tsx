@@ -1444,6 +1444,13 @@ interface GameViewProps {
 
 function GameView(props: GameViewProps) {
   const playerEvents = projectPlayerVisibleEvents(props.world, props.worldState);
+  const optionTarget = (option: StructuredActionOption) => {
+    if (!option.target) return "";
+    const { name, character_id } = option.target;
+    const ambiguous = props.world.world_bible.characters.filter(c => c.name === name).length !== 1;
+    return ` · 目标：${name || character_id}${name && ambiguous ? `（${character_id}）` : ""}`;
+  };
+  const optionDuration = (option: StructuredActionOption) => `${option.minutes_are_limit ? "最多 " : ""}${option.minutes} 分钟`;
   const apiConfigured = import.meta.env.VITE_USE_LOCAL_API !== "false";
   const modelUsage = props.worldState?.model_usage ?? [];
   const modelUsageSummary = modelUsage.reduce((totals, record) => ({
@@ -1858,8 +1865,8 @@ function GameView(props: GameViewProps) {
             <div className="choice-list" aria-label="可信行动">
               <div className="choice-heading"><span>可信行动</span><button type="button" className="button-quiet" disabled={props.busy || !!props.structuredRetry} onClick={props.onRefreshOptions}>刷新行动</button></div>
               {props.optionNotice && <small role="status">{props.optionNotice}</small>}
-              {props.structuredRetry ? <button type="button" className="choice-button" disabled={props.busy} onClick={() => void props.onStructuredAction(props.structuredRetry!)}>重试：{props.structuredRetry.label}</button> :
-                props.options.map(option => <button type="button" className="choice-button" key={option.selection.option_id} disabled={props.busy} onClick={() => void props.onStructuredAction(option)}><span>{option.label}</span><small>{option.minutes} 分钟</small></button>)}
+              {props.structuredRetry ? <button type="button" className="choice-button" disabled={props.busy} onClick={() => void props.onStructuredAction(props.structuredRetry!)}><span>重试：{props.structuredRetry.label}{optionTarget(props.structuredRetry)}</span><small>{optionDuration(props.structuredRetry)}</small></button> :
+                props.options.map(option => <button type="button" className="choice-button" key={option.selection.option_id} disabled={props.busy} onClick={() => void props.onStructuredAction(option)}><span>{option.label}{optionTarget(option)}</span><small>{optionDuration(option)}</small></button>)}
             </div>
             <div className="choice-list">
               {props.turn.choices.map((choice, index) => (
@@ -1875,7 +1882,7 @@ function GameView(props: GameViewProps) {
         </section>
         <div className="game-bottomline"><span>静态立绘 / AI 剧情演出</span><span>{props.busy ? "剧情导演正在思考" : "你的选择将决定接下来的故事"}</span><span>伊甸原型 0.1</span></div>
       </div>
-      <p className="runtime-disclaimer">{apiConfigured ? "游戏正在通过本机服务请求 AI；如果本地服务或模型网关不可用，将自动回退到本地剧情预览。" : "当前已关闭本机 AI 服务，使用本地剧情预览。可在本机配置中重新启用 AI 服务。"}</p>
+      <p className="runtime-disclaimer">{apiConfigured ? "游戏通过本机服务推进；仅在首次尚未取得权威状态且连接失败时，允许进入隔离的本地预览。服务端拒绝不会被替换为离线成功。" : "当前已关闭本机 AI 服务，使用本地剧情预览。可在本机配置中重新启用 AI 服务。"}</p>
     </main>
   );
 }
