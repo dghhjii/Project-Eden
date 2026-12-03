@@ -238,6 +238,16 @@ def _plan_interruption_context(request: GameTurnRequest) -> list[dict[str, Any]]
 
 def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
     world_context: dict[str, Any] = request.world.model_dump(mode="json")
+    # The confirmed F5 U05 binding is backend authority, not model context.
+    # Filter only the detached JSON projection: the original world, receipt,
+    # source digest and historical replay must retain the complete definition.
+    from app.services.ure_contest_review_binding import COMPONENT, RECORD_REF
+    reserved_ref = RECORD_REF.model_dump(mode="json")
+    bible = world_context["world_bible"]
+    bible["entities"] = [
+        entity for entity in bible["entities"]
+        if entity["ref"] != reserved_ref and COMPONENT not in entity["components"]
+    ]
     # Review-only source locators are not director evidence or character knowledge.
     mechanics = world_context["world_bible"].get("mechanics")
     actions = mechanics.get("actions") if isinstance(mechanics, dict) else None
