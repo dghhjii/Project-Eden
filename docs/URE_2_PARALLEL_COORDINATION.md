@@ -1,8 +1,23 @@
 # URE2 parallel coordination — authoritative Draft work ownership
 
-2026-12-03 latest explicit user instruction: default three actual ChatGPT **chat mode** development windows, rolling replenishment after an independent deliverable is pinned and handed off. This supersedes the former U02/U03/U04-only / no-U05 restriction. [Scheduling](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7366707883) and [U05 ownership](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7366757204). One controller owns shared writes; two child windows each own one independent batch. Integration and module acceptance remain U02 → U03 → U04 → U05 when real dependencies complete. F8 → URE2 complete U01–U12 → NPL2 → F9 → F11 → F10 unchanged. No real provider, real saves, Work/Workbench/Codex.
+2026-12-03 latest explicit user instruction: default five actual ChatGPT **chat mode** development windows, rolling replenishment after an independent deliverable is pinned and handed off. This supersedes the former U02/U03/U04-only / no-U05 restriction. [Scheduling](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7366707883) and [U05 ownership](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7366757204). One controller owns shared writes; four child windows each own one independent batch. Integration and module acceptance remain U02 → U03 → U04 → U05 when real dependencies complete. F8 → URE2 complete U01–U12 → NPL2 → F9 → F11 → F10 unchanged. No real provider, real saves, Work/Workbench/Codex.
 
-## Branch and file ownership
+## 2026-12-03 — Five-window rolling ownership (latest user instruction)
+
+[Authoritative registration #7368978759](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7368978759). Five Chat-mode windows replace three; A alone owns integration branch/shared schema/F5/F2/F3/F8/routes/sessions/DB/CI/management docs and normal merge gates. Four workers each own only explicitly assigned new files on separate Draft branches; pin exact reviewed source/CI before ancestry-preserving integration. Replenish on completion within current formal phase, no duplicate core or next-phase work. No real providers/saves, no Work/Workbench/Codex.
+
+| Window | Branch | Exclusive current files/scope |
+|---|---|---|
+| A | feature/ure2-u01-math-core (#268) | Shared public runtime, trusted F5 receipt, actual settlement, persistence/restore/privacy, management and CI |
+| B | feature/ure2-u05-settlement | services/ure_contest_settlement.py, tests/test_ure_contest_settlement.py, docs/URE_2_U05_SETTLEMENT.md; exact detached settle/verify using #277 |
+| C | feature/ure2-u05-review-binding (#281) | services/ure_contest_review_binding.py, tests/test_ure_contest_review_binding.py, docs/URE_2_U05_REVIEW_BINDING.md; actual manual F5 review/deployment binding |
+| D | feature/ure2-u05-audit-evidence | services/ure_contest_audit_evidence.py, tests/test_ure_contest_audit_evidence.py, docs/URE_2_U05_AUDIT_EVIDENCE.md; private codec/recompute, not persistence |
+| E | feature/ure2-u05-api-acceptance | tests/test_ure_contest_api_integration.py and same-prefix new fixture(s), docs/URE_2_U05_API_ACCEPTANCE.md; actual saved F5/F8/F2/F3/retry/restore, no production or workflow writes |
+
+Paths under apps/api except docs. B/C/D/E have no shared writes, no self-merge, no Ready/force-push; no acceptance from child CI. A integrates dependencies once, independent non-author reviews high-risk storage/authority (E test authorship is not independent safety concurrence), full exact module CI. U04 accepted at c051a7a (record #7368845178); U05 source #277 integrated a3fdc8e; reservation f869eb7; actual U05 public settlement remains unaccepted. Existing frozen U06/U07 artifacts stay pinned, no NPL2 until all URE2 mandatory gates.
+
+
+## Historical branch and file ownership (retained evidence)
 
 | Window | Branch / PR | Exclusive implementation scope |
 | --- | --- | --- |
