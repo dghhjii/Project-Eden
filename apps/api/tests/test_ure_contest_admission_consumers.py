@@ -22,25 +22,28 @@ from test_ure_contest_api_integration import (
 )
 from test_ure_contest_disengagement import exit_option
 
-GATE = "admission_permit"
+GATE = "readiness"
+GATE_THRESHOLD = 8000
+GATE_CLOSED_VALUE = 7000
 
 
 def draft_with_gate(client, monkeypatch):
     draft, proposed, config, mock = review_draft(client, monkeypatch)
     mechanics = proposed["world_bible"]["mechanics"]
-    mechanics["attributes"][GATE] = dict(label="Permit", kind="boolean", default=False)
+    mechanics["attributes"][GATE]["default"] = GATE_CLOSED_VALUE
     rules = mechanics["actions"]
     rules[RULE]["conditions"] = [
-        dict(role="actor", attribute=GATE, op="eq", value=True),
+        dict(role="actor", attribute=GATE, op="gte", value=GATE_THRESHOLD),
         dict(role="target", attribute="contest_credits", op="gte", value=1),
     ]
-    # Real reviewed ordinary v2 effects, not a special admission mutator.
-    # Keep the established deterministic stow check but change only its effect.
-    for key, label, value in (("open_gate", "领取许可", True),
-                              ("close_gate", "交还许可", False)):
-        rule = deepcopy(rules["stow"])
+    # Use the existing, F8-admitted layered-condition transition contract.
+    # The real ordinary v2 actions change a current condition attribute by
+    # bounded integer deltas; no test-only permission setter or direct SQL.
+    for key, label, delta in (("open_gate", "恢复专注", 1000),
+                              ("close_gate", "消耗专注", -1000)):
+        rule = deepcopy(rules["rest"])
         rule["label"] = label
-        rule["success_effects"] = [dict(attribute=GATE, op="set", value=value)]
+        rule["success_effects"] = [dict(attribute=GATE, op="add", value=delta)]
         rules[key] = rule
     return draft, proposed, config, mock
 
@@ -58,7 +61,7 @@ def reviewed_gate_session(client, monkeypatch):
     assert receipt["review"]["confirmed_revision_id"] == pending["revision"]["revision_id"]
     detail = ok(client.get(f"/api/sessions/{sid}"))
     assert detail["turn_count"] == 0
-    assert detail["world_state"]["entity_attributes"]["character:lyra"][GATE] is False
+    assert detail["world_state"]["entity_attributes"]["character:lyra"][GATE] == GATE_CLOSED_VALUE
     return sid, detail, config, mock
 
 
@@ -113,19 +116,19 @@ def test_real_gate_reopens_and_closes_preserving_history_and_independent_exit(cl
     original = detail["world_state"]
     assert_denied(client, sid)
     assert not exit_option(client, sid)
-    opened = ordinary_gate(client, sid, original, "open_gate", True, "permit")
+    opened = ordinary_gate(client, sid, original, "open_gate", GATE_THRESHOLD, "permit")
     first, proof = accepted_stage(client, sid, config, options(client, sid), "positive",
         opened, minutes=2, outcome="ongoing", progress=(111, 111),
         carry=(RATE_SCALE // 10, RATE_SCALE // 10))
     assert proof.replay_inputs.original_state.entity_attributes["character:lyra"][GATE] is True
     stale = options(client, sid, audit=proof)
-    closed = ordinary_gate(client, sid, first, "close_gate", False, "revoke")
+    closed = ordinary_gate(client, sid, first, "close_gate", GATE_CLOSED_VALUE, "revoke")
     assert_denied(client, sid, old_selection=stale)
     assert read_contest_audit(sid, first["turn_index"]) == proof
     # Open and close again through ordinary authorized turns, not SQL edits.
-    reopened = ordinary_gate(client, sid, closed, "open_gate", True, "permit-again")
+    reopened = ordinary_gate(client, sid, closed, "open_gate", GATE_THRESHOLD, "permit-again")
     assert options(client, sid)["revision"] == reopened["turn_index"]
-    closed_again = ordinary_gate(client, sid, reopened, "close_gate", False, "revoke-again")
+    closed_again = ordinary_gate(client, sid, reopened, "close_gate", GATE_CLOSED_VALUE, "revoke-again")
     assert_denied(client, sid)
     withdrawal, = exit_option(client, sid)
     assert withdrawal["minutes"] == 0
@@ -173,8 +176,10 @@ def test_actual_detached_validator_denies_bad_gate_without_persisting_invalid_st
     attrs = bad.entity_attributes[binding.actor.entity_key]
     if fault == "missing":
         del attrs[GATE]
+    elif fault == "invalid":
+        attrs[GATE] = "invalid"
     else:
-        attrs[GATE] = "invalid" if fault == "invalid" else False
+        attrs[GATE] = GATE_CLOSED_VALUE
     bad_before = bad.model_dump(mode="python")
     assert probe_contest_option(world, bad, receipt, option_scope, RULE) is None
     assert RULE not in {o.selection.action_id for o in
@@ -189,7 +194,7 @@ def test_actual_detached_validator_denies_bad_gate_without_persisting_invalid_st
     assert db_snapshot() == before
 
 
-@pytest.mark.parametrize("fault", ["unknown_attribute", "invalid_value", "ordered_boolean"])
+@pytest.mark.parametrize("fault", ["unknown_attribute", "invalid_value", "ordered_label"])
 def test_f5_rejects_invalid_reviewed_gate_definition(client, monkeypatch, fault):
     before = db_snapshot()
     draft, proposed, config, _ = draft_with_gate(client, monkeypatch)
@@ -197,9 +202,9 @@ def test_f5_rejects_invalid_reviewed_gate_definition(client, monkeypatch, fault)
     if fault == "unknown_attribute":
         gate.update(attribute="absent_gate", op="ne")
     elif fault == "invalid_value":
-        gate.update(value=1, op="ne")
+        gate.update(value=True, op="ne")
     else:
-        gate.update(op="gte")
+        gate.update(attribute="gear_slot", op="gte", value="tool")
     response = edit_plan(client, draft, proposed,
         contest_plan={"version": 1, "config": config, "deployment": None})
     assert response.status_code == 409, response.text
