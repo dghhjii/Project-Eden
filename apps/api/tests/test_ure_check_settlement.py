@@ -247,6 +247,10 @@ def test_actual_free_text_blocked_neither_draws_nor_settles(offline, monkeypatch
     world = graded_world(mode="stochastic")
     _, snapshot = contest_saved_fixture(world)
     fake, _ = configure_api(monkeypatch, {"time_advance_minutes": 60})
+    # Keep the fake provider but exercise the actual exact local classifier.
+    from app import main as main_module
+    from app.services.decision_router import route_player_action
+    monkeypatch.setattr(main_module, "route_player_action", route_player_action)
     if fault == "gate":
         snapshot["entity_attributes"]["character:lyra"]["permitted"] = False
     else:
@@ -269,6 +273,10 @@ def test_actual_exact_ephemeral_free_text_partial_is_local(offline, monkeypatch)
     world = graded_world()
     _, snapshot = contest_saved_fixture(world)
     fake, _ = configure_api(monkeypatch, {"time_advance_minutes": 60})
+    # Keep the fake provider but exercise the actual exact local classifier.
+    from app import main as main_module
+    from app.services.decision_router import route_player_action
+    monkeypatch.setattr(main_module, "route_player_action", route_player_action)
     response = offline.post("/api/game/turn", json={"world": world.model_dump(mode="json"),
         "world_state": snapshot, "player_action": world.world_bible.mechanics["actions"]["practice"]["label"]})
     assert response.status_code == 200, response.text
