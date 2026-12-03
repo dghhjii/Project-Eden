@@ -1595,3 +1595,100 @@ def test_reviewed_boolean_gate_transitions_are_public_but_arbitrary_boolean_writ
         assert route is not None and route.action_id == action_id
     assert world.model_dump(mode="json") == before_world
     assert state.model_dump(mode="json") == before_state
+
+
+def test_f5_cohort_promotion_is_excluded_from_boolean_gate_exception_but_remains_authorized(api, monkeypatch):
+    from app.schemas import StateDelta, WorldDefinition, WorldState
+    from app.services.state_transition import StateTransitionService
+    from app.services.world_profile import resolve_world_profile
+    from app.services.ure_cohort_initialization import (
+        cohort_ledger, is_cohort_promotion_rule, promotion_candidate,
+    )
+    from app.services.structured_actions import _reviewed_boolean_gate_transition
+    from test_ure_initialization_review import review_fixture
+    from test_world_review_lifecycle import confirm, ok
+    from test_objective_resolution import check_config
+
+    # Build an actual F5-reviewed synthetic cohort. Its promotion rule is
+    # deliberately an otherwise eligible actor-only boolean toggle, and the
+    # boolean is consumed by a separate authored directed-contest rule.
+    draft, raw_world, calibration_plan, _mock = review_fixture(api, monkeypatch)
+    mechanics = raw_world["world_bible"]["mechanics"]
+    mechanics["attributes"]["promotion_gate"] = {
+        "label": "Promotion gate", "kind": "boolean", "default": False,
+    }
+    mechanics["actions"]["promote_member"] = {
+        "label": "认识群体成员",
+        "minutes": 1,
+        "objective_check": check_config(
+            formula_version=2, probability_exponent=1, difficulty=0,
+        ),
+        "success_effects": [{
+            "role": "actor", "attribute": "promotion_gate", "op": "set", "value": True,
+        }],
+    }
+    mechanics["actions"]["promotion_gated_contest"] = {
+        "label": "参加许可对抗",
+        "requires_target": True,
+        "same_location": True,
+        "minutes": 1,
+        "conditions": [{
+            "role": "actor", "attribute": "promotion_gate", "op": "eq", "value": True,
+        }],
+        "directed_contest": {"version": 1, "counter_keys": ["aptitude"]},
+    }
+    cohort_plan = {
+        "version": 1,
+        "cohort_id": "promotion-gate-test",
+        "attribute_id": "aptitude",
+        "template_ref": "ordinary-study",
+        "promotion_rule_id": "promote_member",
+        "location_id": "harbor",
+        "promotion_limit": 2,
+        "bands": [{"tick": 40, "count": 1}, {"tick": 55, "count": 9999}],
+    }
+    pending = ok(api.post(
+        "/api/worlds/review/" + draft["draft_id"] + "/edit",
+        json={
+            "expected_revision_id": draft["revision"]["revision_id"],
+            "world": raw_world,
+            "calibration_plan": calibration_plan,
+            "cohort_plan": cohort_plan,
+        },
+    ))
+    saved = ok(confirm(api, pending))
+    world = WorldDefinition.model_validate(saved["world"])
+    state = WorldState.model_validate(saved["world_state"])
+    package = resolve_world_profile(world.world_bible).rule_package
+    assert package is not None
+
+    # This is a genuine F5 promotion authority, not a lookalike action.
+    assert is_cohort_promotion_rule(world, "promote_member")
+    promotion_rule = package.actions["promote_member"]
+    assert promotion_rule.success_effects[0].attribute == "promotion_gate"
+    assert not _reviewed_boolean_gate_transition(
+        world, package, "promote_member", promotion_rule,
+    )
+    # The independent F5 candidate validator remains live and accepts the
+    # reviewed next promotion; the normal F2/F3 promotion transaction still
+    # creates the canonical member fact and event.
+    assert promotion_candidate(world, state, "promote_member", state.turn_index + 1) is not None
+    outcome = StateTransitionService.apply_with_outcome(
+        world,
+        state,
+        StateDelta(time_advance_minutes=0, rule_actions=[{
+            "action_id": "promote_member", "summary": "认识群体成员",
+        }]),
+        1,
+        player_action="认识群体成员",
+        replay_scope=("ephemeral", "ephemeral"),
+    )
+    assert outcome.state.entity_attributes["character:lyra"]["promotion_gate"] is True
+    ledger = cohort_ledger(world, outcome.state)
+    assert ledger is not None and len(ledger.members) == 1
+    assert ledger.members[0].ordinal == 0
+    assert any(
+        event.id == "turn-1-rule-promote_member"
+        and event.source_action_id == "turn-1-rule-promote_member"
+        for event in outcome.state.events
+    )
