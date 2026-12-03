@@ -473,10 +473,10 @@ def _ephemeral_snapshot(world, state):
     return state
 
 
-def _structured_route_or_conflict(world, state, selection, scope):
+def _structured_route_or_conflict(world, state, selection, scope, *, contest_review=None):
     if selection is None:
         return None
-    route = resolve_selection(world, state, selection, scope)
+    route = resolve_selection(world, state, selection, scope, contest_review=contest_review)
     if route is None:
         raise HTTPException(status_code=409, detail={
             "code": "invalid_action_option",
@@ -505,7 +505,8 @@ def saved_action_options_endpoint(session_id: str) -> ActionOptionsResponse:
     if state.turn_index != session["turn_count"]:
         raise HTTPException(status_code=409, detail="存档回合编号不一致。")
     return ActionOptionsResponse(revision=state.turn_index,
-        options=list(action_options(session["world"], state, _saved_option_scope(session_id, session))))
+        options=list(action_options(session["world"], state, _saved_option_scope(session_id, session),
+            contest_review=session["world_review"])))
 
 
 @app.post("/api/game/turn", response_model=GameTurnResponse)
@@ -627,7 +628,7 @@ async def create_session_turn_endpoint(
 
     structured_route = _structured_route_or_conflict(
         session["world"], session["world_state"], request.structured_action,
-        _saved_option_scope(session_id, session))
+        _saved_option_scope(session_id, session), contest_review=session["world_review"])
     player_action = structured_route.action_label if structured_route else request.player_action
     current_location = next(
         (
@@ -666,10 +667,15 @@ async def create_session_turn_endpoint(
             route_player=route_player_action,
             runtime_metadata=session["runtime_metadata"],
             replay_scope=("saved", session_id),
+            **({"contest_review": session["world_review"]} if structured_route is not None and structured_route.contest_target_key else {}),
             **({"structured_route": structured_route} if structured_route is not None else {}),
         )
     except TurnRejected as error:
         raise _turn_rejected_http_error(error) from None
+    # Until the private audit transaction consumer is integrated, never commit
+    # an executed directed contest without durable replay evidence.
+    if candidate.contest_audits:
+        raise HTTPException(status_code=409, detail="竞赛审计存档尚不可用，本回合未提交。")
     # Only the saved-turn caller commits. Never fall back to legacy runtime
     # metadata here: the captured typed authority must survive the candidate.
     if candidate.runtime_metadata is None:

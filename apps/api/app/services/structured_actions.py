@@ -14,7 +14,7 @@ from app.services.opportunity_rules import (
 )
 from app.services.rule_engine import (
     MechanicsState, EntityState as MechanicsEntityState, RuleActionRequest, execute_action, resolve_objective_check,
-    is_v2_check, probe_v2_check, protected_layered_keys, validate_layered_values, GradedActionRule,
+    is_v2_check, probe_v2_check, protected_layered_keys, validate_layered_values, GradedActionRule, DirectedContestActionRule,
 )
 from app.services.state_engine import resolve_npc_presence
 from app.services.state_transition import CURRENT_WORLD_STATE_SCHEMA_VERSION
@@ -30,7 +30,7 @@ def _digest(value):
                              separators=(",", ":")).encode("utf-8")).hexdigest()
 
 
-def action_options(world, state, scope):
+def action_options(world, state, scope, *, contest_review=None):
     """Return an entire eligible pool or no options on overflow; no truncation."""
     if (state.schema_version != CURRENT_WORLD_STATE_SCHEMA_VERSION
             or not state.current_location_id
@@ -63,6 +63,14 @@ def action_options(world, state, scope):
         return ()
     eligible = []
     for key, rule in sorted(package.actions.items()):
+        if isinstance(rule, DirectedContestActionRule):
+            from app.services.ure_contest_public_runtime import probe_contest_option
+            target_key = probe_contest_option(world, state, contest_review, scope, key)
+            if target_key is not None:
+                eligible.append((key, rule, target_key))
+                if len(eligible) > MAX_OPTIONS:
+                    return ()
+            continue
         # F7 owns reserved opportunities, including zero-time refusal and
         # gated claims. Its exact lifecycle validation is mandatory, not a
         # bypass through the ordinary label or effect policy.
@@ -176,24 +184,27 @@ def action_options(world, state, scope):
             option_id=_digest({"bound": bound, "action_id": key,
                                **({"target": target_key} if target_key is not None else {})})),
         label=rule.label, minutes=rule.minutes,
-        target=StructuredActionTarget(character_id=rule.objective_contest.target_character_id,
+        target=StructuredActionTarget(character_id=target_key.split(":", 1)[1],
             name=next(c.name for c in world.world_bible.characters
-                      if c.id == rule.objective_contest.target_character_id)) if target_key is not None else None,
+                      if c.id == target_key.split(":", 1)[1])) if target_key is not None else None,
         minutes_are_limit=True if isinstance(rule, GradedActionRule) or rule.objective_work is not None or target_key is not None else None,
     ) for key, rule, target_key in eligible)
 
 
-def resolve_selection(world, state, selection, scope):
+def resolve_selection(world, state, selection, scope, *, contest_review=None):
     if selection.revision != state.turn_index:
         return None
-    matches = [o for o in action_options(world, state, scope) if o.selection == selection]
+    matches = [o for o in action_options(world, state, scope, contest_review=contest_review) if o.selection == selection]
     if len(matches) != 1:
         return None
     selected = matches[0]
+    package = resolve_world_profile(world.world_bible).rule_package
+    directed = isinstance(package.actions.get(selection.action_id), DirectedContestActionRule)
     return ActionRoute(mode="local", reason="deterministic_rule",
         action_id=selected.selection.action_id, action_label=selected.label,
         confidence=1.0, model="local-rule-engine", task_category="structured_intent",
-        initial_route="local", eligibility_reason="structured_rule_intent")
+        initial_route="local", eligibility_reason="structured_rule_intent",
+        contest_target_key=("character:" + selected.target.character_id if directed and selected.target else None))
 
 
 # 01C first finite slice: only affirmative, short, single-intent paraphrases
