@@ -238,6 +238,13 @@ def _session_rows(connection, session_id=None):
 def validate_saved_contest_audits(connection):
     for sid, raw_world, raw_state, raw_metadata, count, raw_review, source, source_name in _session_rows(connection):
         world = WorldDefinition.model_validate_json(raw_world)
+        # SQL marker text is only a candidate-discovery filter. An ordinary
+        # legacy world may mention the marker in a title or narrative, without
+        # possessing the reserved rule or system component.
+        if not has_directed_contest(world):
+            _require(_rows(connection, sid).fetchone() is None,
+                     "Contest evidence outside reviewed world")
+            continue
         receipt = _receipt(raw_world, raw_review, source, source_name)
         state, _, _ = decode_runtime_snapshot(raw_state, raw_metadata)
         validate_contest_history(connection, sid, world, receipt, WorldState.model_validate(state), count)
@@ -248,6 +255,9 @@ def read_contest_audit(session_id, turn_index):
     _require(type(turn_index) is int and turn_index >= 1, "Invalid historical contest turn")
     from app.database import get_connection
     with get_connection() as connection:
+        # Correlate the immutable world, current state and all history rows
+        # in one SQLite read snapshot, including against external writers.
+        connection.execute("BEGIN")
         row = _session_rows(connection, session_id).fetchone()
         if row is None:
             return None

@@ -455,20 +455,14 @@ def restore_database_backup(data: bytes) -> int:
                     "OR instr(w.world_json, 'ure-cohort-initialization') > 0 "
                     "OR instr(w.world_json, 'eden_ure_cohort_definition') > 0 "
                     "OR instr(s.world_state_json, 'eden_ure_cohort_ledger') > 0 "
-                    "OR instr(s.world_state_json, 'ure_cohort_member_fact') > 0 "
-                    "OR instr(w.world_json, '\"directed_contest\"') > 0 "
-                    "OR instr(w.world_json, 'eden_ure_contest_review_binding') > 0 "
-                    "OR instr(w.world_json, 'ure-contest-review-binding') > 0"
+                    "OR instr(s.world_state_json, 'ure_cohort_member_fact') > 0"
                 ):
                     world = WorldDefinition.model_validate_json(raw_world)
                     receipt = WorldReviewReceipt.model_validate_json(review_json) if review_json else None
                     validate_initialization_review_binding(world, receipt)
                     validate_cohort_review_binding(world, receipt)
-                    from app.services.ure_contest_public_runtime import validate_contest_world_binding, validate_contest_snapshot
-                    validate_contest_world_binding(world, receipt)
                     state_payload, _, _ = decode_runtime_snapshot(raw_state, raw_metadata)
                     validate_cohort_snapshot(world, WorldState.model_validate(state_payload))
-                    validate_contest_snapshot(world, WorldState.model_validate(state_payload))
 
                 session_count = int(
                     connection.execute("SELECT COUNT(*) FROM game_sessions").fetchone()[0]
