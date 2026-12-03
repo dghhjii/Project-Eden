@@ -367,3 +367,39 @@ Live anchor immediately before this coordination update: #268 Open/Draft, base m
 - E: WAIT. No dependency-ready, author-safe, non-duplicate task has been established. Do not invent a review, repeat #273, repeat N01/N02, or search unrelated modules.
 
 Candidate CI, narrow review CONCUR and detached helper evidence are not module acceptance. U06, NPL2 and #268 integration remain unaccepted; no PR is closed/merged by this update.
+
+
+## 2026-12-04 correction — U06 consumer route strengthened; latest exact pin
+
+This entry supersedes the previous C-review dispatch of d0c36e7 and records the additional direct F2 consumer route required by the latest C supplement.
+
+### A-owned U06 runtime repair candidate — current exact SHA
+
+- PR #278 remains Open/Draft on `feature/ure2-u06-runtime-adapter`; current exact head is `f852fe475aec82b5cd22690873ae2862dcc486f5`. The earlier `d0c36e7...` remains immutable historical green evidence (Branch #47151745933 SUCCESS 3/3), but its added test invoked ActionExecutor directly and did not yet traverse the public StateTransitionService consumer. Do not use d0c36e7 as the current review target.
+- New candidate parent chain adds the A-owned repair and a direct consumer regression. Exact compare from d0c36e7 to f852fe4 is 4 ahead / 0 behind and exactly two changed paths: `apps/api/tests/test_ure_progress_runtime.py` (+51 lines total relative to d0c36e7) and `docs/URE_2_U06_RUNTIME_ADAPTER.md` (+2/-2). No production runtime code changed.
+- The new test drives `StateTransitionService.apply_with_outcome → apply_legacy_delta → ActionExecutor → RulePackageActionHandler → rule_engine.execute_action` using a real synthetic `StateDelta.rule_actions` proposal and a well-typed false actor condition. It asserts the outer turn may be accepted but the rule action has no acceptance receipt, no cost/effect writes, zero elapsed clock time, unchanged domain WorldState fields and unchanged original input; the ordinary outer turn_index increment is explicitly isolated. The detached checkpoint value is unchanged.
+- The adapter documentation now distinguishes three non-interchangeable gates: (1) `evaluate_progress_conditions` pure actor-only preflight; (2) `build_action_validation_context` + `validate_action_preconditions` request legality/snapshot binding; (3) canonical `execute_action` final complete authored-rule condition validation before costs/effects.
+- Exact automatic Branch CI #47156322250 is IN_PROGRESS for exact head f852fe4; do not rerun. Intermediate candidate #41d5683's automatic run #47156028820 was cancelled after the subsequent commit; it is not current evidence. No PR-event run is visible yet for f852fe4.
+- C's previous dispatch to review d0c36e7 is superseded and remains on HOLD. After #47156322250 completes, re-dispatch C to review only A's incremental repair delta from the prior C-reviewed 5dbb3b2 through exact f852fe4, with the same strict no-edit/no-rerun boundary. C-authored condition-helper files are excluded from C's own review.
+
+### #268 integrated-tree CI remains blocked on the existing D-exclusive consumer test
+
+- #268 remains Open/Draft at exact HEAD `3b14367658bf2b1f32d2a8cbb17fbecbb3239d9d`, base main `9003dc784b3fa688629db21ba848ed57e48af7f3`; main remains unchanged.
+- Exact push Branch CI #47154801052 and PR-event CI #47154814514 both completed FAILURE on that exact SHA. Web and Windows succeeded; API has the same four failures as the preceding 816c188 runs: one `test_real_gate_reopens_and_closes_preserving_history_and_independent_exit` and three `test_actual_detached_validator_denies_bad_gate_without_persisting_invalid_state[missing|invalid|false]`. API summary remains 4 failed / 494 passed / 1 skipped / 1 warning.
+- Both full API logs identify `tests/test_ure_contest_admission_consumers.py:73`, where `selection_for(..., "open_gate")` finds no matching option. This path is D-exclusive by #7380403104. A/C do not edit it. This is a pre-existing integrated-tree blocker, distinct from U06 child CI. Do not rerun either unchanged workflow/SHA.
+
+### Refreshed exact dependency comparisons to #268 HEAD 3b143676...
+
+- U06 runtime candidate f852fe4: DIVERGED 19 ahead / 112 behind, merge base `8fd78dc031aea680dc30260c1fc6799acecfa954`, exactly eight U06 core/condition/runtime paths.
+- U06 core #273 eea3d115a54538a354925ce44513a3a457413208: DIVERGED 1 ahead / 133 behind, merge base `5cf23e110984af28233beb3313596045e8c50c4c`, exactly three core paths.
+- C PERSIST-A bab93d15174f5b3f3e6c69d7bc252c68ac1f3620: DIVERGED 14 ahead / 112 behind, merge base `8fd78dc031aea680dc30260c1fc6799acecfa954`, ten paths. Its four checkpoint/commit helper files remain C-exclusive and absent from #268.
+- D N02 resource candidate `6f1a0bd7a8c7d5fa29ba6e46fb9348c66998da19`: 12 ahead / 0 behind its exact base `65a0e9063549265444ca22abdd8788062fef9eb9`, exactly its three registered resource files; exact CI #47148647710 SUCCESS 3/3 (API 2728 passed / 2 skipped / 1 warning, Web/Windows success).
+
+### Review allocation and module status
+
+- C: HOLD until exact #47156322250 completes; then independently review only the A-owned repair delta on exact f852fe4, including the three-layer doc contract and real StateTransitionService-to-F2 consumer semantics.
+- D: continue the already dispatched read-only independent math-risk review of #273 exact eea3d115a54538a354925ce44513a3a457413208 only. No existing review exists; D's non-author eligibility is based on separate cross-window ownership evidence #7367014506 vs D's N02 author pin #7383465832, not the shared GitHub login. No runtime review or code changes.
+- B: retain the existing PR #294 exact head `65a0e9063549265444ca22abdd8788062fef9eb9` review of actual V5/F3 and stale config_digest/mechanism_digest negative cases. B already CONCURred on N02 resource child `6f1a0bd...`; do not duplicate.
+- NPL2 remains BLOCK at module level until V5/F3 digest negative consumer evidence closes.
+- E remains WAIT; no dependency-ready, author-safe, non-duplicate task is registered.
+- A's next integration action remains selective reconciliation of the eight U06 files only after C-CONCUR and D-CONCUR, with C helper files preserved byte-for-byte. Do not start F3 checkpoint persistence until C's four helper files are isolated and integrated. Do not merge a child branch wholesale or declare U06/NPL2/module acceptance from candidate CI.
