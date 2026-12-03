@@ -194,6 +194,7 @@ def test_each_source_member_gate_is_independent_from_contest_rule_gate(
             assert state.entity_attributes["character:rival"]["focus"] < 10000
 
     assert_no_f8_contest(client, sid, saved, world, state, receipt)
+    before_db = db_snapshot()
 
     # A valid candidate from a fully eligible original snapshot is not
     # transferable to a snapshot whose member source condition (or contest
@@ -215,7 +216,7 @@ def test_each_source_member_gate_is_independent_from_contest_rule_gate(
         )
     assert state.model_dump(mode="python") == unchanged
     assert get_session(sid)["world_state"] == state
-    assert db_snapshot() == db_snapshot()
+    assert db_snapshot() == before_db
 
 
 @pytest.mark.parametrize(
