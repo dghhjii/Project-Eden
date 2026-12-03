@@ -19,10 +19,10 @@ At the start of a new chat window, briefly report the current phase, what is alr
 ### Authority and change control
 
 - `PROJECT_MASTER_PLAN.md` is authoritative for product scope, architecture principles, non-goals, and phase order.
-- `PROJECT_STATUS.md` is authoritative for the current work position and handoff.
+- `PROJECT_STATUS.md` is authoritative for the formal status and handoff; A alone writes shared management documents and the live #268 ownership register. Workers report exact task evidence to A through the existing #268 comments; they do not edit the shared status or coordination documents.
 - `ROADMAP.md` is the execution view of the master plan; it cannot independently change priorities.
 - Source code, tests, Git history, and CI are the evidence for implementation status.
-- If a new explicit user decision conflicts with the master plan, explain the change, record it in the master plan / decision history and update dependent documents before implementing it.
+- If a new explicit user decision conflicts with the master plan, explain the change and report it to A via the live coordination record. A alone records it in the master plan / decision history and updates dependent management documents before implementing the affected change.
 - Do not treat an assistant proposal, a historical chat summary, a mock, or a documentation statement as a user-approved decision or implemented capability.
 - Do not silently skip phases, change the product, or add large systems outside the agreed scope.
 
@@ -32,11 +32,11 @@ Master plan §§0.9–0.10 record the user's current authorization to review and
 
 For each phase, maintain a finite checklist of supported paths, obligations and evidence. For the user-approved URE 2.0 and NPL 2.0 expansion, the complete functional matrices in the linked plans are mandatory, not optional backlog. Intermediate implementation and green CI are not phase exit; every required capability needs actual gameplay consumers and positive/negative evidence. Do not shrink, defer, or rename requirements to obtain acceptance without explicit user approval; report blockers. Preserve the historical finite 1.0 acceptance. See [post-F8 handoff](docs/POST_F8_ENGINE_EXPANSION.md). Fix reproducible violations of current supported contracts; assign new capabilities and later-phase design to their owning phase. Do not declare exit while a supported-path contract defect remains, or keep extending a phase solely for speculative abstractions or test counts.
 
-Keep one current status entry point. Write full change / CI evidence once in PROJECT_STATUS or a linked audit; link it from ROADMAP / FOUNDATION_CONTRACTS rather than copying identical handoff logs into all files. Previously read unchanged documents need not be reread in full within the same chat. Refresh current GitHub state and relevant changes.
+Keep one current status entry point. Workers submit full change / CI evidence once in the existing #268 comments or a registered module-local audit; A alone consolidates formal status in PROJECT_STATUS and links the evidence from ROADMAP / FOUNDATION_CONTRACTS as needed, rather than copying identical handoff logs into all files. Previously read unchanged documents need not be reread in full within the same chat. Refresh current GitHub state and relevant changes.
 
 ### End-of-session handoff — required
 
-Before ending a project work session, update `docs/PROJECT_STATUS.md` with:
+Before ending a project work session, B/C/D/E must report the following evidence in the existing live #268 coordination comments (or link their registered module-local audit); A alone updates the ownership table and `docs/PROJECT_STATUS.md`. The same handoff is required from A for A's work:
 
 - date and main baseline commit;
 - current phase and task;
@@ -47,7 +47,7 @@ Before ending a project work session, update `docs/PROJECT_STATUS.md` with:
 - risks, blockers, and unresolved decisions;
 - the next assigned Ready task and affected blocked nodes with recovery conditions (link the register).
 
-If product or architecture decisions change, also update the master plan and relevant subsystem documents. Never claim a write, test, merge, or runtime verification succeeded unless the tool result confirms it.
+If product or architecture decisions change, A alone updates the master plan and dependent management documents; workers submit the decision and evidence to A and may edit only explicitly assigned module-local files. Never claim a write, test, merge, or runtime verification succeeded unless the tool result confirms it.
 
 ## 2. Product invariants
 
@@ -121,11 +121,11 @@ Do not prioritize a playable vertical slice or new gameplay feature while its lo
 - Organize implementation by coherent module batches: group dependent subtasks that share a module, contract boundary and meaningful acceptance outcome. Keep one feature branch and one PR for the completed batch, not a separate PR for every micro-task. Keep the subtask history clear with sequential commits on that branch.
 - Each subtask still receives its own focused regression tests and code / interface / architecture checks. Fix ordinary defects on the current batch branch instead of opening a new branch or PR for routine corrections. Where practical, accumulate the batch commits and push at a checkpoint; do not disable or bypass existing automatic CI triggers.
 - At the batch boundary, perform the complete code review and exact-head API / Web / Windows PR and branch CI gates. Merge only after all existing gates pass, then verify the independent main CI. Never reduce the required checks to save time or quota.
-- Include necessary contract, status and handoff updates in the same batch PR whenever practical. Maintain one current status entry point; avoid a separate pure-documentation PR for each code batch. A standalone documentation PR is appropriate only for a genuinely independent cross-module decision or proposal whose separate review has material value.
+- Include necessary assigned module-local contract updates in the same batch PR whenever practical. Workers submit status and handoff evidence via #268; A alone updates shared management documents, in an authorized integration batch or a genuinely independent cross-module documentation PR. Maintain one current status entry point; avoid a separate pure-documentation PR for each code batch.
 - Keep database migrations, security-boundary changes, core architecture changes and high-risk state-settlement changes under independent risk review and acceptance when warranted. Batch grouping must not conceal or dilute those risks.
 - Before every write, refresh main, open PRs and the target branch head. Never overwrite a commit from another session; if the branch advanced, inspect and reconcile the new commit before proceeding.
 - Do not push feature implementation directly to `main`.
-- PR descriptions must state the master-plan phase, scope, acceptance criteria, and test evidence. Necessary contract/status updates may accompany code; a separate documentation PR is not mandatory for every code PR. Existing CI gates still apply.
+- PR descriptions must state the master-plan phase, scope, acceptance criteria, and test evidence. Assigned module-local contract updates may accompany code; shared status updates are A-owned, and a separate documentation PR is not mandatory for every code PR. Existing CI gates still apply.
 - Apply the authorization in master plan §0.9; merge reviewed work within scope only after current-head checks pass. Escalate changes beyond that scope.
 - Never commit generated binaries, user novels, secrets, API keys, or private source material.
 
