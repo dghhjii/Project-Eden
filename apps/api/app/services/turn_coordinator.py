@@ -7,7 +7,7 @@ runtime metadata. Only StateTransitionService accepts world facts.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 from app.compat.legacy_runtime import (
@@ -27,7 +27,7 @@ from app.services.narrative_consistency import (
 )
 from app.services.scene_director import normalize_scene_plan
 from app.services.state_transition import (
-    CURRENT_WORLD_STATE_SCHEMA_VERSION, StateTransitionService, migrate_world_state,
+    CURRENT_WORLD_STATE_SCHEMA_VERSION, StateTransitionService, migrate_world_state, GradedAuditCapture,
 )
 from app.services.story_patterns import StoryPattern, detect_story_patterns
 from app.services.director_opportunities import ranked_opportunity_candidates, select_opportunity, select_jev_opportunity
@@ -64,6 +64,7 @@ class CandidateTurn:
     route_decision: ActionRoute | None = None
     final_route: RouteMode = "deepseek"
     story_patterns: tuple[StoryPattern, ...] = ()
+    graded_audits: tuple[GradedAuditCapture, ...] = field(default=(), repr=False)
 
 
 class TurnRejected(Exception):
@@ -418,4 +419,5 @@ async def coordinate_turn(
     record("final_events", "retained", len(newly_accepted_event_ids(current_state, next_state)))
     record("candidate", "ready")
     return CandidateTurn(turn, next_state, warnings, model, cache, runtime,
-                         route_decision=route, final_route=final_route, story_patterns=patterns)
+                         route_decision=route, final_route=final_route, story_patterns=patterns,
+                         graded_audits=outcome.graded_audits)

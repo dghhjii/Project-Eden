@@ -678,6 +678,7 @@ async def create_session_turn_endpoint(
             runtime_metadata=candidate.runtime_metadata,
             expected_database_generation=session["database_generation"],
             expected_runtime_metadata=session["runtime_metadata"],
+            **({"graded_audits": candidate.graded_audits} if candidate.graded_audits else {}),
             **structured_identity,
         )
     except TurnRequestIdentityError as error:

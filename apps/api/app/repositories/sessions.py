@@ -5,7 +5,10 @@ import json
 import sqlite3
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Literal
+from typing import Any, Literal, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.services.state_transition import GradedAuditCapture
 
 from app.database import get_connection, get_database_generation
 from app.compat.legacy_runtime import (
@@ -326,6 +329,7 @@ def append_turn(
     expected_database_generation: int | None = None,
     expected_runtime_metadata: SessionRuntimeMetadata | None = None,
     structured_action: StructuredActionSelection | None = None,
+    graded_audits: tuple[GradedAuditCapture, ...] = (),
 ) -> int | None:
     request_hash = (_request_hash(player_action, director_preference, structured_action)
                     if request_id is not None else None)
@@ -386,6 +390,11 @@ def append_turn(
             prior = runtime_metadata_from_legacy_payload(payload)
         if not runtime_continues(prior, runtime_metadata, next_turn_index):
             return None
+        # Encode only from the authoritative stored pre-turn world/state,
+        # never from a model, client snapshot or caller-supplied JSON.
+        from app.repositories.graded_audits import prepare_committed_graded_audit
+        audit_json, audit_action, audit_commitment = prepare_committed_graded_audit(
+            session_id, next_turn_index, existing, projected_state, graded_audits)
         result = connection.execute(
             """
             UPDATE game_sessions
@@ -411,9 +420,9 @@ def append_turn(
             """
             INSERT INTO session_turns (
                 session_id, turn_index, player_action, turn_json, created_at,
-                request_id, request_hash
+                request_id, request_hash, graded_audit_json, graded_audit_action_id, graded_audit_commitment
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 session_id,
@@ -423,6 +432,7 @@ def append_turn(
                 now,
                 request_id,
                 request_hash,
+                audit_json, audit_action, audit_commitment,
             ),
         )
 

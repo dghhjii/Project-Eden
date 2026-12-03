@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from hashlib import sha256
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 from app.compat.legacy_entities import (
@@ -398,6 +398,18 @@ class NPCPlanActionAcceptance(PostEventAcceptance):
 
 
 @dataclass(frozen=True)
+class GradedAuditCapture:
+    """Private accepted F3 evidence; never a narrative receipt or public schema."""
+
+    request: ActionRequest = field(repr=False)
+    proposal: ActionProposal = field(repr=False)
+    receipt: object = field(repr=False)
+    after_attributes: dict = field(repr=False)
+    minutes: int
+    event_id: str
+
+
+@dataclass(frozen=True)
 class ProposalTransitionOutcome:
     """Internal accepted result with invocation-local event receipts."""
 
@@ -407,6 +419,7 @@ class ProposalTransitionOutcome:
     status: Literal["accepted", "rejected"]
     dispatch_event_ids: frozenset[str] = frozenset()
     accepted_expiry_events: tuple[str, ...] = ()
+    graded_audits: tuple[GradedAuditCapture, ...] = field(default=(), repr=False)
 
 
 
@@ -1025,10 +1038,12 @@ class StateTransitionService:
         receipts: list[ProposalAcceptance] = []
         dispatch_ids: set[str] = set()
         expiry_events: list[str] = []
+        graded_audits: list[GradedAuditCapture] = []
         state, warnings = StateTransitionService.apply_legacy_delta(
             world, current_state, delta, turn_index, _proposal_receipts=receipts,
             _dispatch_event_ids=dispatch_ids, _player_action=player_action,
             _accepted_expiry_events=expiry_events, _replay_scope=replay_scope,
+            _graded_audits=graded_audits,
         )
         prior_ids = {event.id for event in current_state.events}
         retained_ids = {event.id for event in state.events
@@ -1037,7 +1052,8 @@ class StateTransitionService:
             event.id for event in state.events
             if event.id in prior_ids and event.turn_index <= current_state.turn_index
         }
-        if state.turn_index != turn_index:
+        if (state.turn_index != turn_index or len(graded_audits) > 1
+                or any(a.event_id not in retained_ids for a in graded_audits)):
             return ProposalTransitionOutcome(
                 current_state.model_copy(deep=True), tuple(warnings), (), "rejected",
             )
@@ -1046,7 +1062,7 @@ class StateTransitionService:
             tuple(receipt for receipt in receipts if receipt.event_id in retained_ids
                   or (isinstance(receipt, PostEventAcceptance)
                       and receipt.event_id in retained_historical_ids)),
-            "accepted", frozenset(dispatch_ids), tuple(expiry_events),
+            "accepted", frozenset(dispatch_ids), tuple(expiry_events), tuple(graded_audits),
         )
 
 
@@ -1063,6 +1079,7 @@ class StateTransitionService:
         _player_action: str | None = None,
         _accepted_expiry_events: list[str] | None = None,
         _replay_scope: tuple[str, str] | None = None,
+        _graded_audits: list[GradedAuditCapture] | None = None,
     ) -> tuple[WorldState, list[str]]:
         """Validate model-proposed state changes, then apply them deterministically."""
         rejection = _historical_event_rejection(current_state)
@@ -2339,6 +2356,13 @@ class StateTransitionService:
                         **_accepted_action_event_fields(request),
                     ))
                     bind_occurrence("rule_action", proposal_index, state.events[-1])
+                    if (graded_attempt and _graded_audits is not None
+                            and _replay_scope is not None and _replay_scope[0] == "saved"):
+                        _graded_audits.append(GradedAuditCapture(
+                            request.model_copy(deep=True), candidate_proposal.model_copy(deep=True),
+                            receipt, dict(pure.state.entities[actor_key].attributes),
+                            pure.minutes, event_id,
+                        ))
                     if v2_check_attempt:
                         v2_event_ids.add(event_id)
                     if _proposal_receipts is not None:

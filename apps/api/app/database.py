@@ -17,7 +17,7 @@ from app.domain.world_review import WorldReviewReceipt, validate_review_snapshot
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_DATABASE_PATH = PROJECT_ROOT / ".eden" / "data" / "eden.db"
-CURRENT_SCHEMA_VERSION = 6
+CURRENT_SCHEMA_VERSION = 7
 MAX_DATABASE_BACKUP_BYTES = 100 * 1024 * 1024
 DATABASE_LOCK = threading.RLock()
 # Process-local epoch for the supported single-process local API. It is not
@@ -189,7 +189,7 @@ def _ensure_schema(connection: sqlite3.Connection) -> None:
                     "ALTER TABLE game_sessions ADD COLUMN runtime_metadata_json TEXT"
                 )
                 connection.execute("PRAGMA user_version = 5")
-            elif locked_version not in (5, 6):
+            elif locked_version not in (5, 6, 7):
                 raise sqlite3.DatabaseError("Unexpected schema version during v5 migration.")
             connection.commit()
         except Exception:
@@ -210,12 +210,36 @@ def _ensure_schema(connection: sqlite3.Connection) -> None:
                     "receipt_json TEXT NOT NULL)"
                 )
                 connection.execute("PRAGMA user_version = 6")
-            elif locked_version != 6:
+            elif locked_version not in (6, 7):
                 raise sqlite3.DatabaseError("Unexpected schema version during v6 migration.")
             connection.commit()
         except Exception:
             connection.rollback()
             raise
+
+
+    if current_version < 7:
+        # Private evidence belongs to the existing committed turn row. No
+        # historic records are invented, no WorldState or ledger migration.
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            locked_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+            if locked_version == 6:
+                columns = {row[1] for row in connection.execute("PRAGMA table_info(session_turns)")}
+                if {"graded_audit_json", "graded_audit_action_id", "graded_audit_commitment"} & columns:
+                    raise sqlite3.DatabaseError("SQLite v6 has an incomplete graded audit migration.")
+                for name in ("graded_audit_json", "graded_audit_action_id", "graded_audit_commitment"):
+                    connection.execute(f"ALTER TABLE session_turns ADD COLUMN {name} TEXT")
+                connection.execute("PRAGMA user_version = 7")
+            elif locked_version != 7:
+                raise sqlite3.DatabaseError("Unexpected schema version during v7 migration.")
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+    columns = {row[1] for row in connection.execute("PRAGMA table_info(session_turns)")}
+    if not {"graded_audit_json", "graded_audit_action_id", "graded_audit_commitment"} <= columns:
+        raise sqlite3.DatabaseError("SQLite v7 is missing private audit columns.")
 
 
 def validate_saved_reviews(connection: sqlite3.Connection) -> None:
@@ -353,6 +377,8 @@ def restore_database_backup(data: bytes) -> int:
                         runtime_metadata_from_legacy_payload(state_payload)
 
                 validate_saved_reviews(connection)
+                from app.repositories.graded_audits import validate_saved_graded_audits
+                validate_saved_graded_audits(connection)
                 # Opt-in cohort records are not generic JSON: reject corrupted
                 # allocations before replacing the live database. Legacy rows
                 # are untouched. Imports stay local to avoid a dependency cycle.
