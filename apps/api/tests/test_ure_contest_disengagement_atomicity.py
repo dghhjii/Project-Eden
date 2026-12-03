@@ -9,6 +9,7 @@ import json
 import threading
 
 from fastapi.testclient import TestClient
+import pytest
 
 from app import database as database_module
 from app import main as main_module
@@ -43,6 +44,7 @@ def turn_rows(session_id):
         ]
 
 
+@pytest.mark.parametrize("winner", ["withdrawal", "positive_stage"])
 def test_actual_withdrawal_and_positive_stage_compete_on_one_cas_revision(
     client, monkeypatch, winner
 ):
@@ -176,9 +178,8 @@ def test_actual_withdrawal_and_positive_stage_compete_on_one_cas_revision(
         assert clock(state) == clock(first)
         assert state["entity_attributes"] == first["entity_attributes"]
         assert read_closure(world, WorldState.model_validate(state)) is not None
-        assert not any(
-            event["id"] == f"turn-2-rule-{RULE}" for event in state["events"]
-        )
+        event = next(event for event in state["events"] if event["id"] == proof.action_id)
+        assert "玩家已合法退出对抗，未判定胜负" in event["summary"]
     else:
         assert proof.outcome == "ongoing"
         assert proof.minutes == 2
@@ -186,8 +187,9 @@ def test_actual_withdrawal_and_positive_stage_compete_on_one_cas_revision(
         assert clock(state) == clock(first) + 2
         assert state["entity_attributes"] != first["entity_attributes"]
         assert read_closure(world, WorldState.model_validate(state)) is None
-        assert not any(
-            event["id"] == f"turn-2-rule-{OPTION_ID}" for event in state["events"]
+        event = next(event for event in state["events"] if event["id"] == proof.action_id)
+        assert event["summary"].endswith(
+            "【URE Contest-v2；对抗仍在进行；minutes=2】"
         )
 
 
