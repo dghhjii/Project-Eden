@@ -53,8 +53,6 @@ def test_reviewed_mutual_immunity_omits_saved_contest_option(client, monkeypatch
         monkeypatch, actor_immune=True, target_immune=True
     )
 
-    # An unrelated ordinary saved action remains available and executable.
-    integration.ordinary_control(client)
     sid, detail, config, mock = integration.reviewed_session(
         client, monkeypatch, goal=300
     )
@@ -84,7 +82,60 @@ def test_reviewed_mutual_immunity_omits_saved_contest_option(client, monkeypatch
     assert loaded["turn_count"] == original["turn_index"] == 0
     assert integration.clock(loaded["world_state"]) == integration.clock(original)
     assert read_contest_audit(sid, 1) is None
+    # Exercise both actual submission paths, not merely option visibility.
+    forged = {"action_id": integration.RULE, "revision": original["turn_index"],
+              "option_id": "0" * 64}
+    integration.reject(
+        integration.saved_turn(client, sid, forged, "mutual-forged"),
+        code="invalid_action_option",
+    )
+    assert integration.db_snapshot() == before
+    assert integration.ok(client.get(f"/api/sessions/{sid}")) == loaded
+    assert read_contest_audit(sid, 1) is None
+    integration.reject(
+        client.post(f"/api/sessions/{sid}/turns", json={
+            "player_action": integration.LABEL, "request_id": "mutual-text"}),
+        detail=integration.REJECTED_TURN,
+    )
+    assert integration.db_snapshot() == before
+    assert integration.ok(client.get(f"/api/sessions/{sid}")) == loaded
+    assert read_contest_audit(sid, 1) is None
+
+    # Positive control on this very same F5-confirmed immunity save.
+    assert_same_save_stow(client, sid, original)
     assert len(mock.calls) == 1
+
+
+def assert_same_save_stow(client, sid, original, prior_audit=None):
+    before = integration.db_snapshot()
+    pool = client.get(f"/api/sessions/{sid}/action-options")
+    integration.private_absent(pool, prior_audit)
+    stow, = [item["selection"] for item in pool.json()["options"]
+             if item["selection"]["action_id"] == "stow"]
+    assert stow["revision"] == original["turn_index"]
+    assert integration.db_snapshot() == before
+    index = original["turn_index"] + 1
+    expected = deepcopy(original["entity_attributes"])
+    assert expected["character:lyra"]["gear_slot"] == "tool"
+    expected["character:lyra"]["gear_slot"] = "none"
+    response = integration.saved_turn(client, sid, stow, "ordinary-stow")
+    integration.private_absent(response, prior_audit)
+    result = integration.ok(response)
+    state = result["world_state"]
+    assert result["turn_index"] == state["turn_index"] == index
+    assert integration.clock(state) - integration.clock(original) == 1
+    assert state["entity_attributes"] == expected
+    assert read_contest_audit(sid, index) is None
+    loaded = integration.ok(client.get(f"/api/sessions/{sid}"))
+    assert loaded["world_state"] == state
+    assert loaded["turn_count"] == index
+    after = integration.db_snapshot()
+    assert len(after["session_turns"]) == len(before["session_turns"]) + 1
+    assert all(row in after["session_turns"] for row in before["session_turns"])
+    for table in ("worlds", "world_reviews", "source_documents", "source_chunks"):
+        assert after[table] == before[table]
+    if prior_audit is not None:
+        assert read_contest_audit(sid, original["turn_index"]) == prior_audit
 
 
 def test_reviewed_one_sided_immunity_only_active_direction_effects_and_costs(
@@ -246,4 +297,22 @@ def test_reviewed_one_sided_immunity_only_active_direction_effects_and_costs(
         "source_chunks",
     ):
         assert after[table] == before[table]
+    # Reject both replay of the committed request and the old revision.
+    for request_id, code in (
+        ("one-sided-immunity", "request_already_committed"),
+        ("one-sided-stale", "invalid_action_option"),
+    ):
+        integration.reject(
+            integration.saved_turn(client, sid, selection, request_id), code=code
+        )
+        assert integration.db_snapshot() == after
+        assert integration.ok(client.get(f"/api/sessions/{sid}")) == loaded
+        assert read_contest_audit(sid, 1) == audit
+        assert read_contest_audit(sid, 2) is None
+
+    assert_same_save_stow(client, sid, state, prior_audit=audit)
+    assert read_contest_audit(sid, 1) == audit
+    assert integration.ok(
+        client.get(f"/api/sessions/{sid}/world-review")
+    ) == review_receipt
     assert len(mock.calls) == 1
