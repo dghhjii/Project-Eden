@@ -43,6 +43,7 @@ def package_with(conditions=(), *, requires_target=False) -> RulePackage:
                 label="Work",
                 requires_target=requires_target,
                 conditions=list(conditions),
+                minutes=8,
                 objective_work=progress_work(),
             )
         },
@@ -204,3 +205,95 @@ def test_input_mapping_is_unchanged_on_success_and_failure():
     assert evaluate_progress_conditions(package, "work", failure) is False
     assert success == success_before
     assert failure == failure_before
+
+
+
+def malformed_package_with_ordered_condition(attribute_spec, condition):
+    """Build the condition shape the scalar interpreter itself can evaluate.
+
+    RulePackage's current parser separately rejects non-integer gte/lte
+    conditions; model_construct isolates the helper's comparison parity with
+    execute_action's same-type Python comparisons.
+    """
+    attributes = {
+        "progress": AttributeSpec(
+            label="Progress", kind="integer", default=0, minimum=0, maximum=100,
+            unit="tick",
+        ),
+        "value": attribute_spec,
+    }
+    rule = ActionRule.model_construct(
+        label="Work",
+        requires_target=False,
+        same_location=False,
+        conditions=[condition],
+        costs=[],
+        success_effects=[],
+        failure_effects=[],
+        success_percent=100,
+        minutes=8,
+        objective_work=progress_work(),
+    )
+    return RulePackage.model_construct(
+        version=1, attributes=attributes, actions={"work": rule},
+    )
+
+
+@pytest.mark.parametrize(
+    ("kind", "default", "allowed", "op", "actual", "expected", "passed"),
+    [
+        ("label", "idle", ["idle", "ready", "waiting"], "gte", "ready", "idle", True),
+        ("label", "idle", ["idle", "ready", "waiting"], "lte", "idle", "ready", True),
+        ("label", "idle", ["idle", "ready", "waiting"], "gte", "idle", "ready", False),
+        ("boolean", False, [], "gte", True, False, True),
+        ("boolean", False, [], "lte", False, True, True),
+        ("boolean", False, [], "gte", False, True, False),
+    ],
+)
+def test_ordered_comparisons_preserve_same_typed_scalar_interpreter_semantics(
+    kind, default, allowed, op, actual, expected, passed
+):
+    spec = AttributeSpec(
+        label="Value", kind=kind, default=default, allowed=allowed,
+    )
+    package = malformed_package_with_ordered_condition(
+        spec, Condition(attribute="value", op=op, value=expected)
+    )
+
+    assert evaluate_progress_conditions(package, "work", {"value": actual}) is passed
+
+
+class TrackingValues(dict):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.checked_keys = []
+
+    def __contains__(self, key):
+        self.checked_keys.append(key)
+        return super().__contains__(key)
+
+    def __getitem__(self, key):
+        self.checked_keys.append(key)
+        return super().__getitem__(key)
+
+
+def test_later_missing_condition_is_validated_after_earlier_well_typed_mismatch():
+    package = package_with([
+        Condition(attribute="readiness", op="eq", value=99),
+        Condition(attribute="status", op="eq", value="ready"),
+    ])
+    values = TrackingValues({"readiness": 1})
+
+    assert evaluate_progress_conditions(package, "work", values) is False
+    assert "status" in values.checked_keys
+
+
+def test_later_invalid_condition_is_validated_after_earlier_well_typed_mismatch():
+    package = package_with([
+        Condition(attribute="readiness", op="eq", value=99),
+        Condition(attribute="enabled", op="eq", value=True),
+    ])
+    values = TrackingValues({"readiness": 1, "enabled": "true"})
+
+    assert evaluate_progress_conditions(package, "work", values) is False
+    assert "enabled" in values.checked_keys
