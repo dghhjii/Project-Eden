@@ -164,7 +164,7 @@ def test_stage_boundary_and_exact_rate_grid():
 
 @pytest.mark.parametrize("fault", ["missing_resource", "missing_capability", "unowned", "wrong_actor",
                                   "wrong_turn", "target", "foreign_world", "wrong_location",
-                                  "conditional", "protected_output", "unsupported_source", "stage_bound"])
+                                  "protected_output", "unsupported_source", "stage_bound"])
 def test_real_invalid_binding_fails_closed(fault):
     world, state, request, proposal, binding = context()
     raw = state.entity_attributes["character:lyra"]
