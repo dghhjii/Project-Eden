@@ -146,10 +146,66 @@ class ActionRule(StrictModel):
         return self
 
 
+class GradedChannelSpec(StrictModel):
+    source_rule_id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")
+    partial_difficulty_ticks: int = Field(ge=0, le=MAX_CHECK_VALUE)
+
+
+class GradeSettlementSpec(StrictModel):
+    costs: list[Effect] = Field(max_length=12)
+    effects: list[Effect] = Field(max_length=24)
+    minutes: int = Field(ge=0, le=720)
+
+    @model_validator(mode="after")
+    def validate_grade(self):
+        if not (self.minutes or self.costs or self.effects):
+            raise ValueError("grade settlement must explicitly consume time or change state")
+        if any(e.role != "actor" or e.op == "transfer" for e in [*self.costs, *self.effects]):
+            raise ValueError("graded settlement is actor-only")
+        if any(e.op != "add" or type(e.value) is not int or e.value >= 0 for e in self.costs):
+            raise ValueError("graded costs must be negative integer additions")
+        return self
+
+
+class GradedCheckSpec(StrictModel):
+    version: Literal[1]
+    mode: Literal["deterministic", "stochastic"]
+    probability_policy: Literal["correlated-bottleneck-candidate-v1"]
+    channels: list[GradedChannelSpec] = Field(min_length=1, max_length=8)
+    executed_failure: GradeSettlementSpec
+    partial: GradeSettlementSpec
+    success: GradeSettlementSpec
+
+    def settlements(self):
+        return (self.executed_failure, self.partial, self.success)
+
+
+class GradedActionRule(ActionRule):
+    """Explicit additive opt-in; ordinary ActionRule serialization stays unchanged."""
+    graded_check: GradedCheckSpec
+
+    @model_validator(mode="after")
+    def validate_graded_action(self):
+        if (not isinstance(self.objective_check, ObjectiveCheckV2Spec)
+                or self.requires_target or self.same_location or self.success_percent != 100
+                or self.costs or self.success_effects or self.failure_effects
+                or any((self.objective_work, self.objective_work_gate,
+                        self.objective_allocation_gate, self.objective_contest))
+                or self.minutes != max(g.minutes for g in self.graded_check.settlements())):
+            raise ValueError("graded action requires explicit exclusive actor-only v2 settlement")
+        return self
+
+
+def rule_effects(rule: ActionRule) -> list[Effect]:
+    if isinstance(rule, GradedActionRule):
+        return [e for g in rule.graded_check.settlements() for e in [*g.costs, *g.effects]]
+    return [*rule.costs, *rule.success_effects, *rule.failure_effects]
+
+
 class RulePackage(StrictModel):
     version: Literal[1] = 1
     attributes: dict[str, AttributeSpec | TypedAttributeSpec] = Field(default_factory=dict, max_length=128)
-    actions: dict[str, ActionRule] = Field(default_factory=dict, max_length=128)
+    actions: dict[str, ActionRule | GradedActionRule] = Field(default_factory=dict, max_length=128)
 
     @model_validator(mode="after")
     def validate_references(self):
@@ -192,7 +248,7 @@ class RulePackage(StrictModel):
                 spec.check(condition.value)
                 if condition.op in {"gte", "lte"} and spec.kind != "integer":
                     raise ValueError("ordered comparison requires integer")
-            for effect in [*rule.costs, *rule.success_effects, *rule.failure_effects]:
+            for effect in rule_effects(rule):
                 spec = self.attributes.get(effect.attribute)
                 if spec is None:
                     raise ValueError("unknown effect attribute")
@@ -214,6 +270,28 @@ class RulePackage(StrictModel):
             for cost in rule.costs:
                 if cost.op != "add" or type(cost.value) is not int or cost.value >= 0:
                     raise ValueError("costs must be negative integer additions")
+        for rule_id, rule in self.actions.items():
+            if not isinstance(rule, GradedActionRule):
+                continue
+            ids = [c.source_rule_id for c in rule.graded_check.channels]
+            if rule_id not in ids or len(ids) != len(set(ids)):
+                raise RuleError("unique graded channels must include the action itself")
+            seen = set()
+            for channel in rule.graded_check.channels:
+                source = self.actions.get(channel.source_rule_id)
+                if (source is None or not is_v2_check(source)
+                        or (isinstance(source, GradedActionRule) and source is not rule)
+                        or any((source.objective_work, source.objective_work_gate,
+                                source.objective_allocation_gate, source.objective_contest))
+                        or channel.partial_difficulty_ticks > source.objective_check.difficulty):
+                    raise RuleError("invalid graded channel source")
+                space = resolve_attribute_space(self, source.objective_check.capability_attribute, "configuration")
+                identity = space.definition.identity
+                if identity in seen:
+                    raise RuleError("duplicate graded reference space")
+                seen.add(identity)
+            if contest_keys.intersection(e.attribute for e in rule_effects(rule)):
+                raise RuleError("graded settlement cannot change dedicated contest counters")
         validate_protected_layered_writes(self)
         return self
 
@@ -428,7 +506,7 @@ def validate_protected_layered_writes(package: RulePackage) -> None:
     validate_layered_registry(package)
     validate_layered_values(package, {key: attr.default for key, attr in package.attributes.items()})
     for rule in package.actions.values():
-        writes = {item.attribute for item in [*rule.costs, *rule.success_effects, *rule.failure_effects]}
+        writes = {item.attribute for item in rule_effects(rule)}
         if rule.objective_work is not None:
             writes.add(rule.objective_work.output_attribute)
             writes.update(item.attribute for item in rule.objective_work.inputs)
@@ -678,7 +756,7 @@ def v2_check_inputs(package: RulePackage, rule: ActionRule,
         keys.update(rule.objective_check.mixed_attributes.input_keys)
     keys.update(protected_layered_keys(package))
     validate_layered_values(package, attributes)
-    for item in [*rule.conditions, *rule.costs, *rule.success_effects, *rule.failure_effects]:
+    for item in [*rule.conditions, *rule_effects(rule)]:
         keys.add(item.attribute)
     values = {}
     for key in sorted(keys):
@@ -730,7 +808,7 @@ def _prepare_v2_branches(package: RulePackage, current: MechanicsState, request:
     actual world/rule. Hard gates/costs/invalid effects fail before sampling.
     """
     rule = package.actions[request.rule_id]
-    if (not is_v2_check(rule) or rule.requires_target or rule.same_location
+    if (isinstance(rule, GradedActionRule) or not is_v2_check(rule) or rule.requires_target or rule.same_location
             or request.target_id is not None or rule.success_percent != 100
             or any((rule.objective_work, rule.objective_work_gate,
                     rule.objective_allocation_gate, rule.objective_contest))):
@@ -785,6 +863,8 @@ def execute_action(
     rule = package.actions.get(request.rule_id)
     if rule is None:
         return ActionResult("blocked", current.model_copy(deep=True), 0, "unknown_rule")
+    if isinstance(rule, GradedActionRule):
+        return ActionResult("blocked", current.model_copy(deep=True), 0, "graded settlement requires trusted runtime")
     if request.actor_id not in current.entities:
         return ActionResult("blocked", current.model_copy(deep=True), 0, "unknown_actor")
     if rule.requires_target:
