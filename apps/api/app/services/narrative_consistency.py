@@ -433,6 +433,11 @@ def safe_rule_outcome_turn(
         return safe_outcome_turn(state, chapter="行动部分达成",
                                  narration=receipt.event_summary,
                                  dialogue="本次只确认已结算的部分成果。")
+    if (receipt is not None and receipt.outcome == "failure"
+            and "【URE Check-graded-v1；" in receipt.event_summary):
+        return safe_outcome_turn(state, chapter="行动未达成预期",
+                                 narration=receipt.event_summary,
+                                 dialogue="本次尝试已结算失败成本与耗时。")
     if receipt is not None and receipt.outcome == "failure":
         return safe_outcome_turn(
             state, chapter="行动未达成预期",

@@ -38,7 +38,7 @@ def graded_world(partial=40, success=200, mode="deterministic"):
 
 
 @pytest.mark.parametrize("fault", ["missing_policy", "target", "positive_cost", "unknown_effect",
-                                    "inverted", "legacy_effect", "duplicate", "minutes"])
+                                    "inverted", "legacy_effect", "duplicate", "minutes", "bool_version", "float_version"])
 def test_graded_configuration_fails_closed(fault):
     world = graded_world()
     raw = world.world_bible.mechanics
@@ -58,6 +58,10 @@ def test_graded_configuration_fails_closed(fault):
         rule["success_effects"] = [{"attribute": "progress", "op": "add", "value": 1}]
     elif fault == "duplicate":
         spec["channels"].append(deepcopy(spec["channels"][0]))
+    elif fault == "bool_version":
+        spec["version"] = True
+    elif fault == "float_version":
+        spec["version"] = 1.0
     else:
         rule["minutes"] = 10
     with pytest.raises(ValueError):
@@ -128,7 +132,8 @@ def test_actual_stochastic_preview_and_invalid_reachable_branch_no_draw(offline,
     assert not fake.calls
 
 
-def test_f3_rejects_changed_full_receipt(offline, monkeypatch):
+@pytest.mark.parametrize("fault", ["receipt", "time", "attributes", "outcome"])
+def test_f3_rejects_changed_full_receipt(offline, monkeypatch, fault):
     world = graded_world()
     sid, snapshot = contest_saved_fixture(world)
     fake, _ = configure_api(monkeypatch, {"time_advance_minutes": 0})
@@ -139,10 +144,118 @@ def test_f3_rejects_changed_full_receipt(offline, monkeypatch):
         receipt = candidate.graded_receipt
         if receipt is not None:
             # Keep the same commitment; mutate an actual member of the full receipt.
-            return candidate.model_copy(update={"graded_receipt": replace(receipt, version=999)})
+            if fault == "receipt":
+                return candidate.model_copy(update={"graded_receipt": replace(receipt, version=999)})
+            if fault == "time":
+                return candidate.model_copy(update={"consumed_minutes": candidate.consumed_minutes + 1})
+            if fault == "outcome":
+                return candidate.model_copy(update={"outcome": "success"})
+            changed = candidate.candidate_state.model_copy(deep=True)
+            changed.entity_attributes["character:lyra"]["progress"] += 1
+            return candidate.model_copy(update={"candidate_state": changed})
         return candidate
     monkeypatch.setattr(RulePackageActionHandler, "handle", forged)
     response = saved_turn(offline, sid, option, "forged")
+    assert response.status_code == 200, response.text
+    state = response.json()["world_state"]
+    assert state["entity_attributes"] == snapshot["entity_attributes"]
+    assert state["minute_of_day"] == snapshot["minute_of_day"]
+    assert not any("【URE Check-graded-v1；" in e["summary"] for e in state["events"])
+    assert not fake.calls
+
+
+def test_actual_multichannel_distinct_scale_limits_grade(offline, monkeypatch):
+    world = graded_world(20, 50)
+    raw = world.world_bible.mechanics
+    # Channel 1 succeeds; distinct typed capacity (20 volume) reaches only
+    # partial (12 volume) below the required success threshold (24 volume).
+    second = deepcopy(raw["actions"]["practice"])
+    del second["graded_check"]
+    second["label"] = "检查容量"
+    second["objective_check"].pop("layered_attributes")
+    second["objective_check"].update(capability_attribute="capacity", unit="volume",
+                    difficulty=12, efficiency_bp=10000, compatibility_bp=10000)
+    second["minutes"] = 1
+    raw["actions"]["capacity-check"] = second
+    raw["actions"]["practice"]["graded_check"]["channels"].append(
+        {"source_rule_id": "capacity-check", "partial_difficulty_ticks": 6})
+    sid, snapshot = contest_saved_fixture(world)
+    fake, _ = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    option = choose(saved_options(offline, sid), "practice")
+    result = saved_turn(offline, sid, option, "graded-multichannel")
+    assert result.status_code == 200, result.text
+    state = result.json()["world_state"]
+    assert "minutes=10；" in event_grade(state, "partial")["summary"]
+    assert state["entity_attributes"]["character:lyra"]["capacity"] == snapshot["entity_attributes"]["character:lyra"]["capacity"]
+    assert state["entity_attributes"]["character:lyra"]["energy"] == snapshot["entity_attributes"]["character:lyra"]["energy"] - 2
+    assert not fake.calls
+
+
+def test_actual_stochastic_original_replay_and_restore(offline, monkeypatch):
+    from app.services import ure_check_settlement
+    world = graded_world(mode="stochastic")
+    sid, snapshot = contest_saved_fixture(world)
+    fake, _ = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    before = create_database_backup()
+    observed = []
+    actual = ure_check_settlement.resolve_preflighted_graded_runtime
+    def record(*args, **kwargs):
+        receipt = actual(*args, **kwargs)
+        observed.append(receipt)
+        return receipt
+    monkeypatch.setattr(ure_check_settlement, "resolve_preflighted_graded_runtime", record)
+    option = choose(saved_options(offline, sid), "practice")
+    temporary = choose(ephemeral_options(offline, world, snapshot), "practice")
+    assert not observed
+    a = saved_turn(offline, sid, option, "graded-replay")
+    assert a.status_code == 200, a.text
+    assert len(observed) == 2 and observed[0] == observed[1]
+    first_receipt = observed[0]
+    assert first_receipt.receipt.sample is not None and first_receipt.receipt.sample.draw is not None
+    grade = first_receipt.receipt.grade
+    first = event_grade(a.json()["world_state"], grade)
+    amount = {"executed_failure": 1, "partial": 2, "success": 3}[grade]
+    actor = a.json()["world_state"]["entity_attributes"]["character:lyra"]
+    assert actor["energy"] == snapshot["entity_attributes"]["character:lyra"]["energy"] - amount
+    assert actor["progress"] == snapshot["entity_attributes"]["character:lyra"]["progress"] + amount
+    assert "minutes=" + str(amount * 5) + "；" in first["summary"]
+    after = create_database_backup()
+    b = ephemeral_turn(offline, world, snapshot, temporary)
+    assert b.status_code == 200, b.text
+    assert len(observed) == 4 and observed[2] == observed[3]
+    assert observed[2].identity.scope_kind == "ephemeral"
+    assert observed[2].identity != first_receipt.identity
+    event_grade(b.json()["world_state"], observed[2].receipt.grade)
+    assert restore_database_backup(before) == 1
+    assert get_session(sid)["world_state"].model_dump(mode="json") == snapshot
+    assert saved_turn(offline, sid, option, "graded-replay").status_code == 409
+    fresh = choose(saved_options(offline, sid), "practice")
+    assert fresh["option_id"] != option["option_id"]
+    assert len(observed) == 4
+    retry = saved_turn(offline, sid, fresh, "graded-replay")
+    assert retry.status_code == 200, retry.text
+    assert len(observed) == 6 and observed[4] == observed[5] == first_receipt
+    assert event_grade(retry.json()["world_state"], grade) == first
+    assert restore_database_backup(after) == 1
+    reloaded = get_session(sid)["world_state"].model_dump(mode="json")
+    assert event_grade(reloaded, grade) == first
+    assert not fake.calls
+
+
+@pytest.mark.parametrize("fault", ["gate", "unaffordable"])
+def test_actual_free_text_blocked_neither_draws_nor_settles(offline, monkeypatch, fault):
+    world = graded_world(mode="stochastic")
+    _, snapshot = contest_saved_fixture(world)
+    fake, _ = configure_api(monkeypatch, {"time_advance_minutes": 60})
+    if fault == "gate":
+        snapshot["entity_attributes"]["character:lyra"]["permitted"] = False
+    else:
+        snapshot["entity_attributes"]["character:lyra"]["energy"] = 2
+    def forbidden(*args, **kwargs):
+        pytest.fail("blocked graded action must not draw")
+    monkeypatch.setattr(ure_check_grades, "sample_replay", forbidden)
+    response = offline.post("/api/game/turn", json={"world": world.model_dump(mode="json"),
+        "world_state": snapshot, "player_action": world.world_bible.mechanics["actions"]["practice"]["label"]})
     assert response.status_code == 200, response.text
     state = response.json()["world_state"]
     assert state["entity_attributes"] == snapshot["entity_attributes"]

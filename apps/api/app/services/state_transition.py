@@ -2208,7 +2208,7 @@ class StateTransitionService:
                                     or result.consumed_minutes != pure.minutes
                                     or result.candidate_state != expected):
                                 raise RuleError("graded authoritative settlement mismatch")
-                            v2_trace = graded_event_summary(receipt)
+                            v2_trace = graded_event_summary(receipt, pure.minutes)
                         except (ValueError, TypeError, KeyError):
                             warnings.append("多等级检定候选与权威结算不一致，未接受。")
                             continue

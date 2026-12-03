@@ -176,6 +176,13 @@ class GradedCheckSpec(StrictModel):
     partial: GradeSettlementSpec
     success: GradeSettlementSpec
 
+    @model_validator(mode="before")
+    @classmethod
+    def explicit_version(cls, value):
+        if isinstance(value, dict) and type(value.get("version")) is not int:
+            raise ValueError("explicit integer grade configuration version required")
+        return value
+
     def settlements(self):
         return (self.executed_failure, self.partial, self.success)
 
@@ -342,6 +349,18 @@ def reviewed_objective_parameters(package: RulePackage, rule: ActionRule) -> dic
         for index, item in enumerate(getattr(rule, group)):
             related.add(item.attribute)
             add(f"{group}.{index}", item, ("value",))
+    if isinstance(rule, GradedActionRule):
+        # Exact source-linked numeric leaves only when the owning check uses
+        # reviewed settings. A path does not itself establish source approval.
+        for index, channel in enumerate(rule.graded_check.channels):
+            add(f"graded_check.channels.{index}", channel, ("partial_difficulty_ticks",))
+        for grade in ("executed_failure", "partial", "success"):
+            settlement = getattr(rule.graded_check, grade)
+            add(f"graded_check.{grade}", settlement, ("minutes",))
+            for group in ("costs", "effects"):
+                for index, item in enumerate(getattr(settlement, group)):
+                    related.add(item.attribute)
+                    add(f"graded_check.{grade}.{group}.{index}", item, ("value",))
     for key in sorted(related):
         attr = package.attributes.get(key)
         if attr is not None:

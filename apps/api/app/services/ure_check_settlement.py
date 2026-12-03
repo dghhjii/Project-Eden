@@ -117,8 +117,8 @@ def probe_graded_option(world, state, rule_id, rule, actor_id, scope):
     return True
 
 
-def graded_event_summary(receipt):
+def graded_event_summary(receipt, minutes):
     """Bounded public correlation only, never expose raw capability or hidden inputs."""
     i = receipt.identity
     return (f"【URE Check-graded-v1；grade={receipt.receipt.grade}；"
-            f"s={i.snapshot_digest}；c={i.configuration_digest}；r={receipt.commitment}】")
+            f"minutes={minutes}；s={i.snapshot_digest}；c={i.configuration_digest}；r={receipt.commitment}】")
