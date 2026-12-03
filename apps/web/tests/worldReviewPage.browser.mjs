@@ -307,12 +307,15 @@ test("F8 ephemeral authority: reject invalid responses, preserve snapshot, isola
     const url = "http://127.0.0.1:" + server.httpServer.address().port;
     browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
     const page = await browser.newPage();
-    let mode = "rejected", revision = 0;
+    let mode = "rejected", revision = 0, optionFailure = false;
     const submitted = [];
     await page.route("**/api/**", async route => {
       const req = route.request(), path = new URL(req.url()).pathname;
       if (path === "/api/sessions") return route.fulfill({ json: req.method() === "GET" ? { sessions: [] } : {} });
-      if (path.endsWith("/action-options")) return route.fulfill({ json: { revision, options: [] } });
+      if (path.endsWith("/action-options")) {
+        if (optionFailure) return route.abort("failed");
+        return route.fulfill({ json: { revision, options: [] } });
+      }
       if (path === "/api/game/turn") {
         submitted.push(req.postDataJSON());
         if (mode === "rejected") return route.fulfill({ status: 409, json: { detail: "权威拒绝，未提交" } });
@@ -345,6 +348,20 @@ test("F8 ephemeral authority: reject invalid responses, preserve snapshot, isola
       assert.equal(await pool.getByText(/离线预览/).count(), 0);
       assert.equal("world_state" in submitted.at(-1), false);
     }
+    // A completed read-only discovery is proof of backend contact. Clearing
+    // the pool on failed refresh must not erase that proof before turn one.
+    optionFailure = true;
+    await pool.getByRole("button", { name: "刷新行动" }).click();
+    await pool.getByText(/可信行动读取失败/).waitFor();
+    mode = "network";
+    await send("刷新失败后仍需服务端");
+    await alert.filter({ hasText: /Failed to fetch/i }).waitFor();
+    await pool.getByText(/可信行动读取失败/).waitFor();
+    assert.equal(await pool.getByText(/离线预览/).count(), 0);
+    assert.equal("world_state" in submitted.at(-1), false);
+    optionFailure = false;
+    await pool.getByRole("button", { name: "刷新行动" }).click();
+    await empty.waitFor();
     mode = "accepted";
     await send("合法行动");
     await page.getByText("权威叙事-1", { exact: true }).waitFor();
@@ -356,6 +373,34 @@ test("F8 ephemeral authority: reject invalid responses, preserve snapshot, isola
     assert.equal(await page.getByText("权威叙事-1", { exact: true }).count(), 1);
     assert.equal(await pool.getByText(/离线预览/).count(), 0);
     await page.close();
+
+    // Even a rejected HTTP action proves server contact when discovery
+    // never succeeded. A subsequent transport failure may not go offline.
+    const rejectedPage = await browser.newPage();
+    let rejectedAttempts = 0;
+    await rejectedPage.route("**/api/**", async route => {
+      const req = route.request(), path = new URL(req.url()).pathname;
+      if (path === "/api/sessions") return route.fulfill({ json: req.method() === "GET" ? { sessions: [] } : {} });
+      if (path === "/api/game/turn" && ++rejectedAttempts === 1)
+        return route.fulfill({ status: 409, json: { detail: "服务端明确拒绝" } });
+      return route.abort("failed");
+    });
+    await rejectedPage.goto(url);
+    await rejectedPage.getByRole("button", { name: /进入序章试玩/ }).click();
+    const rejectedPool = rejectedPage.locator('[aria-label="可信行动"]');
+    await rejectedPool.getByText(/可信行动读取失败/).waitFor();
+    const rejectedInput = rejectedPage.getByRole("textbox", { name: "输入自己的行动" });
+    const rejectedSubmit = rejectedPage.getByRole("button", { name: "提交行动" });
+    await rejectedInput.fill("第一次行动");
+    await rejectedSubmit.click();
+    await rejectedPage.getByRole("alert").filter({ hasText: "服务端明确拒绝" }).waitFor();
+    await rejectedPool.getByText(/可信行动读取失败/).waitFor();
+    await rejectedInput.fill("第二次行动");
+    await rejectedSubmit.click();
+    await rejectedPage.getByRole("alert").filter({ hasText: /Failed to fetch/i }).waitFor();
+    assert.equal(rejectedAttempts, 2);
+    assert.equal(await rejectedPool.getByText(/离线预览/).count(), 0);
+    await rejectedPage.close();
 
     // Separate fresh demo: only a transport failure with no authoritative
     // snapshot permits the explicitly isolated local preview.
