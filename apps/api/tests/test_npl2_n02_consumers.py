@@ -1,0 +1,66 @@
+"""Real existing saved/ephemeral paths, not a claim of new registry dispatch."""
+import pytest
+
+from app.repositories.sessions import get_session
+from test_director_opportunities import both, configure_api
+from test_external_resource_grant import prepare, records, accepted_grants, RULE
+from test_f6_exit_matrix import seed, ok
+from test_local_npc_behavior import offline
+from test_npl_resource_debit import debit_world
+from test_structured_actions import (
+    saved_options, ephemeral_options, choose, saved_turn, ephemeral_turn,
+)
+
+
+@pytest.mark.parametrize("debit", [False, True])
+def test_resource_effect_then_actual_f8_eligibility(offline, monkeypatch, debit):
+    world, initial = debit_world() if debit else prepare()
+    configure_api(monkeypatch, {"time_advance_minutes": 0})
+    sid = seed(world, initial)
+    observed = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "n02-effect")
+    snapshot = observed["world_state"]
+    assert len(records(snapshot)) == len(accepted_grants(snapshot)) == 1
+    assert snapshot["entity_attributes"]["character:hero"]["supply"] == (1 if debit else 2)
+    saved, ephemeral = saved_options(offline, sid), ephemeral_options(offline, world, snapshot)
+    for pool in (saved, ephemeral):
+        assert (RULE in {o["selection"]["action_id"] for o in pool["options"]}) == (not debit)
+    if not debit:
+        a = ok(saved_turn(offline, sid, choose(saved), "n02-use"))
+        b = ok(ephemeral_turn(offline, world, snapshot, choose(ephemeral)))
+        assert a["world_state"] == b["world_state"]
+        assert a["world_state"]["entity_attributes"]["character:hero"]["supply"] == 0
+        assert records(a["world_state"]) == records(snapshot)
+        assert saved_turn(offline, sid, choose(saved), "n02-use").status_code == 409
+        assert get_session(sid)["world_state"].model_dump(mode="json") == a["world_state"]
+
+
+@pytest.mark.parametrize("amount,applied", [(1, True), (3, False)])
+def test_ordinary_player_transfer_real_dual_api(offline, monkeypatch, amount, applied):
+    # Legacy ordinary targeted rule path: F8 structured selection does not
+    # expose general targeted transfers on this frozen parent.
+    world, initial = prepare(before=2)
+    world.world_bible.entities = []
+    world.world_bible.mechanics["attributes"]["supply"]["unit"] = "supply-point"
+    world.world_bible.mechanics["actions"] = {
+        "transfer": {"label": "赠送补给", "requires_target": True, "minutes": 0,
+                     "success_effects": [{"role": "actor", "attribute": "supply",
+                                          "op": "transfer", "value": amount}]}}
+    initial.entity_attributes["character:mira"] = {"supply": 1}
+    configure_api(monkeypatch, {"time_advance_minutes": 0, "rule_actions": [
+        {"action_id": "transfer", "target_entity_id": "mira", "summary": "赠送补给"}]})
+    sid = seed(world, initial)
+    for pool in (saved_options(offline, sid),
+                 ephemeral_options(offline, world, initial.model_dump(mode="json"))):
+        assert "transfer" not in {o["selection"]["action_id"] for o in pool["options"]}
+    result = both(offline, world, initial.model_dump(mode="json"), sid, "赠送补给", "n02-transfer")
+    state = result["world_state"]
+    balances = state["entity_attributes"]
+    assert balances["character:hero"]["supply"] == (1 if applied else 2)
+    assert balances["character:mira"]["supply"] == (2 if applied else 1)
+    assert sum(balances[k]["supply"] for k in ("character:hero", "character:mira")) == 3
+    assert state["minute_of_day"] == initial.minute_of_day
+    assert len([e for e in state["events"]
+                if e["id"] == f"turn-{state['turn_index']}-rule-transfer"]) == int(applied)
+    assert offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "赠送补给", "request_id": "n02-transfer"}).status_code == 409
+    assert get_session(sid)["world_state"].model_dump(mode="json") == state
