@@ -4,6 +4,7 @@ No option is stored or issued by a model. Recompute the exact permitted pool
 at submission; the existing F2/F3 path, not this preflight, settles effects.
 """
 import json
+import re
 from hashlib import sha256
 
 from app.schemas import GameTurnRequest, StructuredActionOption, StructuredActionSelection, StructuredActionTarget
@@ -164,3 +165,54 @@ def resolve_selection(world, state, selection, scope):
         action_id=selected.selection.action_id, action_label=selected.label,
         confidence=1.0, model="local-rule-engine", task_category="structured_intent",
         initial_route="local", eligibility_reason="structured_rule_intent")
+
+
+# 01C first finite slice: only affirmative, short, single-intent paraphrases
+# outside the old exact grammar. No arbitrary target or parameter is offered.
+# This lexical fence is conservative admission, not a general language parser.
+_SEMANTIC_PREFIXES = ("我想", "我要", "我选择", "i want to ", "i choose to ")
+_SEMANTIC_UNSAFE = (
+    "不", "别", "拒绝", "取消", "停止", "如果", "假如", "除非", "是否", "怎么",
+    "为何", "为什么", "什么", "能否", "可否", "能不能", "可不可以", "会不会",
+    "先", "再", "然后", "接着", "同时", "并且", "或者", "还是", "和", "以及",
+    "分钟", "小时", "天", "次", "份", "全部", "一半", "杀", "毁", "攻击", "宣战",
+    " if ", " unless ", " and ", " or ", " then ", " before ", " after ",
+    " not ", " never ", " how ", " why ", " what ", " whether ", " can ",
+    " kill ", " attack ", " destroy ", " all ", " half ", " minute ", " hour ",
+)
+
+
+def semantic_intent_options(request):
+    """Read-only ordinary candidates for an affirmative unrecognized phrase.
+
+    Preserve all old exact, ambiguous, complex and narrative classifications.
+    Do not promote special actions, even if they are selectable by an explicit
+    trusted button. The pool uses the same complete snapshot and detached F2
+    eligibility as structured submission. Overflow is withheld, not truncated.
+    """
+    if classify_player_task(request).category != "unknown":
+        return ()
+    text = request.player_action.strip().casefold()
+    prefix = next((p for p in _SEMANTIC_PREFIXES if text.startswith(p)), None)
+    if prefix is None:
+        return ()
+    phrase = text[len(prefix):].strip()
+    if not re.fullmatch(r"[\u4e00-\u9fff]{1,24}|[a-z]+(?: [a-z]+){0,7}", phrase):
+        return ()
+    padded = " " + phrase + " "
+    if any(marker in padded for marker in _SEMANTIC_UNSAFE):
+        return ()
+    if any(c.name.strip() and c.name.strip().casefold() in phrase
+           for c in request.world.world_bible.characters):
+        return ()
+    package = resolve_world_profile(request.world.world_bible).rule_package
+    if package is None:
+        return ()
+    options = tuple(option for option in action_options(
+        request.world, request.world_state, ("semantic_intent",))
+        if not is_opportunity_rule(request.world, option.selection.action_id)
+        and all(getattr(package.actions[option.selection.action_id], field) is None
+                for field in ("objective_check", "objective_work", "objective_work_gate",
+                              "objective_allocation_gate", "objective_contest")))
+    # JEV permits at most 20 criteria, including three explicit non-local choices.
+    return options if len(options) <= 17 else ()
