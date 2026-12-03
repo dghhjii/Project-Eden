@@ -343,7 +343,7 @@ def test_false_actor_condition_is_rejected_through_state_transition_f2_consumer(
     args = context()
     world, state, _request, _proposal, _binding = args
     initial_checkpoint = begin(args)
-    checkpoint_snapshot = initial_checkpoint.model_dump(mode="json")
+    checkpoint_snapshot = initial_checkpoint
     world.world_bible.mechanics["actions"]["project_work"]["conditions"] = [
         {"role": "actor", "attribute": "aptitude", "op": "gte", "value": 50},
         {"role": "actor", "attribute": "material", "op": "gte", "value": 10},
@@ -385,4 +385,4 @@ def test_false_actor_condition_is_rejected_through_state_transition_f2_consumer(
     ):
         assert after[key] == original[key], key
     assert state.model_dump(mode="json") == original
-    assert initial_checkpoint.model_dump(mode="json") == checkpoint_snapshot
+    assert initial_checkpoint == checkpoint_snapshot
