@@ -30,7 +30,7 @@ At the start of a new chat window, briefly report the current phase, what is alr
 
 Master plan §§0.9–0.10 record the user's current authorization to review and adjust the plan and make technical decisions within the established product and phase order. Routine engineering choices do not need repeated permission. Record them as engineering choices, not as specific decisions personally made by the user. Platform authentication and mandatory approvals cannot be bypassed.
 
-For each phase, maintain a finite checklist of supported paths, obligations and evidence. Fix reproducible violations of current supported contracts; assign new capabilities and later-phase design to their owning phase. Do not declare exit while a supported-path contract defect remains, or keep extending a phase solely for speculative abstractions or test counts.
+For each phase, maintain a finite checklist of supported paths, obligations and evidence. For the user-approved URE 2.0 and NPL 2.0 expansion, the complete functional matrices in the linked plans are mandatory, not optional backlog. Intermediate implementation and green CI are not phase exit; every required capability needs actual gameplay consumers and positive/negative evidence. Do not shrink, defer, or rename requirements to obtain acceptance without explicit user approval; report blockers. Preserve the historical finite 1.0 acceptance. See [post-F8 handoff](docs/POST_F8_ENGINE_EXPANSION.md). Fix reproducible violations of current supported contracts; assign new capabilities and later-phase design to their owning phase. Do not declare exit while a supported-path contract defect remains, or keep extending a phase solely for speculative abstractions or test counts.
 
 Keep one current status entry point. Write full change / CI evidence once in PROJECT_STATUS or a linked audit; link it from ROADMAP / FOUNDATION_CONTRACTS rather than copying identical handoff logs into all files. Previously read unchanged documents need not be reread in full within the same chat. Refresh current GitHub state and relevant changes.
 
@@ -105,8 +105,10 @@ Follow F0–F11 in `docs/PROJECT_MASTER_PLAN.md` and `docs/ROADMAP.md`. The curr
 - F7 story graph and narrative consistency (full formal exit required before URE);
 - URE objective mathematical resolution (formal acceptance required before NPL);
 - NPL narrative primitive library and bounded declarative Narrative DSL ([formal finite exit #265](https://github.com/dghhjii/Project-Eden/pull/265#issuecomment-7360320165); see [NPL finite plan](docs/NARRATIVE_PRIMITIVE_LIBRARY_PLAN.md));
-- F8 player-facing game integration (active; [F8 execution plan](docs/F8_PLAYER_INTEGRATION_PLAN.md), including mandatory structured action intent resolution);
-- F9 cross-genre and long-run verification;
+- F8 player-facing game integration ([formal finite exit #266](https://github.com/dghhjii/Project-Eden/pull/266#issuecomment-7364637799); [F8 execution plan](docs/F8_PLAYER_INTEGRATION_PLAN.md));
+- URE 2.0 mandatory expansion after formal F8 exit, [U01–U12 architecture and functional matrix](docs/URE_2_ARCHITECTURE.md);
+- NPL 2.0 mandatory expansion after formal URE 2.0 exit, [N01–N15 architecture and functional matrix](docs/NPL_2_ARCHITECTURE.md);
+- F9 cross-genre and long-run verification (blocked until both expansions formally exit);
 - F11 visual system completion (including modular portrait acceptance);
 - F10 real model acceptance (last; blocked until formal F11 acceptance).
 

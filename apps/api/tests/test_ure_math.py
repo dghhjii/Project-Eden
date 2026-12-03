@@ -5,7 +5,7 @@ from itertools import product
 import pytest
 
 from app.services.ure_math import (
-    BASIS_POINTS, MAX_MANTISSA, MAX_SCALE, Quantity, integrate_rate,
+    BASIS_POINTS, MAX_MANTISSA, MAX_SCALE, Probability, Quantity, integrate_rate,
 )
 from app.services.objective_resolution import ObjectiveCheckSpec, compute_check
 from app.services.objective_work import ObjectiveWorkSpec, compute_work
@@ -130,3 +130,73 @@ def test_actual_legacy_contest_scaling_preserves_single_cap_and_rounding():
             compatibility_bp=compatibility))
         expected = min(count * readiness, cap * 10000) * 1000 * compatibility // 100_000_000
         assert spec.points_at_readiness(readiness) == expected
+
+
+def test_scaling_factor_order_cannot_change_acceptance_or_zero():
+    assert Quantity(MAX_MANTISSA, 1, "tick").scaled(20000, 0) == (
+        Quantity(MAX_MANTISSA, 1, "tick").scaled(0, 20000))
+    for left, right in ((1, 20000), (9999, 10000), (0, 10000)):
+        value = Quantity(7, 1, "tick")
+        assert value.scaled(left, right) == value.scaled(right, left)
+    with pytest.raises(ValueError):
+        Quantity(0, 1, "tick").scaled(0, 20001)
+
+
+def test_legacy_probability_comparator_exact_for_all_draws():
+    for percent, draw in product(range(101), range(100)):
+        assert Probability(percent, 100).accepts(draw) is (draw < percent)
+
+
+@pytest.mark.parametrize("a,d,exponent", [
+    (0, 0, 1), (0, 1, 4), (1, 0, 4), (1, 1, 1), (1, 1, 4),
+    (1, 10000, 4), (10000, 1, 4), (10 ** 9, 1, 4),
+    (MAX_MANTISSA, 1, 4), (1, MAX_MANTISSA, 4),
+])
+def test_nonlinear_probability_exact_reference(a, d, exponent):
+    capability = Quantity(a, 1, "skill")
+    difficulty = Quantity(d, MAX_SCALE, "skill")
+    chance = Probability.capability_ratio(capability, difficulty, exponent=exponent)
+    scaled_a = a * MAX_SCALE
+    expected = (Fraction(scaled_a ** exponent, scaled_a ** exponent + d ** exponent)
+                if a or d else Fraction(0))
+    assert Fraction(chance.numerator, chance.denominator) == expected
+    assert chance.accepts(0) is (expected > 0)
+    assert chance.accepts(chance.denominator - 1) is (expected == 1)
+
+
+@pytest.mark.parametrize("exponent", [1, 2, 3, 4])
+def test_ratio_monotonic_and_unit_scale_invariant(exponent):
+    d = Quantity(2, 1, "skill")
+    chances = [Probability.capability_ratio(Quantity(a, 10, "skill"), d, exponent=exponent)
+               for a in range(21)]
+    exact = [Fraction(x.numerator, x.denominator) for x in chances]
+    assert exact == sorted(exact)
+    assert exact[-1] == Fraction(1, 2)
+    assert Probability.capability_ratio(Quantity(10, 10, "skill"), d, exponent=exponent) == (
+        Probability.capability_ratio(Quantity(1, 1, "skill"), Quantity(20, 10, "skill"),
+                                     exponent=exponent))
+
+
+@pytest.mark.parametrize("numerator,denominator", [(-1, 1), (2, 1), (0, 0),
+                                                 (True, 1), (0, 1.0), (0, 10 ** 200)])
+def test_invalid_probability(numerator, denominator):
+    with pytest.raises(ValueError):
+        Probability(numerator, denominator)
+
+
+@pytest.mark.parametrize("draw", [-1, 100, True, 1.0])
+def test_invalid_probability_draw(draw):
+    with pytest.raises(ValueError):
+        Probability(50, 100).accepts(draw)
+
+
+@pytest.mark.parametrize("exponent", [0, 5, True, 1.0])
+def test_invalid_ratio_exponent(exponent):
+    with pytest.raises(ValueError):
+        Probability.capability_ratio(Quantity(1, 1, "skill"), Quantity(1, 1, "skill"),
+                                     exponent=exponent)
+
+
+def test_ratio_does_not_mix_channels():
+    with pytest.raises(ValueError):
+        Probability.capability_ratio(Quantity(1, 1, "skill"), Quantity(1, 1, "kg"))

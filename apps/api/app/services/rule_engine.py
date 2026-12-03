@@ -17,6 +17,7 @@ from app.services.objective_resolution import (
     MAX_CHECK_VALUE, ObjectiveCheckSpec, ObjectiveCheckResult, compute_check,
 )
 
+from app.services.ure_math import Probability
 from app.services.objective_work import ObjectiveWorkSpec, ObjectiveWorkResult, compute_work
 from app.services.objective_contest import (
     ObjectiveContestSpec, ContestCounters, ContestResult, compute_contest,
@@ -566,7 +567,9 @@ def execute_action(
         elif rule.success_percent in (0, 100):
             success = rule.success_percent == 100
         else:
-            success = Random(seed).randrange(100) < rule.success_percent
+            # Preserve the legacy draw domain, generator, seed and threshold.
+            chance = Probability(rule.success_percent, 100)
+            success = chance.accepts(Random(seed).randrange(chance.denominator))
         for effect in rule.success_effects if success else rule.failure_effects:
             apply(effect)
         return ActionResult("success" if success else "failure", state, rule.minutes)
