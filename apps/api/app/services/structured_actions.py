@@ -7,7 +7,7 @@ import json
 import re
 from hashlib import sha256
 
-from app.schemas import GameTurnRequest, StructuredActionOption, StructuredActionSelection, StructuredActionTarget
+from app.schemas import GameTurnRequest, StructuredActionOption, StructuredActionSelection, StructuredActionTarget, StructuredFactionActionTarget
 from app.services.decision_router import ActionRoute
 from app.services.opportunity_rules import (
     is_opportunity_rule, match_opportunity_rule, opportunity_rule_candidate,
@@ -28,6 +28,19 @@ MAX_OPTIONS = 18
 def _digest(value):
     return sha256(json.dumps(value, sort_keys=True, ensure_ascii=False,
                              separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def _fixed_target(world, target_key):
+    if target_key is None:
+        return None
+    kind, identifier = target_key.split(":", 1)
+    if kind == "character":
+        return StructuredActionTarget(character_id=identifier,
+            name=next(c.name for c in world.world_bible.characters if c.id == identifier))
+    if kind == "faction":
+        return StructuredFactionActionTarget(faction_id=identifier,
+            name=next(f.name for f in world.world_bible.factions if f.id == identifier))
+    raise ValueError("unknown fixed structured target")
 
 
 def action_options(world, state, scope, *, contest_review=None):
@@ -184,9 +197,7 @@ def action_options(world, state, scope, *, contest_review=None):
             option_id=_digest({"bound": bound, "action_id": key,
                                **({"target": target_key} if target_key is not None else {})})),
         label=rule.label, minutes=rule.minutes,
-        target=StructuredActionTarget(character_id=target_key.split(":", 1)[1],
-            name=next(c.name for c in world.world_bible.characters
-                      if c.id == target_key.split(":", 1)[1])) if target_key is not None else None,
+        target=_fixed_target(world, target_key),
         minutes_are_limit=True if isinstance(rule, GradedActionRule) or rule.objective_work is not None or target_key is not None else None,
     ) for key, rule, target_key in eligible)
 
@@ -204,7 +215,8 @@ def resolve_selection(world, state, selection, scope, *, contest_review=None):
         action_id=selected.selection.action_id, action_label=selected.label,
         confidence=1.0, model="local-rule-engine", task_category="structured_intent",
         initial_route="local", eligibility_reason="structured_rule_intent",
-        contest_target_key=("character:" + selected.target.character_id if directed and selected.target else None))
+        contest_target_key=(("faction:" + selected.target.faction_id if isinstance(selected.target, StructuredFactionActionTarget)
+                            else "character:" + selected.target.character_id) if directed and selected.target else None))
 
 
 # 01C first finite slice: only affirmative, short, single-intent paraphrases

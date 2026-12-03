@@ -256,11 +256,6 @@ class RulePackageActionHandler:
             )
         # The legacy player-rule adapter carries importance as a bounded hint.
         # It is preserved for the downstream transition layer, not applied as a DSL input.
-        if request.participant_refs or proposal.participant_refs:
-            return _blocked_result(
-                context, request, proposal, precondition_result, "rule_participants_unsupported"
-            )
-
         package = resolve_world_profile(context.world.world_bible).rule_package
         if package is None:
             return _blocked_result(
@@ -280,6 +275,10 @@ class RulePackageActionHandler:
         if rule is None:
             return _blocked_result(
                 context, request, proposal, precondition_result, "rule_not_found"
+            )
+        if (request.participant_refs or proposal.participant_refs) and not isinstance(rule, DirectedContestActionRule):
+            return _blocked_result(
+                context, request, proposal, precondition_result, "rule_participants_unsupported"
             )
         if proposal.target_refs != request.target_refs:
             return _blocked_result(

@@ -2205,26 +2205,33 @@ class StateTransitionService:
                                 actor_key=f"character:{protagonist_id}",
                             )
                         context = build_action_validation_context(world, current_state if directed_attempt else state)
-                        request = ActionRequest(
-                            action_id=event_id,
-                            intent=proposal.summary.strip() or proposal.action_id,
-                            actor_ref=EntityRef(kind="character", id=protagonist_id),
-                            target_refs=[known_entities[target_id]] if target_id else [],
-                            location_ref=EntityRef(kind="location", id=proposal.location_id or actor_location_id)
-                            if proposal.location_id or ((graded_attempt or directed_attempt) and actor_location_id) else None,
-                            requested_by="player",
-                            expected_turn_index=state.turn_index,
-                            rule_version=rule_package.version,
-                        )
-                        candidate_proposal = adapt_rule_action_proposal(
-                            proposal, request, context.entity_catalog,
-                        )
+                        if directed_attempt:
+                            from app.services.ure_contest_public_runtime import bind_public_contest, build_directed_action_pair
+                            binding = bind_public_contest(world, current_state, _contest_review,
+                                                         _replay_scope, proposal.action_id)
+                            request, candidate_proposal = build_directed_action_pair(
+                                world, current_state, binding, proposal, context)
+                        else:
+                            request = ActionRequest(
+                                action_id=event_id,
+                                intent=proposal.summary.strip() or proposal.action_id,
+                                actor_ref=EntityRef(kind="character", id=protagonist_id),
+                                target_refs=[known_entities[target_id]] if target_id else [],
+                                location_ref=EntityRef(kind="location", id=proposal.location_id or actor_location_id)
+                                if proposal.location_id or (graded_attempt and actor_location_id) else None,
+                                requested_by="player",
+                                expected_turn_index=state.turn_index,
+                                rule_version=rule_package.version,
+                            )
+                            candidate_proposal = adapt_rule_action_proposal(
+                                proposal, request, context.entity_catalog,
+                            )
                         preconditions = validate_action_preconditions(
                             context, request, candidate_proposal,
                         )
                         result = executor.execute(context, request, candidate_proposal, preconditions)
-                    except (ValueError, TypeError) as exc:
-                        warnings.append(f"通用行动未执行：{str(exc)[:120]}。")
+                    except (ImportError, ValueError, TypeError) as exc:
+                        warnings.append("对抗行动未执行。" if directed_attempt else f"通用行动未执行：{str(exc)[:120]}。")
                         continue
                     if result.status == "blocked":
                         # Preserve legacy reason strings for shared preconditions;
@@ -2375,6 +2382,9 @@ class StateTransitionService:
                     participants = [protagonist_id]
                     if target_character_id and target_character_id in character_ids:
                         participants.append(target_character_id)
+                    if directed_attempt:
+                        participants.extend(ref.id for ref in request.participant_refs if ref.kind == "character")
+                    participants = list(dict.fromkeys(participants))[:12]
                     event_location_id = proposal.location_id or actor_location_id
                     known_by = list(participants)
                     if event_location_id and not opportunity_decline:

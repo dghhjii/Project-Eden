@@ -10,7 +10,7 @@ export interface StructuredActionOption {
   selection: StructuredActionSelection;
   label: string;
   minutes: number;
-  target?: { character_id: string; name: string };
+  target?: { character_id: string; name: string } | { kind: "faction"; faction_id: string; name: string };
   minutes_are_limit?: true;
 }
 
@@ -38,9 +38,14 @@ export function parseActionOptions(payload: unknown): ActionOptionsResponse {
         selection.revision !== value.revision || typeof selection.option_id !== "string" ||
         !/^[a-f0-9]{64}$/.test(selection.option_id) ||
         actions.has(selection.action_id) || ids.has(selection.option_id)) return fail();
-    if (option.target !== undefined && (!option.target ||
-        typeof option.target.character_id !== "string" || !option.target.character_id ||
-        typeof option.target.name !== "string")) return fail();
+    if (option.target !== undefined) {
+      const target = option.target;
+      if (!target || typeof target !== "object" || typeof target.name !== "string") return fail();
+      if ("character_id" in target) {
+        if (typeof target.character_id !== "string" || !target.character_id || "faction_id" in target || "kind" in target) return fail();
+      } else if (!("kind" in target) || target.kind !== "faction" ||
+          typeof target.faction_id !== "string" || !target.faction_id) return fail();
+    }
     if (option.minutes_are_limit !== undefined && option.minutes_are_limit !== true) return fail();
     actions.add(selection.action_id);
     ids.add(selection.option_id);

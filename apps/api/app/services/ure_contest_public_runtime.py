@@ -76,11 +76,41 @@ def validate_contest_snapshot(world, state):
 def bind_public_contest(world, state, receipt, scope, rule_id):
     record = validate_contest_world_binding(world, receipt)
     if (record is None or record.plan.config.rule_id != rule_id
-            or not record.plan.config.target.entity_key.startswith("character:")
             or type(scope) is not tuple or len(scope) != 2 or scope[0] != "saved"):
         raise ContestReviewRequired("fixed reviewed saved contest required")
     from app.services.ure_contest_review_binding import bind_reviewed_contest
     return bind_reviewed_contest(world, state, receipt=receipt, scope=scope, rule_id=rule_id)
+
+
+def build_directed_action_pair(world, state, binding, legacy, context):
+    """Construct exact backend role references from C, not the model or UI."""
+    from app.compat.legacy_actions import adapt_rule_action_proposal
+    from app.domain.actions import ActionRequest, ActionProposal
+    from app.domain.entities import EntityRef
+    def ref(key):
+        kind, identifier = key.split(":", 1)
+        return EntityRef(kind=kind, id=identifier)
+    rule = resolve_world_profile(world.world_bible).rule_package.actions[binding.rule_id]
+    if (legacy.action_id != binding.rule_id or legacy.summary != rule.label
+            or legacy.target_entity_id != binding.target.entity_key
+            or legacy.location_id != binding.location_id):
+        raise ContestReviewRequired("directed action does not match reviewed target/location")
+    members = {member.entity_key for side in (binding.actor, binding.target) for member in side.named}
+    members -= {binding.actor.entity_key, binding.target.entity_key}
+    participants = [ref(key) for key in sorted(members)]
+    base = ActionRequest(action_id=f"turn-{state.turn_index+1}-rule-{binding.rule_id.strip('-_')}"[:96],
+        intent=rule.label, actor_ref=ref(binding.actor.entity_key),
+        target_refs=[ref(binding.target.entity_key)],
+        location_ref=EntityRef(kind="location", id=binding.location_id),
+        requested_by="player", expected_turn_index=state.turn_index, rule_version=1)
+    # Preserve the existing legacy proposal identity and bounded importance.
+    # Only this trusted backend route may extend participant roles.
+    proposal = adapt_rule_action_proposal(legacy, base, context.entity_catalog)
+    request = ActionRequest.model_validate(base.model_copy(
+        update={"participant_refs": participants}).model_dump(mode="python"))
+    proposal = ActionProposal.model_validate(proposal.model_copy(
+        update={"participant_refs": participants}).model_dump(mode="python"))
+    return request, proposal.validate_candidate_for_request(request)
 
 
 def probe_contest_option(world, state, receipt, scope, rule_id):
@@ -93,22 +123,21 @@ def probe_contest_option(world, state, receipt, scope, rule_id):
         # actual repository gate still owns durable commit.
         from app.services.ure_contest_audit_evidence import encode_contest_audit
         from app.services.action_preconditions import build_action_validation_context
-        from app.compat.legacy_actions import adapt_rule_action_proposal
-        from app.domain.actions import ActionRequest
-        from app.domain.entities import EntityRef
+        from app.domain.actions import RuleActionPayload
         from app.schemas import RuleActionProposal
         binding = bind_public_contest(world, state, receipt, scope[:2], rule_id)
         rule = resolve_world_profile(world.world_bible).rule_package.actions[rule_id]
-        request = ActionRequest(action_id=f"turn-{state.turn_index+1}-rule-{rule_id.strip('-_')}"[:96],
-            intent=rule.label, actor_ref=EntityRef(kind="character", id=binding.actor.entity_key.split(":",1)[1]),
-            target_refs=[EntityRef(kind="character", id=binding.target.entity_key.split(":",1)[1])],
-            location_ref=EntityRef(kind="location", id=binding.location_id),
-            requested_by="player", expected_turn_index=state.turn_index, rule_version=1)
         legacy = RuleActionProposal(action_id=rule_id, summary=rule.label, importance=2,
             target_entity_id=binding.target.entity_key, location_id=binding.location_id)
         context = build_action_validation_context(world, state)
-        proposal = adapt_rule_action_proposal(legacy, request, context.entity_catalog)
-        settle_reviewed_contest(world, state, binding, request, proposal, scope=scope[:2])
+        request, proposal = build_directed_action_pair(world, state, binding, legacy, context)
+        detached, candidate = settle_reviewed_contest(world, state, binding, request, proposal, scope=scope[:2])
+        # Per-record evidence capacity is a real preflight boundary, not a
+        # reason to silently drop history. No predicted outcome is returned.
+        normalized = proposal.model_copy(update={"payload": RuleActionPayload(rule_id=rule_id)})
+        encode_contest_audit(world, state, binding, request, normalized, receipt=receipt,
+            scope=scope[:2], candidate=candidate, candidate_state=detached,
+            consumed_minutes=candidate.result.minutes)
         return binding.target.entity_key
     except (ImportError, ValueError, TypeError, KeyError):
         return None
@@ -128,4 +157,4 @@ def contest_event_label(candidate):
 
 def contest_event_summary(candidate):
     # Deliberately no private numeric rates, hidden parameters or full trace.
-    return f"【URE Contest-v2；{contest_event_label(candidate)}；minutes={candidate.result.minutes}；receipt={candidate.commitment()}】"
+    return f"【URE Contest-v2；{contest_event_label(candidate)}；minutes={candidate.result.minutes}】"

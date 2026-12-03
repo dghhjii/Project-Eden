@@ -1455,6 +1455,10 @@ function GameView(props: GameViewProps) {
   const playerEvents = projectPlayerVisibleEvents(props.world, props.worldState);
   const optionTarget = (option: StructuredActionOption) => {
     if (!option.target) return "";
+    if ("faction_id" in option.target) {
+      const { name, faction_id } = option.target;
+      return ` · 目标势力：${name || faction_id}（${faction_id}）`;
+    }
     const { name, character_id } = option.target;
     const ambiguous = props.world.world_bible.characters.filter(c => c.name === name).length !== 1;
     return ` · 目标：${name || character_id}${name && ambiguous ? `（${character_id}）` : ""}`;
