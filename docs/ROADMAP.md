@@ -1,14 +1,14 @@
 # Project Eden 开发路线
 
-阶段目标和依赖以[总方案 §25](PROJECT_MASTER_PLAN.md#25-总开发顺序)为准。开始或恢复开发时，先看[项目状态 · 当前快照](PROJECT_STATUS.md#当前快照)，从该处进入当前 PR 和验收记录。下文含各阶段在实施当时留下的任务、基线与证据。
+正式验收目标和依赖以[总方案 §25](PROJECT_MASTER_PLAN.md#25-总开发顺序)及 §0.12 为准；实际工作按[全项目依赖图](URE_2_PARALLEL_COORDINATION.md)滚动，独立切片可并行，不提前正式退出。开始或恢复开发时，先看[项目状态 · 当前快照](PROJECT_STATUS.md#当前快照)，从该处进入当前 PR 和验收记录。下文含各阶段在实施当时留下的任务、基线与证据。
 
 | 阶段 | 交付顺序 |
 | --- | --- |
 | F0–F4 | 基础契约 → 领域数据 → 行动规则 → 状态与持久化 → 回合协调与决策路由 |
 | F5–F7 | 世界构筑 → 人物与有限组织 → 剧情图谱与叙事一致性 |
-| F7、URE 1.0、NPL 1.0、F8 已正式退出 | URE 2.0 → NPL 2.0 → F9 跨题材与长回合 → F11 视觉 → F10 真实模型 |
+| F7、URE 1.0、NPL 1.0、F8 已正式退出 | URE 2.0 与 NPL 2.0（依赖就绪切片并行）→ 两项各自正式退出 → F9 跨题材与长回合 → F11 视觉 → F10 真实模型 |
 
-已验收的有限版本见 [URE 1.0](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md)、[NPL 1.0](NARRATIVE_PRIMITIVE_LIBRARY_PLAN.md) 及 #264/#265 正式记录。2026-12-03 用户新增强制阶段，见 [F8 后交接](POST_F8_ENGINE_EXPANSION.md)、[URE 2.0](URE_2_ARCHITECTURE.md)、[NPL 2.0](NPL_2_ARCHITECTURE.md)。F8 已 [正式有限退出](https://github.com/dghhjii/Project-Eden/pull/266#issuecomment-7364637799)，深化尚未实现。
+已验收的有限版本见 [URE 1.0](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md)、[NPL 1.0](NARRATIVE_PRIMITIVE_LIBRARY_PLAN.md) 及 #264/#265 正式记录。2026-12-03 用户新增强制阶段，见 [F8 后交接](POST_F8_ENGINE_EXPANSION.md)、[URE 2.0](URE_2_ARCHITECTURE.md)、[NPL 2.0](NPL_2_ARCHITECTURE.md)。F8 已 [正式有限退出](https://github.com/dghhjii/Project-Eden/pull/266#issuecomment-7364637799)，两项深化已有独立在途候选，均尚未正式验收；以实时协调表和精确证据为准。
 
 ### 历史 F3 实施记录（非当前导航）
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
@@ -249,7 +249,7 @@ F1.1–F1.3、F2.1–F2.4-E、F3-A #76、F3-B #77 / #78 和 F3-C 第一、第二
 | F7 | 剧情图谱与叙事一致性 | StoryGraph、章节、分支、冲突、选择后果、结局条件 | 剧情可跨回合推进；叙事不与已提交事实冲突 |
 | F8 | 玩家可玩流程集成 | 世界创建、预览、身份 / 入口、探索、对话、自由行动、结果、存档继续 | 无真实模型、无正式美术也可完成完整确定性流程 |
 | URE 2.0 | 通用数学推演深化 | U01–U12；六求解器、混合属性证据校准、动态组合、AI 接入 | F8 正式退出后，完整功能矩阵与 exact CI，详见 [蓝图](URE_2_ARCHITECTURE.md) |
-| NPL 2.0 | 动态剧情深化 | N01–N15；八类25项能力、条件、六组合结构、持续事件和导演 | URE 2.0 正式退出后，真实消费者与跨题材长期验收，详见 [蓝图](NPL_2_ARCHITECTURE.md) |
+| NPL 2.0 | 动态剧情深化 | N01–N15；八类25项能力、条件、六组合结构、持续事件和导演 | F8 正式退出后按冻结依赖滚动独立切片；涉及 URE 的实际消费者依赖对应真实冻结接口，N14/N15 完整联合验收须 URE2 正式退出；真实消费者与跨题材长期验收，详见 [蓝图](NPL_2_ARCHITECTURE.md) |
 | F9 | 多题材与长回合验收 | 至少五类世界，每类 10–20+ 连续回合；迁移、恢复、因果和知识测试 | 同一内核跨题材；长回合可追溯、可恢复、无关键不变量破坏 |
 
 ## F11 → F10：最终阶段（编号保留）
@@ -281,7 +281,7 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 
 `F0 → F1 → F2 → F3 → F4 → F5 → F6 → F7 → URE 1.0 → NPL 1.0 → F8 → URE 2.0 → NPL 2.0 → F9 → F11 → F10`
 
-如果某项工作有独立性，可以提前做不改变契约的研究或测试夹具；不能提前把上层功能接入不稳定的底层接口。
+上列为正式验收依赖顺序，不是独立开发切片的串行锁。按总方案 §0.12，URE2/NPL2 独立切片及后续阶段中已有真实冻结接口且依赖满足的前置工作可滚动实施；不得把上层功能接入未冻结接口或提前宣布正式进入、退出。F9 正式进入必须等待 URE2、NPL2 各自完整正式验收；F11、F10 原门槛不变。
 
 ## 明确不做
 
@@ -701,7 +701,7 @@ Original #156 exact head `61db5c95c27ca0a55b5678c8a4453c1cc8060d08`, [CI 4660957
 - **Formal exit:** all applicable E01–E11 obligations are covered by the [F7 acceptance matrix](F7_ACCEPTANCE_MATRIX.md). #258 functional closure accepted; #260 formal record merged and independent main CI passed. See [final acceptance](https://github.com/dghhjii/Project-Eden/pull/260#issuecomment-7350759788).
 - **Next phase:** URE, current candidate #259; not accepted until its own exact gates.
 - **E11 reconciliation:** #241 already satisfies the §10 finite 3–5 NPC matrix. Its exact test file is included in the F7 focused suite and was rerun under #253 main CI (600 F7 tests passed). No E11-specific criterion remains uncovered in the stated finite scope; arbitrary multi-NPC allocation is not a §10 requirement and must not be invented. See [#241 original acceptance](https://github.com/dghhjii/Project-Eden/pull/241#issuecomment-7336545231) and [post-#253 E11 re-audit](https://github.com/dghhjii/Project-Eden/pull/241#issuecomment-7346899552).
-- **Required sequence:** F7 → URE 1.0 → NPL 1.0 → F8 (formally accepted) → URE 2.0 → NPL 2.0 → F9 → F11 → F10 last. Historical proposals remain independent; see current master plan and PROJECT_STATUS.
+- **Historical formal acceptance sequence (execution clarified by master plan §0.12):** F7 → URE 1.0 → NPL 1.0 → F8 (formally accepted) → URE 2.0 and NPL 2.0 both formally accepted → F9 → F11 → F10 last. Dependency-ready independent slices may proceed concurrently; historical proposals remain independent. See current master plan, PROJECT_STATUS and the live coordination register.
 
 ## 7.1 URE — Universal Resolution Engine (formal finite exit)
 
@@ -717,7 +717,7 @@ Current scope: [adopted execution plan](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md), de
 ## 8.1 F8 — player-facing integration (formal finite exit)
 
 - [#266 formal exit](https://github.com/dghhjii/Project-Eden/pull/266#issuecomment-7364637799), main `4c58e3c7846aeaeafbbcbe261a5536d0b8475d9e`; complete INTENT-01A/B/C and actual browser/API product-flow matrix under [F8 execution plan](F8_PLAYER_INTEGRATION_PLAN.md). Exact Ready/independent main evidence in PROJECT_STATUS.
-- Next: post-F8 architecture registration #267, then URE 2.0 U01–U12 under the complete functional matrix. NPL 2.0 N01–N15 follows formal URE 2.0 exit; F9 stays locked until both formally exit. No live game provider before F10.
+- Historical next step at the time of this snapshot: post-F8 architecture registration #267 (now formally accepted). Current execution follows master plan §0.12: URE 2.0 U01–U12 and NPL 2.0 N01–N15 independent Ready slices may proceed concurrently under their complete functional matrices; actual URE-dependent consumers require corresponding real frozen producer contracts, and N14/N15 full joint integration/exit requires formal URE2 exit. F9 formal entry stays locked until both formally exit. No live game provider before F10.
 
 
 ### F7-E03 已验收批次 #252：导演专用线程关系消费者

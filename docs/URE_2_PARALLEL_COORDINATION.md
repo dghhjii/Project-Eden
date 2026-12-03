@@ -1,4 +1,121 @@
-# URE2 parallel coordination — authoritative Draft work ownership
+# Project-wide dependency-driven coordination — authoritative ownership register
+
+User decision 2026-12-03, superseding former current-phase-only scheduling. Existing document path retained; [live #268 table](https://github.com/dghhjii/Project-Eden/pull/268), [Main acceptance #7373496233](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7373496233), and [frozen baseline/candidate snapshot #7373613678](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7373613678) are the current dispatch ledger. A alone owns management docs/integration/CI. Five actual Chat-mode windows; no real provider/user save. Main is 9003dc784b3fa688629db21ba848ed57e48af7f3; #268 remains Draft at old head eff7ec4e9aeabf1d7210f7dbab6f6b5d42bc3168 pending semantic four-document reconciliation. All later ownership tables are snapshots; live assignments are maintained in #268.
+
+## Baseline and dependencies
+
+Main `9003dc784b3fa688629db21ba848ed57e48af7f3`, PR #296 formally merged and independently accepted by Main CI47071268639 (all three exact-checkout jobs green; API2685/2skip/1warning). F0–F7, URE1, NPL1, F8 retain their formal finite acceptance. #268 `feature/ure2-u01-math-core` remains frozen Draft at head `eff7ec4e9aeabf1d7210f7dbab6f6b5d42bc3168`, original base `582616060904798c1b5d66c3b61747c92c772ac4`; current-main compare 85 ahead/3 behind, merge-base old main. Main's three commits are `6a918cea09f6f23918414afd6da2a5bb359bad3e`, `3cf69b69adf3bc12fab1df2d4384f38c3174ed25`, `9003dc784b3fa688629db21ba848ed57e48af7f3`. Four management paths require semantic reconciliation before #268 moves. Eight child pins are frozen and not directly integratable; see the exact matrix below and #7373613678. U01–U04 Draft-module acceptance only; U05, URE2 and NPL2 formal exits remain open. READY = prerequisites for named slice met, registered owner before writes; HOLD = immutable source waiting exact CI/review; BLOCKED = actual dependency with single resolver and recovery; UNCLAIMED = no writes until registration. Child green does not mean merged-main acceptance.
+
+```mermaid
+flowchart TD
+ F8[Accepted F8 and 1.0] --> U1[U01-U04 pinned math attributes calibration checks]
+ F8 --> N1[N01-A V5 registry dispatch]
+ F8 --> N7A[N07-A clock conditions candidate]
+ U1 --> U5[U05 actual contest]
+ U1 --> U6[U06 progress]
+ U1 --> U7[U07 production]
+ U1 --> U8[U08 allocation]
+ U1 --> U9[U09 evolution]
+ U5 --> U10[U10 actual composition]
+ U6 --> U10
+ U7 --> U10
+ U8 --> U10
+ U9 --> U10
+ U10 --> U11[U11 AI interface]
+ U11 --> U12[U12 URE2 formal exit]
+ N1 --> N2[N02-N05 operation consumers]
+ N1 --> N6[N06 typed DSL]
+ N7A --> N7[N07 full conditions]
+ N6 --> N7
+ N2 --> N8[N08 composition]
+ N7 --> N8
+ N8 --> N9[N09-N11 lifecycle evolution lineage]
+ N9 --> N12[N12-N13 director and recipes]
+ N12 --> N14[N14 integration and N15 formal exit]
+ U12 --> N14
+ U12 --> F9[F9 formal entry]
+ N14 --> F9
+ F9 --> F11[F11 formal visual acceptance]
+ F11 --> F10[F10 real provider last]
+```
+
+Edges are broad completion/consumer dependencies, not a whole-stage implementation lock. Independent subnodes may proceed with actual frozen contracts. Later-stage independent work can be registered on satisfied real prerequisites; F9/F11/F10 formal gates unchanged. No temporary public API or placeholder authority.
+
+## Five-window exact tasks (current snapshot; live updates on #268)
+
+| Owner / task | Frozen work / exclusive path / current PR | Contract, focused evidence, CI and recovery |
+| --- | --- | --- |
+| A — sole coordinator and integration writer | #268 `feature/ure2-u01-math-core`, old head `eff7ec4e9aeabf1d7210f7dbab6f6b5d42bc3168`; current task is the four-document semantic merge only: `AGENTS.md`, `docs/PROJECT_STATUS.md`, `docs/ROADMAP.md`, `docs/URE_2_PARALLEL_COORDINATION.md`. | Keep all code/worker branches unchanged. Create a merge commit with old #268 head as first parent and accepted main `9003dc784b3fa688629db21ba848ed57e48af7f3` as second parent; exact Branch+PR CI and non-author review required. #268 remains Draft. |
+| B — existing pins held | #291 `e8272d668fdf846fa7b366109b2d1a36bf352508`; #294 `65a0e9063549265444ca22abdd8788062fef9eb9`; #297 `6edaa51504f6317bff9b09433bcef7eca0b581de`. | #291 U05 capacity/privacy four registered paths, B final #7372846250 and C/D reviews; #294 N01-A three registered paths, B pin #7372821239/E review #7372511044; #297 N07-A two registered paths, B pin #7372750523/C review #7372620072. Keep all refs immutable; no direct integration before #268 reconciliation. |
+| C — #293 held; new U05 test PR #301 | #293 head `1344fb85189b5bb84788ae17188f21c5ef4bc6ff`, sole old file `test_ure_contest_post_contest_opportunity.py`; new PR #301 `feature/ure2-u05-categorical-immunity`, head `417e164d293b8ec22ef3968f35b6138fbc9e6306`, only `apps/api/tests/test_ure_contest_categorical_immunity.py`. | #293 pin #7372839090/A independent source+CI concurrence #7372380369. #301 author pin #7373851948; Branch47075822044 all 3 exact-head jobs green, API3212/2skip/1warn. B/D independent review pending. |
+| D — #295/#299 held; new U12-A test PR #302 | #295 head `9a8cc16546568ab1d3125376b1f71c9587653db4`; #299 head `d82d071b5e139b2a14b6122cde4829c7af8b5ea1`; new PR #302 `feature/ure2-u12-reviewed-graded-lifecycle`, current head `392540f03c9672e2f30bc13849a7e4c29eacacbf`, only `apps/api/tests/test_ure_reviewed_graded_lifecycle.py`. | #295 D pin #7372310075/C review #7372338609; #299 D pin #7372742691/B review #7372652584. Old #302 head 6e027... failed one Quantity representation assertion; D fixed own file. New Branch47077609454 Windows pass, API/Web running. B review after exact new-head CI. |
+| E — #292/#298 held; new U05 test PR #300 | #292 head `57a0a80bdb8a8acb9dbb339df7b0205b82cbaec9`; #298 head `6be7f780f0ac562c07933b42510339d8bd6bdc77`; new PR #300 `feature/ure2-u05-factor-rebinding`, current head `a055b8985091de07cefc3a3d139530e28dc41bea`, only `apps/api/tests/test_ure_contest_factor_rebinding.py`. | #292 E pin #7372295928/D review #7372395184; #298 E pin #7372704686/C review #7372644569. Old #300 head 3ea1... failed one fixture invocation; E corrected own file. New Branch47077031089 Windows/Web pass, API running. B review after exact new-head CI. |
+
+All five windows retain one-writer-per-path. C/D/E package PRs target the old #268 integration branch, so only their Branch CI is expected under the existing `pull_request.branches: [main]` workflow; do not retarget them to main to manufacture PR-event runs. Their author final pins and independent reviews are still required. B/C/D/E never write the four shared documents, selector, workflow, or #268 branch. The #292 cumulative production/CI diff belongs to earlier A pin, not E's current write authority; #268 frozen, no new selector edit. B/D/C/E can seek additional registered Ready work during waiting; no duplicate candidate or self-review. Review scheduling prioritizes C docs, D #292/#291, E #294, A #293; if busy record recovery/event and another Ready node instead of stalling unrelated work.
+
+
+
+## Eight frozen old-baseline candidates — HOLD, not directly integratable
+
+All eight PRs were refreshed after main reached `9003dc784b3fa688629db21ba848ed57e48af7f3`; all remain open Draft with exact heads below. Every comparison to current main has merge-base `582616060904798c1b5d66c3b61747c92c772ac4` and main is three commits ahead. Counts include inherited ancestry, not patch size.
+
+| PR | Exact frozen head | Original PR base | Current main compare | Registered new paths / bounded scope |
+| --- | --- | --- | --- | --- |
+| #291 | `e8272d668fdf846fa7b366109b2d1a36bf352508` | old #268 `eff7ec4e9aeabf1d7210f7dbab6f6b5d42bc3168` | 88 ahead / 3 behind | `prompt_builder.py`, capacity, prompt-privacy and privacy-boundary tests |
+| #292 | `57a0a80bdb8a8acb9dbb339df7b0205b82cbaec9` | same old #268 head | 90 ahead / 3 behind | A-owned disengagement runtime/CI integration plus E's sole new retention test; preserve cumulative ownership boundary |
+| #293 | `1344fb85189b5bb84788ae17188f21c5ef4bc6ff` | same old #268 head | 86 ahead / 3 behind | sole new `test_ure_contest_post_contest_opportunity.py` |
+| #294 | `65a0e9063549265444ca22abdd8788062fef9eb9` | old main `582616060904798c1b5d66c3b61747c92c772ac4` | 1 ahead / 3 behind | `external_pair.py`, `npl_capability_registry.py`, `test_npl2_capability_registry.py` |
+| #295 | `9a8cc16546568ab1d3125376b1f71c9587653db4` | same old #268 head | 86 ahead / 3 behind | `ure_allocation.py`, `test_ure_allocation.py`, U08 execution document |
+| #297 | `6edaa51504f6317bff9b09433bcef7eca0b581de` | old main `582616060904798c1b5d66c3b61747c92c772ac4` | 1 ahead / 3 behind | `npl_condition_time.py`, `test_npl_condition_time.py` |
+| #298 | `6be7f780f0ac562c07933b42510339d8bd6bdc77` | same old #268 head | 86 ahead / 3 behind | sole new `test_ure_contest_material_boundary.py` |
+| #299 | `d82d071b5e139b2a14b6122cde4829c7af8b5ea1` | same old #268 head | 86 ahead / 3 behind | `ure_evolution.py`, `test_ure_evolution.py` |
+
+The six #268-child PRs carry the old integration tree plus their own commits; #294/#297 are independent old-main descendants. Do not rebase, rewrite, retarget, or directly merge any candidate. After #268's new merge-base is accepted, inspect each exact PR diff against that new base, verify its registered sole-owner paths and actual dependencies, then obtain new exact CI and independent review as applicable. Frozen SHA and author pins remain unchanged.
+
+## Current blockers / formal gates
+
+- **U05:** #288–#293/#298 are limited candidate evidence, not U05 exit. Full actual saved/ephemeral consumers, approved hard-gate/admission semantics, independent organization/command/morale/supply mappings, asymmetric cohort-v-cohort authority, retention/privacy/recovery, and adaptive scale/performance remain required. #300/#301 each add only one bounded actual consumer test.
+- **U06/U07:** historical #273/#278 and #272 pins stay held; refresh exact ancestry/reviews before admission. No duplicate implementation or presumed module exit.
+- **U08:** #295 is a bounded private allocation core; actual F5/F6/F2/F3/F8 binding, public runtime and consumer acceptance remain A-controlled dependencies.
+- **U09:** #299 is a detached constant-rate evolution kernel; no live clock, F2/F3 effect lifecycle, persistence or scheduler. Actual approved consumer and lifecycle contract remain blocked.
+- **N01/N07:** #294 is limited V5 dispatch; #297 is a bounded typed clock-condition evaluator. Neither is full N01/N07 nor NPL2 exit.
+- **N03:** BLOCKED per #7372484874 until A freezes information identity/provenance, claim/rumor kind, source-authorized reveal/transmit, audience/channel/time and durable receipt/retention contracts.
+- **U12-A / #302:** one test-only F5→U03→U04 reviewed graded lifecycle regression; no U12 production or formal entry/exit claim.
+- **NPL2/F9/F11/F10:** NPL2 can develop only on actual frozen contracts; N14/N15 joint exit needs formal URE2 exit. F9 waits both URE2 and NPL2 exits; F11 then F10 (real provider last).
+
+## Historical backlog / formal gates (old snapshot; refresh before reactivation)
+
+| Node | State and exact evidence | Resolver / recovery |
+| --- | --- | --- |
+| U05 child #288 | b1ea7fcb50c94440afc5304aec698f20059ed3cc base d05415d6250bb499d1ff700a36edffae9bee23a2, Branch47051323404 green, test_ure_contest_factor_sensitivity.py | A admit exact independent evidence; no duplicate. |
+| U05 child #289 | 8038ece7445de738ec5fafec59f8986185e853a2 base eff7ec4, Branch47052209304 green, test_ure_contest_api_concurrency.py | A admit exact independent evidence. |
+| U05 child #290 | b97f3297f8ddca77cf11601ea0bf44838fc23d31 base eff7ec4, Branch47056949910 green; named_group/homogeneous_cohort tests | B owner pin, C scoped review #7371050225; A admit. |
+| U05 exit | Blocked: retention (#292), privacy (#291), #293 coexistence, actual hard gates/config and withdrawal separation, independent factors, outcomes/cross-genre/scale/performance per U05 matrix. D-292-01 closed at 9b432400, Branch47059562926 full3216/U05 156, D final #7371712877. | E/C/B/D exact gates as above; A sole resolver of shared gate contract and integrated actual consumers. No admitted=True edit before reviewed config/withdrawal contract. |
+| U06 #273 / #278 | Frozen #273 eea3d115a54538a354925ce44513a3a457413208 base 0c2c26d223e77e4e2101b99f68a0b616f3a54bed Branch47031401500 green; #278 ceb82e3e5d97a3307753e61d5593af94f95d1656 base c5fec2e9ab649d2127d956e93702189b8be9b216 Branch47037028677 green; ure_progress.py, ure_progress_runtime.py, corresponding tests/execution docs. | A preserve exact ancestry, verify actual adapter/consumer contract; no duplicate implementation, no presumed formal exit. |
+| U07 #272 | 7646b1d9cb3d51202f76a6714d989833878b54c5 base 1a1e562e0503a13e62cacadeda1be10f7f35fa2f Branch47031153652 green; ure_production_batches.py, test_ure_production_batches.py, U07 execution doc. | A arrange independent exact review, actual reviewed recipe/authority binding before integration. |
+| U08 runtime | Blocked on actual U08-A pin, reviewed binding and consumer contract. | A, then assigned owner; D only detached core. |
+| U09 | Unclaimed potential Ready local math slice on U01 Quantity/integrate_rate; actual evolution scheduler/time and persistence need reviewed producer. | A register exact local rates/limits/consumer before claim, not a placeholder. |
+| U10/U11/U12 | Blocked for complete integration/exit on relevant real solver interfaces and actual consumer evidence; independent contract preparation can be claimed only if pinned. | A assign by actual dependency; no fabricated recipe runtime. |
+| N01-N05 | N01-A underway #294; remaining registry and operation families unclaimed until specific authority/consumer pinned, not all blocked by U05. | A register next local operation with actual F5/F6/F7/URE authority. |
+| N06/N07/N08 | N07-A potential clock/boolean local slice (WorldState accepted day_index/minute_of_day, NPL §4 L85), unclaimed; N06 AST/other conditions require exact reviewed types; complete composition needs actual registry and legal effects. | A register scope/tests and owner before writes; no provisional public DSL. |
+| N09-N13 | Blocked for actual evolution/director/recipe on typed accepted effects/clock/budget/evidence, independent existing-contract slices may be registered. | A dependency-specific readiness. |
+| N14/N15 / F9 | Full URE2/NPL2 formal acceptance and joint actual integration required before F9 formal entry; F9 mandatory cross-genre/long-run matrix. | A preserves formal gates. |
+| F11/F10 | F11 formal visual acceptance after F9; F10 only after F11 incl portraits. Independent prep only when real frozen contracts support it; no live provider. | A register specific ready prework; no early formal entry or real save/provider. |
+
+Historic open docs proposals #48/#170/#173/#176/#215/#240/#247/#254 remain frozen, not new assignments or main facts. No need to merge or overwrite; their docs/** branches have no observed push run. All exact source/CI review gates must be verified if revived.
+
+## Deferred unified selectors and integration guard
+
+A alone owns shared selector/workflow changes. Keep the existing U05 selector at its current 11 registered files until exact candidate sources are integrated on the reconciled #268 tree. Do not append tests from #288–#293, #298, #300 or other child branches merely because their isolated Branch CI is green. After each candidate's ancestry, sole-owner diff, real consumer dependency, exact Branch/PR/Ready gates and independent review are verified, append only its admitted new file(s) in a dependency-complete integration batch and run the combined exact suite once per new head. Do not repeat unchanged-SHA CI.
+
+The NPL selector remains its current two v1 paths; #294/#297 test files are not appended before NPL dependency/consumer integration. #302 is a test-only U12-A regression and is not a U12 production selector or formal exit. No child may edit the shared workflow, selector, management docs, or #268 branch.
+---
+
+## Historical coordination snapshot (from #268, eff7ec4e9aeabf1d7210f7dbab6f6b5d42bc3168)
+
+All historical current-phase-only statements and assignments below are superseded by the register above; preserve evidence, never interpret as live directives.
+
+# Historical: URE2 parallel coordination — authoritative Draft work ownership
 
 ## Current single ownership table — 2026-12-03
 

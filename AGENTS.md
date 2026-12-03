@@ -12,17 +12,17 @@ Before any design, code, refactor, or documentation work:
 4. Read relevant contracts in `docs/FOUNDATION_CONTRACTS.md` while F1–F3 domain / state / persistence work is active; consult dated `docs/ARCHITECTURE_AUDIT_2026-11-30.md` for historical evidence, `docs/VISUAL_SYSTEM_MODULAR_PORTRAIT_PLAN.md` while F11 visual work is active, and the subsystem documents relevant to the task.
 5. Inspect the latest `main` commit, recent Git history, open PRs, open issues, and the active work branch.
 6. Compare the documented status with current source code and tests.
-7. Resume from the exact phase and next task recorded in `PROJECT_STATUS.md`.
+7. Resume from current status and the exact assigned Ready node in the coordination register; preserve all other active and frozen work.
 
-At the start of a new chat window, briefly report the current phase, what is already implemented, what remains, and the single next task. Do not redesign the project from memory.
+At the start of a new chat window, briefly report the current phase, what is already implemented, what remains, and the assigned next Ready task. Do not redesign the project from memory.
 
 ### Authority and change control
 
 - `PROJECT_MASTER_PLAN.md` is authoritative for product scope, architecture principles, non-goals, and phase order.
-- `PROJECT_STATUS.md` is authoritative for the current work position and handoff.
+- `PROJECT_STATUS.md` is authoritative for the formal status and handoff; A alone writes shared management documents and the live #268 ownership register. Workers report exact task evidence to A through the existing #268 comments; they do not edit the shared status or coordination documents.
 - `ROADMAP.md` is the execution view of the master plan; it cannot independently change priorities.
 - Source code, tests, Git history, and CI are the evidence for implementation status.
-- If a new explicit user decision conflicts with the master plan, explain the change, record it in the master plan / decision history and update dependent documents before implementing it.
+- If a new explicit user decision conflicts with the master plan, explain the change and report it to A via the live coordination record. A alone records it in the master plan / decision history and updates dependent management documents before implementing the affected change.
 - Do not treat an assistant proposal, a historical chat summary, a mock, or a documentation statement as a user-approved decision or implemented capability.
 - Do not silently skip phases, change the product, or add large systems outside the agreed scope.
 
@@ -32,11 +32,11 @@ Master plan §§0.9–0.10 record the user's current authorization to review and
 
 For each phase, maintain a finite checklist of supported paths, obligations and evidence. For the user-approved URE 2.0 and NPL 2.0 expansion, the complete functional matrices in the linked plans are mandatory, not optional backlog. Intermediate implementation and green CI are not phase exit; every required capability needs actual gameplay consumers and positive/negative evidence. Do not shrink, defer, or rename requirements to obtain acceptance without explicit user approval; report blockers. Preserve the historical finite 1.0 acceptance. See [post-F8 handoff](docs/POST_F8_ENGINE_EXPANSION.md). Fix reproducible violations of current supported contracts; assign new capabilities and later-phase design to their owning phase. Do not declare exit while a supported-path contract defect remains, or keep extending a phase solely for speculative abstractions or test counts.
 
-Keep one current status entry point. Write full change / CI evidence once in PROJECT_STATUS or a linked audit; link it from ROADMAP / FOUNDATION_CONTRACTS rather than copying identical handoff logs into all files. Previously read unchanged documents need not be reread in full within the same chat. Refresh current GitHub state and relevant changes.
+Keep one current status entry point. Workers submit full change / CI evidence once in the existing #268 comments or a registered module-local audit; A alone consolidates formal status in PROJECT_STATUS and links the evidence from ROADMAP / FOUNDATION_CONTRACTS as needed, rather than copying identical handoff logs into all files. Previously read unchanged documents need not be reread in full within the same chat. Refresh current GitHub state and relevant changes.
 
 ### End-of-session handoff — required
 
-Before ending a project work session, update `docs/PROJECT_STATUS.md` with:
+Before ending a project work session, B/C/D/E must report the following evidence in the existing live #268 coordination comments (or link their registered module-local audit); A alone updates the ownership table and `docs/PROJECT_STATUS.md`. The same handoff is required from A for A's work:
 
 - date and main baseline commit;
 - current phase and task;
@@ -45,9 +45,9 @@ Before ending a project work session, update `docs/PROJECT_STATUS.md` with:
 - tests run and exact results, or why they were not run;
 - implementation facts versus unverified assumptions;
 - risks, blockers, and unresolved decisions;
-- the single next recommended task.
+- the next assigned Ready task and affected blocked nodes with recovery conditions (link the register).
 
-If product or architecture decisions change, also update the master plan and relevant subsystem documents. Never claim a write, test, merge, or runtime verification succeeded unless the tool result confirms it.
+If product or architecture decisions change, A alone updates the master plan and dependent management documents; workers submit the decision and evidence to A and may edit only explicitly assigned module-local files. Never claim a write, test, merge, or runtime verification succeeded unless the tool result confirms it.
 
 ## 2. Product invariants
 
@@ -107,7 +107,7 @@ Follow F0–F11 in `docs/PROJECT_MASTER_PLAN.md` and `docs/ROADMAP.md`. The curr
 - NPL narrative primitive library and bounded declarative Narrative DSL ([formal finite exit #265](https://github.com/dghhjii/Project-Eden/pull/265#issuecomment-7360320165); see [NPL finite plan](docs/NARRATIVE_PRIMITIVE_LIBRARY_PLAN.md));
 - F8 player-facing game integration ([formal finite exit #266](https://github.com/dghhjii/Project-Eden/pull/266#issuecomment-7364637799); [F8 execution plan](docs/F8_PLAYER_INTEGRATION_PLAN.md));
 - URE 2.0 mandatory expansion after formal F8 exit, [U01–U12 architecture and functional matrix](docs/URE_2_ARCHITECTURE.md);
-- NPL 2.0 mandatory expansion after formal URE 2.0 exit, [N01–N15 architecture and functional matrix](docs/NPL_2_ARCHITECTURE.md);
+- NPL 2.0 mandatory expansion, independent Ready slices may run concurrently with URE 2.0; actual URE-dependent consumers require frozen interfaces, [N01–N15 architecture and functional matrix](docs/NPL_2_ARCHITECTURE.md);
 - F9 cross-genre and long-run verification (blocked until both expansions formally exit);
 - F11 visual system completion (including modular portrait acceptance);
 - F10 real model acceptance (last; blocked until formal F11 acceptance).
@@ -119,16 +119,25 @@ Do not prioritize a playable vertical slice or new gameplay feature while its lo
 - Daily project direction and development should continue in the current ChatGPT chat mode against `dghhjii/Project-Eden`.
 - Do not silently switch the main development workflow to Work, Codex, or another environment. Codex may be used for later verification when the user chooses.
 - Organize implementation by coherent module batches: group dependent subtasks that share a module, contract boundary and meaningful acceptance outcome. Keep one feature branch and one PR for the completed batch, not a separate PR for every micro-task. Keep the subtask history clear with sequential commits on that branch.
-- **2026-12-03 user-authorized rolling parallel development:** default five actual Chat development windows, one sole integration controller and four independent implementers. After an independent deliverable is pinned, checked and handed off with its exact head, interface, files and remaining integration obligations, that window automatically claims the next unowned dependency-safe independent batch in the current formal phase. Do not idle all windows awaiting one module acceptance; do not create more than five active writers without user authorization. Each child owns one separate branch/Draft, module-local files only; no shared schema/F2/F3/F8/CI/status/AGENTS/master-plan writes, no self-merge, no Ready, no force-push. The controller alone writes the integration branch and PR, reviews cross-module architecture/security/migration and actual consumer contracts, preserves child refs, integrates pinned heads in actual dependency order with exact full API/Web/Windows gates. Core handoff/green CI is not module acceptance. An urgent fix to a pinned child requires explicit ownership transfer/coordination, not simultaneous writes. Phase order F8 → URE2 U01–U12 → NPL2 → F9 → F11 → F10 remains locked; rolling independence does not permit crossing a formal phase gate. U04 pinned at 927c452; its former window now owns U05 #271. [Current ownership and interfaces](docs/URE_2_PARALLEL_COORDINATION.md). This governs the active Draft before main publication.
 - Each subtask still receives its own focused regression tests and code / interface / architecture checks. Fix ordinary defects on the current batch branch instead of opening a new branch or PR for routine corrections. Where practical, accumulate the batch commits and push at a checkpoint; do not disable or bypass existing automatic CI triggers.
 - At the batch boundary, perform the complete code review and exact-head API / Web / Windows PR and branch CI gates. Merge only after all existing gates pass, then verify the independent main CI. Never reduce the required checks to save time or quota.
-- Include necessary contract, status and handoff updates in the same batch PR whenever practical. Maintain one current status entry point; avoid a separate pure-documentation PR for each code batch. A standalone documentation PR is appropriate only for a genuinely independent cross-module decision or proposal whose separate review has material value.
+- Include necessary assigned module-local contract updates in the same batch PR whenever practical. Workers submit status and handoff evidence via #268; A alone updates shared management documents, in an authorized integration batch or a genuinely independent cross-module documentation PR. Maintain one current status entry point; avoid a separate pure-documentation PR for each code batch.
 - Keep database migrations, security-boundary changes, core architecture changes and high-risk state-settlement changes under independent risk review and acceptance when warranted. Batch grouping must not conceal or dilute those risks.
 - Before every write, refresh main, open PRs and the target branch head. Never overwrite a commit from another session; if the branch advanced, inspect and reconcile the new commit before proceeding.
 - Do not push feature implementation directly to `main`.
-- PR descriptions must state the master-plan phase, scope, acceptance criteria, and test evidence. Necessary contract/status updates may accompany code; a separate documentation PR is not mandatory for every code PR. Existing CI gates still apply.
+- PR descriptions must state the master-plan phase, scope, acceptance criteria, and test evidence. Assigned module-local contract updates may accompany code; shared status updates are A-owned, and a separate documentation PR is not mandatory for every code PR. Existing CI gates still apply.
 - Apply the authorization in master plan §0.9; merge reviewed work within scope only after current-head checks pass. Escalate changes beyond that scope.
 - Never commit generated binaries, user novels, secrets, API keys, or private source material.
+
+## Dependency-driven rolling parallel execution (user decision 2026-12-03)
+
+Five Chat-mode windows by default: A is the sole project coordinator, integration, management-document and CI writer; B/C/D/E dynamically claim independent Ready work. The existing [project-wide coordination register](docs/URE_2_PARALLEL_COORDINATION.md) and [live #268 coordination](https://github.com/dghhjii/Project-Eden/pull/268) are the single ownership/dependency entry point. Before every write refresh main, open PRs, target head, existing ownership and CI. One branch/task/file set has exactly one writer. A records explicit narrow ownership transfers; no concurrent writes, force-push, self-merge or direct main commits. Independent reviewers are non-authors.
+
+- Ready means actual dependencies and interfaces for the named slice are frozen at exact source pins. Register formal contract, actual/planned downstream consumer (distinguish them), exclusive paths, base/head SHA, branch/PR, focused tests, reviewer, CI, blockers and recovery. A can pin a module-local contract derived from its formal plan; do not invent a provisional public interface or authority. Do not claim a detached solver is an actual gameplay consumer.
+- Failure or missing prerequisites pause only the affected node and actual dependent descendants, with one resolver, exact evidence and an explicit recovery condition. Keep waiting CI/review candidates immutable; while waiting, claim another nonoverlapping Ready node anywhere in the project. Do not duplicate work, repeat unchanged-SHA CI, idle all windows or create more than five active Chat windows. Parked candidates are not new concurrent writers.
+- URE2 and NPL2 independent slices may execute concurrently. Later-stage independent preparations or implementations are allowed only on real frozen interfaces and satisfied prerequisites; never early formal entry or completion. NPL URE-dependent consumers require their actual accepted producer contracts. Both complete formal URE2 and NPL2 exits precede F9 formal entry; F9 formal acceptance precedes F11 formal acceptance (including portraits), then F10 real-game-provider validation last. No real providers or user saves outside authorized gates. Product scope and all mandatory matrices remain unchanged.
+- Each slice requires focused regression, independent source/risk review and exact-head evidence. Use existing automatic Branch CI once per new head; preserve required exact Branch/PR/Ready (where applicable) API/Web/Windows and independent merged-main CI, compatibility and actual consumer evidence. A integrates admitted child pins in dependency order. Waiting or child green CI is not a phase exit.
+- A maintains live Ready/Blocked/Hold graph and coordinates one owner for each blocker, not a global pause. Current status links the register; historical assignment records never override newer exact registrations.
 
 ## 7. Quality gates
 
@@ -153,18 +162,3 @@ Before implementing a task, verify:
 6. What exact test proves completion?
 
 If these cannot be answered, audit or clarify first; do not start coding.
-
-
-## 2026-12-03 — Five-window rolling ownership (latest user instruction)
-
-[Authoritative registration #7368978759](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7368978759). Five Chat-mode windows replace three; A alone owns integration branch/shared schema/F5/F2/F3/F8/routes/sessions/DB/CI/management docs and normal merge gates. Four workers each own only explicitly assigned new files on separate Draft branches; pin exact reviewed source/CI before ancestry-preserving integration. Replenish on completion within current formal phase, no duplicate core or next-phase work. No real providers/saves, no Work/Workbench/Codex.
-
-| Window | Branch | Exclusive current files/scope |
-|---|---|---|
-| A | feature/ure2-u01-math-core (#268) | Shared public runtime, trusted F5 receipt, actual settlement, persistence/restore/privacy, management and CI |
-| B | feature/ure2-u05-settlement | services/ure_contest_settlement.py, tests/test_ure_contest_settlement.py, docs/URE_2_U05_SETTLEMENT.md; exact detached settle/verify using #277 |
-| C | feature/ure2-u05-review-binding (#281) | services/ure_contest_review_binding.py, tests/test_ure_contest_review_binding.py, docs/URE_2_U05_REVIEW_BINDING.md; actual manual F5 review/deployment binding |
-| D | feature/ure2-u05-audit-evidence | services/ure_contest_audit_evidence.py, tests/test_ure_contest_audit_evidence.py, docs/URE_2_U05_AUDIT_EVIDENCE.md; private codec/recompute, not persistence |
-| E | feature/ure2-u05-api-acceptance | tests/test_ure_contest_api_integration.py and same-prefix new fixture(s), docs/URE_2_U05_API_ACCEPTANCE.md; actual saved F5/F8/F2/F3/retry/restore, no production or workflow writes |
-
-Paths under apps/api except docs. B/C/D/E have no shared writes, no self-merge, no Ready/force-push; no acceptance from child CI. A integrates dependencies once, independent non-author reviews high-risk storage/authority (E test authorship is not independent safety concurrence), full exact module CI. U04 accepted at c051a7a (record #7368845178); U05 source #277 integrated a3fdc8e; reservation f869eb7; actual U05 public settlement remains unaccepted. Existing frozen U06/U07 artifacts stay pinned, no NPL2 until all URE2 mandatory gates.
