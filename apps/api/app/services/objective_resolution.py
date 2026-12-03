@@ -11,8 +11,9 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_validator
 
+from app.services.ure_math import BASIS_POINTS, Quantity
+
 MAX_CHECK_VALUE = 1_000_000_000
-BASIS_POINTS = 10_000
 DENOMINATOR = BASIS_POINTS * BASIS_POINTS
 
 
@@ -74,9 +75,9 @@ def compute_check(spec: ObjectiveCheckSpec, capability: int, *, unit: str,
         raise ValueError("incompatible objective units")
     if value_source not in ("snapshot", "configured_default"):
         raise ValueError("invalid capability provenance")
-    numerator = capability * spec.efficiency_bp * spec.compatibility_bp
-    return ObjectiveCheckResult(spec, capability, value_source, numerator,
-                                numerator >= spec.difficulty * DENOMINATOR)
+    effective = Quantity(capability, 1, unit).scaled(spec.efficiency_bp, spec.compatibility_bp)
+    return ObjectiveCheckResult(spec, capability, value_source, effective.mantissa,
+                                effective.at_least(Quantity(spec.difficulty, 1, unit)))
 
 
 def has_configured_objective_action(mechanics: dict) -> bool:
