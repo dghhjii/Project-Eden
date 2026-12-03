@@ -47,6 +47,7 @@ class ActionRoute:
     eligibility_reason: EligibilityReason | None = None
     # Only saved server-recomputed structured choices set this internal binding.
     contest_target_key: str | None = None
+    contest_disengage: bool = False
 
 
 async def route_player_action(
@@ -268,7 +269,7 @@ def build_local_action_turn(
         time_advance_minutes=0,
         rule_actions=[{
             "action_id": route.action_id,
-            "summary": route.action_label,
+            "summary": rule.label if route.contest_disengage else route.action_label,
             **({"target_entity_id": target} if target is not None else {}),
             **({"location_id": request.world_state.current_location_id} if route.contest_target_key else {}),
             "importance": 2,

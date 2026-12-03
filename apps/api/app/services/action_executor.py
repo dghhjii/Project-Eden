@@ -204,13 +204,14 @@ class RulePackageActionHandler:
 
     def __init__(self, *, execution_turn_index: int | None = None,
                  replay_scope: tuple[str, str] | None = None, contest_review=None,
-                 contest_rule_id: str | None = None) -> None:
+                 contest_rule_id: str | None = None, contest_disengage: bool = False) -> None:
         # Trusted legacy facade may explicitly name its execution turn.
         # This is never read from model parameters or the action proposal.
         self._execution_turn_index = execution_turn_index
         self._replay_scope = replay_scope
         self._contest_review = contest_review
         self._contest_rule_id = contest_rule_id
+        self._contest_disengage = contest_disengage
 
     def handle(
         self,
@@ -316,7 +317,9 @@ class RulePackageActionHandler:
                 from app.services.ure_contest_settlement import settle_reviewed_contest
                 binding = bind_public_contest(context.world, context.state, self._contest_review,
                                               self._replay_scope, self._contest_rule_id)
-                candidate, receipt = settle_reviewed_contest(context.world, context.state, binding,
+                from app.services.ure_contest_disengagement import settle_disengagement
+                settle = settle_disengagement if self._contest_disengage else settle_reviewed_contest
+                candidate, receipt = settle(context.world, context.state, binding,
                     request, proposal, scope=self._replay_scope)
                 return ActionExecutionResult(action_id=request.action_id, proposal_id=proposal.proposal_id,
                     precondition_result=precondition_result, status="accepted",

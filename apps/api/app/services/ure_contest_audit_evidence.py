@@ -25,6 +25,7 @@ from app.services.world_profile import resolve_world_profile
 AUDIT_VERSION = 1
 MAX_CONTEST_AUDIT_BYTES = 256 * 1024
 _DOMAIN = "eden/ure2/contest-audit-v1"
+_DISENGAGEMENT_DOMAIN = "eden/ure2/contest-disengagement-audit-v2"
 _MAX_INTEGER_DIGITS = 256
 _MAX_DEPTH = 64
 _BODY_FIELDS = frozenset({
@@ -160,8 +161,14 @@ def _action_binding(world, state, binding, request, proposal):
 def _replay(world, state, binding, request, proposal, scope, disengage):
     event_id, keys = _action_binding(world, state, binding, request, proposal)
     _require(type(disengage) is bool, "invalid contest audit decision")
+    if disengage:
+        from app.services.ure_contest_disengagement import settle_disengagement
+        detached, actual = settle_disengagement(world, state, binding, request, proposal, scope=scope)
+        owners = (binding.actor.entity_key, binding.target.entity_key)
+        before = {k: state.entity_attributes[k] for k in owners}
+        return actual, detached.model_dump(mode="json"), before, before
     actual = build_contest_candidate(world, state, binding, request, proposal,
-                                     scope=scope, attempt_id=event_id, disengage=disengage)
+                                     scope=scope, attempt_id=event_id, disengage=False)
     _require(type(actual) is ContestCandidate
              and actual.identity.node_id == CONTEST_NODE
              and actual.identity.formula_version == CONTEST_FORMULA_VERSION
@@ -249,13 +256,15 @@ def _decode(payload):
              and type(raw["body"]) is dict and set(raw["body"]) == _BODY_FIELDS,
              "invalid contest audit envelope fields")
     body = raw["body"]
-    _require(type(body["version"]) is int and body["version"] == AUDIT_VERSION
+    _require(type(body["version"]) is int and type(body["disengage"]) is bool
+             and body["version"] == (2 if body["disengage"] else AUDIT_VERSION)
              and type(body["formula_version"]) is int
              and body["formula_version"] == CONTEST_FORMULA_VERSION
              and body["adapter_domain"] == "eden/ure2/u05-adapter-v1"
              and body["replay_algorithm"] == REPLAY_ALGORITHM,
              "unsupported contest audit version")
-    _require(type(raw["digest"]) is str and raw["digest"] == _hash([_DOMAIN, body])
+    domain = _DISENGAGEMENT_DOMAIN if body["disengage"] else _DOMAIN
+    _require(type(raw["digest"]) is str and raw["digest"] == _hash([domain, body])
              and _canonical(raw) == payload, "contest audit checksum or canonical encoding mismatch")
     return body, raw["digest"]
 
@@ -338,7 +347,7 @@ def encode_contest_audit(world, original_state, binding, request, proposal, *, r
                  and consumed_minutes == actual.result.minutes,
                  "contest audit capture does not match exact detached settlement")
         body = {
-            "version": AUDIT_VERSION, "formula_version": CONTEST_FORMULA_VERSION,
+            "version": 2 if disengage else AUDIT_VERSION, "formula_version": CONTEST_FORMULA_VERSION,
             "adapter_domain": "eden/ure2/u05-adapter-v1", "replay_algorithm": REPLAY_ALGORITHM,
             "world_id": world.id, "world_digest": world_digest(world), "review": review,
             "scope": list(scope), "turn_index": original_state.turn_index + 1,
@@ -348,7 +357,8 @@ def encode_contest_audit(world, original_state, binding, request, proposal, *, r
             "snapshot": original_state.model_dump(mode="json"), "disengage": disengage,
             "result": _result(actual, after),
         }
-        payload = _canonical({"body": body, "digest": _hash([_DOMAIN, body])})
+        domain = _DISENGAGEMENT_DOMAIN if disengage else _DOMAIN
+        payload = _canonical({"body": body, "digest": _hash([domain, body])})
         _require(len(payload) <= MAX_CONTEST_AUDIT_BYTES, "contest audit evidence exceeds byte limit")
         # The exact serialized format must independently replay before capture.
         _verify(world, payload, receipt, scope[1], body["turn_index"], body["action_id"],

@@ -75,6 +75,7 @@ def action_options(world, state, scope, *, contest_review=None):
     except (ValueError, TypeError, KeyError):
         return ()
     eligible = []
+    withdrawal = None
     for key, rule in sorted(package.actions.items()):
         if isinstance(rule, DirectedContestActionRule):
             from app.services.ure_contest_public_runtime import probe_contest_option
@@ -83,6 +84,9 @@ def action_options(world, state, scope, *, contest_review=None):
                 eligible.append((key, rule, target_key))
                 if len(eligible) > MAX_OPTIONS:
                     return ()
+            exit_target = probe_contest_option(world, state, contest_review, scope, key, disengage=True)
+            if exit_target is not None:
+                withdrawal = exit_target
             continue
         # F7 owns reserved opportunities, including zero-time refusal and
         # gated claims. Its exact lifecycle validation is mandatory, not a
@@ -188,11 +192,13 @@ def action_options(world, state, scope, *, contest_review=None):
         eligible.append((key, rule, target_key))
         if len(eligible) > MAX_OPTIONS:
             return ()
-    if not eligible:
+    if len(eligible) + (withdrawal is not None) > MAX_OPTIONS:
+        return ()
+    if not eligible and withdrawal is None:
         return ()
     bound = _digest({"version": 1, "scope": scope, "world": world.model_dump(mode="json"),
                      "snapshot": state.model_dump(mode="json")})
-    return tuple(StructuredActionOption(
+    options = tuple(StructuredActionOption(
         selection=StructuredActionSelection(action_id=key, revision=state.turn_index,
             option_id=_digest({"bound": bound, "action_id": key,
                                **({"target": target_key} if target_key is not None else {})})),
@@ -200,6 +206,14 @@ def action_options(world, state, scope, *, contest_review=None):
         target=_fixed_target(world, target_key),
         minutes_are_limit=True if isinstance(rule, GradedActionRule) or rule.objective_work is not None or target_key is not None else None,
     ) for key, rule, target_key in eligible)
+    if withdrawal is not None:
+        from app.services.ure_contest_disengagement import withdrawal_identity
+        withdrawal_id, withdrawal_label = withdrawal_identity(package)
+        options += (StructuredActionOption(
+            selection=StructuredActionSelection(action_id=withdrawal_id, revision=state.turn_index,
+                option_id=_digest({"bound": bound, "action_id": withdrawal_id, "target": withdrawal})),
+            label=withdrawal_label, minutes=0, target=_fixed_target(world, withdrawal)),)
+    return options
 
 
 def resolve_selection(world, state, selection, scope, *, contest_review=None):
@@ -210,9 +224,17 @@ def resolve_selection(world, state, selection, scope, *, contest_review=None):
         return None
     selected = matches[0]
     package = resolve_world_profile(world.world_bible).rule_package
-    directed = isinstance(package.actions.get(selection.action_id), DirectedContestActionRule)
+    from app.services.ure_contest_disengagement import withdrawal_identity
+    withdrawal_id, _ = withdrawal_identity(package)
+    disengage = selection.action_id == withdrawal_id
+    action_id = selection.action_id
+    if disengage:
+        from app.services.ure_contest_public_runtime import validate_contest_world_binding
+        record = validate_contest_world_binding(world, contest_review)
+        action_id = record.plan.config.rule_id
+    directed = isinstance(package.actions.get(action_id), DirectedContestActionRule)
     return ActionRoute(mode="local", reason="deterministic_rule",
-        action_id=selected.selection.action_id, action_label=selected.label,
+        action_id=action_id, action_label=selected.label, contest_disengage=disengage,
         confidence=1.0, model="local-rule-engine", task_category="structured_intent",
         initial_route="local", eligibility_reason="structured_rule_intent",
         contest_target_key=(("faction:" + selected.target.faction_id if isinstance(selected.target, StructuredFactionActionTarget)
