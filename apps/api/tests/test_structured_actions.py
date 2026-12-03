@@ -1597,7 +1597,7 @@ def test_reviewed_boolean_gate_transitions_are_public_but_arbitrary_boolean_writ
     assert state.model_dump(mode="json") == before_state
 
 
-def test_f5_cohort_promotion_is_excluded_from_boolean_gate_exception_but_remains_authorized(api, monkeypatch):
+def test_f5_cohort_promotion_is_excluded_from_boolean_gate_exception_but_remains_authorized(offline, monkeypatch):
     from app.schemas import StateDelta, WorldDefinition, WorldState
     from app.services.state_transition import StateTransitionService
     from app.services.world_profile import resolve_world_profile
@@ -1612,7 +1612,7 @@ def test_f5_cohort_promotion_is_excluded_from_boolean_gate_exception_but_remains
     # Build an actual F5-reviewed synthetic cohort. Its promotion rule is
     # deliberately an otherwise eligible actor-only boolean toggle, and the
     # boolean is consumed by a separate authored directed-contest rule.
-    draft, raw_world, calibration_plan, _mock = review_fixture(api, monkeypatch)
+    draft, raw_world, calibration_plan, _mock = review_fixture(offline, monkeypatch)
     mechanics = raw_world["world_bible"]["mechanics"]
     mechanics["attributes"]["promotion_gate"] = {
         "label": "Promotion gate", "kind": "boolean", "default": False,
@@ -1656,7 +1656,7 @@ def test_f5_cohort_promotion_is_excluded_from_boolean_gate_exception_but_remains
             "cohort_plan": cohort_plan,
         },
     ))
-    saved = ok(confirm(api, pending))
+    saved = ok(confirm(offline, pending))
     world = WorldDefinition.model_validate(saved["world"])
     state = WorldState.model_validate(saved["world_state"])
     package = resolve_world_profile(world.world_bible).rule_package
