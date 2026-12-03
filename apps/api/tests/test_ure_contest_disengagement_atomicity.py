@@ -181,15 +181,25 @@ def test_actual_withdrawal_and_positive_stage_compete_on_one_cas_revision(
         event = next(event for event in state["events"] if event["id"] == proof.action_id)
         assert "玩家已合法退出对抗，未判定胜负" in event["summary"]
     else:
-        assert proof.outcome == "ongoing"
-        assert proof.minutes == 2
+        # The accepted fixture's bilateral goal is 150. The primer reaches
+        # 111 on each side; the next two-minute option is a ceiling, not a
+        # promise to run two minutes. The deterministic solver stops at the
+        # first objective boundary: after one minute both sides reach 150,
+        # so this is a positive-time mutual objective, not an ongoing stage.
+        assert proof.outcome == "mutual_objective"
+        assert proof.minutes == 1
         assert proof.replay_inputs.disengage is False
-        assert clock(state) == clock(first) + 2
+        assert clock(state) == clock(first) + 1
         assert state["entity_attributes"] != first["entity_attributes"]
+        for side in (config["actor"], config["target"]):
+            for channel in side["channels"]:
+                values = state["entity_attributes"][side["entity_key"]]
+                assert values[channel["progress"]] == channel["goal"] == 150
+                assert values[channel["carry"]] == 0
         assert read_closure(world, WorldState.model_validate(state)) is None
         event = next(event for event in state["events"] if event["id"] == proof.action_id)
         assert event["summary"].endswith(
-            "【URE Contest-v2；对抗仍在进行；minutes=2】"
+            "【URE Contest-v2；双方均达成目标；minutes=1】"
         )
 
 
