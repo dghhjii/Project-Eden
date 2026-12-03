@@ -14,7 +14,7 @@ from app.services.opportunity_rules import (
 )
 from app.services.rule_engine import (
     MechanicsState, EntityState as MechanicsEntityState, RuleActionRequest, execute_action, resolve_objective_check,
-    is_v2_check, probe_v2_check,
+    is_v2_check, probe_v2_check, protected_layered_keys, validate_layered_values,
 )
 from app.services.state_engine import resolve_npc_presence
 from app.services.state_transition import CURRENT_WORLD_STATE_SCHEMA_VERSION
@@ -48,6 +48,15 @@ def action_options(world, state, scope):
     try:
         for key, value in values.items():
             package.attributes[key].check(value)
+        # Match F2/F3's pre-sanitization contract for opt-in protected
+        # attributes. Do not issue a pool from a corrupt NPC/faction snapshot.
+        if protected_layered_keys(package):
+            entity_keys = {
+                *(f"character:{item.id}" for item in world.world_bible.characters),
+                *(f"faction:{item.id}" for item in world.world_bible.factions),
+            }
+            for key in sorted(entity_keys):
+                validate_layered_values(package, state.entity_attributes.get(key, {}))
     except (ValueError, TypeError, KeyError):
         return ()
     eligible = []

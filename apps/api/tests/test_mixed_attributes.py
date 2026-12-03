@@ -529,3 +529,54 @@ def test_layered_corrupt_nonplayer_snapshot_never_resets(monkeypatch):
             {"action_id": "stow", "summary": "收起工具"}]), 1,
         player_action="收起工具", replay_scope=("ephemeral", "ephemeral"))
     assert result.state == before == initial
+
+
+
+def test_layered_global_unique_equipment_across_disjoint_channel_slots():
+    from app.services.rule_engine import validate_layered_values
+    raw = layered_world().world_bible.mechanics
+    other = deepcopy(raw["actions"]["practice"])
+    other["label"] = "另一能力"
+    # The same physical item may affect different channels, but cannot be
+    # equipped in two distinct slots even if no one policy sees both slots.
+    left = raw["actions"]["practice"]["objective_check"]["layered_attributes"]
+    right = other["objective_check"]["layered_attributes"]
+    del left["gear_slots"]["lens_slot"]
+    del right["gear_slots"]["gear_slot"]
+    del right["equipment"]["tool"]
+    raw["actions"]["other"] = other
+    package = RulePackage.model_validate(raw)
+    values = {key: attr.default for key, attr in package.attributes.items()}
+    validate_layered_values(package, values)
+    values["gear_slot"] = "lens"
+    with pytest.raises(ValueError, match="duplicate equipment across layered channels"):
+        validate_layered_values(package, values)
+    raw["attributes"]["gear_slot"]["default"] = "lens"
+    with pytest.raises(ValueError, match="duplicate equipment across layered channels"):
+        RulePackage.model_validate(raw)
+    # Multiple policies may read the same slot, not count it as a second item.
+    raw = layered_world().world_bible.mechanics
+    raw["actions"]["other"] = deepcopy(raw["actions"]["practice"])
+    raw["actions"]["other"]["label"] = "另一能力"
+    package = RulePackage.model_validate(raw)
+    validate_layered_values(package, {key: attr.default for key, attr in package.attributes.items()})
+
+
+@pytest.mark.parametrize("fault", ["unowned", "missing"])
+def test_layered_actual_ephemeral_preview_rejects_corrupt_nonplayer(offline, monkeypatch, fault):
+    from app.services import rule_engine
+    world = layered_world()
+    sid, snapshot = contest_saved_fixture(world)
+    before = get_session(sid)
+    def forbidden(*args, **kwargs):
+        pytest.fail("option preview must not draw")
+    monkeypatch.setattr(rule_engine, "sample_replay", forbidden)
+    assert choose(ephemeral_options(offline, world, snapshot), "practice")
+    damaged = deepcopy(snapshot)
+    values = damaged["entity_attributes"]["character:mira"]
+    if fault == "unowned":
+        values["owned_lens"] = False
+    else:
+        del values["capacity"]
+    assert ephemeral_options(offline, world, damaged)["options"] == []
+    assert_session_unchanged(sid, before)

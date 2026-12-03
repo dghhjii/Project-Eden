@@ -376,10 +376,17 @@ def validate_layered_values(package: RulePackage, values: dict[str, Scalar]) -> 
         if key not in values:
             raise RuleError("protected layered input missing")
         package.attributes[key].check(values[key])
+    # A repeated reference to the same slot in another capability channel is
+    # valid. An item selected in two different slots is not, even when the
+    # slots never appear together in an individual channel policy.
+    selected_slots: dict[str, str] = {}
     for rule in package.actions.values():
         check = rule.objective_check
         if isinstance(check, LayeredObjectiveCheckSpec):
-            equipped_contributions(check.layered_attributes, values)
+            for slot, item, _ in equipped_contributions(check.layered_attributes, values):
+                previous = selected_slots.setdefault(item, slot)
+                if previous != slot:
+                    raise RuleError("duplicate equipment across layered channels")
 
 
 def validate_layered_registry(package: RulePackage) -> None:
