@@ -212,10 +212,12 @@ def prepare_contest_config(world: WorldDefinition, raw: dict) -> tuple[ContestCo
              and rule.minutes >= config.minutes and rule.success_percent == 100
              and not any((rule.objective_check, rule.objective_contest, rule.objective_work,
                           rule.objective_work_gate, rule.objective_allocation_gate,
-                          rule.conditions, rule.costs, rule.success_effects, rule.failure_effects))
+                          rule.costs, rule.success_effects, rule.failure_effects))
              and not is_opportunity_rule(world, config.rule_id)
              and not is_cohort_promotion_rule(world, config.rule_id),
              "contest requires exclusive reviewed action slot")
+    # Conditions have already been type/reference checked by RulePackage.
+    # Their actual values are evaluated by the adapter on each original snapshot.
     # Existing adapter accepts only the player.rule path. Do not extend it.
     protagonists = ["character:" + c.id for c in bible.characters
                     if c.name.strip() == world.protagonist_name.strip()]

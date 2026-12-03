@@ -230,7 +230,7 @@ class DirectedContestActionRule(ActionRule):
     def exclusive_slot(self):
         if (not self.requires_target or not self.distinct_target
                 or self.success_percent != 100 or not 1 <= self.minutes <= 60
-                or any((self.conditions, self.costs, self.success_effects,
+                or any((self.costs, self.success_effects,
                         self.failure_effects, self.objective_check,
                         self.objective_work, self.objective_work_gate,
                         self.objective_allocation_gate, self.objective_contest,

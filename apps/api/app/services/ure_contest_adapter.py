@@ -353,7 +353,7 @@ def build_contest_candidate(world: WorldDefinition, state: WorldState, binding: 
              and rule.minutes >= binding.minutes and rule.success_percent == 100
              and not any((rule.objective_check, rule.objective_contest, rule.objective_work,
                           rule.objective_work_gate, rule.objective_allocation_gate,
-                          rule.conditions, rule.costs, rule.success_effects, rule.failure_effects)),
+                          rule.costs, rule.success_effects, rule.failure_effects)),
              "contest requires exclusive reviewed action slot")
     _require(action.rule_version == package.version and action.intent == rule.label
              and action.actor_ref.storage_key == binding.actor.entity_key
@@ -384,6 +384,13 @@ def build_contest_candidate(world: WorldDefinition, state: WorldState, binding: 
     _require({r.storage_key for r in action.participant_refs} == extras
              and {r.storage_key for r in proposal.participant_refs} == extras,
              "contest named participants not bound to action")
+    # Admission is a read-only predicate, not a grant of review or actor authority.
+    # The separately authorized zero-time withdrawal retains its existing contract.
+    # Replay calls this same builder with the original archived snapshot.
+    if not disengage:
+        from app.services.ure_contest_admission import evaluate_contest_admission
+        _require(evaluate_contest_admission(package, state, binding) is True,
+                 "contest admission conditions not satisfied")
     rates, fields, relevant = [], {}, {}
     actor, a_spaces = _side(ctx, package, binding.actor, binding.location_id, rates, fields, relevant)
     target, b_spaces = _side(ctx, package, binding.target, binding.location_id, rates, fields, relevant)
