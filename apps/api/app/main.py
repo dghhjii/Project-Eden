@@ -14,7 +14,7 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.domain.source_provenance import SourceSpanMismatch
-from app.services.rule_engine import ContestReviewRequired
+from app.services.rule_engine import ContestReviewRequired, has_directed_contest
 from app.database import (MAX_DATABASE_BACKUP_BYTES, AuditStorageCapacityError,
                           create_database_backup, restore_database_backup)
 from app.schemas import (
@@ -463,6 +463,8 @@ def _turn_rejected_http_error(error: TurnRejected) -> HTTPException:
 
 
 def _ephemeral_snapshot(world, state):
+    if has_directed_contest(world):
+        raise HTTPException(status_code=409, detail="竞赛必须使用真实已审核存档。")
     if (state.turn_index == 0 and not state.current_location_id
             and not state.explored_location_ids and not state.events):
         if has_initialization_record(world) or has_cohort_record(world):

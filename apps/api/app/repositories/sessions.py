@@ -50,11 +50,8 @@ def create_session(
     now = _now()
     session_id = "session-" + uuid.uuid4().hex[:16]
     session_title = (title or world.title or "未命名故事").strip()[:80]
-    from app.services.rule_engine import has_directed_contest, ContestReviewRequired
-    if has_directed_contest(world):
-        # No runtime is activated before the reviewed-binding consumer lands.
-        # This fail-closed entry will be replaced by exact F5 receipt validation.
-        raise ContestReviewRequired("directed contest requires confirmed reviewed binding")
+    from app.services.ure_contest_public_runtime import validate_contest_world_binding, validate_contest_snapshot
+    validate_contest_world_binding(world, review_receipt)
     validate_world_source_spans(world, source_text)
     world_json = _json(world.model_dump(mode="json"))
     # A caller or opening generator cannot predeclare a settled result.
@@ -62,6 +59,7 @@ def create_session(
     world_state = create_initial_world_state(world, opening_turn)
     apply_reviewed_initialization(world, world_state, source_text, review_receipt)
     apply_reviewed_cohort(world, world_state, source_text, review_receipt)
+    validate_contest_snapshot(world, world_state)
     runtime_metadata = runtime_metadata_from_legacy_state(world_state)
     world_record_id = world.id
     source_index = None
@@ -186,9 +184,12 @@ def get_session(session_id: str) -> dict[str, Any] | None:
             validate_world_source_spans(world, row["review_source_text"] or "")
         validate_initialization_review_binding(world, review)
         validate_cohort_review_binding(world, review)
+        from app.services.ure_contest_public_runtime import validate_contest_world_binding, validate_contest_snapshot
+        validate_contest_world_binding(world, review)
         raw_state_json = row["world_state_json"]
         raw_metadata = row["runtime_metadata_json"]
         raw_state, metadata, projection_changed = decode_runtime_snapshot(raw_state_json, raw_metadata)
+        validate_contest_snapshot(world, WorldState.model_validate(raw_state))
         world_state, migrated = migrate_world_state(world, raw_state)
         # Only SQL NULL authorizes legacy import. Non-NULL metadata was
         # validated before any malformed redundant fields were parsed.
