@@ -58,7 +58,7 @@ def test_reviewed_http_contest_rebinds_after_ordinary_gear_change_and_replays_or
     # A 300-point objective keeps both real contest stages nonterminal.
     # The reviewed U02 fixture starts with Lyra's tool and lens equipped:
     # (80 base + 20 tool + 10 lens) * .8 readiness * 1.25 harbor = 110.
-    sid, detail, config, mock = reviewed_session(goal=300)
+    sid, detail, config, mock = reviewed_session(client, monkeypatch, goal=300)
     world = WorldDefinition.model_validate(detail["world"])
     original = detail["world_state"]
     assert original["entity_attributes"]["character:lyra"]["gear_slot"] == "tool"
