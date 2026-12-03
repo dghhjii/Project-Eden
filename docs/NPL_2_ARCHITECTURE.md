@@ -2,6 +2,9 @@
 
 Status: USER-APPROVED PRODUCT DIRECTION, deferred after formal F8 and URE 2.0 exit (2026-12-03). Mandatory new expansion before F9; not an implementation claim. Preserve all accepted NPL 1.0 behavior. User decisions: constrained creative director; dynamic combinations plus validated recipe reuse; state-driven evolution with dynamic lawful branches; natural evolution first, adaptive intervention and player style; protect canon, historical facts, knowledge, objective results and actor autonomy. The capability catalog and acceptance requirements below are the agreed architecture; exact schema/thresholds and grouping are engineering choices to finalize against code at entry.
 
+
+F8 entry gate closed: [#266 formal exit](https://github.com/dghhjii/Project-Eden/pull/266#issuecomment-7364637799), accepted main `4c58e3c7846aeaeafbbcbe261a5536d0b8475d9e`. Original authoring-time baseline and scope below retained; re-audit exact current main at implementation entry.
+
 ## 1. Baseline and reuse map
 
 Reviewed main `e9a7dcf696fa0789bf4ad2a7d0cf450fbb34d9d7`, [formal NPL 1.0 exit](https://github.com/dghhjii/Project-Eden/pull/265#issuecomment-7360320165), [URE 1.0 exit](https://github.com/dghhjii/Project-Eden/pull/264#issuecomment-7359226118). F8 [#266](https://github.com/dghhjii/Project-Eden/pull/266) in flight at observed head `fb784365189d33060894e037822a299f3e974226`; do not modify or depend on an unmerged candidate. Re-audit actual accepted F8 and URE 2.0 at entry.

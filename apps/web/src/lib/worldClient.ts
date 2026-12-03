@@ -1,6 +1,6 @@
 import type { BudgetSettings, BudgetSettingsInput, JevSettings, JevSettingsInput, JevTestResult, ProviderSettings, ProviderSettingsInput, ProviderTestResult, SessionCreateResult, SessionDetail, SessionSummary, SessionTurnResult, StoryTurn, WorldDefinition, WorldState } from "../types";
 import { advanceLocally, createOpeningTurn } from "./localRuntime";
-import { savedTurnHttpError, type DirectorPreference } from "./sessionTurnRequest";
+import { savedTurnHttpError, playerIntentBody, parseActionOptions, assertStructuredTurnIdentity, type DirectorPreference, type StructuredActionSelection, type ActionOptionsResponse } from "./sessionTurnRequest";
 import { createReviewClient } from "./worldReviewClient";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
@@ -32,26 +32,70 @@ export async function compileWorld(
 export const { compileReviewWorld, editReviewWorld, confirmReviewWorld, discardReviewWorld } =
   createReviewClient(apiUrl, USE_LOCAL_API, compileWorldLocally);
 
+// Null authoritative snapshot means the backend must initialize its own state.
 export async function requestNextTurn(
   world: WorldDefinition,
   history: string[],
-  playerAction: string
-): Promise<StoryTurn> {
+  playerAction: string,
+  state: WorldState | null = null,
+  allowOffline = true,
+  onServerContact?: () => void
+): Promise<{ turn: StoryTurn; world_state: WorldState | null }> {
   if (USE_LOCAL_API) {
+    let response: Response | undefined;
+    // Only an actual transport failure permits an initial offline preview.
+    // An authoritative rejection or malformed response must never manufacture
+    // a successful local turn, even when the option pool was empty.
+    const body = JSON.stringify({ world, history: history.slice(-6), player_action: playerAction, world_state: state ?? undefined });
     try {
-      const response = await fetch(apiUrl("/api/game/turn"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ world: world, history: history.slice(-6), player_action: playerAction })
+      response = await fetch(apiUrl("/api/game/turn"), {
+        method: "POST", headers: { "Content-Type": "application/json" }, body
       });
-      if (!response.ok) throw new Error("Story director returned HTTP " + response.status);
-      const payload = await response.json();
-      return payload.turn as StoryTurn;
     } catch (error) {
+      if (!allowOffline || state || !(error instanceof TypeError)) throw error;
       console.warn("Local API unavailable; using local turn.", error);
     }
+    if (response) {
+      onServerContact?.();
+      return readAuthoritativeTurn(response);
+    }
   }
-  return advanceLocally(world, playerAction, history.length + 1);
+  return { turn: advanceLocally(world, playerAction, history.length + 1), world_state: null };
+}
+
+export async function requestActionOptions(world: WorldDefinition, state: WorldState | null, sessionId: string | null, signal?: AbortSignal, onServerContact?: () => void): Promise<ActionOptionsResponse> {
+  if (!USE_LOCAL_API) return { revision: state?.turn_index ?? 0, options: [] };
+  const response = await fetch(apiUrl(sessionId ? "/api/sessions/" + encodeURIComponent(sessionId) + "/action-options" : "/api/game/action-options"),
+    sessionId ? { signal } : { signal, method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ world, world_state: state ?? undefined }) });
+  if (!signal?.aborted) onServerContact?.();
+  if (!response.ok) throw savedTurnHttpError(response.status, (await response.json().catch(() => ({})))?.detail);
+  return parseActionOptions(await response.json());
+}
+
+export async function requestEphemeralStructuredTurn(world: WorldDefinition, state: WorldState | null, history: string[], selection: StructuredActionSelection): Promise<{ turn: StoryTurn; world_state: WorldState }> {
+  if (!USE_LOCAL_API) throw new Error("可信行动需要本机 API。");
+  const response = await fetch(apiUrl("/api/game/turn"), {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ world, world_state: state ?? undefined, history: history.slice(-6), ...playerIntentBody("", selection) })
+  });
+  const result = await readAuthoritativeTurn(response);
+  assertStructuredTurnIdentity(result, selection);
+  return result;
+}
+
+async function readAuthoritativeTurn(response: Response): Promise<{ turn: StoryTurn; world_state: WorldState }> {
+  if (!response.ok) throw savedTurnHttpError(response.status, (await response.json().catch(() => ({})))?.detail);
+  return validateAuthoritativeTurn(await response.json());
+}
+
+function validateAuthoritativeTurn(payload: any): { turn: StoryTurn; world_state: WorldState } {
+  if (!payload?.turn || typeof payload.turn.narration !== "string" ||
+      !Array.isArray(payload.turn.choices) || !payload.world_state ||
+      !Number.isInteger(payload.world_state.turn_index) || payload.world_state.turn_index < 0 ||
+      !Number.isInteger(payload.world_state.schema_version)) {
+    throw new Error("本机 API 返回的回合状态不完整，本回合未应用。");
+  }
+  return { turn: payload.turn, world_state: payload.world_state };
 }
 
 export function openingTurn(world: WorldDefinition): StoryTurn {
@@ -234,18 +278,23 @@ export async function requestSavedSessionTurn(
   sessionId: string,
   playerAction: string,
   requestId: string,
-  directorPreference?: DirectorPreference
+  directorPreference?: DirectorPreference,
+  selection?: StructuredActionSelection
 ): Promise<SessionTurnResult> {
   const response = await fetch(apiUrl("/api/sessions/" + encodeURIComponent(sessionId) + "/turns"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ player_action: playerAction, request_id: requestId, director_preference: directorPreference })
+    body: JSON.stringify({ ...playerIntentBody(playerAction, selection), request_id: requestId, director_preference: directorPreference })
   });
   if (!response.ok) {
     const payload = await response.json().catch(() => ({}));
     throw savedTurnHttpError(response.status, payload?.detail);
   }
   const payload = await response.json();
+  if (selection) {
+    validateAuthoritativeTurn(payload);
+    assertStructuredTurnIdentity(payload, selection, sessionId);
+  }
   return payload as SessionTurnResult;
 }
 

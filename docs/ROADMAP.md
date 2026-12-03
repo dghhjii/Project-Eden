@@ -6,9 +6,9 @@
 | --- | --- |
 | F0–F4 | 基础契约 → 领域数据 → 行动规则 → 状态与持久化 → 回合协调与决策路由 |
 | F5–F7 | 世界构筑 → 人物与有限组织 → 剧情图谱与叙事一致性 |
-| F7、URE 1.0、NPL 1.0 已正式退出 | F8 玩家流程 → URE 2.0 → NPL 2.0 → F9 跨题材与长回合 → F11 视觉 → F10 真实模型 |
+| F7、URE 1.0、NPL 1.0、F8 已正式退出 | URE 2.0 → NPL 2.0 → F9 跨题材与长回合 → F11 视觉 → F10 真实模型 |
 
-已验收的有限版本见 [URE 1.0](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md)、[NPL 1.0](NARRATIVE_PRIMITIVE_LIBRARY_PLAN.md) 及 #264/#265 正式记录。2026-12-03 用户新增强制阶段，见 [F8 后交接](POST_F8_ENGINE_EXPANSION.md)、[URE 2.0](URE_2_ARCHITECTURE.md)、[NPL 2.0](NPL_2_ARCHITECTURE.md)。当前 F8 不受打断。
+已验收的有限版本见 [URE 1.0](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md)、[NPL 1.0](NARRATIVE_PRIMITIVE_LIBRARY_PLAN.md) 及 #264/#265 正式记录。2026-12-03 用户新增强制阶段，见 [F8 后交接](POST_F8_ENGINE_EXPANSION.md)、[URE 2.0](URE_2_ARCHITECTURE.md)、[NPL 2.0](NPL_2_ARCHITECTURE.md)。F8 已 [正式有限退出](https://github.com/dghhjii/Project-Eden/pull/266#issuecomment-7364637799)，深化尚未实现。
 
 ### 历史 F3 实施记录（非当前导航）
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
@@ -701,7 +701,7 @@ Original #156 exact head `61db5c95c27ca0a55b5678c8a4453c1cc8060d08`, [CI 4660957
 - **Formal exit:** all applicable E01–E11 obligations are covered by the [F7 acceptance matrix](F7_ACCEPTANCE_MATRIX.md). #258 functional closure accepted; #260 formal record merged and independent main CI passed. See [final acceptance](https://github.com/dghhjii/Project-Eden/pull/260#issuecomment-7350759788).
 - **Next phase:** URE, current candidate #259; not accepted until its own exact gates.
 - **E11 reconciliation:** #241 already satisfies the §10 finite 3–5 NPC matrix. Its exact test file is included in the F7 focused suite and was rerun under #253 main CI (600 F7 tests passed). No E11-specific criterion remains uncovered in the stated finite scope; arbitrary multi-NPC allocation is not a §10 requirement and must not be invented. See [#241 original acceptance](https://github.com/dghhjii/Project-Eden/pull/241#issuecomment-7336545231) and [post-#253 E11 re-audit](https://github.com/dghhjii/Project-Eden/pull/241#issuecomment-7346899552).
-- **Required sequence:** F7 development and formal exit → URE (review and adjust the latest proposal #240 at phase entry) → NPL (review and reconcile #247 after URE formal acceptance; bounded world primitive composition and Narrative DSL) → F8 (#170 remains locked until both URE and NPL formally pass) → F9 → F11 portrait/visual system → F10 real-model/provider validation last. PR #215 remains unadopted Draft; PR #235 remains closed.
+- **Required sequence:** F7 → URE 1.0 → NPL 1.0 → F8 (formally accepted) → URE 2.0 → NPL 2.0 → F9 → F11 → F10 last. Historical proposals remain independent; see current master plan and PROJECT_STATUS.
 
 ## 7.1 URE — Universal Resolution Engine (formal finite exit)
 
@@ -709,12 +709,15 @@ URE-01→04 [formal finite exit](https://github.com/dghhjii/Project-Eden/pull/26
 
 Current scope: [adopted execution plan](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md), derived from exact #240 proposal. URE-01 Check; URE-02 Progress and Production; URE-03 bounded fictional Contest; URE-04 composition, existing Allocation/Transition integration and phase acceptance. Reuse actual F2/F3 consumers, local synthetic/fake only, exact PR/branch/main gates. No new authority or migrations without separate review.
 
-## 8. NPL — Narrative Primitive Library / Narrative DSL (active)
+## 8. NPL — Narrative Primitive Library / Narrative DSL (formal finite exit)
 
-- Owner: active independent work package after formal URE exit, before F8; no F-stage renumbering.
-- Entry reconciled against #247 and accepted current main. See [NPL finite execution plan](NARRATIVE_PRIMITIVE_LIBRARY_PLAN.md) for batch boundaries and exit matrix; current task and evidence in PROJECT_STATUS.
-- Delivery direction: reusable typed world primitives and bounded declarative compositions, explicit permissions and compatibility, local/fake choice, real authoritative settlement/evidence, cross-genre regression, saved/ephemeral restore and rollback.
-- Exit: formal finite scope acceptance per master plan and AGENTS, exact PR/main CI. Only then unlock F8 (#170); no live provider prior to F10.
+- [Formal NPL-01–04 exit #265](https://github.com/dghhjii/Project-Eden/pull/265#issuecomment-7360320165); exact evidence in PROJECT_STATUS and [NPL finite execution plan](NARRATIVE_PRIMITIVE_LIBRARY_PLAN.md). V4 debit and V5 typed guarded composition within finite accepted scope; not a general script system.
+- F8 unlocked only after #265 independent main CI and formal record.
+
+## 8.1 F8 — player-facing integration (formal finite exit)
+
+- [#266 formal exit](https://github.com/dghhjii/Project-Eden/pull/266#issuecomment-7364637799), main `4c58e3c7846aeaeafbbcbe261a5536d0b8475d9e`; complete INTENT-01A/B/C and actual browser/API product-flow matrix under [F8 execution plan](F8_PLAYER_INTEGRATION_PLAN.md). Exact Ready/independent main evidence in PROJECT_STATUS.
+- Next: post-F8 architecture registration #267, then URE 2.0 U01–U12 under the complete functional matrix. NPL 2.0 N01–N15 follows formal URE 2.0 exit; F9 stays locked until both formally exit. No live game provider before F10.
 
 
 ### F7-E03 已验收批次 #252：导演专用线程关系消费者

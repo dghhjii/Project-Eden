@@ -61,7 +61,9 @@ Eden 采用单机模块化单体。前端向本机 API 提交请求。构筑服�
 - NPC 自主行动、NPC 互动和组织行动目前仍有专门的提议与验证逻辑，尚未全部统一到通用 RulePackage 执行器。
 - 不允许建立第二套持久化 MechanicsState。
 
-URE 的可选数学求解器通过同一 RulePackage → F2 → F3 路径消费；[正式有限验收](https://github.com/dghhjii/Project-Eden/pull/264#issuecomment-7359226118) 覆盖 Check/Progress/Production、虚构竞赛与有界组合。NPL 当前候选沿用 [外部效果](../apps/api/app/services/external_resource_grant.py)、[导演候选](../apps/api/app/services/director_opportunities.py)、[组合结算](../apps/api/app/services/external_pair.py) 与 F2/F3，按 [NPL 专项方案](NARRATIVE_PRIMITIVE_LIBRARY_PLAN.md) 逐批验证。没有第二套状态引擎或新存档结构。
+URE 的可选数学求解器通过同一 RulePackage → F2 → F3 路径消费；[正式有限验收](https://github.com/dghhjii/Project-Eden/pull/264#issuecomment-7359226118) 覆盖 Check/Progress/Production、虚构竞赛与有界组合。NPL [正式有限退出](https://github.com/dghhjii/Project-Eden/pull/265#issuecomment-7360320165) 沿用 [外部效果](../apps/api/app/services/external_resource_grant.py)、[导演候选](../apps/api/app/services/director_opportunities.py)、[组合结算](../apps/api/app/services/external_pair.py) 与 F2/F3，按 [NPL 专项方案](NARRATIVE_PRIMITIVE_LIBRARY_PLAN.md) 验收。没有第二套状态引擎或新存档结构。
+
+F8-INTENT-01A 候选：[structured_actions.py](../apps/api/app/services/structured_actions.py) 从现有 RulePackage、实际玩家和 snapshot 派生有界选项；main.py 双 API 查询/提交重算，已校验 route 经原 TurnCoordinator → F2/F3 结算，sessions.py 绑定请求语义和既有提交事务。模型 choice 仅为展示，不能代替后端选项。范围、后续 UI/自由文本路由/全流程验收见 [F8 专项方案](F8_PLAYER_INTEGRATION_PLAN.md)。
 
 详见 [GENRE_NEUTRAL_ENGINE.md](GENRE_NEUTRAL_ENGINE.md)。
 

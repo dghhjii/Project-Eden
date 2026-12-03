@@ -29,7 +29,7 @@ from app.services.narrative_consistency import (
 logger = logging.getLogger(__name__)
 
 MIN_LOCAL_ROUTE_CONFIDENCE = 0.75
-MAX_LOCAL_ACTION_CANDIDATES = 18  # legacy public constant; policy admits at most one
+MAX_LOCAL_ACTION_CANDIDATES = 18  # legacy public constant; semantic pool reserves three JEV criteria
 
 
 @dataclass(frozen=True)
@@ -58,13 +58,24 @@ async def route_player_action(
     metadata = dict(task_category=eligibility.category, initial_route=eligibility.route,
                     eligibility_reason=eligibility.reason)
     candidate = eligibility.candidate
-    if eligibility.route == "deepseek" or candidate is None:
+    semantic_options = ()
+    semantic_text = request.player_action
+    if eligibility.category == "unknown":
+        # Lazy import avoids the existing structured action / ActionRoute cycle.
+        from app.services.structured_actions import semantic_intent_options
+        semantic_options = semantic_intent_options(request)
+    if semantic_options:
+        metadata = dict(task_category="structured_intent", initial_route="jev",
+                        eligibility_reason="structured_rule_intent")
+        actions = [(o.selection.action_id, o.label, o.minutes) for o in semantic_options]
+    elif eligibility.route == "deepseek" or candidate is None:
         return ActionRoute(mode="deepseek", reason="no_unambiguous_local_rule", **metadata)
-    if eligibility.route == "local":
+    elif eligibility.route == "local":
         return ActionRoute(mode="local", reason="deterministic_rule", action_id=candidate.action_id,
                            action_label=candidate.label, confidence=1.0,
                            model="local-rule-engine", **metadata)
-    actions = [(candidate.action_id, candidate.label, candidate.minutes)]
+    else:
+        actions = [(candidate.action_id, candidate.label, candidate.minutes)]
 
     client = jev_client if jev_client is not None else JevClient()
     if not client.configured:
@@ -80,6 +91,11 @@ async def route_player_action(
     criteria = {
         "deepseek": "需要解释复杂动机、处理人际关系、目标冲突、陌生行动或叙事推理，必须交给高能力叙事模型。",
     }
+    if semantic_options:
+        criteria.update({
+            "none": "没有候选动作准确匹配玩家请求，不猜测或选择最相近的动作。",
+            "ambiguous": "有多个可能的动作或意图仍不明确，需要主叙事处理。",
+        })
     action_map: dict[str, tuple[str, str, int]] = {}
     for index, action in enumerate(actions):
         option = f"local_{index}"
@@ -129,6 +145,12 @@ async def route_player_action(
             "criteria": criteria,
         }
     }
+    if semantic_options:
+        location = next((loc for loc in request.world.world_bible.locations
+                         if loc.id == request.world_state.current_location_id), None)
+        state["scene"] = {"location": location.name if location is not None else ""}
+        state["routing_policy"].append(
+            "仅选择语义完整等价的一个已授权普通动作；无匹配选 none，歧义选 ambiguous，复杂情况选 deepseek。不得创造目标、参数、成功结果或候选 ID。")
     # Local port validation is not a provider attempt or a billable call.
     try:
         prepare_jev_batch(state, questions)
@@ -162,11 +184,18 @@ async def route_player_action(
         )
 
     record("route_port", "received")
-    selected, confidence, _ = read_choice_answer(result.answers.get("route", {}))
+    answer = result.answers.get("route", {})
+    if semantic_options:
+        selected, confidence = _strict_semantic_answer(answer, criteria)
+        if (selected in action_map and
+                (request.player_action != semantic_text or semantic_intent_options(request) != semantic_options)):
+            selected, confidence = None, 0.0
+    else:
+        selected, confidence, _ = read_choice_answer(answer)
     if selected not in action_map or confidence < MIN_LOCAL_ROUTE_CONFIDENCE:
         return ActionRoute(
             mode="deepseek",
-            reason="jev_escalated" if selected == "deepseek" else "jev_low_confidence",
+            reason="jev_escalated" if selected in {"deepseek", "none", "ambiguous"} else "jev_low_confidence",
             confidence=confidence,
             model=result.model,
             usage=result.usage,
@@ -185,6 +214,27 @@ async def route_player_action(
         estimated_cost_usd=budget_decision.estimated_cost_usd,
         **metadata,
     )
+
+
+def _strict_semantic_answer(answer, criteria):
+    """Do not clamp, coerce or accept invented parameters in the new path."""
+    if not isinstance(answer, dict) or set(answer) - {"type", "choice", "confidence", "probabilities"}:
+        return None, 0.0
+    selected, confidence = answer.get("choice"), answer.get("confidence")
+    if (answer.get("type") != "choice" or not isinstance(selected, str)
+            or selected not in criteria or type(confidence) not in (int, float)
+            or not 0 <= confidence <= 1):
+        return None, 0.0
+    if "probabilities" in answer:
+        probabilities = answer["probabilities"]
+        if (not isinstance(probabilities, dict) or selected not in probabilities
+                or any(key not in criteria or type(value) not in (int, float)
+                       or not 0 <= value <= 1 for key, value in probabilities.items())
+                or probabilities[selected] < MIN_LOCAL_ROUTE_CONFIDENCE
+                or any(key != selected and value >= probabilities[selected]
+                       for key, value in probabilities.items())):
+            return None, 0.0
+    return selected, float(confidence)
 
 
 def build_local_action_turn(

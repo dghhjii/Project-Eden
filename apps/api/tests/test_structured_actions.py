@@ -1,0 +1,1536 @@
+"""F8-INTENT: real API option discovery, exact admission and local settlement."""
+import copy
+from random import Random
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import main as main_module
+from app.database import create_database_backup, get_connection, restore_database_backup
+from app.repositories.sessions import create_session, get_session
+from app.schemas import StructuredActionSelection, WorldState
+from app.services.structured_actions import action_options
+from test_f6_exit_matrix import NEUTRAL, ok
+from test_local_npc_behavior import fixture, offline
+from test_director_opportunities import configure_api
+from test_external_resource_grant import RULE
+
+
+def world_fixture(resource="supply", label="补给", consumer="使用补给"):
+    world, _ = fixture()
+    world.world_bible.entities = []
+    world.world_bible.mechanics = {
+        "version": 1,
+        "attributes": {resource: {"kind": "integer", "label": label, "default": 2,
+                                  "minimum": 0, "maximum": 5}},
+        "actions": {
+            RULE: {"label": consumer, "minutes": 10,
+                   "costs": [{"role": "actor", "attribute": resource, "op": "add", "value": -2}]},
+            "inspect": {"label": "检查库存", "minutes": 1},
+        },
+    }
+    return world
+
+
+def saved_fixture(world):
+    sid = create_session(world, NEUTRAL)["session_id"]
+    return sid, get_session(sid)["world_state"].model_dump(mode="json")
+
+
+def saved_options(client, sid):
+    return ok(client.get(f"/api/sessions/{sid}/action-options"))
+
+
+def ephemeral_options(client, world, snapshot):
+    return ok(client.post("/api/game/action-options", json={
+        "world": world.model_dump(mode="json"), "world_state": snapshot}))
+
+
+def choose(options, key=RULE):
+    return next(o["selection"] for o in options["options"] if o["selection"]["action_id"] == key)
+
+
+def saved_turn(client, sid, selection, request_id="option", **extra):
+    return client.post(f"/api/sessions/{sid}/turns", json={
+        "structured_action": selection, "request_id": request_id, **extra})
+
+
+def ephemeral_turn(client, world, snapshot, selection, **extra):
+    return client.post("/api/game/turn", json={"world": world.model_dump(mode="json"),
+        "world_state": snapshot, "structured_action": selection, **extra})
+
+
+@pytest.mark.parametrize("genre,resource,label,consumer", [
+    ("historical-fiction", "grain", "粮食", "领取口粮"),
+    ("science-fiction", "charge", "电量", "启动终端"),
+])
+def test_actual_structured_saved_ephemeral_local_consumer(offline, monkeypatch, genre, resource, label, consumer):
+    world = world_fixture(resource, label, consumer)
+    world.world_bible.genre = genre
+    sid, snapshot = saved_fixture(world)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    saved = saved_options(offline, sid)
+    ephemeral = ephemeral_options(offline, world, snapshot)
+    assert saved == saved_options(offline, sid) and ephemeral == ephemeral_options(offline, world, snapshot)
+    assert saved["revision"] == ephemeral["revision"] == snapshot["turn_index"]
+    assert [o["selection"]["action_id"] for o in saved["options"]] == ["inspect", RULE]
+    assert choose(saved)["option_id"] != choose(ephemeral)["option_id"]
+    assert get_session(sid)["world_state"].model_dump(mode="json") == snapshot
+    assert not fake.calls and not calls
+    a = ok(saved_turn(offline, sid, choose(saved)))
+    b = ok(ephemeral_turn(offline, world, snapshot, choose(ephemeral)))
+    for result in (a, b):
+        state = result["world_state"]
+        assert result["model"] == "local-rule-engine"
+        assert state["turn_index"] == snapshot["turn_index"] + 1
+        assert state["entity_attributes"]["character:hero"][resource] == 0
+        assert state["minute_of_day"] == snapshot["minute_of_day"] + 10
+        event, = [e for e in state["events"] if e["id"] == f"turn-{state['turn_index']}-rule-{RULE}"]
+        assert event["summary"] in result["turn"]["narration"]
+        assert state["model_usage_total_calls"] == 0
+    assert a["world_state"] == b["world_state"] and a["turn"] == b["turn"]
+    assert not fake.calls and calls == [1, 1]
+    committed = get_session(sid)
+    assert committed["history"][-1] == consumer
+    assert committed["world_state"].model_dump(mode="json") == a["world_state"]
+    assert [o["selection"]["action_id"] for o in saved_options(offline, sid)["options"]] == ["inspect"]
+    dup = saved_turn(offline, sid, choose(saved))
+    assert dup.status_code == 409 and dup.json()["detail"]["code"] == "request_already_committed"
+    conflict = saved_turn(offline, sid, choose(saved, "inspect"))
+    assert conflict.status_code == 409 and conflict.json()["detail"]["code"] == "idempotency_conflict"
+    stale = saved_turn(offline, sid, choose(saved), "stale")
+    assert stale.status_code == 409 and stale.json()["detail"]["code"] == "invalid_action_option"
+    assert get_session(sid)["world_state"] == committed["world_state"]
+    assert not fake.calls and calls == [1, 1]
+    # Legacy free-text still uses its existing routing path.
+    legacy = ok(offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "观察", "request_id": "legacy"}))
+    assert legacy["world_state"]["turn_index"] == 2 and fake.calls == [1]
+
+
+@pytest.mark.parametrize("fault,status", [
+    ("unknown", 409), ("forged", 409), ("revision", 409), ("cross_session", 409),
+    ("ephemeral", 409), ("target", 422), ("effect", 422), ("bool_revision", 422),
+    ("ambiguous_input", 422), ("missing_identity", 422), ("missing_selection", 422),
+])
+def test_reject_before_route_story_social_or_commit(offline, monkeypatch, fault, status):
+    world = world_fixture()
+    sid, snapshot = saved_fixture(world)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    option = choose(saved_options(offline, sid))
+    body = {"structured_action": copy.deepcopy(option), "request_id": "bad"}
+    selected = body["structured_action"]
+    if fault == "unknown":
+        selected["action_id"] = "unknown"
+    elif fault == "forged":
+        selected["option_id"] = "0" * 64
+    elif fault == "revision":
+        selected["revision"] += 1
+    elif fault == "cross_session":
+        other, _ = saved_fixture(world)
+        body["structured_action"] = choose(saved_options(offline, other))
+    elif fault == "ephemeral":
+        body["structured_action"] = choose(ephemeral_options(offline, world, snapshot))
+    elif fault == "target":
+        selected["target_id"] = "mira"
+    elif fault == "effect":
+        selected["amount"] = 10
+    elif fault == "bool_revision":
+        selected["revision"] = False
+    elif fault == "ambiguous_input":
+        body["player_action"] = "另一项行动"
+    elif fault == "missing_identity":
+        del body["request_id"]
+    else:
+        del body["structured_action"]
+    before = get_session(sid)
+    result = offline.post(f"/api/sessions/{sid}/turns", json=body)
+    assert result.status_code == status, result.text
+    after = get_session(sid)
+    for field in ("world_state", "history", "runtime_metadata", "turn_count"):
+        assert after[field] == before[field]
+    assert not fake.calls and not calls
+
+
+@pytest.mark.parametrize("fault", ["world", "state", "location", "blocked", "cross_api"])
+def test_ephemeral_exact_world_and_snapshot_binding(offline, monkeypatch, fault):
+    world = world_fixture()
+    sid, snapshot = saved_fixture(world)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    option = choose(ephemeral_options(offline, world, snapshot))
+    if fault == "world":
+        world.world_bible.mechanics["actions"][RULE]["minutes"] = 11
+    elif fault == "state":
+        snapshot["minute_of_day"] += 1
+    elif fault == "location":
+        snapshot["current_location_id"] = None
+    elif fault == "blocked":
+        snapshot["entity_attributes"]["character:hero"]["supply"] = 1
+    else:
+        option = choose(saved_options(offline, sid))
+    response = ephemeral_turn(offline, world, snapshot, option)
+    assert response.status_code == 409, response.text
+    assert not fake.calls and not calls
+
+
+@pytest.mark.parametrize("case", ["blocked", "missing", "invalid", "target", "invalid_probability_branch",
+    "high_impact", "duplicate_label", "no_op", "overflow", "objective", "opportunity"])
+def test_pool_excludes_unsupported_or_non_executable_actions(case):
+    from app.services.state_engine import create_initial_world_state
+    from test_objective_resolution import check_config
+    from test_director_opportunities import configure
+    world = world_fixture()
+    state = create_initial_world_state(world)
+    mechanics = world.world_bible.mechanics
+    rule = mechanics["actions"][RULE]
+    if case == "blocked":
+        state.entity_attributes["character:hero"]["supply"] = 1
+    elif case == "missing":
+        state.entity_attributes["character:hero"].pop("supply")
+    elif case == "invalid":
+        state.entity_attributes["character:hero"]["supply"] = 99
+    elif case == "target":
+        rule["requires_target"] = True
+    elif case == "invalid_probability_branch":
+        rule["success_percent"] = 50
+        rule["failure_effects"] = [{"role": "actor", "attribute": "supply", "op": "add", "value": -1}]
+    elif case == "high_impact":
+        rule["minutes"] = 120
+    elif case == "duplicate_label":
+        mechanics["actions"]["alias"] = copy.deepcopy(rule)
+    elif case == "no_op":
+        rule["minutes"] = 0
+        rule["costs"][0]["value"] = 0
+    elif case == "overflow":
+        for i in range(19):
+            mechanics["actions"][f"extra_{i}"] = {"label": f"检查区域{i}", "minutes": 1}
+    elif case == "objective":
+        mechanics["attributes"]["aptitude"] = {"kind": "integer", "label": "能力",
+            "default": 80, "minimum": 0, "maximum": 100, "unit": "skill-point"}
+        state.entity_attributes["character:hero"]["aptitude"] = 80
+        rule["objective_check"] = check_config(unit="wrong-unit")
+    else:
+        configure(world)
+        state = create_initial_world_state(world)
+    prior = state.model_dump_json()
+    options = action_options(world, state, ("ephemeral",))
+    assert RULE not in {o.selection.action_id for o in options}
+    if case in {"overflow", "invalid", "missing", "opportunity"}:
+        assert not options
+    assert state.model_dump_json() == prior
+
+
+def test_structured_sqlite_rollback_retry_and_restore_epoch(offline, monkeypatch):
+    world = world_fixture()
+    sid, snapshot = saved_fixture(world)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    selection = choose(saved_options(offline, sid))
+    before = get_session(sid)
+    backup = create_database_backup()
+    with get_connection() as db:
+        db.execute("CREATE TRIGGER fail_structured BEFORE INSERT ON session_turns "
+                   "BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END")
+    client = TestClient(main_module.app, raise_server_exceptions=False)
+    assert saved_turn(client, sid, selection).status_code == 500
+    after = get_session(sid)
+    for field in ("world_state", "history", "runtime_metadata", "turn_count"):
+        assert after[field] == before[field]
+    with get_connection() as db:
+        db.execute("DROP TRIGGER fail_structured")
+    accepted = ok(saved_turn(client, sid, selection))
+    assert accepted["world_state"]["entity_attributes"]["character:hero"]["supply"] == 0
+    assert restore_database_backup(backup) == 1
+    assert get_session(sid)["world_state"].model_dump(mode="json") == snapshot
+    assert saved_turn(client, sid, selection).status_code == 409
+    fresh = choose(saved_options(client, sid))
+    assert fresh["option_id"] != selection["option_id"]
+    assert ok(saved_turn(client, sid, fresh))["world_state"]["entity_attributes"]["character:hero"]["supply"] == 0
+    assert not fake.calls
+
+
+def test_ephemeral_initial_options_and_mixed_turns_keep_authoritative_snapshot(offline, monkeypatch):
+    world = world_fixture()
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    body = {"world": world.model_dump(mode="json")}
+    first = ok(offline.post("/api/game/action-options", json=body))
+    assert first == ok(offline.post("/api/game/action-options", json=body))
+    assert first["revision"] == 0
+    result = ok(offline.post("/api/game/turn", json={
+        **body, "structured_action": choose(first)}))
+    state = result["world_state"]
+    assert state["turn_index"] == 1
+    assert state["entity_attributes"]["character:hero"]["supply"] == 0
+    stale = ephemeral_turn(offline, world, state, choose(first))
+    assert stale.status_code == 409
+    text = ok(offline.post("/api/game/turn", json={
+        **body, "world_state": state, "player_action": "观察"}))
+    after = text["world_state"]
+    assert after["turn_index"] == 2
+    assert after["entity_attributes"]["character:hero"]["supply"] == 0
+    options = ephemeral_options(offline, world, after)
+    assert options["revision"] == 2
+    assert [o["selection"]["action_id"] for o in options["options"]] == ["inspect"]
+    final = ok(ephemeral_turn(offline, world, after, choose(options, "inspect")))
+    assert final["world_state"]["turn_index"] == 3
+    assert final["world_state"]["entity_attributes"]["character:hero"]["supply"] == 0
+
+
+def probability_world(percent=50):
+    world = world_fixture()
+    rule = world.world_bible.mechanics["actions"][RULE]
+    rule["success_percent"] = percent
+    rule["success_effects"] = [{"role": "actor", "attribute": "supply", "op": "add", "value": 3}]
+    rule["failure_effects"] = [{"role": "actor", "attribute": "supply", "op": "add", "value": 1}]
+    return world
+
+
+@pytest.mark.parametrize("percent,branch,allowed", [
+    (50, "success", False), (50, "failure", False),
+    (100, "failure", True), (0, "success", True),
+    (50, None, True), (0, None, True), (100, None, True),
+])
+def test_probability_reachable_branches_and_no_random_discovery(offline, monkeypatch, percent, branch, allowed):
+    from app.services import rule_engine
+    world = probability_world(percent)
+    if branch:
+        world.world_bible.mechanics["actions"][RULE][branch + "_effects"][0]["value"] = -1
+    sid, snapshot = saved_fixture(world)
+    before = get_session(sid)
+    def forbidden(*args, **kwargs):
+        pytest.fail("option discovery must not instantiate an RNG")
+    monkeypatch.setattr(rule_engine, "Random", forbidden)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    for discovery in (lambda: saved_options(offline, sid),
+                      lambda: ephemeral_options(offline, world, snapshot)):
+        first = discovery()
+        assert discovery() == first
+        options = [o for o in first["options"] if o["selection"]["action_id"] == RULE]
+        assert bool(options) == allowed
+        for option in options:
+            assert set(option) == {"selection", "label", "minutes"}
+            assert set(option["selection"]) == {"action_id", "revision", "option_id"}
+    after = get_session(sid)
+    for field in ("world_state", "history", "runtime_metadata", "turn_count"):
+        assert after[field] == before[field]
+    assert not fake.calls and not calls
+
+
+@pytest.mark.parametrize("draw,expected_value", [(0, 3), (99, 1)])
+def test_probability_actual_dual_api_settlement_and_saved_replay(offline, monkeypatch, draw, expected_value):
+    from app.services import rule_engine
+    world = probability_world()
+    sid, snapshot = saved_fixture(world)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    draws = []
+
+    class TracedRandom:
+        def __init__(self, seed):
+            self.seed = seed
+        def randrange(self, stop):
+            assert stop == 100
+            draws.append(self.seed)
+            return draw
+
+    monkeypatch.setattr(rule_engine, "Random", TracedRandom)
+    saved = choose(saved_options(offline, sid))
+    temporary = choose(ephemeral_options(offline, world, snapshot))
+    assert not draws and not calls and not fake.calls
+    a = ok(saved_turn(offline, sid, saved))
+    assert len(draws) == 1
+    b = ok(ephemeral_turn(offline, world, snapshot, temporary))
+    assert len(draws) == 2 and draws[0] == draws[1]
+    for result in (a, b):
+        state = result["world_state"]
+        assert state["turn_index"] == snapshot["turn_index"] + 1
+        assert state["minute_of_day"] == snapshot["minute_of_day"] + 10
+        assert state["entity_attributes"]["character:hero"]["supply"] == expected_value
+        assert result["model"] == "local-rule-engine"
+        event, = [e for e in state["events"] if e["id"] == f"turn-{state['turn_index']}-rule-{RULE}"]
+        if draw < 50:
+            assert event["summary"] in result["turn"]["narration"]
+            assert result["turn"]["chapter"].startswith("行动结算")
+        else:
+            assert "未达成预期" in event["summary"]
+            # A retained failure receipt deliberately renders the generic
+            # safe outcome, not the success-path event-summary narration.
+            assert result["turn"]["chapter"] == "行动未达成预期"
+            assert result["turn"]["narration"] == "行动已经结算，但未达成预期。已接受的世界变化仍然保留。"
+    assert a["world_state"] == b["world_state"]
+    assert a["turn"] == b["turn"]
+    committed = get_session(sid)
+    replay = saved_turn(offline, sid, saved)
+    assert replay.status_code == 409
+    assert replay.json()["detail"]["code"] == "request_already_committed"
+    stale = saved_turn(offline, sid, saved, "another-id")
+    assert stale.status_code == 409
+    assert stale.json()["detail"]["code"] == "invalid_action_option"
+    after = get_session(sid)
+    for field in ("world_state", "history", "runtime_metadata", "turn_count"):
+        assert after[field] == committed[field]
+    assert len(draws) == 2 and calls == [1, 1] and not fake.calls
+
+
+@pytest.mark.parametrize("percent", [0, 1, 50, 99, 100])
+def test_probability_endpoint_optimization_preserves_seeded_f2_outcome(percent):
+    from app.services.rule_engine import MechanicsState, EntityState, RuleActionRequest, execute_action
+    from app.services.world_profile import resolve_world_profile
+    world = probability_world(percent)
+    package = resolve_world_profile(world.world_bible).rule_package
+    actor = "character:hero"
+    state = MechanicsState(entities={actor: EntityState(location_id="here", attributes={"supply": 2})})
+    for seed in range(100):
+        expected = Random(seed).randrange(100) < percent
+        result = execute_action(package, state, RuleActionRequest(rule_id=RULE, actor_id=actor), seed=seed)
+        assert result.status == ("success" if expected else "failure")
+        assert result.minutes == 10
+        assert result.state.entities[actor].attributes["supply"] == (3 if expected else 1)
+        assert state.entities[actor].attributes["supply"] == 2
+
+
+def contest_saved_fixture(world):
+    from test_objective_contest import make_opening
+    sid = create_session(world, make_opening())["session_id"]
+    return sid, get_session(sid)["world_state"].model_dump(mode="json")
+
+
+def assert_session_unchanged(sid, before):
+    after = get_session(sid)
+    for field in ("world_state", "history", "runtime_metadata", "turn_count"):
+        assert after[field] == before[field]
+
+
+@pytest.mark.parametrize("actor_wins", [True, False])
+def test_fixed_contest_real_dual_api_and_replay(offline, monkeypatch, actor_wins):
+    from test_objective_contest import actual_world, side
+    from app.services import rule_engine
+    world = actual_world(**({} if actor_wins else {
+        "actor": side(compatibility_bp=0), "target": side(points_per_round=2)}))
+    sid, snapshot = contest_saved_fixture(world)
+    before = get_session(sid)
+    original_world = world.model_dump_json()
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    def forbidden(*args, **kwargs):
+        pytest.fail("deterministic contest must not instantiate RNG")
+    monkeypatch.setattr(rule_engine, "Random", forbidden)
+    saved = saved_options(offline, sid)
+    temporary = ephemeral_options(offline, world, snapshot)
+    assert saved == saved_options(offline, sid)
+    assert temporary == ephemeral_options(offline, world, snapshot)
+    assert choose(saved, "practice") != choose(temporary, "practice")
+    target = next(c for c in world.world_bible.characters if c.id == "mira")
+    for pool in (saved, temporary):
+        option, = pool["options"]
+        assert option["label"] == "练习" and option["minutes"] == 3
+        assert option["target"] == {"character_id": "mira", "name": target.name}
+        assert option["minutes_are_limit"] is True
+        assert set(option["selection"]) == {"action_id", "revision", "option_id"}
+    assert_session_unchanged(sid, before)
+    assert world.model_dump_json() == original_world and not fake.calls and not calls
+    a = ok(saved_turn(offline, sid, choose(saved, "practice")))
+    b = ok(ephemeral_turn(offline, world, snapshot, choose(temporary, "practice")))
+    for result in (a, b):
+        state = result["world_state"]
+        assert result["model"] == "local-rule-engine"
+        assert state["turn_index"] == snapshot["turn_index"] + 1
+        assert (state["day_index"] - snapshot["day_index"]) * 1440 + state["minute_of_day"] - snapshot["minute_of_day"] == 3
+        assert state["entity_attributes"]["character:lyra"] == (
+            {"match_score": 5, "match_credit": 1} if actor_wins else {"match_score": 0, "match_credit": 4})
+        assert state["entity_attributes"]["character:mira"] == (
+            {"match_score": 3, "match_credit": 1} if actor_wins else {"match_score": 5, "match_credit": 1})
+        event, = [e for e in state["events"] if e["id"] == "turn-1-rule-practice"]
+        assert "mira" in event["participant_character_ids"]
+        assert ("actor_objective" if actor_wins else "target_objective") in event["summary"]
+        assert event["summary"] in result["turn"]["narration"]
+        assert state["model_usage_total_calls"] == snapshot["model_usage_total_calls"]
+    assert a["world_state"] == b["world_state"] and a["turn"] == b["turn"]
+    committed = get_session(sid)
+    assert committed["world_state"].model_dump(mode="json") == a["world_state"]
+    replay = saved_turn(offline, sid, choose(saved, "practice"))
+    assert replay.status_code == 409
+    assert replay.json()["detail"]["code"] == "request_already_committed"
+    assert saved_turn(offline, sid, choose(saved, "practice"), "stale").status_code == 409
+    assert not saved_options(offline, sid)["options"]
+    assert_session_unchanged(sid, committed)
+    assert not fake.calls and calls == [1, 1]
+
+
+@pytest.mark.parametrize("fault,status", [
+    ("forged", 409), ("revision", 409), ("cross_session", 409),
+    ("cross_api", 409), ("target_id", 422), ("round_budget", 422),
+    ("points_per_round", 422),
+])
+def test_fixed_contest_rejects_untrusted_selection(offline, monkeypatch, fault, status):
+    from test_objective_contest import actual_world
+    world = actual_world()
+    sid, snapshot = contest_saved_fixture(world)
+    before = get_session(sid)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    saved = choose(saved_options(offline, sid), "practice")
+    temporary = choose(ephemeral_options(offline, world, snapshot), "practice")
+    if fault == "cross_session":
+        other, _ = contest_saved_fixture(world)
+        saved = choose(saved_options(offline, other), "practice")
+    elif fault == "cross_api":
+        saved, temporary = temporary, saved
+    elif fault == "forged":
+        saved["option_id"] = temporary["option_id"] = "0" * 64
+    elif fault == "revision":
+        saved["revision"] += 1
+        temporary["revision"] += 1
+    else:
+        saved[fault] = temporary[fault] = "character:lyra" if fault == "target_id" else 99
+    assert saved_turn(offline, sid, saved).status_code == status
+    if fault != "cross_session":
+        assert ephemeral_turn(offline, world, snapshot, temporary).status_code == status
+    assert_session_unchanged(sid, before)
+    assert not fake.calls and not calls
+
+
+@pytest.mark.parametrize("fault", ["missing_target", "duplicate_target", "away", "self",
+    "missing_value", "invalid_value", "terminal", "stalemate", "condition"])
+def test_fixed_contest_withholds_unavailable_counterpart(fault):
+    from test_objective_contest import actual_world, make_opening, side
+    from app.schemas import NPCScheduleEntry
+    from app.services.state_engine import create_initial_world_state
+    world = actual_world(**({"actor": side(compatibility_bp=0),
+                             "target": side(compatibility_bp=0)} if fault == "stalemate" else {}))
+    state = create_initial_world_state(world, make_opening())
+    rival = next(c for c in world.world_bible.characters if c.id == "mira")
+    rule = world.world_bible.mechanics["actions"]["practice"]
+    if fault == "missing_target":
+        world.world_bible.characters = [c for c in world.world_bible.characters if c.id != "mira"]
+    elif fault == "duplicate_target":
+        world.world_bible.characters.append(rival.model_copy(deep=True))
+    elif fault == "away":
+        rival.daily_schedule = [NPCScheduleEntry(id="away", start_minute=0, end_minute=1439,
+                                                location_id="archive", activity="阅读")]
+    elif fault == "self":
+        rule["objective_contest"]["target_character_id"] = "lyra"
+    elif fault == "missing_value":
+        del state.entity_attributes["character:mira"]["match_credit"]
+    elif fault == "invalid_value":
+        state.entity_attributes["character:mira"]["match_credit"] = 999
+    elif fault == "terminal":
+        state.entity_attributes["character:mira"]["match_score"] = 5
+    elif fault == "condition":
+        rule["conditions"] = [{"role": "target", "attribute": "match_credit", "op": "gte", "value": 5}]
+    before = state.model_dump_json()
+    assert not action_options(world, state, ("ephemeral",))
+    assert state.model_dump_json() == before
+
+
+def test_fixed_contest_digest_binds_snapshot_and_configured_parameters(offline, monkeypatch):
+    from test_objective_contest import actual_world
+    world = actual_world()
+    sid, snapshot = contest_saved_fixture(world)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    original = choose(ephemeral_options(offline, world, snapshot), "practice")
+    changed = copy.deepcopy(snapshot)
+    changed["entity_attributes"]["character:mira"]["match_credit"] = 5
+    fresh = choose(ephemeral_options(offline, world, changed), "practice")
+    assert fresh["revision"] == original["revision"] and fresh != original
+    assert ephemeral_turn(offline, world, changed, original).status_code == 409
+    world.world_bible.mechanics["actions"]["practice"]["objective_contest"]["target"]["points_per_round"] = 2
+    configured = choose(ephemeral_options(offline, world, snapshot), "practice")
+    assert configured != original
+    assert ephemeral_turn(offline, world, snapshot, original).status_code == 409
+    assert not fake.calls and not calls
+
+
+def checked_world(difficulty=72):
+    from test_objective_resolution import fixture, mechanics
+    world, _ = fixture()
+    world.world_bible.mechanics = mechanics(difficulty=difficulty)
+    return world
+
+
+@pytest.mark.parametrize("difficulty,gain", [(72, 10), (73, 1)])
+def test_objective_check_structured_dual_api_and_replay(offline, monkeypatch, difficulty, gain):
+    from app.services import rule_engine
+    world = checked_world(difficulty)
+    sid, snapshot = contest_saved_fixture(world)
+    before = get_session(sid)
+    original_world = world.model_dump_json()
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    def forbidden(*args, **kwargs):
+        pytest.fail("objective check must not instantiate RNG")
+    monkeypatch.setattr(rule_engine, "Random", forbidden)
+    saved = saved_options(offline, sid)
+    temporary = ephemeral_options(offline, world, snapshot)
+    assert saved == saved_options(offline, sid)
+    assert temporary == ephemeral_options(offline, world, snapshot)
+    assert choose(saved, "practice") != choose(temporary, "practice")
+    assert_session_unchanged(sid, before)
+    assert world.model_dump_json() == original_world
+    assert not fake.calls and not calls
+    a = ok(saved_turn(offline, sid, choose(saved, "practice")))
+    b = ok(ephemeral_turn(offline, world, snapshot, choose(temporary, "practice")))
+    for result in (a, b):
+        state = result["world_state"]
+        assert result["model"] == "local-rule-engine"
+        assert state["turn_index"] == snapshot["turn_index"] + 1
+        assert (state["day_index"] - snapshot["day_index"]) * 1440 + state["minute_of_day"] - snapshot["minute_of_day"] == 15
+        assert state["entity_attributes"]["character:lyra"] == {
+            "aptitude": 80, "energy": 35, "progress": gain}
+        event, = [e for e in state["events"] if e["id"] == "turn-1-rule-practice"]
+        assert "URE Check-v1/fixture-v1" in event["summary"]
+        assert "有效值=72" in event["summary"]
+        assert ("；通过】" if gain == 10 else "；未通过】") in event["summary"]
+        if gain == 10:
+            assert event["summary"] in result["turn"]["narration"]
+        else:
+            assert result["turn"]["chapter"] == "行动未达成预期"
+            assert result["turn"]["narration"] == "行动已经结算，但未达成预期。已接受的世界变化仍然保留。"
+        assert state["model_usage_total_calls"] == snapshot["model_usage_total_calls"]
+    assert a["world_state"] == b["world_state"] and a["turn"] == b["turn"]
+    committed = get_session(sid)
+    assert committed["world_state"].model_dump(mode="json") == a["world_state"]
+    replay = saved_turn(offline, sid, choose(saved, "practice"))
+    assert replay.status_code == 409
+    assert replay.json()["detail"]["code"] == "request_already_committed"
+    assert saved_turn(offline, sid, choose(saved, "practice"), "stale").status_code == 409
+    assert_session_unchanged(sid, committed)
+    assert not fake.calls and calls == [1, 1]
+
+
+@pytest.mark.parametrize("difficulty,damage", [
+    (72, "missing"), (72, "invalid"), (72, "energy"),
+    (72, "overflow"), (73, "overflow"), (72, "wrong_unit"),
+])
+def test_objective_check_withholds_illegal_snapshot_or_settlement(difficulty, damage):
+    from app.services.state_engine import create_initial_world_state
+    from test_objective_resolution import make_opening
+    world = checked_world(difficulty)
+    state = create_initial_world_state(world, make_opening())
+    actor = state.entity_attributes["character:lyra"]
+    if damage == "missing":
+        del actor["aptitude"]
+    elif damage == "invalid":
+        actor["aptitude"] = 999
+    elif damage == "energy":
+        actor["energy"] = 4
+    elif damage == "overflow":
+        actor["progress"] = 100
+    else:
+        world.world_bible.mechanics["actions"]["practice"]["objective_check"]["unit"] = "wrong-unit"
+    prior = state.model_dump_json()
+    authored = world.model_dump_json()
+    assert not action_options(world, state, ("ephemeral",))
+    assert state.model_dump_json() == prior and world.model_dump_json() == authored
+
+
+@pytest.mark.parametrize("field,value", [("difficulty", 0), ("efficiency_bp", 20000), ("outcome", "success")])
+def test_objective_check_rejects_client_parameters(offline, monkeypatch, field, value):
+    world = checked_world(73)
+    sid, snapshot = contest_saved_fixture(world)
+    before = get_session(sid)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    saved = choose(saved_options(offline, sid), "practice")
+    temporary = choose(ephemeral_options(offline, world, snapshot), "practice")
+    saved[field] = temporary[field] = value
+    assert saved_turn(offline, sid, saved).status_code == 422
+    assert ephemeral_turn(offline, world, snapshot, temporary).status_code == 422
+    assert_session_unchanged(sid, before)
+    assert not fake.calls and not calls
+
+
+def test_objective_check_parameter_and_snapshot_binding(offline, monkeypatch):
+    world = checked_world(73)
+    sid, snapshot = contest_saved_fixture(world)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    original = choose(ephemeral_options(offline, world, snapshot), "practice")
+    changed = copy.deepcopy(snapshot)
+    changed["entity_attributes"]["character:lyra"]["aptitude"] = 90
+    assert choose(ephemeral_options(offline, world, changed), "practice") != original
+    assert ephemeral_turn(offline, world, changed, original).status_code == 409
+    world.world_bible.mechanics["actions"]["practice"]["objective_check"]["difficulty"] = 72
+    assert choose(ephemeral_options(offline, world, snapshot), "practice") != original
+    assert ephemeral_turn(offline, world, snapshot, original).status_code == 409
+    assert not fake.calls and not calls
+
+
+def test_objective_check_failed_sqlite_commit_is_atomic(offline, monkeypatch):
+    world = checked_world(73)
+    sid, snapshot = contest_saved_fixture(world)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    selection = choose(saved_options(offline, sid), "practice")
+    before = get_session(sid)
+    with get_connection() as db:
+        db.execute("CREATE TRIGGER fail_check BEFORE INSERT ON session_turns "
+                   "BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END")
+    client = TestClient(main_module.app, raise_server_exceptions=False)
+    assert saved_turn(client, sid, selection).status_code == 500
+    assert_session_unchanged(sid, before)
+    assert get_session(sid)["world_state"].model_dump(mode="json") == snapshot
+    with get_connection() as db:
+        db.execute("DROP TRIGGER fail_check")
+    result = ok(saved_turn(client, sid, selection))
+    assert result["world_state"]["entity_attributes"]["character:lyra"] == {
+        "aptitude": 80, "energy": 35, "progress": 1}
+    assert saved_turn(client, sid, selection).status_code == 409
+    assert not fake.calls
+
+
+def structured_work_world(kind="progress", gated=False):
+    from test_objective_work import fixture, mechanics, gated_mechanics
+    world, _ = fixture()
+    world.world_bible.mechanics = gated_mechanics(kind) if gated else mechanics(kind)
+    return world
+
+
+@pytest.mark.parametrize("kind", ["progress", "production"])
+@pytest.mark.parametrize("gated", [False, True])
+def test_structured_work_dual_api_and_exact_replay(offline, monkeypatch, kind, gated):
+    from app.services import rule_engine
+    world = structured_work_world(kind, gated)
+    sid, snapshot = contest_saved_fixture(world)
+    before = get_session(sid)
+    authored = world.model_dump_json()
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    def forbidden(*args, **kwargs):
+        pytest.fail("objective work must not instantiate RNG")
+    monkeypatch.setattr(rule_engine, "Random", forbidden)
+    saved = saved_options(offline, sid)
+    temporary = ephemeral_options(offline, world, snapshot)
+    assert saved == saved_options(offline, sid)
+    assert temporary == ephemeral_options(offline, world, snapshot)
+    assert choose(saved, "practice") != choose(temporary, "practice")
+    for pool in (saved, temporary):
+        option, = pool["options"]
+        assert option["minutes"] == (8 if kind == "progress" else 6)
+        assert option["minutes_are_limit"] is True
+        assert "target" not in option
+    assert_session_unchanged(sid, before)
+    assert world.model_dump_json() == authored and not fake.calls and not calls
+    a = ok(saved_turn(offline, sid, choose(saved, "practice")))
+    b = ok(ephemeral_turn(offline, world, snapshot, choose(temporary, "practice")))
+    expected = {"energy": 0, "progress": 4} if kind == "progress" else {"energy": 1, "progress": 2}
+    if gated:
+        expected["skill"] = 6
+    for result in (a, b):
+        state = result["world_state"]
+        assert result["model"] == "local-rule-engine"
+        assert state["turn_index"] == snapshot["turn_index"] + 1
+        elapsed = (state["day_index"] - snapshot["day_index"]) * 1440 + state["minute_of_day"] - snapshot["minute_of_day"]
+        assert elapsed == (3 if kind == "progress" else 4)
+        assert state["entity_attributes"]["character:lyra"] == expected
+        event, = [e for e in state["events"] if e["id"] == "turn-1-rule-practice"]
+        assert "URE Work-v1/work-fixture-v1" in event["summary"]
+        assert "resource_limit" in event["summary"]
+        assert event["summary"] in result["turn"]["narration"]
+        assert "Synthetic constants." not in event["summary"]
+        if gated:
+            assert "URE Check-v1/gate-fixture-v1" in event["summary"]
+            assert "Private reviewer note." not in event["summary"]
+        assert state["model_usage_total_calls"] == snapshot["model_usage_total_calls"]
+    assert a["world_state"] == b["world_state"] and a["turn"] == b["turn"]
+    committed = get_session(sid)
+    assert committed["world_state"].model_dump(mode="json") == a["world_state"]
+    replay = saved_turn(offline, sid, choose(saved, "practice"))
+    assert replay.status_code == 409
+    assert replay.json()["detail"]["code"] == "request_already_committed"
+    assert saved_turn(offline, sid, choose(saved, "practice"), "stale").status_code == 409
+    assert_session_unchanged(sid, committed)
+    assert not fake.calls and calls == [1, 1]
+
+
+@pytest.mark.parametrize("kind", ["progress", "production"])
+@pytest.mark.parametrize("damage", ["empty", "full", "missing_input", "invalid_input", "gate_low", "gate_missing", "gate_invalid"])
+def test_structured_work_withholds_blocked_recipe(kind, damage):
+    from app.services.state_engine import create_initial_world_state
+    from test_objective_work import make_opening
+    world = structured_work_world(kind, gated=True)
+    state = create_initial_world_state(world, make_opening())
+    actor = state.entity_attributes["character:lyra"]
+    if damage == "empty":
+        actor["energy"] = 0
+    elif damage == "full":
+        actor["progress"] = 5
+    elif damage == "missing_input":
+        del actor["energy"]
+    elif damage == "invalid_input":
+        actor["energy"] = 101
+    elif damage == "gate_low":
+        actor["skill"] = 5
+    elif damage == "gate_missing":
+        del actor["skill"]
+    else:
+        actor["skill"] = 21
+    before = state.model_dump_json()
+    assert not action_options(world, state, ("ephemeral",))
+    assert state.model_dump_json() == before
+
+
+@pytest.mark.parametrize("field,value", [("requested_batches", 99), ("minutes", 1), ("difficulty", 0)])
+def test_structured_work_rejects_client_parameters(offline, monkeypatch, field, value):
+    world = structured_work_world("production", gated=True)
+    sid, snapshot = contest_saved_fixture(world)
+    before = get_session(sid)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    saved = choose(saved_options(offline, sid), "practice")
+    temporary = choose(ephemeral_options(offline, world, snapshot), "practice")
+    saved[field] = temporary[field] = value
+    assert saved_turn(offline, sid, saved).status_code == 422
+    assert ephemeral_turn(offline, world, snapshot, temporary).status_code == 422
+    assert_session_unchanged(sid, before)
+    assert not fake.calls and not calls
+
+
+def test_structured_work_rejects_changed_recipe_or_gate_snapshot(offline, monkeypatch):
+    world = structured_work_world("production", gated=True)
+    sid, snapshot = contest_saved_fixture(world)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    original = choose(ephemeral_options(offline, world, snapshot), "practice")
+    changed = copy.deepcopy(snapshot)
+    changed["entity_attributes"]["character:lyra"]["skill"] = 5
+    assert not ephemeral_options(offline, world, changed)["options"]
+    assert ephemeral_turn(offline, world, changed, original).status_code == 409
+    world.world_bible.mechanics["actions"]["practice"]["objective_work"]["requested_batches"] = 2
+    assert choose(ephemeral_options(offline, world, snapshot), "practice") != original
+    assert ephemeral_turn(offline, world, snapshot, original).status_code == 409
+    assert not fake.calls and not calls
+
+
+def open_structured_slot(offline, monkeypatch, *, gated=False):
+    from test_director_opportunities import prepare, configure, configure_numeric_allocation, both, records
+    from test_f6_exit_matrix import seed
+    world, initial, payload = prepare()
+    configure(world, goal="g2")
+    if gated:
+        configure_numeric_allocation(world, initial, qualified=1)
+    fake, calls = configure_api(monkeypatch, payload)
+    sid = seed(world, initial)
+    assert not saved_options(offline, sid)["options"]
+    opened = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "open")
+    snapshot = opened["world_state"]
+    assert records(snapshot)[0]["claimed_turn"] is None
+    return world, initial, snapshot, sid, fake, calls
+
+
+@pytest.mark.parametrize("kind", ["claim", "gated_claim", "decline"])
+def test_structured_opportunity_actual_dual_api_lifecycle(offline, monkeypatch, kind):
+    from app.services import rule_engine
+    from app.services.opportunity_rules import claim_available, decline_available
+    from test_director_decline import open_slot, component, DECLINE, REFUSE
+    from test_director_opportunities import RULE as CLAIM, LABEL, records
+    if kind == "decline":
+        world, initial, snapshot, sid, fake, calls = open_slot(offline, monkeypatch)
+        key, label = DECLINE, REFUSE
+    else:
+        world, initial, snapshot, sid, fake, calls = open_structured_slot(
+            offline, monkeypatch, gated=kind == "gated_claim")
+        key, label = CLAIM, LABEL
+    before = get_session(sid)
+    authored = world.model_dump_json()
+    start_calls = list(calls)
+    start_fake = list(fake.calls)
+    def no_rng(*args, **kwargs):
+        pytest.fail("structured opportunity must not draw RNG")
+    monkeypatch.setattr(rule_engine, "Random", no_rng)
+    saved = saved_options(offline, sid)
+    ephemeral = ephemeral_options(offline, world, snapshot)
+    assert saved == saved_options(offline, sid)
+    assert ephemeral == ephemeral_options(offline, world, snapshot)
+    assert choose(saved, key) != choose(ephemeral, key)
+    assert_session_unchanged(sid, before)
+    assert world.model_dump_json() == authored
+    assert fake.calls == start_fake and calls == start_calls
+    a = ok(saved_turn(offline, sid, choose(saved, key)))
+    b = ok(ephemeral_turn(offline, world, snapshot, choose(ephemeral, key)))
+    assert a["world_state"] == b["world_state"] and a["turn"] == b["turn"]
+    after = a["world_state"]
+    rev = snapshot["turn_index"] + 1
+    assert after["turn_index"] == rev
+    assert (after["day_index"], after["minute_of_day"]) == (snapshot["day_index"], snapshot["minute_of_day"])
+    assert a["model"] == b["model"] == "local-rule-engine"
+    event, = [e for e in after["events"] if e["id"] == f"turn-{rev}-rule-{key}"]
+    assert event["actor_ref"] == {"kind": "character", "id": "hero"}
+    assert label in event["summary"] and label in a["turn"]["narration"]
+    if kind == "decline":
+        assert component(after)["schema_version"] == 2
+        assert component(after)["data"] == {**component(snapshot)["data"], "declined_turn": rev}
+        assert after["entity_attributes"] == snapshot["entity_attributes"]
+    else:
+        assert records(after)[0]["claimed_turn"] == rev
+        assert after["entity_attributes"]["character:hero"]["credit"] == 1
+        if kind == "gated_claim":
+            assert after["entity_attributes"]["character:hero"]["qualification"] == 1
+    state = WorldState.model_validate(after)
+    assert not claim_available(world, state, "slot")
+    assert not decline_available(world, state, "slot")
+    assert not {CLAIM, DECLINE} & {o["selection"]["action_id"] for o in saved_options(offline, sid)["options"]}
+    committed = get_session(sid)
+    assert committed["history"][-1] == label
+    assert committed["world_state"].model_dump(mode="json") == after
+    assert saved_turn(offline, sid, choose(saved, key)).json()["detail"]["code"] == "request_already_committed"
+    assert saved_turn(offline, sid, choose(saved, key), "stale").status_code == 409
+    assert ephemeral_turn(offline, world, after, choose(ephemeral, key)).status_code == 409
+    assert_session_unchanged(sid, committed)
+    assert fake.calls == start_fake and calls == start_calls + [rev, rev]
+
+
+@pytest.mark.parametrize("fault", ["expired", "missing_event", "wrong_location", "duplicate_record",
+                                   "duplicate_definition", "duplicate_label", "wrong_actor", "duplicate_actor",
+                                   "reward_full", "gate_lost", "gate_missing", "gate_invalid"])
+def test_structured_opportunity_rejects_unavailable_or_invalid_snapshot(offline, monkeypatch, fault):
+    from test_director_opportunities import RULE as CLAIM, OPEN
+    world, initial, snapshot, sid, fake, calls = open_structured_slot(
+        offline, monkeypatch, gated=fault.startswith("gate_"))
+    before = get_session(sid)
+    start_calls, start_fake = list(calls), list(fake.calls)
+    original = choose(ephemeral_options(offline, world, snapshot), CLAIM)
+    state = WorldState.model_validate(snapshot)
+    if fault == "expired":
+        state.minute_of_day += 120
+    elif fault == "missing_event":
+        state.events = [e for e in state.events if e.id != OPEN]
+    elif fault == "wrong_location":
+        state.current_location_id = None
+    elif fault == "duplicate_record":
+        state.entity_states.append(next(e for e in state.entity_states if e.ref.kind == "opportunity").model_copy(deep=True))
+    elif fault == "duplicate_definition":
+        world.world_bible.entities.append(next(e for e in world.world_bible.entities if e.ref.kind == "opportunity").model_copy(deep=True))
+    elif fault == "duplicate_label":
+        world.world_bible.mechanics["actions"]["duplicate"] = copy.deepcopy(world.world_bible.mechanics["actions"][CLAIM])
+    elif fault == "wrong_actor":
+        world.protagonist_name = next(c.name for c in world.world_bible.characters if c.id == "mira")
+    elif fault == "duplicate_actor":
+        world.world_bible.characters.append(next(c for c in world.world_bible.characters if c.id == "hero").model_copy(deep=True))
+    elif fault == "reward_full":
+        state.entity_attributes["character:hero"]["credit"] = 10
+    elif fault == "gate_lost":
+        state.entity_attributes["character:hero"]["qualification"] = 0
+    elif fault == "gate_missing":
+        del state.entity_attributes["character:hero"]["qualification"]
+    else:
+        state.entity_attributes["character:hero"]["qualification"] = 999
+    prior = state.model_dump_json()
+    authored = world.model_dump_json()
+    assert CLAIM not in {o.selection.action_id for o in action_options(world, state, ("ephemeral",))}
+    assert state.model_dump_json() == prior and world.model_dump_json() == authored
+    # Invalid duplicate definitions/records can also be rejected by request
+    # schema validation before structured eligibility is reached.
+    result = ephemeral_turn(offline, world, state.model_dump(mode="json"), original)
+    assert result.status_code in {409, 422}, result.text
+    assert_session_unchanged(sid, before)
+    assert fake.calls == start_fake and calls == start_calls
+
+
+@pytest.mark.parametrize("fault,status", [
+    ("forged", 409), ("cross_scope", 409), ("actor", 422),
+    ("target", 422), ("amount", 422), ("mixed_intent", 422),
+])
+def test_structured_opportunity_rejects_untrusted_intent(offline, monkeypatch, fault, status):
+    from test_director_opportunities import RULE as CLAIM
+    world, initial, snapshot, sid, fake, calls = open_structured_slot(offline, monkeypatch)
+    before = get_session(sid)
+    start_calls, start_fake = list(calls), list(fake.calls)
+    saved = choose(saved_options(offline, sid), CLAIM)
+    temporary = choose(ephemeral_options(offline, world, snapshot), CLAIM)
+    extra = {}
+    if fault == "forged":
+        saved["option_id"] = temporary["option_id"] = "0" * 64
+    elif fault == "cross_scope":
+        saved, temporary = temporary, saved
+    elif fault == "mixed_intent":
+        extra["player_action"] = "拒绝领取"
+    else:
+        field = {"actor": "actor_id", "target": "target_id", "amount": "amount"}[fault]
+        saved[field] = temporary[field] = 99 if fault == "amount" else "mira"
+    assert saved_turn(offline, sid, saved, **extra).status_code == status
+    assert ephemeral_turn(offline, world, snapshot, temporary, **extra).status_code == status
+    assert_session_unchanged(sid, before)
+    assert fake.calls == start_fake and calls == start_calls
+
+
+def test_structured_opportunity_claim_rollback_retry(offline, monkeypatch):
+    from test_director_opportunities import RULE as CLAIM, records
+    world, initial, snapshot, sid, fake, calls = open_structured_slot(offline, monkeypatch)
+    before = get_session(sid)
+    start_fake = list(fake.calls)
+    selection = choose(saved_options(offline, sid), CLAIM)
+    with get_connection() as db:
+        db.execute("CREATE TRIGGER fail_slot BEFORE INSERT ON session_turns "
+                   "BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END")
+    client = TestClient(main_module.app, raise_server_exceptions=False)
+    assert saved_turn(client, sid, selection).status_code == 500
+    assert_session_unchanged(sid, before)
+    with get_connection() as db:
+        db.execute("DROP TRIGGER fail_slot")
+    result = ok(saved_turn(client, sid, selection))
+    assert records(result["world_state"])[0]["claimed_turn"] == snapshot["turn_index"] + 1
+    assert result["world_state"]["entity_attributes"]["character:hero"]["credit"] == 1
+    assert saved_turn(client, sid, selection).status_code == 409
+    assert fake.calls == start_fake
+
+
+def test_fixed_contest_disclosure_binds_actual_configured_counterpart(offline, monkeypatch):
+    from test_objective_contest import actual_world
+    world = actual_world()
+    rival = next(c for c in world.world_bible.characters if c.id == "mira")
+    alternate = rival.model_copy(deep=True, update={"id": "other", "name": "新对手"})
+    for schedule in alternate.daily_schedule:
+        schedule.id = "other-harbor"
+    world.world_bible.characters.append(alternate)
+    sid, snapshot = contest_saved_fixture(world)
+    before = get_session(sid)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    old, = ephemeral_options(offline, world, snapshot)["options"]
+    assert old["target"] == {"character_id": "mira", "name": rival.name}
+    world.world_bible.mechanics["actions"]["practice"]["objective_contest"]["target_character_id"] = "other"
+    fresh, = ephemeral_options(offline, world, snapshot)["options"]
+    assert fresh["target"] == {"character_id": "other", "name": "新对手"}
+    assert fresh["selection"]["revision"] == old["selection"]["revision"]
+    assert fresh["selection"] != old["selection"]
+    assert ephemeral_turn(offline, world, snapshot, old["selection"]).status_code == 409
+    assert ephemeral_turn(offline, world, snapshot, {**fresh["selection"], "target": old["target"]}).status_code == 422
+    assert_session_unchanged(sid, before)
+    assert not fake.calls and not calls
+    result = ok(ephemeral_turn(offline, world, snapshot, fresh["selection"]))
+    values = result["world_state"]["entity_attributes"]
+    assert values["character:other"] == {"match_score": 3, "match_credit": 1}
+    assert values["character:mira"] == snapshot["entity_attributes"]["character:mira"]
+    event, = [e for e in result["world_state"]["events"] if e["id"] == "turn-1-rule-practice"]
+    assert "other" in event["participant_character_ids"]
+    assert "mira" not in event["participant_character_ids"]
+    assert not fake.calls and calls == [1]
+
+
+def semantic_world():
+    world = world_fixture()
+    world.world_bible.mechanics["actions"] = {
+        "inspect": {"label": "检查库存", "minutes": 1},
+        "rest": {"label": "休息", "minutes": 10,
+                 "success_effects": [{"attribute": "supply", "op": "add", "value": 1}]},
+    }
+    return world
+
+
+@pytest.mark.parametrize("reply,local", [
+    ({"type": "choice", "choice": "local_1", "confidence": .9}, True),
+    ({"type": "choice", "choice": "none", "confidence": .99}, False),
+    ({"type": "choice", "choice": "ambiguous", "confidence": .99}, False),
+    ({"type": "choice", "choice": "deepseek", "confidence": .99}, False),
+    ({"type": "choice", "choice": "local_2", "confidence": 1}, False),
+    ({"type": "choice", "choice": "local_1", "confidence": .74}, False),
+    ({"type": "choice", "choice": "local_1", "confidence": 2}, False),
+    ({"type": "choice", "choice": "local_1", "confidence": True}, False),
+    ({"type": "choice", "choice": "local_1", "confidence": .99, "target_id": "mira"}, False),
+    ({"type": "choice", "choice": "local_1", "confidence": .99, "parameters": {"amount": 3}}, False),
+    ({"type": "choice", "choice": "local_1", "confidence": .99, "probabilities": {"local_0": .9, "local_1": .9}}, False),
+])
+def test_semantic_saved_actual_multi_candidate_router(offline, monkeypatch, reply, local):
+    import json
+    from functools import partial
+    from app.services.decision_router import route_player_action
+    from app.services.mock_jev_client import MockJevClient
+
+    world = semantic_world()
+    sid, snapshot = saved_fixture(world)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    jev = MockJevClient([{"answers": {"route": reply},
+                         "usage": {"input_tokens": 12, "output_tokens": 2}}])
+    monkeypatch.setattr(main_module, "route_player_action", partial(route_player_action, jev_client=jev))
+    body = {"player_action": "我想歇一会儿", "request_id": "semantic"}
+    result = ok(offline.post(f"/api/sessions/{sid}/turns", json=body))
+    state = result["world_state"]
+    assert len(jev.calls) == 1
+    criteria = jev.calls[0].questions["route"]["criteria"]
+    assert set(criteria) == {"local_0", "local_1", "none", "ambiguous", "deepseek"}
+    context = json.loads(jev.calls[0].state)
+    assert [c["id"] for c in context["candidate_actions"]] == ["inspect", "rest"]
+    assert context["scene"]["location"]
+    assert context["player_action"] == body["player_action"]
+    assert state["entity_attributes"]["character:hero"]["supply"] == (3 if local else 2)
+    assert any(e["id"] == "turn-1-rule-rest" for e in state["events"]) is local
+    assert state["turn_index"] == snapshot["turn_index"] + 1
+    assert len(fake.calls) == int(not local) and calls == [1]
+    assert sum(e["task_type"] == "action_routing" for e in state["model_usage"]) == 1
+    committed = get_session(sid)
+    assert committed["world_state"].model_dump(mode="json") == state
+    assert committed["history"][-1] == body["player_action"]
+    assert offline.post(f"/api/sessions/{sid}/turns", json=body).status_code == 409
+    assert len(jev.calls) == 1 and len(fake.calls) == int(not local)
+
+
+@pytest.mark.parametrize("phrase", [
+    "陌生行动", "休息", "我想休息", "我不想歇一会儿", "我想歇一会儿还是散步",
+    "我想如果下雨就歇会儿", "我想先歇会儿然后走", "我想歇10分钟",
+    "我想知道怎么歇会儿", "我想歇会儿？", "我想攻击村庄", "I want to rest and walk",
+])
+def test_semantic_conservative_admission_preserves_existing_paths(phrase):
+    from app.schemas import GameTurnRequest
+    from app.services.state_engine import create_initial_world_state
+    from app.services.structured_actions import semantic_intent_options
+
+    world = semantic_world()
+    state = create_initial_world_state(world, NEUTRAL)
+    request = GameTurnRequest(world=world, world_state=state, player_action=phrase)
+    before = request.model_dump_json()
+    assert not semantic_intent_options(request)
+    assert request.model_dump_json() == before
+
+
+@pytest.mark.parametrize("fault", ["valid", "blocked", "overflow", "actor", "location"])
+def test_semantic_pool_reuses_exact_ordinary_eligibility(fault):
+    from app.schemas import GameTurnRequest
+    from app.services.state_engine import create_initial_world_state
+    from app.services.structured_actions import semantic_intent_options
+
+    world = semantic_world()
+    state = create_initial_world_state(world, NEUTRAL)
+    if fault == "blocked":
+        state.entity_attributes["character:hero"]["supply"] = 5
+    elif fault == "overflow":
+        for i in range(18):
+            world.world_bible.mechanics["actions"]["extra_" + str(i)] = {
+                "label": "普通动作" + str(i), "minutes": 1}
+    elif fault == "actor":
+        world.protagonist_name = "缺失人物"
+    elif fault == "location":
+        state.current_location_id = None
+    request = GameTurnRequest(world=world, world_state=state, player_action="我想歇一会儿")
+    before = request.model_dump_json()
+    options = semantic_intent_options(request)
+    expected = {"valid": ["inspect", "rest"], "blocked": ["inspect"]}.get(fault, [])
+    assert [o.selection.action_id for o in options] == expected
+    assert request.model_dump_json() == before
+
+
+@pytest.mark.parametrize("reply,local", [
+    ({"type": "choice", "choice": "local_1", "confidence": .9}, True),
+    ({"type": "choice", "choice": "none", "confidence": .99}, False),
+    ({"type": "choice", "choice": "ambiguous", "confidence": .99}, False),
+    ({"type": "choice", "choice": "deepseek", "confidence": .99}, False),
+    ({"type": "choice", "choice": "local_2", "confidence": 1}, False),
+    ({"type": "choice", "choice": "local_1", "confidence": .74}, False),
+    ({"type": "choice", "choice": "local_1", "confidence": 2}, False),
+    ({"type": "choice", "choice": "local_1", "confidence": True}, False),
+    ({"type": "choice", "choice": "local_1", "confidence": .99, "target_id": "mira"}, False),
+    ({"type": "choice", "choice": "local_1", "confidence": .99, "parameters": {"amount": 3}}, False),
+    ({"type": "choice", "choice": "local_1", "confidence": .99, "probabilities": {"local_0": .9, "local_1": .9}}, False),
+    (TimeoutError("synthetic timeout"), False),
+])
+def test_semantic_ephemeral_actual_router_and_ledger(offline, monkeypatch, reply, local):
+    import json
+    from functools import partial
+    from app.services.decision_router import route_player_action
+    from app.services.mock_jev_client import MockJevClient
+
+    world = semantic_world()
+    sid, snapshot = saved_fixture(world)
+    before = get_session(sid)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    answer = reply if isinstance(reply, Exception) else {"answers": {"route": reply},
+                         "usage": {"input_tokens": 12, "output_tokens": 2}}
+    jev = MockJevClient([answer, answer])
+    monkeypatch.setattr(main_module, "route_player_action", partial(route_player_action, jev_client=jev))
+    body = {"world": world.model_dump(mode="json"), "world_state": snapshot,
+            "player_action": "我想歇一会儿"}
+    ephemeral = ok(offline.post("/api/game/turn", json=body))
+    assert_session_unchanged(sid, before)
+    state = ephemeral["world_state"]
+    assert len(jev.calls) == 1
+    assert set(jev.calls[0].questions["route"]["criteria"]) == {
+        "local_0", "local_1", "none", "ambiguous", "deepseek"}
+    assert [c["id"] for c in json.loads(jev.calls[0].state)["candidate_actions"]] == ["inspect", "rest"]
+    assert state["entity_attributes"]["character:hero"]["supply"] == (3 if local else 2)
+    assert any(e["id"] == "turn-1-rule-rest" for e in state["events"]) is local
+    assert state["turn_index"] == snapshot["turn_index"] + 1
+    assert len(fake.calls) == int(not local) and calls == [1]
+    entries = [e for e in state["model_usage"] if e["task_type"] == "action_routing"]
+    assert len(entries) == 1 and entries[0]["turn_index"] == 1
+    assert state["model_usage_total_calls"] == 1 + int(not local)
+    # The separate saved turn must consume the same bounded semantic policy.
+    saved = ok(offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": body["player_action"], "request_id": "semantic-ep-compare"}))
+    assert saved["world_state"] == state and saved["turn"] == ephemeral["turn"]
+    assert len(jev.calls) == 2 and len(fake.calls) == 2 * int(not local)
+    assert calls == [1, 1]
+
+
+@pytest.mark.parametrize("phrase", [
+    "休息", "我想休息", "我不想歇一会儿", "我想歇一会儿还是散步",
+    "我想如果下雨就歇会儿", "我想先歇会儿然后走", "我想歇10分钟",
+    "我想知道怎么歇会儿", "我想歇会儿？", "陌生行动",
+])
+def test_ephemeral_semantic_preserves_legacy_direct_story(offline, monkeypatch, phrase):
+    world = semantic_world()
+    sid, snapshot = saved_fixture(world)
+    before = get_session(sid)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    async def forbidden(*args, **kwargs):
+        pytest.fail("legacy ephemeral text must not invoke the semantic router")
+    monkeypatch.setattr(main_module, "route_player_action", forbidden)
+    data = ok(offline.post("/api/game/turn", json={
+        "world": world.model_dump(mode="json"), "world_state": snapshot, "player_action": phrase}))
+    assert data["world_state"]["entity_attributes"]["character:hero"]["supply"] == 2
+    assert not any(e["task_type"] == "action_routing" for e in data["world_state"]["model_usage"])
+    assert len(fake.calls) == 1 and calls == [1]
+    assert_session_unchanged(sid, before)
+
+
+def test_ephemeral_semantic_carries_usage_and_eligibility_across_turns(offline, monkeypatch):
+    from functools import partial
+    from app.services.decision_router import route_player_action
+    from app.services.mock_jev_client import MockJevClient
+    world = semantic_world()
+    sid, snapshot = saved_fixture(world)
+    before = get_session(sid)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    reply = {"answers": {"route": {"type": "choice", "choice": "local_1", "confidence": .9}},
+             "usage": {"input_tokens": 12, "output_tokens": 2}}
+    jev = MockJevClient([reply, reply, reply])
+    monkeypatch.setattr(main_module, "route_player_action", partial(route_player_action, jev_client=jev))
+    state = snapshot
+    for revision in range(1, 4):
+        data = ok(offline.post("/api/game/turn", json={
+            "world": world.model_dump(mode="json"), "world_state": state, "player_action": "我想歇一会儿"}))
+        state = data["world_state"]
+        assert state["turn_index"] == revision
+        assert state["entity_attributes"]["character:hero"]["supply"] == 2 + revision
+        assert state["model_usage_total_calls"] == revision
+        assert [e["turn_index"] for e in state["model_usage"] if e["task_type"] == "action_routing"] == list(range(1, revision+1))
+    assert len(jev.calls) == 3 and not fake.calls and calls == [1, 2, 3]
+    pool = ephemeral_options(offline, world, state)
+    assert [o["selection"]["action_id"] for o in pool["options"]] == ["inspect"]
+    assert_session_unchanged(sid, before)
+
+
+def test_ephemeral_semantic_budget_gate_never_attempts_unpriced_jev(offline, monkeypatch):
+    from functools import partial
+    from app.services.decision_router import route_player_action
+    from app.services.mock_jev_client import MockJevClient
+    world = semantic_world()
+    sid, snapshot = saved_fixture(world)
+    before = get_session(sid)
+    fake, _ = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    monkeypatch.setenv("EDEN_BUDGET_ENABLED", "true")
+    monkeypatch.setenv("EDEN_SESSION_BUDGET_USD", "1")
+    monkeypatch.setenv("EDEN_JEV_INPUT_USD_PER_MILLION", "")
+    monkeypatch.setenv("EDEN_JEV_OUTPUT_USD_PER_MILLION", "")
+    monkeypatch.setenv("EDEN_PRIMARY_INPUT_USD_PER_MILLION", "")
+    monkeypatch.setenv("EDEN_PRIMARY_OUTPUT_USD_PER_MILLION", "")
+    jev = MockJevClient([])
+    monkeypatch.setattr(main_module, "route_player_action", partial(route_player_action, jev_client=jev))
+    data = ok(offline.post("/api/game/turn", json={
+        "world": world.model_dump(mode="json"), "world_state": snapshot, "player_action": "我想歇一会儿"}))
+    state = data["world_state"]
+    assert not jev.calls and not fake.calls
+    assert state["model_usage_total_calls"] == 0
+    assert state["entity_attributes"]["character:hero"]["supply"] == 2
+    assert any("预算" in warning for warning in data["state_warnings"])
+    assert_session_unchanged(sid, before)
+
+
+@pytest.mark.parametrize("entry", ["saved", "ephemeral"])
+@pytest.mark.parametrize("fault", ["resource", "revision", "rule", "actor", "location"])
+def test_semantic_revalidation_rejects_stale_decision_at_actual_api(offline, monkeypatch, entry, fault):
+    """Fault inject a changed detached eligibility read after the port returns.
+
+    Do not mutate the real request or simulate a trusted provider writing world
+    state. The actual router must recompute the pool, and the actual API must
+    settle only its ordinary fallback, not the obsolete local choice.
+    """
+    from functools import partial
+    from app.services import structured_actions
+    from app.services.decision_router import route_player_action
+    from app.services.mock_jev_client import MockJevClient
+
+    world = semantic_world()
+    sid, snapshot = saved_fixture(world)
+    before = get_session(sid)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    reply = {"answers": {"route": {"type": "choice", "choice": "local_1", "confidence": .95}},
+             "usage": {"input_tokens": 12, "output_tokens": 2}}
+    jev = MockJevClient([reply])
+    original = structured_actions.semantic_intent_options
+    reads = []
+
+    def changed_read(request):
+        if not jev.calls:
+            pool = original(request)
+            reads.append(("before", [o.selection.action_id for o in pool]))
+            return pool
+        detached = request.model_copy(deep=True)
+        if fault == "resource":
+            detached.world_state.entity_attributes["character:hero"]["supply"] = 5
+        elif fault == "revision":
+            detached.world_state.turn_index += 1
+        elif fault == "rule":
+            detached.world.world_bible.mechanics["actions"]["rest"]["minutes"] = 11
+        elif fault == "actor":
+            detached.world.protagonist_name = "缺失人物"
+        else:
+            detached.world_state.current_location_id = None
+        pool = original(detached)
+        reads.append(("after", [o.selection.action_id for o in pool]))
+        return pool
+
+    monkeypatch.setattr(structured_actions, "semantic_intent_options", changed_read)
+    monkeypatch.setattr(main_module, "route_player_action", partial(route_player_action, jev_client=jev))
+    if entry == "saved":
+        result = ok(offline.post(f"/api/sessions/{sid}/turns", json={
+            "player_action": "我想歇一会儿", "request_id": "changed-semantic-pool"}))
+    else:
+        result = ok(offline.post("/api/game/turn", json={
+            "world": world.model_dump(mode="json"), "world_state": snapshot,
+            "player_action": "我想歇一会儿"}))
+        assert_session_unchanged(sid, before)
+    assert reads[0] == ("before", ["inspect", "rest"])
+    assert reads[-1][0] == "after"
+    state = result["world_state"]
+    assert state["entity_attributes"]["character:hero"]["supply"] == 2
+    assert not any(e["id"] == "turn-1-rule-rest" for e in state["events"])
+    assert state["turn_index"] == 1
+    assert len(jev.calls) == len(fake.calls) == 1 and calls == [1]
+    assert sum(e["task_type"] == "action_routing" for e in state["model_usage"]) == 1
+    if entry == "saved":
+        assert get_session(sid)["world_state"].model_dump(mode="json") == state
+
+
+@pytest.mark.parametrize("entry", ["saved", "ephemeral"])
+def test_semantic_attempt_usage_precedes_primary_budget_check(offline, monkeypatch, entry):
+    from functools import partial
+    from app.services.decision_router import route_player_action
+    from app.services.mock_jev_client import MockJevClient
+
+    world = semantic_world()
+    sid, snapshot = saved_fixture(world)
+    before = get_session(sid)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    monkeypatch.setenv("EDEN_BUDGET_ENABLED", "true")
+    monkeypatch.setenv("EDEN_SESSION_BUDGET_USD", "1")
+    monkeypatch.setenv("EDEN_PRIMARY_MAX_OUTPUT_TOKENS", "1800")
+    for field, value in {
+        "EDEN_JEV_INPUT_USD_PER_MILLION": "1",
+        "EDEN_JEV_OUTPUT_USD_PER_MILLION": "1",
+        "EDEN_PRIMARY_INPUT_USD_PER_MILLION": "100",
+        "EDEN_PRIMARY_OUTPUT_USD_PER_MILLION": "100",
+    }.items():
+        monkeypatch.setenv(field, value)
+    # Synthetic provider usage deliberately exceeds its small preflight
+    # estimate. The remaining 0.05 cannot cover even primary output (0.18).
+    jev = MockJevClient([{"answers": {"route": {
+        "type": "choice", "choice": "none", "confidence": .95}},
+        "usage": {"input_tokens": 950000, "output_tokens": 0}}])
+    monkeypatch.setattr(main_module, "route_player_action", partial(route_player_action, jev_client=jev))
+    if entry == "saved":
+        result = ok(offline.post(f"/api/sessions/{sid}/turns", json={
+            "player_action": "我想歇一会儿", "request_id": "semantic-budget"}))
+    else:
+        result = ok(offline.post("/api/game/turn", json={
+            "world": world.model_dump(mode="json"), "world_state": snapshot,
+            "player_action": "我想歇一会儿"}))
+        assert_session_unchanged(sid, before)
+    state = result["world_state"]
+    assert result["model"] == "budget-fallback"
+    assert len(jev.calls) == 1 and not fake.calls and not calls
+    assert state["model_usage_total_calls"] == 1
+    assert state["budget_spent_usd"] == pytest.approx(.95)
+    assert state["total_estimated_cost_usd"] == pytest.approx(.95)
+    assert state["model_usage"][0]["task_type"] == "action_routing"
+    assert state["entity_attributes"]["character:hero"]["supply"] == 2
+    if entry == "saved":
+        assert get_session(sid)["world_state"].model_dump(mode="json") == state
+
+
+@pytest.mark.parametrize("kind", ["target", "same_location", "invalid_same_location", "high_impact", "duplicate_label", "ure", "overflow"])
+def test_semantic_withholds_unsupported_or_excessive_candidates(kind):
+    from app.schemas import GameTurnRequest
+    from app.services.state_engine import create_initial_world_state
+    from app.services.structured_actions import semantic_intent_options
+
+    world = semantic_world()
+    actions = world.world_bible.mechanics["actions"]
+    if kind == "target":
+        actions["rest"]["requires_target"] = True
+    elif kind in {"same_location", "invalid_same_location"}:
+        actions["rest"]["same_location"] = True
+        if kind == "same_location":
+            actions["rest"]["requires_target"] = True
+    elif kind == "high_impact":
+        actions["rest"]["minutes"] = 61
+    elif kind == "duplicate_label":
+        actions["duplicate"] = copy.deepcopy(actions["rest"])
+    elif kind == "ure":
+        world = checked_world(72)
+    else:
+        # 18 is valid for button discovery, but leaves only two nonlocal
+        # criteria in a JEV batch. Never truncate the semantic pool.
+        for i in range(16):
+            actions["extra_" + str(i)] = {"label": "普通动作" + str(i), "minutes": 1}
+    state = create_initial_world_state(world, NEUTRAL)
+    request = GameTurnRequest(world=world, world_state=state, player_action="我想歇一会儿")
+    before = request.model_dump_json()
+    options = semantic_intent_options(request)
+    assert [o.selection.action_id for o in options] == (
+        [] if kind in {"ure", "overflow", "invalid_same_location"} else ["inspect"])
+    assert request.model_dump_json() == before
+
+
+@pytest.mark.parametrize("draw,gain", [(0, 3), (99, 1)])
+def test_semantic_probability_settles_through_same_f2_seed_as_button(offline, monkeypatch, draw, gain):
+    from functools import partial
+    from hashlib import sha256
+    from app.services import rule_engine
+    from app.services.decision_router import route_player_action
+    from app.services.mock_jev_client import MockJevClient
+
+    world = semantic_world()
+    rule = world.world_bible.mechanics["actions"]["rest"]
+    rule.update(success_percent=50,
+                success_effects=[{"attribute": "supply", "op": "add", "value": 3}],
+                failure_effects=[{"attribute": "supply", "op": "add", "value": 1}])
+    sid, snapshot = saved_fixture(world)
+    before = get_session(sid)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    reply = {"answers": {"route": {"type": "choice", "choice": "local_1", "confidence": .95}},
+             "usage": {"input_tokens": 12, "output_tokens": 2}}
+    jev = MockJevClient([reply, reply])
+    draws = []
+
+    class TracedRandom:
+        def __init__(self, seed):
+            self.seed = seed
+        def randrange(self, stop):
+            assert stop == 100
+            draws.append(self.seed)
+            return draw
+
+    monkeypatch.setattr(rule_engine, "Random", TracedRandom)
+    monkeypatch.setattr(main_module, "route_player_action", partial(route_player_action, jev_client=jev))
+    option = choose(ephemeral_options(offline, world, snapshot), "rest")
+    assert choose(saved_options(offline, sid), "rest") != option
+    assert not draws and not jev.calls and not fake.calls and not calls
+    body = {"world": world.model_dump(mode="json"), "world_state": snapshot,
+            "player_action": "我想歇一会儿"}
+    ephemeral = ok(offline.post("/api/game/turn", json=body))
+    assert_session_unchanged(sid, before)
+    saved_body = {"player_action": body["player_action"], "request_id": "semantic-probability"}
+    saved = ok(offline.post(f"/api/sessions/{sid}/turns", json=saved_body))
+    button = ok(ephemeral_turn(offline, world, snapshot, option))
+    expected_seed = int.from_bytes(sha256(f"{world.id}:1:rest".encode()).digest()[:8], "big")
+    assert draws == [expected_seed] * 3
+    assert ephemeral["world_state"] == saved["world_state"]
+    for result in (ephemeral, saved, button):
+        state = result["world_state"]
+        assert state["turn_index"] == 1
+        assert state["minute_of_day"] == snapshot["minute_of_day"] + 10
+        assert state["entity_attributes"]["character:hero"]["supply"] == 2 + gain
+        event, = [e for e in state["events"] if e["id"] == "turn-1-rule-rest"]
+        if draw == 0:
+            assert result["turn"]["chapter"].startswith("行动结算")
+            assert event["summary"] in result["turn"]["narration"]
+        else:
+            assert result["turn"]["chapter"] == "行动未达成预期"
+            assert "未达成预期" in event["summary"]
+    assert saved["turn"] == ephemeral["turn"] == button["turn"]
+    assert saved["world_state"]["model_usage_total_calls"] == 1
+    assert button["world_state"]["model_usage_total_calls"] == 0
+    committed = get_session(sid)
+    replay = offline.post(f"/api/sessions/{sid}/turns", json=saved_body)
+    assert replay.status_code == 409
+    assert replay.json()["detail"]["code"] == "request_already_committed"
+    assert_session_unchanged(sid, committed)
+    assert len(draws) == 3 and len(jev.calls) == 2 and not fake.calls and calls == [1, 1, 1]
+
+
+def test_f8_reviewed_world_to_play_and_restore_actual_api(offline, monkeypatch):
+    """One real HTTP product-flow chain, not an injected pre-existing save."""
+    from functools import partial
+    from app.schemas import WorldDefinition
+    from app.services import world_review
+    from app.services.decision_router import route_player_action
+    from app.services.mock_jev_client import MockJevClient
+    from test_world_review_lifecycle import install_mock, compile_draft, edit, confirm, counts, receipt
+
+    monkeypatch.setattr(main_module, "review_workspace", world_review.ReviewWorkspace())
+    source = semantic_world()
+    authored_rules = copy.deepcopy(source.world_bible.mechanics)
+    compiler = install_mock(monkeypatch, source.model_dump(mode="json"))
+    first = ok(compile_draft(offline, source="港口开放。商会保存库存记录。", prompt="测试港口冒险"))
+    assert first["status"] == "pending_review"
+    assert counts() == (0, 0, 0, 0, 0)
+    edited = copy.deepcopy(first["world"])
+    edited["title"] = "经审核的港口冒险"
+    hero = next(c for c in edited["world_bible"]["characters"] if c["name"] == edited["protagonist_name"])
+    hero["name"] = "港口旅人"
+    edited["protagonist_name"] = hero["name"]
+    edited["protagonist_role"] = "库存记录员"
+    edited["world_bible"]["mechanics"] = authored_rules
+    reviewed = ok(edit(offline, first, edited))
+    assert reviewed["revision"]["origin"] == "manual_edit"
+    assert confirm(offline, first).status_code == 409
+    assert counts() == (0, 0, 0, 0, 0)
+    entered = ok(confirm(offline, reviewed))
+    sid = entered["session_id"]
+    world = WorldDefinition.model_validate(entered["world"])
+    actor = next(c for c in world.world_bible.characters if c.name == world.protagonist_name)
+    actor_key = "character:" + actor.id
+    state = entered["world_state"]
+    assert world.title == "经审核的港口冒险" and world.protagonist_name == "港口旅人"
+    assert entered["opening_turn"]["speaker_name"] == actor.name
+    assert entered["opening_turn"]["speaker_role"] == "库存记录员"
+    assert entered["source_index"]["source_name"] == "原文.txt"
+    assert state["turn_index"] == 0
+    assert state["entity_attributes"][actor_key]["supply"] == 2
+    assert state["current_location_id"] == world.world_bible.locations[0].id
+    assert receipt(offline, sid)["review"] == entered["review"]
+    assert len(compiler.calls) == 1
+
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    jev = MockJevClient([{"answers": {"route": {"type": "choice", "choice": "local_1", "confidence": .95}},
+                          "usage": {"input_tokens": 12, "output_tokens": 2}}])
+    monkeypatch.setattr(main_module, "route_player_action", partial(route_player_action, jev_client=jev))
+    initial_options = saved_options(offline, sid)
+    assert [o["selection"]["action_id"] for o in initial_options["options"]] == ["inspect", "rest"]
+    first_turn = ok(saved_turn(offline, sid, choose(initial_options, "inspect"), "flow-button"))
+    assert first_turn["world_state"]["turn_index"] == 1
+    assert first_turn["world_state"]["minute_of_day"] == state["minute_of_day"] + 1
+    assert first_turn["world_state"]["entity_attributes"][actor_key]["supply"] == 2
+    assert saved_turn(offline, sid, choose(initial_options, "rest"), "flow-stale").status_code == 409
+    second = ok(offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "我想歇一会儿", "request_id": "flow-semantic"}))
+    assert second["world_state"]["turn_index"] == 2
+    assert second["world_state"]["entity_attributes"][actor_key]["supply"] == 3
+    # The existing story-choice text consumer remains usable.
+    choice = next(c["label"] for c in second["turn"]["choices"] if c["id"] == "observe-change")
+    third = ok(offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": choice, "request_id": "flow-story"}))
+    state = third["world_state"]
+    assert state["turn_index"] == 3
+    assert state["entity_attributes"][actor_key]["supply"] == 3
+    assert len(jev.calls) == len(fake.calls) == 1 and calls == [1, 2, 3]
+    assert state["model_usage_total_calls"] == 2
+    assert {e["id"] for e in state["events"]} >= {"opening-scene", "turn-1-rule-inspect", "turn-2-rule-rest"}
+
+    with TestClient(main_module.app) as reloaded:
+        detail = ok(reloaded.get("/api/sessions/" + sid))
+        assert detail["world_state"] == state and detail["turn_count"] == 3
+        assert detail["current_turn"] == third["turn"]
+        assert detail["history"][-3:] == ["检查库存", "我想歇一会儿", choice]
+        assert detail["world"] == entered["world"]
+        assert receipt(reloaded, sid)["review"] == entered["review"]
+        assert ok(reloaded.get("/api/sessions"))["sessions"][0]["session_id"] == sid
+        old = choose(saved_options(reloaded, sid), "rest")
+        backup_response = reloaded.get("/api/system/backup")
+        assert backup_response.status_code == 200
+        backup = backup_response.content
+        assert ok(reloaded.delete("/api/sessions/" + sid))["deleted"]
+        assert reloaded.get("/api/sessions/" + sid).status_code == 404
+        assert saved_turn(reloaded, sid, old, "flow-deleted").status_code == 404
+        assert ok(reloaded.post("/api/system/restore", content=backup))["session_count"] == 1
+        restored = ok(reloaded.get("/api/sessions/" + sid))
+        assert restored["world_state"] == state and restored["current_turn"] == third["turn"]
+        assert restored["history"] == detail["history"] and restored["world"] == detail["world"]
+        assert receipt(reloaded, sid)["review"] == entered["review"]
+        assert saved_turn(reloaded, sid, old, "flow-pre-restore").status_code == 409
+        fresh = choose(saved_options(reloaded, sid), "rest")
+        assert fresh["revision"] == old["revision"] == 3 and fresh["option_id"] != old["option_id"]
+        fourth = ok(saved_turn(reloaded, sid, fresh, "flow-restored"))
+        assert fourth["world_state"]["turn_index"] == 4
+        assert fourth["world_state"]["entity_attributes"][actor_key]["supply"] == 4
+        assert fourth["world_state"]["model_usage_total_calls"] == 2
+        assert ok(reloaded.get("/api/sessions/" + sid))["world_state"] == fourth["world_state"]
+    assert len(compiler.calls) == len(jev.calls) == len(fake.calls) == 1 and calls == [1, 2, 3, 4]

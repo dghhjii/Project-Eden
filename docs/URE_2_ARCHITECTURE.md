@@ -2,6 +2,9 @@
 
 Status: USER-APPROVED PRODUCT DIRECTION, deferred implementation after formal F8 exit (2026-12-03). This is a mandatory expansion, NOT implemented functionality or a replacement of historical finite acceptance. Read the master plan and current PROJECT_STATUS before entry. URE 2.0 must formally exit before NPL 2.0 starts; both precede F9. F11 precedes F10, the only real game-provider validation phase.
 
+
+F8 entry gate closed: [#266 formal exit](https://github.com/dghhjii/Project-Eden/pull/266#issuecomment-7364637799), accepted main `4c58e3c7846aeaeafbbcbe261a5536d0b8475d9e`. Original authoring-time baseline and scope below retained; re-audit exact current main at implementation entry.
+
 ## 1. Decision and code baseline
 
 The user approved: common mathematical foundation with six specialized solvers; mixed universal/world-relative/special-rule attributes without mandatory tiers; automatic evidence-based initialization with review of high-impact uncertainty; hard gates + constrained probability + dynamic processes; adaptive time and contest resolution; constrained dynamic composition; local authoritative results, JEV structured proposals, reusable recipes, complete functional acceptance. These are scope commitments. Formula constants, thresholds, schema shapes and resource/performance budgets below are engineering designs to pin before each batch; do not interpret illustrative numbers as canon, actual runtime or frozen coefficients.

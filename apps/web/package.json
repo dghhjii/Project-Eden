@@ -12,7 +12,8 @@
     "test": "node --test tests/*.test.mjs",
     "build": "vite build",
     "preview": "vite preview",
-    "test:review-page": "node --test tests/worldReviewPage.browser.mjs"
+    "test:review-page": "node --test tests/worldReviewPage.browser.mjs",
+    "test:product-flow": "node --test tests/f8ProductFlow.browser.mjs"
   },
   "dependencies": {
     "pixi.js": "^8.8.1",

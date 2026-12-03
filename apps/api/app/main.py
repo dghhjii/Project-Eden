@@ -20,6 +20,7 @@ from app.schemas import (
     BudgetSettingsResponse,
     CacheMetrics,
     GameTurnRequest,
+    ActionOptionsRequest, ActionOptionsResponse,
     JevSettingsRequest,
     JevSettingsResponse,
     JevTestResponse,
@@ -61,6 +62,7 @@ from app.services.world_review import (
     ReviewConflict, review_workspace,
 )
 from app.services.state_engine import create_initial_world_state
+from app.services.structured_actions import action_options, resolve_selection
 
 logger = logging.getLogger(__name__)
 
@@ -454,21 +456,61 @@ def _turn_rejected_http_error(error: TurnRejected) -> HTTPException:
     return HTTPException(status_code=409, detail=detail)
 
 
+def _ephemeral_snapshot(world, state):
+    if (state.turn_index == 0 and not state.current_location_id
+            and not state.explored_location_ids and not state.events):
+        return create_initial_world_state(world)
+    return state
+
+
+def _structured_route_or_conflict(world, state, selection, scope):
+    if selection is None:
+        return None
+    route = resolve_selection(world, state, selection, scope)
+    if route is None:
+        raise HTTPException(status_code=409, detail={
+            "code": "invalid_action_option",
+            "message": "行动选项已失效或不可执行，请刷新当前选项。",
+        })
+    return route
+
+
+def _saved_option_scope(session_id, session):
+    return ("saved", session_id, session["database_generation"])
+
+
+@app.post("/api/game/action-options", response_model=ActionOptionsResponse, response_model_exclude_none=True)
+def game_action_options_endpoint(request: ActionOptionsRequest) -> ActionOptionsResponse:
+    state = _ephemeral_snapshot(request.world, request.world_state)
+    return ActionOptionsResponse(revision=state.turn_index,
+        options=list(action_options(request.world, state, ("ephemeral",))))
+
+
+@app.get("/api/sessions/{session_id}/action-options", response_model=ActionOptionsResponse, response_model_exclude_none=True)
+def saved_action_options_endpoint(session_id: str) -> ActionOptionsResponse:
+    session = _load_session_or_conflict(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="存档不存在或已被删除。")
+    state = session["world_state"]
+    if state.turn_index != session["turn_count"]:
+        raise HTTPException(status_code=409, detail="存档回合编号不一致。")
+    return ActionOptionsResponse(revision=state.turn_index,
+        options=list(action_options(session["world"], state, _saved_option_scope(session_id, session))))
+
+
 @app.post("/api/game/turn", response_model=GameTurnResponse)
 @trace_turn("ephemeral")
 async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
-    current_state = request.world_state
-    if (
-        current_state.turn_index == 0
-        and not current_state.current_location_id
-        and not current_state.explored_location_ids
-        and not current_state.events
-    ):
-        current_state = create_initial_world_state(request.world)
-    request = request.model_copy(update={"world_state": current_state})
+    current_state = _ephemeral_snapshot(request.world, request.world_state)
+    structured_route = _structured_route_or_conflict(
+        request.world, current_state, request.structured_action, ("ephemeral",))
+    request = request.model_copy(update={"world_state": current_state, "structured_action": None,
+        "player_action": structured_route.action_label if structured_route else request.player_action})
     try:
         candidate = await coordinate_turn(
             request, direct_story=direct_story_turn, run_social=run_jev_social_simulation,
+            ephemeral_semantic_route=route_player_action,
+            **({"structured_route": structured_route} if structured_route is not None else {}),
         )
     except TurnRejected as error:
         raise _turn_rejected_http_error(error) from None
@@ -547,12 +589,15 @@ async def create_session_turn_endpoint(
     session = _load_session_or_conflict(session_id)
     if session is None:
         raise HTTPException(status_code=404, detail="存档不存在或已被删除。")
+    structured_identity = ({"structured_action": request.structured_action}
+                           if request.structured_action is not None else {})
     if request.request_id is not None:
         try:
             if not check_turn_request(
                 session_id, request.request_id, request.player_action,
                 director_preference=request.director_preference,
                 expected_database_generation=session["database_generation"],
+                **structured_identity,
             ):
                 raise HTTPException(
                     status_code=409,
@@ -563,6 +608,10 @@ async def create_session_turn_endpoint(
     if session["world_state"].turn_index != session["turn_count"]:
         raise HTTPException(status_code=409, detail="存档回合编号不一致，本回合未提交。")
 
+    structured_route = _structured_route_or_conflict(
+        session["world"], session["world_state"], request.structured_action,
+        _saved_option_scope(session_id, session))
+    player_action = structured_route.action_label if structured_route else request.player_action
     current_location = next(
         (
             location.name
@@ -580,16 +629,16 @@ async def create_session_turn_endpoint(
         current_location[:120],
         session["current_turn"].narration[:300],
         session["current_turn"].dialogue[:300],
-    ])[:1_200 - len(request.player_action)]
+    ])[:1_200 - len(player_action)]
     source_context = retrieve_source_context(
-        session_id, request.player_action, context=retrieval_context,
+        session_id, player_action, context=retrieval_context,
     )
     game_request = GameTurnRequest(
         world=session["world"],
         world_state=session["world_state"],
         source_context=source_context,
         history=session["history"],
-        player_action=request.player_action,
+        player_action=player_action,
         director_preference=request.director_preference,
     )
     try:
@@ -599,6 +648,7 @@ async def create_session_turn_endpoint(
             run_social=run_jev_social_simulation,
             route_player=route_player_action,
             runtime_metadata=session["runtime_metadata"],
+            **({"structured_route": structured_route} if structured_route is not None else {}),
         )
     except TurnRejected as error:
         raise _turn_rejected_http_error(error) from None
@@ -606,11 +656,11 @@ async def create_session_turn_endpoint(
     # metadata here: the captured typed authority must survive the candidate.
     if candidate.runtime_metadata is None:
         raise RuntimeError("Saved turn candidate has no runtime metadata")
-    next_history = [*session["history"], request.player_action]
+    next_history = [*session["history"], player_action]
     try:
         turn_index = append_turn(
             session_id=session_id,
-            player_action=request.player_action,
+            player_action=player_action,
             turn=candidate.turn,
             history=next_history,
             world_state=candidate.world_state,
@@ -620,6 +670,7 @@ async def create_session_turn_endpoint(
             runtime_metadata=candidate.runtime_metadata,
             expected_database_generation=session["database_generation"],
             expected_runtime_metadata=session["runtime_metadata"],
+            **structured_identity,
         )
     except TurnRequestIdentityError as error:
         raise _turn_identity_http_error(error) from None
