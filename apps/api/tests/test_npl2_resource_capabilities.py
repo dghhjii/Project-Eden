@@ -115,32 +115,39 @@ def test_external_resource_cannot_write_reviewed_objective_contest_counter():
     world, initial = grant_world()
     entity = world.world_bible.entities[-1]
     entity.components[grant.CONFIG].data["attribute_id"] = "match_score"
-    contest = objective_contest_mechanics()
-    world.world_bible.mechanics["attributes"].update(contest["attributes"])
-    world.world_bible.mechanics["actions"]["protected_practice"] = contest["actions"]["practice"]
+    # The frozen ObjectiveContestSpec targets Mira as well as the protagonist.
+    # F3 validates both owners before accepting even a zero-time transition.
+    initial.entity_attributes["character:hero"] = {"supply": 0}
+    initial.entity_attributes["character:mira"] = {"supply": 0}
+    add_protected_contest_counters(
+        world, initial, ("character:hero", "character:mira"))
     world.world_bible.mechanics["actions"][GRANT_CONSUMER_RULE]["costs"][0]["attribute"] = "match_score"
-    # The frozen grant consumer requires a fully materialized owner account;
-    # replace inherited fixture keys with exactly the current package schema.
-    initial.entity_attributes["character:hero"] = {
-        "supply": 0, "match_score": 0, "match_credit": 4,
-    }
-    assert set(initial.entity_attributes["character:hero"]) == set(
-        world.world_bible.mechanics["attributes"])
-    state = StateTransitionService.apply_with_outcome(
-        world, initial, StateDelta(time_advance_minutes=0), initial.turn_index + 1).state
-    # Surface the exact frozen V1 eligibility failure instead of letting
-    # grant_proposals silently collapse it to an empty tuple.
+    expected_keys = set(world.world_bible.mechanics["attributes"])
+    assert set(initial.entity_attributes["character:hero"]) == expected_keys
+    assert set(initial.entity_attributes["character:mira"]) == expected_keys
+
+    initial_before = initial.model_dump_json()
+    transition = StateTransitionService.apply_with_outcome(
+        world, initial, StateDelta(time_advance_minutes=0), initial.turn_index + 1)
+    assert transition.status == "accepted", transition.warnings
+    state = transition.state
+    assert state.turn_index == initial.turn_index + 1
+    assert initial.model_dump_json() == initial_before
+
+    # The ordinary V1 grant is genuinely eligible before the protected write
+    # guard rejects its target counter. Do not lower the authored due turn.
     grant.config_for(world, "supply")
     grant._eligible(world, state, "supply")
     assert len(grant.definitions(world)) == 1
     assert not grant.pair_only(world, "supply")
     proposal, = grant.grant_proposals(world, state)
+    assert proposal.action_kind == "system.resource_grant"
+    assert proposal.payload.grant_id == "supply"
     request = grant.grant_request(world, state, proposal)
     before = state.model_dump_json()
     with pytest.raises(ValueError, match="protected resource"):
         reviewed_external_resource(world, state, request, proposal)
     assert state.model_dump_json() == before
-
 
 def transfer_fixture():
     world = make_world()
