@@ -342,6 +342,8 @@ def test_false_actor_condition_is_rejected_through_state_transition_f2_consumer(
 
     args = context()
     world, state, _request, _proposal, _binding = args
+    # This is an F2 action-consumer regression, not a U06 checkpoint test.
+    # No checkpoint is created, read, or persisted by this test.
     world.world_bible.mechanics["actions"]["project_work"]["conditions"] = [
         {"role": "actor", "attribute": "aptitude", "op": "gte", "value": 50},
         {"role": "actor", "attribute": "material", "op": "gte", "value": 10},
@@ -383,6 +385,3 @@ def test_false_actor_condition_is_rejected_through_state_transition_f2_consumer(
     ):
         assert after[key] == original[key], key
     assert state.model_dump(mode="json") == original
-    # This regression proves the real F2 consumer's rejection and domain-state
-    # invariants only. It does not read or persist a U06 checkpoint, so it makes
-    # no claim about checkpoint persistence or checkpoint immutability.
