@@ -1335,7 +1335,7 @@ def test_semantic_attempt_usage_precedes_primary_budget_check(offline, monkeypat
         assert get_session(sid)["world_state"].model_dump(mode="json") == state
 
 
-@pytest.mark.parametrize("kind", ["target", "same_location", "high_impact", "duplicate_label", "ure", "overflow"])
+@pytest.mark.parametrize("kind", ["target", "same_location", "invalid_same_location", "high_impact", "duplicate_label", "ure", "overflow"])
 def test_semantic_withholds_unsupported_or_excessive_candidates(kind):
     from app.schemas import GameTurnRequest
     from app.services.state_engine import create_initial_world_state
@@ -1345,8 +1345,10 @@ def test_semantic_withholds_unsupported_or_excessive_candidates(kind):
     actions = world.world_bible.mechanics["actions"]
     if kind == "target":
         actions["rest"]["requires_target"] = True
-    elif kind == "same_location":
+    elif kind in {"same_location", "invalid_same_location"}:
         actions["rest"]["same_location"] = True
+        if kind == "same_location":
+            actions["rest"]["requires_target"] = True
     elif kind == "high_impact":
         actions["rest"]["minutes"] = 61
     elif kind == "duplicate_label":
@@ -1363,5 +1365,5 @@ def test_semantic_withholds_unsupported_or_excessive_candidates(kind):
     before = request.model_dump_json()
     options = semantic_intent_options(request)
     assert [o.selection.action_id for o in options] == (
-        [] if kind in {"ure", "overflow"} else ["inspect"])
+        [] if kind in {"ure", "overflow", "invalid_same_location"} else ["inspect"])
     assert request.model_dump_json() == before
