@@ -294,6 +294,10 @@ class AuditStorageCapacityError(ValueError):
     """The existing private database must remain within its restore envelope."""
 
 
+class ContestAuditBackupIntegrityError(ValueError):
+    """The consistent backup copy failed private U05 history verification."""
+
+
 def _check_audit_backup_capacity(connection: sqlite3.Connection) -> None:
     # SQLite page count includes all sessions, worlds, sources, indices and
     # freelist pages, not just payload bytes. It is the consistent backup size.
@@ -357,10 +361,20 @@ def create_database_backup() -> bytes:
             try:
                 source.backup(destination)
                 destination.commit()
-                # Old pre-v7 databases may be backed up before first open.
-                # Preserve their legacy path; v7 private audit files are bounded.
-                if destination.execute("PRAGMA user_version").fetchone()[0] >= 7:
+                # Validate the actual consistent copy, never migrate or modify
+                # the live database during export. Preserve untouched old
+                # databases (including v7, which has no contest audit columns).
+                version = destination.execute("PRAGMA user_version").fetchone()[0]
+                if version >= 7:
                     _check_audit_backup_capacity(destination)
+                if version >= 8:
+                    from app.repositories.contest_audits import validate_saved_contest_audits
+                    try:
+                        validate_saved_contest_audits(destination)
+                    except (sqlite3.DatabaseError, ValueError, TypeError, KeyError,
+                            OverflowError, RecursionError):
+                        raise ContestAuditBackupIntegrityError(
+                            "Private contest backup history is invalid") from None
             finally:
                 destination.close()
                 source.close()

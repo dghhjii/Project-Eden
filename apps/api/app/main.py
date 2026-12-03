@@ -16,6 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.domain.source_provenance import SourceSpanMismatch
 from app.services.rule_engine import ContestReviewRequired, has_directed_contest
 from app.database import (MAX_DATABASE_BACKUP_BYTES, AuditStorageCapacityError,
+                          ContestAuditBackupIntegrityError,
                           create_database_backup, restore_database_backup)
 from app.schemas import (
     BudgetSettingsRequest,
@@ -101,6 +102,8 @@ def download_database_backup_endpoint() -> Response:
         payload = create_database_backup()
     except AuditStorageCapacityError:
         raise HTTPException(status_code=409, detail="私有检定存档超过可恢复备份容量。") from None
+    except ContestAuditBackupIntegrityError:
+        raise HTTPException(status_code=409, detail="私有对抗证据无效，未生成可恢复备份。") from None
     except OSError:
         raise HTTPException(status_code=500, detail="创建本机存档备份失败。") from None
 

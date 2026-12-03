@@ -1,5 +1,17 @@
 # URE2 parallel coordination — authoritative Draft work ownership
 
+## Current single ownership table — 2026-12-03
+
+| Window | Sole owned work | Observed delivery / gate |
+| --- | --- | --- |
+| A | #268 integration branch, shared F5/F2/F3/F8/schema/routes/repositories/CI/docs; v8 export integrity regression | b1b14ed six logs green, new export fix candidate; sole integration writer |
+| B | #285 test_ure_contest_cross_authority.py, legal F7 resource/opportunity coexistence including post-contest ordinary continuation | 4fb7149 inherited failure; sync to green A, own cases untested |
+| C | Independent read-only review of E, A export and final combined tree; no code edits | #7369620376 prior source fix concurrence, export closure pending |
+| D | #286 test_ure_contest_v8_storage.py, v7 open/restore compatibility and ordinary repository rollback | 8ce20b0 exact branch green; final pin before integration |
+| E | #283 test_ure_contest_api_integration.py, actual directed HTTP consumer and real history/privacy/rollback | d9c1bb4 exact branch green; final pin/non-author review before integration |
+
+[Current coordination #7369810333](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7369810333). Paths under apps/api/tests except A shared scope. #281/#282/#284 already integrated and frozen; no duplicate merges. Preserve B/D/E branch ancestry and do not write others' files. No extra full CI for unchanged failed/green SHA. No U05/URE2 formal exit from partial child green; A's new baseline and final combined gates required. Earlier ownership tables below are historical.
+
 ## 2026-12-03 — U05 replacement A / current rolling assignments
 
 The original #281/#282/#284 source pins are preserved and already integrated; never modify or remerge them. A owns shared runtime, schema, F5/F2/F3/F8, SQLite, CI and management files on #268 only. B #285 owns only `apps/api/tests/test_ure_contest_cross_authority.py` (real ordinary F7 grant/consume/open/claim in reviewed U05 world), D #286 owns only `apps/api/tests/test_ure_contest_v8_storage.py` (direct repository/SQLite open/restore, legacy/DDL/late insert/retry compatibility), E #283 owns only `apps/api/tests/test_ure_contest_api_integration.py` (real directed HTTP positive/negative stages, privacy/atomicity/retry), C is read-only independent safety reviewer. B and D initial fork 7647ffb, E uses integrated runtime via ancestry sync; do not copy over A source or each other. A's existing v7/U04 proof, DDL rollback, ordinary stray-row and incidental marker-text restore tests in `test_ure_check_audit_storage.py` are not duplicate worker deliverables. [B registration #7369429499](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7369429499), [D #7369435681](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7369435681), [A #7369441731](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7369441731), [C #7369454171](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7369454171). No module exit from partial CI; no real providers, saves, next phase or Work/Codex.

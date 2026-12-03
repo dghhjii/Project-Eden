@@ -464,6 +464,16 @@ def test_stray_contest_audit_blocks_ordinary_repository_load_and_append(offline,
             return (tuple(conn.execute("SELECT * FROM game_sessions WHERE id=?", (sid,)).fetchone()),
                     [tuple(row) for row in conn.execute("SELECT * FROM session_turns WHERE session_id=?", (sid,))])
     stored = durable()
+    from app.database import ContestAuditBackupIntegrityError
+    with pytest.raises(ContestAuditBackupIntegrityError, match="Private contest backup history is invalid"):
+        create_database_backup()
+    rejected_backup = offline.get("/api/system/backup")
+    assert rejected_backup.status_code == 409
+    assert rejected_backup.json()["detail"] == "私有对抗证据无效，未生成可恢复备份。"
+    assert "synthetic-stray" not in rejected_backup.text
+    assert "content-disposition" not in rejected_backup.headers
+    assert durable() == stored
+    assert get_database_generation() == generation
     with pytest.raises(ValueError):
         get_session(sid)
     with pytest.raises(ValueError):
