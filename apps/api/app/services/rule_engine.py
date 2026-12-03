@@ -23,7 +23,7 @@ from app.services.objective_resolution import (
 from app.services.ure_math import Probability, ReplayIdentity, ReplaySample, sample_replay
 from app.services.mixed_attributes import (
     compose_capability, NumericScale, NumericAttributeSpace, compose_layered_capability,
-    equipped_contributions,
+    equipped_contributions, LayeredCapabilityV3Spec, compose_layered_capability_v3,
 )
 from app.services.objective_work import ObjectiveWorkSpec, ObjectiveWorkResult, compute_work
 from app.services.objective_contest import (
@@ -646,6 +646,12 @@ def resolve_layered_projection(package: RulePackage, check: LayeredObjectiveChec
     validate_layered_binding(package, check)
     validate_layered_values(package, attributes)
     base = package.attributes[check.capability_attribute]
+    if isinstance(check.layered_attributes, LayeredCapabilityV3Spec):
+        return compose_layered_capability_v3(
+            check.layered_attributes, attributes[check.capability_attribute],
+            scale=base.attribute_scale, unit=base.unit, values=attributes,
+            location_id=location_id,
+        )
     return compose_layered_capability(check.layered_attributes,
                                       attributes[check.capability_attribute],
                                       scale=base.attribute_scale, unit=base.unit,
