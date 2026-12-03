@@ -186,9 +186,6 @@ def test_real_invalid_binding_fails_closed(fault):
         binding = replace(binding, world_id="foreign")
     elif fault == "wrong_location":
         binding = replace(binding, location_id="archive")
-    elif fault == "conditional":
-        world.world_bible.mechanics["actions"]["project_work"]["conditions"] = [
-            {"attribute": "material", "op": "gte", "value": 1}]
     elif fault == "protected_output":
         world.world_bible.mechanics["attributes"]["project_progress"]["attribute_scale"] = scale_definition(
             dimension="capacity", channel="project", context="work")
@@ -259,3 +256,45 @@ def test_actual_f5_reviewed_u03_saved_values_and_fixed_work_api_parity(api, monk
         assert actual["world_state"]["entity_attributes"]["character:lyra"][key] == value
     assert actual["world_state"]["minute_of_day"] == candidate.result.end_minute
     assert len(mock.calls) == 1 and not fake.calls
+
+
+
+def test_reviewed_actor_conditions_are_preflighted_as_an_additional_zero_write_gate():
+    args = context()
+    world, state, *_ = args
+    world.world_bible.mechanics["actions"]["project_work"]["conditions"] = [
+        {"role": "actor", "attribute": "aptitude", "op": "gte", "value": 50},
+        {"role": "actor", "attribute": "material", "op": "gte", "value": 10},
+    ]
+    original = state.model_dump(mode="json")
+
+    prepared = prepare(args)
+    assert prepared.interval.eligible is True
+    checkpoint = begin(args)
+    candidate = compute(args, checkpoint)
+    assert candidate.result.status == "ongoing"
+    assert candidate.result.minutes > 0
+    assert verify(candidate, args, checkpoint) == candidate
+    assert state.model_dump(mode="json") == original
+
+
+def test_failed_reviewed_actor_condition_blocks_progress_without_time_or_writes():
+    args = context()
+    world, state, *_ = args
+    world.world_bible.mechanics["actions"]["project_work"]["conditions"] = [
+        {"role": "actor", "attribute": "aptitude", "op": "gte", "value": 50},
+        {"role": "actor", "attribute": "material", "op": "gte", "value": 10},
+    ]
+    state.entity_attributes["character:lyra"]["aptitude"] = 49
+    original = state.model_dump(mode="json")
+
+    prepared = prepare(args)
+    assert prepared.interval.eligible is False
+    checkpoint = begin(args)
+    candidate = compute(args, checkpoint)
+    assert candidate.result.status == "blocked"
+    assert candidate.result.minutes == 0
+    assert candidate.writes == ()
+    assert candidate.result.checkpoint_after == checkpoint
+    assert verify(candidate, args, checkpoint) == candidate
+    assert state.model_dump(mode="json") == original

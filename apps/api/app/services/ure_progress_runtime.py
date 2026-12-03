@@ -29,6 +29,7 @@ from app.services.ure_progress import (
     ProgressRequest, ProgressResult, begin_progress, compute_progress,
     legacy_progress_rate, MAX_ABSOLUTE_MINUTE,
 )
+from app.services.ure_progress_conditions import evaluate_progress_conditions
 from app.services.world_profile import resolve_world_profile
 
 ADAPTER_DOMAIN = "eden/ure2/progress-runtime-candidate-v1"
@@ -169,10 +170,9 @@ def _prepare(world: WorldDefinition, state: WorldState, request: ActionRequest,
             or rule.objective_allocation_gate is not None or rule.objective_contest is not None):
         raise ValueError("exclusive reviewed Progress Work rule required")
     validate_work_binding(package, rule)
-    # Conditions are evaluated within existing execute_action, not exposed as
-    # a reusable pure preflight. Do not bypass or mirror that interpreter.
-    if rule.conditions:
-        raise ValueError("conditional Work requires controller-owned condition preflight")
+    # Read-only early gate over the same typed actor snapshot. This is not
+    # authority and does not replace F2's existing execute_action condition
+    # check; F2 must still revalidate the reviewed rule at actual execution.
     keys = (work.output_attribute, *(item.attribute for item in work.inputs))
     if protected_layered_keys(package).intersection(keys):
         raise ValueError("protected typed Work writes require explicit controller contract")
@@ -243,8 +243,10 @@ def _prepare(world: WorldDefinition, state: WorldState, request: ActionRequest,
             rate = ProgressRate(Quantity(0, binding.carry_scale, work.output_unit), configuration)
     evidence = RateEvidence(binding.rate_policy, work.rate, binding.projection_rule_id,
                             source_scale, reference, post_cap, physical, work_gate, projected_gate)
+    condition_gate = evaluate_progress_conditions(package, binding.work_rule_id, raw)
     interval = ProgressRequest(request.action_id, start, limits.requested_minutes, limits.actor_minutes,
-                               limits.capacity_minutes, limits.interruption_minutes, work_gate and projected_gate)
+                               limits.capacity_minutes, limits.interruption_minutes,
+                               work_gate and projected_gate and condition_gate)
     snapshot = _digest([ADAPTER_DOMAIN, configuration, asdict(identity),
                         context.state.model_dump(mode="json"), request.model_dump(mode="json"),
                         proposal.model_dump(mode="json"), asdict(limits), asdict(evidence),
