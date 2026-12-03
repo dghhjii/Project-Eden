@@ -307,3 +307,14 @@ Current integration base before this docs-only update: #268 Open/Draft head `770
 - These candidate trees remain outside #268. PERSIST-A four helper paths remain C-exclusive and dependency-blocked until U06 core/runtime are integrated. Do not transplant helper files or merge any candidate branch wholesale.
 
 Five-window allocation unchanged: A repairs/reviews/integrates U06; B reviews N02 exact `6f1a0bd...`; C waits to review new U06 exact `d0c36e7...` after CI and retains four helper ownership; D's N02 candidate frozen during B review; E continues bounded read-only N07 readiness scan. Candidate CI and child reviews are not module acceptance.
+
+
+### Exact live-head correction — 2026-12-04
+
+The immediately preceding section used #268 head `770ec4cad6cab9eff3d98e32ec8f053cf6388a63` as its comparison base. The coordination file update itself has now advanced #268 to exact current head `c9b5a3de496c7716de71de42ddd2b66f5586c521` (Open/Draft, base main `9003dc784b3fa688629db21ba848ed57e48af7f3`). Automatic Branch CI #47151945033 is IN_PROGRESS; do not rerun.
+
+Direct exact comparisons against current head c9b5a3...:
+- A U06 runtime candidate d0c36e7041337e9271348a74b7f3fd5f66ef8d8e: DIVERGED 15 ahead / 110 behind, merge base 8fd78dc031aea680dc30260c1fc6799acecfa954, exactly eight U06 paths. Candidate PR #278 remains Open/Draft with original base c5fec2e9ab649d2127d956e93702189b8be9b216. Its repair commit is a child of 5dbb3b2; the previous #47143850429 CI applies only to 5dbb3b2, not d0c36e7.
+- U06 core #273 eea3d115a54538a354925ce44513a3a457413208: DIVERGED 1 ahead / 131 behind, merge base 5cf23e110984af28233beb3313596045e8c50c4c, exactly three core paths.
+- C PERSIST-A bab93d15174f5b3f3e6c69d7bc252c68ac1f3620: DIVERGED 14 ahead / 110 behind, merge base 8fd78dc031aea680dc30260c1fc6799acecfa954, exactly 10 paths.
+- All eight U06 core/runtime files and both PERSIST-A helper production files remain absent from the current #268 tree. Therefore no selective U06 integration or F3 persistence production work can start until C re-reviews d0c36e7 after its exact CI, and A then reconciles only the approved eight U06 files with explicit path ownership checks. Do not merge any whole child branch.
