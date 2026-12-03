@@ -160,11 +160,35 @@ def action_options(world, state, scope, *, contest_review=None):
             if len(eligible) > MAX_OPTIONS:
                 return ()
             continue
+        # Cohort promotion is a distinct F5 authority. It may be shown as a
+        # public option only through its own reviewed candidate validator and
+        # deterministic V2 probe; never let the generic F8 candidate route admit it.
+        if is_cohort_promotion_rule(world, key):
+            try:
+                if not is_v2_check(rule):
+                    continue
+                promotion_candidate(world, state, key, state.turn_index + 1)
+                mechanics = MechanicsState(entities={actor_key: MechanicsEntityState(
+                    location_id=state.current_location_id, attributes=dict(values))})
+                if not probe_v2_check(package, mechanics, RuleActionRequest(
+                        rule_id=key, actor_id=actor_key)):
+                    continue
+            except (ValueError, TypeError, KeyError):
+                continue
+            eligible.append((key, rule, None))
+            if len(eligible) > MAX_OPTIONS:
+                return ()
+            continue
+
         # General target selection and arbitrary parameters remain withheld.
         contest = rule.objective_contest
         if ((contest is None and (rule.requires_target or rule.same_location))
                 or rule.objective_allocation_gate is not None
                 or rule.label != rule.label.strip() or not (isinstance(rule, GradedActionRule) or rule.minutes or rule.costs or rule.success_effects or rule.failure_effects)):
+            continue
+        # Defensive invariant: promotion actions were handled only by the
+        # dedicated F5 branch above, never by generic local/JEV admission.
+        if is_cohort_promotion_rule(world, key):
             continue
         policy = classify_player_task(GameTurnRequest(world=world, world_state=state, player_action=rule.label))
         ordinary_candidate = (
@@ -212,8 +236,6 @@ def action_options(world, state, scope, *, contest_review=None):
                     return ()
                 continue
             if is_v2_check(rule):
-                if is_cohort_promotion_rule(world, key):
-                    promotion_candidate(world, state, key, state.turn_index + 1)
                 if not probe_v2_check(package, mechanics, RuleActionRequest(rule_id=key, actor_id=actor_key)):
                     continue
                 eligible.append((key, rule, None))

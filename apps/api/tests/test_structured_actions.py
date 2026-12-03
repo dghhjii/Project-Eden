@@ -1597,23 +1597,25 @@ def test_reviewed_boolean_gate_transitions_are_public_but_arbitrary_boolean_writ
     assert state.model_dump(mode="json") == before_state
 
 
-def test_f5_cohort_promotion_is_excluded_from_boolean_gate_exception_but_remains_authorized(offline, monkeypatch):
+def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_authority(offline, monkeypatch):
+    from copy import deepcopy
     from app.schemas import StateDelta, WorldDefinition, WorldState
     from app.services.state_transition import StateTransitionService
     from app.services.world_profile import resolve_world_profile
     from app.services.ure_cohort_initialization import (
         cohort_ledger, is_cohort_promotion_rule, promotion_candidate,
     )
+    import app.services.structured_actions as structured_actions
     from app.services.structured_actions import _reviewed_boolean_gate_transition
-    from test_ure_initialization_review import review_fixture
-    from test_world_review_lifecycle import confirm, ok
+    from test_mixed_attributes import layered_world
+    from test_world_review_lifecycle import install_mock, compile_draft, confirm, ok
+    from test_ure_initialization_review import SOURCE
     from test_objective_resolution import check_config
 
-    # Build an actual F5-reviewed synthetic cohort. Its promotion rule is
-    # deliberately an otherwise eligible actor-only boolean toggle, and the
-    # boolean is consumed by a separate authored directed-contest rule.
-    draft, raw_world, calibration_plan, _mock = review_fixture(offline, monkeypatch)
-    mechanics = raw_world["world_bible"]["mechanics"]
+    # Include the boolean in the authored world before review compilation so
+    # the F5 initialization receipt and calibration candidate bind one world.
+    authored = layered_world().model_dump(mode="json")
+    mechanics = authored["world_bible"]["mechanics"]
     mechanics["attributes"]["promotion_gate"] = {
         "label": "Promotion gate", "kind": "boolean", "default": False,
     }
@@ -1630,12 +1632,30 @@ def test_f5_cohort_promotion_is_excluded_from_boolean_gate_exception_but_remains
     mechanics["actions"]["promotion_gated_contest"] = {
         "label": "参加许可对抗",
         "requires_target": True,
+        "distinct_target": True,
         "same_location": True,
         "minutes": 1,
         "conditions": [{
             "role": "actor", "attribute": "promotion_gate", "op": "eq", "value": True,
         }],
         "directed_contest": {"version": 1, "counter_keys": ["aptitude"]},
+    }
+    install_mock(monkeypatch, authored)
+    draft = ok(compile_draft(offline, source=SOURCE))
+    raw_world = deepcopy(draft["world"])
+    raw_world["world_bible"]["mechanics"] = deepcopy(mechanics)
+    calibration_plan = {
+        "version": 1, "attribute_id": "aptitude",
+        "variables": [
+            {"key": "character:lyra", "lower": 20, "upper": 100, "critical": True},
+            {"key": "character:mira", "lower": 20, "upper": 100,
+             "template": {"reference": "ordinary-study", "lower": 45, "upper": 45}},
+        ],
+        "constraints": [{
+            "reference": "source-fact", "kind": "fact", "confidence_bp": 10000,
+            "left": "character:lyra", "lower": 60, "upper": 60, "hard": True,
+            "span": {"char_start": 0, "char_end": 28},
+        }],
     }
     cohort_plan = {
         "version": 1,
@@ -1669,12 +1689,31 @@ def test_f5_cohort_promotion_is_excluded_from_boolean_gate_exception_but_remains
     assert not _reviewed_boolean_gate_transition(
         world, package, "promote_member", promotion_rule,
     )
-    assert "promote_member" not in {
-        option.selection.action_id for option in action_options(world, state, ("ephemeral",))
-    }
+
+    # The F8 option is emitted only by the dedicated F5 candidate path.
+    # Generic task classification must never be consulted for this action.
+    original_classify = structured_actions.classify_player_task
+    def reject_generic_classification(request):
+        if request.player_action == promotion_rule.label:
+            pytest.fail("cohort promotion reached generic F8 classification")
+        return original_classify(request)
+    monkeypatch.setattr(structured_actions, "classify_player_task", reject_generic_classification)
+    options = structured_actions.action_options(world, state, ("ephemeral",))
+    assert "promote_member" in {option.selection.action_id for option in options}
+
+    # If the F5-specific candidate validator rejects, the public option must
+    # disappear; there is no fallback through generic ordinary_candidate.
+    real_candidate = structured_actions.promotion_candidate
+    def reject_promotion_candidate(*args, **kwargs):
+        raise ValueError("fixture: reviewed promotion unavailable")
+    monkeypatch.setattr(structured_actions, "promotion_candidate", reject_promotion_candidate)
+    rejected = structured_actions.action_options(world, state, ("ephemeral",))
+    assert "promote_member" not in {option.selection.action_id for option in rejected}
+    monkeypatch.setattr(structured_actions, "promotion_candidate", real_candidate)
+
     # The independent F5 candidate validator remains live and accepts the
-    # reviewed next promotion; the normal F2/F3 promotion transaction still
-    # creates the canonical member fact and event.
+    # reviewed next promotion; normal F2/F3 settlement writes its canonical
+    # member fact and source-linked event atomically with the boolean effect.
     assert promotion_candidate(world, state, "promote_member", state.turn_index + 1) is not None
     outcome = StateTransitionService.apply_with_outcome(
         world,
