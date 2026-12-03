@@ -5,6 +5,7 @@ from fractions import Fraction
 from app.repositories.contest_audits import read_contest_audit
 from app.repositories.sessions import get_session
 from app.services.ure_contest_review_binding import DEPLOYMENT_POLICY
+from test_local_npc_behavior import offline  # fixture dependency for imported client
 from test_ure_contest_api_integration import (
     client, authored_contest, clock, edit_plan, options, saved_turn,
 )
