@@ -1,5 +1,10 @@
 # Project Eden 当前进度与聊天交接状态
 
+## 2026-12-03 — U04 Draft 模块正式验收，U05 实际集成启动
+
+U04 formal **Draft-module** exit: tested `c051a7ae680dd7f9dd12eaec0f7bfb69197b4f19`, base/main `582616060904798c1b5d66c3b61747c92c772ac4`; Branch [47042288006](https://github.com/dghhjii/Project-Eden/actions/runs/47042288006) and PR [47042295861](https://github.com/dghhjii/Project-Eden/actions/runs/47042295861) all six complete logs green. API 3055 passed / 2 existing skipped / 1 warning, U04 125/125 (85+2 endpoint+17 codec+21 storage), U03 67, U02 52, U01 126, F8 196. [Controller acceptance](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7368845178) and [independent final review](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7368833888); third-window v7 sweep [#7368706040](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7368706040). Actual typed multi-grade, gate/reachable-branch/no-draw admission, exact receipt/cost/time, private historical evidence persisted atomically in SQLite v7 and replayed from post-turn backup/reopen including aged events, corruption/rollback/compatibility/privacy tested. No unsigned coordinated offline tamper-authentication claim; actor-only, 256KiB record and 100MiB backup envelope. URE2 overall/main exit NOT achieved. U05 unlocked: frozen #277 `344898d89dfd1504964da3c23c33da69d865cc01` (retains #274/#271) integrated once at `a3fdc8edf23e93ff77cc83e994645f2021a6d896`; no actual public settlement accepted yet. #268 remains Draft; U06/U07 independent artifacts stay pinned.
+
+
 > 本文件是动态状态快照。每次项目工作结束时必须更新。
 > 产品和架构目标以 PROJECT_MASTER_PLAN.md 为准。
 
