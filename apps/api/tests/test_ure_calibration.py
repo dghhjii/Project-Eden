@@ -212,3 +212,28 @@ def test_small_graphs_agree_with_exhaustive_reference():
         assert tuple(v.optimal_lower.mantissa for v in actual.values) == tuple(map(min, zip(*best)))
         assert tuple(v.optimal_upper.mantissa for v in actual.values) == tuple(map(max, zip(*best)))
         assert actual == solve(reversed(variables), reversed(constraints))
+
+
+def test_linked_uncertainty_is_not_hidden_by_a_reviewed_hard_relation():
+    variables = (var("a", template=Template("prior-a", 2, 2)), var("b"))
+    constraints = (
+        Constraint(curated("hard-relation"), "a", "b", 0, 0, True),
+        Constraint(literal(kind="claim", reviewed=False, weight=5000), "b", None, 4, 4),
+    )
+    result = solve(variables, constraints)
+    assert ticks(result) == (4, 4)
+    assert result.status == "review_required"
+    assert result.affected_keys == ("a", "b")
+    assert all(v.inferred and v.confidence_bp == 5000 for v in result.values)
+    assert all(v.evidence_refs == ("hard-relation", "source-a") for v in result.values)
+
+
+def test_hard_comparison_does_not_turn_template_value_into_canon():
+    result = solve((var("a", template=Template("prior", 4, 4)), var("b")), (
+        Constraint(curated("anchor"), "b", None, 2, 2, True),
+        Constraint(curated("relation"), "a", "b", 2, None, True),
+    ))
+    assert ticks(result) == (4, 2)
+    assert result.status == "optimal"
+    assert result.values[0].inferred
+    assert not result.values[1].inferred
