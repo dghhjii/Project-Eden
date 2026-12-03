@@ -1,6 +1,6 @@
 import type { BudgetSettings, BudgetSettingsInput, JevSettings, JevSettingsInput, JevTestResult, ProviderSettings, ProviderSettingsInput, ProviderTestResult, SessionCreateResult, SessionDetail, SessionSummary, SessionTurnResult, StoryTurn, WorldDefinition, WorldState } from "../types";
 import { advanceLocally, createOpeningTurn } from "./localRuntime";
-import { savedTurnHttpError, playerIntentBody, type DirectorPreference, type StructuredActionSelection, type ActionOptionsResponse } from "./sessionTurnRequest";
+import { savedTurnHttpError, playerIntentBody, parseActionOptions, assertStructuredTurnIdentity, type DirectorPreference, type StructuredActionSelection, type ActionOptionsResponse } from "./sessionTurnRequest";
 import { createReviewClient } from "./worldReviewClient";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
@@ -69,7 +69,7 @@ export async function requestActionOptions(world: WorldDefinition, state: WorldS
     sessionId ? { signal } : { signal, method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ world, world_state: state ?? undefined }) });
   if (!signal?.aborted) onServerContact?.();
   if (!response.ok) throw savedTurnHttpError(response.status, (await response.json().catch(() => ({})))?.detail);
-  return await response.json() as ActionOptionsResponse;
+  return parseActionOptions(await response.json());
 }
 
 export async function requestEphemeralStructuredTurn(world: WorldDefinition, state: WorldState | null, history: string[], selection: StructuredActionSelection): Promise<{ turn: StoryTurn; world_state: WorldState }> {
@@ -78,12 +78,17 @@ export async function requestEphemeralStructuredTurn(world: WorldDefinition, sta
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ world, world_state: state ?? undefined, history: history.slice(-6), ...playerIntentBody("", selection) })
   });
-  return readAuthoritativeTurn(response);
+  const result = await readAuthoritativeTurn(response);
+  assertStructuredTurnIdentity(result, selection);
+  return result;
 }
 
 async function readAuthoritativeTurn(response: Response): Promise<{ turn: StoryTurn; world_state: WorldState }> {
   if (!response.ok) throw savedTurnHttpError(response.status, (await response.json().catch(() => ({})))?.detail);
-  const payload = await response.json();
+  return validateAuthoritativeTurn(await response.json());
+}
+
+function validateAuthoritativeTurn(payload: any): { turn: StoryTurn; world_state: WorldState } {
   if (!payload?.turn || typeof payload.turn.narration !== "string" ||
       !Array.isArray(payload.turn.choices) || !payload.world_state ||
       !Number.isInteger(payload.world_state.turn_index) || payload.world_state.turn_index < 0 ||
@@ -286,6 +291,10 @@ export async function requestSavedSessionTurn(
     throw savedTurnHttpError(response.status, payload?.detail);
   }
   const payload = await response.json();
+  if (selection) {
+    validateAuthoritativeTurn(payload);
+    assertStructuredTurnIdentity(payload, selection, sessionId);
+  }
   return payload as SessionTurnResult;
 }
 
