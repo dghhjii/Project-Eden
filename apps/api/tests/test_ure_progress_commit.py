@@ -154,3 +154,23 @@ def test_commit_rejects_revision_boolean_and_request_revision_drift():
     with pytest.raises(ValueError, match="stale progress revision"):
         prepare_progress_commit(candidate, *stale_request, scope=SCOPE, limits=LIMITS,
             checkpoints=(cp,), expected_revision=0)
+
+
+
+def test_blocked_new_attempt_at_full_capacity_stays_a_noop():
+    args = context()
+    cp = begin(args, AdmittedProgressLimits(3, 8, 8, 0))
+    records = tuple(
+        replace(cp, identity=replace(cp.identity, project_id=f"other-{index}"))
+        for index in range(MAX_RECORDS)
+    )
+    limits = AdmittedProgressLimits(3, 8, 8, 0)
+    candidate = compute(args, cp, limits)
+    before = args[1].model_dump_json()
+
+    actual = prepare(candidate, args, records, new=True, limits=limits)
+
+    assert candidate.result.status == "blocked"
+    assert actual.checkpoints_before == actual.checkpoints_after == records
+    assert actual.writes == () and actual.elapsed_minutes == 0
+    assert args[1].model_dump_json() == before
