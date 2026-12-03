@@ -369,11 +369,23 @@ def calibrate(
         for c in constraints
     )
     by_reference = {r.evidence_ref: r for r in residuals}
+    # A comparison links the uncertainty and evidence of its entire component.
+    # An exact optimum selected by a prior is still inferred, not an explicit
+    # source fact. Only direct reviewed absolute equality removes this flag.
+    component_evidence = {
+        v.key: cc
+        for vv, cc in _components(variables, constraints)
+        for v in vv
+    }
     values = []
     for v in variables:
-        relevant = tuple(c for c in constraints if v.key in (c.left, c.right))
+        relevant = component_evidence[v.key]
         confidence = min((c.evidence.confidence_bp for c in relevant), default=None)
-        inferred = not any(c.hard for c in relevant)
+        inferred = not any(
+            c.hard and c.left == v.key and c.right is None
+            and c.lower is not None and c.lower == c.upper
+            for c in relevant
+        )
         review = (
             v.critical
             or (not relevant and v.template is None)
