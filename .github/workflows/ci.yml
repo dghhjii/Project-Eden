@@ -38,6 +38,15 @@ jobs:
         run: npx playwright install chromium --with-deps
       - name: Review page interaction tests
         run: npm run test:review-page
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - name: Install isolated browser backend dependencies
+        run: python -m pip install -r ../api/requirements.txt
+      - name: F8 live browser product flow (synthetic model ports)
+        run: npm run test:product-flow
       - name: Build
         run: npm run build
 
