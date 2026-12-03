@@ -19,6 +19,46 @@ export interface ActionOptionsResponse {
   options: StructuredActionOption[];
 }
 
+// Validate the wire envelope before displaying a trusted option. An invalid
+// member invalidates the whole bounded pool; never silently truncate it.
+export function parseActionOptions(payload: unknown): ActionOptionsResponse {
+  const fail = (): never => { throw new Error("本机 API 返回的可信行动列表无效。"); };
+  if (typeof payload !== "object" || payload === null) return fail();
+  const value = payload as ActionOptionsResponse;
+  if (!Number.isSafeInteger(value.revision) || value.revision < 0 ||
+      !Array.isArray(value.options) || value.options.length > 18) return fail();
+  const actions = new Set<string>(), ids = new Set<string>();
+  for (const option of value.options) {
+    if (!option || typeof option !== "object" || typeof option.label !== "string" ||
+        !option.label.trim() || option.label.length > 100 ||
+        !Number.isInteger(option.minutes) || option.minutes < 0 || option.minutes > 720) return fail();
+    const selection = option.selection;
+    if (!selection || typeof selection.action_id !== "string" ||
+        !/^[a-zA-Z0-9_-]{1,64}$/.test(selection.action_id) ||
+        selection.revision !== value.revision || typeof selection.option_id !== "string" ||
+        !/^[a-f0-9]{64}$/.test(selection.option_id) ||
+        actions.has(selection.action_id) || ids.has(selection.option_id)) return fail();
+    if (option.target !== undefined && (!option.target ||
+        typeof option.target.character_id !== "string" || !option.target.character_id ||
+        typeof option.target.name !== "string")) return fail();
+    if (option.minutes_are_limit !== undefined && option.minutes_are_limit !== true) return fail();
+    actions.add(selection.action_id);
+    ids.add(selection.option_id);
+  }
+  return value;
+}
+
+// A successful HTTP response is not sufficient evidence that the submitted
+// structured action advanced this exact session and revision.
+export function assertStructuredTurnIdentity(payload: unknown, selection: StructuredActionSelection, sessionId?: string): void {
+  const value = payload as { session_id?: string; turn_index?: number; world_state?: { turn_index?: number } } | null;
+  const expected = selection.revision + 1;
+  if (!value || !Number.isSafeInteger(expected) || value.world_state?.turn_index !== expected ||
+      (sessionId !== undefined && (value.session_id !== sessionId || value.turn_index !== expected))) {
+    throw new Error("本机 API 返回的回合身份不一致，本回合未应用。");
+  }
+}
+
 export function playerIntentBody(action: string, selection?: StructuredActionSelection) {
   return selection ? { structured_action: { action_id: selection.action_id, revision: selection.revision, option_id: selection.option_id } } : { player_action: action };
 }
