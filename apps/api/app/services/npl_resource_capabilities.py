@@ -50,8 +50,10 @@ def _protected(package):
     keys = {key for rule in package.actions.values()
             if rule.objective_contest is not None
             for key in rule.objective_contest.counter_keys}
-    # The frozen N01 parent predates the URE2 opt-in typed/layered API.
-    # On integration use the owning engine's actual protection function.
+    # This frozen N01 base exposes protected contest counters only through
+    # ObjectiveContestSpec.counter_keys. It has no standalone reserved-counter
+    # schema or protected_layered_keys function; do not invent either here.
+    # On a future integration that owns the layered API, use its actual hook.
     protect = getattr(rule_engine, "protected_layered_keys", None)
     if protect is not None:
         keys.update(protect(package))
