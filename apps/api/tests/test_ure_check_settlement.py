@@ -261,4 +261,20 @@ def test_actual_free_text_blocked_neither_draws_nor_settles(offline, monkeypatch
     assert state["entity_attributes"] == snapshot["entity_attributes"]
     assert state["minute_of_day"] == snapshot["minute_of_day"]
     assert not any("【URE Check-graded-v1；" in e["summary"] for e in state["events"])
+    assert response.json()["model"] == "local-rule-engine"
+    assert not fake.calls
+
+
+def test_actual_exact_ephemeral_free_text_partial_is_local(offline, monkeypatch):
+    world = graded_world()
+    _, snapshot = contest_saved_fixture(world)
+    fake, _ = configure_api(monkeypatch, {"time_advance_minutes": 60})
+    response = offline.post("/api/game/turn", json={"world": world.model_dump(mode="json"),
+        "world_state": snapshot, "player_action": world.world_bible.mechanics["actions"]["practice"]["label"]})
+    assert response.status_code == 200, response.text
+    assert response.json()["model"] == "local-rule-engine"
+    state = response.json()["world_state"]
+    event_grade(state, "partial")
+    assert state["minute_of_day"] == snapshot["minute_of_day"] + 10
+    assert state["entity_attributes"]["character:lyra"]["energy"] == snapshot["entity_attributes"]["character:lyra"]["energy"] - 2
     assert not fake.calls

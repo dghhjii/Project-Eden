@@ -40,7 +40,8 @@ from app.services.world_profile import resolve_world_profile
 from app.services.event_dispatcher import EventDispatcher
 from app.services.story_director import StoryCompletionMetrics
 from app.services.creative_pair_proposals import resolve_creative_pair
-from app.services.task_routing import RouteMode
+from app.services.task_routing import RouteMode, classify_player_task
+from app.services.rule_engine import GradedActionRule
 from app.services.structured_actions import semantic_intent_options
 from app.services.routing_telemetry import record
 from app.services.usage_tracking import append_model_usage, append_runtime_usage
@@ -71,6 +72,22 @@ class TurnRejected(Exception):
     def __init__(self, reason: Literal["primary_rejected", "revision_mismatch"]):
         self.reason = reason
         super().__init__(reason)
+
+
+def _explicit_graded_intent(request: GameTurnRequest) -> bool:
+    """Only exact, low-risk, opt-in graded labels enter ephemeral local routing.
+
+    Even an unaffordable or hard-gated attempt must reach the same local
+    authority as a saved turn; never let a model reinterpret its outcome.
+    Other legacy ephemeral free text retains the original story route.
+    """
+    eligibility = classify_player_task(request)
+    candidate = eligibility.candidate
+    if (eligibility.route != "local" or candidate is None
+            or request.player_action.strip() != candidate.label.strip()):
+        return False
+    package = resolve_world_profile(request.world.world_bible).rule_package
+    return package is not None and isinstance(package.actions.get(candidate.action_id), GradedActionRule)
 
 
 async def coordinate_turn(
@@ -157,9 +174,11 @@ async def coordinate_turn(
             )
         current_state = project_runtime_metadata_to_legacy_state(current_state, runtime)
         request.world_state = current_state
-    elif ephemeral_semantic_route is not None and semantic_intent_options(request):
-        # Preserve the legacy direct-story path for every input outside the
-        # new admitted paraphrase pool. One F4 decision, no secondary router.
+    elif ephemeral_semantic_route is not None and (
+            _explicit_graded_intent(request) or semantic_intent_options(request)):
+        # Explicit opt-in graded actions and the admitted paraphrase pool only.
+        # The exact local rule route does not require a provider, even when
+        # execution is blocked. Legacy free text retains direct-story behavior.
         route = await ephemeral_semantic_route(request, runtime_metadata=None)
         if route.usage is not None or route.estimated_cost_usd is not None:
             # prepare_budget_state returned a detached snapshot. Account for
