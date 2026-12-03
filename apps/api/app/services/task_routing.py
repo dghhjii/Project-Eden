@@ -33,6 +33,28 @@ RouteDecisionReason = Literal[
 ]
 # Entire-input grammar; no substring can authorize a candidate.
 _INTENT_PREFIXES = ("我想", "我要", "我选择", "I want to ", "I choose to ")
+_DIRECT_DEDICATED_AUTHORITY_PREFIXES = (
+    "执行", "请执行", "帮我执行", "请帮我执行",
+    "完成", "请完成", "帮我完成", "请帮我完成",
+    "我决定执行", "我决定完成", "我选择执行", "我选择完成",
+    "我要执行", "我要完成", "我想执行", "我想完成",
+    "execute", "please execute", "help me execute", "please help me execute",
+    "complete", "please complete", "help me complete", "please help me complete",
+    "carry out", "please carry out", "help me carry out", "please help me carry out",
+)
+
+def _direct_dedicated_authority_command(text: str, label: str) -> bool:
+    """Match only a complete imperative/request naming the F5-only label."""
+    normalized_text = " ".join(text.split()).rstrip("。.!！").strip()
+    normalized_label = " ".join(label.split())
+    if not normalized_label:
+        return False
+    return any(
+        normalized_text == prefix + normalized_label
+        or normalized_text == prefix + " " + normalized_label
+        for prefix in _DIRECT_DEDICATED_AUTHORITY_PREFIXES
+    )
+
 _NEGATION = ("不", "别", "拒绝", "取消", "停止", "并非", "不要", "don't", "do not", "never")
 _AMBIGUITY = ("或者", "还是", "如果", "也许", "可能", "是否", "要不要", "或许", "?", "？", "；", ";")
 _HIGH_IMPACT = ("杀死", "杀害", "处决", "自杀", "毁灭", "摧毁", "宣战", "永久", "暗杀",
@@ -145,6 +167,7 @@ def classify_player_task(request: GameTurnRequest) -> TaskEligibility:
     if promotion_label and (
         text == promotion_label
         or any(text == prefix.casefold() + promotion_label for prefix in _INTENT_PREFIXES)
+        or _direct_dedicated_authority_command(text, promotion_label)
     ):
         return _escalate("dedicated_authority", "dedicated_authority_required")
     if any(marker in text for marker in _HIGH_IMPACT):

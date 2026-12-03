@@ -1629,6 +1629,9 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
         "objective_check": check_config(
             formula_version=2, probability_exponent=1, difficulty=0,
         ),
+        "costs": [{
+            "role": "actor", "attribute": "aptitude", "op": "add", "value": -1,
+        }],
         "success_effects": [{
             "role": "actor", "attribute": "promotion_gate", "op": "set", "value": True,
         }],
@@ -1686,6 +1689,10 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
     # This is a genuine F5 promotion authority, not a lookalike action.
     assert is_cohort_promotion_rule(world, "promote_member")
     promotion_rule = package.actions["promote_member"]
+    initial_aptitude = state.entity_attributes["character:lyra"]["aptitude"]
+    assert type(initial_aptitude) is int and initial_aptitude >= 1
+    assert promotion_rule.costs[0].attribute == "aptitude"
+    assert promotion_rule.costs[0].value == -1
     assert promotion_rule.success_effects[0].attribute == "promotion_gate"
     assert not _reviewed_boolean_gate_transition(
         world, package, "promote_member", promotion_rule,
@@ -1752,7 +1759,37 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
             tuple(dict(row) for row in turn_rows),
         )
 
-    ordinary_texts = (promotion_rule.label, "我想" + promotion_rule.label)
+    ordinary_texts = (
+        promotion_rule.label,
+        "我想" + promotion_rule.label,
+        "请执行 " + promotion_rule.label + "。",
+        "请帮我完成 " + promotion_rule.label,
+        "我决定执行 " + promotion_rule.label,
+        "我想执行 " + promotion_rule.label,
+    )
+    # Mention, negation and unrelated ordinary actions must not be mistaken
+    # for a direct command to exercise the dedicated F5 authority.
+    non_commands = (
+        ("不要执行 " + promotion_rule.label, "negated_intent"),
+        ("关于“" + promotion_rule.label + "”的讨论仍在继续。", "narrative_required"),
+    )
+    for player_text, expected_reason in non_commands:
+        eligibility = original_classify(GameTurnRequest(
+            world=world, world_state=state, player_action=player_text,
+        ))
+        assert eligibility.reason == expected_reason
+        assert eligibility.category != "dedicated_authority"
+    ordinary_rule = next(
+        rule for action_id, rule in package.actions.items()
+        if action_id != "promote_member" and rule.label.strip()
+    )
+    ordinary_eligibility = original_classify(GameTurnRequest(
+        world=world, world_state=state, player_action=ordinary_rule.label,
+    ))
+    assert ordinary_eligibility.reason != "dedicated_authority_required"
+    assert (ordinary_eligibility.candidate is None
+            or ordinary_eligibility.candidate.action_id != "promote_member")
+
     for player_text in ordinary_texts:
         eligibility = original_classify(GameTurnRequest(
             world=world, world_state=state, player_action=player_text,
@@ -1776,7 +1813,10 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
 
     # Real Saved Turn API: reject before route_player_action, StoryDirector,
     # F3 settlement, or append_turn. Compare complete SQLite session/turn rows.
-    route_calls, story_calls, f3_calls, append_calls = [], [], [], []
+    import app.services.action_executor as action_executor
+    route_calls, story_calls, f2_calls, f3_calls, append_calls, usage_calls = (
+        [], [], [], [], [], [],
+    )
 
     def forbidden_route(request, **kwargs):
         route_calls.append(request.player_action)
@@ -1786,9 +1826,17 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
         story_calls.append(True)
         pytest.fail("F5-only text reached StoryDirector")
 
+    def forbidden_f2(*args, **kwargs):
+        f2_calls.append(True)
+        pytest.fail("route-level F5 rejection reached F2 ActionExecutor")
+
     def forbidden_f3(*args, **kwargs):
         f3_calls.append(True)
         pytest.fail("route-level F5 rejection reached F3 settlement")
+
+    def forbidden_usage(*args, **kwargs):
+        usage_calls.append(True)
+        pytest.fail("route-level F5 rejection recorded provider usage or cost")
 
     def forbidden_append(*args, **kwargs):
         append_calls.append(True)
@@ -1798,7 +1846,10 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
         patch.setattr(main_module, "route_player_action", forbidden_route)
         patch.setattr(main_module, "direct_story_turn", forbidden_story)
         patch.setattr(main_module, "append_turn", forbidden_append)
+        patch.setattr(action_executor, "execute_action", forbidden_f2)
         patch.setattr(turn_coordinator.StateTransitionService, "apply_with_outcome", forbidden_f3)
+        patch.setattr(turn_coordinator, "append_runtime_usage", forbidden_usage)
+        patch.setattr(turn_coordinator, "append_model_usage", forbidden_usage)
         for index, player_text in enumerate(ordinary_texts):
             before_sqlite = sqlite_session_snapshot()
             assert before_sqlite[0] is not None
@@ -1809,9 +1860,13 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
                 json={"player_action": player_text, "request_id": f"f5-ordinary-text-{index}"},
             )
             assert rejected.status_code == 409, rejected.text
-            assert sqlite_session_snapshot() == before_sqlite
+            after_sqlite = sqlite_session_snapshot()
+            assert after_sqlite == before_sqlite
+            persisted_state = WorldState.model_validate_json(after_sqlite[0]["world_state_json"])
+            assert persisted_state.entity_attributes["character:lyra"]["aptitude"] == initial_aptitude
+            assert after_sqlite[0]["runtime_metadata_json"] == before_sqlite[0]["runtime_metadata_json"]
 
-    assert route_calls == story_calls == f3_calls == append_calls == []
+    assert route_calls == story_calls == f2_calls == f3_calls == append_calls == usage_calls == []
 
     ephemeral_response = offline.post("/api/game/action-options", json={
 
@@ -1853,6 +1908,7 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
     accepted_state = WorldState.model_validate(accepted_payload["world_state"])
     accepted_ledger = cohort_ledger(world, accepted_state)
     assert accepted_state.turn_index == 1
+    assert accepted_state.entity_attributes["character:lyra"]["aptitude"] == initial_aptitude - 1
     assert accepted_ledger is not None and len(accepted_ledger.members) == 1
     assert accepted_ledger.members[0].ordinal == 0
     assert any(
@@ -1881,6 +1937,7 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
         replay_scope=("ephemeral", "ephemeral"),
     )
     assert outcome.state.entity_attributes["character:lyra"]["promotion_gate"] is True
+    assert outcome.state.entity_attributes["character:lyra"]["aptitude"] == initial_aptitude - 1
     ledger = cohort_ledger(world, outcome.state)
     assert ledger is not None and len(ledger.members) == 1
     assert ledger.members[0].ordinal == 0
