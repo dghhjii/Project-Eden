@@ -14,6 +14,7 @@ from app.services.opportunity_rules import (
 )
 from app.services.rule_engine import (
     MechanicsState, EntityState as MechanicsEntityState, RuleActionRequest, execute_action, resolve_objective_check,
+    is_v2_check, probe_v2_check,
 )
 from app.services.state_engine import resolve_npc_presence
 from app.services.state_transition import CURRENT_WORLD_STATE_SCHEMA_VERSION
@@ -113,6 +114,13 @@ def action_options(world, state, scope):
             # Force each reachable branch only on a detached eligibility
             # package. Never preview the real F3 seed, expose a predicted
             # outcome, or pass this altered rule into actual execution.
+            if is_v2_check(rule):
+                if not probe_v2_check(package, mechanics, RuleActionRequest(rule_id=key, actor_id=actor_key)):
+                    continue
+                eligible.append((key, rule, None))
+                if len(eligible) > MAX_OPTIONS:
+                    return ()
+                continue
             check = resolve_objective_check(package, rule, values)
             outcomes = ([100 if check.success else 0] if check is not None else
                         [0, 100] if 0 < rule.success_percent < 100 else [rule.success_percent])

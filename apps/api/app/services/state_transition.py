@@ -15,7 +15,7 @@ from app.services.rule_engine import (
     RuleError, RulePackage, MechanicsState, EntityState as MechanicsEntityState,
     RuleActionRequest, execute_action, resolve_objective_check, resolve_objective_work,
     resolve_objective_contest, read_contest_counters, resolve_present_gate,
-    resolve_allocation_gate,
+    resolve_allocation_gate, is_v2_check, v2_check_inputs, check_replay_identity,
 )
 from app.services.world_profile import resolve_world_profile
 from app.services.inventory_transition import (
@@ -1005,6 +1005,7 @@ class StateTransitionService:
     def apply_with_outcome(
         world: WorldDefinition, current_state: WorldState,
         delta: StateDelta, turn_index: int, *, player_action: str | None = None,
+        replay_scope: tuple[str, str] | None = None,
     ) -> ProposalTransitionOutcome:
         """Return detached state and exact proposal-to-event acceptance receipts."""
         if turn_index != current_state.turn_index + 1:
@@ -1018,7 +1019,7 @@ class StateTransitionService:
         state, warnings = StateTransitionService.apply_legacy_delta(
             world, current_state, delta, turn_index, _proposal_receipts=receipts,
             _dispatch_event_ids=dispatch_ids, _player_action=player_action,
-            _accepted_expiry_events=expiry_events,
+            _accepted_expiry_events=expiry_events, _replay_scope=replay_scope,
         )
         prior_ids = {event.id for event in current_state.events}
         retained_ids = {event.id for event in state.events
@@ -1052,6 +1053,7 @@ class StateTransitionService:
         _dispatch_event_ids: set[str] | None = None,
         _player_action: str | None = None,
         _accepted_expiry_events: list[str] | None = None,
+        _replay_scope: tuple[str, str] | None = None,
     ) -> tuple[WorldState, list[str]]:
         """Validate model-proposed state changes, then apply them deterministically."""
         rejection = _historical_event_rejection(current_state)
@@ -1125,12 +1127,26 @@ class StateTransitionService:
                 validate_debit_snapshot(world, current_state)
             except (ValueError, TypeError, KeyError):
                 return current_state.model_copy(deep=True), ["外部损耗所需原始资源快照无效，拒绝本回合。"]
+            # The opt-in v2 contract cannot silently replenish or reset its
+            # input/cost/effect counters through the legacy initializer.
+            checks_v2 = [r for r in rule_package.actions.values() if is_v2_check(r)]
+            if checks_v2:
+                try:
+                    actors = [c for c in world.world_bible.characters if c.name == world.protagonist_name]
+                    if len(actors) != 1:
+                        raise RuleError("invalid v2 check actor")
+                    values = current_state.entity_attributes.get(f"character:{actors[0].id}", {})
+                    for check_rule in checks_v2:
+                        v2_check_inputs(rule_package, check_rule, values)
+                except (ValueError, TypeError, KeyError):
+                    return current_state.model_copy(deep=True), ["新版检定原始数值无效，拒绝本回合，未重置数值。"]
             warnings.extend(_ensure_entity_attributes(state, world, rule_package))
         rule_action_elapsed = 0
         objective_work_attempt = False
         contest_attempt = False
         allocation_attempt = False
         composed_transition_attempt = False
+        v2_check_attempt = False
         location_ids = {item.id for item in world.world_bible.locations}
         character_ids = {item.id for item in world.world_bible.characters}
         faction_definitions = {item.id: item for item in world.world_bible.factions}
@@ -1892,7 +1908,7 @@ class StateTransitionService:
                     )
                 }
                 executor = ActionExecutor(handlers={
-                    "rule": RulePackageActionHandler(execution_turn_index=turn_index),
+                    "rule": RulePackageActionHandler(execution_turn_index=turn_index, replay_scope=_replay_scope),
                 })
                 from app.services.opportunity_rules import (
                     is_opportunity_rule, is_claim_rule, is_decline_rule, match_opportunity_rule, opportunity_rule_candidate,
@@ -1904,6 +1920,8 @@ class StateTransitionService:
                     work_report = None
                     contest_report = None
                     allocation_report = None
+                    v2_replay_identity = None
+                    v2_trace = None
                     if objective_rule is not None and (objective_rule.objective_check is not None
                                                        or objective_rule.objective_work is not None
                                                        or objective_rule.objective_contest is not None
@@ -1924,6 +1942,7 @@ class StateTransitionService:
                         contest_attempt = objective_rule.objective_contest is not None
                         allocation_attempt = gated_claim
                         composed_transition_attempt = proposal.action_id in composed_transition_ids
+                        v2_check_attempt = is_v2_check(objective_rule)
                         try:
                             if gated_claim:
                                 actor_key = f"character:{protagonist_id}"
@@ -1950,6 +1969,15 @@ class StateTransitionService:
                                     objective_report is None or projected_report is None
                                     or objective_report.capability != projected_report.capability):
                                 raise RuleError("objective snapshot changed")
+                            if v2_check_attempt:
+                                actor_key = f"character:{protagonist_id}"
+                                if (v2_check_inputs(rule_package, objective_rule,
+                                                   current_state.entity_attributes.get(actor_key, {}))
+                                        != v2_check_inputs(rule_package, objective_rule,
+                                                           state.entity_attributes.get(actor_key, {}))
+                                        or state.current_location_id != current_state.current_location_id
+                                        or objective_report != projected_report):
+                                    raise RuleError("v2 check snapshot changed")
                             if objective_work_attempt:
                                 actor_key = f"character:{protagonist_id}"
                                 original_values = current_state.entity_attributes.get(actor_key, {})
@@ -2052,6 +2080,14 @@ class StateTransitionService:
                     # The one-rule-per-turn contract is unchanged; settlement sees
                     # the current private snapshot before the facade advances time.
                     try:
+                        if v2_check_attempt:
+                            v2_replay_identity = check_replay_identity(
+                                rule_package, proposal.action_id,
+                                current_state.entity_attributes.get(f"character:{protagonist_id}", {}),
+                                current_state.current_location_id, world_id=world.id,
+                                scope=_replay_scope, attempt_id=event_id,
+                                actor_key=f"character:{protagonist_id}",
+                            )
                         context = build_action_validation_context(world, state)
                         request = ActionRequest(
                             action_id=event_id,
@@ -2105,6 +2141,7 @@ class StateTransitionService:
                                     location_id=actor_location_id)}),
                                 RuleActionRequest(rule_id=proposal.action_id, actor_id=actor_key),
                                 seed=0,
+                                **({"replay_identity": v2_replay_identity} if v2_replay_identity else {}),
                             )
                             expected_attributes = {key: dict(values) for key, values in state.entity_attributes.items()}
                             expected_attributes[actor_key] = dict(pure.state.entities[actor_key].attributes)
@@ -2112,9 +2149,13 @@ class StateTransitionService:
                                     or result.outcome != pure.status
                                     or result.consumed_minutes != pure.minutes
                                     or result.candidate_state.entity_attributes != expected_attributes
-                                    or (objective_report is not None and pure.status != (
+                                    or (objective_report is not None and not v2_check_attempt and pure.status != (
                                         "success" if objective_report.success else "failure"))):
                                 raise RuleError("checked transition mismatch")
+                            if v2_check_attempt:
+                                if pure.replay is None or v2_replay_identity is None:
+                                    raise RuleError("missing authoritative replay")
+                                v2_trace = objective_report.public_summary(v2_replay_identity, pure.replay)
                         except (ValueError, TypeError, KeyError):
                             warnings.append("客观检定或分配候选与权威数值结算不一致，未接受。")
                             continue
@@ -2190,7 +2231,7 @@ class StateTransitionService:
                         trace = work_report.public_summary()
                         summary = summary[:500 - len(trace)] + trace
                     if objective_report is not None:
-                        trace = objective_report.public_summary()
+                        trace = v2_trace if v2_check_attempt else objective_report.public_summary()
                         summary = summary[:500 - len(trace)] + trace
                     state.events.append(WorldEventRecord(
                         id=event_id, turn_index=turn_index, summary=summary[:500],
@@ -2234,7 +2275,7 @@ class StateTransitionService:
         # Explicit reviewed work owns the action interval; a model cannot add
         # unused time to partial work or advance a blocked attempt.
         elapsed = (min(rule_action_elapsed, 720)
-                   if (objective_work_attempt or contest_attempt or allocation_attempt or composed_transition_attempt)
+                   if (objective_work_attempt or contest_attempt or allocation_attempt or composed_transition_attempt or v2_check_attempt)
                    else max(requested_elapsed, min(rule_action_elapsed, 720)))
         absolute_minutes = previous_absolute_minutes + elapsed
         state.day_index = absolute_minutes // 1440 + 1

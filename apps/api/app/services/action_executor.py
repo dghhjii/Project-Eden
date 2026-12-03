@@ -39,6 +39,7 @@ from app.services.rule_engine import (
     RulePackage,
     execute_action,
     resolve_objective_check,
+    is_v2_check, check_replay_identity,
     resolve_objective_work,
     resolve_objective_contest,
     resolve_allocation_gate,
@@ -198,10 +199,12 @@ def _rule_block_reason_code(reason: str) -> str:
 class RulePackageActionHandler:
     """Execute only the player RulePackage payload using the existing interpreter."""
 
-    def __init__(self, *, execution_turn_index: int | None = None) -> None:
+    def __init__(self, *, execution_turn_index: int | None = None,
+                 replay_scope: tuple[str, str] | None = None) -> None:
         # Trusted legacy facade may explicitly name its execution turn.
         # This is never read from model parameters or the action proposal.
         self._execution_turn_index = execution_turn_index
+        self._replay_scope = replay_scope
 
     def handle(
         self,
@@ -301,7 +304,16 @@ class RulePackageActionHandler:
             )
 
         candidate_state = context.state.model_copy(deep=True)
+        replay_identity = None
         try:
+            if is_v2_check(rule):
+                replay_identity = check_replay_identity(
+                    package, proposal.payload.rule_id,
+                    context.state.entity_attributes.get(request.actor_ref.storage_key, {}),
+                    context.state.current_location_id, world_id=context.world.id,
+                    scope=self._replay_scope, attempt_id=request.action_id,
+                    actor_key=request.actor_ref.storage_key,
+                )
             # Do not let legacy attribute sanitation choose a value for an
             # invalid authored objective capability at execution time.
             resolve_objective_check(package, rule, context.state.entity_attributes.get(request.actor_ref.storage_key, {}))
@@ -347,7 +359,8 @@ class RulePackageActionHandler:
             proposal.payload.rule_id,
         )
         try:
-            result = execute_action(package, mechanics, rule_request, seed=seed)
+            result = execute_action(package, mechanics, rule_request, seed=seed,
+                                    **({"replay_identity": replay_identity} if replay_identity else {}))
         except (ValidationError, ValueError, TypeError, RuleError) as exc:
             return _blocked_result(
                 context,

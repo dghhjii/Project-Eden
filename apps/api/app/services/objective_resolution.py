@@ -7,11 +7,14 @@ to an actual accepted rule occurrence. Integer basis points avoid float drift.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_validator
 
-from app.services.ure_math import BASIS_POINTS, Quantity
+from app.services.ure_math import (
+    BASIS_POINTS, Quantity, Probability, ReplayIdentity, ReplaySample, sample_replay,
+)
 
 MAX_CHECK_VALUE = 1_000_000_000
 DENOMINATOR = BASIS_POINTS * BASIS_POINTS
@@ -39,6 +42,13 @@ class ObjectiveCheckSpec(BaseModel):
         if not self.public_trace or not self.source_note.strip():
             raise ValueError("objective check requires explicit public inputs and a source note")
         return self
+
+
+class ObjectiveCheckV2Spec(ObjectiveCheckSpec):
+    """Explicit reviewed nonlinear probability; legacy gates still use v1 only."""
+
+    formula_version: Literal[2]
+    probability_exponent: StrictInt = Field(ge=1, le=4)
 
 
 @dataclass(frozen=True)
@@ -78,6 +88,96 @@ def compute_check(spec: ObjectiveCheckSpec, capability: int, *, unit: str,
     effective = Quantity(capability, 1, unit).scaled(spec.efficiency_bp, spec.compatibility_bp)
     return ObjectiveCheckResult(spec, capability, value_source, effective.mantissa,
                                 effective.at_least(Quantity(spec.difficulty, 1, unit)))
+
+
+@dataclass(frozen=True)
+class ObjectiveCheckV2Result:
+    """Read-only probability. No outcome exists until the authorized attempt."""
+
+    spec: ObjectiveCheckV2Spec
+    capability: int
+    probability: Probability
+
+    def public_summary(self, identity: ReplayIdentity, sample: ReplaySample) -> str:
+        # Compact hexadecimal exact integers leave room for worst-case ratios,
+        # two full digests, source classification and all actual formula inputs.
+        if (sample.numerator != self.probability.numerator
+                or sample.denominator != self.probability.denominator):
+            raise ValueError("replay probability mismatch")
+        draw = "-" if sample.draw is None else format(sample.draw, "x")
+        block = "-" if sample.block_index is None else str(sample.block_index)
+        source = "R" if self.spec.parameter_source == "reviewed_setting" else "D"
+        trace = (
+            f"【URE Check-v2/{self.spec.profile_version}；{source}；"
+            f"A={self.capability}*{self.spec.efficiency_bp}*{self.spec.compatibility_bp}/100000000；"
+            f"D={self.spec.difficulty}；k={self.spec.probability_exponent}；unit={self.spec.unit}；"
+            f"p16={sample.numerator:x}/{sample.denominator:x}；draw16={draw}；i={block}；"
+            f"s={identity.snapshot_digest}；c={identity.configuration_digest}；"
+            f"{'通过' if sample.accepted else '未通过'}】"
+        )
+        if len(trace) > 500:
+            raise ValueError("objective replay trace exceeds event bound")
+        return trace
+
+
+def compute_check_v2(spec: ObjectiveCheckV2Spec, capability: int, *, unit: str) -> ObjectiveCheckV2Result:
+    """Exact ratio probability; zero compatibility is an absolute gate."""
+    spec = ObjectiveCheckV2Spec.model_validate(spec.model_dump())
+    if type(capability) is not int or not 0 <= capability <= MAX_CHECK_VALUE:
+        raise ValueError("invalid objective capability")
+    if unit != spec.unit:
+        raise ValueError("incompatible objective units")
+    if spec.compatibility_bp == 0:
+        raise ValueError("absolute incompatibility")
+    effective = Quantity(capability, 1, unit).scaled(spec.efficiency_bp, spec.compatibility_bp)
+    chance = Probability.capability_ratio(effective, Quantity(spec.difficulty, 1, unit),
+                                        exponent=spec.probability_exponent)
+    return ObjectiveCheckV2Result(spec, capability, chance)
+
+
+# This is a diagnostic reader of an accepted, retained rule event, never an
+# authorization parser for model prose or client-carried ephemeral history.
+# D/R denote curated design defaults/reviewed setting; hexadecimal p and draw
+# are exact integers, not rounded display percentages.
+_CHECK_V2_TRACE = re.compile(
+    r"【URE Check-v2/[A-Za-z0-9_-]{1,32}；[DR]；"
+    r"A=(\d{1,10})\*(\d{1,5})\*(\d{1,5})/100000000；"
+    r"D=(\d{1,10})；k=([1-4])；unit=([A-Za-z0-9_-]{1,24})；"
+    r"p16=([0-9a-f]{1,64})/([0-9a-f]{1,64})；draw16=([0-9a-f]{1,64}|-)；"
+    r"i=([0-7]|-)；s=([0-9a-f]{64})；c=([0-9a-f]{64})；(通过|未通过)】$"
+)
+
+
+def replay_public_check(summary: str, *, world_id: str, scope: tuple[str, str],
+                        attempt_id: str, actor_key: str) -> ReplaySample:
+    """Reproduce an accepted public check's exact probability/draw from retained evidence.
+
+    Caller must obtain event identity and scope from the trusted saved record.
+    This verifies arithmetic and deterministic replay, not the truth of a hash
+    commitment without the historical inputs or the authority of supplied prose.
+    """
+    if type(summary) is not str or len(summary) > 500:
+        raise ValueError("invalid retained check summary")
+    match = _CHECK_V2_TRACE.search(summary)
+    if match is None:
+        raise ValueError("missing versioned check replay evidence")
+    a, eff, compat, difficulty, exponent = map(int, match.groups()[:5])
+    unit, p, denominator, draw, block, snapshot, config, outcome = match.groups()[5:]
+    if not (0 <= a <= MAX_CHECK_VALUE and 0 <= difficulty <= MAX_CHECK_VALUE
+            and 0 <= eff <= 20000 and 1 <= compat <= 20000):
+        raise ValueError("invalid retained check inputs")
+    chance = Probability.capability_ratio(Quantity(a, 1, unit).scaled(eff, compat),
+                                        Quantity(difficulty, 1, unit), exponent=exponent)
+    if (int(p, 16), int(denominator, 16)) != (chance.numerator, chance.denominator):
+        raise ValueError("retained check probability mismatch")
+    identity = ReplayIdentity(world_id, scope[0], scope[1], attempt_id, actor_key,
+                              "check", 2, snapshot, config)
+    receipt = sample_replay(chance, identity)
+    if (receipt.draw != (None if draw == "-" else int(draw, 16))
+            or receipt.block_index != (None if block == "-" else int(block))
+            or receipt.accepted != (outcome == "通过")):
+        raise ValueError("retained check replay mismatch")
+    return receipt
 
 
 def has_configured_objective_action(mechanics: dict) -> bool:

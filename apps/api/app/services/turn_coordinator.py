@@ -83,6 +83,7 @@ async def coordinate_turn(
     ephemeral_semantic_route: RouteCall | None = None,
     director_port: JevDecisionPort | None = None,
     structured_route: ActionRoute | None = None,
+    replay_scope: tuple[str, str] | None = None,
 ) -> CandidateTurn:
     """Execute one detached candidate; returning it does not commit a save.
 
@@ -190,6 +191,7 @@ async def coordinate_turn(
 
     outcome = StateTransitionService.apply_with_outcome(
         request.world, current_state, delta, turn_index, player_action=request.player_action,
+        **({"replay_scope": replay_scope} if replay_scope is not None else {}),
     )
     if outcome.status == "rejected":
         record("primary_acceptance", "rejected")

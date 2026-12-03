@@ -7,6 +7,8 @@ owns the compatibility integration with the existing WorldState.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from hashlib import sha256
+import json
 from random import Random
 from typing import Literal
 
@@ -15,9 +17,10 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, Strict
 from app.domain.source_provenance import ObjectiveParameterEvidence
 from app.services.objective_resolution import (
     MAX_CHECK_VALUE, ObjectiveCheckSpec, ObjectiveCheckResult, compute_check,
+    ObjectiveCheckV2Spec, ObjectiveCheckV2Result, compute_check_v2,
 )
 
-from app.services.ure_math import Probability
+from app.services.ure_math import Probability, ReplayIdentity, ReplaySample, sample_replay
 from app.services.objective_work import ObjectiveWorkSpec, ObjectiveWorkResult, compute_work
 from app.services.objective_contest import (
     ObjectiveContestSpec, ContestCounters, ContestResult, compute_contest,
@@ -106,7 +109,7 @@ class ActionRule(StrictModel):
     success_effects: list[Effect] = Field(default_factory=list, max_length=24)
     failure_effects: list[Effect] = Field(default_factory=list, max_length=24)
     success_percent: int = Field(default=100, ge=0, le=100)
-    objective_check: ObjectiveCheckSpec | None = None
+    objective_check: ObjectiveCheckSpec | ObjectiveCheckV2Spec | None = None
     objective_work: ObjectiveWorkSpec | None = None
     objective_work_gate: ObjectiveCheckSpec | None = None
     objective_allocation_gate: ObjectiveCheckSpec | None = None
@@ -149,7 +152,7 @@ class RulePackage(StrictModel):
                         or not 0 <= spec.minimum <= spec.maximum <= MAX_CHECK_VALUE):
                     raise ValueError("objective check requires a bounded compatible integer capability")
                 if rule.requires_target or rule.same_location or rule.success_percent != 100:
-                    raise ValueError("URE-01 supports only actor-only deterministic checks")
+                    raise ValueError("objective check requires an actor-only rule without legacy percent RNG")
             if rule.objective_work_gate is not None and rule.objective_work is None:
                 raise RuleError("work gate requires an objective work recipe")
             if rule.objective_work is not None:
@@ -212,6 +215,8 @@ def reviewed_objective_parameters(package: RulePackage, rule: ActionRule) -> dic
         spec = getattr(rule, name)
         if spec is not None and spec.parameter_source == "reviewed_setting":
             add(name, spec, ("difficulty", "efficiency_bp", "compatibility_bp"))
+            if isinstance(spec, ObjectiveCheckV2Spec):
+                add(name, spec, ("probability_exponent",))
             related.add(spec.capability_attribute)
     work = rule.objective_work
     if work is not None and work.parameter_source == "reviewed_setting":
@@ -267,7 +272,7 @@ ActionRequest = RuleActionRequest
 
 
 def resolve_objective_check(package: RulePackage, rule: ActionRule,
-                            attributes: dict[str, Scalar]) -> ObjectiveCheckResult | None:
+                            attributes: dict[str, Scalar]) -> ObjectiveCheckResult | ObjectiveCheckV2Result | None:
     """Resolve a configured check from the beginning-of-action actor snapshot."""
     check = rule.objective_check
     if check is None:
@@ -279,6 +284,11 @@ def resolve_objective_check(package: RulePackage, rule: ActionRule,
             or rule.requires_target or rule.same_location or rule.success_percent != 100):
         raise RuleError("invalid_objective_configuration")
     present = check.capability_attribute in attributes
+    if isinstance(check, ObjectiveCheckV2Spec):
+        # A v2 attempt must use materialized reviewed values, not reset defaults.
+        if not present:
+            raise RuleError("v2 check capability missing")
+        return compute_check_v2(check, attributes[check.capability_attribute], unit=spec.unit)
     value = attributes.get(check.capability_attribute, spec.default)
     spec.check(value)
     try:
@@ -294,7 +304,7 @@ def validate_allocation_binding(package: RulePackage, rule_id: str, rule: Action
     if gate is None:
         return
     attr = package.attributes.get(gate.capability_attribute)
-    if (not rule_id.startswith("opportunity_") or rule.requires_target or rule.same_location
+    if (gate.formula_version != 1 or not rule_id.startswith("opportunity_") or rule.requires_target or rule.same_location
             or rule.minutes != 0 or rule.success_percent != 100 or rule.conditions
             or rule.costs or rule.failure_effects or rule.objective_check is not None
             or rule.objective_work is not None or rule.objective_work_gate is not None
@@ -347,7 +357,7 @@ def validate_work_binding(package: RulePackage, rule: ActionRule) -> None:
     gate = rule.objective_work_gate
     if gate is not None:
         attr = package.attributes.get(gate.capability_attribute)
-        if (attr is None or attr.kind != "integer" or attr.unit != gate.unit
+        if (gate.formula_version != 1 or attr is None or attr.kind != "integer" or attr.unit != gate.unit
                 or attr.minimum is None or attr.maximum is None
                 or not 0 <= attr.minimum <= attr.maximum <= MAX_CHECK_VALUE):
             raise RuleError("work gate requires a bounded compatible integer capability")
@@ -449,6 +459,102 @@ class ActionResult:
     state: MechanicsState
     minutes: int
     reason: str = ""
+    replay: ReplaySample | None = None
+
+
+def is_v2_check(rule: ActionRule) -> bool:
+    return isinstance(rule.objective_check, ObjectiveCheckV2Spec)
+
+
+def v2_check_inputs(package: RulePackage, rule: ActionRule,
+                    attributes: dict[str, Scalar]) -> dict[str, Scalar]:
+    """Exact required actor snapshot: includes gates, costs, both effect branches."""
+    if not is_v2_check(rule):
+        raise RuleError("expected v2 check")
+    keys = {rule.objective_check.capability_attribute}
+    for item in [*rule.conditions, *rule.costs, *rule.success_effects, *rule.failure_effects]:
+        keys.add(item.attribute)
+    values = {}
+    for key in sorted(keys):
+        if key not in attributes or key not in package.attributes:
+            raise RuleError("v2 check input missing")
+        package.attributes[key].check(attributes[key])
+        values[key] = attributes[key]
+    return values
+
+
+def _check_digest(value) -> str:
+    return sha256(json.dumps(value, sort_keys=True, ensure_ascii=True,
+                            separators=(",", ":")).encode("ascii")).hexdigest()
+
+
+def _v2_check_digests(package: RulePackage, rule_id: str, attributes: dict[str, Scalar],
+                      location_id: str | None) -> tuple[str, str]:
+    rule = package.actions[rule_id]
+    values = v2_check_inputs(package, rule, attributes)
+    if not location_id:
+        raise RuleError("v2 check location missing")
+    return (
+        _check_digest([location_id, values]),
+        _check_digest([package.version, rule_id, rule.model_dump(mode="json"),
+                       {k: package.attributes[k].model_dump(mode="json") for k in values}]),
+    )
+
+
+def check_replay_identity(package: RulePackage, rule_id: str, attributes: dict[str, Scalar],
+                          location_id: str | None, *, world_id: str,
+                          scope: tuple[str, str] | None, attempt_id: str,
+                          actor_key: str) -> ReplayIdentity:
+    """Build from trusted current snapshot/scope, never from model parameters."""
+    if not isinstance(scope, tuple) or len(scope) != 2:
+        raise RuleError("trusted v2 replay scope required")
+    snapshot, config = _v2_check_digests(package, rule_id, attributes, location_id)
+    return ReplayIdentity(world_id, scope[0], scope[1], attempt_id, actor_key,
+                          "check", 2, snapshot, config)
+
+
+def _prepare_v2_branches(package: RulePackage, current: MechanicsState, request: RuleActionRequest):
+    """Verify every reachable branch via the existing atomic effect interpreter.
+
+    Only detached copies use deterministic branches; never reconfigure the
+    actual world/rule. Hard gates/costs/invalid effects fail before sampling.
+    """
+    rule = package.actions[request.rule_id]
+    if (not is_v2_check(rule) or rule.requires_target or rule.same_location
+            or request.target_id is not None or rule.success_percent != 100
+            or any((rule.objective_work, rule.objective_work_gate,
+                    rule.objective_allocation_gate, rule.objective_contest))):
+        raise RuleError("invalid v2 check binding")
+    actor = current.entities[request.actor_id]
+    _v2_check_digests(package, request.rule_id, actor.attributes, actor.location_id)
+    check = resolve_objective_check(package, rule, actor.attributes)
+    if not isinstance(check, ObjectiveCheckV2Result):
+        raise RuleError("invalid v2 check result")
+    outcomes = []
+    if check.probability.numerator < check.probability.denominator:
+        outcomes.append(False)
+    if check.probability.numerator > 0:
+        outcomes.append(True)
+    candidates = {}
+    for success in outcomes:
+        branch_rule = rule.model_copy(update={"objective_check": None,
+                                             "success_percent": 100 if success else 0})
+        branch_package = package.model_copy(update={"actions": {
+            **package.actions, request.rule_id: branch_rule}})
+        candidate = execute_action(branch_package, current, request, seed=0)
+        if candidate.status != ("success" if success else "failure"):
+            raise RuleError("v2 check branch blocked:" + candidate.reason)
+        candidates[success] = candidate
+    return check, candidates
+
+
+def probe_v2_check(package: RulePackage, current: MechanicsState, request: RuleActionRequest) -> bool:
+    """Read-only eligibility, never returns an actual chosen result or draws."""
+    try:
+        _, candidates = _prepare_v2_branches(package, current, request)
+        return all(result.minutes > 0 or result.state != current for result in candidates.values())
+    except (ValueError, TypeError, KeyError):
+        return False
 
 
 def execute_action(
@@ -457,6 +563,7 @@ def execute_action(
     request: RuleActionRequest,
     *,
     seed: int,
+    replay_identity: ReplayIdentity | None = None,
 ) -> ActionResult:
     """Apply a configured action to a copy; blocked actions have no effects.
 
@@ -476,6 +583,22 @@ def execute_action(
             return ActionResult("blocked", current.model_copy(deep=True), 0, "same_entity")
     elif request.target_id is not None:
         return ActionResult("blocked", current.model_copy(deep=True), 0, "unexpected_target")
+
+    if is_v2_check(rule):
+        try:
+            if not isinstance(replay_identity, ReplayIdentity):
+                raise RuleError("trusted v2 replay identity required")
+            actor = current.entities[request.actor_id]
+            snapshot, config = _v2_check_digests(package, request.rule_id, actor.attributes, actor.location_id)
+            if (replay_identity.actor_key != request.actor_id or replay_identity.node_id != "check"
+                    or replay_identity.formula_version != 2 or replay_identity.snapshot_digest != snapshot
+                    or replay_identity.configuration_digest != config):
+                raise RuleError("v2 check replay identity mismatch")
+            check, candidates = _prepare_v2_branches(package, current, request)
+            sample = sample_replay(check.probability, replay_identity)
+            return replace(candidates[sample.accepted], replay=sample)
+        except (ValueError, TypeError, KeyError) as exc:
+            return ActionResult("blocked", current.model_copy(deep=True), 0, str(exc))
 
     state = current.model_copy(deep=True)
     roles = {"actor": request.actor_id, "target": request.target_id}

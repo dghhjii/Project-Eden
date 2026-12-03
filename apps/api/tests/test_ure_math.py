@@ -328,3 +328,288 @@ def test_replay_rejects_untyped_inputs():
         sample_replay(Probability(1, 2), {})
     with pytest.raises(ValueError):
         sample_replay((1, 2), replay_identity())
+
+
+# U01-C: actual versioned nonlinear Check consumer, not a v1 rewrite.
+from test_local_npc_behavior import offline
+from test_structured_actions import (
+    checked_world, contest_saved_fixture, saved_options, ephemeral_options,
+    choose, saved_turn, ephemeral_turn, assert_session_unchanged,
+)
+from test_director_opportunities import configure_api
+from app.services.objective_resolution import (
+    ObjectiveCheckV2Spec, compute_check_v2, replay_public_check,
+)
+from app.services.rule_engine import (
+    RulePackage, MechanicsState, RuleActionRequest, execute_action,
+    check_replay_identity, probe_v2_check,
+)
+from app.services.state_engine import create_initial_world_state
+from app.services.state_transition import StateTransitionService
+from app.schemas import StateDelta
+from app.repositories.sessions import get_session
+from app.database import get_connection
+from app import main as main_module
+from fastapi.testclient import TestClient
+from pydantic import ValidationError
+from test_objective_resolution import make_opening
+
+
+def v2_world(*, difficulty=72, exponent=3, **kwargs):
+    world = checked_world(difficulty)
+    world.world_bible.mechanics["actions"]["practice"]["objective_check"].update(
+        formula_version=2, probability_exponent=exponent, **kwargs)
+    return world
+
+
+def v2_package(**kwargs):
+    return RulePackage.model_validate(v2_world(**kwargs).world_bible.mechanics)
+
+
+def v2_mechanics(*, aptitude=80, energy=40, progress=0):
+    return MechanicsState.model_validate({"entities": {"character:lyra": {
+        "location_id": "library",
+        "attributes": {"aptitude": aptitude, "energy": energy, "progress": progress}}}})
+
+
+def v2_request():
+    return RuleActionRequest(rule_id="practice", actor_id="character:lyra")
+
+
+def v2_identity(package, mechanics):
+    return check_replay_identity(package, "practice",
+                                 mechanics.entities["character:lyra"].attributes, "library",
+                                 world_id="world-1", scope=("saved", "save-1"),
+                                 attempt_id="turn-1-rule-practice", actor_key="character:lyra")
+
+
+@pytest.mark.parametrize("exponent", [1, 2, 3, 4])
+def test_v2_check_explicit_probability_and_v1_opt_out(exponent):
+    package = v2_package(exponent=exponent)
+    spec = package.actions["practice"].objective_check
+    assert isinstance(spec, ObjectiveCheckV2Spec)
+    result = compute_check_v2(spec, 80, unit=spec.unit)
+    assert result.probability == Probability(1, 2)
+    legacy = RulePackage.model_validate(checked_world().world_bible.mechanics)
+    assert type(legacy.actions["practice"].objective_check) is ObjectiveCheckSpec
+    assert legacy.actions["practice"].objective_check.model_dump() == check_config(formula_version=1)
+
+
+@pytest.mark.parametrize("change", ["no_version", "no_exponent", "v1_exponent", "work_gate", "allocation_gate"])
+def test_v2_explicit_version_and_legacy_gate_fence(change):
+    config = v2_world().world_bible.mechanics
+    check = config["actions"]["practice"]["objective_check"]
+    if change == "no_version":
+        del check["formula_version"]
+    elif change == "no_exponent":
+        del check["probability_exponent"]
+    elif change == "v1_exponent":
+        check["formula_version"] = 1
+    elif change == "work_gate":
+        config["actions"]["practice"]["objective_work_gate"] = check.copy()
+    else:
+        config["actions"]["practice"]["objective_allocation_gate"] = check.copy()
+    with pytest.raises(ValidationError):
+        RulePackage.model_validate(config)
+
+
+@pytest.mark.parametrize("damage", ["gate", "cost", "success_overflow", "failure_overflow",
+                                    "missing", "corrupt", "compatibility", "no_identity", "wrong_digest"])
+def test_v2_blocked_attempt_and_preview_never_sample(monkeypatch, damage):
+    from app.services import rule_engine
+    package = v2_package(compatibility_bp=0) if damage == "compatibility" else v2_package()
+    state = v2_mechanics()
+    if damage == "gate":
+        state = v2_mechanics(energy=4)
+    elif damage == "cost":
+        config = v2_world().world_bible.mechanics
+        config["actions"]["practice"]["conditions"] = []
+        package = RulePackage.model_validate(config)
+        state = v2_mechanics(energy=4)
+    elif damage == "success_overflow":
+        state = v2_mechanics(progress=95)
+    elif damage == "failure_overflow":
+        state = v2_mechanics(progress=100)
+    identity = v2_identity(package, state)
+    if damage == "missing":
+        del state.entities["character:lyra"].attributes["aptitude"]
+    elif damage == "corrupt":
+        state.entities["character:lyra"].attributes["energy"] = -1
+    elif damage == "no_identity":
+        identity = None
+    elif damage == "wrong_digest":
+        identity = replace(identity, snapshot_digest="c" * 64)
+    original = state.model_copy(deep=True)
+    def forbidden(*args, **kwargs):
+        pytest.fail("blocked or preview check must never sample")
+    monkeypatch.setattr(rule_engine, "sample_replay", forbidden)
+    monkeypatch.setattr(rule_engine, "Random", forbidden)
+    result = execute_action(package, state, v2_request(), seed=0, replay_identity=identity)
+    assert result.status == "blocked" and result.minutes == 0 and result.replay is None
+    assert state == original == result.state
+    assert probe_v2_check(package, state, v2_request()) is (damage in ("no_identity", "wrong_digest"))
+
+
+@pytest.mark.parametrize("difficulty,aptitude,expected", [(0, 80, True), (72, 0, False), (0, 0, False)])
+def test_v2_exact_endpoints_and_reachable_branch_only(monkeypatch, difficulty, aptitude, expected):
+    from app.services import ure_math
+    package = v2_package(difficulty=difficulty)
+    state = v2_mechanics(aptitude=aptitude)
+    def forbidden(*args, **kwargs):
+        pytest.fail("endpoint must not draw")
+    monkeypatch.setattr(ure_math, "shake_256", forbidden)
+    identity = v2_identity(package, state)
+    result = execute_action(package, state, v2_request(), seed=0, replay_identity=identity)
+    assert result.status == ("success" if expected else "failure")
+    assert result.replay.draw is None and result.replay.block_index is None
+    assert result.state.entities["character:lyra"].attributes["energy"] == 35
+    assert result.minutes == 15
+    assert probe_v2_check(package, state, v2_request())
+
+
+def test_v2_persisted_trace_has_exact_extreme_ratio_and_bound():
+    spec = ObjectiveCheckV2Spec.model_validate(check_config(
+        formula_version=2, probability_exponent=4, difficulty=999999937,
+        efficiency_bp=19999, compatibility_bp=19997, profile_version="x" * 32,
+        unit="u" * 24))
+    check = compute_check_v2(spec, 999999929, unit=spec.unit)
+    identity = replay_identity()
+    sample = sample_replay(check.probability, identity)
+    trace = check.public_summary(identity, sample)
+    assert len(trace) <= 500 and spec.source_note not in trace
+    assert replay_public_check(trace, world_id=identity.world_id,
+                               scope=(identity.scope_kind, identity.scope_id),
+                               attempt_id=identity.attempt_id, actor_key=identity.actor_key) == sample
+    with pytest.raises(ValueError):
+        replay_public_check(trace.replace("；k=4", "；k=3"), world_id=identity.world_id,
+                            scope=(identity.scope_kind, identity.scope_id),
+                            attempt_id=identity.attempt_id, actor_key=identity.actor_key)
+
+
+def accepted_v2_event(payload):
+    event, = [event for event in payload["events"] if event["id"] == "turn-1-rule-practice"]
+    assert event["event_type"] == "rule_action"
+    assert event["source_action_id"] == event["id"]
+    assert event["actor_ref"]["id"] == "lyra"
+    return event
+
+
+def verify_v2_event(event, world_id, scope):
+    return replay_public_check(event["summary"], world_id=world_id, scope=scope,
+                              attempt_id=event["source_action_id"], actor_key="character:lyra")
+
+
+def test_v2_actual_saved_ephemeral_replay_and_no_preview_sample(offline, monkeypatch):
+    from app.services import rule_engine
+    world = v2_world()
+    sid, snapshot = contest_saved_fixture(world)
+    before = get_session(sid)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    actual = rule_engine.sample_replay
+    samples = []
+    def observe(chance, identity):
+        sample = actual(chance, identity)
+        samples.append((identity, sample))
+        return sample
+    monkeypatch.setattr(rule_engine, "sample_replay", observe)
+    saved = choose(saved_options(offline, sid), "practice")
+    temporary = choose(ephemeral_options(offline, world, snapshot), "practice")
+    assert saved == choose(saved_options(offline, sid), "practice")
+    assert temporary == choose(ephemeral_options(offline, world, snapshot), "practice")
+    assert samples == []
+    assert_session_unchanged(sid, before)
+    a = saved_turn(offline, sid, saved)
+    assert a.status_code == 200, a.text
+    b = ephemeral_turn(offline, world, snapshot, temporary)
+    assert b.status_code == 200, b.text
+    assert len(samples) == 4
+    assert samples[0] == samples[1] and samples[2] == samples[3]
+    assert samples[0][0].scope_kind == "saved" and samples[0][0].scope_id == sid
+    assert samples[2][0].scope_kind == "ephemeral"
+    assert samples[0][1].identity_digest != samples[2][1].identity_digest
+    for response, pair, scope in ((a, samples[0], ("saved", sid)),
+                                  (b, samples[2], ("ephemeral", "ephemeral"))):
+        payload = response.json()
+        state = payload["world_state"]
+        event = accepted_v2_event(state)
+        receipt = verify_v2_event(event, world.id, scope)
+        assert receipt == pair[1]
+        assert state["entity_attributes"]["character:lyra"] == {
+            "aptitude": 80, "energy": 35, "progress": 10 if receipt.accepted else 1}
+        assert state["minute_of_day"] - snapshot["minute_of_day"] == 15
+        assert state["turn_index"] == 1 and state["schema_version"] == snapshot["schema_version"]
+        assert payload["model"] == "local-rule-engine"
+    committed = get_session(sid)
+    assert committed["world_state"].model_dump(mode="json") == a.json()["world_state"]
+    persisted = accepted_v2_event(committed["world_state"].model_dump(mode="json"))
+    assert verify_v2_event(persisted, world.id, ("saved", sid)) == samples[0][1]
+    assert saved_turn(offline, sid, saved).status_code == 409
+    assert saved_turn(offline, sid, saved, "stale").status_code == 409
+    assert len(samples) == 4 and not fake.calls
+    assert_session_unchanged(sid, committed)
+    retry = ephemeral_turn(offline, world, snapshot, temporary)
+    assert retry.status_code == 200 and retry.json()["world_state"] == b.json()["world_state"]
+    assert samples[4] == samples[5] == samples[2]
+
+
+def test_v2_saved_rollback_retry_same_replay(offline, monkeypatch):
+    from app.services import rule_engine
+    world = v2_world()
+    sid, snapshot = contest_saved_fixture(world)
+    before = get_session(sid)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    actual = rule_engine.sample_replay
+    samples = []
+    def observe(chance, identity):
+        receipt = actual(chance, identity)
+        samples.append(receipt)
+        return receipt
+    monkeypatch.setattr(rule_engine, "sample_replay", observe)
+    selection = choose(saved_options(offline, sid), "practice")
+    with get_connection() as db:
+        db.execute("CREATE TRIGGER fail_v2 BEFORE INSERT ON session_turns "
+                   "BEGIN SELECT RAISE(ABORT, 'synthetic rollback'); END")
+    client = TestClient(main_module.app, raise_server_exceptions=False)
+    assert saved_turn(client, sid, selection).status_code == 500
+    assert_session_unchanged(sid, before)
+    with get_connection() as db:
+        db.execute("DROP TRIGGER fail_v2")
+    result = saved_turn(client, sid, selection)
+    assert result.status_code == 200, result.text
+    assert len(samples) == 4 and all(item == samples[0] for item in samples)
+    assert verify_v2_event(accepted_v2_event(result.json()["world_state"]),
+                           world.id, ("saved", sid)) == samples[0]
+    assert saved_turn(client, sid, selection).status_code == 409 and len(samples) == 4
+    assert not fake.calls
+
+
+@pytest.mark.parametrize("fault", ["unauthorized", "missing_scope", "forged_effect", "corrupt", "missing"])
+def test_v2_f3_rejects_untrusted_or_invalid_candidate(monkeypatch, fault):
+    from app.services.action_executor import ActionExecutor
+    from app.services import rule_engine
+    world = v2_world()
+    initial = create_initial_world_state(world, make_opening())
+    if fault == "corrupt":
+        initial.entity_attributes["character:lyra"]["energy"] = -1
+    elif fault == "missing":
+        del initial.entity_attributes["character:lyra"]["progress"]
+    before = initial.model_copy(deep=True)
+    if fault == "forged_effect":
+        actual = ActionExecutor.execute
+        def forged(self, *args, **kwargs):
+            result = actual(self, *args, **kwargs)
+            if result.status == "accepted":
+                result.candidate_state.entity_attributes["character:lyra"]["progress"] = 99
+            return result
+        monkeypatch.setattr(ActionExecutor, "execute", forged)
+    else:
+        def forbidden(*args, **kwargs):
+            pytest.fail("untrusted/invalid v2 attempt must not draw")
+        monkeypatch.setattr(rule_engine, "sample_replay", forbidden)
+    delta = StateDelta(time_advance_minutes=0, rule_actions=[{"action_id": "practice", "summary": "练习"}])
+    result = StateTransitionService.apply_with_outcome(
+        world, initial, delta, 1, player_action="观察" if fault == "unauthorized" else "练习",
+        replay_scope=None if fault == "missing_scope" else ("ephemeral", "ephemeral"))
+    assert result.state.entity_attributes == before.entity_attributes
+    assert result.state.minute_of_day == before.minute_of_day and initial == before
+    assert not any(event.id == "turn-1-rule-practice" for event in result.state.events)

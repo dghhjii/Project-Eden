@@ -510,6 +510,7 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
         candidate = await coordinate_turn(
             request, direct_story=direct_story_turn, run_social=run_jev_social_simulation,
             ephemeral_semantic_route=route_player_action,
+            replay_scope=("ephemeral", "ephemeral"),
             **({"structured_route": structured_route} if structured_route is not None else {}),
         )
     except TurnRejected as error:
@@ -648,6 +649,7 @@ async def create_session_turn_endpoint(
             run_social=run_jev_social_simulation,
             route_player=route_player_action,
             runtime_metadata=session["runtime_metadata"],
+            replay_scope=("saved", session_id),
             **({"structured_route": structured_route} if structured_route is not None else {}),
         )
     except TurnRejected as error:
