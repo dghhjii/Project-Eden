@@ -148,18 +148,19 @@ async def coordinate_turn(
                       if isinstance(rule, DirectedContestActionRule)} if package else {})
     contest_rule_id = None
     contest_disengage = False
-    from app.services.ure_contest_disengagement import LABEL as DISENGAGEMENT_LABEL
+    from app.services.ure_contest_disengagement import withdrawal_identity
+    withdrawal_label = withdrawal_identity(package)[1] if directed_rules else None
     if structured_route is not None and structured_route.action_id in directed_rules:
         if (runtime_metadata is None or contest_review is None or not structured_route.contest_target_key
                 or replay_scope is None or replay_scope[0] != "saved"):
             raise TurnRejected("primary_rejected")
         contest_rule_id = structured_route.action_id
         contest_disengage = structured_route.contest_disengage
-        if contest_disengage and request.player_action != DISENGAGEMENT_LABEL:
+        if contest_disengage and request.player_action != withdrawal_label:
             raise TurnRejected("primary_rejected")
     elif (any(r.label.strip().casefold() == request.player_action.strip().casefold()
              for r in directed_rules.values())
-          or (directed_rules and request.player_action.strip() == DISENGAGEMENT_LABEL)):
+          or (withdrawal_label is not None and request.player_action.strip().casefold() == withdrawal_label.casefold())):
         # Reserved exact text does not authorize a target or a reviewed action.
         raise TurnRejected("primary_rejected")
     explicit_claim = match_opportunity_rule(request.world, request.player_action)

@@ -17,6 +17,24 @@ LABEL = "退出当前对抗"
 COMPONENT = "eden_ure_contest_disengagement"
 
 
+def withdrawal_identity(package):
+    """A deterministic synthetic choice disjoint from all authored IDs and labels.
+
+    Preserve the original pair unless occupied. The immutable reviewed package
+    determines the same pair at issue, resolution and SQL re-admission. The
+    option ID/revision/target still provide the actual selection authority.
+    """
+    used_labels = {rule.label.strip().casefold() for rule in package.actions.values()}
+    # Each of the two finite sets can occupy at most len(actions) candidates.
+    option_id = next(candidate for i in range(len(package.actions) + 1)
+                     if (candidate := OPTION_ID if i == 0 else f"{OPTION_ID}-{i}")
+                     not in package.actions)
+    label = next(candidate for i in range(len(package.actions) + 1)
+                 if (candidate := LABEL if i == 0 else f"{LABEL}（系统选项 {i}）")
+                 .strip().casefold() not in used_labels)
+    return option_id, label
+
+
 def _require(ok, message):
     if not ok:
         raise ValueError(message)

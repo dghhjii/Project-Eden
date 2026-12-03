@@ -9,7 +9,7 @@ from app.schemas import WorldDefinition, WorldState
 from test_local_npc_behavior import offline
 from test_ure_contest_api_integration import (
     client, reviewed_session, options, accepted_stage, db_snapshot, saved_turn,
-    ok, reject, private_absent, clock, REJECTED_TURN,
+    ok, reject, private_absent, clock, REJECTED_TURN, review_draft, edit_plan, confirm,
 )
 
 
@@ -107,3 +107,67 @@ def test_objective_terminal_contest_does_not_offer_disengagement(client, monkeyp
         progress=(55,150), carry=(55*RATE_SCALE//100,0))
     assert not exit_option(client, sid)
     assert read_contest_audit(sid, 1).outcome == "target_objective"
+
+@pytest.mark.parametrize("collision", ["id", "label", "both"])
+def test_actual_withdrawal_identity_is_disjoint_from_authored_rules(client, monkeypatch, collision):
+    draft, proposed, config, mock = review_draft(client, monkeypatch)
+    rules = proposed["world_bible"]["mechanics"]["actions"]
+    ordinary_id = OPTION_ID if collision in ("id", "both") else "stow"
+    ordinary = rules.pop("stow")
+    if collision in ("label", "both"):
+        ordinary["label"] = LABEL
+    rules[ordinary_id] = ordinary
+    pending = ok(edit_plan(client, draft, proposed,
+        contest_plan={"version": 1, "config": config, "deployment": None}))
+    sid = ok(confirm(client, pending))["session_id"]
+    detail = ok(client.get(f"/api/sessions/{sid}"))
+    first, first_proof = accepted_stage(client, sid, config, options(client, sid), "stage",
+        detail["world_state"], minutes=2, outcome="ongoing", progress=(111,111),
+        carry=(RATE_SCALE//10, RATE_SCALE//10))
+
+    def distinct_options():
+        pool = ok(client.get(f"/api/sessions/{sid}/action-options"))["options"]
+        authored, = [o for o in pool if o["selection"]["action_id"] == ordinary_id]
+        withdrawal, = [o for o in pool if o["selection"]["action_id"] not in rules]
+        assert authored["label"] == ordinary["label"] and authored["minutes"] == 1
+        assert withdrawal["minutes"] == 0
+        assert withdrawal["target"] == {"character_id": "rival", "name": "Rival"}
+        assert withdrawal["selection"]["action_id"] == (
+            OPTION_ID + "-1" if collision in ("id", "both") else OPTION_ID)
+        assert withdrawal["label"] == (
+            LABEL + "（系统选项 1）" if collision in ("label", "both") else LABEL)
+        assert authored["label"] != withdrawal["label"]
+        return authored, withdrawal
+
+    authored, stale_exit = distinct_options()
+    before = db_snapshot()
+    reject(client.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": stale_exit["label"], "request_id": "text-exit"}), detail=REJECTED_TURN)
+    assert db_snapshot() == before
+
+    ordinary_result = ok(saved_turn(client, sid, authored["selection"], "ordinary-collision"))
+    after_ordinary = ordinary_result["world_state"]
+    assert after_ordinary["turn_index"] == 2 and clock(after_ordinary) == clock(first) + 1
+    assert after_ordinary["entity_attributes"]["character:lyra"]["gear_slot"] == "none"
+    assert read_contest_audit(sid, 2) is None
+    assert read_contest_audit(sid, 1) == first_proof
+    for write in first_proof.writes:
+        assert after_ordinary["entity_attributes"][write.entity_key][write.attribute] == write.after
+    before = db_snapshot()
+    reject(saved_turn(client, sid, stale_exit["selection"], "stale-exit"), code="invalid_action_option")
+    assert db_snapshot() == before
+    _, fresh_exit = distinct_options()
+    response = saved_turn(client, sid, fresh_exit["selection"], "fresh-exit")
+    final = ok(response)["world_state"]
+    assert final["turn_index"] == 3 and clock(final) == clock(after_ordinary)
+    assert final["entity_attributes"] == after_ordinary["entity_attributes"]
+    proof = read_contest_audit(sid, 3)
+    assert proof.outcome == "disengaged" and proof.minutes == 0
+    assert read_contest_audit(sid, 1) == first_proof
+    assert read_closure(WorldDefinition.model_validate(detail["world"]),
+                        WorldState.model_validate(final)) is not None
+    private_absent(response, proof)
+    committed = db_snapshot()
+    reject(saved_turn(client, sid, fresh_exit["selection"], "fresh-exit"), code="request_already_committed")
+    assert db_snapshot() == committed
+    assert len(mock.calls) == 1

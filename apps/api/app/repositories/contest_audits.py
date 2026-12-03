@@ -183,7 +183,8 @@ def prepare_committed_contest_audit(connection, sid, index, existing, projected,
         _require(original.turn_index == index - 1 and metadata is not None, "Invalid original contest save")
         validate_contest_history(connection, sid, world, receipt, original, index - 1)
         validate_contest_snapshot(world, projected)
-        from app.services.ure_contest_disengagement import read_closure, verify_disengagement, OPTION_ID
+        from app.services.ure_contest_disengagement import read_closure, verify_disengagement, withdrawal_identity
+        withdrawal_id, _ = withdrawal_identity(resolve_world_profile(world.world_bible).rule_package)
         events = _events(world, projected, index)
         _require(type(captures) is tuple and len(captures) <= 1 and len(captures) == len(events),
                  "Missing or duplicate accepted contest capture")
@@ -195,14 +196,16 @@ def prepare_committed_contest_audit(connection, sid, index, existing, projected,
         capture = captures[0]
         _require(type(capture) is ContestAuditCapture and capture.event_id == capture.request.action_id == events[0].id
                  and structured_action is not None
-                 and structured_action.action_id in (record.plan.config.rule_id, OPTION_ID)
+                 and structured_action.action_id in (record.plan.config.rule_id, withdrawal_id)
                  and structured_action.revision == original.turn_index,
                  "Invalid accepted contest occurrence")
         from app.database import get_database_generation
         from app.services.structured_actions import resolve_selection
         route = resolve_selection(world, original, structured_action, ("saved", sid, get_database_generation()),
                                   contest_review=receipt)
-        _require(route is not None and route.contest_target_key and route.action_label == player_action,
+        _require(route is not None and route.contest_target_key and route.action_label == player_action
+                 and route.action_id == record.plan.config.rule_id
+                 and route.contest_disengage == (structured_action.action_id == withdrawal_id),
                  "Invalid original reviewed contest selection")
         from app.services.ure_contest_public_runtime import bind_public_contest
         from app.services.ure_contest_settlement import verify_reviewed_contest

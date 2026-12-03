@@ -84,11 +84,9 @@ def action_options(world, state, scope, *, contest_review=None):
                 eligible.append((key, rule, target_key))
                 if len(eligible) > MAX_OPTIONS:
                     return ()
-            from app.services.ure_contest_disengagement import OPTION_ID, LABEL
-            if OPTION_ID not in package.actions and all(r.label.strip() != LABEL for r in package.actions.values()):
-                exit_target = probe_contest_option(world, state, contest_review, scope, key, disengage=True)
-                if exit_target is not None:
-                    withdrawal = exit_target
+            exit_target = probe_contest_option(world, state, contest_review, scope, key, disengage=True)
+            if exit_target is not None:
+                withdrawal = exit_target
             continue
         # F7 owns reserved opportunities, including zero-time refusal and
         # gated claims. Its exact lifecycle validation is mandatory, not a
@@ -209,11 +207,12 @@ def action_options(world, state, scope, *, contest_review=None):
         minutes_are_limit=True if isinstance(rule, GradedActionRule) or rule.objective_work is not None or target_key is not None else None,
     ) for key, rule, target_key in eligible)
     if withdrawal is not None:
-        from app.services.ure_contest_disengagement import OPTION_ID, LABEL
+        from app.services.ure_contest_disengagement import withdrawal_identity
+        withdrawal_id, withdrawal_label = withdrawal_identity(package)
         options += (StructuredActionOption(
-            selection=StructuredActionSelection(action_id=OPTION_ID, revision=state.turn_index,
-                option_id=_digest({"bound": bound, "action_id": OPTION_ID, "target": withdrawal})),
-            label=LABEL, minutes=0, target=_fixed_target(world, withdrawal)),)
+            selection=StructuredActionSelection(action_id=withdrawal_id, revision=state.turn_index,
+                option_id=_digest({"bound": bound, "action_id": withdrawal_id, "target": withdrawal})),
+            label=withdrawal_label, minutes=0, target=_fixed_target(world, withdrawal)),)
     return options
 
 
@@ -225,8 +224,9 @@ def resolve_selection(world, state, selection, scope, *, contest_review=None):
         return None
     selected = matches[0]
     package = resolve_world_profile(world.world_bible).rule_package
-    from app.services.ure_contest_disengagement import OPTION_ID
-    disengage = selection.action_id == OPTION_ID and OPTION_ID not in package.actions
+    from app.services.ure_contest_disengagement import withdrawal_identity
+    withdrawal_id, _ = withdrawal_identity(package)
+    disengage = selection.action_id == withdrawal_id
     action_id = selection.action_id
     if disengage:
         from app.services.ure_contest_public_runtime import validate_contest_world_binding
