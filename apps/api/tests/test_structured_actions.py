@@ -1647,7 +1647,7 @@ def test_f5_cohort_promotion_is_excluded_from_boolean_gate_exception_but_remains
         "promotion_limit": 2,
         "bands": [{"tick": 40, "count": 1}, {"tick": 55, "count": 9999}],
     }
-    pending = ok(api.post(
+    pending = ok(offline.post(
         "/api/worlds/review/" + draft["draft_id"] + "/edit",
         json={
             "expected_revision_id": draft["revision"]["revision_id"],
