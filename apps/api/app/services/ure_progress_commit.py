@@ -48,8 +48,9 @@ def prepare_progress_commit(candidate, world, state, request, proposal, binding,
     if existing is None:
         if not new_authorized:
             raise ValueError("missing authoritative checkpoint")
-        if len(checkpoints) >= MAX_RECORDS:
-            raise ValueError("checkpoint collection capacity")
+        # This is only a detached seed used to verify a newly authorized
+        # attempt. Capacity is a persistence constraint: a blocked zero-time
+        # attempt must remain a no-op even when the collection is full.
         checkpoint = begin_progress_runtime(world, state, request, proposal, binding,
                                             scope=scope, limits=limits)
     else:
@@ -73,6 +74,8 @@ def prepare_progress_commit(candidate, world, state, request, proposal, binding,
             raise ValueError("blocked progress must not mutate")
         after = checkpoints
     else:
+        if existing is None and len(checkpoints) >= MAX_RECORDS:
+            raise ValueError("checkpoint collection capacity")
         if (result.minutes <= 0
                 or result.checkpoint_after.last_end_minute != result.end_minute
                 or result.checkpoint_after.last_attempt_id != request.action_id):
