@@ -1367,3 +1367,170 @@ def test_semantic_withholds_unsupported_or_excessive_candidates(kind):
     assert [o.selection.action_id for o in options] == (
         [] if kind in {"ure", "overflow", "invalid_same_location"} else ["inspect"])
     assert request.model_dump_json() == before
+
+
+@pytest.mark.parametrize("draw,gain", [(0, 3), (99, 1)])
+def test_semantic_probability_settles_through_same_f2_seed_as_button(offline, monkeypatch, draw, gain):
+    from functools import partial
+    from hashlib import sha256
+    from app.services import rule_engine
+    from app.services.decision_router import route_player_action
+    from app.services.mock_jev_client import MockJevClient
+
+    world = semantic_world()
+    rule = world.world_bible.mechanics["actions"]["rest"]
+    rule.update(success_percent=50,
+                success_effects=[{"attribute": "supply", "op": "add", "value": 3}],
+                failure_effects=[{"attribute": "supply", "op": "add", "value": 1}])
+    sid, snapshot = saved_fixture(world)
+    before = get_session(sid)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    reply = {"answers": {"route": {"type": "choice", "choice": "local_1", "confidence": .95}},
+             "usage": {"input_tokens": 12, "output_tokens": 2}}
+    jev = MockJevClient([reply, reply])
+    draws = []
+
+    class TracedRandom:
+        def __init__(self, seed):
+            self.seed = seed
+        def randrange(self, stop):
+            assert stop == 100
+            draws.append(self.seed)
+            return draw
+
+    monkeypatch.setattr(rule_engine, "Random", TracedRandom)
+    monkeypatch.setattr(main_module, "route_player_action", partial(route_player_action, jev_client=jev))
+    option = choose(ephemeral_options(offline, world, snapshot), "rest")
+    assert choose(saved_options(offline, sid), "rest") != option
+    assert not draws and not jev.calls and not fake.calls and not calls
+    body = {"world": world.model_dump(mode="json"), "world_state": snapshot,
+            "player_action": "我想歇一会儿"}
+    ephemeral = ok(offline.post("/api/game/turn", json=body))
+    assert_session_unchanged(sid, before)
+    saved_body = {"player_action": body["player_action"], "request_id": "semantic-probability"}
+    saved = ok(offline.post(f"/api/sessions/{sid}/turns", json=saved_body))
+    button = ok(ephemeral_turn(offline, world, snapshot, option))
+    expected_seed = int.from_bytes(sha256(f"{world.id}:1:rest".encode()).digest()[:8], "big")
+    assert draws == [expected_seed] * 3
+    assert ephemeral["world_state"] == saved["world_state"]
+    for result in (ephemeral, saved, button):
+        state = result["world_state"]
+        assert state["turn_index"] == 1
+        assert state["minute_of_day"] == snapshot["minute_of_day"] + 10
+        assert state["entity_attributes"]["character:hero"]["supply"] == 2 + gain
+        event, = [e for e in state["events"] if e["id"] == "turn-1-rule-rest"]
+        if draw == 0:
+            assert result["turn"]["chapter"].startswith("行动结算")
+            assert event["summary"] in result["turn"]["narration"]
+        else:
+            assert result["turn"]["chapter"] == "行动未达成预期"
+            assert "未达成预期" in event["summary"]
+    assert saved["turn"] == ephemeral["turn"] == button["turn"]
+    assert saved["world_state"]["model_usage_total_calls"] == 1
+    assert button["world_state"]["model_usage_total_calls"] == 0
+    committed = get_session(sid)
+    replay = offline.post(f"/api/sessions/{sid}/turns", json=saved_body)
+    assert replay.status_code == 409
+    assert replay.json()["detail"]["code"] == "request_already_committed"
+    assert_session_unchanged(sid, committed)
+    assert len(draws) == 3 and len(jev.calls) == 2 and not fake.calls and calls == [1, 1, 1]
+
+
+def test_f8_reviewed_world_to_play_and_restore_actual_api(offline, monkeypatch):
+    """One real HTTP product-flow chain, not an injected pre-existing save."""
+    from functools import partial
+    from app.schemas import WorldDefinition
+    from app.services import world_review
+    from app.services.decision_router import route_player_action
+    from app.services.mock_jev_client import MockJevClient
+    from test_world_review_lifecycle import install_mock, compile_draft, edit, confirm, counts, receipt
+
+    monkeypatch.setattr(main_module, "review_workspace", world_review.ReviewWorkspace())
+    source = semantic_world()
+    authored_rules = copy.deepcopy(source.world_bible.mechanics)
+    compiler = install_mock(monkeypatch, source.model_dump(mode="json"))
+    first = ok(compile_draft(offline, source="港口开放。商会保存库存记录。", prompt="测试港口冒险"))
+    assert first["status"] == "pending_review"
+    assert counts() == (0, 0, 0, 0, 0)
+    edited = copy.deepcopy(first["world"])
+    edited["title"] = "经审核的港口冒险"
+    hero = next(c for c in edited["world_bible"]["characters"] if c["name"] == edited["protagonist_name"])
+    hero["name"] = "港口旅人"
+    edited["protagonist_name"] = hero["name"]
+    edited["protagonist_role"] = "库存记录员"
+    edited["world_bible"]["mechanics"] = authored_rules
+    reviewed = ok(edit(offline, first, edited))
+    assert reviewed["revision"]["origin"] == "manual_edit"
+    assert confirm(offline, first).status_code == 409
+    assert counts() == (0, 0, 0, 0, 0)
+    entered = ok(confirm(offline, reviewed))
+    sid = entered["session_id"]
+    world = WorldDefinition.model_validate(entered["world"])
+    actor = next(c for c in world.world_bible.characters if c.name == world.protagonist_name)
+    actor_key = "character:" + actor.id
+    state = entered["world_state"]
+    assert world.title == "经审核的港口冒险" and world.protagonist_name == "港口旅人"
+    assert entered["opening_turn"]["speaker_name"] == actor.name
+    assert entered["opening_turn"]["speaker_role"] == "库存记录员"
+    assert entered["source_index"]["source_name"] == "原文.txt"
+    assert state["turn_index"] == 0
+    assert state["entity_attributes"][actor_key]["supply"] == 2
+    assert state["current_location_id"] == world.world_bible.locations[0].id
+    assert receipt(offline, sid)["review"] == entered["review"]
+    assert len(compiler.calls) == 1
+
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    jev = MockJevClient([{"answers": {"route": {"type": "choice", "choice": "local_1", "confidence": .95}},
+                          "usage": {"input_tokens": 12, "output_tokens": 2}}])
+    monkeypatch.setattr(main_module, "route_player_action", partial(route_player_action, jev_client=jev))
+    initial_options = saved_options(offline, sid)
+    assert [o["selection"]["action_id"] for o in initial_options["options"]] == ["inspect", "rest"]
+    first_turn = ok(saved_turn(offline, sid, choose(initial_options, "inspect"), "flow-button"))
+    assert first_turn["world_state"]["turn_index"] == 1
+    assert first_turn["world_state"]["minute_of_day"] == state["minute_of_day"] + 1
+    assert first_turn["world_state"]["entity_attributes"][actor_key]["supply"] == 2
+    assert saved_turn(offline, sid, choose(initial_options, "rest"), "flow-stale").status_code == 409
+    second = ok(offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "我想歇一会儿", "request_id": "flow-semantic"}))
+    assert second["world_state"]["turn_index"] == 2
+    assert second["world_state"]["entity_attributes"][actor_key]["supply"] == 3
+    # The existing story-choice text consumer remains usable.
+    choice = next(c["label"] for c in second["turn"]["choices"] if c["id"] == "observe-change")
+    third = ok(offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": choice, "request_id": "flow-story"}))
+    state = third["world_state"]
+    assert state["turn_index"] == 3
+    assert state["entity_attributes"][actor_key]["supply"] == 3
+    assert len(jev.calls) == len(fake.calls) == 1 and calls == [1, 2, 3]
+    assert state["model_usage_total_calls"] == 2
+    assert {e["id"] for e in state["events"]} >= {"opening-scene", "turn-1-rule-inspect", "turn-2-rule-rest"}
+
+    with TestClient(main_module.app) as reloaded:
+        detail = ok(reloaded.get("/api/sessions/" + sid))
+        assert detail["world_state"] == state and detail["turn_count"] == 3
+        assert detail["current_turn"] == third["turn"]
+        assert detail["history"][-3:] == ["检查库存", "我想歇一会儿", choice]
+        assert detail["world"] == entered["world"]
+        assert receipt(reloaded, sid)["review"] == entered["review"]
+        assert ok(reloaded.get("/api/sessions"))["sessions"][0]["session_id"] == sid
+        old = choose(saved_options(reloaded, sid), "rest")
+        backup_response = reloaded.get("/api/system/backup")
+        assert backup_response.status_code == 200
+        backup = backup_response.content
+        assert ok(reloaded.delete("/api/sessions/" + sid))["deleted"]
+        assert reloaded.get("/api/sessions/" + sid).status_code == 404
+        assert saved_turn(reloaded, sid, old, "flow-deleted").status_code == 404
+        assert ok(reloaded.post("/api/system/restore", content=backup))["session_count"] == 1
+        restored = ok(reloaded.get("/api/sessions/" + sid))
+        assert restored["world_state"] == state and restored["current_turn"] == third["turn"]
+        assert restored["history"] == detail["history"] and restored["world"] == detail["world"]
+        assert receipt(reloaded, sid)["review"] == entered["review"]
+        assert saved_turn(reloaded, sid, old, "flow-pre-restore").status_code == 409
+        fresh = choose(saved_options(reloaded, sid), "rest")
+        assert fresh["revision"] == old["revision"] == 3 and fresh["option_id"] != old["option_id"]
+        fourth = ok(saved_turn(reloaded, sid, fresh, "flow-restored"))
+        assert fourth["world_state"]["turn_index"] == 4
+        assert fourth["world_state"]["entity_attributes"][actor_key]["supply"] == 4
+        assert fourth["world_state"]["model_usage_total_calls"] == 2
+        assert ok(reloaded.get("/api/sessions/" + sid))["world_state"] == fourth["world_state"]
+    assert len(compiler.calls) == len(jev.calls) == len(fake.calls) == 1 and calls == [1, 2, 3, 4]
