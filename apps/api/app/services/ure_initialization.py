@@ -10,7 +10,7 @@ from __future__ import annotations
 from hashlib import sha256
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, model_validator
 
 from app.domain.entities import ComponentInstance, EntityDefinition, EntityRef
 from app.domain.source_provenance import SourceSpan
@@ -33,6 +33,13 @@ class InitializationReviewRequired(ValueError):
 
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    @model_validator(mode="before")
+    @classmethod
+    def explicit_version(cls, value):
+        if "version" in cls.model_fields and isinstance(value, dict) and type(value.get("version")) is not int:
+            raise ValueError("explicit integer initialization version required")
+        return value
 
 
 class TemplateInput(_Strict):
@@ -172,16 +179,22 @@ def prepare_review_initialization(world, plan, text):
     return record, candidate
 
 
+def validate_initialization_review_binding(world, receipt):
+    record = read_initialization_record(world)
+    if record is not None and (not isinstance(receipt, WorldReviewReceipt)
+            or receipt.history[-1].origin != "manual_edit"
+            or receipt.history[-1].source_sha256 != record.source_revision):
+        raise InitializationReviewRequired("initialization must bind the current manual source revision")
+    return record
+
+
 def apply_reviewed_initialization(world, state, source_text, receipt):
     """Only called during repository creation, never during reload or turn."""
-    if not has_initialization_record(world):
+    record = validate_initialization_review_binding(world, receipt)
+    if record is None:
         return
-    if not isinstance(receipt, WorldReviewReceipt):
-        raise InitializationReviewRequired("explicit current review required")
-    record = read_initialization_record(world)
-    if (receipt.history[-1].origin != "manual_edit"
-            or receipt.history[-1].source_sha256 != record.source_revision):
-        raise ValueError("initialization must bind the current manual source revision")
+    if state.turn_index != 0:
+        raise ValueError("cannot initialize an advanced save")
     actual, candidate = prepare_review_initialization(world, record.plan, source_text)
     if (actual if record.values is not None else actual.model_copy(update={"values": None})) != record:
         raise ValueError("stale initialization candidate")
@@ -197,6 +210,8 @@ def apply_reviewed_initialization(world, state, source_text, receipt):
     for key, changes in approved.items():
         if key not in values or not set(changes).issubset(values[key]):
             raise ValueError("initialization target not materialized")
+        if any(values[key][attr] != package.attributes[attr].default for attr in changes):
+            raise ValueError("cannot reinitialize non-default materialized value")
         values[key].update(changes)
     for attrs in values.values():
         validate_layered_values(package, attrs)

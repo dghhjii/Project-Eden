@@ -8,18 +8,19 @@ individuals are read-side projections of accepted immutable initial facts.
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 from hashlib import sha256
 import json
 import re
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr, model_validator
 
 from app.domain.entities import AttributeDefinition, ComponentInstance, EntityDefinition, EntityRef, EntityState
 from app.domain.world_review import WorldReviewReceipt
 from app.services.ure_initialization import InitializationReviewRequired
 from app.services.ure_calibration import (
-    CohortBand, CohortDistribution, cohort_distribution_digest, cohort_member_candidate,
+    CalibrationSpace, CohortBand, CohortDistribution, cohort_distribution_digest, cohort_member_candidate,
     space_from_reviewed_attribute,
 )
 from app.services.objective_resolution import ObjectiveCheckV2Spec, ObjectiveCheckV2Result
@@ -28,12 +29,20 @@ from app.services.world_profile import resolve_world_profile
 
 DEFINITION = "eden_ure_cohort_definition"
 LEDGER = "eden_ure_cohort_ledger"
+FACT = "ure_cohort_member_fact"
 REF = EntityRef(kind="system", id="ure-cohort-initialization")
 MAX_PROMOTIONS = 64
 
 
 class _Strict(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+
+    @model_validator(mode="before")
+    @classmethod
+    def explicit_version(cls, value):
+        if "version" in cls.model_fields and isinstance(value, dict) and type(value.get("version")) is not int:
+            raise ValueError("explicit integer cohort version required")
+        return value
 
 
 class BandInput(_Strict):
@@ -75,8 +84,9 @@ class CohortLedger(_Strict):
 
 
 def _reserved(entity):
-    return (entity.ref == REF or entity.ref.kind == "cohort_member"
-            or DEFINITION in entity.components or LEDGER in entity.components)
+    # Do not retroactively reserve a generic entity kind in old worlds.
+    return (entity.ref == REF or DEFINITION in entity.components
+            or LEDGER in entity.components or FACT in entity.components)
 
 
 def has_cohort_record(world):
@@ -103,6 +113,9 @@ def remove_cohort_record(world):
 def install_cohort_record(world, record):
     if has_cohort_record(world):
         raise ValueError("duplicate cohort definition")
+    if any(item.ref.kind == "cohort_member" and item.ref.id.startswith("ure-cohort-")
+           for item in world.world_bible.entities):
+        raise ValueError("authored entity overlaps lazy cohort identity namespace")
     world.world_bible.entities.append(EntityDefinition(ref=REF, name="URE 审核群体分布",
         components={DEFINITION: ComponentInstance(type_id=DEFINITION, schema_version=1,
                                                    data=record.model_dump(mode="json"))}))
@@ -121,6 +134,15 @@ def _distribution(world, plan, revision):
         revision, seed, tuple(CohortBand(b.tick, b.count) for b in plan.bands))
     if plan.promotion_limit > distribution.size:
         raise ValueError("promotion cap exceeds cohort size")
+    if any(item.ref.kind == "cohort_member" and item.ref.id.startswith("ure-cohort-")
+           for item in world.world_bible.entities):
+        raise ValueError("authored entity overlaps lazy cohort identity namespace")
+    # Ensure the generic F2 read model fits the existing entity catalog cap
+    # even at the approved promotion limit, not just at initialization.
+    if (len(world.world_bible.characters) + len(world.world_bible.factions)
+            + len(world.world_bible.locations) + len(world.world_bible.entities)
+            + (0 if has_cohort_record(world) else 1) + plan.promotion_limit > 2000):
+        raise ValueError("cohort generic entity catalog capacity exceeded")
     rule = package.actions.get(plan.promotion_rule_id)
     from app.services.opportunity_rules import is_opportunity_rule
     check = rule.objective_check if rule else None
@@ -170,14 +192,20 @@ def _ledger_state(ledger):
         type_id=LEDGER, schema_version=1, data=ledger.model_dump(mode="json"))})
 
 
-def apply_reviewed_cohort(world, state, source_text, receipt):
+def validate_cohort_review_binding(world, receipt):
     record = read_cohort_record(world)
-    if record is None:
-        return
-    if (not isinstance(receipt, WorldReviewReceipt) or receipt.history[-1].origin != "manual_edit"
+    if record is not None and (not isinstance(receipt, WorldReviewReceipt)
+            or receipt.history[-1].origin != "manual_edit"
             or receipt.history[-1].source_sha256 != record.source_revision):
         raise InitializationReviewRequired("cohort requires current explicit review")
-    if state.turn_index != 0 or any(_reserved(item) for item in state.entity_states):
+    return record
+
+
+def apply_reviewed_cohort(world, state, source_text, receipt):
+    record = validate_cohort_review_binding(world, receipt)
+    if record is None:
+        return
+    if state.turn_index != 0 or len(state.entity_states) >= 2000 or any(_reserved(item) for item in state.entity_states):
         raise ValueError("cohort already initialized")
     if prepare_cohort_record(world, record.plan, source_text) != record:
         raise ValueError("stale cohort review")
@@ -186,8 +214,23 @@ def apply_reviewed_cohort(world, state, source_text, receipt):
     validate_cohort_snapshot(world, state)
 
 
-def cohort_ledger(world, state):
-    """Validate canonical prefix and prior initial facts without resampling."""
+def _promotion_event_id(record, turn_index):
+    safe_rule = re.sub(r"[^A-Za-z0-9_-]+", "-", record.plan.promotion_rule_id.strip()).strip("-_")[:64]
+    return f"turn-{turn_index}-rule-{safe_rule}"[:96]
+
+
+def _valid_promotion_event(world, state, record, turn_index):
+    event_id = _promotion_event_id(record, turn_index)
+    matches = [event for event in state.events if event.id == event_id]
+    actors = [item for item in world.world_bible.characters if item.name == world.protagonist_name]
+    return (len(matches) == len(actors) == 1 and matches[0].turn_index == turn_index
+            and matches[0].event_type == "rule_action" and matches[0].source_action_id == event_id
+            and matches[0].actor_ref == EntityRef(kind="character", id=actors[0].id)
+            and not matches[0].target_refs and matches[0].location_id == record.plan.location_id)
+
+
+def cohort_ledger(world, state, *, accepted_same_turn_event_ids=frozenset(), application_turn_index=None):
+    """Validate canonical prefix and prior facts; only trusted in-flight reads may see a future turn."""
     record = read_cohort_record(world)
     stored = [item for item in state.entity_states if _reserved(item)]
     if record is None:
@@ -207,8 +250,18 @@ def cohort_ledger(world, state):
         raise ValueError("cohort allocation scope mismatch")
     previous_turn = 0
     for ordinal, fact in enumerate(ledger.members):
-        if (fact.ordinal != ordinal or not previous_turn < fact.promoted_turn <= state.turn_index):
+        if fact.ordinal != ordinal or fact.promoted_turn <= previous_turn:
             raise ValueError("noncanonical cohort allocation prefix")
+        event_id = _promotion_event_id(record, fact.promoted_turn)
+        if fact.promoted_turn > state.turn_index:
+            if (fact.promoted_turn != state.turn_index + 1
+                    or fact.promoted_turn != application_turn_index
+                    or event_id not in accepted_same_turn_event_ids
+                    or not _valid_promotion_event(world, state, record, fact.promoted_turn)):
+                raise ValueError("unaccepted future cohort fact")
+        elif (fact.promoted_turn == state.turn_index or any(event.id == event_id for event in state.events)):
+            if not _valid_promotion_event(world, state, record, fact.promoted_turn):
+                raise ValueError("cohort fact lacks valid retained acceptance")
         member = cohort_member_candidate(world, distribution.space, distribution, ordinal,
                     approved_digest=ledger.distribution_digest, prior_fact_tick=fact.tick)
         if member.member_key != fact.member_key:
@@ -268,39 +321,78 @@ def validate_cohort_continuation(world, before, after):
         record = read_cohort_record(world)
         expected = promotion_candidate(world, before, record.plan.promotion_rule_id, after.turn_index)
         expected.turn_index = after.turn_index
+        expected.events = list(after.events)
         if cohort_ledger(world, expected) != current:
             raise ValueError("cohort accepted allocation mismatch")
-        safe_rule = re.sub(r"[^A-Za-z0-9_-]+", "-", record.plan.promotion_rule_id.strip()).strip("-_")[:64]
-        event_id = f"turn-{after.turn_index}-rule-{safe_rule}"[:96]
-        if not any(event.id == event_id and event.turn_index == after.turn_index
-                   and event.event_type == "rule_action" for event in after.events):
+        if not _valid_promotion_event(world, after, record, after.turn_index):
             raise ValueError("cohort allocation lacks accepted action evidence")
 
 
-def cohort_member_projections(world, state):
+@dataclass(frozen=True)
+class CohortReadSummary:
+    cohort_id: str
+    attribute_id: str
+    distribution_digest: str
+    space: CalibrationSpace
+    population: int
+    remaining_bands: tuple[CohortBand, ...]
+    promoted: tuple[MemberFact, ...]
+
+    @property
+    def remaining(self):
+        return sum(band.count for band in self.remaining_bands)
+
+
+def cohort_read_summary(world, state, *, accepted_same_turn_event_ids=frozenset(), application_turn_index=None):
+    """One conserved aggregate + individually promoted facts; no second balance.
+
+    This is the explicit downstream U05 read contract. No implicit
+    conversions to combat capability, no population-size multiplier here.
+    """
+    ledger = cohort_ledger(world, state, accepted_same_turn_event_ids=accepted_same_turn_event_ids,
+                           application_turn_index=application_turn_index)
+    if ledger is None:
+        return None
+    record = read_cohort_record(world)
+    _, distribution = _bound(world, record)
+    counts = {band.tick: band.count for band in distribution.bands}
+    for fact in ledger.members:
+        counts[fact.tick] -= 1
+        if counts[fact.tick] < 0:
+            raise ValueError("cohort histogram depleted twice")
+    bands = tuple(CohortBand(tick, count) for tick, count in sorted(counts.items()) if count)
+    if sum(band.count for band in bands) + len(ledger.members) != distribution.size:
+        raise ValueError("cohort population not conserved")
+    return CohortReadSummary(record.plan.cohort_id, record.plan.attribute_id,
+                             record.distribution_digest, distribution.space, distribution.size,
+                             bands, tuple(ledger.members))
+
+
+def cohort_member_projections(world, state, *, accepted_same_turn_event_ids=frozenset(), application_turn_index=None):
     """Actual F2 context consumer: one individually indexed generic entity per fact.
 
     Not an autonomous legacy NPC or writable second state store. Later U05
     can consume these stable initial facts and remaining histogram. No
     implicit legacy target admission.
     """
-    ledger = cohort_ledger(world, state)
-    if ledger is None:
+    summary = cohort_read_summary(world, state, accepted_same_turn_event_ids=accepted_same_turn_event_ids,
+                                  application_turn_index=application_turn_index)
+    if summary is None:
         return ()
     record = read_cohort_record(world)
     package, distribution = _bound(world, record)
     attr = package.attributes[record.plan.attribute_id]
     result = []
-    for fact in ledger.members:
+    for fact in summary.promoted:
         ref = EntityRef(kind="cohort_member", id=fact.member_key.split(":", 1)[1])
         definition = EntityDefinition(ref=ref, name=f"群体成员 {fact.ordinal + 1}",
             tags=["inferred", "cohort_member"],
             attribute_schema={record.plan.attribute_id: AttributeDefinition(
                 key=record.plan.attribute_id, label=attr.label, value_type="integer",
                 default=fact.tick, minimum=attr.minimum, maximum=attr.maximum)},
-            components={"ure_cohort_member_fact": ComponentInstance(type_id="ure_cohort_member_fact",
+            components={FACT: ComponentInstance(type_id=FACT,
                 data={"member_key": fact.member_key, "ordinal": fact.ordinal, "cohort_id": record.plan.cohort_id,
-                      "distribution_digest": ledger.distribution_digest,
+                      "distribution_digest": summary.distribution_digest,
                       "template_ref": distribution.template_ref, "inferred": True})})
         result.append((definition, EntityState(ref=ref, attributes={record.plan.attribute_id: fact.tick})))
     return tuple(result)

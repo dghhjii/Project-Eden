@@ -1068,6 +1068,11 @@ class StateTransitionService:
         rejection = _historical_event_rejection(current_state)
         if rejection is not None:
             return current_state.model_copy(deep=True), [rejection]
+        from app.services.ure_cohort_initialization import validate_cohort_snapshot
+        try:
+            validate_cohort_snapshot(world, current_state)
+        except (ValueError, TypeError, KeyError):
+            return current_state.model_copy(deep=True), ["群体分配快照无效，拒绝本回合，未重置成员。"]
         state, _ = migrate_world_state(world, current_state)
         warnings: list[str] = []
         rule_package = _validated_rule_package(world)
@@ -2273,6 +2278,8 @@ class StateTransitionService:
                         faction_definitions[target_faction_id].name if target_faction_id in faction_definitions else ""
                     )
                     result_label = "行动成功" if result.outcome == "success" else "行动未达成预期"
+                    if cohort_promotion:
+                        result_label = f"已识别第{len(cohort_ledger(world, current_state).members) + 1}名群体成员"
                     if contest_report is not None:
                         result_label = "竞赛区间已结算"
                     summary = f"{actor.name}尝试{proposal.summary.strip()[:240]}"

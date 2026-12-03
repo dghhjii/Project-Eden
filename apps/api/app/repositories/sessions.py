@@ -20,8 +20,8 @@ from app.schemas import DirectorPreference, StoryTurn, WorldDefinition, WorldSta
 from app.domain.source_provenance import validate_world_source_spans
 from app.domain.world_review import WorldReviewReceipt, validate_review_snapshot
 from app.services.state_engine import create_initial_world_state, migrate_world_state
-from app.services.ure_initialization import apply_reviewed_initialization, has_initialization_record, InitializationReviewRequired
-from app.services.ure_cohort_initialization import apply_reviewed_cohort, has_cohort_record, validate_cohort_snapshot
+from app.services.ure_initialization import apply_reviewed_initialization, validate_initialization_review_binding
+from app.services.ure_cohort_initialization import apply_reviewed_cohort, validate_cohort_review_binding
 from app.repositories.sources import get_source_index_summary, store_source_document
 
 MAX_STORED_ACTIONS = 2000
@@ -176,8 +176,8 @@ def get_session(session_id: str) -> dict[str, Any] | None:
             validate_review_snapshot(row["world_json"], review, row["review_source_text"] or "",
                                      row["review_source_name"] or "")
             validate_world_source_spans(world, row["review_source_text"] or "")
-        if (has_initialization_record(world) or has_cohort_record(world)) and review is None:
-            raise InitializationReviewRequired("opt-in initialization requires saved review receipt")
+        validate_initialization_review_binding(world, review)
+        validate_cohort_review_binding(world, review)
         raw_state_json = row["world_state_json"]
         raw_metadata = row["runtime_metadata_json"]
         raw_state, metadata, projection_changed = decode_runtime_snapshot(raw_state_json, raw_metadata)
@@ -364,12 +364,11 @@ def append_turn(
             return None
         # Recheck the new opt-in ledger against the immutable reviewed world
         # inside the same CAS transaction. Old rows keep their original path.
-        world_payload = json.loads(existing["world_json"])
-        raw_entities = world_payload.get("world_bible", {}).get("entities", [])
-        if any(isinstance(item, dict) and (item.get("ref", {}).get("id") == "ure-cohort-initialization"
-               or "eden_ure_cohort_definition" in item.get("components", {})) for item in raw_entities):
-            from app.services.ure_cohort_initialization import validate_cohort_continuation
-            world = WorldDefinition.model_validate(world_payload)
+        from app.services.ure_cohort_initialization import validate_cohort_continuation, _reserved
+        if ("ure-cohort-initialization" in existing["world_json"]
+                or "eden_ure_cohort_ledger" in existing["world_state_json"]
+                or any(_reserved(item) for item in projected_state.entity_states)):
+            world = WorldDefinition.model_validate_json(existing["world_json"])
             old_payload, _, _ = decode_runtime_snapshot(existing["world_state_json"], existing["runtime_metadata_json"])
             validate_cohort_continuation(world, WorldState.model_validate(old_payload), projected_state)
         if existing["runtime_metadata_json"] is not None:

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import json
 import sqlite3
 import tempfile
 import threading
@@ -358,24 +357,24 @@ def restore_database_backup(data: bytes) -> int:
                 # allocations before replacing the live database. Legacy rows
                 # are untouched. Imports stay local to avoid a dependency cycle.
                 from app.schemas import WorldDefinition
-                from app.services.ure_cohort_initialization import has_cohort_record, validate_cohort_snapshot
+                from app.services.ure_cohort_initialization import validate_cohort_review_binding, validate_cohort_snapshot
+                from app.services.ure_initialization import validate_initialization_review_binding
                 for raw_world, raw_state, raw_metadata, review_json in connection.execute(
                     "SELECT w.world_json, s.world_state_json, s.runtime_metadata_json, r.receipt_json "
                     "FROM game_sessions s JOIN worlds w ON w.id=s.world_id "
-                    "LEFT JOIN world_reviews r ON r.world_id=w.id"
+                    "LEFT JOIN world_reviews r ON r.world_id=w.id "
+                    "WHERE instr(w.world_json, 'eden_ure_initialization') > 0 "
+                    "OR instr(w.world_json, 'ure-cohort-initialization') > 0 "
+                    "OR instr(w.world_json, 'eden_ure_cohort_definition') > 0 "
+                    "OR instr(s.world_state_json, 'eden_ure_cohort_ledger') > 0 "
+                    "OR instr(s.world_state_json, 'ure_cohort_member_fact') > 0"
                 ):
-                    raw_bible = json.loads(raw_world).get("world_bible", {})
-                    if not any(isinstance(item, dict) and (
-                        item.get("ref", {}).get("id") == "ure-cohort-initialization"
-                        or "eden_ure_cohort_definition" in item.get("components", {}))
-                        for item in raw_bible.get("entities", [])):
-                        continue
                     world = WorldDefinition.model_validate_json(raw_world)
-                    if has_cohort_record(world):
-                        if review_json is None:
-                            raise ValueError("cohort backup lacks reviewed world")
-                        state_payload, _, _ = decode_runtime_snapshot(raw_state, raw_metadata)
-                        validate_cohort_snapshot(world, WorldState.model_validate(state_payload))
+                    receipt = WorldReviewReceipt.model_validate_json(review_json) if review_json else None
+                    validate_initialization_review_binding(world, receipt)
+                    validate_cohort_review_binding(world, receipt)
+                    state_payload, _, _ = decode_runtime_snapshot(raw_state, raw_metadata)
+                    validate_cohort_snapshot(world, WorldState.model_validate(state_payload))
 
                 session_count = int(
                     connection.execute("SELECT COUNT(*) FROM game_sessions").fetchone()[0]
