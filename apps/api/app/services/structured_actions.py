@@ -92,8 +92,8 @@ def _reviewed_boolean_gate_transition(world, package, action_id, rule):
     return bool(changed) and set(changed).issubset(reviewed_gate_attributes)
 
 
-def action_options(world, state, scope, *, contest_review=None):
-    """Return an entire eligible pool or no options on overflow; no truncation."""
+def _action_options(world, state, scope, *, contest_review=None, include_cohort_promotions: bool):
+    """Build one bounded option pool; F5 promotion admission is explicitly opt-in."""
     if (state.schema_version != CURRENT_WORLD_STATE_SCHEMA_VERSION
             or not state.current_location_id
             or sum(l.id == state.current_location_id for l in world.world_bible.locations) != 1):
@@ -164,6 +164,8 @@ def action_options(world, state, scope, *, contest_review=None):
         # public option only through its own reviewed candidate validator and
         # deterministic V2 probe; never let the generic F8 candidate route admit it.
         if is_cohort_promotion_rule(world, key):
+            if not include_cohort_promotions:
+                continue
             try:
                 if not is_v2_check(rule):
                     continue
@@ -291,10 +293,37 @@ def action_options(world, state, scope, *, contest_review=None):
     return options
 
 
+def action_options(world, state, scope, *, contest_review=None):
+    """Return ordinary F8 options only; Cohort Promotion has its own response group."""
+    return _action_options(
+        world, state, scope, contest_review=contest_review,
+        include_cohort_promotions=False,
+    )
+
+
+def action_option_groups(world, state, scope, *, contest_review=None):
+    """Return ordinary F8 options and the dedicated F5 Cohort Promotion pool."""
+    combined = _action_options(
+        world, state, scope, contest_review=contest_review,
+        include_cohort_promotions=True,
+    )
+    ordinary = []
+    cohort_promotions = []
+    for option in combined:
+        if is_cohort_promotion_rule(world, option.selection.action_id):
+            cohort_promotions.append(option)
+        else:
+            ordinary.append(option)
+    return tuple(ordinary), tuple(cohort_promotions)
+
+
 def resolve_selection(world, state, selection, scope, *, contest_review=None):
     if selection.revision != state.turn_index:
         return None
-    matches = [o for o in action_options(world, state, scope, contest_review=contest_review) if o.selection == selection]
+    matches = [o for o in _action_options(
+        world, state, scope, contest_review=contest_review,
+        include_cohort_promotions=True,
+    ) if o.selection == selection]
     if len(matches) != 1:
         return None
     selected = matches[0]

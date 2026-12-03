@@ -67,7 +67,7 @@ from app.services.world_review import (
 from app.services.state_engine import create_initial_world_state
 from app.services.ure_initialization import InitializationReviewRequired, has_initialization_record
 from app.services.ure_cohort_initialization import has_cohort_record
-from app.services.structured_actions import action_options, resolve_selection
+from app.services.structured_actions import action_option_groups, resolve_selection
 
 logger = logging.getLogger(__name__)
 
@@ -495,8 +495,9 @@ def _saved_option_scope(session_id, session):
 @app.post("/api/game/action-options", response_model=ActionOptionsResponse, response_model_exclude_none=True)
 def game_action_options_endpoint(request: ActionOptionsRequest) -> ActionOptionsResponse:
     state = _ephemeral_snapshot(request.world, request.world_state)
+    options, cohort_promotions = action_option_groups(request.world, state, ("ephemeral",))
     return ActionOptionsResponse(revision=state.turn_index,
-        options=list(action_options(request.world, state, ("ephemeral",))))
+        options=list(options), cohort_promotions=list(cohort_promotions))
 
 
 @app.get("/api/sessions/{session_id}/action-options", response_model=ActionOptionsResponse, response_model_exclude_none=True)
@@ -507,9 +508,12 @@ def saved_action_options_endpoint(session_id: str) -> ActionOptionsResponse:
     state = session["world_state"]
     if state.turn_index != session["turn_count"]:
         raise HTTPException(status_code=409, detail="存档回合编号不一致。")
+    options, cohort_promotions = action_option_groups(
+        session["world"], state, _saved_option_scope(session_id, session),
+        contest_review=session["world_review"],
+    )
     return ActionOptionsResponse(revision=state.turn_index,
-        options=list(action_options(session["world"], state, _saved_option_scope(session_id, session),
-            contest_review=session["world_review"])))
+        options=list(options), cohort_promotions=list(cohort_promotions))
 
 
 @app.post("/api/game/turn", response_model=GameTurnResponse)

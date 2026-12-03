@@ -40,11 +40,13 @@ export default function App() {
   // A contacted backend remains authoritative for this playthrough, even
   // after a failed refresh, an empty pool, or an invalid response.
   const serverContactRef = useRef(false);
-  const [optionPool, setOptionPool] = useState<{ world: WorldDefinition; state: WorldState; sessionId: string | null; options: StructuredActionOption[]; refresh: number } | null>(null);
+  const [optionPool, setOptionPool] = useState<{ world: WorldDefinition; state: WorldState; sessionId: string | null; options: StructuredActionOption[]; cohortPromotions: StructuredActionOption[]; refresh: number } | null>(null);
   const [optionNotice, setOptionNotice] = useState("");
   const [structuredRetry, setStructuredRetry] = useState<StructuredActionOption | null>(null);
   const currentOptions = optionPool && optionPool.world === world && optionPool.state === worldState &&
     optionPool.sessionId === sessionId && optionPool.refresh === optionRefresh ? optionPool.options : null;
+  const currentCohortPromotions = optionPool && optionPool.world === world && optionPool.state === worldState &&
+    optionPool.sessionId === sessionId && optionPool.refresh === optionRefresh ? optionPool.cohortPromotions : null;
   const refreshOptions = () => setOptionRefresh(n => n + 1);
 
   useEffect(() => {
@@ -65,8 +67,10 @@ export default function App() {
         setOptionNotice("存档状态已变化，请重新载入存档。");
         return;
       }
-      setOptionPool({ world, state: worldState, sessionId, options: result.options, refresh: optionRefresh });
-      setOptionNotice(result.options.length ? "" : "当前没有可信行动，可继续选择剧情或自由输入。");
+      setOptionPool({ world, state: worldState, sessionId, options: result.options,
+        cohortPromotions: result.cohort_promotions, refresh: optionRefresh });
+      setOptionNotice(result.options.length || result.cohort_promotions.length
+        ? "" : "当前没有可信行动，可继续选择剧情或自由输入。");
     }).catch(() => {
       if (!controller.signal.aborted) setOptionNotice("可信行动读取失败，可刷新重试。");
     });
@@ -275,7 +279,8 @@ export default function App() {
     const action = rawAction.trim();
     if (!world || !turn || !action || submittingRef.current) return;
     if (structuredRetry && option !== structuredRetry) return;
-    if (option && (!worldState || (option !== structuredRetry && !currentOptions?.includes(option)))) return;
+    if (option && (!worldState || (option !== structuredRetry &&
+        !currentOptions?.includes(option) && !currentCohortPromotions?.includes(option)))) return;
     // React state may not have rendered yet when a second click arrives.
     submittingRef.current = true;
     setBusy(true);
@@ -419,6 +424,7 @@ export default function App() {
         setNoDirectorIntervention={setNoDirectorIntervention}
         preferenceLocked={pendingSavedTurnRef.current !== null}
         options={currentOptions ?? []}
+        cohortPromotions={currentCohortPromotions ?? []}
         optionNotice={optionNotice}
         structuredRetry={structuredRetry}
         onRefreshOptions={refreshOptions}
@@ -1442,6 +1448,7 @@ interface GameViewProps {
   setNoDirectorIntervention: (value: boolean) => void;
   preferenceLocked: boolean;
   options: StructuredActionOption[];
+  cohortPromotions: StructuredActionOption[];
   optionNotice: string;
   structuredRetry: StructuredActionOption | null;
   onRefreshOptions: () => void;
@@ -1464,6 +1471,10 @@ function GameView(props: GameViewProps) {
     return ` · 目标：${name || character_id}${name && ambiguous ? `（${character_id}）` : ""}`;
   };
   const optionDuration = (option: StructuredActionOption) => `${option.minutes_are_limit ? "最多 " : ""}${option.minutes} 分钟`;
+  const promotionRetry = props.structuredRetry && props.cohortPromotions.some(
+    option => option.selection.option_id === props.structuredRetry?.selection.option_id,
+  ) ? props.structuredRetry : null;
+  const ordinaryRetry = props.structuredRetry && !promotionRetry ? props.structuredRetry : null;
   const apiConfigured = import.meta.env.VITE_USE_LOCAL_API !== "false";
   const modelUsage = props.worldState?.model_usage ?? [];
   const modelUsageSummary = modelUsage.reduce((totals, record) => ({
@@ -1878,9 +1889,16 @@ function GameView(props: GameViewProps) {
             <div className="choice-list" aria-label="可信行动">
               <div className="choice-heading"><span>可信行动</span><button type="button" className="button-quiet" disabled={props.busy || !!props.structuredRetry} onClick={props.onRefreshOptions}>刷新行动</button></div>
               {props.optionNotice && <small role="status">{props.optionNotice}</small>}
-              {props.structuredRetry ? <button type="button" className="choice-button" disabled={props.busy} onClick={() => void props.onStructuredAction(props.structuredRetry!)}><span>重试：{props.structuredRetry.label}{optionTarget(props.structuredRetry)}</span><small>{optionDuration(props.structuredRetry)}</small></button> :
-                props.options.map(option => <button type="button" className="choice-button" key={option.selection.option_id} disabled={props.busy} onClick={() => void props.onStructuredAction(option)}><span>{option.label}{optionTarget(option)}</span><small>{optionDuration(option)}</small></button>)}
+              {props.structuredRetry
+                ? ordinaryRetry && <button type="button" className="choice-button" disabled={props.busy} onClick={() => void props.onStructuredAction(ordinaryRetry)}><span>重试：{ordinaryRetry.label}{optionTarget(ordinaryRetry)}</span><small>{optionDuration(ordinaryRetry)}</small></button>
+                : props.options.map(option => <button type="button" className="choice-button" key={option.selection.option_id} disabled={props.busy} onClick={() => void props.onStructuredAction(option)}><span>{option.label}{optionTarget(option)}</span><small>{optionDuration(option)}</small></button>)}
             </div>
+            {(props.cohortPromotions.length > 0 || promotionRetry) && <div className="choice-list" aria-label="群体晋升">
+              <div className="choice-heading"><span>群体晋升</span></div>
+              {props.structuredRetry
+                ? promotionRetry && <button type="button" className="choice-button" disabled={props.busy} onClick={() => void props.onStructuredAction(promotionRetry)}><span>重试：{promotionRetry.label}{optionTarget(promotionRetry)}</span><small>{optionDuration(promotionRetry)}</small></button>
+                : props.cohortPromotions.map(option => <button type="button" className="choice-button" key={option.selection.option_id} disabled={props.busy} onClick={() => void props.onStructuredAction(option)}><span>{option.label}{optionTarget(option)}</span><small>{optionDuration(option)}</small></button>)}
+            </div>}
             <div className="choice-list">
               {props.turn.choices.map((choice, index) => (
                 <button className="choice-button" key={choice.id} disabled={props.busy || !!props.structuredRetry} onClick={() => void props.onAction(choice.label)}><span className="choice-index">0{index + 1}</span><span>{choice.label}</span><b>↗</b></button>

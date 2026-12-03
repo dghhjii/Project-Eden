@@ -17,6 +17,7 @@ export interface StructuredActionOption {
 export interface ActionOptionsResponse {
   revision: number;
   options: StructuredActionOption[];
+  cohort_promotions: StructuredActionOption[];
 }
 
 // Validate the wire envelope before displaying a trusted option. An invalid
@@ -24,11 +25,17 @@ export interface ActionOptionsResponse {
 export function parseActionOptions(payload: unknown): ActionOptionsResponse {
   const fail = (): never => { throw new Error("本机 API 返回的可信行动列表无效。"); };
   if (typeof payload !== "object" || payload === null) return fail();
-  const value = payload as ActionOptionsResponse;
+  const value = payload as {
+    revision: number;
+    options: StructuredActionOption[];
+    cohort_promotions?: StructuredActionOption[];
+  };
+  const cohortPromotions = value.cohort_promotions === undefined ? [] : value.cohort_promotions;
   if (!Number.isSafeInteger(value.revision) || value.revision < 0 ||
-      !Array.isArray(value.options) || value.options.length > 18) return fail();
+      !Array.isArray(value.options) || !Array.isArray(cohortPromotions) ||
+      value.options.length + cohortPromotions.length > 18 || cohortPromotions.length > 1) return fail();
   const actions = new Set<string>(), ids = new Set<string>();
-  for (const option of value.options) {
+  for (const option of [...value.options, ...cohortPromotions]) {
     if (!option || typeof option !== "object" || typeof option.label !== "string" ||
         !option.label.trim() || option.label.length > 100 ||
         !Number.isInteger(option.minutes) || option.minutes < 0 || option.minutes > 720) return fail();
@@ -50,7 +57,7 @@ export function parseActionOptions(payload: unknown): ActionOptionsResponse {
     actions.add(selection.action_id);
     ids.add(selection.option_id);
   }
-  return value;
+  return { revision: value.revision, options: value.options, cohort_promotions: cohortPromotions };
 }
 
 // A successful HTTP response is not sufficient evidence that the submitted

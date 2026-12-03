@@ -64,7 +64,7 @@ export async function requestNextTurn(
 }
 
 export async function requestActionOptions(world: WorldDefinition, state: WorldState | null, sessionId: string | null, signal?: AbortSignal, onServerContact?: () => void): Promise<ActionOptionsResponse> {
-  if (!USE_LOCAL_API) return { revision: state?.turn_index ?? 0, options: [] };
+  if (!USE_LOCAL_API) return { revision: state?.turn_index ?? 0, options: [], cohort_promotions: [] };
   const response = await fetch(apiUrl(sessionId ? "/api/sessions/" + encodeURIComponent(sessionId) + "/action-options" : "/api/game/action-options"),
     sessionId ? { signal } : { signal, method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ world, world_state: state ?? undefined }) });
   if (!signal?.aborted) onServerContact?.();

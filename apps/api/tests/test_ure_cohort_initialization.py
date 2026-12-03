@@ -102,7 +102,12 @@ def test_actual_cohort_saved_ephemeral_promotion_replay_and_restore(api, monkeyp
     facts = cohort_ledger(world, final).members
     assert len(facts) == 2 and facts[0] == ledger.members[0] and facts[1].member_key != facts[0].member_key
     assert cohort_read_summary(world, final).remaining == 9998
-    assert not any(o["selection"]["action_id"] == "meet_member" for o in saved_options(api, sid)["options"])
+    after_options = saved_options(api, sid)
+    assert not any(
+        option["selection"]["action_id"] == "meet_member"
+        for pool in (after_options["options"], after_options["cohort_promotions"])
+        for option in pool
+    )
     assert ok(api.post("/api/system/restore", content=backup))["restored"]
     assert sessions.get_session(sid)["world_state"] == state
     assert saved_turn(api, sid, second, "cohort-second").status_code == 409
@@ -163,7 +168,8 @@ def test_cohort_corrupt_ephemeral_snapshot_fails_closed(api, monkeypatch, fault)
             member["member_key"] = "character:ure-cohort-" + "0"*36
         else:
             member["ordinal"] = 1
-    assert ephemeral_options(api, world, damaged)["options"] == []
+    damaged_options = ephemeral_options(api, world, damaged)
+    assert damaged_options["options"] == [] and damaged_options["cohort_promotions"] == []
     assert api.post("/api/game/turn", json={"world": saved["world"], "world_state": damaged,
                                           "player_action": "认识群体成员"}).status_code == 409
     assert sessions.get_session(sid)["world_state"].model_dump(mode="json") == done["world_state"]

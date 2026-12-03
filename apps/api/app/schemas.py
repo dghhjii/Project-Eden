@@ -1036,6 +1036,7 @@ class ActionOptionsRequest(BaseModel):
 class ActionOptionsResponse(BaseModel):
     revision: int
     options: list[StructuredActionOption] = Field(max_length=18)
+    cohort_promotions: list[StructuredActionOption] = Field(default_factory=list, max_length=1)
 
 
 class PlayerIntentInput(BaseModel):
