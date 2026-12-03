@@ -185,6 +185,8 @@ for (const saved of [true, false]) {
       let state = initial, turn = opening, generation = 1, optionQueries = 0, fail = false, conflict = false;
       const submissions = [], queries = [];
       const sid = "f8-browser";
+      const counterpart = world.world_bible.characters.find(c => c.name !== world.protagonist_name);
+      assert.ok(counterpart);
       const selection = () => ({ action_id: "inspect", revision: state.turn_index, option_id: String(generation).repeat(64) });
       const snapshot = () => ({ session_id: sid, world, world_id: world.id, title: world.title, world_state: state,
         current_turn: turn, history: [], turn_count: state.turn_index, source_index: null });
@@ -206,7 +208,8 @@ for (const saved of [true, false]) {
           queries.push(body);
           optionQueries++;
           return route.fulfill({ json: { revision: state.turn_index, options: state.turn_index >= 2 ? [] :
-            [{ label: "可信检查-" + generation, minutes: 1, selection: selection() }] } });
+            [{ label: "可信检查-" + generation, minutes: 1, selection: selection(),
+              ...(generation === 2 ? { target: { character_id: counterpart.id, name: counterpart.name }, minutes_are_limit: true } : {}) }] } });
         }
         if (path.endsWith("/turns") || path === "/api/game/turn") {
           submissions.push(body);
@@ -232,18 +235,24 @@ for (const saved of [true, false]) {
       await trusted.getByRole("button", { name: "刷新行动" }).click();
       const fresh = trusted.getByRole("button", { name: /可信检查-2/ });
       await fresh.waitFor();
+      assert.ok((await fresh.innerText()).includes("目标：" + counterpart.name));
+      assert.ok((await fresh.innerText()).includes("最多 1 分钟"));
       assert.equal(await trusted.getByRole("button", { name: /可信检查-1/ }).count(), 0);
       assert.ok(optionQueries >= 2);
       fail = true;
       await fresh.click();
       const retry = trusted.getByRole("button", { name: /重试：可信检查-2/ });
       await retry.waitFor();
+      assert.ok((await retry.innerText()).includes("目标：" + counterpart.name));
+      assert.ok((await retry.innerText()).includes("最多 1 分钟"));
       assert.equal(await page.getByRole("button", { name: "提交行动" }).isDisabled(), true);
       await retry.click();
       await page.getByText("权威叙事-1", { exact: true }).waitFor();
       assert.deepEqual(submissions[0], submissions[1]);
       assert.equal("player_action" in submissions[1], false);
       assert.equal(submissions[1].structured_action.option_id, "2".repeat(64));
+      assert.deepEqual(Object.keys(submissions[1].structured_action).sort(), ["action_id", "option_id", "revision"]);
+      assert.equal("target" in submissions[1], false);
       if (saved) assert.match(submissions[1].request_id, /^[a-f0-9]{32}$/);
       else assert.equal("world_state" in submissions[1], false);
       const next = trusted.getByRole("button", { name: /可信检查-3/ });
