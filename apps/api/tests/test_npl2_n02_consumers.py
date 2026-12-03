@@ -75,7 +75,17 @@ def test_ordinary_player_transfer_real_dual_api(offline, monkeypatch, amount, ta
         "transfer": {"label": "赠送补给", "requires_target": True, "minutes": 0,
                      "success_effects": [{"role": "actor", "attribute": "supply",
                                           "op": "transfer", "value": amount}]}}
-    initial.entity_attributes["character:mira"] = {"supply": 1}
+    # Supply is the only authored attribute in this fixture. Start from the
+    # canonical F3 owner map so the detached candidate and real F2 handler see
+    # the same legacy character/faction projection (no stale prior-package keys).
+    initial.entity_attributes = {
+        **{f"character:{item.id}": {"supply": 0}
+           for item in world.world_bible.characters if item.id},
+        **{f"faction:{item.id}": {"supply": 0}
+           for item in world.world_bible.factions if item.id},
+    }
+    initial.entity_attributes["character:hero"]["supply"] = 2
+    initial.entity_attributes["character:mira"]["supply"] = 1
     recipient = next(c for c in world.world_bible.characters if c.id == "mira")
     action = f"我把{amount}份补给赠送给{recipient.name}"
     candidate = None
