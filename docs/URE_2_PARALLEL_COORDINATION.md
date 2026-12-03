@@ -2,6 +2,19 @@
 
 User decision 2026-12-03, superseding former current-phase-only scheduling. Existing document path retained; [live #268 table](https://github.com/dghhjii/Project-Eden/pull/268) and [exact global reconciliation #7371836091](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7371836091) are the current dispatch ledger. A alone owns management docs/integration/CI. Five actual Chat windows; no real provider/user save. All old tables below are historical, not live ownership. This doc-only candidate is based on main, not a merge of runtime; preserve #268 and reconcile docs at subsequent authorized integration.
 
+## Governing acceptance granularity — user decision 2026-12-03
+
+The authoritative rule is [PROJECT_MASTER_PLAN.md §0.13](PROJECT_MASTER_PLAN.md). Development is task-sized and highly parallel; **formal review, complete CI, and merge are complete-functional-batch-sized, never micro-task-sized**.
+
+- U05 is formally reviewed and accepted once the complete U05 scope, registered consumers and required matrix are integrated. U06 and U07 follow the same whole-module rule.
+- URE 2.0 receives its final phase-level matrix review after U01–U12 are integrated; NPL 2.0 receives its final phase-level matrix review after N01–N15 are integrated.
+- Each small task still needs focused tests, code/interface self-check, exact SHA, exclusive file ownership and handoff evidence. It does not create its own formal PR, non-author review, complete API/Web/Windows CI or merge.
+- A owns one integration/batch PR per completed module batch and the whole-phase exit record. Do not make a separate formal PR for every test file or micro-task. Keep dependent tasks moving while unrelated work is ready.
+- Database migrations, security/privacy/authority boundaries, core architecture and high-risk settlement may receive early, narrowly scoped risk review. This does not turn ordinary tasks into full acceptance batches.
+- Preserve all mandatory functional matrices, actual-consumer checks, compatibility, security and batch-final CI gates. This is a change to acceptance granularity, not a reduction in quality.
+
+Existing child PRs, exact commits and evidence remain available as inputs to their complete module batch; this decision does not require closing, recreating or re-reviewing them solely because the workflow changed.
+
 ## Baseline and dependencies
 
 Main `582616060904798c1b5d66c3b61747c92c772ac4`, independent Main CI47015833113 green; F0–F7, URE1, NPL1, F8 formally finitely accepted. #268 `eff7ec4e9aeabf1d7210f7dbab6f6b5d42bc3168` frozen Draft, exact Branch47052079119/PR47052085563 six green (API3210/U05 150); later cancelled same-head observations not acceptance evidence. U01–U04 Draft-module acceptance only, U05 and URE2 not exited. READY = prerequisites for named slice met, registered owner before writes; HOLD = immutable source waiting exact CI/review; BLOCKED = actual dependency with single resolver and recovery; UNCLAIMED = no writes until registration. Child green does not mean merged-main acceptance.
