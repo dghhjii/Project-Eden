@@ -9,7 +9,7 @@ const source = await readFile(new URL("../src/lib/sessionTurnRequest.ts", import
 const { outputText } = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext }
 });
-const { selectPendingSavedTurn, savedTurnHttpError, SavedTurnRequestError } =
+const { selectPendingSavedTurn, savedTurnHttpError, SavedTurnRequestError, playerIntentBody, parseActionOptions, assertStructuredTurnIdentity } =
   await import("data:text/javascript;base64," + Buffer.from(outputText).toString("base64"));
 
 test("same session and exact action retry reuses original identity", () => {
@@ -71,4 +71,67 @@ test("explicit director opt-in is part of saved request identity", () => {
   assert.equal(quiet.directorPreference, "no_intervention");
   assert.equal(selectPendingSavedTurn(quiet, "save-a", "观察", create, "no_intervention"), quiet);
   assert.notEqual(selectPendingSavedTurn(quiet, "save-a", "观察", create).requestId, quiet.requestId);
+});
+
+test("structured selection never serializes its display label as player_action", () => {
+  const selection = { action_id: "rest", revision: 4, option_id: "a".repeat(64) };
+  assert.deepEqual(playerIntentBody("休息", selection), { structured_action: selection });
+  assert.deepEqual(playerIntentBody("休息"), { player_action: "休息" });
+});
+
+test("structured retry binds the complete reference, not its label", () => {
+  let generated = 0;
+  const create = () => "id-" + ++generated;
+  const selection = { action_id: "rest", revision: 4, option_id: "a".repeat(64) };
+  const first = selectPendingSavedTurn(null, "save-a", "休息", create, undefined, selection);
+  assert.equal(selectPendingSavedTurn(first, "save-a", "休息", create, undefined, { ...selection }), first);
+  for (const changed of [{ ...selection, revision: 5 }, { ...selection, action_id: "wait" }, { ...selection, option_id: "b".repeat(64) }, undefined]) {
+    assert.notEqual(selectPendingSavedTurn(first, "save-a", "休息", create, undefined, changed).requestId, first.requestId);
+  }
+  assert.notEqual(selectPendingSavedTurn(first, "save-b", "休息", create, undefined, selection).requestId, first.requestId);
+});
+
+test("option conflict retains HTTP status without claiming a committed turn", () => {
+  const error = savedTurnHttpError(409, { code: "invalid_action_option", message: "已失效" });
+  assert.equal(error.status, 409);
+  assert.equal(error.code, "invalid_action_option");
+  assert.equal(error.reloadRequired, false);
+});
+
+
+test("bounded trusted option wire envelope rejects the entire invalid pool", () => {
+  const selection = { action_id: "rest", revision: 4, option_id: "a".repeat(64) };
+  const option = { label: "休息", minutes: 10, selection };
+  const valid = { revision: 4, options: [option] };
+  assert.deepEqual(parseActionOptions(valid), valid);
+  assert.deepEqual(parseActionOptions({ revision: 4, options: [] }), { revision: 4, options: [] });
+  const fixed = { ...option, target: { character_id: "mira", name: "米拉" }, minutes_are_limit: true };
+  assert.deepEqual(parseActionOptions({ revision: 4, options: [fixed] }).options, [fixed]);
+  for (const bad of [
+    null, {}, { ...valid, revision: -1 }, { ...valid, options: null },
+    { ...valid, options: [option, option] },
+    { ...valid, options: Array.from({ length: 19 }, (_, i) => ({ ...option,
+      selection: { ...selection, action_id: "a" + i, option_id: i.toString(16).padStart(64, "0") } })) },
+    ...[
+      { ...option, selection: { ...selection, revision: 3 } },
+      { ...option, selection: { ...selection, action_id: "bad id" } },
+      { ...option, selection: { ...selection, option_id: "bad" } },
+      { ...option, label: "" }, { ...option, minutes: -1 }, { ...option, minutes: 1.5 },
+      { ...option, target: { name: "米拉" } }, { ...option, minutes_are_limit: false },
+      null,
+    ].map(item => ({ ...valid, options: [item] })),
+  ]) assert.throws(() => parseActionOptions(bad), /可信行动列表无效/);
+});
+
+test("structured response must identify the exact successor and saved session", () => {
+  const selection = { action_id: "rest", revision: 4, option_id: "a".repeat(64) };
+  const accepted = { session_id: "save-a", turn_index: 5, world_state: { turn_index: 5 } };
+  assert.doesNotThrow(() => assertStructuredTurnIdentity(accepted, selection, "save-a"));
+  assert.doesNotThrow(() => assertStructuredTurnIdentity({ world_state: accepted.world_state }, selection));
+  for (const bad of [
+    null, {}, { ...accepted, session_id: "save-b" }, { ...accepted, turn_index: 6 },
+    { ...accepted, world_state: { turn_index: 4 } }, { ...accepted, world_state: { turn_index: 6 } },
+    { ...accepted, world_state: null },
+  ]) assert.throws(() => assertStructuredTurnIdentity(bad, selection, "save-a"), /回合身份不一致/);
+  assert.throws(() => assertStructuredTurnIdentity({ world_state: { turn_index: 4 } }, selection), /回合身份不一致/);
 });

@@ -38,6 +38,15 @@ jobs:
         run: npx playwright install chromium --with-deps
       - name: Review page interaction tests
         run: npm run test:review-page
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: apps/api/requirements.txt
+      - name: Install isolated browser backend dependencies
+        run: python -m pip install -r ../api/requirements.txt
+      - name: F8 live browser product flow (synthetic model ports)
+        run: npm run test:product-flow
       - name: Build
         run: npm run build
 
@@ -90,6 +99,8 @@ jobs:
         run: pytest -q tests/test_objective_resolution.py tests/test_objective_work.py tests/test_world_review_lifecycle.py tests/test_director_opportunities.py tests/test_director_competition.py
       - name: NPL exact bounded primitives and typed composition regression
         run: pytest -q tests/test_npl_resource_debit.py tests/test_npl_narrative_program.py
+      - name: F8 structured action option exact admission regression
+        run: pytest -q tests/test_structured_actions.py
       - name: Run tests
         run: pytest -q
 

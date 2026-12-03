@@ -1,0 +1,218 @@
+"""F8-INTENT: bounded, snapshot-bound ordinary action options.
+
+No option is stored or issued by a model. Recompute the exact permitted pool
+at submission; the existing F2/F3 path, not this preflight, settles effects.
+"""
+import json
+import re
+from hashlib import sha256
+
+from app.schemas import GameTurnRequest, StructuredActionOption, StructuredActionSelection, StructuredActionTarget
+from app.services.decision_router import ActionRoute
+from app.services.opportunity_rules import (
+    is_opportunity_rule, match_opportunity_rule, opportunity_rule_candidate,
+)
+from app.services.rule_engine import (
+    MechanicsState, EntityState as MechanicsEntityState, RuleActionRequest, execute_action, resolve_objective_check,
+)
+from app.services.state_engine import resolve_npc_presence
+from app.services.state_transition import CURRENT_WORLD_STATE_SCHEMA_VERSION
+from app.services.task_routing import classify_player_task
+from app.services.world_profile import resolve_world_profile
+
+MAX_OPTIONS = 18
+
+
+def _digest(value):
+    return sha256(json.dumps(value, sort_keys=True, ensure_ascii=False,
+                             separators=(",", ":")).encode("utf-8")).hexdigest()
+
+
+def action_options(world, state, scope):
+    """Return an entire eligible pool or no options on overflow; no truncation."""
+    if (state.schema_version != CURRENT_WORLD_STATE_SCHEMA_VERSION
+            or not state.current_location_id
+            or sum(l.id == state.current_location_id for l in world.world_bible.locations) != 1):
+        return ()
+    actors = [c for c in world.world_bible.characters if c.name == world.protagonist_name]
+    if len(actors) != 1 or sum(c.id == actors[0].id for c in world.world_bible.characters) != 1:
+        return ()
+    package = resolve_world_profile(world.world_bible).rule_package
+    if package is None:
+        return ()
+    actor_key = "character:" + actors[0].id
+    values = state.entity_attributes.get(actor_key, {})
+    if set(values) != set(package.attributes):
+        return ()
+    try:
+        for key, value in values.items():
+            package.attributes[key].check(value)
+    except (ValueError, TypeError, KeyError):
+        return ()
+    eligible = []
+    for key, rule in sorted(package.actions.items()):
+        # F7 owns reserved opportunities, including zero-time refusal and
+        # gated claims. Its exact lifecycle validation is mandatory, not a
+        # bypass through the ordinary label or effect policy.
+        if is_opportunity_rule(world, key):
+            try:
+                match = match_opportunity_rule(world, rule.label)
+                if match is None or match[0] != key or rule.label != rule.label.strip():
+                    continue
+                lifecycle = opportunity_rule_candidate(world, state, key, state.turn_index + 1)
+                if lifecycle.entity_states == state.entity_states:
+                    continue
+                mechanics = MechanicsState(entities={actor_key: MechanicsEntityState(
+                    location_id=state.current_location_id, attributes=dict(values))})
+                probe = execute_action(package, mechanics,
+                    RuleActionRequest(rule_id=key, actor_id=actor_key), seed=0)
+                if probe.status != "success":
+                    continue
+            except (ValueError, TypeError, KeyError):
+                continue
+            eligible.append((key, rule, None))
+            if len(eligible) > MAX_OPTIONS:
+                return ()
+            continue
+        # General target selection and arbitrary parameters remain withheld.
+        contest = rule.objective_contest
+        if ((contest is None and (rule.requires_target or rule.same_location))
+                or rule.objective_allocation_gate is not None
+                or rule.label != rule.label.strip() or not (rule.minutes or rule.costs or rule.success_effects or rule.failure_effects)):
+            continue
+        policy = classify_player_task(GameTurnRequest(world=world, world_state=state, player_action=rule.label))
+        if (policy.route not in {"local", "jev"} or policy.candidate is None
+                or policy.candidate.action_id != key):
+            continue
+        # JEV is unnecessary for interpreting an exact server-authored option;
+        # the player explicitly selected it, not an ambiguous natural-language intent.
+        if policy.route == "jev" and not 0 < rule.success_percent < 100:
+            continue
+        try:
+            # Deterministic detached eligibility probe only. The executor
+            # repeats the actual legality and commits via F3, not this result.
+            mechanics = MechanicsState(entities={actor_key: MechanicsEntityState(
+                location_id=state.current_location_id, attributes=dict(values))})
+            target_key = None
+            if contest is not None:
+                target_key = contest.target_key
+                if (target_key == actor_key
+                        or sum(c.id == contest.target_character_id for c in world.world_bible.characters) != 1
+                        or not any(p.character_id == contest.target_character_id
+                                   and p.location_id == state.current_location_id
+                                   for p in resolve_npc_presence(world, state.day_index,
+                                                                state.minute_of_day, state.npc_travel))):
+                    continue
+                target_values = state.entity_attributes.get(target_key, {})
+                if set(target_values) != set(package.attributes):
+                    continue
+                for attr, value in target_values.items():
+                    package.attributes[attr].check(value)
+                mechanics.entities[target_key] = MechanicsEntityState(
+                    location_id=state.current_location_id, attributes=dict(target_values))
+            # Force each reachable branch only on a detached eligibility
+            # package. Never preview the real F3 seed, expose a predicted
+            # outcome, or pass this altered rule into actual execution.
+            check = resolve_objective_check(package, rule, values)
+            outcomes = ([100 if check.success else 0] if check is not None else
+                        [0, 100] if 0 < rule.success_percent < 100 else [rule.success_percent])
+            legal = True
+            for chance in outcomes:
+                # Reviewed objective checks own their deterministic outcome;
+                # do not replace their authored parameters or probability.
+                branch_package = package
+                if check is None and contest is None and rule.objective_work is None:
+                    branch_rule = rule.model_copy(update={"success_percent": chance})
+                    branch_package = package.model_copy(update={"actions": {
+                        **package.actions, key: branch_rule}})
+                probe = execute_action(branch_package, mechanics,
+                    RuleActionRequest(rule_id=key, actor_id=actor_key, target_id=target_key), seed=0)
+                expected = "success" if chance == 100 else "failure"
+                if probe.status != expected or (probe.minutes == 0 and probe.state == mechanics):
+                    legal = False
+                    break
+            if not legal:
+                continue
+        except (ValueError, TypeError, KeyError):
+            continue
+        eligible.append((key, rule, target_key))
+        if len(eligible) > MAX_OPTIONS:
+            return ()
+    if not eligible:
+        return ()
+    bound = _digest({"version": 1, "scope": scope, "world": world.model_dump(mode="json"),
+                     "snapshot": state.model_dump(mode="json")})
+    return tuple(StructuredActionOption(
+        selection=StructuredActionSelection(action_id=key, revision=state.turn_index,
+            option_id=_digest({"bound": bound, "action_id": key,
+                               **({"target": target_key} if target_key is not None else {})})),
+        label=rule.label, minutes=rule.minutes,
+        target=StructuredActionTarget(character_id=rule.objective_contest.target_character_id,
+            name=next(c.name for c in world.world_bible.characters
+                      if c.id == rule.objective_contest.target_character_id)) if target_key is not None else None,
+        minutes_are_limit=True if rule.objective_work is not None or target_key is not None else None,
+    ) for key, rule, target_key in eligible)
+
+
+def resolve_selection(world, state, selection, scope):
+    if selection.revision != state.turn_index:
+        return None
+    matches = [o for o in action_options(world, state, scope) if o.selection == selection]
+    if len(matches) != 1:
+        return None
+    selected = matches[0]
+    return ActionRoute(mode="local", reason="deterministic_rule",
+        action_id=selected.selection.action_id, action_label=selected.label,
+        confidence=1.0, model="local-rule-engine", task_category="structured_intent",
+        initial_route="local", eligibility_reason="structured_rule_intent")
+
+
+# 01C first finite slice: only affirmative, short, single-intent paraphrases
+# outside the old exact grammar. No arbitrary target or parameter is offered.
+# This lexical fence is conservative admission, not a general language parser.
+_SEMANTIC_PREFIXES = ("我想", "我要", "我选择", "i want to ", "i choose to ")
+_SEMANTIC_UNSAFE = (
+    "不", "别", "拒绝", "取消", "停止", "如果", "假如", "除非", "是否", "怎么",
+    "为何", "为什么", "什么", "能否", "可否", "能不能", "可不可以", "会不会",
+    "先", "再", "然后", "接着", "同时", "并且", "或者", "还是", "和", "以及",
+    "分钟", "小时", "天", "次", "份", "全部", "一半", "杀", "毁", "攻击", "宣战",
+    " if ", " unless ", " and ", " or ", " then ", " before ", " after ",
+    " not ", " never ", " how ", " why ", " what ", " whether ", " can ",
+    " kill ", " attack ", " destroy ", " all ", " half ", " minute ", " hour ",
+)
+
+
+def semantic_intent_options(request):
+    """Read-only ordinary candidates for an affirmative unrecognized phrase.
+
+    Preserve all old exact, ambiguous, complex and narrative classifications.
+    Do not promote special actions, even if they are selectable by an explicit
+    trusted button. The pool uses the same complete snapshot and detached F2
+    eligibility as structured submission. Overflow is withheld, not truncated.
+    """
+    if classify_player_task(request).category != "unknown":
+        return ()
+    text = request.player_action.strip().casefold()
+    prefix = next((p for p in _SEMANTIC_PREFIXES if text.startswith(p)), None)
+    if prefix is None:
+        return ()
+    phrase = text[len(prefix):].strip()
+    if not re.fullmatch(r"[\u4e00-\u9fff]{1,24}|[a-z]+(?: [a-z]+){0,7}", phrase):
+        return ()
+    padded = " " + phrase + " "
+    if any(marker in padded for marker in _SEMANTIC_UNSAFE):
+        return ()
+    if any(c.name.strip() and c.name.strip().casefold() in phrase
+           for c in request.world.world_bible.characters):
+        return ()
+    package = resolve_world_profile(request.world.world_bible).rule_package
+    if package is None:
+        return ()
+    options = tuple(option for option in action_options(
+        request.world, request.world_state, ("semantic_intent",))
+        if not is_opportunity_rule(request.world, option.selection.action_id)
+        and all(getattr(package.actions[option.selection.action_id], field) is None
+                for field in ("objective_check", "objective_work", "objective_work_gate",
+                              "objective_allocation_gate", "objective_contest")))
+    # JEV permits at most 20 criteria, including three explicit non-local choices.
+    return options if len(options) <= 17 else ()

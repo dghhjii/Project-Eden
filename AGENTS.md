@@ -104,8 +104,8 @@ Follow F0–F11 in `docs/PROJECT_MASTER_PLAN.md` and `docs/ROADMAP.md`. The curr
 - F6 character and bounded group systems;
 - F7 story graph and narrative consistency (full formal exit required before URE);
 - URE objective mathematical resolution (formal acceptance required before NPL);
-- NPL narrative primitive library and bounded declarative Narrative DSL (active after #264 formal URE exit; review and reconcile historical #247, follow [NPL finite plan](docs/NARRATIVE_PRIMITIVE_LIBRARY_PLAN.md); formal acceptance required before F8);
-- F8 player-facing game integration;
+- NPL narrative primitive library and bounded declarative Narrative DSL ([formal finite exit #265](https://github.com/dghhjii/Project-Eden/pull/265#issuecomment-7360320165); see [NPL finite plan](docs/NARRATIVE_PRIMITIVE_LIBRARY_PLAN.md));
+- F8 player-facing game integration (active; [F8 execution plan](docs/F8_PLAYER_INTEGRATION_PLAN.md), including mandatory structured action intent resolution);
 - F9 cross-genre and long-run verification;
 - F11 visual system completion (including modular portrait acceptance);
 - F10 real model acceptance (last; blocked until formal F11 acceptance).

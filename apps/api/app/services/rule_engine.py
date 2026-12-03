@@ -558,7 +558,15 @@ def execute_action(
         check = resolve_objective_check(package, rule, entity("actor").attributes)
         for cost in rule.costs:
             apply(cost)
-        success = check.success if check is not None else Random(seed).randrange(100) < rule.success_percent
+        # The endpoints of the probability interval have exactly one reachable
+        # outcome. Preserve the existing seed-dependent draw for interior
+        # probabilities; deterministic eligibility probes need no draw at all.
+        if check is not None:
+            success = check.success
+        elif rule.success_percent in (0, 100):
+            success = rule.success_percent == 100
+        else:
+            success = Random(seed).randrange(100) < rule.success_percent
         for effect in rule.success_effects if success else rule.failure_effects:
             apply(effect)
         return ActionResult("success" if success else "failure", state, rule.minutes)

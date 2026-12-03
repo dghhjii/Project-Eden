@@ -999,12 +999,58 @@ class SourceIndexSummary(BaseModel):
 DirectorPreference = Literal["no_intervention"]
 
 
-class GameTurnRequest(BaseModel):
+class StructuredActionSelection(BaseModel):
+    """A server-recomputed option reference, not a model action or permission."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    action_id: StrictStr = Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")
+    revision: StrictInt = Field(ge=0)
+    option_id: StrictStr = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class StructuredActionTarget(BaseModel):
+    """Read-only disclosure of the already authorized fixed counterpart."""
+    character_id: str
+    name: str
+
+
+class StructuredActionOption(BaseModel):
+    selection: StructuredActionSelection
+    label: str
+    minutes: int
+    target: StructuredActionTarget | None = None
+    minutes_are_limit: Literal[True] | None = None
+
+
+class ActionOptionsRequest(BaseModel):
+    world: WorldDefinition
+    world_state: WorldState = Field(default_factory=WorldState)
+
+
+class ActionOptionsResponse(BaseModel):
+    revision: int
+    options: list[StructuredActionOption] = Field(max_length=18)
+
+
+class PlayerIntentInput(BaseModel):
+    # Exactly one input mode. The empty default is only for an ID-only choice.
+    player_action: str = Field(default="", max_length=180)
+    structured_action: StructuredActionSelection | None = None
+
+    @model_validator(mode="after")
+    def validate_intent_input(self):
+        if self.structured_action is None:
+            if not self.player_action:
+                raise ValueError("player_action required")
+        elif self.player_action != "":
+            raise ValueError("structured_action and player_action are mutually exclusive")
+        return self
+
+
+class GameTurnRequest(PlayerIntentInput):
     world: WorldDefinition
     world_state: WorldState = Field(default_factory=WorldState)
     source_context: list[SourceExcerpt] = Field(default_factory=list, max_length=3)
     history: list[str] = Field(default_factory=list)
-    player_action: str = Field(min_length=1, max_length=180)
     # Explicit per-request player opt-in; absent/null means unknown.
     director_preference: DirectorPreference | None = None
 
@@ -1061,12 +1107,17 @@ class SessionDetail(BaseModel):
     updated_at: str
 
 
-class SessionTurnRequest(BaseModel):
-    player_action: str = Field(min_length=1, max_length=180)
+class SessionTurnRequest(PlayerIntentInput):
     director_preference: DirectorPreference | None = None
     request_id: str | None = Field(
         default=None, min_length=1, max_length=128, pattern=r"^[A-Za-z0-9._:-]+$"
     )
+
+    @model_validator(mode="after")
+    def require_structured_identity(self):
+        if self.structured_action is not None and self.request_id is None:
+            raise ValueError("structured saved action requires request_id")
+        return self
 
 
 class SessionTurnResponse(GameTurnResponse):

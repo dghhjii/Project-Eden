@@ -811,6 +811,15 @@ JEV 不负责：
 
 后续必须扩展路由任务分类、候选批处理、置信度、升级理由、失败回退和遥测，并通过测试替身先验证。
 
+### 15.1 已确认方向：行动意图解析与规则裁决分离
+
+2026-12-01 用户认可自然语言理解与可信程序结算分离；历史设计 [#170 exact draft](https://github.com/dghhjii/Project-Eden/pull/170/files) 已在 F8 入口复审，其旧基线不合并。F0–F4 原有有限验收不回滚。F8-INTENT-01 是 F8 必做集成任务，执行细分、实际边界与验收见 [F8 专项方案](F8_PLAYER_INTEGRATION_PLAN.md)。
+
+- 后端生成有界结构化候选，提交明确 action ID、revision 和必要参数；服务端验证候选来源、当前快照、合法性和参数。仅低影响、充分指定、符合规则的选项本地结算。
+- 保留严格且唯一的精确快路径及旧自由文本入口；其他常规自由意图由现有 F4 路由批次向 JEV 提供有界候选，不能先要求匹配固定标签才判断。无匹配、歧义、条件、否定、查询、复合、缺参数、超限、高影响或不可靠结果升级/安全回退，不能仅因置信度高而授权。候选 ID、参数、置信和实际合法性均须后端核验。
+- 复用 TurnCoordinator、DecisionRouter、JEV/Completion port、遥测、预算和唯一 F2/F3 裁决链；概率以规则自身可重放契约结算，不让模型指定成功。保留保存/临时入口、知识保护及无额外无限调用/重试。
+- F8 使用真实 API 和 fake/mock 端口验收；F9 多题材与长回合回归，F10 最后才用真实标注样本测量正确匹配、错误执行、升级、延迟、Token 和费用。不得把 mock 或 80% 目标当成真实质量/成本达标。
+
 ## 16. DeepSeek 的职责
 
 历史上主要模型目标是 Command Gateway 上的 DeepSeek 4.1 Flash。具体模型 ID 必须显式配置，不能在代码中假定一个未经验证的 ID。
@@ -1026,7 +1035,7 @@ PR #17 已加入 ScenePlan 和静态舞台基础；正式人物立绘、背景�
 
 `F0 → F1 → F2 → F3 → F4 → F5 → F6 → F7 → URE → NPL → F8 → F9 → F11 → F10`
 
-F0–F9 是主体框架和稳定性工作。**2026-12-02 用户新增明确顺序决定：F7 的全部开发和正式退出标准完成后，必须先开发通用客观数学推演系统（URE），再进入 F8；URE 是 F7 与 F8 之间的必经工作，不改变 F0–F11 编号。** F7 未整体正式退出前不得启动 URE；进入 URE 阶段时必须先读取用户最新 URE 提案规范。F7 已按 #260 正式整体退出；用户要求直接进入 URE。已复审 [PR #240](https://github.com/dghhjii/Project-Eden/pull/240) 最新规范，按 [URE 专项有限执行方案](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md) 推进；原 Draft 并非所有公式与参数的独立冻结授权。**2026-12-02 用户随后明确批准：在 URE 正式验收后、F8 开始前开发剧情原语库与 Narrative DSL（简称 NPL），作为 F8 的新增强制前置，不改变 F0–F11 编号。** F8 #170 继续锁定，直到 URE 与 NPL 均正式验收。NPL 不得在 F7 或 URE 期间启动；详细方案参考 [PR #247](https://github.com/dghhjii/Project-Eden/pull/247)（Draft，技术细节尚未采纳，届时重新核对现行代码与最新提案）。**2026-12-01 用户决定继续有效：保留任务编号，先完成 F11 视觉系统（含角色立绘）并正式验收，再进入整个项目最后的 F10 真实模型 / provider 验证。** F0–F9、F11 全程只使用确定性本地逻辑和 fake/mock 游戏模型端口，不得提前调用真实 provider 或开展真实模型验证；F11 原创图像制作方式仍依既有专项规范，不构成游戏模型/provider 验收授权。
+F0–F9 是主体框架和稳定性工作。**2026-12-02 用户新增明确顺序决定：F7 的全部开发和正式退出标准完成后，必须先开发通用客观数学推演系统（URE），再进入 F8；URE 是 F7 与 F8 之间的必经工作，不改变 F0–F11 编号。** F7 未整体正式退出前不得启动 URE；进入 URE 阶段时必须先读取用户最新 URE 提案规范。F7 已按 #260 正式整体退出；用户要求直接进入 URE。已复审 [PR #240](https://github.com/dghhjii/Project-Eden/pull/240) 最新规范，按 [URE 专项有限执行方案](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md) 推进；原 Draft 并非所有公式与参数的独立冻结授权。**2026-12-02 用户随后明确批准：在 URE 正式验收后、F8 开始前开发剧情原语库与 Narrative DSL（简称 NPL），作为 F8 的新增强制前置，不改变 F0–F11 编号。** URE [#264 正式退出](https://github.com/dghhjii/Project-Eden/pull/264#issuecomment-7359226118) 与 NPL [#265 正式退出](https://github.com/dghhjii/Project-Eden/pull/265#issuecomment-7360320165) 已完成，F8 解锁。NPL 不得在 F7 或 URE 期间启动；详细方案参考 [PR #247](https://github.com/dghhjii/Project-Eden/pull/247)（Draft，技术细节尚未采纳，届时重新核对现行代码与最新提案）。**2026-12-01 用户决定继续有效：保留任务编号，先完成 F11 视觉系统（含角色立绘）并正式验收，再进入整个项目最后的 F10 真实模型 / provider 验证。** F0–F9、F11 全程只使用确定性本地逻辑和 fake/mock 游戏模型端口，不得提前调用真实 provider 或开展真实模型验证；F11 原创图像制作方式仍依既有专项规范，不构成游戏模型/provider 验收授权。
 
 ### F0 — 架构审计与契约冻结
 
@@ -1259,6 +1268,8 @@ F7-EMERGENT 的 E01–E11 依 [复审后的专项方案](F7_EMERGENT_NARRATIVE_D
 - 仅在 URE 正式验收后进入 NPL，验收遵循 AGENTS 的 exact PR/main CI 与现有兼容性要求；NPL 通过正式验收方可启动 F8。仍只用 local/fake/mock，F10 最后真实 provider 验证不变。
 
 ### F8 — 玩家可玩流程集成
+
+**必做 F8-INTENT-01：** 结构化选项、自由文本有界意图解析和 JEV/DeepSeek 安全路由按 §15.1 及 [F8 专项方案](F8_PLAYER_INTEGRATION_PLAN.md) 验收，不能替代本阶段整体可玩流程验收。
 
 **目标：** 在底层稳定后完成从创建世界到连续游玩的产品闭环。
 

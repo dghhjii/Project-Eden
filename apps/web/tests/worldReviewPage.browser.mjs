@@ -168,3 +168,287 @@ test("actual review page: preview, recompile, edit and explicit confirmation", {
     await server.close();
   }
 });
+
+
+// Exercise the actual App, not a detached button component. HTTP fixtures are
+// deterministic; the backend admission/rollback contract is tested in pytest.
+for (const saved of [true, false]) {
+  test("F8 trusted action browser flow: " + (saved ? "saved" : "ephemeral"), { timeout: 90000 }, async () => {
+    const server = await createServer({ logLevel: "error", server: { host: "127.0.0.1", port: 0, strictPort: true } });
+    let browser;
+    try {
+      await server.listen();
+      const { demoWorld: world } = await server.ssrLoadModule("/src/data/demoWorld.ts");
+      const { createLocalInitialWorldState, openingTurn } = await server.ssrLoadModule("/src/lib/worldClient.ts");
+      const opening = openingTurn(world);
+      const initial = { ...createLocalInitialWorldState(world, opening), schema_version: 14 };
+      let state = initial, turn = opening, generation = 1, optionQueries = 0, fail = false, conflict = false, malformedPool = false, wrongIdentity = false;
+      const submissions = [], queries = [];
+      const sid = "f8-browser";
+      const counterpart = world.world_bible.characters.find(c => c.name !== world.protagonist_name);
+      assert.ok(counterpart);
+      const selection = () => ({ action_id: "inspect", revision: state.turn_index, option_id: String(generation).repeat(64) });
+      const snapshot = () => ({ session_id: sid, world, world_id: world.id, title: world.title, world_state: state,
+        current_turn: turn, history: [], turn_count: state.turn_index, source_index: null });
+      function advance() {
+        state = { ...state, turn_index: state.turn_index + 1, world_time: "权威时间-" + (state.turn_index + 1),
+          flags: { ...state.flags, server_marker: "accepted-" + (state.turn_index + 1) } };
+        turn = { ...opening, narration: "权威叙事-" + state.turn_index, choices: [{ id: "story", label: "继续剧情", intent: "neutral" }] };
+        generation++;
+      }
+      browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
+      const page = await browser.newPage();
+      await page.route("**/api/**", async route => {
+        const req = route.request(), path = new URL(req.url()).pathname, method = req.method();
+        const body = method === "POST" ? req.postDataJSON() : null;
+        if (path === "/api/sessions" && method === "GET") return route.fulfill({ json: { sessions: [] } });
+        if (path === "/api/sessions" && method === "POST") return route.fulfill({ json: saved ? { ...snapshot(), opening_turn: opening } : {} });
+        if (path === "/api/sessions/" + sid && method === "GET") return route.fulfill({ json: snapshot() });
+        if (path.endsWith("/action-options")) {
+          queries.push(body);
+          optionQueries++;
+          if (malformedPool) return route.fulfill({ json: { revision: state.turn_index, options: [{ label: "非法选项", minutes: 1, selection: { ...selection(), revision: state.turn_index + 1 } }] } });
+          return route.fulfill({ json: { revision: state.turn_index, options: state.turn_index >= 2 ? [] :
+            [{ label: "可信检查-" + generation, minutes: 1, selection: selection(),
+              ...(generation === 2 ? { target: { character_id: counterpart.id, name: counterpart.name }, minutes_are_limit: true } : {}) }] } });
+        }
+        if (path.endsWith("/turns") || path === "/api/game/turn") {
+          submissions.push(body);
+          if (fail) { fail = false; return route.abort("failed"); }
+          if (conflict) {
+            conflict = false;
+            if (saved) advance();
+            return route.fulfill({ status: 409, json: { detail: { code: "invalid_action_option", message: "选项失效" } } });
+          }
+          if (body.structured_action && JSON.stringify(body.structured_action) !== JSON.stringify(selection()))
+            return route.fulfill({ status: 409, json: { detail: { code: "invalid_action_option", message: "选项失效" } } });
+          if (wrongIdentity) {
+            wrongIdentity = false;
+            return route.fulfill({ json: { session_id: saved ? "wrong-save" : sid, turn, world_state: state, turn_index: state.turn_index } });
+          }
+          advance();
+          return route.fulfill({ json: { session_id: sid, turn, world_state: state, turn_index: state.turn_index } });
+        }
+        return route.fulfill({ status: 500, json: { detail: "unexpected fixture request" } });
+      });
+      await page.goto("http://127.0.0.1:" + server.httpServer.address().port);
+      await page.getByRole("button", { name: /进入序章试玩/ }).click();
+      const trusted = page.locator('[aria-label="可信行动"]');
+      await trusted.getByRole("button", { name: /可信检查-1/ }).waitFor();
+      if (!saved) assert.equal("world_state" in queries[0], false);
+      malformedPool = true;
+      await trusted.getByRole("button", { name: "刷新行动" }).click();
+      await trusted.getByText(/可信行动读取失败/).waitFor();
+      assert.equal(await trusted.getByRole("button", { name: /非法选项|可信检查-1/ }).count(), 0);
+      assert.equal(submissions.length, 0);
+      malformedPool = false;
+      generation++;
+      await trusted.getByRole("button", { name: "刷新行动" }).click();
+      const fresh = trusted.getByRole("button", { name: /可信检查-2/ });
+      await fresh.waitFor();
+      assert.ok((await fresh.innerText()).includes("目标：" + counterpart.name));
+      assert.ok((await fresh.innerText()).includes("最多 1 分钟"));
+      assert.equal(await trusted.getByRole("button", { name: /可信检查-1/ }).count(), 0);
+      assert.ok(optionQueries >= 2);
+      fail = true;
+      await fresh.click();
+      const retry = trusted.getByRole("button", { name: /重试：可信检查-2/ });
+      await retry.waitFor();
+      assert.ok((await retry.innerText()).includes("目标：" + counterpart.name));
+      assert.ok((await retry.innerText()).includes("最多 1 分钟"));
+      assert.equal(await page.getByRole("button", { name: "提交行动" }).isDisabled(), true);
+      wrongIdentity = true;
+      await retry.click();
+      await page.getByRole("alert").filter({ hasText: "回合身份不一致" }).waitFor();
+      await retry.waitFor();
+      assert.equal(await page.getByText("权威叙事-1", { exact: true }).count(), 0);
+      assert.deepEqual(submissions[0], submissions[1]);
+      await retry.click();
+      await page.getByText("权威叙事-1", { exact: true }).waitFor();
+      assert.deepEqual(submissions[0], submissions[2]);
+      assert.equal("player_action" in submissions[1], false);
+      assert.equal(submissions[1].structured_action.option_id, "2".repeat(64));
+      assert.deepEqual(Object.keys(submissions[1].structured_action).sort(), ["action_id", "option_id", "revision"]);
+      assert.equal("target" in submissions[1], false);
+      if (saved) assert.match(submissions[1].request_id, /^[a-f0-9]{32}$/);
+      else assert.equal("world_state" in submissions[1], false);
+      const next = trusted.getByRole("button", { name: /可信检查-3/ });
+      await next.waitFor();
+      if (!saved) assert.deepEqual(queries.at(-1).world_state, state);
+      conflict = true;
+      await next.click();
+      if (saved) {
+        await page.getByText("权威叙事-2", { exact: true }).waitFor();
+        await page.getByRole("alert").filter({ hasText: "行动状态冲突" }).waitFor();
+      } else {
+        await page.getByRole("alert").filter({ hasText: "选项失效" }).waitFor();
+        await next.waitFor();
+        assert.equal(await page.getByText("权威叙事-1", { exact: true }).count(), 1);
+        await next.click();
+        await page.getByText("权威叙事-2", { exact: true }).waitFor();
+      }
+      await trusted.getByText(/当前没有可信行动/).waitFor();
+      const beforeText = structuredClone(state);
+      await page.getByRole("textbox", { name: "输入自己的行动" }).fill("自由观察");
+      await page.getByRole("button", { name: "提交行动" }).click();
+      await page.getByText("权威叙事-3", { exact: true }).waitFor();
+      assert.equal(submissions.at(-1).player_action, "自由观察");
+      assert.equal("structured_action" in submissions.at(-1), false);
+      if (!saved) assert.deepEqual(submissions.at(-1).world_state, beforeText);
+      const beforeStory = structuredClone(state);
+      await page.getByRole("button", { name: /继续剧情/ }).click();
+      await page.getByText("权威叙事-4", { exact: true }).waitFor();
+      assert.equal(submissions.at(-1).player_action, "继续剧情");
+      if (!saved) assert.deepEqual(submissions.at(-1).world_state, beforeStory);
+    } finally {
+      await browser?.close();
+      await server.close();
+    }
+  });
+}
+
+
+// A backend rejection is not an offline story success, including before the
+// first authoritative snapshot and when the server's legal pool is empty.
+test("F8 ephemeral authority: reject invalid responses, preserve snapshot, isolate true offline preview", { timeout: 90000 }, async () => {
+  const server = await createServer({ logLevel: "error", server: { host: "127.0.0.1", port: 0, strictPort: true } });
+  let browser;
+  try {
+    await server.listen();
+    const { demoWorld: world } = await server.ssrLoadModule("/src/data/demoWorld.ts");
+    const { createLocalInitialWorldState, openingTurn } = await server.ssrLoadModule("/src/lib/worldClient.ts");
+    const opening = openingTurn(world);
+    const state = { ...createLocalInitialWorldState(world, opening), schema_version: 14, turn_index: 1,
+      world_time: "权威时间-1", flags: { server_marker: "accepted-1" } };
+    const accepted = { ...opening, narration: "权威叙事-1", choices: [{ id: "continue", label: "继续剧情", intent: "neutral" }] };
+    const url = "http://127.0.0.1:" + server.httpServer.address().port;
+    browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
+    const page = await browser.newPage();
+    let mode = "rejected", revision = 0, optionFailure = false;
+    const submitted = [];
+    await page.route("**/api/**", async route => {
+      const req = route.request(), path = new URL(req.url()).pathname;
+      if (path === "/api/sessions") return route.fulfill({ json: req.method() === "GET" ? { sessions: [] } : {} });
+      if (path.endsWith("/action-options")) {
+        if (optionFailure) return route.abort("failed");
+        return route.fulfill({ json: { revision, options: [] } });
+      }
+      if (path === "/api/game/turn") {
+        submitted.push(req.postDataJSON());
+        if (mode === "rejected") return route.fulfill({ status: 409, json: { detail: "权威拒绝，未提交" } });
+        if (mode === "missing") return route.fulfill({ json: { turn: accepted } });
+        if (mode === "network") return route.abort("failed");
+        revision = 1;
+        return route.fulfill({ json: { turn: accepted, world_state: state } });
+      }
+      return route.fulfill({ status: 500, json: { detail: "unexpected fixture request" } });
+    });
+    await page.goto(url);
+    await page.getByRole("button", { name: /进入序章试玩/ }).click();
+    const pool = page.locator('[aria-label="可信行动"]');
+    const empty = pool.getByText(/当前没有可信行动/);
+    await empty.waitFor();
+    const input = page.getByRole("textbox", { name: "输入自己的行动" });
+    const submit = page.getByRole("button", { name: "提交行动" });
+    const alert = page.getByRole("alert");
+    const send = async action => { await input.fill(action); await submit.click(); };
+    for (const [failure, expected] of [
+      ["rejected", /权威拒绝，未提交/],
+      ["missing", /本机 API 返回的回合状态不完整/],
+      ["network", /Failed to fetch/i],
+    ]) {
+      mode = failure;
+      await send("拒绝测试-" + failure);
+      await alert.filter({ hasText: expected }).waitFor();
+      await empty.waitFor();
+      assert.equal(await page.getByText("权威叙事-1", { exact: true }).count(), 0);
+      assert.equal(await pool.getByText(/离线预览/).count(), 0);
+      assert.equal("world_state" in submitted.at(-1), false);
+    }
+    // A completed read-only discovery is proof of backend contact. Clearing
+    // the pool on failed refresh must not erase that proof before turn one.
+    optionFailure = true;
+    await pool.getByRole("button", { name: "刷新行动" }).click();
+    await pool.getByText(/可信行动读取失败/).waitFor();
+    mode = "network";
+    await send("刷新失败后仍需服务端");
+    await alert.filter({ hasText: /Failed to fetch/i }).waitFor();
+    await pool.getByText(/可信行动读取失败/).waitFor();
+    assert.equal(await pool.getByText(/离线预览/).count(), 0);
+    assert.equal("world_state" in submitted.at(-1), false);
+    optionFailure = false;
+    await pool.getByRole("button", { name: "刷新行动" }).click();
+    await empty.waitFor();
+    mode = "accepted";
+    await send("合法行动");
+    await page.getByText("权威叙事-1", { exact: true }).waitFor();
+    await empty.waitFor();
+    mode = "network";
+    await send("服务器失联");
+    await alert.filter({ hasText: /Failed to fetch/i }).waitFor();
+    assert.deepEqual(submitted.at(-1).world_state, state);
+    assert.equal(await page.getByText("权威叙事-1", { exact: true }).count(), 1);
+    assert.equal(await pool.getByText(/离线预览/).count(), 0);
+    await page.close();
+
+    // Even a rejected HTTP action proves server contact when discovery
+    // never succeeded. A subsequent transport failure may not go offline.
+    const rejectedPage = await browser.newPage();
+    let rejectedAttempts = 0;
+    await rejectedPage.route("**/api/**", async route => {
+      const req = route.request(), path = new URL(req.url()).pathname;
+      if (path === "/api/sessions") return route.fulfill({ json: req.method() === "GET" ? { sessions: [] } : {} });
+      if (path === "/api/game/turn" && ++rejectedAttempts === 1)
+        return route.fulfill({ status: 409, json: { detail: "服务端明确拒绝" } });
+      return route.abort("failed");
+    });
+    await rejectedPage.goto(url);
+    await rejectedPage.getByRole("button", { name: /进入序章试玩/ }).click();
+    const rejectedPool = rejectedPage.locator('[aria-label="可信行动"]');
+    await rejectedPool.getByText(/可信行动读取失败/).waitFor();
+    const rejectedInput = rejectedPage.getByRole("textbox", { name: "输入自己的行动" });
+    const rejectedSubmit = rejectedPage.getByRole("button", { name: "提交行动" });
+    await rejectedInput.fill("第一次行动");
+    await rejectedSubmit.click();
+    await rejectedPage.getByRole("alert").filter({ hasText: "服务端明确拒绝" }).waitFor();
+    await rejectedPool.getByText(/可信行动读取失败/).waitFor();
+    await rejectedInput.fill("第二次行动");
+    await rejectedSubmit.click();
+    await rejectedPage.getByRole("alert").filter({ hasText: /Failed to fetch/i }).waitFor();
+    assert.equal(rejectedAttempts, 2);
+    assert.equal(await rejectedPool.getByText(/离线预览/).count(), 0);
+    await rejectedPage.close();
+
+    // Separate fresh demo: only a transport failure with no authoritative
+    // snapshot permits the explicitly isolated local preview.
+    const offlinePage = await browser.newPage();
+    let turnAttempts = 0, optionAttempts = 0;
+    await offlinePage.route("**/api/**", async route => {
+      const req = route.request(), path = new URL(req.url()).pathname;
+      if (path === "/api/sessions") return route.fulfill({ json: req.method() === "GET" ? { sessions: [] } : {} });
+      if (path.endsWith("/action-options")) optionAttempts++;
+      if (path === "/api/game/turn") turnAttempts++;
+      return route.abort("failed");
+    });
+    await offlinePage.goto(url);
+    await offlinePage.getByRole("button", { name: /进入序章试玩/ }).click();
+    const offlinePool = offlinePage.locator('[aria-label="可信行动"]');
+    await offlinePool.getByText(/可信行动读取失败/).waitFor();
+    const offlineInput = offlinePage.getByRole("textbox", { name: "输入自己的行动" });
+    const offlineSubmit = offlinePage.getByRole("button", { name: "提交行动" });
+    await offlineInput.fill("离线观察");
+    await offlineSubmit.click();
+    await offlinePool.getByText(/离线预览不提供可信行动/).waitFor();
+    assert.equal(turnAttempts, 1);
+    const count = optionAttempts;
+    await offlineInput.fill("继续离线");
+    await offlineSubmit.click();
+    await offlineSubmit.waitFor({ state: "visible" });
+    await offlinePage.waitForFunction(() => document.querySelector(".free-action-form input")?.value === "");
+    assert.equal(turnAttempts, 1);
+    assert.equal(optionAttempts, count);
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+});

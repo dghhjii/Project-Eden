@@ -1,0 +1,167 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { chromium } from "playwright";
+import { createServer } from "vite";
+
+const apiDir = fileURLToPath(new URL("../../api/", import.meta.url));
+const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// No HTTP interception or browser API mocking. Only the model ports inside
+// the isolated actual backend are synthetic. All saves and backup bytes are real.
+test("F8 live browser: import, review, play, feedback, save and restore", { timeout: 120000 }, async () => {
+  let backend, server, browser;
+  let output = "";
+  const previousBase = process.env.VITE_API_BASE_URL, previousUse = process.env.VITE_USE_LOCAL_API;
+  // Force the actual page through the isolated loopback proxy, not a developer API URL.
+  process.env.VITE_API_BASE_URL = "";
+  process.env.VITE_USE_LOCAL_API = "true";
+  try {
+    backend = spawn(process.env.PYTHON || "python", ["-u", "tests/f8_browser_backend.py"], {
+      cwd: apiDir, env: { ...process.env, PYTHONPATH: apiDir },
+      stdio: ["ignore", "pipe", "pipe"]
+    });
+    backend.stdout.on("data", data => { output += data; });
+    backend.stderr.on("data", data => { output += data; });
+    let origin;
+    for (let i = 0; i < 200; i++) {
+      assert.equal(backend.exitCode, null, output);
+      const match = output.match(/F8_BROWSER_PORT=(\d+)/);
+      if (match) {
+        origin = "http://127.0.0.1:" + match[1];
+        if (await fetch(origin + "/api/health").then(r => r.ok).catch(() => false)) break;
+      }
+      await delay(100);
+    }
+    assert.ok(origin, output);
+    assert.equal((await fetch(origin + "/api/health")).status, 200);
+    const read = async path => {
+      const response = await fetch(origin + path);
+      assert.equal(response.status, 200, path);
+      return response.json();
+    };
+    server = await createServer({
+      logLevel: "error", server: { host: "127.0.0.1", port: 0, strictPort: true,
+        proxy: { "/api": { target: origin, changeOrigin: true } } }
+    });
+    await server.listen();
+    const url = "http://127.0.0.1:" + server.httpServer.address().port;
+    browser = await chromium.launch({ headless: true, args: ["--no-sandbox"] });
+    let page = await browser.newPage({ acceptDownloads: true });
+    await page.goto(url);
+    await page.locator(".nav-cta").click();
+    await page.getByRole("tab", { name: "从小说 / 文本开始" }).click();
+    const novel = "# 港口\n港口开放。米拉负责核对库存。";
+    await page.locator('input[type="file"]').setInputFiles({
+      name: "港口原文.txt", mimeType: "text/plain", buffer: Buffer.from(novel, "utf8")
+    });
+    await page.getByText("港口原文.txt", { exact: true }).waitFor();
+    await page.getByRole("button", { name: /构筑世界档案/ }).click();
+    await page.getByRole("heading", { name: "待审核 · 第 1 版" }).waitFor();
+    assert.deepEqual((await read("/api/sessions")).sessions, []);
+    await page.getByRole("button", { name: "手动修订世界 JSON" }).click();
+    const editor = page.getByRole("textbox", { name: "世界 JSON 修订" });
+    const world = JSON.parse(await editor.inputValue());
+    world.title = "港口旅人验收";
+    world.world_bible.characters.find(c => c.id === "hero").name = "港口旅人";
+    world.protagonist_name = "港口旅人";
+    world.protagonist_role = "库存记录员";
+    await editor.fill(JSON.stringify(world));
+    await page.getByRole("button", { name: "生成修订版（不保存）" }).click();
+    await page.getByRole("heading", { name: "待审核 · 第 2 版" }).waitFor();
+    assert.deepEqual((await read("/api/sessions")).sessions, []);
+    await page.getByRole("button", { name: /确认第 2 版并创建新存档/ }).click();
+    await page.getByText("本机自动存档已开启", { exact: true }).waitFor();
+    await page.locator(".speaker-line").getByText("港口旅人", { exact: true }).waitFor();
+    await page.locator(".world-state-location").getByText("港口", { exact: true }).waitFor();
+    await page.locator(".world-source-index").getByText("港口原文.txt", { exact: true }).waitFor();
+    const [summary] = (await read("/api/sessions")).sessions;
+    const sid = summary.session_id;
+    const sessionPath = "/api/sessions/" + sid;
+    assert.equal((await read(sessionPath)).world_state.turn_index, 0);
+    const trusted = () => page.locator('[aria-label="可信行动"]');
+    const clickTurn = async (button, revision) => {
+      const [response] = await Promise.all([
+        page.waitForResponse(r => r.url().endsWith(sessionPath + "/turns") && r.request().method() === "POST"),
+        button.click()
+      ]);
+      assert.equal(response.status(), 200, await response.text());
+      const result = await response.json();
+      assert.equal(result.world_state.turn_index, revision);
+      await page.locator(".narration-text").filter({ hasText: result.turn.narration }).waitFor();
+      assert.deepEqual((await read(sessionPath)).world_state, result.world_state);
+      return result;
+    };
+    await clickTurn(trusted().getByRole("button", { name: /检查库存/ }), 1);
+    await page.getByRole("textbox", { name: "输入自己的行动" }).fill("我想歇一会儿");
+    const second = await clickTurn(page.getByRole("button", { name: "提交行动" }), 2);
+    assert.equal(second.world_state.entity_attributes["character:hero"].supply, 3);
+    const third = await clickTurn(page.getByRole("button", { name: /观察周围的变化/ }), 3);
+    assert.equal(third.world_state.relationships.find(r => r.character_id === "mira").score, 5);
+    const task = third.world_state.tasks.find(t => t.id === "inventory-check");
+    assert.equal(task.progress, 40);
+    assert.equal(task.status, "in_progress");
+    const verifyFeedback = async () => {
+      await page.locator(".speaker-line").getByText("米拉", { exact: true }).waitFor();
+      await page.locator(".world-side-note .world-state-relationship").getByText("合作 · +5", { exact: true }).waitFor();
+      const row = page.locator(".world-task-row").filter({ hasText: "核对港口库存" });
+      await row.getByText("进行中", { exact: true }).waitFor();
+      await row.getByText(/依据：玩家与米拉核对港口库存/).waitFor();
+      assert.equal(await row.locator(".world-progress-track i").evaluate(node => node.style.width), "40%");
+    };
+    await verifyFeedback();
+
+    // Close and reopen the real browser page; resume from persisted state.
+    await page.close();
+    page = await browser.newPage({ acceptDownloads: true });
+    await page.goto(url);
+    await page.getByRole("button", { name: "继续故事" }).click();
+    await verifyFeedback();
+    assert.equal((await read(sessionPath)).turn_count, 3);
+    await page.locator(".game-brand").click();
+    await page.getByRole("button", { name: "模型设置" }).click();
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: "下载存档备份" }).click()
+    ]);
+    const backup = await readFile(await download.path());
+    assert.ok(backup.subarray(0, 16).equals(Buffer.from("SQLite format 3\0")));
+    await page.getByText(/备份文件已生成/).waitFor();
+    await page.getByRole("button", { name: "← 返回首页" }).click();
+    await page.getByRole("button", { name: /删除.*存档/ }).click();
+    await page.getByRole("button", { name: "继续故事" }).waitFor({ state: "detached" });
+    assert.deepEqual((await read("/api/sessions")).sessions, []);
+    await page.getByRole("button", { name: "模型设置" }).click();
+    page.once("dialog", dialog => dialog.accept());
+    await page.locator(".backup-file-input").setInputFiles({
+      name: "restore.sqlite3", mimeType: "application/vnd.sqlite3", buffer: backup
+    });
+    await page.getByText("恢复成功，已恢复 1 个游戏存档。", { exact: true }).waitFor();
+    await page.getByRole("button", { name: "← 返回首页" }).click();
+    await page.getByRole("button", { name: "继续故事" }).click();
+    await verifyFeedback();
+    assert.deepEqual((await read(sessionPath)).world_state, third.world_state);
+    const fourth = await clickTurn(page.getByRole("button", { name: /前往档案馆/ }), 4);
+    assert.equal(fourth.world_state.current_location_id, "archive");
+    assert.equal(fourth.world_state.explored_location_ids.length, 2);
+    await page.locator(".world-state-location").getByText("档案馆", { exact: true }).waitFor();
+    await page.locator(".world-state-metrics").getByText("2 处", { exact: true }).waitFor();
+    assert.equal((await read(sessionPath)).turn_count, 4);
+  } catch (error) {
+    throw new Error("Live F8 browser flow failed: " + error.stack + "\nBackend output:\n" + output);
+  } finally {
+    if (previousBase === undefined) delete process.env.VITE_API_BASE_URL; else process.env.VITE_API_BASE_URL = previousBase;
+    if (previousUse === undefined) delete process.env.VITE_USE_LOCAL_API; else process.env.VITE_USE_LOCAL_API = previousUse;
+    await browser?.close();
+    await server?.close();
+    if (backend && backend.exitCode === null) {
+      const closed = once(backend, "exit");
+      backend.kill();
+      await Promise.race([closed, delay(3000)]);
+      if (backend.exitCode === null && backend.signalCode === null) backend.kill("SIGKILL");
+    }
+  }
+});
