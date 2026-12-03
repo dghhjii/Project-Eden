@@ -1221,3 +1221,147 @@ def test_ephemeral_semantic_budget_gate_never_attempts_unpriced_jev(offline, mon
     assert state["entity_attributes"]["character:hero"]["supply"] == 2
     assert any("预算" in warning for warning in data["state_warnings"])
     assert_session_unchanged(sid, before)
+
+
+@pytest.mark.parametrize("entry", ["saved", "ephemeral"])
+@pytest.mark.parametrize("fault", ["resource", "revision", "rule", "actor", "location"])
+def test_semantic_revalidation_rejects_stale_decision_at_actual_api(offline, monkeypatch, entry, fault):
+    """Fault inject a changed detached eligibility read after the port returns.
+
+    Do not mutate the real request or simulate a trusted provider writing world
+    state. The actual router must recompute the pool, and the actual API must
+    settle only its ordinary fallback, not the obsolete local choice.
+    """
+    from functools import partial
+    from app.services import structured_actions
+    from app.services.decision_router import route_player_action
+    from app.services.mock_jev_client import MockJevClient
+
+    world = semantic_world()
+    sid, snapshot = saved_fixture(world)
+    before = get_session(sid)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    reply = {"answers": {"route": {"type": "choice", "choice": "local_1", "confidence": .95}},
+             "usage": {"input_tokens": 12, "output_tokens": 2}}
+    jev = MockJevClient([reply])
+    original = structured_actions.semantic_intent_options
+    reads = []
+
+    def changed_read(request):
+        if not jev.calls:
+            pool = original(request)
+            reads.append(("before", [o.selection.action_id for o in pool]))
+            return pool
+        detached = request.model_copy(deep=True)
+        if fault == "resource":
+            detached.world_state.entity_attributes["character:hero"]["supply"] = 5
+        elif fault == "revision":
+            detached.world_state.turn_index += 1
+        elif fault == "rule":
+            detached.world.world_bible.mechanics["actions"]["rest"]["minutes"] = 11
+        elif fault == "actor":
+            detached.world.protagonist_name = "缺失人物"
+        else:
+            detached.world_state.current_location_id = None
+        pool = original(detached)
+        reads.append(("after", [o.selection.action_id for o in pool]))
+        return pool
+
+    monkeypatch.setattr(structured_actions, "semantic_intent_options", changed_read)
+    monkeypatch.setattr(main_module, "route_player_action", partial(route_player_action, jev_client=jev))
+    if entry == "saved":
+        result = ok(offline.post(f"/api/sessions/{sid}/turns", json={
+            "player_action": "我想歇一会儿", "request_id": "changed-semantic-pool"}))
+    else:
+        result = ok(offline.post("/api/game/turn", json={
+            "world": world.model_dump(mode="json"), "world_state": snapshot,
+            "player_action": "我想歇一会儿"}))
+        assert_session_unchanged(sid, before)
+    assert reads[0] == ("before", ["inspect", "rest"])
+    assert reads[-1][0] == "after"
+    state = result["world_state"]
+    assert state["entity_attributes"]["character:hero"]["supply"] == 2
+    assert not any(e["id"] == "turn-1-rule-rest" for e in state["events"])
+    assert state["turn_index"] == 1
+    assert len(jev.calls) == len(fake.calls) == 1 and calls == [1]
+    assert sum(e["task_type"] == "action_routing" for e in state["model_usage"]) == 1
+    if entry == "saved":
+        assert get_session(sid)["world_state"].model_dump(mode="json") == state
+
+
+@pytest.mark.parametrize("entry", ["saved", "ephemeral"])
+def test_semantic_attempt_usage_precedes_primary_budget_check(offline, monkeypatch, entry):
+    from functools import partial
+    from app.services.decision_router import route_player_action
+    from app.services.mock_jev_client import MockJevClient
+
+    world = semantic_world()
+    sid, snapshot = saved_fixture(world)
+    before = get_session(sid)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    monkeypatch.setenv("EDEN_BUDGET_ENABLED", "true")
+    monkeypatch.setenv("EDEN_SESSION_BUDGET_USD", "1")
+    monkeypatch.setenv("EDEN_PRIMARY_MAX_OUTPUT_TOKENS", "1800")
+    for field, value in {
+        "EDEN_JEV_INPUT_USD_PER_MILLION": "1",
+        "EDEN_JEV_OUTPUT_USD_PER_MILLION": "1",
+        "EDEN_PRIMARY_INPUT_USD_PER_MILLION": "100",
+        "EDEN_PRIMARY_OUTPUT_USD_PER_MILLION": "100",
+    }.items():
+        monkeypatch.setenv(field, value)
+    # Synthetic provider usage deliberately exceeds its small preflight
+    # estimate. The remaining 0.05 cannot cover even primary output (0.18).
+    jev = MockJevClient([{"answers": {"route": {
+        "type": "choice", "choice": "none", "confidence": .95}},
+        "usage": {"input_tokens": 950000, "output_tokens": 0}}])
+    monkeypatch.setattr(main_module, "route_player_action", partial(route_player_action, jev_client=jev))
+    if entry == "saved":
+        result = ok(offline.post(f"/api/sessions/{sid}/turns", json={
+            "player_action": "我想歇一会儿", "request_id": "semantic-budget"}))
+    else:
+        result = ok(offline.post("/api/game/turn", json={
+            "world": world.model_dump(mode="json"), "world_state": snapshot,
+            "player_action": "我想歇一会儿"}))
+        assert_session_unchanged(sid, before)
+    state = result["world_state"]
+    assert result["model"] == "budget-fallback"
+    assert len(jev.calls) == 1 and not fake.calls and not calls
+    assert state["model_usage_total_calls"] == 1
+    assert state["budget_spent_usd"] == pytest.approx(.95)
+    assert state["total_estimated_cost_usd"] == pytest.approx(.95)
+    assert state["model_usage"][0]["task_type"] == "action_routing"
+    assert state["entity_attributes"]["character:hero"]["supply"] == 2
+    if entry == "saved":
+        assert get_session(sid)["world_state"].model_dump(mode="json") == state
+
+
+@pytest.mark.parametrize("kind", ["target", "same_location", "high_impact", "duplicate_label", "ure", "overflow"])
+def test_semantic_withholds_unsupported_or_excessive_candidates(kind):
+    from app.schemas import GameTurnRequest
+    from app.services.state_engine import create_initial_world_state
+    from app.services.structured_actions import semantic_intent_options
+
+    world = semantic_world()
+    actions = world.world_bible.mechanics["actions"]
+    if kind == "target":
+        actions["rest"]["requires_target"] = True
+    elif kind == "same_location":
+        actions["rest"]["same_location"] = True
+    elif kind == "high_impact":
+        actions["rest"]["minutes"] = 61
+    elif kind == "duplicate_label":
+        actions["duplicate"] = copy.deepcopy(actions["rest"])
+    elif kind == "ure":
+        world = checked_world(72)
+    else:
+        # 18 is valid for button discovery, but leaves only two nonlocal
+        # criteria in a JEV batch. Never truncate the semantic pool.
+        for i in range(16):
+            actions["extra_" + str(i)] = {"label": "普通动作" + str(i), "minutes": 1}
+    state = create_initial_world_state(world, NEUTRAL)
+    request = GameTurnRequest(world=world, world_state=state, player_action="我想歇一会儿")
+    before = request.model_dump_json()
+    options = semantic_intent_options(request)
+    assert [o.selection.action_id for o in options] == (
+        [] if kind in {"ure", "overflow"} else ["inspect"])
+    assert request.model_dump_json() == before
