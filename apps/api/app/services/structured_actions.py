@@ -6,7 +6,7 @@ at submission; the existing F2/F3 path, not this preflight, settles effects.
 import json
 from hashlib import sha256
 
-from app.schemas import GameTurnRequest, StructuredActionOption, StructuredActionSelection
+from app.schemas import GameTurnRequest, StructuredActionOption, StructuredActionSelection, StructuredActionTarget
 from app.services.decision_router import ActionRoute
 from app.services.opportunity_rules import (
     is_opportunity_rule, match_opportunity_rule, opportunity_rule_candidate,
@@ -146,6 +146,10 @@ def action_options(world, state, scope):
             option_id=_digest({"bound": bound, "action_id": key,
                                **({"target": target_key} if target_key is not None else {})})),
         label=rule.label, minutes=rule.minutes,
+        target=StructuredActionTarget(character_id=rule.objective_contest.target_character_id,
+            name=next(c.name for c in world.world_bible.characters
+                      if c.id == rule.objective_contest.target_character_id)) if target_key is not None else None,
+        minutes_are_limit=True if rule.objective_work is not None or target_key is not None else None,
     ) for key, rule, target_key in eligible)
 
 
