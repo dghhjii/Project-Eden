@@ -1,12 +1,14 @@
 """URE 2.0 U01-A: exact, bounded, dimension-tagged fixed-point arithmetic.
 
-Pure arithmetic only. No world reads, effects, permission, randomness, clock
-or persistence. A quantity's unit is an opaque, explicitly reviewed identity:
+Pure bounded arithmetic and deterministic replay only. No world reads, effects,
+permission, ambient randomness, clock or persistence. A quantity's unit is an opaque, explicitly reviewed identity:
 no implicit cross-world/unit conversion, no coercion of bool or float.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
+from hashlib import sha256, shake_256
+import json
 from math import gcd, prod
 import re
 
@@ -130,3 +132,98 @@ class Probability:
         common = gcd(a, d)
         a, d = (a // common) ** exponent, (d // common) ** exponent
         return cls(a, a + d)
+
+
+# Versioned replay kernel for explicitly authorized future v2 consumers.
+# SHAKE256 yields a fixed 768-bit block; the largest valid denominator is
+# under 2**640. Reject the incomplete top interval before taking modulo.
+# A bounded failure is an error, never a biased fallback or a reroll.
+REPLAY_ALGORITHM = "eden/ure2/replay-v1"
+REPLAY_BLOCK_BYTES = 96
+MAX_REPLAY_BLOCKS = 8
+
+
+@dataclass(frozen=True)
+class ReplayIdentity:
+    """Trusted, invocation-local identity, NOT a player/model request field.
+
+    The caller must bind a real attempt and supply mechanical snapshot/config
+    digests. For saved turns scope_id is the persistent save identity; the
+    ephemeral scope is explicitly stateless and offers no anti-replay ledger.
+    """
+
+    world_id: str
+    scope_kind: str
+    scope_id: str
+    attempt_id: str
+    actor_key: str
+    node_id: str
+    formula_version: int
+    snapshot_digest: str
+    configuration_digest: str
+
+    def __post_init__(self):
+        if self.scope_kind not in ("saved", "ephemeral"):
+            raise ValueError("invalid replay scope")
+        for item in (self.world_id, self.scope_id, self.attempt_id,
+                     self.actor_key, self.node_id):
+            if (type(item) is not str or not 1 <= len(item) <= 256
+                    or not item.isprintable() or not item.strip()):
+                raise ValueError("invalid replay identity field")
+        if self.scope_kind == "ephemeral" and self.scope_id != "ephemeral":
+            raise ValueError("ephemeral replay has no persistent save identity")
+        _integer(self.formula_version, 2, 2 ** 31 - 1)
+        for digest in (self.snapshot_digest, self.configuration_digest):
+            if type(digest) is not str or not re.fullmatch(r"[0-9a-f]{64}", digest):
+                raise ValueError("invalid replay digest")
+
+    def canonical_bytes(self) -> bytes:
+        # JSON array is ordered and unambiguous even when IDs contain separators.
+        return json.dumps([
+            REPLAY_ALGORITHM, self.world_id, self.scope_kind, self.scope_id,
+            self.attempt_id, self.actor_key, self.node_id, self.formula_version,
+            self.snapshot_digest, self.configuration_digest,
+        ], ensure_ascii=True, separators=(",", ":")).encode("ascii")
+
+
+@dataclass(frozen=True)
+class ReplaySample:
+    """Pure receipt candidate; it cannot authorize an effect or persist itself."""
+
+    identity_digest: str
+    numerator: int
+    denominator: int
+    draw: int | None
+    block_index: int | None
+    accepted: bool
+    algorithm: str = REPLAY_ALGORITHM
+
+
+def sample_replay(chance: Probability, identity: ReplayIdentity) -> ReplaySample:
+    """Sample a reduced exact rational probability from one replay substream.
+
+    Eligibility, legal costs, and attempt identity must already be verified.
+    This is not a preview API. No global RNG, float, or ambient entropy; the
+    same inputs reproduce the receipt independent of invocation order.
+    """
+    if not isinstance(chance, Probability) or not isinstance(identity, ReplayIdentity):
+        raise ValueError("invalid replay inputs")
+    common = gcd(chance.numerator, chance.denominator)
+    probability = Probability(chance.numerator // common, chance.denominator // common)
+    material = identity.canonical_bytes()
+    digest = sha256(material).hexdigest()
+    if probability.numerator in (0, probability.denominator):
+        return ReplaySample(digest, probability.numerator, probability.denominator,
+                            None, None, probability.numerator != 0)
+    space = 1 << (REPLAY_BLOCK_BYTES * 8)
+    limit = space - space % probability.denominator
+    for block in range(MAX_REPLAY_BLOCKS):
+        value = int.from_bytes(
+            shake_256(material + b"\x00" + block.to_bytes(1, "big")).digest(REPLAY_BLOCK_BYTES),
+            "big",
+        )
+        if value < limit:
+            draw = value % probability.denominator
+            return ReplaySample(digest, probability.numerator, probability.denominator,
+                                draw, block, probability.accepts(draw))
+    raise ValueError("bounded replay sampling exhausted")

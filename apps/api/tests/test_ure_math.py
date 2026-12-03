@@ -1,11 +1,14 @@
 """U01-A exact math contract and backward compatibility, synthetic only."""
+from dataclasses import replace
 from fractions import Fraction
 from itertools import product
 
 import pytest
 
 from app.services.ure_math import (
-    BASIS_POINTS, MAX_MANTISSA, MAX_SCALE, Probability, Quantity, integrate_rate,
+    BASIS_POINTS, MAX_MANTISSA, MAX_SCALE, MAX_PROBABILITY_DENOMINATOR,
+    MAX_REPLAY_BLOCKS, REPLAY_BLOCK_BYTES, REPLAY_ALGORITHM, Probability, Quantity,
+    ReplayIdentity, integrate_rate, sample_replay,
 )
 from app.services.objective_resolution import ObjectiveCheckSpec, compute_check
 from app.services.objective_work import ObjectiveWorkSpec, compute_work
@@ -200,3 +203,128 @@ def test_invalid_ratio_exponent(exponent):
 def test_ratio_does_not_mix_channels():
     with pytest.raises(ValueError):
         Probability.capability_ratio(Quantity(1, 1, "skill"), Quantity(1, 1, "kg"))
+
+
+def replay_identity():
+    return ReplayIdentity("world-1", "saved", "save-1", "turn-7-rule-study",
+                          "character:hero", "check", 2, "a" * 64, "b" * 64)
+
+
+def test_replay_known_answer_and_equivalent_probability():
+    # Independently pinned SHA-256 identity / SHAKE256 768-bit vector.
+    identity = replay_identity()
+    receipt = sample_replay(Probability(5, 13), identity)
+    assert receipt.algorithm == REPLAY_ALGORITHM
+    assert receipt.identity_digest == "fa357d3cec39be9d700a192f5baf8742aa9b8604388685be574b61f057368c2e"
+    assert (receipt.numerator, receipt.denominator, receipt.draw,
+            receipt.block_index, receipt.accepted) == (5, 13, 5, 0, False)
+    assert receipt == sample_replay(Probability(10, 26), identity)
+    assert receipt == sample_replay(Probability(5, 13), identity)
+
+
+def test_replay_identity_binds_every_domain_and_has_no_separator_collision():
+    identity = replay_identity()
+    probability = Probability(7, 13)
+    variants = [
+        replace(identity, world_id="world-2"),
+        replace(identity, scope_id="save-2"),
+        replace(identity, scope_kind="ephemeral", scope_id="ephemeral"),
+        replace(identity, attempt_id="turn-8-rule-study"),
+        replace(identity, actor_key="character:other"),
+        replace(identity, node_id="next"),
+        replace(identity, formula_version=3),
+        replace(identity, snapshot_digest="c" * 64),
+        replace(identity, configuration_digest="d" * 64),
+        replace(identity, world_id="a:b", scope_id="c"),
+        replace(identity, world_id="a", scope_id="b:c"),
+    ]
+    receipts = [sample_replay(probability, item) for item in [identity, *variants]]
+    assert len({item.identity_digest for item in receipts}) == len(receipts)
+    for item, receipt in reversed(list(zip([identity, *variants], receipts))):
+        assert sample_replay(probability, item) == receipt
+        assert 0 <= receipt.draw < receipt.denominator
+
+
+@pytest.mark.parametrize("field,value", [
+    ("world_id", ""), ("scope_kind", "other"), ("scope_id", " " * 4),
+    ("attempt_id", "a" * 257), ("actor_key", True), ("node_id", "x\n"),
+    ("formula_version", 1), ("formula_version", True),
+    ("snapshot_digest", "A" * 64), ("configuration_digest", "b" * 63),
+])
+def test_replay_rejects_invalid_identity(field, value):
+    with pytest.raises(ValueError):
+        replace(replay_identity(), **{field: value})
+
+
+def test_ephemeral_identity_cannot_claim_saved_scope():
+    with pytest.raises(ValueError):
+        replace(replay_identity(), scope_kind="ephemeral")
+
+
+def test_replay_endpoints_do_not_sample(monkeypatch):
+    import app.services.ure_math as math_core
+
+    def unexpected(*args):
+        pytest.fail("deterministic endpoint must not sample a hash block")
+
+    monkeypatch.setattr(math_core, "shake_256", unexpected)
+    for chance, expected in ((Probability(0, 17), False), (Probability(17, 17), True)):
+        sample = sample_replay(chance, replay_identity())
+        assert sample.draw is None and sample.block_index is None
+        assert sample.accepted is expected and sample.denominator == 1
+
+
+def test_replay_exact_extreme_probability_domain():
+    identity = replay_identity()
+    for chance in (
+        Probability(1, MAX_PROBABILITY_DENOMINATOR),
+        Probability(MAX_PROBABILITY_DENOMINATOR - 1, MAX_PROBABILITY_DENOMINATOR),
+        Probability.capability_ratio(Quantity(MAX_MANTISSA, 1, "skill"),
+                                     Quantity(1, MAX_SCALE, "skill"), exponent=4),
+    ):
+        result = sample_replay(chance, identity)
+        assert Fraction(result.numerator, result.denominator) == Fraction(
+            chance.numerator, chance.denominator)
+        assert 0 <= result.draw < result.denominator
+        assert result.accepted is (result.draw < result.numerator)
+        assert result == sample_replay(chance, identity)
+
+
+def test_replay_rejects_incomplete_modulo_interval_and_bounds_attempts(monkeypatch):
+    import app.services.ure_math as math_core
+
+    class Block:
+        def __init__(self, value):
+            self.value = value
+
+        def digest(self, size):
+            assert size == REPLAY_BLOCK_BYTES
+            return self.value.to_bytes(size, "big")
+
+    top = (1 << (REPLAY_BLOCK_BYTES * 8)) - 1
+    calls = []
+    def reject_then_accept(material):
+        calls.append(material[-1])
+        return Block(top if len(calls) == 1 else 7)
+
+    monkeypatch.setattr(math_core, "shake_256", reject_then_accept)
+    result = sample_replay(Probability(1, 7), replay_identity())
+    assert calls == [0, 1] and result.block_index == 1 and result.draw == 0
+    assert result.accepted
+    calls.clear()
+
+    def reject_all(material):
+        calls.append(material[-1])
+        return Block(top)
+
+    monkeypatch.setattr(math_core, "shake_256", reject_all)
+    with pytest.raises(ValueError, match="sampling exhausted"):
+        sample_replay(Probability(1, 7), replay_identity())
+    assert calls == list(range(MAX_REPLAY_BLOCKS))
+
+
+def test_replay_rejects_untyped_inputs():
+    with pytest.raises(ValueError):
+        sample_replay(Probability(1, 2), {})
+    with pytest.raises(ValueError):
+        sample_replay((1, 2), replay_identity())
