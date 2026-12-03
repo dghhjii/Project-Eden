@@ -1608,9 +1608,9 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
     )
     import app.services.structured_actions as structured_actions
     from app.services.structured_actions import _reviewed_boolean_gate_transition
-    from test_mixed_attributes import layered_world
+    from app.main import _saved_option_scope
+    from app.repositories.sessions import get_session
     from test_world_review_lifecycle import install_mock, compile_draft, confirm, ok
-    from test_ure_initialization_review import SOURCE
     from test_objective_resolution import check_config
 
     # Use the same real typed DirectedContestActionRule/configuration as the
@@ -1691,6 +1691,12 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
         world, package, "promote_member", promotion_rule,
     )
 
+    # Use the confirmed saved review receipt for the real DirectedContestActionRule.
+    # The ephemeral API must reject this world rather than invent a review receipt.
+    saved_session = get_session(saved["session_id"])
+    saved_scope = _saved_option_scope(saved["session_id"], saved_session)
+    saved_review = saved_session["world_review"]
+
     # The ordinary F8 options array must never contain a Cohort Promotion.
     # The dedicated F5 candidate is returned in its own response group.
     original_classify = structured_actions.classify_player_task
@@ -1700,10 +1706,12 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
         return original_classify(request)
     monkeypatch.setattr(structured_actions, "classify_player_task", reject_generic_classification)
 
-    ordinary = structured_actions.action_options(world, state, ("ephemeral",))
+    ordinary = structured_actions.action_options(
+        world, state, saved_scope, contest_review=saved_review,
+    )
     assert "promote_member" not in {option.selection.action_id for option in ordinary}
     grouped_ordinary, promotions = structured_actions.action_option_groups(
-        world, state, ("ephemeral",),
+        world, state, saved_scope, contest_review=saved_review,
     )
     assert "promote_member" not in {option.selection.action_id for option in grouped_ordinary}
     assert "promote_member" in {option.selection.action_id for option in promotions}
@@ -1711,34 +1719,44 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
         option for option in promotions if option.selection.action_id == "promote_member"
     )
     assert structured_actions.resolve_selection(
-        world, state, promotion_option.selection, ("ephemeral",),
+        world, state, promotion_option.selection, saved_scope,
+        contest_review=saved_review,
     ) is not None
 
-    # Both public endpoints keep the F5 option separate from ordinary F8 options.
+    # The saved public endpoint separates the dedicated F5 group from ordinary F8.
     saved_pool = saved_options(offline, saved["session_id"])
-    ephemeral_pool = ephemeral_options(offline, world, state.model_dump(mode="json"))
-    for pool in (saved_pool, ephemeral_pool):
-        assert "promote_member" not in {
-            option["selection"]["action_id"] for option in pool["options"]
-        }
-        assert "promote_member" in {
-            option["selection"]["action_id"] for option in pool["cohort_promotions"]
-        }
+    assert "promote_member" not in {
+        option["selection"]["action_id"] for option in saved_pool["options"]
+    }
+    assert "promote_member" in {
+        option["selection"]["action_id"] for option in saved_pool["cohort_promotions"]
+    }
 
-    # If the F5-specific candidate validator rejects, only the dedicated F5
-    # group loses the option; there is no generic fallback.
+    ephemeral_response = offline.post("/api/game/action-options", json={
+        "world": world.model_dump(mode="json"),
+        "world_state": state.model_dump(mode="json"),
+    })
+    assert ephemeral_response.status_code == 409
+    assert ephemeral_response.json()["detail"] == "竞赛必须使用真实已审核存档。"
+
+    # If the F5-specific candidate validator rejects, the dedicated F5 group
+    # loses the option; there is no generic fallback or ordinary-list leakage.
     real_candidate = structured_actions.promotion_candidate
     def reject_promotion_candidate(*args, **kwargs):
         raise ValueError("fixture: reviewed promotion unavailable")
     monkeypatch.setattr(structured_actions, "promotion_candidate", reject_promotion_candidate)
     rejected_ordinary, rejected_promotions = structured_actions.action_option_groups(
-        world, state, ("ephemeral",),
+        world, state, saved_scope, contest_review=saved_review,
     )
     assert "promote_member" not in {
         option.selection.action_id for option in rejected_ordinary
     }
     assert "promote_member" not in {
         option.selection.action_id for option in rejected_promotions
+    }
+    rejected_pool = saved_options(offline, saved["session_id"])
+    assert "promote_member" not in {
+        option["selection"]["action_id"] for option in rejected_pool["cohort_promotions"]
     }
     monkeypatch.setattr(structured_actions, "promotion_candidate", real_candidate)
 
