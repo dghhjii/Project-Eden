@@ -994,3 +994,104 @@ def test_fixed_contest_disclosure_binds_actual_configured_counterpart(offline, m
     assert "other" in event["participant_character_ids"]
     assert "mira" not in event["participant_character_ids"]
     assert not fake.calls and calls == [1]
+
+
+def semantic_world():
+    world = world_fixture()
+    world.world_bible.mechanics["actions"] = {
+        "inspect": {"label": "检查库存", "minutes": 1},
+        "rest": {"label": "休息", "minutes": 10,
+                 "success_effects": [{"attribute": "supply", "op": "add", "value": 1}]},
+    }
+    return world
+
+
+@pytest.mark.parametrize("reply,local", [
+    ({"type": "choice", "choice": "local_1", "confidence": .9}, True),
+    ({"type": "choice", "choice": "none", "confidence": .99}, False),
+    ({"type": "choice", "choice": "ambiguous", "confidence": .99}, False),
+    ({"type": "choice", "choice": "deepseek", "confidence": .99}, False),
+    ({"type": "choice", "choice": "local_2", "confidence": 1}, False),
+    ({"type": "choice", "choice": "local_1", "confidence": .74}, False),
+    ({"type": "choice", "choice": "local_1", "confidence": 2}, False),
+    ({"type": "choice", "choice": "local_1", "confidence": True}, False),
+    ({"type": "choice", "choice": "local_1", "confidence": .99, "target_id": "mira"}, False),
+    ({"type": "choice", "choice": "local_1", "confidence": .99, "parameters": {"amount": 3}}, False),
+    ({"type": "choice", "choice": "local_1", "confidence": .99, "probabilities": {"local_0": .9, "local_1": .9}}, False),
+])
+def test_semantic_saved_actual_multi_candidate_router(offline, monkeypatch, reply, local):
+    import json
+    from functools import partial
+    from app.services.decision_router import route_player_action
+    from app.services.mock_jev_client import MockJevClient
+
+    world = semantic_world()
+    sid, snapshot = saved_fixture(world)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    jev = MockJevClient([{"answers": {"route": reply},
+                         "usage": {"input_tokens": 12, "output_tokens": 2}}])
+    monkeypatch.setattr(main_module, "route_player_action", partial(route_player_action, jev_client=jev))
+    body = {"player_action": "我想歇一会儿", "request_id": "semantic"}
+    result = ok(offline.post(f"/api/sessions/{sid}/turns", json=body))
+    state = result["world_state"]
+    assert len(jev.calls) == 1
+    criteria = jev.calls[0].questions["route"]["criteria"]
+    assert set(criteria) == {"local_0", "local_1", "none", "ambiguous", "deepseek"}
+    context = json.loads(jev.calls[0].state)
+    assert [c["id"] for c in context["candidate_actions"]] == ["inspect", "rest"]
+    assert context["scene"]["location"]
+    assert context["player_action"] == body["player_action"]
+    assert state["entity_attributes"]["character:hero"]["supply"] == (3 if local else 2)
+    assert any(e["id"] == "turn-1-rule-rest" for e in state["events"]) is local
+    assert state["turn_index"] == snapshot["turn_index"] + 1
+    assert len(fake.calls) == int(not local) and calls == [1]
+    assert sum(e["task_type"] == "action_routing" for e in state["model_usage"]) == 1
+    committed = get_session(sid)
+    assert committed["world_state"].model_dump(mode="json") == state
+    assert committed["history"][-1] == body["player_action"]
+    assert offline.post(f"/api/sessions/{sid}/turns", json=body).status_code == 409
+    assert len(jev.calls) == 1 and len(fake.calls) == int(not local)
+
+
+@pytest.mark.parametrize("phrase", [
+    "陌生行动", "休息", "我想休息", "我不想歇一会儿", "我想歇一会儿还是散步",
+    "我想如果下雨就歇会儿", "我想先歇会儿然后走", "我想歇10分钟",
+    "我想知道怎么歇会儿", "我想歇会儿？", "我想攻击村庄", "I want to rest and walk",
+])
+def test_semantic_conservative_admission_preserves_existing_paths(phrase):
+    from app.schemas import GameTurnRequest
+    from app.services.state_engine import create_initial_world_state
+    from app.services.structured_actions import semantic_intent_options
+
+    world = semantic_world()
+    state = create_initial_world_state(world, NEUTRAL)
+    request = GameTurnRequest(world=world, world_state=state, player_action=phrase)
+    before = request.model_dump_json()
+    assert not semantic_intent_options(request)
+    assert request.model_dump_json() == before
+
+
+@pytest.mark.parametrize("fault", ["valid", "blocked", "overflow", "actor", "location"])
+def test_semantic_pool_reuses_exact_ordinary_eligibility(fault):
+    from app.schemas import GameTurnRequest
+    from app.services.state_engine import create_initial_world_state
+    from app.services.structured_actions import semantic_intent_options
+
+    world = semantic_world()
+    state = create_initial_world_state(world, NEUTRAL)
+    if fault == "blocked":
+        state.entity_attributes["character:hero"]["supply"] = 5
+    elif fault == "overflow":
+        for i in range(18):
+            world.world_bible.mechanics["actions"]["extra_" + str(i)] = {
+                "label": "普通动作" + str(i), "minutes": 1}
+    elif fault == "actor":
+        world.protagonist_name = "缺失人物"
+    elif fault == "location":
+        state.current_location_id = None
+    request = GameTurnRequest(world=world, world_state=state, player_action="我想歇一会儿")
+    before = request.model_dump_json()
+    options = semantic_intent_options(request)
+    expected = {"valid": ["inspect", "rest"], "blocked": ["inspect"]}.get(fault, [])
+    assert [o.selection.action_id for o in options] == expected
+    assert request.model_dump_json() == before
