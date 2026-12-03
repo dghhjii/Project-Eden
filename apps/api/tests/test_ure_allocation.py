@@ -160,4 +160,81 @@ def test_verifier_rejects_forged_and_stale_inputs():
         verify_allocation(replace(req, stock=Quantity(11, 1, "material")), result)
     with pytest.raises(ValueError):
         verify_allocation(replace(req, policy="priority"), result)
+    with pytest.raises(ValueError):
+        verify_allocation(replace(req, resource_key="workshop:alternate"), result)
     assert verify_allocation(req, result) == result
+
+
+def test_max_min_fairness_with_unequal_reservations_caps_and_eligibility():
+    claims = (
+        AllocationClaim("character:a", 8, 3, 1, True, 100),
+        AllocationClaim("faction:team_b", 8, 8, 2, True, 0),
+        AllocationClaim("character:c", 8, 8, 0, False, 200),
+        AllocationClaim("character:d", 3, 3, 1, True, 0),
+    )
+    req = request(claims, stock=12, capacity=10, policy="max_min")
+    result = resolve_allocation(req)
+    expected = {
+        "character:a": 2,
+        "character:c": 0,
+        "character:d": 2,
+        "faction:team_b": 2,
+    }
+    assert grants(result) == expected
+    assert [share.claimant_key for share in result.shares] == sorted(expected)
+    assert result.stock_remaining == Quantity(2, 1, "material")
+    assert result.capacity_remaining == Quantity(0, 1, "material")
+    check_conservation(req, result)
+
+    # Independent small round-robin oracle over NEW grants only. Existing
+    # reservations reduce the shared budget once and do not count as new grants.
+    reserved = sum(claim.reserved_ticks for claim in claims)
+    remaining = min(req.stock.mantissa, req.shared_capacity.mantissa) - reserved
+    limits = {
+        claim.claimant_key: (
+            min(claim.demand_ticks, claim.capacity_ticks) - claim.reserved_ticks
+            if claim.eligible else 0
+        )
+        for claim in claims
+    }
+    oracle = {key: 0 for key in limits}
+    while remaining:
+        progressed = False
+        for key in sorted(oracle):
+            if oracle[key] < limits[key]:
+                oracle[key] += 1
+                remaining -= 1
+                progressed = True
+                if remaining == 0:
+                    break
+        if not progressed:
+            break
+    assert grants(result) == oracle
+
+    for order in permutations(claims):
+        permuted = request(order, stock=12, capacity=10, policy="max_min")
+        assert resolve_allocation(permuted) == result
+        assert verify_allocation(permuted, result) == result
+
+
+@pytest.mark.parametrize("policy", ["priority", "max_min"])
+def test_mixed_character_and_faction_claimants_have_stable_tie_break(policy):
+    claims = (
+        AllocationClaim("faction:blue", 1, 1, 0, True, 7),
+        AllocationClaim("character:z", 1, 1, 0, True, 7),
+        AllocationClaim("character:a", 1, 1, 0, True, 7),
+    )
+    req = request(claims, stock=2, capacity=2, policy=policy)
+    result = resolve_allocation(req)
+    assert [share.claimant_key for share in result.shares] == [
+        "character:a", "character:z", "faction:blue",
+    ]
+    assert grants(result) == {
+        "character:a": 1, "character:z": 1, "faction:blue": 0,
+    }
+    check_conservation(req, result)
+
+    for order in permutations(claims):
+        permuted = request(order, stock=2, capacity=2, policy=policy)
+        assert resolve_allocation(permuted) == result
+        assert verify_allocation(permuted, result) == result
