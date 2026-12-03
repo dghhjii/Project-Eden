@@ -15,7 +15,7 @@ Project Eden 是一款 Windows 本地运行、通过浏览器访问的 AI 原生
 | 追溯一次设计调整 | 查[历史决策](docs/PROJECT_HISTORY_AND_DECISIONS.md)和相关合并 PR。[2026-11-30 架构审计](docs/ARCHITECTURE_AUDIT_2026-11-30.md)保留当时的基线。 |
 | 开始一个开发批次 | 按[工程规则](AGENTS.md)核对总方案、交接快照、工作分支及验收门槛。 |
 
-阶段顺序见[总方案 §25](docs/PROJECT_MASTER_PLAN.md#25-总开发顺序)。F7 完整验收后依次进入 URE（客观结果判定）、NPL（剧情原语库与受限描述语言）、F8 玩家流程、F9 跨题材与长回合验证、F11 视觉系统，最后是 F10 真实模型验收。
+阶段顺序见[总方案 §25](docs/PROJECT_MASTER_PLAN.md#25-总开发顺序)。F7 后的 URE 1.0 / NPL 1.0 已有限正式验收；F8 玩家流程正式退出后依次进入 [URE 2.0](docs/URE_2_ARCHITECTURE.md)、[NPL 2.0](docs/NPL_2_ARCHITECTURE.md)，两者正式退出后 F9 跨题材与长回合验证、F11 视觉系统，最后 F10 真实模型验收。详见 [F8 后交接](docs/POST_F8_ENGINE_EXPANSION.md)。
 
 ## 技术架构
 

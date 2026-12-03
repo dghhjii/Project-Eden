@@ -5,6 +5,8 @@
 
 ## 当前快照
 
+> 2026-12-03 独立架构登记候选（本分支；不是 F8 的动态开发交接）：main 基线 `e9a7dcf696fa0789bf4ad2a7d0cf450fbb34d9d7`，#264/#265 有限正式退出，F8 [#266](https://github.com/dghhjii/Project-Eden/pull/266) 仍 Draft（登记时 head `fb784365189d33060894e037822a299f3e974226`）。用户确认 F8 正式退出后先 URE 2.0 再 NPL 2.0，F9 继续锁定；[完整架构与合并顺序](POST_F8_ENGINE_EXPANSION.md)。本次只变更文档，未运行代码测试，CI 待精确分支/PR 检查；不修改 #266，不开始扩展。当前唯一开发任务仍由 #266 最新 F8 交接决定，下方为 main 的历史 NPL 快照。设计 PR 合并前须以届时已正式验收的 F8 状态重整本节，不覆盖其交接。
+
 - 2026-12-03，本批次基线 main `129f3e65b3b7cffd8afbd602eec56b42547bea32`；F0–F7 已正式退出（[F7 总验收](https://github.com/dghhjii/Project-Eden/pull/260#issuecomment-7350759788)）。
 - **URE-01→04 已正式有限整体验收完成。** [#264 正式退出](https://github.com/dghhjii/Project-Eden/pull/264#issuecomment-7359226118)；最终 head `5e99dbeef0fc94a14d89ea2d0e6409ecb0c25228`，merge/main `129f3e65b3b7cffd8afbd602eec56b42547bea32`；exact branch 46970327705、PR 46970337387、Ready PR 46971755841、main 46972761024 全绿，API 2432 / 2 skipped / 1 warning；URE-04 162、URE-03 55、URE-02 47、URE-01 41、F5 201、F6 137、F7 623 passed。有限范围见正式记录，不宣称实现历史扩展。
 - **当前唯一阶段：NPL，#265 同分支模块批次**（`feature/npl-01-bounded-resource-debit`）。NPL-01 初始 head `d7f0a04704e940fb856c32c80bd4e4c2219afe06` 的 branch 46975565743 / PR 46975627558 均 API/Web/Windows 全绿（API 2455 / 2 skipped / 1 warning；NPL-01 23、URE-04 162、URE-03 55、URE-02 47、URE-01 41、F5 201、F6 137、F7 623）。六 Job 完整日志已读取；仅中间验收，不解除 Draft。

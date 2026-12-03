@@ -6,9 +6,9 @@
 | --- | --- |
 | F0–F4 | 基础契约 → 领域数据 → 行动规则 → 状态与持久化 → 回合协调与决策路由 |
 | F5–F7 | 世界构筑 → 人物与有限组织 → 剧情图谱与叙事一致性 |
-| F7 已正式退出 | URE → NPL → F8 玩家流程 → F9 跨题材与长回合 → F11 视觉 → F10 真实模型 |
+| F7、URE 1.0、NPL 1.0 已正式退出 | F8 玩家流程 → URE 2.0 → NPL 2.0 → F9 跨题材与长回合 → F11 视觉 → F10 真实模型 |
 
-URE 与 NPL 的排期见[总方案](PROJECT_MASTER_PLAN.md)。URE 现行有限执行路线见 [URE 专项方案](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md)（来源 #240），NPL 提案仍待阶段入口审阅，见 [NPL #247](https://github.com/dghhjii/Project-Eden/pull/247)。
+已验收的有限版本见 [URE 1.0](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md)、[NPL 1.0](NARRATIVE_PRIMITIVE_LIBRARY_PLAN.md) 及 #264/#265 正式记录。2026-12-03 用户新增强制阶段，见 [F8 后交接](POST_F8_ENGINE_EXPANSION.md)、[URE 2.0](URE_2_ARCHITECTURE.md)、[NPL 2.0](NPL_2_ARCHITECTURE.md)。当前 F8 不受打断。
 
 ### 历史 F3 实施记录（非当前导航）
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
@@ -248,6 +248,8 @@ F1.1–F1.3、F2.1–F2.4-E、F3-A #76、F3-B #77 / #78 和 F3-C 第一、第二
 | F6 | 人物与有限组织系统 | 人格、知识、记忆、目标、计划、关系、日程、组织状态和有界自主行动 | NPC 有证据、有动机、有知识边界；组织模拟不膨胀为宏观模拟 |
 | F7 | 剧情图谱与叙事一致性 | StoryGraph、章节、分支、冲突、选择后果、结局条件 | 剧情可跨回合推进；叙事不与已提交事实冲突 |
 | F8 | 玩家可玩流程集成 | 世界创建、预览、身份 / 入口、探索、对话、自由行动、结果、存档继续 | 无真实模型、无正式美术也可完成完整确定性流程 |
+| URE 2.0 | 通用数学推演深化 | U01–U12；六求解器、混合属性证据校准、动态组合、AI 接入 | F8 正式退出后，完整功能矩阵与 exact CI，详见 [蓝图](URE_2_ARCHITECTURE.md) |
+| NPL 2.0 | 动态剧情深化 | N01–N15；八类25项能力、条件、六组合结构、持续事件和导演 | URE 2.0 正式退出后，真实消费者与跨题材长期验收，详见 [蓝图](NPL_2_ARCHITECTURE.md) |
 | F9 | 多题材与长回合验收 | 至少五类世界，每类 10–20+ 连续回合；迁移、恢复、因果和知识测试 | 同一内核跨题材；长回合可追溯、可恢复、无关键不变量破坏 |
 
 ## F11 → F10：最终阶段（编号保留）
@@ -277,7 +279,7 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 
 ## 依赖顺序
 
-`F0 → F1 → F2 → F3 → F4 → F5 → F6 → F7 → F8 → F9 → F11 → F10`
+`F0 → F1 → F2 → F3 → F4 → F5 → F6 → F7 → URE 1.0 → NPL 1.0 → F8 → URE 2.0 → NPL 2.0 → F9 → F11 → F10`
 
 如果某项工作有独立性，可以提前做不改变契约的研究或测试夹具；不能提前把上层功能接入不稳定的底层接口。
 
