@@ -122,6 +122,7 @@ def test_saved_actor_objective_clamps_independently_and_preserves_history(
         2, "actor_objective", actor_key, target_key
     )
     assert audit.original_turn_index == 0
+    assert audit.replay_inputs.original_state.model_dump(mode="json") == original
     assert audit.before_attributes == {
         actor_key: original["entity_attributes"][actor_key],
         target_key: original["entity_attributes"][target_key],
@@ -139,6 +140,11 @@ def test_saved_actor_objective_clamps_independently_and_preserves_history(
     assert actor_effect.effective_members == target_effect.effective_members == 1
     assert actor_effect.exact_rate == target_effect.exact_rate
     assert actor_effect.exact_rate.floor() == target_effect.exact_rate.floor() == 55
+    assert actor_effect.progress_gain == target_effect.progress_gain == 55
+    assert actor_effect.progress_gain < 100 and target_effect.progress_gain < 300
+    second_step = audit.candidate.result.steps[1]
+    assert second_step.actor_effects[0].progress_gain == 45
+    assert second_step.target_effects[0].progress_gain == 56
     result = audit.candidate.result
     assert result.actor_after.channels[0].goal == 100
     assert result.actor_after.channels[0].progress == 100
@@ -169,8 +175,9 @@ def test_saved_actor_objective_clamps_independently_and_preserves_history(
     assert event["summary"].endswith(
         "【URE Contest-v2；已达成玩家方目标；minutes=2】"
     )
-    assert _audit_row(sid, 1) is not None
-    assert _audit_row(sid, 1)[0] == 1
+    stored_audit = _audit_row(sid, 1)
+    assert stored_audit is not None and stored_audit[0] == 1
+    assert all(type(value) is str and value for value in stored_audit[1:])
 
     # Re-read through the public saved-session route: the accepted event is
     # visible, but its private replay inputs, hashes and counter trace are not.
@@ -178,7 +185,6 @@ def test_saved_actor_objective_clamps_independently_and_preserves_history(
     contest_http.private_absent(loaded, audit)
     assert loaded.json()["world_state"] == state
     assert loaded.json()["turn_count"] == 1
-    assert loaded.json()["world_review"] if "world_review" in loaded.json() else True
     assert ok(client.get(f"/api/sessions/{sid}/world-review")) == receipt
 
     # Terminal actor-objective result must not be offered again.
