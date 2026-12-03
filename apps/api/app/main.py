@@ -479,14 +479,14 @@ def _saved_option_scope(session_id, session):
     return ("saved", session_id, session["database_generation"])
 
 
-@app.post("/api/game/action-options", response_model=ActionOptionsResponse)
+@app.post("/api/game/action-options", response_model=ActionOptionsResponse, response_model_exclude_none=True)
 def game_action_options_endpoint(request: ActionOptionsRequest) -> ActionOptionsResponse:
     state = _ephemeral_snapshot(request.world, request.world_state)
     return ActionOptionsResponse(revision=state.turn_index,
         options=list(action_options(request.world, state, ("ephemeral",))))
 
 
-@app.get("/api/sessions/{session_id}/action-options", response_model=ActionOptionsResponse)
+@app.get("/api/sessions/{session_id}/action-options", response_model=ActionOptionsResponse, response_model_exclude_none=True)
 def saved_action_options_endpoint(session_id: str) -> ActionOptionsResponse:
     session = _load_session_or_conflict(session_id)
     if session is None:
