@@ -277,3 +277,59 @@ def test_transfer_cannot_write_reviewed_objective_contest_counter():
     with pytest.raises(ValueError, match="protected or untyped transfer resource"):
         run(world, state, request, proposal)
     assert state.model_dump_json() == before
+
+@pytest.mark.parametrize("version", [2, 3])
+def test_reviewed_external_pair_v2_v3_matches_real_f3_without_split(version):
+    """The N02 detached resource candidate preserves both legacy pair contracts."""
+    if version == 2:
+        from test_external_pair import prepare as prepare_v2, final_snapshot
+
+        world, initial = prepare_v2()
+        state = final_snapshot(world, initial)
+    else:
+        from test_external_composer import prepare as prepare_v3
+
+        world, initial, _ = prepare_v3()
+        outcome = StateTransitionService.apply_with_outcome(
+            world, initial, StateDelta(time_advance_minutes=0), initial.turn_index + 1)
+        assert outcome.status == "accepted", outcome.warnings
+        state = outcome.state
+
+    source = next(e for e in world.world_bible.entities if e.ref.id == "supply")
+    assert source.components[grant.CONFIG].schema_version == version
+    proposal, = pair.proposals_for(world, state)
+    request = pair.request_for(world, state, proposal)
+    prior = state.model_dump_json()
+
+    candidate = reviewed_external_resource(world, state, request, proposal)
+    expected, events = pair.settled_candidate(world, state, proposal)
+    assert candidate.event_inputs == events
+    assert len(candidate.record_refs) == 2
+    assert len(candidate.writes) == 1
+    assert candidate.state.entity_attributes == expected.entity_attributes
+    assert candidate.state.entity_states == expected.entity_states
+    assert candidate.state.events == state.events
+    assert candidate.consumed_minutes == 0
+    assert state.model_dump_json() == prior
+
+    stale = proposal.model_copy(update={
+        "payload": proposal.payload.model_copy(update={"base_digest": "0" * 64})})
+    with pytest.raises(ValueError):
+        reviewed_external_resource(world, state, request, stale)
+    mismatched = request.model_copy(update={"expected_turn_index": state.turn_index + 1})
+    with pytest.raises(ValueError):
+        reviewed_external_resource(world, state, mismatched, proposal)
+    assert state.model_dump_json() == prior
+
+    accepted, accepted_events = StateTransitionService.apply_director_external_pair(
+        world, state, proposal)
+    assert accepted_events == events
+    assert accepted.entity_attributes == candidate.state.entity_attributes
+    assert accepted.entity_states == candidate.state.entity_states
+    assert accepted.turn_index == state.turn_index
+    assert accepted.minute_of_day == state.minute_of_day
+    assert state.model_dump_json() == prior
+    assert StateTransitionService.apply_director_external_pair(
+        world, accepted, proposal) == (accepted, ())
+    with pytest.raises(ValueError):
+        reviewed_external_resource(world, accepted, request, proposal)
