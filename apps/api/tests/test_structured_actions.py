@@ -1641,7 +1641,7 @@ def test_f5_cohort_promotion_is_excluded_from_boolean_gate_exception_but_remains
         "version": 1,
         "cohort_id": "promotion-gate-test",
         "attribute_id": "aptitude",
-        "template_ref": "ordinary-study",
+        "template_ref": "ordinary-student",
         "promotion_rule_id": "promote_member",
         "location_id": "harbor",
         "promotion_limit": 2,
