@@ -185,9 +185,13 @@ def _prepare(world: WorldDefinition, state: WorldState, request: ActionRequest,
         package.attributes[key].check(value)
     validate_layered_values(package, raw)
     values = tuple((key, raw[key]) for key in keys)
-    # Original Work gate is deterministic and consumes no time/resources.
+    # Original Work gate and reviewed action conditions are deterministic
+    # preflight gates. A well-typed false gate must settle as blocked before
+    # attempting a rate projection that is irrelevant to a zero-work interval.
+    # This remains read-only preflight; F2 revalidates the actual action gate.
     gate = rule.objective_work_gate
     work_gate = gate is None or resolve_present_gate(package, gate, raw).success
+    condition_gate = evaluate_progress_conditions(package, binding.work_rule_id, raw)
     if (type(state.day_index) is not int or type(state.minute_of_day) is not int
             or state.day_index < 1 or not 0 <= state.minute_of_day < 1440):
         raise ValueError("invalid authoritative time")
@@ -225,7 +229,7 @@ def _prepare(world: WorldDefinition, state: WorldState, request: ActionRequest,
             raise ValueError("unconfigured progress projection environment")
         projected_gate = all(type(raw[g.attribute]) is type(g.value)
                              and raw[g.attribute] == g.value for g in policy.interaction_gates)
-        if projected_gate:
+        if projected_gate and work_gate and condition_gate:
             projection = resolve_layered_projection(package, check, raw, location_id=location)
             post_cap, physical = projection.capability, projection.effective
             if physical != space.definition.quantity(post_cap, space.unit):
@@ -240,10 +244,12 @@ def _prepare(world: WorldDefinition, state: WorldState, request: ActionRequest,
                 raise ValueError("reference rate not exactly representable on reviewed carry grid")
             rate = ProgressRate(Quantity(mantissa, binding.carry_scale, work.output_unit), configuration)
         else:
+            # No rate is needed when any reviewed gate is false. Preserve the
+            # typed/static mapping checks above, but do not let an irrelevant
+            # dynamic off-grid rate preempt the deterministic blocked result.
             rate = ProgressRate(Quantity(0, binding.carry_scale, work.output_unit), configuration)
     evidence = RateEvidence(binding.rate_policy, work.rate, binding.projection_rule_id,
                             source_scale, reference, post_cap, physical, work_gate, projected_gate)
-    condition_gate = evaluate_progress_conditions(package, binding.work_rule_id, raw)
     interval = ProgressRequest(request.action_id, start, limits.requested_minutes, limits.actor_minutes,
                                limits.capacity_minutes, limits.interruption_minutes,
                                work_gate and projected_gate and condition_gate)
