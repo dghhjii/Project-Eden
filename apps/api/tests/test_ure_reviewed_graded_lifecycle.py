@@ -4,6 +4,7 @@ Synthetic world/source, temporary SQLite, and fake model ports only. This
 reuses the accepted F5 review, U03 initialization, F8 option, F2/F3
 settlement, and private U04 audit paths; it adds no production contract.
 """
+from fractions import Fraction
 from hashlib import sha256
 
 from app.database import get_connection
@@ -12,7 +13,6 @@ from app.repositories.sessions import get_session
 from app.schemas import WorldDefinition
 from app.services.rule_engine import GradedActionRule, resolve_layered_projection
 from app.services.ure_initialization import read_initialization_record
-from app.services.ure_math import Quantity
 from app.services.world_profile import resolve_world_profile
 from test_director_opportunities import configure_api
 from test_ure_check_settlement import event_grade
@@ -60,10 +60,11 @@ def _effective_practice_quantity(world, state):
         _actor(state),
         location_id=state["current_location_id"],
     )
-    return projection.effective.scaled(
+    effective = projection.effective.scaled(
         rule.objective_check.efficiency_bp,
         rule.objective_check.compatibility_bp,
     )
+    return Fraction(effective.mantissa, effective.scale)
 
 
 def test_actual_f5_reviewed_initialization_to_graded_success_stow_partial_and_history(
@@ -132,9 +133,7 @@ def test_actual_f5_reviewed_initialization_to_graded_success_stow_partial_and_hi
     assert isinstance(graded_rule, GradedActionRule)
     assert graded_rule.objective_check.difficulty == 75
     assert graded_rule.graded_check.channels[0].partial_difficulty_ticks == 50
-    assert _effective_practice_quantity(world, initial) == Quantity(
-        81, 10, "skill-point"
-    )
+    assert _effective_practice_quantity(world, initial) == Fraction(81, 10)
 
     fake, _ = configure_api(monkeypatch, {"time_advance_minutes": 0})
 
@@ -154,9 +153,7 @@ def test_actual_f5_reviewed_initialization_to_graded_success_stow_partial_and_hi
     assert first_attributes["lens_slot"] == "lens"
     assert _absolute_minutes(first_state) == _absolute_minutes(initial) + 15
     assert "minutes=15；" in event_grade(first_state, "success")["summary"]
-    assert _effective_practice_quantity(world, first_state) == Quantity(
-        81, 10, "skill-point"
-    )
+    assert _effective_practice_quantity(world, first_state) == Fraction(81, 10)
 
     first_audit = read_graded_audit(session_id, 1)
     assert first_audit is not None
@@ -195,9 +192,7 @@ def test_actual_f5_reviewed_initialization_to_graded_success_stow_partial_and_hi
     assert stowed_attributes["gear_slot"] == "none"
     assert stowed_attributes["lens_slot"] == "lens"
     assert _absolute_minutes(stowed_state) == _absolute_minutes(initial) + 16
-    assert _effective_practice_quantity(world, stowed_state) == Quantity(
-        63, 10, "skill-point"
-    )
+    assert _effective_practice_quantity(world, stowed_state) == Fraction(63, 10)
     assert read_graded_audit(session_id, 2) is None
     assert read_graded_audit(session_id, 1) == first_audit
 
