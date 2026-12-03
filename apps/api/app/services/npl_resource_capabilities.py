@@ -125,6 +125,41 @@ def reviewed_external_resource(world: WorldDefinition, state: WorldState,
                              tuple(record.ref.storage_key for record in records), 0)
 
 
+def _f2_normalized_attributes(world: WorldDefinition, state: WorldState, package):
+    """Mirror F2's legacy character/faction default projection, fail closed otherwise.
+
+    RulePackageActionHandler initializes every authored character/faction with
+    every package attribute before executing a rule, then stores that complete
+    projection back on its detached candidate. Missing unrelated attributes
+    therefore appear at their declared defaults in a legal F2 candidate. Do
+    not silently accept F2's other sanitization behavior: unknown owners/keys
+    or invalid existing values are rejected here rather than dropped/repaired.
+    """
+    owners = {
+        *(EntityRef(kind="character", id=item.id).storage_key
+          for item in world.world_bible.characters if item.id),
+        *(EntityRef(kind="faction", id=item.id).storage_key
+          for item in world.world_bible.factions if item.id),
+    }
+    if set(state.entity_attributes) - owners:
+        raise ValueError("unexpected F2 resource attribute owner")
+    allowed = set(package.attributes)
+    normalized = {}
+    for owner in sorted(owners):
+        current = state.entity_attributes.get(owner, {})
+        if set(current) - allowed:
+            raise ValueError("unexpected F2 resource attribute")
+        values = {}
+        for key, spec in package.attributes.items():
+            value = current[key] if key in current else spec.default
+            # Match F2's default fill, but never its repair of a corrupt value.
+            spec.check(value)
+            values[key] = value
+        if values:
+            normalized[owner] = values
+    return normalized
+
+
 def reviewed_player_transfer(world: WorldDefinition, state: WorldState,
                              request: ActionRequest, proposal: ActionProposal, *,
                              expected_snapshot_digest: str,
@@ -171,6 +206,10 @@ def reviewed_player_transfer(world: WorldDefinition, state: WorldState,
     source, target = request.actor_ref.storage_key, request.target_refs[0].storage_key
     reads = {(owner, effect.attribute): _read(state, package, owner, effect.attribute)
              for owner in (source, target)}
+    # F2 fills missing attributes on every authored legacy character/faction
+    # from RulePackage defaults. Model that exact projection for the candidate,
+    # while rejecting unknown owners/keys and corrupt existing values.
+    expected = _f2_normalized_attributes(world, state, package)
     for condition in rule.conditions:
         owner = source if condition.role == "actor" else target
         reads[(owner, condition.attribute)] = _read(state, package, owner, condition.attribute)
@@ -183,10 +222,11 @@ def reviewed_player_transfer(world: WorldDefinition, state: WorldState,
     result = ActionExecutor().execute(context, request, proposal, preconditions)
     if result.status != "accepted" or result.outcome != "success":
         raise ValueError("transfer blocked by existing F2")
+    if result.warnings:
+        raise ValueError("F2 would repair invalid existing resource attributes")
     candidate = result.candidate_state
     debit, credit = (_write(state, candidate, package, owner, effect.attribute)
                      for owner in (source, target))
-    expected = {k: dict(v) for k, v in state.entity_attributes.items()}
     expected[source][effect.attribute] = debit.after
     expected[target][effect.attribute] = credit.after
     if (debit.before - debit.after != effect.value
