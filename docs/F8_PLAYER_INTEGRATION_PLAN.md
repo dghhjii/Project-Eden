@@ -1,6 +1,6 @@
 # F8 — Player integration and structured action intent — execution plan
 
-Status: ACTIVE after [#265 formal NPL exit](https://github.com/dghhjii/Project-Eden/pull/265#issuecomment-7360320165). Entry main `e9a7dcf696fa0789bf4ad2a7d0cf450fbb34d9d7`. Reconciled historical [#170](https://github.com/dghhjii/Project-Eden/pull/170) exact head `a8ad5b26cccf13c7366f443a4fdb708726dde76a` (unmerged, conflicting old baseline). User-approved direction from 2026-12-01; exact finite engineering implementation follows current master plan §§15.1, 25. Do not merge old draft blindly or reopen F4.
+Status: FORMAL FINITE EXIT [#266](https://github.com/dghhjii/Project-Eden/pull/266#issuecomment-7364637799) on main `4c58e3c7846aeaeafbbcbe261a5536d0b8475d9e` (2026-12-03). Historical entry after [#265 formal NPL exit](https://github.com/dghhjii/Project-Eden/pull/265#issuecomment-7360320165). Entry main `e9a7dcf696fa0789bf4ad2a7d0cf450fbb34d9d7`. Reconciled historical [#170](https://github.com/dghhjii/Project-Eden/pull/170) exact head `a8ad5b26cccf13c7366f443a4fdb708726dde76a` (unmerged, conflicting old baseline). User-approved direction from 2026-12-01; exact finite engineering implementation follows current master plan §§15.1, 25. Do not merge old draft blindly or reopen F4.
 
 ## Entry and ownership
 
@@ -40,14 +40,14 @@ The initial engineering slice keeps old exact, prefixed exact, and established e
 
 Both consumers now pass exact intermediate Branch/PR CI, including strict answer/confidence validation, no-match/ambiguity/escalation, unsupported and overflow admission, legacy paths, detached post-port eligibility revalidation, usage before primary budget, continuous usage, timeout, and F2 success/failure probability seed parity with trusted buttons and saved request replay protection. Evidence is bound to the exact candidate in PROJECT_STATUS. No general semantic-quality or real concurrency claim; synthetic detached fault injection is not an actual concurrent writer. INTENT-01C finite evidence is complete at that candidate; formal F8 acceptance is separate.
 
-## F8 product-flow integration exit matrix (in flight)
+## F8 product-flow integration exit matrix (formally accepted)
 
 | Required product flow | Evidence / remaining gate |
 | --- | --- |
-| World input / novel import, preview, explicit confirmation and player identity | Existing F5 real API and review browser tests; new real API reviewed-world chain passed at recorded candidate. New live-browser TXT import, manual player identity edit and confirmation test awaiting exact CI. |
-| Exploration, dialogue, action validation and result consistency | Existing F2/F3 and new real API structured/text/story sequence passed; live-browser test checks actual scene movement, NPC dialogue and authoritative result against the actual persisted snapshot. Awaiting CI. |
-| Plot, tasks, relationships and feedback | Existing F3/F6/F7/NPL accepted paths; prior browser story-result checks retained. New live-browser test consumes accepted relationship and task source evidence from real API and checks display/progress/reload. Awaiting CI. |
-| Autosave, close/restart/continue, delete and restore | Existing Windows real process restart/backup gate plus real API review-to-play backup/restore chain; new live-browser closes/reopens page, downloads actual SQLite backup, deletes and restores through real settings UI, then continues. Awaiting CI. |
-| Deterministic no-provider browser flow | New loopback FastAPI fixture with OS-assigned port, disposable SQLite, synthetic compiler/primary/JEV and forbidden outbound HTTP; actual Vite/React/Chromium with no HTTP response mocks. New Web gate awaiting exact CI. |
+| World input / novel import, preview, explicit confirmation and player identity | Existing F5 real API and review browser tests; new real API reviewed-world chain passed at recorded candidate. New live-browser TXT import, manual player identity edit and confirmation test passed exact final Branch/PR/Ready/main CI. |
+| Exploration, dialogue, action validation and result consistency | Existing F2/F3 and new real API structured/text/story sequence passed; live-browser test checks actual scene movement, NPC dialogue and authoritative result against the actual persisted snapshot. Passed exact final Branch/PR/Ready/main CI. |
+| Plot, tasks, relationships and feedback | Existing F3/F6/F7/NPL accepted paths; prior browser story-result checks retained. New live-browser test consumes accepted relationship and task source evidence from real API and checks display/progress/reload. Passed exact final Branch/PR/Ready/main CI. |
+| Autosave, close/restart/continue, delete and restore | Existing Windows real process restart/backup gate plus real API review-to-play backup/restore chain; new live-browser closes/reopens page, downloads actual SQLite backup, deletes and restores through real settings UI, then continues. Passed exact final Branch/PR/Ready/main CI. |
+| Deterministic no-provider browser flow | New loopback FastAPI fixture with OS-assigned port, disposable SQLite, synthetic compiler/primary/JEV and forbidden outbound HTTP; actual Vite/React/Chromium with no HTTP response mocks. New Web gate passed exact final Branch/PR/Ready/main CI. |
 
-All existing checks stay mandatory. No Ready/main formal acceptance yet; user requires #266 Draft and no merge, so only a pre-merge readiness conclusion is possible. F9/F11/F10 remain locked.
+All existing checks remain mandatory. Final Branch/PR/Ready and independent main checks passed at the exact final candidate, as recorded in [formal exit #266](https://github.com/dghhjii/Project-Eden/pull/266#issuecomment-7364637799). F8 accepted; subsequent user-approved URE 2.0 and NPL 2.0 precede F9. F11 then F10 last.

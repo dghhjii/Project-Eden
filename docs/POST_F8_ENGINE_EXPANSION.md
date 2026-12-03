@@ -1,0 +1,13 @@
+# Post-F8 engine expansion — binding phase handoff
+
+User decision 2026-12-03: preserve already accepted URE/NPL finite foundations, substantially deepen both after F8. Do not interrupt or modify #266, and do not start F9 first. F8 is now [formally accepted](https://github.com/dghhjii/Project-Eden/pull/266#issuecomment-7364637799) at main `4c58e3c7846aeaeafbbcbe261a5536d0b8475d9e`. This registration is documentation only; no code, tests, schema, provider or user-save operation. Phase order on adoption:
+F0–F7 → URE 1.0 (#264) → NPL 1.0 (#265) → F8 (formal exit) → URE 2.0 (U01–U12) → NPL 2.0 (N01–N15) → F9 → F11 → F10 last.
+
+- [URE 2.0 architecture and exit contract](URE_2_ARCHITECTURE.md).
+- [NPL 2.0 architecture and exit contract](NPL_2_ARCHITECTURE.md).
+
+Both are mandatory product scope, not exploratory optional backlog. Exact implementation schemas, constants, tests/performance budgets must be designed against accepted F8 main, baseline actual code and independently reviewed at each batch. Retain F0–F8 contracts, no second WorldState, F2/F3/F4 clock or writer, no live provider, no user saves, no unbounded world simulation. Reuse historical finite acceptance; neither new phase is accepted or started. User-authorized new structured JEV composition capability supersedes prior choice-only restriction ONLY inside the future verified versioned proposal contract; JEV never writes state or narrates. DeepSeek escalation/narration remains existing router policy. No grant of executable code or automatic authority.
+
+Important handoff: #267's original design-only branch was based on pre-F8 main; it is now reconciled against formally accepted F8 main. Preserve all F8 runtime/test content. The docs/ branch does not match the existing feature/** push trigger; validate the exact identical commit on a feature verification ref and through #267 PR/Ready/main gates, without reducing checks or modifying protections. After registration formally passes, start URE U01–U03 entry audit and actual implementation. F9 remains locked. No background execution promise.
+
+Scope discipline: complete each agreed matrix, prove real consumers and semantic differences, not count-only CI, no premature exit or unauthorized shrink. New capabilities must have ownership and concrete consumer; only implementation strategy/coefficients/precise limit values may be adjusted autonomously within agreed functions. Document blockers and seek explicit user scope decision if a required function cannot be fulfilled; no silent deferral. Exact branch/PR/Ready if applicable API/Web/Windows and independent main CI mandatory even for documents under current repository policy.
