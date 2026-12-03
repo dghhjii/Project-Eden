@@ -6,6 +6,7 @@ from app.schemas import WorldState
 from app.services import external_pair as pair, external_resource_grant as grant
 from app.services import opportunity_rules as op, npl_capability_registry as registry
 from app.services.actor_evidence import actor_known_events
+from app.services.state_transition import StateTransitionService
 from test_director_opportunities import both, configure_api
 from test_external_resource_grant import KEY, records, accepted_grants
 from test_f6_exit_matrix import seed
@@ -77,3 +78,40 @@ def test_registry_rejects_stale_or_unbound_capability_without_mutation():
         with pytest.raises(ValueError):
             pair.candidate(world, stage, forged)
         assert stage.model_dump(mode="json") == before
+
+@pytest.mark.parametrize("digest_field", ["config_digest", "mechanism_digest"])
+def test_f3_rejects_forged_v5_digest_without_partial_writes(digest_field):
+    world, initial, _ = prepare()
+    stage = settled(world, initial)
+    proposal, = pair.proposals_for(world, stage)
+
+    # Start from a valid reviewed V5 proposal; alter exactly one digest while
+    # keeping the snapshot and all other bindings unchanged.
+    original_digest = getattr(proposal.payload, digest_field)
+    forged_payload = proposal.payload.model_copy(update={digest_field: "0" * 64})
+    forged = proposal.model_copy(update={"payload": forged_payload})
+    assert getattr(forged.payload, digest_field) != original_digest
+    assert forged.payload.base_digest == proposal.payload.base_digest
+
+    before_json = stage.model_dump_json()
+    accepted, events = StateTransitionService.apply_director_external_pair(world, stage, forged)
+
+    # F3 rejects the stale/forged proposal as the original state, with no
+    # opportunity leg, resource leg, accepted event, or serialized write.
+    assert accepted is stage
+    assert events == ()
+    assert accepted.model_dump_json() == before_json
+
+    snapshot = accepted.model_dump(mode="json")
+    assert records(snapshot) == []
+    assert accepted_grants(snapshot) == []
+    assert not any(
+        row["ref"] == {"kind": "opportunity", "id": forged.payload.opportunity_id}
+        for row in snapshot["entity_states"]
+    )
+    pair_event_ids = {
+        op.event_id(forged.payload.opportunity_id, stage.turn_index),
+        grant.event_id(forged.payload.grant_id, stage.turn_index),
+    }
+    assert not any(event["id"] in pair_event_ids for event in snapshot["events"])
+
