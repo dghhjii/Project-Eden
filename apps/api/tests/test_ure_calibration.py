@@ -453,3 +453,61 @@ def test_cohort_prior_facts_and_stale_config_fail_closed():
             replace(distribution, bands=bands)
     with pytest.raises(ValueError):
         cohort_distribution_digest(world, FRACTIONAL, replace(distribution, bands=(CohortBand(101, 1),)))
+
+
+def test_legacy_world_does_not_invent_a_typed_reference_scale():
+    from app.services.ure_calibration import space_from_reviewed_attribute
+    with pytest.raises(ValueError):
+        space_from_reviewed_attribute(calibration_world(), "aptitude")
+
+
+def test_actual_u02_b_typed_scale_bridge_on_integrated_tree():
+    """Runs against the real shared U02-B types, never a mock or copied schema."""
+    from app.services import rule_engine
+    from app.services.world_profile import resolve_world_profile
+    from app.services.ure_calibration import space_from_reviewed_attribute
+    if not hasattr(rule_engine, "resolve_attribute_space"):
+        pytest.skip("U02-B not present on isolated U01-anchored branch; mandatory integration test")
+    world = calibration_world()
+    world.world_bible.mechanics["attributes"]["aptitude"]["attribute_scale"] = {
+        "version": 1, "dimension": "world_capability", "channel": "skill",
+        "context": "ordinary", "scale_version": 1, "quantum_mantissa": 25,
+        "quantum_scale": 100, "reference_ticks": 4, "source_note": "reviewed fictional scale",
+    }
+    space = space_from_reviewed_attribute(world, "aptitude")
+    package = resolve_world_profile(world.world_bible).rule_package
+    bridge = rule_engine.resolve_attribute_space(package, "aptitude", world.id)
+    assert space.quantum == bridge.quantum
+    assert (space.channel, space.context, space.scale_version) == bridge.definition.identity
+    args = initialization_args(world, space=space)
+    candidate = prep(args)
+    assert materialize(candidate, args)[CHAR] == {"aptitude": 6}
+    for v in candidate.result.values:
+        assert space.ticks(v.value) == bridge.ticks_from_quantity(v.value)
+    # Same visible unit, channel, context, version and quantum; changed
+    # reviewed reference anchor is still a different complete scale.
+    revised = world.model_copy(deep=True)
+    revised.world_bible.mechanics["attributes"]["aptitude"]["attribute_scale"]["reference_ticks"] = 5
+    changed = space_from_reviewed_attribute(revised, "aptitude")
+    assert changed.reference_scale != space.reference_scale
+    with pytest.raises(ValueError):
+        prep(initialization_args(revised, space=space))
+    with pytest.raises(ValueError):
+        materialize(candidate, initialization_args(revised, space=changed))
+    wrong = replace(space, quantum=Quantity(1, 1, "point"))
+    with pytest.raises(ValueError):
+        prep(initialization_args(world, space=wrong))
+
+
+def test_cohort_existing_entity_requires_matching_prior_binding():
+    from app.schemas import CharacterProfile
+    world = calibration_world()
+    distribution = histogram()
+    digest = cohort_distribution_digest(world, FRACTIONAL, distribution)
+    first = cohort_member_candidate(world, FRACTIONAL, distribution, 11, approved_digest=digest)
+    world.world_bible.characters.append(CharacterProfile(
+        id=first.member_key.split(":", 1)[1], name="Previously introduced fictional member"))
+    with pytest.raises(ValueError):
+        cohort_member_candidate(world, FRACTIONAL, distribution, 11, approved_digest=digest)
+    assert cohort_member_candidate(world, FRACTIONAL, distribution, 11, approved_digest=digest,
+                                   prior_member=first) == first

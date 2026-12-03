@@ -51,7 +51,10 @@ class CalibrationSpace:
     reference_scale: str
 
     def __post_init__(self):
-        for value in (self.world_id, self.channel, self.context, self.reference_scale):
+        if (type(self.world_id) is not str or not 1 <= len(self.world_id) <= 256
+                or not self.world_id.strip() or not self.world_id.isprintable()):
+            raise ValueError("invalid calibration world identity")
+        for value in (self.channel, self.context, self.reference_scale):
             _identity(value)
         _integer(self.scale_version, 1, 2**31 - 1)
         if not isinstance(self.quantum, Quantity) or self.quantum.mantissa == 0:
@@ -452,23 +455,57 @@ def _digest(material) -> str:
                              separators=(",", ":"), default=encode).encode("ascii")).hexdigest()
 
 
-def _bound_spec(world, space: CalibrationSpace, attribute_id: str):
-    # Local imports keep this adapter out of the common rule interpreter.
+def _reviewed_spec(world, attribute_id: str):
+    # Use the existing U01 RulePackage resolver, not a new shared U02 import.
     from app.schemas import WorldDefinition
     from app.services.world_profile import resolve_world_profile
 
-    if not isinstance(world, WorldDefinition) or not isinstance(space, CalibrationSpace):
-        raise ValueError("typed world and calibration space required")
-    if world.id != space.world_id:
-        raise ValueError("calibration world mismatch")
+    if not isinstance(world, WorldDefinition):
+        raise ValueError("typed world required")
     if type(attribute_id) is not str or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", attribute_id):
         raise ValueError("invalid reviewed attribute id")
     package = resolve_world_profile(world.world_bible).rule_package
     spec = package.attributes.get(attribute_id) if package is not None else None
-    if (spec is None or spec.kind != "integer" or spec.unit != space.quantum.unit
+    if (spec is None or spec.kind != "integer" or spec.unit is None
             or spec.minimum is None or spec.maximum is None
             or not 0 <= spec.minimum <= spec.maximum <= MAX_TICK):
         raise ValueError("calibration needs a bounded compatible reviewed integer attribute")
+    return spec
+
+
+def _space_from_typed_spec(world_id: str, spec) -> CalibrationSpace:
+    # U02-B additive TypedAttributeSpec.attribute_scale is obtained only
+    # from the *real validated* RulePackage above. No child import of
+    # NumericScale/NumericAttributeSpace or fallback to a model-supplied dict.
+    definition = getattr(spec, "attribute_scale", None)
+    if definition is None:
+        raise ValueError("reviewed U02-B typed reference scale required")
+    return CalibrationSpace(
+        world_id, definition.channel, definition.context, definition.scale_version,
+        definition.quantum(spec.unit),
+        "u02-scale-v1:" + _digest(definition.model_dump(mode="json")),
+    )
+
+
+def space_from_reviewed_attribute(world, attribute_id: str) -> CalibrationSpace:
+    """Build from U02-B's validated complete NumericScale, not merely its unit.
+
+    This uses the controller's additive actual field at integration; the
+    U01-only child has no typed attribute_scale and rejects this operation.
+    Controller may cross-check the result against resolve_attribute_space.
+    """
+    return _space_from_typed_spec(world.id, _reviewed_spec(world, attribute_id))
+
+
+def _bound_spec(world, space: CalibrationSpace, attribute_id: str):
+    spec = _reviewed_spec(world, attribute_id)
+    if not isinstance(space, CalibrationSpace) or world.id != space.world_id:
+        raise ValueError("calibration world mismatch")
+    if spec.unit != space.quantum.unit:
+        raise ValueError("calibration unit mismatch")
+    if getattr(spec, "attribute_scale", None) is not None:
+        if _space_from_typed_spec(world.id, spec) != space:
+            raise ValueError("calibration space does not match reviewed complete scale")
     return spec
 
 
@@ -668,6 +705,8 @@ def cohort_member_candidate(
     result = CohortMemberCandidate("character:ure-cohort-" + identity, ordinal,
                                    distribution.attribute_id, tick, space.quantity(tick),
                                    digest, distribution.template_ref)
+    if result.member_key in _canonical_entities(world) and prior_member is None:
+        raise ValueError("cohort member identity already exists without prior binding")
     if prior_member is not None and (
         not isinstance(prior_member, CohortMemberCandidate) or prior_member != result
     ):
