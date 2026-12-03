@@ -34,6 +34,7 @@ def _check_event(event, verified, action_id, turn_index):
             or event.turn_index != turn_index or event.event_type != "rule_action"
             or event.day_index != verified.original_day_index
             or event.minute_of_day != verified.original_minute_of_day
+            or event.location_id != verified.original_location_id
             or event.actor_ref is None or event.actor_ref.storage_key != identity.actor_key
             or event.target_refs
             or not event.summary.endswith(graded_event_summary(verified.receipt, verified.minutes))):

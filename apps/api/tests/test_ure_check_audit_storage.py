@@ -107,7 +107,7 @@ def test_persisted_historical_replay_after_ordinary_continuation_and_restore(off
         assert rows(sid) == stored
 
 
-@pytest.mark.parametrize("fault", ["payload", "missing", "wrong_action", "commitment", "oversize", "all_null", "copied_turn"])
+@pytest.mark.parametrize("fault", ["payload", "missing", "wrong_action", "commitment", "oversize", "all_null", "copied_turn", "event_location"])
 def test_corrupt_private_audit_backup_cannot_replace_live_database(offline, monkeypatch, tmp_path, fault):
     world = graded_world()
     sid, _ = contest_saved_fixture(world)
@@ -123,6 +123,13 @@ def test_corrupt_private_audit_backup_cannot_replace_live_database(offline, monk
         if fault == "all_null":
             conn.execute("UPDATE session_turns SET graded_audit_json=NULL, graded_audit_action_id=NULL,"
                          "graded_audit_commitment=NULL WHERE session_id=? AND turn_index=1", (sid,))
+        elif fault == "event_location":
+            raw = json.loads(conn.execute("SELECT world_state_json FROM game_sessions WHERE id=?", (sid,)).fetchone()[0])
+            event = next(e for e in raw["events"] if e["id"] == expected[0][2])
+            locations = [loc.id for loc in world.world_bible.locations if loc.id != event["location_id"]]
+            assert locations
+            event["location_id"] = locations[0]
+            conn.execute("UPDATE game_sessions SET world_state_json=? WHERE id=?", (json.dumps(raw), sid))
         elif fault == "copied_turn":
             conn.execute("UPDATE session_turns SET graded_audit_json=?,graded_audit_action_id=?,"
                          "graded_audit_commitment=? WHERE session_id=? AND turn_index=1", (*expected[1][1:], sid))

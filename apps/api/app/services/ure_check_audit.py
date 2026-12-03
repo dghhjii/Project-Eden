@@ -63,6 +63,7 @@ class VerifiedGradedAudit:
     original_turn_index: int
     original_day_index: int
     original_minute_of_day: int
+    original_location_id: str
     world_id: str
     session_id: str
     summary: str
@@ -334,7 +335,7 @@ def _verify(world, payload, session_id, turn_index, action_id, expected_receipt_
     return VerifiedGradedAudit(
         receipt, dict(state.entity_attributes[request.actor_ref.storage_key]), after,
         minutes, outcome_for_grade(receipt.receipt.grade), digest, action_id,
-        state.turn_index, state.day_index, state.minute_of_day,
+        state.turn_index, state.day_index, state.minute_of_day, state.current_location_id,
         world.id, session_id, graded_event_summary(receipt, minutes),
     )
 
