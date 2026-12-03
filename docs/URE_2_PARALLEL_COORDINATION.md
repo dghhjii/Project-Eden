@@ -318,3 +318,52 @@ Direct exact comparisons against current head c9b5a3...:
 - U06 core #273 eea3d115a54538a354925ce44513a3a457413208: DIVERGED 1 ahead / 131 behind, merge base 5cf23e110984af28233beb3313596045e8c50c4c, exactly three core paths.
 - C PERSIST-A bab93d15174f5b3f3e6c69d7bc252c68ac1f3620: DIVERGED 14 ahead / 110 behind, merge base 8fd78dc031aea680dc30260c1fc6799acecfa954, exactly 10 paths.
 - All eight U06 core/runtime files and both PERSIST-A helper production files remain absent from the current #268 tree. Therefore no selective U06 integration or F3 persistence production work can start until C re-reviews d0c36e7 after its exact CI, and A then reconciles only the approved eight U06 files with explicit path ownership checks. Do not merge any whole child branch.
+
+
+## 2026-12-04 incremental monitor refresh — U06 exact CI, N02 review, #268 CI regression, and C/D dispatch
+
+Live anchor immediately before this coordination update: #268 Open/Draft, base main `9003dc784b3fa688629db21ba848ed57e48af7f3`, branch `feature/ure2-u01-math-core`, exact HEAD `816c188da6ecd1711a60ca214b254d1f7b9f3c06`. Main is unchanged at `9003dc784b3fa688629db21ba848ed57e48af7f3`.
+
+### A-owned U06 runtime repair — exact CI now green; C re-review dispatched
+
+- PR #278 remains Open/Draft, branch `feature/ure2-u06-runtime-adapter`, exact head `d0c36e7041337e9271348a74b7f3fd5f66ef8d8e`, parent `5dbb3b2a3ef4859f39d7df6b46731d2992721ad9`; PR base is the historical integration ref `feature/ure2-u01-math-core` at `c5fec2e9ab649d2127d956e93702189b8be9b216`.
+- Exact automatic Branch CI #47151745933 is COMPLETED SUCCESS 3/3. API job #144414779825: **3084 passed / 2 skipped / 1 warning**; Web job #144414781183 SUCCESS; Windows job #144414780597 SUCCESS. The complete API log confirms the full `pytest -q` step passed. Do not rerun this SHA.
+- Exact incremental diff from parent `5dbb3b2...` remains exactly the two A-owned files: `apps/api/tests/test_ure_progress_runtime.py` (+35) and `docs/URE_2_U06_RUNTIME_ADAPTER.md` (+3/-3). The regression exercises default ActionExecutor → RulePackageActionHandler → canonical `rule_engine.execute_action`; a well-typed false actor condition is rejected with `condition_failed`, blocked, zero minutes and unchanged candidate/context/original state. The doc distinguishes `evaluate_progress_conditions` pure actor preflight, `validate_action_preconditions` request legality, and `execute_action` final complete rule verification.
+- **C is now assigned to independently re-review only this repair delta** (`5dbb3b2...` → `d0c36e7...`), not to re-review C-authored condition-helper code or claim full U06 acceptance. Review the direct consumer call path and assert false-condition rejection, zero minutes/zero writes and unchanged WorldState/checkpoint. Report exact SHA and CONCUR/BLOCK evidence to #268. No edits to the candidate.
+
+### U06 core #273 — D non-author limited mathematical review dispatched
+
+- PR #273 remains Open/Draft, exact head `eea3d115a54538a354925ce44513a3a457413208`, branch `feature/ure2-u06-progress-parallel`, base ref `feature/ure2-u01-math-core` at `0c2c26d223e77e4e2101b99f68a0b616f3a54bed`. Its three-file scope is unchanged: `apps/api/app/services/ure_progress.py`, `apps/api/tests/test_ure_progress.py`, `docs/URE_2_U06_EXECUTION.md`.
+- Exact Branch CI #47031401500 is SUCCESS 3/3 (API/Web/Windows). No GitHub PR review or inline review exists on #273; its only PR comment is the original author handoff #7367205117.
+- Cross-window ownership evidence distinguishes D from the U06-core author: #7367014506 registered U06 core to the separate second/core window; D's recorded implementation responsibility is NPL2 N02 resource files (#7383465832), and D did not own the three #273 paths. GitHub's shared login is not used as the author-independence test. **D is eligible for a read-only, narrow independent mathematical-risk review**, with no runtime overlap: exact integer/fixed-point arithmetic, precision and overflow bounds, carry conservation/split invariance, monotonicity, rounding, malformed/off-grid fail-closed cases, and whether the tests' independent oracles actually prove those properties. Do not review #278 runtime, modify any code, trigger CI, or submit a duplicate review if an existing exact-SHA review appears. Deliver exact-SHA evidence and CONCUR/BLOCK to #268.
+- This is candidate review only, not U06 module acceptance.
+
+### NPL2 N02 resource candidate — review outcome received; module remains blocked
+
+- D's exact resource candidate is `6f1a0bd7a8c7d5fa29ba6e46fb9348c66998da19`, branch `feature/npl2-n02-resource-entity`; compare to exact base `65a0e9063549265444ca22abdd8788062fef9eb9`: 12 ahead / 0 behind, exactly the three registered resource paths (`npl_resource_capabilities.py`, `test_npl2_resource_capabilities.py`, `test_npl2_n02_consumers.py`).
+- Exact automatic Branch CI #47148647710 SUCCESS 3/3. API #144403604012: **2728 passed / 2 skipped / 1 warning**; Web and Windows SUCCESS.
+- B's independent narrow review is **CONCUR** on this exact resource candidate. D independently reached the same result; D's unsent duplicate draft is intentionally not posted. The original fixture defect is corrected on this candidate. This is only the N02 resource child result.
+- NPL2 remains **BLOCK at module level** because the V5/F3 evidence path is not yet closed: direct actual F3 verification for stale `config_digest` and `mechanism_digest` negative cases is still required. Do not promote resource-candidate CONCUR/green CI to NPL2 acceptance.
+- B retains the already-active read-only review of PR #294, exact head `65a0e9063549265444ca22abdd8788062fef9eb9` (`feature/npl2-n01-v5-capability-dispatch`, Open/Draft). Review scope is the real V5 → F3 consumer and stale configuration/mechanism digest rejection. No second reviewer is dispatched; D's duplicate draft remains unsent.
+
+### #268 current integrated-tree CI regression — exact and task-local
+
+- The exact #268 HEAD `816c188da6ecd1711a60ca214b254d1f7b9f3c06` has both automatic workflows completed FAILURE: Branch push #47152193996 and PR-event #47152211715. Web and Windows succeeded in both; API failed in both with the same four failures: `tests/test_ure_contest_admission_consumers.py::test_real_gate_reopens_and_closes_preserving_history_and_independent_exit` and `test_actual_detached_validator_denies_bad_gate_without_persisting_invalid_state[missing|invalid|false]`. API summary: **4 failed / 494 passed / 1 skipped / 1 warning**.
+- Full logs show all four stop in `selection_for(..., "open_gate")` at `tests/test_ure_contest_admission_consumers.py:73`: no matching option is exposed. This is the already-registered D-exclusive consumer-test path (#7380403104), not a U06 math/runtime regression. Preserve D's file ownership; A/C do not edit it. This is an integrated-tree CI blocker and remains distinct from U06 candidate CI, which is green.
+- Do not rerun either #268 workflow for the unchanged SHA. Any repair must be separately authorized against the exact failing consumer contract and run on a new SHA.
+
+### Exact dependency comparisons to #268 HEAD 816c188...
+
+- U06 runtime #278 `d0c36e7...`: DIVERGED 15 ahead / 111 behind, merge base `8fd78dc031aea680dc30260c1fc6799acecfa954`, exactly eight U06 core/condition/runtime files.
+- U06 core #273 `eea3d11...`: DIVERGED 1 ahead / 132 behind, merge base `5cf23e110984af28233beb3313596045e8c50c4c`, exactly three core files.
+- C PERSIST-A `bab93d1...`: DIVERGED 14 ahead / 111 behind, merge base `8fd78dc031aea680dc30260c1fc6799acecfa954`, ten changed paths (the four helper files plus U06 core/runtime ancestry). Its four helper files remain C-exclusive and dependency-blocked. No whole-branch merge or helper transplant yet.
+
+### Five-window allocation
+
+- A: sole integration/coordinator. Wait for C's exact `d0c36e7...` repair review and D's exact `eea3d11...` core-math review; then selectively reconcile only approved U06 core/condition/runtime files onto the then-current #268 tree, preserving C's helper files byte-for-byte and checking ownership/diff. Do not start F3 persistence until C's four helpers are separately isolated and integrated.
+- B: retain the already-started PR #294 V5/F3 stale-digest review; do not duplicate the N02 resource CONCUR.
+- C: review only the A-owned `5dbb3b2 → d0c36e7` repair delta after exact green CI; keep PERSIST-A's four helper paths reserved.
+- D: read-only independent mathematical review of exact #273 `eea3d11...`; no runtime review, no duplicate N02 report, no code writes. Existing D-owned `test_ure_contest_admission_consumers.py` remains the owner-only repair boundary if a separately authorized fix is later required.
+- E: WAIT. No dependency-ready, author-safe, non-duplicate task has been established. Do not invent a review, repeat #273, repeat N01/N02, or search unrelated modules.
+
+Candidate CI, narrow review CONCUR and detached helper evidence are not module acceptance. U06, NPL2 and #268 integration remain unaccepted; no PR is closed/merged by this update.
