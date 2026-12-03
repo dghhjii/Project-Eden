@@ -279,3 +279,31 @@ Exact live integration anchor before this entry: #268 Open/Draft, base main `900
 - E: existing bounded READ-ONLY NPL2 N07 readiness scan remains the only active assignment; no duplicate N01 or U09 search.
 
 A candidate-level CI or narrow independent review is not a module acceptance. U06, N02 and NPL2 remain unaccepted at module level. No PR is closed, merged or manually rerun by this update.
+
+
+## 2026-12-04 A repair candidate pin after C BLOCK
+
+Current integration base before this docs-only update: #268 Open/Draft head `770ec4cad6cab9eff3d98e32ec8f053cf6388a63`, main `9003dc784b3fa688629db21ba848ed57e48af7f3`.
+
+### A-owned U06 runtime review-gap repair
+
+- A advanced the existing branch `feature/ure2-u06-runtime-adapter` from C-reviewed SHA `5dbb3b2a3ef4859f39d7df6b46731d2992721ad9` to exact candidate `d0c36e7041337e9271348a74b7f3fd5f66ef8d8e`.
+- Exact incremental compare: 1 ahead / 0 behind, exactly two authorized A-owned paths: `apps/api/tests/test_ure_progress_runtime.py` (+35 lines) and `docs/URE_2_U06_RUNTIME_ADAPTER.md` (3 additions / 3 deletions). No production runtime code changed.
+- Added `test_false_actor_condition_is_rejected_by_real_f2_execute_action_consumer`: constructs the real validated player/rule/actor/location context, confirms shared F2 preconditions, invokes the default `ActionExecutor` / `RulePackageActionHandler` path and canonical `rule_engine.execute_action`, then asserts `condition_failed`, blocked, zero minutes and unchanged candidate/context/original state.
+- Documentation now describes the actor-only reusable read-only `evaluate_progress_conditions` preflight and explicitly states it is not authorization: canonical F2 `execute_action` independently checks the complete authored `rule.conditions` before costs/effects.
+- Automatic exact Branch CI #47151745933 is IN_PROGRESS (API/Web/Windows all running at latest read). Do not rerun. C should review only exact `d0c36e7...` after this run completes. Candidate repair only, not U06 module acceptance.
+- Runtime PR #278 remains Open/Draft, base ref `feature/ure2-u01-math-core` at original PR base `c5fec2e9ab649d2127d956e93702189b8be9b216`; it has not been rebased onto #268. No integration/merge is authorized by this pin.
+
+### NPL2 N02 current state
+
+- D exact head `6f1a0bd7a8c7d5fa29ba6e46fb9348c66998da19`; automatic Branch CI #47148647710 COMPLETED SUCCESS 3/3: API 2728 passed / 2 skipped / 1 warning; Web/Windows SUCCESS.
+- B has already started the narrow independent review of that exact SHA. Keep B assigned; no conclusion yet. D's three-file ownership unchanged. This is not N02 module acceptance.
+
+### U06 dependency graph refreshed against #268 head 770ec4...
+
+- C PERSIST-A `bab93d15174f5b3f3e6c69d7bc252c68ac1f3620`: DIVERGED 14 ahead / 109 behind, merge base `8fd78dc031aea680dc30260c1fc6799acecfa954`, 10 changed paths.
+- U06 core #273 `eea3d115a54538a354925ce44513a3a457413208`: DIVERGED 1 ahead / 130 behind, merge base `5cf23e110984af28233beb3313596045e8c50c4c`, 3 paths.
+- Runtime #278 previous reviewed SHA `5dbb3b2...`: DIVERGED 14 ahead / 109 behind, merge base `8fd78dc031aea680dc30260c1fc6799acecfa954`, 8 paths. New repair SHA `d0c36e7...` adds only the two A-owned files above to that immutable ancestry.
+- These candidate trees remain outside #268. PERSIST-A four helper paths remain C-exclusive and dependency-blocked until U06 core/runtime are integrated. Do not transplant helper files or merge any candidate branch wholesale.
+
+Five-window allocation unchanged: A repairs/reviews/integrates U06; B reviews N02 exact `6f1a0bd...`; C waits to review new U06 exact `d0c36e7...` after CI and retains four helper ownership; D's N02 candidate frozen during B review; E continues bounded read-only N07 readiness scan. Candidate CI and child reviews are not module acceptance.
