@@ -350,6 +350,8 @@ def test_false_actor_condition_is_rejected_through_state_transition_f2_consumer(
     ]
     state.entity_attributes["character:lyra"]["aptitude"] = 49
     original = state.model_dump(mode="json")
+    expected_state = state.model_copy(deep=True)
+    expected_state.turn_index += 1
 
     outcome = StateTransitionService.apply_with_outcome(
         world,
@@ -373,15 +375,7 @@ def test_false_actor_condition_is_rejected_through_state_transition_f2_consumer(
         "condition_failed:aptitude" in warning for warning in outcome.warnings
     )
     after = outcome.state.model_dump(mode="json")
-    assert after["turn_index"] == original["turn_index"] + 1
-    for key in (
-        "entity_attributes",
-        "faction_states",
-        "entity_states",
-        "current_location_id",
-        "day_index",
-        "minute_of_day",
-        "events",
-    ):
-        assert after[key] == original[key], key
+    # Compare the complete WorldState, not a hand-picked subset. Only the
+    # ordinary outer turn index may advance; every other field must be equal.
+    assert after == expected_state.model_dump(mode="json")
     assert state.model_dump(mode="json") == original
