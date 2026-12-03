@@ -4,13 +4,13 @@
 
 | Window | Sole owned work | Observed delivery / gate |
 | --- | --- | --- |
-| A | #268 integration branch, shared F5/F2/F3/F8/schema/routes/repositories/CI/docs; v8 export integrity regression | b1b14ed six logs green, new export fix candidate; sole integration writer |
-| B | #285 test_ure_contest_cross_authority.py, legal F7 resource/opportunity coexistence including post-contest ordinary continuation | 4fb7149 inherited failure; sync to green A, own cases untested |
-| C | Independent read-only review of E, A export and final combined tree; no code edits | #7369620376 prior source fix concurrence, export closure pending |
-| D | #286 test_ure_contest_v8_storage.py, v7 open/restore compatibility and ordinary repository rollback | 8ce20b0 exact branch green; final pin before integration |
-| E | #283 test_ure_contest_api_integration.py, actual directed HTTP consumer and real history/privacy/rollback | d9c1bb4 exact branch green; final pin/non-author review before integration |
+| A | #268 integration branch, shared schema/F5/F2/F3/F8/routes/repositories/CI/docs; test_ure_contest_backup_integrity.py and mandatory exit matrix | b1b14ed six logs green; ace355 export fix; E exact source incorporated in new candidate |
+| B | #285 test_ure_contest_cross_authority.py, F7 grant/consume/opportunity coexistence incl real post-contest | 9648bcf, branch 47050075447 running, await exact pin/review |
+| C | Independent read-only source/CI review of A/B/D/E and final combined gate | #7369842128 limited review; review verified-export choice and remaining gaps |
+| D | #286 test_ure_contest_v8_storage.py, legacy migration and actual post-contest gear-change/replay repository | 69dc8e1, branch 47050058182 running, await exact pin/review |
+| E | #283 frozen test_ure_contest_api_integration.py; next separate test_ure_contest_api_history.py for group/cohort restore and model-prompt privacy (new branch after pin) | d9c1bb4 exact 3/3 green, frozen #7369832831, no further old-branch edits |
 
-[Current coordination #7369810333](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7369810333). Paths under apps/api/tests except A shared scope. #281/#282/#284 already integrated and frozen; no duplicate merges. Preserve B/D/E branch ancestry and do not write others' files. No extra full CI for unchanged failed/green SHA. No U05/URE2 formal exit from partial child green; A's new baseline and final combined gates required. Earlier ownership tables below are historical.
+Paths under apps/api/tests except A shared scope. Earlier ownership tables below are historical. No duplicate merges or shared edits by workers; B/D must preserve own ancestry. No U05 formal exit or NPL2 work. A independently implements genuine missing/partial/incompatible saved history export+restore checks; E owns positive group/cohort restore/privacy, not duplicate these negatives. B/D cover legal post-contest coexistence, not E's distinct grouped HTTP recovery. [C remaining scope #7369842128](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7369842128).
 
 ## 2026-12-03 — U05 replacement A / current rolling assignments
 
