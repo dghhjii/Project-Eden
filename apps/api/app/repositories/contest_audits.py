@@ -157,11 +157,13 @@ def validate_contest_history(connection, sid, world, receipt, state, count):
 def prepare_committed_contest_audit(connection, sid, index, existing, projected, captures, *,
                                      structured_action, player_action):
     """Rebuild from actual saved state under the existing CAS write lock."""
-    if not captures and '"directed_contest"' not in existing["world_json"] and "eden_ure_contest_review_binding" not in existing["world_json"]:
-        return None, None, None
     try:
-        from app.services.state_transition import ContestAuditCapture, migrate_world_state
         world = WorldDefinition.model_validate_json(existing["world_json"])
+        if not has_directed_contest(world):
+            _require(type(captures) is tuple and not captures and _rows(connection, sid).fetchone() is None,
+                     "Contest evidence outside reviewed world")
+            return None, None, None
+        from app.services.state_transition import ContestAuditCapture, migrate_world_state
         receipt = _receipt(existing["world_json"], existing["world_review_json"],
                            existing["review_source_text"], existing["review_source_name"])
         record = validate_contest_world_binding(world, receipt)
@@ -228,6 +230,7 @@ def _session_rows(connection, session_id=None):
         return connection.execute(sql + " WHERE s.id=?", (session_id,))
     return connection.execute(sql + " WHERE instr(w.world_json,'\"directed_contest\"')>0 "
         "OR instr(w.world_json,'eden_ure_contest_review_binding')>0 "
+        "OR instr(w.world_json,'ure-contest-review-binding')>0 "
         "OR EXISTS (SELECT 1 FROM session_turns t WHERE t.session_id=s.id AND "
         "(t.contest_audit_json IS NOT NULL OR t.contest_audit_action_id IS NOT NULL OR t.contest_audit_commitment IS NOT NULL))")
 

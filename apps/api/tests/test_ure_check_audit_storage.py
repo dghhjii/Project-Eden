@@ -384,3 +384,79 @@ def test_private_history_outlives_actual_event_retention(offline, monkeypatch, t
         restore_database_backup(path.read_bytes())
     assert get_database_generation() == generation
     assert read_graded_audit(sid, 1).receipt == original.receipt
+
+
+def test_v7_contest_columns_migration_preserves_actual_graded_history(offline, monkeypatch, tmp_path):
+    sid, _ = contest_saved_fixture(graded_world())
+    configure_api(monkeypatch, {"time_advance_minutes": 0})
+    run_check(offline, sid, "v7-proof")
+    before = rows(sid)
+    verified = read_graded_audit(sid, 1)
+    path = tmp_path / "v7-with-history.db"
+    path.write_bytes(create_database_backup())
+    with edit_backup(path) as conn:
+        for name in ("contest_audit_json", "contest_audit_action_id", "contest_audit_commitment"):
+            conn.execute(f"ALTER TABLE session_turns DROP COLUMN {name}")
+        conn.execute("PRAGMA user_version=7")
+    assert restore_database_backup(path.read_bytes()) == 1
+    assert rows(sid) == before
+    assert read_graded_audit(sid, 1) == verified
+    with get_connection() as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 8
+        assert tuple(conn.execute("SELECT contest_audit_json,contest_audit_action_id,contest_audit_commitment "
+                                  "FROM session_turns WHERE session_id=?", (sid,)).fetchone()) == (None, None, None)
+
+
+def test_v8_ddl_failure_is_atomic(offline, tmp_path):
+    from app.database import _ensure_schema
+    with get_connection():
+        pass
+    path = tmp_path / "v8-migration-fault.db"
+    path.write_bytes(create_database_backup())
+    with edit_backup(path) as conn:
+        for name in ("contest_audit_json", "contest_audit_action_id", "contest_audit_commitment"):
+            conn.execute(f"ALTER TABLE session_turns DROP COLUMN {name}")
+        conn.execute("PRAGMA user_version=7")
+    with edit_backup(path) as conn:
+        alters = []
+        def authorizer(action, arg1, arg2, dbname, trigger):
+            if action == sqlite3.SQLITE_ALTER_TABLE:
+                alters.append((arg1, arg2))
+                if len(alters) == 2:
+                    return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+        conn.set_authorizer(authorizer)
+        with pytest.raises(sqlite3.DatabaseError):
+            _ensure_schema(conn)
+        conn.set_authorizer(None)
+        assert len(alters) == 2
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 7
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(session_turns)")}
+        assert not any(name.startswith("contest_audit_") for name in columns)
+        assert {"graded_audit_json", "graded_audit_action_id", "graded_audit_commitment"} <= columns
+        _ensure_schema(conn)
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 8
+
+
+def test_stray_contest_audit_blocks_ordinary_repository_load_and_append(offline, monkeypatch):
+    from app.repositories.sessions import append_turn
+    from test_mixed_attributes import layered_world
+    sid, _ = contest_saved_fixture(layered_world())
+    configure_api(monkeypatch, {"time_advance_minutes": 0})
+    response = saved_turn(offline, sid, choose(saved_options(offline, sid), "stow"), "ordinary")
+    assert response.status_code == 200, response.text
+    before = get_session(sid)
+    with get_connection() as conn:
+        conn.execute("UPDATE session_turns SET contest_audit_action_id='synthetic-stray' WHERE session_id=?", (sid,))
+    def durable():
+        with get_connection() as conn:
+            return (tuple(conn.execute("SELECT * FROM game_sessions WHERE id=?", (sid,)).fetchone()),
+                    [tuple(row) for row in conn.execute("SELECT * FROM session_turns WHERE session_id=?", (sid,))])
+    stored = durable()
+    with pytest.raises(ValueError):
+        get_session(sid)
+    with pytest.raises(ValueError):
+        append_turn(sid, "ordinary", before["current_turn"], before["history"],
+                    before["world_state"].model_copy(update={"turn_index": before["turn_count"] + 1}),
+                    before["turn_count"], runtime_metadata=before["runtime_metadata"])
+    assert durable() == stored

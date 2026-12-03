@@ -1,8 +1,7 @@
 """Actual manual F5 confirmation + trusted saved receipt -> existing U05 binding.
 
-Synthetic worlds and temp SQLite only. This worker directly installs the
-pending record in its test draft, exercising the real existing edit/confirm
-consumer before controller adds the dedicated public plan input/guards.
+Synthetic worlds and temp SQLite only. Integrated fixture submits the actual
+manual contest_plan through F5 rather than pre-installing a pending record.
 """
 from copy import deepcopy
 
@@ -41,6 +40,9 @@ def pending_world(api, monkeypatch, *, group=False, cohort=False):
     # Same explicit authored mechanics as existing U03 manual review fixture.
     proposed = deepcopy(draft["world"])
     proposed["world_bible"]["mechanics"] = raw["world_bible"]["mechanics"]
+    if group:
+        # Compiler intentionally strips model-inferred affiliation; author it explicitly.
+        next(c for c in proposed["world_bible"]["characters"] if c["id"] == "rival")["faction_ids"] = ["guild"]
     if cohort:
         plan = {"version": 1, "cohort_id": "harbor-group", "attribute_id": "aptitude",
                 "template_ref": "synthetic-student", "promotion_rule_id": "meet_member",
@@ -66,6 +68,13 @@ def pending_world(api, monkeypatch, *, group=False, cohort=False):
                       "location_id": "harbor", "named_keys": ["character:rival"],
                       "cohort_id": c["cohort_id"] if c else None,
                       "distribution_digest": c["distribution_digest"] if c else None}
+    keys = {side["credits"] for side in (cfg["actor"], cfg["target"])}
+    for side in (cfg["actor"], cfg["target"]):
+        for channel in side["channels"]:
+            keys.update(channel[k] for k in ("progress", "protection", "carry"))
+    rule = world.world_bible.mechanics["actions"][cfg["rule_id"]]
+    rule["minutes"] = cfg["minutes"]
+    rule["directed_contest"] = {"version": 1, "counter_keys": sorted(keys)}
     return draft, world, {"version": 1, "config": cfg, "deployment": deployment}, action, proposal
 
 
@@ -73,11 +82,13 @@ def reviewed(api, monkeypatch, *, group=False, cohort=False):
     draft, world, raw, action, proposal = pending_world(api, monkeypatch, group=group, cohort=cohort)
     record = prepare_contest_review_record(world, raw, SOURCE)
     assert not has_contest_review_record(world)
-    install_contest_review_record(world, record)
-    assert read_contest_review_record(world) == record
+    pending = ok(api.post("/api/worlds/review/" + draft["draft_id"] + "/edit", json={
+        "expected_revision_id": draft["revision"]["revision_id"],
+        "world": world.model_dump(mode="json"), "contest_plan": raw}))
+    pending_world = WorldDefinition.model_validate(pending["world"])
+    assert read_contest_review_record(pending_world) == record
     with pytest.raises(ContestReviewRequired):
-        validate_contest_review_binding(world, None)
-    pending = ok(edit(api, draft, world.model_dump(mode="json")))
+        validate_contest_review_binding(pending_world, None)
     assert pending["revision"]["origin"] == "manual_edit"
     confirmed = ok(confirm(api, pending))
     saved = get_session(confirmed["session_id"])

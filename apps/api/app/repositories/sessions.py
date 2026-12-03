@@ -218,9 +218,8 @@ def get_session(session_id: str) -> dict[str, Any] | None:
             if repaired.rowcount != 1:
                 raise ValueError("Session snapshot changed during runtime projection repair")
         world_state = projected_state
-        if has_directed_contest(world):
-            from app.repositories.contest_audits import validate_contest_history
-            validate_contest_history(connection, row["id"], world, review, world_state, int(row["turn_count"]))
+        from app.repositories.contest_audits import validate_contest_history
+        validate_contest_history(connection, row["id"], world, review, world_state, int(row["turn_count"]))
 
         current_turn = StoryTurn.model_validate(json.loads(row["current_turn_json"]))
         # Current turn is a presentation snapshot, never a second result authority.
