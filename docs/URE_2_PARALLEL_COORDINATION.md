@@ -478,3 +478,16 @@ Snapshot: 2026-12-04 17:09Z. This entry supersedes stale pending statuses above 
 - E: WAIT.
 
 All new candidate commits must receive their own automatic exact-SHA CI; never reuse CI from an ancestor. Candidate green and reviewer CONCUR are inputs to later integrated-tree testing, not formal module acceptance. Preserve the project-wide rule: development may run in parallel, while complete U05/U06/URE2/NPL2 modules receive unified formal acceptance at meaningful batch boundaries.
+
+
+### Correction — D admission-consumer failure is gated on A-owned public wiring
+
+After reading the exact failing consumer test and current source at failed #268 SHA `8bbea72fef79b8c567140ff2fa97d6ec3ca71f00`, do not blindly rewrite D's test fixture or weaken/skip the regression. The test creates ordinary `open_gate` / `close_gate` rules and expects them in the saved `action-options` pool. Current `structured_actions.action_options` does not route these ordinary custom IDs through a public generic-action selector; the ordinary path requires `classify_player_task(...).candidate.action_id == key`, so the custom `open_gate` key is not surfaced. The newly added `evaluate_contest_admission` helper is not imported/called by `structured_actions`; it is a distinct positive-contest gate, not by itself a public ordinary-action option route.
+
+The existing D ownership registration #7380403104 explicitly reserves `test_ure_contest_admission_consumers.py` to D **after A's real shared wiring is available**. Therefore:
+- D must first report this exact root-cause boundary and any missing public contract; do not change the consumer file, fake an option, skip the tests, or touch A-owned shared files.
+- A retains exclusive ownership of the public option/route and shared integration code. A will decide and implement the actual reviewed public action-selection/validation path in A-owned files before D's consumer tests are released for repair/extension.
+- After A's route is present on an exact new integration SHA, D may update only its sole-owned consumer test file if a genuine fixture/assertion mismatch remains; the tests must exercise the real public route and F2/F3 settlement.
+- This correction supersedes the prior comment's shorthand "repair fixture/公开选项不匹配": D is not authorized to manufacture an option in tests when production does not expose one.
+
+D's #273 math-review eligibility check remains a separate later task; no self-review if author identity is uncertain.
