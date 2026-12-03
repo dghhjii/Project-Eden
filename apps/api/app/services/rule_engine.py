@@ -17,11 +17,14 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, Strict
 from app.domain.source_provenance import ObjectiveParameterEvidence
 from app.services.objective_resolution import (
     MAX_CHECK_VALUE, ObjectiveCheckSpec, ObjectiveCheckResult, compute_check,
-    ObjectiveCheckV2Spec, ObjectiveCheckV2Result, MixedObjectiveCheckSpec, compute_check_v2,
+    ObjectiveCheckV2Spec, ObjectiveCheckV2Result, MixedObjectiveCheckSpec, LayeredObjectiveCheckSpec, compute_check_v2,
 )
 
 from app.services.ure_math import Probability, ReplayIdentity, ReplaySample, sample_replay
-from app.services.mixed_attributes import compose_capability
+from app.services.mixed_attributes import (
+    compose_capability, NumericScale, NumericAttributeSpace, compose_layered_capability,
+    equipped_contributions,
+)
 from app.services.objective_work import ObjectiveWorkSpec, ObjectiveWorkResult, compute_work
 from app.services.objective_contest import (
     ObjectiveContestSpec, ContestCounters, ContestResult, compute_contest,
@@ -75,6 +78,20 @@ class AttributeSpec(StrictModel):
             raise RuleError(f"invalid value for {self.label}")
 
 
+class TypedAttributeSpec(AttributeSpec):
+    """Additive opt-in definition; legacy AttributeSpec serialization unchanged."""
+
+    attribute_scale: NumericScale
+
+    @model_validator(mode="after")
+    def validate_reference_space(self):
+        if (self.kind != "integer" or self.unit is None or self.minimum is None
+                or self.maximum is None or not 0 <= self.minimum <= self.maximum <= MAX_CHECK_VALUE):
+            raise ValueError("typed reference space requires bounded integer ticks and unit")
+        self.attribute_scale.quantity(self.maximum, self.unit)
+        return self
+
+
 def checked_integer_add(spec: AttributeSpec, old: Scalar, amount: Scalar) -> int:
     """Shared bounded integer arithmetic for ordinary and authorized system effects."""
     spec.check(old)
@@ -110,7 +127,7 @@ class ActionRule(StrictModel):
     success_effects: list[Effect] = Field(default_factory=list, max_length=24)
     failure_effects: list[Effect] = Field(default_factory=list, max_length=24)
     success_percent: int = Field(default=100, ge=0, le=100)
-    objective_check: ObjectiveCheckSpec | ObjectiveCheckV2Spec | MixedObjectiveCheckSpec | None = None
+    objective_check: ObjectiveCheckSpec | ObjectiveCheckV2Spec | MixedObjectiveCheckSpec | LayeredObjectiveCheckSpec | None = None
     objective_work: ObjectiveWorkSpec | None = None
     objective_work_gate: ObjectiveCheckSpec | None = None
     objective_allocation_gate: ObjectiveCheckSpec | None = None
@@ -131,7 +148,7 @@ class ActionRule(StrictModel):
 
 class RulePackage(StrictModel):
     version: Literal[1] = 1
-    attributes: dict[str, AttributeSpec] = Field(default_factory=dict, max_length=128)
+    attributes: dict[str, AttributeSpec | TypedAttributeSpec] = Field(default_factory=dict, max_length=128)
     actions: dict[str, ActionRule] = Field(default_factory=dict, max_length=128)
 
     @model_validator(mode="after")
@@ -156,6 +173,8 @@ class RulePackage(StrictModel):
                     raise ValueError("objective check requires an actor-only rule without legacy percent RNG")
                 if isinstance(check, MixedObjectiveCheckSpec):
                     validate_mixed_binding(self, check)
+                if isinstance(check, LayeredObjectiveCheckSpec):
+                    validate_layered_binding(self, check)
             if rule.objective_work_gate is not None and rule.objective_work is None:
                 raise RuleError("work gate requires an objective work recipe")
             if rule.objective_work is not None:
@@ -195,6 +214,7 @@ class RulePackage(StrictModel):
             for cost in rule.costs:
                 if cost.op != "add" or type(cost.value) is not int or cost.value >= 0:
                     raise ValueError("costs must be negative integer additions")
+        validate_protected_layered_writes(self)
         return self
 
 
@@ -298,6 +318,102 @@ def validate_mixed_binding(package: RulePackage, check: MixedObjectiveCheckSpec)
         definition.check(gate.value)
 
 
+def resolve_attribute_space(package: RulePackage, attribute_key: str, world_id: str) -> NumericAttributeSpace:
+    """Exact U03 adapter contract, no initialization or save write authority."""
+    attr = package.attributes.get(attribute_key)
+    if not isinstance(attr, TypedAttributeSpec):
+        raise RuleError("reviewed typed attribute space required")
+    if type(world_id) is not str or not 1 <= len(world_id) <= 256 or not world_id.strip():
+        raise RuleError("invalid attribute world identity")
+    return NumericAttributeSpace(world_id, attribute_key, attr.unit, attr.attribute_scale,
+                                 attr.minimum, attr.maximum)
+
+
+def validate_layered_binding(package: RulePackage, check: LayeredObjectiveCheckSpec) -> None:
+    policy = check.layered_attributes
+    base = package.attributes.get(check.capability_attribute)
+    if (not isinstance(base, TypedAttributeSpec) or base.unit != check.unit
+            or base.attribute_scale.identity != policy.scale_identity
+            or check.capability_attribute in policy.input_keys):
+        raise RuleError("layered base requires same reviewed channel/context/scale")
+    for slot, choices in policy.gear_slots.items():
+        definition = package.attributes.get(slot)
+        if (definition is None or definition.kind != "label"
+                or len(definition.allowed) != len(set(definition.allowed))
+                or set(definition.allowed) != set(choices)):
+            raise RuleError("layered gear slot requires exhaustive label mapping")
+    for item in policy.equipment.values():
+        definition = package.attributes.get(item.ownership_attribute)
+        if definition is None or definition.kind != "boolean":
+            raise RuleError("equipment requires a reviewed ownership flag")
+    for key in policy.condition_attributes:
+        definition = package.attributes.get(key)
+        if (definition is None or definition.kind != "integer" or definition.unit != "basis-point"
+                or definition.minimum is None or definition.maximum is None
+                or not 0 <= definition.minimum <= definition.maximum <= 20000):
+            raise RuleError("layered condition requires bounded basis-point attribute")
+    for gate in policy.interaction_gates:
+        definition = package.attributes.get(gate.attribute)
+        if (definition is None or definition.kind not in {"boolean", "label"}
+                or (definition.kind == "label" and not definition.allowed)):
+            raise RuleError("layered interaction requires categorical attribute")
+        definition.check(gate.value)
+
+
+def protected_layered_keys(package: RulePackage) -> set[str]:
+    """Only new opt-in typed/layered fields; never change legacy rule admission."""
+    keys = {key for key, attr in package.attributes.items() if isinstance(attr, TypedAttributeSpec)}
+    for rule in package.actions.values():
+        check = rule.objective_check
+        if isinstance(check, LayeredObjectiveCheckSpec):
+            keys.add(check.capability_attribute)
+            keys.update(check.layered_attributes.input_keys)
+    return keys
+
+
+def validate_layered_values(package: RulePackage, values: dict[str, Scalar]) -> None:
+    for key in sorted(protected_layered_keys(package)):
+        if key not in values:
+            raise RuleError("protected layered input missing")
+        package.attributes[key].check(values[key])
+    for rule in package.actions.values():
+        check = rule.objective_check
+        if isinstance(check, LayeredObjectiveCheckSpec):
+            equipped_contributions(check.layered_attributes, values)
+
+
+def validate_protected_layered_writes(package: RulePackage) -> None:
+    """New protected fields change only via existing explicit v2 checked effects."""
+    protected = protected_layered_keys(package)
+    if not protected:
+        return
+    validate_layered_values(package, {key: attr.default for key, attr in package.attributes.items()})
+    for rule in package.actions.values():
+        writes = {item.attribute for item in [*rule.costs, *rule.success_effects, *rule.failure_effects]}
+        if rule.objective_work is not None:
+            writes.add(rule.objective_work.output_attribute)
+            writes.update(item.attribute for item in rule.objective_work.inputs)
+        if rule.objective_contest is not None:
+            writes.update(rule.objective_contest.counter_keys)
+        if protected.intersection(writes) and (
+                not is_v2_check(rule) or rule.requires_target or rule.same_location
+                or any((rule.objective_work, rule.objective_work_gate,
+                        rule.objective_contest, rule.objective_allocation_gate))):
+            raise RuleError("protected layered writes require explicit actor-only v2 checked effects")
+
+
+def resolve_layered_projection(package: RulePackage, check: LayeredObjectiveCheckSpec,
+                               attributes: dict[str, Scalar], *, location_id: str | None):
+    """Read-only typed U04 input. No independent ownership or state mutation."""
+    validate_layered_binding(package, check)
+    validate_layered_values(package, attributes)
+    base = package.attributes[check.capability_attribute]
+    return compose_layered_capability(check.layered_attributes,
+                                      attributes[check.capability_attribute],
+                                      scale=base.attribute_scale, unit=base.unit,
+                                      values=attributes, location_id=location_id)
+
+
 def resolve_objective_check(package: RulePackage, rule: ActionRule,
                             attributes: dict[str, Scalar], *, location_id: str | None = None) -> ObjectiveCheckResult | ObjectiveCheckV2Result | None:
     """Resolve a configured check from the beginning-of-action actor snapshot."""
@@ -330,6 +446,11 @@ def resolve_objective_check(package: RulePackage, rule: ActionRule,
             # pre-efficiency capability; the identity binds all raw inputs.
             check = ObjectiveCheckV2Spec.model_validate(
                 check.model_dump(exclude={"mixed_attributes"}))
+        elif isinstance(check, LayeredObjectiveCheckSpec):
+            capability = resolve_layered_projection(package, check, attributes,
+                                                    location_id=location_id).capability
+            # Difficulty and capability are ticks in this explicitly bound scale.
+            check = ObjectiveCheckV2Spec.model_validate(check.model_dump(exclude={"layered_attributes"}))
         return compute_check_v2(check, capability, unit=spec.unit)
     value = attributes.get(check.capability_attribute, spec.default)
     spec.check(value)
@@ -516,6 +637,8 @@ def v2_check_inputs(package: RulePackage, rule: ActionRule,
     keys = {rule.objective_check.capability_attribute}
     if isinstance(rule.objective_check, MixedObjectiveCheckSpec):
         keys.update(rule.objective_check.mixed_attributes.input_keys)
+    keys.update(protected_layered_keys(package))
+    validate_layered_values(package, attributes)
     for item in [*rule.conditions, *rule.costs, *rule.success_effects, *rule.failure_effects]:
         keys.add(item.attribute)
     values = {}
@@ -538,12 +661,15 @@ def _v2_check_digests(package: RulePackage, rule_id: str, attributes: dict[str, 
     values = v2_check_inputs(package, rule, attributes)
     if not location_id:
         raise RuleError("v2 check location missing")
-    return (
-        _check_digest([location_id, values]),
-        _check_digest([package.version, rule_id, rule.model_dump(mode="json"),
-                       rule.objective_check.model_dump(mode="json"),
-                       {k: package.attributes[k].model_dump(mode="json") for k in values}]),
-    )
+    config = [package.version, rule_id, rule.model_dump(mode="json"),
+              rule.objective_check.model_dump(mode="json"),
+              {k: package.attributes[k].model_dump(mode="json") for k in values}]
+    if protected_layered_keys(package):
+        # All post-branch equipment constraints used in validation are bound.
+        config.append({key: other.objective_check.model_dump(mode="json")
+                       for key, other in sorted(package.actions.items())
+                       if isinstance(other.objective_check, LayeredObjectiveCheckSpec)})
+    return _check_digest([location_id, values]), _check_digest(config)
 
 
 def check_replay_identity(package: RulePackage, rule_id: str, attributes: dict[str, Scalar],
@@ -589,6 +715,7 @@ def _prepare_v2_branches(package: RulePackage, current: MechanicsState, request:
         candidate = execute_action(branch_package, current, request, seed=0)
         if candidate.status != ("success" if success else "failure"):
             raise RuleError("v2 check branch blocked:" + candidate.reason)
+        validate_layered_values(package, candidate.state.entities[request.actor_id].attributes)
         candidates[success] = candidate
     return check, candidates
 

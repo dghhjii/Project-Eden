@@ -233,3 +233,235 @@ def test_mixed_ephemeral_options_require_all_current_values(offline, monkeypatch
         damaged["entity_attributes"]["character:lyra"].update(change)
         assert not any(o["selection"]["action_id"] == "practice"
                        for o in ephemeral_options(offline, world, damaged)["options"])
+
+
+# U02-B: opt-in typed reference scales and distinct owned equipment slots.
+from app.services.objective_resolution import LayeredObjectiveCheckSpec
+from app.services.rule_engine import (
+    TypedAttributeSpec, resolve_attribute_space, resolve_layered_projection,
+)
+from app.services.state_transition import StateTransitionService
+from app.services.state_engine import create_initial_world_state
+from app.schemas import StateDelta
+from test_state_engine import make_opening
+
+
+def scale_definition(**overrides):
+    return {"version": 1, "dimension": "world_capability", "channel": "study",
+            "context": "training", "scale_version": 1, "quantum_mantissa": 1,
+            "quantum_scale": 10, "reference_ticks": 80,
+            "source_note": "Synthetic approved reference.", **overrides}
+
+
+def layered_world():
+    world = mixed_world()
+    rules = world.world_bible.mechanics
+    attrs = rules["attributes"]
+    attrs["aptitude"]["attribute_scale"] = scale_definition()
+    attrs["gear_slot"]["allowed"] = ["none", "tool", "lens"]
+    attrs.update({
+        "lens_slot": {"label": "镜片槽", "kind": "label", "default": "lens",
+                      "allowed": ["none", "lens"]},
+        "owned_tool": {"label": "拥有工具", "kind": "boolean", "default": True},
+        "owned_lens": {"label": "拥有镜片", "kind": "boolean", "default": True},
+        "focus": {"label": "专注", "kind": "integer", "default": 10000,
+                  "unit": "basis-point", "minimum": 0, "maximum": 20000},
+        "capacity": {"label": "容量", "kind": "integer", "default": 10,
+                     "minimum": 0, "maximum": 100, "unit": "volume",
+                     "attribute_scale": scale_definition(dimension="capacity", channel="storage",
+                        context="workshop", scale_version=2, quantum_mantissa=2, quantum_scale=1)},
+    })
+    check = rules["actions"]["practice"]["objective_check"]
+    del check["mixed_attributes"]
+    check["layered_attributes"] = {
+        "version": 2, "base_channel": "study", "base_context": "training",
+        "base_scale_version": 1, "gear_slots": {"gear_slot": ["none", "tool", "lens"],
+                                                "lens_slot": ["none", "lens"]},
+        "equipment": {"tool": {"ownership_attribute": "owned_tool", "contribution_ticks": 20},
+                      "lens": {"ownership_attribute": "owned_lens", "contribution_ticks": 10}},
+        "condition_attributes": ["readiness", "focus"],
+        "environment_factors_bp": {"harbor": 12500, "archive": 7500},
+        "capability_cap": 500, "interaction_gates": [{"attribute": "permitted", "value": True}],
+        "source_note": "Synthetic reviewed gear and environment policy.",
+    }
+    # Explicit v2 actor-only deterministic endpoint: no legacy write bypass.
+    from test_objective_resolution import check_config
+    def edit(label, attribute, value, op="set"):
+        return {"label": label, "minutes": 1, "success_effects": [
+            {"attribute": attribute, "op": op, "value": value}],
+            "objective_check": check_config(formula_version=2, probability_exponent=1, difficulty=0)}
+    rules["actions"].update({
+        "stow": edit("收起工具", "gear_slot", "none"),
+        "rest": edit("休息", "readiness", 1000, "add"),
+        "duplicate": edit("重复佩戴镜片", "gear_slot", "lens"),
+        "revoke": edit("丢弃已装备镜片", "owned_lens", False),
+    })
+    return world
+
+
+def layered_mechanics(package, **changes):
+    state = mixed_state()
+    actor = state.entities["character:lyra"]
+    actor.attributes = {key: attr.default for key, attr in package.attributes.items()}
+    actor.attributes.update(changes)
+    return state
+
+
+def test_layered_typed_space_and_exact_projection():
+    world = layered_world()
+    package = resolve_world_profile(world.world_bible).rule_package
+    assert package is not None
+    assert isinstance(package.attributes["aptitude"], TypedAttributeSpec)
+    assert RulePackage.model_validate(package.model_dump(mode="json")) == package
+    assert isinstance(package.actions["practice"].objective_check, LayeredObjectiveCheckSpec)
+    study = resolve_attribute_space(package, "aptitude", world.id)
+    capacity = resolve_attribute_space(package, "capacity", world.id)
+    assert (study.definition.channel, study.definition.context, study.definition.scale_version) == (
+        "study", "training", 1)
+    assert study.quantity(80) == Quantity(80, 10, "skill-point")
+    assert study.ticks_from_quantity(Quantity(8, 1, "skill-point")) == 80
+    assert capacity.quantity(10) == Quantity(20, 1, "volume")
+    for bad in (Quantity(801, 100, "skill-point"), Quantity(101, 10, "skill-point"),
+                Quantity(8, 1, "volume")):
+        with pytest.raises(ValueError):
+            study.ticks_from_quantity(bad)
+    with pytest.raises(ValueError):
+        resolve_attribute_space(package, "energy", world.id)
+    values = layered_mechanics(package).entities["character:lyra"].attributes
+    spec = package.actions["practice"].objective_check
+    harbor = resolve_layered_projection(package, spec, values, location_id="harbor")
+    archive = resolve_layered_projection(package, spec, values, location_id="archive")
+    assert harbor.capability == 110 and harbor.effective == Quantity(110, 10, "skill-point")
+    assert archive.capability == 66
+    assert sum(amount for _, _, amount in harbor.equipment) == 30
+    assert Fraction(harbor.exact.mantissa, harbor.exact.scale) == 11
+    assert Fraction(archive.exact.mantissa, archive.exact.scale) == Fraction(66, 10)
+    assert values["aptitude"] == 80
+
+
+@pytest.mark.parametrize("fault", ["scale", "context", "alias", "bad_unit", "float_quantum",
+                                    "unowned_default", "duplicate_default", "ordinary_write",
+                                    "missing_choice"])
+def test_layered_invalid_definition_fails_closed(fault):
+    raw = layered_world().world_bible.mechanics
+    attrs = raw["attributes"]
+    policy = raw["actions"]["practice"]["objective_check"]["layered_attributes"]
+    if fault == "scale":
+        policy["base_scale_version"] = 2
+    elif fault == "context":
+        policy["base_context"] = "other"
+    elif fault == "alias":
+        policy["equipment"]["lens"]["ownership_attribute"] = "owned_tool"
+    elif fault == "bad_unit":
+        attrs["focus"]["unit"] = "volume"
+    elif fault == "float_quantum":
+        attrs["aptitude"]["attribute_scale"]["quantum_scale"] = 10.0
+    elif fault == "unowned_default":
+        attrs["owned_tool"]["default"] = False
+    elif fault == "duplicate_default":
+        attrs["gear_slot"]["default"] = "lens"
+    elif fault == "ordinary_write":
+        del raw["actions"]["stow"]["objective_check"]
+    elif fault == "missing_choice":
+        attrs["gear_slot"]["allowed"].remove("lens")
+    with pytest.raises(ValueError):
+        RulePackage.model_validate(raw)
+
+
+@pytest.mark.parametrize("fault", ["duplicate", "revoke", "unowned", "missing", "gate"])
+def test_layered_invalid_snapshot_or_branch_never_draws(monkeypatch, fault):
+    from app.services import rule_engine
+    package = RulePackage.model_validate(layered_world().world_bible.mechanics)
+    state = layered_mechanics(package)
+    actor = state.entities["character:lyra"]
+    key = fault if fault in ("duplicate", "revoke") else "practice"
+    identity = check_replay_identity(package, key, actor.attributes, actor.location_id,
+                                     world_id="world", scope=("saved", "save"),
+                                     attempt_id="turn-1-rule-" + key, actor_key="character:lyra")
+    if fault == "unowned":
+        actor.attributes["owned_tool"] = False
+    elif fault == "missing":
+        del actor.attributes["focus"]
+    elif fault == "gate":
+        actor.attributes["permitted"] = False
+    request = v2_request().model_copy(update={"rule_id": key})
+    before = state.model_copy(deep=True)
+    def forbidden(*args, **kwargs):
+        pytest.fail("invalid layered branch must never sample")
+    monkeypatch.setattr(rule_engine, "sample_replay", forbidden)
+    assert not probe_v2_check(package, state, request)
+    result = execute_action(package, state, request, seed=0, replay_identity=identity)
+    assert result.status == "blocked" and result.state == before and result.minutes == 0
+    assert result.replay is None and state == before
+
+
+def test_layered_real_saved_and_ephemeral_equip_condition_growth(offline, monkeypatch):
+    from app.services import rule_engine
+    world = layered_world()
+    sid, snapshot = contest_saved_fixture(world)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    samples = []
+    actual = rule_engine.sample_replay
+    def observe(chance, identity):
+        result = actual(chance, identity)
+        samples.append(result)
+        return result
+    monkeypatch.setattr(rule_engine, "sample_replay", observe)
+    saved = saved_options(offline, sid)
+    temporary = ephemeral_options(offline, world, snapshot)
+    assert {o["selection"]["action_id"] for o in saved["options"]} == {"practice", "stow", "rest"}
+    assert {o["selection"]["action_id"] for o in temporary["options"]} == {"practice", "stow", "rest"}
+    assert not samples
+    a = saved_turn(offline, sid, choose(saved, "stow"), "layered-stow")
+    b = ephemeral_turn(offline, world, snapshot, choose(temporary, "stow"))
+    assert a.status_code == b.status_code == 200, (a.text, b.text)
+    for response in (a, b):
+        values = response.json()["world_state"]["entity_attributes"]["character:lyra"]
+        assert values["gear_slot"] == "none" and values["owned_tool"] is True
+        assert values["lens_slot"] == "lens" and values["aptitude"] == 80
+    assert len(samples) == 4 and all(receipt.draw is None for receipt in samples)
+    next_saved = saved_options(offline, sid)
+    rested = saved_turn(offline, sid, choose(next_saved, "rest"), "layered-rest")
+    assert rested.status_code == 200, rested.text
+    assert rested.json()["world_state"]["entity_attributes"]["character:lyra"]["readiness"] == 9000
+    next_saved = saved_options(offline, sid)
+    done = saved_turn(offline, sid, choose(next_saved, "practice"), "layered-practice")
+    assert done.status_code == 200, done.text
+    current = done.json()["world_state"]
+    expected_ticks = (80 + 10) * 9000 * 10000 * 12500 // (10000 ** 3)
+    expected = Probability.capability_ratio(Quantity(expected_ticks, 1, "skill-point").scaled(9000, 10000),
+                                           Quantity(72, 1, "skill-point"), exponent=3)
+    assert (samples[-1].numerator, samples[-1].denominator) == (expected.numerator, expected.denominator)
+    assert samples[-1] == samples[-2]
+    event, = [e for e in current["events"] if e["id"] == "turn-3-rule-practice"]
+    assert verify_v2_event(event, world.id, ("saved", sid)) == samples[-1]
+    values = current["entity_attributes"]["character:lyra"]
+    assert values["aptitude"] == 81 and values["gear_slot"] == "none" and values["capacity"] == 10
+    assert get_session(sid)["world_state"].model_dump(mode="json") == current
+    assert current["schema_version"] == snapshot["schema_version"]
+    assert current["minute_of_day"] == snapshot["minute_of_day"] + 17
+    assert not fake.calls
+
+
+@pytest.mark.parametrize("fault", ["unauthorized", "forged_ownership"])
+def test_layered_f3_rejects_unauthorized_or_forged_equipment_effect(monkeypatch, fault):
+    from app.services.action_executor import ActionExecutor
+    world = layered_world()
+    initial = create_initial_world_state(world, make_opening())
+    before = initial.model_copy(deep=True)
+    if fault == "forged_ownership":
+        actual = ActionExecutor.execute
+        def forged(self, *args, **kwargs):
+            result = actual(self, *args, **kwargs)
+            if result.status == "accepted":
+                result.candidate_state.entity_attributes["character:lyra"]["owned_lens"] = False
+            return result
+        monkeypatch.setattr(ActionExecutor, "execute", forged)
+    result = StateTransitionService.apply_with_outcome(
+        world, initial, StateDelta(time_advance_minutes=0, rule_actions=[
+            {"action_id": "stow", "summary": "收起工具"}]), 1,
+        player_action="观察" if fault == "unauthorized" else "收起工具",
+        replay_scope=("ephemeral", "ephemeral"))
+    assert result.state.entity_attributes == before.entity_attributes
+    assert result.state.minute_of_day == before.minute_of_day and initial == before
+    assert not any(event.id == "turn-1-rule-stow" for event in result.state.events)

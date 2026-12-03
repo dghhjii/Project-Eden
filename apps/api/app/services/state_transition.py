@@ -16,6 +16,7 @@ from app.services.rule_engine import (
     RuleActionRequest, execute_action, resolve_objective_check, resolve_objective_work,
     resolve_objective_contest, read_contest_counters, resolve_present_gate,
     resolve_allocation_gate, is_v2_check, v2_check_inputs, check_replay_identity,
+    protected_layered_keys, validate_layered_values,
 )
 from app.services.world_profile import resolve_world_profile
 from app.services.inventory_transition import (
@@ -1139,12 +1140,13 @@ class StateTransitionService:
             # The opt-in v2 contract cannot silently replenish or reset its
             # input/cost/effect counters through the legacy initializer.
             checks_v2 = [r for r in rule_package.actions.values() if is_v2_check(r)]
-            if checks_v2:
+            if checks_v2 or protected_layered_keys(rule_package):
                 try:
                     actors = [c for c in world.world_bible.characters if c.name == world.protagonist_name]
                     if len(actors) != 1:
                         raise RuleError("invalid v2 check actor")
                     values = current_state.entity_attributes.get(f"character:{actors[0].id}", {})
+                    validate_layered_values(rule_package, values)
                     for check_rule in checks_v2:
                         v2_check_inputs(rule_package, check_rule, values)
                     # Same-turn internal social acceptance receives the already
