@@ -128,6 +128,12 @@ def test_external_resource_cannot_write_reviewed_objective_contest_counter():
         world.world_bible.mechanics["attributes"])
     state = StateTransitionService.apply_with_outcome(
         world, initial, StateDelta(time_advance_minutes=0), initial.turn_index + 1).state
+    # Surface the exact frozen V1 eligibility failure instead of letting
+    # grant_proposals silently collapse it to an empty tuple.
+    grant.config_for(world, "supply")
+    grant._eligible(world, state, "supply")
+    assert len(grant.definitions(world)) == 1
+    assert not grant.pair_only(world, "supply")
     proposal, = grant.grant_proposals(world, state)
     request = grant.grant_request(world, state, proposal)
     before = state.model_dump_json()
