@@ -1146,7 +1146,16 @@ class StateTransitionService:
                     if len(actors) != 1:
                         raise RuleError("invalid v2 check actor")
                     values = current_state.entity_attributes.get(f"character:{actors[0].id}", {})
-                    validate_layered_values(rule_package, values)
+                    if protected_layered_keys(rule_package):
+                        # No sanitation of any materialized protected entity,
+                        # including non-player characters and factions.
+                        entity_keys = {
+                            *(f"character:{item.id}" for item in world.world_bible.characters),
+                            *(f"faction:{item.id}" for item in world.world_bible.factions),
+                        }
+                        for key in sorted(entity_keys):
+                            validate_layered_values(
+                                rule_package, current_state.entity_attributes.get(key, {}))
                     for check_rule in checks_v2:
                         v2_check_inputs(rule_package, check_rule, values)
                     # Same-turn internal social acceptance receives the already

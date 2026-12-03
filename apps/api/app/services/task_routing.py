@@ -10,7 +10,8 @@ from dataclasses import dataclass
 from typing import Literal
 
 from app.schemas import GameTurnRequest
-from app.services.rule_engine import ActionRule
+from app.services.rule_engine import ActionRule, RulePackage, is_v2_check
+from app.services.objective_resolution import LayeredObjectiveCheckSpec
 from app.services.world_profile import resolve_world_profile
 
 RouteMode = Literal["local", "jev", "deepseek", "fallback"]
@@ -39,6 +40,7 @@ _HIGH_IMPACT = ("杀死", "杀害", "处决", "自杀", "毁灭", "摧毁", "宣
 # additive effects and short actions; unknown/non-additive effects escalate.
 MAX_FAST_PATH_MINUTES = 60
 MAX_FAST_PATH_ABSOLUTE_EFFECT = 20
+MAX_LAYERED_CONDITION_DELTA_BP = 2000
 
 
 @dataclass(frozen=True)
@@ -73,6 +75,47 @@ def _high_impact(rule: ActionRule, text: str) -> bool:
                or type(effect.value) is not int for effect in effects)
         or sum(abs(effect.value) for effect in effects) > MAX_FAST_PATH_ABSOLUTE_EFFECT
     )
+
+
+def _reviewed_layered_transition(package: RulePackage, rule: ActionRule) -> bool:
+    """Narrow exception for exact opt-in slot/condition changes only.
+
+    Do not grant ownership, alter categorical permissions or relax ordinary
+    effect limits. F8 probes all reachable branches and F3 still owns intent,
+    costs, state invariants and replay.
+    """
+    if (not is_v2_check(rule) or rule.requires_target or rule.same_location
+            or rule.minutes > MAX_FAST_PATH_MINUTES or any((
+                rule.objective_work, rule.objective_work_gate,
+                rule.objective_contest, rule.objective_allocation_gate))):
+        return False
+    slots, conditions = set(), set()
+    for other in package.actions.values():
+        check = other.objective_check
+        if isinstance(check, LayeredObjectiveCheckSpec):
+            slots.update(check.layered_attributes.gear_slots)
+            conditions.update(check.layered_attributes.condition_attributes)
+    if not (slots or conditions):
+        return False
+    ordinary_total, condition_total, slot_changes = 0, 0, 0
+    for effect in [*rule.costs, *rule.success_effects, *rule.failure_effects]:
+        if effect.role != "actor":
+            return False
+        if effect.attribute in slots:
+            if effect.op != "set" or type(effect.value) is not str:
+                return False
+            slot_changes += 1
+        elif effect.attribute in conditions:
+            if effect.op != "add" or type(effect.value) is not int:
+                return False
+            condition_total += abs(effect.value)
+        elif effect.op != "add" or type(effect.value) is not int:
+            return False
+        else:
+            ordinary_total += abs(effect.value)
+    return (bool(slot_changes or condition_total) and slot_changes <= 4
+            and condition_total <= MAX_LAYERED_CONDITION_DELTA_BP
+            and ordinary_total <= MAX_FAST_PATH_ABSOLUTE_EFFECT)
 
 
 def classify_player_task(request: GameTurnRequest) -> TaskEligibility:
@@ -117,7 +160,11 @@ def classify_player_task(request: GameTurnRequest) -> TaskEligibility:
     elif rule.requires_target or rule.same_location:
         return _escalate("target_required", "target_required")
     if _high_impact(rule, rule.label.casefold()):
-        return _escalate("high_impact", "high_impact")
+        # Exact label only; negation/ambiguity/high-impact text markers were
+        # already excluded. Prefixed/free-text intent keeps the old fence.
+        if not (exact and request.player_action.strip() == rule.label.strip()
+                and _reviewed_layered_transition(package, rule)):
+            return _escalate("high_impact", "high_impact")
     actors = [character for character in request.world.world_bible.characters
               if character.name == request.world.protagonist_name]
     if len(actors) != 1:

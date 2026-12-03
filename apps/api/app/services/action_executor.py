@@ -39,7 +39,7 @@ from app.services.rule_engine import (
     RulePackage,
     execute_action,
     resolve_objective_check,
-    is_v2_check, check_replay_identity,
+    is_v2_check, check_replay_identity, protected_layered_keys, validate_layered_values,
     resolve_objective_work,
     resolve_objective_contest,
     resolve_allocation_gate,
@@ -103,8 +103,11 @@ def _initialize_rule_attributes(
         ),
     }
     retained: dict[str, dict[str, int | bool | str]] = {}
+    protect = bool(protected_layered_keys(package))
     for entity_id in sorted(valid_entities):
         current = state.entity_attributes.get(entity_id, {})
+        if protect:
+            validate_layered_values(package, current)
         values: dict[str, int | bool | str] = {}
         for attribute_id, spec in package.attributes.items():
             value = current.get(attribute_id, spec.default)

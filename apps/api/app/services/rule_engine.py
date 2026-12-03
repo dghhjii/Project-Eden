@@ -382,11 +382,43 @@ def validate_layered_values(package: RulePackage, values: dict[str, Scalar]) -> 
             equipped_contributions(check.layered_attributes, values)
 
 
+def validate_layered_registry(package: RulePackage) -> None:
+    """One scale identity and ownership identity per world, across channels."""
+    scales, roles, owners, items = {}, {}, {}, {}
+    def bind(registry, key, value):
+        if key in registry and registry[key] != value:
+            raise RuleError("conflicting layered registry identity")
+        registry[key] = value
+
+    for attr in package.attributes.values():
+        if isinstance(attr, TypedAttributeSpec):
+            scale = attr.attribute_scale
+            bind(scales, scale.identity, (attr.unit, scale.dimension,
+                 scale.quantum_mantissa, scale.quantum_scale, scale.reference_ticks))
+    for rule in package.actions.values():
+        check = rule.objective_check
+        if not isinstance(check, LayeredObjectiveCheckSpec):
+            continue
+        policy = check.layered_attributes
+        bind(roles, check.capability_attribute, "base")
+        for key in policy.gear_slots:
+            bind(roles, key, "slot")
+        for key in policy.condition_attributes:
+            bind(roles, key, "condition")
+        for gate in policy.interaction_gates:
+            bind(roles, gate.attribute, "gate")
+        for item_id, item in policy.equipment.items():
+            bind(roles, item.ownership_attribute, "ownership")
+            bind(owners, item_id, item.ownership_attribute)
+            bind(items, item.ownership_attribute, item_id)
+
+
 def validate_protected_layered_writes(package: RulePackage) -> None:
     """New protected fields change only via existing explicit v2 checked effects."""
     protected = protected_layered_keys(package)
     if not protected:
         return
+    validate_layered_registry(package)
     validate_layered_values(package, {key: attr.default for key, attr in package.attributes.items()})
     for rule in package.actions.values():
         writes = {item.attribute for item in [*rule.costs, *rule.success_effects, *rule.failure_effects]}

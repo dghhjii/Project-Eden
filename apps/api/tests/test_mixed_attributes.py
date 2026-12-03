@@ -465,3 +465,67 @@ def test_layered_f3_rejects_unauthorized_or_forged_equipment_effect(monkeypatch,
     assert result.state.entity_attributes == before.entity_attributes
     assert result.state.minute_of_day == before.minute_of_day and initial == before
     assert not any(event.id == "turn-1-rule-stow" for event in result.state.events)
+
+
+def test_exact_layered_route_keeps_ordinary_risk_fence():
+    from app.schemas import GameTurnRequest
+    from app.services.task_routing import classify_player_task
+    world = layered_world()
+    state = create_initial_world_state(world, make_opening())
+    def route(text):
+        return classify_player_task(GameTurnRequest(world=world, world_state=state, player_action=text))
+    assert route("收起工具").route == "local"
+    assert route("休息").route == "local"
+    assert route("我要收起工具").route == "deepseek"
+    assert route("不要收起工具").route == "deepseek"
+    assert route("丢弃已装备镜片").route == "deepseek"
+    world.world_bible.mechanics["actions"]["rest"]["success_effects"][0]["value"] = 2001
+    assert route("休息").route == "deepseek"
+    world = mixed_world()
+    world.world_bible.mechanics["actions"]["set_slot"] = {
+        "label": "收起工具", "minutes": 1,
+        "success_effects": [{"attribute": "gear_slot", "op": "set", "value": "none"}],
+    }
+    state = create_initial_world_state(world, make_opening())
+    assert route("收起工具").route == "deepseek"
+
+
+@pytest.mark.parametrize("fault", ["scale", "ownership", "role"])
+def test_layered_registry_rejects_cross_channel_identity_conflicts(fault):
+    raw = layered_world().world_bible.mechanics
+    if fault == "scale":
+        attr = deepcopy(raw["attributes"]["aptitude"])
+        attr["attribute_scale"]["quantum_scale"] = 100
+        raw["attributes"]["alternate"] = attr
+    else:
+        other = deepcopy(raw["actions"]["practice"])
+        other["label"] = "另一能力"
+        policy = other["objective_check"]["layered_attributes"]
+        if fault == "ownership":
+            raw["attributes"]["owned_other"] = {"label": "另一所有权", "kind": "boolean", "default": True}
+            policy["equipment"]["tool"]["ownership_attribute"] = "owned_other"
+        else:
+            # Same boolean must not be treated as an equipment flag in one
+            # channel and a special categorical gate in another.
+            policy["interaction_gates"] = [{"attribute": "owned_tool", "value": True}]
+            raw["attributes"]["owned_other"] = {"label": "另一所有权", "kind": "boolean", "default": True}
+            policy["equipment"]["tool"]["ownership_attribute"] = "owned_other"
+        raw["actions"]["other"] = other
+    with pytest.raises(ValueError):
+        RulePackage.model_validate(raw)
+
+
+def test_layered_corrupt_nonplayer_snapshot_never_resets(monkeypatch):
+    from app.services import rule_engine
+    world = layered_world()
+    initial = create_initial_world_state(world, make_opening())
+    initial.entity_attributes["character:mira"]["owned_lens"] = False
+    before = initial.model_copy(deep=True)
+    def forbidden(*args, **kwargs):
+        pytest.fail("corrupt protected entity must fail before sampling")
+    monkeypatch.setattr(rule_engine, "sample_replay", forbidden)
+    result = StateTransitionService.apply_with_outcome(
+        world, initial, StateDelta(time_advance_minutes=0, rule_actions=[
+            {"action_id": "stow", "summary": "收起工具"}]), 1,
+        player_action="收起工具", replay_scope=("ephemeral", "ephemeral"))
+    assert result.state == before == initial
