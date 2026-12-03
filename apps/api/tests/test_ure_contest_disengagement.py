@@ -9,7 +9,7 @@ from app.schemas import WorldDefinition, WorldState
 from test_local_npc_behavior import offline
 from test_ure_contest_api_integration import (
     client, reviewed_session, options, accepted_stage, db_snapshot, saved_turn,
-    ok, reject, private_absent, clock,
+    ok, reject, private_absent, clock, REJECTED_TURN,
 )
 
 
@@ -19,21 +19,23 @@ def exit_option(client, sid):
     return found
 
 
-def test_actual_player_disengagement_is_not_a_win_or_another_interval(client, monkeypatch):
-    sid, detail, config, mock = reviewed_session(client, monkeypatch)
+@pytest.mark.parametrize("group", [False, True], ids=["individual", "faction"])
+def test_actual_player_disengagement_is_not_a_win_or_another_interval(client, monkeypatch, group):
+    sid, detail, config, mock = reviewed_session(client, monkeypatch, group=group, multi=group)
     world = WorldDefinition.model_validate(detail["world"])
     original = detail["world_state"]
     assert not exit_option(client, sid)
-    first, first_proof = accepted_stage(client, sid, config, options(client, sid), "stage",
+    first, first_proof = accepted_stage(client, sid, config, options(client, sid, group=group), "stage",
         original, minutes=2, outcome="ongoing", progress=(111,111),
         carry=(RATE_SCALE//10, RATE_SCALE//10))
     withdrawal, = exit_option(client, sid)
     assert withdrawal["label"] == LABEL and withdrawal["minutes"] == 0
-    assert withdrawal["target"] == {"character_id":"rival","name":"Rival"}
-    stale_stage = options(client, sid)
+    assert withdrawal["target"] == ({"kind":"faction","faction_id":"guild","name":"Guild"}
+                                     if group else {"character_id":"rival","name":"Rival"})
+    stale_stage = options(client, sid, group=group)
     before = db_snapshot()
     reject(client.post(f"/api/sessions/{sid}/turns", json={
-        "player_action": LABEL, "request_id": "unauthorized-text"}))
+        "player_action": LABEL, "request_id": "unauthorized-text"}), detail=REJECTED_TURN)
     assert db_snapshot() == before
     forged = dict(withdrawal["selection"], option_id="0"*64)
     reject(saved_turn(client, sid, forged, "forged"), code="invalid_action_option")
@@ -47,7 +49,8 @@ def test_actual_player_disengagement_is_not_a_win_or_another_interval(client, mo
     assert state["model_usage_total_calls"] == first["model_usage_total_calls"]
     proof = read_contest_audit(sid, 2)
     assert proof is not None and proof.outcome == "disengaged" and proof.minutes == 0
-    assert proof.actor_key == "character:lyra" and proof.target_key == "character:rival"
+    assert proof.actor_key == "character:lyra"
+    assert proof.target_key == ("faction:guild" if group else "character:rival")
     assert proof.replay_inputs.disengage is True
     assert all(w.before == w.after for w in proof.writes)
     event, = [e for e in state["events"] if e["id"] == proof.action_id]
@@ -63,6 +66,19 @@ def test_actual_player_disengagement_is_not_a_win_or_another_interval(client, mo
     assert not exit_option(client, sid)
     pool = ok(client.get(f"/api/sessions/{sid}/action-options"))
     assert "contest" not in {o["selection"]["action_id"] for o in pool["options"]}
+    # Unrelated gameplay remains legal after the fixed engagement is closed.
+    # No reset of counters, no additional U05 receipt, no invented reentry.
+    ordinary, = [o["selection"] for o in pool["options"] if o["selection"]["action_id"] == "stow"]
+    continued = ok(saved_turn(client, sid, ordinary, "ordinary-after-withdrawal"))["world_state"]
+    assert continued["turn_index"] == 3
+    assert continued["entity_attributes"]["character:lyra"]["gear_slot"] == "none"
+    assert read_closure(world, WorldState.model_validate(continued)) == closure
+    assert read_contest_audit(sid, 3) is None
+    assert read_contest_audit(sid, 2) == proof
+    assert read_contest_audit(sid, 1) == first_proof
+    for write in proof.writes:
+        assert continued["entity_attributes"][write.entity_key][write.attribute] == write.after
+    committed = db_snapshot()
     backup = client.get("/api/system/backup")
     assert backup.status_code == 200, backup.text
     assert client.delete(f"/api/sessions/{sid}").status_code == 200
@@ -82,3 +98,12 @@ def test_actual_player_disengagement_is_not_a_win_or_another_interval(client, mo
     with pytest.raises(ValueError):
         read_contest_audit(sid, 1)
     assert client.get("/api/system/backup").status_code == 409
+
+
+def test_objective_terminal_contest_does_not_offer_disengagement(client, monkeypatch):
+    sid, detail, config, _ = reviewed_session(client, monkeypatch, group=True, cohort=True)
+    accepted_stage(client, sid, config, options(client, sid, group=True), "terminal",
+        detail["world_state"], minutes=1, outcome="target_objective",
+        progress=(55,150), carry=(55*RATE_SCALE//100,0))
+    assert not exit_option(client, sid)
+    assert read_contest_audit(sid, 1).outcome == "target_objective"
