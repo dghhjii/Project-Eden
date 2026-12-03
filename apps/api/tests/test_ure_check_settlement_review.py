@@ -24,6 +24,11 @@ def test_actual_stochastic_singleton_ignores_unreachable_unaffordable_grade(
              else graded_world(0, 0, "stochastic"))
     mechanics = world.world_bible.mechanics
     mechanics["attributes"]["energy"]["default"] = 1
+    # Keep the actual authored hard gate, but admit exactly one energy unit
+    # so this isolates reachable grade affordability rather than hard gating.
+    assert mechanics["actions"]["practice"]["conditions"] == [
+        {"attribute": "energy", "op": "gte", "value": 5}]
+    mechanics["actions"]["practice"]["conditions"][0]["value"] = 1
     if endpoint == 0:
         mechanics["attributes"]["readiness"]["default"] = 0
     else:

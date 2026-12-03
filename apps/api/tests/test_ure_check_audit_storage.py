@@ -1,6 +1,7 @@
 """Real saved API/F3/SQLite historical replay and privacy/rollback regression."""
 import json
 import sqlite3
+from contextlib import closing, contextmanager
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,6 +16,18 @@ from test_structured_actions import (contest_saved_fixture, saved_options, ephem
                                      choose, saved_turn, ephemeral_turn, assert_session_unchanged)
 from test_director_opportunities import configure_api
 from test_local_npc_behavior import offline
+
+
+@contextmanager
+def edit_backup(path):
+    # SQLite backup inherits the WAL header. Mutate the single file that
+    # restore actually reads, not a sidecar WAL still held by a connection.
+    before = path.read_bytes()
+    with closing(sqlite3.connect(path)) as conn:
+        assert conn.execute("PRAGMA journal_mode=DELETE").fetchone()[0] == "delete"
+        with conn:
+            yield conn
+    assert path.read_bytes() != before
 
 
 def rows(sid):
@@ -119,7 +132,7 @@ def test_corrupt_private_audit_backup_cannot_replace_live_database(offline, monk
     generation = get_database_generation()
     path = tmp_path / "corrupt-backup.db"
     path.write_bytes(create_database_backup())
-    with sqlite3.connect(path) as conn:
+    with edit_backup(path) as conn:
         if fault == "all_null":
             conn.execute("UPDATE session_turns SET graded_audit_json=NULL, graded_audit_action_id=NULL,"
                          "graded_audit_commitment=NULL WHERE session_id=? AND turn_index=1", (sid,))
@@ -179,7 +192,7 @@ def test_v6_backup_migrates_only_private_nullable_columns(offline, monkeypatch, 
     before = get_session(sid)
     path = tmp_path / "version6.db"
     path.write_bytes(create_database_backup())
-    with sqlite3.connect(path) as conn:
+    with edit_backup(path) as conn:
         for name in ("graded_audit_json", "graded_audit_action_id", "graded_audit_commitment"):
             conn.execute(f"ALTER TABLE session_turns DROP COLUMN {name}")
         conn.execute("PRAGMA user_version=6")
@@ -235,7 +248,7 @@ def test_restore_endpoint_redacts_invalid_private_codec_input(offline, monkeypat
     path = tmp_path / "bad-private.db"
     path.write_bytes(create_database_backup())
     secret = "PRIVATE_SYNTHETIC_AUDIT_SENTINEL"
-    with sqlite3.connect(path) as conn:
+    with edit_backup(path) as conn:
         conn.execute("UPDATE session_turns SET graded_audit_json=? WHERE session_id=?",
                      (json.dumps({"private": secret}), sid))
     response = offline.post("/api/system/restore", content=path.read_bytes())
@@ -251,11 +264,11 @@ def test_v7_ddl_failure_is_atomic(offline, tmp_path):
         pass
     path = tmp_path / "migration-fault.db"
     path.write_bytes(create_database_backup())
-    with sqlite3.connect(path) as conn:
+    with edit_backup(path) as conn:
         for name in ("graded_audit_json", "graded_audit_action_id", "graded_audit_commitment"):
             conn.execute(f"ALTER TABLE session_turns DROP COLUMN {name}")
         conn.execute("PRAGMA user_version=6")
-    with sqlite3.connect(path) as conn:
+    with edit_backup(path) as conn:
         alters = []
         def authorizer(action, arg1, arg2, dbname, trigger):
             if action == sqlite3.SQLITE_ALTER_TABLE:
@@ -362,7 +375,7 @@ def test_private_history_outlives_actual_event_retention(offline, monkeypatch, t
     assert read_graded_audit(sid, 1).receipt == original.receipt
     path = tmp_path / "aged-corruption.db"
     path.write_bytes(backup)
-    with sqlite3.connect(path) as conn:
+    with edit_backup(path) as conn:
         conn.execute("UPDATE session_turns SET graded_audit_json=NULL WHERE session_id=? AND turn_index=1", (sid,))
     generation = get_database_generation()
     with pytest.raises(ValueError):
