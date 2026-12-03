@@ -209,7 +209,9 @@ def test_actual_stochastic_original_replay_and_restore(offline, monkeypatch):
     assert not observed
     a = saved_turn(offline, sid, option, "graded-replay")
     assert a.status_code == 200, a.text
-    assert len(observed) == 2 and observed[0] == observed[1]
+    # F2/F3 plus the private append/codec may independently replay the same
+    # immutable input. All saved replays must agree, not merely the first two.
+    assert len(observed) >= 2 and all(x == observed[0] for x in observed)
     first_receipt = observed[0]
     assert first_receipt.receipt.sample is not None and first_receipt.receipt.sample.draw is not None
     grade = first_receipt.receipt.grade
@@ -220,21 +222,24 @@ def test_actual_stochastic_original_replay_and_restore(offline, monkeypatch):
     assert actor["progress"] == snapshot["entity_attributes"]["character:lyra"]["progress"] + amount
     assert "minutes=" + str(amount * 5) + "；" in first["summary"]
     after = create_database_backup()
+    count = len(observed)
     b = ephemeral_turn(offline, world, snapshot, temporary)
     assert b.status_code == 200, b.text
-    assert len(observed) == 4 and observed[2] == observed[3]
-    assert observed[2].identity.scope_kind == "ephemeral"
-    assert observed[2].identity != first_receipt.identity
-    event_grade(b.json()["world_state"], observed[2].receipt.grade)
+    assert len(observed) == count + 2 and observed[count] == observed[count + 1]
+    assert observed[count].identity.scope_kind == "ephemeral"
+    assert observed[count].identity != first_receipt.identity
+    event_grade(b.json()["world_state"], observed[count].receipt.grade)
     assert restore_database_backup(before) == 1
     assert get_session(sid)["world_state"].model_dump(mode="json") == snapshot
     assert saved_turn(offline, sid, option, "graded-replay").status_code == 409
     fresh = choose(saved_options(offline, sid), "practice")
     assert fresh["option_id"] != option["option_id"]
-    assert len(observed) == 4
+    assert len(observed) == count + 2
+    retry_start = len(observed)
     retry = saved_turn(offline, sid, fresh, "graded-replay")
     assert retry.status_code == 200, retry.text
-    assert len(observed) == 6 and observed[4] == observed[5] == first_receipt
+    assert len(observed) >= retry_start + 2
+    assert all(x == first_receipt for x in observed[retry_start:])
     assert event_grade(retry.json()["world_state"], grade) == first
     assert restore_database_backup(after) == 1
     reloaded = get_session(sid)["world_state"].model_dump(mode="json")

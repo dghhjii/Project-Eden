@@ -1,0 +1,184 @@
+"""Real saved API/F3/SQLite historical replay and privacy/rollback regression."""
+import json
+import sqlite3
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import main as main_module
+from app.database import (create_database_backup, get_connection, get_database_generation,
+                          restore_database_backup)
+from app.repositories.graded_audits import read_graded_audit
+from app.repositories.sessions import get_session
+from test_ure_check_settlement import graded_world, event_grade
+from test_structured_actions import (contest_saved_fixture, saved_options, ephemeral_options,
+                                     choose, saved_turn, ephemeral_turn, assert_session_unchanged)
+from test_director_opportunities import configure_api
+from test_local_npc_behavior import offline
+
+
+def rows(sid):
+    with get_connection() as connection:
+        return [tuple(row) for row in connection.execute(
+            "SELECT turn_index,graded_audit_json,graded_audit_action_id,graded_audit_commitment "
+            "FROM session_turns WHERE session_id=? ORDER BY turn_index", (sid,))]
+
+
+def private_fields_absent(raw):
+    for key in ('"graded_audit_json"', '"graded_audit_action_id"',
+                '"graded_audit_commitment"', '"before_attributes"', '"after_attributes"',
+                '"graded_audits"'):
+        assert key not in raw
+
+
+def run_check(client, sid, request_id):
+    option = choose(saved_options(client, sid), "practice")
+    result = saved_turn(client, sid, option, request_id)
+    assert result.status_code == 200, result.text
+    private_fields_absent(result.text)
+    return result.json()
+
+
+def test_persisted_historical_replay_after_ordinary_continuation_and_restore(offline, monkeypatch):
+    world = graded_world(mode="stochastic")
+    sid, original = contest_saved_fixture(world)
+    fake, _ = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    option = choose(saved_options(offline, sid), "practice")
+    assert rows(sid) == []
+    a = saved_turn(offline, sid, option, "audit-first")
+    assert a.status_code == 200, a.text
+    private_fields_absent(a.text)
+    first = a.json()["world_state"]
+    # No spy, original backup or in-memory receipt required by the consumer.
+    audit = read_graded_audit(sid, 1)
+    assert audit is not None
+    assert dict(audit.before_attributes) == original["entity_attributes"]["character:lyra"]
+    assert dict(audit.after_attributes) == first["entity_attributes"]["character:lyra"]
+    assert audit.receipt.receipt.sample is not None
+    assert first["minute_of_day"] == original["minute_of_day"] + audit.minutes
+    assert rows(sid)[0][2:] == (audit.action_id, audit.receipt.commitment)
+    assert saved_turn(offline, sid, option, "audit-first").status_code == 409
+    assert len(rows(sid)) == 1
+
+    # Ordinary narrative receives no private record, even after a prior check.
+    complete = fake.complete
+    observed = []
+    async def inspect_prompt(messages, **kwargs):
+        for message in messages:
+            private_fields_absent(message["content"])
+        observed.append(True)
+        return await complete(messages, **kwargs)
+    monkeypatch.setattr(fake, "complete", inspect_prompt)
+    plain = offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "观察周围", "request_id": "ordinary-after"})
+    assert plain.status_code == 200, plain.text
+    assert observed
+    private_fields_absent(plain.text)
+    assert rows(sid)[1] == (2, None, None, None)
+    assert read_graded_audit(sid, 2) is None
+
+    second = run_check(offline, sid, "audit-second")
+    assert second["world_state"]["turn_index"] == 3
+    # Post-turn backup only; all prior live state is already overwritten.
+    after = create_database_backup()
+    run_check(offline, sid, "audit-third")
+    assert restore_database_backup(after) == 1
+    with TestClient(main_module.app) as reopened:
+        detail = reopened.get(f"/api/sessions/{sid}")
+        assert detail.status_code == 200, detail.text
+        private_fields_absent(detail.text)
+        options = reopened.get(f"/api/sessions/{sid}/action-options")
+        assert options.status_code == 200
+        private_fields_absent(options.text)
+        persisted = read_graded_audit(sid, 1)
+        assert persisted.receipt == audit.receipt
+        assert dict(persisted.before_attributes) == dict(audit.before_attributes)
+        assert dict(persisted.after_attributes) == dict(audit.after_attributes)
+        assert read_graded_audit(sid, 3) is not None
+        assert read_graded_audit(sid, 4) is None
+        assert get_session(sid)["turn_count"] == 3
+        # Ephemeral check has no stored history row.
+        current = get_session(sid)["world_state"].model_dump(mode="json")
+        temp = choose(ephemeral_options(reopened, world, current), "practice")
+        stored = rows(sid)
+        ep = ephemeral_turn(reopened, world, current, temp)
+        assert ep.status_code == 200, ep.text
+        private_fields_absent(ep.text)
+        assert rows(sid) == stored
+
+
+@pytest.mark.parametrize("fault", ["payload", "missing", "wrong_action", "commitment", "oversize", "all_null", "copied_turn"])
+def test_corrupt_private_audit_backup_cannot_replace_live_database(offline, monkeypatch, tmp_path, fault):
+    world = graded_world()
+    sid, _ = contest_saved_fixture(world)
+    configure_api(monkeypatch, {"time_advance_minutes": 0})
+    run_check(offline, sid, "first")
+    run_check(offline, sid, "second")
+    before = get_session(sid)
+    expected = rows(sid)
+    generation = get_database_generation()
+    path = tmp_path / "corrupt-backup.db"
+    path.write_bytes(create_database_backup())
+    with sqlite3.connect(path) as conn:
+        if fault == "all_null":
+            conn.execute("UPDATE session_turns SET graded_audit_json=NULL, graded_audit_action_id=NULL,"
+                         "graded_audit_commitment=NULL WHERE session_id=? AND turn_index=1", (sid,))
+        elif fault == "copied_turn":
+            conn.execute("UPDATE session_turns SET graded_audit_json=?,graded_audit_action_id=?,"
+                         "graded_audit_commitment=? WHERE session_id=? AND turn_index=1", (*expected[1][1:], sid))
+        else:
+            col, value = {"payload": ("graded_audit_json", "{}"), "missing": ("graded_audit_json", None),
+                          "wrong_action": ("graded_audit_action_id", "forged"),
+                          "commitment": ("graded_audit_commitment", "0"*64),
+                          "oversize": ("graded_audit_json", "x"*(256*1024+1))}[fault]
+            conn.execute(f"UPDATE session_turns SET {col}=? WHERE session_id=? AND turn_index=1", (value, sid))
+    with pytest.raises(ValueError):
+        restore_database_backup(path.read_bytes())
+    assert get_database_generation() == generation
+    assert_session_unchanged(sid, before)
+    assert rows(sid) == expected
+
+
+def test_atomic_rollback_at_actual_sql_turn_insert(offline, monkeypatch):
+    world = graded_world()
+    sid, _ = contest_saved_fixture(world)
+    configure_api(monkeypatch, {"time_advance_minutes": 0})
+    before = get_session(sid)
+    option = choose(saved_options(offline, sid), "practice")
+    # Real SQLite fault after the current snapshot UPDATE, before turn commit.
+    with get_connection() as conn:
+        conn.execute("CREATE TRIGGER reject_audit BEFORE INSERT ON session_turns "
+                     "WHEN NEW.graded_audit_json IS NOT NULL BEGIN "
+                     "SELECT RAISE(ABORT, 'synthetic audit insert failure'); END")
+    with pytest.raises(sqlite3.IntegrityError):
+        saved_turn(offline, sid, option, "retry")
+    assert_session_unchanged(sid, before)
+    assert rows(sid) == []
+    with get_connection() as conn:
+        conn.execute("DROP TRIGGER reject_audit")
+    result = saved_turn(offline, sid, option, "retry")
+    assert result.status_code == 200, result.text
+    assert read_graded_audit(sid, 1) is not None
+
+
+def test_v6_backup_migrates_only_private_nullable_columns(offline, monkeypatch, tmp_path):
+    from test_mixed_attributes import layered_world
+    world = layered_world()
+    sid, _ = contest_saved_fixture(world)
+    configure_api(monkeypatch, {"time_advance_minutes": 0})
+    result = saved_turn(offline, sid, choose(saved_options(offline, sid), "stow"), "legacy")
+    assert result.status_code == 200, result.text
+    assert rows(sid) == [(1, None, None, None)]
+    before = get_session(sid)
+    path = tmp_path / "version6.db"
+    path.write_bytes(create_database_backup())
+    with sqlite3.connect(path) as conn:
+        for name in ("graded_audit_json", "graded_audit_action_id", "graded_audit_commitment"):
+            conn.execute(f"ALTER TABLE session_turns DROP COLUMN {name}")
+        conn.execute("PRAGMA user_version=6")
+    assert restore_database_backup(path.read_bytes()) == 1
+    with get_connection() as conn:
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 7
+    assert_session_unchanged(sid, before)
+    assert rows(sid) == [(1, None, None, None)]
+    assert read_graded_audit(sid, 1) is None
