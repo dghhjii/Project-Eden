@@ -128,11 +128,24 @@ async def coordinate_turn(
             current_state, _ = migrate_world_state(request.world, current_state)
         except (ValueError, TypeError):
             raise TurnRejected("primary_rejected") from None
-    from app.services.ure_cohort_initialization import validate_cohort_snapshot
+    from app.services.ure_cohort_initialization import read_cohort_record, validate_cohort_snapshot
     try:
         validate_cohort_snapshot(request.world, current_state)
+        cohort_record = read_cohort_record(request.world)
     except (ValueError, TypeError, KeyError):
         raise TurnRejected("primary_rejected") from None
+    cohort_promotion_rule_id = (
+        cohort_record.plan.promotion_rule_id if cohort_record is not None else None
+    )
+    if structured_route is None and cohort_promotion_rule_id is not None:
+        # Reject ordinary text before F8/JEV routing or StoryDirector. A reviewed
+        # F5 option arrives only as the server-recomputed structured_route above.
+        from app.services.task_routing import classify_player_task
+        eligibility = classify_player_task(request.model_copy(update={"world_state": current_state}))
+        if (eligibility.reason == "dedicated_authority_required"
+                or (eligibility.candidate is not None
+                    and eligibility.candidate.action_id == cohort_promotion_rule_id)):
+            raise TurnRejected("primary_rejected") from None
     runtime = None
     if runtime_metadata is None:
         current_state = prepare_budget_state(current_state)
@@ -185,6 +198,10 @@ async def coordinate_turn(
                             eligibility_reason="exact_rule")
     elif route_player is not None and runtime is not None:
         route = await route_player(request, runtime_metadata=runtime)
+        if (route.eligibility_reason == "dedicated_authority_required"
+                or (cohort_promotion_rule_id is not None
+                    and route.action_id == cohort_promotion_rule_id)):
+            raise TurnRejected("primary_rejected") from None
         if route.usage is not None or route.estimated_cost_usd is not None:
             append_runtime_usage(
                 runtime,
@@ -203,6 +220,10 @@ async def coordinate_turn(
         # The exact local rule route does not require a provider, even when
         # execution is blocked. Legacy free text retains direct-story behavior.
         route = await ephemeral_semantic_route(request, runtime_metadata=None)
+        if (route.eligibility_reason == "dedicated_authority_required"
+                or (cohort_promotion_rule_id is not None
+                    and route.action_id == cohort_promotion_rule_id)):
+            raise TurnRejected("primary_rejected") from None
         if route.usage is not None or route.estimated_cost_usd is not None:
             # prepare_budget_state returned a detached snapshot. Account for
             # this attempt before the primary model checks the same budget.

@@ -1600,7 +1600,7 @@ def test_reviewed_boolean_gate_transitions_are_public_but_arbitrary_boolean_writ
 
 def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_authority(offline, monkeypatch):
     from copy import deepcopy
-    from app.schemas import StateDelta, WorldDefinition, WorldState
+    from app.schemas import GameTurnRequest, StateDelta, WorldDefinition, WorldState
     from app.services.state_transition import StateTransitionService
     from app.services.world_profile import resolve_world_profile
     from app.services.ure_cohort_initialization import (
@@ -1732,7 +1732,89 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
         option["selection"]["action_id"] for option in saved_pool["cohort_promotions"]
     }
 
+    # Exact and prefixed ordinary text are F5-only, never F8 candidates.
+    import asyncio
+    import app.services.decision_router as decision_router
+    import app.services.turn_coordinator as turn_coordinator
+    from app.services.decision_router import route_player_action as route_player_action_impl
+
+    def sqlite_session_snapshot():
+        with get_connection() as connection:
+            session_row = connection.execute(
+                "SELECT * FROM game_sessions WHERE id=?", (saved["session_id"],)
+            ).fetchone()
+            turn_rows = connection.execute(
+                "SELECT * FROM session_turns WHERE session_id=? ORDER BY turn_index",
+                (saved["session_id"],),
+            ).fetchall()
+        return (
+            dict(session_row) if session_row is not None else None,
+            tuple(dict(row) for row in turn_rows),
+        )
+
+    ordinary_texts = (promotion_rule.label, "我想" + promotion_rule.label)
+    for player_text in ordinary_texts:
+        eligibility = original_classify(GameTurnRequest(
+            world=world, world_state=state, player_action=player_text,
+        ))
+        assert eligibility.category == "dedicated_authority"
+        assert eligibility.reason == "dedicated_authority_required"
+        assert eligibility.candidate is None
+
+        class ForbiddenJev:
+            def __init__(self, *args, **kwargs):
+                pytest.fail("F5-only intent must not instantiate the ordinary JEV router")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(decision_router, "JevClient", ForbiddenJev)
+            route = asyncio.run(route_player_action_impl(GameTurnRequest(
+                world=world, world_state=state, player_action=player_text,
+            )))
+        assert route.mode == "deepseek"
+        assert route.action_id == ""
+        assert route.eligibility_reason == "dedicated_authority_required"
+
+    # Real Saved Turn API: reject before route_player_action, StoryDirector,
+    # F3 settlement, or append_turn. Compare complete SQLite session/turn rows.
+    route_calls, story_calls, f3_calls, append_calls = [], [], [], []
+
+    def forbidden_route(request, **kwargs):
+        route_calls.append(request.player_action)
+        pytest.fail("F5-only text reached ordinary F8 route_player_action")
+
+    async def forbidden_story(*args, **kwargs):
+        story_calls.append(True)
+        pytest.fail("F5-only text reached StoryDirector")
+
+    def forbidden_f3(*args, **kwargs):
+        f3_calls.append(True)
+        pytest.fail("route-level F5 rejection reached F3 settlement")
+
+    def forbidden_append(*args, **kwargs):
+        append_calls.append(True)
+        pytest.fail("route-level F5 rejection reached append_turn")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(main_module, "route_player_action", forbidden_route)
+        patch.setattr(main_module, "direct_story_turn", forbidden_story)
+        patch.setattr(main_module, "append_turn", forbidden_append)
+        patch.setattr(turn_coordinator.StateTransitionService, "apply_with_outcome", forbidden_f3)
+        for index, player_text in enumerate(ordinary_texts):
+            before_sqlite = sqlite_session_snapshot()
+            assert before_sqlite[0] is not None
+            assert before_sqlite[0]["turn_count"] == 0
+            assert before_sqlite[1] == ()
+            rejected = offline.post(
+                f"/api/sessions/{saved['session_id']}/turns",
+                json={"player_action": player_text, "request_id": f"f5-ordinary-text-{index}"},
+            )
+            assert rejected.status_code == 409, rejected.text
+            assert sqlite_session_snapshot() == before_sqlite
+
+    assert route_calls == story_calls == f3_calls == append_calls == []
+
     ephemeral_response = offline.post("/api/game/action-options", json={
+
         "world": world.model_dump(mode="json"),
         "world_state": state.model_dump(mode="json"),
     })
@@ -1759,6 +1841,30 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
         option["selection"]["action_id"] for option in rejected_pool["cohort_promotions"]
     }
     monkeypatch.setattr(structured_actions, "promotion_candidate", real_candidate)
+
+    # The legitimate reviewed F5 option still traverses the real Saved Turn API.
+    before_f5_commit = sqlite_session_snapshot()
+    accepted_f5 = saved_turn(
+        offline, saved["session_id"], promotion_option.selection.model_dump(mode="json"),
+        "f5-dedicated-saved-turn",
+    )
+    assert accepted_f5.status_code == 200, accepted_f5.text
+    accepted_payload = accepted_f5.json()
+    accepted_state = WorldState.model_validate(accepted_payload["world_state"])
+    accepted_ledger = cohort_ledger(world, accepted_state)
+    assert accepted_state.turn_index == 1
+    assert accepted_ledger is not None and len(accepted_ledger.members) == 1
+    assert accepted_ledger.members[0].ordinal == 0
+    assert any(
+        event.id == "turn-1-rule-promote_member"
+        and event.source_action_id == "turn-1-rule-promote_member"
+        for event in accepted_state.events
+    )
+    after_f5_commit = sqlite_session_snapshot()
+    assert after_f5_commit[0]["turn_count"] == 1
+    assert len(after_f5_commit[1]) == len(before_f5_commit[1]) + 1
+    assert after_f5_commit[1][-1]["turn_index"] == 1
+    assert after_f5_commit[1][-1]["player_action"] == promotion_rule.label
 
     # The independent F5 candidate validator remains live and accepts the
     # reviewed next promotion; normal F2/F3 settlement writes its canonical

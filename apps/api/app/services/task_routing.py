@@ -18,12 +18,13 @@ RouteMode = Literal["local", "jev", "deepseek", "fallback"]
 TaskCategory = Literal[
     "deterministic_rule", "structured_intent", "ambiguous", "negated",
     "target_required", "high_impact", "unknown", "narrative", "invalid_context",
+    "dedicated_authority",
 ]
 EligibilityReason = Literal[
     "exact_rule", "structured_rule_intent", "no_unambiguous_local_rule",
     "negated_intent", "ambiguous_rule", "target_required", "high_impact",
     "invalid_rule_package", "invalid_actor_context", "unknown_rule",
-    "narrative_required",
+    "narrative_required", "dedicated_authority_required",
 ]
 RouteDecisionReason = Literal[
     "deterministic_rule", "no_unambiguous_local_rule", "jev_unavailable",
@@ -126,11 +127,28 @@ def classify_player_task(request: GameTurnRequest) -> TaskEligibility:
         return _escalate("negated", "negated_intent")
     if any(marker in text for marker in _AMBIGUITY):
         return _escalate("ambiguous", "ambiguous_rule")
-    if any(marker in text for marker in _HIGH_IMPACT):
-        return _escalate("high_impact", "high_impact")
     package = resolve_world_profile(request.world.world_bible).rule_package
     if package is None:
+        if any(marker in text for marker in _HIGH_IMPACT):
+            return _escalate("high_impact", "high_impact")
         return _escalate("invalid_context", "invalid_rule_package")
+    try:
+        from app.services.ure_cohort_initialization import read_cohort_record
+        cohort_record = read_cohort_record(request.world)
+    except (ValueError, TypeError, KeyError):
+        return _escalate("invalid_context", "invalid_rule_package")
+    promotion_rule_id = (
+        cohort_record.plan.promotion_rule_id if cohort_record is not None else None
+    )
+    promotion_rule = package.actions.get(promotion_rule_id) if promotion_rule_id is not None else None
+    promotion_label = promotion_rule.label.strip().casefold() if promotion_rule is not None else ""
+    if promotion_label and (
+        text == promotion_label
+        or any(text == prefix.casefold() + promotion_label for prefix in _INTENT_PREFIXES)
+    ):
+        return _escalate("dedicated_authority", "dedicated_authority_required")
+    if any(marker in text for marker in _HIGH_IMPACT):
+        return _escalate("high_impact", "high_impact")
     # Consider both complete forms before selecting. An exact label that
     # collides with a prefixed different label is ambiguous, not privileged.
     exact = [(key, rule) for key, rule in package.actions.items()
@@ -149,6 +167,9 @@ def classify_player_task(request: GameTurnRequest) -> TaskEligibility:
     if len(matches) != 1:
         return _escalate("ambiguous", "ambiguous_rule")
     action_id, rule = matches[0]
+    if promotion_rule_id is not None and action_id == promotion_rule_id:
+        # The F5 rule remains selectable only through its reviewed dedicated option.
+        return _escalate("dedicated_authority", "dedicated_authority_required")
     if isinstance(rule, DirectedContestActionRule):
         # The trusted reviewed saved-option path will own this new action.
         # Ordinary free-text/model routing cannot choose its target or authority.
