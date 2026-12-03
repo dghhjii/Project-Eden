@@ -3,6 +3,8 @@
 > 本文件是动态状态快照。每次项目工作结束时必须更新。
 > 产品和架构目标以 PROJECT_MASTER_PLAN.md 为准。
 
+> 独立产品决策登记（2026-12-02）：[最终游戏体验与演出设计总纲](PRODUCT_EXPERIENCE_AND_PRESENTATION_PLAN.md)，文档分支 `docs/product-experience-2026-12-02`，建立于 main `30a4e39bfc95b517195a6c68b926efed66302d9a`。范围为产品决策、主计划/路线图/F11 引用，不改代码、存档、provider、当前 F7 状态或验收门槛；本次未运行本地测试，遵守独立文档 PR CI 门禁。当前唯一开发任务继续按下方实际 F7 交接，后续产品需求在所属阶段复审，未决事项见总纲 §9。
+
 ## 当前快照
 
 - 2026-12-03，已验收 main `4c58e3c7846aeaeafbbcbe261a5536d0b8475d9e`。F0–F7、URE 1.0、NPL 1.0 的历史有限验收保留。**F8 已正式有限整体验收完成**：[PR #266 正式退出](https://github.com/dghhjii/Project-Eden/pull/266#issuecomment-7364637799)；base `e9a7dcf696fa0789bf4ad2a7d0cf450fbb34d9d7`、final head `217e160d4c808ca5229e6489af131709e49ec702`、synthetic merge `b55a93e9d74e0e636192262f2b1f128e9eea7549`、实际 merge/main `4c58e3c7846aeaeafbbcbe261a5536d0b8475d9e`。精确 [Branch 47010825389](https://github.com/dghhjii/Project-Eden/actions/runs/47010825389)、[PR 47010832438](https://github.com/dghhjii/Project-Eden/actions/runs/47010832438)、[Ready 47012215743](https://github.com/dghhjii/Project-Eden/actions/runs/47012215743)、[独立 main 47012816938](https://github.com/dghhjii/Project-Eden/actions/runs/47012816938) 四套 API/Web/Windows 全绿，12份完整日志核验。每套 F8 196，API 2685 passed / 2 skipped / 1 warning，Web 21 契约/4 mock 浏览器/1 真实后端浏览器及 typecheck/build，Windows 真进程重启/SQLite 保存恢复。完整证据一次性记录在正式评论；见 [F8 执行方案](F8_PLAYER_INTEGRATION_PLAN.md)。不宣称完整自然语言质量、真实模型或任意参数/目标支持。
