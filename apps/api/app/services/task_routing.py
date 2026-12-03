@@ -31,6 +31,15 @@ RouteDecisionReason = Literal[
     "budget_skipped_jev", "jev_request_failed", "jev_escalated", "jev_invalid_request",
     "jev_low_confidence", "jev_confirmed_simple_action",
 ]
+# Normalize only terminal punctuation before applying the entire-input grammar.
+# This keeps punctuation variants from falling through to StoryDirector as narrative.
+_TERMINAL_PUNCTUATION = "。.!！?？；;，,:：、…⋯"
+
+
+def _normalize_task_text(value: str) -> str:
+    return " ".join(value.split()).casefold().rstrip(_TERMINAL_PUNCTUATION).strip()
+
+
 # Entire-input grammar; no substring can authorize a candidate.
 _INTENT_PREFIXES = ("我想", "我要", "我选择", "I want to ", "I choose to ")
 _DIRECT_DEDICATED_AUTHORITY_PREFIXES = (
@@ -46,8 +55,8 @@ _DIRECT_DEDICATED_AUTHORITY_PREFIXES = (
 
 def _direct_dedicated_authority_command(text: str, label: str) -> bool:
     """Match only a complete imperative/request naming the F5-only label."""
-    normalized_text = " ".join(text.split()).rstrip("。.!！").strip()
-    normalized_label = " ".join(label.split())
+    normalized_text = _normalize_task_text(text)
+    normalized_label = _normalize_task_text(label)
     if not normalized_label:
         return False
     return any(
@@ -61,8 +70,8 @@ _NEGATION = ("不", "别", "拒绝", "取消", "停止", "并非", "不要", "do
 
 def _contains_negation_outside_label(text: str, label: str) -> bool:
     """Do not treat a negation marker inside the registered F5 label as negation."""
-    normalized_text = " ".join(text.split())
-    normalized_label = " ".join(label.split())
+    normalized_text = _normalize_task_text(text)
+    normalized_label = _normalize_task_text(label)
     if normalized_label:
         normalized_text = normalized_text.replace(normalized_label, " ")
     return any(marker in normalized_text for marker in _NEGATION)
@@ -154,7 +163,7 @@ def _reviewed_layered_transition(package: RulePackage, rule: ActionRule) -> bool
 
 
 def classify_player_task(request: GameTurnRequest) -> TaskEligibility:
-    text = request.player_action.strip().casefold()
+    text = _normalize_task_text(request.player_action)
     if not text:
         return _escalate("unknown", "unknown_rule")
     package = resolve_world_profile(request.world.world_bible).rule_package
@@ -175,7 +184,7 @@ def classify_player_task(request: GameTurnRequest) -> TaskEligibility:
         cohort_record.plan.promotion_rule_id if cohort_record is not None else None
     )
     promotion_rule = package.actions.get(promotion_rule_id) if promotion_rule_id is not None else None
-    promotion_label = promotion_rule.label.strip().casefold() if promotion_rule is not None else ""
+    promotion_label = _normalize_task_text(promotion_rule.label) if promotion_rule is not None else ""
     promotion_intent = bool(promotion_label) and (
         text == promotion_label
         or any(text == prefix.casefold() + promotion_label for prefix in _INTENT_PREFIXES)
@@ -185,7 +194,7 @@ def classify_player_task(request: GameTurnRequest) -> TaskEligibility:
         # A normal rule may itself be labelled "我想" + the promotion label.
         # That collision is ambiguous, never a grant of the dedicated F5 route.
         conflicting_label = any(
-            key != promotion_rule_id and rule.label.strip().casefold() == text
+            key != promotion_rule_id and _normalize_task_text(rule.label) == text
             for key, rule in package.actions.items()
         )
         if conflicting_label:
@@ -200,15 +209,15 @@ def classify_player_task(request: GameTurnRequest) -> TaskEligibility:
     # Consider both complete forms before selecting. An exact label that
     # collides with a prefixed different label is ambiguous, not privileged.
     exact = [(key, rule) for key, rule in package.actions.items()
-             if rule.label.strip() and rule.label.strip().casefold() == text]
+             if rule.label.strip() and _normalize_task_text(rule.label) == text]
     matches = [(key, rule) for key, rule in package.actions.items()
                if rule.label.strip() and (
-                   rule.label.strip().casefold() == text
-                   or any(text == prefix.casefold() + rule.label.strip().casefold()
+                   _normalize_task_text(rule.label) == text
+                   or any(text == prefix.casefold() + _normalize_task_text(rule.label)
                           for prefix in _INTENT_PREFIXES)
                )]
     if not matches:
-        if any(rule.label.strip().casefold() in text for rule in package.actions.values()
+        if any(_normalize_task_text(rule.label) in text for rule in package.actions.values()
                if rule.label.strip()):
             return _escalate("narrative", "narrative_required")
         return _escalate("unknown", "unknown_rule")

@@ -1764,14 +1764,26 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
 
     ordinary_texts = (
         promotion_rule.label,
+        promotion_rule.label + "。",
+        "我要" + promotion_rule.label + "。",
+        "我选择" + promotion_rule.label + "。",
+        "I want to " + promotion_rule.label + ".",
+        "I choose to " + promotion_rule.label + ".",
         "请执行 " + promotion_rule.label + "。",
         "请执行一下" + promotion_rule.label,
         "请执行：" + promotion_rule.label,
         "请执行一下：" + promotion_rule.label,
         "请帮我完成 " + promotion_rule.label,
         "我决定执行 " + promotion_rule.label,
-        "我想执行 " + promotion_rule.label,
+        "我想执行 " + promotion_rule.label + "。",
     )
+    # This ordinary F8 label collides with the F5 "我想" intent prefix.
+    # It must stay classified as ambiguous, but fail closed before StoryDirector.
+    ambiguous_texts = (
+        "我想" + promotion_rule.label,
+        "我想" + promotion_rule.label + "。",
+    )
+    saved_rejection_texts = ordinary_texts + ambiguous_texts
     # Mention, negation and unrelated ordinary actions must not be mistaken
     # for a direct command to exercise the dedicated F5 authority.
     non_commands = (
@@ -1800,12 +1812,13 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
     assert ordinary_route.mode == "local"
     assert ordinary_route.action_id == "stow"
 
-    collision_eligibility = original_classify(GameTurnRequest(
-        world=world, world_state=state, player_action="我想" + promotion_rule.label,
-    ))
-    assert collision_eligibility.category == "ambiguous"
-    assert collision_eligibility.reason == "ambiguous_rule"
-    assert collision_eligibility.candidate is None
+    for collision_text in ambiguous_texts:
+        collision_eligibility = original_classify(GameTurnRequest(
+            world=world, world_state=state, player_action=collision_text,
+        ))
+        assert collision_eligibility.category == "ambiguous"
+        assert collision_eligibility.reason == "dedicated_authority_required"
+        assert collision_eligibility.candidate is None
 
     for player_text in ordinary_texts:
         eligibility = original_classify(GameTurnRequest(
@@ -1827,6 +1840,14 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
         assert route.mode == "deepseek"
         assert route.action_id == ""
         assert route.eligibility_reason == "dedicated_authority_required"
+
+    for player_text in ambiguous_texts:
+        eligibility = original_classify(GameTurnRequest(
+            world=world, world_state=state, player_action=player_text,
+        ))
+        assert eligibility.category == "ambiguous"
+        assert eligibility.reason == "dedicated_authority_required"
+        assert eligibility.candidate is None
 
     # Real Saved Turn API: reject before route_player_action, StoryDirector,
     # F3 settlement, or append_turn. Compare complete SQLite session/turn rows.
@@ -1867,7 +1888,7 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
         patch.setattr(turn_coordinator.StateTransitionService, "apply_with_outcome", forbidden_f3)
         patch.setattr(turn_coordinator, "append_runtime_usage", forbidden_usage)
         patch.setattr(turn_coordinator, "append_model_usage", forbidden_usage)
-        for index, player_text in enumerate(ordinary_texts):
+        for index, player_text in enumerate(saved_rejection_texts):
             before_sqlite = sqlite_session_snapshot()
             assert before_sqlite[0] is not None
             assert before_sqlite[0]["turn_count"] == 0
@@ -1921,7 +1942,7 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
         narrative_rejection = offline.post(
             f"/api/sessions/{saved['session_id']}/turns",
             json={
-                "player_action": "我想" + promotion_rule.label,
+                "player_action": "关于“" + promotion_rule.label + "”的讨论仍在继续。",
                 "request_id": "f5-story-director-candidate-fence",
             },
         )
