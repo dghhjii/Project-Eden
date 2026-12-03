@@ -300,3 +300,38 @@ def test_failed_reviewed_actor_condition_blocks_progress_without_time_or_writes(
     assert candidate.result.checkpoint_after == checkpoint
     assert verify(candidate, args, checkpoint) == candidate
     assert state.model_dump(mode="json") == original
+
+
+def test_false_actor_condition_is_rejected_by_real_f2_execute_action_consumer():
+    from app.services.action_executor import ActionExecutor
+    from app.services.action_preconditions import (
+        build_action_validation_context,
+        validate_action_preconditions,
+    )
+
+    args = context()
+    world, state, request, proposal, _binding = args
+    world.world_bible.mechanics["actions"]["project_work"]["conditions"] = [
+        {"role": "actor", "attribute": "aptitude", "op": "gte", "value": 50},
+        {"role": "actor", "attribute": "material", "op": "gte", "value": 10},
+    ]
+    state.entity_attributes["character:lyra"]["aptitude"] = 49
+    original = state.model_dump(mode="json")
+
+    # Shared preconditions bind the real player/rule/actor/location snapshot;
+    # authored conditions are intentionally enforced by the canonical F2
+    # RulePackageActionHandler -> rule_engine.execute_action path below.
+    action_context = build_action_validation_context(world, state)
+    preconditions = validate_action_preconditions(action_context, request, proposal)
+    assert preconditions.is_valid, preconditions.issues
+    context_before = action_context.state.model_dump(mode="json")
+
+    result = ActionExecutor().execute(action_context, request, proposal, preconditions)
+
+    assert result.status == "blocked"
+    assert result.reason_code == "condition_failed"
+    assert "condition_failed:aptitude" in result.warnings
+    assert result.consumed_minutes == 0
+    assert result.candidate_state.model_dump(mode="json") == context_before
+    assert action_context.state.model_dump(mode="json") == context_before
+    assert state.model_dump(mode="json") == original
