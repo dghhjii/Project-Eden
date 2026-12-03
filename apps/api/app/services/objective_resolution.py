@@ -18,7 +18,7 @@ from app.services.ure_math import (
     BASIS_POINTS, Quantity, Probability, ReplayIdentity, ReplaySample, sample_replay, REPLAY_ALGORITHM,
 )
 
-from app.services.mixed_attributes import MixedCapabilitySpec, LayeredCapabilitySpec
+from app.services.mixed_attributes import MixedCapabilitySpec, LayeredCapabilitySpec, LayeredCapabilityV3Spec
 
 MAX_CHECK_VALUE = 1_000_000_000
 DENOMINATOR = BASIS_POINTS * BASIS_POINTS
@@ -72,7 +72,7 @@ class MixedObjectiveCheckSpec(ObjectiveCheckV2Spec):
 class LayeredObjectiveCheckSpec(ObjectiveCheckV2Spec):
     """Versioned owned-equipment projection over a reviewed reference scale."""
 
-    layered_attributes: LayeredCapabilitySpec
+    layered_attributes: LayeredCapabilitySpec | LayeredCapabilityV3Spec
 
 
 @dataclass(frozen=True)

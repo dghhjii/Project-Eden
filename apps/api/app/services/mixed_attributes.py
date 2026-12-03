@@ -235,7 +235,91 @@ class LayeredCapabilitySpec(BaseModel):
         return self.base_channel, self.base_context, self.base_scale_version
 
 
-def equipped_contributions(spec: LayeredCapabilitySpec, values: dict) -> tuple[tuple[str, str, int], ...]:
+
+class LayeredModifierBinding(BaseModel):
+    """Authored mapping of one existing member attribute, not a live value."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+    attribute: StrictStr = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    role: Literal["organization", "command", "morale", "supply", "condition"]
+    operator: Literal["multiply_bp"]
+    scope: Literal["member"]
+    source_note: StrictStr = Field(min_length=1, max_length=120)
+
+    @model_validator(mode="after")
+    def validate_source(self):
+        if not self.source_note.strip():
+            raise ValueError("modifier source note required")
+        return self
+
+
+class LayeredCapabilityV3Spec(BaseModel):
+    """Explicit opt-in reviewed modifier policy; v2 serialization is unchanged."""
+
+    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
+    version: Literal[3]
+    base_channel: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    base_context: str = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    base_scale_version: StrictInt = Field(ge=1, le=2**31-1)
+    gear_slots: dict[StrictStr, list[StrictStr]] = Field(default_factory=dict, max_length=4)
+    equipment: dict[StrictStr, EquipmentContribution] = Field(default_factory=dict, max_length=32)
+    modifier_bindings: list[LayeredModifierBinding] = Field(max_length=4)
+    environment_factors_bp: dict[StrictStr, StrictInt] = Field(min_length=1, max_length=64)
+    capability_cap: StrictInt = Field(ge=1, le=MAX_CAPABILITY)
+    interaction_gates: list[InteractionGate] = Field(default_factory=list, max_length=4)
+    source_note: str = Field(min_length=1, max_length=120)
+
+    @model_validator(mode="before")
+    @classmethod
+    def explicit_version(cls, value):
+        if isinstance(value, dict) and type(value.get("version")) is not int:
+            raise ValueError("explicit integer layered version required")
+        return value
+
+    @model_validator(mode="after")
+    def validate_roles(self):
+        import re
+        semantic_roles = [item.role for item in self.modifier_bindings if item.role != "condition"]
+        if len(set(semantic_roles)) != len(semantic_roles):
+            raise ValueError("duplicate named modifier role")
+        roles = [*self.gear_slots, *self.condition_attributes,
+                 *(item.ownership_attribute for item in self.equipment.values()),
+                 *(gate.attribute for gate in self.interaction_gates)]
+        if (len(set(roles)) != len(roles)
+                or any(not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", key) for key in roles)):
+            raise ValueError("duplicate or invalid layered role")
+        if (not self.source_note.strip() or "none" in self.equipment
+                or any(not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", key) for key in self.equipment)):
+            raise ValueError("invalid equipment identity or source")
+        referenced = set()
+        for choices in self.gear_slots.values():
+            if (not 1 <= len(choices) <= 33 or len(set(choices)) != len(choices)
+                    or "none" not in choices):
+                raise ValueError("gear slot needs unique exhaustive choices and none")
+            referenced.update(set(choices) - {"none"})
+        if referenced != set(self.equipment):
+            raise ValueError("undefined or unused equipment")
+        if any(not key.strip() or len(key) > 64 or not 0 <= factor <= 20000
+               for key, factor in self.environment_factors_bp.items()):
+            raise ValueError("invalid layered environment")
+        return self
+
+    @property
+    def condition_attributes(self) -> list[str]:
+        return [item.attribute for item in self.modifier_bindings]
+
+    @property
+    def input_keys(self) -> frozenset[str]:
+        return frozenset([*self.gear_slots, *self.condition_attributes,
+                          *(item.ownership_attribute for item in self.equipment.values()),
+                          *(gate.attribute for gate in self.interaction_gates)])
+
+    @property
+    def scale_identity(self) -> tuple[str, str, int]:
+        return self.base_channel, self.base_context, self.base_scale_version
+
+
+def equipped_contributions(spec: LayeredCapabilitySpec | LayeredCapabilityV3Spec, values: dict) -> tuple[tuple[str, str, int], ...]:
     """Validate unique owned item references even on a non-check state change."""
     if not spec.input_keys.issubset(values):
         raise ValueError("layered capability input missing")
@@ -300,3 +384,50 @@ def compose_layered_capability(spec: LayeredCapabilitySpec, base: int, *,
     exact = Quantity(total * scale.quantum_mantissa, scale.quantum_scale, unit).scaled(*factors)
     return LayeredCapabilityResult(base, gear, conditions, environment, exact,
                                    ticks, scale.quantity(ticks, unit))
+
+@dataclass(frozen=True)
+class LayeredCapabilityV3Result:
+    base_ticks: int
+    equipment: tuple[tuple[str, str, int], ...]
+    conditions_bp: tuple[tuple[str, int], ...]
+    environment_bp: int
+    numerator: int
+    denominator: int
+    floor_ticks: int
+    capability: int
+    effective: Quantity
+
+
+def compose_layered_capability_v3(
+    spec: LayeredCapabilityV3Spec, base: int, *, scale: NumericScale,
+    unit: str, values: dict, location_id: str | None,
+) -> LayeredCapabilityV3Result:
+    """Explicit reviewed member multiplier mapping; one exact final tick boundary."""
+    from app.services.ure_contest_factor_projection import project_factor_ticks
+
+    spec = LayeredCapabilityV3Spec.model_validate(spec.model_dump())
+    scale = NumericScale.model_validate(scale.model_dump())
+    scale.quantity(base, unit)
+    if scale.identity != spec.scale_identity:
+        raise ValueError("layered reference scale mismatch")
+    gear = equipped_contributions(spec, values)
+    for gate in spec.interaction_gates:
+        actual = values[gate.attribute]
+        if type(actual) is not type(gate.value) or actual != gate.value:
+            raise ValueError("categorical interaction gate not met")
+    conditions = tuple((key, values[key]) for key in sorted(spec.condition_attributes))
+    if any(type(value) is not int or not 0 <= value <= 20000 for _, value in conditions):
+        raise ValueError("invalid layered modifier")
+    if location_id is None or location_id not in spec.environment_factors_bp:
+        raise ValueError("unconfigured layered environment")
+    environment = spec.environment_factors_bp[location_id]
+    # The environment key cannot alias a reviewed attribute ID, which has no colon.
+    factors = conditions + (("environment:location", environment),)
+    exact = project_factor_ticks(
+        base_ticks=base, equipment_ticks=tuple(ticks for _, _, ticks in gear),
+        factors_bp=factors, cap_ticks=spec.capability_cap,
+    )
+    return LayeredCapabilityV3Result(
+        base, gear, conditions, environment, exact.numerator, exact.denominator,
+        exact.floor_ticks, exact.capability_ticks, scale.quantity(exact.capability_ticks, unit),
+    )
