@@ -10,7 +10,6 @@ from fractions import Fraction
 import pytest
 
 from app.repositories.contest_audits import read_contest_audit
-from app.services.ure_contest_channels import RATE_SCALE
 from test_local_npc_behavior import offline
 from test_ure_contest_api_integration import (
     client, review_draft, edit_plan, confirm, ok, options, accepted_stage,
@@ -51,7 +50,14 @@ def reviewed_genre(client, monkeypatch, genre, *, immune=False):
         base, rival_base, gear, env, focus = 100, 60, 40, 10000, 10000
         actor_bp, target_bp, cost = 5000, 5000, 2
         world["title"] = "武侠：切磋技艺"
-        attrs["craft_progress"]["label"] = "切磋目标进度"
+        # A distinct reviewed writable counter, not merely a display alias.
+        attrs["sparring_progress"] = attrs.pop("craft_progress")
+        attrs["sparring_progress"]["label"] = "切磋目标进度"
+        for side in (actor, target):
+            side["channels"][0]["progress"] = "sparring_progress"
+        marker = rules["contest"]["directed_contest"]
+        marker["counter_keys"] = sorted("sparring_progress" if k == "craft_progress" else k
+                                        for k in marker["counter_keys"])
     elif genre == "cultivation":
         # (80+20+10)*1*1*1=110; (80+0)*1*1*1=80.
         base, rival_base, gear, env, focus = 80, 80, 20, 10000, 10000
@@ -186,6 +192,8 @@ def test_wuxia_reviewed_unequal_skill_owned_equipment_and_cost(client, monkeypat
         progress=(120, 48), credits=(6, 6), protection=(0, 0), minutes=2,
         effective=(12, Fraction(24, 5)), rates=(60, 24),
         debits=(4, 4), gains=(120, 48), protection_debits=(0, 0), active=(1, 1))
+    assert state["entity_attributes"]["character:lyra"]["sparring_progress"] == 120
+    assert "craft_progress" not in state["entity_attributes"]["character:lyra"]
     assert original["entity_attributes"]["character:lyra"]["owned_tool"] is True
     assert original["entity_attributes"]["character:rival"]["owns_rival_item"] is True
     assert ok(client.get(f"/api/sessions/{sid}/world-review")) == receipt
@@ -208,7 +216,7 @@ def test_cultivation_categorical_immunity_vs_finite_protection(client, monkeypat
             progress=(55, 10), credits=(9, 9), protection=(0, 0), minutes=1,
             effective=(11, 8), rates=(55, 40), debits=(1, 1),
             gains=(55, 10), protection_debits=(0, 30), active=(1, 1))
-        assert audit.candidate.result.reason == "material_boundary"
+        assert audit.candidate.result.stop_reason == "material_boundary"
         # Now both directions active, zero remaining shield, ordinary helper
         # checks the full real second turn and independent cumulative oracle.
         final, second = accepted_stage(client, sid, config, options(client, sid, audit=audit),
