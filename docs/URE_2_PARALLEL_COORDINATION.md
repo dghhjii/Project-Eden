@@ -249,3 +249,33 @@ Child CI success, independent helper review, and a green isolated PR do not equa
 ### Exact-ref correction after A's coordination commit
 
 The above snapshot is now anchored to #268 head `e205855262062e6c77b17eefb0ab90dea9d3011f` (A's coordination-doc-only commit). Both U06 child branches were compared directly to that exact head: runtime #278 is DIVERGED 14 ahead / 106 behind with eight changed paths; PERSIST-A is DIVERGED 14 ahead / 106 behind with ten changed paths. Their common merge base is `8fd78dc031aea680dc30260c1fc6799acecfa954`. Treat both as immutable review inputs only; no wholesale merge. The next integration baseline must be refreshed again immediately before any write.
+
+
+## 2026-12-04 incremental review and CI update (A)
+
+Exact live integration anchor before this entry: #268 Open/Draft, base main `9003dc784b3fa688629db21ba848ed57e48af7f3`, `feature/ure2-u01-math-core` head `1af4bbb2662f9febe18f7aacb1bb4c142bca55c6`. This section supersedes earlier U06/C and N02/B pending statements.
+
+### U06 runtime #278 — C independent review BLOCK
+
+- C completed the independent read-only review of exact candidate `5dbb3b2a3ef4859f39d7df6b46731d2992721ad9`; exact Branch CI #47143850429 is SUCCESS 3/3. Review conclusion: **BLOCK (candidate evidence/coverage gate only; no production-logic defect identified)**.
+- Review positively confirmed: core preflight order is correct; well-typed false actor condition takes zero-rate/blocked path; missing/invalid values remain fail-closed; F3 independent recomputation is preserved; real runtime blocked/zero-minute/zero-write/checkpoint-unchanged regression passes.
+- Two exact gaps remain before this candidate can be reconsidered: (1) `docs/URE_2_U06_RUNTIME_ADAPTER.md` still claims authored `rule.conditions` cannot be reused and nonempty conditions must be rejected; it does not describe the now-implemented actor-only `evaluate_progress_conditions` read-only preflight and mandatory independent F2 revalidation. (2) No direct consumer regression yet proves a false actor condition is rejected by the real F2 `RulePackageActionHandler` / `rule_engine.execute_action` path with blocked status, zero consumed minutes and unchanged candidate state.
+- A takes the next repair on the existing A-owned branch `feature/ure2-u06-runtime-adapter`, starting from exact frozen head `5dbb3b2a3ef4859f39d7df6b46731d2992721ad9`; authorized files are the existing A-owned `docs/URE_2_U06_RUNTIME_ADAPTER.md` and `apps/api/tests/test_ure_progress_runtime.py` only. No production runtime change is currently indicated by C's findings. Add the direct real-F2 consumer regression, correct the doc, publish one exact new head and let its automatic Branch CI run once. C may independently re-review the new exact SHA after CI; no U06 module acceptance, integration or merge follows from this child repair alone.
+- #273 core candidate remains exact `eea3d115a54538a354925ce44513a3a457413208`, PR #273 Open/Draft, exact Branch CI #47031401500 SUCCESS 3/3. It is a candidate, not #268 integration. #278 exact head `5dbb3b2...` contains #273 core as ancestry (compare #273 head to #278 head: 34 ahead / 0 behind); do not infer that either candidate is already in #268.
+- C PERSIST-A remains exact `bab93d15174f5b3f3e6c69d7bc252c68ac1f3620`, Branch CI #47141189584 SUCCESS 3/3. Against current #268 head `1af4bbb...`, compare is DIVERGED 14 ahead / 108 behind, common merge base `8fd78dc031aea680dc30260c1fc6799acecfa954`, 10 paths. Four helper paths remain C-exclusive. Do not migrate them until U06 core/runtime are actually integrated into #268 and their dependencies are present. C should finish its #278 review handoff first, then wait for A's explicit dependency-ready pin before isolating/rebasing the four helper files; no self-integration or wholesale merge.
+
+### NPL2 N02 — D candidate CI complete; B review underway
+
+- D's exact resource candidate remains `6f1a0bd7a8c7d5fa29ba6e46fb9348c66998da19`, branch `feature/npl2-n02-resource-entity`, compare to base `65a0e9063549265444ca22abdd8788062fef9eb9`: 12 ahead / 0 behind, exactly the three authorized resource paths.
+- Automatic Branch CI #47148647710 is now COMPLETED SUCCESS 3/3: API 2728 passed / 2 skipped / 1 warning; Web and Windows SUCCESS. The previous `ab68f9a...` CI #47146025929 API failure remains historical and is not evidence against the new SHA.
+- B has started a narrow independent review of exact `6f1a0bd...`; retain B's current review ownership until a precise conclusion is delivered. Do not dispatch another reviewer, edit D's files, or call this N02 module acceptance.
+
+### Five-window allocation after this update
+
+- A: repair the two C-identified U06 #278 candidate evidence gaps on the exact A-owned runtime branch/files above; then publish exact SHA/automatic CI and request C's non-author re-review. Afterward resume dependency-ordered integration planning; F3 persistence remains downstream of approved U06 integration and C's four helpers.
+- B: continue the already-started independent review of D's exact N02 `6f1a0bd...` after its full green CI.
+- C: review handoff for #278 is complete with BLOCK; retain exclusive ownership of the four PERSIST-A helper paths and wait for A's U06 integration dependency pin before migration.
+- D: retain sole write ownership of the three N02 resource files; candidate frozen at `6f1a0bd...` while B reviews. Do not change files unless review reports a concrete defect and A re-registers the repair.
+- E: existing bounded READ-ONLY NPL2 N07 readiness scan remains the only active assignment; no duplicate N01 or U09 search.
+
+A candidate-level CI or narrow independent review is not a module acceptance. U06, N02 and NPL2 remain unaccepted at module level. No PR is closed, merged or manually rerun by this update.
