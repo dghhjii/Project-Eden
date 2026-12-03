@@ -47,10 +47,7 @@ def test_v5_never_split_pair():
     world, initial, _ = pair_world()
     state = settled(world, initial)
     proposals = pair.proposals_for(world, state)
-    assert proposals
-    if version == 3:
-        assert len(proposals) == 2
-    proposal = proposals[0]
+    proposal, = proposals
     request = pair.request_for(world, state, proposal)
     prior = state.model_dump_json()
     result = reviewed_external_resource(world, state, request, proposal)
@@ -301,39 +298,49 @@ def test_reviewed_external_pair_v2_v3_matches_real_f3_without_split(version):
 
     source = next(e for e in world.world_bible.entities if e.ref.id == "supply")
     assert source.components[grant.CONFIG].schema_version == version
-    proposal, = pair.proposals_for(world, state)
-    request = pair.request_for(world, state, proposal)
+    proposals = pair.proposals_for(world, state)
+    selected_ids = [proposal.payload.opportunity_id for proposal in proposals]
+    if version == 2:
+        assert selected_ids == ["slot"]
+    else:
+        assert len(selected_ids) == 2
+        assert set(selected_ids) == {"slot", "second"}
     prior = state.model_dump_json()
 
-    candidate = reviewed_external_resource(world, state, request, proposal)
-    expected, events = pair.settled_candidate(world, state, proposal)
-    assert candidate.event_inputs == events
-    assert len(candidate.record_refs) == 2
-    assert len(candidate.writes) == 1
-    assert candidate.state.entity_attributes == expected.entity_attributes
-    assert candidate.state.entity_states == expected.entity_states
-    assert candidate.state.events == state.events
-    assert candidate.consumed_minutes == 0
-    assert state.model_dump_json() == prior
+    # V3 exposes multiple independently selectable alternatives. Validate each
+    # against the same untouched snapshot; neither candidate may split its pair.
+    for proposal in proposals:
+        request = pair.request_for(world, state, proposal)
+        candidate = reviewed_external_resource(world, state, request, proposal)
+        expected, events = pair.settled_candidate(world, state, proposal)
+        assert candidate.event_inputs == events
+        assert len(candidate.record_refs) == 2
+        assert len(candidate.writes) == 1
+        assert candidate.state.entity_attributes == expected.entity_attributes
+        assert candidate.state.entity_states == expected.entity_states
+        assert candidate.state.events == state.events
+        assert candidate.consumed_minutes == 0
+        assert state.model_dump_json() == prior
 
-    stale = proposal.model_copy(update={
-        "payload": proposal.payload.model_copy(update={"base_digest": "0" * 64})})
-    with pytest.raises(ValueError):
-        reviewed_external_resource(world, state, request, stale)
-    mismatched = request.model_copy(update={"expected_turn_index": state.turn_index + 1})
-    with pytest.raises(ValueError):
-        reviewed_external_resource(world, state, mismatched, proposal)
-    assert state.model_dump_json() == prior
+        stale = proposal.model_copy(update={
+            "payload": proposal.payload.model_copy(update={"base_digest": "0" * 64})})
+        with pytest.raises(ValueError):
+            reviewed_external_resource(world, state, request, stale)
+        mismatched = request.model_copy(update={"expected_turn_index": state.turn_index + 1})
+        with pytest.raises(ValueError):
+            reviewed_external_resource(world, state, mismatched, proposal)
+        assert state.model_dump_json() == prior
 
-    accepted, accepted_events = StateTransitionService.apply_director_external_pair(
-        world, state, proposal)
-    assert accepted_events == events
-    assert accepted.entity_attributes == candidate.state.entity_attributes
-    assert accepted.entity_states == candidate.state.entity_states
-    assert accepted.turn_index == state.turn_index
-    assert accepted.minute_of_day == state.minute_of_day
-    assert state.model_dump_json() == prior
-    assert StateTransitionService.apply_director_external_pair(
-        world, accepted, proposal) == (accepted, ())
-    with pytest.raises(ValueError):
-        reviewed_external_resource(world, accepted, request, proposal)
+        accepted, accepted_events = StateTransitionService.apply_director_external_pair(
+            world, state, proposal)
+        assert accepted_events == events
+        assert accepted.entity_attributes == candidate.state.entity_attributes
+        assert accepted.entity_states == candidate.state.entity_states
+        assert accepted.turn_index == state.turn_index
+        assert accepted.minute_of_day == state.minute_of_day
+        assert state.model_dump_json() == prior
+        assert StateTransitionService.apply_director_external_pair(
+            world, accepted, proposal) == (accepted, ())
+        with pytest.raises(ValueError):
+            reviewed_external_resource(world, accepted, request, proposal)
+        assert state.model_dump_json() == prior
