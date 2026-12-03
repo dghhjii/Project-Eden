@@ -71,6 +71,9 @@ class ActionExecutionResult(DomainModel):
     warnings: tuple[StrictStr, ...] = Field(default_factory=tuple, max_length=32)
     consumed_minutes: StrictInt = Field(default=0, ge=0)
     candidate_state: WorldState
+    # Invocation-local proof only. Existing wire/state/save serialization is unchanged.
+    objective_replay_commitment: StrictStr | None = Field(
+        default=None, pattern=r"^[0-9a-f]{64}$", exclude=True)
 
     @model_validator(mode="after")
     def validate_execution_result(self) -> ActionExecutionResult:
@@ -83,6 +86,8 @@ class ActionExecutionResult(DomainModel):
             raise ValueError("an action with failed preconditions cannot be accepted")
 
         if self.status == "blocked":
+            if self.objective_replay_commitment is not None:
+                raise ValueError("a blocked action cannot carry an objective replay receipt")
             if self.consumed_minutes != 0:
                 raise ValueError("a blocked action cannot consume time")
             if self.outcome is not None:

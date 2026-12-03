@@ -198,6 +198,14 @@ class ReplaySample:
     accepted: bool
     algorithm: str = REPLAY_ALGORITHM
 
+    def commitment(self) -> str:
+        """Backend-only exact F2/F3 receipt correlation, not an authorization."""
+        material = json.dumps([
+            self.algorithm, self.identity_digest, self.numerator, self.denominator,
+            self.draw, self.block_index, self.accepted,
+        ], ensure_ascii=True, separators=(",", ":")).encode("ascii")
+        return sha256(material).hexdigest()
+
 
 def sample_replay(chance: Probability, identity: ReplayIdentity) -> ReplaySample:
     """Sample a reduced exact rational probability from one replay substream.

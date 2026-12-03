@@ -395,7 +395,8 @@ def test_v2_check_explicit_probability_and_v1_opt_out(exponent):
     assert legacy.actions["practice"].objective_check.model_dump() == check_config(formula_version=1)
 
 
-@pytest.mark.parametrize("change", ["no_version", "no_exponent", "v1_exponent", "work_gate", "allocation_gate"])
+@pytest.mark.parametrize("change", ["no_version", "no_exponent", "v1_exponent", "float_version", "string_version",
+                                     "work_gate", "allocation_gate"])
 def test_v2_explicit_version_and_legacy_gate_fence(change):
     config = v2_world().world_bible.mechanics
     check = config["actions"]["practice"]["objective_check"]
@@ -405,6 +406,10 @@ def test_v2_explicit_version_and_legacy_gate_fence(change):
         del check["probability_exponent"]
     elif change == "v1_exponent":
         check["formula_version"] = 1
+    elif change == "float_version":
+        check["formula_version"] = 2.0
+    elif change == "string_version":
+        check["formula_version"] = "2"
     elif change == "work_gate":
         config["actions"]["practice"]["objective_work_gate"] = check.copy()
     else:
@@ -583,7 +588,7 @@ def test_v2_saved_rollback_retry_same_replay(offline, monkeypatch):
     assert not fake.calls
 
 
-@pytest.mark.parametrize("fault", ["unauthorized", "missing_scope", "forged_effect", "corrupt", "missing"])
+@pytest.mark.parametrize("fault", ["unauthorized", "missing_scope", "forged_effect", "forged_replay", "missing_replay", "corrupt", "missing"])
 def test_v2_f3_rejects_untrusted_or_invalid_candidate(monkeypatch, fault):
     from app.services.action_executor import ActionExecutor
     from app.services import rule_engine
@@ -594,12 +599,17 @@ def test_v2_f3_rejects_untrusted_or_invalid_candidate(monkeypatch, fault):
     elif fault == "missing":
         del initial.entity_attributes["character:lyra"]["progress"]
     before = initial.model_copy(deep=True)
-    if fault == "forged_effect":
+    if fault in ("forged_effect", "forged_replay", "missing_replay"):
         actual = ActionExecutor.execute
         def forged(self, *args, **kwargs):
             result = actual(self, *args, **kwargs)
             if result.status == "accepted":
-                result.candidate_state.entity_attributes["character:lyra"]["progress"] = 99
+                if fault == "forged_effect":
+                    result.candidate_state.entity_attributes["character:lyra"]["progress"] = 99
+                else:
+                    assert result.objective_replay_commitment
+                    result = result.model_copy(update={"objective_replay_commitment": (
+                        "a" * 64 if fault == "forged_replay" else None)})
             return result
         monkeypatch.setattr(ActionExecutor, "execute", forged)
     else:
@@ -613,3 +623,84 @@ def test_v2_f3_rejects_untrusted_or_invalid_candidate(monkeypatch, fault):
     assert result.state.entity_attributes == before.entity_attributes
     assert result.state.minute_of_day == before.minute_of_day and initial == before
     assert not any(event.id == "turn-1-rule-practice" for event in result.state.events)
+
+
+@pytest.mark.parametrize("difficulty", [0, 72])
+def test_retained_v2_identity_rejects_other_scope_even_at_probability_endpoint(difficulty):
+    package = v2_package(difficulty=difficulty)
+    state = v2_mechanics()
+    identity = v2_identity(package, state)
+    check = compute_check_v2(package.actions["practice"].objective_check, 80, unit="skill-point")
+    receipt = sample_replay(check.probability, identity)
+    trace = check.public_summary(identity, receipt)
+    kwargs = dict(world_id=identity.world_id, scope=(identity.scope_kind, identity.scope_id),
+                  attempt_id=identity.attempt_id, actor_key=identity.actor_key)
+    assert replay_public_check(trace, **kwargs) == receipt
+    for changed in ({"scope": ("saved", "save-2")}, {"scope": ("ephemeral", "ephemeral")},
+                    {"world_id": "world-2"}, {"attempt_id": "turn-2-rule-practice"},
+                    {"actor_key": "character:other"}):
+        with pytest.raises(ValueError, match="identity mismatch"):
+            replay_public_check(trace, **{**kwargs, **changed})
+    with pytest.raises(ValueError):
+        replay_public_check(trace.replace("rng=1", "rng=2"), **kwargs)
+    with pytest.raises(ValueError):
+        check.public_summary(replace(identity, scope_id="save-2"), receipt)
+
+
+def test_v2_config_and_snapshot_digests_and_strict_package_round_trip():
+    package = v2_package(exponent=3)
+    raw = package.model_dump(mode="json")
+    assert raw["actions"]["practice"]["objective_check"]["probability_exponent"] == 3
+    assert RulePackage.model_validate(raw) == package
+    state = v2_mechanics()
+    identity = v2_identity(package, state)
+    for other in (v2_package(exponent=4), v2_package(difficulty=73)):
+        changed = v2_identity(other, state)
+        assert changed.snapshot_digest == identity.snapshot_digest
+        assert changed.configuration_digest != identity.configuration_digest
+    changed = v2_identity(package, v2_mechanics(energy=39))
+    assert changed.snapshot_digest != identity.snapshot_digest
+    assert changed.configuration_digest == identity.configuration_digest
+    config = v2_world().world_bible.mechanics
+    config["actions"]["practice"]["costs"][0]["value"] = -6
+    assert v2_identity(RulePackage.model_validate(config), state).configuration_digest != identity.configuration_digest
+    config = v2_world().world_bible.mechanics
+    config["attributes"]["progress"]["maximum"] = 99
+    assert v2_identity(RulePackage.model_validate(config), state).configuration_digest != identity.configuration_digest
+
+
+def test_v2_resolver_directly_rejects_out_of_attribute_bounds():
+    from app.services.rule_engine import resolve_objective_check
+    package = v2_package()
+    with pytest.raises(ValueError):
+        resolve_objective_check(package, package.actions["practice"], {"aptitude": 101})
+
+
+def test_v2_backup_restore_preserves_retained_proof_and_logical_attempt(offline, monkeypatch):
+    from app.database import create_database_backup, restore_database_backup
+    from app.services import rule_engine
+    world = v2_world()
+    sid, snapshot = contest_saved_fixture(world)
+    fake, calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    before_backup = create_database_backup()
+    original = choose(saved_options(offline, sid), "practice")
+    a = saved_turn(offline, sid, original, "v2-restore")
+    assert a.status_code == 200, a.text
+    first = accepted_v2_event(a.json()["world_state"])
+    first_receipt = verify_v2_event(first, world.id, ("saved", sid))
+    after_backup = create_database_backup()
+    assert restore_database_backup(before_backup) == 1
+    assert get_session(sid)["world_state"].model_dump(mode="json") == snapshot
+    assert saved_turn(offline, sid, original, "v2-restore").status_code == 409
+    fresh = choose(saved_options(offline, sid), "practice")
+    assert fresh["option_id"] != original["option_id"]
+    b = saved_turn(offline, sid, fresh, "v2-restore")
+    assert b.status_code == 200, b.text
+    second = accepted_v2_event(b.json()["world_state"])
+    assert second == first
+    assert verify_v2_event(second, world.id, ("saved", sid)) == first_receipt
+    assert restore_database_backup(after_backup) == 1
+    reloaded = get_session(sid)["world_state"].model_dump(mode="json")
+    assert accepted_v2_event(reloaded) == first
+    assert verify_v2_event(accepted_v2_event(reloaded), world.id, ("saved", sid)) == first_receipt
+    assert not fake.calls

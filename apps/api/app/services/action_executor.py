@@ -421,6 +421,7 @@ class RulePackageActionHandler:
             warnings=warnings,
             consumed_minutes=result.minutes,
             candidate_state=candidate_state,
+            objective_replay_commitment=result.replay.commitment() if result.replay is not None else None,
         )
 
 

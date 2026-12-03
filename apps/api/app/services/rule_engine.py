@@ -288,6 +288,7 @@ def resolve_objective_check(package: RulePackage, rule: ActionRule,
         # A v2 attempt must use materialized reviewed values, not reset defaults.
         if not present:
             raise RuleError("v2 check capability missing")
+        spec.check(attributes[check.capability_attribute])
         return compute_check_v2(check, attributes[check.capability_attribute], unit=spec.unit)
     value = attributes.get(check.capability_attribute, spec.default)
     spec.check(value)
@@ -497,6 +498,7 @@ def _v2_check_digests(package: RulePackage, rule_id: str, attributes: dict[str, 
     return (
         _check_digest([location_id, values]),
         _check_digest([package.version, rule_id, rule.model_dump(mode="json"),
+                       rule.objective_check.model_dump(mode="json"),
                        {k: package.attributes[k].model_dump(mode="json") for k in values}]),
     )
 

@@ -2153,8 +2153,9 @@ class StateTransitionService:
                                         "success" if objective_report.success else "failure"))):
                                 raise RuleError("checked transition mismatch")
                             if v2_check_attempt:
-                                if pure.replay is None or v2_replay_identity is None:
-                                    raise RuleError("missing authoritative replay")
+                                if (pure.replay is None or v2_replay_identity is None
+                                        or result.objective_replay_commitment != pure.replay.commitment()):
+                                    raise RuleError("v2 authoritative replay receipt mismatch")
                                 v2_trace = objective_report.public_summary(v2_replay_identity, pure.replay)
                         except (ValueError, TypeError, KeyError):
                             warnings.append("客观检定或分配候选与权威数值结算不一致，未接受。")

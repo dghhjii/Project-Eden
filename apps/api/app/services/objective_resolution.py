@@ -6,14 +6,16 @@ to an actual accepted rule occurrence. Integer basis points avoid float drift.
 """
 from __future__ import annotations
 
+from base64 import urlsafe_b64decode, urlsafe_b64encode
 from dataclasses import dataclass
+from hashlib import sha256
 import re
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, model_validator
 
 from app.services.ure_math import (
-    BASIS_POINTS, Quantity, Probability, ReplayIdentity, ReplaySample, sample_replay,
+    BASIS_POINTS, Quantity, Probability, ReplayIdentity, ReplaySample, sample_replay, REPLAY_ALGORITHM,
 )
 
 MAX_CHECK_VALUE = 1_000_000_000
@@ -49,6 +51,14 @@ class ObjectiveCheckV2Spec(ObjectiveCheckSpec):
 
     formula_version: Literal[2]
     probability_exponent: StrictInt = Field(ge=1, le=4)
+
+    @model_validator(mode="before")
+    @classmethod
+    def validate_explicit_version(cls, value):
+        if isinstance(value, dict) and (type(value.get("formula_version")) is not int
+                                        or value["formula_version"] != 2):
+            raise ValueError("v2 check requires the explicit integer formula version 2")
+        return value
 
 
 @dataclass(frozen=True)
@@ -90,6 +100,22 @@ def compute_check(spec: ObjectiveCheckSpec, capability: int, *, unit: str,
                                 effective.at_least(Quantity(spec.difficulty, 1, unit)))
 
 
+def _digest_token(digest: str) -> str:
+    """Canonical unpadded base64url for a complete SHA-256 digest."""
+    if type(digest) is not str or not re.fullmatch(r"[0-9a-f]{64}", digest):
+        raise ValueError("invalid check evidence digest")
+    return urlsafe_b64encode(bytes.fromhex(digest)).decode("ascii").rstrip("=")
+
+
+def _digest_hex(token: str) -> str:
+    if not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
+        raise ValueError("invalid check evidence token")
+    digest = urlsafe_b64decode(token + "=").hex()
+    if _digest_token(digest) != token:
+        raise ValueError("noncanonical check evidence token")
+    return digest
+
+
 @dataclass(frozen=True)
 class ObjectiveCheckV2Result:
     """Read-only probability. No outcome exists until the authorized attempt."""
@@ -100,8 +126,11 @@ class ObjectiveCheckV2Result:
 
     def public_summary(self, identity: ReplayIdentity, sample: ReplaySample) -> str:
         # Compact hexadecimal exact integers leave room for worst-case ratios,
-        # two full digests, source classification and all actual formula inputs.
-        if (sample.numerator != self.probability.numerator
+        # three full digests, RNG version, source classification and formula inputs.
+        if (sample.algorithm != REPLAY_ALGORITHM or identity.formula_version != 2
+                or identity.node_id != "check"
+                or sample.identity_digest != sha256(identity.canonical_bytes()).hexdigest()
+                or sample.numerator != self.probability.numerator
                 or sample.denominator != self.probability.denominator):
             raise ValueError("replay probability mismatch")
         draw = "-" if sample.draw is None else format(sample.draw, "x")
@@ -112,7 +141,8 @@ class ObjectiveCheckV2Result:
             f"A={self.capability}*{self.spec.efficiency_bp}*{self.spec.compatibility_bp}/100000000；"
             f"D={self.spec.difficulty}；k={self.spec.probability_exponent}；unit={self.spec.unit}；"
             f"p16={sample.numerator:x}/{sample.denominator:x}；draw16={draw}；i={block}；"
-            f"s={identity.snapshot_digest}；c={identity.configuration_digest}；"
+            f"rng=1；id={_digest_token(sample.identity_digest)}；"
+            f"s={_digest_token(identity.snapshot_digest)}；c={_digest_token(identity.configuration_digest)}；"
             f"{'通过' if sample.accepted else '未通过'}】"
         )
         if len(trace) > 500:
@@ -144,7 +174,8 @@ _CHECK_V2_TRACE = re.compile(
     r"A=(\d{1,10})\*(\d{1,5})\*(\d{1,5})/100000000；"
     r"D=(\d{1,10})；k=([1-4])；unit=([A-Za-z0-9_-]{1,24})；"
     r"p16=([0-9a-f]{1,64})/([0-9a-f]{1,64})；draw16=([0-9a-f]{1,64}|-)；"
-    r"i=([0-7]|-)；s=([0-9a-f]{64})；c=([0-9a-f]{64})；(通过|未通过)】$"
+    r"i=([0-7]|-)；rng=1；id=([A-Za-z0-9_-]{43})；"
+    r"s=([A-Za-z0-9_-]{43})；c=([A-Za-z0-9_-]{43})；(通过|未通过)】\Z"
 )
 
 
@@ -162,7 +193,7 @@ def replay_public_check(summary: str, *, world_id: str, scope: tuple[str, str],
     if match is None:
         raise ValueError("missing versioned check replay evidence")
     a, eff, compat, difficulty, exponent = map(int, match.groups()[:5])
-    unit, p, denominator, draw, block, snapshot, config, outcome = match.groups()[5:]
+    unit, p, denominator, draw, block, identity_token, snapshot, config, outcome = match.groups()[5:]
     if not (0 <= a <= MAX_CHECK_VALUE and 0 <= difficulty <= MAX_CHECK_VALUE
             and 0 <= eff <= 20000 and 1 <= compat <= 20000):
         raise ValueError("invalid retained check inputs")
@@ -170,8 +201,12 @@ def replay_public_check(summary: str, *, world_id: str, scope: tuple[str, str],
                                         Quantity(difficulty, 1, unit), exponent=exponent)
     if (int(p, 16), int(denominator, 16)) != (chance.numerator, chance.denominator):
         raise ValueError("retained check probability mismatch")
+    if not isinstance(scope, tuple) or len(scope) != 2:
+        raise ValueError("trusted retained check scope required")
     identity = ReplayIdentity(world_id, scope[0], scope[1], attempt_id, actor_key,
-                              "check", 2, snapshot, config)
+                              "check", 2, _digest_hex(snapshot), _digest_hex(config))
+    if sha256(identity.canonical_bytes()).hexdigest() != _digest_hex(identity_token):
+        raise ValueError("retained check identity mismatch")
     receipt = sample_replay(chance, identity)
     if (receipt.draw != (None if draw == "-" else int(draw, 16))
             or receipt.block_index != (None if block == "-" else int(block))
