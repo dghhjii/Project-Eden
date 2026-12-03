@@ -119,7 +119,13 @@ def test_external_resource_cannot_write_reviewed_objective_contest_counter():
     world.world_bible.mechanics["attributes"].update(contest["attributes"])
     world.world_bible.mechanics["actions"]["protected_practice"] = contest["actions"]["practice"]
     world.world_bible.mechanics["actions"][GRANT_CONSUMER_RULE]["costs"][0]["attribute"] = "match_score"
-    initial.entity_attributes["character:hero"].update(match_score=0, match_credit=4)
+    # The frozen grant consumer requires a fully materialized owner account;
+    # replace inherited fixture keys with exactly the current package schema.
+    initial.entity_attributes["character:hero"] = {
+        "supply": 0, "match_score": 0, "match_credit": 4,
+    }
+    assert set(initial.entity_attributes["character:hero"]) == set(
+        world.world_bible.mechanics["attributes"])
     state = StateTransitionService.apply_with_outcome(
         world, initial, StateDelta(time_advance_minutes=0), initial.turn_index + 1).state
     proposal, = grant.grant_proposals(world, state)
@@ -169,10 +175,28 @@ def test_transfer_real_f2_conservation_and_exact_candidate():
     assert run(world, state, request, proposal) == result
 
 
+def test_transfer_candidate_matches_f2_default_attribute_normalization():
+    world, state, request, proposal = transfer_fixture()
+    # F2 materializes every RulePackage attribute for each legacy character
+    # and faction. A missing unrelated faction progress value is filled from
+    # its authored default; source/target balances remain explicit and required.
+    del state.entity_attributes["faction:guild"]["progress"]
+    before = state.model_dump_json()
+    result = run(world, state, request, proposal)
+    assert result.state.entity_attributes["faction:guild"] == {
+        "energy": 25, "progress": 0,
+    }
+    assert result.state.entity_attributes["character:player"]["energy"] == 30
+    assert result.state.entity_attributes["character:npc-1"]["energy"] == 40
+    assert state.model_dump_json() == before
+
+
+
 @pytest.mark.parametrize("fault", [
     "missing", "missing_owner", "missing_source_balance", "insufficient", "cap", "unit",
     "wrong_scalar_source", "wrong_scalar_target", "below_minimum_source",
-    "above_maximum_target", "stale", "stale_turn", "config", "system", "self",
+    "above_maximum_target", "invalid_unrelated_balance", "stale", "stale_turn",
+    "config", "system", "self",
     "wrong_owner", "mismatched_target", "reverse", "unknown", "condition_missing",
 ])
 def test_transfer_rejects_without_mutation(fault):
@@ -198,6 +222,8 @@ def test_transfer_rejects_without_mutation(fault):
         state.entity_attributes["character:player"]["energy"] = -1
     elif fault == "above_maximum_target":
         state.entity_attributes["character:npc-1"]["energy"] = 101
+    elif fault == "invalid_unrelated_balance":
+        state.entity_attributes["faction:guild"]["energy"] = True
     elif fault == "stale":
         overrides["expected_snapshot_digest"] = "0" * 64
     elif fault == "config":
