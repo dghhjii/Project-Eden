@@ -6,7 +6,7 @@ reruns the real U05 adapter. Checksums correlate, not authenticate, records.
 """
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from hashlib import sha256
 import json
 import re
@@ -40,6 +40,16 @@ class ContestAuditEvidenceError(ValueError):
 
 
 @dataclass(frozen=True)
+class ContestReplayInputs:
+    """Detached historical inputs for integrated C/B revalidation only."""
+    original_state: WorldState = field(repr=False)
+    binding: ContestBinding = field(repr=False)
+    request: ActionRequest = field(repr=False)
+    proposal: ActionProposal = field(repr=False)
+    disengage: bool
+
+
+@dataclass(frozen=True)
 class VerifiedContestAudit:
     candidate: ContestCandidate
     before_attributes: dict
@@ -56,6 +66,7 @@ class VerifiedContestAudit:
     actor_key: str
     target_key: str
     review_revision_id: str
+    replay_inputs: ContestReplayInputs = field(repr=False)
 
     @property
     def minutes(self):
@@ -154,7 +165,8 @@ def _replay(world, state, binding, request, proposal, scope, disengage):
     _require(type(actual) is ContestCandidate
              and actual.identity.node_id == CONTEST_NODE
              and actual.identity.formula_version == CONTEST_FORMULA_VERSION
-             and type(actual.result.minutes) is int and 0 < actual.result.minutes <= binding.minutes,
+             and type(actual.result.minutes) is int and 0 < actual.result.minutes <= binding.minutes
+             and actual.result.minutes == len(actual.result.steps),
              "contest audit requires actual positive-time settlement")
     # Detached verification of the exact two-sided write set. This dictionary
     # is NOT handed to a state writer. B owns the actual settlement.
@@ -171,7 +183,8 @@ def _replay(world, state, binding, request, proposal, scope, disengage):
                  "contest audit write outside exact original counter set")
         seen.add(pair)
         attrs[write.entity_key][write.attribute] = write.after
-    _require(seen == keys, "contest audit missing exact counter write")
+    _require(seen == keys and any(w.before != w.after for w in actual.writes),
+             "contest audit requires complete changed counter settlement")
     owners = {binding.actor.entity_key, binding.target.entity_key}
     return actual, expected, {k: before["entity_attributes"][k] for k in owners}, {
         k: attrs[k] for k in owners}
@@ -279,7 +292,8 @@ def _verify(world, payload, receipt, session_id, turn_index, action_id,
                                 state.turn_index, state.day_index, state.minute_of_day,
                                 state.current_location_id, world.id, session_id, binding.rule_id,
                                 binding.actor.entity_key, binding.target.entity_key,
-                                review["revision_id"])
+                                review["revision_id"], ContestReplayInputs(
+                                    state, binding, request, proposal, body["disengage"]))
 
 
 def verify_contest_audit(world, payload, *, receipt, session_id, turn_index, action_id,
@@ -288,7 +302,8 @@ def verify_contest_audit(world, payload, *, receipt, session_id, turn_index, act
 
     The receipt must be independently loaded/validated with the source by A.
     Stored binding is mechanical evidence, never authority; A must also
-    rederive it via C's actual reviewed binding in the integrated consumer.
+    rederive it via C's actual reviewed binding in the integrated consumer
+    using returned replay_inputs, then rerun B's actual settlement.
     No original live snapshot, pre-turn backup or execution permission.
     """
     try:
