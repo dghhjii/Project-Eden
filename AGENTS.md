@@ -163,3 +163,16 @@ Before implementing a task, verify:
 6. What exact test proves completion?
 
 If these cannot be answered, audit or clarify first; do not start coding.
+
+
+## 9. Feature-first execution and hard timeboxes (user decision 2026-12-04)
+
+- Allocate at least 80% of active effort to runnable new gameplay, real consumers, and module combinations. Testing, regression, security acceptance, CI coordination, and reporting together receive at most 20%; perform only checks needed for behavior, authority, save integrity, and data integrity.
+- Every concrete feature must be registered before work with a stable feature ID, exact scope/boundary, first actual-work timestamp, and hard stop two hours later. The clock is cumulative across windows, branches, chats, and PRs; renaming, splitting, or moving work never resets it. Waiting does not authorize a new clock for the same feature.
+- At 60 minutes, inspect the runnable slice and narrow scope if needed. At 90 minutes, converge on a working, reviewable result. At two hours, preserve completed work and stop; mark the remainder PARTIAL / ABANDONED_REMAINDER. Never extend the same feature by relabeling it.
+- Two consecutive evidence-backed repair attempts that still fail trigger earlier simplification, feature-gating, or stop. Do not spend the remaining budget on repeated speculative repairs.
+- If a dependency or interface is not frozen, switch to another genuinely Ready feature. Do not invent an interface, bypass authorization, weaken validation, or skip save/persistence integrity. If the validation budget is insufficient, reduce scope or stop and state what remains unverified; never report a pass without evidence.
+- Priority order: player-visible behavior; new behavior through existing systems; module combinations and real consumers; necessary infrastructure; non-critical optimization. Develop in parallel, but formally accept only coherent complete feature batches with the required CI and one non-author review at the batch boundary. No repeated micro-PR reviews, unchanged-SHA CI, or broad scans without a concrete risk.
+- Keep ChatGPT Chat mode and GitHub as the project workflow. A remains the sole shared-document / integration writer; every path has one explicitly registered writer. Do not create a separate rules PR for this policy; update the existing rules batch.
+- URE2-U05 is permanently ABANDONED / PARTIALLY RETAINED under user decision [#7395466604](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7395466604). Preserve proven-complete work; freeze unfinished work. No U05 development, tests, repair, review, integration, or acceptance, and no implicit U05 dependency for U06/U07/other URE/NPL work.
+- Routine reporting is limited to: what was added, what the game can now do, and the next feature. Do not produce repeated status inventories.
