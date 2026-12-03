@@ -16,6 +16,7 @@ from app.services.world_profile import resolve_world_profile
 from test_structured_actions import saved_turn
 from test_ure_contest_api_integration import (
     accepted_stage,
+    client,
     clock,
     db_snapshot,
     ok,
@@ -52,7 +53,7 @@ def _stow_option(client, sid, audit):
     return option
 
 
-def test_reviewed_http_contest_rebinds_after_ordinary_gear_change_and_replays_original():
+def test_reviewed_http_contest_rebinds_after_ordinary_gear_change_and_replays_original(client, monkeypatch):
     # A 300-point objective keeps both real contest stages nonterminal.
     # The reviewed U02 fixture starts with Lyra's tool and lens equipped:
     # (80 base + 20 tool + 10 lens) * .8 readiness * 1.25 harbor = 110.
