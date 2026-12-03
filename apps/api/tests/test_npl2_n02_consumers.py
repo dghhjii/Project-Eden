@@ -34,8 +34,11 @@ def test_resource_effect_then_actual_f8_eligibility(offline, monkeypatch, debit)
         assert get_session(sid)["world_state"].model_dump(mode="json") == a["world_state"]
 
 
-@pytest.mark.parametrize("amount,applied", [(1, True), (3, False)])
-def test_ordinary_player_transfer_real_dual_api(offline, monkeypatch, amount, applied):
+@pytest.mark.parametrize("amount,target,applied", [
+    (1, "character:mira", True), (3, "character:mira", False),
+    (1, "mira", False),
+])
+def test_ordinary_player_transfer_real_dual_api(offline, monkeypatch, amount, target, applied):
     # Legacy ordinary targeted rule path: F8 structured selection does not
     # expose general targeted transfers on this frozen parent.
     world, initial = prepare(before=2)
@@ -46,21 +49,24 @@ def test_ordinary_player_transfer_real_dual_api(offline, monkeypatch, amount, ap
                      "success_effects": [{"role": "actor", "attribute": "supply",
                                           "op": "transfer", "value": amount}]}}
     initial.entity_attributes["character:mira"] = {"supply": 1}
-    configure_api(monkeypatch, {"time_advance_minutes": 0, "rule_actions": [
-        {"action_id": "transfer", "target_entity_id": "mira", "summary": "赠送补给"}]})
+    recipient = next(c for c in world.world_bible.characters if c.id == "mira")
+    action = f"我把{amount}份补给赠送给{recipient.name}"
+    fake, _ = configure_api(monkeypatch, {"time_advance_minutes": 0, "rule_actions": [
+        {"action_id": "transfer", "target_entity_id": target, "summary": action}]})
     sid = seed(world, initial)
     for pool in (saved_options(offline, sid),
                  ephemeral_options(offline, world, initial.model_dump(mode="json"))):
         assert "transfer" not in {o["selection"]["action_id"] for o in pool["options"]}
-    result = both(offline, world, initial.model_dump(mode="json"), sid, "赠送补给", "n02-transfer")
+    result = both(offline, world, initial.model_dump(mode="json"), sid, action, "n02-transfer")
     state = result["world_state"]
     balances = state["entity_attributes"]
-    assert balances["character:hero"]["supply"] == (1 if applied else 2)
+    assert fake.calls == [initial.turn_index, initial.turn_index]
+    assert balances["character:hero"]["supply"] == (1 if applied else 2), result
     assert balances["character:mira"]["supply"] == (2 if applied else 1)
     assert sum(balances[k]["supply"] for k in ("character:hero", "character:mira")) == 3
     assert state["minute_of_day"] == initial.minute_of_day
     assert len([e for e in state["events"]
                 if e["id"] == f"turn-{state['turn_index']}-rule-transfer"]) == int(applied)
     assert offline.post(f"/api/sessions/{sid}/turns", json={
-        "player_action": "赠送补给", "request_id": "n02-transfer"}).status_code == 409
+        "player_action": action, "request_id": "n02-transfer"}).status_code == 409
     assert get_session(sid)["world_state"].model_dump(mode="json") == state
