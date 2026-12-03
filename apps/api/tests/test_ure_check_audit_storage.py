@@ -330,3 +330,35 @@ def test_saved_append_rejects_tampered_final_candidate_after_actual_f3(offline, 
     assert result.status_code == 409, result.text
     assert_session_unchanged(sid, before)
     assert rows(sid) == []
+
+
+
+def test_private_history_outlives_actual_event_retention(offline, monkeypatch, tmp_path):
+    from app.services import state_transition
+    world = graded_world()
+    sid, _ = contest_saved_fixture(world)
+    configure_api(monkeypatch, {"time_advance_minutes": 0})
+    run_check(offline, sid, "aged")
+    original = read_graded_audit(sid, 1)
+    assert original is not None
+    # Reduce only the test retention ceiling. Later real F2/F3/API turns
+    # exercise the production trimming function, not manual DB deletion.
+    monkeypatch.setattr(state_transition, "MAX_WORLD_EVENTS", 2)
+    for index in range(3):
+        reply = saved_turn(offline, sid, choose(saved_options(offline, sid), "rest"),
+                           f"age-{index}")
+        assert reply.status_code == 200, reply.text
+    assert all(e.id != original.action_id for e in get_session(sid)["world_state"].events)
+    assert read_graded_audit(sid, 1).receipt == original.receipt
+    backup = create_database_backup()
+    assert restore_database_backup(backup) == 1
+    assert read_graded_audit(sid, 1).receipt == original.receipt
+    path = tmp_path / "aged-corruption.db"
+    path.write_bytes(backup)
+    with sqlite3.connect(path) as conn:
+        conn.execute("UPDATE session_turns SET graded_audit_json=NULL WHERE session_id=? AND turn_index=1", (sid,))
+    generation = get_database_generation()
+    with pytest.raises(ValueError):
+        restore_database_backup(path.read_bytes())
+    assert get_database_generation() == generation
+    assert read_graded_audit(sid, 1).receipt == original.receipt
