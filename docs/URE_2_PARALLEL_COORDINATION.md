@@ -904,13 +904,15 @@ Next candidate handoff only: U07 Production remains NOT READY. E's existing read
 
 - **Status:** B has the sole implementation/write ownership. This is a separate F7 repair and does not reopen or extend U06.
 - **Fixed base:** `11cc9463e502cf492faf60b755cee007948424cd` (the exact #268 HEAD at registration).
-- **Independent branch:** `feature/f7-schema15-opening-compat`. At registration refresh, this branch was not yet visible in the remote branch search; its initial HEAD is therefore **pending creation**, and must be created from the fixed base above. Once created, record its exact branch HEAD here before implementation proceeds. Do not implement on `feature/ure2-u01-math-core`.
-- **Exclusive write ownership:** `apps/api/app/services/narrative_consistency.py` and the minimum directly relevant F7 test scope only (`apps/api/tests/test_story_graph.py`, limited to schema-v15 opening/confirmation compatibility). No other production files, U06 files, main, U05, or other window files.
+- **Independent branch:** `feature/f7-worldstate-schema-compat-b` (verified present remotely).
+- **Exact implementation HEAD:** `3fa8468b81fecc8a20a11e51d930c85107c7ffa3`; compare against fixed base reports `ahead_by=1`, `behind_by=0`, with exactly one commit. B reports its parent as the fixed base `11cc9463e502cf492faf60de7255fd9852772863`.
+- **Verified diff:** exactly two files: `apps/api/app/services/narrative_consistency.py` (+7/-1) and `apps/api/tests/test_director_opportunities.py` (+4/-1). No U06, main, U05, or other-window file is changed.
+- **Exclusive write ownership:** B alone owns those two files for this task. This corrects the initial test-path estimate (`test_story_graph.py`) to the actual B diff (`test_director_opportunities.py`).
 - **Timebox:** start 10:11 +08; hard stop 12:11 +08. No reset by branch/PR/Chat changes.
-- **Objective:** correct WorldState schema-v15 opening confirmation/reconciliation in `narrative_consistency.py`; retain prior supported schema behavior and avoid claiming an opening/outcome that is not confirmed by accepted state.
-- **Required targeted tests:** current schema-v15 opening confirmation; unconfirmed/rejected opening remains non-confirmed; supported legacy schema migration behavior; future/unsupported schema remains fail-closed. Keep the test delta minimal and inside the test ownership above.
-- **Validation gate:** run only the targeted F7 tests locally if available; then rely on automatic Branch CI and PR-event CI for the exact new branch SHA. Both runs must be green for API, Web and Windows. No manual rerun of an unchanged SHA; no full unrelated review or merge is implied by this registration.
-- **Integration boundary:** B's branch must remain independent of #268's U06 integration branch. After B's candidate and automatic CI are ready, hand the exact SHA and evidence to A for later controlled integration; do not change #268 or main directly.
+- **Objective:** replace the hard-coded schema-v14 equality in `reconcile_director_opening` with the current WorldState schema constant, preserving exact accepted-opening and turn-index checks. The targeted test now asserts the opportunity consumer starts from the current schema constant.
+- **Automatic CI on exact SHA:** Branch run `#47251307803` is **in progress**. At last job refresh, API, Web and Windows jobs were still running; the F7 retained-event regression step was in progress. No PR-event run for this SHA was present at refresh. No same-SHA CI was manually rerun.
+- **Validation gate:** wait for this exact Branch run and the automatically triggered PR-event run, each with API/Web/Windows green. No manual rerun of unchanged SHA; no full unrelated review or merge is implied by this registration.
+- **Integration boundary:** B's branch remains independent of #268's U06 integration branch. After exact SHA and CI evidence are complete, hand to A for controlled integration; do not change #268 or main directly.
 
 ### 2026-12-04 10:11 +08 — U06 known residual risk (closed timebox; record only)
 
