@@ -20,6 +20,7 @@
 | `6b4a48f` | U12 NPL-1.0 共存 | `tests/test_ure2_npl_compatibility.py`（新） |
 | `3e6923b` | progress 节点独立重算 | `ure_composition_adapters.py`、`tests/test_ure_composition_progress_stage.py` |
 | `aea535e` | 并行检查点按 identity 合并 | `ure_composition_states.py`、`tests/test_ure_composition_progress_stage.py` |
+| `151a0b2` | contest 可从已审阅配置进入 + 加载期校验补齐 | `rule_engine.py`、`action_executor.py`、`tests/test_ure_composition_contest_rule.py`（新） |
 
 CI 同步改动：`.github/workflows/ci.yml` 的组合步骤加入上述全部测试文件；未降低任何门槛。
 
@@ -90,10 +91,28 @@ CI 的 Ubuntu 步骤先 `pip install -r requirements.txt`，所以那边不需�
 
 ## 4. 明确未做（不要当成已完成）
 
-- 三求解器**同一次** saved turn（U05+U08+U09 在一个 HTTP 请求内跑完）—— 未做；
-  当前已验证 U06 进度动作走真实 saved turn 全链路
 - U10 之外的 NPL2 / F9 / F11 / F10 —— 未开始
 - NPL 2.0 其余能力类型与它自己的 exit 行 —— 未覆盖；只做了 U12 要求的兼容方向
+- **三求解器同一次 saved turn** —— contest 现可从已审阅配置进入组合（`151a0b2`），
+  但尚未写端到端 HTTP 测试证明 U05+U08+U09 在一次 `POST /turns` 内全部落账
+
+## 4.5 contest 进入已审阅配置（`151a0b2`）
+
+ADR-URE2-012 要求配方从已审阅配置进入，因此 contest 必须先能被规则包表达——
+而 `CompositionNodeSpec.operation` 原本是 production/allocation/evolution 的硬
+`Literal`。
+
+**同时修掉一个真实缺陷：** 执行器原先拿注入的 `contest_rule_id` 与 `node_id`
+比较。节点 ID 是阶段名，规则 ID 是规则自己的标识，二者本是两回事；这样写会为
+「节点名与规则名不同」的配方绑定错误的计划。现在从被绑定的规则（`bound.rule_id`）
+取真实规则 ID。存档级 review 覆盖其中全部已审阅 contest，所以一个配方可以结算
+多个不同 contest，只要各自命名自己的规则；与当前选中 review 冲突的节点被拒绝，
+组合节点不得 disengage。
+
+**另一个测试中发现的缺口：** `CompositionSpec.validate_plan` 的 docstring 自称
+「执行时的校验也会在加载时运行」，但它只查了节点 ID 与边。环和并行写冲突能通过
+加载、只在执行时失败，等于允许保存一个不可用的已审阅配方。现在加载时就构建同一
+图并跑 `order()` 与 `parallel_groups()`。
 
 ## 4.4 已关闭的两项（`aea535e`、`3e6923b`）
 
