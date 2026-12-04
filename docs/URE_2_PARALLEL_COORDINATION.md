@@ -804,6 +804,7 @@ Current integration base: #268 `51d8bfd061732eb270cf38acf70504e58101082d` (Open/
 - `apps/api/app/services/ure_progress_saved_consumer.py` — NEW saved-state controller adapter.
 - `apps/api/tests/test_ure_progress_saved_consumer.py` — NEW real saved-session/append/reload/resume tests.
 - `apps/api/tests/test_state_engine.py` — only schema-version migration expectations/fixtures needed for the additive field.
+- `apps/api/tests/test_database_migrations.py` — only current WorldState v15 migration/persistence expectations affected by the additive checkpoint field.
 - `docs/URE_2_U06_EXECUTION.md` — exact integrated consumer contract and limits.
 - this coordination record.
 
@@ -832,3 +833,8 @@ The exact changed implementation paths are the seven A-owned paths registered ab
 **Validation status at 09:10 +08:** no local workspace was accessed and no local tests were run. GitHub Actions lookup for exact code SHA `b1e5568...` returned no run/checks. The only newest run visible was push run `#47240739362` for the older coordination SHA `b52eb3ae1e881dfcde49c2e43d02ef06371d37f8` (in progress); it is NOT evidence for this code. The earlier `51d8bfd...` CI success predates all U06 implementation and is irrelevant. Do not rerun an unchanged SHA or claim tests passed. Continue waiting for automatic CI on the current application tree; if no run appears, record the trigger blocker. At the 10:14 hard stop preserve working code and mark unverified/unfinished parts partial; do not extend the clock.
 
 Known bounded scope: the current ObjectiveWorkSpec exposes no separate project stage plan, so this saved consumer binds one terminal milestone to the reviewed output maximum; uses the exact fixed Work-v1 rate with carry scale 1; and uses the reviewed rule's `minutes` as the available time ceiling because this route has no independent trusted actor/capacity/interruption scheduler inputs. It does not claim multi-stage authoring or a full independent capacity scheduler. Existing non-zero legacy progress without a checkpoint remains on Work-v1 and is not auto-migrated.
+
+
+#### Ownership extension — schema migration regression
+
+At 09:12 +08, A extends the same U06 feature's existing test-only ownership by one directly affected file: `apps/api/tests/test_database_migrations.py`. Current code SHA `2cc9f41143fd3bd7197d0405c33084b5320f4d10`; main remains `9003dc784b3fa688629db21ba848ed57e48af7f3`. This is required because that test explicitly asserts the current WorldState schema version after saved-session migrations. Only its current-version expectations are in scope; legacy input fixture versions remain unchanged. No other ownership or timebox change: original hard stop 10:14 +08.
