@@ -11,6 +11,17 @@ Design (docs/URE_2_ARCHITECTURE.md U10):
 - a stage that produces no write is not an error, but a stage that fails stops
   the composition and the caller keeps the last committed candidate
 - the accumulated clock is checked once per stage instance
+
+ADR-URE2-015 adds two things this module must get right:
+
+1. Every reviewed solver is a composition node, including U05 contest and U06
+   progress. Those bind to a reviewed ``WorldDefinition``, so ``compose_states``
+   takes it explicitly and refuses to run such a recipe without it. Silently
+   skipping the stage would report a success that never happened.
+2. A failure policy distinguishes a lawful business refusal from a violated
+   contract. ``CompositionContractError`` always aborts; a plain refusal may be
+   kept as a partial result under ``completed_groups``. Forged writes, merge
+   conflicts, overdraws and out-of-bounds writes are fatal under both policies.
 """
 from __future__ import annotations
 
@@ -18,7 +29,7 @@ from dataclasses import dataclass
 from typing import Literal
 
 from app.schemas import WorldState
-from app.services.ure_composition import RecipeGraph
+from app.services.ure_composition import CompositionContractError, RecipeGraph
 from app.services.ure_composition_runtime import CompositionResult
 
 
@@ -48,10 +59,13 @@ class ComposedState:
         return self.stopped and bool(self.lineage)
 
 
-def _stage_apply(state, node, request):
+def _stage_apply(state, node, request, *, world=None):
     """Apply one reviewed stage to the current candidate.
 
     Returns ``(new_state, write_summary)`` or raises when the stage refuses.
+
+    ``world`` is required only by the U05/U06 stages, which need the reviewed
+    ``WorldDefinition``; production/allocation/evolution are pure over the state.
     """
     if node.operation == "production":
         from app.services.ure_production_adapter import (
@@ -111,6 +125,21 @@ def _stage_apply(state, node, request):
                                       owner=owner, attribute=attribute)
         return settlement.candidate_state, f"evolution:{settlement.writes and 'changed' or 'noop'}"
 
+    if node.operation in ("contest", "progress"):
+        if world is None:
+            # A recipe that declares a U05/U06 stage cannot be executed from a
+            # bare WorldState: those solvers bind to reviewed definitions, and
+            # silently skipping the stage would report a success that never ran.
+            raise CompositionContractError(
+                f"{node.operation} stage requires the reviewed world definition")
+        from app.services.ure_composition_adapters import (
+            settle_contest_stage, settle_progress_stage,
+        )
+        settle = (settle_contest_stage if node.operation == "contest"
+                  else settle_progress_stage)
+        candidate, writes, minutes = settle(world, state, request)
+        return candidate, f"{node.operation}:{len(writes)}:{minutes}"
+
     raise ValueError(f"unsupported composition operation: {node.operation}")
 
 
@@ -133,7 +162,8 @@ def _inventory(state, plan, owner):
     return values
 
 
-def compose_states(graph, initial, requests, *, failure_policy="atomic"):
+def compose_states(graph, initial, requests, *, failure_policy="atomic",
+                   world=None):
     """Execute a recipe over one shared WorldState and return one candidate.
 
     Exception text and forged writes are always fatal. Under ``atomic`` any
@@ -147,6 +177,11 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic"):
         raise ValueError("validated composition graph required")
     if type(initial) is not WorldState:
         raise ValueError("authoritative composition state required")
+    needs_world = any(n.operation in ("contest", "progress") for n in graph.nodes)
+    if needs_world and world is None:
+        raise CompositionContractError(
+            "this recipe has a contest/progress stage and requires the reviewed "
+            "world definition")
     expected = {n.node_id for n in graph.nodes}
     if set(requests) != expected:
         raise ValueError("composition request mismatch")
@@ -166,7 +201,7 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic"):
                 inner = group_snapshot
                 group_lineage = []
                 for _ in range(node.repeat):
-                    inner, witness = _stage_apply(inner, node, requests[only])
+                    inner, witness = _stage_apply(inner, node, requests[only], world=world)
                     group_lineage.append((only, witness))
                 # The declared write set is a contract for every node, not only
                 # for parallel peers. A sequential stage that silently writes
@@ -187,8 +222,9 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic"):
                     node = by_id[node_id]
                     peer = group_snapshot
                     for _ in range(node.repeat):
-                        peer, witness = _stage_apply(peer, node, requests[node_id])
+                        peer, witness = _stage_apply(peer, node, requests[node_id], world=world)
                     delta = _observed_writes(group_snapshot, peer)
+                    _assert_parallel_mergeable(group_snapshot, peer)
                     declared = set(node.writes.keys)
                     undeclared = {item[1] for item in delta if item[1] not in declared}
                     if undeclared:
@@ -204,6 +240,9 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic"):
                         merged.entity_attributes.setdefault(owner, {})[key] = value
                     group_lineage.append((node_id, witness))
                 group_result = merged
+        except CompositionContractError:
+            # A malformed recipe is never a lawful partial outcome.
+            raise
         except ValueError as error:
             fatal = ("undeclared keys", "write conflict", "cannot merge",
                      "overdrew", "insufficient", "outside reviewed bounds",
@@ -232,14 +271,11 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic"):
 def _observed_writes(before, after):
     """Concrete changed attribute values between two detached states.
 
-    Only per-entity attribute scalars are merged by this layer; a stage that
-    changes anything else is a contract violation for parallel execution, so it
-    is reported instead of silently dropped.
+    Only per-entity attribute scalars are reported here. Other state surfaces
+    (entity states, events, checkpoint documents) are checked separately by the
+    caller, because a sequential stage may lawfully change them while a parallel
+    peer cannot.
     """
-    if before.entity_states != after.entity_states:
-        raise ValueError("parallel composition cannot merge entity state changes")
-    if before.events != after.events:
-        raise ValueError("parallel composition cannot merge event changes")
     writes = []
     owners = set(before.entity_attributes) | set(after.entity_attributes)
     for owner in sorted(owners):
@@ -249,3 +285,24 @@ def _observed_writes(before, after):
             if left.get(key) != right.get(key):
                 writes.append((owner, key, right.get(key)))
     return writes
+
+
+def _assert_parallel_mergeable(before, after):
+    """Refuse any parallel change this layer cannot merge without loss.
+
+    A parallel group settles every member against one shared snapshot and then
+    merges the observed deltas. Any surface that is not a per-entity attribute
+    scalar cannot be merged that way: choosing one peer's value would silently
+    discard the other's lawful effect, so it is refused instead.
+    """
+    if before.entity_states != after.entity_states:
+        raise ValueError("parallel composition cannot merge entity state changes")
+    if before.events != after.events:
+        raise ValueError("parallel composition cannot merge event changes")
+    # Checkpoint documents are opaque JSON strings owned by U06 and U09. Two
+    # peers cannot be merged by concatenating them, and dropping one silently
+    # would lose a durable checkpoint, so a shared-group change is refused.
+    for field in ("ure_progress_checkpoints_json", "ure_evolution_checkpoints_json"):
+        if getattr(before, field) != getattr(after, field):
+            raise ValueError(
+                f"parallel composition cannot merge checkpoint field {field}")

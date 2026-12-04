@@ -24,6 +24,10 @@ from app.services.ure_composition import (
 
 PROPOSAL_VERSION = 1
 MAX_CACHE_ENTRIES = 64
+# Operations a *model* proposal may name. U05 contest and U06 progress are
+# reviewed composition nodes, but a model must never be able to trigger a
+# contest or a progress settlement through a proposal, so they stay out of this
+# set and are reachable only from local reviewed configuration.
 OPERATIONS = ("production", "allocation", "evolution")
 ALLOWED_KEYS = frozenset({
     "version", "recipe_id", "nodes", "edges", "max_total_minutes",

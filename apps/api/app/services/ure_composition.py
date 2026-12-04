@@ -33,6 +33,20 @@ MAX_EDGES = 64
 MAX_REPEAT = 16
 MAX_TOTAL_MINUTES = 10 ** 6
 MAX_WRITES_PER_NODE = 32
+# U05 contest and U06 progress join production/allocation/evolution as reviewed
+# operations once ADR-URE2-015 requires them to participate in one recipe.
+COMPOSITION_OPERATIONS = (
+    "production", "allocation", "evolution", "contest", "progress",
+)
+
+
+class CompositionContractError(ValueError):
+    """A malformed composition input, never a lawful business refusal.
+
+    ``compose_states`` keeps a lawful refusal as a possible partial result, but a
+    violated contract means the caller built the recipe wrongly. That must abort
+    the whole composition instead of being reported as a clean stop.
+    """
 
 
 def _key(value, limit=96):
@@ -81,7 +95,7 @@ class RecipeNode:
     """
 
     node_id: str
-    operation: Literal["production", "allocation", "evolution"]
+    operation: Literal["production", "allocation", "evolution", "contest", "progress"]
     minutes: int
     writes: StageWrites
     repeat: int = 1
@@ -90,7 +104,7 @@ class RecipeNode:
 
     def __post_init__(self):
         _key(self.node_id)
-        if self.operation not in ("production", "allocation", "evolution"):
+        if self.operation not in COMPOSITION_OPERATIONS:
             raise ValueError("unsupported composition operation")
         _int(self.minutes, 1, 720)
         if type(self.writes) is not StageWrites:
