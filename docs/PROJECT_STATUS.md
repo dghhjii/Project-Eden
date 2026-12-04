@@ -5,6 +5,17 @@
 
 ## 当前快照
 
+- **2026-12-04 工作流切换（当前有效）：** 用户已批准 OpenCode 单执行代理串行开发。OpenCode + DeepSeek 4.1 Flash 负责代码实现、本地 Windows 测试和 GitHub 备份；ChatGPT 普通聊天窗口负责架构、技术合同和最终代码审查。禁止 Work、Workbench、Codex；聊天窗口故障时保存 ACTIVE_WORK.md 并新建普通聊天窗口继续。
+- **开发制度：** 一次只实施一个主要功能；取消单功能两小时硬止损；80/20 改为软性功能优先原则，不设固定比例。功能、测试和审查按实际需要安排，避免重复工作。
+- **验证与备份：** 日常验证在用户 Windows 本地项目 D:\\BaiduNetdiskDownload\\Project Eden 执行。GitHub 用于远程备份和版本追溯，不手动触发或等待 GitHub Actions，不绕过分支保护。
+- **U05 状态：** 原 URE2-U05 ABANDONED / PARTIALLY RETAINED 决定已由用户新决定撤销；U05 恢复开发资格，纳入 URE2 U01–U12。既有成果、分支、PR、测试和失败证据全部保留；恢复资格不等于完成，也不自动指定为下一个任务。
+- **当前远程基线：** main = 9003dc784b3fa688629db21ba848ed57e48af7f3。URE2 集成 PR [#268](https://github.com/dghhjii/Project-Eden/pull/268) 仍为 Open / Draft，当前核验 head = 83117548a7c3a34d039d0f5ebc0273364eee8fb3；它包含旧并行开发时期的候选成果，不等于 URE2 正式验收。其他旧功能 PR / 分支保留，不自动关闭、合并或覆盖，待 OpenCode 按串行任务逐项评估。
+- **正式路线：** F8 → URE2（含 U05）→ NPL2 → F9 → F11 → F10。F9 仍要求 URE2 与 NPL2 分别正式验收；F11 正式验收先于 F10。F10 前继续使用 fake / mock，不使用真实玩家存档或真实游戏 provider。
+- **本次仓库同步范围：** 仅同步工作流和状态说明，不修改生产代码。此文档更新不代表本地项目目录已检查，也不代表任何功能已运行或通过测试。
+- **下一步：** OpenCode 首次打开 D:\\BaiduNetdiskDownload\\Project Eden 时先检查 Git 工作树、origin、分支、未提交改动、未推送提交和远端 main；安全恢复后，由 ChatGPT 根据真实代码与依赖指定第一个串行功能。
+
+## 2026-12-03 历史快照（已被上方工作流切换记录取代）
+
 - 2026-12-03 最新用户决定：全项目依赖驱动五窗滚动，见 [唯一协调图](URE_2_PARALLEL_COORDINATION.md) 和 [实时 #268](https://github.com/dghhjii/Project-Eden/pull/268)。main 已验收 582616060904798c1b5d66c3b61747c92c772ac4（#267，Main CI47015833113）；#268 eff7ec4e9aeabf1d7210f7dbab6f6b5d42bc3168 为未合并 Draft，URE2 未退出。B #294 NPL N01、D #295 U08、E #292 retention、C #293 post-contest 均独立候选，实际 CI/审查状态见协调图；A 规则文档批次待独立 C 审查和原有全部 CI。F9 正式入口仍须两个深化各自验收；禁止提前正式退出。下方旧快照按历史解读。
 
 - 2026-12-03，已验收 main `4c58e3c7846aeaeafbbcbe261a5536d0b8475d9e`。F0–F7、URE 1.0、NPL 1.0 的历史有限验收保留。**F8 已正式有限整体验收完成**：[PR #266 正式退出](https://github.com/dghhjii/Project-Eden/pull/266#issuecomment-7364637799)；base `e9a7dcf696fa0789bf4ad2a7d0cf450fbb34d9d7`、final head `217e160d4c808ca5229e6489af131709e49ec702`、synthetic merge `b55a93e9d74e0e636192262f2b1f128e9eea7549`、实际 merge/main `4c58e3c7846aeaeafbbcbe261a5536d0b8475d9e`。精确 [Branch 47010825389](https://github.com/dghhjii/Project-Eden/actions/runs/47010825389)、[PR 47010832438](https://github.com/dghhjii/Project-Eden/actions/runs/47010832438)、[Ready 47012215743](https://github.com/dghhjii/Project-Eden/actions/runs/47012215743)、[独立 main 47012816938](https://github.com/dghhjii/Project-Eden/actions/runs/47012816938) 四套 API/Web/Windows 全绿，12份完整日志核验。每套 F8 196，API 2685 passed / 2 skipped / 1 warning，Web 21 契约/4 mock 浏览器/1 真实后端浏览器及 typecheck/build，Windows 真进程重启/SQLite 保存恢复。完整证据一次性记录在正式评论；见 [F8 执行方案](F8_PLAYER_INTEGRATION_PLAN.md)。不宣称完整自然语言质量、真实模型或任意参数/目标支持。
