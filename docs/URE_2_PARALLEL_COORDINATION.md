@@ -1,10 +1,27 @@
+# URE2 历史协调记录（2026-12-04 起不再作为实时派工表）
+
+> **当前权威：** 项目已按用户 2026-12-04 决定切换为单一 OpenCode 执行代理、串行功能开发。当前执行规则见 [OpenCode 工作流](OPENCODE_WORKFLOW.md)、[工程规则](../AGENTS.md) 和 [项目总方案 §0.15](PROJECT_MASTER_PLAN.md)。本文件保留旧五窗口阶段的分支、SHA、PR、依赖和审查证据，供后续逐项恢复或审查；下方所有 A/B/C/D/E 归属、Ready/Blocked 状态、滚动并行和 #268 派工描述均为历史快照，不再授权任何窗口写入。
+
+## 当前工作流迁移状态（用户决定 2026-12-04）
+
+- 不再使用 A/B/C/D/E 五窗口并行，不再以 #268 作为实时派工控制台。
+- OpenCode + DeepSeek 4.1 Flash 是唯一代码执行者；ChatGPT 普通聊天窗口是架构和最终代码审查权威。
+- 一次只开发一个主要功能；当前功能完成必要本地验证和 ChatGPT 最终审查后，再进入下一个功能。
+- 取消两小时硬止损；80/20 改为软性功能优先原则。
+- URE2-U05 恢复开发资格。旧记录中的 ABANDONED 状态已被新决定取代；保留旧代码和失败证据，重新评估后再实施，不代表已经完成。
+- 日常测试改为 Windows 本地执行；GitHub 仅作远程备份和版本追溯，不手动触发或等待 GitHub CI。
+- 所有旧分支和 PR 均保留，不因工作流切换而自动删除、关闭、合并或覆盖。OpenCode 应在串行任务开始前核对候选 SHA 和真实依赖，逐项决定是否复用。
+- 当前远程 main 基线核验为 9003dc784b3fa688629db21ba848ed57e48af7f3；URE2 集成 PR #268 仍为 Open/Draft，head 83117548a7c3a34d039d0f5ebc0273364eee8fb3。该候选不等于 URE2 正式验收，也不自动成为当前写入分支。
+
+---
+
 # Project-wide dependency-driven coordination — authoritative ownership register
 
 User decision 2026-12-03, superseding former current-phase-only scheduling. Existing document path retained; [live #268 table](https://github.com/dghhjii/Project-Eden/pull/268) and [exact global reconciliation #7371836091](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7371836091) are the current dispatch ledger. A alone owns management docs/integration/CI. Five actual Chat windows; no real provider/user save. All old tables below are historical, not live ownership. This doc-only candidate is based on main, not a merge of runtime; preserve #268 and reconcile docs at subsequent authorized integration.
 
-## Current governing feature-first policy — user decision 2026-12-04
+## Superseded 2026-12-04 feature-first / two-hour policy proposal (historical only)
 
-The authoritative rule is [PROJECT_MASTER_PLAN.md §0.14](PROJECT_MASTER_PLAN.md). It supersedes the historical acceptance and scheduling rules below wherever they conflict.
+This was an intermediate proposal and is retained only as history. The current rule is [PROJECT_MASTER_PLAN.md §0.15](PROJECT_MASTER_PLAN.md); it supersedes this proposal and all historical five-window assignments.
 
 - Spend at least 80% of active project effort / token budget on feature design, implementation, integration, actual gameplay consumers, independently runnable bottom-layer capabilities, and module combinations. Testing, review, security acceptance, CI coordination, and reporting together stay within the remaining 20% target.
 - A feature is defined by new executable system behavior, not UI visibility. Player-facing behavior and bottom-layer simulation / engine, URE / NPL math, condition evaluation, rule execution, scheduling, state settlement, persistence, adapters, and module combinations are all eligible feature work. A standalone capability requires a stable / frozen contract, exclusive ownership, and focused synthetic or real-consumer proof. If it is not wired to an actual game consumer, report integration as pending; do not claim end-to-end gameplay integration. UI visibility is neither an eligibility requirement nor a priority gate.
@@ -14,7 +31,7 @@ The authoritative rule is [PROJECT_MASTER_PLAN.md §0.14](PROJECT_MASTER_PLAN.md
 - **U05 is ABANDONED / PARTIALLY RETAINED.** Keep only demonstrably complete functionality; freeze all unfinished remainder. No window may resume U05 work unless the user explicitly reauthorizes it. Historical U05 ownership rows below are not live assignments.
 - Functional matrices remain status maps, not a reason to block unrelated feature development. Never report a partial / abandoned module as COMPLETE.
 
-## Historical acceptance granularity — user decision 2026-12-03 (superseded by §0.14)
+## Historical acceptance granularity — user decision 2026-12-03 (superseded by §0.15)
 
 The authoritative rule is [PROJECT_MASTER_PLAN.md §0.13](PROJECT_MASTER_PLAN.md). Development is task-sized and highly parallel; **formal review, complete CI, and merge are complete-functional-batch-sized, never micro-task-sized**.
 
