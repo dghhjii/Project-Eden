@@ -58,18 +58,19 @@ def test_initial_state_is_never_mutated():
 
 
 def test_parallel_members_share_the_pre_group_snapshot():
-    # Two disjoint-write stages both read stamina=50. The later commit wins the
-    # attribute, but neither sees the other's intermediate value.
-    g = graph([node("a", "evolution", writes=("a",)),
-               node("b", "evolution", writes=("b",))])
-    initial = state(stamina=50)
+    # Two peers with disjoint declared writes both read stamina=50 from the
+    # shared snapshot; the merge keeps both effects instead of overwriting.
+    g = graph([node("stamina_up", "evolution", writes=("stamina",)),
+               node("skill_up", "evolution", writes=("skill",))])
+    initial = state(stamina=50, skill=10)
     composed = compose_states(g, initial, {
-        "a": evo_request(50, attribute="stamina"),
-        "b": evo_request(50, attribute="stamina"),
+        "stamina_up": evo_request(50, attribute="stamina"),
+        "skill_up": evo_request(10, attribute="skill"),
     })
-    assert composed.result.groups == (("a", "b"),)
-    # Both settled from 50, so the final value is 100 rather than 150.
-    assert composed.candidate_state.entity_attributes["character:hero"]["stamina"] == 100
+    assert composed.result.groups == (("skill_up", "stamina_up"),)
+    final = composed.candidate_state.entity_attributes["character:hero"]
+    assert final["stamina"] == 100
+    assert final["skill"] == 60
 
 
 def test_missing_request_is_rejected():

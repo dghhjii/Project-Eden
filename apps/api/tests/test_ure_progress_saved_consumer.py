@@ -1,4 +1,5 @@
 """U06 saved Progress Work consumer: F2/F3 acceptance and atomic session reload."""
+from app.services.state_transition import CURRENT_WORLD_STATE_SCHEMA_VERSION
 from app.repositories.sessions import get_session
 from app.schemas import WorldState
 from app.services.ure_progress_checkpoint import decode_checkpoints
@@ -28,7 +29,7 @@ def test_saved_progress_work_checkpoint_is_committed_reloaded_and_resumed(api, m
     first_checkpoints = decode_checkpoints(
         first_state.ure_progress_checkpoints_json, world_id=world_id, scope=scope,
     )
-    assert first_state.schema_version == 15
+    assert first_state.schema_version == CURRENT_WORLD_STATE_SCHEMA_VERSION
     assert first_state.turn_index == 1
     assert first_state.entity_attributes["character:lyra"]["project_progress"] == 6
     assert first_state.entity_attributes["character:lyra"]["material"] == 88

@@ -36,7 +36,7 @@ def test_carry_round_trips_through_the_runtime_slot():
     s = state()
     store_carry(s, "character:hero", "stamina", 1, 10, last_minute=3)
     assert read_carry(s, "character:hero", "stamina") == (1, 10)
-    payload = json.loads(s.ure_progress_checkpoints_json)
+    payload = json.loads(s.ure_evolution_checkpoints_json)
     assert payload[CARRY_KEY]["character:hero|stamina"] == {
         "carry": 1, "carry_scale": 10, "last_minute": 3}
 
@@ -50,7 +50,7 @@ def test_clearing_removes_the_slot_entirely():
     store_carry(s, "character:hero", "stamina", 1, 10)
     clear_carry(s, "character:hero", "stamina")
     assert read_carry(s, "character:hero", "stamina") == (0, 1)
-    assert s.ure_progress_checkpoints_json is None
+    assert s.ure_evolution_checkpoints_json is None
 
 
 def test_invalid_carry_is_rejected():
@@ -71,7 +71,7 @@ def test_fractional_remainder_survives_serialisation():
     store_carry(s, "character:hero", "stamina", 5, 10, last_minute=1)
     reloaded = WorldState.model_validate_json(s.model_dump_json())
     assert read_carry(reloaded, "character:hero", "stamina") == (5, 10)
-    assert "last_minute" in json.loads(reloaded.ure_progress_checkpoints_json)[CARRY_KEY][
+    assert "last_minute" in json.loads(reloaded.ure_evolution_checkpoints_json)[CARRY_KEY][
         "character:hero|stamina"]
 
 
@@ -79,5 +79,5 @@ def test_repeated_interval_witness_is_recorded_and_comparable():
     """A recorded last_minute lets the caller detect a repeated interval."""
     s = state(value=1)
     store_carry(s, "character:hero", "stamina", 0, 10, last_minute=5)
-    entries = json.loads(s.ure_progress_checkpoints_json)[CARRY_KEY]
+    entries = json.loads(s.ure_evolution_checkpoints_json)[CARRY_KEY]
     assert entries["character:hero|stamina"]["last_minute"] == 5

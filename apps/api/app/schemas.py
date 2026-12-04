@@ -786,7 +786,7 @@ class SimulationDecisionRecord(BaseModel):
 
 
 class WorldState(BaseModel):
-    schema_version: int = 15
+    schema_version: int = 16
     turn_index: int = Field(default=0, ge=0)
     world_time: str = Field(default="第 1 天 08:00", max_length=120)
     day_index: int = Field(default=1, ge=1)
@@ -828,6 +828,11 @@ class WorldState(BaseModel):
     entity_states: list[EntityState] = Field(default_factory=list, max_length=2_000)
     # Canonical U06 checkpoints travel inside the existing atomic WorldState/session snapshot.
     ure_progress_checkpoints_json: str | None = Field(default=None, max_length=263_168)
+    # ADR-URE2-015: U09 evolution checkpoints are a separate field with their own
+    # encoding, validation, capacity and lifecycle. Sharing the U06 array would
+    # conflict at the JSON root type, not merely at a key name.
+    ure_evolution_checkpoints_json: str | None = Field(default=None, max_length=65_536)
+
 
     @model_validator(mode="before")
     @classmethod
@@ -843,6 +848,9 @@ class WorldState(BaseModel):
             rejected.add("story_threads")
         if version < 15:
             rejected.add("ure_progress_checkpoints_json")
+        if version < 16:
+            rejected.add("ure_evolution_checkpoints_json")
+
         if not rejected.intersection(value):
             return value
         return {key: item for key, item in value.items() if key not in rejected}

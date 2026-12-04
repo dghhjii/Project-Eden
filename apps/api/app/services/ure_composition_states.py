@@ -40,7 +40,7 @@ def _stage_apply(state, node, request):
             ProductionPlan, settle_production,
         )
         plan, identity, batches = request
-        probe, settled = settle_production(plan, _inventory(state, plan),
+        probe, settled = settle_production(plan, _inventory(state, plan, identity.actor_key),
                                            batches=batches, identity=identity)
         if probe.status != "ready" or settled is None or settled.outcome == "blocked":
             raise ValueError(f"production stage refused: {probe.status}")
@@ -96,13 +96,22 @@ def _stage_apply(state, node, request):
     raise ValueError(f"unsupported composition operation: {node.operation}")
 
 
-def _inventory(state, plan):
+def _inventory(state, plan, owner):
+    """Inventory for the reviewed producer only.
+
+    ADR-URE2-014 P1-02: scanning every entity for the first matching attribute
+    could credit one actor's stock to another. The producer must be explicit.
+    """
+    if type(owner) is not str or not owner.strip():
+        raise ValueError("production inventory owner required")
+    if owner not in state.entity_attributes:
+        raise ValueError("production inventory owner has no attributes")
+    bucket = state.entity_attributes[owner]
     values = {}
     for key in (plan.input_key, plan.output_key):
-        for bucket in state.entity_attributes.values():
-            if key in bucket:
-                values[key] = bucket[key]
-                break
+        if key not in bucket:
+            raise ValueError(f"production inventory missing {key} on {owner}")
+        values[key] = bucket[key]
     return values
 
 
@@ -126,20 +135,46 @@ def compose_states(graph, initial, requests, *, stop_on_rejection=True):
     lineage = []
     for group in graph.parallel_groups():
         group_snapshot = current
-        staged = []
-        for node_id in group:
-            node = by_id[node_id]
-            # Repetitions of one node are sequential, so each iteration sees the
-            # state produced by the previous one; group peers still start from
-            # the shared pre-group snapshot.
+        if len(group) == 1:
+            # A single-node group is simply sequential.
+            only = group[0]
+            node = by_id[only]
             inner = group_snapshot
             for _ in range(node.repeat):
-                candidate, witness = _stage_apply(inner, node, requests[node_id])
-                staged.append((node_id, witness, candidate))
-                inner = candidate
-        for node_id, witness, candidate in staged:
+                inner, witness = _stage_apply(inner, node, requests[only])
+                lineage.append((only, witness))
+            current = inner
+            continue
+
+        # ADR-URE2-014 P0-02: parallel peers must NOT overwrite each other.
+        # Each peer settles against the shared pre-group snapshot, then only its
+        # *actual* changed keys are merged back. The declared write set is
+        # checked against that observed delta, so a node cannot hide an
+        # undeclared write behind an empty declaration.
+        merged = group_snapshot.model_copy(deep=True)
+        claimed = {}
+        for node_id in group:
+            node = by_id[node_id]
+            peer = group_snapshot
+            for _ in range(node.repeat):
+                peer, witness = _stage_apply(peer, node, requests[node_id])
+            delta = _observed_writes(group_snapshot, peer)
+            declared = set(node.writes.keys)
+            undeclared = {item[1] for item in delta if item[1] not in declared}
+            if undeclared:
+                raise ValueError(
+                    f"composition node {node_id} wrote undeclared keys: "
+                    f"{sorted(undeclared)}")
+            for owner, key, value in delta:
+                slot = (owner, key)
+                if slot in claimed:
+                    raise ValueError(
+                        f"parallel composition write conflict on {key} ({owner})")
+                claimed[slot] = node_id
+                bucket = merged.entity_attributes.setdefault(owner, {})
+                bucket[key] = value
             lineage.append((node_id, witness))
-            current = candidate
+        current = merged
 
     order = graph.order()
     groups = graph.parallel_groups()
@@ -147,3 +182,24 @@ def compose_states(graph, initial, requests, *, stop_on_rejection=True):
         1, graph.recipe_id, order, groups,
         tuple(), 0, False, "")
     return ComposedState(current, result, tuple(lineage))
+
+def _observed_writes(before, after):
+    """Concrete changed attribute values between two detached states.
+
+    Only per-entity attribute scalars are merged by this layer; a stage that
+    changes anything else is a contract violation for parallel execution, so it
+    is reported instead of silently dropped.
+    """
+    if before.entity_states != after.entity_states:
+        raise ValueError("parallel composition cannot merge entity state changes")
+    if before.events != after.events:
+        raise ValueError("parallel composition cannot merge event changes")
+    writes = []
+    owners = set(before.entity_attributes) | set(after.entity_attributes)
+    for owner in sorted(owners):
+        left = before.entity_attributes.get(owner, {})
+        right = after.entity_attributes.get(owner, {})
+        for key in sorted(set(left) | set(right)):
+            if left.get(key) != right.get(key):
+                writes.append((owner, key, right.get(key)))
+    return writes

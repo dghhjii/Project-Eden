@@ -118,7 +118,7 @@ jobs:
       - name: URE 2.0 U08 bounded multi-party allocation and consumer regression
         run: pytest -q tests/test_ure_allocation.py tests/test_ure_allocation_consumer.py tests/test_ure_allocation_dispatch.py
       - name: URE 2.0 U09 bounded constant-rate evolution and consumer regression
-        run: pytest -q tests/test_ure_evolution.py tests/test_ure_evolution_consumer.py tests/test_ure_evolution_dispatch.py tests/test_ure_evolution_checkpoint.py
+        run: pytest -q tests/test_ure_evolution.py tests/test_ure_evolution_consumer.py tests/test_ure_evolution_dispatch.py tests/test_ure_evolution_checkpoint.py tests/test_ure_checkpoint_coexistence.py
       - name: URE 2.0 U10 bounded composition graph and executor regression
         run: pytest -q tests/test_ure_composition.py tests/test_ure_composition_runtime.py tests/test_ure_composition_states.py tests/test_ure_composition_chain.py tests/test_ure_composition_rule.py tests/test_ure_composition_action.py
       - name: URE 2.0 U11 bounded AI recipe proposal admission regression

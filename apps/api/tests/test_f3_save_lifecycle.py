@@ -10,6 +10,7 @@ from app import main as main_module
 from app.compat.legacy_runtime import runtime_metadata_from_legacy_state
 from app.database import create_database_backup, get_connection
 from app.domain.runtime import load_persisted_runtime_metadata
+from app.services.state_transition import CURRENT_WORLD_STATE_SCHEMA_VERSION
 from app.repositories.sessions import append_turn, create_session, get_session
 from app.schemas import CacheMetrics, StateDelta, StoryTurn, WorldDefinition, WorldState
 from app.services.decision_router import ActionRoute
@@ -115,7 +116,7 @@ def restored_v4(tmp_path, monkeypatch):
         assert connection.execute("SELECT runtime_metadata_json FROM game_sessions").fetchone()[0] is None
     loaded = client.get(f"/api/sessions/{sid}")
     assert loaded.status_code == 200, loaded.text
-    assert loaded.json()["world_state"]["schema_version"] == 15
+    assert loaded.json()["world_state"]["schema_version"] == CURRENT_WORLD_STATE_SCHEMA_VERSION
     assert loaded.json()["world_state"]["flags"] == {"legacy": "retained"}
     assert loaded.json()["source_index"]["source_name"] == "fixture.txt"
     assert _assert_consistent(sid, 1) == expected_runtime

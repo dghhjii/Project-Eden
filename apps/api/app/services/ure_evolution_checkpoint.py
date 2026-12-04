@@ -16,12 +16,12 @@ import json
 
 from app.schemas import WorldState
 
-CARRY_KEY = "ure_evolution_carry"
+CARRY_KEY = "ure:evolution:carry"
 MAX_ENTRIES = 64
 
 
 def _read(state):
-    raw = getattr(state, "ure_progress_checkpoints_json", None)
+    raw = getattr(state, "ure_evolution_checkpoints_json", None)
     if not raw:
         return {}
     try:
@@ -35,7 +35,7 @@ def _read(state):
 
 
 def _write(state, entries):
-    raw = getattr(state, "ure_progress_checkpoints_json", None)
+    raw = getattr(state, "ure_evolution_checkpoints_json", None)
     document = {}
     if raw:
         try:
@@ -49,7 +49,7 @@ def _write(state, entries):
     else:
         document.pop(CARRY_KEY, None)
     payload = json.dumps(document, sort_keys=True, separators=(",", ":"))
-    state.ure_progress_checkpoints_json = payload if document else None
+    state.ure_evolution_checkpoints_json = payload if document else None
 
 
 def read_carry(state, owner, attribute):
@@ -118,20 +118,27 @@ def apply_chunk(state, owner, attribute, request, *, settle):
     from app.services.ure_evolution import EvolutionRequest
     from app.services.ure_math import Quantity
 
-    # The solver requires carry_scale == rate.scale exactly.
-    target_scale = request.rate_per_minute.scale
+    # The solver requires carry_scale to equal the *tick* rate scale, which is
+    # the reduced grid of rate/current, not the raw request scale.
+    from app.services.ure_evolution import _tick_rate
+    target_scale = _tick_rate(
+        request.rate_per_minute,
+        Quantity(current * request.current.scale, request.current.scale,
+                 request.current.unit)).scale
     if carry_scale != target_scale:
         if carry_scale and target_scale % carry_scale == 0:
             carry = carry * (target_scale // carry_scale)
-        else:
-            carry = 0
-    carry_scale = target_scale
+        carry_scale = target_scale
+    if carry >= carry_scale:
+        carry = 0
 
+    # Rebind current onto the request's own quantum so the bounds stay
+    # comparable; the solver requires identical scale for value and bounds.
+    quantum = request.current.scale
     rebound = EvolutionRequest(
         request.activity_key,
-        Quantity(current * target_scale, target_scale, request.current.unit),
-        Quantity(request.lower.mantissa, request.lower.scale, request.current.unit),
-        Quantity(request.upper.mantissa, request.upper.scale, request.current.unit),
+        Quantity(current * quantum, quantum, request.current.unit),
+        request.lower, request.upper,
         request.rate_per_minute, request.direction, request.requested_minutes,
         carry, carry_scale, request.formula_version)
 

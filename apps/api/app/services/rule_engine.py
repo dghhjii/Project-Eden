@@ -262,6 +262,9 @@ class ProductionSpec(StrictModel):
     minutes_per_batch: Annotated[StrictInt, Field(ge=1, le=720)]
     grades: Annotated[list["ProductionGrade"], Field(min_length=1, max_length=3)]
     failure_authorized: StrictBool = False
+    # ADR-URE2-014 P1-01: the reviewed batch count must come from configuration,
+    # not from an expression that always evaluates to one.
+    requested_batches: Annotated[StrictInt, Field(ge=1, le=720)] = 1
 
     @model_validator(mode="after")
     def validate_plan(self):

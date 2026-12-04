@@ -369,6 +369,46 @@ class RulePackageActionHandler:
                                 sub.direction, min(stage_item.minutes, 720),
                                 0, 1, 1),
                             sub.owner_key, sub.attribute)
+                    elif isinstance(bound, ReviewedProductionActionRule):
+                        # ADR-URE2-014 P0-03: production must be a real
+                        # composition node, not only a standalone action.
+                        from app.services.ure_production_adapter import (
+                            ProductionPlan, build_replay_identity, plan_digest,
+                        )
+                        from app.services.ure_math import Quantity
+                        sub = bound.reviewed_production
+                        actor = request.actor_ref.storage_key
+                        live = context.state.entity_attributes.get(actor, {})
+                        _need = (sub.input_attribute, sub.output_attribute)
+                        if any(type(live.get(k)) is not int for k in _need):
+                            raise ValueError("composition production inventory missing")
+                        _snapshot = _json.dumps(
+                            {"world": context.world.id,
+                             "turn": context.state.turn_index,
+                             "values": {k: live.get(k) for k in _need}},
+                            sort_keys=True, separators=(",", ":"))
+                        from hashlib import sha256 as _sha
+                        _plan = ProductionPlan(
+                            conversion_ref=sub.conversion_ref,
+                            minutes_per_batch=sub.minutes_per_batch,
+                            input_key=sub.input_attribute, input_unit=sub.input_unit,
+                            input_per_batch=sub.input_per_batch,
+                            output_key=sub.output_attribute, output_unit=sub.output_unit,
+                            grades=tuple((g.grade, g.weight, g.yield_per_batch)
+                                         for g in sub.grades),
+                            failure_authorized=sub.failure_authorized,
+                        )
+                        if self._replay_scope is None:
+                            raise ValueError("composition production requires a scope")
+                        _ident = build_replay_identity(
+                            world_id=context.world.id, scope=self._replay_scope,
+                            attempt_id=f"{request.action_id}:{stage_item.node_id}",
+                            actor_key=actor, plan=_plan,
+                            snapshot_digest=_sha(_snapshot.encode("utf-8")).hexdigest(),
+                            configuration_digest=plan_digest(_plan),
+                        )
+                        built[stage_item.node_id] = (
+                            _plan, _ident, sub.requested_batches)
                     else:
                         raise ValueError("composition node type unsupported")
                 plan = prepare_plan(
@@ -393,17 +433,19 @@ class RulePackageActionHandler:
                                        precondition_result, "composition_blocked")
 
         if isinstance(rule, ReviewedEvolutionActionRule):
-            # ADR-URE2-010: the interval comes from the executor's trusted time
-            # budget; the plan supplies only the bounded rate and limits.
+            # ADR-URE2-013: the persisted carry must take part in the real
+            # execution, not only in a unit helper. This routes through
+            # apply_chunk so a fractional remainder accumulates across turns and
+            # a repeated interval is rejected rather than charged twice.
             try:
                 from app.services.ure_evolution import EvolutionRequest
+                from app.services.ure_evolution_checkpoint import apply_chunk
                 from app.services.ure_evolution_consumer import settle_evolution
                 from app.services.ure_math import Quantity
 
                 spec = rule.reviewed_evolution
                 owner = spec.owner_key
-                values = context.state.entity_attributes.get(owner, {})
-                current = values.get(spec.attribute)
+                current = context.state.entity_attributes.get(owner, {}).get(spec.attribute)
                 if type(current) is not int:
                     raise ValueError("evolution target attribute missing")
                 minutes = min(rule.minutes, 720)
@@ -413,17 +455,19 @@ class RulePackageActionHandler:
                     Quantity(spec.upper_ticks, 1, spec.unit),
                     Quantity(spec.rate_ticks_per_minute, 1, spec.unit),
                     spec.direction, minutes, 0, 1, 1)
-                settlement = settle_evolution(
-                    context.world, context.state, settle_request,
-                    owner=owner, attribute=spec.attribute)
-                if not settlement.writes:
+                candidate, interval = apply_chunk(
+                    context.state, owner, spec.attribute, settle_request,
+                    settle=settle_evolution)
+                if not interval.after != interval.before and interval.carry == 0:
+                    # No whole tick moved and no remainder is outstanding: the
+                    # interval genuinely had no effect.
                     return _blocked_result(context, request, proposal,
                                            precondition_result, "evolution_noop")
                 return ActionExecutionResult(
                     action_id=request.action_id, proposal_id=proposal.proposal_id,
                     precondition_result=precondition_result, status="accepted",
-                    outcome="success", candidate_state=settlement.candidate_state,
-                    consumed_minutes=settlement.minutes)
+                    outcome="success", candidate_state=candidate,
+                    consumed_minutes=interval.minutes)
             except (ImportError, ValueError, TypeError, KeyError):
                 return _blocked_result(context, request, proposal,
                                        precondition_result, "evolution_blocked")
@@ -444,10 +488,22 @@ class RulePackageActionHandler:
                     item.claimant_key, item.demand_ticks, item.capacity_ticks,
                     item.reserved_ticks, item.eligible, item.priority,
                 ) for item in spec.claimants)
+                # ADR-URE2-014 P1-02: the effective stock is the holder's real
+                # balance bounded by the reviewed ceiling, not the configured
+                # number alone, so one entity's stock cannot fund another's.
+                holder_key = request.actor_ref.storage_key
+                live = context.state.entity_attributes.get(holder_key, {})
+                actual = live.get(spec.resource_attribute)
+                if type(actual) is not int:
+                    raise ValueError("allocation holder is missing the resource")
+                effective = min(actual, spec.stock_ticks)
+                if effective <= 0:
+                    return _blocked_result(context, request, proposal,
+                                           precondition_result, "allocation_empty")
                 settle_request = AllocationRequest(
                     spec.resource_attribute,
-                    Quantity(spec.stock_ticks, 1, spec.resource_unit),
-                    Quantity(spec.capacity_ticks, 1, spec.resource_unit),
+                    Quantity(effective, 1, spec.resource_unit),
+                    Quantity(min(effective, spec.capacity_ticks), 1, spec.resource_unit),
                     claims, spec.policy, 1)
                 settlement = settle_allocation(
                     context.world, context.state, settle_request,
@@ -517,26 +573,41 @@ class RulePackageActionHandler:
                     spec.output_attribute: values.get(spec.output_attribute, 0),
                 }
                 probe, settled = settle_production(
-                    plan, inventory, batches=spec.grades and 1 or 1, identity=identity)
+                    plan, inventory, batches=spec.requested_batches,
+                    identity=identity)
                 if probe.status != "ready" or settled is None:
                     return _blocked_result(context, request, proposal,
                                            precondition_result, "production_blocked")
                 if settled.outcome == "blocked":
                     return _blocked_result(context, request, proposal,
                                            precondition_result, "production_blocked")
+                # ADR-URE2-014 P1-01: no genre-specific resource names. The
+                # reviewed output attribute is the only primary channel; solver
+                # byproduct keys are matched strictly and never guessed.
                 candidate = context.state.model_copy(deep=True)
+                bucket = candidate.entity_attributes.setdefault(actor_key, {})
                 for receipt in settled.batches:
                     for effect in receipt.outputs:
-                        key = actor_key
-                        bucket = candidate.entity_attributes.setdefault(key, {})
-                        attr = ("iron" if effect.key.startswith(spec.output_attribute)
-                                else effect.key)
-                        if attr == spec.output_attribute:
-                            bucket[attr] = bucket.get(attr, 0) + effect.amount.mantissa
+                        if effect.key == spec.output_attribute:
+                            if effect.amount.unit != spec.output_unit:
+                                raise ValueError("production output unit mismatch")
+                            bucket[spec.output_attribute] = (
+                                bucket.get(spec.output_attribute, 0)
+                                + effect.amount.mantissa)
+                        elif effect.key == spec.output_attribute + "-executed_failure":
+                            # Reviewed byproduct channel: recorded but not credited
+                            # to the primary output.
+                            continue
+                        else:
+                            raise ValueError("undeclared production output channel")
                     for debit in receipt.inputs:
-                        bucket = candidate.entity_attributes.setdefault(actor_key, {})
-                        if debit.key == spec.input_attribute:
-                            bucket[debit.key] = bucket.get(debit.key, 0) - debit.consumed.mantissa
+                        if debit.key != spec.input_attribute:
+                            raise ValueError("undeclared production input channel")
+                        if debit.consumed.unit != spec.input_unit:
+                            raise ValueError("production input unit mismatch")
+                        bucket[spec.input_attribute] = (
+                            bucket.get(spec.input_attribute, 0)
+                            - debit.consumed.mantissa)
                 return ActionExecutionResult(
                     action_id=request.action_id, proposal_id=proposal.proposal_id,
                     precondition_result=precondition_result, status="accepted",
