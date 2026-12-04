@@ -17,7 +17,7 @@ from app.domain.world_review import WorldReviewReceipt, validate_review_snapshot
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_DATABASE_PATH = PROJECT_ROOT / ".eden" / "data" / "eden.db"
-CURRENT_SCHEMA_VERSION = 8
+CURRENT_SCHEMA_VERSION = 9
 MAX_DATABASE_BACKUP_BYTES = 100 * 1024 * 1024
 DATABASE_LOCK = threading.RLock()
 # Process-local epoch for the supported single-process local API. It is not
@@ -267,6 +267,40 @@ def _ensure_schema(connection: sqlite3.Connection) -> None:
         if row is None or row[2].upper() != "TEXT" or row[3] or row[4] is not None or row[5]:
             raise sqlite3.DatabaseError("SQLite v8 has invalid private contest audit columns.")
 
+    # Private U10 composition evidence. One bundle per accepted composed turn;
+    # old rows keep exact original bytes and NULL new columns.
+    composition_columns = {
+        "composition_audit_json", "composition_audit_action_id",
+        "composition_audit_commitment"}
+    if current_version < 9:
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            locked_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+            if locked_version == 8:
+                columns = {row[1] for row in connection.execute(
+                    "PRAGMA table_info(session_turns)")}
+                if composition_columns & columns:
+                    raise sqlite3.DatabaseError(
+                        "SQLite v8 has an incomplete composition audit migration.")
+                for name in ("composition_audit_json", "composition_audit_action_id",
+                             "composition_audit_commitment"):
+                    # TEXT, nullable, no default: identical shape to v7/v8.
+                    connection.execute(f"ALTER TABLE session_turns ADD COLUMN {name} TEXT")
+                connection.execute("PRAGMA user_version = 9")
+            elif locked_version != 9:
+                raise sqlite3.DatabaseError(
+                    "Unexpected schema version during v9 migration.")
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+    columns = {row[1]: row for row in connection.execute("PRAGMA table_info(session_turns)")}
+    for name in composition_columns:
+        row = columns.get(name)
+        if row is None or row[2].upper() != "TEXT" or row[3] or row[4] is not None or row[5]:
+            raise sqlite3.DatabaseError(
+                "SQLite v9 has invalid private composition audit columns.")
+
 
 def validate_saved_reviews(connection: sqlite3.Connection) -> None:
     # Only reviewed rows have this contract; old backups retain their original
@@ -309,10 +343,14 @@ def _check_audit_backup_capacity(connection: sqlite3.Connection) -> None:
     contest = (" OR contest_audit_json IS NOT NULL OR contest_audit_action_id IS NOT NULL "
                "OR contest_audit_commitment IS NOT NULL"
                if connection.execute("PRAGMA user_version").fetchone()[0] >= 8 else "")
+    composition = (" OR composition_audit_json IS NOT NULL "
+                   "OR composition_audit_action_id IS NOT NULL "
+                   "OR composition_audit_commitment IS NOT NULL"
+                   if connection.execute("PRAGMA user_version").fetchone()[0] >= 9 else "")
     if connection.execute(
         "SELECT 1 FROM session_turns WHERE graded_audit_json IS NOT NULL "
         "OR graded_audit_action_id IS NOT NULL OR graded_audit_commitment IS NOT NULL"
-        + contest + " LIMIT 1"
+        + contest + composition + " LIMIT 1"
     ).fetchone() is not None:
         raise AuditStorageCapacityError("Private audit save exceeds supported backup capacity")
 
@@ -375,6 +413,16 @@ def create_database_backup() -> bytes:
                             OverflowError, RecursionError):
                         raise ContestAuditBackupIntegrityError(
                             "Private contest backup history is invalid") from None
+                if version >= 9:
+                    from app.repositories.composition_audits import (
+                        validate_saved_composition_audits,
+                    )
+                    try:
+                        validate_saved_composition_audits(destination)
+                    except (sqlite3.DatabaseError, ValueError, TypeError, KeyError,
+                            OverflowError, RecursionError):
+                        raise ContestAuditBackupIntegrityError(
+                            "Private composition backup history is invalid") from None
             finally:
                 destination.close()
                 source.close()
@@ -451,6 +499,10 @@ def restore_database_backup(data: bytes) -> int:
                     validate_saved_graded_audits(connection)
                     from app.repositories.contest_audits import validate_saved_contest_audits
                     validate_saved_contest_audits(connection)
+                    from app.repositories.composition_audits import (
+                        validate_saved_composition_audits,
+                    )
+                    validate_saved_composition_audits(connection)
                     _check_audit_backup_capacity(connection)
                 except (ValueError, TypeError, KeyError, OverflowError, RecursionError):
                     # Private codec/parser failures may include original inputs.

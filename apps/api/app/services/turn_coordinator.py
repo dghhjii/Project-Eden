@@ -66,6 +66,7 @@ class CandidateTurn:
     story_patterns: tuple[StoryPattern, ...] = ()
     graded_audits: tuple[GradedAuditCapture, ...] = field(default=(), repr=False)
     contest_audits: tuple[ContestAuditCapture, ...] = field(default=(), repr=False)
+    composition_audits: tuple = field(default=(), repr=False)
 
 
 class TurnRejected(Exception):
@@ -510,4 +511,5 @@ async def coordinate_turn(
     record("candidate", "ready")
     return CandidateTurn(turn, next_state, warnings, model, cache, runtime,
                          route_decision=route, final_route=final_route, story_patterns=patterns,
-                         graded_audits=outcome.graded_audits, contest_audits=outcome.contest_audits)
+                         graded_audits=outcome.graded_audits, contest_audits=outcome.contest_audits,
+                         composition_audits=outcome.composition_audits)

@@ -14,16 +14,25 @@ Contract:
 - the whole recipe is charged its own elapsed interval, and every evolution node
   is bound to the exact node-local absolute game interval so U09 carry continues
   across turns instead of being re-integrated from zero
-- a contest node is refused here as well as in the adapter, because a composition
-  settled contest still has no accepted event or per-node audit capture
+- v2 binds each node to its explicit ``rule_id``; v1 uses the stage id, which is
+  its frozen legacy contract. A v2 recipe without a matching content review, and
+  any v2 recipe with a contest node that is not reviewed, is refused before any
+  stage runs
+- a resumable chunk reads its cursor from the protected WorldState document and
+  never replays a completed instance
+
+ADR-CODEX-05 lifts the earlier "contest composition is not auditable" refusal:
+a composition contest now produces a typed ``NodeReceipt`` bound to an accepted
+event id by the bundle, so the settlement is independently replayable.
 """
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from app.schemas import WorldState
+from app.schemas import WorldDefinition, WorldState
 from app.services.rule_engine import (
     DirectedContestActionRule,
+    GradedActionRule,
     ReviewedAllocationActionRule,
     ReviewedCompositionActionRule,
     ReviewedEvolutionActionRule,
@@ -34,7 +43,7 @@ from app.services.ure_composition import CompositionContractError
 from app.services.ure_composition_rule import (
     CompositionStage, prepare_plan, settle_composition,
 )
-from app.services.ure_composition_states import ComposedState
+from app.services.ure_composition_states import ComposedState, ResumeState
 
 # The only WorldState surfaces a reviewed recipe may settle. Anything else means
 # a stage wrote outside its declared authority, which must fail closed rather
@@ -43,12 +52,14 @@ AUTHORITATIVE_FIELDS = frozenset({
     "entity_attributes",
     "ure_progress_checkpoints_json",
     "ure_evolution_checkpoints_json",
+    "ure_composition_checkpoints_json",
 })
+PER_TURN_BUDGET_MINUTES = 720
 
 
 @dataclass(frozen=True)
 class CompositionSettlement:
-    """Detached recomputation of one reviewed recipe."""
+    """Detached recomputation of one reviewed recipe chunk."""
 
     candidate_state: WorldState
     baseline_state: WorldState
@@ -56,6 +67,9 @@ class CompositionSettlement:
     baseline_minute: int
     lineage: tuple
     composed: ComposedState
+    activity_id: str | None = None
+    cursor_after: tuple[str, ...] = ()
+    status: str = "completed"
 
     @property
     def accepted(self):
@@ -74,6 +88,43 @@ class CompositionSettlement:
         return any(getattr(self.candidate_state, field)
                    != getattr(self.baseline_state, field)
                    for field in AUTHORITATIVE_FIELDS)
+
+    @property
+    def outcome(self):
+        """Honest aggregate outcome from the actual accepted family results.
+
+        ``success`` only when every executed objective succeeded/complete;
+        ``partial`` for a paused/unfinished activity or a mix of partial/graded
+        results; ``failure`` when a relevant executed objective failed without a
+        success. A skipped branch is not a failure. An accepted interval alone is
+        never a victory.
+
+        Only the contest family carries a multi-valued outcome that affects the
+        aggregate verdict. Diagnostic outcome strings from production/allocation/
+        evolution must not turn a plain successful recipe into ``partial``.
+        """
+        if self.composed.stopped:
+            return "failure"
+        if self.status == "paused":
+            return "partial"
+        observations = dict(self.composed.family_observations)
+        grades = [obs.get("grade") for obs in observations.values()]
+        if any(g == "executed_failure" for g in grades if g):
+            has_success = any(g in ("success", "partial") for g in grades if g)
+            return "partial" if has_success else "failure"
+        if any(g == "partial" for g in grades if g):
+            return "partial"
+        contested = [obs.get("outcome") for node_id, obs in observations.items()
+                     if node_id in self._contest_nodes()]
+        if contested and not any(
+                o in ("actor_objective", "target_objective", "mutual_objective")
+                for o in contested):
+            return "partial"
+        return "success"
+
+    def _contest_nodes(self):
+        return {receipt.node_id for receipt in self.composed.receipts
+                if receipt.operation == "contest"}
 
 
 @dataclass(frozen=True)
@@ -107,16 +158,47 @@ def absolute_minute(state: WorldState) -> int:
     return (state.day_index - 1) * 1440 + state.minute_of_day
 
 
-def _build_requests(world, state, package, nodes, *, actor_key, replay_scope,
-                    attempt_id):
+def _instance_attempt(node_id: str, instance: int) -> str:
+    """Deterministic per-instance attempt identity for a composition node."""
+    return f"u10:{node_id}:{instance}"
+
+
+def _bound_rule(package, node, spec_version):
+    """Resolve the reviewed rule a node binds, refusing a family mismatch."""
+    if spec_version == 2:
+        rule_id = node.rule_id
+    else:
+        rule_id = node.node_id
+    bound = package.actions.get(rule_id)
+    if bound is None:
+        raise ValueError("composition node target missing")
+    expected = {
+        "production": ReviewedProductionActionRule,
+        "allocation": ReviewedAllocationActionRule,
+        "evolution": ReviewedEvolutionActionRule,
+        "contest": DirectedContestActionRule,
+        "check": GradedActionRule,
+    }
+    if node.operation != "progress":
+        want = expected.get(node.operation)
+        if want is None or not isinstance(bound, want):
+            raise ValueError(
+                f"composition node operation {node.operation} does not match its rule family")
+    else:
+        work = bound.objective_work
+        if (work is None or work.kind != "progress" or bound.requires_target):
+            raise ValueError("composition progress node requires a progress work rule")
+    return rule_id, bound
+
+
+def _build_requests(world, state, package, spec, *, actor_key, replay_scope,
+                    attempt_id, spec_version):
     """Build one typed request per reviewed node from its bound sibling rule."""
     from app.services.ure_math import Quantity
 
     built = {}
-    for node in nodes:
-        bound = package.actions.get(node.node_id)
-        if bound is None:
-            raise ValueError("composition node target missing")
+    for node in spec.nodes:
+        rule_id, bound = _bound_rule(package, node, spec_version)
         if isinstance(bound, ReviewedAllocationActionRule):
             from app.services.ure_allocation import AllocationClaim, AllocationRequest
             sub = bound.reviewed_allocation
@@ -144,52 +226,165 @@ def _build_requests(world, state, package, nodes, *, actor_key, replay_scope,
                     sub, current=live, minutes=min(node.minutes, 720)),
                 sub.owner_key, sub.attribute)
         elif isinstance(bound, ReviewedProductionActionRule):
-            from hashlib import sha256
-            import json
-            from app.services.ure_production_adapter import (
-                ProductionPlan, build_replay_identity, plan_digest,
-            )
-            sub = bound.reviewed_production
-            live = state.entity_attributes.get(actor_key, {})
-            needed = (sub.input_attribute, sub.output_attribute)
-            if any(type(live.get(key)) is not int for key in needed):
-                raise ValueError("composition production inventory missing")
-            snapshot = json.dumps(
-                {"world": world.id, "turn": state.turn_index,
-                 "values": {key: live.get(key) for key in needed}},
-                sort_keys=True, separators=(",", ":"))
-            if replay_scope is None:
-                raise ValueError("composition production requires a scope")
-            plan = ProductionPlan(
-                conversion_ref=sub.conversion_ref,
-                minutes_per_batch=sub.minutes_per_batch,
-                input_key=sub.input_attribute, input_unit=sub.input_unit,
-                input_per_batch=sub.input_per_batch,
-                output_key=sub.output_attribute, output_unit=sub.output_unit,
-                grades=tuple((g.grade, g.weight, g.yield_per_batch)
-                             for g in sub.grades),
-                failure_authorized=sub.failure_authorized,
-            )
-            built[node.node_id] = (
-                plan,
-                build_replay_identity(
-                    world_id=world.id, scope=replay_scope,
-                    attempt_id=f"{attempt_id}:{node.node_id}",
-                    actor_key=actor_key, plan=plan,
-                    snapshot_digest=sha256(snapshot.encode("utf-8")).hexdigest(),
-                    configuration_digest=plan_digest(plan)),
-                sub.requested_batches)
+            built[node.node_id] = _production_request(
+                world, state, bound, node, actor_key=actor_key,
+                replay_scope=replay_scope, attempt_id=attempt_id)
         elif isinstance(bound, DirectedContestActionRule):
-            # Kept refused: settling a contest here would change reviewed counters
-            # with no accepted event and no ContestAuditCapture, which the F3
-            # standalone path owns. Refusing is recoverable; an unaudited
-            # settlement is not. ADR-URE2-015 defers this to a later task.
-            raise CompositionContractError(
-                "contest composition stage is not auditable yet: no accepted "
-                "event or audit capture is produced on this path")
+            built[node.node_id] = _contest_request(
+                world, state, bound, node, rule_id=rule_id, actor_key=actor_key,
+                replay_scope=replay_scope, attempt_id=attempt_id)
+        elif isinstance(bound, GradedActionRule) and node.operation == "check":
+            built[node.node_id] = _check_request(
+                bound, node, rule_id=rule_id, actor_key=actor_key,
+                attempt_id=attempt_id)
+        elif node.operation == "progress":
+            built[node.node_id] = _progress_request(
+                bound, node, rule_id=rule_id, actor_key=actor_key,
+                replay_scope=replay_scope, state=state)
         else:
             raise ValueError("composition node type unsupported")
     return built
+
+
+def _production_request(world, state, bound, node, *, actor_key, replay_scope,
+                        attempt_id):
+    from hashlib import sha256
+    import json
+    from app.services.ure_production_adapter import (
+        ProductionPlan, build_replay_identity, plan_digest,
+    )
+    sub = bound.reviewed_production
+    live = state.entity_attributes.get(actor_key, {})
+    needed = (sub.input_attribute, sub.output_attribute)
+    if any(type(live.get(key)) is not int for key in needed):
+        raise ValueError("composition production inventory missing")
+    snapshot = json.dumps(
+        {"world": world.id, "turn": state.turn_index,
+         "values": {key: live.get(key) for key in needed}},
+        sort_keys=True, separators=(",", ":"))
+    if replay_scope is None:
+        raise ValueError("composition production requires a scope")
+    plan = ProductionPlan(
+        conversion_ref=sub.conversion_ref,
+        minutes_per_batch=sub.minutes_per_batch,
+        input_key=sub.input_attribute, input_unit=sub.input_unit,
+        input_per_batch=sub.input_per_batch,
+        output_key=sub.output_attribute, output_unit=sub.output_unit,
+        grades=tuple((g.grade, g.weight, g.yield_per_batch) for g in sub.grades),
+        failure_authorized=sub.failure_authorized,
+    )
+    identity = build_replay_identity(
+        world_id=world.id, scope=replay_scope,
+        attempt_id=f"{attempt_id}:{node.node_id}",
+        actor_key=actor_key, plan=plan,
+        snapshot_digest=sha256(snapshot.encode("utf-8")).hexdigest(),
+        configuration_digest=plan_digest(plan))
+    return plan, identity, sub.requested_batches
+
+
+def _contest_request(world, state, bound, node, *, rule_id, actor_key,
+                     replay_scope, attempt_id):
+    """Build the typed U05 settlement inputs for one reviewed contest node."""
+    from app.services.ure_contest_review_binding import (
+        read_contest_review_record,
+    )
+    record = read_contest_review_record(world)
+    if record is None:
+        raise CompositionContractError(
+            "contest composition node requires a reviewed contest record")
+    # F5 review must be the exact confirmed world; the caller supplies the
+    # receipt for saved scope and None for ephemeral (the record is authoritative
+    # there, and no private audit is claimed).
+    from app.domain.actions import ActionProposal, ActionRequest, RuleActionPayload
+    from app.domain.entities import EntityRef
+    config = record.plan.config
+    recipients = [item for item in world.world_bible.characters
+                  if item.name == world.protagonist_name]
+    if len(recipients) != 1 or config.actor.entity_key != f"character:{recipients[0].id}":
+        raise CompositionContractError("contest composition actor mismatch")
+    if bound.requires_target:
+        target = (EntityRef(kind="faction", id=config.target.entity_key.split(":", 1)[1])
+                  if config.target.entity_key.startswith("faction:")
+                  else EntityRef(kind="character", id=config.target.entity_key.split(":", 1)[1]))
+        target_refs = [target]
+    else:
+        target_refs = []
+    occurrence = f"turn-{state.turn_index + 1}-rule-{rule_id.strip('-_')}"[:96]
+    action_request = ActionRequest(
+        action_id=occurrence, intent=bound.label,
+        actor_ref=EntityRef(kind="character", id=recipients[0].id),
+        target_refs=target_refs, location_ref=EntityRef(kind="location", id=config.location_id),
+        requested_by="player", expected_turn_index=state.turn_index,
+        rule_version=1,
+    )
+    proposal = ActionProposal(
+        proposal_id=f"composition-{node.node_id}", action_id=occurrence,
+        action_kind="player.rule",
+        location_ref=EntityRef(kind="location", id=config.location_id),
+        rationale=bound.label, payload=RuleActionPayload(rule_id=rule_id))
+    receipt = replay_scope[1] if replay_scope is not None else None
+    # The 5-tuple is (receipt, request, proposal, scope, disengage). The scope is
+    # the trusted one the caller supplied; the adapter re-derives the binding.
+    return (receipt, action_request, proposal, None, False)
+
+
+def _check_request(bound, node, *, rule_id, actor_key, attempt_id):
+    """Build the typed U04 settlement inputs for one reviewed graded node."""
+    from app.domain.actions import ActionProposal, ActionRequest, RuleActionPayload
+    from app.domain.entities import EntityRef
+    instance = 0  # a single-instance check node; repeats get distinct attempts
+    identity = f"{attempt_id}:{node.node_id}:{instance}"
+    action_request = ActionRequest(
+        action_id=identity, intent=bound.label,
+        actor_ref=EntityRef(kind="character", id=actor_key.split(":", 1)[1]),
+        requested_by="player", expected_turn_index=0, rule_version=1)
+    proposal = ActionProposal(
+        proposal_id=f"composition-{node.node_id}", action_id=identity,
+        action_kind="player.rule", rationale=bound.label,
+        payload=RuleActionPayload(rule_id=rule_id))
+    return action_request, proposal, identity
+
+
+def _progress_request(bound, node, *, rule_id, actor_key, replay_scope, state):
+    """Build the typed U06 settlement inputs for one reviewed progress node."""
+    from app.domain.actions import ActionProposal, ActionRequest, RuleActionPayload
+    from app.domain.entities import EntityRef
+    if replay_scope is None:
+        raise CompositionContractError("progress composition requires a saved scope")
+    location = state.current_location_id
+    location_ref = EntityRef(kind="location", id=location) if location else None
+    action_request = ActionRequest(
+        action_id=f"u10-progress:{node.node_id}", intent=bound.label,
+        actor_ref=EntityRef(kind="character", id=actor_key.split(":", 1)[1]),
+        location_ref=location_ref, requested_by="player",
+        expected_turn_index=state.turn_index, rule_version=1)
+    proposal = ActionProposal(
+        proposal_id=f"composition-{node.node_id}",
+        action_id=f"u10-progress:{node.node_id}", action_kind="player.rule",
+        location_ref=location_ref, rationale=bound.label,
+        payload=RuleActionPayload(rule_id=rule_id))
+    return action_request, proposal, replay_scope
+
+
+def _resume_state(state, activity_id):
+    """Read the resume cursor for one activity from the protected document."""
+    from app.services.ure_composition_checkpoint import decode_activities
+    if activity_id is None:
+        return ResumeState(), None
+    entries = decode_activities(state)
+    entry = entries.get(activity_id)
+    if entry is None:
+        return ResumeState(), None
+    return ResumeState(
+        completed=frozenset(entry.cursor),
+        decisions=entry.decisions,
+        skipped=entry.skipped,
+        continuation=entry.continuation,
+        executed_minutes=entry.elapsed_minutes,
+        completed_instances=len(entry.cursor),
+        audited_instances=sum(1 for item in entry.cursor
+                              if item.split("#", 1)[0] in ("check", "contest")),
+    ), entry
 
 
 def prepare_reviewed_composition(world, package, state, rule, *,
@@ -211,17 +406,55 @@ def prepare_reviewed_composition(world, package, state, rule, *,
         raise ValueError("composition attempt identity required")
 
     spec = rule.reviewed_composition
+    version = spec.version
+    if version == 2:
+        # New v2 content is never admitted unreviewed. The gate fails closed on a
+        # missing/stale/forged record and is re-run at execution/resume.
+        from app.services.ure_composition_review import (
+            reviewed_recipe_entry,
+        )
+        if reviewed_recipe_entry(world, _rule_id_of_rule(package, rule)) is None:
+            from app.services.ure_composition_review import (
+                CompositionReviewRequired,
+            )
+            raise CompositionReviewRequired(
+                "v2 composition requires a current content review")
     stages = tuple(
-        CompositionStage(item.node_id, item.operation, item.minutes,
-                         tuple(item.writes), item.repeat)
+        CompositionStage(
+            item.node_id, item.operation, item.minutes, tuple(item.writes),
+            item.repeat, getattr(item, "time_mode", None),
+            getattr(item, "interval_source_node_id", None),
+            getattr(item, "rule_id", None))
         for item in spec.nodes)
-    built = _build_requests(world, state, package, spec.nodes,
+    built = _build_requests(world, state, package, spec,
                             actor_key=actor_key, replay_scope=replay_scope,
-                            attempt_id=attempt_id)
+                            attempt_id=attempt_id, spec_version=version)
+    branches = _branch_plans(spec)
     return prepare_plan(
         recipe_id=spec.recipe_id, stages=stages,
         edges=tuple((edge[0], edge[1]) for edge in spec.edges),
-        requests=built, max_total_minutes=spec.max_total_minutes)
+        requests=built, max_total_minutes=spec.max_total_minutes,
+        branches=branches, spec_version=version)
+
+
+def _rule_id_of_rule(package, rule):
+    for rule_id, candidate in package.actions.items():
+        if candidate is rule:
+            return rule_id
+    raise ValueError("composition rule is not in its package")
+
+
+def _branch_plans(spec):
+    plans = []
+    for item in getattr(spec, "branches", ()):
+        from app.services.ure_composition_branch import BranchOn, BranchPlan
+        condition = BranchOn(
+            item.source_node_id, item.fact, item.operator,
+            item.threshold if item.threshold is not None else 0,
+            enum_value=item.enum_value)
+        plans.append(BranchPlan(item.branch_id, condition,
+                                tuple(item.when_true), tuple(item.when_false)))
+    return tuple(plans)
 
 
 def _assert_authoritative_effects(baseline: WorldState, candidate: WorldState):
@@ -236,19 +469,57 @@ def _assert_authoritative_effects(baseline: WorldState, candidate: WorldState):
 
 
 def settle_reviewed_composition(world, package, state, rule_id, *,
-                                actor_key, replay_scope, attempt_id):
-    """Recompute the whole reviewed recipe from the authoritative snapshot."""
+                                actor_key, replay_scope, attempt_id,
+                                activity_id=None, budget_minutes=PER_TURN_BUDGET_MINUTES,
+                                turn_index=None):
+    """Recompute the whole reviewed recipe chunk from the authoritative snapshot.
+
+    ``activity_id`` selects a resumable activity. When it is not supplied, the one
+    in-flight activity for this (scope, actor, recipe digest) is used, or a fresh
+    deterministic one is started. The identity is derived *inside* this function so
+    F2 and F3 always agree by construction rather than by caller cooperation. A
+    completed activity refuses to resume: a fresh repeat requires a new invocation.
+    """
     rule = package.actions.get(rule_id)
     if not isinstance(rule, ReviewedCompositionActionRule):
         raise ValueError("reviewed composition rule required")
     baseline = state.model_copy(deep=True)
     start = absolute_minute(baseline)
+    # Resumable cursor semantics are a v2 feature. A legacy v1 recipe keeps its
+    # original behaviour: each explicit turn re-settles from the live state with
+    # no persisted cursor. Only v2 reads/derives an activity identity.
+    resumable = rule.reviewed_composition.version == 2
+    if not resumable:
+        activity_id = None
+    elif activity_id is None:
+        activity_id = _resolve_activity_id(
+            baseline, world, package, rule_id, actor_key, replay_scope)
+    resume, activity = _resume_state(baseline, activity_id) if resumable else (
+        ResumeState(), None)
+    if activity is not None and activity.completed:
+        raise CompositionContractError(
+            "composition activity is already completed; start a new invocation")
+    if activity is not None:
+        # Revalidate the exact dependencies/owner/scope before continuing. A stale
+        # review/config/owner cannot silently restart a completed node.
+        from app.services.ure_composition_review import (
+            CompositionReviewRequired, composition_review_digest,
+        )
+        if activity.world_id != world.id or activity.scope != replay_scope \
+                or activity.actor_key != actor_key:
+            raise CompositionContractError(
+                "composition activity does not belong to this world/scope/actor")
+        if (activity.recipe_digest != composition_review_digest(world, rule_id)
+                or activity.review_revision != _review_revision(world)):
+            raise CompositionReviewRequired(
+                "composition activity review is stale; re-review is required")
     plan = prepare_reviewed_composition(
         world, package, baseline, rule, actor_key=actor_key,
         replay_scope=replay_scope, attempt_id=attempt_id)
     composed = settle_composition(
         plan, baseline, world=world, checkpoint_scope=replay_scope,
-        interval_start_minute=start)
+        interval_start_minute=start, resume=resume,
+        budget_minutes=budget_minutes if resumable else None)
     _assert_authoritative_effects(baseline, composed.candidate_state)
     return CompositionSettlement(
         candidate_state=composed.candidate_state,
@@ -256,7 +527,40 @@ def settle_reviewed_composition(world, package, state, rule_id, *,
         elapsed_minutes=int(composed.result.elapsed_minutes),
         baseline_minute=start,
         lineage=tuple(composed.lineage),
-        composed=composed)
+        composed=composed,
+        activity_id=activity_id,
+        cursor_after=composed.cursor,
+        status=composed.status)
+
+def _review_revision(world):
+    """A stable review revision digest for the world's composition review."""
+    from app.services.ure_composition_review import read_composition_review_record
+    record = read_composition_review_record(world)
+    if record is None:
+        return "0" * 64
+    return record.plan.source_revision
+
+
+def _resolve_activity_id(state, world, package, rule_id, actor_key, replay_scope):
+    """Pick the resumable activity identity deterministically.
+
+    One in-flight activity per (scope, actor, recipe digest): an unfinished one is
+    resumed; a finished one is never reused (that would replay a completed recipe).
+    """
+    from app.services.ure_composition_checkpoint import decode_activities
+    from app.services.ure_composition_review import composition_review_digest
+    recipe_digest = composition_review_digest(world, rule_id)
+    base = f"act:{rule_id}:{actor_key}:{recipe_digest[:16]}"
+    try:
+        entries = decode_activities(state)
+    except ValueError:
+        return base
+    for activity_id in sorted(entries):
+        entry = entries[activity_id]
+        if (entry.recipe_digest == recipe_digest and entry.actor_key == actor_key
+                and entry.scope == replay_scope and not entry.completed):
+            return activity_id
+    return base
 
 
 def settle_reviewed_evolution(package, state, rule_id, *, owner_key,

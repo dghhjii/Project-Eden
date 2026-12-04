@@ -6,8 +6,12 @@ reviewed composition plan to the existing executor so a single player action can
 settle a multi-stage recipe.
 
 The plan is declarative and bounded. It reuses the reviewed sub-plans already
-validated by U07/U08/U09 rather than restating their arithmetic, so there is one
-authority per solver.
+validated by U04/U05/U06/U07/U08/U09 rather than restating their arithmetic, so
+there is one authority per solver.
+
+A v2 recipe names an explicit ``rule_id`` per node (distinct from the stage
+``node_id``), may carry branch plans, and may resume from a cursor. v1 recipes keep
+their frozen legacy shape, where ``node_id`` doubles as the rule id.
 """
 from __future__ import annotations
 
@@ -22,7 +26,7 @@ from app.services.ure_composition_states import ComposedState, compose_states
 
 @dataclass(frozen=True)
 class CompositionStage:
-    """One reviewed stage: which solver, how long, what it may write."""
+    """One reviewed stage: which solver, which rule, how long, what it may write."""
 
     node_id: str
     operation: str
@@ -31,6 +35,7 @@ class CompositionStage:
     repeat: int = 1
     time_mode: str | None = None
     interval_source_node_id: str | None = None
+    rule_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -43,6 +48,7 @@ class ReviewedCompositionPlan:
     requests: dict
     max_total_minutes: int = 720
     branches: tuple = ()
+    spec_version: int = 1
 
     def graph(self):
         nodes = []
@@ -58,9 +64,16 @@ class ReviewedCompositionPlan:
         return RecipeGraph(COMPOSITION_VERSION, self.recipe_id, tuple(nodes),
                            tuple(self.edges), self.max_total_minutes)
 
+    def rule_id_of(self, node_id):
+        """The reviewed rule a stage binds, defaulting to the stage id (v1)."""
+        for stage in self.stages:
+            if stage.node_id == node_id:
+                return stage.rule_id or stage.node_id
+        raise ValueError("unknown composition stage")
+
 
 def prepare_plan(*, recipe_id, stages, edges, requests, max_total_minutes=720,
-                 branches=()):
+                 branches=(), spec_version=1):
     """Validate a reviewed plan and its request map before execution."""
     if type(recipe_id) is not str or not recipe_id.strip():
         raise ValueError("composition recipe id required")
@@ -68,13 +81,15 @@ def prepare_plan(*, recipe_id, stages, edges, requests, max_total_minutes=720,
         raise ValueError("composition stages out of bounds")
     if any(type(item) is not CompositionStage for item in stages):
         raise ValueError("typed composition stages required")
+    if spec_version not in (1, 2):
+        raise ValueError("unsupported composition spec version")
     ids = [item.node_id for item in stages]
     if len(set(ids)) != len(ids):
         raise ValueError("duplicate composition stage id")
     if set(requests) != set(ids):
         raise ValueError("composition request mismatch")
     plan = ReviewedCompositionPlan(recipe_id, stages, tuple(edges), requests,
-                                   max_total_minutes, tuple(branches))
+                                   max_total_minutes, tuple(branches), spec_version)
     # Constructing the graph validates cycles, edges, the time model and
     # parallel write conflicts; branch decidability is proven before anything
     # executes rather than after the first stage refuses.
@@ -88,17 +103,22 @@ def prepare_plan(*, recipe_id, stages, edges, requests, max_total_minutes=720,
 
 
 def settle_composition(plan, initial, *, world=None, failure_policy="atomic",
-                       checkpoint_scope=None, interval_start_minute=None):
+                       checkpoint_scope=None, interval_start_minute=None,
+                       resume=None, budget_minutes=None):
     """Execute a reviewed composition against the authoritative state.
 
     Returns the detached candidate; F3 remains the only writer. ``world`` is
-    required as soon as the recipe names a U05/U06 stage, because those solvers
-    bind to the reviewed definition. A stage that refuses stops the composition,
-    so no partial write is presented as success.
+    required as soon as the recipe names a U04/U05/U06 stage, because those
+    solvers bind to the reviewed definition. A stage that refuses stops the
+    composition, so no partial write is presented as success.
 
     ``interval_start_minute`` is the authoritative absolute game minute the
     recipe begins at. F3 supplies it so evolution stages continue the persisted
     U09 carry; a detached solver test omits it and keeps stateless integration.
+
+    ``resume``/``budget_minutes`` add lawful multi-turn chunking: a paused chunk
+    reports its exact cursor so the next explicit resume continues rather than
+    re-running settled nodes.
     """
     if type(plan) is not ReviewedCompositionPlan:
         raise ValueError("reviewed composition plan required")
@@ -106,9 +126,13 @@ def settle_composition(plan, initial, *, world=None, failure_policy="atomic",
         raise ValueError("authoritative composition state required")
     graph = plan.graph()
     graph.validate_time_model()
+    rule_ids = {stage.node_id: (stage.rule_id or stage.node_id)
+                for stage in plan.stages}
     composed = compose_states(graph, initial, plan.requests,
                               failure_policy=failure_policy, world=world,
                               branches=plan.branches,
                               checkpoint_scope=checkpoint_scope,
-                              interval_start_minute=interval_start_minute)
+                              interval_start_minute=interval_start_minute,
+                              resume=resume, budget_minutes=budget_minutes,
+                              rule_ids=rule_ids)
     return composed

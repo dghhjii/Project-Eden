@@ -12,9 +12,9 @@ Two separate concerns live here, both pure values (no DB, no state writes):
 2. The composition audit bundle — one canonical, bounded document per accepted
    recipe chunk. It stores ONE full authoritative pre-turn baseline snapshot for
    the whole chunk (never one per node), the immutable world/review identity, the
-   scope/attempt/turn/activity/cursor commitments, the expanded recipe digests,
-   the accepted node receipts, and the branch/skipped decisions. Replay rebuilds
-   the successive node states from this single baseline.
+   replay inputs (rule/actor/activity/budget/cursors), the expanded recipe
+   digests, the accepted node receipts, and the branch/skipped decisions. Replay
+   rebuilds the successive node states from this single baseline.
 
 The bundle is *evidence*, never authority: the repository recomputes it from the
 trusted stored world/review plus the verified baseline and compares every field
@@ -23,7 +23,7 @@ before the transaction commits.
 from __future__ import annotations
 
 import json
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from hashlib import sha256
 
 BUNDLE_VERSION = 1
@@ -31,7 +31,6 @@ BUNDLE_DOMAIN = "eden/ure2/u10-composition-audit-v1"
 REPLAY_ALGORITHM = "re-execute-reviewed-recipe-v1"
 MAX_AUDITED_NODES = 8
 MAX_BUNDLE_BYTES = 1024 * 1024
-MAX_ACTIVITY_ID = 96
 MAX_NODE_INSTANCES = 32 * 16
 GRADE_ORDER = ("executed_failure", "partial", "success")
 
@@ -55,25 +54,23 @@ def _digest(value):
     return sha256(canonical(value)).hexdigest()
 
 
+def digest_text(text):
+    return sha256(text.encode("utf-8")).hexdigest()
+
+
 def _is_digest(value):
     return (type(value) is str and len(value) == 64
             and all(c in "0123456789abcdef" for c in value))
 
 
-def _is_key(value, limit=96, allow_dot=False):
-    extra = "_-:." if allow_dot else "_-:"
+def _is_key(value, limit=96):
     return (type(value) is str and 1 <= len(value) <= limit and value.isascii()
-            and all(c.isalnum() or c in extra for c in value))
+            and all(c.isalnum() or c in "_-:." for c in value))
 
 
 @dataclass(frozen=True)
 class NodeReceipt:
-    """One accepted node instance, as actually settled.
-
-    ``family`` names the solver that produced it. ``family_commitment`` is the
-    solver's own commitment string where the family defines one (contest / check);
-    it is opaque here and is re-derived during replay, never trusted as input.
-    """
+    """One accepted node instance, as actually settled."""
 
     node_id: str
     operation: str
@@ -82,7 +79,7 @@ class NodeReceipt:
     group: int
     start_minute: int | None
     minutes: int
-    writes: tuple[tuple[str, str, int, int], ...]
+    writes: tuple[tuple[str, str, int | None, int | None], ...]
     family: str
     family_commitment: str | None = None
     grade: str | None = None
@@ -105,9 +102,11 @@ class NodeReceipt:
         for item in self.writes:
             _require(type(item) is tuple and len(item) == 4
                      and type(item[0]) is str and type(item[1]) is str
-                     and type(item[2]) is int and type(item[3]) is int,
+                     and (item[2] is None or type(item[2]) is int)
+                     and (item[3] is None or type(item[3]) is int),
                      "invalid receipt write witness")
-        _require(list(self.writes) == sorted(self.writes),
+        _require([list(item) for item in self.writes]
+                 == sorted([list(item) for item in self.writes]),
                  "receipt writes must be canonically ordered")
         _require(type(self.family) is str and self.family, "invalid receipt family")
         _require(self.family_commitment is None or _is_digest(self.family_commitment),
@@ -161,10 +160,15 @@ class CompositionAuditBundle:
     spec_version: int
     configuration_digest: str
     dependency_digest: str
+    rule_id: str
+    actor_key: str
+    budget_minutes: int
     scope: tuple[str, str]
     turn_index: int
     action_id: str
     activity_id: str
+    status: str
+    outcome: str
     baseline_minute: int
     elapsed_minutes: int
     baseline_state: dict
@@ -174,7 +178,6 @@ class CompositionAuditBundle:
     cursor_before: tuple[str, ...]
     cursor_after: tuple[str, ...]
     event_id: str
-    node_event_ids: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self):
         _require(type(self.world_id) is str and self.world_id, "invalid bundle world id")
@@ -182,11 +185,15 @@ class CompositionAuditBundle:
         _require(_is_digest(self.review_revision_id), "invalid bundle review revision")
         _require(_is_digest(self.review_source_digest), "invalid bundle source digest")
         _require(_is_digest(self.review_receipt_digest), "invalid bundle receipt digest")
-        _require(_is_key(self.recipe_id, allow_dot=True), "invalid bundle recipe id")
+        _require(_is_key(self.recipe_id), "invalid bundle recipe id")
         _require(type(self.spec_version) is int and self.spec_version in (1, 2),
                  "unsupported bundle spec version")
         _require(_is_digest(self.configuration_digest), "invalid bundle configuration digest")
         _require(_is_digest(self.dependency_digest), "invalid bundle dependency digest")
+        _require(_is_key(self.rule_id), "invalid bundle rule id")
+        _require(_is_key(self.actor_key), "invalid bundle actor")
+        _require(type(self.budget_minutes) is int and 0 <= self.budget_minutes <= 720,
+                 "invalid bundle budget")
         _require(type(self.scope) is tuple and len(self.scope) == 2
                  and self.scope[0] in ("saved", "ephemeral")
                  and type(self.scope[1]) is str and self.scope[1], "invalid bundle scope")
@@ -194,13 +201,17 @@ class CompositionAuditBundle:
                  "invalid bundle turn index")
         _require(_is_key(self.action_id), "invalid bundle action id")
         _require(_is_key(self.activity_id), "invalid bundle activity id")
+        _require(self.status in ("completed", "paused", "stopped"), "invalid bundle status")
+        _require(self.outcome in ("success", "partial", "failure"), "invalid bundle outcome")
         _require(type(self.baseline_minute) is int and self.baseline_minute >= 0,
                  "invalid bundle baseline minute")
         _require(type(self.elapsed_minutes) is int and 0 <= self.elapsed_minutes <= 1_000_000,
                  "invalid bundle elapsed minutes")
+        _require(type(self.baseline_state) is dict, "invalid bundle baseline snapshot")
         _require(type(self.receipts) is tuple, "invalid bundle receipt collection")
         for receipt in self.receipts:
             _require(type(receipt) is NodeReceipt, "typed receipts required")
+        _require(len(self.receipts) <= MAX_NODE_INSTANCES, "too many bundle receipts")
         _require(type(self.decisions) is tuple, "invalid bundle decisions")
         for item in self.decisions:
             _require(type(item) is tuple and len(item) == 2
@@ -212,11 +223,9 @@ class CompositionAuditBundle:
         _require(type(self.cursor_before) is tuple and type(self.cursor_after) is tuple,
                  "invalid bundle cursor")
         _require(_is_key(self.event_id), "invalid bundle event id")
-        _require(type(self.node_event_ids) is tuple, "invalid bundle node event ids")
 
     @property
     def audited_receipts(self):
-        """Receipts whose family produces a per-node accepted commitment."""
         return tuple(item for item in self.receipts
                      if item.operation in ("check", "contest"))
 
@@ -238,10 +247,15 @@ class CompositionAuditBundle:
                 "configuration_digest": self.configuration_digest,
                 "dependency_digest": self.dependency_digest,
             },
+            "rule_id": self.rule_id,
+            "actor_key": self.actor_key,
+            "budget_minutes": self.budget_minutes,
             "scope": list(self.scope),
             "turn_index": self.turn_index,
             "action_id": self.action_id,
             "activity_id": self.activity_id,
+            "status": self.status,
+            "outcome": self.outcome,
             "baseline_minute": self.baseline_minute,
             "elapsed_minutes": self.elapsed_minutes,
             "baseline_snapshot": self.baseline_state,
@@ -251,8 +265,6 @@ class CompositionAuditBundle:
             "cursor_before": list(self.cursor_before),
             "cursor_after": list(self.cursor_after),
             "event_id": self.event_id,
-            "node_event_ids": [[node_id, event_id]
-                               for node_id, event_id in self.node_event_ids],
         }
 
     def commitment(self):
@@ -269,6 +281,14 @@ def encode_composition_audit(bundle):
     _require(len(encoded) <= MAX_BUNDLE_BYTES,
              "composition audit bundle exceeds its byte envelope")
     return encoded.decode("ascii"), bundle.commitment()
+
+
+_BODY_FIELDS = {
+    "version", "domain", "replay_algorithm", "world_id", "world_digest",
+    "review", "recipe", "rule_id", "actor_key", "budget_minutes", "scope",
+    "turn_index", "action_id", "activity_id", "status", "outcome",
+    "baseline_minute", "elapsed_minutes", "baseline_snapshot", "nodes",
+    "decisions", "skipped", "cursor_before", "cursor_after", "event_id"}
 
 
 def decode_composition_audit(payload, *, expected_commitment):
@@ -295,12 +315,7 @@ def decode_composition_audit(payload, *, expected_commitment):
              "noncanonical composition audit encoding")
     _require(_digest([BUNDLE_DOMAIN, body]) == commitment,
              "composition audit body does not match its commitment")
-    _require(set(body) == {
-        "version", "domain", "replay_algorithm", "world_id", "world_digest",
-        "review", "recipe", "scope", "turn_index", "action_id", "activity_id",
-        "baseline_minute", "elapsed_minutes", "baseline_snapshot", "nodes",
-        "decisions", "skipped", "cursor_before", "cursor_after", "event_id",
-        "node_event_ids"}, "unexpected composition audit fields")
+    _require(set(body) == _BODY_FIELDS, "unexpected composition audit fields")
     review, recipe = body["review"], body["recipe"]
     _require(type(review) is dict and set(review) == {
         "revision_id", "source_digest", "receipt_digest"}, "invalid bundle review")
@@ -317,13 +332,9 @@ def decode_composition_audit(payload, *, expected_commitment):
     skipped = body["skipped"]
     _require(type(skipped) is list and all(type(i) is str for i in skipped),
              "invalid bundle skipped set")
-    cursors = body["cursor_before"], body["cursor_after"]
-    _require(all(type(item) is list and all(type(x) is str for x in item)
-                 for item in cursors), "invalid bundle cursor")
-    pairs = body["node_event_ids"]
-    _require(type(pairs) is list and all(
-        type(item) is list and len(item) == 2 and all(type(x) is str for x in item)
-        for item in pairs), "invalid bundle node event ids")
+    for key in ("cursor_before", "cursor_after"):
+        _require(type(body[key]) is list
+                 and all(type(x) is str for x in body[key]), "invalid bundle cursor")
     receipts = tuple(NodeReceipt.from_body(item) for item in nodes)
     _require(len([r for r in receipts if r.operation in ("check", "contest")])
              <= MAX_AUDITED_NODES, "too many audited composition nodes")
@@ -335,26 +346,26 @@ def decode_composition_audit(payload, *, expected_commitment):
         recipe_id=recipe["recipe_id"], spec_version=recipe["spec_version"],
         configuration_digest=recipe["configuration_digest"],
         dependency_digest=recipe["dependency_digest"],
+        rule_id=body["rule_id"], actor_key=body["actor_key"],
+        budget_minutes=body["budget_minutes"],
         scope=tuple(scope), turn_index=body["turn_index"],
         action_id=body["action_id"], activity_id=body["activity_id"],
+        status=body["status"], outcome=body["outcome"],
         baseline_minute=body["baseline_minute"],
         elapsed_minutes=body["elapsed_minutes"],
         baseline_state=body["baseline_snapshot"], receipts=receipts,
         decisions=tuple((item[0], item[1]) for item in decisions),
         skipped=tuple(skipped),
-        cursor_before=tuple(cursors[0]), cursor_after=tuple(cursors[1]),
+        cursor_before=tuple(body["cursor_before"]),
+        cursor_after=tuple(body["cursor_after"]),
         event_id=body["event_id"],
-        node_event_ids=tuple((item[0], item[1]) for item in pairs),
     )
 
-
-# ---------------------------------------------------------------------------
-# Public summary. Derived only from accepted receipts, never from free text.
-# ---------------------------------------------------------------------------
 
 def composition_event_trace(bundle):
     """Bounded public correlation appended to the parent accepted event."""
     parts = [f"【URE Composition-v2；recipe={bundle.recipe_id}；"
+             f"status={bundle.status}；outcome={bundle.outcome}；"
              f"nodes={len(bundle.receipts)}；minutes={bundle.elapsed_minutes}；"
              f"cursor={len(bundle.cursor_after)}"]
     for receipt in bundle.receipts:

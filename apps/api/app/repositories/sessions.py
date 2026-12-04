@@ -341,6 +341,7 @@ def append_turn(
     structured_action: StructuredActionSelection | None = None,
     graded_audits: tuple[GradedAuditCapture, ...] = (),
     contest_audits: tuple[ContestAuditCapture, ...] = (),
+    composition_audits: tuple = (),
 ) -> int | None:
     request_hash = (_request_hash(player_action, director_preference, structured_action)
                     if request_id is not None else None)
@@ -415,6 +416,13 @@ def append_turn(
         contest_json, contest_action, contest_commitment = prepare_committed_contest_audit(
             connection, session_id, next_turn_index, existing, projected_state, contest_audits,
             structured_action=structured_action, player_action=player_action)
+        from app.repositories.composition_audits import (
+            prepare_committed_composition_audit,
+        )
+        composition_json, composition_action, composition_commitment = (
+            prepare_committed_composition_audit(
+                connection, session_id, next_turn_index, existing, projected_state,
+                composition_audits))
         result = connection.execute(
             """
             UPDATE game_sessions
@@ -441,9 +449,10 @@ def append_turn(
             INSERT INTO session_turns (
                 session_id, turn_index, player_action, turn_json, created_at,
                 request_id, request_hash, graded_audit_json, graded_audit_action_id, graded_audit_commitment,
-                contest_audit_json, contest_audit_action_id, contest_audit_commitment
+                contest_audit_json, contest_audit_action_id, contest_audit_commitment,
+                composition_audit_json, composition_audit_action_id, composition_audit_commitment
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 session_id,
@@ -455,6 +464,7 @@ def append_turn(
                 request_hash,
                 audit_json, audit_action, audit_commitment,
                 contest_json, contest_action, contest_commitment,
+                composition_json, composition_action, composition_commitment,
             ),
         )
 

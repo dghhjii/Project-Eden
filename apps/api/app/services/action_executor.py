@@ -341,7 +341,10 @@ class RulePackageActionHandler:
                 return ActionExecutionResult(
                     action_id=request.action_id, proposal_id=proposal.proposal_id,
                     precondition_result=precondition_result, status="accepted",
-                    outcome="success",
+                    # "The recipe executed" is not "it succeeded": a lawful
+                    # partial/failure/ongoing aggregate is reported honestly and
+                    # F3 requires its own recomputation to agree exactly.
+                    outcome=settlement.outcome,
                     candidate_state=settlement.candidate_state,
                     # ADR-URE2-015: the executor is the single authority for the
                     # interval actually settled. It already charges a stage once
