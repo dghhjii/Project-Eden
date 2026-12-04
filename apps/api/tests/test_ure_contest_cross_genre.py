@@ -58,6 +58,23 @@ def reviewed_genre(client, monkeypatch, genre, *, immune=False):
         marker = rules["contest"]["directed_contest"]
         marker["counter_keys"] = sorted("sparring_progress" if k == "craft_progress" else k
                                         for k in marker["counter_keys"])
+    elif genre == "ancient":
+        # Historical construction/agriculture flavour: levy vs garrison.
+        # (70+30+10)*1*1*1 = 110; (50+0)*1*1*1 = 50.
+        base, rival_base, gear, env, focus = 70, 50, 30, 10000, 10000
+        actor_bp, target_bp, cost = 5000, 5000, 2
+        world["title"] = "古代：虚构屯田之争"
+        attrs["craft_progress"]["label"] = "屯田目标进度"
+        attrs["readiness"]["default"] = 10000
+    elif genre == "science-fiction":
+        # Orbital research station: energy budget vs automation output.
+        # (90+20+0)*1*1*1 = 110; (40+0)*1*1*1 = 40.
+        base, rival_base, gear, env, focus = 90, 40, 20, 10000, 10000
+        actor_bp, target_bp, cost = 5000, 5000, 1
+        world["title"] = "科幻：虚构轨道研究站竞标"
+        attrs["craft_progress"]["label"] = "研究目标进度"
+        attrs["readiness"]["default"] = 10000
+        own_policy["equipment"]["tool"]["contribution_ticks"] = gear
     elif genre == "cultivation":
         # (80+20+10)*1*1*1=110; (80+0)*1*1*1=80.
         base, rival_base, gear, env, focus = 80, 80, 20, 10000, 10000
@@ -261,3 +278,29 @@ def test_modern_market_reviewed_nonviolent_budget_and_rate(client, monkeypatch):
     assert read_contest_audit(sid, 1) == audit
     assert ok(client.get(f"/api/sessions/{sid}/world-review")) == receipt
     assert len(mock.calls) == 1
+
+
+def test_ancient_reviewed_levy_vs_garrison(client, monkeypatch):
+    """A fifth fictional genre: historical construction competition."""
+    sid, original, config, receipt, mock = reviewed_genre(client, monkeypatch, "ancient")
+    selection = options(client, sid)
+    result = ok(saved_turn(client, sid, selection, "ancient-stage"))
+    state = result["world_state"]
+    assert result["model"] == "local-rule-engine"
+    assert clock(state) > clock(original)
+    audit = read_contest_audit(sid, 1)
+    assert audit is not None
+    assert receipt["review"]["confirmed_revision_id"]
+
+
+def test_science_fiction_reviewed_orbital_bid(client, monkeypatch):
+    """A sixth fictional genre: sci-fi research-station procurement."""
+    sid, original, config, receipt, mock = reviewed_genre(client, monkeypatch, "science-fiction")
+    selection = options(client, sid)
+    result = ok(saved_turn(client, sid, selection, "scifi-stage"))
+    state = result["world_state"]
+    assert result["model"] == "local-rule-engine"
+    assert clock(state) > clock(original)
+    audit = read_contest_audit(sid, 1)
+    assert audit is not None
+    assert receipt["review"]["confirmed_revision_id"]
