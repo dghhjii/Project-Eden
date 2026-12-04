@@ -20,7 +20,9 @@ from app.services.decision_router import ActionRoute
 from app.services.director_opportunities import ranked_opportunity_candidates, select_opportunity
 from app.services.narrative_consistency import newly_accepted_event_ids
 from app.services.opportunity_rules import CONFIG, STATE, claim_available, rule_id
-from app.services.state_transition import StateTransitionService, migrate_world_state
+from app.services.state_transition import (
+    CURRENT_WORLD_STATE_SCHEMA_VERSION, StateTransitionService, migrate_world_state,
+)
 from app.services.story_patterns import detect_story_patterns
 from app.services.story_graph import build_story_graph
 from app.services.story_threads import summarize_goal_threads
@@ -102,6 +104,7 @@ def both(offline, world, snapshot, sid, action, request_id):
 ])
 def test_actual_apis_fresh_bound_progress_changes_legal_decision(offline, monkeypatch, case, opened):
     world, initial, payload = prepare()
+    assert initial.schema_version == CURRENT_WORLD_STATE_SCHEMA_VERSION
     if case == "stale":
         _, old = settle(world, initial, payload)
         initial = old.state

@@ -10,6 +10,7 @@ from app.services.flag_transition import flag_proposal_json
 from app.services.state_transition import (
     EventAcceptance, FlagAcceptance, InventoryAcceptance, PlayerRelationshipAcceptance,
     ProposalAcceptance, RuleActionAcceptance,
+    CURRENT_WORLD_STATE_SCHEMA_VERSION,
 )
 
 
@@ -849,7 +850,12 @@ def reconcile_director_opening(
     if (before_opening is not None and opening_key is not None
             and accepted_opening is not None and fresh == {opening_key}
             and 1 <= len(entities) <= MAX_DEFINITIONS
-            and previous.schema_version == before_opening.schema_version == final.schema_version == 14
+            and (
+                previous.schema_version
+                == before_opening.schema_version
+                == final.schema_version
+                == CURRENT_WORLD_STATE_SCHEMA_VERSION
+            )
             and final.turn_index == before_opening.turn_index == previous.turn_index + 1):
         try:
             # Re-derive the exact detached F2 candidate, not a second action.
