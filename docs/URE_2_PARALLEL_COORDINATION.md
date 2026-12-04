@@ -854,3 +854,23 @@ The exact Branch CI for U06 candidate 6735be144ffda491d5de80fa41d91d3753bd6cc0 p
 - line 361 uses v15 as a future/invalid WorldState version (v15 is now current, so the future-version rejection fixture must use v16).
 
 A extends exclusive test-only ownership to exactly apps/api/tests/test_runtime_metadata_persistence.py, limited to these two direct schema-version fixture corrections (14 -> 15; 15 -> 16). No runtime metadata production behavior or other tests are authorized. This is part of the same U06 schema-v15 compatibility regression, not a new task or timebox; hard stop remains 10:14 +08.
+
+
+### 2026-12-04 09:41 +08 — U06 saved consumer handoff / exact CI status
+
+Current U06 code/test candidate is 3535aa1f1c7528b0544123ada38afa7a137e499e on feature/ure2-u01-math-core; PR #268 remains Open/Draft, base main 9003dc784b3fa688629db21ba848ed57e48af7f3. No merge or main mutation.
+
+Implementation delta in this batch:
+- F2 routes only an explicitly selected, reviewed saved Progress Work through the U06 candidate while retaining canonical Work-v1 result checks and legacy non-zero progress fallback.
+- F3 independently recomputes the same saved candidate; only an exact player-selected Progress Work action enters this adapter. Model-authored unrelated Progress Work proposals continue the prior path.
+- A malformed/invalid U06 candidate or F3 candidate mismatch produces a rejected whole-turn outcome before append_turn, preventing fallback narrative/turn-count/time/state persistence. The new consumer regression test test_f3_mismatch_rejects_entire_saved_turn_without_append asserts HTTP 409 and unchanged WorldState, turn_count and history.
+- PERSIST-A four helper/test files remain byte-identical to source branch feature/ure2-u06-persist-a (blob SHAs individually checked).
+
+Migration regression evidence on exact code SHA:
+- Branch CI #47245057222, PR-event CI #47245064914: Web and Windows jobs SUCCESS in both.
+- API migration/save-lifecycle group (test_runtime_metadata_persistence.py, test_database_migrations.py, test_f3_save_lifecycle.py, test_backup_restore.py) completed 81 passed, 1 warning after the v15 expectation updates.
+- API then failed in the later F7 retained-event/story-graph/story-thread/opportunity regression group: 404 failed, 219 passed. Failures include F7 graph/thread/opportunity expectations and one old schema-v14 assertion in test_story_graph.py; these files are not in the U06 write scope and are not modified here. Do not label the whole API suite green or attribute the whole F7 failure set to U06 without separate evidence.
+- The workflow reaches the F7 group before its final full-suite command; because F7 fails, apps/api/tests/test_ure_progress_saved_consumer.py is not reached by this CI run. No local test execution was performed (Chat/GitHub only). Thus the new U06 consumer/F3 mismatch regression is present but not yet independently executed by CI. Do not claim it passed.
+- No complete three-job CI gate, non-author U06 batch review, or U06 module/main acceptance. Keep PR Draft.
+
+Original U06 timebox remains 08:14–10:14 +08. At 10:14 stop and mark the batch PARTIAL with unexecuted U06 consumer test and outstanding F7 CI failure; do not reset the clock. Next independent U07 Production remains NOT READY per E's prior read-only result: its single missing prerequisite is a frozen real F2/F3 production-consumer contract. Pass that exact handoff to A after U06 stop; do not rescan or invent an adapter.
