@@ -700,3 +700,24 @@ This live dispatch supersedes older window allocations below wherever they confl
 - E's prior WAIT state is superseded by the WorldEventTimeline task above. E authored #273 core and is not assigned to review it.
 - Candidate-level U06 math/runtime CONCURs already recorded remain historical evidence on their exact old SHAs; they are not formal GitHub approvals or module acceptance. The newer #278 repair SHA `7ccf195...` remains exact green candidate evidence only.
 - The old U05 ownership rows are all superseded by the permanent stop above. No window may resume any U05 path.
+
+
+## 2026-12-04 08:14 +08 — U06 Core/Runtime selective integration (PARTIAL)
+
+Feature ID: `U06-CORE-RUNTIME-SAVED-CONSUMER-01`. First implementation/integration work: 08:14 +08. Hard stop: 10:14 +08. No reset across windows/branches/PRs. At 60 minutes inspect runnable slice; at 90 minutes converge; at 120 minutes preserve current slice and mark any missing durable consumer PARTIAL / ABANDONED_REMAINDER.
+
+A is selectively integrating the exact eight new U06 Core/Runtime candidate paths from #278 HEAD `7ccf195c25adb34e865ad119bfd3ad330d962c35` onto #268 base `8c29ab2026fa1aaf21714d7e144c856bb72cfa2b`. All eight paths were absent at the #268 base; exact candidate files are copied unchanged. No existing shared production file, schema, database, session repository, F3 transaction, C PERSIST-A helper path, U05 path, or another window's HUD path is modified. This is selective file integration, not a merge of stale/diverged child branches.
+
+Integrated candidate paths:
+- `apps/api/app/services/ure_progress.py`
+- `apps/api/app/services/ure_progress_conditions.py`
+- `apps/api/app/services/ure_progress_runtime.py`
+- `apps/api/tests/test_ure_progress.py`
+- `apps/api/tests/test_ure_progress_conditions.py`
+- `apps/api/tests/test_ure_progress_runtime.py`
+- `docs/URE_2_U06_EXECUTION.md`
+- `docs/URE_2_U06_RUNTIME_ADAPTER.md`
+
+Source #278 Branch CI #47231945956 and #273 Branch CI #47031401500 are SUCCESS 3/3. Candidate-level review evidence remains candidate-level only. The final complete-WorldState repair at #278 `7ccf195...` is included unchanged. The new #268 integrated-tree CI is the first validation against the current integrated tree; child CI is not integrated-tree evidence.
+
+**Not yet implemented / not claimed:** no U06 F3 checkpoint field, durable checkpoint save/reload, session append/restore, atomic progress settlement, real game action route, or multi-turn player consumer. C's PERSIST-A helper branch `bab93d15174f5b3f3e6c69d7bc252c68ac1f3620` remains preserved and frozen; do not modify its four helper/test files. The next A-owned task is to wire the actual F3 consumer through existing WorldState/session persistence without an alternate storage channel or weakening old-save compatibility. If this cannot be completed before 10:14 +08, keep this core/runtime slice and report the durable consumer PARTIAL; do not extend this clock.
