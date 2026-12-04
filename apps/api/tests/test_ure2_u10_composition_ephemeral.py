@@ -175,13 +175,8 @@ def test_ephemeral_rejects_a_forged_selection(monkeypatch):
 
 
 def test_ephemeral_check_family_runs_in_stateless_mode(monkeypatch):
-    """An audited solver family (check) settles in ephemeral with no private audit."""
+    """An audited solver family (check) settles via real ephemeral HTTP."""
     from test_ure_check_settlement import graded_world
-    from app.services.ure_composition_review import (
-        CompositionReviewPlan, CompositionReviewRecord,
-        install_composition_review_record, normalize_recipe_entry,
-    )
-    from app.domain.world_review import digest_text
 
     world = graded_world()
     mechanics = world.world_bible.mechanics
@@ -202,18 +197,27 @@ def test_ephemeral_check_family_runs_in_stateless_mode(monkeypatch):
     world = WorldDefinition.model_validate(world.model_dump(mode="json"))
     state = create_initial_world_state(world, make_opening())
 
-    from app.services.world_profile import resolve_world_profile
-    from app.services.ure_composition_trusted import settle_reviewed_composition
-    package = resolve_world_profile(world.world_bible).rule_package
-    settlement = settle_reviewed_composition(
-        world, package, state, "plan", actor_key="character:lyra",
-        replay_scope=("ephemeral", "ephemeral"), attempt_id="eph-check")
-    assert settlement.accepted
-    # The check family produced a typed grade receipt in stateless mode.
-    check = [r for r in settlement.composed.receipts if r.operation == "check"]
-    assert len(check) == 1
-    assert check[0].grade in ("executed_failure", "partial", "success")
-    assert check[0].family_commitment is not None
+    _wire(monkeypatch)
+    client = TestClient(main_module.app)
+    options = client.post("/api/game/action-options", json={
+        "world": world.model_dump(mode="json"),
+        "world_state": state.model_dump(mode="json")})
+    assert options.status_code == 200, options.text
+    selection = next(o["selection"] for o in options.json()["options"]
+                     if o["label"] == "Do plan")
+    before = dict(state.entity_attributes["character:lyra"])
+    response = client.post("/api/game/turn", json={
+        "world": world.model_dump(mode="json"),
+        "world_state": state.model_dump(mode="json"),
+        "structured_action": selection})
+    assert response.status_code == 200, response.text
+    after = WorldState.model_validate(response.json()["world_state"])
+    values = after.entity_attributes["character:lyra"]
+    # The real graded check settled a lawful branch: energy debited, progress set.
+    assert values["energy"] == before["energy"] - 2
+    assert values["progress"] == 2
+    # The accepted parent event carries the bounded composition aggregate.
+    assert "URE Composition-v2" in response.json()["turn"]["narration"]
     # No private persisted audit for ephemeral scope.
     from app.database import get_connection
     with get_connection() as connection:
