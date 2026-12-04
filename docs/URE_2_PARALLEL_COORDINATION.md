@@ -789,3 +789,28 @@ B's interrupted old generation local-workspace access remains UNKNOWN; only its 
 Correction to the prior "not yet verified" note: GitHub Actions PR-event run `#47237087308` was created for code SHA `da41fe5e9a6f270743fec63149b35706476fe363`. Its `Web typecheck and production build` job `144718848391` completed **SUCCESS**. The workflow job contains, in order, `npm run typecheck`, `npm test`, Playwright `npm run test:review-page`, Playwright `npm run test:product-flow`, and `npm run build`; a successful job means these frontend steps completed. This is the unified HUD typecheck/build/browser-backed smoke evidence for the exact integrated App/components code tree.
 
 Current #268 HEAD at the time of this update is `30a3ccd4dc76622151053e6200f2af7d901ffc07`; the only difference from `da41fe5...` is the coordination-document update itself. No application source changed between those SHAs. Therefore the frontend job result applies to the current application source tree, while the exact current HEAD has not yet had its own new CI run attached. The same PR-event run's API and Windows jobs were still IN_PROGRESS at last observation; they are not needed to establish the frontend HUD typecheck/build/browser checks. Do not rerun the successful frontend job or claim whole-PR CI green. HUD is functionally integrated and frontend-validated; batch non-author review and formal acceptance remain pending. No merge.
+
+
+## 2026-12-04 08:47 +08 — U06 saved progress consumer (A-owned, in progress)
+
+Feature ID remains `U06-CORE-RUNTIME-SAVED-CONSUMER-01`; this is the same cumulative feature clock, **not a new or reset task**. Start remains 08:14 +08; hard stop remains 10:14 +08. At 08:47 +08 approximately 87 minutes remain. No extension is authorized.
+
+User clarified that engine/runtime/persistence capabilities are features regardless of UI visibility. This task remains a bottom-layer gameplay feature; no HUD expansion is in scope.
+
+Current integration base: #268 `51d8bfd061732eb270cf38acf70504e58101082d` (Open/Draft; main `9003dc784b3fa688629db21ba848ed57e48af7f3`). A is sole integration writer for the following exact paths on `feature/ure2-u01-math-core`:
+- `apps/api/app/schemas.py` — additive, versioned WorldState checkpoint field.
+- `apps/api/app/services/action_executor.py` — dispatch the supported saved Progress Work action through U06 only after canonical F2 validation; preserve non-saved legacy Work behavior.
+- `apps/api/app/services/state_transition.py` — F3 independent recomputation/acceptance of the exact checkpoint + attribute candidate.
+- `apps/api/app/services/ure_progress_saved_consumer.py` — NEW saved-state controller adapter.
+- `apps/api/tests/test_ure_progress_saved_consumer.py` — NEW real saved-session/append/reload/resume tests.
+- `apps/api/tests/test_state_engine.py` — only schema-version migration expectations/fixtures needed for the additive field.
+- `docs/URE_2_U06_EXECUTION.md` — exact integrated consumer contract and limits.
+- this coordination record.
+
+C's four PERSIST-A files remain C-authored and untouched. Source branch `feature/ure2-u06-persist-a` was refreshed at exact HEAD `bab93d15174f5b3f3e6c69d7bc252c68ac1f3620`, exactly four added paths versus its base `ceb82e3e5d97a3307753e61d5593af94f95d1656`; Branch CI #47141189584 is SUCCESS. A may selectively copy those exact four files unchanged into #268 as integration inputs; do not edit their contents or the source branch. Do not merge the stale child branch wholesale.
+
+F3 persistence boundary: checkpoint data must live in a typed, versioned optional WorldState field and be committed in the same existing `append_turn` SQLite CAS transaction as attributes, time, history and turn count. No new DB table, sidecar file, runtime-metadata misuse, or second write path. Old saves must load as having no checkpoint; absence is not authority to resume an existing project. New progress starts only through an explicit, currently valid player Work action, then its checkpoint is persisted with the accepted turn. Resume reads the exact checkpoint from the saved WorldState. F3 must independently recompute the U06 candidate from the original trusted inputs before copying both attributes and checkpoint into the accepted state. Preserve ordinary Work-v1 behavior outside the supported saved U06 path and preserve production Work.
+
+Required focused proof: positive first saved Progress Work commits output/resource deltas, elapsed minutes, checkpoint and session turn atomically; reload returns the exact checkpoint; second turn resumes without free idle progress; stale/replayed/foreign-scope/malformed checkpoint and false gate produce no checkpoint or balance/time write; concurrent/stale CAS leaves the prior saved revision intact; legacy save without the field remains loadable and is not silently initialized. Test via synthetic reviewed worlds and the existing saved session route/append transaction only; no real provider or real user save.
+
+No other window currently owns these exact paths in the latest coordination/comment scan. No C helper path, U05 path, HUD path, or unrelated schema/API path may be edited. At the hard stop, preserve any working slice and mark the rest PARTIAL / ABANDONED_REMAINDER; do not reset the clock.
