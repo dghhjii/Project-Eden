@@ -193,6 +193,61 @@ def reviewed_session(client, monkeypatch, *, group=False, multi=False, cohort=Fa
     return sid, detail, config, mock
 
 
+def test_ure05_fs10_four_factors_settle_through_saved_turn(client, monkeypatch):
+    """ADR-URE2-007 FS10: four reviewed factors settle through the real stack.
+
+    F5 compile + manual review -> F8 option -> saved turn -> U05 adapter reading
+    live attributes -> solver settlement -> persisted audit. Factor coefficients
+    are written to WorldState *after* review, proving they are not frozen.
+    """
+    from copy import deepcopy
+    from fractions import Fraction
+
+    from app.repositories.contest_audits import read_contest_audit
+    from app.repositories.sessions import get_session
+
+    draft, proposed, config, mock = review_draft(
+        client, monkeypatch, group=False, multi=False, goal=1000)
+    proposed = deepcopy(proposed)
+    for name in ("organization", "command", "morale", "supply"):
+        proposed["world_bible"]["mechanics"]["attributes"][name + "_factor"] = {
+            "label": name, "kind": "integer", "unit": "basis-point",
+            "default": 10000, "minimum": 0, "maximum": 20000}
+    config["actor"]["named"][0]["rates"][0]["ticks_per_minute_bp"] = 5000
+    config["target"]["named"][0]["rates"][0]["ticks_per_minute_bp"] = 5000
+    config["actor"]["factors"] = {
+        name: {"attribute": name + "_factor", "owner": "character:lyra",
+               "coefficient_bp": None}
+        for name in ("organization", "command", "morale", "supply")}
+    pending = ok(edit_plan(client, draft, proposed, contest_plan={
+        "version": 1, "config": config, "deployment": None}))
+    created = ok(confirm(client, pending))
+    sid = created["session_id"]
+
+    # Live coefficients applied after review: 1.2 * 1.0 * 1.0 * 0.5 == 0.6.
+    from app.database import get_connection
+    state = get_session(sid)["world_state"]
+    state.entity_attributes["character:lyra"].update({
+        "organization_factor": 12000, "command_factor": 10000,
+        "morale_factor": 10000, "supply_factor": 5000})
+    with get_connection() as conn:
+        conn.execute("UPDATE game_sessions SET world_state_json=? WHERE id=?",
+                     (state.model_dump_json(), sid))
+
+    selection = options(client, sid)
+    result = ok(saved_turn(client, sid, selection, "fs10-four-factors"))
+    assert result["model"] == "local-rule-engine"
+    audit = read_contest_audit(sid, 1)
+    assert audit is not None
+    rates = {r.entity_key: Fraction(r.rate.mantissa, r.rate.scale)
+             for r in audit.candidate.rates}
+    # Actor 110 capability ticks * 0.5 reviewed rate * 0.6 factors == 33.
+    # Target keeps 0.5 rate and no factors == 55.
+    assert rates["character:lyra"] == Fraction(33)
+    assert rates["character:rival"] == Fraction(55)
+    assert get_session(sid)["world_state"].turn_index == result["turn_index"]
+
+
 @pytest.mark.parametrize("group,multi", [(False, False), (True, True)])
 def test_unreviewed_real_compile_cannot_create_saved_contest(client, monkeypatch, group, multi):
     ordinary = ordinary_control(client)

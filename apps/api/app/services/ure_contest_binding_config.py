@@ -68,11 +68,16 @@ class CohortConfig(_Config):
 
 
 class FactorConfig(_Config):
-    """One reviewed U05 independent contest factor (EDEN-ADR-URE2-004)."""
+    """One reviewed U05 contest factor binding (EDEN-ADR-URE2-005/006).
+
+    ``coefficient_bp`` is optional: null means the live reviewed attribute is
+    authoritative at settlement time, which is the normal case. An explicit
+    value additionally asserts a pinned review-time snapshot.
+    """
 
     attribute: Key
     owner: Key
-    coefficient_bp: Annotated[StrictInt, Field(ge=0, le=2 * BASIS_POINTS)]
+    coefficient_bp: Annotated[StrictInt, Field(ge=0, le=2 * BASIS_POINTS)] | None = None
 
 
 class SideFactorsConfig(_Config):
