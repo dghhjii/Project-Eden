@@ -162,3 +162,19 @@ Before implementing a task, verify:
 6. What exact test proves completion?
 
 If these cannot be answered, audit or clarify first; do not start coding.
+
+## Execution authority override (2026-12-04)
+
+For the bounded feature batch **EDEN-ADR-20261204-CODEX-01 / URE2-COMPOSITION-F3**
+and its supplement **EDEN-ADR-20261204-CODEX-02**, the user has authorized this
+Codex chat as chief architect and delegated all code, test and Git execution to
+OpenCode + `commandcode/deepseek/deepseek-v4.1-flash`. Windows-local validation
+is the acceptance evidence; GitHub Actions is history/backup only and must not be
+dispatched or awaited.
+
+This override is scoped to that batch, and is reaffirmed for its repair batch
+**EDEN-ADR-20261205-CODEX-03** (independent-review P1-1…P1-5), under the same
+constraints. It does not change product scope, the
+formal route URE2 -> NPL2 -> F9 -> F11 -> F10, the phase gates, or any other
+standing rule in this file.
+

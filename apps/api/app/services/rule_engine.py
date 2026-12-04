@@ -34,6 +34,11 @@ Scalar = StrictInt | StrictBool | StrictStr
 Role = Literal["actor", "target"]
 Key = str
 
+# The U01 quantity contract only represents these denominators. A reviewed rate
+# scale outside this set could be accepted at load and then fail at settlement,
+# so it is rejected where the configuration is authored.
+_SUPPORTED_RATE_SCALES = frozenset(10 ** power for power in range(17))
+
 
 class RuleError(ValueError):
     """Invalid configuration, binding, or state; nothing is committed."""
@@ -369,12 +374,23 @@ class EvolutionSpec(StrictModel):
     lower_ticks: Annotated[StrictInt, Field(ge=0, le=10 ** 9)]
     upper_ticks: Annotated[StrictInt, Field(ge=0, le=10 ** 9)]
     rate_ticks_per_minute: Annotated[StrictInt, Field(ge=1, le=10 ** 6)]
+    # ADR-URE2-016: a reviewed rate may be genuinely fractional, expressed as
+    # rate_ticks_per_minute / rate_scale in the reviewed unit. The denominator is
+    # the existing U01 powers-of-ten scale, never an arbitrary float. Omitting the
+    # field keeps the historical integer-rate behaviour, so old configuration is
+    # unaffected.
+    rate_scale: Annotated[StrictInt, Field(ge=1, le=10 ** 16)] = 1
     direction: Literal["increase", "decrease"]
 
     @model_validator(mode="after")
     def validate_bounds(self):
         if self.lower_ticks > self.upper_ticks:
             raise ValueError("evolution lower bound exceeds the upper bound")
+        # The U01 quantity contract only supports powers of ten up to 10**16;
+        # accepting anything else would make the reviewed rate unrepresentable
+        # at settlement time instead of rejecting the configuration.
+        if self.rate_scale not in _SUPPORTED_RATE_SCALES:
+            raise ValueError("evolution rate scale must be a supported power of ten")
         return self
 
 

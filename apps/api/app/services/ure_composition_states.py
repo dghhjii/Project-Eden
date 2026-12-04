@@ -33,6 +33,16 @@ from app.services.ure_composition import CompositionContractError, RecipeGraph
 from app.services.ure_composition_runtime import CompositionResult
 
 
+# A composition error is fatal - never a lawful partial outcome - when its text
+# names a structural or conservation violation rather than a business refusal.
+# The classification is explicit so a checkpoint conflict cannot be mistaken for
+# a resource shortage, and so a new fatal check is added in one place only.
+FATAL_MARKERS = (
+    "undeclared keys", "write conflict", "cannot merge", "checkpoint conflict",
+    "overdrew", "insufficient", "outside reviewed bounds", "exceeds available",
+    "evolution interval", "evolution carry", "evolution rate", "shared interval",
+)
+
 FailurePolicy = Literal["atomic", "completed_groups"]
 
 
@@ -69,7 +79,7 @@ def _production_minutes(settled, plan):
     return total if total else plan.minutes_per_batch
 
 
-def _stage_apply(state, node, request, *, world=None):
+def _stage_apply(state, node, request, *, world=None, interval_start_minute=None):
     """Apply one reviewed stage to the current candidate.
 
     Returns ``(new_state, write_summary, accepted_minutes)`` or raises when the
@@ -78,6 +88,11 @@ def _stage_apply(state, node, request, *, world=None):
 
     ``world`` is required only by the U05/U06 stages, which need the reviewed
     ``WorldDefinition``; production/allocation/evolution are pure over the state.
+
+    ``interval_start_minute`` is the authoritative absolute game minute this node
+    instance begins at. It is supplied by the F3 recomputation path only, so an
+    evolution node continues the persisted U09 carry instead of integrating from
+    zero; a detached solver test passes ``None`` and keeps the stateless shape.
     """
     if node.operation == "production":
         from app.services.ure_production_adapter import (
@@ -121,6 +136,7 @@ def _stage_apply(state, node, request, *, world=None):
         return candidate, f"allocation:{granted}", 0
 
     if node.operation == "evolution":
+        from app.services.ure_evolution_checkpoint import apply_chunk
         from app.services.ure_evolution_consumer import settle_evolution
         request_value, owner, attribute = request
         # Rebind the request to the live value so a repeated stage integrates
@@ -130,16 +146,28 @@ def _stage_apply(state, node, request, *, world=None):
             raise ValueError("evolution stage owner has no live attribute")
         rebound = type(request_value)(
             request_value.activity_key,
-            type(request_value.current)(live, 1, request_value.current.unit),
+            type(request_value.current)(live, request_value.current.scale,
+                                        request_value.current.unit),
             request_value.lower, request_value.upper, request_value.rate_per_minute,
             request_value.direction, request_value.requested_minutes,
             request_value.carry, request_value.carry_scale,
             request_value.formula_version)
-        settlement = settle_evolution(None, state, rebound,
-                                      owner=owner, attribute=attribute)
-        return (settlement.candidate_state,
-                f"evolution:{settlement.writes and 'changed' or 'noop'}",
-                int(settlement.minutes))
+        if interval_start_minute is None:
+            settlement = settle_evolution(None, state, rebound,
+                                          owner=owner, attribute=attribute)
+            return (settlement.candidate_state,
+                    f"evolution:{settlement.writes and 'changed' or 'noop'}",
+                    int(settlement.minutes))
+        # The authoritative interval path. A shared-interval node is settled at the
+        # absolute minute it occupies inside its parent's window, so a second
+        # evolution of the same owner|attribute over an already integrated minute
+        # is refused by the single-interval identity rather than credited twice.
+        candidate, interval = apply_chunk(
+            state, owner, attribute, rebound, settle=settle_evolution,
+            interval_start_minute=interval_start_minute)
+        return (candidate,
+                f"evolution:{interval.after != interval.before or 'noop'}",
+                int(interval.minutes))
 
     if node.operation in ("contest", "progress"):
         if world is None:
@@ -179,7 +207,8 @@ def _inventory(state, plan, owner):
 
 
 def compose_states(graph, initial, requests, *, failure_policy="atomic",
-                   world=None, branches=(), checkpoint_scope=None):
+                   world=None, branches=(), checkpoint_scope=None,
+                   interval_start_minute=None):
     """Execute a recipe over one shared WorldState and return one candidate.
 
     Exception text and forged writes are always fatal. Under ``atomic`` any
@@ -191,6 +220,12 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
     already accepted stage outcome; a successor it does not select - and every
     node downstream of that one - does not run and consumes no time. Skipped
     nodes are reported rather than silently dropped.
+
+    ``interval_start_minute`` is the authoritative absolute game minute at which
+    the recipe starts. When supplied, every evolution node is bound to its own
+    absolute game interval (parent offset plus its per-iteration offset) so the
+    U09 carry continues across turns. When it is absent the caller is a detached
+    solver test with no clock, and evolution keeps its stateless integration.
     """
     if failure_policy not in ("atomic", "completed_groups"):
         raise ValueError("unsupported composition failure policy")
@@ -236,6 +271,7 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
     decisions = []
     accepted = {}
     executed_minutes = 0
+    node_windows = {}
     pending = list(branches)
     stopped = False
     reason = ""
@@ -271,17 +307,66 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
         group = live
         group_snapshot = current
         group_minutes = {}
+        group_instances = {}
+        executed_before = executed_minutes
+
+        def _instance_start(node, within_node_offset):
+            """Absolute game minute of one node instance, or None without a clock.
+
+            ``within_node_offset`` is the time already accepted by earlier
+            repetitions of *this* node, never the recipe total.
+            """
+            if interval_start_minute is None:
+                return None
+            if node.time_mode == "instant":
+                # An instant stage costs no time, so it books no interval
+                # identity at all; there is nothing to charge or continue.
+                return None
+            if node.time_mode == "shared_interval":
+                window = node_windows.get(node.interval_source_node_id)
+                if window is None:
+                    raise CompositionContractError(
+                        "shared interval source has no accepted interval window")
+                return window[0] + within_node_offset
+            return interval_start_minute + executed_before + within_node_offset
+
+        def _run_instances(node_id, node, base):
+            """Run every repetition of one node and record its real instances."""
+            inner = base
+            entries = []
+            instances = []
+            offset = 0
+            for _ in range(node.repeat):
+                start = _instance_start(node, offset)
+                inner, witness, minutes = _stage_apply(
+                    inner, node, requests[node_id], world=world,
+                    interval_start_minute=start)
+                if type(minutes) is not int or minutes < 0:
+                    raise CompositionContractError(
+                        f"composition node {node_id} reported an invalid interval")
+                if node.operation in ("evolution", "production", "allocation") \
+                        and minutes > node.minutes:
+                    # These stages are requested with exactly the reviewed node
+                    # duration, so using more would bill one interval while
+                    # storing a larger effect witness. (A U06/U05 settlement
+                    # carries its own reviewed interval, checked separately.)
+                    raise CompositionContractError(
+                        f"composition node {node_id} used an interval outside "
+                        f"its reviewed duration")
+                entries.append((node_id, witness))
+                instances.append((start, minutes))
+                if node.time_mode != "instant":
+                    offset += minutes
+            return inner, entries, instances
+
         try:
             if len(group) == 1:
                 only = group[0]
                 node = by_id[only]
-                inner = group_snapshot
-                group_lineage = []
-                for _ in range(node.repeat):
-                    inner, witness, minutes = _stage_apply(
-                        inner, node, requests[only], world=world)
-                    group_lineage.append((only, witness))
-                    group_minutes[only] = group_minutes.get(only, 0) + minutes
+                inner, group_lineage, instances = _run_instances(
+                    only, node, group_snapshot)
+                group_instances[only] = instances
+                group_minutes[only] = sum(used for _start, used in instances)
                 # The declared write set is a contract for every node, not only
                 # for parallel peers. A sequential stage that silently writes
                 # outside its declaration would hide a real effect from review.
@@ -300,11 +385,10 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
                 peer_documents = {}
                 for node_id in group:
                     node = by_id[node_id]
-                    peer = group_snapshot
-                    for _ in range(node.repeat):
-                        peer, witness, minutes = _stage_apply(
-                            peer, node, requests[node_id], world=world)
-                        group_minutes[node_id] = group_minutes.get(node_id, 0) + minutes
+                    peer, entries, instances = _run_instances(
+                        node_id, node, group_snapshot)
+                    group_instances[node_id] = instances
+                    group_minutes[node_id] = sum(used for _start, used in instances)
                     delta = _observed_writes(group_snapshot, peer)
                     _assert_parallel_mergeable(group_snapshot, peer)
                     for field in ("ure_progress_checkpoints_json",
@@ -325,7 +409,7 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
                                 f"parallel composition write conflict on {key} ({owner})")
                         claimed[slot] = node_id
                         merged.entity_attributes.setdefault(owner, {})[key] = value
-                    group_lineage.append((node_id, witness))
+                    group_lineage.extend(entries)
                 for field, documents in peer_documents.items():
                     setattr(merged, field, _merge_checkpoints(
                         field, world, checkpoint_scope,
@@ -335,23 +419,64 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
             # A malformed recipe is never a lawful partial outcome.
             raise
         except ValueError as error:
-            fatal = ("undeclared keys", "write conflict", "cannot merge",
-                     "overdrew", "insufficient", "outside reviewed bounds",
-                     "exceeds available")
-            if any(marker in str(error) for marker in fatal):
-                # Forged writes, conflicts and conservation violations are never
-                # a lawful partial result.
+            if any(marker in str(error) for marker in FATAL_MARKERS):
+                # Forged writes, conflicts, interval/carry contract violations
+                # and conservation violations are never a lawful partial result.
                 raise
             stopped = True
             reason = str(error)
             if failure_policy == "atomic":
+                # Nothing was committed, so nothing may be charged either: a
+                # rolled-back recipe never advances the world clock.
                 current = initial
                 lineage = []
+                executed_minutes = 0
             break
+
+        # One authoritative clock: only elapsed instances advance it. Parallel
+        # peers share one wall-clock window, so the group costs the longest peer,
+        # never the sum. Instant and shared stages cost no global time at all.
+        group_elapsed = 0
+        for node_id in group:
+            node = by_id[node_id]
+            instances = group_instances.get(node_id, [])
+            minutes = group_minutes.get(node_id, 0)
+            if node.time_mode == "shared_interval":
+                window = node_windows.get(node.interval_source_node_id)
+                if window is None:
+                    raise CompositionContractError(
+                        "shared interval source has no accepted interval window")
+                cursor = window[0]
+                for start, used in instances:
+                    if start < cursor:
+                        raise CompositionContractError(
+                            "shared interval instances overlap inside the parent "
+                            "window")
+                    if start + used > window[1]:
+                        # The child must fit the window the parent *actually*
+                        # settled, not the duration it declared.
+                        raise CompositionContractError(
+                            "shared interval exceeds its parent window")
+                    if used == 0 and node.repeat > 1:
+                        raise CompositionContractError(
+                            "shared interval repeat did not use a distinct "
+                            "sub-interval")
+                    cursor = start + used
+            if node.time_mode == "elapsed":
+                first = instances[0][0] if instances else None
+                if first is not None:
+                    node_windows.setdefault(node_id, (first, first + minutes))
+                group_elapsed = max(group_elapsed, minutes)
+            elif node.time_mode == "shared_interval" and instances:
+                first = instances[0][0]
+                node_windows.setdefault(node_id, (first, first + minutes))
+        if executed_minutes + group_elapsed > graph.max_total_minutes:
+            raise CompositionContractError(
+                "recipe actual elapsed exceeds its reviewed ceiling")
 
         current = group_result
         lineage.extend(group_lineage)
-        executed_minutes += sum(group_minutes.values())
+        executed_minutes += group_elapsed
         # Record the accepted interval. A branch reads this and nothing else.
         for node_id, _witness in group_lineage:
             accepted.setdefault(node_id, group_minutes.get(node_id, 0))
@@ -485,18 +610,31 @@ def _merge_checkpoints(field, world, scope, base_payload, peer_payloads):
 
 
 def _merge_evolution_carries(base_payload, peer_payloads):
-    """Union the U09 carry table, refusing a conflict on the same owner|attribute.
+    """Three-way delta merge of the U09 carry table.
 
-    The document is a dict of independent entries keyed by "owner|attribute", so
-    two peers advancing different attributes can be united. A peer that changed an
-    entry another peer also changed is a real conflict and is refused rather than
-    resolved by order.
+    The base document is the authoritative pre-group state, so it is *not* a
+    writer. Every peer is compared to that base first: a key it left byte-identical
+    is not touched by it, and a key it changed is one delta. Deltas are then
+    applied to the base:
+
+    - one peer changed a key -> the base takes that replacement
+    - several peers produced the exact same replacement -> compatible
+    - several peers produced different replacements -> a real conflict, refused
+      rather than resolved by order
+
+    Deletions are deliberately *not* representable: the U09 document has no
+    tombstone, so a key absent from a peer document means "this peer did not
+    touch it" and the base value is preserved. Inventing a deletion law here
+    would let one peer silently erase another's persisted remainder.
+
+    Unrelated top-level document keys are preserved from the base; a peer that
+    rewrites them is refused because this merge has no law for those fields.
     """
-    from app.services.ure_evolution_checkpoint import CARRY_KEY
+    from app.services.ure_evolution_checkpoint import CARRY_KEY, MAX_ENTRIES
 
-    def entries_of(payload):
+    def document_of(payload):
         if payload in (None, ""):
-            return {}
+            return {}, {}
         if type(payload) is not str:
             raise ValueError("invalid evolution checkpoint payload")
         import json
@@ -505,22 +643,74 @@ def _merge_evolution_carries(base_payload, peer_payloads):
             raise ValueError("invalid evolution checkpoint document")
         entries = document.get(CARRY_KEY)
         if entries is None:
-            return {}
+            entries = {}
         if type(entries) is not dict:
             raise ValueError("invalid evolution carry table")
-        return entries
+        return document, entries
 
-    merged = dict(entries_of(base_payload))
+    def validate_entry(key, entry):
+        if type(key) is not str or not key:
+            raise ValueError("invalid evolution carry key")
+        if type(entry) is not dict:
+            raise ValueError("invalid evolution carry entry")
+        carry = entry.get("carry")
+        scale = entry.get("carry_scale")
+        if type(carry) is not int or carry < 0:
+            raise ValueError("invalid evolution carry")
+        if type(scale) is not int or scale < 1:
+            raise ValueError("invalid evolution carry scale")
+        if entry.get("interval_version") is not None:
+            start = entry.get("interval_start_minute")
+            end = entry.get("interval_end_minute")
+            if (entry.get("interval_version") != 2 or type(start) is not int
+                    or type(end) is not int or start < 0 or end < start):
+                raise ValueError("invalid evolution interval metadata")
+        return entry
+
+    base_document, base_entries = document_of(base_payload)
+    for key, entry in base_entries.items():
+        validate_entry(key, entry)
+
+    merged = dict(base_entries)
+    changed = {}
     for payload in peer_payloads:
-        for key, entry in entries_of(payload).items():
-            existing = merged.get(key)
-            if existing is None:
-                merged[key] = entry
-            elif existing != entry:
+        peer_document, peer_entries = document_of(payload)
+        for key, entry in peer_entries.items():
+            validate_entry(key, entry)
+        # A peer may only restate the whole document shape this merge understands.
+        for key in set(peer_document) | set(base_document):
+            if key == CARRY_KEY:
+                continue
+            if peer_document.get(key) != base_document.get(key):
+                raise ValueError(
+                    "parallel composition cannot merge an unknown evolution "
+                    "checkpoint field")
+        for key, entry in peer_entries.items():
+            if key in base_entries and base_entries[key] == entry:
+                continue  # unchanged relative to base: this peer is not a writer
+            prior = changed.get(key)
+            if prior is not None and prior != entry:
                 raise ValueError(
                     "parallel composition checkpoint conflict on one evolution carry")
-    if not merged:
+            changed[key] = entry
+        # The U09 document has no tombstone: an entry absent from a peer document
+        # is "this peer did not touch it", never a deletion. Removing a carry is
+        # therefore not representable in a parallel group, and the base value is
+        # preserved rather than silently dropped.
+
+    for key, entry in changed.items():
+        merged[key] = entry
+    if len(merged) > MAX_ENTRIES:
+        raise ValueError("evolution carry table is full")
+
+    document = dict(base_document)
+    if merged:
+        document[CARRY_KEY] = merged
+    else:
+        document.pop(CARRY_KEY, None)
+    if not document:
         return None
     import json
-    return json.dumps({CARRY_KEY: merged}, sort_keys=True, separators=(",", ":"))
+    return json.dumps(document, sort_keys=True, separators=(",", ":"))
+
 

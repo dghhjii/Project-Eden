@@ -17,6 +17,8 @@ from app.services.rule_engine import (
     resolve_objective_contest, read_contest_counters, resolve_present_gate,
     resolve_allocation_gate, is_v2_check, v2_check_inputs, check_replay_identity,
     protected_layered_keys, validate_layered_values,
+    ReviewedCompositionActionRule,
+    ReviewedEvolutionActionRule,
 )
 from app.services.world_profile import resolve_world_profile
 from app.services.inventory_transition import (
@@ -1257,6 +1259,8 @@ class StateTransitionService:
         directed_attempt = False
         allocation_attempt = False
         composed_transition_attempt = False
+        composition_attempt = False
+        evolution_attempt = False
         v2_check_attempt = False
         location_ids = {item.id for item in world.world_bible.locations}
         character_ids = {item.id for item in world.world_bible.characters}
@@ -2038,6 +2042,13 @@ class StateTransitionService:
                     work_report = None
                     contest_report = None
                     allocation_report = None
+                    composition_attempt = isinstance(
+                        objective_rule, ReviewedCompositionActionRule)
+                    evolution_attempt = isinstance(
+                        objective_rule, ReviewedEvolutionActionRule)
+                    authoritative_baseline = None
+                    composition_recomputed = None
+                    evolution_recomputed = None
                     v2_replay_identity = None
                     v2_trace = None
                     if objective_rule is not None and (objective_rule.objective_check is not None
@@ -2240,6 +2251,12 @@ class StateTransitionService:
                                 scope=_replay_scope, attempt_id=event_id,
                                 actor_key=f"character:{protagonist_id}",
                             )
+                        if composition_attempt or evolution_attempt:
+                            # ADR-URE2-016: capture the authoritative baseline
+                            # before any injectable F2 executor runs. The verifier
+                            # below recomputes from this detached copy, never from
+                            # the executor's context, result or metadata.
+                            authoritative_baseline = state.model_copy(deep=True)
                         context = build_action_validation_context(world, current_state if directed_attempt else state)
                         if directed_attempt:
                             from app.services.ure_contest_public_runtime import bind_public_contest, build_directed_action_pair
@@ -2287,6 +2304,67 @@ class StateTransitionService:
                     if result.outcome not in (("success", "partial", "failure") if graded_attempt or directed_attempt else ("success", "failure")):
                         warnings.append("通用行动未执行：缺少有效结算结果。")
                         continue
+                    if composition_attempt or evolution_attempt:
+                        # ADR-URE2-016: the reviewed settlement is recomputed from
+                        # the detached pre-execution baseline and the exact
+                        # reviewed configuration. The injected F2 result is only a
+                        # claim: its candidate state, outcome, interval and
+                        # checkpoints must all agree with this recomputation, or
+                        # nothing is accepted and nothing is persisted.
+                        from app.services.ure_composition_trusted import (
+                            settle_reviewed_composition, settle_reviewed_evolution,
+                        )
+                        try:
+                            if authoritative_baseline is None:
+                                raise RuleError("reviewed baseline missing")
+                            if composition_attempt:
+                                composition_recomputed = settle_reviewed_composition(
+                                    world, rule_package, authoritative_baseline,
+                                    proposal.action_id,
+                                    actor_key=request.actor_ref.storage_key,
+                                    replay_scope=_replay_scope,
+                                    attempt_id=event_id,
+                                )
+                                recomputed = composition_recomputed
+                            else:
+                                evolution_recomputed = settle_reviewed_evolution(
+                                    rule_package, authoritative_baseline,
+                                    proposal.action_id,
+                                    owner_key=objective_rule.reviewed_evolution.owner_key,
+                                    absolute_start_minute=(authoritative_baseline.day_index - 1) * 1440
+                                    + authoritative_baseline.minute_of_day,
+                                    replay_scope=_replay_scope,
+                                    attempt_id=event_id,
+                                )
+                                recomputed = evolution_recomputed
+                        except (ImportError, ValueError, TypeError, KeyError):
+                            warnings.append(
+                                "组合行动权威重算失败，未接受。"
+                                if composition_attempt
+                                else "进化行动权威重算失败，未接受。")
+                            continue
+                        if not recomputed.accepted:
+                            # A stopped/rolled-back recipe, or a wholly
+                            # ineffective interval, is refused here even when an
+                            # injected F2 claimed accepted/success.
+                            warnings.append(
+                                "组合行动权威重算未产生有效效果，未接受。"
+                                if composition_attempt
+                                else "进化行动权威重算未产生有效效果，未接受。")
+                            continue
+                        recomputed_state = recomputed.candidate_state
+                        mismatched = [
+                            field for field in type(authoritative_baseline).model_fields
+                            if getattr(result.candidate_state, field)
+                            != getattr(recomputed_state, field)
+                        ]
+                        if (not preconditions.is_valid
+                                or result.outcome != "success"
+                                or result.consumed_minutes != recomputed.elapsed_minutes
+                                or mismatched):
+                            warnings.append(
+                                "组合行动候选与独立重算的权威效果/时间不一致，未接受。")
+                            continue
                     if directed_attempt:
                         from app.services.ure_contest_public_runtime import (
                             bind_public_contest, contest_action_outcome, contest_event_label, contest_event_summary,
@@ -2438,11 +2516,39 @@ class StateTransitionService:
                     # are accepted here. F3 owns the actual occurrence and clock.
                     if directed_attempt and _contest_disengage:
                         state.entity_states = detached.entity_states
-                    state.entity_attributes = result.candidate_state.entity_attributes
-                    if saved_progress is not None:
-                        # F3 copies the checkpoint only after independent recomputation above.
-                        state.ure_progress_checkpoints_json = saved_progress.state.ure_progress_checkpoints_json
-                    rule_action_elapsed = max(rule_action_elapsed, result.consumed_minutes)
+                    if composition_attempt:
+                        # ADR-URE2-016: copy only the fields the trusted
+                        # recomputation produced. The candidate is never the
+                        # source, so a tampered unrelated field cannot leak in
+                        # even if it survived the comparison above.
+                        from app.services.ure_composition_trusted import (
+                            AUTHORITATIVE_FIELDS,
+                        )
+                        resolved = composition_recomputed.candidate_state
+                        for field in AUTHORITATIVE_FIELDS:
+                            setattr(state, field, getattr(resolved, field))
+                        rule_action_elapsed = max(
+                            rule_action_elapsed,
+                            composition_recomputed.elapsed_minutes)
+                    elif evolution_attempt:
+                        # The U09 carry must be persisted in the same session
+                        # snapshot as the attribute it produced. Copying only
+                        # entity_attributes (the old behaviour) discarded the
+                        # remainder and let a stale fraction be re-spent.
+                        from app.services.ure_composition_trusted import (
+                            AUTHORITATIVE_FIELDS,
+                        )
+                        resolved = evolution_recomputed.candidate_state
+                        for field in AUTHORITATIVE_FIELDS:
+                            setattr(state, field, getattr(resolved, field))
+                        rule_action_elapsed = max(
+                            rule_action_elapsed, evolution_recomputed.minutes)
+                    else:
+                        state.entity_attributes = result.candidate_state.entity_attributes
+                        if saved_progress is not None:
+                            # F3 copies the checkpoint only after independent recomputation above.
+                            state.ure_progress_checkpoints_json = saved_progress.state.ure_progress_checkpoints_json
+                        rule_action_elapsed = max(rule_action_elapsed, result.consumed_minutes)
 
                     actor = characters_by_id[protagonist_id]
                     target_character_id = target_id.removeprefix("character:") if target_id and target_id.startswith("character:") else None
@@ -2539,9 +2645,15 @@ class StateTransitionService:
         previous_absolute_minutes = (state.day_index - 1) * 1440 + state.minute_of_day
         requested_elapsed = max(0, min(delta.time_advance_minutes, 720))
         # Explicit reviewed work owns the action interval; a model cannot add
-        # unused time to partial work or advance a blocked attempt.
+        # unused time to partial work or advance a blocked attempt. A reviewed
+        # composition/evolution settlement is such explicit work: charging the
+        # model's requested minutes instead would report a duration the U09
+        # interval witness does not record.
         elapsed = (min(rule_action_elapsed, 720)
-                   if (objective_work_attempt or contest_attempt or directed_attempt or allocation_attempt or composed_transition_attempt or v2_check_attempt)
+                   if (objective_work_attempt or contest_attempt or directed_attempt
+                       or allocation_attempt or composed_transition_attempt
+                       or v2_check_attempt or composition_attempt
+                       or evolution_attempt)
                    else max(requested_elapsed, min(rule_action_elapsed, 720)))
         absolute_minutes = previous_absolute_minutes + elapsed
         state.day_index = absolute_minutes // 1440 + 1

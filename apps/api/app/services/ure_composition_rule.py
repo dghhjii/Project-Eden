@@ -87,13 +87,18 @@ def prepare_plan(*, recipe_id, stages, edges, requests, max_total_minutes=720,
     return plan
 
 
-def settle_composition(plan, initial, *, world=None, failure_policy="atomic"):
+def settle_composition(plan, initial, *, world=None, failure_policy="atomic",
+                       checkpoint_scope=None, interval_start_minute=None):
     """Execute a reviewed composition against the authoritative state.
 
     Returns the detached candidate; F3 remains the only writer. ``world`` is
     required as soon as the recipe names a U05/U06 stage, because those solvers
     bind to the reviewed definition. A stage that refuses stops the composition,
     so no partial write is presented as success.
+
+    ``interval_start_minute`` is the authoritative absolute game minute the
+    recipe begins at. F3 supplies it so evolution stages continue the persisted
+    U09 carry; a detached solver test omits it and keeps stateless integration.
     """
     if type(plan) is not ReviewedCompositionPlan:
         raise ValueError("reviewed composition plan required")
@@ -103,5 +108,7 @@ def settle_composition(plan, initial, *, world=None, failure_policy="atomic"):
     graph.validate_time_model()
     composed = compose_states(graph, initial, plan.requests,
                               failure_policy=failure_policy, world=world,
-                              branches=plan.branches)
+                              branches=plan.branches,
+                              checkpoint_scope=checkpoint_scope,
+                              interval_start_minute=interval_start_minute)
     return composed

@@ -191,7 +191,10 @@ def test_a_skipped_parent_takes_its_downstream_with_it():
     # still runs because it is not branch-controlled.
     assert [item[0] for item in composed.lineage] == ["first", "long", "short"]
     assert composed.skipped == ("after_long",)
-    assert composed.result.elapsed_minutes == 5 + 10 + 2
+    # 5 minutes of the source, then `long` and `short` share one parallel group:
+    # that window costs the longer peer (10), not the sum of both. (ADR-URE2-016
+    # P1-4: parallel peers never double-charge one wall-clock interval.)
+    assert composed.result.elapsed_minutes == 5 + max(10, 2)
 
 
 def test_a_malformed_branch_is_fatal_not_a_partial_stop():

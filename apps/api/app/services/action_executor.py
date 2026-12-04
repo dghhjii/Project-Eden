@@ -316,150 +316,38 @@ class RulePackageActionHandler:
             # Each node delegates to the reviewed rule it names, so there is no
             # second arithmetic authority and no parallel DAG definition.
             try:
-                from app.services.ure_composition_rule import (
-                    CompositionStage, prepare_plan, settle_composition,
+                from app.services.ure_composition_trusted import (
+                    settle_reviewed_composition,
                 )
 
-                spec = rule.reviewed_composition
-                by_id = {item.node_id: item for item in spec.nodes}
-                node_by_id = by_id
-                stages = tuple(
-                    CompositionStage(item.node_id, item.operation, item.minutes,
-                                     tuple(item.writes), item.repeat)
-                    for item in spec.nodes)
-                requests = {}
-                # Build one typed request per node from its referenced rule.
-                built = {}
-                for stage_item in spec.nodes:
-                    bound = package.actions.get(stage_item.node_id)
-                    if bound is None:
-                        raise ValueError("composition node target missing")
-                    if isinstance(bound, ReviewedAllocationActionRule):
-                        from app.services.ure_allocation import (
-                            AllocationClaim, AllocationRequest,
-                        )
-                        from app.services.ure_math import Quantity
-                        sub = bound.reviewed_allocation
-                        claims = tuple(AllocationClaim(
-                            c.claimant_key, c.demand_ticks, c.capacity_ticks,
-                            c.reserved_ticks, c.eligible, c.priority)
-                            for c in sub.claimants)
-                        built[stage_item.node_id] = (
-                            AllocationRequest(
-                                sub.resource_attribute,
-                                Quantity(sub.stock_ticks, 1, sub.resource_unit),
-                                Quantity(sub.capacity_ticks, 1, sub.resource_unit),
-                                claims, sub.policy, 1),
-                            request.actor_ref.storage_key)
-                    elif isinstance(bound, ReviewedEvolutionActionRule):
-                        from app.services.ure_evolution import EvolutionRequest
-                        from app.services.ure_math import Quantity
-                        sub = bound.reviewed_evolution
-                        live = context.state.entity_attributes.get(
-                            sub.owner_key, {}).get(sub.attribute)
-                        if type(live) is not int:
-                            raise ValueError("composition evolution target missing")
-                        built[stage_item.node_id] = (
-                            EvolutionRequest(
-                                f"{sub.attribute}:{sub.owner_key}",
-                                Quantity(live, 1, sub.unit),
-                                Quantity(sub.lower_ticks, 1, sub.unit),
-                                Quantity(sub.upper_ticks, 1, sub.unit),
-                                Quantity(sub.rate_ticks_per_minute, 1, sub.unit),
-                                sub.direction, min(stage_item.minutes, 720),
-                                0, 1, 1),
-                            sub.owner_key, sub.attribute)
-                    elif isinstance(bound, ReviewedProductionActionRule):
-                        # ADR-URE2-014 P0-03: production must be a real
-                        # composition node, not only a standalone action.
-                        from app.services.ure_production_adapter import (
-                            ProductionPlan, build_replay_identity, plan_digest,
-                        )
-                        from app.services.ure_math import Quantity
-                        import json as _snapshot_json
-                        sub = bound.reviewed_production
-                        actor = request.actor_ref.storage_key
-                        live = context.state.entity_attributes.get(actor, {})
-                        _need = (sub.input_attribute, sub.output_attribute)
-                        if any(type(live.get(k)) is not int for k in _need):
-                            raise ValueError("composition production inventory missing")
-                        # This branch is a separate scope from the standalone
-                        # production path, so it needs its own import. Reaching
-                        # for the other branch's alias raised UnboundLocalError
-                        # the first time a production composition actually ran.
-                        _snapshot = _snapshot_json.dumps(
-                            {"world": context.world.id,
-                             "turn": context.state.turn_index,
-                             "values": {k: live.get(k) for k in _need}},
-                            sort_keys=True, separators=(",", ":"))
-                        from hashlib import sha256 as _sha
-                        _plan = ProductionPlan(
-                            conversion_ref=sub.conversion_ref,
-                            minutes_per_batch=sub.minutes_per_batch,
-                            input_key=sub.input_attribute, input_unit=sub.input_unit,
-                            input_per_batch=sub.input_per_batch,
-                            output_key=sub.output_attribute, output_unit=sub.output_unit,
-                            grades=tuple((g.grade, g.weight, g.yield_per_batch)
-                                         for g in sub.grades),
-                            failure_authorized=sub.failure_authorized,
-                        )
-                        if self._replay_scope is None:
-                            raise ValueError("composition production requires a scope")
-                        _ident = build_replay_identity(
-                            world_id=context.world.id, scope=self._replay_scope,
-                            attempt_id=f"{request.action_id}:{stage_item.node_id}",
-                            actor_key=actor, plan=_plan,
-                            snapshot_digest=_sha(_snapshot.encode("utf-8")).hexdigest(),
-                            configuration_digest=plan_digest(_plan),
-                        )
-                        built[stage_item.node_id] = (
-                            _plan, _ident, sub.requested_batches)
-                    elif isinstance(bound, DirectedContestActionRule):
-                        # ADR-URE2-015: a contest is a real composition node.
-                        # The node id names the stage; the reviewed rule's own
-                        # rule_id is what the store review binds. Treating them
-                        # as the same value would silently pick the wrong plan.
-                        from app.services.ure_contest_public_runtime import (
-                            bind_public_contest,
-                        )
-                        contest_rule_id = bound.rule_id
-                        if type(contest_rule_id) is not str or not contest_rule_id.strip():
-                            raise ValueError(
-                                "composition contest node has no reviewed rule id")
-                        # The store review is world-scoped and covers every
-                        # reviewed contest in it, so a recipe may settle several
-                        # distinct contests as long as each names its own rule.
-                        binding = bind_public_contest(
-                            context.world, context.state, self._contest_review,
-                            self._replay_scope, contest_rule_id)
-                        if self._contest_rule_id is not None and (
-                                self._contest_rule_id != contest_rule_id):
-                            raise ValueError(
-                                "composition contest node conflicts with the "
-                                "selected contest review")
-                        if self._contest_disengage:
-                            raise ValueError(
-                                "a composition contest node cannot disengage")
-                        built[stage_item.node_id] = (
-                            binding, request, proposal, self._replay_scope, False)
-                    else:
-                        raise ValueError("composition node type unsupported")
-                plan = prepare_plan(
-                    recipe_id=spec.recipe_id, stages=stages,
-                    edges=tuple((e[0], e[1]) for e in spec.edges),
-                    requests=built, max_total_minutes=spec.max_total_minutes)
-                composed = settle_composition(plan, context.state,
-                                              world=context.world)
+                # ADR-URE2-016: F2 and F3 share one deterministic preparation and
+                # settlement. The executor no longer owns a private copy of the
+                # request-building rules, so a recomputation cannot silently
+                # disagree with what the action actually proposed.
+                settlement = settle_reviewed_composition(
+                    context.world, package, context.state,
+                    proposal.payload.rule_id,
+                    actor_key=request.actor_ref.storage_key,
+                    replay_scope=self._replay_scope,
+                    attempt_id=request.action_id)
+                if not settlement.accepted:
+                    # A stopped recipe (atomic rollback, merge refusal, skipped
+                    # branch) or one that used no time and changed no
+                    # authoritative field is not an accepted action. Reporting
+                    # it as success would forge an event and a clock advance.
+                    return _blocked_result(
+                        context, request, proposal, precondition_result,
+                        "composition_no_effect")
                 return ActionExecutionResult(
                     action_id=request.action_id, proposal_id=proposal.proposal_id,
                     precondition_result=precondition_result, status="accepted",
                     outcome="success",
-                    candidate_state=composed.candidate_state,
+                    candidate_state=settlement.candidate_state,
                     # ADR-URE2-015: the executor is the single authority for the
                     # interval actually settled. It already charges a stage once
                     # per executed iteration, excludes instant and shared-interval
                     # stages, and excludes anything a branch skipped.
-                    consumed_minutes=composed.result.elapsed_minutes)
+                    consumed_minutes=settlement.elapsed_minutes)
             except (ImportError, ValueError, TypeError, KeyError):
                 return _blocked_result(context, request, proposal,
                                        precondition_result, "composition_blocked")
@@ -469,28 +357,22 @@ class RulePackageActionHandler:
             # execution, not only in a unit helper. This routes through
             # apply_chunk so a fractional remainder accumulates across turns and
             # a repeated interval is rejected rather than charged twice.
+            # ADR-URE2-016: the interval is identified by its authoritative
+            # absolute game minute, not by its duration, so two accepted turns of
+            # equal length are both legal. F2 and F3 call the same trusted
+            # settlement helper, so neither owns a competing formula.
             try:
-                from app.services.ure_evolution import EvolutionRequest
-                from app.services.ure_evolution_checkpoint import apply_chunk
-                from app.services.ure_evolution_consumer import settle_evolution
-                from app.services.ure_math import Quantity
+                from app.services.ure_composition_trusted import (
+                    absolute_minute, settle_reviewed_evolution,
+                )
 
-                spec = rule.reviewed_evolution
-                owner = spec.owner_key
-                current = context.state.entity_attributes.get(owner, {}).get(spec.attribute)
-                if type(current) is not int:
-                    raise ValueError("evolution target attribute missing")
-                minutes = min(rule.minutes, 720)
-                settle_request = EvolutionRequest(
-                    f"{spec.attribute}:{owner}", Quantity(current, 1, spec.unit),
-                    Quantity(spec.lower_ticks, 1, spec.unit),
-                    Quantity(spec.upper_ticks, 1, spec.unit),
-                    Quantity(spec.rate_ticks_per_minute, 1, spec.unit),
-                    spec.direction, minutes, 0, 1, 1)
-                candidate, interval = apply_chunk(
-                    context.state, owner, spec.attribute, settle_request,
-                    settle=settle_evolution)
-                if not interval.after != interval.before and interval.carry == 0:
+                settlement = settle_reviewed_evolution(
+                    package, context.state, proposal.payload.rule_id,
+                    owner_key=rule.reviewed_evolution.owner_key,
+                    absolute_start_minute=absolute_minute(context.state),
+                    replay_scope=self._replay_scope,
+                    attempt_id=request.action_id)
+                if not settlement.accepted:
                     # No whole tick moved and no remainder is outstanding: the
                     # interval genuinely had no effect.
                     return _blocked_result(context, request, proposal,
@@ -498,8 +380,8 @@ class RulePackageActionHandler:
                 return ActionExecutionResult(
                     action_id=request.action_id, proposal_id=proposal.proposal_id,
                     precondition_result=precondition_result, status="accepted",
-                    outcome="success", candidate_state=candidate,
-                    consumed_minutes=interval.minutes)
+                    outcome="success", candidate_state=settlement.candidate_state,
+                    consumed_minutes=settlement.minutes)
             except (ImportError, ValueError, TypeError, KeyError):
                 return _blocked_result(context, request, proposal,
                                        precondition_result, "evolution_blocked")
