@@ -33,7 +33,16 @@ BRANCH_OPERATORS = ("eq", "ne", "lt", "le", "gt", "ge")
 # ``minutes`` is the interval the solver actually settled and ``writes`` the
 # number of write witnesses it actually produced. Both are measured after the
 # stage is accepted, so a branch never reads a speculative number from a request.
-BRANCH_FACTS = ("minutes", "writes")
+# ``grade``/``outcome`` read the ACTUAL registered family enum (a U04 grade or a
+# U05 outcome), compared with ``eq``/``ne`` membership only. They are never
+# collapsed to an invented ordinal or compared as arbitrary strings numerically.
+BRANCH_FACTS = ("minutes", "writes", "grade", "outcome")
+GRADE_ENUM = ("executed_failure", "partial", "success")
+OUTCOME_ENUM = (
+    "ongoing", "partial", "actor_objective", "target_objective",
+    "mutual_objective", "stalemate",
+)
+_ENUM_DOMAINS = {"grade": GRADE_ENUM, "outcome": OUTCOME_ENUM}
 
 
 def _operator(value):
@@ -50,21 +59,50 @@ def _fact(value):
 
 @dataclass(frozen=True)
 class BranchOn:
-    """One reviewed condition over an already accepted stage outcome."""
+    """One reviewed condition over an already accepted stage outcome.
+
+    ``enum_value`` is used only by the ``grade``/``outcome`` facts and must be one
+    of the registered family's actual enum members. ``threshold`` is used only by
+    the integer ``minutes``/``writes`` facts.
+    """
 
     source_node_id: str
     fact: str
     operator: str
-    threshold: int
+    threshold: int = 0
+    enum_value: str | None = None
 
     def __post_init__(self):
         _key(self.source_node_id)
         _fact(self.fact)
         _operator(self.operator)
-        _int(self.threshold, 0, 10 ** 6)
+        if self.fact in ("grade", "outcome"):
+            if self.operator not in ("eq", "ne"):
+                raise CompositionContractError(
+                    "enum branch facts support only eq/ne membership")
+            if self.enum_value not in _ENUM_DOMAINS[self.fact]:
+                raise CompositionContractError(
+                    "branch enum value is not a registered family member")
+            if type(self.threshold) is not int:
+                raise CompositionContractError("branch threshold must be an integer")
+        else:
+            if self.enum_value is not None:
+                raise CompositionContractError(
+                    "integer branch facts do not take an enum value")
+            _int(self.threshold, 0, 10 ** 6)
+
+    @property
+    def is_enum(self):
+        return self.fact in ("grade", "outcome")
 
     def evaluate(self, observation):
         """Decide from one accepted observation, never from a request."""
+        if self.is_enum:
+            if type(observation) is not str or observation not in _ENUM_DOMAINS[self.fact]:
+                raise CompositionContractError(
+                    "branch enum observation is not a registered family member")
+            return ((observation == self.enum_value) if self.operator == "eq"
+                    else (observation != self.enum_value))
         if type(observation) is not int:
             raise CompositionContractError(
                 "branch observation must be an accepted integer")
@@ -188,8 +226,9 @@ def _ancestors(graph):
 def resolve_branch(branches, accepted):
     """Return the successors to run and those to skip, from accepted facts only.
 
-    ``accepted`` maps node_id to its accepted integer observation of the branch
-    fact. A source with no accepted observation is a contract error: the branch is
+    ``accepted`` maps node_id to a mapping of its accepted observations, keyed by
+    fact name (``minutes``/``writes``/``grade``/``outcome``). A source with no
+    accepted observation for the demanded fact is a contract error: the branch is
     being evaluated before its evidence exists.
     """
     if type(branches) is not tuple:
@@ -200,7 +239,21 @@ def resolve_branch(branches, accepted):
         if source not in accepted:
             raise CompositionContractError(
                 "branch evaluated before its source was accepted")
-        holds = plan.condition.evaluate(accepted[source])
+        observations = accepted[source]
+        fact = plan.condition.fact
+        if type(observations) is dict:
+            if fact not in observations:
+                raise CompositionContractError(
+                    f"branch source {source} has no accepted {fact} observation")
+            observation = observations[fact]
+        elif fact == "minutes":
+            # Legacy/compact shape: a bare value is the accepted ``minutes`` fact.
+            # It still goes through the strict integer check in ``evaluate``.
+            observation = observations
+        else:
+            raise CompositionContractError(
+                f"branch source {source} has no accepted {fact} observation")
+        holds = plan.condition.evaluate(observation)
         chosen, rejected = (plan.when_true, plan.when_false) if holds else (
             plan.when_false, plan.when_true)
         run.update(chosen)

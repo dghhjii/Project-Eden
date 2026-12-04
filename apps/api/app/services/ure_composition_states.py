@@ -44,6 +44,11 @@ FATAL_MARKERS = (
 )
 
 FailurePolicy = Literal["atomic", "completed_groups"]
+# A chunk may settle at most this many stage instances and this many audited
+# (check/contest) instances; both are hard per-turn ceilings.
+MAX_STAGE_INSTANCES = 32
+MAX_AUDITED_NODES = 8
+AUDITED_OPERATIONS = ("check", "contest")
 
 
 @dataclass(frozen=True)
@@ -54,6 +59,15 @@ class ComposedState:
     single F3 commit. ``completed_groups`` means "keep the last lawfully finished
     group", never "write after every node". A refused or forged stage never
     yields a partial candidate under either policy.
+
+    ADR-CODEX-05 adds:
+    - ``receipts``: one typed ``NodeReceipt`` per executed instance, in canonical
+      order; used for the audit bundle and never for authority.
+    - ``family_observations``: per-node accepted fact mapping a branch can read
+      (``minutes``/``writes``/``grade``/``outcome``).
+    - ``cursor``/``status``/``pending_decision``: resumable chunk state. A paused
+      chunk keeps only its own completed instances in the cursor; a completed
+      graph reports ``completed`` so an accidental resume is refused.
     """
 
     candidate_state: WorldState
@@ -64,11 +78,44 @@ class ComposedState:
     stop_reason: str = ""
     skipped: tuple[str, ...] = ()
     branch_decisions: tuple[tuple[str, bool], ...] = ()
+    receipts: tuple = ()
+    family_observations: tuple = ()
+    cursor: tuple[str, ...] = ()
+    status: str = "completed"
+    pending_decision: str | None = None
 
     @property
     def partial(self):
         """True only when some groups finished and the recipe then stopped."""
         return self.stopped and bool(self.lineage)
+
+    @property
+    def paused(self):
+        return self.status == "paused"
+
+    @property
+    def completed(self):
+        return self.status == "completed" and not self.stopped
+
+
+@dataclass(frozen=True)
+class ResumeState:
+    """Per-activity resume cursor supplied by the protected checkpoint document.
+
+    ``completed`` holds canonical ``"<node_id>#<instance>"`` keys that must not be
+    replayed. ``decisions``/``skipped`` carry already accepted branch facts so a
+    resumed chunk does not re-run a side that was already chosen. ``continuation``
+    maps node id to how many instances of that node already settled, so a paused
+    repeat resumes at the right iteration instead of from zero.
+    """
+
+    completed: frozenset[str] = frozenset()
+    decisions: tuple[tuple[str, bool], ...] = ()
+    skipped: tuple[str, ...] = ()
+    continuation: tuple[tuple[str, int], ...] = ()
+    executed_minutes: int = 0
+    completed_instances: int = 0
+    audited_instances: int = 0
 
 
 def _production_minutes(settled, plan):
@@ -79,12 +126,15 @@ def _production_minutes(settled, plan):
     return total if total else plan.minutes_per_batch
 
 
-def _stage_apply(state, node, request, *, world=None, interval_start_minute=None):
+def _stage_apply(state, node, request, *, world=None, interval_start_minute=None,
+                 scope=None):
     """Apply one reviewed stage to the current candidate.
 
-    Returns ``(new_state, write_summary, accepted_minutes)`` or raises when the
-    stage refuses. ``accepted_minutes`` is the interval the solver actually
+    Returns ``(new_state, write_summary, accepted_minutes, family_meta)`` or raises
+    when the stage refuses. ``accepted_minutes`` is the interval the solver actually
     settled, which is the only thing a conditional branch may read.
+    ``family_meta`` is a compact mapping with the family name and any typed family
+    commitment/grade/outcome the solver produced; it is evidence, not authority.
 
     ``world`` is required only by the U05/U06 stages, which need the reviewed
     ``WorldDefinition``; production/allocation/evolution are pure over the state.
@@ -115,8 +165,8 @@ def _stage_apply(state, node, request, *, world=None, interval_start_minute=None
                 if debit.key == plan.input_key:
                     bucket[plan.input_key] = (bucket.get(plan.input_key, 0)
                                               - debit.consumed.mantissa)
-        return candidate, f"production:{settled.outcome}", _production_minutes(
-            settled, plan)
+        return (candidate, f"production:{settled.outcome}", _production_minutes(
+            settled, plan), {"family": "production", "outcome": settled.outcome})
 
     if node.operation == "allocation":
         from app.services.ure_allocation_consumer import settle_allocation
@@ -133,7 +183,8 @@ def _stage_apply(state, node, request, *, world=None, interval_start_minute=None
         if bucket[request_value.resource_key] < 0:
             raise ValueError("allocation stage overdrew the holder")
         # A transfer of existing stock costs no time by contract.
-        return candidate, f"allocation:{granted}", 0
+        return (candidate, f"allocation:{granted}", 0,
+                {"family": "allocation", "outcome": "granted"})
 
     if node.operation == "evolution":
         from app.services.ure_evolution_checkpoint import apply_chunk
@@ -157,7 +208,9 @@ def _stage_apply(state, node, request, *, world=None, interval_start_minute=None
                                           owner=owner, attribute=attribute)
             return (settlement.candidate_state,
                     f"evolution:{settlement.writes and 'changed' or 'noop'}",
-                    int(settlement.minutes))
+                    int(settlement.minutes),
+                    {"family": "evolution",
+                     "outcome": "changed" if settlement.writes else "noop"})
         # The authoritative interval path. A shared-interval node is settled at the
         # absolute minute it occupies inside its parent's window, so a second
         # evolution of the same owner|attribute over an already integrated minute
@@ -167,22 +220,29 @@ def _stage_apply(state, node, request, *, world=None, interval_start_minute=None
             interval_start_minute=interval_start_minute)
         return (candidate,
                 f"evolution:{interval.after != interval.before or 'noop'}",
-                int(interval.minutes))
+                int(interval.minutes),
+                {"family": "evolution",
+                 "outcome": "changed" if interval.after != interval.before else "noop"})
 
-    if node.operation in ("contest", "progress"):
+    if node.operation in ("contest", "progress", "check"):
         if world is None:
-            # A recipe that declares a U05/U06 stage cannot be executed from a
+            # A recipe that declares a U04/U05/U06 stage cannot be executed from a
             # bare WorldState: those solvers bind to reviewed definitions, and
             # silently skipping the stage would report a success that never ran.
             raise CompositionContractError(
                 f"{node.operation} stage requires the reviewed world definition")
         from app.services.ure_composition_adapters import (
-            settle_contest_stage, settle_progress_stage,
+            settle_check_stage, settle_contest_stage, settle_progress_stage,
         )
-        settle = (settle_contest_stage if node.operation == "contest"
-                  else settle_progress_stage)
-        candidate, writes, minutes = settle(world, state, request)
-        return candidate, f"{node.operation}:{len(writes)}:{minutes}", int(minutes)
+        settle = {"contest": settle_contest_stage, "progress": settle_progress_stage,
+                  "check": settle_check_stage}[node.operation]
+        outcome = settle(world, state, request, scope=scope)
+        if len(outcome) == 4:
+            candidate, writes, minutes, family_meta = outcome
+        else:
+            candidate, writes, minutes = outcome
+            family_meta = {"family": node.operation}
+        return candidate, f"{node.operation}:{len(writes)}:{minutes}", int(minutes), family_meta
 
     raise ValueError(f"unsupported composition operation: {node.operation}")
 
@@ -208,7 +268,8 @@ def _inventory(state, plan, owner):
 
 def compose_states(graph, initial, requests, *, failure_policy="atomic",
                    world=None, branches=(), checkpoint_scope=None,
-                   interval_start_minute=None):
+                   interval_start_minute=None, resume=None, budget_minutes=None,
+                   turn_index=None, activity_id=None, rule_ids=None):
     """Execute a recipe over one shared WorldState and return one candidate.
 
     Exception text and forged writes are always fatal. Under ``atomic`` any
@@ -226,6 +287,15 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
     absolute game interval (parent offset plus its per-iteration offset) so the
     U09 carry continues across turns. When it is absent the caller is a detached
     solver test with no clock, and evolution keeps its stateless integration.
+
+    ``resume`` is an optional :class:`ResumeState` describing instances that were
+    already accepted in earlier chunks. A completed instance is not replayed; a
+    paused repeat resumes at its recorded offset. ``budget_minutes`` is the
+    authoritative per-turn game-minute budget. A chunk that cannot finish every
+    remaining instance inside it stops early and reports ``status="paused"`` with
+    the exact cursor, instead of computing more effect than it bills. An
+    indivisible stage whose remaining duration would exceed the budget waits
+    *before* any draw/debit, so nothing is settled and clipped.
     """
     if failure_policy not in ("atomic", "completed_groups"):
         raise ValueError("unsupported composition failure policy")
@@ -233,6 +303,12 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
         raise ValueError("validated composition graph required")
     if type(initial) is not WorldState:
         raise ValueError("authoritative composition state required")
+    if resume is None:
+        resume = ResumeState()
+    elif type(resume) is not ResumeState:
+        raise ValueError("typed resume state required")
+    if budget_minutes is not None and (type(budget_minutes) is not int or budget_minutes < 0):
+        raise ValueError("invalid composition minute budget")
     branches = tuple(branches)
     if branches:
         from app.services.ure_composition_branch import validate_branches
@@ -250,11 +326,11 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
             graph = RecipeGraph(
                 graph.version, graph.recipe_id, graph.nodes,
                 graph.edges + tuple(extra), graph.max_total_minutes)
-    needs_world = any(n.operation in ("contest", "progress") for n in graph.nodes)
+    needs_world = any(n.operation in ("contest", "progress", "check") for n in graph.nodes)
     if needs_world and world is None:
         raise CompositionContractError(
-            "this recipe has a contest/progress stage and requires the reviewed "
-            "world definition")
+            "this recipe has a contest/progress/check stage and requires the "
+            "reviewed world definition")
     expected = {n.node_id for n in graph.nodes}
     if set(requests) != expected:
         raise ValueError("composition request mismatch")
@@ -265,16 +341,34 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
     for source, target in graph.edges:
         direct_deps[target].add(source)
         downstream[source].add(target)
+    group_index = {node_id: index for index, members in enumerate(graph.parallel_groups())
+                   for node_id in members}
+    rule_ids = dict(rule_ids or {})
     current = initial
     lineage = []
-    skipped = []
-    decisions = []
+    skipped = list(resume.skipped)
+    decisions = list(resume.decisions)
     accepted = {}
-    executed_minutes = 0
+    receipts = []
+    observations = {}
+    completed = set(resume.completed)
+    continuation = dict(resume.continuation)
+    executed_minutes = resume.executed_minutes
+    completed_instances = resume.completed_instances
+    audited_instances = resume.audited_instances
     node_windows = {}
-    pending = list(branches)
+    pending = [p for p in branches if p.branch_id not in {d[0] for d in resume.decisions}]
     stopped = False
+    paused = False
     reason = ""
+    pending_decision = None
+    budget = graph.max_total_minutes if budget_minutes is None else min(
+        budget_minutes, graph.max_total_minutes)
+    # Chunking is only lawful when the caller supplied an explicit per-turn
+    # budget it can resume under. Without one, the recipe ceiling is a hard
+    # contract: a detached settlement that would exceed it is a contract error,
+    # never a silently paused chunk (that was the old, correct behaviour).
+    chunking = budget_minutes is not None
 
     for group in graph.parallel_groups():
         # Resolve every branch whose source has already been accepted, *before*
@@ -308,7 +402,11 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
         group_snapshot = current
         group_minutes = {}
         group_instances = {}
+        group_meta = {}
+        group_keys = {}
         executed_before = executed_minutes
+        # Instances already settled for this node in earlier chunks (resume).
+        already = {nid: continuation.get(nid, 0) for nid in group}
 
         def _instance_start(node, within_node_offset):
             """Absolute game minute of one node instance, or None without a clock.
@@ -330,46 +428,115 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
                 return window[0] + within_node_offset
             return interval_start_minute + executed_before + within_node_offset
 
-        def _run_instances(node_id, node, base):
-            """Run every repetition of one node and record its real instances."""
-            inner = base
-            entries = []
-            instances = []
-            offset = 0
-            for _ in range(node.repeat):
-                start = _instance_start(node, offset)
-                inner, witness, minutes = _stage_apply(
-                    inner, node, requests[node_id], world=world,
-                    interval_start_minute=start)
-                if type(minutes) is not int or minutes < 0:
-                    raise CompositionContractError(
-                        f"composition node {node_id} reported an invalid interval")
-                if node.operation in ("evolution", "production", "allocation") \
-                        and minutes > node.minutes:
-                    # These stages are requested with exactly the reviewed node
-                    # duration, so using more would bill one interval while
-                    # storing a larger effect witness. (A U06/U05 settlement
-                    # carries its own reviewed interval, checked separately.)
-                    raise CompositionContractError(
-                        f"composition node {node_id} used an interval outside "
-                        f"its reviewed duration")
-                entries.append((node_id, witness))
-                instances.append((start, minutes))
-                if node.time_mode != "instant":
-                    offset += minutes
-            return inner, entries, instances
+        def _run_one(node_id, node, base, instance, offset):
+            """Settle exactly one instance and return its detached result."""
+            start = _instance_start(node, offset)
+            effective_scope = checkpoint_scope
+            if effective_scope is None and type(requests[node_id]) is tuple \
+                    and len(requests[node_id]) == 3 and node.operation == "progress":
+                # The U06 request embeds its own prepared save scope. A standalone
+                # progress test that supplies only the request still has a real scope.
+                effective_scope = requests[node_id][2]
+            inner, witness, minutes, meta = _stage_apply(
+                base, node, requests[node_id], world=world,
+                interval_start_minute=start, scope=effective_scope)
+            if type(minutes) is not int or minutes < 0:
+                raise CompositionContractError(
+                    f"composition node {node_id} reported an invalid interval")
+            # The ceiling is the node's declared duration, or the reviewed
+            # interval the family itself derived from its bound rule (U04/U05/U06
+            # own their duration). A caller can never raise it: the adapter value
+            # comes from the reviewed definition, not from this request.
+            ceiling = max(node.minutes, int(meta.get("authorized_minutes") or 0))
+            if minutes > ceiling:
+                raise CompositionContractError(
+                    f"composition node {node_id} used an interval outside "
+                    f"its reviewed duration")
+            receipt = _build_receipt(
+                node_id=node_id, node=node, instance=instance, start=start,
+                minutes=minutes, base=base, result=inner, meta=meta,
+                group_index=group_index, rule_ids=rule_ids)
+            return inner, witness, minutes, meta, receipt
 
+        def _build_receipt(*, node_id, node, instance, start, minutes, base,
+                           result, meta, group_index, rule_ids):
+            from app.services.ure_composition_receipts import NodeReceipt
+            writes = []
+            for owner, key, value in _observed_writes(base, result):
+                before = base.entity_attributes.get(owner, {}).get(key)
+                writes.append((owner, key, before, value))
+            writes.sort()
+            return NodeReceipt(
+                node_id=node_id, operation=node.operation,
+                rule_id=rule_ids.get(node_id, node_id), instance=instance,
+                group=group_index.get(node_id, 0), start_minute=start,
+                minutes=minutes, writes=tuple(writes),
+                family=meta.get("family", node.operation),
+                family_commitment=meta.get("commitment"),
+                grade=meta.get("grade"), outcome=meta.get("outcome"))
+
+        def _reserve(node_id, node, instance, start, minutes, receipt):
+            """Register one accepted instance, refusing a duplicate key."""
+            key = f"{node_id}#{instance}"
+            keys = group_keys.setdefault(node_id, [])
+            if key in completed or key in keys:
+                raise CompositionContractError(
+                    f"composition instance {key} was already settled")
+            keys.append(key)
+            group_instances.setdefault(node_id, []).append((start, minutes))
+            group_minutes[node_id] = group_minutes.get(node_id, 0) + minutes
+            group_meta.setdefault(node_id, []).append(receipt)
+            receipts.append(receipt)
+
+        group_lineage = []
         try:
             if len(group) == 1:
                 only = group[0]
                 node = by_id[only]
-                inner, group_lineage, instances = _run_instances(
-                    only, node, group_snapshot)
-                group_instances[only] = instances
-                group_minutes[only] = sum(used for _start, used in instances)
-                # The declared write set is a contract for every node, not only
-                # for parallel peers. A sequential stage that silently writes
-                # outside its declaration would hide a real effect from review.
+                inner = group_snapshot
+                offset = 0
+                for instance in range(already[only], node.repeat):
+                    candidate = _run_one(only, node, inner, instance, offset)
+                    # Budget: settle the instance only if billing its interval
+                    # keeps the chunk inside the authoritative minute budget.
+                    spent = executed_before + group_minutes.get(only, 0)
+                    if (node.time_mode != "instant"
+                            and spent + candidate[2] > budget):
+                        if not chunking:
+                            raise CompositionContractError(
+                                "recipe actual elapsed exceeds its reviewed ceiling")
+                        paused = True
+                        reason = "composition minute budget reached"
+                        break
+                    if completed_instances + _new_instances(group_instances) >= MAX_STAGE_INSTANCES:
+                        if not chunking:
+                            raise CompositionContractError(
+                                "composition exceeds its stage-instance ceiling")
+                        paused = True
+                        reason = "composition stage-instance budget reached"
+                        break
+                    if (node.operation in AUDITED_OPERATIONS
+                            and audited_instances + _new_audited(group_meta) >= MAX_AUDITED_NODES):
+                        if not chunking:
+                            raise CompositionContractError(
+                                "composition exceeds its audited-instance ceiling")
+                        paused = True
+                        reason = "composition audited-instance budget reached"
+                        break
+                    inner, witness, minutes, meta, receipt = candidate
+                    _reserve(only, node, instance, receipt.start_minute,
+                             minutes, receipt)
+                    lineage.append((only, witness))
+                    if node.time_mode != "instant":
+                        offset += minutes
+                    if node.operation in AUDITED_OPERATIONS:
+                        audited_instances += 1
+                    completed_instances += 1
+                if paused:
+                    # Keep the state settled so far; no further instance ran.
+                    current = inner
+                    break
+                group_result = inner
                 declared = set(node.writes.keys)
                 undeclared = {item[1] for item in _observed_writes(group_snapshot, inner)
                               if item[1] not in declared}
@@ -377,43 +544,91 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
                     raise ValueError(
                         f"composition node {only} wrote undeclared keys: "
                         f"{sorted(undeclared)}")
-                group_result = inner
             else:
                 merged = group_snapshot.model_copy(deep=True)
                 claimed = {}
-                group_lineage = []
                 peer_documents = {}
-                for node_id in group:
-                    node = by_id[node_id]
-                    peer, entries, instances = _run_instances(
-                        node_id, node, group_snapshot)
-                    group_instances[node_id] = instances
-                    group_minutes[node_id] = sum(used for _start, used in instances)
-                    delta = _observed_writes(group_snapshot, peer)
-                    _assert_parallel_mergeable(group_snapshot, peer)
-                    for field in ("ure_progress_checkpoints_json",
-                                  "ure_evolution_checkpoints_json"):
-                        if getattr(group_snapshot, field) != getattr(peer, field):
-                            peer_documents.setdefault(field, []).append(
-                                getattr(peer, field))
-                    declared = set(node.writes.keys)
-                    undeclared = {item[1] for item in delta if item[1] not in declared}
-                    if undeclared:
-                        raise ValueError(
-                            f"composition node {node_id} wrote undeclared keys: "
-                            f"{sorted(undeclared)}")
-                    for owner, key, value in delta:
-                        slot = (owner, key)
-                        if slot in claimed:
+                # Waves: one instance of every still-pending peer settles against
+                # the current snapshot. A peer with no remaining instance of this
+                # wave index is simply done; finished peers are never replayed.
+                max_repeat = max(node.repeat for node in (by_id[n] for n in group))
+                for wave in range(max_repeat):
+                    wave_peers = [n for n in group
+                                  if already[n] + wave < by_id[n].repeat]
+                    if not wave_peers:
+                        continue
+                    wave_results = []
+                    wave_minutes = 0
+                    instant_wave = True
+                    for node_id in wave_peers:
+                        node = by_id[node_id]
+                        instance = already[node_id] + wave
+                        offset = group_minutes.get(node_id, 0)
+                        wave_results.append((node_id, node, instance, offset,
+                                             _run_one(node_id, node, group_snapshot,
+                                                      instance, offset)))
+                        if node.time_mode != "instant":
+                            instant_wave = False
+                            wave_minutes = max(wave_minutes, wave_results[-1][4][2])
+                    spent = executed_before + max(group_minutes.values() or [0])
+                    if not instant_wave and spent + wave_minutes > budget:
+                        if not chunking:
+                            raise CompositionContractError(
+                                "recipe actual elapsed exceeds its reviewed ceiling")
+                        paused = True
+                        reason = "composition minute budget reached"
+                        break
+                    if completed_instances + _new_instances(group_instances) + len(wave_peers) > MAX_STAGE_INSTANCES:
+                        if not chunking:
+                            raise CompositionContractError(
+                                "composition exceeds its stage-instance ceiling")
+                        paused = True
+                        reason = "composition stage-instance budget reached"
+                        break
+                    new_audited = sum(1 for item in wave_results
+                                      if item[1].operation in AUDITED_OPERATIONS)
+                    if audited_instances + new_audited > MAX_AUDITED_NODES:
+                        if not chunking:
+                            raise CompositionContractError(
+                                "composition exceeds its audited-instance ceiling")
+                        paused = True
+                        reason = "composition audited-instance budget reached"
+                        break
+                    for node_id, node, instance, offset, candidate in wave_results:
+                        peer, witness, minutes, meta, receipt = candidate
+                        delta = _observed_writes(group_snapshot, peer)
+                        _assert_parallel_mergeable(group_snapshot, peer)
+                        for field in ("ure_progress_checkpoints_json",
+                                      "ure_evolution_checkpoints_json"):
+                            if getattr(group_snapshot, field) != getattr(peer, field):
+                                peer_documents.setdefault(field, []).append(
+                                    getattr(peer, field))
+                        declared = set(node.writes.keys)
+                        undeclared = {item[1] for item in delta if item[1] not in declared}
+                        if undeclared:
                             raise ValueError(
-                                f"parallel composition write conflict on {key} ({owner})")
-                        claimed[slot] = node_id
-                        merged.entity_attributes.setdefault(owner, {})[key] = value
-                    group_lineage.extend(entries)
+                                f"composition node {node_id} wrote undeclared keys: "
+                                f"{sorted(undeclared)}")
+                        for owner, key, value in delta:
+                            slot = (owner, key)
+                            if slot in claimed:
+                                raise ValueError(
+                                    f"parallel composition write conflict on {key} ({owner})")
+                            claimed[slot] = node_id
+                            merged.entity_attributes.setdefault(owner, {})[key] = value
+                        _reserve(node_id, node, instance, receipt.start_minute,
+                                 minutes, receipt)
+                        group_lineage.append((node_id, witness))
+                        if node.operation in AUDITED_OPERATIONS:
+                            audited_instances += 1
+                        completed_instances += 1
                 for field, documents in peer_documents.items():
                     setattr(merged, field, _merge_checkpoints(
                         field, world, checkpoint_scope,
                         getattr(group_snapshot, field), documents))
+                if paused:
+                    current = merged
+                    break
                 group_result = merged
         except CompositionContractError:
             # A malformed recipe is never a lawful partial outcome.
@@ -474,14 +689,24 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
             raise CompositionContractError(
                 "recipe actual elapsed exceeds its reviewed ceiling")
 
-        current = group_result
+        current = group_result if not paused else current
         lineage.extend(group_lineage)
         executed_minutes += group_elapsed
-        # Record the accepted interval. A branch reads this and nothing else.
-        for node_id, _witness in group_lineage:
-            accepted.setdefault(node_id, group_minutes.get(node_id, 0))
+        # Record the accepted facts. A branch reads these and nothing else.
+        for node_id in group:
+            if node_id not in group_instances:
+                continue
+            observations[node_id] = _accepted_observations(
+                group_instances[node_id], group_meta.get(node_id, []))
+            accepted.setdefault(node_id, observations[node_id])
+            continuation[node_id] = already.get(node_id, 0) + len(
+                group_instances[node_id])
+            for index in range(continuation[node_id]):
+                completed.add(f"{node_id}#{index}")
+        if paused:
+            break
 
-    if pending and not stopped:
+    if pending and not stopped and not paused:
         raise CompositionContractError(
             "a branch source never produced an accepted outcome")
     if stopped and failure_policy == "atomic":
@@ -489,12 +714,55 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
         skipped = []
         decisions = []
 
+    cursor = tuple(f"{node_id}#{index}"
+                   for node_id in graph.order()
+                   for index in range(continuation.get(node_id, 0)))
+
+    status = "paused" if paused else ("stopped" if stopped else "completed")
     result = CompositionResult(
         1, graph.recipe_id, graph.order(), graph.parallel_groups(),
         tuple(), executed_minutes, stopped, reason)
     return ComposedState(current, result, tuple(lineage),
                          failure_policy, stopped, reason,
-                         tuple(skipped), tuple(decisions))
+                         tuple(skipped), tuple(decisions),
+                         tuple(receipts), tuple(sorted(observations.items())),
+                         cursor, status, pending_decision)
+
+
+def _accepted_observations(instances, receipts):
+    """Accepted facts a branch may read for one fully settled node.
+
+    ``minutes``/``writes`` are integer observations; ``grade``/``outcome`` are the
+    last accepted family enum from the receipts. A node with no receipts before a
+    branch reads them is a contract error rather than an invented default.
+    """
+    minutes = sum(used for _start, used in instances)
+    writes = 0
+    grade = None
+    outcome = None
+    for receipt in receipts:
+        writes += len(receipt.writes)
+        if receipt.grade is not None:
+            grade = receipt.grade
+        if receipt.outcome is not None and receipt.operation in (
+                "contest", "production", "allocation", "evolution"):
+            outcome = receipt.outcome
+        elif receipt.operation == "contest" and receipt.outcome is not None:
+            outcome = receipt.outcome
+    facts = {"minutes": minutes, "writes": writes}
+    if grade is not None:
+        facts["grade"] = grade
+    if outcome is not None:
+        facts["outcome"] = outcome
+    return facts
+
+
+def _new_instances(group_instances):
+    return sum(len(items) for items in group_instances.values())
+
+
+def _new_audited(group_meta):
+    return sum(len(items) for items in group_meta.values())
 
 
 def _observed_writes(before, after):
@@ -525,6 +793,7 @@ MERGEABLE_STATE_FIELDS = frozenset({
     "entity_attributes",
     "ure_progress_checkpoints_json",
     "ure_evolution_checkpoints_json",
+    "ure_composition_checkpoints_json",
 })
 
 

@@ -394,18 +394,99 @@ class EvolutionSpec(StrictModel):
         return self
 
 
-class CompositionSpec(StrictModel):
-    """Reviewed U10 composition plan (ADR-URE2-013).
+class CompositionNodeSpec(StrictModel):
+    """Explicit v1 node. Kept byte-for-byte for compatibility with old worlds.
 
-    Declarative and bounded: nodes name a reviewed solver, a duration and the
-    keys they may touch, so the same validation the engine uses at execution time
-    also runs at rule-package load.
+    A v1 recipe binds each stage's ``node_id`` to a sibling action rule of the same
+    name. That ambiguity is exactly what v2 fixes, so v1 stays frozen and is
+    explicitly labelled legacy at review time.
     """
+
+    node_id: Annotated[StrictStr, Field(min_length=1, max_length=64,
+                                        pattern=r"^[A-Za-z0-9_-]+$")]
+    # ADR-URE2-015: a contest is a reviewed solver like the other three, so a
+    # recipe may include it. The node id names the stage; the bound action rule
+    # supplies the actual reviewed rule id.
+    operation: Literal["production", "allocation", "evolution", "contest"]
+    minutes: Annotated[StrictInt, Field(ge=1, le=720)]
+    writes: Annotated[list[StrictStr], Field(max_length=32)] = []
+    repeat: Annotated[StrictInt, Field(ge=1, le=16)] = 1
+
+
+class CompositionNodeSpecV2(StrictModel):
+    """Additive v2 node: ``rule_id`` is explicit and distinct from ``node_id``.
+
+    All six reviewed families are reachable (check/contest included), plus an
+    explicit time mode. A v2 recipe is content-reviewed before it can run.
+    """
+
+    node_id: Annotated[StrictStr, Field(min_length=1, max_length=64,
+                                        pattern=r"^[A-Za-z0-9_-]+$")]
+    rule_id: Annotated[StrictStr, Field(min_length=1, max_length=64,
+                                        pattern=r"^[A-Za-z0-9_-]+$")]
+    operation: Literal["production", "allocation", "evolution", "contest",
+                       "progress", "check"]
+    minutes: Annotated[StrictInt, Field(ge=1, le=720)]
+    writes: Annotated[list[StrictStr], Field(max_length=32)] = []
+    repeat: Annotated[StrictInt, Field(ge=1, le=16)] = 1
+    time_mode: Literal["elapsed", "instant", "shared_interval"] | None = None
+    interval_source_node_id: StrictStr | None = None
+
+    @model_validator(mode="after")
+    def validate_time_mode(self):
+        if self.time_mode == "shared_interval":
+            if self.interval_source_node_id is None:
+                raise ValueError("shared interval requires a parent node id")
+            if self.interval_source_node_id == self.node_id:
+                raise ValueError("shared interval cannot source itself")
+        elif self.interval_source_node_id is not None:
+            raise ValueError("only shared intervals may name a parent node")
+        return self
+
+
+class BranchFactSpec(StrictModel):
+    """One bounded branch condition over an actually accepted typed result.
+
+    ``fact`` names a typed property of an accepted stage. ``grade``/``outcome``
+    compare against the registered family enum, never a free string or an invented
+    ordinal. ``minutes``/``writes`` compare integer observations.
+    """
+
+    branch_id: Annotated[StrictStr, Field(min_length=1, max_length=64,
+                                          pattern=r"^[A-Za-z0-9_-]+$")]
+    source_node_id: Annotated[StrictStr, Field(min_length=1, max_length=64,
+                                               pattern=r"^[A-Za-z0-9_-]+$")]
+    fact: Literal["minutes", "writes", "grade", "outcome"]
+    operator: Literal["eq", "ne", "lt", "le", "gt", "ge"]
+    threshold: Annotated[StrictInt, Field(ge=0, le=10 ** 6)] | None = None
+    enum_value: StrictStr | None = None
+    when_true: Annotated[list[StrictStr], Field(max_length=32)] = []
+    when_false: Annotated[list[StrictStr], Field(max_length=32)] = []
+
+    @model_validator(mode="after")
+    def validate_fact(self):
+        if self.fact in ("grade", "outcome"):
+            if self.operator not in ("eq", "ne"):
+                raise ValueError("enum branch facts support only eq/ne membership")
+            if self.threshold is not None:
+                raise ValueError("enum branch facts do not use an integer threshold")
+            if type(self.enum_value) is not str or not self.enum_value:
+                raise ValueError("enum branch facts require an enum value")
+        else:
+            if self.enum_value is not None:
+                raise ValueError("integer branch facts do not use an enum value")
+            if self.threshold is None:
+                raise ValueError("integer branch facts require a threshold")
+        return self
+
+
+class CompositionSpecV1(StrictModel):
+    """Frozen v1 shape (identical fields and validation to the old model)."""
 
     version: Literal[1]
     recipe_id: Annotated[StrictStr, Field(min_length=1, max_length=64,
                                           pattern=r"^[A-Za-z0-9_-]+$")]
-    nodes: Annotated[list["CompositionNodeSpec"], Field(min_length=1, max_length=32)]
+    nodes: Annotated[list[CompositionNodeSpec], Field(min_length=1, max_length=32)]
     edges: Annotated[list[list[StrictStr]], Field(max_length=64)] = []
     max_total_minutes: Annotated[StrictInt, Field(ge=1, le=10 ** 6)] = 720
 
@@ -426,7 +507,6 @@ class CompositionSpec(StrictModel):
         from app.services.ure_composition import (
             COMPOSITION_VERSION, RecipeGraph, RecipeNode, StageWrites,
         )
-        by_id = {item.node_id: item for item in self.nodes}
         graph = RecipeGraph(
             COMPOSITION_VERSION, self.recipe_id,
             tuple(RecipeNode(item.node_id, item.operation, item.minutes,
@@ -439,16 +519,65 @@ class CompositionSpec(StrictModel):
         return self
 
 
-class CompositionNodeSpec(StrictModel):
-    node_id: Annotated[StrictStr, Field(min_length=1, max_length=64,
-                                        pattern=r"^[A-Za-z0-9_-]+$")]
-    # ADR-URE2-015: a contest is a reviewed solver like the other three, so a
-    # recipe may include it. The node id names the stage; the bound action rule
-    # supplies the actual reviewed rule id.
-    operation: Literal["production", "allocation", "evolution", "contest"]
-    minutes: Annotated[StrictInt, Field(ge=1, le=720)]
-    writes: Annotated[list[StrictStr], Field(max_length=32)] = []
-    repeat: Annotated[StrictInt, Field(ge=1, le=16)] = 1
+class CompositionSpecV2(StrictModel):
+    """Additive v2 recipe: explicit rule binding, all six families, branches."""
+
+    version: Literal[2]
+    recipe_id: Annotated[StrictStr, Field(min_length=1, max_length=64,
+                                          pattern=r"^[A-Za-z0-9_-]+$")]
+    nodes: Annotated[list[CompositionNodeSpecV2], Field(min_length=1, max_length=32)]
+    edges: Annotated[list[list[StrictStr]], Field(max_length=64)] = []
+    branches: Annotated[list[BranchFactSpec], Field(max_length=16)] = []
+    max_total_minutes: Annotated[StrictInt, Field(ge=1, le=10 ** 6)] = 720
+
+    @model_validator(mode="after")
+    def validate_plan(self):
+        ids = [item.node_id for item in self.nodes]
+        if len(set(ids)) != len(ids):
+            raise ValueError("duplicate composition node")
+        known = set(ids)
+        for edge in self.edges:
+            if len(edge) != 2 or edge[0] not in known or edge[1] not in known:
+                raise ValueError("composition edge references an unknown node")
+            if edge[0] == edge[1]:
+                raise ValueError("composition self dependency rejected")
+        from app.services.ure_composition import (
+            COMPOSITION_VERSION, RecipeGraph, RecipeNode, StageWrites,
+        )
+        nodes = []
+        for item in self.nodes:
+            kwargs = {}
+            if item.time_mode is not None:
+                kwargs["time_mode"] = item.time_mode
+            if item.interval_source_node_id is not None:
+                kwargs["interval_source_node_id"] = item.interval_source_node_id
+            nodes.append(RecipeNode(item.node_id, item.operation, item.minutes,
+                                    StageWrites(tuple(item.writes)), item.repeat,
+                                    **kwargs))
+        graph = RecipeGraph(
+            COMPOSITION_VERSION, self.recipe_id, tuple(nodes),
+            tuple((edge[0], edge[1]) for edge in self.edges),
+            self.max_total_minutes)
+        graph.order()
+        graph.parallel_groups()
+        graph.validate_time_model()
+        if self.branches:
+            from app.services.ure_composition_branch import BranchOn, BranchPlan
+            plans = tuple(
+                BranchPlan(
+                    item.branch_id,
+                    BranchOn(item.source_node_id, item.fact, item.operator,
+                             item.threshold if item.threshold is not None else 0,
+                             enum_value=item.enum_value),
+                    tuple(item.when_true), tuple(item.when_false))
+                for item in self.branches)
+            from app.services.ure_composition_branch import validate_branches
+            validate_branches(graph, plans)
+        return self
+
+
+CompositionSpec = Annotated[
+    CompositionSpecV1 | CompositionSpecV2, Field(discriminator="version")]
 
 
 class ReviewedCompositionActionRule(ActionRule):

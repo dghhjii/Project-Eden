@@ -786,7 +786,7 @@ class SimulationDecisionRecord(BaseModel):
 
 
 class WorldState(BaseModel):
-    schema_version: int = 16
+    schema_version: int = 17
     turn_index: int = Field(default=0, ge=0)
     world_time: str = Field(default="第 1 天 08:00", max_length=120)
     day_index: int = Field(default=1, ge=1)
@@ -832,14 +832,20 @@ class WorldState(BaseModel):
     # encoding, validation, capacity and lifecycle. Sharing the U06 array would
     # conflict at the JSON root type, not merely at a key name.
     ure_evolution_checkpoints_json: str | None = Field(default=None, max_length=65_536)
+    # ADR-CODEX-05: U10 resumable composition activity cursor. This is the ONE
+    # protected field a reviewed recipe may write; it is scheduling state, never
+    # a balance/carry authority and never model-writable. Bounded to 128 KiB.
+    ure_composition_checkpoints_json: str | None = Field(default=None, max_length=131_072)
 
 
     @model_validator(mode="before")
     @classmethod
     def discard_legacy_world_state_extensions(cls, value: Any) -> Any:
         # A pre-v14 snapshot could contain an ignored story_threads extra;
-        # a pre-v15 snapshot could contain an ignored progress-checkpoint extra.
-        # Never promote either old unknown key into authoritative saved state.
+        # a pre-v15 snapshot could contain an ignored progress-checkpoint extra;
+        # a pre-v16 snapshot could contain an ignored evolution-checkpoint extra;
+        # a pre-v17 snapshot could contain an ignored composition-checkpoint extra.
+        # Never promote any old unknown key into authoritative saved state.
         if not isinstance(value, dict) or type(value.get("schema_version", 1)) is not int:
             return value
         version = value.get("schema_version", 1)
@@ -850,6 +856,8 @@ class WorldState(BaseModel):
             rejected.add("ure_progress_checkpoints_json")
         if version < 16:
             rejected.add("ure_evolution_checkpoints_json")
+        if version < 17:
+            rejected.add("ure_composition_checkpoints_json")
 
         if not rejected.intersection(value):
             return value

@@ -55,9 +55,11 @@ MAX_NPC_MEMORIES = 500
 MAX_WORLD_TASKS = 100
 MAX_INVENTORY_ITEMS = 100
 MAX_WORLD_FLAGS = 200
-CURRENT_WORLD_STATE_SCHEMA_VERSION = 16
+CURRENT_WORLD_STATE_SCHEMA_VERSION = 17
 STORY_THREAD_SCHEMA_VERSION = 14
 PROGRESS_CHECKPOINT_SCHEMA_VERSION = 15
+EVOLUTION_CHECKPOINT_SCHEMA_VERSION = 16
+COMPOSITION_CHECKPOINT_SCHEMA_VERSION = 17
 _ID_PATTERN = re.compile(r"[^a-zA-Z0-9_-]+")
 
 
@@ -95,12 +97,21 @@ def migrate_world_state(
         had_entity_states = True
         had_story_threads = source_version >= STORY_THREAD_SCHEMA_VERSION
         had_progress_checkpoints = source_version >= PROGRESS_CHECKPOINT_SCHEMA_VERSION
+        had_evolution_checkpoints = source_version >= EVOLUTION_CHECKPOINT_SCHEMA_VERSION
+        had_composition_checkpoints = (
+            source_version >= COMPOSITION_CHECKPOINT_SCHEMA_VERSION)
         if source_version < STORY_THREAD_SCHEMA_VERSION:
             # A same-named key in a legacy snapshot was an ignored extension,
             # not an accepted F7 thread record. Never promote it during upgrade.
             state.story_threads = []
         if source_version < PROGRESS_CHECKPOINT_SCHEMA_VERSION:
             state.ure_progress_checkpoints_json = None
+        if source_version < EVOLUTION_CHECKPOINT_SCHEMA_VERSION:
+            state.ure_evolution_checkpoints_json = None
+        if source_version < COMPOSITION_CHECKPOINT_SCHEMA_VERSION:
+            # A v16 snapshot that self-claims this previously unknown field is
+            # not an authoritative resumable cursor. Drop it on upgrade.
+            state.ure_composition_checkpoints_json = None
     else:
         if not isinstance(raw_state, dict):
             raise ValueError("WorldState snapshot must be a JSON object")
@@ -115,11 +126,23 @@ def migrate_world_state(
             source_version >= PROGRESS_CHECKPOINT_SCHEMA_VERSION
             and "ure_progress_checkpoints_json" in raw_state
         )
+        had_evolution_checkpoints = (
+            source_version >= EVOLUTION_CHECKPOINT_SCHEMA_VERSION
+            and "ure_evolution_checkpoints_json" in raw_state
+        )
+        had_composition_checkpoints = (
+            source_version >= COMPOSITION_CHECKPOINT_SCHEMA_VERSION
+            and "ure_composition_checkpoints_json" in raw_state
+        )
         rejected_legacy = set()
         if source_version < STORY_THREAD_SCHEMA_VERSION:
             rejected_legacy.add("story_threads")
         if source_version < PROGRESS_CHECKPOINT_SCHEMA_VERSION:
             rejected_legacy.add("ure_progress_checkpoints_json")
+        if source_version < EVOLUTION_CHECKPOINT_SCHEMA_VERSION:
+            rejected_legacy.add("ure_evolution_checkpoints_json")
+        if source_version < COMPOSITION_CHECKPOINT_SCHEMA_VERSION:
+            rejected_legacy.add("ure_composition_checkpoints_json")
         if rejected_legacy.intersection(raw_state):
             raw_state = {key: value for key, value in raw_state.items()
                          if key not in rejected_legacy}
@@ -146,6 +169,8 @@ def migrate_world_state(
         or not had_entity_states
         or not had_story_threads
         or not had_progress_checkpoints
+        or not had_evolution_checkpoints
+        or not had_composition_checkpoints
     )
     for event in state.events:
         if event.sync_legacy_event_refs(legacy_only=source_version < 13):

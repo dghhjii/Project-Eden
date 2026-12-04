@@ -40,7 +40,7 @@ def test_a_v15_save_upgrades_to_the_current_version():
     world, _ = fixture()
     state, changed = migrate_world_state(world, _v15())
     assert changed is True
-    assert state.schema_version == CURRENT_WORLD_STATE_SCHEMA_VERSION == 16
+    assert state.schema_version == CURRENT_WORLD_STATE_SCHEMA_VERSION == 17
 
 
 def test_a_v15_progress_checkpoint_survives_the_upgrade():
@@ -89,11 +89,54 @@ def test_a_v15_state_without_any_checkpoint_upgrades_cleanly():
     assert changed is True
     assert state.ure_progress_checkpoints_json is None
     assert state.ure_evolution_checkpoints_json is None
+    assert state.ure_composition_checkpoints_json is None
 
 
-def test_an_already_v16_state_is_not_reported_as_changed():
+def test_a_v16_state_is_upgraded_to_v17_and_reports_the_change():
+    """v16 knew U09 but not the U10 composition cursor, so the upgrade is real."""
     world, _ = fixture()
     current = WorldState.model_validate(_v15(schema_version=16))
     state, changed = migrate_world_state(world, current)
+    assert changed is True
+    assert state.schema_version == 17
+    assert state.ure_composition_checkpoints_json is None
+
+
+def test_an_already_v17_state_is_not_reported_as_changed():
+    world, _ = fixture()
+    current = WorldState.model_validate(_v15(schema_version=17))
+    state, changed = migrate_world_state(world, current)
     assert changed is False
-    assert state.schema_version == 16
+    assert state.schema_version == 17
+
+
+def test_a_v16_snapshot_cannot_promote_a_forged_composition_checkpoint():
+    """At v16 the U10 cursor was unknown, so promoting it would accept a when-cursor."""
+    world, _ = fixture()
+    forged = '{"version":1,"activities":[]}'
+    state, _ = migrate_world_state(
+        world, _v15(schema_version=16,
+                    ure_composition_checkpoints_json=forged))
+    assert state.ure_composition_checkpoints_json is None
+    assert state.schema_version == 17
+
+
+def test_a_v17_composition_checkpoint_survives_then_migration_is_idempotent():
+    world, _ = fixture()
+    from app.services.ure_composition_checkpoint import (
+        ActivityCheckpoint, encode_activities,
+    )
+    entry = ActivityCheckpoint(
+        activity_id="act-1", world_id=world.id, scope=("saved", "migrate"),
+        actor_key="character:hero", source_rule_id="plan",
+        review_revision="a" * 64, recipe_id="recipe", recipe_digest="b" * 64,
+        dependency_digest="c" * 64, status="paused", cursor=("work#0",),
+        turn_index=3)
+    holder = WorldState.model_validate(_v15(schema_version=17))
+    encode_activities({"act-1": entry}, holder)
+    payload = holder.ure_composition_checkpoints_json
+    state, changed = migrate_world_state(world, holder)
+    assert state.ure_composition_checkpoints_json == payload
+    again, changed_again = migrate_world_state(world, state)
+    assert changed_again is False
+    assert again.ure_composition_checkpoints_json == payload

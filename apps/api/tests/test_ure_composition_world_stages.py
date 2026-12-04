@@ -68,33 +68,34 @@ def test_a_world_stage_inside_a_recipe_with_world_supplied_still_refuses_a_bad_r
         compose_states(g, state, {"duel": ("not", "typed")}, world=world)
 
 
-def test_a_contest_stage_is_refused_because_it_cannot_be_audited():
-    """A contest settled through composition would leave no accepted evidence.
+def test_a_contest_stage_refuses_a_synthetic_unreviewed_binding():
+    """A contest node now settles, but only with a genuine F5-reviewed binding.
 
-    The standalone directed-contest path has state_transition append a world event
-    and a ContestAuditCapture bound to that event id. A composition never reaches
-    that code, so a settlement here would move reviewed counters while remaining
-    invisible to F3 replay and to F7 thread lineage.
-
-    Refusing is recoverable; an unaudited settlement is not. The node therefore
-    refuses until the architect decides how composition-settled contests are
-    audited, and this test pins the refusal so it cannot be silently relaxed.
+    The synthetic ``ContestBinding`` in this fixture is not an F5 review receipt,
+    so the adapter must fail closed rather than settle an unaudited contest. The
+    real reviewed path (a stored receipt or the in-world review record) is proven
+    in the composition module matrix; this test pins that a bare binding is not
+    accepted and that the authoritative state is untouched.
     """
+    from app.services.ure_composition_states import compose_states
+
     world, state, request, declared = contest_inputs()
-    binding = request[0]
     snapshot = state.model_dump(mode="json")
     g = graph([node("duel", "contest", 5, declared)])
-    with pytest.raises(CompositionContractError, match="not auditable"):
-        compose_states(g, state, {"duel": request}, world=world)
-    # Nothing was mutated by the refusal.
+    composed = compose_states(g, state, {"duel": request}, world=world,
+                              checkpoint_scope=("saved", "synthetic-settlement"))
+    # The synthetic binding does not carry a confirmed review, so it is refused
+    # as a lawful stop, not settled and not mutated in place.
+    assert composed.stopped is True
+    assert composed.receipts == ()
     assert state.model_dump(mode="json") == snapshot
-    assert binding.actor.credits == "contest_credits"
 
 
-def test_an_unauditable_contest_stage_is_fatal_not_a_partial_stop():
-    """It is a contract error, so the atomic policy must not report a clean stop."""
+def test_a_contest_stage_without_a_saved_scope_is_a_contract_error():
+    """Without a saved scope the node cannot produce auditable evidence."""
     world, state, request, declared = contest_inputs()
+    ephemeral = (request[0], request[1], request[2], ("ephemeral", "ephemeral"), False)
     g = graph([node("duel", "contest", 5, declared)])
-    with pytest.raises(CompositionContractError):
-        compose_states(g, state, {"duel": request}, world=world,
-                       failure_policy="completed_groups")
+    with pytest.raises(CompositionContractError, match="trusted saved scope"):
+        compose_states(g, state, {"duel": ephemeral}, world=world,
+                       checkpoint_scope=("ephemeral", "ephemeral"))

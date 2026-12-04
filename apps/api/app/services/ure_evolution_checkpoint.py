@@ -27,17 +27,29 @@ INTERVAL_VERSION = 2
 
 
 def _read(state):
+    """Read the carry table, failing closed on a *present but malformed* document.
+
+    A missing/empty slot is legal legacy data and means "no carry". A payload
+    that exists but cannot be parsed into the expected shape is corruption: the
+    remainder it holds would otherwise be silently reset to zero and re-spent.
+    Such a document raises ``ValueError`` so F3 rejects the whole turn instead of
+    charging an interval twice.
+    """
     raw = getattr(state, "ure_evolution_checkpoints_json", None)
     if not raw:
         return {}
     try:
         document = json.loads(raw)
-    except (TypeError, ValueError):
-        return {}
+    except (TypeError, ValueError) as error:
+        raise ValueError("invalid evolution checkpoint document") from error
     if type(document) is not dict:
-        return {}
+        raise ValueError("invalid evolution checkpoint document")
     entries = document.get(CARRY_KEY)
-    return entries if type(entries) is dict else {}
+    if entries is None:
+        return {}
+    if type(entries) is not dict:
+        raise ValueError("invalid evolution carry table")
+    return entries
 
 
 def _write(state, entries):
@@ -46,10 +58,12 @@ def _write(state, entries):
     if raw:
         try:
             document = json.loads(raw)
-        except (TypeError, ValueError):
-            document = {}
+        except (TypeError, ValueError) as error:
+            # Never overwrite a corrupt document with a partial carry table: that
+            # would erase an unknown amount of already-settled remainder.
+            raise ValueError("invalid evolution checkpoint document") from error
         if type(document) is not dict:
-            document = {}
+            raise ValueError("invalid evolution checkpoint document")
     if entries:
         document[CARRY_KEY] = entries
     else:
@@ -67,7 +81,7 @@ def read_carry(state, owner, attribute):
     carry = entry.get("carry")
     scale = entry.get("carry_scale")
     if type(carry) is not int or type(scale) is not int or scale < 1:
-        return 0, 1
+        raise ValueError("invalid evolution carry entry")
     return carry, scale
 
 

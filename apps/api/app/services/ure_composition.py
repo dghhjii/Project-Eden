@@ -36,7 +36,7 @@ MAX_WRITES_PER_NODE = 32
 # U05 contest and U06 progress join production/allocation/evolution as reviewed
 # operations once ADR-URE2-015 requires them to participate in one recipe.
 COMPOSITION_OPERATIONS = (
-    "production", "allocation", "evolution", "contest", "progress",
+    "production", "allocation", "evolution", "contest", "progress", "check",
 )
 
 
@@ -95,7 +95,7 @@ class RecipeNode:
     """
 
     node_id: str
-    operation: Literal["production", "allocation", "evolution", "contest", "progress"]
+    operation: Literal["production", "allocation", "evolution", "contest", "progress", "check"]
     minutes: int
     writes: StageWrites
     repeat: int = 1
@@ -215,9 +215,33 @@ class RecipeGraph:
                 raise ValueError("sub-interval cannot exceed its parent interval")
         return True
 
+    def declared_elapsed_minutes(self):
+        """World-clock advance the runtime *would* charge for one full run.
+
+        A parallel group settles against one shared wall-clock window, so the
+        group costs its longest member, never the sum of its members. Instant and
+        shared-interval stages contribute no global time. This mirrors the real
+        executor (``ure_composition_states.compose_states``); the old
+        ``total_elapsed_minutes`` summed every node and therefore disagreed with
+        what the runtime billed.
+        """
+        by_id = {node.node_id: node for node in self.nodes}
+        total = 0
+        for group in self.parallel_groups():
+            group_minutes = 0
+            for node_id in group:
+                node = by_id[node_id]
+                group_minutes = max(group_minutes, node.total_minutes)
+            total += group_minutes
+        return total
+
     def total_elapsed_minutes(self):
-        """World-clock advance for this recipe, computed once, authoritatively."""
-        return sum(node.total_minutes for node in self.nodes)
+        """Deprecated alias kept for old callers; delegates to the real model.
+
+        Summing stage durations was never the runtime contract, so this now
+        returns the group-aware declaration instead of a larger, misleading sum.
+        """
+        return self.declared_elapsed_minutes()
 
     def parallel_groups(self):
         """Group nodes that share the same dependency frontier.
