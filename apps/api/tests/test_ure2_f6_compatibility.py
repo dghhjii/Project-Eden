@@ -54,6 +54,13 @@ def _graph():
                                   StageWrites(("skill",)), 1),), (), 60)
 
 
+def _repeat_graph():
+    """The same stage, repeated: three iterations of the same reviewed interval."""
+    return RecipeGraph(COMPOSITION_VERSION, "npc-safe-repeat",
+                       (RecipeNode("train", "evolution", 5,
+                                  StageWrites(("skill",)), 3),), (), 60)
+
+
 def _request(current=40, owner="character:hero"):
     return (EvolutionRequest(
         f"skill:{owner}", Quantity(current, 1, "point"),
