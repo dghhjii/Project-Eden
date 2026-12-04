@@ -16,7 +16,7 @@ from test_npl_narrative_program import prepare, settled
 
 @pytest.mark.parametrize("guard", [2, 3])
 def test_actual_saved_and_ephemeral_v5_registry_dispatch(offline, monkeypatch, guard):
-    world, initial, source = prepare(guard=guard)
+    world, initial, source = prepare(resource="grain", label="粮食", consumer="领取口粮", guard=guard)
     # Normalization must not make the order of the authored refs a different
     # authority or a sequential effect.
     source.data["programs"][0]["effects"].reverse()
@@ -36,7 +36,7 @@ def test_actual_saved_and_ephemeral_v5_registry_dispatch(offline, monkeypatch, g
     snapshot = result["world_state"]
     applied = guard == 2
     assert snapshot["minute_of_day"] == initial.minute_of_day
-    assert snapshot["entity_attributes"]["character:hero"]["supply"] == (1 if applied else 2)
+    assert snapshot["entity_attributes"]["character:hero"]["grain"] == (1 if applied else 2)
     assert len(records(snapshot)) == len(accepted_grants(snapshot)) == int(applied)
     final = WorldState.model_validate(snapshot)
     assert op.claim_available(world, final, "slot") == applied
@@ -53,9 +53,9 @@ def test_actual_saved_and_ephemeral_v5_registry_dispatch(offline, monkeypatch, g
             assert opening.configuration_digest == debit.configuration_digest == records(snapshot)[0]["config_digest"]
             assert opening.snapshot_digest == debit.snapshot_digest == op.snapshot_digest(WorldState.model_validate(before))
             assert opening.attribute_write is None
-            assert debit.attribute_write == ("character:hero", "supply")
+            assert debit.attribute_write == ("character:hero", "grain")
             assert debit.bounds == (0, 5) and debit.delta == -1
-            assert before["entity_attributes"]["character:hero"]["supply"] == 2
+            assert before["entity_attributes"]["character:hero"]["grain"] == 2
         ids = {op.event_id("slot", final.turn_index), grant.event_id(KEY, final.turn_index)}
         assert sum(e.id in ids for e in final.events) == 2
         assert not ids & {e.id for e in actor_known_events(final, "mira")}
@@ -66,7 +66,7 @@ def test_actual_saved_and_ephemeral_v5_registry_dispatch(offline, monkeypatch, g
 
 
 def test_registry_rejects_stale_or_unbound_capability_without_mutation():
-    world, initial, _ = prepare()
+    world, initial, _ = prepare(resource="grain", label="粮食", consumer="领取口粮")
     stage = settled(world, initial)
     proposal, = pair.proposals_for(world, stage)
     before = stage.model_dump(mode="json")
@@ -81,7 +81,7 @@ def test_registry_rejects_stale_or_unbound_capability_without_mutation():
 
 @pytest.mark.parametrize("digest_field", ["config_digest", "mechanism_digest"])
 def test_f3_rejects_forged_v5_digest_without_partial_writes(digest_field):
-    world, initial, _ = prepare()
+    world, initial, _ = prepare(resource="grain", label="粮食", consumer="领取口粮")
     stage = settled(world, initial)
     proposal, = pair.proposals_for(world, stage)
 
