@@ -721,3 +721,21 @@ Integrated candidate paths:
 Source #278 Branch CI #47231945956 and #273 Branch CI #47031401500 are SUCCESS 3/3. Candidate-level review evidence remains candidate-level only. The final complete-WorldState repair at #278 `7ccf195...` is included unchanged. The new #268 integrated-tree CI is the first validation against the current integrated tree; child CI is not integrated-tree evidence.
 
 **Not yet implemented / not claimed:** no U06 F3 checkpoint field, durable checkpoint save/reload, session append/restore, atomic progress settlement, real game action route, or multi-turn player consumer. C's PERSIST-A helper branch `bab93d15174f5b3f3e6c69d7bc252c68ac1f3620` remains preserved and frozen; do not modify its four helper/test files. The next A-owned task is to wire the actual F3 consumer through existing WorldState/session persistence without an alternate storage channel or weakening old-save compatibility. If this cannot be completed before 10:14 +08, keep this core/runtime slice and report the durable consumer PARTIAL; do not extend this clock.
+
+
+## 2026-12-04 08:22 +08 — Inventory handoff received; D/E resumed
+
+This update supersedes the earlier 08:03 statement that no HUD implementation commit was visible. B has now delivered a real remote implementation:
+- Branch: `feature/game-world-status-inventory`
+- Exact head: `2e97492608033f70d5722280281fdbdd58e35822`
+- Parent/base: main `9003dc784b3fa688629db21ba848ed57e48af7f3`; compare is exactly 1 ahead / 0 behind.
+- Exact changed files: only new `apps/web/src/components/InventoryPanel.tsx` and `InventoryPanel.css`.
+- Commit: `feat(web): add read-only inventory panel`.
+This is a completed component implementation handoff, not an integrated UI feature or batch acceptance. A will selectively bring the two exact files into #268 and wire them through the single A-owned `apps/web/src/App.tsx` integration when the coherent HUD batch is ready. B does not need a separate PR or full CI. No App/shared-type/API/persistence changes are authorized for B.
+
+D and E confirmed they changed no local files and pushed no local content. Their prior pause is lifted. Continue only the original GitHub-only task, on the already-existing branches, preserving any draft and the original cumulative deadline **09:54 +08** (not reset):
+- D resumes `feature/game-world-status-clock`, exact base/head `9003dc784b3fa688629db21ba848ed57e48af7f3`; sole paths `apps/web/src/components/WorldClock.tsx`, `WorldClock.css`; read-only consumer `WorldState.world_time/day_index/minute_of_day`; no time advancement or persistence.
+- E resumes `feature/game-world-status-events`, exact base/head `9003dc784b3fa688629db21ba848ed57e48af7f3`; sole paths `apps/web/src/components/WorldEventTimeline.tsx`, `WorldEventTimeline.css`; consume only `projectPlayerVisibleEvents(world, worldState)` projection; no hidden raw events or inferred knowledge.
+No local clone/worktree/shell/filesystem work. Before a first write, report the exact current remote branch head and whether any preserved remote draft exists; then commit only the two assigned files to that existing branch. Do not create child PRs or trigger individual full CI. A owns final App.tsx composition and the single meaningful HUD batch validation.
+
+U05 remains permanently ABANDONED / PARTIALLY RETAINED; do not touch any U05 implementation, tests, branches, PRs or review.
