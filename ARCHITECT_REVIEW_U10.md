@@ -12,6 +12,7 @@
 | `7d8352d` | partial 策略 atomic / completed_groups | `app/services/ure_composition_states.py`、`tests/test_ure_composition_partial.py` |
 | `cf8979a` | U05 contest + U06 progress 组合节点 | `app/services/ure_composition.py`、`ure_composition_states.py`、`ure_composition_adapters.py`（新）、`ure_recipe_admission.py`、`tests/test_ure_composition_world_stages.py`（新）、`tests/test_ure_composition_progress_stage.py`（新） |
 | `31411c8` | 条件分支，只读已接受结果 | `app/services/ure_composition_branch.py`（新）、`ure_composition_states.py`、`tests/test_ure_composition_branch.py`（新） |
+| `bbdf349` | 执行器唯一计时权威；真实 contest 节点；`settle_composition` 传 world/branches | `action_executor.py`、`ure_composition_rule.py`、`ARCHITECT_REVIEW_U10.md`（新） |
 
 CI 同步改动：`.github/workflows/ci.yml` 的组合步骤加入上述全部测试文件；未降低任何门槛。
 
@@ -66,10 +67,28 @@ pytest -q
 
 ## 4. 明确未做（不要当成已完成）
 
-- 真实三求解器 same-saved-turn（U05+U08+U09 在同一真实存档回合跑完整链路）—— **进行中**：执行器已能构建 contest 节点并传入 `world`，尚未写端到端 HTTP 测试
 - 并行组内的检查点**合并**语义 —— 当前是拒绝，不是合并
-- progress 节点的独立 commit 重算 —— 未做
+- progress 节点的独立 commit 重算（contest 做了全状态比对）—— 未做
+- 三求解器**同一次** saved turn（U05+U08+U09 在一个 HTTP 请求内跑完）—— 未做；
+  当前已验证 U06 进度动作走真实 saved turn 全链路
 - U10 之外的 NPL2 / F9 / F11 / F10 —— 未开始
+
+## 4.2 真实 saved turn（`bbdf349` 之后新增）
+
+`tests/test_ure_composition_saved_turn.py` 走真实 `POST /api/sessions/{id}/turns`：
+
+1. 已审阅 Progress Work 动作 → F2 准入 → F3 提交 → `schema_version` 为当前值
+2. 输出 6、输入扣至 88、`turn_index == 1`（真实结算，不是桩）
+3. U06 检查点文档随同一原子快照落盘，`progress_witness == 6`，
+   `last_end_minute` 等于世界绝对分钟
+4. `get_session` 读回的状态与提交结果逐字节相同（无旁路表）
+5. 同一 `request_id` 重放返回 409，状态与回合数不变
+6. 该动作未触发任何 provider 调用
+
+**待架构师明确：**上述第 4 节的"三求解器同一次 turn"是否仍是 U10 的验收硬要求。
+当前 `action_executor` 单次动作只分派一个规则；要在一个请求内串起 U05+U08+U09，
+需要一个 `ReviewedCompositionActionRule` 挂到已审阅配置上，并用真实 F5 审阅
+绑定 contest 节点。这需要架构师确认挂载方式（配置位置、审阅对象、失败策略）。
 
 ## 4.1 本批又发现并修复的两处真实缺陷
 
