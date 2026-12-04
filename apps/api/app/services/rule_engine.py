@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 from hashlib import sha256
 import json
 from random import Random
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, model_validator
 
@@ -239,6 +239,78 @@ class DirectedContestActionRule(ActionRule):
         return self
 
 
+class ProductionSpec(StrictModel):
+    """Reviewed U07 production plan carried on the rule (ADR-URE2-011).
+
+    The recipe is described declaratively so validation can happen at rule-package
+    load time, while the actual settlement still runs through
+    ``ure_production_batches.compute_production`` with a trusted identity.
+    """
+
+    version: Literal[1]
+    conversion_ref: Annotated[StrictStr, Field(min_length=1, max_length=64,
+                                               pattern=r"^[A-Za-z0-9_-]+$")]
+    input_attribute: Annotated[StrictStr, Field(min_length=1, max_length=64,
+                                                pattern=r"^[A-Za-z0-9_-]+$")]
+    input_unit: Annotated[StrictStr, Field(min_length=1, max_length=16,
+                                           pattern=r"^[A-Za-z0-9_-]+$")]
+    input_per_batch: Annotated[StrictInt, Field(ge=1, le=10 ** 6)]
+    output_attribute: Annotated[StrictStr, Field(min_length=1, max_length=64,
+                                                 pattern=r"^[A-Za-z0-9_-]+$")]
+    output_unit: Annotated[StrictStr, Field(min_length=1, max_length=16,
+                                            pattern=r"^[A-Za-z0-9_-]+$")]
+    minutes_per_batch: Annotated[StrictInt, Field(ge=1, le=720)]
+    grades: Annotated[list["ProductionGrade"], Field(min_length=1, max_length=3)]
+    failure_authorized: StrictBool = False
+
+    @model_validator(mode="after")
+    def validate_plan(self):
+        if len({item.grade for item in self.grades}) != len(self.grades):
+            raise ValueError("duplicate production grade")
+        if sum(item.weight for item in self.grades) > 10000:
+            raise ValueError("production weights exceed the basis-point sum")
+        if not any(item.grade != "executed_failure" for item in self.grades):
+            raise ValueError("production requires a reachable product grade")
+        if any(item.grade == "executed_failure" for item in self.grades) \
+                and not self.failure_authorized:
+            raise ValueError("unapproved executed failure branch")
+        return self
+
+
+class ProductionGrade(StrictModel):
+    grade: Literal["standard", "high", "executed_failure"]
+    weight: Annotated[StrictInt, Field(ge=0, le=10000)]
+    yield_per_batch: Annotated[StrictInt, Field(ge=1, le=MAX_CHECK_VALUE)]
+
+
+class ReviewedProductionActionRule(ActionRule):
+    """Additive opt-in, exclusively settled by the reviewed U07 runtime.
+
+    EDEN-ADR-URE2-011: the enhanced production path is dedicated. This rule has
+    no legacy costs/effects of its own; the reviewed recipe owns them. The
+    execution layer must build a trusted ReplayIdentity from its real context.
+    """
+
+    reviewed_production: "ProductionSpec"
+
+    @model_validator(mode="after")
+    def exclusive_slot(self):
+        if (self.requires_target or self.same_location
+                or self.success_percent != 100 or not 1 <= self.minutes <= 720
+                or any((self.costs, self.success_effects, self.failure_effects,
+                        self.objective_check, self.objective_work,
+                        self.objective_work_gate, self.objective_allocation_gate,
+                        self.objective_contest,
+                        self.objective_parameter_evidence))):
+            raise ValueError("reviewed production requires an exclusive fixed action slot")
+        return self
+
+
+def production_review_keys(package):
+    return {key for key, rule in package.actions.items()
+            if isinstance(rule, ReviewedProductionActionRule)}
+
+
 def directed_contest_keys(package):
     return {key for rule in package.actions.values() if isinstance(rule, DirectedContestActionRule)
             for key in rule.directed_contest.counter_keys}
@@ -272,7 +344,7 @@ def rule_effects(rule: ActionRule) -> list[Effect]:
 class RulePackage(StrictModel):
     version: Literal[1] = 1
     attributes: dict[str, AttributeSpec | TypedAttributeSpec] = Field(default_factory=dict, max_length=128)
-    actions: dict[str, ActionRule | GradedActionRule | DirectedContestActionRule] = Field(default_factory=dict, max_length=128)
+    actions: dict[str, ActionRule | GradedActionRule | DirectedContestActionRule | ReviewedProductionActionRule] = Field(default_factory=dict, max_length=128)
 
     @model_validator(mode="after")
     def validate_references(self):

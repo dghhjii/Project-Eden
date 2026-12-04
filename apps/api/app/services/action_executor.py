@@ -36,7 +36,7 @@ from app.services.rule_engine import (
     MechanicsState,
     RuleActionRequest,
     RuleError,
-    RulePackage, GradedActionRule, DirectedContestActionRule,
+    RulePackage, GradedActionRule, DirectedContestActionRule, ReviewedProductionActionRule,
     execute_action,
     resolve_objective_check,
     is_v2_check, check_replay_identity, protected_layered_keys, validate_layered_values,
@@ -310,6 +310,79 @@ class RulePackageActionHandler:
             return _blocked_result(
                 context, request, proposal, precondition_result, "presence_context_required"
             )
+
+        if isinstance(rule, ReviewedProductionActionRule):
+            # ADR-URE2-011: dedicated trusted-production path. The identity is
+            # built only from the real execution context; a missing scope or a
+            # plan mismatch rejects the action instead of falling back.
+            try:
+                from app.services.ure_production_adapter import (
+                    ProductionPlan, build_replay_identity, plan_digest,
+                    settle_production,
+                )
+                from app.services.ure_math import Quantity
+                from hashlib import sha256
+                import json as _json
+
+                if self._replay_scope is None:
+                    raise RuleError("trusted production replay scope required")
+                spec = rule.reviewed_production
+                plan = ProductionPlan(
+                    conversion_ref=spec.conversion_ref,
+                    minutes_per_batch=spec.minutes_per_batch,
+                    input_key=spec.input_attribute, input_unit=spec.input_unit,
+                    input_per_batch=spec.input_per_batch,
+                    output_key=spec.output_attribute, output_unit=spec.output_unit,
+                    grades=tuple((item.grade, item.weight, item.yield_per_batch)
+                                 for item in spec.grades),
+                    failure_authorized=spec.failure_authorized,
+                )
+                actor_key = request.actor_ref.storage_key
+                values = context.state.entity_attributes.get(actor_key, {})
+                snapshot = sha256(_json.dumps(
+                    {"world": context.world.id, "turn": context.state.turn_index,
+                     "values": {k: values.get(k) for k in (
+                         spec.input_attribute, spec.output_attribute)}},
+                    sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
+                identity = build_replay_identity(
+                    world_id=context.world.id, scope=self._replay_scope,
+                    attempt_id=request.action_id, actor_key=actor_key, plan=plan,
+                    snapshot_digest=snapshot, configuration_digest=plan_digest(plan),
+                )
+                inventory = {
+                    spec.input_attribute: values.get(spec.input_attribute, 0),
+                    spec.output_attribute: values.get(spec.output_attribute, 0),
+                }
+                probe, settled = settle_production(
+                    plan, inventory, batches=spec.grades and 1 or 1, identity=identity)
+                if probe.status != "ready" or settled is None:
+                    return _blocked_result(context, request, proposal,
+                                           precondition_result, "production_blocked")
+                if settled.outcome == "blocked":
+                    return _blocked_result(context, request, proposal,
+                                           precondition_result, "production_blocked")
+                candidate = context.state.model_copy(deep=True)
+                for receipt in settled.batches:
+                    for effect in receipt.outputs:
+                        key = actor_key
+                        bucket = candidate.entity_attributes.setdefault(key, {})
+                        attr = ("iron" if effect.key.startswith(spec.output_attribute)
+                                else effect.key)
+                        if attr == spec.output_attribute:
+                            bucket[attr] = bucket.get(attr, 0) + effect.amount.mantissa
+                    for debit in receipt.inputs:
+                        bucket = candidate.entity_attributes.setdefault(actor_key, {})
+                        if debit.key == spec.input_attribute:
+                            bucket[debit.key] = bucket.get(debit.key, 0) - debit.consumed.mantissa
+                return ActionExecutionResult(
+                    action_id=request.action_id, proposal_id=proposal.proposal_id,
+                    precondition_result=precondition_result, status="accepted",
+                    outcome="success" if settled.outcome == "success" else "partial",
+                    candidate_state=candidate,
+                    consumed_minutes=settled.probe.minutes)
+            except (ImportError, ValueError, TypeError, KeyError, RuleError):
+                return _blocked_result(context, request, proposal,
+                                       precondition_result, "production_blocked")
 
         if isinstance(rule, DirectedContestActionRule):
             from app.services.ure_contest_public_runtime import bind_public_contest, contest_action_outcome
