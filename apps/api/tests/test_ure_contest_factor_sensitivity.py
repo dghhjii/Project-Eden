@@ -167,3 +167,62 @@ def test_ure05_fs_unbound_factor_source_is_rejected():
               action, proposal)
     with pytest.raises(Exception):
         compute(broken)
+
+
+# ADR-URE2-006 precision contract (P01-P07). The four reviewed factors and the
+# per-minute factor multiply as exact integers with scale 10000**n; trailing
+# decimal zeroes are cancelled first, and only a genuine over-precision case
+# takes one ROUND_HALF_UP step onto the contest rate grid.
+
+def test_ure05_p03_exact_decimal_rescale_is_lossless():
+    from app.services.ure_contest_adapter import _exact_decimal_rescale
+
+    # 234/625 is already lowest-terms and equals 3744/10000; either
+    # representation is exact, so no lossy rounding may occur.
+    from fractions import Fraction
+    numerator, scale, rounded = _exact_decimal_rescale(234 * 10 ** 4, 625 * 10 ** 4, 10 ** 8)
+    assert Fraction(numerator, scale) == Fraction(234, 625)
+    assert rounded is False
+
+
+def test_ure05_p04_over_precision_uses_round_half_up_once():
+    from app.services.ure_contest_adapter import _exact_decimal_rescale
+
+    # 1.0001**5 == 1.00050010001000050001; one HALF_UP step to 1e16.
+    exact = 10001 ** 5
+    numerator, scale, rounded = _exact_decimal_rescale(exact, 10000 ** 5, 10 ** 16)
+    assert (numerator, scale) == (10005001000100005, 10 ** 16)
+    assert rounded is True
+
+
+def test_ure05_p05_exact_rounding_midpoint_goes_up():
+    from app.services.ure_contest_adapter import _exact_decimal_rescale
+
+    # A tail of exactly half a target-grid unit must round up, not truncate.
+    # Value = 5/1e8 + 0.5 * 1/1e8 expressed at a finer grid (1e9).
+    target = 10 ** 8
+    numerator = 55            # 55 / 1e9 == 5.5 / 1e8
+    scale = 10 ** 9
+    out_num, out_scale, rounded = _exact_decimal_rescale(numerator, scale, target)
+    assert rounded is True
+    assert out_scale == target
+    assert out_num == 6       # 5.5 rounds up to 6 at the 1e8 grid
+
+
+def test_ure05_p06_repeat_settlement_is_identical():
+    args = setup()
+    bound = _with_factors(args, **{
+        "organization": ("organization_r", 12000),
+        "command": ("command_r", 13000),
+        "morale": ("morale_r", 8000),
+        "supply": ("supply_r", 6000),
+    })
+    first = compute(bound).result
+    second = compute(_with_factors(args, **{
+        "organization": ("organization_r", 12000),
+        "command": ("command_r", 13000),
+        "morale": ("morale_r", 8000),
+        "supply": ("supply_r", 6000),
+    })).result
+    assert first.actor_after == second.actor_after
+    assert first.steps == second.steps

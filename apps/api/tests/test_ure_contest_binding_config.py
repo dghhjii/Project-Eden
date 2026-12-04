@@ -58,6 +58,25 @@ def test_real_named_multichannel_config_matches_existing_adapter():
     assert state.model_dump()==before
 
 
+def test_ure05_fs09_historical_config_without_factors_stays_neutral():
+    """ADR-URE2-005 FS09: a config that never mentions ``factors`` must parse
+    and settle exactly as before. This is a different scenario from explicitly
+    binding four neutral factors, which is exercised in the sensitivity suite.
+    """
+    world, state, binding, action, proposal = setup()
+    raw = raw_config(binding)
+    # Historical shape: the optional key is simply absent on both sides.
+    for side in (raw["actor"], raw["target"]):
+        side.pop("factors", None)
+    assert "factors" not in raw["actor"] and "factors" not in raw["target"]
+    config, digest = prepare_contest_config(world, raw)
+    assert config.actor.factors is None
+    assert config.target.factors is None
+    rebound = convert(world, state, config, digest)
+    assert rebound.actor.factors is None
+    assert rebound.actor == replace(binding.actor, deployment_ref=None)
+
+
 @pytest.mark.parametrize("fault",["missing_policy","unknown_policy","missing_cohort",
     "implicit_minutes","bool_version","string_rate","extra_approval","extra_deployment",
     "extra_joint_distribution","duplicate_channel","missing_rate","alias"])

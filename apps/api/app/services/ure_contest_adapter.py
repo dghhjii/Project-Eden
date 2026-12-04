@@ -101,18 +101,21 @@ class CohortBinding:
 
 @dataclass(frozen=True)
 class ReviewedContestFactor:
-    """One reviewed U05 contest factor: attribute -> basis-point coefficient.
+    """One reviewed U05 contest factor binding (EDEN-ADR-URE2-005/006).
 
-    EDEN-ADR-URE2-004: organization, command, morale and supply must each be an
-    independent reviewed input. Composition happens in arithmetic, never by
-    collapsing the four attributes into one stored value. ``attribute`` names a
-    reviewed integer rule-package attribute owned by ``owner``; ``coefficient_bp``
-    is the already-reviewed neutral-centred multiplier (10000 == neutral).
+    A binding names *which owner* and *which reviewed attribute* to read; it is
+    not a frozen multiplier. The effective coefficient is always read from
+    current world state at settlement time, so a unit whose morale fell can
+    still fight at the lower value.
+
+    ``coefficient_bp`` is an optional review-time snapshot assertion. ``None``
+    (the normal case) trusts the live attribute; a concrete value additionally
+    requires the live attribute to still equal it.
     """
 
     attribute: str
     owner: str
-    coefficient_bp: int
+    coefficient_bp: int | None = None
 
 
 @dataclass(frozen=True)
@@ -150,6 +153,8 @@ class SideBinding:
     # Explicit reviewed deployment evidence for abstract faction owner, even
     # when only named members participate. Not inferred from faction name.
     deployment_ref: str | None = None
+    # EDEN-ADR-URE2-004 independent contest factors; neutral when absent.
+    factors: "ContestFactorBindings | None" = None
     # EDEN-ADR-URE2-004 independent contest factors; neutral when absent.
     factors: ContestFactorBindings | None = None
 
@@ -227,27 +232,28 @@ def _signature(space):
             space.definition.identity, space.quantum, space.definition.reference_ticks)
 
 
-def _side_factor_bp(package, state, binding, relevant):
-    """Resolve the four independent U05 factors into one exact bp coefficient.
+U05_INTERMEDIATE_MAX_SCALE = 10 ** 20
 
-    EDEN-ADR-URE2-004: organization, command, morale and supply are separate
-    reviewed inputs. Each is read from its own declared owner, so a commander
-    may differ from the contestant. Composition happens only in arithmetic.
-    Unbound factors are neutral (10000 bp) and reproduce the previous result
-    exactly; a bound factor whose owner/source is missing or not a reviewed
-    basis-point integer rejects the whole settlement rather than degrading.
+
+def _side_factor_bp(package, state, binding, relevant):
+    """Read the four independent U05 factors from current world state.
+
+    EDEN-ADR-URE2-006: this returns the exact review operands, never a value
+    collapsed onto the basis-point grid. Unbound factors are simply absent, so
+    a historical configuration reproduces the previous settlement exactly.
     """
     factors = binding.factors
     if factors is None:
-        return BASIS_POINTS
+        return ()
     entries = factors.entries()
     if not entries:
-        return BASIS_POINTS
-    product = 1
+        return ()
+    operands = []
     for name, factor in entries:
         _key(factor.attribute)
         _key(factor.owner)
-        _integer(factor.coefficient_bp, 0, 2 * BASIS_POINTS)
+        if factor.coefficient_bp is not None:
+            _integer(factor.coefficient_bp, 0, 2 * BASIS_POINTS)
         if factor.owner in relevant:
             owner_values = relevant[factor.owner]
         else:
@@ -256,24 +262,75 @@ def _side_factor_bp(package, state, binding, relevant):
         actual = owner_values.get(factor.attribute)
         _require(type(actual) is int and 0 <= actual <= 2 * BASIS_POINTS,
                  f"contest {name} factor must resolve to a reviewed basis-point integer")
-        _require(actual == factor.coefficient_bp,
-                 f"contest {name} factor binding does not match its reviewed source")
-        product *= actual
-    return product // (BASIS_POINTS ** (len(entries) - 1))
+        if factor.coefficient_bp is not None:
+            # Optional snapshot assertion only; dynamic attributes may legally
+            # differ from the value recorded at review time.
+            _require(actual == factor.coefficient_bp,
+                     f"contest {name} factor snapshot assertion does not match current state")
+        operands.append(actual)
+    return tuple(operands)
 
 
-def _rate(effective, source, counter, factor, factor_bp=BASIS_POINTS):
+def _exact_decimal_rescale(numerator, scale, max_scale):
+    """Reduce a decimal fraction to ``max_scale`` or less, exactly first.
+
+    ADR-URE2-006 layer 2: the denominator is always a power of ten, so trailing
+    decimal zeroes are cancelled before any lossy step. Returns the reduced
+    pair and whether a lossy rounding was required.
+    """
+    while scale > 1 and numerator % 10 == 0:
+        numerator //= 10
+        scale //= 10
+    if scale <= max_scale:
+        return numerator, scale, False
+    # Layer 3: a single ROUND_HALF_UP step, never more than once.
+    divisor = scale // max_scale
+    quotient, remainder = divmod(numerator, divisor)
+    if remainder * 2 >= divisor:
+        quotient += 1
+    return quotient, max_scale, True
+
+
+def _rate(effective, source, counter, factor, factor_operands=()):
+    """Reviewed per-minute rate with the independent U05 side factors applied.
+
+    ADR-URE2-006 four-layer scheme:
+      1. reviewed per-minute factor and side factors multiply as exact integers
+         with scale 10000**n (private U05 intermediate up to 10**20)
+      2. trailing decimal zeroes are cancelled first, so most cases stay exact
+      3. only if still too precise, one ROUND_HALF_UP step onto the contest
+         rate grid (MAX_RATE_SCALE)
+      4. the public Quantity, solver, counter and persistence contracts are then
+         used unchanged - no integer-tick shortcut
+    """
+    from app.services.ure_math import MAX_MANTISSA
+    # The contest rate consumer is stricter than plain Quantity: it requires
+    # scale <= MAX_RATE_SCALE (10**8). That is the grid we must land on.
+    from app.services.ure_contest_channels import MAX_RATE_SCALE
+
     _integer(factor, 0, BASIS_POINTS)
-    _integer(factor_bp, 0, (2 * BASIS_POINTS) ** 5)
+    _require(type(factor_operands) is tuple and len(factor_operands) <= 4
+             and all(type(bp) is int and 0 <= bp <= 2 * BASIS_POINTS
+                     for bp in factor_operands),
+             "invalid contest factor operands")
     _require(_signature(source) == _signature(counter)
              and effective.unit == source.unit, "contest rate reference-space mismatch")
-    # Same reviewed reference space only. Convert the actual post-cap physical
-    # quantity to counter ticks; no second gear/condition/environment factor.
     quantum = counter.quantum
     n, d = effective.mantissa * quantum.scale, effective.scale * quantum.mantissa
     ticks, remainder = divmod(n, d)
     _require(remainder == 0, "contest effective quantity not representable in ticks")
-    return Quantity(ticks * factor * factor_bp, BASIS_POINTS * BASIS_POINTS, counter.unit)
+
+    operands = (factor,) + tuple(factor_operands)
+    scale = BASIS_POINTS ** len(operands)
+    _require(scale <= U05_INTERMEDIATE_MAX_SCALE,
+             "contest factor scale exceeds the authorised U05 intermediate bound")
+    numerator = ticks
+    for bp in operands:
+        numerator *= bp
+    numerator, scale, _rounded = _exact_decimal_rescale(numerator, scale, MAX_RATE_SCALE)
+    _require(0 <= numerator <= MAX_MANTISSA,
+             "contest factor product exceeds the URE mantissa bound")
+    return Quantity(numerator, scale, counter.unit)
 
 
 def _present(ctx, key, location):
