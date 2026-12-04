@@ -375,6 +375,62 @@ class EvolutionSpec(StrictModel):
         return self
 
 
+class CompositionSpec(StrictModel):
+    """Reviewed U10 composition plan (ADR-URE2-013).
+
+    Declarative and bounded: nodes name a reviewed solver, a duration and the
+    keys they may touch, so the same validation the engine uses at execution time
+    also runs at rule-package load.
+    """
+
+    version: Literal[1]
+    recipe_id: Annotated[StrictStr, Field(min_length=1, max_length=64,
+                                          pattern=r"^[A-Za-z0-9_-]+$")]
+    nodes: Annotated[list["CompositionNodeSpec"], Field(min_length=1, max_length=32)]
+    edges: Annotated[list[list[StrictStr]], Field(max_length=64)] = []
+    max_total_minutes: Annotated[StrictInt, Field(ge=1, le=10 ** 6)] = 720
+
+    @model_validator(mode="after")
+    def validate_plan(self):
+        ids = [item.node_id for item in self.nodes]
+        if len(set(ids)) != len(ids):
+            raise ValueError("duplicate composition node")
+        known = set(ids)
+        for edge in self.edges:
+            if len(edge) != 2 or edge[0] not in known or edge[1] not in known:
+                raise ValueError("composition edge references an unknown node")
+            if edge[0] == edge[1]:
+                raise ValueError("composition self dependency rejected")
+        return self
+
+
+class CompositionNodeSpec(StrictModel):
+    node_id: Annotated[StrictStr, Field(min_length=1, max_length=64,
+                                        pattern=r"^[A-Za-z0-9_-]+$")]
+    operation: Literal["production", "allocation", "evolution"]
+    minutes: Annotated[StrictInt, Field(ge=1, le=720)]
+    writes: Annotated[list[StrictStr], Field(max_length=32)] = []
+    repeat: Annotated[StrictInt, Field(ge=1, le=16)] = 1
+
+
+class ReviewedCompositionActionRule(ActionRule):
+    """Additive opt-in: one player action settles a whole reviewed recipe."""
+
+    reviewed_composition: "CompositionSpec"
+
+    @model_validator(mode="after")
+    def exclusive_slot(self):
+        if (self.requires_target or self.same_location
+                or self.success_percent != 100 or not 1 <= self.minutes <= 720
+                or any((self.costs, self.success_effects, self.failure_effects,
+                        self.objective_check, self.objective_work,
+                        self.objective_work_gate, self.objective_allocation_gate,
+                        self.objective_contest,
+                        self.objective_parameter_evidence))):
+            raise ValueError("reviewed composition requires an exclusive fixed action slot")
+        return self
+
+
 class ReviewedEvolutionActionRule(ActionRule):
     """Additive opt-in, exclusively settled by the reviewed U09 runtime."""
 
@@ -453,7 +509,7 @@ def rule_effects(rule: ActionRule) -> list[Effect]:
 class RulePackage(StrictModel):
     version: Literal[1] = 1
     attributes: dict[str, AttributeSpec | TypedAttributeSpec] = Field(default_factory=dict, max_length=128)
-    actions: dict[str, ActionRule | GradedActionRule | DirectedContestActionRule | ReviewedProductionActionRule | ReviewedAllocationActionRule | ReviewedEvolutionActionRule] = Field(default_factory=dict, max_length=128)
+    actions: dict[str, ActionRule | GradedActionRule | DirectedContestActionRule | ReviewedProductionActionRule | ReviewedAllocationActionRule | ReviewedEvolutionActionRule | ReviewedCompositionActionRule] = Field(default_factory=dict, max_length=128)
 
     @model_validator(mode="after")
     def validate_references(self):

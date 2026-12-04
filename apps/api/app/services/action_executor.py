@@ -36,7 +36,7 @@ from app.services.rule_engine import (
     MechanicsState,
     RuleActionRequest,
     RuleError,
-    RulePackage, GradedActionRule, DirectedContestActionRule, ReviewedProductionActionRule, ReviewedAllocationActionRule, ReviewedEvolutionActionRule,
+    RulePackage, GradedActionRule, DirectedContestActionRule, ReviewedProductionActionRule, ReviewedAllocationActionRule, ReviewedEvolutionActionRule, ReviewedCompositionActionRule,
     execute_action,
     resolve_objective_check,
     is_v2_check, check_replay_identity, protected_layered_keys, validate_layered_values,
@@ -310,6 +310,81 @@ class RulePackageActionHandler:
             return _blocked_result(
                 context, request, proposal, precondition_result, "presence_context_required"
             )
+
+        if isinstance(rule, ReviewedCompositionActionRule):
+            # ADR-URE2-013: one player action settles a whole reviewed recipe.
+            # Each node delegates to the reviewed rule it names, so there is no
+            # second arithmetic authority and no parallel DAG definition.
+            try:
+                from app.services.ure_composition_rule import (
+                    CompositionStage, prepare_plan, settle_composition,
+                )
+
+                spec = rule.reviewed_composition
+                by_id = {item.node_id: item for item in spec.nodes}
+                stages = tuple(
+                    CompositionStage(item.node_id, item.operation, item.minutes,
+                                     tuple(item.writes), item.repeat)
+                    for item in spec.nodes)
+                requests = {}
+                # Build one typed request per node from its referenced rule.
+                built = {}
+                for stage_item in spec.nodes:
+                    bound = package.actions.get(stage_item.node_id)
+                    if bound is None:
+                        raise ValueError("composition node target missing")
+                    if isinstance(bound, ReviewedAllocationActionRule):
+                        from app.services.ure_allocation import (
+                            AllocationClaim, AllocationRequest,
+                        )
+                        from app.services.ure_math import Quantity
+                        sub = bound.reviewed_allocation
+                        claims = tuple(AllocationClaim(
+                            c.claimant_key, c.demand_ticks, c.capacity_ticks,
+                            c.reserved_ticks, c.eligible, c.priority)
+                            for c in sub.claimants)
+                        built[stage_item.node_id] = (
+                            AllocationRequest(
+                                sub.resource_attribute,
+                                Quantity(sub.stock_ticks, 1, sub.resource_unit),
+                                Quantity(sub.capacity_ticks, 1, sub.resource_unit),
+                                claims, sub.policy, 1),
+                            request.actor_ref.storage_key)
+                    elif isinstance(bound, ReviewedEvolutionActionRule):
+                        from app.services.ure_evolution import EvolutionRequest
+                        from app.services.ure_math import Quantity
+                        sub = bound.reviewed_evolution
+                        live = context.state.entity_attributes.get(
+                            sub.owner_key, {}).get(sub.attribute)
+                        if type(live) is not int:
+                            raise ValueError("composition evolution target missing")
+                        built[stage_item.node_id] = (
+                            EvolutionRequest(
+                                f"{sub.attribute}:{sub.owner_key}",
+                                Quantity(live, 1, sub.unit),
+                                Quantity(sub.lower_ticks, 1, sub.unit),
+                                Quantity(sub.upper_ticks, 1, sub.unit),
+                                Quantity(sub.rate_ticks_per_minute, 1, sub.unit),
+                                sub.direction, min(stage_item.minutes, 720),
+                                0, 1, 1),
+                            sub.owner_key, sub.attribute)
+                    else:
+                        raise ValueError("composition node type unsupported")
+                plan = prepare_plan(
+                    recipe_id=spec.recipe_id, stages=stages,
+                    edges=tuple((e[0], e[1]) for e in spec.edges),
+                    requests=built, max_total_minutes=spec.max_total_minutes)
+                composed = settle_composition(plan, context.state)
+                return ActionExecutionResult(
+                    action_id=request.action_id, proposal_id=proposal.proposal_id,
+                    precondition_result=precondition_result, status="accepted",
+                    outcome="success",
+                    candidate_state=composed.candidate_state,
+                    consumed_minutes=sum(
+                        item.minutes * item.repeat for item in spec.nodes))
+            except (ImportError, ValueError, TypeError, KeyError):
+                return _blocked_result(context, request, proposal,
+                                       precondition_result, "composition_blocked")
 
         if isinstance(rule, ReviewedEvolutionActionRule):
             # ADR-URE2-010: the interval comes from the executor's trusted time

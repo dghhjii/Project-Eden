@@ -120,7 +120,7 @@ jobs:
       - name: URE 2.0 U09 bounded constant-rate evolution and consumer regression
         run: pytest -q tests/test_ure_evolution.py tests/test_ure_evolution_consumer.py tests/test_ure_evolution_dispatch.py tests/test_ure_evolution_checkpoint.py
       - name: URE 2.0 U10 bounded composition graph and executor regression
-        run: pytest -q tests/test_ure_composition.py tests/test_ure_composition_runtime.py tests/test_ure_composition_states.py tests/test_ure_composition_chain.py tests/test_ure_composition_rule.py
+        run: pytest -q tests/test_ure_composition.py tests/test_ure_composition_runtime.py tests/test_ure_composition_states.py tests/test_ure_composition_chain.py tests/test_ure_composition_rule.py tests/test_ure_composition_action.py
       - name: URE 2.0 U11 bounded AI recipe proposal admission regression
         run: pytest -q tests/test_ure_recipe_admission.py tests/test_ure_recipe_bridge.py
       - name: URE 2.0 U12 reviewed graded lifecycle regression
