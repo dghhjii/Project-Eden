@@ -2,7 +2,7 @@
 
 **当前版本：** 2026-12-04  
 **仓库：** dghhjii/Project-Eden  
-**本地项目：** D:\\BaiduNetdiskDownload\\Project Eden  
+**本地项目：** D:\BaiduNetdiskDownload\Project Eden  
 **执行代理：** OpenCode + DeepSeek 4.1 Flash  
 **架构与审查：** ChatGPT 普通聊天窗口
 
@@ -70,7 +70,7 @@ DeepSeek 的开发模型身份不等于游戏运行时 provider。F10 之前不�
 
 ## 6. 本地开发与验证
 
-本地项目目录：D:\\BaiduNetdiskDownload\\Project Eden。
+本地项目目录：D:\BaiduNetdiskDownload\Project Eden。
 
 首次使用前检查 Git 仓库、origin、当前分支、HEAD、远端 main、未提交文件、未跟踪文件和未推送提交。不得假定本地目录与 GitHub 同步，不得执行破坏性清理。
 
