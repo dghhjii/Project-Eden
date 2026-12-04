@@ -425,7 +425,7 @@ class CompositionNodeSpecV2(StrictModel):
     rule_id: Annotated[StrictStr, Field(min_length=1, max_length=64,
                                         pattern=r"^[A-Za-z0-9_-]+$")]
     operation: Literal["production", "allocation", "evolution", "contest",
-                       "progress", "check"]
+                       "progress", "check", "recipe"]
     minutes: Annotated[StrictInt, Field(ge=1, le=720)]
     writes: Annotated[list[StrictStr], Field(max_length=32)] = []
     repeat: Annotated[StrictInt, Field(ge=1, le=16)] = 1
@@ -545,7 +545,14 @@ class CompositionSpecV2(StrictModel):
             COMPOSITION_VERSION, RecipeGraph, RecipeNode, StageWrites,
         )
         nodes = []
+        reference_only = False
         for item in self.nodes:
+            if item.operation == "recipe":
+                # A reference node is expanded into real family nodes at
+                # execution; its own shape is validated by the expander, so it is
+                # not turned into a RecipeNode here.
+                reference_only = True
+                continue
             kwargs = {}
             if item.time_mode is not None:
                 kwargs["time_mode"] = item.time_mode
@@ -554,6 +561,12 @@ class CompositionSpecV2(StrictModel):
             nodes.append(RecipeNode(item.node_id, item.operation, item.minutes,
                                     StageWrites(tuple(item.writes)), item.repeat,
                                     **kwargs))
+        if reference_only:
+            # Defer class/clock validation to the expanded graph; still reject an
+            # obvious self-cycle here.
+            if any(edge[0] == edge[1] for edge in self.edges):
+                raise ValueError("composition self dependency rejected")
+            return self
         graph = RecipeGraph(
             COMPOSITION_VERSION, self.recipe_id, tuple(nodes),
             tuple((edge[0], edge[1]) for edge in self.edges),
