@@ -50,6 +50,8 @@ def draft():
     ("无标题😀\r\n# 同名\r\n青禾\n# 同名\n青禾", "whole_source"),
     ("青禾" + "甲" * 30000 + "青禾", "sampled"),
     ("".join("# 同名\n青禾\n" for _ in range(100)), "sampled"),
+], ids=[
+    "empty", "whitespace", "unicode-dup-headings", "oversize-sampled", "many-sections",
 ])
 def test_coverage_and_reporting_are_independent(source, expected_coverage):
     manifest = build_compilation_source_input(source)

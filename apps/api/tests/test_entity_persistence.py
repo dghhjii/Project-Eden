@@ -4,6 +4,7 @@ from app.database import create_database_backup, get_connection, restore_databas
 from app.domain.entities import AttributeDefinition, EntityDefinition, EntityRef, EntityState
 from app.repositories.sessions import append_turn, create_session, get_session
 from app.schemas import StoryTurn, WorldDefinition
+from app.services.state_transition import CURRENT_WORLD_STATE_SCHEMA_VERSION
 
 
 def make_extension_world() -> WorldDefinition:
@@ -91,7 +92,7 @@ def test_extension_entities_and_dynamic_states_survive_session_and_backup_restor
         "item:quantum-key",
         "building:campus-library",
     }
-    assert loaded["world_state"].schema_version == 14
+    assert loaded["world_state"].schema_version == CURRENT_WORLD_STATE_SCHEMA_VERSION
 
     updated_state = loaded["world_state"].model_copy(update={
         "turn_index": 1,
@@ -125,7 +126,7 @@ def test_extension_entities_and_dynamic_states_survive_session_and_backup_restor
     assert restore_database_backup(backup) == 1
     restored = get_session(session_id)
     assert restored is not None
-    assert restored["world_state"].schema_version == 14
+    assert restored["world_state"].schema_version == CURRENT_WORLD_STATE_SCHEMA_VERSION
     assert {
         item.ref.storage_key: item.attributes
         for item in restored["world_state"].entity_states

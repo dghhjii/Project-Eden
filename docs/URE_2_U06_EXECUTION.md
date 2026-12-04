@@ -33,3 +33,30 @@ The saved player RulePackage path now has a U06 consumer for existing reviewed `
 - C's checkpoint codec and detached commit helper are integrated unchanged from `feature/ure2-u06-persist-a` HEAD `bab93d15174f5b3f3e6c69d7bc252c68ac1f3620`; source branch and four paths remain frozen.
 
 This is an integrated saved-session consumer candidate, not U06 module acceptance. Focused tests cover first commit, session reload, second-turn resume, duplicate request rejection, legacy non-zero progress, false gates and malformed checkpoints. Complete integrated API CI and one non-author U06 batch review remain pending. Multi-stage authored plans, independent actor/capacity/interruption ceilings and broader F6/NPL lifecycle integration remain future work.
+
+
+## 2026-12-04 - EDEN-ADR-URE2-001 dual-entry equivalence ruling
+
+Architecture ruling (ChatGPT, EDEN-ADR-URE2-001) resolves the conflict between
+the U06 saved-only checkpoint and the F7 dual-entry equality test.
+
+Decision C: dual-entry equivalence applies to gameplay state only. The single
+permitted difference is `ure_progress_checkpoints_json`, which is a trusted
+saved-session runtime extension. It remains authoritative persisted state for
+save integrity, replay and restore; it is excluded only from the per-request
+gameplay equality comparison, never from persistence validation.
+
+Consequences recorded here:
+
+- `scope[0] == "saved"` stays mandatory in ure_progress_saved_consumer.py.
+  Ephemeral turns must never mint a trusted checkpoint.
+- The shared F7 `both()` helper keeps requiring complete WorldState equality.
+  The U06 joint-consumer test uses an explicit, locally scoped projection that
+  drops exactly one field. No global laxness is introduced.
+- Every other gameplay field (clock, attributes, resources, accepted events,
+  NPC goals/plans/tasks, opportunities, competition results, offered choices)
+  must remain strictly equal between the two entries.
+- Future U06 capabilities (graded progress, multi-stage projects) must define
+  their own shared-support scope; they cannot reuse this exemption.
+
+Reference: PR #268 draft, fix commit bfe83cb (F7 schema-version compatibility).
