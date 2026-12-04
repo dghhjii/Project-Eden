@@ -79,7 +79,11 @@ def test_no_genre_literal_is_consulted_when_choosing_a_channel():
     for a different attribute.
     """
     import io
+    import pathlib
+    # Resolve relative to this file so the guard holds under any cwd. The old
+    # relative path only worked when pytest ran from apps/api.
     source = io.open(
-        "app/services/ure_production_adapter.py", encoding="utf-8").read()
+        pathlib.Path(__file__).resolve().parents[1] / "app" / "services"
+        / "ure_production_adapter.py", encoding="utf-8").read()
     assert '"iron"' not in source
     assert "'iron'" not in source

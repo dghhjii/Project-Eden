@@ -10,6 +10,7 @@ from app.schemas import (
 )
 from app.services.state_engine import apply_state_delta, migrate_world_state
 from app.services.state_transition import CURRENT_WORLD_STATE_SCHEMA_VERSION
+from app.database import CURRENT_SCHEMA_VERSION
 
 
 def make_world():
@@ -151,7 +152,7 @@ def test_v12_save_migration_survives_sqlite_backup_restore(tmp_path, monkeypatch
         ).fetchone()["world_state_json"])
         assert stored["schema_version"] == CURRENT_WORLD_STATE_SCHEMA_VERSION
         assert stored["events"][0]["participant_refs"] == [{"kind": "character", "id": "hero"}]
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 8
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == CURRENT_SCHEMA_VERSION
     assert restore_database_backup(backup) == 1
     restored = get_session(session_id)
     assert restored["world_state"].model_dump(mode="json") == loaded["world_state"].model_dump(mode="json")

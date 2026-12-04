@@ -7,8 +7,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import main as main_module
-from app.database import (create_database_backup, get_connection, get_database_generation,
-                          restore_database_backup)
+from app.database import (CURRENT_SCHEMA_VERSION, create_database_backup, get_connection,
+                          get_database_generation, restore_database_backup)
 from app.repositories.graded_audits import read_graded_audit
 from app.repositories.sessions import get_session
 from test_ure_check_settlement import graded_world, event_grade
@@ -194,12 +194,14 @@ def test_v6_backup_migrates_only_private_nullable_columns(offline, monkeypatch, 
     path.write_bytes(create_database_backup())
     with edit_backup(path) as conn:
         for name in ("graded_audit_json", "graded_audit_action_id", "graded_audit_commitment",
-                     "contest_audit_json", "contest_audit_action_id", "contest_audit_commitment"):
+                     "contest_audit_json", "contest_audit_action_id", "contest_audit_commitment",
+                     "composition_audit_json", "composition_audit_action_id",
+                     "composition_audit_commitment"):
             conn.execute(f"ALTER TABLE session_turns DROP COLUMN {name}")
         conn.execute("PRAGMA user_version=6")
     assert restore_database_backup(path.read_bytes()) == 1
     with get_connection() as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 8
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == CURRENT_SCHEMA_VERSION
     assert_session_unchanged(sid, before)
     assert rows(sid) == [(1, None, None, None)]
     assert read_graded_audit(sid, 1) is None
@@ -267,7 +269,9 @@ def test_v7_ddl_failure_is_atomic(offline, tmp_path):
     path.write_bytes(create_database_backup())
     with edit_backup(path) as conn:
         for name in ("graded_audit_json", "graded_audit_action_id", "graded_audit_commitment",
-                     "contest_audit_json", "contest_audit_action_id", "contest_audit_commitment"):
+                     "contest_audit_json", "contest_audit_action_id", "contest_audit_commitment",
+                     "composition_audit_json", "composition_audit_action_id",
+                     "composition_audit_commitment"):
             conn.execute(f"ALTER TABLE session_turns DROP COLUMN {name}")
         conn.execute("PRAGMA user_version=6")
     with edit_backup(path) as conn:
@@ -287,7 +291,7 @@ def test_v7_ddl_failure_is_atomic(offline, tmp_path):
         assert not any(row[1].startswith("graded_audit_")
                        for row in conn.execute("PRAGMA table_info(session_turns)"))
         _ensure_schema(conn)
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 8
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == CURRENT_SCHEMA_VERSION
 
 
 
@@ -395,14 +399,16 @@ def test_v7_contest_columns_migration_preserves_actual_graded_history(offline, m
     path = tmp_path / "v7-with-history.db"
     path.write_bytes(create_database_backup())
     with edit_backup(path) as conn:
-        for name in ("contest_audit_json", "contest_audit_action_id", "contest_audit_commitment"):
+        for name in ("contest_audit_json", "contest_audit_action_id", "contest_audit_commitment",
+                     "composition_audit_json", "composition_audit_action_id",
+                     "composition_audit_commitment"):
             conn.execute(f"ALTER TABLE session_turns DROP COLUMN {name}")
         conn.execute("PRAGMA user_version=7")
     assert restore_database_backup(path.read_bytes()) == 1
     assert rows(sid) == before
     assert read_graded_audit(sid, 1) == verified
     with get_connection() as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 8
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == CURRENT_SCHEMA_VERSION
         assert tuple(conn.execute("SELECT contest_audit_json,contest_audit_action_id,contest_audit_commitment "
                                   "FROM session_turns WHERE session_id=?", (sid,)).fetchone()) == (None, None, None)
 
@@ -414,7 +420,9 @@ def test_v8_ddl_failure_is_atomic(offline, tmp_path):
     path = tmp_path / "v8-migration-fault.db"
     path.write_bytes(create_database_backup())
     with edit_backup(path) as conn:
-        for name in ("contest_audit_json", "contest_audit_action_id", "contest_audit_commitment"):
+        for name in ("contest_audit_json", "contest_audit_action_id", "contest_audit_commitment",
+                     "composition_audit_json", "composition_audit_action_id",
+                     "composition_audit_commitment"):
             conn.execute(f"ALTER TABLE session_turns DROP COLUMN {name}")
         conn.execute("PRAGMA user_version=7")
     with edit_backup(path) as conn:
@@ -435,7 +443,7 @@ def test_v8_ddl_failure_is_atomic(offline, tmp_path):
         assert not any(name.startswith("contest_audit_") for name in columns)
         assert {"graded_audit_json", "graded_audit_action_id", "graded_audit_commitment"} <= columns
         _ensure_schema(conn)
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 8
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == CURRENT_SCHEMA_VERSION
 
 
 def test_stray_contest_audit_blocks_ordinary_repository_load_and_append(offline, monkeypatch, tmp_path):

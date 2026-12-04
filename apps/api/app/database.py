@@ -189,7 +189,7 @@ def _ensure_schema(connection: sqlite3.Connection) -> None:
                     "ALTER TABLE game_sessions ADD COLUMN runtime_metadata_json TEXT"
                 )
                 connection.execute("PRAGMA user_version = 5")
-            elif locked_version not in (5, 6, 7, 8):
+            elif locked_version not in range(5, CURRENT_SCHEMA_VERSION + 1):
                 raise sqlite3.DatabaseError("Unexpected schema version during v5 migration.")
             connection.commit()
         except Exception:
@@ -210,7 +210,7 @@ def _ensure_schema(connection: sqlite3.Connection) -> None:
                     "receipt_json TEXT NOT NULL)"
                 )
                 connection.execute("PRAGMA user_version = 6")
-            elif locked_version not in (6, 7, 8):
+            elif locked_version not in range(6, CURRENT_SCHEMA_VERSION + 1):
                 raise sqlite3.DatabaseError("Unexpected schema version during v6 migration.")
             connection.commit()
         except Exception:
@@ -231,7 +231,7 @@ def _ensure_schema(connection: sqlite3.Connection) -> None:
                 for name in ("graded_audit_json", "graded_audit_action_id", "graded_audit_commitment"):
                     connection.execute(f"ALTER TABLE session_turns ADD COLUMN {name} TEXT")
                 connection.execute("PRAGMA user_version = 7")
-            elif locked_version not in (7, 8):
+            elif locked_version not in range(7, CURRENT_SCHEMA_VERSION + 1):
                 raise sqlite3.DatabaseError("Unexpected schema version during v7 migration.")
             connection.commit()
         except Exception:
@@ -255,7 +255,7 @@ def _ensure_schema(connection: sqlite3.Connection) -> None:
                 for name in ("contest_audit_json", "contest_audit_action_id", "contest_audit_commitment"):
                     connection.execute(f"ALTER TABLE session_turns ADD COLUMN {name} TEXT")
                 connection.execute("PRAGMA user_version = 8")
-            elif locked_version != 8:
+            elif locked_version != 8 and locked_version != CURRENT_SCHEMA_VERSION:
                 raise sqlite3.DatabaseError("Unexpected schema version during v8 migration.")
             connection.commit()
         except Exception:

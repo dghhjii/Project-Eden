@@ -12,7 +12,7 @@ import pytest
 
 from app.database import (
     create_database_backup, get_connection, get_database_generation,
-    restore_database_backup,
+    restore_database_backup, CURRENT_SCHEMA_VERSION,
 )
 from app.repositories.contest_audits import read_contest_audit
 from app.repositories.graded_audits import read_graded_audit
@@ -44,7 +44,11 @@ def _rows(conn, *, legacy_columns=False):
     for table in TABLES:
         columns = [row[1] for row in conn.execute(f"PRAGMA table_info({table})")]
         if legacy_columns and table == "session_turns":
-            columns = [name for name in columns if name not in CONTEST_COLUMNS]
+            columns = [name for name in columns
+                       if name not in CONTEST_COLUMNS
+                       and name not in ("composition_audit_json",
+                                        "composition_audit_action_id",
+                                        "composition_audit_commitment")]
         result[table] = [tuple(row) for row in conn.execute(
             f"SELECT {','.join(columns)} FROM {table} ORDER BY 1")]
     return result
@@ -128,7 +132,12 @@ def _v7_file(path):
     with closing(sqlite3.connect(path)) as conn:
         assert conn.execute("PRAGMA journal_mode=DELETE").fetchone()[0] == "delete"
         with conn:
-            for name in CONTEST_COLUMNS:
+            # Strip every private audit column added after v7 so this is a
+            # genuine v7 schema (composition columns are v9, graded/contest are
+            # removed here by their own historical step).
+            for name in (*CONTEST_COLUMNS,
+                         "composition_audit_json", "composition_audit_action_id",
+                         "composition_audit_commitment"):
                 conn.execute(f"ALTER TABLE session_turns DROP COLUMN {name}")
             conn.execute("PRAGMA user_version=7")
     return path
@@ -161,7 +170,7 @@ def test_v7_entry_preserves_rows_and_allows_atomic_ordinary_continuation(
     assert read_graded_audit(sid, 1) == proof
     assert read_contest_audit(sid, 1) is None
     with get_connection() as conn:
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 8
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == CURRENT_SCHEMA_VERSION
         assert _rows(conn, legacy_columns=True) == old_rows
         assert tuple(conn.execute(
             f"SELECT {','.join(CONTEST_COLUMNS)} FROM session_turns").fetchone()) == (None, None, None)
@@ -229,7 +238,7 @@ def test_invalid_database_schema_is_refused_on_open_and_restore(
     with closing(sqlite3.connect(path)) as conn:
         with conn:
             if fault == "future":
-                conn.execute("PRAGMA user_version=9")
+                conn.execute(f"PRAGMA user_version={CURRENT_SCHEMA_VERSION + 1}")
             else:
                 conn.execute("ALTER TABLE session_turns ADD COLUMN contest_audit_json TEXT")
                 if fault == "incomplete_v8":

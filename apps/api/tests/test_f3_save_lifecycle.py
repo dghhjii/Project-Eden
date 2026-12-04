@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 
 from app import main as main_module
 from app.compat.legacy_runtime import runtime_metadata_from_legacy_state
-from app.database import create_database_backup, get_connection
+from app.database import CURRENT_SCHEMA_VERSION, create_database_backup, get_connection
 from app.domain.runtime import load_persisted_runtime_metadata
 from app.services.state_transition import CURRENT_WORLD_STATE_SCHEMA_VERSION
 from app.repositories.sessions import append_turn, create_session, get_session
@@ -92,7 +92,9 @@ def restored_v4(tmp_path, monkeypatch):
     try:
         connection.execute("PRAGMA journal_mode=DELETE")
         for column in ("graded_audit_json", "graded_audit_action_id", "graded_audit_commitment",
-                     "contest_audit_json", "contest_audit_action_id", "contest_audit_commitment"):
+                     "contest_audit_json", "contest_audit_action_id", "contest_audit_commitment",
+                     "composition_audit_json", "composition_audit_action_id",
+                     "composition_audit_commitment"):
             connection.execute(f"ALTER TABLE session_turns DROP COLUMN {column}")
         connection.execute("DROP TABLE world_reviews")
         connection.execute("ALTER TABLE game_sessions DROP COLUMN runtime_metadata_json")
@@ -112,7 +114,7 @@ def restored_v4(tmp_path, monkeypatch):
     assert restore.status_code == 200, restore.text
     assert restore.json() == {"restored": True, "session_count": 1}
     with get_connection() as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 8
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == CURRENT_SCHEMA_VERSION
         assert connection.execute("SELECT runtime_metadata_json FROM game_sessions").fetchone()[0] is None
     loaded = client.get(f"/api/sessions/{sid}")
     assert loaded.status_code == 200, loaded.text
