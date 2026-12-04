@@ -185,14 +185,25 @@ def test_ure05_p03_exact_decimal_rescale_is_lossless():
     assert rounded is False
 
 
-def test_ure05_p04_over_precision_uses_round_half_up_once():
-    from app.services.ure_contest_adapter import _exact_decimal_rescale
+def test_ure05_p04_production_rate_grid_single_rounding():
+    """ADR-URE2-007 P04: go straight to the production rate grid (10**8).
 
-    # 1.0001**5 == 1.00050010001000050001; one HALF_UP step to 1e16.
+    The U05 rate channel is stricter than public Quantity, so the conversion
+    must land directly on 10**8 instead of rounding to 10**16 and then again to
+    10**8. 1.0001**5 == 1.00050010001000050001 becomes 1.00050010.
+    """
+    from app.services.ure_contest_adapter import _exact_decimal_rescale
+    from app.services.ure_contest_channels import MAX_RATE_SCALE
+
+    assert MAX_RATE_SCALE == 10 ** 8
     exact = 10001 ** 5
-    numerator, scale, rounded = _exact_decimal_rescale(exact, 10000 ** 5, 10 ** 16)
-    assert (numerator, scale) == (10005001000100005, 10 ** 16)
+    numerator, scale, rounded = _exact_decimal_rescale(exact, 10000 ** 5, MAX_RATE_SCALE)
+    assert (numerator, scale) == (100050010, 10 ** 8)
     assert rounded is True
+    # Single-step bound: |error| <= 0.5 / 10**8.
+    from fractions import Fraction
+    error = abs(Fraction(numerator, scale) - Fraction(exact, 10000 ** 5))
+    assert error <= Fraction(1, 2 * 10 ** 8)
 
 
 def test_ure05_p05_exact_rounding_midpoint_goes_up():
@@ -226,3 +237,43 @@ def test_ure05_p06_repeat_settlement_is_identical():
     })).result
     assert first.actor_after == second.actor_after
     assert first.steps == second.steps
+
+
+def test_ure05_fs07_real_group_settlement_applies_shared_factor_once():
+    """ADR-URE2-007 FS07: prove the settled rate, not the parse count.
+
+    The target is a reviewed faction side. Its single factor is bound once at
+    the side level, so the settled rate must be 55 * 1.5 == 82.5 exactly. If the
+    factor were applied per span or re-applied at the group layer it would be
+    123.75. The comparison is on the actual solver output, not on parsing.
+    """
+    from fractions import Fraction
+
+    from app.services.ure_contest_adapter import _side_factor_bp
+    from app.services.world_profile import resolve_world_profile
+
+    args = setup(group=True)
+    world, state, binding, action, proposal = args
+    baseline = compute(args)
+    base_rates = {r.entity_key: Fraction(r.rate.mantissa, r.rate.scale)
+                  for r in baseline.rates}
+    assert base_rates["character:rival"] == Fraction(55)
+
+    world.world_bible.mechanics["attributes"]["command_factor"] = {
+        "label": "command", "kind": "integer", "unit": "basis-point",
+        "default": 15000, "minimum": 0, "maximum": 20000}
+    state.entity_attributes["character:rival"]["command_factor"] = 15000
+    target = replace(binding.target, factors=ContestFactorBindings(
+        command=ReviewedContestFactor("command_factor", "character:rival")))
+    grouped = (world, state, replace(binding, target=target), action, proposal)
+
+    package = resolve_world_profile(world.world_bible).rule_package
+    operands = _side_factor_bp(package, state, target, {})
+    assert operands == (15000,)
+
+    settled = compute(grouped)
+    rates = {r.entity_key: Fraction(r.rate.mantissa, r.rate.scale)
+             for r in settled.rates}
+    assert rates["character:rival"] == Fraction(165, 2)     # 55 * 1.5, once
+    assert rates["character:rival"] != Fraction(12375, 100)  # not applied twice
+    assert rates["character:lyra"] == base_rates["character:lyra"]
