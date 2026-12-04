@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { SceneStage } from "./components/SceneStage";
+import { InventoryPanel } from "./components/InventoryPanel";
+import { FactionStatusPanel } from "./components/FactionStatusPanel";
+import { WorldEventTimeline } from "./components/WorldEventTimeline";
 import { demoWorld } from "./data/demoWorld";
 import { advanceLocally } from "./lib/localRuntime";
 import { selectPendingSavedTurn, SavedTurnRequestError, type PendingSavedTurn, type StructuredActionOption } from "./lib/sessionTurnRequest";
@@ -1536,38 +1539,12 @@ function GameView(props: GameViewProps) {
             </div>
           )}
           <div className="world-state-metrics">
-            <div><small>世界时间</small><b>{props.worldState?.world_time || "故事开始"}</b></div>
+            <div><small>世界时间</small><WorldClock worldState={props.worldState} /></div>
             <div><small>已探索</small><b>{props.worldState?.explored_location_ids.length ?? 0} 处</b></div>
             <div><small>已知事件</small><b>{playerEvents.count}</b></div>
             <div><small>人物记忆</small><b>{props.worldState?.npc_memories.length ?? 0}</b></div>
           </div>
-          {playerEvents.recent.length > 0 && (
-            <div className="world-state-events">
-              <small>世界动态 · 最近事件</small>
-              {playerEvents.recent.map(({ event, causes }) => {
-                  const eventLocation = props.world.world_bible.locations.find((item) => item.id === event.location_id);
-                  const isLocal = event.location_id === props.worldState?.current_location_id;
-                  const eventKind = event.event_type || "story_event";
-                  const eventKindLabel: Record<string, string> = {
-                    opening_scene: "开场",
-                    npc_schedule: "日程活动",
-                    npc_interaction: "人物互动",
-                    faction_action: "势力行动",
-                    story_event: "剧情事件"
-                  };
-                  return <div className="world-event-row" key={event.id}>
-                    <div className="world-event-heading">
-                      <span className={isLocal ? "event-local" : "event-remote"}>{isLocal ? "当前地点" : "远处"}</span>
-                      <b>{eventKindLabel[eventKind] || "世界事件"}</b>
-                      {event.world_time && <time>{event.world_time}</time>}
-                    </div>
-                    <p>{event.summary}</p>
-                    <em>{eventLocation?.name || "地点未明确"}</em>
-                    {causes && <small className="world-event-cause">前因：{causes}</small>}
-                  </div>;
-                })}
-            </div>
-          )}
+          <WorldEventTimeline projection={playerEvents} />
           {props.worldState && (
             ((props.worldState.npc_goals?.length ?? 0) > 0
               || (props.worldState.tasks?.length ?? 0) > 0
@@ -1663,64 +1640,7 @@ function GameView(props: GameViewProps) {
                     })}
                 </div>
               )}
-              {(props.worldState.faction_states ?? []).length > 0 && (
-                <div className="world-faction-list">
-                  <b>势力生态</b>
-                  {[...(props.worldState.faction_states ?? [])]
-                    .sort((left, right) => right.influence - left.influence)
-                    .slice(0, 6)
-                    .map((factionState) => {
-                      const faction = props.world.world_bible.factions.find(
-                        (item) => item.id === factionState.faction_id
-                      );
-                      const members = factionState.member_character_ids.map((id) =>
-                        props.world.world_bible.characters.find((item) => item.id === id)?.name || id
-                      );
-                      const resources = Object.entries(factionState.resource_levels || {})
-                        .sort(([left], [right]) => left.localeCompare(right))
-                        .slice(0, 4);
-                      const relations = (props.worldState?.faction_relations ?? [])
-                        .filter((item) =>
-                          item.faction_a_id === factionState.faction_id
-                          || item.faction_b_id === factionState.faction_id
-                        )
-                        .slice(0, 3)
-                        .map((item) => {
-                          const otherId = item.faction_a_id === factionState.faction_id
-                            ? item.faction_b_id : item.faction_a_id;
-                          const otherName = props.world.world_bible.factions.find(
-                            (candidate) => candidate.id === otherId
-                          )?.name || otherId;
-                          return otherName + " · " + item.label + " (" + (item.score > 0 ? "+" : "") + item.score + ")";
-                        });
-                      const evidence = props.worldState?.events.find(
-                        (item) => item.id === factionState.last_event_id
-                      )?.summary;
-                      return <div className="world-faction-row" key={factionState.faction_id}>
-                        <div className="world-faction-heading">
-                          <b>{faction?.name || factionState.faction_id}</b>
-                          <span>{members.length} 名成员</span>
-                        </div>
-                        {members.length > 0 && <p>成员：{members.slice(0, 5).join("、")}</p>}
-                        <div className="world-faction-metric">
-                          <span>影响力</span>
-                          <div className="world-progress-track"><i style={{ width: factionState.influence + "%" }} /></div>
-                          <small>{factionState.influence}</small>
-                        </div>
-                        <div className="world-faction-metric">
-                          <span>凝聚力</span>
-                          <div className="world-progress-track"><i style={{ width: factionState.cohesion + "%" }} /></div>
-                          <small>{factionState.cohesion}</small>
-                        </div>
-                        {resources.length > 0 && (
-                          <p>资源可用度：{resources.map(([name, value]) => name + " " + value).join(" · ")}</p>
-                        )}
-                        {relations.length > 0 && <p>对外关系：{relations.join("；")}</p>}
-                        {evidence && <small className="world-faction-evidence">最近行动：{evidence}</small>}
-                      </div>;
-                    })}
-                </div>
-              )}
+              <FactionStatusPanel world={props.world} worldState={props.worldState} />
               {(props.worldState.npc_relationships ?? []).length > 0 && (
                 <div className="world-npc-relationship-list">
                   <b>NPC · 关系网络</b>
@@ -1850,7 +1770,7 @@ function GameView(props: GameViewProps) {
             </div>
           ))}
           {relationship && <div className="world-state-relationship"><small>{props.turn.speaker_name} · 人物关系</small><b>{relationship.label || "关系变化中"} · {relationship.score > 0 ? "+" : ""}{relationship.score}</b></div>}
-          {props.worldState && props.worldState.inventory.length > 0 && <div className="world-state-inventory"><small>随身物品</small><p>{props.worldState.inventory.map((item) => item.name + (item.quantity > 1 ? " ×" + item.quantity : "")).join("、")}</p></div>}
+          {props.worldState && <InventoryPanel inventory={props.worldState.inventory} />}
           {props.sourceIndex && (
             <div className="world-source-index">
               <small>原著资料 · 已建立本机索引</small>

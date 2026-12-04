@@ -1,0 +1,146 @@
+.world-event-timeline {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  margin-top: 12px;
+  padding-top: 11px;
+  border-top: 1px solid rgba(202, 203, 232, .12);
+  color: #d6d2e2;
+}
+
+.world-event-timeline__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.world-event-timeline__eyebrow {
+  color: #b7a981;
+  font: 7px var(--mono, "DM Mono", monospace);
+  letter-spacing: .14em;
+}
+
+.world-event-timeline__header h2 {
+  margin: 4px 0 0;
+  color: #e5e0ed;
+  font: 500 13px var(--serif, "Noto Serif SC", Georgia, serif);
+}
+
+.world-event-timeline__count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 24px;
+  padding: 0 7px;
+  border: 1px solid rgba(183, 169, 129, .25);
+  border-radius: 999px;
+  color: #d7c39a;
+  font: 10px var(--mono, "DM Mono", monospace);
+}
+
+.world-event-timeline__list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 260px;
+  margin: 0;
+  padding: 0 3px 0 0;
+  overflow-y: auto;
+  list-style: none;
+  scrollbar-color: rgba(183, 169, 129, .35) transparent;
+  scrollbar-width: thin;
+}
+
+.world-event-timeline__item {
+  position: relative;
+  min-width: 0;
+  padding: 0 0 9px 10px;
+  border-bottom: 1px solid rgba(202, 203, 232, .08);
+}
+
+.world-event-timeline__item::before {
+  position: absolute;
+  top: 4px;
+  bottom: 8px;
+  left: 0;
+  width: 2px;
+  border-radius: 2px;
+  background: rgba(183, 169, 129, .5);
+  content: "";
+}
+
+.world-event-timeline__meta {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  color: #85889f;
+  font: 7px var(--mono, "DM Mono", monospace);
+  letter-spacing: .02em;
+}
+
+.world-event-timeline__meta time {
+  overflow-wrap: anywhere;
+}
+
+.world-event-timeline__summary {
+  margin: 5px 0 0;
+  color: #d6d2e2;
+  font-size: 9px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+}
+
+.world-event-timeline__causes {
+  margin: 5px 0 0;
+  color: #9a8f79;
+  font-size: 8px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.world-event-timeline__causes span {
+  margin-right: 5px;
+  color: #b7a981;
+  font: 7px var(--mono, "DM Mono", monospace);
+}
+
+.world-event-timeline__empty,
+.world-event-timeline__footnote {
+  margin: 0;
+  color: #777b95;
+  font-size: 8px;
+  line-height: 1.6;
+}
+
+.world-event-timeline__empty {
+  padding: 10px 0 4px;
+}
+
+.world-event-timeline__footnote {
+  text-align: right;
+}
+
+@media (max-width: 620px) {
+  .world-event-timeline {
+    gap: 8px;
+    margin-top: 8px;
+    padding-top: 8px;
+  }
+
+  .world-event-timeline__header h2 {
+    font-size: 11px;
+  }
+
+  .world-event-timeline__list {
+    gap: 8px;
+    max-height: 180px;
+  }
+
+  .world-event-timeline__summary {
+    font-size: 8px;
+  }
+}
