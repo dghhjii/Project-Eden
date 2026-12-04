@@ -814,3 +814,21 @@ F3 persistence boundary: checkpoint data must live in a typed, versioned optiona
 Required focused proof: positive first saved Progress Work commits output/resource deltas, elapsed minutes, checkpoint and session turn atomically; reload returns the exact checkpoint; second turn resumes without free idle progress; stale/replayed/foreign-scope/malformed checkpoint and false gate produce no checkpoint or balance/time write; concurrent/stale CAS leaves the prior saved revision intact; legacy save without the field remains loadable and is not silently initialized. Test via synthetic reviewed worlds and the existing saved session route/append transaction only; no real provider or real user save.
 
 No other window currently owns these exact paths in the latest coordination/comment scan. No C helper path, U05 path, HUD path, or unrelated schema/API path may be edited. At the hard stop, preserve any working slice and mark the rest PARTIAL / ABANDONED_REMAINDER; do not reset the clock.
+
+
+### 2026-12-04 09:10 +08 — U06 saved consumer implementation pin
+
+A completed the first implementation slice under the existing feature clock (08:14–10:14 +08; no reset). Exact code SHA: `b1e5568da1ac0d47e02d5cd875376e2a6920ce40`; preceding implementation `652011d980a394cd7aa8340d132be7142ce1b7b3`, follow-up `e8a4ef2bae48a53795cfe24ed8f5bf603f388d8a`, and final code-only correction `b1e5568...` accepts the adapter's one trusted bounded `importance` parameter from the existing legacy player-rule converter.
+
+The integrated implementation now:
+- copies C's four PERSIST-A helper/test files unchanged from `bab93d15174f5b3f3e6c69d7bc252c68ac1f3620`;
+- adds the WorldState v15 optional checkpoint field and rejects/strips same-named unknown checkpoint extras from v14 or older snapshots;
+- routes saved-scope player Progress Work through U06 after canonical F2 `execute_action`, while ephemeral and non-progress/production Work remain on the existing path;
+- makes F3 independently recompute the saved checkpoint candidate and copy it only when the checkpoint and canonical Work attributes/time agree;
+- relies on the existing `append_turn` SQLite transaction/CAS to persist the checkpoint with the same accepted turn, time and resource changes; no schema/table/API sidecar or UI work.
+
+The exact changed implementation paths are the seven A-owned paths registered above plus the four C-authored helper/test paths copied unchanged. No U05, HUD, main, or unrelated window paths changed. The new saved consumer test covers first saved commit, reload, second-turn resume, duplicate request rejection, non-zero legacy progress without a checkpoint, false conditions, and malformed checkpoint rejection. The schema test covers refusing to promote a v14 unknown checkpoint field.
+
+**Validation status at 09:10 +08:** no local workspace was accessed and no local tests were run. GitHub Actions lookup for exact code SHA `b1e5568...` returned no run/checks. The only newest run visible was push run `#47240739362` for the older coordination SHA `b52eb3ae1e881dfcde49c2e43d02ef06371d37f8` (in progress); it is NOT evidence for this code. The earlier `51d8bfd...` CI success predates all U06 implementation and is irrelevant. Do not rerun an unchanged SHA or claim tests passed. Continue waiting for automatic CI on the current application tree; if no run appears, record the trigger blocker. At the 10:14 hard stop preserve working code and mark unverified/unfinished parts partial; do not extend the clock.
+
+Known bounded scope: the current ObjectiveWorkSpec exposes no separate project stage plan, so this saved consumer binds one terminal milestone to the reviewed output maximum; uses the exact fixed Work-v1 rate with carry scale 1; and uses the reviewed rule's `minutes` as the available time ceiling because this route has no independent trusted actor/capacity/interruption scheduler inputs. It does not claim multi-stage authoring or a full independent capacity scheduler. Existing non-zero legacy progress without a checkpoint remains on Work-v1 and is not auto-migrated.
