@@ -376,13 +376,18 @@ class RulePackageActionHandler:
                             ProductionPlan, build_replay_identity, plan_digest,
                         )
                         from app.services.ure_math import Quantity
+                        import json as _snapshot_json
                         sub = bound.reviewed_production
                         actor = request.actor_ref.storage_key
                         live = context.state.entity_attributes.get(actor, {})
                         _need = (sub.input_attribute, sub.output_attribute)
                         if any(type(live.get(k)) is not int for k in _need):
                             raise ValueError("composition production inventory missing")
-                        _snapshot = _json.dumps(
+                        # This branch is a separate scope from the standalone
+                        # production path, so it needs its own import. Reaching
+                        # for the other branch's alias raised UnboundLocalError
+                        # the first time a production composition actually ran.
+                        _snapshot = _snapshot_json.dumps(
                             {"world": context.world.id,
                              "turn": context.state.turn_index,
                              "values": {k: live.get(k) for k in _need}},

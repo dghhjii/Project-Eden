@@ -96,7 +96,34 @@ CI 的 Ubuntu 步骤先 `pip install -r requirements.txt`，所以那边不需�
 - **三求解器同一次 saved turn** —— contest 现可从已审阅配置进入组合（`151a0b2`），
   但尚未写端到端 HTTP 测试证明 U05+U08+U09 在一次 `POST /turns` 内全部落账
 
-## 4.7 U11 要求的 ephemeral 真实组合成功
+## 4.8 production 组合的真实 saved turn，以及两个必须裁定的发现
+
+`tests/test_ure2_composition_saved_production.py` 走真实
+`POST /api/sessions/{id}/turns`，配方为「冶炼 → 训练」：
+
+- 冶炼消耗 2 单位 `ore`、产出 `iron`，训练把 `skill` 从 10 推到 60
+- 持久化状态与响应逐字节相同
+- 同一 `request_id` 重放返回 409，状态不变
+
+**发现 1（真实崩溃 bug，已修）：`action_executor.py:385` 引用未定义的 `_json`。**
+
+组合 production 分支是独立作用域，`import json as _json` 只写在另一个分支
+（第 571 行）内部。因此**任何包含 production 节点的配方，一旦走真实 HTTP 路径必然
+抛 `UnboundLocalError`**。此前的绿测试全部只覆盖引擎层、从未经过这条分支。
+现已改为该分支自带导入，并加注释说明原因。
+
+**发现 2（需架构师裁定）：动作槽的 `minutes` 被完全忽略。**
+
+配方阶段合计 3 + 5 = 8 分钟，动作槽声明 6 分钟，实测世界时钟推进 **8 分钟**。
+即 `consumed_minutes` 取 `composed.result.elapsed_minutes`，槽位自身的 `minutes`
+不参与任何计算。
+
+两种口径都说得通：
+- 槽位是上限，配方必须落在其内（则当前实现越界，应改为拒绝或截断）
+- 槽位对组合动作仅是声明性字段，阶段合计才是权威（则当前实现正确）
+
+我不替架构师选。测试改为**钉住当前行为**（断言 `elapsed == 8` 且槽位确为 6），
+使这个不一致不会在无人察觉的情况变化。
 
 `tests/test_ure2_ephemeral.py` 走真实 `POST /api/game/turn`（scope 为
 `("ephemeral","ephemeral")`），四项断言：
