@@ -96,7 +96,32 @@ CI 的 Ubuntu 步骤先 `pip install -r requirements.txt`，所以那边不需�
 - **三求解器同一次 saved turn** —— contest 现可从已审阅配置进入组合（`151a0b2`），
   但尚未写端到端 HTTP 测试证明 U05+U08+U09 在一次 `POST /turns` 内全部落账
 
-## 4.9 逐分支真实执行覆盖（production 崩溃的教学结果）
+## 4.10 又一个真实数据丢失缺陷：并行合并只认白名单
+
+写 F6 兼容测试时暴露的。
+
+`_assert_parallel_mergeable` 原先只检查三样：`entity_states`、`events`、两份检查点
+文档。**其余所有 WorldState 字段——`npc_plans`、`npc_goals`、`inventory`、
+`relationships`、`tasks`、`faction_states`、`story_threads`——完全没被检查。**
+而合并只写回 `entity_attributes` 与检查点集合，所以并行组内的节点改动这些字段时，
+**改动会静默消失，而该阶段仍被报告为「已完成」**。
+
+这与早期的并行覆盖是同一类缺陷，只是换了个面；对 F6 影响最直接：并行组里的 NPC
+计划编辑会无声丢失。
+
+现在改为**白名单**（`entity_attributes` + 两份检查点文档），未来新增的 WorldState
+字段默认被拒绝，而不是默认被丢弃。`schema_version` 豁免，因为它是加载期属性、
+不是阶段效果。
+
+F5 / F6 兼容证据（`4fdac6b`、`e14787b`）：
+
+- F5：真实审阅流程产出的世界能解析出配方规则、能在其状态上执行；循环配方在
+  **应用计划时**就被拒绝，所以审阅过的世界不可能存下不可执行的配方
+- F6：组合执行前后 `npc_plans` / `npc_goals` 逐字节不变；输入状态不被修改；
+  原子回滚恢复计划面；并行组内的计划改动现在被拒绝而非消失
+
+**仍然未做：** F5 审阅流程本身**不检查** `reviewed_composition`（该字段只出现在规则
+模型与执行器中）。审阅是否应评估配方内容、依据什么标准，是架构决策。
 
 production 那个 `UnboundLocalError` 证明了：**分支能解析、有引擎层测试，仍然可能在真实
 路径上首次执行就崩**。因此我把「每个可从已审阅配置到达的 operation 都必须有真实
