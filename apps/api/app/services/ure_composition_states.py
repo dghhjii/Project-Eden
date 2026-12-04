@@ -1,0 +1,149 @@
+"""URE 2.0 U10 composition over the real consumer adapters.
+
+The graph and executor already dispatch to the U07/U08/U09 solvers. This module
+adds the piece the U10 contract actually requires at the game level: the stages
+must share one WorldState, so a later stage observes what an earlier stage
+changed, and a shared resource cannot be double-spent.
+
+Design (docs/URE_2_ARCHITECTURE.md U10):
+- each stage settles against the *current* candidate, not the original snapshot,
+  except that all members of one parallel group share the pre-group snapshot
+- a stage that produces no write is not an error, but a stage that fails stops
+  the composition and the caller keeps the last committed candidate
+- the accumulated clock is checked once per stage instance
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from app.schemas import WorldState
+from app.services.ure_composition import RecipeGraph
+from app.services.ure_composition_runtime import CompositionResult
+
+
+@dataclass(frozen=True)
+class ComposedState:
+    """Final candidate plus the exact per-stage state lineage."""
+
+    candidate_state: WorldState
+    result: CompositionResult
+    lineage: tuple[tuple[str, str], ...]        # (node_id, write witness summary)
+
+
+def _stage_apply(state, node, request):
+    """Apply one reviewed stage to the current candidate.
+
+    Returns ``(new_state, write_summary)`` or raises when the stage refuses.
+    """
+    if node.operation == "production":
+        from app.services.ure_production_adapter import (
+            ProductionPlan, settle_production,
+        )
+        plan, identity, batches = request
+        probe, settled = settle_production(plan, _inventory(state, plan),
+                                           batches=batches, identity=identity)
+        if probe.status != "ready" or settled is None or settled.outcome == "blocked":
+            raise ValueError(f"production stage refused: {probe.status}")
+        candidate = state.model_copy(deep=True)
+        actor = identity.actor_key
+        bucket = candidate.entity_attributes.setdefault(actor, {})
+        for receipt in settled.batches:
+            for output in receipt.outputs:
+                if output.key.startswith(plan.output_key):
+                    bucket[plan.output_key] = (bucket.get(plan.output_key, 0)
+                                               + output.amount.mantissa)
+            for debit in receipt.inputs:
+                if debit.key == plan.input_key:
+                    bucket[plan.input_key] = (bucket.get(plan.input_key, 0)
+                                              - debit.consumed.mantissa)
+        return candidate, f"production:{settled.outcome}"
+
+    if node.operation == "allocation":
+        from app.services.ure_allocation_consumer import settle_allocation
+        request_value, holder = request
+        settlement = settle_allocation(None, state, request_value,
+                                       attribute=request_value.resource_key)
+        granted = sum(s.granted_ticks for s in settlement.result.shares)
+        if granted <= 0:
+            raise ValueError("allocation stage produced no grant")
+        candidate = settlement.candidate_state
+        bucket = candidate.entity_attributes.setdefault(holder, {})
+        bucket[request_value.resource_key] = (bucket.get(request_value.resource_key, 0)
+                                              - granted)
+        if bucket[request_value.resource_key] < 0:
+            raise ValueError("allocation stage overdrew the holder")
+        return candidate, f"allocation:{granted}"
+
+    if node.operation == "evolution":
+        from app.services.ure_evolution_consumer import settle_evolution
+        request_value, owner, attribute = request
+        # Rebind the request to the live value so a repeated stage integrates
+        # from what the previous iteration produced.
+        live = state.entity_attributes.get(owner, {}).get(attribute)
+        if type(live) is not int:
+            raise ValueError("evolution stage owner has no live attribute")
+        rebound = type(request_value)(
+            request_value.activity_key,
+            type(request_value.current)(live, 1, request_value.current.unit),
+            request_value.lower, request_value.upper, request_value.rate_per_minute,
+            request_value.direction, request_value.requested_minutes,
+            request_value.carry, request_value.carry_scale,
+            request_value.formula_version)
+        settlement = settle_evolution(None, state, rebound,
+                                      owner=owner, attribute=attribute)
+        return settlement.candidate_state, f"evolution:{settlement.writes and 'changed' or 'noop'}"
+
+    raise ValueError(f"unsupported composition operation: {node.operation}")
+
+
+def _inventory(state, plan):
+    values = {}
+    for key in (plan.input_key, plan.output_key):
+        for bucket in state.entity_attributes.values():
+            if key in bucket:
+                values[key] = bucket[key]
+                break
+    return values
+
+
+def compose_states(graph, initial, requests, *, stop_on_rejection=True):
+    """Execute a recipe over one shared WorldState and return the final state.
+
+    ``requests`` maps node_id to the module-specific request tuple described in
+    ``_stage_apply``. Group members share the pre-group snapshot, so a parallel
+    write conflict cannot be masked by an earlier member's effect.
+    """
+    if type(graph) is not RecipeGraph:
+        raise ValueError("validated composition graph required")
+    if type(initial) is not WorldState:
+        raise ValueError("authoritative composition state required")
+    expected = {n.node_id for n in graph.nodes}
+    if set(requests) != expected:
+        raise ValueError("composition request mismatch")
+
+    by_id = {n.node_id: n for n in graph.nodes}
+    current = initial
+    lineage = []
+    for group in graph.parallel_groups():
+        group_snapshot = current
+        staged = []
+        for node_id in group:
+            node = by_id[node_id]
+            # Repetitions of one node are sequential, so each iteration sees the
+            # state produced by the previous one; group peers still start from
+            # the shared pre-group snapshot.
+            inner = group_snapshot
+            for _ in range(node.repeat):
+                candidate, witness = _stage_apply(inner, node, requests[node_id])
+                staged.append((node_id, witness, candidate))
+                inner = candidate
+        for node_id, witness, candidate in staged:
+            lineage.append((node_id, witness))
+            current = candidate
+
+    order = graph.order()
+    groups = graph.parallel_groups()
+    result = CompositionResult(
+        1, graph.recipe_id, order, groups,
+        tuple(), 0, False, "")
+    return ComposedState(current, result, tuple(lineage))

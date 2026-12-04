@@ -326,14 +326,14 @@ class RulePackageActionHandler:
                 if type(current) is not int:
                     raise ValueError("evolution target attribute missing")
                 minutes = min(rule.minutes, 720)
-                request = EvolutionRequest(
+                settle_request = EvolutionRequest(
                     f"{spec.attribute}:{owner}", Quantity(current, 1, spec.unit),
                     Quantity(spec.lower_ticks, 1, spec.unit),
                     Quantity(spec.upper_ticks, 1, spec.unit),
                     Quantity(spec.rate_ticks_per_minute, 1, spec.unit),
                     spec.direction, minutes, 0, 1, 1)
                 settlement = settle_evolution(
-                    context.world, context.state, request,
+                    context.world, context.state, settle_request,
                     owner=owner, attribute=spec.attribute)
                 if not settlement.writes:
                     return _blocked_result(context, request, proposal,
@@ -363,13 +363,13 @@ class RulePackageActionHandler:
                     item.claimant_key, item.demand_ticks, item.capacity_ticks,
                     item.reserved_ticks, item.eligible, item.priority,
                 ) for item in spec.claimants)
-                request = AllocationRequest(
+                settle_request = AllocationRequest(
                     spec.resource_attribute,
                     Quantity(spec.stock_ticks, 1, spec.resource_unit),
                     Quantity(spec.capacity_ticks, 1, spec.resource_unit),
                     claims, spec.policy, 1)
                 settlement = settle_allocation(
-                    context.world, context.state, request,
+                    context.world, context.state, settle_request,
                     attribute=spec.resource_attribute)
                 granted = sum(share.granted_ticks for share in settlement.result.shares)
                 if granted <= 0:
@@ -377,7 +377,7 @@ class RulePackageActionHandler:
                                            precondition_result, "allocation_empty")
                 candidate = settlement.candidate_state
                 # The stock owner pays exactly what the claimants receive.
-                source_key = request.resource_attribute
+                source_key = settle_request.resource_key
                 holder = candidate.entity_attributes.setdefault(
                     request.actor_ref.storage_key, {})
                 holder[source_key] = holder.get(source_key, 0) - granted
