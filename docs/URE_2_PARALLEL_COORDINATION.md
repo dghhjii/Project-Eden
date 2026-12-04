@@ -36,7 +36,7 @@ flowchart TD
  F8[Accepted F8 and 1.0] --> U1[U01-U04 pinned math attributes calibration checks]
  F8 --> N1[N01-A V5 registry dispatch]
  F8 --> N7A[N07-A clock conditions candidate]
- U1 --> U5[U05 actual contest]
+ U1 --> U5[U05 abandoned; completed subset retained]
  U1 --> U6[U06 progress]
  U1 --> U7[U07 production]
  U1 --> U8[U08 allocation]
@@ -64,7 +64,7 @@ flowchart TD
  F11 --> F10[F10 real provider last]
 ```
 
-Edges are broad completion / consumer dependencies, not a whole-stage implementation lock. The dashed U05 → U10 relationship is optional input only and never blocks U10 or unrelated URE / NPL work after U05 abandonment. Independent subnodes may proceed with actual frozen contracts. Later-stage independent work can be registered on satisfied real prerequisites; F9 / F11 / F10 formal gates remain unchanged. No temporary public API or placeholder authority.
+Edges are broad completion / consumer dependencies, not a whole-stage implementation lock. The dashed U05 → U10 relationship is an optional composition input only: it does not block U10's non-U05-dependent composition slices or unrelated URE / NPL work. No U05-dependent work may resume without explicit user reauthorization. The formal URE2 phase must not be reported COMPLETE while its approved matrix remains unmet. Independent subnodes may proceed with actual frozen contracts. Later-stage independent work can be registered on satisfied real prerequisites; F9 / F11 / F10 formal gates remain unchanged. No temporary public API or placeholder authority.
 
 ## Historical five-window task snapshot (not live; refresh #268 before any write)
 
