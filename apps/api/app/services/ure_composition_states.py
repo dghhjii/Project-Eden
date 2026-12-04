@@ -436,8 +436,17 @@ def _assert_parallel_mergeable(before, after):
 
 
 def _checkpoint_merge_supported(field):
-    """Whether this field's codec defines an identity-keyed merge law."""
-    return field == "ure_progress_checkpoints_json"
+    """Whether this field's codec defines an identity-keyed merge law.
+
+    Both do, and for the same reason:
+    - U06 records carry a unique ProgressIdentity (world, scope, actor, project)
+    - U09 carries are a table keyed by "owner|attribute"
+
+    There was no principled reason for U06 to merge and U09 to be refused; it was
+    simply the order in which they were implemented.
+    """
+    return field in ("ure_progress_checkpoints_json",
+                     "ure_evolution_checkpoints_json")
 
 
 def _merge_checkpoints(field, world, scope, base_payload, peer_payloads):
@@ -450,15 +459,17 @@ def _merge_checkpoints(field, world, scope, base_payload, peer_payloads):
     ``scope`` is the save scope owned by the caller; it is not derivable from the
     world definition, so guessing it would fabricate the checkpoint's owner.
     """
+    if world is None or scope is None:
+        raise CompositionContractError(
+            "checkpoint merge requires the reviewed world definition and scope")
+    if field == "ure_evolution_checkpoints_json":
+        return _merge_evolution_carries(base_payload, peer_payloads)
     from app.services.ure_progress_checkpoint import (
         decode_checkpoints, encode_checkpoints,
     )
 
     if field != "ure_progress_checkpoints_json":
         raise ValueError("no merge law for this checkpoint field")
-    if world is None or scope is None:
-        raise CompositionContractError(
-            "checkpoint merge requires the reviewed world definition and scope")
     merged = list(decode_checkpoints(base_payload, world_id=world.id, scope=scope))
     by_identity = {record.identity: record for record in merged}
     for payload in peer_payloads:
@@ -471,4 +482,45 @@ def _merge_checkpoints(field, world, scope, base_payload, peer_payloads):
                 raise ValueError(
                     "parallel composition checkpoint conflict on one identity")
     return encode_checkpoints(tuple(merged), world_id=world.id, scope=scope)
+
+
+def _merge_evolution_carries(base_payload, peer_payloads):
+    """Union the U09 carry table, refusing a conflict on the same owner|attribute.
+
+    The document is a dict of independent entries keyed by "owner|attribute", so
+    two peers advancing different attributes can be united. A peer that changed an
+    entry another peer also changed is a real conflict and is refused rather than
+    resolved by order.
+    """
+    from app.services.ure_evolution_checkpoint import CARRY_KEY
+
+    def entries_of(payload):
+        if payload in (None, ""):
+            return {}
+        if type(payload) is not str:
+            raise ValueError("invalid evolution checkpoint payload")
+        import json
+        document = json.loads(payload)
+        if type(document) is not dict:
+            raise ValueError("invalid evolution checkpoint document")
+        entries = document.get(CARRY_KEY)
+        if entries is None:
+            return {}
+        if type(entries) is not dict:
+            raise ValueError("invalid evolution carry table")
+        return entries
+
+    merged = dict(entries_of(base_payload))
+    for payload in peer_payloads:
+        for key, entry in entries_of(payload).items():
+            existing = merged.get(key)
+            if existing is None:
+                merged[key] = entry
+            elif existing != entry:
+                raise ValueError(
+                    "parallel composition checkpoint conflict on one evolution carry")
+    if not merged:
+        return None
+    import json
+    return json.dumps({CARRY_KEY: merged}, sort_keys=True, separators=(",", ":"))
 
