@@ -1,3 +1,4 @@
+import "./WorldEventTimeline.css";
 import type { projectPlayerVisibleEvents } from "../lib/playerVisibleEvents";
 
 type PlayerVisibleEventsProjection = ReturnType<typeof projectPlayerVisibleEvents>;
