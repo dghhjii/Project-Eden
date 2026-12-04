@@ -171,4 +171,8 @@ If these cannot be answered, audit or clarify first; do not start coding.
 - Send the new chat the feature ID, scope, original start record, current branch and SHAs, exact diff or relevant code, tests, approved architecture decisions, review history, blockers, and next action.
 - A new chat window is a continuity handoff, not a new project or a new feature. Do not reset the task, discard work, or redesign frozen contracts.
 - Never switch to ChatGPT Work, Workbench, or Codex as a fallback.
+- **CORE PRINCIPLE (the user stated it explicitly): contacting the architect is not optional.** Every finished feature must be handed to the architect with reviewable coordinates: SHA plus the exact file paths plus the evidence. A SHA alone is not reviewable. Writing findings into a document and continuing to develop is NOT a substitute for contacting the architect - that is unilateral decision-making while the architect is absent, which is exactly what this protocol exists to prevent.
+- **A browser accessibility tree being empty is not a reason to stop.** Reading the page is one attempt, not the only one: try writing into the composer (fill / press), a refreshed tab, and a brand-new ordinary chat window. Converting "I cannot read this page" into "the channel is unavailable" and then offering the user a manual relay is a substitution of excuses for the required action.
+- **While a question is awaiting an architect ruling, only undisputed work is allowed**: fixing real defects, adding evidence, and adding refusal-style safeguards. Do not choose a disputed contract on the architect's behalf (audit semantics, authority source, product boundaries, which value is authoritative).
+
 
