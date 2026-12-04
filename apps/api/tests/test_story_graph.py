@@ -12,7 +12,7 @@ from app.services import story_director
 from app.services.completion_port import ModelResult
 from app.services.decision_router import ActionRoute
 from app.services.prompt_builder import build_story_messages
-from app.services.state_transition import migrate_world_state
+from app.services.state_transition import CURRENT_WORLD_STATE_SCHEMA_VERSION, migrate_world_state
 from app.services.story_graph import (
     MAX_GOALS, MAX_PLANS_PER_GOAL, MAX_TASKS_PER_GOAL, MAX_RECENT_EVENTS,
     build_story_graph, character_event_graph, director_graph_context,
@@ -168,10 +168,10 @@ def test_old_schema_is_event_only_until_existing_migration_and_future_is_empty()
     assert graph.nodes and all(n.key[0] == "event" for n in graph.nodes)
     assert all(e.kind == "recorded_cause" for e in graph.edges)
     migrated, changed = migrate_world_state(world, raw)
-    assert changed and migrated.schema_version == 14
+    assert changed and migrated.schema_version == CURRENT_WORLD_STATE_SCHEMA_VERSION
     assert all(e.actor_ref is None and not e.target_refs and e.source_action_id is None for e in migrated.events)
     assert build_story_graph(world, migrated) == build_story_graph(world, state)
-    future = state.model_copy(update={"schema_version": 15})
+    future = state.model_copy(update={"schema_version": CURRENT_WORLD_STATE_SCHEMA_VERSION + 1})
     assert not build_story_graph(world, future).nodes
     assert not build_story_graph(world, future).edges
 
@@ -218,7 +218,7 @@ def test_saved_ephemeral_restore_and_idempotent_replay_graph(offline, monkeypatc
         with get_connection() as conn:
             conn.execute("UPDATE game_sessions SET world_state_json=? WHERE id=?", (json.dumps(raw), sid))
         state = get_session(sid)["world_state"]
-        assert state.schema_version == 14
+        assert state.schema_version == CURRENT_WORLD_STATE_SCHEMA_VERSION
         assert all(e.actor_ref is None and e.source_action_id is None for e in state.events)
     fake = FakePrimary(payload)
     monkeypatch.setattr(story_director, "OpenAICompatibleClient", lambda: fake)

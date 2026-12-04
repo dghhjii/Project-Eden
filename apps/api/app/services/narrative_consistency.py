@@ -825,6 +825,10 @@ def reconcile_director_opening(
         STATE, MAX_DEFINITIONS, definitions, event_id, open_candidate,
         canonical_opening_event, claim_available,
     )
+    from app.services.state_transition import (
+        CURRENT_WORLD_STATE_SCHEMA_VERSION as OPPORTUNITY_SCHEMA_CEILING,
+        STORY_THREAD_SCHEMA_VERSION as OPPORTUNITY_SCHEMA_FLOOR,
+    )
 
     world, previous, final = context.world, context.current_state, context.accepted_state
     from app.services.external_resource_grant import paired_keys
@@ -849,7 +853,8 @@ def reconcile_director_opening(
     if (before_opening is not None and opening_key is not None
             and accepted_opening is not None and fresh == {opening_key}
             and 1 <= len(entities) <= MAX_DEFINITIONS
-            and previous.schema_version == before_opening.schema_version == final.schema_version == 14
+            and previous.schema_version == before_opening.schema_version == final.schema_version
+            and OPPORTUNITY_SCHEMA_FLOOR <= final.schema_version <= OPPORTUNITY_SCHEMA_CEILING
             and final.turn_index == before_opening.turn_index == previous.turn_index + 1):
         try:
             # Re-derive the exact detached F2 candidate, not a second action.

@@ -16,7 +16,7 @@ from app.services.decision_router import ActionRoute
 from app.services.narrative_consistency import newly_accepted_event_ids
 from app.services.actor_evidence import actor_known_events
 from app.services.prompt_builder import build_story_messages
-from app.services.state_transition import StateTransitionService
+from app.services.state_transition import CURRENT_WORLD_STATE_SCHEMA_VERSION, StateTransitionService
 from app.services.state_engine import create_initial_world_state
 from app.services.story_graph import GRAPH_VERSION, GraphEdge, GraphNode, StoryGraphView, build_story_graph
 from app.services.story_patterns import detect_story_patterns
@@ -105,7 +105,7 @@ def test_group_membership_and_evidence_fail_closed(defect):
             final.events.extend(event(f"later-{i}", turn=final.turn_index, minute=final.minute_of_day,
                                       participants=("hero",), known=("hero",)) for i in range(8))
         else:
-            final.schema_version = 12 if defect == "legacy" else 15
+            final.schema_version = 12 if defect == "legacy" else CURRENT_WORLD_STATE_SCHEMA_VERSION + 1
         graph = build_story_graph(world, final)
     rows = summarize_goal_threads(graph)
     assert not any("shared" in t.task_ids for t in rows if t.goal_key == ("mira", "g1"))
