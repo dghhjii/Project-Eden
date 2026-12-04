@@ -838,3 +838,10 @@ Known bounded scope: the current ObjectiveWorkSpec exposes no separate project s
 #### Ownership extension — schema migration regression
 
 At 09:12 +08, A extends the same U06 feature's existing test-only ownership by one directly affected file: `apps/api/tests/test_database_migrations.py`. Current code SHA `2cc9f41143fd3bd7197d0405c33084b5320f4d10`; main remains `9003dc784b3fa688629db21ba848ed57e48af7f3`. This is required because that test explicitly asserts the current WorldState schema version after saved-session migrations. Only its current-version expectations are in scope; legacy input fixture versions remain unchanged. No other ownership or timebox change: original hard stop 10:14 +08.
+
+
+### 2026-12-04 09:32 +08 — U06 direct migration-test ownership extension
+
+A's exact-head API CI on d0f70f6d425432d0f836d54e6b282be37d82dc5d confirmed five setup errors in the existing apps/api/tests/test_f3_save_lifecycle.py::restored_v4 fixture: its post-restore assertion still expects WorldState schema v14, while the current v15 migration correctly returns v15. This is a directly affected compatibility expectation caused by U06's optional checkpoint schema version.
+
+To unblock the same U06 batch's existing save-lifecycle regression gate without touching F3 production code, A extends the current feature's exclusive test-only ownership to exactly apps/api/tests/test_f3_save_lifecycle.py, limited to the one current-version expectation at line 118 (14 -> 15). No other fixture contents, test semantics, production paths, or other window files are authorized. No other active window owns this path in the current coordination map. Original U06 hard stop remains 10:14 +08; this is not a new feature or timebox.
