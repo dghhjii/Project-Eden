@@ -96,7 +96,28 @@ CI 的 Ubuntu 步骤先 `pip install -r requirements.txt`，所以那边不需�
 - **三求解器同一次 saved turn** —— contest 现可从已审阅配置进入组合（`151a0b2`），
   但尚未写端到端 HTTP 测试证明 U05+U08+U09 在一次 `POST /turns` 内全部落账
 
-## 4.8 production 组合的真实 saved turn，以及两个必须裁定的发现
+## 4.9 逐分支真实执行覆盖（production 崩溃的教学结果）
+
+production 那个 `UnboundLocalError` 证明了：**分支能解析、有引擎层测试，仍然可能在真实
+路径上首次执行就崩**。因此我把「每个可从已审阅配置到达的 operation 都必须有真实
+HTTP 断言」当作规程。
+
+| operation | 真实 HTTP 证据 | 状态 |
+|---|---|---|
+| production | `test_ure2_composition_saved_production.py`（ore −2、iron +10） | ✅ |
+| evolution | 同上（skill 10→60） | ✅ |
+| allocation | 同上（holder 40→20、claimant 40→60） | ✅ |
+| contest | — | ⛔ 被 4.6 的审计问题阻塞 |
+
+**我尝试过用静态检查证明「没有同类 bug」，结论是做不到。** 模块级未定义名扫描通过、
+函数级扫描也通过，但当时 production 分支依然是坏的。原因是 Python 把「函数内任意
+位置出现 import」当作整个函数内该名字为局部变量，实际错误是 `UnboundLocalError`
+（已绑定为局部但该路径未赋值），不是可静态识别的自由变量。唯一可靠的验证是逐分支
+真实执行。
+
+**另外记录一条真实行为：** 已审阅属性的 `default` 对**每个**拥有该槽的实体生效，
+所以受领者初始也是 40 而非 0。仓库没有改写已存会话状态的接口，正确做法是在初始
+状态时用已审阅默认值给双方建槽，而不是回写存档。
 
 `tests/test_ure2_composition_saved_production.py` 走真实
 `POST /api/sessions/{id}/turns`，配方为「冶炼 → 训练」：
