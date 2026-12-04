@@ -18,6 +18,8 @@
 | `6aba4fa` | U12 生命周期（原子提交/重载/续跑/删除/迁移） | `tests/test_ure2_lifecycle.py`（新） |
 | `2b66d1a` | U12 真实 UI 证据记录 | `ARCHITECT_REVIEW_U10.md`、`apps/web/package-lock.json` |
 | `6b4a48f` | U12 NPL-1.0 共存 | `tests/test_ure2_npl_compatibility.py`（新） |
+| `3e6923b` | progress 节点独立重算 | `ure_composition_adapters.py`、`tests/test_ure_composition_progress_stage.py` |
+| `aea535e` | 并行检查点按 identity 合并 | `ure_composition_states.py`、`tests/test_ure_composition_progress_stage.py` |
 
 CI 同步改动：`.github/workflows/ci.yml` 的组合步骤加入上述全部测试文件；未降低任何门槛。
 
@@ -88,12 +90,26 @@ CI 的 Ubuntu 步骤先 `pip install -r requirements.txt`，所以那边不需�
 
 ## 4. 明确未做（不要当成已完成）
 
-- 并行组内的检查点**合并**语义 —— 当前是拒绝，不是合并
-- progress 节点的独立 commit 重算（contest 做了全状态比对）—— 未做
 - 三求解器**同一次** saved turn（U05+U08+U09 在一个 HTTP 请求内跑完）—— 未做；
   当前已验证 U06 进度动作走真实 saved turn 全链路
 - U10 之外的 NPL2 / F9 / F11 / F10 —— 未开始
 - NPL 2.0 其余能力类型与它自己的 exit 行 —— 未覆盖；只做了 U12 要求的兼容方向
+
+## 4.4 已关闭的两项（`aea535e`、`3e6923b`）
+
+**progress 节点独立重算（`3e6923b`）。** 组合适配器不再信任 U06 消费者返回值：
+用相同已审阅输入重算，写入集或区间不一致即硬失败；并对比结算前后检查点文档，
+拒绝「报告了效果却没推进检查点」。测试用调用计数证明重算确实执行，而不是被短路。
+
+**并行检查点合并（`aea535e`）。** 原先是「并行组内检查点变更一律拒绝」——安全但过严：
+两个推进不同项目的独立阶段无法并行。U06 编码本身给出合并律（记录带唯一
+identity），现在按 identity 求并集：单侧独有的记录加入；同一 identity 出现分歧
+则拒绝，绝不由顺序裁决。`checkpoint_scope` 是显式参数——`WorldDefinition` 没有
+scope 字段，凭空推导会把检查点归属到错误存档，所以无 scope 的合并是契约错误。
+
+**同时修掉一处我自己造成的真实损坏：** 我的编辑脚本匹配到过时快照，把模块写了
+两遍（717 行、两份 `compose_states`）。Python 静默绑定后一份旧定义，这正是
+`checkpoint_scope` 看似被忽略的原因。现已恢复单一函数定义。
 
 ## 4.3 U11 / U12 已补的实际证据
 
