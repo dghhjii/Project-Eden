@@ -179,7 +179,7 @@ def _inventory(state, plan, owner):
 
 
 def compose_states(graph, initial, requests, *, failure_policy="atomic",
-                   world=None, branches=()):
+                   world=None, branches=(), checkpoint_scope=None):
     """Execute a recipe over one shared WorldState and return one candidate.
 
     Exception text and forged writes are always fatal. Under ``atomic`` any
@@ -297,6 +297,7 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
                 merged = group_snapshot.model_copy(deep=True)
                 claimed = {}
                 group_lineage = []
+                peer_documents = {}
                 for node_id in group:
                     node = by_id[node_id]
                     peer = group_snapshot
@@ -306,6 +307,11 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
                         group_minutes[node_id] = group_minutes.get(node_id, 0) + minutes
                     delta = _observed_writes(group_snapshot, peer)
                     _assert_parallel_mergeable(group_snapshot, peer)
+                    for field in ("ure_progress_checkpoints_json",
+                                  "ure_evolution_checkpoints_json"):
+                        if getattr(group_snapshot, field) != getattr(peer, field):
+                            peer_documents.setdefault(field, []).append(
+                                getattr(peer, field))
                     declared = set(node.writes.keys)
                     undeclared = {item[1] for item in delta if item[1] not in declared}
                     if undeclared:
@@ -320,6 +326,10 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
                         claimed[slot] = node_id
                         merged.entity_attributes.setdefault(owner, {})[key] = value
                     group_lineage.append((node_id, witness))
+                for field, documents in peer_documents.items():
+                    setattr(merged, field, _merge_checkpoints(
+                        field, world, checkpoint_scope,
+                        getattr(group_snapshot, field), documents))
                 group_result = merged
         except CompositionContractError:
             # A malformed recipe is never a lawful partial outcome.
@@ -388,15 +398,58 @@ def _assert_parallel_mergeable(before, after):
     merges the observed deltas. Any surface that is not a per-entity attribute
     scalar cannot be merged that way: choosing one peer's value would silently
     discard the other's lawful effect, so it is refused instead.
+
+    The two checkpoint documents are the exception, and only because their codec
+    gives them a real merge law: each record carries a unique identity, so two
+    peers that advance different projects can be united by identity. A peer that
+    changes a record another peer also changed is a genuine conflict.
     """
     if before.entity_states != after.entity_states:
         raise ValueError("parallel composition cannot merge entity state changes")
     if before.events != after.events:
         raise ValueError("parallel composition cannot merge event changes")
-    # Checkpoint documents are opaque JSON strings owned by U06 and U09. Two
-    # peers cannot be merged by concatenating them, and dropping one silently
-    # would lose a durable checkpoint, so a shared-group change is refused.
     for field in ("ure_progress_checkpoints_json", "ure_evolution_checkpoints_json"):
-        if getattr(before, field) != getattr(after, field):
+        if getattr(before, field) == getattr(after, field):
+            continue
+        if not _checkpoint_merge_supported(field):
             raise ValueError(
                 f"parallel composition cannot merge checkpoint field {field}")
+
+
+def _checkpoint_merge_supported(field):
+    """Whether this field's codec defines an identity-keyed merge law."""
+    return field == "ure_progress_checkpoints_json"
+
+
+def _merge_checkpoints(field, world, scope, base_payload, peer_payloads):
+    """Union identity-keyed checkpoint documents, refusing real conflicts.
+
+    A record present in one peer only is added. A record present in several must
+    be identical, otherwise two peers disagree about the same checkpoint identity
+    and the merge is refused rather than resolved by arbitrary order.
+
+    ``scope`` is the save scope owned by the caller; it is not derivable from the
+    world definition, so guessing it would fabricate the checkpoint's owner.
+    """
+    from app.services.ure_progress_checkpoint import (
+        decode_checkpoints, encode_checkpoints,
+    )
+
+    if field != "ure_progress_checkpoints_json":
+        raise ValueError("no merge law for this checkpoint field")
+    if world is None or scope is None:
+        raise CompositionContractError(
+            "checkpoint merge requires the reviewed world definition and scope")
+    merged = list(decode_checkpoints(base_payload, world_id=world.id, scope=scope))
+    by_identity = {record.identity: record for record in merged}
+    for payload in peer_payloads:
+        for record in decode_checkpoints(payload, world_id=world.id, scope=scope):
+            existing = by_identity.get(record.identity)
+            if existing is None:
+                by_identity[record.identity] = record
+                merged.append(record)
+            elif existing != record:
+                raise ValueError(
+                    "parallel composition checkpoint conflict on one identity")
+    return encode_checkpoints(tuple(merged), world_id=world.id, scope=scope)
+

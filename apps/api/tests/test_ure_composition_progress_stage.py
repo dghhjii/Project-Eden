@@ -9,8 +9,10 @@ output attribute, debits the reviewed input, and advances the reviewed interval.
 """
 import pytest
 
+from app.schemas import WorldState
 from app.services.ure_composition import (
-    COMPOSITION_VERSION, RecipeGraph, RecipeNode, StageWrites,
+    COMPOSITION_VERSION, CompositionContractError, RecipeGraph, RecipeNode,
+    StageWrites,
 )
 from app.services.ure_composition_states import compose_states
 from app.services.ure_evolution import EvolutionRequest
@@ -70,17 +72,95 @@ def test_progress_stage_reports_its_elapsed_interval():
     assert composed.lineage[0][1] == "progress:2:8"
 
 
-def test_progress_stage_is_refused_inside_a_parallel_group():
-    """A checkpoint document cannot be merged from two peers."""
+def test_progress_and_another_stage_merge_in_a_parallel_group():
+    """Two independent peers may run together when only one touches a checkpoint.
+
+    The checkpoint codec gives records a unique identity, so a peer document can
+    be merged with the group base. This proves the merge path is reachable; the
+    conflict case is covered separately.
+    """
     world, state, request = progress_inputs()
     g = graph([node("work", "progress"),
                node("grow", "evolution", 5, ("energy",))])
-    # Neither node depends on the other, so they form one parallel group.
-    with pytest.raises(ValueError, match="checkpoint field"):
+    composed = compose_states(g, state, {
+        "work": request,
+        "grow": evolution_on("energy"),
+    }, world=world, checkpoint_scope=SCOPE)
+    assert composed.stopped is False
+    assert set(item[0] for item in composed.lineage) == {"work", "grow"}
+    # The progress write and the evolution write both survived the merge.
+    final = composed.candidate_state
+    assert final.entity_attributes["character:lyra"]["project_progress"] == 8
+    # energy starts at 40 and rises by 5/minute over 5 minutes.
+    assert final.entity_attributes["character:lyra"]["energy"] == 65
+    records = decode_checkpoints(
+        final.ure_progress_checkpoints_json, world_id=world.id, scope=SCOPE)
+    assert len(records) == 1 and records[0].progress_witness == 8
+
+
+def test_a_parallel_checkpoint_change_without_a_scope_is_refused():
+    """A merge must not invent the save scope that owns the checkpoint."""
+    world, state, request = progress_inputs()
+    g = graph([node("work", "progress"),
+               node("grow", "evolution", 5, ("energy",))])
+    with pytest.raises(CompositionContractError, match="requires the reviewed world"):
         compose_states(g, state, {
             "work": request,
             "grow": evolution_on("energy"),
         }, world=world)
+
+
+def test_two_peers_cannot_disagree_about_one_checkpoint_identity():
+    """A genuine conflict on the same identity is refused, not resolved by order."""
+    from app.services.ure_progress_checkpoint import decode_checkpoints, encode_checkpoints
+    from app.services.ure_composition_states import _merge_checkpoints
+
+    world, state, request = progress_inputs()
+    single = compose_states(graph([node("work", "progress")]), state,
+                            {"work": request}, world=world)
+    base_payload = single.candidate_state.ure_progress_checkpoints_json
+    records = decode_checkpoints(base_payload, world_id=world.id, scope=SCOPE)
+    assert len(records) == 1
+
+    # Two peers that both advanced the SAME identity differently: same fields,
+    # different witness. This is exactly the case the merge must refuse.
+    from dataclasses import replace
+    advanced = replace(records[0], progress_witness=records[0].progress_witness + 4)
+    diverged = encode_checkpoints((advanced,), world_id=world.id, scope=SCOPE)
+    assert diverged != base_payload
+
+    with pytest.raises(ValueError, match="checkpoint conflict"):
+        _merge_checkpoints("ure_progress_checkpoints_json", world, SCOPE,
+                           base_payload, [base_payload, diverged])
+
+
+def test_the_merge_adds_a_new_identity_instead_of_replacing_it():
+    """Different identities are unioned, so two projects can proceed in one group."""
+    from app.services.ure_progress_checkpoint import decode_checkpoints
+    from app.services.ure_composition_states import _merge_checkpoints
+
+    world, state, request = progress_inputs()
+    single = compose_states(graph([node("work", "progress")]), state,
+                            {"work": request}, world=world)
+    payload = single.candidate_state.ure_progress_checkpoints_json
+    records = decode_checkpoints(payload, world_id=world.id, scope=SCOPE)
+    assert len(records) == 1
+
+    from dataclasses import replace
+    other_identity = replace(
+        records[0],
+        identity=replace(records[0].identity, project_id="project-other"),
+        progress_witness=3)
+    from app.services.ure_progress_checkpoint import encode_checkpoints
+    other_payload = encode_checkpoints((other_identity,), world_id=world.id,
+                                       scope=SCOPE)
+
+    merged = _merge_checkpoints("ure_progress_checkpoints_json", world, SCOPE,
+                                payload, [other_payload])
+    merged_records = decode_checkpoints(merged, world_id=world.id, scope=SCOPE)
+    assert len(merged_records) == 2
+    assert {r.identity.project_id for r in merged_records} == {
+        "project_work", "project-other"}
 
 
 def test_a_sequential_world_stage_after_progress_is_allowed():
