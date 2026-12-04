@@ -66,12 +66,6 @@ def prepare_saved_progress_candidate(
         and type(parameters[0].value) is int and 1 <= parameters[0].value <= 5
     ):
         raise ValueError("unsupported saved Progress Work parameters")
-    # Importance is a bounded legacy presentation hint, not a U06 DSL input.
-    # Strip it only from the private candidate proposal; F2 already validated
-    # and executed the original proposal with its canonical correlation.
-    progress_proposal = proposal.model_copy(update={
-        "payload": proposal.payload.model_copy(update={"parameters": []})
-    })
     package = resolve_world_profile(world.world_bible).rule_package
     if package is None:
         raise ValueError("reviewed RulePackage required")
@@ -96,6 +90,12 @@ def prepare_saved_progress_candidate(
         proposal = proposal.model_copy(update={"location_ref": location_ref})
     if request.location_ref != location_ref or proposal.location_ref != location_ref:
         raise ValueError("saved Progress Work location mismatch")
+    # Importance is a bounded legacy presentation hint, not a U06 DSL input.
+    # Strip it only from the private candidate proposal; F2 already validated
+    # and executed the original proposal with its canonical correlation.
+    progress_proposal = proposal.model_copy(update={
+        "payload": proposal.payload.model_copy(update={"parameters": []})
+    })
 
     output = package.attributes.get(work.output_attribute)
     if output is None:
