@@ -36,7 +36,7 @@ from app.services.rule_engine import (
     MechanicsState,
     RuleActionRequest,
     RuleError,
-    RulePackage, GradedActionRule, DirectedContestActionRule, ReviewedProductionActionRule,
+    RulePackage, GradedActionRule, DirectedContestActionRule, ReviewedProductionActionRule, ReviewedAllocationActionRule, ReviewedEvolutionActionRule,
     execute_action,
     resolve_objective_check,
     is_v2_check, check_replay_identity, protected_layered_keys, validate_layered_values,
@@ -310,6 +310,88 @@ class RulePackageActionHandler:
             return _blocked_result(
                 context, request, proposal, precondition_result, "presence_context_required"
             )
+
+        if isinstance(rule, ReviewedEvolutionActionRule):
+            # ADR-URE2-010: the interval comes from the executor's trusted time
+            # budget; the plan supplies only the bounded rate and limits.
+            try:
+                from app.services.ure_evolution import EvolutionRequest
+                from app.services.ure_evolution_consumer import settle_evolution
+                from app.services.ure_math import Quantity
+
+                spec = rule.reviewed_evolution
+                owner = spec.owner_key
+                values = context.state.entity_attributes.get(owner, {})
+                current = values.get(spec.attribute)
+                if type(current) is not int:
+                    raise ValueError("evolution target attribute missing")
+                minutes = min(rule.minutes, 720)
+                request = EvolutionRequest(
+                    f"{spec.attribute}:{owner}", Quantity(current, 1, spec.unit),
+                    Quantity(spec.lower_ticks, 1, spec.unit),
+                    Quantity(spec.upper_ticks, 1, spec.unit),
+                    Quantity(spec.rate_ticks_per_minute, 1, spec.unit),
+                    spec.direction, minutes, 0, 1, 1)
+                settlement = settle_evolution(
+                    context.world, context.state, request,
+                    owner=owner, attribute=spec.attribute)
+                if not settlement.writes:
+                    return _blocked_result(context, request, proposal,
+                                           precondition_result, "evolution_noop")
+                return ActionExecutionResult(
+                    action_id=request.action_id, proposal_id=proposal.proposal_id,
+                    precondition_result=precondition_result, status="accepted",
+                    outcome="success", candidate_state=settlement.candidate_state,
+                    consumed_minutes=settlement.minutes)
+            except (ImportError, ValueError, TypeError, KeyError):
+                return _blocked_result(context, request, proposal,
+                                       precondition_result, "evolution_blocked")
+
+        if isinstance(rule, ReviewedAllocationActionRule):
+            # ADR-URE2-010: reviewed allocation executes against the real state.
+            # The stock source is debited and every claimant credited, so the
+            # world reflects an actual transfer rather than only a suggestion.
+            try:
+                from app.services.ure_allocation import (
+                    AllocationClaim, AllocationRequest,
+                )
+                from app.services.ure_allocation_consumer import settle_allocation
+                from app.services.ure_math import Quantity
+
+                spec = rule.reviewed_allocation
+                claims = tuple(AllocationClaim(
+                    item.claimant_key, item.demand_ticks, item.capacity_ticks,
+                    item.reserved_ticks, item.eligible, item.priority,
+                ) for item in spec.claimants)
+                request = AllocationRequest(
+                    spec.resource_attribute,
+                    Quantity(spec.stock_ticks, 1, spec.resource_unit),
+                    Quantity(spec.capacity_ticks, 1, spec.resource_unit),
+                    claims, spec.policy, 1)
+                settlement = settle_allocation(
+                    context.world, context.state, request,
+                    attribute=spec.resource_attribute)
+                granted = sum(share.granted_ticks for share in settlement.result.shares)
+                if granted <= 0:
+                    return _blocked_result(context, request, proposal,
+                                           precondition_result, "allocation_empty")
+                candidate = settlement.candidate_state
+                # The stock owner pays exactly what the claimants receive.
+                source_key = request.resource_attribute
+                holder = candidate.entity_attributes.setdefault(
+                    request.actor_ref.storage_key, {})
+                holder[source_key] = holder.get(source_key, 0) - granted
+                if holder[source_key] < 0:
+                    return _blocked_result(context, request, proposal,
+                                           precondition_result, "allocation_overdraw")
+                return ActionExecutionResult(
+                    action_id=request.action_id, proposal_id=proposal.proposal_id,
+                    precondition_result=precondition_result, status="accepted",
+                    outcome="success", candidate_state=candidate,
+                    consumed_minutes=0)
+            except (ImportError, ValueError, TypeError, KeyError):
+                return _blocked_result(context, request, proposal,
+                                       precondition_result, "allocation_blocked")
 
         if isinstance(rule, ReviewedProductionActionRule):
             # ADR-URE2-011: dedicated trusted-production path. The identity is

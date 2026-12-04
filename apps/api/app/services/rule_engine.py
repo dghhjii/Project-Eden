@@ -283,6 +283,48 @@ class ProductionGrade(StrictModel):
     yield_per_batch: Annotated[StrictInt, Field(ge=1, le=MAX_CHECK_VALUE)]
 
 
+class AllocationSpec(StrictModel):
+    """Reviewed U08 allocation plan carried on the rule (ADR-URE2-010).
+
+    Declares the shared stock/capacity source and the claimant list so the plan
+    can be validated at load time; settlement still runs through
+    ``ure_allocation.resolve_allocation`` with an independent re-derivation.
+    """
+
+    version: Literal[1]
+    resource_attribute: Annotated[StrictStr, Field(min_length=1, max_length=64,
+                                                   pattern=r"^[A-Za-z0-9_-]+$")]
+    resource_unit: Annotated[StrictStr, Field(min_length=1, max_length=16,
+                                              pattern=r"^[A-Za-z0-9_-]+$")]
+    stock_ticks: Annotated[StrictInt, Field(ge=0, le=10 ** 9)]
+    capacity_ticks: Annotated[StrictInt, Field(ge=0, le=10 ** 9)]
+    policy: Literal["priority", "max_min"]
+    claimants: Annotated[list["AllocationClaimant"], Field(min_length=1, max_length=50)]
+
+    @model_validator(mode="after")
+    def validate_plan(self):
+        keys = [item.claimant_key for item in self.claimants]
+        if len(set(keys)) != len(keys):
+            raise ValueError("duplicate allocation claimant")
+        return self
+
+
+class AllocationClaimant(StrictModel):
+    claimant_key: Annotated[StrictStr, Field(min_length=1, max_length=64,
+                                             pattern=r"^(character|faction):[A-Za-z0-9_-]{1,54}$")]
+    demand_ticks: Annotated[StrictInt, Field(ge=0, le=10 ** 9)]
+    capacity_ticks: Annotated[StrictInt, Field(ge=0, le=10 ** 9)]
+    reserved_ticks: Annotated[StrictInt, Field(ge=0, le=10 ** 9)] = 0
+    eligible: StrictBool = True
+    priority: Annotated[StrictInt, Field(ge=0, le=10 ** 9)] = 0
+
+    @model_validator(mode="after")
+    def validate_reservation(self):
+        if self.reserved_ticks > min(self.demand_ticks, self.capacity_ticks):
+            raise ValueError("allocation reservation exceeds demand or capacity")
+        return self
+
+
 class ReviewedProductionActionRule(ActionRule):
     """Additive opt-in, exclusively settled by the reviewed U07 runtime.
 
@@ -303,6 +345,73 @@ class ReviewedProductionActionRule(ActionRule):
                         self.objective_contest,
                         self.objective_parameter_evidence))):
             raise ValueError("reviewed production requires an exclusive fixed action slot")
+        return self
+
+
+class EvolutionSpec(StrictModel):
+    """Reviewed U09 evolution plan carried on the rule (ADR-URE2-010).
+
+    Describes one bounded interval change on a reviewed attribute. The clock
+    interval itself comes from the executor's trusted time budget, so the plan
+    never asserts elapsed minutes of its own.
+    """
+
+    version: Literal[1]
+    owner_key: Annotated[StrictStr, Field(min_length=1, max_length=64,
+                                          pattern=r"^(character|faction):[A-Za-z0-9_-]{1,54}$")]
+    attribute: Annotated[StrictStr, Field(min_length=1, max_length=64,
+                                          pattern=r"^[A-Za-z0-9_-]+$")]
+    unit: Annotated[StrictStr, Field(min_length=1, max_length=16,
+                                     pattern=r"^[A-Za-z0-9_-]+$")]
+    lower_ticks: Annotated[StrictInt, Field(ge=0, le=10 ** 9)]
+    upper_ticks: Annotated[StrictInt, Field(ge=0, le=10 ** 9)]
+    rate_ticks_per_minute: Annotated[StrictInt, Field(ge=1, le=10 ** 6)]
+    direction: Literal["increase", "decrease"]
+
+    @model_validator(mode="after")
+    def validate_bounds(self):
+        if self.lower_ticks > self.upper_ticks:
+            raise ValueError("evolution lower bound exceeds the upper bound")
+        return self
+
+
+class ReviewedEvolutionActionRule(ActionRule):
+    """Additive opt-in, exclusively settled by the reviewed U09 runtime."""
+
+    reviewed_evolution: "EvolutionSpec"
+
+    @model_validator(mode="after")
+    def exclusive_slot(self):
+        if (self.requires_target or self.same_location
+                or self.success_percent != 100 or not 1 <= self.minutes <= 720
+                or any((self.costs, self.success_effects, self.failure_effects,
+                        self.objective_check, self.objective_work,
+                        self.objective_work_gate, self.objective_allocation_gate,
+                        self.objective_contest,
+                        self.objective_parameter_evidence))):
+            raise ValueError("reviewed evolution requires an exclusive fixed action slot")
+        return self
+
+
+class ReviewedAllocationActionRule(ActionRule):
+    """Additive opt-in, exclusively settled by the reviewed U08 runtime.
+
+    EDEN-ADR-URE2-010: allocation must reach the executor with a real reviewed
+    plan. The rule owns no legacy costs/effects; the plan owns the arithmetic.
+    """
+
+    reviewed_allocation: "AllocationSpec"
+
+    @model_validator(mode="after")
+    def exclusive_slot(self):
+        if (self.requires_target or self.same_location
+                or self.success_percent != 100 or not 1 <= self.minutes <= 720
+                or any((self.costs, self.success_effects, self.failure_effects,
+                        self.objective_check, self.objective_work,
+                        self.objective_work_gate, self.objective_allocation_gate,
+                        self.objective_contest,
+                        self.objective_parameter_evidence))):
+            raise ValueError("reviewed allocation requires an exclusive fixed action slot")
         return self
 
 
@@ -344,7 +453,7 @@ def rule_effects(rule: ActionRule) -> list[Effect]:
 class RulePackage(StrictModel):
     version: Literal[1] = 1
     attributes: dict[str, AttributeSpec | TypedAttributeSpec] = Field(default_factory=dict, max_length=128)
-    actions: dict[str, ActionRule | GradedActionRule | DirectedContestActionRule | ReviewedProductionActionRule] = Field(default_factory=dict, max_length=128)
+    actions: dict[str, ActionRule | GradedActionRule | DirectedContestActionRule | ReviewedProductionActionRule | ReviewedAllocationActionRule | ReviewedEvolutionActionRule] = Field(default_factory=dict, max_length=128)
 
     @model_validator(mode="after")
     def validate_references(self):

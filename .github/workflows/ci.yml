@@ -116,9 +116,9 @@ jobs:
       - name: URE 2.0 U07 production batch solver and graded consumer regression
         run: pytest -q tests/test_ure_production_batches.py tests/test_ure_production_adapter.py tests/test_ure_production_dispatch.py tests/test_objective_work.py
       - name: URE 2.0 U08 bounded multi-party allocation and consumer regression
-        run: pytest -q tests/test_ure_allocation.py tests/test_ure_allocation_consumer.py
+        run: pytest -q tests/test_ure_allocation.py tests/test_ure_allocation_consumer.py tests/test_ure_allocation_dispatch.py
       - name: URE 2.0 U09 bounded constant-rate evolution and consumer regression
-        run: pytest -q tests/test_ure_evolution.py tests/test_ure_evolution_consumer.py
+        run: pytest -q tests/test_ure_evolution.py tests/test_ure_evolution_consumer.py tests/test_ure_evolution_dispatch.py
       - name: URE 2.0 U10 bounded composition graph and executor regression
         run: pytest -q tests/test_ure_composition.py tests/test_ure_composition_runtime.py
       - name: URE 2.0 U11 bounded AI recipe proposal admission regression
