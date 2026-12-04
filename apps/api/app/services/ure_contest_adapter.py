@@ -100,6 +100,45 @@ class CohortBinding:
 
 
 @dataclass(frozen=True)
+class ReviewedContestFactor:
+    """One reviewed U05 contest factor: attribute -> basis-point coefficient.
+
+    EDEN-ADR-URE2-004: organization, command, morale and supply must each be an
+    independent reviewed input. Composition happens in arithmetic, never by
+    collapsing the four attributes into one stored value. ``attribute`` names a
+    reviewed integer rule-package attribute owned by ``owner``; ``coefficient_bp``
+    is the already-reviewed neutral-centred multiplier (10000 == neutral).
+    """
+
+    attribute: str
+    owner: str
+    coefficient_bp: int
+
+
+@dataclass(frozen=True)
+class ContestFactorBindings:
+    """Private reviewed four-factor binding for one contest side.
+
+    Unbound factors stay neutral (10000 bp) so historical configurations keep
+    their previous settlement exactly. A bound but invalid or unowned source is
+    rejected by the caller, never silently neutralised.
+    """
+
+    organization: ReviewedContestFactor | None = None
+    command: ReviewedContestFactor | None = None
+    morale: ReviewedContestFactor | None = None
+    supply: ReviewedContestFactor | None = None
+
+    def entries(self):
+        return tuple(
+            (name, factor) for name, factor in (
+                ("organization", self.organization), ("command", self.command),
+                ("morale", self.morale), ("supply", self.supply),
+            ) if factor is not None
+        )
+
+
+@dataclass(frozen=True)
 class SideBinding:
     entity_key: str
     channels: tuple[ChannelBinding, ...]
@@ -111,6 +150,9 @@ class SideBinding:
     # Explicit reviewed deployment evidence for abstract faction owner, even
     # when only named members participate. Not inferred from faction name.
     deployment_ref: str | None = None
+    # EDEN-ADR-URE2-004 independent contest factors; neutral when absent.
+    factors: ContestFactorBindings | None = None
+
 
 
 @dataclass(frozen=True)
@@ -185,8 +227,44 @@ def _signature(space):
             space.definition.identity, space.quantum, space.definition.reference_ticks)
 
 
-def _rate(effective, source, counter, factor):
+def _side_factor_bp(package, state, binding, relevant):
+    """Resolve the four independent U05 factors into one exact bp coefficient.
+
+    EDEN-ADR-URE2-004: organization, command, morale and supply are separate
+    reviewed inputs. Each is read from its own declared owner, so a commander
+    may differ from the contestant. Composition happens only in arithmetic.
+    Unbound factors are neutral (10000 bp) and reproduce the previous result
+    exactly; a bound factor whose owner/source is missing or not a reviewed
+    basis-point integer rejects the whole settlement rather than degrading.
+    """
+    factors = binding.factors
+    if factors is None:
+        return BASIS_POINTS
+    entries = factors.entries()
+    if not entries:
+        return BASIS_POINTS
+    product = 1
+    for name, factor in entries:
+        _key(factor.attribute)
+        _key(factor.owner)
+        _integer(factor.coefficient_bp, 0, 2 * BASIS_POINTS)
+        if factor.owner in relevant:
+            owner_values = relevant[factor.owner]
+        else:
+            owner_values = _values(package, state, factor.owner)
+            relevant[factor.owner] = owner_values
+        actual = owner_values.get(factor.attribute)
+        _require(type(actual) is int and 0 <= actual <= 2 * BASIS_POINTS,
+                 f"contest {name} factor must resolve to a reviewed basis-point integer")
+        _require(actual == factor.coefficient_bp,
+                 f"contest {name} factor binding does not match its reviewed source")
+        product *= actual
+    return product // (BASIS_POINTS ** (len(entries) - 1))
+
+
+def _rate(effective, source, counter, factor, factor_bp=BASIS_POINTS):
     _integer(factor, 0, BASIS_POINTS)
+    _integer(factor_bp, 0, (2 * BASIS_POINTS) ** 5)
     _require(_signature(source) == _signature(counter)
              and effective.unit == source.unit, "contest rate reference-space mismatch")
     # Same reviewed reference space only. Convert the actual post-cap physical
@@ -195,7 +273,7 @@ def _rate(effective, source, counter, factor):
     n, d = effective.mantissa * quantum.scale, effective.scale * quantum.mantissa
     ticks, remainder = divmod(n, d)
     _require(remainder == 0, "contest effective quantity not representable in ticks")
-    return Quantity(ticks * factor, BASIS_POINTS, counter.unit)
+    return Quantity(ticks * factor * factor_bp, BASIS_POINTS * BASIS_POINTS, counter.unit)
 
 
 def _present(ctx, key, location):
@@ -234,6 +312,7 @@ def _side(ctx, package, binding, location, rates, fields, relevant):
                  "named participant not in authoritative faction")
     owner = _values(package, ctx.state, binding.entity_key)
     relevant[binding.entity_key] = owner
+    factor_bp = _side_factor_bp(package, ctx.state, binding, relevant)
     channel_keys = [c.key for c in binding.channels]
     _require(len(set(channel_keys)) == len(channel_keys), "duplicate contest channel")
     all_keys = [binding.participation, binding.credits]
@@ -283,7 +362,8 @@ def _side(ctx, package, binding, location, rates, fields, relevant):
                          "contest writes alias capability projection inputs")
             source = _space(package, check.capability_attribute, ctx.world.id)
             projected = resolve_layered_projection(package, check, values, location_id=location)
-            rate = _rate(projected.effective, source, spaces[rb.channel], rb.ticks_per_minute_bp)
+            rate = _rate(projected.effective, source, spaces[rb.channel],
+                         rb.ticks_per_minute_bp, factor_bp)
             rates.append(RateEvidence(member.entity_key, rb.channel, rb.projection_rule,
                                       projected.effective, rate))
             member_rates.append(ChannelRate(rb.channel, rate))
@@ -315,7 +395,7 @@ def _side(ctx, package, binding, location, rates, fields, relevant):
             if removed == band.count:
                 continue
             effective = source.quantity(band.tick)
-            rate = _rate(effective, source, spaces[c.channel], c.ticks_per_minute_bp)
+            rate = _rate(effective, source, spaces[c.channel], c.ticks_per_minute_bp, factor_bp)
             band_key = f"cohort:{record.distribution_digest[:48]}:{i:02d}"
             rates.append(RateEvidence(band_key, c.channel, record.plan.attribute_id, effective, rate))
             population.append(PopulationSpan(band_key, removed, band.count - removed,

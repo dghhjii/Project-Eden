@@ -7,7 +7,14 @@ from fractions import Fraction
 
 import pytest
 
+from dataclasses import replace
+
 from test_ure_contest_adapter import compute, setup
+from app.services.ure_contest_adapter import (
+    ContestFactorBindings, ReviewedContestFactor,
+)
+
+FACTORS = ("organization", "command", "morale", "supply")
 
 
 @pytest.mark.parametrize(
@@ -75,3 +82,88 @@ def test_single_factor_changes_real_bilateral_contest(factor, value, actor_ticks
         assert step.target_credit_debit == 1
     assert world.model_dump(mode="json") == original_world
     assert state.model_dump(mode="json") == original_state
+
+
+# EDEN-ADR-URE2-004: organization, command, morale and supply are four
+# independent reviewed inputs. Composition happens only in arithmetic; the
+# data layer never collapses them. Each case changes exactly one factor and
+# asserts a real settlement change, proving independence rather than a
+# middle-layer coefficient.
+
+def _with_factors(args, **coefficients):
+    """Bind selected factors to real reviewed basis-point attributes."""
+    world, state, binding, action, proposal = args
+    for name, (attribute, bp) in coefficients.items():
+        world.world_bible.mechanics["attributes"][attribute] = {
+            "label": name, "kind": "integer", "unit": "basis-point",
+            "default": bp, "minimum": 0, "maximum": 20000}
+        for key, values in state.entity_attributes.items():
+            values[attribute] = bp
+    factors = ContestFactorBindings(
+        **{name: ReviewedContestFactor(attribute, "character:lyra", bp)
+           for name, (attribute, bp) in coefficients.items()})
+    actor = replace(binding.actor, factors=factors)
+    return (world, state, replace(binding, actor=actor), action, proposal)
+
+
+@pytest.mark.parametrize("factor,bp,expected_ticks", [
+    ("organization", 5000, 55),
+    ("organization", 15000, 165),
+    ("command", 5000, 55),
+    ("command", 15000, 165),
+    ("morale", 5000, 55),
+    ("morale", 15000, 165),
+    ("supply", 5000, 55),
+    ("supply", 15000, 165),
+], ids=[
+    "org-low", "org-high", "cmd-low", "cmd-high",
+    "morale-low", "morale-high", "supply-low", "supply-high",
+])
+def test_ure05_fs_each_independent_factor_changes_real_settlement(factor, bp, expected_ticks):
+    args = setup()
+    baseline = compute(args)
+    assert baseline.result.actor_after.channels[0].progress == 110
+    attribute = factor + "_{}".format(bp)
+    candidate = compute(_with_factors(args, **{factor: (attribute, bp)}))
+    result = candidate.result
+    # The independent factor multiplies the reviewed effective rate exactly
+    # once; the target side is untouched because it binds no factors.
+    assert result.actor_after.channels[0].progress == expected_ticks
+    assert result.target_after == baseline.result.target_after
+
+
+def test_ure05_fs_neutral_factors_reproduce_previous_result():
+    args = setup()
+    baseline = compute(args)
+    neutral = compute(_with_factors(
+        args, **{name: (name + "_neutral", 10000) for name in FACTORS}))
+    assert neutral.result.actor_after == baseline.result.actor_after
+    assert neutral.result.target_after == baseline.result.target_after
+    assert neutral.result.minutes == baseline.result.minutes
+    assert neutral.result.outcome == baseline.result.outcome
+
+
+def test_ure05_fs_four_factors_compose_exactly():
+    args = setup()
+    baseline = compute(args)
+    candidate = compute(_with_factors(args, **{
+        "organization": ("organization_x", 12000),
+        "command": ("command_x", 13000),
+        "morale": ("morale_x", 8000),
+        "supply": ("supply_x", 6000),
+    }))
+    # F = 1.2 * 1.3 * 0.8 * 0.6 = 0.7488; 110 ticks * 0.7488 = 82.368 -> 82
+    expected = (110 * 12000 * 13000 * 8000 * 6000) // (10000 ** 4)
+    assert expected == 82
+    assert candidate.result.actor_after.channels[0].progress == expected
+
+
+def test_ure05_fs_unbound_factor_source_is_rejected():
+    args = setup()
+    world, state, binding, action, proposal = args
+    factors = ContestFactorBindings(
+        command=ReviewedContestFactor("missing_attribute", "character:lyra", 10000))
+    broken = (world, state, replace(binding, actor=replace(binding.actor, factors=factors)),
+              action, proposal)
+    with pytest.raises(Exception):
+        compute(broken)

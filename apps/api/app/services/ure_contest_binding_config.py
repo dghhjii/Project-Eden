@@ -20,7 +20,8 @@ from app.services.ure_cohort_initialization import (
 from app.services.opportunity_rules import is_opportunity_rule
 from app.services.ure_contest_adapter import (
     POLICY, ChannelBinding, RateBinding, NamedBinding, CohortBinding, SideBinding,
-    ContestBinding, _digest, _space, _signature, _key,
+    ContestBinding, ContestFactorBindings, ReviewedContestFactor,
+    _digest, _space, _signature, _key,
 )
 from app.services.ure_contest_channels import (
     BASIS_POINTS, MAX_CHANNELS, MAX_COUNTER, MAX_MEMBERS, MAX_MINUTES, MAX_POOLS,
@@ -66,6 +67,21 @@ class CohortConfig(_Config):
     ticks_per_minute_bp: Bp
 
 
+class FactorConfig(_Config):
+    """One reviewed U05 independent contest factor (EDEN-ADR-URE2-004)."""
+
+    attribute: Key
+    owner: Key
+    coefficient_bp: Annotated[StrictInt, Field(ge=0, le=2 * BASIS_POINTS)]
+
+
+class SideFactorsConfig(_Config):
+    organization: FactorConfig | None
+    command: FactorConfig | None
+    morale: FactorConfig | None
+    supply: FactorConfig | None
+
+
 class SideConfig(_Config):
     entity_key: Key
     channels: list[ChannelConfig] = Field(min_length=1, max_length=MAX_CHANNELS)
@@ -74,6 +90,8 @@ class SideConfig(_Config):
     credits: Key
     credit_per_minute: Annotated[StrictInt, Field(ge=0, le=MAX_COUNTER)]
     cohort: CohortConfig | None  # explicit null, never infer an anonymous group
+    # Null keeps historical configurations exactly neutral.
+    factors: SideFactorsConfig | None = None
 
 
 class ContestConfig(_Config):
@@ -312,10 +330,19 @@ def bind_contest_config(world: WorldDefinition, state: WorldState, config: Conte
                                        c.channel, c.ticks_per_minute_bp)
             else:
                 _require(e.cohort_deployment_ref is None, "unexpected cohort deployment")
+        factors = None
+        if side.factors is not None:
+            entries = {name: getattr(side.factors, name)
+                       for name in ("organization", "command", "morale", "supply")
+                       if getattr(side.factors, name) is not None}
+            if entries:
+                factors = ContestFactorBindings(**{
+                    name: ReviewedContestFactor(item.attribute, item.owner, item.coefficient_bp)
+                    for name, item in entries.items()})
         result.append(SideBinding(side.entity_key,
             tuple(ChannelBinding(**ch.model_dump()) for ch in side.channels),
             tuple(NamedBinding(n.entity_key, tuple(RateBinding(**rb.model_dump()) for rb in n.rates))
                   for n in side.named),
-            side.participation, side.credits, side.credit_per_minute, cohort, ref))
+            side.participation, side.credits, side.credit_per_minute, cohort, ref, factors))
     return ContestBinding(config.world_id, config.rule_id, config.location_id, config.policy,
                           result[0], result[1], config.minutes)
