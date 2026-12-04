@@ -108,3 +108,38 @@ def test_malformed_saved_checkpoint_fails_closed_without_mutation():
     else:
         raise AssertionError("malformed saved checkpoint must be rejected")
     assert state.model_dump(mode="json") == original
+
+
+def test_f3_mismatch_rejects_entire_saved_turn_without_append(api, monkeypatch):
+    draft, world_source, plan, _ = review_fixture(api, monkeypatch)
+    add_work(world_source["world_bible"]["mechanics"])
+    world_source["world_bible"]["mechanics"]["actions"]["project_work"]["minutes"] = 6
+    pending = ok(edit_plan(api, draft, world_source, plan))
+    saved = ok(confirm(api, pending))
+    session_id = saved["session_id"]
+    configure_api(monkeypatch, {"time_advance_minutes": 0})
+    option = choose(saved_options(api, session_id), "project_work")
+
+    import app.services.ure_progress_saved_consumer as saved_consumer
+    original_prepare = saved_consumer.prepare_saved_progress_candidate
+    calls = {"count": 0}
+
+    def corrupt_only_f3_candidate(*args, **kwargs):
+        calls["count"] += 1
+        candidate = original_prepare(*args, **kwargs)
+        if calls["count"] == 2 and candidate is not None:
+            candidate.state.ure_progress_checkpoints_json = "[]"
+        return candidate
+
+    monkeypatch.setattr(
+        saved_consumer, "prepare_saved_progress_candidate", corrupt_only_f3_candidate,
+    )
+    before = get_session(session_id)
+    response = saved_turn(api, session_id, option, "u06-progress-f3-mismatch")
+    after = get_session(session_id)
+
+    assert response.status_code == 409
+    assert calls["count"] == 2
+    assert after["world_state"].model_dump(mode="json") == before["world_state"].model_dump(mode="json")
+    assert after["turn_count"] == before["turn_count"] == 0
+    assert after["history"] == before["history"]
