@@ -114,6 +114,33 @@ def _composition_world(world):
             "max_total_minutes": 60,
         },
     }
+    # Allocation: the acting character holds the stock and a fixed reviewed
+    # claimant receives it. Both sides need a real attribute slot.
+    mechanics["attributes"]["ration"] = {
+        "label": "ration", "kind": "integer", "default": 40,
+        "minimum": 0, "maximum": 10 ** 6, "unit": "ration"}
+    mechanics["actions"]["share_rations"] = {
+        "label": "Share rations", "minutes": 1,
+        "reviewed_allocation": {
+            "version": 1, "resource_attribute": "ration",
+            "resource_unit": "ration", "stock_ticks": 40,
+            "capacity_ticks": 40, "policy": "max_min",
+            "claimants": [{"claimant_key": "character:mira",
+                           "demand_ticks": 20, "capacity_ticks": 20}],
+        },
+    }
+    mechanics["actions"]["share_only"] = {
+        "label": "Share only", "minutes": 1,
+        "reviewed_composition": {
+            "version": 1, "recipe_id": "share-only",
+            "nodes": [
+                {"node_id": "share_rations", "operation": "allocation",
+                 "minutes": 1, "writes": ["ration"]},
+            ],
+            "edges": [],
+            "max_total_minutes": 60,
+        },
+    }
     return world
 
 
@@ -223,7 +250,39 @@ def test_an_evolution_only_composition_reaches_a_real_save(monkeypatch):
     assert saved.status_code == 200, saved.text
     state = WorldState.model_validate(saved.json()["world_state"])
     after = state.entity_attributes["character:lyra"]
-    # 10 minutes per minute over 5 minutes, from the reviewed rate.
+    # 10 per minute over 5 minutes, from the reviewed rate.
     assert after["skill"] == before_skill + 50
+    assert get_session(sid)["world_state"].model_dump(mode="json") == \
+        state.model_dump(mode="json")
+
+
+def test_an_allocation_only_composition_reaches_a_real_save(monkeypatch):
+    """The last executable branch: allocation through the real saved path.
+
+    The acting character holds the stock and a reviewed claimant receives it, so
+    both sides need a real attribute slot. Those slots come from the reviewed
+    attribute defaults at initial-state time, which is how a real world would
+    provide them - not by rewriting a stored session.
+    """
+    world, _ = fixture()
+    _composition_world(world)
+    sid = create_session(world, make_opening())["session_id"]
+    initial = get_session(sid)["world_state"]
+    # The reviewed default applies to every entity that has the slot, so both
+    # start at 40. The settlement must still move exactly 20 across.
+    assert initial.entity_attributes["character:lyra"]["ration"] == 40
+    assert initial.entity_attributes["character:mira"]["ration"] == 40
+
+    _wire(monkeypatch)
+    client = TestClient(main_module.app)
+    saved = client.post(f"/api/sessions/{sid}/turns",
+                        json={"player_action": "Share only",
+                              "request_id": "u12-share-only"})
+    assert saved.status_code == 200, saved.text
+    state = WorldState.model_validate(saved.json()["world_state"])
+    values = state.entity_attributes
+    # The holder paid 20 and the recipient received 20: a real transfer.
+    assert values["character:lyra"]["ration"] == 20
+    assert values["character:mira"]["ration"] == 60
     assert get_session(sid)["world_state"].model_dump(mode="json") == \
         state.model_dump(mode="json")
