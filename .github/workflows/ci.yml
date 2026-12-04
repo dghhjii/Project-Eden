@@ -115,10 +115,10 @@ jobs:
         run: pytest -q tests/test_ure_progress.py tests/test_ure_progress_checkpoint.py tests/test_ure_progress_commit.py tests/test_ure_progress_conditions.py tests/test_ure_progress_runtime.py tests/test_ure_progress_saved_consumer.py
       - name: URE 2.0 U07 production batch solver and graded consumer regression
         run: pytest -q tests/test_ure_production_batches.py tests/test_ure_production_consumer.py tests/test_ure_production_saved.py tests/test_objective_work.py
-      - name: URE 2.0 U08 bounded multi-party allocation regression
-        run: pytest -q tests/test_ure_allocation.py
-      - name: URE 2.0 U09 bounded constant-rate evolution regression
-        run: pytest -q tests/test_ure_evolution.py
+      - name: URE 2.0 U08 bounded multi-party allocation and consumer regression
+        run: pytest -q tests/test_ure_allocation.py tests/test_ure_allocation_consumer.py
+      - name: URE 2.0 U09 bounded constant-rate evolution and consumer regression
+        run: pytest -q tests/test_ure_evolution.py tests/test_ure_evolution_consumer.py
       - name: URE 2.0 U10 bounded composition graph and executor regression
         run: pytest -q tests/test_ure_composition.py tests/test_ure_composition_runtime.py
       - name: URE 2.0 U11 bounded AI recipe proposal admission regression
