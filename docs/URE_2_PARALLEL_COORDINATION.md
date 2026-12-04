@@ -898,3 +898,30 @@ Validation:
 Remaining abandoned work: obtain a permitted targeted execution of test_ure_progress_saved_consumer.py and complete one non-author U06 batch review after the API/F7 blocker is resolved. Do not expand into F7 files from this task. U05 remains permanently stopped.
 
 Next candidate handoff only: U07 Production remains NOT READY. E's existing read-only result has one missing prerequisite: freeze the real F2/F3 production-consumer contract. Do not rescan or invent a substitute interface; return this blocker to A for the next scheduling decision.
+
+
+### 2026-12-04 10:11 +08 — F7-SCHEMA15-OPENING-COMPAT-01 (B-owned, independent)
+
+- **Status:** B has the sole implementation/write ownership. This is a separate F7 repair and does not reopen or extend U06.
+- **Fixed base:** `11cc9463e502cf492faf60b755cee007948424cd` (the exact #268 HEAD at registration).
+- **Independent branch:** `feature/f7-schema15-opening-compat`. At registration refresh, this branch was not yet visible in the remote branch search; its initial HEAD is therefore **pending creation**, and must be created from the fixed base above. Once created, record its exact branch HEAD here before implementation proceeds. Do not implement on `feature/ure2-u01-math-core`.
+- **Exclusive write ownership:** `apps/api/app/services/narrative_consistency.py` and the minimum directly relevant F7 test scope only (`apps/api/tests/test_story_graph.py`, limited to schema-v15 opening/confirmation compatibility). No other production files, U06 files, main, U05, or other window files.
+- **Timebox:** start 10:11 +08; hard stop 12:11 +08. No reset by branch/PR/Chat changes.
+- **Objective:** correct WorldState schema-v15 opening confirmation/reconciliation in `narrative_consistency.py`; retain prior supported schema behavior and avoid claiming an opening/outcome that is not confirmed by accepted state.
+- **Required targeted tests:** current schema-v15 opening confirmation; unconfirmed/rejected opening remains non-confirmed; supported legacy schema migration behavior; future/unsupported schema remains fail-closed. Keep the test delta minimal and inside the test ownership above.
+- **Validation gate:** run only the targeted F7 tests locally if available; then rely on automatic Branch CI and PR-event CI for the exact new branch SHA. Both runs must be green for API, Web and Windows. No manual rerun of an unchanged SHA; no full unrelated review or merge is implied by this registration.
+- **Integration boundary:** B's branch must remain independent of #268's U06 integration branch. After B's candidate and automatic CI are ready, hand the exact SHA and evidence to A for later controlled integration; do not change #268 or main directly.
+
+### 2026-12-04 10:11 +08 — U06 known residual risk (closed timebox; record only)
+
+C's read-only incremental review of U06 code SHA `c43129ee0b5a2daa837c00de7255fd9852772863` against #268 documentation HEAD `11cc9463e502cf492faf60b755cee007948424cd` reports **STILL PRESENT**: on the first F2 ActionExecutor pass, a U06 saved Progress Work candidate that is blocked or raises during preparation can still reach the F3 blocked branch as an ordinary warning/continue path rather than a whole-Saved-Turn rejection. Consequently the Saved Turn may advance `turn_index`, reach `append_turn`, and consume `request_id` despite no valid progress settlement.
+
+Evidence locations supplied by C:
+- `action_executor.py:469–493`
+- `state_transition.py:2272–2286, 1084–1092, 4245`
+- `turn_coordinator.py:302–314`
+- `main.py:680–703`
+
+The missing proof is a Saved API first-F2 blocked/exception regression asserting whole-turn rejection and zero writes (including unchanged state/checkpoint, turn index, session history/turn_count and request-id consumption).
+
+**Disposition:** retain this solely as a known U06 **PARTIAL / ABANDONED_REMAINDER** residual risk. U06's original timebox remains closed. Do not reopen, develop, patch, add tests, independently accept, or change its recorded code SHA `c43129ee0b5a2daa837c00de7255fd9852772863`. No production code is modified by this handoff. U05 remains permanently stopped.
