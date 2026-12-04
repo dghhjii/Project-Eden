@@ -15,9 +15,9 @@
 
 ---
 
-# Project-wide dependency-driven coordination — authoritative ownership register
+# Historical project-wide dependency-driven coordination snapshot (2026-12-03; not current ownership)
 
-User decision 2026-12-03, superseding former current-phase-only scheduling. Existing document path retained; [live #268 table](https://github.com/dghhjii/Project-Eden/pull/268) and [exact global reconciliation #7371836091](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7371836091) are the current dispatch ledger. A alone owns management docs/integration/CI. Five actual Chat windows; no real provider/user save. All old tables below are historical, not live ownership. This doc-only candidate is based on main, not a merge of runtime; preserve #268 and reconcile docs at subsequent authorized integration.
+Historical snapshot of the 2026-12-03 five-window process. The #268 comments and tables below preserve contemporaneous assignments, code pins, dependencies, CI observations, and handoffs only. They are not current dispatch instructions, do not authorize A/B/C/D/E writes, and must not override the 2026-12-04 OpenCode serial workflow. Preserve the PR and all candidate branches; reassess any candidate against current source before reuse.
 
 ## Superseded 2026-12-04 feature-first / two-hour policy proposal (historical only)
 
