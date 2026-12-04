@@ -13,6 +13,11 @@
 | `cf8979a` | U05 contest + U06 progress 组合节点 | `app/services/ure_composition.py`、`ure_composition_states.py`、`ure_composition_adapters.py`（新）、`ure_recipe_admission.py`、`tests/test_ure_composition_world_stages.py`（新）、`tests/test_ure_composition_progress_stage.py`（新） |
 | `31411c8` | 条件分支，只读已接受结果 | `app/services/ure_composition_branch.py`（新）、`ure_composition_states.py`、`tests/test_ure_composition_branch.py`（新） |
 | `bbdf349` | 执行器唯一计时权威；真实 contest 节点；`settle_composition` 传 world/branches | `action_executor.py`、`ure_composition_rule.py`、`ARCHITECT_REVIEW_U10.md`（新） |
+| `eead5d5` | 真实 saved-turn 端到端 | `tests/test_ure_composition_saved_turn.py`（新） |
+| `ddd183a` | U11 依赖摘要 + 缓存失效 | `ure_recipe_dependencies.py`（新）、`ure_recipe_bridge.py`、`tests/test_ure_recipe_dependencies.py`（新）、`tests/test_ure_recipe_bridge_context.py`（新） |
+| `6aba4fa` | U12 生命周期（原子提交/重载/续跑/删除/迁移） | `tests/test_ure2_lifecycle.py`（新） |
+| `2b66d1a` | U12 真实 UI 证据记录 | `ARCHITECT_REVIEW_U10.md`、`apps/web/package-lock.json` |
+| `6b4a48f` | U12 NPL-1.0 共存 | `tests/test_ure2_npl_compatibility.py`（新） |
 
 CI 同步改动：`.github/workflows/ci.yml` 的组合步骤加入上述全部测试文件；未降低任何门槛。
 
@@ -61,7 +66,8 @@ pytest -q tests/test_ure_composition*.py tests/test_ure_recipe_admission.py \
 
 # 全量（含 U11 + U12）
 pytest -q
-# 结果：4047 passed, 3 skipped
+# 结果：4047 passed, 3 skipped（U12 NPL 共存补入前）
+#       4050 passed, 3 skipped（补入后，见最新一轮）
 
 # Web（真实浏览器，非 mock）
 cd apps/web
@@ -87,6 +93,27 @@ CI 的 Ubuntu 步骤先 `pip install -r requirements.txt`，所以那边不需�
 - 三求解器**同一次** saved turn（U05+U08+U09 在一个 HTTP 请求内跑完）—— 未做；
   当前已验证 U06 进度动作走真实 saved turn 全链路
 - U10 之外的 NPL2 / F9 / F11 / F10 —— 未开始
+- NPL 2.0 其余能力类型与它自己的 exit 行 —— 未覆盖；只做了 U12 要求的兼容方向
+
+## 4.3 U11 / U12 已补的实际证据
+
+**U11 依赖摘要（`ddd183a`）。** `ure_recipe_dependencies.py` 让缓存键绑定
+schema/formula/world/permission 四个摘要；`DependencyCheckedCache.get` 一旦发现
+差异就返回 `None` 并删除陈旧条目。`admit_answer_for_context` 是真正的检查点：
+即使缓存命中，也必须重新准入当前 payload，所以有效缓存无法洗白被篡改的提议。
+23 项测试覆盖四个维度各自失效、组合失效、承诺稳定性、有界淘汰、伪造操作在有
+热缓存时仍被拒、叙述在任何依赖工作之前被拒。
+
+**U12 生命周期（`6aba4fa`）。** 5 项真实 HTTP 测试：原子提交后重载逐字节一致；
+第二回合**沿用同一检查点身份**（witness 6→12、attempt id 变化、last_end_minute
+前进）；每次回合后仓库状态与提交状态一致；删除会话会清理结算；新存档没有
+检查点文档且遗留值为 0，所以遗留路径永远不会拿到伪造检查点。
+
+**U12 NPL-1.0 兼容（`6b4a48f`）。** 此前 grep 不到任何同时触及
+`npl_capability_registry` 与 `ure_composition` 的测试，所以这是真实缺口。
+3 项测试：真实 NPL 分发先落账（grain 2→1、能力记录、事件），URE2 配方随后在
+该状态上只写自己声明的属性（skill 40→90），NPL 余额/记录/事件数量均不变；
+声明 `grain` 却写 `skill` 的节点仍被判未声明；含两类效果的 WorldState 往返不变。
 
 ## 4.2 真实 saved turn（`bbdf349` 之后新增）
 
