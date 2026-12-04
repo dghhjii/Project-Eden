@@ -11,7 +11,7 @@
 - URE2-U05 恢复开发资格。旧记录中的 ABANDONED 状态已被新决定取代；保留旧代码和失败证据，重新评估后再实施，不代表已经完成。
 - 日常测试改为 Windows 本地执行；GitHub 仅作远程备份和版本追溯，不手动触发或等待 GitHub CI。
 - 所有旧分支和 PR 均保留，不因工作流切换而自动删除、关闭、合并或覆盖。OpenCode 应在串行任务开始前核对候选 SHA 和真实依赖，逐项决定是否复用。
-- 当前远程 main 基线核验为 9003dc784b3fa688629db21ba848ed57e48af7f3；URE2 集成 PR #268 仍为 Open/Draft，head 83117548a7c3a34d039d0f5ebc0273364eee8fb3。该候选不等于 URE2 正式验收，也不自动成为当前写入分支。
+- 工作流切换时 main 为 9003dc784b3fa688629db21ba848ed57e48af7f3；文档 PR #305 后续合并到 main，合并提交为 0030d7c844c893a8a208cd63836cf410640e4af3。URE2 集成 PR #268 仍为 Open/Draft，base 仍为旧 main 9003dc，head 83117548a7c3a34d039d0f5ebc0273364eee8fb3；其 PROJECT_STATUS、ROADMAP 和本协调文档与新文档存在重叠，必须先选择性协调，不能直接合并或覆盖。该候选不等于 URE2 正式验收，也不自动成为当前写入分支。
 
 ---
 
