@@ -204,7 +204,8 @@ class RulePackageActionHandler:
 
     def __init__(self, *, execution_turn_index: int | None = None,
                  replay_scope: tuple[str, str] | None = None, contest_review=None,
-                 contest_rule_id: str | None = None, contest_disengage: bool = False) -> None:
+                 contest_rule_id: str | None = None, contest_disengage: bool = False,
+                 player_action: str | None = None) -> None:
         # Trusted legacy facade may explicitly name its execution turn.
         # This is never read from model parameters or the action proposal.
         self._execution_turn_index = execution_turn_index
@@ -212,6 +213,7 @@ class RulePackageActionHandler:
         self._contest_review = contest_review
         self._contest_rule_id = contest_rule_id
         self._contest_disengage = contest_disengage
+        self._player_action = player_action
 
     def handle(
         self,
@@ -465,7 +467,9 @@ class RulePackageActionHandler:
             )
         consumed_minutes = result.minutes
         if (self._replay_scope is not None and self._replay_scope[0] == "saved"
-                and rule.objective_work is not None and rule.objective_work.kind == "progress"):
+                and rule.objective_work is not None and rule.objective_work.kind == "progress"
+                and self._player_action is not None
+                and self._player_action.strip() == rule.label.strip()):
             try:
                 from app.services.ure_progress_saved_consumer import prepare_saved_progress_candidate
                 saved_progress = prepare_saved_progress_candidate(
