@@ -66,6 +66,12 @@ def prepare_saved_progress_candidate(
         and type(parameters[0].value) is int and 1 <= parameters[0].value <= 5
     ):
         raise ValueError("unsupported saved Progress Work parameters")
+    # Importance is a bounded legacy presentation hint, not a U06 DSL input.
+    # Strip it only from the private candidate proposal; F2 already validated
+    # and executed the original proposal with its canonical correlation.
+    progress_proposal = proposal.model_copy(update={
+        "payload": proposal.payload.model_copy(update={"parameters": []})
+    })
     package = resolve_world_profile(world.world_bible).rule_package
     if package is None:
         raise ValueError("reviewed RulePackage required")
@@ -113,7 +119,7 @@ def prepare_saved_progress_candidate(
     )
     limits = AdmittedProgressLimits(rule.minutes, rule.minutes, rule.minutes, rule.minutes)
     prepared = prepare_progress_runtime(
-        world, state, request, proposal, binding, scope=scope, limits=limits,
+        world, state, request, progress_proposal, binding, scope=scope, limits=limits,
     )
     identity = prepared.plan.identity
     existing = next((item for item in records if item.identity == identity), None)
@@ -122,14 +128,14 @@ def prepare_saved_progress_candidate(
     if existing is None and actor_values[work.output_attribute] != 0:
         return None
     checkpoint = (existing if existing is not None else
-                  begin_progress_runtime(world, state, request, proposal, binding,
+                  begin_progress_runtime(world, state, request, progress_proposal, binding,
                                          scope=scope, limits=limits))
     candidate = compute_progress_runtime(
-        world, state, request, proposal, binding, scope=scope, limits=limits,
+        world, state, request, progress_proposal, binding, scope=scope, limits=limits,
         checkpoint=checkpoint,
     )
     commit = prepare_progress_commit(
-        candidate, world, state, request, proposal, binding,
+        candidate, world, state, request, progress_proposal, binding,
         scope=scope, limits=limits, checkpoints=records,
         expected_revision=state.turn_index, new_authorized=(existing is None),
     )
