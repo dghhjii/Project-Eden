@@ -237,7 +237,7 @@ def _build_requests(world, state, package, spec, *, actor_key, replay_scope,
         elif isinstance(bound, GradedActionRule) and node.operation == "check":
             built[node.node_id] = _check_request(
                 bound, node, rule_id=rule_id, actor_key=actor_key,
-                attempt_id=attempt_id)
+                attempt_id=attempt_id, state=state)
         elif node.operation == "progress":
             built[node.node_id] = _progress_request(
                 bound, node, rule_id=rule_id, actor_key=actor_key,
@@ -318,20 +318,23 @@ def _contest_request(world, state, bound, node, *, rule_id, actor_key,
     return (review_receipt, action_request, proposal, replay_scope, False)
 
 
-def _check_request(bound, node, *, rule_id, actor_key, attempt_id):
+def _check_request(bound, node, *, rule_id, actor_key, attempt_id, state):
     """Build the typed U04 settlement inputs for one reviewed graded node."""
     from app.domain.actions import ActionProposal, ActionRequest, RuleActionPayload
     from app.domain.entities import EntityRef
     instance = 0  # a single-instance check node; repeats get distinct attempts
     identity = f"{attempt_id}:{node.node_id}:{instance}"
+    location = state.current_location_id
+    location_ref = EntityRef(kind="location", id=location) if location else None
     action_request = ActionRequest(
         action_id=identity, intent=bound.label,
         actor_ref=EntityRef(kind="character", id=actor_key.split(":", 1)[1]),
-        requested_by="player", expected_turn_index=0, rule_version=1)
+        location_ref=location_ref, requested_by="player",
+        expected_turn_index=state.turn_index, rule_version=1)
     proposal = ActionProposal(
         proposal_id=f"composition-{node.node_id}", action_id=identity,
-        action_kind="player.rule", rationale=bound.label,
-        payload=RuleActionPayload(rule_id=rule_id))
+        action_kind="player.rule", location_ref=location_ref,
+        rationale=bound.label, payload=RuleActionPayload(rule_id=rule_id))
     return action_request, proposal, identity
 
 
