@@ -1083,7 +1083,7 @@ class StateTransitionService:
         # fallback, turn count, elapsed time, or partial state.
         saved_progress_rejection_warnings = {
             "U06 进度存档候选无效，未接受。",
-            "客观工作候选与权威资源/时间/进度存档结算不一致，未接受。",
+            "U06 保存进度候选与 F3 权威结算不一致，整回合拒绝。",
         }
         if (replay_scope is not None and replay_scope[0] == "saved"
                 and any(item in saved_progress_rejection_warnings for item in warnings)):
@@ -2364,7 +2364,9 @@ class StateTransitionService:
                             continue
                     saved_progress = None
                     if (work_report is not None and objective_rule.objective_work.kind == "progress"
-                            and _replay_scope is not None and _replay_scope[0] == "saved"):
+                            and _replay_scope is not None and _replay_scope[0] == "saved"
+                            and _player_action is not None
+                            and _player_action.strip() == objective_rule.label.strip()):
                         try:
                             from app.services.ure_progress_saved_consumer import prepare_saved_progress_candidate
                             saved_progress = prepare_saved_progress_candidate(
@@ -2376,17 +2378,23 @@ class StateTransitionService:
                     if work_report is not None:
                         expected_attributes = {key: dict(values) for key, values in state.entity_attributes.items()}
                         expected_attributes[f"character:{protagonist_id}"].update(dict(work_report.after))
+                        saved_progress_mismatch = (
+                            saved_progress is not None and (
+                                saved_progress.status == "blocked"
+                                or saved_progress.elapsed_minutes != result.consumed_minutes
+                                or result.candidate_state.ure_progress_checkpoints_json
+                                   != saved_progress.state.ure_progress_checkpoints_json
+                            )
+                        )
                         if (not work_report.executed or result.outcome != "success"
                                 or (work_report.entry_gate is not None and not preconditions.is_valid)
                                 or result.consumed_minutes != work_report.minutes
                                 or result.candidate_state.entity_attributes != expected_attributes
-                                or (saved_progress is not None and (
-                                    saved_progress.status == "blocked"
-                                    or saved_progress.elapsed_minutes != result.consumed_minutes
-                                    or result.candidate_state.ure_progress_checkpoints_json
-                                       != saved_progress.state.ure_progress_checkpoints_json
-                                ))):
-                            warnings.append("客观工作候选与权威资源/时间/进度存档结算不一致，未接受。")
+                                or saved_progress_mismatch):
+                            if saved_progress_mismatch:
+                                warnings.append("U06 保存进度候选与 F3 权威结算不一致，整回合拒绝。")
+                            else:
+                                warnings.append("客观工作候选与权威资源/时间/进度存档结算不一致，未接受。")
                             continue
                     if contest_report is not None:
                         expected_attributes = {key: dict(values) for key, values in state.entity_attributes.items()}
