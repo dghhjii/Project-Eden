@@ -96,7 +96,28 @@ CI 的 Ubuntu 步骤先 `pip install -r requirements.txt`，所以那边不需�
 - **三求解器同一次 saved turn** —— contest 现可从已审阅配置进入组合（`151a0b2`），
   但尚未写端到端 HTTP 测试证明 U05+U08+U09 在一次 `POST /turns` 内全部落账
 
-## 4.11 v15 → v16 迁移的专门证据（`a4157a7`）
+## 4.13 U11 的消费者缺口：已补 JEV，NPC 仍不可达（需裁定）
+
+查生产代码的真实调用点发现：`RecipeStructureCache`、`DependencyCheckedCache`、
+`admit_answer_for_context` **此前只被测试引用**，没有任何生产调用。一个没人调用的
+模块不算接口，所以 U11 的依赖摘要与缓存失效在 `ddd183a` 之后仍是死代码。
+
+已补 `ure_recipe_consumer.py`（`355a33e`）：按现有 `JevClient` 契约
+（`available` + `async evaluate`）取结构化提议，绑定 live 依赖摘要准入，记录有界
+遥测（admitted / refused / no_provider / cache_hits），无 provider 时走显式
+no-provider 路径。11 项测试。
+
+**仍未解决的消费者缺口：NPC。**
+
+`action_executor` 里 `requested_by == "npc"` 的分支只接受
+`PlanStepActionPayload`，走的是 `local_npc_planner.propose_local_task_plans` 那条
+独立路径，**不经过 `RulePackageActionHandler`**。因此：
+
+- NPC 目前**无法**触发任何已审阅规则动作，包括组合动作
+- 架构 U11 要求「actual player/NPC consumers」，NPC 这一半尚不成立
+
+把 NPC 接进规则动作执行器意味着改变 NPC 的动作载荷类型与权威来源，属于设计决策，
+我不自行改。**请裁定：NPC 是否应能触发已审阅组合动作？若应，走哪条载荷与审阅路径？**
 
 升 v16 是这条分支上风险最高的改动：新增 `ure_evolution_checkpoints_json`，且曾因
 「共享 U06 字段」被架构师否决。此前迁移只被「碰巧加载快照」的套件顺带覆盖，
