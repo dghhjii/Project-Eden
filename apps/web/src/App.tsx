@@ -3,6 +3,7 @@ import { SceneStage } from "./components/SceneStage";
 import { InventoryPanel } from "./components/InventoryPanel";
 import { FactionStatusPanel } from "./components/FactionStatusPanel";
 import { WorldEventTimeline } from "./components/WorldEventTimeline";
+import { WorldClock } from "./components/WorldClock";
 import { demoWorld } from "./data/demoWorld";
 import { advanceLocally } from "./lib/localRuntime";
 import { selectPendingSavedTurn, SavedTurnRequestError, type PendingSavedTurn, type StructuredActionOption } from "./lib/sessionTurnRequest";
@@ -1640,7 +1641,6 @@ function GameView(props: GameViewProps) {
                     })}
                 </div>
               )}
-              <FactionStatusPanel world={props.world} worldState={props.worldState} />
               {(props.worldState.npc_relationships ?? []).length > 0 && (
                 <div className="world-npc-relationship-list">
                   <b>NPC · 关系网络</b>
@@ -1771,6 +1771,7 @@ function GameView(props: GameViewProps) {
           ))}
           {relationship && <div className="world-state-relationship"><small>{props.turn.speaker_name} · 人物关系</small><b>{relationship.label || "关系变化中"} · {relationship.score > 0 ? "+" : ""}{relationship.score}</b></div>}
           {props.worldState && <InventoryPanel inventory={props.worldState.inventory} />}
+          {props.worldState && <FactionStatusPanel world={props.world} worldState={props.worldState} />}
           {props.sourceIndex && (
             <div className="world-source-index">
               <small>原著资料 · 已建立本机索引</small>
