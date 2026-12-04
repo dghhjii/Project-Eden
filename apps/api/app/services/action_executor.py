@@ -409,25 +409,40 @@ class RulePackageActionHandler:
                         )
                         built[stage_item.node_id] = (
                             _plan, _ident, sub.requested_batches)
+                    elif isinstance(bound, DirectedContestActionRule):
+                        # ADR-URE2-015: a contest is a real composition node. It
+                        # binds to the reviewed world and F5 review, so the node
+                        # carries the live typed inputs rather than a guess.
+                        from app.services.ure_contest_public_runtime import (
+                            bind_public_contest,
+                        )
+                        if self._contest_rule_id != stage_item.node_id:
+                            raise ValueError(
+                                "composition contest node requires its own review")
+                        binding = bind_public_contest(
+                            context.world, context.state, self._contest_review,
+                            self._replay_scope, stage_item.node_id)
+                        built[stage_item.node_id] = (
+                            binding, request, proposal, self._replay_scope,
+                            bool(self._contest_disengage))
                     else:
                         raise ValueError("composition node type unsupported")
                 plan = prepare_plan(
                     recipe_id=spec.recipe_id, stages=stages,
                     edges=tuple((e[0], e[1]) for e in spec.edges),
                     requests=built, max_total_minutes=spec.max_total_minutes)
-                composed = settle_composition(plan, context.state)
+                composed = settle_composition(plan, context.state,
+                                              world=context.world)
                 return ActionExecutionResult(
                     action_id=request.action_id, proposal_id=proposal.proposal_id,
                     precondition_result=precondition_result, status="accepted",
                     outcome="success",
                     candidate_state=composed.candidate_state,
-                    # ADR-URE2-012: a shared interval must not be charged twice.
-                    # Nodes inside one parallel group share the same interval, so
-                    # the group costs its longest member; groups add up.
-                    consumed_minutes=sum(
-                        max(node_by_id[nid].minutes * node_by_id[nid].repeat
-                            for nid in group)
-                        for group in plan.graph().parallel_groups()))
+                    # ADR-URE2-015: the executor is the single authority for the
+                    # interval actually settled. It already charges a stage once
+                    # per executed iteration, excludes instant and shared-interval
+                    # stages, and excludes anything a branch skipped.
+                    consumed_minutes=composed.result.elapsed_minutes)
             except (ImportError, ValueError, TypeError, KeyError):
                 return _blocked_result(context, request, proposal,
                                        precondition_result, "composition_blocked")

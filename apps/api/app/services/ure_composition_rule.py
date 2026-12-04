@@ -29,6 +29,8 @@ class CompositionStage:
     minutes: int
     writes: tuple[str, ...]
     repeat: int = 1
+    time_mode: str | None = None
+    interval_source_node_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -40,17 +42,25 @@ class ReviewedCompositionPlan:
     edges: tuple[tuple[str, str], ...]
     requests: dict
     max_total_minutes: int = 720
+    branches: tuple = ()
 
     def graph(self):
-        nodes = tuple(
-            RecipeNode(stage.node_id, stage.operation, stage.minutes,
-                       StageWrites(stage.writes), stage.repeat)
-            for stage in self.stages)
-        return RecipeGraph(COMPOSITION_VERSION, self.recipe_id, nodes,
+        nodes = []
+        for stage in self.stages:
+            kwargs = {}
+            if stage.time_mode is not None:
+                kwargs["time_mode"] = stage.time_mode
+            if stage.interval_source_node_id is not None:
+                kwargs["interval_source_node_id"] = stage.interval_source_node_id
+            nodes.append(
+                RecipeNode(stage.node_id, stage.operation, stage.minutes,
+                           StageWrites(stage.writes), stage.repeat, **kwargs))
+        return RecipeGraph(COMPOSITION_VERSION, self.recipe_id, tuple(nodes),
                            tuple(self.edges), self.max_total_minutes)
 
 
-def prepare_plan(*, recipe_id, stages, edges, requests, max_total_minutes=720):
+def prepare_plan(*, recipe_id, stages, edges, requests, max_total_minutes=720,
+                 branches=()):
     """Validate a reviewed plan and its request map before execution."""
     if type(recipe_id) is not str or not recipe_id.strip():
         raise ValueError("composition recipe id required")
@@ -64,22 +74,34 @@ def prepare_plan(*, recipe_id, stages, edges, requests, max_total_minutes=720):
     if set(requests) != set(ids):
         raise ValueError("composition request mismatch")
     plan = ReviewedCompositionPlan(recipe_id, stages, tuple(edges), requests,
-                                   max_total_minutes)
-    # Constructing the graph validates cycles, edges and parallel write conflicts.
-    plan.graph().parallel_groups()
+                                   max_total_minutes, tuple(branches))
+    # Constructing the graph validates cycles, edges, the time model and
+    # parallel write conflicts; branch decidability is proven before anything
+    # executes rather than after the first stage refuses.
+    graph = plan.graph()
+    graph.validate_time_model()
+    graph.parallel_groups()
+    if plan.branches:
+        from app.services.ure_composition_branch import validate_branches
+        validate_branches(graph, plan.branches)
     return plan
 
 
-def settle_composition(plan, initial):
+def settle_composition(plan, initial, *, world=None, failure_policy="atomic"):
     """Execute a reviewed composition against the authoritative state.
 
-    Returns the detached candidate; F3 remains the only writer. A stage that
-    refuses stops the composition, so no partial write is presented as success.
+    Returns the detached candidate; F3 remains the only writer. ``world`` is
+    required as soon as the recipe names a U05/U06 stage, because those solvers
+    bind to the reviewed definition. A stage that refuses stops the composition,
+    so no partial write is presented as success.
     """
     if type(plan) is not ReviewedCompositionPlan:
         raise ValueError("reviewed composition plan required")
     if type(initial) is not WorldState:
         raise ValueError("authoritative composition state required")
     graph = plan.graph()
-    composed = compose_states(graph, initial, plan.requests)
+    graph.validate_time_model()
+    composed = compose_states(graph, initial, plan.requests,
+                              failure_policy=failure_policy, world=world,
+                              branches=plan.branches)
     return composed

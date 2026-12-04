@@ -1,0 +1,92 @@
+# URE2 U10 — 架构师审阅件
+
+分支：`fix/ure2-f7-schema15-compat` / `feature/ure2-f7-schema15-compat`（两分支同一 SHA）
+本批最新 SHA：`31411c8224a6969ad86da4c6ac645dcb409e3fea`
+上一基线：`cf8979a8b2038305e964a2bef294ddf87f4f7cc0`
+
+## 1. 本批四个提交（按 ADR-URE2-015 顺序）
+
+| SHA | 主题 | 触及文件 |
+|---|---|---|
+| `5671880` | 显式时间模型，子区间有界 | `app/services/ure_composition.py`、`tests/test_ure_composition_time.py` |
+| `7d8352d` | partial 策略 atomic / completed_groups | `app/services/ure_composition_states.py`、`tests/test_ure_composition_partial.py` |
+| `cf8979a` | U05 contest + U06 progress 组合节点 | `app/services/ure_composition.py`、`ure_composition_states.py`、`ure_composition_adapters.py`（新）、`ure_recipe_admission.py`、`tests/test_ure_composition_world_stages.py`（新）、`tests/test_ure_composition_progress_stage.py`（新） |
+| `31411c8` | 条件分支，只读已接受结果 | `app/services/ure_composition_branch.py`（新）、`ure_composition_states.py`、`tests/test_ure_composition_branch.py`（新） |
+
+CI 同步改动：`.github/workflows/ci.yml` 的组合步骤加入上述全部测试文件；未降低任何门槛。
+
+## 2. 请重点读的四处（按怀疑优先级）
+
+### 2.1 `ure_composition_states.py::compose_states` 的分支求值时机
+
+`31411c8` 前，分支在**组提交之后**求值，导致同组后继已经跑完，条件形同装饰。现在改为**每组执行前**求值，并做传递性跳过闭包。
+
+请核对：
+- `pending` 分支在循环结束仍非空时抛 `CompositionContractError`（我用"源节点从未被接受"来兜底，这是否过严？）
+- 被跳过节点的 `minutes` 完全不进 `executed_minutes`（用独立累加器，不再用 `graph.total_elapsed_minutes()`）
+
+### 2.2 `_assert_parallel_mergeable` 的检查面
+
+`cf8979a` 新增：并行组内 `ure_progress_checkpoints_json` / `ure_evolution_checkpoints_json` 发生变化即拒绝。
+
+请核对：这两个字段是不可合并的 JSON 文档，我判断"拒绝"优于"取其一"。若架构师认为应支持合并语义（例如按 identity 求并集），这是**未实现**，需要下发规则。
+
+### 2.3 `_require_decidable`（分支可判定性）
+
+我最初写了两版都被自己推翻：
+- 第一版：源是后继祖先就拒绝 → 把常规用法（条件控制已有依赖边）误杀
+- 第二版：源是唯一祖先才允许 → 与第一版自相矛盾
+
+当前版本**不拒绝任何依赖形态**，只校验节点存在 / 非自身 / 不被两分支共控 / 源本身不被分支控制。
+
+请核对：这是否等于放弃了一条本该有的不变量？
+
+### 2.4 U05/U06 适配器的见证校验
+
+`ure_composition_adapters.py`：
+- contest 走 `settle_reviewed_contest` + `verify_reviewed_contest` 全状态比对
+- progress 走 `prepare_saved_progress_candidate`，拒绝 `None`（legacy Work-v1）与 `blocked`
+
+请核对：progress 我只取了 `candidate.writes`，**未**独立重算其 commit 见证（contest 做了）。是否必须补齐？
+
+## 3. 证据（可自行复现）
+
+```
+# 定向
+pytest -q tests/test_ure_composition*.py tests/test_ure_recipe_admission.py \
+          tests/test_ure_recipe_bridge.py tests/test_ure_checkpoint_coexistence.py
+# 结果：343 passed
+
+# 全量（cf8979a 基线）
+pytest -q
+# 结果：3992 passed, 3 skipped
+```
+
+分支 26 项覆盖：六个算子、fact 白名单、证据未到即拒绝、真假两侧各自单独执行、跳过不计时、下游传递跳过、畸形分支致命。
+
+## 4. 明确未做（不要当成已完成）
+
+- 真实三求解器 same-saved-turn（U05+U08+U09 在同一真实存档回合跑完整链路）—— **进行中**：执行器已能构建 contest 节点并传入 `world`，尚未写端到端 HTTP 测试
+- 并行组内的检查点**合并**语义 —— 当前是拒绝，不是合并
+- progress 节点的独立 commit 重算 —— 未做
+- U10 之外的 NPL2 / F9 / F11 / F10 —— 未开始
+
+## 4.1 本批又发现并修复的两处真实缺陷
+
+**`action_executor.py:427` 重复计费。** 组合路径的 `consumed_minutes` 用
+`sum(max(node.minutes * node.repeat for nid in group) for group in groups)` 独立重算，
+既假设组内分钟恒定，又无视 instant / shared_interval / 分支跳过。现在直接取
+`composed.result.elapsed_minutes`，执行器成为唯一计时权威。
+
+**`ure_composition_rule.py::settle_composition` 丢参数。** 它调用 `compose_states`
+时既没传 `world` 也没传 `branches`，所以 U05/U06 节点一旦进入真实执行路径必然失败。
+现在接受并向下传递 `world` 与 `failure_policy`，`prepare_plan` 也支持 `branches`
+并在执行前完成时间模型与分支可判定性校验；`CompositionStage` 补上
+`time_mode` / `interval_source_node_id`。
+
+## 5. 请下发的裁定
+
+1. 分支求值时机与"pending 非空即拒绝"是否符合 ADR-015 第三节？
+2. 检查点并行冲突：拒绝 还是 必须实现合并？
+3. progress 适配器是否必须补独立 commit 重算？
+4. 真实 saved turn 的验收口径：一个 `saved_turn` HTTP 调用内完成三求解器，还是允许同一事务内的多次内部分派？
