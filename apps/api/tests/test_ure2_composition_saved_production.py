@@ -102,6 +102,18 @@ def _composition_world(world):
             "max_total_minutes": 120,
         },
     }
+    mechanics["actions"]["train_only"] = {
+        "label": "Train only", "minutes": 5,
+        "reviewed_composition": {
+            "version": 1, "recipe_id": "train-only",
+            "nodes": [
+                {"node_id": "train", "operation": "evolution", "minutes": 5,
+                 "writes": ["skill"]},
+            ],
+            "edges": [],
+            "max_total_minutes": 60,
+        },
+    }
     return world
 
 
@@ -187,3 +199,31 @@ def test_the_composition_bills_its_own_stage_sum_not_the_action_slot(monkeypatch
     # The authored slot is genuinely different, so this is not a coincidence.
     slot_minutes = world.world_bible.mechanics["actions"]["forge"]["minutes"]
     assert slot_minutes == 6
+
+
+def test_an_evolution_only_composition_reaches_a_real_save(monkeypatch):
+    """The evolution branch of the executor must also run, not just parse.
+
+    This mirrors the production case deliberately. A branch that parses and has
+    engine-level tests can still crash on the real path, which is exactly what
+    happened to production; so each operation reachable from reviewed
+    configuration gets its own end-to-end assertion.
+    """
+    world, _ = fixture()
+    _composition_world(world)
+    sid = create_session(world, make_opening())["session_id"]
+    before = dict(get_session(sid)["world_state"].entity_attributes["character:lyra"])
+    before_skill = before.get("skill")
+
+    _wire(monkeypatch)
+    client = TestClient(main_module.app)
+    saved = client.post(f"/api/sessions/{sid}/turns",
+                        json={"player_action": "Train only",
+                              "request_id": "u12-train-only"})
+    assert saved.status_code == 200, saved.text
+    state = WorldState.model_validate(saved.json()["world_state"])
+    after = state.entity_attributes["character:lyra"]
+    # 10 minutes per minute over 5 minutes, from the reviewed rate.
+    assert after["skill"] == before_skill + 50
+    assert get_session(sid)["world_state"].model_dump(mode="json") == \
+        state.model_dump(mode="json")
