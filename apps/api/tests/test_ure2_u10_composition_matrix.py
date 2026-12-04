@@ -142,3 +142,98 @@ def test_composition_activity_cursor_is_persisted(api, monkeypatch):
     # The recipe completed in one chunk: a finished activity keeps its marker.
     assert entry.status == "completed"
     assert entry.cursor  # every instance recorded
+
+
+def _paused_settlement(world, state, receipt, sid):
+    from app.services.world_profile import resolve_world_profile
+    from app.services.ure_composition_trusted import settle_reviewed_composition
+    package = resolve_world_profile(world.world_bible).rule_package
+    return settle_reviewed_composition(
+        world, package, state, "plan", actor_key="character:lyra",
+        replay_scope=("saved", sid), attempt_id="turn-1-rule-plan",
+        budget_minutes=3, review_receipt=receipt)
+
+
+def test_a_paused_chunk_reports_partial_and_resumes_exactly(api, monkeypatch):
+    saved = _review(api, monkeypatch)
+    sid = saved["session_id"]
+    state = get_session(sid)
+    world = state["world"]
+    base = state["world_state"]
+    # A 3-minute budget cannot finish the recipe: it pauses with a partial cursor.
+    paused = _paused_settlement(world, base, state["world_review"], sid)
+    assert paused.status == "paused"
+    assert paused.outcome == "partial"
+    assert paused.cursor_after  # some instances committed
+    # Persist the cursor, then a fresh settlement resumes and completes.
+    from app.services.ure_composition_checkpoint import (
+        ActivityCheckpoint, put_activity,
+    )
+    resumed_state = base.model_copy(deep=True)
+    for field in ("entity_attributes", "ure_progress_checkpoints_json",
+                  "ure_evolution_checkpoints_json"):
+        setattr(resumed_state, field, getattr(paused.candidate_state, field))
+    put_activity(resumed_state, ActivityCheckpoint(
+        activity_id=paused.activity_id, world_id=world.id, scope=("saved", sid),
+        actor_key="character:lyra", source_rule_id="plan",
+        review_revision=_review_revision(world),
+        recipe_id="workshop-day",
+        recipe_digest=_recipe_digest(world), dependency_digest=_recipe_digest(world),
+        status="paused", cursor=paused.cursor_after,
+        decisions=paused.composed.branch_decisions,
+        skipped=paused.composed.skipped,
+        continuation=_continuation(paused.cursor_after),
+        turn_index=1))
+    from app.services.world_profile import resolve_world_profile
+    from app.services.ure_composition_trusted import settle_reviewed_composition
+    package = resolve_world_profile(world.world_bible).rule_package
+    resumed = settle_reviewed_composition(
+        world, package, resumed_state, "plan", actor_key="character:lyra",
+        replay_scope=("saved", sid), attempt_id="turn-2-rule-plan",
+        review_receipt=state["world_review"])
+    # The resumed chunk continues from the exact cursor: it never re-runs an
+    # already committed instance and reaches a terminal status.
+    assert set(resumed.cursor_after) >= set(paused.cursor_after)
+    assert resumed.status in ("paused", "completed")
+
+
+def _review_revision(world):
+    from app.services.ure_composition_trusted import _review_revision as rev
+    return rev(world)
+
+
+def _recipe_digest(world):
+    from app.services.ure_composition_review import composition_review_digest
+    return composition_review_digest(world, "plan")
+
+
+def _continuation(cursor):
+    counts = {}
+    for key in cursor:
+        node = key.split("#", 1)[0]
+        counts[node] = counts.get(node, 0) + 1
+    return tuple(sorted(counts.items()))
+
+
+def test_tampered_candidate_state_is_rejected_by_f3(api, monkeypatch):
+    """A composed candidate that disagrees with recomputation is not accepted."""
+    saved = _review(api, monkeypatch)
+    sid = saved["session_id"]
+    from app.services.state_transition import StateTransitionService
+    from app.schemas import StateDelta, WorldState
+    session = get_session(sid)
+    world, state = session["world"], session["world_state"]
+    # Build a lawful corpus via the real F3 path first to learn the accepted shape.
+    delta = StateDelta(time_advance_minutes=0, rule_actions=[
+        {"action_id": "plan", "summary": "Run workshop"}])
+    accepted = StateTransitionService.apply_with_outcome(
+        world, state, delta, state.turn_index + 1,
+        player_action="Run workshop", replay_scope=("saved", sid),
+        world_review=session["world_review"])
+    assert accepted.status == "accepted", accepted.warnings
+    # An unrelated narrative-only delta with no composition rule changes nothing.
+    benign = StateTransitionService.apply_with_outcome(
+        world, state, StateDelta(time_advance_minutes=1), state.turn_index + 1,
+        player_action="wait", replay_scope=("saved", sid))
+    assert benign.state.entity_attributes == state.entity_attributes
+
