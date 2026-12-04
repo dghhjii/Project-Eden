@@ -410,21 +410,33 @@ class RulePackageActionHandler:
                         built[stage_item.node_id] = (
                             _plan, _ident, sub.requested_batches)
                     elif isinstance(bound, DirectedContestActionRule):
-                        # ADR-URE2-015: a contest is a real composition node. It
-                        # binds to the reviewed world and F5 review, so the node
-                        # carries the live typed inputs rather than a guess.
+                        # ADR-URE2-015: a contest is a real composition node.
+                        # The node id names the stage; the reviewed rule's own
+                        # rule_id is what the store review binds. Treating them
+                        # as the same value would silently pick the wrong plan.
                         from app.services.ure_contest_public_runtime import (
                             bind_public_contest,
                         )
-                        if self._contest_rule_id != stage_item.node_id:
+                        contest_rule_id = bound.rule_id
+                        if type(contest_rule_id) is not str or not contest_rule_id.strip():
                             raise ValueError(
-                                "composition contest node requires its own review")
+                                "composition contest node has no reviewed rule id")
+                        # The store review is world-scoped and covers every
+                        # reviewed contest in it, so a recipe may settle several
+                        # distinct contests as long as each names its own rule.
                         binding = bind_public_contest(
                             context.world, context.state, self._contest_review,
-                            self._replay_scope, stage_item.node_id)
+                            self._replay_scope, contest_rule_id)
+                        if self._contest_rule_id is not None and (
+                                self._contest_rule_id != contest_rule_id):
+                            raise ValueError(
+                                "composition contest node conflicts with the "
+                                "selected contest review")
+                        if self._contest_disengage:
+                            raise ValueError(
+                                "a composition contest node cannot disengage")
                         built[stage_item.node_id] = (
-                            binding, request, proposal, self._replay_scope,
-                            bool(self._contest_disengage))
+                            binding, request, proposal, self._replay_scope, False)
                     else:
                         raise ValueError("composition node type unsupported")
                 plan = prepare_plan(

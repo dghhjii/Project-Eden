@@ -404,13 +404,32 @@ class CompositionSpec(StrictModel):
                 raise ValueError("composition edge references an unknown node")
             if edge[0] == edge[1]:
                 raise ValueError("composition self dependency rejected")
+        # The docstring above promises the execution-time checks also run here.
+        # They did not: cycles and parallel write conflicts were only caught when
+        # the recipe executed, so an unusable reviewed recipe could be saved.
+        from app.services.ure_composition import (
+            COMPOSITION_VERSION, RecipeGraph, RecipeNode, StageWrites,
+        )
+        by_id = {item.node_id: item for item in self.nodes}
+        graph = RecipeGraph(
+            COMPOSITION_VERSION, self.recipe_id,
+            tuple(RecipeNode(item.node_id, item.operation, item.minutes,
+                             StageWrites(tuple(item.writes)), item.repeat)
+                  for item in self.nodes),
+            tuple((edge[0], edge[1]) for edge in self.edges),
+            self.max_total_minutes)
+        graph.order()            # rejects a cycle
+        graph.parallel_groups()  # rejects a parallel write conflict
         return self
 
 
 class CompositionNodeSpec(StrictModel):
     node_id: Annotated[StrictStr, Field(min_length=1, max_length=64,
                                         pattern=r"^[A-Za-z0-9_-]+$")]
-    operation: Literal["production", "allocation", "evolution"]
+    # ADR-URE2-015: a contest is a reviewed solver like the other three, so a
+    # recipe may include it. The node id names the stage; the bound action rule
+    # supplies the actual reviewed rule id.
+    operation: Literal["production", "allocation", "evolution", "contest"]
     minutes: Annotated[StrictInt, Field(ge=1, le=720)]
     writes: Annotated[list[StrictStr], Field(max_length=32)] = []
     repeat: Annotated[StrictInt, Field(ge=1, le=16)] = 1
