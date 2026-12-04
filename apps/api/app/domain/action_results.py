@@ -77,6 +77,9 @@ class ActionExecutionResult(DomainModel):
 
     graded_receipt: object | None = Field(default=None, exclude=True)
     contest_receipt: object | None = Field(default=None, exclude=True)
+    # U10 composition aggregate receipt: a distinct settlement authority, never
+    # combined with the standalone graded/contest receipts on one action.
+    composition_receipt: object | None = Field(default=None, exclude=True)
 
     @model_validator(mode="after")
     def validate_execution_result(self) -> ActionExecutionResult:
@@ -88,12 +91,21 @@ class ActionExecutionResult(DomainModel):
         if self.status == "accepted" and not self.precondition_result.is_valid:
             raise ValueError("an action with failed preconditions cannot be accepted")
 
-        if self.outcome == "partial" and self.graded_receipt is None and self.contest_receipt is None:
+        authorities = [a for a in (self.graded_receipt, self.contest_receipt,
+                                   self.composition_receipt) if a is not None]
+        if self.outcome == "partial" and not authorities:
             raise ValueError("partial outcome requires an exact objective receipt")
-        if self.contest_receipt is not None and (self.graded_receipt is not None or self.objective_replay_commitment is not None):
+        if self.contest_receipt is not None and (
+                self.graded_receipt is not None or self.composition_receipt is not None
+                or self.objective_replay_commitment is not None):
+            raise ValueError("multiple settlement authorities")
+        if self.composition_receipt is not None and (
+                self.graded_receipt is not None
+                or self.objective_replay_commitment is not None):
             raise ValueError("multiple settlement authorities")
         if self.status == "blocked":
-            if self.objective_replay_commitment is not None or self.graded_receipt is not None or self.contest_receipt is not None:
+            if (self.objective_replay_commitment is not None or self.graded_receipt is not None
+                    or self.contest_receipt is not None or self.composition_receipt is not None):
                 raise ValueError("a blocked action cannot carry an objective replay receipt")
             if self.consumed_minutes != 0:
                 raise ValueError("a blocked action cannot consume time")

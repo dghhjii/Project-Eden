@@ -220,6 +220,11 @@ def get_session(session_id: str) -> dict[str, Any] | None:
         world_state = projected_state
         from app.repositories.contest_audits import validate_contest_history
         validate_contest_history(connection, row["id"], world, review, world_state, int(row["turn_count"]))
+        from app.repositories.composition_audits import (
+            validate_composition_history,
+        )
+        validate_composition_history(connection, row["id"], world, review,
+                                     world_state, int(row["turn_count"]))
 
         current_turn = StoryTurn.model_validate(json.loads(row["current_turn_json"]))
         # Current turn is a presentation snapshot, never a second result authority.
@@ -415,7 +420,8 @@ def append_turn(
         from app.repositories.contest_audits import prepare_committed_contest_audit
         contest_json, contest_action, contest_commitment = prepare_committed_contest_audit(
             connection, session_id, next_turn_index, existing, projected_state, contest_audits,
-            structured_action=structured_action, player_action=player_action)
+            structured_action=structured_action, player_action=player_action,
+            composition_present=bool(composition_audits))
         from app.repositories.composition_audits import (
             prepare_committed_composition_audit,
         )

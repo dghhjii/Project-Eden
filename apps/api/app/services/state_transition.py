@@ -1208,6 +1208,7 @@ class StateTransitionService:
         replay_scope: tuple[str, str] | None = None,
         contest_review=None, contest_rule_id: str | None = None,
         contest_disengage: bool = False,
+        world_review=None,
     ) -> ProposalTransitionOutcome:
         """Return detached state and exact proposal-to-event acceptance receipts."""
         if turn_index != current_state.turn_index + 1:
@@ -1229,6 +1230,7 @@ class StateTransitionService:
             _composition_audits=composition_audits,
             _contest_review=contest_review, _contest_rule_id=contest_rule_id,
             _contest_disengage=contest_disengage,
+            _world_review=world_review,
         )
         # A saved Progress Work candidate is part of the selected action's
         # authoritative settlement. If F3 cannot independently reproduce it,
@@ -1287,6 +1289,7 @@ class StateTransitionService:
         _composition_audits: list[CompositionAuditCapture] | None = None,
         _contest_review=None, _contest_rule_id: str | None = None,
         _contest_disengage: bool = False,
+        _world_review=None,
     ) -> tuple[WorldState, list[str]]:
         """Validate model-proposed state changes, then apply them deterministically."""
         rejection = _historical_event_rejection(current_state)
@@ -2179,7 +2182,8 @@ class StateTransitionService:
                 }
                 executor = ActionExecutor(handlers={
                     "rule": RulePackageActionHandler(execution_turn_index=turn_index, replay_scope=_replay_scope,
-                        contest_review=_contest_review, contest_rule_id=_contest_rule_id,
+                        contest_review=_contest_review or _world_review,
+                        contest_rule_id=_contest_rule_id,
                         contest_disengage=_contest_disengage, player_action=_player_action),
                 })
                 from app.services.opportunity_rules import (
@@ -2496,6 +2500,7 @@ class StateTransitionService:
                                     replay_scope=_replay_scope,
                                     attempt_id=event_id,
                                     budget_minutes=composition_budget,
+                                    review_receipt=_world_review,
                                 )
                                 composition_activity_id = (
                                     composition_recomputed.activity_id)

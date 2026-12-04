@@ -126,6 +126,7 @@ async def coordinate_turn(
     structured_route: ActionRoute | None = None,
     replay_scope: tuple[str, str] | None = None,
     contest_review=None,
+    world_review=None,
 ) -> CandidateTurn:
     """Execute one detached candidate; returning it does not commit a save.
 
@@ -305,6 +306,7 @@ async def coordinate_turn(
         **({"replay_scope": replay_scope} if replay_scope is not None else {}),
         **({"contest_review": contest_review, "contest_rule_id": contest_rule_id,
             **({"contest_disengage": True} if contest_disengage else {})} if contest_rule_id else {}),
+        **({"world_review": world_review} if world_review is not None else {}),
     )
     if outcome.status == "rejected":
         record("primary_acceptance", "rejected")

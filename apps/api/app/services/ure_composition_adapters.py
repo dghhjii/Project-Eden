@@ -22,7 +22,7 @@ from app.schemas import WorldDefinition, WorldState
 from app.services.ure_composition import CompositionContractError
 
 
-def _contest_binding(world, state, request, scope):
+def _contest_binding(world, state, request, scope, *, receipt=None):
     """Resolve the exact reviewed contest binding for this node and scope.
 
     Saved scope uses the immutable stored F5 receipt. Ephemeral scope has no
@@ -38,15 +38,13 @@ def _contest_binding(world, state, request, scope):
         bind_reviewed_contest, validate_contest_review_binding,
     )
 
-    receipt, action_request, proposal, _request_scope, disengage = request
+    _receipt, action_request, proposal, _embedded, _disengage = request
     rule_id = proposal.payload.rule_id
     if scope[0] == "saved":
         validate_contest_world_binding(world, receipt)
         validate_contest_snapshot(world, state)
         return bind_reviewed_contest(
             world, state, receipt=receipt, scope=scope, rule_id=rule_id)
-    # Ephemeral: validate the in-world reviewed record against the world, then
-    # bind with the same adapter. No private audit is produced or claimed.
     record = validate_contest_review_binding(world, None)
     if record is None:
         raise CompositionContractError(
@@ -57,7 +55,7 @@ def _contest_binding(world, state, request, scope):
         world, state, receipt=None, scope=scope, rule_id=rule_id)
 
 
-def settle_contest_stage(world, state, request, *, scope=None):
+def settle_contest_stage(world, state, request, *, scope=None, review_receipt=None):
     """Settle one reviewed directed contest as a composition node.
 
     ``request`` is ``(receipt_or_none, action_request, proposal, scope, disengage)``.
@@ -83,7 +81,11 @@ def settle_contest_stage(world, state, request, *, scope=None):
     if type(resolved_scope) is not tuple or resolved_scope[0] != "saved":
         raise CompositionContractError(
             "contest stage requires a trusted saved scope")
-    binding = _contest_binding(world, state, request, resolved_scope)
+    # Prefer the caller-supplied trusted receipt; fall back to the node request's
+    # embedded receipt for a detached engine settlement.
+    receipt = review_receipt if review_receipt is not None else request[0]
+    binding = _contest_binding(world, state, request, resolved_scope,
+                               receipt=receipt)
 
     detached, candidate = settle_reviewed_contest(
         world, state, binding, action_request, proposal,

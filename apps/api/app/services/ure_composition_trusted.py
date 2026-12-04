@@ -192,7 +192,7 @@ def _bound_rule(package, node, spec_version):
 
 
 def _build_requests(world, state, package, spec, *, actor_key, replay_scope,
-                    attempt_id, spec_version):
+                    attempt_id, spec_version, review_receipt=None):
     """Build one typed request per reviewed node from its bound sibling rule."""
     from app.services.ure_math import Quantity
 
@@ -232,7 +232,8 @@ def _build_requests(world, state, package, spec, *, actor_key, replay_scope,
         elif isinstance(bound, DirectedContestActionRule):
             built[node.node_id] = _contest_request(
                 world, state, bound, node, rule_id=rule_id, actor_key=actor_key,
-                replay_scope=replay_scope, attempt_id=attempt_id)
+                replay_scope=replay_scope, attempt_id=attempt_id,
+                review_receipt=review_receipt)
         elif isinstance(bound, GradedActionRule) and node.operation == "check":
             built[node.node_id] = _check_request(
                 bound, node, rule_id=rule_id, actor_key=actor_key,
@@ -283,49 +284,38 @@ def _production_request(world, state, bound, node, *, actor_key, replay_scope,
 
 
 def _contest_request(world, state, bound, node, *, rule_id, actor_key,
-                     replay_scope, attempt_id):
-    """Build the typed U05 settlement inputs for one reviewed contest node."""
-    from app.services.ure_contest_review_binding import (
-        read_contest_review_record,
+                     replay_scope, attempt_id, review_receipt=None):
+    """Build the typed U05 settlement inputs for one reviewed contest node.
+
+    The reviewed binding comes from the same public runtime the standalone path
+    uses, then ``build_directed_action_pair`` constructs the exact backend role
+    references. Nothing here is caller-supplied or model-chosen.
+    """
+    from app.services.ure_contest_public_runtime import (
+        build_directed_action_pair, bind_public_contest,
     )
+    from app.services.ure_contest_review_binding import read_contest_review_record
+
     record = read_contest_review_record(world)
     if record is None:
         raise CompositionContractError(
             "contest composition node requires a reviewed contest record")
-    # F5 review must be the exact confirmed world; the caller supplies the
-    # receipt for saved scope and None for ephemeral (the record is authoritative
-    # there, and no private audit is claimed).
-    from app.domain.actions import ActionProposal, ActionRequest, RuleActionPayload
-    from app.domain.entities import EntityRef
+    if replay_scope is None or replay_scope[0] != "saved":
+        raise CompositionContractError(
+            "contest composition node requires a trusted saved scope")
+    binding = bind_public_contest(world, state, review_receipt, replay_scope, rule_id)
+    # The legacy identity the pair builder expects: a reviewed rule id, label,
+    # reviewed target and reviewed location.
     config = record.plan.config
-    recipients = [item for item in world.world_bible.characters
-                  if item.name == world.protagonist_name]
-    if len(recipients) != 1 or config.actor.entity_key != f"character:{recipients[0].id}":
-        raise CompositionContractError("contest composition actor mismatch")
-    if bound.requires_target:
-        target = (EntityRef(kind="faction", id=config.target.entity_key.split(":", 1)[1])
-                  if config.target.entity_key.startswith("faction:")
-                  else EntityRef(kind="character", id=config.target.entity_key.split(":", 1)[1]))
-        target_refs = [target]
-    else:
-        target_refs = []
-    occurrence = f"turn-{state.turn_index + 1}-rule-{rule_id.strip('-_')}"[:96]
-    action_request = ActionRequest(
-        action_id=occurrence, intent=bound.label,
-        actor_ref=EntityRef(kind="character", id=recipients[0].id),
-        target_refs=target_refs, location_ref=EntityRef(kind="location", id=config.location_id),
-        requested_by="player", expected_turn_index=state.turn_index,
-        rule_version=1,
-    )
-    proposal = ActionProposal(
-        proposal_id=f"composition-{node.node_id}", action_id=occurrence,
-        action_kind="player.rule",
-        location_ref=EntityRef(kind="location", id=config.location_id),
-        rationale=bound.label, payload=RuleActionPayload(rule_id=rule_id))
-    receipt = replay_scope[1] if replay_scope is not None else None
-    # The 5-tuple is (receipt, request, proposal, scope, disengage). The scope is
-    # the trusted one the caller supplied; the adapter re-derives the binding.
-    return (receipt, action_request, proposal, None, False)
+    from app.schemas import RuleActionProposal
+    legacy = RuleActionProposal(
+        action_id=rule_id, summary=bound.label,
+        target_entity_id=config.target.entity_key, location_id=config.location_id)
+    from app.services.action_preconditions import build_action_validation_context
+    context = build_action_validation_context(world, state)
+    action_request, proposal = build_directed_action_pair(
+        world, state, binding, legacy, context)
+    return (review_receipt, action_request, proposal, replay_scope, False)
 
 
 def _check_request(bound, node, *, rule_id, actor_key, attempt_id):
@@ -388,7 +378,8 @@ def _resume_state(state, activity_id):
 
 
 def prepare_reviewed_composition(world, package, state, rule, *,
-                                 actor_key, replay_scope, attempt_id):
+                                 actor_key, replay_scope, attempt_id,
+                                 review_receipt=None):
     """Validate and prepare the reviewed recipe for one attempt.
 
     Returns a ``ReviewedCompositionPlan``. Nothing is executed and no state is
@@ -413,7 +404,9 @@ def prepare_reviewed_composition(world, package, state, rule, *,
         from app.services.ure_composition_review import (
             reviewed_recipe_entry,
         )
-        if reviewed_recipe_entry(world, _rule_id_of_rule(package, rule)) is None:
+        if reviewed_recipe_entry(
+                world, _rule_id_of_rule(package, rule),
+                receipt=review_receipt) is None:
             from app.services.ure_composition_review import (
                 CompositionReviewRequired,
             )
@@ -428,7 +421,8 @@ def prepare_reviewed_composition(world, package, state, rule, *,
         for item in spec.nodes)
     built = _build_requests(world, state, package, spec,
                             actor_key=actor_key, replay_scope=replay_scope,
-                            attempt_id=attempt_id, spec_version=version)
+                            attempt_id=attempt_id, spec_version=version,
+                            review_receipt=review_receipt)
     branches = _branch_plans(spec)
     return prepare_plan(
         recipe_id=spec.recipe_id, stages=stages,
@@ -471,7 +465,7 @@ def _assert_authoritative_effects(baseline: WorldState, candidate: WorldState):
 def settle_reviewed_composition(world, package, state, rule_id, *,
                                 actor_key, replay_scope, attempt_id,
                                 activity_id=None, budget_minutes=PER_TURN_BUDGET_MINUTES,
-                                turn_index=None):
+                                turn_index=None, review_receipt=None):
     """Recompute the whole reviewed recipe chunk from the authoritative snapshot.
 
     ``activity_id`` selects a resumable activity. When it is not supplied, the one
@@ -515,11 +509,13 @@ def settle_reviewed_composition(world, package, state, rule_id, *,
                 "composition activity review is stale; re-review is required")
     plan = prepare_reviewed_composition(
         world, package, baseline, rule, actor_key=actor_key,
-        replay_scope=replay_scope, attempt_id=attempt_id)
+        replay_scope=replay_scope, attempt_id=attempt_id,
+        review_receipt=review_receipt)
     composed = settle_composition(
         plan, baseline, world=world, checkpoint_scope=replay_scope,
         interval_start_minute=start, resume=resume,
-        budget_minutes=budget_minutes if resumable else None)
+        budget_minutes=budget_minutes if resumable else None,
+        review_receipt=review_receipt)
     _assert_authoritative_effects(baseline, composed.candidate_state)
     return CompositionSettlement(
         candidate_state=composed.candidate_state,

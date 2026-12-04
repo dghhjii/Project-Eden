@@ -127,7 +127,7 @@ def _production_minutes(settled, plan):
 
 
 def _stage_apply(state, node, request, *, world=None, interval_start_minute=None,
-                 scope=None):
+                 scope=None, review_receipt=None):
     """Apply one reviewed stage to the current candidate.
 
     Returns ``(new_state, write_summary, accepted_minutes, family_meta)`` or raises
@@ -236,7 +236,11 @@ def _stage_apply(state, node, request, *, world=None, interval_start_minute=None
         )
         settle = {"contest": settle_contest_stage, "progress": settle_progress_stage,
                   "check": settle_check_stage}[node.operation]
-        outcome = settle(world, state, request, scope=scope)
+        if node.operation == "contest":
+            outcome = settle(world, state, request, scope=scope,
+                             review_receipt=review_receipt)
+        else:
+            outcome = settle(world, state, request, scope=scope)
         if len(outcome) == 4:
             candidate, writes, minutes, family_meta = outcome
         else:
@@ -269,7 +273,8 @@ def _inventory(state, plan, owner):
 def compose_states(graph, initial, requests, *, failure_policy="atomic",
                    world=None, branches=(), checkpoint_scope=None,
                    interval_start_minute=None, resume=None, budget_minutes=None,
-                   turn_index=None, activity_id=None, rule_ids=None):
+                   turn_index=None, activity_id=None, rule_ids=None,
+                   review_receipt=None):
     """Execute a recipe over one shared WorldState and return one candidate.
 
     Exception text and forged writes are always fatal. Under ``atomic`` any
@@ -439,7 +444,8 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
                 effective_scope = requests[node_id][2]
             inner, witness, minutes, meta = _stage_apply(
                 base, node, requests[node_id], world=world,
-                interval_start_minute=start, scope=effective_scope)
+                interval_start_minute=start, scope=effective_scope,
+                review_receipt=review_receipt)
             if type(minutes) is not int or minutes < 0:
                 raise CompositionContractError(
                     f"composition node {node_id} reported an invalid interval")

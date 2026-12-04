@@ -329,7 +329,8 @@ class RulePackageActionHandler:
                     proposal.payload.rule_id,
                     actor_key=request.actor_ref.storage_key,
                     replay_scope=self._replay_scope,
-                    attempt_id=request.action_id)
+                    attempt_id=request.action_id,
+                    review_receipt=self._contest_review)
                 if not settlement.accepted:
                     # A stopped recipe (atomic rollback, merge refusal, skipped
                     # branch) or one that used no time and changed no
@@ -346,6 +347,8 @@ class RulePackageActionHandler:
                     # F3 requires its own recomputation to agree exactly.
                     outcome=settlement.outcome,
                     candidate_state=settlement.candidate_state,
+                    # The composition aggregate is its own settlement authority.
+                    composition_receipt=settlement,
                     # ADR-URE2-015: the executor is the single authority for the
                     # interval actually settled. It already charges a stage once
                     # per executed iteration, excludes instant and shared-interval

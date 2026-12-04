@@ -69,7 +69,7 @@ def _bundle_from_recomputation(world, receipt, recomputed, baseline, index,
     return CompositionAuditBundle(
         world_id=world.id,
         world_digest=world_digest(world),
-        review_revision_id=receipt.confirmed_revision_id,
+        review_revision_id=digest_text(receipt.confirmed_revision_id),
         review_source_digest=receipt.history[-1].source_sha256,
         review_receipt_digest=digest_text(receipt.model_dump_json()),
         recipe_id=rule.reviewed_composition.recipe_id,
@@ -142,7 +142,7 @@ def prepare_committed_composition_audit(connection, sid, index, existing, projec
         world, package, baseline, capture.rule_id,
         actor_key=capture.request.actor_ref.storage_key, replay_scope=scope,
         attempt_id=capture.event_id, activity_id=capture.activity_id,
-        budget_minutes=capture.budget_minutes)
+        budget_minutes=capture.budget_minutes, review_receipt=receipt)
     _require(recomputed.accepted, "Composition did not settle an accepted chunk")
     _require(recomputed.status == capture.status, "Composition status mismatch")
     _require(recomputed.outcome == capture.outcome, "Composition outcome mismatch")
@@ -156,6 +156,35 @@ def prepare_committed_composition_audit(connection, sid, index, existing, projec
                                         index, capture, scope, rule)
     payload, commitment = encode_composition_audit(bundle)
     return payload, capture.event_id, commitment
+
+
+def composition_counter_writes(connection, sid, world):
+    """Verified reserved-counter writes owned by each composition turn.
+
+    Returns ``[(turn_index, [(entity_key, attribute, before, after), ...],
+    [accepted_event_ids]), ...]``. Each bundle is decoded and its contest node
+    receipts are the authority for the counter deltas; the caller folds these into
+    the merged contest continuity walk. A composition turn with no contest node
+    contributes an empty delta but still owns its parent event id so it is not
+    mistaken for missing standalone evidence.
+    """
+    from app.services.rule_engine import directed_contest_keys
+    from app.services.ure_composition_receipts import decode_composition_audit
+    package_keys = directed_contest_keys(
+        resolve_world_profile(world.world_bible).rule_package)
+    result = []
+    for turn_index, payload, action_id, commitment in _rows(connection, sid).fetchall():
+        body = decode_composition_audit(payload, expected_commitment=commitment)
+        writes = []
+        for receipt in body.receipts:
+            if receipt.operation != "contest":
+                continue
+            for entity_key, attribute, before, after in receipt.writes:
+                if attribute in package_keys:
+                    writes.append((entity_key, attribute, before, after))
+        event_ids = [body.event_id]
+        result.append((turn_index, writes, event_ids))
+    return result
 
 
 def validate_composition_history(connection, sid, world, receipt, state, count):
@@ -193,7 +222,7 @@ def validate_composition_history(connection, sid, world, receipt, state, count):
             world, package, base_state, body.rule_id,
             actor_key=body.actor_key, replay_scope=scope,
             attempt_id=body.action_id, activity_id=body.activity_id,
-            budget_minutes=body.budget_minutes)
+            budget_minutes=body.budget_minutes, review_receipt=receipt)
         _require(recomputed.accepted
                  and recomputed.status == body.status
                  and recomputed.outcome == body.outcome

@@ -674,6 +674,7 @@ async def create_session_turn_endpoint(
             route_player=route_player_action,
             runtime_metadata=session["runtime_metadata"],
             replay_scope=("saved", session_id),
+            world_review=session["world_review"],
             **({"contest_review": session["world_review"]} if structured_route is not None and structured_route.contest_target_key else {}),
             **({"structured_route": structured_route} if structured_route is not None else {}),
         )

@@ -127,8 +127,19 @@ def _rows(connection, sid):
 
 
 def validate_contest_history(connection, sid, world, receipt, state, count):
-    """Recompute every retained private row and check reserved counter continuity."""
+    """Recompute every retained private row and check reserved counter continuity.
+
+    A composition-owned contest node is settled as part of one turn and its
+    accepted evidence lives in that turn's *composition* bundle, not the standalone
+    one-per-turn contest row (whose contract is unchanged). Composition turns
+    therefore contribute their verified reserved-counter writes to the same
+    continuity walk, in turn order, rather than being treated as missing standalone
+    evidence. ``validate_composition_history`` still recomputes each composition
+    bundle from its trusted baseline; this function consumes only those proven
+    counter deltas.
+    """
     from app.services.ure_contest_disengagement import read_closure, closure_state
+    from app.repositories.composition_audits import composition_counter_writes
     actual_closure = read_closure(world, state)
     if not has_directed_contest(world):
         _require(_rows(connection, sid).fetchone() is None, "Contest evidence outside reviewed world")
@@ -136,39 +147,64 @@ def validate_contest_history(connection, sid, world, receipt, state, count):
     validate_contest_world_binding(world, receipt)
     validate_contest_snapshot(world, state)
     _require(type(count) is int and state.turn_index == count, "Invalid contest history revision")
-    expected = _reserved_map(world)
-    expected_closure = None
-    pending = {e.id for e in _events(world, state)}
+
+    timeline = []
     for index, payload, action_id, commitment in _rows(connection, sid):
         _require(type(index) is int and 1 <= index <= count, "Invalid contest audit history turn")
         verified = _verify_row(world, receipt, sid, index, payload, action_id, commitment, state=state)
-        _require(expected_closure is None
-                 and read_closure(world, verified.replay_inputs.original_state) is None,
-                 "Contest history after closure")
-        if verified.replay_inputs.disengage:
-            expected_closure = closure_state(verified.rule_id, verified.actor_key, verified.target_key, index)
-        _require(_exact(expected, _reserved_map(world, verified.replay_inputs.original_state)),
-                 "Contest counter history is not continuous")
-        for write in verified.writes:
-            _require(type(write.before) is int and type(write.after) is int
-                     and expected[write.entity_key][write.attribute] == write.before,
-                     "Contest history write does not match previous counter")
-            expected[write.entity_key][write.attribute] = write.after
-        pending.discard(action_id)
-        if index == count:
-            initial = (verified.original_day_index - 1) * 1440 + verified.original_minute_of_day
-            actual = (state.day_index - 1) * 1440 + state.minute_of_day
-            _require(actual - initial == verified.minutes, "Latest contest clock mismatch")
+        timeline.append(("standalone", index, verified, action_id))
+    for index, writes, action_ids in composition_counter_writes(connection, sid, world):
+        _require(type(index) is int and 1 <= index <= count,
+                 "Invalid composition audit history turn")
+        timeline.append(("composition", index, writes, action_ids))
+    timeline.sort(key=lambda row: (row[1], 0 if row[0] == "standalone" else 1))
+    _require(len({row[1] for row in timeline}) == len(timeline),
+             "A turn cannot own both standalone and composition contest evidence")
+
+    expected = _reserved_map(world)
+    expected_closure = None
+    pending = {e.id for e in _events(world, state)}
+    for kind, index, payload, action_id in timeline:
+        if kind == "standalone":
+            verified = payload
+            _require(expected_closure is None
+                     and read_closure(world, verified.replay_inputs.original_state) is None,
+                     "Contest history after closure")
+            if verified.replay_inputs.disengage:
+                expected_closure = closure_state(verified.rule_id, verified.actor_key,
+                                                 verified.target_key, index)
+            _require(_exact(expected, _reserved_map(world, verified.replay_inputs.original_state)),
+                     "Contest counter history is not continuous")
+            for write in verified.writes:
+                _require(type(write.before) is int and type(write.after) is int
+                         and expected[write.entity_key][write.attribute] == write.before,
+                         "Contest history write does not match previous counter")
+                expected[write.entity_key][write.attribute] = write.after
+            pending.discard(action_id)
+        else:
+            for entity_key, attribute, before, after in payload:
+                _require(expected.get(entity_key, {}).get(attribute) == before,
+                         "Composition contest history is not continuous")
+                expected[entity_key][attribute] = after
+            for event_id in action_id:
+                pending.discard(event_id)
     _require(not pending and actual_closure == expected_closure
              and _exact(expected, _reserved_map(world, state)),
              "Missing contest evidence or changed protected counters/closure")
 
 
 def prepare_committed_contest_audit(connection, sid, index, existing, projected, captures, *,
-                                     structured_action, player_action):
+                                     structured_action, player_action, composition_present=False):
     """Rebuild from actual saved state under the existing CAS write lock."""
     try:
         world = WorldDefinition.model_validate_json(existing["world_json"])
+        if composition_present:
+            # A composition-owned contest node produces its accepted evidence in
+            # the composition bundle, not the standalone one-per-turn contract.
+            # This turn must therefore carry no standalone capture.
+            _require(type(captures) is tuple and not captures,
+                     "Composition contest must not also emit a standalone capture")
+            return None, None, None
         if not has_directed_contest(world):
             _require(type(captures) is tuple and not captures and _rows(connection, sid).fetchone() is None,
                      "Contest evidence outside reviewed world")

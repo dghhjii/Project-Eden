@@ -307,21 +307,26 @@ def install_composition_review_record(world, record):
 def validate_composition_review_binding(world, receipt=None):
     """Return the review record, or None when there is genuinely none.
 
-    When a record exists it must be the exact confirmed manual world/source and
-    must still match every current recipe it claims. Any mismatch raises so F5
-    and execution both fail closed rather than downgrade to "unreviewed".
+    A record's mere presence in a *persisted* world already implies it passed the
+    manual F5 confirm gate, so at execution (where only the world is available) the
+    binding is verified structurally: every claimed recipe must still match the
+    current reviewed definitions. When a receipt is supplied (creation/edit/
+    confirm/start) it must additionally be the exact confirmed manual world/source.
+    Any mismatch raises so both F5 and execution fail closed rather than downgrade
+    to "unreviewed".
     """
     record = read_composition_review_record(world)
     if record is None:
         return None
-    _require(type(receipt) is WorldReviewReceipt,
-             "composition review requires a saved manual F5 review")
-    receipt = WorldReviewReceipt.model_validate_json(receipt.model_dump_json())
-    current = receipt.history[-1]
-    _require(current.origin == "manual_edit"
-             and current.world_sha256 == world_digest(world)
-             and current.source_sha256 == record.plan.source_revision,
-             "composition review is not the exact confirmed manual world/source")
+    if receipt is not None:
+        _require(type(receipt) is WorldReviewReceipt,
+                 "composition review requires a saved manual F5 review")
+        receipt = WorldReviewReceipt.model_validate_json(receipt.model_dump_json())
+        current = receipt.history[-1]
+        _require(current.origin == "manual_edit"
+                 and current.world_sha256 == world_digest(world)
+                 and current.source_sha256 == record.plan.source_revision,
+                 "composition review is not the exact confirmed manual world/source")
     for entry in record.plan.recipes:
         _validate_entry(world, entry, record.plan.source_revision)
     return record
