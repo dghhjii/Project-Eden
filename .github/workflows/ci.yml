@@ -123,6 +123,8 @@ jobs:
         run: pytest -q tests/test_ure_composition.py tests/test_ure_composition_runtime.py tests/test_ure_composition_states.py
       - name: URE 2.0 U11 bounded AI recipe proposal admission regression
         run: pytest -q tests/test_ure_recipe_admission.py tests/test_ure_recipe_bridge.py
+      - name: URE 2.0 U12 reviewed graded lifecycle regression
+        run: pytest -q tests/test_ure_reviewed_graded_lifecycle.py
       - name: F8 structured action option exact admission regression
         run: pytest -q tests/test_structured_actions.py
       - name: Run tests
