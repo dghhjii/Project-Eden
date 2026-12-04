@@ -927,3 +927,63 @@ Evidence locations supplied by C:
 The missing proof is a Saved API first-F2 blocked/exception regression asserting whole-turn rejection and zero writes (including unchanged state/checkpoint, turn index, session history/turn_count and request-id consumption).
 
 **Disposition:** retain this solely as a known U06 **PARTIAL / ABANDONED_REMAINDER** residual risk. U06's original timebox remains closed. Do not reopen, develop, patch, add tests, independently accept, or change its recorded code SHA `c43129ee0b5a2daa837c00de7255fd9852772863`. No production code is modified by this handoff. U05 remains permanently stopped.
+
+
+### 2026-12-04 10:33–11:00 +08 — F7 CI classification, NPL2 N01 integration, and B next Ready slice
+
+#### Exact PR #268 state at the code pin
+
+- PR #268 remains **Open / Draft**, base main `9003dc784b3fa688629db21ba848ed57e48af7f3`.
+- Exact code HEAD before this coordination-only update: `90ce3bc155b4e3a6c44485e1dc5244d0830d51b7`.
+- No merge, no main mutation.
+
+#### B's F7-SCHEMA15-OPENING-COMPAT-01 CI classification
+
+- Unpatched #268 code head `425cec570e7216c13135da97416163ffa8a36148`: Branch #47251604869 and PR-event #47251610952 both API **404 failed / 219 passed**; Web and Windows succeeded.
+- B candidate `3fa8468b81fecc8a20a11e51d930c85107c7ffa3` on `feature/f7-worldstate-schema-compat-b`: Branch #47251307803 API **292 failed / 331 passed**; Windows succeeded; Web was still in progress at last refresh.
+- Thus the candidate API failure is a failure of the complete API workflow, not proof that B's patch necessarily introduced the failures. Relative to the unpatched #268 baseline, the candidate run had 112 more passing and 112 fewer failing tests. The remaining failures are not yet attributed. Do not rerun the unchanged SHA or merge the candidate.
+- B's original branch, files, and 10:11–12:11 +08 timebox remain unchanged.
+
+#### A-owned NPL2 N01 selective integration
+
+**Feature ID:** `NPL2-N01-SELECTIVE-INTEGRATION-01`  
+**Timebox:** first write 10:43 +08; hard stop 12:43 +08.  
+**Branch:** `feature/ure2-u01-math-core`.
+
+Integrated selectively from N01 candidate `4cd782934ac7a8e9a7d11d586fa3d8ebd0b91860`:
+- `apps/api/app/services/external_pair.py`
+- new `apps/api/app/services/npl_capability_registry.py`
+- new `apps/api/tests/test_npl2_capability_registry.py`
+
+A also made current-base compatibility changes:
+- `apps/api/app/services/external_resource_grant.py`: use the current WorldState schema constant instead of hard-coded v14; distinguish exact V4 `ResourceDebitConfig` from its V5 `ComposableResourceDebitConfig` subclass so V5's reviewed URE allocation-gate path is not rejected as ordinary V4.
+- `.github/workflows/ci.yml`: run the focused NPL2 N01 registry consumer regression before the F7 suite, so an earlier F7 failure cannot skip this independent module proof.
+
+Exact code SHA `90ce3bc155b4e3a6c44485e1dc5244d0830d51b7`:
+- Branch runs #47255427039 and #47255486208 and PR-event #47255431718 all show API failure, Web success, Windows success.
+- The focused `pytest -q tests/test_npl2_capability_registry.py` step passed: **5 passed, 1 warning** in each API run.
+- The subsequent F7 retained-event suite failed: **342 failed / 281 passed**. Exact failing consumers include story graph, story threads, opportunity opening presentation, external composer, and multi-NPC. Therefore N01 has focused current-tree execution evidence, but #268 is not an all-green API candidate or accepted module; keep PR Draft.
+
+#### B's next independent Ready implementation
+
+**Feature ID:** `F7-SCHEMA15-GRAPH-THREADS-COMPAT-01`  
+**Branch:** `feature/f7-schema15-graph-threads-b`  
+**Exact Base:** `90ce3bc155b4e3a6c44485e1dc5244d0830d51b7`  
+**Start / hard stop:** 10:57–12:57 +08.
+
+B's sole write ownership is exactly:
+- `apps/api/app/services/story_graph.py`
+- `apps/api/app/services/story_threads.py`
+- `apps/api/tests/test_story_graph.py`
+- `apps/api/tests/test_story_threads.py`
+
+Ready evidence on the exact base:
+- `story_graph.py:211` caps supported WorldState at v14; lines 225 and 328 enable goal/plan/task and anchor projections only for schemas {13,14}.
+- `story_threads.py:68,251` rejects graph schemas outside {13,14}; line 375 returns no persistent thread context unless state schema is exactly 14.
+- The exact #268 API run fails in these real consumers: e.g. `test_story_graph.py::test_actual_accepted_goal_plan_task_links_not_historical_receipts`, `test_graph_caps_and_deterministic_record_ties`, `test_old_schema_is_event_only_until_existing_migration_and_future_is_empty`, plus multiple `test_story_threads.py` lifecycle, persistence and prompt-consumer cases. Migration now correctly returns schema 15, while these F7 readers still treat 15 as unsupported.
+
+Required behavior: process current schema 15 across graph construction, accepted goal/plan/task projection, thread summaries and persistent thread context; preserve legacy 13/14; reject future schema 16. Use `CURRENT_WORLD_STATE_SCHEMA_VERSION`; do not change `STORY_THREAD_SCHEMA_VERSION=14`, invent global endings, alter F3 authority, or widen into unrelated lifecycle behavior.
+
+This branch has no code commits at registration and is independent of B's opening-candidate files and A's NPL2 integration files. No new PR or merge. The earlier N04-O1 read-only assignment was cancelled and must not be performed; this is the sole new B assignment.
+
+U05 remains permanently stopped. U06 remains **PARTIAL / ABANDONED_REMAINDER** at its original recorded SHA and is not reopened.
