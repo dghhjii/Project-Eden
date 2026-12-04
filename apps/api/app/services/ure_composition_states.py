@@ -52,6 +52,8 @@ class ComposedState:
     failure_policy: FailurePolicy = "atomic"
     stopped: bool = False
     stop_reason: str = ""
+    skipped: tuple[str, ...] = ()
+    branch_decisions: tuple[tuple[str, bool], ...] = ()
 
     @property
     def partial(self):
@@ -59,10 +61,20 @@ class ComposedState:
         return self.stopped and bool(self.lineage)
 
 
+def _production_minutes(settled, plan):
+    """The accepted interval of a production settlement, from its receipts."""
+    total = 0
+    for receipt in settled.batches:
+        total += getattr(receipt, "minutes", None) or plan.minutes_per_batch
+    return total if total else plan.minutes_per_batch
+
+
 def _stage_apply(state, node, request, *, world=None):
     """Apply one reviewed stage to the current candidate.
 
-    Returns ``(new_state, write_summary)`` or raises when the stage refuses.
+    Returns ``(new_state, write_summary, accepted_minutes)`` or raises when the
+    stage refuses. ``accepted_minutes`` is the interval the solver actually
+    settled, which is the only thing a conditional branch may read.
 
     ``world`` is required only by the U05/U06 stages, which need the reviewed
     ``WorldDefinition``; production/allocation/evolution are pure over the state.
@@ -88,7 +100,8 @@ def _stage_apply(state, node, request, *, world=None):
                 if debit.key == plan.input_key:
                     bucket[plan.input_key] = (bucket.get(plan.input_key, 0)
                                               - debit.consumed.mantissa)
-        return candidate, f"production:{settled.outcome}"
+        return candidate, f"production:{settled.outcome}", _production_minutes(
+            settled, plan)
 
     if node.operation == "allocation":
         from app.services.ure_allocation_consumer import settle_allocation
@@ -104,7 +117,8 @@ def _stage_apply(state, node, request, *, world=None):
                                               - granted)
         if bucket[request_value.resource_key] < 0:
             raise ValueError("allocation stage overdrew the holder")
-        return candidate, f"allocation:{granted}"
+        # A transfer of existing stock costs no time by contract.
+        return candidate, f"allocation:{granted}", 0
 
     if node.operation == "evolution":
         from app.services.ure_evolution_consumer import settle_evolution
@@ -123,7 +137,9 @@ def _stage_apply(state, node, request, *, world=None):
             request_value.formula_version)
         settlement = settle_evolution(None, state, rebound,
                                       owner=owner, attribute=attribute)
-        return settlement.candidate_state, f"evolution:{settlement.writes and 'changed' or 'noop'}"
+        return (settlement.candidate_state,
+                f"evolution:{settlement.writes and 'changed' or 'noop'}",
+                int(settlement.minutes))
 
     if node.operation in ("contest", "progress"):
         if world is None:
@@ -138,7 +154,7 @@ def _stage_apply(state, node, request, *, world=None):
         settle = (settle_contest_stage if node.operation == "contest"
                   else settle_progress_stage)
         candidate, writes, minutes = settle(world, state, request)
-        return candidate, f"{node.operation}:{len(writes)}:{minutes}"
+        return candidate, f"{node.operation}:{len(writes)}:{minutes}", int(minutes)
 
     raise ValueError(f"unsupported composition operation: {node.operation}")
 
@@ -163,13 +179,18 @@ def _inventory(state, plan, owner):
 
 
 def compose_states(graph, initial, requests, *, failure_policy="atomic",
-                   world=None):
+                   world=None, branches=()):
     """Execute a recipe over one shared WorldState and return one candidate.
 
     Exception text and forged writes are always fatal. Under ``atomic`` any
     refused stage discards the whole recipe; under ``completed_groups`` the state
     reached at the end of the last fully completed group is kept, and the result
     reports that it is partial.
+
+    ``branches`` adds conditional successors. A branch decides only from an
+    already accepted stage outcome; a successor it does not select - and every
+    node downstream of that one - does not run and consumes no time. Skipped
+    nodes are reported rather than silently dropped.
     """
     if failure_policy not in ("atomic", "completed_groups"):
         raise ValueError("unsupported composition failure policy")
@@ -177,6 +198,23 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
         raise ValueError("validated composition graph required")
     if type(initial) is not WorldState:
         raise ValueError("authoritative composition state required")
+    branches = tuple(branches)
+    if branches:
+        from app.services.ure_composition_branch import validate_branches
+        validate_branches(graph, branches)
+        # A branch-controlled node must not settle before its source does. Order
+        # it explicitly after that source, without claiming the source already
+        # gates it (validate_branches rejects that case as undecidable).
+        extra = []
+        for plan in branches:
+            source = plan.condition.source_node_id
+            for successor in plan.when_true + plan.when_false:
+                if (source, successor) not in graph.edges:
+                    extra.append((source, successor))
+        if extra:
+            graph = RecipeGraph(
+                graph.version, graph.recipe_id, graph.nodes,
+                graph.edges + tuple(extra), graph.max_total_minutes)
     needs_world = any(n.operation in ("contest", "progress") for n in graph.nodes)
     if needs_world and world is None:
         raise CompositionContractError(
@@ -187,13 +225,52 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
         raise ValueError("composition request mismatch")
 
     by_id = {n.node_id: n for n in graph.nodes}
+    direct_deps = {n.node_id: set() for n in graph.nodes}
+    downstream = {n.node_id: set() for n in graph.nodes}
+    for source, target in graph.edges:
+        direct_deps[target].add(source)
+        downstream[source].add(target)
     current = initial
     lineage = []
+    skipped = []
+    decisions = []
+    accepted = {}
+    executed_minutes = 0
+    pending = list(branches)
     stopped = False
     reason = ""
 
     for group in graph.parallel_groups():
+        # Resolve every branch whose source has already been accepted, *before*
+        # this group runs. A successor in the same group would otherwise have
+        # settled before its condition was even evaluated.
+        if pending:
+            from app.services.ure_composition_branch import resolve_branch
+            ready = tuple(p for p in pending if p.condition.source_node_id in accepted)
+            if ready:
+                run, skip, decided = resolve_branch(ready, accepted)
+                skipped.extend(item for item in skip if item not in skipped)
+                decisions.extend(decided)
+                pending = [p for p in pending if p not in ready]
+
+        # Close the skip set transitively: a node the branch did not select, or
+        # whose dependency was skipped, cannot run.
+        changed = True
+        while changed:
+            changed = False
+            for node_id in by_id:
+                if node_id in skipped:
+                    continue
+                if any(dep in skipped for dep in direct_deps[node_id]):
+                    skipped.append(node_id)
+                    changed = True
+
+        live = tuple(nid for nid in group if nid not in skipped)
+        if not live:
+            continue
+        group = live
         group_snapshot = current
+        group_minutes = {}
         try:
             if len(group) == 1:
                 only = group[0]
@@ -201,8 +278,10 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
                 inner = group_snapshot
                 group_lineage = []
                 for _ in range(node.repeat):
-                    inner, witness = _stage_apply(inner, node, requests[only], world=world)
+                    inner, witness, minutes = _stage_apply(
+                        inner, node, requests[only], world=world)
                     group_lineage.append((only, witness))
+                    group_minutes[only] = group_minutes.get(only, 0) + minutes
                 # The declared write set is a contract for every node, not only
                 # for parallel peers. A sequential stage that silently writes
                 # outside its declaration would hide a real effect from review.
@@ -222,7 +301,9 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
                     node = by_id[node_id]
                     peer = group_snapshot
                     for _ in range(node.repeat):
-                        peer, witness = _stage_apply(peer, node, requests[node_id], world=world)
+                        peer, witness, minutes = _stage_apply(
+                            peer, node, requests[node_id], world=world)
+                        group_minutes[node_id] = group_minutes.get(node_id, 0) + minutes
                     delta = _observed_writes(group_snapshot, peer)
                     _assert_parallel_mergeable(group_snapshot, peer)
                     declared = set(node.writes.keys)
@@ -260,12 +341,25 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
 
         current = group_result
         lineage.extend(group_lineage)
+        executed_minutes += sum(group_minutes.values())
+        # Record the accepted interval. A branch reads this and nothing else.
+        for node_id, _witness in group_lineage:
+            accepted.setdefault(node_id, group_minutes.get(node_id, 0))
+
+    if pending and not stopped:
+        raise CompositionContractError(
+            "a branch source never produced an accepted outcome")
+    if stopped and failure_policy == "atomic":
+        # Nothing was committed, so nothing can be reported as skipped either.
+        skipped = []
+        decisions = []
 
     result = CompositionResult(
         1, graph.recipe_id, graph.order(), graph.parallel_groups(),
-        tuple(), graph.total_elapsed_minutes(), stopped, reason)
+        tuple(), executed_minutes, stopped, reason)
     return ComposedState(current, result, tuple(lineage),
-                         failure_policy, stopped, reason)
+                         failure_policy, stopped, reason,
+                         tuple(skipped), tuple(decisions))
 
 
 def _observed_writes(before, after):
