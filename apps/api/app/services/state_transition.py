@@ -2021,7 +2021,7 @@ class StateTransitionService:
                 executor = ActionExecutor(handlers={
                     "rule": RulePackageActionHandler(execution_turn_index=turn_index, replay_scope=_replay_scope,
                         contest_review=_contest_review, contest_rule_id=_contest_rule_id,
-                        contest_disengage=_contest_disengage),
+                        contest_disengage=_contest_disengage, player_action=_player_action),
                 })
                 from app.services.opportunity_rules import (
                     is_opportunity_rule, is_claim_rule, is_decline_rule, match_opportunity_rule, opportunity_rule_candidate,
