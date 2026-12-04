@@ -4,50 +4,48 @@
 
 This repository is the long-term source of truth for Project Eden. Chat-window memory is not a substitute for repository documentation.
 
-Before any design, code, refactor, or documentation work:
+Before starting or resuming work, OpenCode must:
 
-1. Read `docs/PROJECT_MASTER_PLAN.md` in full.
-2. Read the current snapshot and latest handoff in `docs/PROJECT_STATUS.md`; dated older sections are historical evidence.
-3. Read this file (`AGENTS.md`) and the current task / relevant phase in `docs/ROADMAP.md`.
-4. Read relevant contracts in `docs/FOUNDATION_CONTRACTS.md` while F1–F3 domain / state / persistence work is active; consult dated `docs/ARCHITECTURE_AUDIT_2026-11-30.md` for historical evidence, `docs/VISUAL_SYSTEM_MODULAR_PORTRAIT_PLAN.md` while F11 visual work is active, and the subsystem documents relevant to the task.
-5. Inspect the latest `main` commit, recent Git history, open PRs, open issues, and the active work branch.
-6. Compare the documented status with current source code and tests.
-7. Resume from current status and the exact assigned Ready node in the coordination register; preserve all other active and frozen work.
+1. Read the current snapshot in docs/PROJECT_STATUS.md and ACTIVE_WORK.md.
+2. Read AGENTS.md, the relevant sections of docs/PROJECT_MASTER_PLAN.md and docs/ROADMAP.md, and only the contracts / subsystem documents needed for the current feature.
+3. Verify the local repository, current branch, local HEAD, origin, uncommitted changes, unpushed commits, and the latest remote main SHA.
+4. Inspect only the relevant source, consumers, tests, and existing feature branches / PRs.
+5. Resume the single active feature under master plan §0.15; do not restart completed work or assume historical snapshots are current.
 
-At the start of a new chat window, briefly report the current phase, what is already implemented, what remains, and the assigned next Ready task. Do not redesign the project from memory.
+OpenCode is the sole code-writing and execution agent. Do not use the former A/B/C/D/E five-window parallel workflow. Do not allow multiple agents or chats to write the same project concurrently.
 
 ### Authority and change control
 
-- `PROJECT_MASTER_PLAN.md` is authoritative for product scope, architecture principles, non-goals, and phase order.
-- `PROJECT_STATUS.md` is authoritative for the formal status and handoff; A alone writes shared management documents and the live #268 ownership register. Workers report exact task evidence to A through the existing #268 comments; they do not edit the shared status or coordination documents.
-- `ROADMAP.md` is the execution view of the master plan; it cannot independently change priorities.
-- Source code, tests, Git history, and CI are the evidence for implementation status.
-- If a new explicit user decision conflicts with the master plan, explain the change and report it to A via the live coordination record. A alone records it in the master plan / decision history and updates dependent management documents before implementing the affected change.
-- Do not treat an assistant proposal, a historical chat summary, a mock, or a documentation statement as a user-approved decision or implemented capability.
-- Do not silently skip phases, change the product, or add large systems outside the agreed scope.
+- PROJECT_MASTER_PLAN.md is authoritative for product scope, architecture principles, non-goals, and phase order.
+- AGENTS.md and docs/OPENCODE_WORKFLOW.md define the current execution protocol.
+- PROJECT_STATUS.md records formal project status; ACTIVE_WORK.md records the current resumable task.
+- ROADMAP.md is the execution view of the master plan and cannot independently change priorities.
+- Source code, local test results, Git history, and exact commit SHAs are implementation evidence. GitHub Actions may run automatically, but they are not the project's validation gate.
+- ChatGPT in an ordinary chat window is the final architecture and technical-contract authority. OpenCode / DeepSeek implements the approved design and submits real code for review.
+- If a new explicit user decision conflicts with historical documentation, preserve the historical record, update the authoritative plan and dependent workflow documents, and follow the latest user decision.
+- Do not treat an assistant proposal, a historical chat summary, a mock, or a documentation statement as proof of implemented capability.
+- Preserve the story-first product scope and formal phase order. A new workflow does not authorize an unapproved whole-world grand-strategy simulator.
 
-### Authorized execution and finite acceptance
+### Authorized execution and acceptance
 
-Master plan §§0.9–0.10 record the user's current authorization to review and adjust the plan and make technical decisions within the established product and phase order. Routine engineering choices do not need repeated permission. Record them as engineering choices, not as specific decisions personally made by the user. Platform authentication and mandatory approvals cannot be bypassed.
+Routine implementation details may be decided by OpenCode within the approved architecture. Ask ChatGPT before changing public interfaces, mathematical contracts, database / save schemas, authority boundaries, cross-module state semantics, or formal phase scope.
 
-For each phase, maintain a finite checklist of supported paths, obligations and evidence. For the user-approved URE 2.0 and NPL 2.0 expansion, the complete functional matrices in the linked plans are mandatory, not optional backlog. Intermediate implementation and green CI are not phase exit; every required capability needs actual gameplay consumers and positive/negative evidence. Do not shrink, defer, or rename requirements to obtain acceptance without explicit user approval; report blockers. Preserve the historical finite 1.0 acceptance. See [post-F8 handoff](docs/POST_F8_ENGINE_EXPANSION.md). Fix reproducible violations of current supported contracts; assign new capabilities and later-phase design to their owning phase. Do not declare exit while a supported-path contract defect remains, or keep extending a phase solely for speculative abstractions or test counts.
-
-Keep one current status entry point. Workers submit full change / CI evidence once in the existing #268 comments or a registered module-local audit; A alone consolidates formal status in PROJECT_STATUS and links the evidence from ROADMAP / FOUNDATION_CONTRACTS as needed, rather than copying identical handoff logs into all files. Previously read unchanged documents need not be reread in full within the same chat. Refresh current GitHub state and relevant changes.
+A feature is complete only when its production behavior is implemented, necessary Windows-local validation has actually run, the exact code diff has been reviewed by ChatGPT, and its Git checkpoint / backup is recorded. A bottom-layer capability without a real downstream consumer must be labelled "底层功能已实现，集成待完成". Never claim a partial feature or phase is complete.
 
 ### End-of-session handoff — required
 
-Before ending a project work session, B/C/D/E must report the following evidence in the existing live #268 coordination comments (or link their registered module-local audit); A alone updates the ownership table and `docs/PROJECT_STATUS.md`. The same handoff is required from A for A's work:
+Before ending or switching a ChatGPT chat window, OpenCode must update ACTIVE_WORK.md with:
 
-- date and main baseline commit;
-- current phase and task;
-- work actually completed and changed files;
-- branch, PR, and commit references;
-- tests run and exact results, or why they were not run;
-- implementation facts versus unverified assumptions;
-- risks, blockers, and unresolved decisions;
-- the next assigned Ready task and affected blocked nodes with recovery conditions (link the register).
+- feature ID and scope;
+- original start time (informational only; no fixed two-hour stop);
+- current branch, base SHA, and head SHA;
+- changed and uncommitted files;
+- completed behavior;
+- local tests run and exact results;
+- ChatGPT architecture decisions and last review result;
+- unresolved questions and next concrete action.
 
-If product or architecture decisions change, A alone updates the master plan and dependent management documents; workers submit the decision and evidence to A and may edit only explicitly assigned module-local files. Never claim a write, test, merge, or runtime verification succeeded unless the tool result confirms it.
+Keep the handoff concise and factual. Never claim a write, test, push, or review succeeded unless the tool result confirms it.
 
 ## 2. Product invariants
 
@@ -107,37 +105,27 @@ Follow F0–F11 in `docs/PROJECT_MASTER_PLAN.md` and `docs/ROADMAP.md`. The curr
 - NPL narrative primitive library and bounded declarative Narrative DSL ([formal finite exit #265](https://github.com/dghhjii/Project-Eden/pull/265#issuecomment-7360320165); see [NPL finite plan](docs/NARRATIVE_PRIMITIVE_LIBRARY_PLAN.md));
 - F8 player-facing game integration ([formal finite exit #266](https://github.com/dghhjii/Project-Eden/pull/266#issuecomment-7364637799); [F8 execution plan](docs/F8_PLAYER_INTEGRATION_PLAN.md));
 - URE 2.0 mandatory expansion after formal F8 exit, [U01–U12 architecture and functional matrix](docs/URE_2_ARCHITECTURE.md);
-- NPL 2.0 mandatory expansion, independent Ready slices may run concurrently with URE 2.0; actual URE-dependent consumers require frozen interfaces, [N01–N15 architecture and functional matrix](docs/NPL_2_ARCHITECTURE.md);
+- NPL 2.0 mandatory expansion follows URE 2.0 in the approved serial phase route, [N01–N15 architecture and functional matrix](docs/NPL_2_ARCHITECTURE.md);
 - F9 cross-genre and long-run verification (blocked until both expansions formally exit);
 - F11 visual system completion (including modular portrait acceptance);
 - F10 real model acceptance (last; blocked until formal F11 acceptance).
 
-Do not prioritize a playable vertical slice or new gameplay feature while its lower-level contracts are unstable. Do not add abstractions without a concrete consumer, ownership boundary, and test. Preserve working code and old-save compatibility; do not rewrite the repository wholesale.
+Prioritize by newly executable system behavior, real dependencies / critical-path value, Ready status, and bounded deliverability—not by presentation layer. Player-visible gameplay and bottom-layer capabilities are equally eligible feature work. A backend or simulation engine, URE / NPL mathematical kernel, condition evaluator, rule engine, scheduler, state-settlement or persistence path, module adapter, or module combination counts as feature development when it adds explicit runnable behavior under a stable / frozen contract with focused synthetic or real-consumer proof. UI visibility is neither an eligibility requirement nor a priority gate. Distinguish a standalone tested capability from one wired into an actual gameplay consumer; mark integration pending until the real consumer is connected. Build only the minimum stable contract needed by the feature; if a lower-level dependency is difficult, use a simpler implementation, a bounded fallback, or a disabled / feature-flagged path and continue with unrelated work. Do not let architectural perfection or an optional contract gap block all feature development. Do not add abstractions without a concrete consumer, ownership boundary, and focused test. Preserve working code and old-save compatibility; do not rewrite the repository wholesale.
 
-## 6. GitHub workflow and review
+## 6. OpenCode, local validation, and GitHub backup
 
-- Daily project direction and development should continue in the current ChatGPT chat mode against `dghhjii/Project-Eden`.
-- Do not silently switch the main development workflow to Work, Codex, or another environment. Codex may be used for later verification when the user chooses.
-- Organize implementation by coherent module batches: group dependent subtasks that share a module, contract boundary and meaningful acceptance outcome. Keep one feature branch and one PR for the completed batch, not a separate PR for every micro-task. Keep the subtask history clear with sequential commits on that branch.
-- Each subtask still receives its own focused regression tests and code / interface / architecture checks. Fix ordinary defects on the current batch branch instead of opening a new branch or PR for routine corrections. Where practical, accumulate the batch commits and push at a checkpoint; do not disable or bypass existing automatic CI triggers.
-- At the batch boundary, perform the complete code review and exact-head API / Web / Windows PR and branch CI gates. Merge only after all existing gates pass, then verify the independent main CI. Never reduce the required checks to save time or quota.
-- Include necessary assigned module-local contract updates in the same batch PR whenever practical. Workers submit status and handoff evidence via #268; A alone updates shared management documents, in an authorized integration batch or a genuinely independent cross-module documentation PR. Maintain one current status entry point; avoid a separate pure-documentation PR for each code batch.
-- Keep database migrations, security-boundary changes, core architecture changes and high-risk state-settlement changes under independent risk review and acceptance when warranted. Batch grouping must not conceal or dilute those risks.
-- Before every write, refresh main, open PRs and the target branch head. Never overwrite a commit from another session; if the branch advanced, inspect and reconcile the new commit before proceeding.
-- Do not push feature implementation directly to `main`.
-- PR descriptions must state the master-plan phase, scope, acceptance criteria, and test evidence. Assigned module-local contract updates may accompany code; shared status updates are A-owned, and a separate documentation PR is not mandatory for every code PR. Existing CI gates still apply.
-- Apply the authorization in master plan §0.9; merge reviewed work within scope only after current-head checks pass. Escalate changes beyond that scope.
-- Never commit generated binaries, user novels, secrets, API keys, or private source material.
-
-## Dependency-driven rolling parallel execution (user decision 2026-12-03)
-
-Five Chat-mode windows by default: A is the sole project coordinator, integration, management-document and CI writer; B/C/D/E dynamically claim independent Ready work. The existing [project-wide coordination register](docs/URE_2_PARALLEL_COORDINATION.md) and [live #268 coordination](https://github.com/dghhjii/Project-Eden/pull/268) are the single ownership/dependency entry point. Before every write refresh main, open PRs, target head, existing ownership and CI. One branch/task/file set has exactly one writer. A records explicit narrow ownership transfers; no concurrent writes, force-push, self-merge or direct main commits. Independent reviewers are non-authors.
-
-- Ready means actual dependencies and interfaces for the named slice are frozen at exact source pins. Register formal contract, actual/planned downstream consumer (distinguish them), exclusive paths, base/head SHA, branch/PR, focused tests, reviewer, CI, blockers and recovery. A can pin a module-local contract derived from its formal plan; do not invent a provisional public interface or authority. Do not claim a detached solver is an actual gameplay consumer.
-- Failure or missing prerequisites pause only the affected node and actual dependent descendants, with one resolver, exact evidence and an explicit recovery condition. Keep waiting CI/review candidates immutable; while waiting, claim another nonoverlapping Ready node anywhere in the project. Do not duplicate work, repeat unchanged-SHA CI, idle all windows or create more than five active Chat windows. Parked candidates are not new concurrent writers.
-- URE2 and NPL2 independent slices may execute concurrently. Later-stage independent preparations or implementations are allowed only on real frozen interfaces and satisfied prerequisites; never early formal entry or completion. NPL URE-dependent consumers require their actual accepted producer contracts. Both complete formal URE2 and NPL2 exits precede F9 formal entry; F9 formal acceptance precedes F11 formal acceptance (including portraits), then F10 real-game-provider validation last. No real providers or user saves outside authorized gates. Product scope and all mandatory matrices remain unchanged.
-- Each slice requires focused regression, independent source/risk review and exact-head evidence. Use existing automatic Branch CI once per new head; preserve required exact Branch/PR/Ready (where applicable) API/Web/Windows and independent merged-main CI, compatibility and actual consumer evidence. A integrates admitted child pins in dependency order. Waiting or child green CI is not a phase exit.
-- A maintains live Ready/Blocked/Hold graph and coordinates one owner for each blocker, not a global pause. Current status links the register; historical assignment records never override newer exact registrations.
+- Use ChatGPT ordinary chat windows only. ChatGPT Work, Workbench, Codex, and Codex development workspaces are prohibited.
+- OpenCode + DeepSeek 4.1 Flash is the sole project code-execution agent. ChatGPT ordinary chat is the final architecture, algorithm, interface-contract, and code-review authority.
+- Implement one primary feature at a time. Do not run parallel feature-writing windows or let multiple agents edit the repository concurrently.
+- Ask ChatGPT during implementation when a genuine architecture / contract issue appears. Submit the complete real diff for final review when the feature slice is ready.
+- Perform development and daily validation in the user's Windows checkout at D:\BaiduNetdiskDownload\Project Eden. Verify the actual checkout before assuming the path, branch, or files are current.
+- Run relevant backend pytest, frontend typecheck / build, database, persistence, and Windows integration tests locally according to the repository's actual scripts. Use synthetic data, temporary databases, and fake / mock providers.
+- GitHub is for remote backup, version history, branches, commits, and meaningful feature PRs—not validation. Do not manually dispatch GitHub Actions, do not wait for Actions, and do not use green GitHub CI as the acceptance condition. Existing workflows may trigger automatically; do not disable or rewrite them merely to suppress runs.
+- Never bypass branch protection, required approvals, or platform permissions. If a required platform check blocks a merge, preserve the locally validated feature branch and report the blocker; do not weaken repository settings.
+- Create a feature branch from a freshly verified base. Commit meaningful local checkpoints, including WIP checkpoints when useful, and push them to the same feature branch for remote backup. Never force-push, overwrite another commit, or push feature code directly to main.
+- Use a PR for a meaningful completed feature / integration slice, not for every tiny edit. Merge only after local validation and ChatGPT review, and only when repository permissions allow without bypassing protections.
+- Before any write or push, inspect current main, the target branch head, local dirty state, and relevant open PRs. Preserve all uncommitted and historical work.
+- Do not commit generated binaries, user novels, secrets, API keys, or private source material.
 
 ## 7. Quality gates
 
@@ -162,3 +150,25 @@ Before implementing a task, verify:
 6. What exact test proves completion?
 
 If these cannot be answered, audit or clarify first; do not start coding.
+
+
+## 9. OpenCode serial workflow and feature-first principle
+
+- One primary feature is implemented at a time. Complete, locally validate, and obtain ChatGPT's final review for the current feature before beginning the next primary feature.
+- Player-visible gameplay and hidden executable capabilities have equal feature eligibility. Bottom-layer simulation, URE / NPL mathematics, condition evaluation, rules, scheduling, state settlement, persistence, adapters, and module combinations count when they add real runnable behavior for a defined game purpose.
+- Prefer actual feature progress and useful behavior. The 80/20 rule is a soft principle only: feature design and implementation take priority, but there is no fixed percentage cap on necessary testing or review.
+- The two-hour hard stop is cancelled. There is no fixed maximum duration for a feature. Continue complex work while it is making meaningful progress. If two evidence-backed attempts at the same repair fail, stop repeating the same approach and ask ChatGPT for a redesigned or simplified solution; this is not an automatic feature-abandonment rule.
+- URE2-U05 is restored to development eligibility. The former ABANDONED / PARTIALLY RETAINED decision is historical and superseded. Preserve all previous U05 code, branches, PRs, tests, and failure evidence; reassess the unfinished scope against current code and dependencies before implementation. Restoration does not mean U05 is complete or automatically the next task.
+- Keep the formal route F8 → URE2 → NPL2 → F9 → F11 → F10. URE2 includes U01–U12, including U05; NPL2 includes N01–N15. F9 requires formal URE2 and NPL2 exits; F11 precedes F10. No live game provider or real player-save validation before the approved F10 gate.
+- Use ChatGPT image generation available in the ordinary chat UI for original art, subject to the account's actual usage limits. Do not assume unlimited free quota and do not call paid image APIs without explicit user authorization. OpenCode organizes, saves, validates, and integrates assets; if it cannot retrieve an image from the UI, ask the user for the generated file rather than inventing a path.
+- Keep the product story-first and bounded to story-relevant characters, places, events, and groups. Support relevant production, politics, conflict, and battle simulation without silently changing the approved product into a whole-world grand-strategy simulator.
+- Maintain ACTIVE_WORK.md for recovery and ASSET_MANIFEST.md for generated assets when the repository does not already have an equivalent authoritative file.
+
+## 10. ChatGPT chat-channel and recovery rules
+
+- All ChatGPT architecture and review work must occur in an ordinary ChatGPT chat window.
+- If the current chat fails, disconnects, reaches its context limit, or cannot reliably send / read messages, save the local code and ACTIVE_WORK.md, then open a new ordinary ChatGPT chat window.
+- Send the new chat the feature ID, scope, original start record, current branch and SHAs, exact diff or relevant code, tests, approved architecture decisions, review history, blockers, and next action.
+- A new chat window is a continuity handoff, not a new project or a new feature. Do not reset the task, discard work, or redesign frozen contracts.
+- Never switch to ChatGPT Work, Workbench, or Codex as a fallback.
+
