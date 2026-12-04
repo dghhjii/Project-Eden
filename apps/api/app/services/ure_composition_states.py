@@ -391,23 +391,42 @@ def _observed_writes(before, after):
     return writes
 
 
+# The only WorldState surfaces a parallel group can merge without loss. Every
+# other field is refused when it changes, because the merge writes back
+# entity_attributes and the checkpoint documents and nothing else - a peer's
+# change to any other field would be silently discarded while still being
+# reported as a completed stage.
+MERGEABLE_STATE_FIELDS = frozenset({
+    "entity_attributes",
+    "ure_progress_checkpoints_json",
+    "ure_evolution_checkpoints_json",
+})
+
+
 def _assert_parallel_mergeable(before, after):
     """Refuse any parallel change this layer cannot merge without loss.
 
     A parallel group settles every member against one shared snapshot and then
-    merges the observed deltas. Any surface that is not a per-entity attribute
-    scalar cannot be merged that way: choosing one peer's value would silently
-    discard the other's lawful effect, so it is refused instead.
+    merges the observed deltas. Only per-entity attribute scalars and the
+    identity-keyed checkpoint collections have a real merge law, so every other
+    field must be unchanged by a peer.
 
-    The two checkpoint documents are the exception, and only because their codec
-    gives them a real merge law: each record carries a unique identity, so two
-    peers that advance different projects can be united by identity. A peer that
-    changes a record another peer also changed is a genuine conflict.
+    This used to check only entity_states, events and the checkpoint documents,
+    which left npc_plans, npc_goals, inventory, relationships and the rest
+    unchecked: a peer could change them and the change would vanish, because the
+    merge only ever writes entity_attributes and the checkpoints. The rule is now
+    a whitelist of mergeable surfaces rather than a hand-written blacklist, so a
+    new WorldState field is refused by default instead of being silently dropped.
     """
-    if before.entity_states != after.entity_states:
-        raise ValueError("parallel composition cannot merge entity state changes")
-    if before.events != after.events:
-        raise ValueError("parallel composition cannot merge event changes")
+    for field in type(before).model_fields:
+        if field in MERGEABLE_STATE_FIELDS:
+            continue
+        if field == "schema_version":
+            # A schema bump is a load-time property, never a stage effect.
+            continue
+        if getattr(before, field) != getattr(after, field):
+            raise ValueError(
+                f"parallel composition cannot merge field {field}")
     for field in ("ure_progress_checkpoints_json", "ure_evolution_checkpoints_json"):
         if getattr(before, field) == getattr(after, field):
             continue
