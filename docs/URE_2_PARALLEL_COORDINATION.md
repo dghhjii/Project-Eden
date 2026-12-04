@@ -739,3 +739,25 @@ D and E confirmed they changed no local files and pushed no local content. Their
 No local clone/worktree/shell/filesystem work. Before a first write, report the exact current remote branch head and whether any preserved remote draft exists; then commit only the two assigned files to that existing branch. Do not create child PRs or trigger individual full CI. A owns final App.tsx composition and the single meaningful HUD batch validation.
 
 U05 remains permanently ABANDONED / PARTIALLY RETAINED; do not touch any U05 implementation, tests, branches, PRs or review.
+
+
+## 2026-12-04 HUD partial integration — B/C/E mounted, D remains independent
+
+A refreshed all component branches and #268 before integration. Exact source refs:
+- B Inventory: `2e97492608033f70d5722280281fdbdd58e35822`, +1/0 vs main; only InventoryPanel.tsx/css.
+- C Factions: `540c75c7272da589733868f9f57f082b531e9d58`, +3/0 vs main; only FactionStatusPanel.tsx/css.
+- E Events: `61b725de9beeee3f558a242c1362568dd74ce0c8`, +2/0 vs main; only WorldEventTimeline.tsx/css.
+- D Clock: `3694134f24127d2b76683c0002c4232250e3c4d3`, +1/0 vs main; only WorldClock.tsx/css. D continues independently; A has not copied or modified D's files.
+
+A selectively integrated the exact six B/C/E component files and mounted them in the A-owned `apps/web/src/App.tsx`. New integration commits:
+- `265c802b1faa42a29dde07ffc8f903fec24a89de` — six component files + initial App wiring.
+- `e78d18b01044beea14b9067cfea93d7f4dc12128` — mount FactionStatusPanel independently of the conditional legacy board and add temporary clock wiring.
+- `f89ff65e8c4eedfb61de456f9f9c6219a80ef07d` — remove the premature WorldClock import/mount until D delivers; keep the existing world-time text display. This ensures the current #268 tree does not import a component that has not yet been integrated.
+
+Current #268 HEAD: `f89ff65e8c4eedfb61de456f9f9c6219a80ef07d`. Exact changed files relative to prior #268 HEAD `c503a2f...` are the six B/C/E component files and A-owned `apps/web/src/App.tsx`; no other window files were touched. The B/C/E source candidates were not individually typechecked/built; C/E source-level checks only. No unified HUD typecheck/build/browser smoke has run yet. Wait for D's component, then selectively add D's two files and mount WorldClock, and perform one unified HUD batch typecheck/build/browser smoke. Do not create child PRs or run separate full CI for B/C/E.
+
+B's earlier interrupted generation local-workspace access remains UNKNOWN; only the B handoff's no-local-write/no-local-push statement is established. Do not state stronger cleanliness claims.
+
+The previous #268 SHA `c503a2f...` CI #47235753893 was IN_PROGRESS when last observed; it is a stale predecessor run and cannot validate the new integration. Refresh only the new integrated batch's automatically triggered CI when appropriate; do not rerun unchanged SHAs.
+
+U05 remains permanently ABANDONED / PARTIALLY RETAINED; no U05 work.
