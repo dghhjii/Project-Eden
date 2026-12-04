@@ -9,7 +9,7 @@
 - **开发制度：** 一次只实施一个主要功能；取消单功能两小时硬止损；80/20 改为软性功能优先原则，不设固定比例。功能、测试和审查按实际需要安排，避免重复工作。
 - **验证与备份：** 日常验证在用户 Windows 本地项目 D:\BaiduNetdiskDownload\Project Eden 执行。GitHub 用于远程备份和版本追溯，不手动触发或等待 GitHub Actions，不绕过分支保护。
 - **U05 状态：** 原 URE2-U05 ABANDONED / PARTIALLY RETAINED 决定已由用户新决定撤销；U05 恢复开发资格，纳入 URE2 U01–U12。既有成果、分支、PR、测试和失败证据全部保留；恢复资格不等于完成，也不自动指定为下一个任务。
-- **当前远程基线：** main = 9003dc784b3fa688629db21ba848ed57e48af7f3。URE2 集成 PR [#268](https://github.com/dghhjii/Project-Eden/pull/268) 仍为 Open / Draft，当前核验 head = 83117548a7c3a34d039d0f5ebc0273364eee8fb3；它包含旧并行开发时期的候选成果，不等于 URE2 正式验收。其他旧功能 PR / 分支保留，不自动关闭、合并或覆盖，待 OpenCode 按串行任务逐项评估。
+- **工作流切换时基线：** main = 9003dc784b3fa688629db21ba848ed57e48af7f3；工作流文档 PR [#305](https://github.com/dghhjii/Project-Eden/pull/305) 已于 2026-12-04 合并，合并提交 / 新 main = 0030d7c844c893a8a208cd63836cf410640e4af3。OpenCode 开始本地工作前仍须重新刷新 main。URE2 集成 PR [#268](https://github.com/dghhjii/Project-Eden/pull/268) 仍为 Open / Draft，当前核验 head = 83117548a7c3a34d039d0f5ebc0273364eee8fb3；它基于旧 main 9003dc，包含旧并行开发时期的候选成果；因 #305 文档合并而落后于 main，并与新文档在 PROJECT_STATUS、ROADMAP、URE_2_PARALLEL_COORDINATION 有重叠，须由 OpenCode 后续选择性协调，不得直接合并或覆盖。它不等于 URE2 正式验收。其他旧功能 PR / 分支保留，不自动关闭、合并或覆盖，待 OpenCode 按串行任务逐项评估。
 - **正式路线：** F8 → URE2（含 U05）→ NPL2 → F9 → F11 → F10。F9 仍要求 URE2 与 NPL2 分别正式验收；F11 正式验收先于 F10。F10 前继续使用 fake / mock，不使用真实玩家存档或真实游戏 provider。
 - **本次仓库同步范围：** 仅同步工作流和状态说明，不修改生产代码。此文档更新不代表本地项目目录已检查，也不代表任何功能已运行或通过测试。
 - **下一步：** OpenCode 首次打开 D:\BaiduNetdiskDownload\Project Eden 时先检查 Git 工作树、origin、分支、未提交改动、未推送提交和远端 main；安全恢复后，由 ChatGPT 根据真实代码与依赖指定第一个串行功能。
