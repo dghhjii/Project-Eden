@@ -96,6 +96,32 @@ CI 的 Ubuntu 步骤先 `pip install -r requirements.txt`，所以那边不需�
 - **三求解器同一次 saved turn** —— contest 现可从已审阅配置进入组合（`151a0b2`），
   但尚未写端到端 HTTP 测试证明 U05+U08+U09 在一次 `POST /turns` 内全部落账
 
+## 4.7 U11 要求的 ephemeral 真实组合成功
+
+`tests/test_ure2_ephemeral.py` 走真实 `POST /api/game/turn`（scope 为
+`("ephemeral","ephemeral")`），四项断言：
+
+1. 已审阅 Progress Work 动作在 ephemeral 路径真实结算：输出 6、材料扣至 88、schema
+   为当前版本
+2. 调用方传入的快照**未被修改**（ephemeral 的快照是输入，不是可写缓冲）
+3. 结果通过同一 WorldState schema 往返不变
+4. 相同输入重放的**确定性**（不是 409）
+
+**其中两项暴露了真实的设计边界，我按要求如实记录：**
+
+- `action_executor.py:803` 把 U06 消费者**硬门控**在 `replay_scope[0] == "saved"`。
+  因此 ephemeral 回合永远走 legacy Work-v1 路径，**不产生 U06 检查点文档**。
+  我先按 saved 的行为写了「应有 1 条检查点」的断言，实测为 0 条——那是我的断言错
+  （文档先前也把「未验证」写成了已覆盖），代码行为是自洽的。现改为断言「必须为
+  None」并注明原因。
+- ephemeral 路径**没有 request_id 去重**（`turn_coordinator` 中搜不到任何
+  request_id/duplicate 处理）。saved 有 409 保护，ephemeral 没有。我先按 saved 的
+  行为写了「重放应 409」的断言，实测返回 200——同样是断言错。现改为断言相同输入
+  产生相同结果，这才是该路径真实的保证。
+
+若要把这两处统一（U06 是否支持 ephemeral、ephemeral 是否需要重放保护），属于
+架构决策，我不自行改这两个门控。
+
 ## 4.6 三求解器同回合的**真实阻塞点**（需要架构师裁定）
 
 调查这项时发现的问题不属我可自行设计，故如实记录：
