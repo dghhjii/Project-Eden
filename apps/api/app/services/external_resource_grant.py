@@ -153,7 +153,7 @@ def config_for(world, key, opportunity_id=None):
             or type(cost.value) is not int or not 1 <= -cost.value <= 20
             or any(e.attribute == spec.attribute_id for e in rule.success_effects)):
         raise ValueError("consumer must debit the granted resource")
-    if isinstance(spec, ResourceDebitConfig) and any((
+    if type(spec) is ResourceDebitConfig and any((
             rule.objective_check, rule.objective_work, rule.objective_work_gate,
             rule.objective_allocation_gate, rule.objective_contest)):
         raise ValueError("debit requires ordinary non-URE consumer")
