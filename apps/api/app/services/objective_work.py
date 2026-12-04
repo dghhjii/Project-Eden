@@ -21,15 +21,6 @@ class WorkInput(BaseModel):
     amount: StrictInt = Field(gt=0, le=MAX_CHECK_VALUE)
 
 
-class GradedOutput(BaseModel):
-    """One reviewed production grade with its own bounded yield."""
-
-    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
-    grade: str = Field(min_length=1, max_length=24, pattern=r"^[A-Za-z0-9_-]+$")
-    weight: StrictInt = Field(ge=0, le=10000)
-    yield_per_batch: StrictInt = Field(gt=0, le=MAX_CHECK_VALUE)
-
-
 class ObjectiveWorkSpec(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
     kind: Literal["progress", "production"]
@@ -48,25 +39,6 @@ class ObjectiveWorkSpec(BaseModel):
     parameter_source: Literal["curated_default", "reviewed_setting"]
     source_note: str = Field(min_length=1, max_length=120)
     public_trace: StrictBool
-    # U07 enrichment (ADR-URE2-009): optional multi-grade production plan.
-    # Absent keeps the historical single-output behaviour byte-identically.
-    graded_outputs: list["GradedOutput"] | None = None
-    failure_authorized: StrictBool = False
-
-    @model_validator(mode="after")
-    def validate_graded_outputs(self):
-        if self.graded_outputs is None:
-            return self
-        if self.kind != "production":
-            raise ValueError("graded outputs require a production work spec")
-        if not 1 <= len(self.graded_outputs) <= 3:
-            raise ValueError("graded outputs must be one to three entries")
-        grades = [item.grade for item in self.graded_outputs]
-        if len(set(grades)) != len(grades):
-            raise ValueError("duplicate graded output")
-        if sum(item.weight for item in self.graded_outputs) > 10000:
-            raise ValueError("graded output weights exceed the basis-point sum")
-        return self
 
     @model_validator(mode="after")
     def validate_contract(self):
@@ -110,7 +82,6 @@ class ObjectiveWorkResult:
     batches: int
     limit: str
     entry_gate: ObjectiveCheckResult | None = None
-    graded: tuple[dict, ...] = ()
 
     @property
     def executed(self) -> bool:
@@ -166,44 +137,8 @@ def compute_work(spec: ObjectiveWorkSpec, values: dict[str, int], *,
         minutes = batches * spec.minutes_per_batch
         debit_units = batches
     after = dict(before)
-    graded = None
-    if spec.graded_outputs is not None:
-        # U07 multi-grade production (ADR-URE2-009): every batch lands on one
-        # reviewed grade. Selection is deterministic over the batch index using
-        # the reviewed weights, so a replay reproduces the same grades exactly;
-        # no RNG and no provider involvement.
-        graded = _select_grades(spec.graded_outputs, batches)
-        after[keys[0]] += sum(item["amount"] for item in graded)
-    else:
-        after[keys[0]] += gain
+    after[keys[0]] += gain
     for item in spec.inputs:
         after[item.attribute] -= debit_units * item.amount
     return ObjectiveWorkResult(spec, before, tuple(after.items()), defaulted,
-                               minutes, requested_minutes, batches, limit,
-                               graded=tuple(graded) if graded is not None else ())
-
-
-def _select_grades(outputs, batches):
-    """Deterministic weighted grade assignment over a batch index.
-
-    ``weight`` is expressed in basis points of a 10000 sum. Batch ``i`` selects
-    the grade whose cumulative weight first exceeds the rotating position
-    ``(i * 10000 // batches) % 10000``; with a single grade every batch uses it.
-    """
-    total = sum(item.weight for item in outputs)
-    if total <= 0:
-        raise ValueError("graded outputs require a positive total weight")
-    cumulative = []
-    running = 0
-    for item in outputs:
-        running += item.weight
-        cumulative.append((running, item))
-    picks = []
-    for index in range(batches):
-        point = (index * 10000 // batches) % total
-        for edge, item in cumulative:
-            if point < edge:
-                picks.append({"grade": item.grade,
-                              "amount": item.yield_per_batch})
-                break
-    return picks
+                               minutes, requested_minutes, batches, limit)
