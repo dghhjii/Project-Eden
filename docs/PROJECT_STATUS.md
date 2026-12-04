@@ -1673,3 +1673,28 @@ Next unique task: **F7-E11 三至五 NPC 的端到端合作/竞争闭环首个�
 - 已验收：F3 当前接受的 goal/plan/task/opportunity effects 创建稳定根线程；只有新接受的 jointly-known shared occurrence 才能 Merge；只有精确持久 merge parent 的 jointly-known direct causal fork 才能 Split。完成/失败/放弃目标在活动计划、任务、开放机会或 in-flight travel 存在时保持 resolving；计划放弃不取消已开始的物理旅行，必须等后端接受 arrival 才能闭合。
 - Primary Director 只读取 director-only 持久身份/谱系；持久叶节点状态优先于有界临时图，Actor/NPC 不获得额外知识。保存/恢复、事件裁剪、重复请求 409、saved/ephemeral parity、rollback/retry 与提示词消费均有回归。
 - **不在本批次范围内**：global-ending/branch-result semantics、玩家结局 UI、F9 长程跨题材验收、F7 整体退出。单一局部线程终态不得推断全局结局。下一任务是审计真实全局结局消费者并定义 F3 权威结果契约；不得先添加无人消费的字段。
+
+### 2026-12-04 — NPL2 集成候选准入边界回归（EDEN-ADR-URE2-002）
+
+**缺陷**：URE2 集成候选 8311754 将 `external_resource_grant.config_for` 的
+`isinstance(spec, ResourceDebitConfig)` 守卫改写为
+`type(spec) is ResourceDebitConfig`。`ComposableResourceDebitConfig`
+继承自 `ResourceDebitConfig`，因此不再满足精确类型判断，绕过
+"debit requires ordinary non-URE consumer" 守卫，使 V5 组合式减损消费者
+可以携带 Check / Work / WorkGate / AllocationGate / Contest 五类专用 URE 机制。
+
+**证据**：`tests/test_npl_narrative_program.py::test_npl03_no_partial_or_unauthorized_program[ure_consumer]`
+在 main 为 11 passed，在集成候选失败。main 与 PR #294 精确候选
+`4cd782934ac7a8e9a7d11d586fa3d8ebd0b91860` 均保留正确 `isinstance` 守卫，
+故该缺陷属**集成候选回归，不归责于 #294 原始候选**。
+
+**修复**：恢复 main 原有 `isinstance` 守卫。资源减损消费者 `rule` 与
+配对机会领取规则 `claim` 是两个不同对象：禁止 debit 消费者携带
+allocation gate，不影响 `claim.objective_allocation_gate` 的既有只读资格
+检查、冲突检查、配置摘要与机制指纹绑定。
+
+**新增回归**：`test_npl03_v5_debit_consumer_rejects_every_ure_mechanism`
+（五类参数化）与 `test_npl03_v5_paired_claim_keeps_lawful_allocation_gate`。
+
+**状态**：修复已实施并通过定向测试；在集成候选认定为 N01 正式验收通过前，
+需完成一次 Windows 本地全量 0 failed / 0 errors。
