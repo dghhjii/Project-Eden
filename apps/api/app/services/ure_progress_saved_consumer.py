@@ -58,9 +58,14 @@ def prepare_saved_progress_candidate(
             or request.expected_turn_index != state.turn_index
             or request.target_refs or request.participant_refs
             or proposal.target_refs or proposal.participant_refs
-            or not isinstance(proposal.payload, RuleActionPayload)
-            or proposal.payload.parameters):
+            or not isinstance(proposal.payload, RuleActionPayload)):
         raise ValueError("saved player actor-only Progress Work action required")
+    parameters = proposal.payload.parameters
+    if parameters and not (
+        len(parameters) == 1 and parameters[0].key == "importance"
+        and type(parameters[0].value) is int and 1 <= parameters[0].value <= 5
+    ):
+        raise ValueError("unsupported saved Progress Work parameters")
     package = resolve_world_profile(world.world_bible).rule_package
     if package is None:
         raise ValueError("reviewed RulePackage required")
