@@ -322,6 +322,7 @@ class RulePackageActionHandler:
 
                 spec = rule.reviewed_composition
                 by_id = {item.node_id: item for item in spec.nodes}
+                node_by_id = by_id
                 stages = tuple(
                     CompositionStage(item.node_id, item.operation, item.minutes,
                                      tuple(item.writes), item.repeat)
@@ -380,8 +381,13 @@ class RulePackageActionHandler:
                     precondition_result=precondition_result, status="accepted",
                     outcome="success",
                     candidate_state=composed.candidate_state,
+                    # ADR-URE2-012: a shared interval must not be charged twice.
+                    # Nodes inside one parallel group share the same interval, so
+                    # the group costs its longest member; groups add up.
                     consumed_minutes=sum(
-                        item.minutes * item.repeat for item in spec.nodes))
+                        max(node_by_id[nid].minutes * node_by_id[nid].repeat
+                            for nid in group)
+                        for group in plan.graph().parallel_groups()))
             except (ImportError, ValueError, TypeError, KeyError):
                 return _blocked_result(context, request, proposal,
                                        precondition_result, "composition_blocked")
