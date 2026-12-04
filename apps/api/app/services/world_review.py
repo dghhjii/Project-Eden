@@ -63,6 +63,7 @@ class ReviewEditRequest(BaseModel):
     calibration_plan: InitializationPlan | None = None
     cohort_plan: CohortReviewPlan | None = None
     contest_plan: dict[str, Any] | None = None
+    composition_plan: dict[str, Any] | None = None
 
 
 class ReviewVersionRequest(BaseModel):
@@ -156,8 +157,12 @@ class ReviewWorkspace:
             if prior is None and len(self.drafts) >= MAX_DRAFTS:
                 raise ReviewConflict("待审核草稿过多，请等待旧草稿过期或完成审核。")
             from app.services.rule_engine import has_contest_review_marker
-            if origin != "manual_edit" and has_contest_review_marker(world):
-                raise ReviewConflict("模型不能提交已审核的竞赛绑定记录。")
+            from app.services.ure_composition_review import (
+                has_composition_review_marker,
+            )
+            if origin != "manual_edit" and (has_contest_review_marker(world)
+                                            or has_composition_review_marker(world)):
+                raise ReviewConflict("模型不能提交已审核的竞赛/组合绑定记录。")
             history = prior.history if prior else ()
             revision = _revision(world, request, history[-1] if history else None, origin)
             draft = PendingReview(draft_id or uuid.uuid4().hex, generation,
@@ -218,6 +223,25 @@ class ReviewWorkspace:
                     remove_contest_review_record(world)
                 if has_directed_contest(world) != (contest_plan is not None):
                     raise ValueError("directed contest requires explicit manual review plan")
+                # U10 composition content review. A v1 recipe with no marker keeps
+                # its legacy exemption; a v2 recipe requires an explicit manual
+                # plan, and any present marker must be updated, never silently
+                # ignored.
+                from app.services.ure_composition_review import (
+                    has_composition_review_marker, read_composition_review_record,
+                    remove_composition_review_record,
+                )
+                composition_plan = request.composition_plan
+                if (composition_plan is not None or has_composition_review_marker(world)
+                        or has_composition_review_marker(prior.world)):
+                    incoming_composition = read_composition_review_record(world)
+                    previous_composition = read_composition_review_record(prior.world)
+                    if (incoming_composition is not None
+                            and incoming_composition != previous_composition):
+                        raise ValueError("foreign composition review record")
+                    if composition_plan is None and incoming_composition is not None:
+                        composition_plan = incoming_composition.plan.model_dump(mode="json")
+                    remove_composition_review_record(world)
             except (ImportError, ValueError, TypeError, KeyError) as error:
                 raise ReviewConflict("初始数值审核记录无效，请提交校准方案而非已确认数值。") from error
             # User-edited record semantics are no longer the original model
@@ -322,6 +346,19 @@ class ReviewWorkspace:
                     contest_report = {"rule_id": contest_record.plan.config.rule_id,
                                       "policy": contest_record.plan.config.policy,
                                       "review_required": True}
+                composition_report = None
+                if composition_plan is not None:
+                    from app.services.ure_composition_review import (
+                        prepare_composition_review_record,
+                        install_composition_review_record,
+                    )
+                    composition_record = prepare_composition_review_record(
+                        world, composition_plan, prior.request.source_text)
+                    install_composition_review_record(world, composition_record)
+                    composition_report = {
+                        "recipes": [entry.rule_id
+                                    for entry in composition_record.plan.recipes],
+                        "review_required": True}
                 world = WorldDefinition.model_validate_json(world.model_dump_json())
             except (ImportError, ValueError, TypeError, KeyError) as error:
                 raise ReviewConflict("规范化后的世界关联、数值来源或定义无效，请修订。") from error
@@ -335,6 +372,7 @@ class ReviewWorkspace:
                 **({"calibration": calibration_report} if calibration_report is not None else {}),
                 **({"cohort": cohort_report} if cohort_report is not None else {}),
                 **({"contest": contest_report} if contest_report is not None else {}),
+                **({"composition": composition_report} if composition_report is not None else {}),
             }, prior.generation, draft_id, request.expected_revision_id, "manual_edit")
 
     def discard(self, draft_id, expected_revision_id):
