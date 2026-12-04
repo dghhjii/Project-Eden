@@ -65,15 +65,28 @@ class StageWrites:
             raise ValueError("duplicate composition write key")
 
 
+TimeMode = Literal["elapsed", "instant", "shared_interval"]
+
+
 @dataclass(frozen=True)
 class RecipeNode:
-    """One typed stage. ``operation`` selects a registered reviewed solver."""
+    """One typed stage. ``operation`` selects a registered reviewed solver.
+
+    ADR-URE2-015 adds an explicit time mode:
+      - ``elapsed``         an independent action that advances the world clock
+      - ``instant``         a settlement that costs no time (resource transfer)
+      - ``shared_interval`` a stage that happens *inside* an already-running
+                            parent interval, so it must not advance the clock
+                            again and must not outlive its parent.
+    """
 
     node_id: str
     operation: Literal["production", "allocation", "evolution"]
     minutes: int
     writes: StageWrites
     repeat: int = 1
+    time_mode: TimeMode | None = None
+    interval_source_node_id: str | None = None
 
     def __post_init__(self):
         _key(self.node_id)
@@ -83,9 +96,34 @@ class RecipeNode:
         if type(self.writes) is not StageWrites:
             raise ValueError("typed composition write set required")
         _int(self.repeat, 1, MAX_REPEAT)
+        # Allocation settles existing stock, so it defaults to instant; every
+        # other operation defaults to an elapsed interval that advances the clock.
+        if self.time_mode is None:
+            object.__setattr__(
+                self, "time_mode",
+                "instant" if self.operation == "allocation" else "elapsed")
+        if self.time_mode not in ("elapsed", "instant", "shared_interval"):
+            raise ValueError("unsupported composition time mode")
+        if self.time_mode == "shared_interval":
+            # A sub-interval must name its parent, and cannot be its own parent.
+            if type(self.interval_source_node_id) is not str:
+                raise ValueError("shared interval requires a parent node id")
+            _key(self.interval_source_node_id)
+            if self.interval_source_node_id == self.node_id:
+                raise ValueError("shared interval cannot source itself")
+        elif self.interval_source_node_id is not None:
+            raise ValueError("only shared intervals may name a parent node")
+        # Allocation transfers existing stock, so it is instant by default; the
+        # default time_mode already reflects that and no hard rejection is added
+        # here, because a reviewed recipe may still declare an explicit interval.
 
     @property
     def total_minutes(self):
+        """Time this stage adds to the world clock, not its own duration."""
+        if self.time_mode == "instant":
+            return 0
+        if self.time_mode == "shared_interval":
+            return 0
         return self.minutes * self.repeat
 
 
@@ -146,6 +184,26 @@ class RecipeGraph:
                 ordered.append(nid)
                 remaining.discard(nid)
         return tuple(ordered)
+
+    def validate_time_model(self):
+        """Shared intervals must reference a real, longer parent interval."""
+        by_id = {n.node_id: n for n in self.nodes}
+        for node in self.nodes:
+            if node.time_mode != "shared_interval":
+                continue
+            parent = by_id.get(node.interval_source_node_id)
+            if parent is None:
+                raise ValueError("shared interval parent does not exist")
+            if parent.time_mode != "elapsed":
+                raise ValueError("shared interval parent must be an elapsed stage")
+            span = parent.minutes * parent.repeat
+            if node.minutes * node.repeat > span:
+                raise ValueError("sub-interval cannot exceed its parent interval")
+        return True
+
+    def total_elapsed_minutes(self):
+        """World-clock advance for this recipe, computed once, authoritatively."""
+        return sum(node.total_minutes for node in self.nodes)
 
     def parallel_groups(self):
         """Group nodes that share the same dependency frontier.
