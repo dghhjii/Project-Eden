@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { SceneStage } from "./components/SceneStage";
+import { InventoryPanel } from "./components/InventoryPanel";
+import { FactionStatusPanel } from "./components/FactionStatusPanel";
+import { WorldEventTimeline } from "./components/WorldEventTimeline";
+import { WorldClock } from "./components/WorldClock";
 import { demoWorld } from "./data/demoWorld";
 import { advanceLocally } from "./lib/localRuntime";
 import { selectPendingSavedTurn, SavedTurnRequestError, type PendingSavedTurn, type StructuredActionOption } from "./lib/sessionTurnRequest";
@@ -40,11 +44,13 @@ export default function App() {
   // A contacted backend remains authoritative for this playthrough, even
   // after a failed refresh, an empty pool, or an invalid response.
   const serverContactRef = useRef(false);
-  const [optionPool, setOptionPool] = useState<{ world: WorldDefinition; state: WorldState; sessionId: string | null; options: StructuredActionOption[]; refresh: number } | null>(null);
+  const [optionPool, setOptionPool] = useState<{ world: WorldDefinition; state: WorldState; sessionId: string | null; options: StructuredActionOption[]; cohortPromotions: StructuredActionOption[]; refresh: number } | null>(null);
   const [optionNotice, setOptionNotice] = useState("");
   const [structuredRetry, setStructuredRetry] = useState<StructuredActionOption | null>(null);
   const currentOptions = optionPool && optionPool.world === world && optionPool.state === worldState &&
     optionPool.sessionId === sessionId && optionPool.refresh === optionRefresh ? optionPool.options : null;
+  const currentCohortPromotions = optionPool && optionPool.world === world && optionPool.state === worldState &&
+    optionPool.sessionId === sessionId && optionPool.refresh === optionRefresh ? optionPool.cohortPromotions : null;
   const refreshOptions = () => setOptionRefresh(n => n + 1);
 
   useEffect(() => {
@@ -65,8 +71,10 @@ export default function App() {
         setOptionNotice("存档状态已变化，请重新载入存档。");
         return;
       }
-      setOptionPool({ world, state: worldState, sessionId, options: result.options, refresh: optionRefresh });
-      setOptionNotice(result.options.length ? "" : "当前没有可信行动，可继续选择剧情或自由输入。");
+      setOptionPool({ world, state: worldState, sessionId, options: result.options,
+        cohortPromotions: result.cohort_promotions, refresh: optionRefresh });
+      setOptionNotice(result.options.length || result.cohort_promotions.length
+        ? "" : "当前没有可信行动，可继续选择剧情或自由输入。");
     }).catch(() => {
       if (!controller.signal.aborted) setOptionNotice("可信行动读取失败，可刷新重试。");
     });
@@ -275,7 +283,8 @@ export default function App() {
     const action = rawAction.trim();
     if (!world || !turn || !action || submittingRef.current) return;
     if (structuredRetry && option !== structuredRetry) return;
-    if (option && (!worldState || (option !== structuredRetry && !currentOptions?.includes(option)))) return;
+    if (option && (!worldState || (option !== structuredRetry &&
+        !currentOptions?.includes(option) && !currentCohortPromotions?.includes(option)))) return;
     // React state may not have rendered yet when a second click arrives.
     submittingRef.current = true;
     setBusy(true);
@@ -419,6 +428,7 @@ export default function App() {
         setNoDirectorIntervention={setNoDirectorIntervention}
         preferenceLocked={pendingSavedTurnRef.current !== null}
         options={currentOptions ?? []}
+        cohortPromotions={currentCohortPromotions ?? []}
         optionNotice={optionNotice}
         structuredRetry={structuredRetry}
         onRefreshOptions={refreshOptions}
@@ -1442,6 +1452,7 @@ interface GameViewProps {
   setNoDirectorIntervention: (value: boolean) => void;
   preferenceLocked: boolean;
   options: StructuredActionOption[];
+  cohortPromotions: StructuredActionOption[];
   optionNotice: string;
   structuredRetry: StructuredActionOption | null;
   onRefreshOptions: () => void;
@@ -1455,11 +1466,19 @@ function GameView(props: GameViewProps) {
   const playerEvents = projectPlayerVisibleEvents(props.world, props.worldState);
   const optionTarget = (option: StructuredActionOption) => {
     if (!option.target) return "";
+    if ("faction_id" in option.target) {
+      const { name, faction_id } = option.target;
+      return ` · 目标势力：${name || faction_id}（${faction_id}）`;
+    }
     const { name, character_id } = option.target;
     const ambiguous = props.world.world_bible.characters.filter(c => c.name === name).length !== 1;
     return ` · 目标：${name || character_id}${name && ambiguous ? `（${character_id}）` : ""}`;
   };
   const optionDuration = (option: StructuredActionOption) => `${option.minutes_are_limit ? "最多 " : ""}${option.minutes} 分钟`;
+  const promotionRetry = props.structuredRetry && props.cohortPromotions.some(
+    option => option.selection.option_id === props.structuredRetry?.selection.option_id,
+  ) ? props.structuredRetry : null;
+  const ordinaryRetry = props.structuredRetry && !promotionRetry ? props.structuredRetry : null;
   const apiConfigured = import.meta.env.VITE_USE_LOCAL_API !== "false";
   const modelUsage = props.worldState?.model_usage ?? [];
   const modelUsageSummary = modelUsage.reduce((totals, record) => ({
@@ -1521,38 +1540,12 @@ function GameView(props: GameViewProps) {
             </div>
           )}
           <div className="world-state-metrics">
-            <div><small>世界时间</small><b>{props.worldState?.world_time || "故事开始"}</b></div>
+            <div><small>世界时间</small><WorldClock worldState={props.worldState} /></div>
             <div><small>已探索</small><b>{props.worldState?.explored_location_ids.length ?? 0} 处</b></div>
             <div><small>已知事件</small><b>{playerEvents.count}</b></div>
             <div><small>人物记忆</small><b>{props.worldState?.npc_memories.length ?? 0}</b></div>
           </div>
-          {playerEvents.recent.length > 0 && (
-            <div className="world-state-events">
-              <small>世界动态 · 最近事件</small>
-              {playerEvents.recent.map(({ event, causes }) => {
-                  const eventLocation = props.world.world_bible.locations.find((item) => item.id === event.location_id);
-                  const isLocal = event.location_id === props.worldState?.current_location_id;
-                  const eventKind = event.event_type || "story_event";
-                  const eventKindLabel: Record<string, string> = {
-                    opening_scene: "开场",
-                    npc_schedule: "日程活动",
-                    npc_interaction: "人物互动",
-                    faction_action: "势力行动",
-                    story_event: "剧情事件"
-                  };
-                  return <div className="world-event-row" key={event.id}>
-                    <div className="world-event-heading">
-                      <span className={isLocal ? "event-local" : "event-remote"}>{isLocal ? "当前地点" : "远处"}</span>
-                      <b>{eventKindLabel[eventKind] || "世界事件"}</b>
-                      {event.world_time && <time>{event.world_time}</time>}
-                    </div>
-                    <p>{event.summary}</p>
-                    <em>{eventLocation?.name || "地点未明确"}</em>
-                    {causes && <small className="world-event-cause">前因：{causes}</small>}
-                  </div>;
-                })}
-            </div>
-          )}
+          <WorldEventTimeline projection={playerEvents} />
           {props.worldState && (
             ((props.worldState.npc_goals?.length ?? 0) > 0
               || (props.worldState.tasks?.length ?? 0) > 0
@@ -1644,64 +1637,6 @@ function GameView(props: GameViewProps) {
                           : "服务商未返回 Token 用量"} · {record.estimated_cost_usd == null
                             ? "价格未配置"
                             : ("估算 " + formatUsd(record.estimated_cost_usd))}</p>
-                      </div>;
-                    })}
-                </div>
-              )}
-              {(props.worldState.faction_states ?? []).length > 0 && (
-                <div className="world-faction-list">
-                  <b>势力生态</b>
-                  {[...(props.worldState.faction_states ?? [])]
-                    .sort((left, right) => right.influence - left.influence)
-                    .slice(0, 6)
-                    .map((factionState) => {
-                      const faction = props.world.world_bible.factions.find(
-                        (item) => item.id === factionState.faction_id
-                      );
-                      const members = factionState.member_character_ids.map((id) =>
-                        props.world.world_bible.characters.find((item) => item.id === id)?.name || id
-                      );
-                      const resources = Object.entries(factionState.resource_levels || {})
-                        .sort(([left], [right]) => left.localeCompare(right))
-                        .slice(0, 4);
-                      const relations = (props.worldState?.faction_relations ?? [])
-                        .filter((item) =>
-                          item.faction_a_id === factionState.faction_id
-                          || item.faction_b_id === factionState.faction_id
-                        )
-                        .slice(0, 3)
-                        .map((item) => {
-                          const otherId = item.faction_a_id === factionState.faction_id
-                            ? item.faction_b_id : item.faction_a_id;
-                          const otherName = props.world.world_bible.factions.find(
-                            (candidate) => candidate.id === otherId
-                          )?.name || otherId;
-                          return otherName + " · " + item.label + " (" + (item.score > 0 ? "+" : "") + item.score + ")";
-                        });
-                      const evidence = props.worldState?.events.find(
-                        (item) => item.id === factionState.last_event_id
-                      )?.summary;
-                      return <div className="world-faction-row" key={factionState.faction_id}>
-                        <div className="world-faction-heading">
-                          <b>{faction?.name || factionState.faction_id}</b>
-                          <span>{members.length} 名成员</span>
-                        </div>
-                        {members.length > 0 && <p>成员：{members.slice(0, 5).join("、")}</p>}
-                        <div className="world-faction-metric">
-                          <span>影响力</span>
-                          <div className="world-progress-track"><i style={{ width: factionState.influence + "%" }} /></div>
-                          <small>{factionState.influence}</small>
-                        </div>
-                        <div className="world-faction-metric">
-                          <span>凝聚力</span>
-                          <div className="world-progress-track"><i style={{ width: factionState.cohesion + "%" }} /></div>
-                          <small>{factionState.cohesion}</small>
-                        </div>
-                        {resources.length > 0 && (
-                          <p>资源可用度：{resources.map(([name, value]) => name + " " + value).join(" · ")}</p>
-                        )}
-                        {relations.length > 0 && <p>对外关系：{relations.join("；")}</p>}
-                        {evidence && <small className="world-faction-evidence">最近行动：{evidence}</small>}
                       </div>;
                     })}
                 </div>
@@ -1835,7 +1770,8 @@ function GameView(props: GameViewProps) {
             </div>
           ))}
           {relationship && <div className="world-state-relationship"><small>{props.turn.speaker_name} · 人物关系</small><b>{relationship.label || "关系变化中"} · {relationship.score > 0 ? "+" : ""}{relationship.score}</b></div>}
-          {props.worldState && props.worldState.inventory.length > 0 && <div className="world-state-inventory"><small>随身物品</small><p>{props.worldState.inventory.map((item) => item.name + (item.quantity > 1 ? " ×" + item.quantity : "")).join("、")}</p></div>}
+          {props.worldState && <InventoryPanel inventory={props.worldState.inventory} />}
+          {props.worldState && <FactionStatusPanel world={props.world} worldState={props.worldState} />}
           {props.sourceIndex && (
             <div className="world-source-index">
               <small>原著资料 · 已建立本机索引</small>
@@ -1874,9 +1810,16 @@ function GameView(props: GameViewProps) {
             <div className="choice-list" aria-label="可信行动">
               <div className="choice-heading"><span>可信行动</span><button type="button" className="button-quiet" disabled={props.busy || !!props.structuredRetry} onClick={props.onRefreshOptions}>刷新行动</button></div>
               {props.optionNotice && <small role="status">{props.optionNotice}</small>}
-              {props.structuredRetry ? <button type="button" className="choice-button" disabled={props.busy} onClick={() => void props.onStructuredAction(props.structuredRetry!)}><span>重试：{props.structuredRetry.label}{optionTarget(props.structuredRetry)}</span><small>{optionDuration(props.structuredRetry)}</small></button> :
-                props.options.map(option => <button type="button" className="choice-button" key={option.selection.option_id} disabled={props.busy} onClick={() => void props.onStructuredAction(option)}><span>{option.label}{optionTarget(option)}</span><small>{optionDuration(option)}</small></button>)}
+              {props.structuredRetry
+                ? ordinaryRetry && <button type="button" className="choice-button" disabled={props.busy} onClick={() => void props.onStructuredAction(ordinaryRetry)}><span>重试：{ordinaryRetry.label}{optionTarget(ordinaryRetry)}</span><small>{optionDuration(ordinaryRetry)}</small></button>
+                : props.options.map(option => <button type="button" className="choice-button" key={option.selection.option_id} disabled={props.busy} onClick={() => void props.onStructuredAction(option)}><span>{option.label}{optionTarget(option)}</span><small>{optionDuration(option)}</small></button>)}
             </div>
+            {(props.cohortPromotions.length > 0 || promotionRetry) && <div className="choice-list" aria-label="群体晋升">
+              <div className="choice-heading"><span>群体晋升</span></div>
+              {props.structuredRetry
+                ? promotionRetry && <button type="button" className="choice-button" disabled={props.busy} onClick={() => void props.onStructuredAction(promotionRetry)}><span>重试：{promotionRetry.label}{optionTarget(promotionRetry)}</span><small>{optionDuration(promotionRetry)}</small></button>
+                : props.cohortPromotions.map(option => <button type="button" className="choice-button" key={option.selection.option_id} disabled={props.busy} onClick={() => void props.onStructuredAction(option)}><span>{option.label}{optionTarget(option)}</span><small>{optionDuration(option)}</small></button>)}
+            </div>}
             <div className="choice-list">
               {props.turn.choices.map((choice, index) => (
                 <button className="choice-button" key={choice.id} disabled={props.busy || !!props.structuredRetry} onClick={() => void props.onAction(choice.label)}><span className="choice-index">0{index + 1}</span><span>{choice.label}</span><b>↗</b></button>

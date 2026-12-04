@@ -99,17 +99,28 @@ test("option conflict retains HTTP status without claiming a committed turn", ()
 });
 
 
-test("bounded trusted option wire envelope rejects the entire invalid pool", () => {
+test("bounded trusted option wire envelope keeps F5 promotions separate and rejects invalid pools", () => {
   const selection = { action_id: "rest", revision: 4, option_id: "a".repeat(64) };
   const option = { label: "休息", minutes: 10, selection };
-  const valid = { revision: 4, options: [option] };
+  const valid = { revision: 4, options: [option], cohort_promotions: [] };
   assert.deepEqual(parseActionOptions(valid), valid);
-  assert.deepEqual(parseActionOptions({ revision: 4, options: [] }), { revision: 4, options: [] });
+  assert.deepEqual(parseActionOptions({ revision: 4, options: [] }),
+    { revision: 4, options: [], cohort_promotions: [] });
   const fixed = { ...option, target: { character_id: "mira", name: "米拉" }, minutes_are_limit: true };
   assert.deepEqual(parseActionOptions({ revision: 4, options: [fixed] }).options, [fixed]);
+  const promotion = {
+    label: "群体晋升", minutes: 1,
+    selection: { action_id: "promote_member", revision: 4, option_id: "b".repeat(64) }
+  };
+  const separated = { revision: 4, options: [option], cohort_promotions: [promotion] };
+  assert.deepEqual(parseActionOptions(separated), separated);
   for (const bad of [
     null, {}, { ...valid, revision: -1 }, { ...valid, options: null },
+    { ...valid, cohort_promotions: null },
     { ...valid, options: [option, option] },
+    { ...valid, cohort_promotions: [promotion, { ...promotion,
+      selection: { ...promotion.selection, action_id: "promote_two", option_id: "c".repeat(64) } }] },
+    { ...valid, cohort_promotions: [option] },
     { ...valid, options: Array.from({ length: 19 }, (_, i) => ({ ...option,
       selection: { ...selection, action_id: "a" + i, option_id: i.toString(16).padStart(64, "0") } })) },
     ...[
@@ -122,7 +133,6 @@ test("bounded trusted option wire envelope rejects the entire invalid pool", () 
     ].map(item => ({ ...valid, options: [item] })),
   ]) assert.throws(() => parseActionOptions(bad), /可信行动列表无效/);
 });
-
 test("structured response must identify the exact successor and saved session", () => {
   const selection = { action_id: "rest", revision: 4, option_id: "a".repeat(64) };
   const accepted = { session_id: "save-a", turn_index: 5, world_state: { turn_index: 5 } };

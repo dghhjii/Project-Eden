@@ -15,7 +15,7 @@ from pydantic import Field, StrictInt, StrictStr
 from app.domain.entities import ComponentInstance, DomainModel, EntityRef, EntityState
 from app.schemas import WorldDefinition, WorldEventRecord, WorldState
 from app.services.world_profile import resolve_world_profile
-from app.services.rule_engine import resolve_allocation_gate
+from app.services.rule_engine import resolve_allocation_gate, protected_layered_keys
 
 CONFIG = "eden_director_opportunity"
 STATE = "eden_director_opportunity_state"
@@ -217,7 +217,8 @@ def config_for(world: WorldDefinition, key: str):
         if key != key.rstrip("-_"):
             raise ValueError("unsupported competitive opportunity identifier")
         attribute = package.attributes.get(spec.npc_reward_attribute)
-        if attribute is None or attribute.kind != "integer":
+        if (attribute is None or attribute.kind != "integer"
+                or spec.npc_reward_attribute in protected_layered_keys(package)):
             raise ValueError("unsupported NPC opportunity reward")
     return entity, spec, rule
 

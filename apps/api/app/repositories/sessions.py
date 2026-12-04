@@ -5,7 +5,10 @@ import json
 import sqlite3
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Literal
+from typing import Any, Literal, TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from app.services.state_transition import GradedAuditCapture, ContestAuditCapture
 
 from app.database import get_connection, get_database_generation
 from app.compat.legacy_runtime import (
@@ -20,6 +23,8 @@ from app.schemas import DirectorPreference, StoryTurn, WorldDefinition, WorldSta
 from app.domain.source_provenance import validate_world_source_spans
 from app.domain.world_review import WorldReviewReceipt, validate_review_snapshot
 from app.services.state_engine import create_initial_world_state, migrate_world_state
+from app.services.ure_initialization import apply_reviewed_initialization, validate_initialization_review_binding
+from app.services.ure_cohort_initialization import apply_reviewed_cohort, validate_cohort_review_binding
 from app.repositories.sources import get_source_index_summary, store_source_document
 
 MAX_STORED_ACTIONS = 2000
@@ -45,11 +50,16 @@ def create_session(
     now = _now()
     session_id = "session-" + uuid.uuid4().hex[:16]
     session_title = (title or world.title or "未命名故事").strip()[:80]
+    from app.services.ure_contest_public_runtime import validate_contest_world_binding, validate_contest_snapshot
+    validate_contest_world_binding(world, review_receipt)
     validate_world_source_spans(world, source_text)
     world_json = _json(world.model_dump(mode="json"))
     # A caller or opening generator cannot predeclare a settled result.
     opening_turn = opening_turn.model_copy(update={"story_result": None})
     world_state = create_initial_world_state(world, opening_turn)
+    apply_reviewed_initialization(world, world_state, source_text, review_receipt)
+    apply_reviewed_cohort(world, world_state, source_text, review_receipt)
+    validate_contest_snapshot(world, world_state)
     runtime_metadata = runtime_metadata_from_legacy_state(world_state)
     world_record_id = world.id
     source_index = None
@@ -172,9 +182,16 @@ def get_session(session_id: str) -> dict[str, Any] | None:
             validate_review_snapshot(row["world_json"], review, row["review_source_text"] or "",
                                      row["review_source_name"] or "")
             validate_world_source_spans(world, row["review_source_text"] or "")
+        validate_initialization_review_binding(world, review)
+        validate_cohort_review_binding(world, review)
+        from app.services.ure_contest_public_runtime import validate_contest_world_binding, validate_contest_snapshot
+        validate_contest_world_binding(world, review)
         raw_state_json = row["world_state_json"]
         raw_metadata = row["runtime_metadata_json"]
         raw_state, metadata, projection_changed = decode_runtime_snapshot(raw_state_json, raw_metadata)
+        from app.services.rule_engine import has_directed_contest
+        if has_directed_contest(world):
+            validate_contest_snapshot(world, WorldState.model_validate(raw_state))
         world_state, migrated = migrate_world_state(world, raw_state)
         # Only SQL NULL authorizes legacy import. Non-NULL metadata was
         # validated before any malformed redundant fields were parsed.
@@ -201,6 +218,8 @@ def get_session(session_id: str) -> dict[str, Any] | None:
             if repaired.rowcount != 1:
                 raise ValueError("Session snapshot changed during runtime projection repair")
         world_state = projected_state
+        from app.repositories.contest_audits import validate_contest_history
+        validate_contest_history(connection, row["id"], world, review, world_state, int(row["turn_count"]))
 
         current_turn = StoryTurn.model_validate(json.loads(row["current_turn_json"]))
         # Current turn is a presentation snapshot, never a second result authority.
@@ -320,6 +339,8 @@ def append_turn(
     expected_database_generation: int | None = None,
     expected_runtime_metadata: SessionRuntimeMetadata | None = None,
     structured_action: StructuredActionSelection | None = None,
+    graded_audits: tuple[GradedAuditCapture, ...] = (),
+    contest_audits: tuple[ContestAuditCapture, ...] = (),
 ) -> int | None:
     request_hash = (_request_hash(player_action, director_preference, structured_action)
                     if request_id is not None else None)
@@ -350,11 +371,26 @@ def append_turn(
         if projected_state.turn_index != next_turn_index:
             return None
         existing = connection.execute(
-            "SELECT runtime_metadata_json, world_state_json FROM game_sessions WHERE id=? AND turn_count=?",
+            "SELECT s.runtime_metadata_json, s.world_state_json, w.world_json, "
+            "r.receipt_json AS world_review_json, d.source_text AS review_source_text, "
+            "d.source_name AS review_source_name FROM game_sessions s "
+            "JOIN worlds w ON w.id=s.world_id "
+            "LEFT JOIN world_reviews r ON r.world_id=w.id "
+            "LEFT JOIN source_documents d ON d.session_id=s.id "
+            "WHERE s.id=? AND s.turn_count=?",
             (session_id, expected_turn_count),
         ).fetchone()
         if existing is None:
             return None
+        # Recheck the new opt-in ledger against the immutable reviewed world
+        # inside the same CAS transaction. Old rows keep their original path.
+        from app.services.ure_cohort_initialization import validate_cohort_continuation, _reserved
+        if ("ure-cohort-initialization" in existing["world_json"]
+                or "eden_ure_cohort_ledger" in existing["world_state_json"]
+                or any(_reserved(item) for item in projected_state.entity_states)):
+            world = WorldDefinition.model_validate_json(existing["world_json"])
+            old_payload, _, _ = decode_runtime_snapshot(existing["world_state_json"], existing["runtime_metadata_json"])
+            validate_cohort_continuation(world, WorldState.model_validate(old_payload), projected_state)
         if existing["runtime_metadata_json"] is not None:
             prior = load_persisted_runtime_metadata(existing["runtime_metadata_json"])
             if expected_runtime_metadata is not None and prior != expected_runtime_metadata:
@@ -370,6 +406,15 @@ def append_turn(
             prior = runtime_metadata_from_legacy_payload(payload)
         if not runtime_continues(prior, runtime_metadata, next_turn_index):
             return None
+        # Encode only from the authoritative stored pre-turn world/state,
+        # never from a model, client snapshot or caller-supplied JSON.
+        from app.repositories.graded_audits import prepare_committed_graded_audit
+        audit_json, audit_action, audit_commitment = prepare_committed_graded_audit(
+            session_id, next_turn_index, existing, projected_state, graded_audits)
+        from app.repositories.contest_audits import prepare_committed_contest_audit
+        contest_json, contest_action, contest_commitment = prepare_committed_contest_audit(
+            connection, session_id, next_turn_index, existing, projected_state, contest_audits,
+            structured_action=structured_action, player_action=player_action)
         result = connection.execute(
             """
             UPDATE game_sessions
@@ -395,9 +440,10 @@ def append_turn(
             """
             INSERT INTO session_turns (
                 session_id, turn_index, player_action, turn_json, created_at,
-                request_id, request_hash
+                request_id, request_hash, graded_audit_json, graded_audit_action_id, graded_audit_commitment,
+                contest_audit_json, contest_audit_action_id, contest_audit_commitment
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 session_id,
@@ -407,6 +453,8 @@ def append_turn(
                 now,
                 request_id,
                 request_hash,
+                audit_json, audit_action, audit_commitment,
+                contest_json, contest_action, contest_commitment,
             ),
         )
 

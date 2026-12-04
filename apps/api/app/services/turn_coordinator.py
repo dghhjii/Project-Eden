@@ -7,7 +7,7 @@ runtime metadata. Only StateTransitionService accepts world facts.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 from app.compat.legacy_runtime import (
@@ -27,7 +27,7 @@ from app.services.narrative_consistency import (
 )
 from app.services.scene_director import normalize_scene_plan
 from app.services.state_transition import (
-    CURRENT_WORLD_STATE_SCHEMA_VERSION, StateTransitionService, migrate_world_state,
+    CURRENT_WORLD_STATE_SCHEMA_VERSION, StateTransitionService, migrate_world_state, GradedAuditCapture, ContestAuditCapture,
 )
 from app.services.story_patterns import StoryPattern, detect_story_patterns
 from app.services.director_opportunities import ranked_opportunity_candidates, select_opportunity, select_jev_opportunity
@@ -40,7 +40,8 @@ from app.services.world_profile import resolve_world_profile
 from app.services.event_dispatcher import EventDispatcher
 from app.services.story_director import StoryCompletionMetrics
 from app.services.creative_pair_proposals import resolve_creative_pair
-from app.services.task_routing import RouteMode
+from app.services.task_routing import RouteMode, classify_player_task
+from app.services.rule_engine import GradedActionRule, DirectedContestActionRule
 from app.services.structured_actions import semantic_intent_options
 from app.services.routing_telemetry import record
 from app.services.usage_tracking import append_model_usage, append_runtime_usage
@@ -63,6 +64,8 @@ class CandidateTurn:
     route_decision: ActionRoute | None = None
     final_route: RouteMode = "deepseek"
     story_patterns: tuple[StoryPattern, ...] = ()
+    graded_audits: tuple[GradedAuditCapture, ...] = field(default=(), repr=False)
+    contest_audits: tuple[ContestAuditCapture, ...] = field(default=(), repr=False)
 
 
 class TurnRejected(Exception):
@@ -71,6 +74,43 @@ class TurnRejected(Exception):
     def __init__(self, reason: Literal["primary_rejected", "revision_mismatch"]):
         self.reason = reason
         super().__init__(reason)
+
+
+def _explicit_graded_intent(request: GameTurnRequest) -> bool:
+    """Only exact, low-risk, opt-in graded labels enter ephemeral local routing.
+
+    Even an unaffordable or hard-gated attempt must reach the same local
+    authority as a saved turn; never let a model reinterpret its outcome.
+    Other legacy ephemeral free text retains the original story route.
+    """
+    eligibility = classify_player_task(request)
+    candidate = eligibility.candidate
+    if (eligibility.route != "local" or candidate is None
+            or request.player_action.strip() != candidate.label.strip()):
+        return False
+    package = resolve_world_profile(request.world.world_bible).rule_package
+    return package is not None and isinstance(package.actions.get(candidate.action_id), GradedActionRule)
+
+
+def _story_director_request(request: GameTurnRequest, promotion_rule_id: str | None) -> GameTurnRequest:
+    """Hide the F5-only promotion rule from ordinary StoryDirector candidates.
+
+    This is a detached prompt projection only. The canonical WorldDefinition
+    remains intact for F2/F3 and the separately validated structured F5 route.
+    """
+    if not promotion_rule_id:
+        return request
+    mechanics = request.world.world_bible.mechanics
+    actions = mechanics.get("actions")
+    if not isinstance(actions, dict) or promotion_rule_id not in actions:
+        return request
+    filtered_actions = dict(actions)
+    filtered_actions.pop(promotion_rule_id, None)
+    filtered_mechanics = dict(mechanics)
+    filtered_mechanics["actions"] = filtered_actions
+    filtered_bible = request.world.world_bible.model_copy(update={"mechanics": filtered_mechanics})
+    filtered_world = request.world.model_copy(update={"world_bible": filtered_bible})
+    return request.model_copy(update={"world": filtered_world})
 
 
 async def coordinate_turn(
@@ -83,6 +123,8 @@ async def coordinate_turn(
     ephemeral_semantic_route: RouteCall | None = None,
     director_port: JevDecisionPort | None = None,
     structured_route: ActionRoute | None = None,
+    replay_scope: tuple[str, str] | None = None,
+    contest_review=None,
 ) -> CandidateTurn:
     """Execute one detached candidate; returning it does not commit a save.
 
@@ -107,6 +149,24 @@ async def coordinate_turn(
             current_state, _ = migrate_world_state(request.world, current_state)
         except (ValueError, TypeError):
             raise TurnRejected("primary_rejected") from None
+    from app.services.ure_cohort_initialization import read_cohort_record, validate_cohort_snapshot
+    try:
+        validate_cohort_snapshot(request.world, current_state)
+        cohort_record = read_cohort_record(request.world)
+    except (ValueError, TypeError, KeyError):
+        raise TurnRejected("primary_rejected") from None
+    cohort_promotion_rule_id = (
+        cohort_record.plan.promotion_rule_id if cohort_record is not None else None
+    )
+    if structured_route is None and cohort_promotion_rule_id is not None:
+        # Reject ordinary text before F8/JEV routing or StoryDirector. A reviewed
+        # F5 option arrives only as the server-recomputed structured_route above.
+        from app.services.task_routing import classify_player_task
+        eligibility = classify_player_task(request.model_copy(update={"world_state": current_state}))
+        if (eligibility.reason == "dedicated_authority_required"
+                or (eligibility.candidate is not None
+                    and eligibility.candidate.action_id == cohort_promotion_rule_id)):
+            raise TurnRejected("primary_rejected") from None
     runtime = None
     if runtime_metadata is None:
         current_state = prepare_budget_state(current_state)
@@ -117,6 +177,26 @@ async def coordinate_turn(
     turn_index = current_state.turn_index + 1
 
     route = None
+    package = resolve_world_profile(request.world.world_bible).rule_package
+    directed_rules = ({key: rule for key, rule in package.actions.items()
+                      if isinstance(rule, DirectedContestActionRule)} if package else {})
+    contest_rule_id = None
+    contest_disengage = False
+    from app.services.ure_contest_disengagement import withdrawal_identity
+    withdrawal_label = withdrawal_identity(package)[1] if directed_rules else None
+    if structured_route is not None and structured_route.action_id in directed_rules:
+        if (runtime_metadata is None or contest_review is None or not structured_route.contest_target_key
+                or replay_scope is None or replay_scope[0] != "saved"):
+            raise TurnRejected("primary_rejected")
+        contest_rule_id = structured_route.action_id
+        contest_disengage = structured_route.contest_disengage
+        if contest_disengage and request.player_action != withdrawal_label:
+            raise TurnRejected("primary_rejected")
+    elif (any(r.label.strip().casefold() == request.player_action.strip().casefold()
+             for r in directed_rules.values())
+          or (withdrawal_label is not None and request.player_action.strip().casefold() == withdrawal_label.casefold())):
+        # Reserved exact text does not authorize a target or a reviewed action.
+        raise TurnRejected("primary_rejected")
     explicit_claim = match_opportunity_rule(request.world, request.player_action)
     if structured_route is not None:
         # Only the API supplies an exact server-recomputed route. Reserved
@@ -139,6 +219,10 @@ async def coordinate_turn(
                             eligibility_reason="exact_rule")
     elif route_player is not None and runtime is not None:
         route = await route_player(request, runtime_metadata=runtime)
+        if (route.eligibility_reason == "dedicated_authority_required"
+                or (cohort_promotion_rule_id is not None
+                    and route.action_id == cohort_promotion_rule_id)):
+            raise TurnRejected("primary_rejected") from None
         if route.usage is not None or route.estimated_cost_usd is not None:
             append_runtime_usage(
                 runtime,
@@ -151,10 +235,16 @@ async def coordinate_turn(
             )
         current_state = project_runtime_metadata_to_legacy_state(current_state, runtime)
         request.world_state = current_state
-    elif ephemeral_semantic_route is not None and semantic_intent_options(request):
-        # Preserve the legacy direct-story path for every input outside the
-        # new admitted paraphrase pool. One F4 decision, no secondary router.
+    elif ephemeral_semantic_route is not None and (
+            _explicit_graded_intent(request) or semantic_intent_options(request)):
+        # Explicit opt-in graded actions and the admitted paraphrase pool only.
+        # The exact local rule route does not require a provider, even when
+        # execution is blocked. Legacy free text retains direct-story behavior.
         route = await ephemeral_semantic_route(request, runtime_metadata=None)
+        if (route.eligibility_reason == "dedicated_authority_required"
+                or (cohort_promotion_rule_id is not None
+                    and route.action_id == cohort_promotion_rule_id)):
+            raise TurnRejected("primary_rejected") from None
         if route.usage is not None or route.estimated_cost_usd is not None:
             # prepare_budget_state returned a detached snapshot. Account for
             # this attempt before the primary model checks the same budget.
@@ -183,13 +273,37 @@ async def coordinate_turn(
         model = ("local-rule-engine" if route.reason == "deterministic_rule"
                  else f"{route.model} + local-rule-engine")
         cache = CacheMetrics()
-    elif runtime is None:
-        turn, delta, model, cache = await direct_story(request)
     else:
-        turn, delta, model, cache = await direct_story(request, runtime_metadata=runtime)
+        # The StoryDirector receives a detached world projection with the F5
+        # promotion rule removed; its accepted F3 write still uses the canonical
+        # request.world below.
+        director_request = _story_director_request(request, cohort_promotion_rule_id)
+        if runtime is None:
+            turn, delta, model, cache = await direct_story(director_request)
+        else:
+            turn, delta, model, cache = await direct_story(
+                director_request, runtime_metadata=runtime,
+            )
+
+    dedicated_f5_selection = (
+        structured_route is not None
+        and cohort_promotion_rule_id is not None
+        and structured_route.action_id == cohort_promotion_rule_id
+        and route is not None
+        and route.mode == "local"
+        and route.action_id == cohort_promotion_rule_id
+    )
+    if (cohort_promotion_rule_id is not None and not dedicated_f5_selection
+            and any(item.action_id == cohort_promotion_rule_id for item in delta.rule_actions)):
+        # Prompt omission is defense in depth; never accept a model-authored
+        # ordinary StoryDirector rule_action for the dedicated F5 authority.
+        raise TurnRejected("primary_rejected") from None
 
     outcome = StateTransitionService.apply_with_outcome(
         request.world, current_state, delta, turn_index, player_action=request.player_action,
+        **({"replay_scope": replay_scope} if replay_scope is not None else {}),
+        **({"contest_review": contest_review, "contest_rule_id": contest_rule_id,
+            **({"contest_disengage": True} if contest_disengage else {})} if contest_rule_id else {}),
     )
     if outcome.status == "rejected":
         record("primary_acceptance", "rejected")
@@ -234,6 +348,9 @@ async def coordinate_turn(
         record("dispatch", "budget_denied")
         warnings.append("本存档预算不足，已跳过主模型调用并使用本地剧情回退。")
         jev_warnings = ["主剧情预算保护已触发，本轮同时暂停后台 JEV 社会模拟。"]
+    elif contest_disengage:
+        # A zero-time explicit decision is not an NPC scheduling interval.
+        jev_warnings = []
     else:
         # Only the post-primary accepted occurrence set may trigger this
         # invocation's social task. Background output is never redispatched.
@@ -276,7 +393,7 @@ async def coordinate_turn(
     director_runtime = None
     # Opt-in only suppresses NEW director interventions. Existing accepted facts,
     # claim/refusal choices, primary/social settlement and clocks remain unchanged.
-    if not cache.budget_blocked and director_preference != "no_intervention":
+    if not contest_disengage and not cache.budget_blocked and director_preference != "no_intervention":
         if director_port is None:
             # Production remains deterministic until the separate F10 provider gate.
             proposal = select_opportunity(request.world, current_state, next_state,
@@ -392,4 +509,5 @@ async def coordinate_turn(
     record("final_events", "retained", len(newly_accepted_event_ids(current_state, next_state)))
     record("candidate", "ready")
     return CandidateTurn(turn, next_state, warnings, model, cache, runtime,
-                         route_decision=route, final_route=final_route, story_patterns=patterns)
+                         route_decision=route, final_route=final_route, story_patterns=patterns,
+                         graded_audits=outcome.graded_audits, contest_audits=outcome.contest_audits)

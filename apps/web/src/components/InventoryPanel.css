@@ -1,0 +1,115 @@
+.inventory-panel {
+  width: 100%;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid rgba(202, 203, 232, .14);
+  background: linear-gradient(145deg, rgba(12, 16, 34, .82), rgba(8, 11, 24, .72));
+  color: #e9e6f0;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .2);
+  backdrop-filter: blur(14px);
+}
+
+.inventory-panel__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(202, 203, 232, .12);
+}
+
+.inventory-panel__eyebrow {
+  display: block;
+  margin-bottom: 5px;
+  color: #b7a981;
+  font: 8px var(--mono, monospace);
+  letter-spacing: .16em;
+}
+
+.inventory-panel__header h2 {
+  margin: 0;
+  color: #e5e0ed;
+  font: 17px var(--serif, Georgia, serif);
+  font-weight: 400;
+}
+
+.inventory-panel__count {
+  flex: 0 0 auto;
+  color: #d7c39a;
+  font: 10px var(--mono, monospace);
+  white-space: nowrap;
+}
+
+.inventory-panel__list {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.inventory-panel__item {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 0;
+  border-bottom: 1px solid rgba(202, 203, 232, .08);
+}
+
+.inventory-panel__item:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.inventory-panel__item-copy {
+  min-width: 0;
+}
+
+.inventory-panel__item h3 {
+  margin: 0;
+  color: #e5dfd0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.inventory-panel__item p {
+  margin: 4px 0 0;
+  color: #9a9aaf;
+  font-size: 10px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.inventory-panel__quantity {
+  flex: 0 0 auto;
+  min-width: 34px;
+  padding: 4px 6px;
+  border: 1px solid rgba(215, 195, 154, .22);
+  background: rgba(215, 195, 154, .07);
+  color: #e4d3ad;
+  font: 10px var(--mono, monospace);
+  text-align: center;
+  white-space: nowrap;
+}
+
+.inventory-panel__empty {
+  margin: 0;
+  padding: 22px 8px 8px;
+  color: #85879d;
+  font-size: 11px;
+  line-height: 1.8;
+  text-align: center;
+}
+
+@media (max-width: 620px) {
+  .inventory-panel {
+    padding: 13px;
+  }
+
+  .inventory-panel__item {
+    gap: 10px;
+  }
+}

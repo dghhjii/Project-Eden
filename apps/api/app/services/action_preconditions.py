@@ -90,15 +90,6 @@ def build_action_validation_context(
 
     entity_catalog = build_legacy_entity_catalog(world_snapshot)
     validated_entity_states = entity_catalog.validate_states(state_snapshot.entity_states)
-
-    entities_by_key = {
-        definition.ref.storage_key: definition
-        for definition in entity_catalog.definitions
-    }
-    entity_states_by_key = {
-        entity_state.ref.storage_key: entity_state
-        for entity_state in validated_entity_states
-    }
     events_by_id = _index_unique(
         state_snapshot.events,
         lambda event: event.id,
@@ -129,6 +120,19 @@ def build_action_validation_context(
             raise ValueError("accepted same-turn evidence must reference existing events from the application turn")
     else:
         application_turn_index = None
+    # Only the verified trusted facade scope permits reading a just-accepted
+    # promotion in the current invocation. Public/current snapshots cannot
+    # supply a future allocation, even if its ordinal/value is mathematically valid.
+    from app.services.ure_cohort_initialization import cohort_member_projections
+    projections = cohort_member_projections(world_snapshot, state_snapshot,
+        accepted_same_turn_event_ids=trusted_same_turn_ids,
+        application_turn_index=application_turn_index)
+    if projections:
+        entity_catalog = EntityCatalog(definitions=[*entity_catalog.definitions,
+            *(definition for definition, _ in projections)])
+        validated_entity_states.extend(entity_state for _, entity_state in projections)
+    entities_by_key = {definition.ref.storage_key: definition for definition in entity_catalog.definitions}
+    entity_states_by_key = {entity_state.ref.storage_key: entity_state for entity_state in validated_entity_states}
     characters_by_id = _index_unique(
         world_snapshot.world_bible.characters,
         lambda character: character.id,

@@ -14,7 +14,10 @@ from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.domain.source_provenance import SourceSpanMismatch
-from app.database import MAX_DATABASE_BACKUP_BYTES, create_database_backup, restore_database_backup
+from app.services.rule_engine import ContestReviewRequired, has_directed_contest
+from app.database import (MAX_DATABASE_BACKUP_BYTES, AuditStorageCapacityError,
+                          ContestAuditBackupIntegrityError,
+                          create_database_backup, restore_database_backup)
 from app.schemas import (
     BudgetSettingsRequest,
     BudgetSettingsResponse,
@@ -62,7 +65,9 @@ from app.services.world_review import (
     ReviewConflict, review_workspace,
 )
 from app.services.state_engine import create_initial_world_state
-from app.services.structured_actions import action_options, resolve_selection
+from app.services.ure_initialization import InitializationReviewRequired, has_initialization_record
+from app.services.ure_cohort_initialization import has_cohort_record
+from app.services.structured_actions import action_option_groups, resolve_selection
 
 logger = logging.getLogger(__name__)
 
@@ -95,6 +100,10 @@ def health() -> dict[str, str]:
 def download_database_backup_endpoint() -> Response:
     try:
         payload = create_database_backup()
+    except AuditStorageCapacityError:
+        raise HTTPException(status_code=409, detail="私有检定存档超过可恢复备份容量。") from None
+    except ContestAuditBackupIntegrityError:
+        raise HTTPException(status_code=409, detail="私有对抗证据无效，未生成可恢复备份。") from None
     except OSError:
         raise HTTPException(status_code=500, detail="创建本机存档备份失败。") from None
 
@@ -457,16 +466,20 @@ def _turn_rejected_http_error(error: TurnRejected) -> HTTPException:
 
 
 def _ephemeral_snapshot(world, state):
+    if has_directed_contest(world):
+        raise HTTPException(status_code=409, detail="竞赛必须使用真实已审核存档。")
     if (state.turn_index == 0 and not state.current_location_id
             and not state.explored_location_ids and not state.events):
+        if has_initialization_record(world) or has_cohort_record(world):
+            raise HTTPException(status_code=409, detail="请使用已确认校准的新存档初始快照；临时空白请求不能确认审核。")
         return create_initial_world_state(world)
     return state
 
 
-def _structured_route_or_conflict(world, state, selection, scope):
+def _structured_route_or_conflict(world, state, selection, scope, *, contest_review=None):
     if selection is None:
         return None
-    route = resolve_selection(world, state, selection, scope)
+    route = resolve_selection(world, state, selection, scope, contest_review=contest_review)
     if route is None:
         raise HTTPException(status_code=409, detail={
             "code": "invalid_action_option",
@@ -482,8 +495,9 @@ def _saved_option_scope(session_id, session):
 @app.post("/api/game/action-options", response_model=ActionOptionsResponse, response_model_exclude_none=True)
 def game_action_options_endpoint(request: ActionOptionsRequest) -> ActionOptionsResponse:
     state = _ephemeral_snapshot(request.world, request.world_state)
+    options, cohort_promotions = action_option_groups(request.world, state, ("ephemeral",))
     return ActionOptionsResponse(revision=state.turn_index,
-        options=list(action_options(request.world, state, ("ephemeral",))))
+        options=list(options), cohort_promotions=list(cohort_promotions))
 
 
 @app.get("/api/sessions/{session_id}/action-options", response_model=ActionOptionsResponse, response_model_exclude_none=True)
@@ -494,8 +508,12 @@ def saved_action_options_endpoint(session_id: str) -> ActionOptionsResponse:
     state = session["world_state"]
     if state.turn_index != session["turn_count"]:
         raise HTTPException(status_code=409, detail="存档回合编号不一致。")
+    options, cohort_promotions = action_option_groups(
+        session["world"], state, _saved_option_scope(session_id, session),
+        contest_review=session["world_review"],
+    )
     return ActionOptionsResponse(revision=state.turn_index,
-        options=list(action_options(session["world"], state, _saved_option_scope(session_id, session))))
+        options=list(options), cohort_promotions=list(cohort_promotions))
 
 
 @app.post("/api/game/turn", response_model=GameTurnResponse)
@@ -510,6 +528,7 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
         candidate = await coordinate_turn(
             request, direct_story=direct_story_turn, run_social=run_jev_social_simulation,
             ephemeral_semantic_route=route_player_action,
+            replay_scope=("ephemeral", "ephemeral"),
             **({"structured_route": structured_route} if structured_route is not None else {}),
         )
     except TurnRejected as error:
@@ -537,6 +556,12 @@ def create_session_endpoint(request: SessionCreateRequest) -> SessionCreateRespo
         )
     except SourceSpanMismatch as error:
         raise HTTPException(status_code=422, detail="来源坐标与原文不匹配。") from error
+    except InitializationReviewRequired as error:
+        raise HTTPException(status_code=409, detail="初始数值配置必须经当前世界审核确认。") from error
+    except ContestReviewRequired:
+        raise HTTPException(status_code=409, detail="竞赛配置必须经当前世界审核确认。") from None
+    except AuditStorageCapacityError:
+        raise HTTPException(status_code=409, detail="存档容量已达可恢复备份上限，未创建新存档。") from None
     return SessionCreateResponse(**created)
 
 
@@ -610,7 +635,7 @@ async def create_session_turn_endpoint(
 
     structured_route = _structured_route_or_conflict(
         session["world"], session["world_state"], request.structured_action,
-        _saved_option_scope(session_id, session))
+        _saved_option_scope(session_id, session), contest_review=session["world_review"])
     player_action = structured_route.action_label if structured_route else request.player_action
     current_location = next(
         (
@@ -648,6 +673,8 @@ async def create_session_turn_endpoint(
             run_social=run_jev_social_simulation,
             route_player=route_player_action,
             runtime_metadata=session["runtime_metadata"],
+            replay_scope=("saved", session_id),
+            **({"contest_review": session["world_review"]} if structured_route is not None and structured_route.contest_target_key else {}),
             **({"structured_route": structured_route} if structured_route is not None else {}),
         )
     except TurnRejected as error:
@@ -670,10 +697,15 @@ async def create_session_turn_endpoint(
             runtime_metadata=candidate.runtime_metadata,
             expected_database_generation=session["database_generation"],
             expected_runtime_metadata=session["runtime_metadata"],
+            **({"graded_audits": candidate.graded_audits} if candidate.graded_audits else {}),
+            **({"contest_audits": candidate.contest_audits} if candidate.contest_audits else {}),
             **structured_identity,
         )
     except TurnRequestIdentityError as error:
         raise _turn_identity_http_error(error) from None
+    except AuditStorageCapacityError:
+        raise HTTPException(status_code=409, detail={"code": "audit_backup_capacity",
+            "message": "存档容量已达可恢复备份上限，本回合未提交。"}) from None
     except ValueError:
         raise HTTPException(
             status_code=409, detail={"code": "invalid_save_snapshot",

@@ -36,9 +36,10 @@ from app.services.rule_engine import (
     MechanicsState,
     RuleActionRequest,
     RuleError,
-    RulePackage,
+    RulePackage, GradedActionRule, DirectedContestActionRule,
     execute_action,
     resolve_objective_check,
+    is_v2_check, check_replay_identity, protected_layered_keys, validate_layered_values,
     resolve_objective_work,
     resolve_objective_contest,
     resolve_allocation_gate,
@@ -102,8 +103,11 @@ def _initialize_rule_attributes(
         ),
     }
     retained: dict[str, dict[str, int | bool | str]] = {}
+    protect = bool(protected_layered_keys(package))
     for entity_id in sorted(valid_entities):
         current = state.entity_attributes.get(entity_id, {})
+        if protect:
+            validate_layered_values(package, current)
         values: dict[str, int | bool | str] = {}
         for attribute_id, spec in package.attributes.items():
             value = current.get(attribute_id, spec.default)
@@ -198,10 +202,18 @@ def _rule_block_reason_code(reason: str) -> str:
 class RulePackageActionHandler:
     """Execute only the player RulePackage payload using the existing interpreter."""
 
-    def __init__(self, *, execution_turn_index: int | None = None) -> None:
+    def __init__(self, *, execution_turn_index: int | None = None,
+                 replay_scope: tuple[str, str] | None = None, contest_review=None,
+                 contest_rule_id: str | None = None, contest_disengage: bool = False,
+                 player_action: str | None = None) -> None:
         # Trusted legacy facade may explicitly name its execution turn.
         # This is never read from model parameters or the action proposal.
         self._execution_turn_index = execution_turn_index
+        self._replay_scope = replay_scope
+        self._contest_review = contest_review
+        self._contest_rule_id = contest_rule_id
+        self._contest_disengage = contest_disengage
+        self._player_action = player_action
 
     def handle(
         self,
@@ -247,11 +259,6 @@ class RulePackageActionHandler:
             )
         # The legacy player-rule adapter carries importance as a bounded hint.
         # It is preserved for the downstream transition layer, not applied as a DSL input.
-        if request.participant_refs or proposal.participant_refs:
-            return _blocked_result(
-                context, request, proposal, precondition_result, "rule_participants_unsupported"
-            )
-
         package = resolve_world_profile(context.world.world_bible).rule_package
         if package is None:
             return _blocked_result(
@@ -271,6 +278,10 @@ class RulePackageActionHandler:
         if rule is None:
             return _blocked_result(
                 context, request, proposal, precondition_result, "rule_not_found"
+            )
+        if (request.participant_refs or proposal.participant_refs) and not isinstance(rule, DirectedContestActionRule):
+            return _blocked_result(
+                context, request, proposal, precondition_result, "rule_participants_unsupported"
             )
         if proposal.target_refs != request.target_refs:
             return _blocked_result(
@@ -300,11 +311,60 @@ class RulePackageActionHandler:
                 context, request, proposal, precondition_result, "presence_context_required"
             )
 
+        if isinstance(rule, DirectedContestActionRule):
+            from app.services.ure_contest_public_runtime import bind_public_contest, contest_action_outcome
+            try:
+                if self._contest_rule_id != proposal.payload.rule_id:
+                    raise RuleError("directed contest requires a trusted structured choice")
+                from app.services.ure_contest_settlement import settle_reviewed_contest
+                binding = bind_public_contest(context.world, context.state, self._contest_review,
+                                              self._replay_scope, self._contest_rule_id)
+                from app.services.ure_contest_disengagement import settle_disengagement
+                settle = settle_disengagement if self._contest_disengage else settle_reviewed_contest
+                candidate, receipt = settle(context.world, context.state, binding,
+                    request, proposal, scope=self._replay_scope)
+                return ActionExecutionResult(action_id=request.action_id, proposal_id=proposal.proposal_id,
+                    precondition_result=precondition_result, status="accepted",
+                    outcome=contest_action_outcome(receipt), candidate_state=candidate,
+                    consumed_minutes=receipt.result.minutes, contest_receipt=receipt)
+            except (ImportError, ValueError, TypeError, KeyError):
+                return _blocked_result(context, request, proposal, precondition_result, "directed_contest_blocked")
+
+        if isinstance(rule, GradedActionRule):
+            from app.services.ure_check_settlement import settle_graded_action, outcome_for_grade
+            try:
+                settled, receipt = settle_graded_action(
+                    context.world, context.state, request, proposal, scope=self._replay_scope)
+                candidate = context.state.model_copy(deep=True)
+                key = request.actor_ref.storage_key
+                candidate.entity_attributes[key] = dict(settled.state.entities[key].attributes)
+                return ActionExecutionResult(action_id=request.action_id, proposal_id=proposal.proposal_id,
+                    precondition_result=precondition_result, status="accepted",
+                    outcome=outcome_for_grade(receipt.receipt.grade), candidate_state=candidate,
+                    consumed_minutes=settled.minutes, graded_receipt=receipt)
+            except (ValueError, TypeError, KeyError):
+                return _blocked_result(context, request, proposal, precondition_result, "graded_check_blocked")
+
         candidate_state = context.state.model_copy(deep=True)
+        replay_identity = None
+        from app.services.ure_cohort_initialization import promotion_candidate, is_cohort_promotion_rule
+        promotion = None
         try:
+            if is_cohort_promotion_rule(context.world, proposal.payload.rule_id):
+                promotion = promotion_candidate(context.world, context.state, proposal.payload.rule_id,
+                    request.expected_turn_index + 1 if self._execution_turn_index is None else self._execution_turn_index)
+            if is_v2_check(rule):
+                replay_identity = check_replay_identity(
+                    package, proposal.payload.rule_id,
+                    context.state.entity_attributes.get(request.actor_ref.storage_key, {}),
+                    context.state.current_location_id, world_id=context.world.id,
+                    scope=self._replay_scope, attempt_id=request.action_id,
+                    actor_key=request.actor_ref.storage_key,
+                )
             # Do not let legacy attribute sanitation choose a value for an
             # invalid authored objective capability at execution time.
-            resolve_objective_check(package, rule, context.state.entity_attributes.get(request.actor_ref.storage_key, {}))
+            resolve_objective_check(package, rule, context.state.entity_attributes.get(request.actor_ref.storage_key, {}),
+                                    location_id=context.state.current_location_id)
             resolve_objective_work(package, rule, context.state.entity_attributes.get(request.actor_ref.storage_key, {}))
             gate = resolve_allocation_gate(package, proposal.payload.rule_id, rule,
                 context.state.entity_attributes.get(request.actor_ref.storage_key, {}))
@@ -347,7 +407,8 @@ class RulePackageActionHandler:
             proposal.payload.rule_id,
         )
         try:
-            result = execute_action(package, mechanics, rule_request, seed=seed)
+            result = execute_action(package, mechanics, rule_request, seed=seed,
+                                    **({"replay_identity": replay_identity} if replay_identity else {}))
         except (ValidationError, ValueError, TypeError, RuleError) as exc:
             return _blocked_result(
                 context,
@@ -367,6 +428,12 @@ class RulePackageActionHandler:
                 _rule_block_reason_code(result.reason),
                 warnings=tuple([*warnings, result.reason[:240]]),
             )
+
+        if promotion is not None:
+            if result.status != "success":
+                return _blocked_result(context, request, proposal, precondition_result,
+                                       "cohort_promotion_unavailable")
+            candidate_state.entity_states = promotion.entity_states
 
         # Claim the single optional slot only on a successful configured rule.
         # F3 independently checks the exact component update before acceptance.
@@ -398,6 +465,32 @@ class RulePackageActionHandler:
                 "candidate_state_invalid",
                 warnings=(str(exc)[:240],),
             )
+        consumed_minutes = result.minutes
+        if (self._replay_scope is not None and self._replay_scope[0] == "saved"
+                and rule.objective_work is not None and rule.objective_work.kind == "progress"
+                and self._player_action is not None
+                and self._player_action.strip() == rule.label.strip()):
+            try:
+                from app.services.ure_progress_saved_consumer import prepare_saved_progress_candidate
+                saved_progress = prepare_saved_progress_candidate(
+                    context.world, context.state, request, proposal, scope=self._replay_scope,
+                )
+                if saved_progress is not None:
+                    if saved_progress.status == "blocked" or saved_progress.elapsed_minutes <= 0:
+                        return _blocked_result(context, request, proposal, precondition_result,
+                                               "progress_blocked")
+                    work_keys = (rule.objective_work.output_attribute,
+                                 *(item.attribute for item in rule.objective_work.inputs))
+                    actor_values = saved_progress.state.entity_attributes.get(request.actor_ref.storage_key, {})
+                    legacy_values = candidate_state.entity_attributes.get(request.actor_ref.storage_key, {})
+                    if (saved_progress.elapsed_minutes != result.minutes
+                            or any(actor_values.get(key) != legacy_values.get(key) for key in work_keys)):
+                        raise ValueError("U06 saved candidate differs from canonical Work-v1 effects")
+                    candidate_state.ure_progress_checkpoints_json = saved_progress.state.ure_progress_checkpoints_json
+                    consumed_minutes = saved_progress.elapsed_minutes
+            except (ImportError, ValueError, TypeError, KeyError) as exc:
+                return _blocked_result(context, request, proposal, precondition_result,
+                                       "progress_saved_commit_blocked", warnings=(str(exc)[:240],))
         return ActionExecutionResult(
             action_id=request.action_id,
             proposal_id=proposal.proposal_id,
@@ -406,8 +499,9 @@ class RulePackageActionHandler:
             outcome=result.status,
             reason_code="rule_outcome_failure" if result.status == "failure" else None,
             warnings=warnings,
-            consumed_minutes=result.minutes,
+            consumed_minutes=consumed_minutes,
             candidate_state=candidate_state,
+            objective_replay_commitment=result.replay.commitment() if result.replay is not None else None,
         )
 
 

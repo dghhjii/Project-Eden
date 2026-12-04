@@ -10,13 +10,14 @@ export interface StructuredActionOption {
   selection: StructuredActionSelection;
   label: string;
   minutes: number;
-  target?: { character_id: string; name: string };
+  target?: { character_id: string; name: string } | { kind: "faction"; faction_id: string; name: string };
   minutes_are_limit?: true;
 }
 
 export interface ActionOptionsResponse {
   revision: number;
   options: StructuredActionOption[];
+  cohort_promotions: StructuredActionOption[];
 }
 
 // Validate the wire envelope before displaying a trusted option. An invalid
@@ -24,11 +25,17 @@ export interface ActionOptionsResponse {
 export function parseActionOptions(payload: unknown): ActionOptionsResponse {
   const fail = (): never => { throw new Error("本机 API 返回的可信行动列表无效。"); };
   if (typeof payload !== "object" || payload === null) return fail();
-  const value = payload as ActionOptionsResponse;
+  const value = payload as {
+    revision: number;
+    options: StructuredActionOption[];
+    cohort_promotions?: StructuredActionOption[];
+  };
+  const cohortPromotions = value.cohort_promotions === undefined ? [] : value.cohort_promotions;
   if (!Number.isSafeInteger(value.revision) || value.revision < 0 ||
-      !Array.isArray(value.options) || value.options.length > 18) return fail();
+      !Array.isArray(value.options) || !Array.isArray(cohortPromotions) ||
+      value.options.length + cohortPromotions.length > 18 || cohortPromotions.length > 1) return fail();
   const actions = new Set<string>(), ids = new Set<string>();
-  for (const option of value.options) {
+  for (const option of [...value.options, ...cohortPromotions]) {
     if (!option || typeof option !== "object" || typeof option.label !== "string" ||
         !option.label.trim() || option.label.length > 100 ||
         !Number.isInteger(option.minutes) || option.minutes < 0 || option.minutes > 720) return fail();
@@ -38,14 +45,19 @@ export function parseActionOptions(payload: unknown): ActionOptionsResponse {
         selection.revision !== value.revision || typeof selection.option_id !== "string" ||
         !/^[a-f0-9]{64}$/.test(selection.option_id) ||
         actions.has(selection.action_id) || ids.has(selection.option_id)) return fail();
-    if (option.target !== undefined && (!option.target ||
-        typeof option.target.character_id !== "string" || !option.target.character_id ||
-        typeof option.target.name !== "string")) return fail();
+    if (option.target !== undefined) {
+      const target = option.target;
+      if (!target || typeof target !== "object" || typeof target.name !== "string") return fail();
+      if ("character_id" in target) {
+        if (typeof target.character_id !== "string" || !target.character_id || "faction_id" in target || "kind" in target) return fail();
+      } else if (!("kind" in target) || target.kind !== "faction" ||
+          typeof target.faction_id !== "string" || !target.faction_id) return fail();
+    }
     if (option.minutes_are_limit !== undefined && option.minutes_are_limit !== true) return fail();
     actions.add(selection.action_id);
     ids.add(selection.option_id);
   }
-  return value;
+  return { revision: value.revision, options: value.options, cohort_promotions: cohortPromotions };
 }
 
 // A successful HTTP response is not sufficient evidence that the submitted
