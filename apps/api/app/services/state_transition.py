@@ -53,7 +53,9 @@ MAX_NPC_MEMORIES = 500
 MAX_WORLD_TASKS = 100
 MAX_INVENTORY_ITEMS = 100
 MAX_WORLD_FLAGS = 200
-CURRENT_WORLD_STATE_SCHEMA_VERSION = 14
+CURRENT_WORLD_STATE_SCHEMA_VERSION = 15
+STORY_THREAD_SCHEMA_VERSION = 14
+PROGRESS_CHECKPOINT_SCHEMA_VERSION = 15
 _ID_PATTERN = re.compile(r"[^a-zA-Z0-9_-]+")
 
 
@@ -89,11 +91,14 @@ def migrate_world_state(
         state = raw_state.model_copy(deep=True)
         source_version = state.schema_version
         had_entity_states = True
-        had_story_threads = source_version >= CURRENT_WORLD_STATE_SCHEMA_VERSION
-        if source_version < CURRENT_WORLD_STATE_SCHEMA_VERSION:
+        had_story_threads = source_version >= STORY_THREAD_SCHEMA_VERSION
+        had_progress_checkpoints = source_version >= PROGRESS_CHECKPOINT_SCHEMA_VERSION
+        if source_version < STORY_THREAD_SCHEMA_VERSION:
             # A same-named key in a legacy snapshot was an ignored extension,
             # not an accepted F7 thread record. Never promote it during upgrade.
             state.story_threads = []
+        if source_version < PROGRESS_CHECKPOINT_SCHEMA_VERSION:
+            state.ure_progress_checkpoints_json = None
     else:
         if not isinstance(raw_state, dict):
             raise ValueError("WorldState snapshot must be a JSON object")
@@ -102,11 +107,20 @@ def migrate_world_state(
             raise ValueError("WorldState schema_version must be an integer")
         had_entity_states = "entity_states" in raw_state
         had_story_threads = (
-            source_version >= CURRENT_WORLD_STATE_SCHEMA_VERSION
-            and "story_threads" in raw_state
+            source_version >= STORY_THREAD_SCHEMA_VERSION and "story_threads" in raw_state
         )
-        if source_version < CURRENT_WORLD_STATE_SCHEMA_VERSION and "story_threads" in raw_state:
-            raw_state = {key: value for key, value in raw_state.items() if key != "story_threads"}
+        had_progress_checkpoints = (
+            source_version >= PROGRESS_CHECKPOINT_SCHEMA_VERSION
+            and "ure_progress_checkpoints_json" in raw_state
+        )
+        rejected_legacy = set()
+        if source_version < STORY_THREAD_SCHEMA_VERSION:
+            rejected_legacy.add("story_threads")
+        if source_version < PROGRESS_CHECKPOINT_SCHEMA_VERSION:
+            rejected_legacy.add("ure_progress_checkpoints_json")
+        if rejected_legacy.intersection(raw_state):
+            raw_state = {key: value for key, value in raw_state.items()
+                         if key not in rejected_legacy}
         if source_version < 13 and isinstance(raw_state.get("events"), list):
             # These keys were not part of the old wire contract. Do not
             # promote ignored legacy extras into authoritative metadata.
@@ -129,6 +143,7 @@ def migrate_world_state(
         source_version < CURRENT_WORLD_STATE_SCHEMA_VERSION
         or not had_entity_states
         or not had_story_threads
+        or not had_progress_checkpoints
     )
     for event in state.events:
         if event.sync_legacy_event_refs(legacy_only=source_version < 13):
@@ -2334,14 +2349,31 @@ class StateTransitionService:
                         except (ValueError, TypeError, KeyError):
                             warnings.append("客观检定或分配候选与权威数值结算不一致，未接受。")
                             continue
+                    saved_progress = None
+                    if (work_report is not None and objective_rule.objective_work.kind == "progress"
+                            and _replay_scope is not None and _replay_scope[0] == "saved"):
+                        try:
+                            from app.services.ure_progress_saved_consumer import prepare_saved_progress_candidate
+                            saved_progress = prepare_saved_progress_candidate(
+                                world, state, request, candidate_proposal, scope=_replay_scope,
+                            )
+                        except (ImportError, ValueError, TypeError, KeyError):
+                            warnings.append("U06 进度存档候选无效，未接受。")
+                            continue
                     if work_report is not None:
                         expected_attributes = {key: dict(values) for key, values in state.entity_attributes.items()}
                         expected_attributes[f"character:{protagonist_id}"].update(dict(work_report.after))
                         if (not work_report.executed or result.outcome != "success"
                                 or (work_report.entry_gate is not None and not preconditions.is_valid)
                                 or result.consumed_minutes != work_report.minutes
-                                or result.candidate_state.entity_attributes != expected_attributes):
-                            warnings.append("客观工作候选与权威资源/时间结算不一致，未接受。")
+                                or result.candidate_state.entity_attributes != expected_attributes
+                                or (saved_progress is not None and (
+                                    saved_progress.status == "blocked"
+                                    or saved_progress.elapsed_minutes != result.consumed_minutes
+                                    or result.candidate_state.ure_progress_checkpoints_json
+                                       != saved_progress.state.ure_progress_checkpoints_json
+                                ))):
+                            warnings.append("客观工作候选与权威资源/时间/进度存档结算不一致，未接受。")
                             continue
                     if contest_report is not None:
                         expected_attributes = {key: dict(values) for key, values in state.entity_attributes.items()}
@@ -2386,6 +2418,9 @@ class StateTransitionService:
                     if directed_attempt and _contest_disengage:
                         state.entity_states = detached.entity_states
                     state.entity_attributes = result.candidate_state.entity_attributes
+                    if saved_progress is not None:
+                        # F3 copies the checkpoint only after independent recomputation above.
+                        state.ure_progress_checkpoints_json = saved_progress.state.ure_progress_checkpoints_json
                     rule_action_elapsed = max(rule_action_elapsed, result.consumed_minutes)
 
                     actor = characters_by_id[protagonist_id]

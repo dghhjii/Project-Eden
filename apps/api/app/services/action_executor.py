@@ -463,6 +463,30 @@ class RulePackageActionHandler:
                 "candidate_state_invalid",
                 warnings=(str(exc)[:240],),
             )
+        consumed_minutes = result.minutes
+        if (self._replay_scope is not None and self._replay_scope[0] == "saved"
+                and rule.objective_work is not None and rule.objective_work.kind == "progress"):
+            try:
+                from app.services.ure_progress_saved_consumer import prepare_saved_progress_candidate
+                saved_progress = prepare_saved_progress_candidate(
+                    context.world, context.state, request, proposal, scope=self._replay_scope,
+                )
+                if saved_progress is not None:
+                    if saved_progress.status == "blocked" or saved_progress.elapsed_minutes <= 0:
+                        return _blocked_result(context, request, proposal, precondition_result,
+                                               "progress_blocked")
+                    work_keys = (rule.objective_work.output_attribute,
+                                 *(item.attribute for item in rule.objective_work.inputs))
+                    actor_values = saved_progress.state.entity_attributes.get(request.actor_ref.storage_key, {})
+                    legacy_values = candidate_state.entity_attributes.get(request.actor_ref.storage_key, {})
+                    if (saved_progress.elapsed_minutes != result.minutes
+                            or any(actor_values.get(key) != legacy_values.get(key) for key in work_keys)):
+                        raise ValueError("U06 saved candidate differs from canonical Work-v1 effects")
+                    candidate_state.ure_progress_checkpoints_json = saved_progress.state.ure_progress_checkpoints_json
+                    consumed_minutes = saved_progress.elapsed_minutes
+            except (ImportError, ValueError, TypeError, KeyError) as exc:
+                return _blocked_result(context, request, proposal, precondition_result,
+                                       "progress_saved_commit_blocked", warnings=(str(exc)[:240],))
         return ActionExecutionResult(
             action_id=request.action_id,
             proposal_id=proposal.proposal_id,
@@ -471,7 +495,7 @@ class RulePackageActionHandler:
             outcome=result.status,
             reason_code="rule_outcome_failure" if result.status == "failure" else None,
             warnings=warnings,
-            consumed_minutes=result.minutes,
+            consumed_minutes=consumed_minutes,
             candidate_state=candidate_state,
             objective_replay_commitment=result.replay.commitment() if result.replay is not None else None,
         )

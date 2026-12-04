@@ -786,7 +786,7 @@ class SimulationDecisionRecord(BaseModel):
 
 
 class WorldState(BaseModel):
-    schema_version: int = 14
+    schema_version: int = 15
     turn_index: int = Field(default=0, ge=0)
     world_time: str = Field(default="第 1 天 08:00", max_length=120)
     day_index: int = Field(default=1, ge=1)
@@ -826,16 +826,26 @@ class WorldState(BaseModel):
     )
     # Dynamic state for WorldBible.entities only; legacy entity state remains in its existing fields.
     entity_states: list[EntityState] = Field(default_factory=list, max_length=2_000)
+    # Canonical U06 checkpoints travel inside the existing atomic WorldState/session snapshot.
+    ure_progress_checkpoints_json: str | None = Field(default=None, max_length=263_168)
 
     @model_validator(mode="before")
     @classmethod
-    def discard_legacy_story_thread_extensions(cls, value: Any) -> Any:
-        # Legacy wire input did not authorize this v14 field. Strip before
-        # Pydantic parses its records, including ephemeral GameTurnRequest.
-        if isinstance(value, dict) and type(value.get("schema_version")) is int \
-                and value["schema_version"] < 14 and "story_threads" in value:
-            return {key: item for key, item in value.items() if key != "story_threads"}
-        return value
+    def discard_legacy_world_state_extensions(cls, value: Any) -> Any:
+        # A pre-v14 snapshot could contain an ignored story_threads extra;
+        # a pre-v15 snapshot could contain an ignored progress-checkpoint extra.
+        # Never promote either old unknown key into authoritative saved state.
+        if not isinstance(value, dict) or type(value.get("schema_version", 1)) is not int:
+            return value
+        version = value.get("schema_version", 1)
+        rejected = set()
+        if version < 14:
+            rejected.add("story_threads")
+        if version < 15:
+            rejected.add("ure_progress_checkpoints_json")
+        if not rejected.intersection(value):
+            return value
+        return {key: item for key, item in value.items() if key not in rejected}
 
     @model_validator(mode="after")
     def validate_extension_state_ownership(self) -> WorldState:
