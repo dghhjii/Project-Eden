@@ -1077,6 +1077,19 @@ class StateTransitionService:
             _contest_review=contest_review, _contest_rule_id=contest_rule_id,
             _contest_disengage=contest_disengage,
         )
+        # A saved Progress Work candidate is part of the selected action's
+        # authoritative settlement. If F3 cannot independently reproduce it,
+        # reject the entire saved turn so append_turn cannot persist a narrative
+        # fallback, turn count, elapsed time, or partial state.
+        saved_progress_rejection_warnings = {
+            "U06 进度存档候选无效，未接受。",
+            "客观工作候选与权威资源/时间/进度存档结算不一致，未接受。",
+        }
+        if (replay_scope is not None and replay_scope[0] == "saved"
+                and any(item in saved_progress_rejection_warnings for item in warnings)):
+            return ProposalTransitionOutcome(
+                current_state.model_copy(deep=True), tuple(warnings), (), "rejected",
+            )
         prior_ids = {event.id for event in current_state.events}
         retained_ids = {event.id for event in state.events
                         if event.turn_index == turn_index and event.id not in prior_ids}
