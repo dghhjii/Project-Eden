@@ -55,13 +55,28 @@ CI 同步改动：`.github/workflows/ci.yml` 的组合步骤加入上述全部�
 ```
 # 定向
 pytest -q tests/test_ure_composition*.py tests/test_ure_recipe_admission.py \
-          tests/test_ure_recipe_bridge.py tests/test_ure_checkpoint_coexistence.py
-# 结果：343 passed
+          tests/test_ure_recipe_bridge.py tests/test_ure_recipe_dependencies.py \
+          tests/test_ure_checkpoint_coexistence.py tests/test_ure2_lifecycle.py
+# 结果：343 passed（U10 阶段）；加 U11/U12 后见下
 
-# 全量（cf8979a 基线）
+# 全量（含 U11 + U12）
 pytest -q
-# 结果：3992 passed, 3 skipped
+# 结果：4047 passed, 3 skipped
+
+# Web（真实浏览器，非 mock）
+cd apps/web
+npm install --no-audit --no-fund          # 83 packages
+npx playwright install chromium           # 148.9 MiB + 91 MiB
+npm test                    # 21 passed
+npm run typecheck           # clean
+npm run test:review-page    # 4 passed（真实 Chromium）
+PYTHON=<venv python> npm run test:product-flow  # 1 passed（导入→审阅→游玩→保存→恢复）
 ```
+
+UI 证据说明：`test:product-flow` 本地必须显式把 `PYTHON` 指向项目 venv，
+否则它 `spawn(process.env.PYTHON || "python")` 拿到系统 Python 而缺 pytest。
+CI 的 Ubuntu 步骤先 `pip install -r requirements.txt`，所以那边不需要这个覆盖。
+这是环境差异，不是代码缺陷——但值得记录，以免下次误判为回归。
 
 分支 26 项覆盖：六个算子、fact 白名单、证据未到即拒绝、真假两侧各自单独执行、跳过不计时、下游传递跳过、畸形分支致命。
 
