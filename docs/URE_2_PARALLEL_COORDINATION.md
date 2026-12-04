@@ -761,3 +761,24 @@ B's earlier interrupted generation local-workspace access remains UNKNOWN; only 
 The previous #268 SHA `c503a2f...` CI #47235753893 was IN_PROGRESS when last observed; it is a stale predecessor run and cannot validate the new integration. Refresh only the new integrated batch's automatically triggered CI when appropriate; do not rerun unchanged SHAs.
 
 U05 remains permanently ABANDONED / PARTIALLY RETAINED; no U05 work.
+
+
+## 2026-12-04 — GAME-WORLD-STATUS-HUD-01 complete component integration (awaiting batch validation)
+
+All four source component handoffs have been verified on their exact branches, and the complete component set is now selectively integrated into #268:
+- B Inventory source `2e97492608033f70d5722280281fdbdd58e35822` (+1 vs main): `InventoryPanel.tsx/css`.
+- C Faction source `540c75c7272da589733868f9f57f082b531e9d58` (+3): `FactionStatusPanel.tsx/css`.
+- E Events source `61b725de9beeee3f558a242c1362568dd74ce0c8` (+2): `WorldEventTimeline.tsx/css`.
+- D Clock source `3694134f24127d2b76683c0002c4232250e3c4d3` (+1): `WorldClock.tsx/css`.
+
+A integrated these eight exact component/style files and composed all four into the A-owned `apps/web/src/App.tsx`. The panels consume only existing WorldState and the existing player-visible event projection. The old simple inline inventory, event timeline and faction summary were replaced by the components; the old world-time string was replaced by WorldClock. No API/schema/database/save code or other window paths were modified. The integration commits are:
+- `265c802b1faa42a29dde07ffc8f903fec24a89de` — B/C/E components + App wiring.
+- `e78d18b01044beea14b9067cfea93d7f4dc12128` — mount faction panel independently and temporary clock wiring.
+- `f89ff65e8c4eedfb61de456f9f9c6219a80ef07d` — defer clock until D handoff.
+- `da41fe5e9a6f270743fec63149b35706476fe363` — add D WorldClock and final App composition.
+
+Current #268 head before this coordination pin: `da41fe5e9a6f270743fec63149b35706476fe363`; PR remains Open/Draft. The exact integration delta since #268 `c503a2f...` is ten paths: `App.tsx`, the eight component/style files, and this coordination document. The B/C/D/E child branches remain unchanged; A did not write their branches. No child PRs were created.
+
+**Validation state:** no local tests or builds were run. On first lookup for final SHA `da41fe5...`, GitHub Actions returned no run for either push or pull_request, and combined commit status had no statuses. Therefore unified web typecheck, production build, browser smoke and CI are NOT YET VERIFIED. The existing CI workflow defines frontend steps `npm run typecheck`, `npm test`, `npm run test:review-page`, `npm run test:product-flow`, and `npm run build`; the latter two include browser-backed flows but are not yet evidence for this HUD until run on the final integrated SHA. Do not manually re-run a SHA. Refresh automatic CI status; if no automatic run appears, report the trigger/configuration blocker rather than claiming success.
+
+B's interrupted old generation local-workspace access remains UNKNOWN; only its handoff's no-local-write/no-local-push statement is established. C and E delivered source candidates without unified typecheck/build/browser smoke. D's handoff confirms no local project files accessed/changed/pushed and only the two WorldClock files changed remotely. U05 remains permanently ABANDONED / PARTIALLY RETAINED and untouched.
