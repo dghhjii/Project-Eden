@@ -96,7 +96,34 @@ CI 的 Ubuntu 步骤先 `pip install -r requirements.txt`，所以那边不需�
 - **三求解器同一次 saved turn** —— contest 现可从已审阅配置进入组合（`151a0b2`），
   但尚未写端到端 HTTP 测试证明 U05+U08+U09 在一次 `POST /turns` 内全部落账
 
-## 4.5 contest 进入已审阅配置（`151a0b2`）
+## 4.6 三求解器同回合的**真实阻塞点**（需要架构师裁定）
+
+调查这项时发现的问题不属我可自行设计，故如实记录：
+
+经组合引擎结算的 contest 会写入计数器与区间，**但不产出世界事件、也不产出
+entity_state 记录**。直接测量结果：
+
+```
+contest:8:2     8 条计数器写入，2 分钟
+events          0 -> 0
+entity_states   0 -> 0
+```
+
+而独立 directed-contest 路径会追加世界事件与 `ContestAuditCapture`；并且 contest
+审计仓库明确拒绝一个回合多于一条捕获（`len(captures) <= 1`）。
+
+结论：**组合内的 contest 目前对 F3 审计链不可见**——它改了状态，却没有可供重放
+校验的已接受发生记录。
+
+我不会用「写个 HTTP 测试断言属性变了」来掩盖它：那会把一个丢掉审计轨迹的结算
+报成已集成。需要两条裁定：
+
+1. 组合结算的 contest 是否应产出与独立 contest 相同的事件 + 审计捕获？若是，
+   捕获结构需从「每回合一条」改为「每个 contest 节点一条」。
+2. 或者 contest 只能作为独立动作，`CompositionNodeSpec.operation` 里的 `contest`
+   （`151a0b2`）应当回退？
+
+在此裁定前，三求解器同回合测试不写，该项保持未完成。
 
 ADR-URE2-012 要求配方从已审阅配置进入，因此 contest 必须先能被规则包表达——
 而 `CompositionNodeSpec.operation` 原本是 production/allocation/evolution 的硬
