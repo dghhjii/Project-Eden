@@ -11,6 +11,8 @@
 - Repository: dghhjii/Project-Eden
 - Default branch: main
 - Main SHA at workflow transition: 9003dc784b3fa688629db21ba848ed57e48af7f3
+- Workflow docs PR #305 merged to main at: 0030d7c844c893a8a208cd63836cf410640e4af3
+- Refresh main again before local work; this remote snapshot does not verify the local checkout.
 - Existing URE2 integration PR: #268, Open / Draft, head 83117548a7c3a34d039d0f5ebc0273364eee8fb3
 - This is a remote transition snapshot only. It does not prove the local checkout is at this SHA.
 
