@@ -10,8 +10,8 @@ import pytest
 
 from app.schemas import WorldState
 from app.services.ure_composition import (
-    COMPOSITION_OPERATIONS, COMPOSITION_VERSION, RecipeGraph, RecipeNode,
-    StageWrites,
+    COMPOSITION_OPERATIONS, COMPOSITION_VERSION, CompositionContractError,
+    RecipeGraph, RecipeNode, StageWrites,
 )
 from app.services.ure_composition_states import compose_states
 
@@ -68,33 +68,33 @@ def test_a_world_stage_inside_a_recipe_with_world_supplied_still_refuses_a_bad_r
         compose_states(g, state, {"duel": ("not", "typed")}, world=world)
 
 
-def test_contest_stage_settles_and_reports_its_interval():
-    world, state, request, declared = contest_inputs()
-    binding = request[0]
-    g = graph([node("duel", "contest", 5, declared)])
-    composed = compose_states(g, state, {"duel": request}, world=world)
-    assert composed.stopped is False
-    witness = composed.lineage[0][1]
-    assert witness.startswith("contest:")
-    # A real settlement moves both sides' reviewed counters.
-    final = composed.candidate_state.entity_attributes
-    assert final[binding.actor.entity_key][binding.actor.credits] != \
-        state.entity_attributes[binding.actor.entity_key][binding.actor.credits]
+def test_a_contest_stage_is_refused_because_it_cannot_be_audited():
+    """A contest settled through composition would leave no accepted evidence.
 
+    The standalone directed-contest path has state_transition append a world event
+    and a ContestAuditCapture bound to that event id. A composition never reaches
+    that code, so a settlement here would move reviewed counters while remaining
+    invisible to F3 replay and to F7 thread lineage.
 
-def test_contest_stage_is_deterministic_across_runs():
-    world, state, request, declared = contest_inputs()
-    g = graph([node("duel", "contest", 5, declared)])
-    first = compose_states(g, state, {"duel": request}, world=world)
-    second = compose_states(g, state, {"duel": request}, world=world)
-    assert first.candidate_state.model_dump(mode="json") == \
-        second.candidate_state.model_dump(mode="json")
-
-
-def test_contest_stage_does_not_mutate_the_authoritative_state():
+    Refusing is recoverable; an unaudited settlement is not. The node therefore
+    refuses until the architect decides how composition-settled contests are
+    audited, and this test pins the refusal so it cannot be silently relaxed.
+    """
     world, state, request, declared = contest_inputs()
     binding = request[0]
     snapshot = state.model_dump(mode="json")
     g = graph([node("duel", "contest", 5, declared)])
-    compose_states(g, state, {"duel": request}, world=world)
+    with pytest.raises(CompositionContractError, match="not auditable"):
+        compose_states(g, state, {"duel": request}, world=world)
+    # Nothing was mutated by the refusal.
     assert state.model_dump(mode="json") == snapshot
+    assert binding.actor.credits == "contest_credits"
+
+
+def test_an_unauditable_contest_stage_is_fatal_not_a_partial_stop():
+    """It is a contract error, so the atomic policy must not report a clean stop."""
+    world, state, request, declared = contest_inputs()
+    g = graph([node("duel", "contest", 5, declared)])
+    with pytest.raises(CompositionContractError):
+        compose_states(g, state, {"duel": request}, world=world,
+                       failure_policy="completed_groups")

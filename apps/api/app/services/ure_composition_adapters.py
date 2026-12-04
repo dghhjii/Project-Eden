@@ -38,6 +38,17 @@ def settle_contest_stage(world, state, request):
         raise CompositionContractError(
             "contest stage disengage flag must be explicit")
 
+    # A contest settled here would change the reviewed counters without an
+    # accepted world event or a ContestAuditCapture: those are appended by
+    # state_transition on the standalone directed-contest path, bound to an
+    # event id that this path never creates. Settling silently would make the
+    # effect invisible to F3 replay and to the F7 thread lineage, so the node
+    # refuses until the architect decides how a composition-settled contest is
+    # audited. Refusing is recoverable; an unaudited settlement is not.
+    raise CompositionContractError(
+        "contest composition stage is not auditable yet: no accepted event or "
+        "audit capture is produced on this path")
+
     detached, candidate = settle_reviewed_contest(
         world, state, binding, action_request, proposal,
         scope=scope, disengage=disengage)
