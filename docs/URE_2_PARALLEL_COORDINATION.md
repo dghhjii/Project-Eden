@@ -845,3 +845,12 @@ At 09:12 +08, A extends the same U06 feature's existing test-only ownership by o
 A's exact-head API CI on d0f70f6d425432d0f836d54e6b282be37d82dc5d confirmed five setup errors in the existing apps/api/tests/test_f3_save_lifecycle.py::restored_v4 fixture: its post-restore assertion still expects WorldState schema v14, while the current v15 migration correctly returns v15. This is a directly affected compatibility expectation caused by U06's optional checkpoint schema version.
 
 To unblock the same U06 batch's existing save-lifecycle regression gate without touching F3 production code, A extends the current feature's exclusive test-only ownership to exactly apps/api/tests/test_f3_save_lifecycle.py, limited to the one current-version expectation at line 118 (14 -> 15). No other fixture contents, test semantics, production paths, or other window files are authorized. No other active window owns this path in the current coordination map. Original U06 hard stop remains 10:14 +08; this is not a new feature or timebox.
+
+
+### 2026-12-04 09:35 +08 — U06 runtime-metadata migration-test ownership extension
+
+The exact Branch CI for U06 candidate 6735be144ffda491d5de80fa41d91d3753bd6cc0 passed the targeted save-lifecycle selector after the prior v15 expectation correction, then failed two assertions in apps/api/tests/test_runtime_metadata_persistence.py:
+- line 77 expects the migrated current WorldState schema to remain v14 (actual v15);
+- line 361 uses v15 as a future/invalid WorldState version (v15 is now current, so the future-version rejection fixture must use v16).
+
+A extends exclusive test-only ownership to exactly apps/api/tests/test_runtime_metadata_persistence.py, limited to these two direct schema-version fixture corrections (14 -> 15; 15 -> 16). No runtime metadata production behavior or other tests are authorized. This is part of the same U06 schema-v15 compatibility regression, not a new task or timebox; hard stop remains 10:14 +08.
