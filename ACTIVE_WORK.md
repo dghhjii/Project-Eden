@@ -4,7 +4,7 @@
 **当前功能 ID：** NONE  
 **当前主要执行者：** OpenCode + DeepSeek 4.1 Flash  
 **架构与审查：** ChatGPT 普通聊天窗口  
-**本地项目目录：** D:\\BaiduNetdiskDownload\\Project Eden
+**本地项目目录：** D:\BaiduNetdiskDownload\Project Eden
 
 ## 最近核验的远程状态
 
