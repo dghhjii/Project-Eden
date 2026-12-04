@@ -14,6 +14,7 @@ from app.schemas import (
     NPCRelationshipRecord,
 )
 from app.services.state_engine import apply_state_delta, create_initial_world_state
+from app.services.state_transition import migrate_world_state
 
 
 def make_world() -> WorldDefinition:
