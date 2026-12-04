@@ -122,3 +122,51 @@ def test_progress_stage_refuses_a_nonzero_legacy_save():
     # Nothing was written: the legacy value is untouched.
     assert composed.candidate_state.entity_attributes["character:lyra"]["project_progress"] == 5
     assert composed.lineage == ()
+
+
+def test_progress_stage_advances_the_durable_checkpoint():
+    """A productive node must move the stored checkpoint, not just the attribute."""
+    world, state, request = progress_inputs()
+    before = decode_checkpoints(
+        state.ure_progress_checkpoints_json, world_id=world.id, scope=SCOPE)
+    g = graph([node("work", "progress")])
+    composed = compose_states(g, state, {"work": request}, world=world)
+    after = decode_checkpoints(
+        composed.candidate_state.ure_progress_checkpoints_json,
+        world_id=world.id, scope=SCOPE)
+    assert before == ()
+    assert len(after) == 1
+    assert after[0].progress_witness == 8
+    assert after[0].last_attempt_id == request[0].action_id
+
+
+def test_progress_stage_is_independently_recomputed(monkeypatch):
+    """A solver that disagrees with itself must not reach the composition.
+
+    The adapter recomputes the settlement from the same inputs; a disagreement in
+    the write set or the interval is a hard failure, not a partial result.
+    """
+    from app.services import ure_composition_adapters as adapters
+    from app.services.ure_progress_saved_consumer import (
+        prepare_saved_progress_candidate,
+    )
+
+    world, state, request = progress_inputs()
+    calls = {"n": 0}
+    original = prepare_saved_progress_candidate
+
+    def drifting(world, state, request, proposal, *, scope):
+        result = original(world, state, request, proposal, scope=scope)
+        calls["n"] += 1
+        if calls["n"] == 2 and result is not None:
+            # Second call (the recomputation) reports a different interval.
+            return type(result)(result.state, result.status,
+                                result.elapsed_minutes + 1, result.writes)
+        return result
+
+    monkeypatch.setattr(
+        "app.services.ure_progress_saved_consumer.prepare_saved_progress_candidate",
+        drifting)
+    with pytest.raises(ValueError, match="independent verification"):
+        adapters.settle_progress_stage(world, state, request)
+    assert calls["n"] == 2

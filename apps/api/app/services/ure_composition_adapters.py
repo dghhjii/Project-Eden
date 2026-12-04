@@ -63,10 +63,18 @@ def settle_progress_stage(world, state, request):
     ``request`` is ``(action_request, proposal, scope)``. The U06 adapter owns
     the checkpoint document, so its candidate carries the updated field and the
     write witness is the reviewed output attribute only.
+
+    The candidate is independently re-derived here, not trusted. The U06 consumer
+    already performs its own commit-witness check internally, but a composition
+    node is a separate entry point, so this adapter recomputes the settlement and
+    requires the detached state to match. A missing checkpoint document on the
+    candidate is a contract error: it means the settlement did not persist the
+    transition it claims.
     """
     from app.services.ure_progress_saved_consumer import (
         prepare_saved_progress_candidate,
     )
+    from app.services.ure_progress_checkpoint import decode_checkpoints
 
     if type(request) is not tuple or len(request) != 3:
         raise CompositionContractError(
@@ -89,4 +97,25 @@ def settle_progress_stage(world, state, request):
     writes = tuple(candidate.writes)
     if not writes:
         raise ValueError("progress stage produced no attribute write")
+
+    # Independent recomputation: the same inputs must yield the same writes and
+    # the same interval. A solver that disagrees with itself must not reach the
+    # composition, exactly as the U08/U09 consumers require.
+    recomputed = prepare_saved_progress_candidate(
+        world, state, action_request, proposal, scope=scope)
+    if recomputed is None or recomputed.state is None:
+        raise ValueError("progress stage recomputation declined")
+    if (tuple(recomputed.writes) != writes
+            or recomputed.elapsed_minutes != candidate.elapsed_minutes):
+        raise ValueError("progress stage failed independent verification")
+    before_doc = decode_checkpoints(
+        state.ure_progress_checkpoints_json, world_id=world.id, scope=scope)
+    after_doc = decode_checkpoints(
+        candidate.state.ure_progress_checkpoints_json, world_id=world.id, scope=scope)
+    if after_doc == before_doc:
+        # A productive interval must advance the durable checkpoint; otherwise the
+        # node reports an effect it never persisted.
+        raise ValueError("progress stage did not advance its checkpoint")
+    if candidate.state.ure_progress_checkpoints_json is None:
+        raise ValueError("progress stage candidate lost its checkpoint document")
     return candidate.state, writes, int(candidate.elapsed_minutes)
