@@ -119,6 +119,8 @@ jobs:
         run: pytest -q tests/test_ure_allocation.py
       - name: URE 2.0 U09 bounded constant-rate evolution regression
         run: pytest -q tests/test_ure_evolution.py
+      - name: URE 2.0 U10 bounded composition graph and executor regression
+        run: pytest -q tests/test_ure_composition.py tests/test_ure_composition_runtime.py
       - name: F8 structured action option exact admission regression
         run: pytest -q tests/test_structured_actions.py
       - name: Run tests

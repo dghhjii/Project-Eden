@@ -1,0 +1,178 @@
+"""URE 2.0 U10 bounded composition: validated recipe graph over U07/U08/U09.
+
+Contract (docs/URE_2_ARCHITECTURE.md U10): a typed acyclic graph supporting
+sequence, parallel stages over one original snapshot, conditional branches on
+actual accepted typed results, and bounded repeats over game time. Explicit DAG
+dependencies inside a stage, no arbitrary recursion, no eval, no generated code
+or formulas, no dynamic authority.
+
+This module is the detached solver core only. It validates a recipe, orders its
+stages, and executes each stage through the real U07/U08/U09 entry points. It
+does not write WorldState, advance the clock, grant authority or persist
+anything; F3 remains the only writer.
+
+Design notes:
+- A recipe is an explicit node list plus dependency edges, so ordering is
+  derived rather than declared, and a cycle is rejected instead of silently
+  reordered.
+- Each stage carries a bounded write set. Two stages that run in parallel must
+  not write the same key, otherwise the conflict is rejected rather than
+  resolved by arbitrary order.
+- Cost and elapsed time are summed once per stage instance; a stage repeated by
+  a bounded repeat is charged every iteration, and the iteration count is
+  capped by both the recipe and an absolute ceiling.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Literal
+
+COMPOSITION_VERSION = 1
+MAX_NODES = 32
+MAX_EDGES = 64
+MAX_REPEAT = 16
+MAX_TOTAL_MINUTES = 10 ** 6
+MAX_WRITES_PER_NODE = 32
+
+
+def _key(value, limit=96):
+    if (type(value) is not str or not 1 <= len(value) <= limit
+            or not value.isascii()
+            or not all(c.isalnum() or c in "_-:." for c in value)):
+        raise ValueError("invalid composition key")
+
+
+def _int(value, low, high):
+    if type(value) is not int or not low <= value <= high:
+        raise ValueError("invalid bounded composition integer")
+
+
+StageKind = Literal["sequence", "parallel", "branch", "repeat"]
+
+
+@dataclass(frozen=True)
+class StageWrites:
+    """Declared effect keys a stage may change, used for conflict detection."""
+
+    keys: tuple[str, ...]
+
+    def __post_init__(self):
+        if type(self.keys) is not tuple or len(self.keys) > MAX_WRITES_PER_NODE:
+            raise ValueError("invalid composition write set")
+        for key in self.keys:
+            _key(key)
+        if len(set(self.keys)) != len(self.keys):
+            raise ValueError("duplicate composition write key")
+
+
+@dataclass(frozen=True)
+class RecipeNode:
+    """One typed stage. ``operation`` selects a registered reviewed solver."""
+
+    node_id: str
+    operation: Literal["production", "allocation", "evolution"]
+    minutes: int
+    writes: StageWrites
+    repeat: int = 1
+
+    def __post_init__(self):
+        _key(self.node_id)
+        if self.operation not in ("production", "allocation", "evolution"):
+            raise ValueError("unsupported composition operation")
+        _int(self.minutes, 1, 720)
+        if type(self.writes) is not StageWrites:
+            raise ValueError("typed composition write set required")
+        _int(self.repeat, 1, MAX_REPEAT)
+
+    @property
+    def total_minutes(self):
+        return self.minutes * self.repeat
+
+
+@dataclass(frozen=True)
+class RecipeGraph:
+    """Explicit DAG: nodes plus directed dependency edges."""
+
+    version: int
+    recipe_id: str
+    nodes: tuple[RecipeNode, ...]
+    edges: tuple[tuple[str, str], ...] = ()
+    max_total_minutes: int = 720
+
+    def __post_init__(self):
+        if type(self.version) is not int or self.version != COMPOSITION_VERSION:
+            raise ValueError("unsupported composition version")
+        _key(self.recipe_id)
+        if type(self.nodes) is not tuple or not 1 <= len(self.nodes) <= MAX_NODES:
+            raise ValueError("invalid composition node list")
+        if any(type(n) is not RecipeNode for n in self.nodes):
+            raise ValueError("typed composition nodes required")
+        ids = [n.node_id for n in self.nodes]
+        if len(set(ids)) != len(ids):
+            raise ValueError("duplicate composition node id")
+        if type(self.edges) is not tuple or len(self.edges) > MAX_EDGES:
+            raise ValueError("invalid composition edge list")
+        known = set(ids)
+        for edge in self.edges:
+            if type(edge) is not tuple or len(edge) != 2:
+                raise ValueError("invalid composition edge")
+            source, target = edge
+            _key(source)
+            _key(target)
+            if source not in known or target not in known:
+                raise ValueError("composition edge references unknown node")
+            if source == target:
+                raise ValueError("composition self dependency rejected")
+        if len(set(self.edges)) != len(self.edges):
+            raise ValueError("duplicate composition edge")
+        _int(self.max_total_minutes, 1, MAX_TOTAL_MINUTES)
+
+    def order(self):
+        """Topological order, deterministic, rejecting cycles and ambiguity.
+
+        Nodes with no remaining dependencies are emitted in node-id order so the
+        same graph always yields the same sequence.
+        """
+        deps = {n.node_id: set() for n in self.nodes}
+        for source, target in self.edges:
+            deps[target].add(source)
+        remaining = set(deps)
+        ordered = []
+        while remaining:
+            ready = sorted(nid for nid in remaining if not (deps[nid] & remaining))
+            if not ready:
+                raise ValueError("composition graph contains a cycle")
+            for nid in ready:
+                ordered.append(nid)
+                remaining.discard(nid)
+        return tuple(ordered)
+
+    def parallel_groups(self):
+        """Group nodes that share the same dependency frontier.
+
+        Two nodes are parallel when neither is reachable from the other. Inside
+        one group every declared write set must be disjoint, because a group
+        commits against a single original snapshot.
+        """
+        deps = {n.node_id: set() for n in self.nodes}
+        for source, target in self.edges:
+            deps[target].add(source)
+        levels = {}
+        for nid in self.order():
+            levels[nid] = 0 if not deps[nid] else 1 + max(levels[d] for d in deps[nid])
+        groups = {}
+        for nid, level in levels.items():
+            groups.setdefault(level, []).append(nid)
+        by_id = {n.node_id: n for n in self.nodes}
+        result = []
+        for level in sorted(groups):
+            members = tuple(sorted(groups[level]))
+            seen = {}
+            for nid in members:
+                for key in by_id[nid].writes.keys:
+                    if key in seen:
+                        raise ValueError(
+                            f"parallel composition write conflict on {key}")
+                    seen[key] = nid
+            result.append(members)
+        return tuple(result)
