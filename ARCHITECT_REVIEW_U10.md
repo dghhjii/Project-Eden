@@ -96,7 +96,46 @@ CI 的 Ubuntu 步骤先 `pip install -r requirements.txt`，所以那边不需�
 - **三求解器同一次 saved turn** —— contest 现可从已审阅配置进入组合（`151a0b2`），
   但尚未写端到端 HTTP 测试证明 U05+U08+U09 在一次 `POST /turns` 内全部落账
 
-## 4.13 U11 的消费者缺口：已补 JEV，NPC 仍不可达（需裁定）
+## 4.14 contest 组合节点改为「拒绝」而非「未审计结算」（`b3aad97`）
+
+查证时得到一个关键澄清：**contest 求解释放器本身不写事件**。独立路径上，
+`state_transition` 追加世界事件与 `ContestAuditCapture`，并绑定到同一个 event id。
+
+组合路径不经过那段代码，所以此前的行为是：**改动受审阅计数器、不产生任何已接受
+证据、却报告 `completed`**。这对 F3 重放与 F7 线程因果链都不可见。
+
+现改为契约错误：
+
+```
+contest composition stage is not auditable yet:
+no accepted event or audit capture is produced on this path
+```
+
+理由：**拒绝可恢复，未审计的结算不可恢复。** 且契约错误在 `atomic` 与
+`completed_groups` 下都中止，不会被当成干净的「部分完成」。
+
+原先断言「会结算」的 3 条测试已**替换**为：必须拒绝、拒绝后权威状态未改动、
+在 `completed_groups` 下同样致命。
+
+**这一步把 B 项从「待裁定」变成「已用拒绝兜住」**：即使最终决定不做审计，也不会
+再有人在不知情的情况下拿到一笔无证据的结算。
+
+## 4.15 U09 carry 并行合并对称化（`6fbeabb`）与并发证据（`794f9d2`）
+
+**对称化：** 并行合并接受 U06 检查点、拒绝 U09 carry，没有合理依据——U09 文档是
+`owner|attribute` 的字典，按 key 合并与 U06 按 identity 合并是同一法则。代价真实：
+两个独立演化阶段即使无冲突也永远不能并行。现采用同一规则：独有项入并集、同 key
+分歧即拒绝（不按顺序裁决）、空并集返回 `None`。7 项测试。
+
+**并发：** contest 有并发测试、组合没有，而组合风险更高（推进数分钟时钟 + 同时改
+多个属性）。实测：
+
+- 不同 request_id 同版本竞争：恰好 1 个成功，时钟只推进 **8 分钟**（非 16），
+  turn_index=1，存储状态与成功响应逐字节相同
+- 同一 request_id 竞争两次：只结算一次，同样 8 分钟
+
+**「8 vs 16」这条断言才是真正能抓出问题的**：只检查状态码的测试即使两个候选都提交
+了也会通过。
 
 查生产代码的真实调用点发现：`RecipeStructureCache`、`DependencyCheckedCache`、
 `admit_answer_for_context` **此前只被测试引用**，没有任何生产调用。一个没人调用的
