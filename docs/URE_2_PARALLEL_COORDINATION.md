@@ -689,3 +689,14 @@ All four component paths above were confirmed absent from the exact main base an
 ### Next integration order
 
 A first completes the current U06 source-to-consumer feasibility work using the frozen Core/Runtime candidates and C-owned PERSIST-A boundary; only exact, compatible files may be selectively integrated. The actual save consumer requires F3 to persist the checkpoint through the existing WorldState/session append transaction and preserve old-save defaults. If this cannot be completed within its own cumulative two-hour feature clock, retain the working core/runtime slice, mark the durable consumer PARTIAL, and move on; do not invent an alternate storage channel. In parallel, B/C/D/E deliver the four HUD components under the original 07:54–09:54 timebox. A integrates them once as a single coherent UI batch. One necessary batch-level CI and one non-author review only; no micro-PRs or repeated unchanged-SHA checks.
+
+
+### Live owner supersession for the 08:03 dispatch
+
+This live dispatch supersedes older window allocations below wherever they conflict:
+- B's expired N01 implementation / compatibility task is released; B now owns only the InventoryPanel paths above. Do not restart N01 or repeat its compatibility scan.
+- C's older U06 review-only allocation and any old Ready survey are superseded by the FactionStatusPanel task above. C retains, but must not edit, the four PERSIST-A helper paths on `bab93d15174f5b3f3e6c69d7bc252c68ac1f3620`; they remain BLOCKED pending A's future dependency integration. A will request one non-author U06 batch review only after Core/Runtime/F3 integration is complete. The exact FactionStatusPanel branch is the verified task that justifies a C continuation chat if needed.
+- D's old N07 scan / U06-core-review allocation is released; D now owns only the WorldClock paths above. No repeat N07 or U06 math review in this dispatch.
+- E's prior WAIT state is superseded by the WorldEventTimeline task above. E authored #273 core and is not assigned to review it.
+- Candidate-level U06 math/runtime CONCURs already recorded remain historical evidence on their exact old SHAs; they are not formal GitHub approvals or module acceptance. The newer #278 repair SHA `7ccf195...` remains exact green candidate evidence only.
+- The old U05 ownership rows are all superseded by the permanent stop above. No window may resume any U05 path.
