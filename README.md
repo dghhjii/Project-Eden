@@ -15,7 +15,7 @@ Project Eden 是一款 Windows 本地运行、通过浏览器访问的 AI 原生
 | 追溯一次设计调整 | 查[历史决策](docs/PROJECT_HISTORY_AND_DECISIONS.md)和相关合并 PR。[2026-11-30 架构审计](docs/ARCHITECTURE_AUDIT_2026-11-30.md)保留当时的基线。 |
 | 开始一个开发批次 | 由 OpenCode 串行执行；ChatGPT 仅使用普通聊天窗口负责架构与审查。先按[工程规则](AGENTS.md)和[工作流](docs/OPENCODE_WORKFLOW.md)检查本地仓库与 ACTIVE_WORK.md。 |
 
-阶段顺序见[总方案 §25](docs/PROJECT_MASTER_PLAN.md#25-总开发顺序)。F7、URE 1.0、NPL 1.0 与 [F8 玩家流程](https://github.com/dghhjii/Project-Eden/pull/266#issuecomment-7364637799) 已正式有限验收；[URE 2.0](docs/URE_2_ARCHITECTURE.md) 与 [NPL 2.0](docs/NPL_2_ARCHITECTURE.md) 依赖就绪切片可并行，两者各自正式退出后 F9 跨题材与长回合验证、F11 视觉系统，最后 F10 真实模型验收。详见 [F8 后交接](docs/POST_F8_ENGINE_EXPANSION.md)。
+阶段顺序见[总方案 §25](docs/PROJECT_MASTER_PLAN.md#25-总开发顺序)。F7、URE 1.0、NPL 1.0 与 [F8 玩家流程](https://github.com/dghhjii/Project-Eden/pull/266#issuecomment-7364637799) 已正式有限验收；当前按串行路线推进 URE 2.0（U01–U12，含恢复开发资格的 U05），随后 NPL 2.0（N01–N15），再进入 F9、F11 和最后的 F10。旧并行分支与 PR 保留为历史候选，须按当前代码和依赖逐项评估。详见 [F8 后交接](docs/POST_F8_ENGINE_EXPANSION.md) 和 [OpenCode 工作流](docs/OPENCODE_WORKFLOW.md)。
 
 ## 技术架构
 
