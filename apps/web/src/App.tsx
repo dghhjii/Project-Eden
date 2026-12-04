@@ -3,7 +3,6 @@ import { SceneStage } from "./components/SceneStage";
 import { InventoryPanel } from "./components/InventoryPanel";
 import { FactionStatusPanel } from "./components/FactionStatusPanel";
 import { WorldEventTimeline } from "./components/WorldEventTimeline";
-import { WorldClock } from "./components/WorldClock";
 import { demoWorld } from "./data/demoWorld";
 import { advanceLocally } from "./lib/localRuntime";
 import { selectPendingSavedTurn, SavedTurnRequestError, type PendingSavedTurn, type StructuredActionOption } from "./lib/sessionTurnRequest";
@@ -1540,7 +1539,7 @@ function GameView(props: GameViewProps) {
             </div>
           )}
           <div className="world-state-metrics">
-            <div><small>世界时间</small><WorldClock worldState={props.worldState} /></div>
+            <div><small>世界时间</small>{props.worldState?.world_time || "故事开始"}</div>
             <div><small>已探索</small><b>{props.worldState?.explored_location_ids.length ?? 0} 处</b></div>
             <div><small>已知事件</small><b>{playerEvents.count}</b></div>
             <div><small>人物记忆</small><b>{props.worldState?.npc_memories.length ?? 0}</b></div>
