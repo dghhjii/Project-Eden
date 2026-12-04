@@ -65,6 +65,43 @@ def admit_answer(answer, *, source="jev"):
     return ProposalOutcome(admitted, "")
 
 
+def admit_answer_for_context(answer, *, dependencies, cache=None, source="jev"):
+    """Admit a proposal and bind it to the live dependency set.
+
+    ADR-URE2 U11 requires the structure cache to carry schema/formula/world/
+    permission digests and to be rechecked on every invocation. This is that
+    checksite: the cached structure may be reused only when every dependency
+    still matches, and even then the live proposal is re-admitted so a stale or
+    tampered payload cannot ride a valid cache entry.
+
+    ``dependencies`` must be a ``RecipeDependencies``. When ``cache`` is supplied
+    a compatible entry is reused for comparison; it never substitutes for
+    admitting the live payload.
+    """
+    from app.services.ure_recipe_dependencies import (
+        CachedRecipe, RecipeDependencies,
+    )
+
+    if type(dependencies) is not RecipeDependencies:
+        return ProposalOutcome(None, "typed recipe dependencies required")
+    payload, reason = extract_proposal(answer)
+    if payload is None:
+        return ProposalOutcome(None, reason)
+    try:
+        admitted = admit_recipe_proposal(payload, source=source)
+    except ProposalRejected as error:
+        return ProposalOutcome(None, str(error))
+    if cache is not None:
+        hit = cache.get(admitted.structure_digest, dependencies)
+        if hit is None:
+            cache.put(CachedRecipe(admitted, dependencies))
+            # A miss means the structure changed or the world moved on. The
+            # caller still proceeds with the freshly admitted graph, but the
+            # absence of a compatible entry is worth reporting.
+            return ProposalOutcome(admitted, "structure admitted; no compatible cache entry")
+    return ProposalOutcome(admitted, "")
+
+
 def no_provider_outcome():
     """Deterministic fallback when no provider is configured.
 
