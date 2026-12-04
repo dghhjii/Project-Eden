@@ -874,3 +874,27 @@ Migration regression evidence on exact code SHA:
 - No complete three-job CI gate, non-author U06 batch review, or U06 module/main acceptance. Keep PR Draft.
 
 Original U06 timebox remains 08:14–10:14 +08. At 10:14 stop and mark the batch PARTIAL with unexecuted U06 consumer test and outstanding F7 CI failure; do not reset the clock. Next independent U07 Production remains NOT READY per E's prior read-only result: its single missing prerequisite is a frozen real F2/F3 production-consumer contract. Pass that exact handoff to A after U06 stop; do not rescan or invent an adapter.
+
+
+### 2026-12-04 09:51 +08 — U06 timebox stop / PARTIAL
+
+Stop U06-CORE-RUNTIME-SAVED-CONSUMER-01 without resetting its original 08:14–10:14 +08 timebox. Final code candidate SHA: c43129ee0b5a2daa837c00de7255fd9852772863. The last commit after this code SHA is documentation-only (this coordination update). PR #268 remains Open/Draft on main 9003dc784b3fa688629db21ba848ed57e48af7f3; do not merge.
+
+Final bounded code result:
+- F2 ActionExecutor now invokes the U06 saved Progress Work adapter only when the player explicitly selected the exact reviewed rule label. Model-authored unrelated Progress Work proposals retain the old path.
+- F3 independently recomputes the U06 candidate under the same explicit-player gate. Invalid U06 candidate or F3 mismatch returns a rejected whole-turn outcome, so turn_coordinator raises TurnRejected before append_turn.
+- Saved candidate/checkpoint remains part of the existing WorldState snapshot and append_turn SQLite CAS. First commit/reload/resume, duplicate request rejection, malformed checkpoint, false gate and legacy non-zero fallback test coverage exists in the current consumer/helper tests.
+- Added real-route F3 mismatch regression asserting 409 and unchanged WorldState, turn_count and history.
+- Direct schema-v15 compatibility test fixes: test_f3_save_lifecycle.py (one current-version assertion) and test_runtime_metadata_persistence.py (current v15 and future v16). Their ownership was explicitly registered above.
+- Only the six paths changed after the task's initial 7d034fb base are action_executor.py, state_transition.py, test_f3_save_lifecycle.py, test_runtime_metadata_persistence.py, test_ure_progress_saved_consumer.py and this coordination document. No other window files, F5/F8 security code, U05 code, main, or local workspace touched.
+
+Validation:
+- Branch #47246301320 and PR-event #47246308011 on exact code SHA c43129e: Web SUCCESS, Windows SUCCESS, API FAILURE.
+- API migration/save-lifecycle focused group: 81 passed, 1 warning.
+- API F7 retained-event/story-graph/story-thread/opportunity group: 404 failed, 219 passed. Same failure family persists after the F2/F3 explicit-player gate. Main baseline CI #47231760056 is fully green, so the failure set is specific to the #268 integration tree; root cause is not proven to be U06. One story_graph test also retains a schema-v14 expectation, outside this U06 file ownership.
+- The U06 consumer test file was not reached by these CI workflows because the earlier F7 test group fails before the final full-suite command. No local pytest was run. Therefore the new U06 consumer/F3 mismatch regression is unexecuted, not passed.
+- No complete API CI gate, no non-author U06 batch review, no main acceptance. This batch is **PARTIAL / ABANDONED_REMAINDER**, not U06 complete.
+
+Remaining abandoned work: obtain a permitted targeted execution of test_ure_progress_saved_consumer.py and complete one non-author U06 batch review after the API/F7 blocker is resolved. Do not expand into F7 files from this task. U05 remains permanently stopped.
+
+Next candidate handoff only: U07 Production remains NOT READY. E's existing read-only result has one missing prerequisite: freeze the real F2/F3 production-consumer contract. Do not rescan or invent a substitute interface; return this blocker to A for the next scheduling decision.
