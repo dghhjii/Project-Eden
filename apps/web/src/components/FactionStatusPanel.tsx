@@ -91,7 +91,7 @@ export function FactionStatusPanel({
   const states = indexFactionStates(worldState.faction_states);
   const relations = uniqueRelations(worldState.faction_relations);
   const factionNames = new Map(
-    factions.map((faction) => [faction.id, faction.name || "名称未记录"])
+    factions.map((faction) => [faction.id, faction.name || "名称未记录"] as const)
   );
   const knownFactionIds = new Set(factionNames.keys());
   const unmatchedStates = Array.from(states.values()).filter(
