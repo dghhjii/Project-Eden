@@ -23,10 +23,38 @@ class Refused(ValueError):
 
 
 @dataclass(frozen=True)
+class WaitBoundary:
+    """Planning-only game-time boundary; never a persistent cursor or token."""
+    program_id: str
+    fingerprint: str
+    node_id: str
+    child_id: str
+    kind: str
+    due_minute: int
+    remaining_iterations: int = 0
+
+
+class Deferred(Refused):
+    def __init__(self, boundary):
+        self.boundary = boundary
+        super().__init__("N08 needs an accepted game-time continuation")
+
+
+@dataclass(frozen=True)
+class DirectorStep:
+    before: object
+    after: object
+    proposal: object
+    events: tuple
+
+
+@dataclass(frozen=True)
 class CompositionResult:
     status: str
     state: object
     receipt_ids: tuple[str, ...] = ()
+    director_steps: tuple[DirectorStep, ...] = ()
+    boundary: WaitBoundary | None = None
 
 
 @dataclass(frozen=True)
@@ -53,7 +81,7 @@ def _match(proposals, ref, operation_field=True, accept_only=False):
                 and (not accept_only or p.payload.stage == "accept"))
 
 
-def _accepted(world, state, proposal, handler):
+def _accepted(world, state, proposal, handler, *, intervention=False):
     changed, occurrence = handler(world, state, proposal)
     if occurrence is None:
         raise Refused("N08 owning F3 refused")
@@ -62,7 +90,8 @@ def _accepted(world, state, proposal, handler):
             or op.clock(changed) != op.clock(state)
             or any(event not in changed.events for event in events)):
         raise Refused("N08 invalid accepted stage")
-    return changed, tuple(event.id for event in events)
+    trace = (DirectorStep(state, changed, proposal, events),) if intervention else ()
+    return changed, tuple(event.id for event in events), trace
 
 
 def _append_only(base, changed):
@@ -133,7 +162,7 @@ class _Invocation:
             if self.director is None or not entities.capacity_available(world, state):
                 raise Refused("N08 item director capacity unavailable")
             p = _match(entities.proposals_for(world, state), ref)
-            return _accepted(world, state, p, F3.apply_director_entity_lifecycle)
+            return _accepted(world, state, p, F3.apply_director_entity_lifecycle, intervention=True)
         if family in {"social", "information"}:
             p = _match(social.proposals_for(world, state), ref)
             return _accepted(world, state, p, F3.apply_reviewed_social_information)
@@ -145,12 +174,12 @@ class _Invocation:
             p = _one(p for p in self._ranked(state)
                      if isinstance(p.payload, ResourceGrantPayload)
                      and p.payload.grant_id == ref.definition.id)
-            return _accepted(world, state, p, F3.apply_director_resource_grant)
+            return _accepted(world, state, p, F3.apply_director_resource_grant, intervention=True)
         if (family, ref.operation) == ("opportunity_task", "opportunity_open"):
             p = _one(p for p in self._ranked(state)
                      if isinstance(p.payload, OpportunityOpenPayload)
                      and p.payload.opportunity_id == ref.definition.id)
-            return _accepted(world, state, p, F3.apply_director_opportunity)
+            return _accepted(world, state, p, F3.apply_director_opportunity, intervention=True)
         if family in {"environment", "opportunity_task"}:
             p = _match(environment.proposals_for(world, state), ref)
             return _accepted(world, state, p, F3.apply_reviewed_environment_task)
@@ -165,7 +194,7 @@ class _Invocation:
                  if isinstance(p.payload, ExternalPairPayload)
                  and p.payload.grant_id == resource.source_key.split(":", 1)[1]
                  and p.payload.opportunity_id == resource.pair_key)
-        return _accepted(self.world, state, p, F3.apply_director_external_pair)
+        return _accepted(self.world, state, p, F3.apply_director_external_pair, intervention=True)
 
     def run(self, program_id, fingerprint, state, node_id=None):
         binding = compiler.bind_reviewed_program(self.world, state, program_id, fingerprint)
@@ -174,7 +203,7 @@ class _Invocation:
         key = node_id or program.root
         decision = evaluation.decide(key)
         if decision.status == "no_op":
-            return state, ()
+            return state, (), ()
         if decision.status not in {"ready", "selected"}:
             raise Refused("N08 trigger/stop/unknown condition blocked")
         node = evaluation.nodes[key]
@@ -192,11 +221,14 @@ class _Invocation:
         if isinstance(node, dsl.Nested):
             return self.run(node.program_id, node.dependency_digest, state)
         if isinstance(node, dsl.Sequence):
-            current, ids = state, ()
+            current, ids, trace = state, (), ()
             for child_id in node.children:
-                current, accepted = child(current, child_id)
+                current, accepted, steps = child(current, child_id)
                 ids += accepted
-            return current, ids
+                trace += steps
+                if len(trace) > 1:
+                    raise Refused("N08 shared director slot exceeded")
+            return current, ids, trace
         if isinstance(node, dsl.Parallel):
             pair_refs = [refs[k] for k in node.required if k in refs and refs[k].pair_key]
             if pair_refs:
@@ -206,35 +238,52 @@ class _Invocation:
             legs, selected = [], []
             for child_id in node.required + node.optional:
                 try:
-                    candidate, ids = child(state, child_id)
+                    candidate, ids, steps = child(state, child_id)
                 except Refused:
                     if child_id in node.required:
                         raise
                     continue
                 legs.append(candidate)
-                selected.append((child_id, ids))
+                selected.append((child_id, ids, len(steps)))
             expected = _merge_independent(state, legs)
             # Each leg had to be legal on the SAME pre-stage snapshot.
             # Reexecute with actual F3 on the growing detached stage as well:
             # shared capacity, consent and changed reads must still agree.
-            current, all_ids = state, ()
-            for child_id, ids in selected:
-                current, actual = child(current, child_id)
-                if actual != ids:
+            current, all_ids, trace = state, (), ()
+            for child_id, ids, step_count in selected:
+                current, actual, steps = child(current, child_id)
+                if actual != ids or len(steps) != step_count:
                     raise Refused("N08 parallel dependency or receipt changed")
                 all_ids += actual
+                trace += steps
+                if len(trace) > 1:
+                    raise Refused("N08 shared director slot exceeded")
             if current != expected or len(all_ids) != len(set(all_ids)):
                 raise Refused("N08 parallel combined result disagrees")
-            return current, all_ids
+            return current, all_ids, trace
         if isinstance(node, dsl.Repeat):
             stop = evaluation.evaluate(node.stop_when)
             if stop == conditions.T:
-                return state, ()
+                return state, (), ()
             if stop == conditions.U:
                 raise Refused("N08 unknown repeat stop")
-            raise Refused("N08 repeat requires N10 game-time continuation")
+            changed, ids, trace = child(state, node.child)
+            if node.maximum == 1:
+                return changed, ids, trace
+            rebound = compiler.bind_reviewed_program(self.world, changed, program_id, fingerprint)
+            after = conditions.Evaluation(self.world, changed, rebound, self.observer_id)
+            stop = after.evaluate(node.stop_when)
+            if stop == conditions.T:
+                return changed, ids, trace
+            if stop == conditions.U:
+                raise Refused("N08 unknown repeat stop after effect")
+            # The attempted iteration is detached. N09/N10 must supply an
+            # accepted process checkpoint before a prefix can be persisted.
+            raise Deferred(WaitBoundary(program_id, fingerprint, key, node.child,
+                "repeat", op.clock(state) + node.interval_minutes, node.maximum - 1))
         if isinstance(node, dsl.Delay):
-            raise Refused("N08 delay requires N10 game-time continuation")
+            raise Deferred(WaitBoundary(program_id, fingerprint, key, node.child,
+                "delay", op.clock(state) + node.minutes))
         raise Refused("N08 unknown structure")
 
 
@@ -250,13 +299,17 @@ def execute_reviewed_stage(world, state, binding, observer_id, *, director=None)
         if director is not None and state.turn_index != director.previous.turn_index + 1:
             raise Refused("N08 director revision mismatch")
         engine = _Invocation(world.model_copy(deep=True), observer_id, director)
-        changed, ids = engine.run(binding.compiled.program_id,
+        changed, ids, trace = engine.run(binding.compiled.program_id,
                                   binding.compiled.fingerprint,
                                   state.model_copy(deep=True))
         if (len(ids) > binding.compiled.max_effects
                 or len(ids) != len(set(ids))
-                or any(event.id in ids for event in state.events)):
+                or any(event.id in ids for event in state.events)
+                or not set(ids).issubset({event.id for event in changed.events})
+                or len(trace) > 1 or (not ids and changed != state)):
             raise Refused("N08 expanded effect budget or replay")
-        return CompositionResult("accepted" if ids else "no_op", changed, ids)
-    except (ValueError, TypeError, KeyError):
+        return CompositionResult("accepted" if ids else "no_op", changed, ids, trace)
+    except Deferred as pending:
+        return CompositionResult("waiting", state, boundary=pending.boundary)
+    except (ValueError, TypeError, KeyError, AttributeError):
         return CompositionResult("blocked", state)
