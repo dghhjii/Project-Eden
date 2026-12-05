@@ -74,6 +74,8 @@ def create_session(
     session_title = (title or world.title or "未命名故事").strip()[:80]
     from app.services.ure_contest_public_runtime import validate_contest_world_binding, validate_contest_snapshot
     validate_contest_world_binding(world, review_receipt)
+    from app.services.npl_dsl_compiler import validate_creation
+    validate_creation(world, review_receipt)
     validate_world_source_spans(world, source_text)
     world_json = _json(world.model_dump(mode="json"))
     # A caller or opening generator cannot predeclare a settled result.
