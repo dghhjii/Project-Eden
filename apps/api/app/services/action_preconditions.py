@@ -16,6 +16,7 @@ from app.domain.actions import (
     OpportunityNpcClaimPayload,
     ResourceGrantPayload,
     ExternalPairPayload,
+    EntityLifecyclePayload,
     PlanStepActionPayload,
     RuleActionPayload,
 )
@@ -455,6 +456,12 @@ def validate_action_preconditions(
             _add_issue(issues, code="opportunity_not_eligible", field="proposal.payload",
                        message="The configured opportunity or exact snapshot is not eligible.")
 
+    elif isinstance(proposal.payload, EntityLifecyclePayload):
+        from app.services.npl_entity_capabilities import validate_binding
+        if not validate_binding(context.world, context.state, request, proposal):
+            _add_issue(issues, code="entity_lifecycle_not_eligible", field="proposal.payload",
+                       message="The reviewed lifecycle or exact causal snapshot is not eligible.")
+
     elif isinstance(proposal.payload, ExternalPairPayload):
         from app.services.external_pair import validate_binding
         if not validate_binding(context.world, context.state, request, proposal):
@@ -819,6 +826,7 @@ def _check_payload_action_binding(
         "opportunity_npc_claim": ("npc.opportunity_claim", "npc"),
         "resource_grant": ("system.resource_grant", "system"),
         "external_pair": ("system.external_pair", "system"),
+        "entity_lifecycle": ("system.entity_lifecycle", "system"),
     }[proposal.payload.kind]
     expected_action_kind, expected_source = expected
     if proposal.action_kind != expected_action_kind:
