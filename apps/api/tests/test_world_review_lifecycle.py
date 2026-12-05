@@ -708,3 +708,59 @@ def test_n04_manual_review_rejects_invalid_environment_authority(api, monkeypatc
     normal = copy.deepcopy(first["world"])
     normal["title"] = "合法修订"
     assert ok(edit(api, first, normal))["revision"]["origin"] == "manual_edit"
+
+
+@pytest.mark.parametrize("fault", ["unknown_actor", "unknown_rule", "invalid_delay", "foreign_cancel", "overflow"])
+def test_n05_manual_review_rejects_illegal_schedule_authority(api, monkeypatch, fault):
+    from app.domain.entities import ComponentInstance, EntityDefinition, EntityProvenance, EntityRef
+    from app.services.npl_constraints_scheduling import CONFIG, KIND, validate_definitions
+
+    install_mock(monkeypatch, draft())
+    first = ok(compile_draft(api))
+    valid = copy.deepcopy(first["world"])
+    bible = valid["world_bible"]
+    bible["characters"].extend([{"id":"n05-owner","name":"负责人"},{"id":"n05-other","name":"他人"}])
+    location = bible["locations"][0]["id"]
+    bible["mechanics"] = {"version":1,"attributes":{"stock":{
+        "label":"物资","kind":"integer","default":0,"minimum":0,"maximum":20}},
+        "actions":{"work":{"label":"整理物资","minutes":5,
+            "success_effects":[{"role":"actor","attribute":"stock","op":"add","value":1}]}}}
+    definition = EntityDefinition(
+        ref=EntityRef(kind=KIND,id="n05-reviewed"),name="计划",
+        provenance=EntityProvenance(source_kind="creative_addition",note="Manual review"),
+        components={CONFIG:ComponentInstance(type_id=CONFIG,data={
+            "operation":"schedule","actor_id":"n05-owner","source_event_id":"accepted-event",
+            "location_id":location,"rule_id":"work","delay_minutes":30,"duration_minutes":20,
+        })},
+    )
+    bible["entities"].append(definition.model_dump(mode="json"))
+    validate_definitions(WorldDefinition.model_validate(valid))
+    invalid=copy.deepcopy(valid)
+    entries=invalid["world_bible"]["entities"]
+    data=entries[-1]["components"][CONFIG]["data"]
+    if fault=="unknown_actor":
+        data["actor_id"]="missing"
+    elif fault=="unknown_rule":
+        data["rule_id"]="missing"
+    elif fault=="invalid_delay":
+        data["delay_minutes"]=1441
+    elif fault=="foreign_cancel":
+        other=copy.deepcopy(entries[-1])
+        other["ref"]["id"]="foreign-cancel"
+        other["components"][CONFIG]["data"]={"operation":"cancel","actor_id":"n05-other",
+            "source_event_id":"foreign-source","target_id":"n05-reviewed"}
+        entries.append(other)
+    else:
+        for i in range(2,14):
+            other=copy.deepcopy(entries[-1])
+            other["ref"]["id"]=f"n05-effect-{i}"
+            other["components"][CONFIG]["data"]["source_event_id"]=f"source-{i}"
+            entries.append(other)
+    before=counts()
+    response=edit(api,first,invalid)
+    assert response.status_code==409,response.text
+    assert "N05" in response.text
+    assert counts()==before
+    normal=copy.deepcopy(first["world"])
+    normal["title"]="合法后续编辑"
+    assert ok(edit(api,first,normal))["revision"]["origin"]=="manual_edit"
