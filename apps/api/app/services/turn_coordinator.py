@@ -782,6 +782,8 @@ async def coordinate_turn(
             accepted_proposal_event_ids, accepted_thread_events,
             defer_npl_reconciliation=True,
         )
+        if n10_receipt_ids and thread_warnings:
+            raise TurnRejected("primary_rejected")
         warnings.extend(thread_warnings)
         # N09 process identity is written only after F7 has reconciled the exact
         # accepted goal-thread evidence in this same candidate revision.
