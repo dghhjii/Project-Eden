@@ -1134,11 +1134,13 @@ async def propose_jev_social_simulation(
         estimated_cost_usd=budget_decision.estimated_cost_usd,
     )
 
+    recipe_admissions = ()
     if recipe_candidate is not None:
         proposed_plan = resolve_npc_recipe_plan(world, state, recipe_candidate, result)
         record("recipe_port", "admitted" if proposed_plan is not None else "rejected")
         if proposed_plan is not None:
             local_plans = tuple(proposed_plan if p.id == proposed_plan.id else p for p in local_plans)
+            recipe_admissions = (proposed_plan,)
     decisions: list[SimulationDecisionRecord] = []
     autonomous_actions: list[NPCActionProposal] = list(local_actions)
     autonomous_interactions: list[NPCInteractionProposal] = []
@@ -1353,6 +1355,7 @@ async def propose_jev_social_simulation(
         decisions=tuple(decisions),
         npc_actions=scheduled.npc_actions,
         npc_plan_creations=local_plans,
+        npc_recipe_admissions=recipe_admissions,
         faction_actions=scheduled.faction_actions,
         npc_interactions=scheduled.interactions,
         npc_relationship_changes=scheduled.relationships,
