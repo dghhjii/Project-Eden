@@ -442,6 +442,108 @@ def test_temporal_wait_can_enter_n08_active_system_program_without_committing_pr
 
 
 
+def _install_nested_wait(world, parent_entry, *, kind="delay"):
+    parent_raw = parent_entry.components[compiler.CONFIG].data
+    child = {
+        "schema_version": 2, "program_id": "nested-wait", "root": "wait",
+        "nodes": [
+            {"kind": kind, "id": "wait", "minutes": 5, "child": "after"}
+            if kind == "delay" else
+            {"kind": "repeat", "id": "wait", "maximum": 2, "interval_minutes": 5,
+             "stop_when": "future", "child": "after"},
+            effect("after", "social", "relationship_change", "npl_social_info", "meeting-social"),
+        ],
+        "conditions": ([{"kind": "game_time", "id": "future", "comparison": "ge",
+                         "minute": 52560000}] if kind == "repeat" else []),
+        "scope": deepcopy(parent_raw["scope"]),
+        "audience": deepcopy(parent_raw["audience"]),
+        "budget": {"effects": 1, "horizon_minutes": 60},
+        "provenance": "Explicitly reviewed nested temporal fixture",
+    }
+    install(world, child)
+    child_compiled = next(p for p in compiler.compile_world_programs(world)
+                          if p.program_id == "nested-wait")
+    parent_raw["root"] = "root"
+    parent_raw["nodes"] = [
+        {"kind": "sequence", "id": "root", "children": ["nested"]},
+        {"kind": "nested", "id": "nested", "program_id": "nested-wait",
+         "version": 2, "dependency_digest": child_compiled.fingerprint},
+    ]
+    parent_raw["budget"]["effects"] = 1
+    return child_compiled
+
+
+@pytest.mark.parametrize("kind", ["delay", "repeat"])
+def test_nested_wait_boundary_identifies_active_root_and_boundary_owner(kind):
+    world, state, entry = fixture(activate=True)
+    child = _install_nested_wait(world, entry, kind=kind)
+    plan, = compiler.activation_plans(world)
+    result = n08.execute_activated(world, state, plan)
+    assert result.status == "waiting" and result.state == state
+    assert result.boundary.root_program_id == "mixed"
+    assert result.boundary.program_id == "nested-wait"
+    assert result.boundary.fingerprint == child.fingerprint
+    assert result.boundary.node_id == "wait"
+    assert result.boundary.remaining_iterations == (2 if kind == "repeat" else 0)
+
+
+def test_wait_consumer_rejects_mutated_candidate_before_saved_or_ephemeral_commit(offline, monkeypatch):
+    from app.repositories.sessions import get_session
+    from test_director_opportunities import configure_api
+    world, initial, entry = fixture(live=True, activate=True)
+    raw = entry.components[compiler.CONFIG].data
+    raw["nodes"][0]["children"] = ["a", "b", "temporal"]
+    raw["nodes"].append({"kind": "delay", "id": "temporal", "minutes": 5, "child": "c"})
+    raw["budget"]["effects"] = 4
+    sid, world, initial = _review_and_seed(offline, monkeypatch, world, initial)
+    configure_api(monkeypatch, _actor_payload())
+    original = n08.execute_activated
+
+    def corrupt_wait(world_arg, state_arg, plan, *, director=None):
+        result = original(world_arg, state_arg, plan, director=director)
+        if result.status != "waiting":
+            return result
+        leaked = result.state.model_copy(deep=True)
+        leaked.entity_attributes["character:hero"]["n08_wait_probe"] = 1
+        return n08.CompositionResult(
+            status="waiting", state=leaked, receipt_ids=result.receipt_ids,
+            director_steps=result.director_steps, boundary=result.boundary,
+        )
+
+    monkeypatch.setattr(n08, "execute_activated", corrupt_wait)
+    before = get_session(sid)
+    ephemeral = offline.post("/api/game/turn", json={
+        "world": world.model_dump(mode="json"),
+        "world_state": initial.model_dump(mode="json"), "player_action": "观察",
+    })
+    assert ephemeral.status_code == 409
+    saved = offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "观察", "request_id": "n08-mutated-wait",
+    })
+    assert saved.status_code == 409
+    after = get_session(sid)
+    for key in ("world_state", "history", "turn_count", "runtime_metadata"):
+        assert after[key] == before[key]
+    assert "n08_wait_probe" not in after["world_state"].entity_attributes["character:hero"]
+
+
+def test_actual_nested_wait_observation_saved_ephemeral_names_root_and_owner(offline, monkeypatch):
+    from test_director_opportunities import configure_api
+    world, initial, entry = fixture(live=True, activate=True)
+    child = _install_nested_wait(world, entry)
+    sid, world, initial = _review_and_seed(offline, monkeypatch, world, initial)
+    configure_api(monkeypatch, _actor_payload())
+    reply = _both_with_observations(offline, world, initial, sid, "n08-nested-wait")
+    observation, = reply["npl_composition_observations"]
+    _assert_wait_observation(
+        observation, world, initial, "mixed", "wait", "after", "delay",
+        boundary_program_id="nested-wait",
+    )
+    assert observation["boundary"]["root_program_id"] == "mixed"
+    assert observation["boundary"]["program_id"] == "nested-wait"
+    assert observation["boundary"]["fingerprint"] == child.fingerprint
+
+
 
 def transfer_world(*, missing=False, target_kind="character"):
     """Synthetic player-owned transfer followed by two actual F3 consequences."""
@@ -726,13 +828,16 @@ def _both_with_observations(offline, world, initial, sid, request_id):
     return saved
 
 
-def _assert_wait_observation(observation, world, initial, program_id, node_id, child_id, kind):
-    fingerprint = next(p.program.fingerprint for p in compiler.activation_plans(world)
-                       if p.program.program_id == program_id)
+def _assert_wait_observation(observation, world, initial, program_id, node_id, child_id, kind,
+                             boundary_program_id=None):
+    boundary_program_id = boundary_program_id or program_id
+    fingerprint = next(p.fingerprint for p in compiler.compile_world_programs(world)
+                       if p.program_id == boundary_program_id)
     assert observation == {
         "program_id": program_id, "status": "waiting",
-        "boundary": {"program_id": program_id, "fingerprint": fingerprint,
-                     "node_id": node_id, "child_id": child_id, "kind": kind,
+        "boundary": {"root_program_id": program_id, "program_id": boundary_program_id,
+                     "fingerprint": fingerprint, "node_id": node_id,
+                     "child_id": child_id, "kind": kind,
                      "due_minute": op.clock(initial) + 5,
                      "remaining_iterations": 2 if kind == "repeat" else 0,
                      "trial_iterations": 1 if kind == "repeat" else 0,
