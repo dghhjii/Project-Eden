@@ -660,3 +660,51 @@ def test_n03_review_rejects_unreviewed_actor_authority_without_revision_write(
     normal = copy.deepcopy(first["world"])
     normal["title"] = "合法后续修订"
     assert ok(edit(api, first, normal))["revision"]["origin"] == "manual_edit"
+
+
+@pytest.mark.parametrize("fault", ["unknown_actor", "unknown_location", "invalid_duration", "wrong_fields", "overflow"])
+def test_n04_manual_review_rejects_invalid_environment_authority(api, monkeypatch, fault):
+    from app.domain.entities import ComponentInstance, EntityDefinition, EntityProvenance, EntityRef
+    from app.services.npl_environment_task import CONFIG, KIND, validate_definitions
+
+    install_mock(monkeypatch, draft())
+    first = ok(compile_draft(api))
+    valid = copy.deepcopy(first["world"])
+    bible = valid["world_bible"]
+    bible["characters"].append({"id": "n04-owner", "name": "审阅过的负责人"})
+    location = bible["locations"][0]["id"]
+    definition = EntityDefinition(
+        ref=EntityRef(kind=KIND, id="n04-effect"), name="审核地点状态",
+        provenance=EntityProvenance(source_kind="creative_addition", note="Manual review"),
+        components={CONFIG: ComponentInstance(type_id=CONFIG, data={
+            "operation": "location_state_change", "actor_id": "n04-owner",
+            "source_event_id": "accepted-event", "location_id": location, "duration_minutes": 30,
+        })},
+    )
+    bible["entities"].append(definition.model_dump(mode="json"))
+    validate_definitions(WorldDefinition.model_validate(valid))
+    invalid = copy.deepcopy(valid)
+    entities = invalid["world_bible"]["entities"]
+    config = entities[-1]["components"][CONFIG]["data"]
+    if fault == "unknown_actor":
+        config["actor_id"] = "unknown"
+    elif fault == "unknown_location":
+        config["location_id"] = "unknown"
+    elif fault == "invalid_duration":
+        config["duration_minutes"] = 721
+    elif fault == "wrong_fields":
+        config["goal_status"] = "active"
+    else:
+        for index in range(2, 10):
+            more = copy.deepcopy(entities[-1])
+            more["ref"]["id"] = f"effect-{index}"
+            more["components"][CONFIG]["data"]["source_event_id"] = f"accepted-{index}"
+            entities.append(more)
+    before = counts()
+    response = edit(api, first, invalid)
+    assert response.status_code == 409, response.text
+    assert "N04" in response.text
+    assert counts() == before
+    normal = copy.deepcopy(first["world"])
+    normal["title"] = "合法修订"
+    assert ok(edit(api, first, normal))["revision"]["origin"] == "manual_edit"
