@@ -664,6 +664,10 @@ class NplProgramInstanceRecord(BaseModel):
     terminal_outcome: Literal["resolved", "failed", "abandoned", "superseded"] | None = None
     start_event_id: str = Field(min_length=1, max_length=96)
     parent_event_ids: list[str] = Field(min_length=1, max_length=16)
+    # N08 waiting discards every speculative prefix, so the initial accepted
+    # stage ledger is empty and the full statically bounded effect budget remains.
+    completed_stage_keys: list[str] = Field(default_factory=list, max_length=64)
+    remaining_effect_budget: int = Field(ge=0, le=128)
     last_transition_event_ids: list[str] = Field(default_factory=list, max_length=16)
     aftermath_event_ids: list[str] = Field(default_factory=list, max_length=16)
     wait_boundary: NplProgramWaitBoundaryRecord | None = None
