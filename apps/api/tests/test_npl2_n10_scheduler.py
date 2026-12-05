@@ -910,3 +910,68 @@ def test_n10_maximum_seven_day_delay_fires_only_at_exact_game_minute(offline, mo
     assert completed.remaining_effect_budget == compiled.max_effects - 1
     fire_id = n05.occurrence("meeting", "fire")
     assert sum(event.id == fire_id for event in final.events) == 1
+
+
+def test_n10_terminal_history_survives_thirty_and_365_game_day_advances(offline, monkeypatch):
+    world, initial, _, _ = _seeded_delay_case(delay_minutes=10080)
+    sid, world, initial = _review_and_seed(offline, monkeypatch, world, initial)
+    _configure_turn_clock(
+        monkeypatch, initial.turn_index + 1, first_advance=10079, second_advance=1,
+    )
+    first = _both_turn(
+        offline, world, initial.model_dump(mode="json"), sid, "观察",
+        "n10-longrun-start",
+    )
+    first_state = WorldState.model_validate(first["world_state"])
+    second = _both_turn(
+        offline, world, first_state.model_dump(mode="json"), sid, "等待",
+        "n10-longrun-before-due",
+    )
+    second_state = WorldState.model_validate(second["world_state"])
+    third = _both_turn(
+        offline, world, second_state.model_dump(mode="json"), sid, "到期",
+        "n10-longrun-due",
+    )
+    completed = WorldState.model_validate(third["world_state"])
+    fire_id = n05.occurrence("meeting", "fire")
+    assert sum(event.id == fire_id for event in completed.events) == 1
+
+    terminal_candidate = completed.model_copy(deep=True)
+    terminal_candidate.turn_index += 1
+    process, = terminal_candidate.npl_program_instances
+    thread_index = next(i for i, row in enumerate(terminal_candidate.story_threads)
+                        if row.id == process.thread_id)
+    terminal_candidate.story_threads[thread_index] = (
+        terminal_candidate.story_threads[thread_index].model_copy(update={
+            "state": "abandoned", "terminal_outcome": "abandoned",
+            "updated_turn": terminal_candidate.turn_index,
+        })
+    )
+    terminal, _ = StateTransitionService.apply_npl_program_instance_reconciliation(
+        world, completed, terminal_candidate, (),
+    )
+    assert terminal.npl_program_instances[0].status == "terminal"
+    assert terminal.npl_program_instances[0].wait_boundary is None
+
+    from app.services.npl_program_scheduler import resume_due_processes
+    state = terminal
+    checkpoints = {30, 365}
+    for day in range(1, 366):
+        candidate = state.model_copy(deep=True)
+        candidate.turn_index += 1
+        outcome = StateTransitionService.apply_with_outcome(
+            world, state, StateDelta(time_advance_minutes=1440), candidate.turn_index,
+        )
+        assert outcome.status == "accepted"
+        state = outcome.state
+        if day in checkpoints:
+            result = resume_due_processes(world, state)
+            assert result.patches == ()
+            assert result.receipt_ids == ()
+            assert sum(event.id == fire_id for event in state.events) == 1
+            restored, _ = migrate_world_state(world, state.model_dump(mode="json"))
+            assert restored == state
+            assert WorldState.model_validate_json(state.model_dump_json()) == state
+    assert op.clock(state) >= op.clock(terminal) + 365 * 1440
+    assert state.npl_program_instances[0].status == "terminal"
+    assert state.npl_program_instances[0].wait_boundary is None
