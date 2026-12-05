@@ -1257,7 +1257,7 @@ class StateTransitionService:
         replay_scope: tuple[str, str] | None = None,
         contest_review=None, contest_rule_id: str | None = None,
         contest_disengage: bool = False,
-        world_review=None, dynamic_recipe=None,
+        world_review=None, dynamic_recipe=None, recipe_planning_only=False,
     ) -> ProposalTransitionOutcome:
         """Return detached state and exact proposal-to-event acceptance receipts."""
         if turn_index != current_state.turn_index + 1:
@@ -1265,6 +1265,14 @@ class StateTransitionService:
                 current_state.model_copy(deep=True),
                 ("状态转移的目标回合编号与当前状态不连续。",), (), "rejected",
             )
+        if recipe_planning_only:
+            # The submitted planning turn records a revision and the F4 ledger,
+            # not a simulated action, clock tick, event or lifecycle transition.
+            if (delta != StateDelta(time_advance_minutes=0) or dynamic_recipe is not None
+                    or _historical_event_rejection(current_state) is not None):
+                return ProposalTransitionOutcome(current_state.model_copy(deep=True), (), (), "rejected")
+            return ProposalTransitionOutcome(current_state.model_copy(deep=True, update={"turn_index": turn_index}),
+                                             (), (), "accepted")
         receipts: list[ProposalAcceptance] = []
         dispatch_ids: set[str] = set()
         expiry_events: list[str] = []
