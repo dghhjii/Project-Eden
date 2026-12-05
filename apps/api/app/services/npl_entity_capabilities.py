@@ -130,13 +130,34 @@ def validate_lifecycle_definitions(world):
 
 
 
+def capacity_available(world, state):
+    """Use existing F7 shared intervention capacity, including damaged records."""
+    from app.services import external_resource_grant as grant
+    if grant.blocks_opportunity_opening(world, state):
+        return False
+    try:
+        for entry in op.definitions(world):
+            _, spec, _ = op.config_for(world, entry.ref.id)
+            record = op.read_record(world, state, entry.ref.id, spec)
+            if record is not None and (
+                op.is_active(record, state)
+                or (op.clock(state) - record.opened_minute) < grant.COOLDOWN_MINUTES
+            ):
+                return False
+    except (ValueError, TypeError, KeyError):
+        return False
+    # Item effects use the same single-intervention turn, not an extra budget.
+    return not any(event.turn_index == state.turn_index
+                   and event.id.startswith("npl-item-") for event in state.events)
+
+
 def _bound(world, state, key, operation):
     from app.services.npl_capability_registry import require_enabled
     require_enabled("entity", operation, 1)
     entity, spec, digest = config_for(world, key)
     if (spec.mode != "optional" or state.turn_index < spec.not_before_turn
             or state.current_location_id != spec.location_id
-            or len(state.events) >= 200):
+            or len(state.events) >= 200 or not capacity_available(world, state)):
         raise ValueError("lifecycle scope or capacity unavailable")
     previous = _record(world, state, key)
     phase = previous.components[STATE].data["phase"] if previous else None
