@@ -25,7 +25,7 @@ MAX_STORY_THREAD_RECORDS = 128
 OPPORTUNITY_MILESTONE_KINDS = frozenset({
     "opportunity_opened", "opportunity_claimed_by_player",
     "opportunity_claimed_by_npc", "opportunity_declined_by_player",
-    "opportunity_expired",
+    "opportunity_expired", "opportunity_closed",
 })
 MAX_MILESTONES_PER_THREAD = 8
 
@@ -189,7 +189,7 @@ def summarize_goal_threads(graph: StoryGraphView) -> tuple[GoalThreadSummary, ..
         for milestone in all_milestones:
             if milestone.kind in {
                 "opportunity_claimed_by_player", "opportunity_claimed_by_npc",
-                "opportunity_declined_by_player", "opportunity_expired",
+                "opportunity_declined_by_player", "opportunity_expired", "opportunity_closed",
             }:
                 predicates.append(milestone.kind)
         if all_milestones:
