@@ -1,8 +1,7 @@
-"""NPL2 N01: private dispatch for the existing reviewed V5 capability types.
+"""NPL2 N01: private capability catalog and reviewed runtime dispatch.
 
-No new DSL version, authorization, persisted registry or executor. All bindings
-are reconstructed from the accepted definitions and original stage snapshot.
-Only the existing atomic external-pair consumer calls this first registry slice.
+No new DSL or persisted authority. Bind from accepted definitions on every
+invocation; detached constructors remain subject to the existing F2/F3 fence.
 """
 from dataclasses import dataclass
 from types import MappingProxyType
@@ -184,3 +183,24 @@ def dispatch_standalone(world, state, request, proposal):
                                             "entity_attributes": state.entity_attributes}) != state):
         raise ValueError("unexpected capability write set")
     return candidate
+
+
+def dispatch_legacy_pair(world, state, proposal):
+    """Register existing V2/V3 pair legs without altering historical identities."""
+    from app.services.external_pair import request_for
+    request_for(world, state, proposal)
+    payload = proposal.payload
+    entity, spec, _, _, _, _, _ = grant.config_for(
+        world, payload.grant_id, payload.opportunity_id)
+    if not isinstance(spec, (grant.PairedResourceGrantConfig,
+                             grant.ComposableResourceGrantConfig)):
+        raise ValueError("unsupported legacy pair")
+    slot, _, _ = op.config_for(world, payload.opportunity_id)
+    require_enabled("resource", "grant", entity.components[grant.CONFIG].schema_version)
+    require_enabled("opportunity_task", "opportunity_open",
+                    slot.components[op.CONFIG].schema_version)
+    args = (payload.opportunity_id,) if grant.is_composable(spec) else ()
+    # The caller checks both complete detached write sets and F3 recomputes
+    # the same pair with canonical events; there is no partial commit here.
+    return (op.open_candidate(world, state, payload.opportunity_id),
+            grant.grant_candidate(world, state, payload.grant_id, *args))
