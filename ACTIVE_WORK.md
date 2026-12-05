@@ -209,3 +209,10 @@ python -m pytest -vv --tb=long tests/test_npl2_n03_social_information.py::test_d
 python -m pytest -q tests/test_npl2_n03_social_information.py
 ```
 The first command selects four test instances. Require all four and the complete changed test file to pass, no errors/skips masking a required consumer. If an assertion still fails, capture the complete traceback and exact state-field diff without changing tests or production code in OpenCode. Existing old-candidate pass counts outside the changed test file remain evidence for identical code; do not repeat unrelated batches or full backend pytest without a specific new risk. No GitHub Actions, real provider, real saves, or N04. **N03 remains NOT LOCAL_ACCEPTED.**
+
+## 2026-12-05 — N03 local acceptance and N04 frozen candidate
+
+**2026-12-05 NPL2-N03 LOCAL_ACCEPTED:** exact `f004cc5d22a19ec5fcac390dae1553bf4550e0cc`, user-forwarded OpenCode bounded PASS; original four failed/unexecuted instances all passed, changed file 19 passed/0 skipped, production tree unchanged vs d5cfbef, previous 7 and 49 passes retained. Migration only projected known_by_refs; authorized JSON reload/real F3 representative and dual APIs/SQLite rollback-retry-409 passed; original worktree unchanged. Full backend, historical schema upgrade, Web, real model and real saves not run. No main merge implied.
+
+**2026-12-05 NPL2-N04:** serial branch `feature/npl2-n04-environment-task-20261205` directly inherits accepted N03, current code/test checkpoint `475a1e2963694b841fabd7615bf6fa01dd50f42c`. Actual reviewed finite environment/task v1 (six new operations plus existing F7 open), F2/F3, clock-scoped location/ordinary-rule eligibility, issuer closure, voluntary task offer and owner objective state, real API tests and persisted receipts. **FROZEN_LOCAL_ACCEPTANCE_CANDIDATE / NOT LOCAL_ACCEPTED**. Scope, limitations, changed files and selected Windows commands in `docs/NPL_2_N04_EXECUTION.md`. No test execution by development chat, no GitHub Actions, no default backend full or N05 pending disposition.
+
