@@ -139,7 +139,8 @@ def test_an_unfinished_activity_survives_alongside_finished_markers(api, monkeyp
             scope=("saved", sid), actor_key="character:lyra",
             source_rule_id="plan", review_revision="a" * 64,
             recipe_id="long-run", recipe_digest="b" * 64,
-            dependency_digest="c" * 64, status="completed", cursor=("grow#0",)))
+            dependency_digest="c" * 64, status="completed", cursor=("grow#0",),
+            continuation=(("grow", 1),)))
     put_activity(state, ActivityCheckpoint(
         activity_id="act:unfinished:keep", world_id=world.id,
         scope=("saved", sid), actor_key="character:lyra",
