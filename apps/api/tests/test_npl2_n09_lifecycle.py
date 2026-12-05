@@ -37,6 +37,7 @@ def _add_f7_goal_thread(world, state, goal_id="n09-goal"):
                for item in state.npc_goals):
         state.npc_goals.append(NPCGoalRecord(
             character_id="mira", goal_id=goal_id, status="active", progress=20,
+            last_event_id="n09-thread-start", last_updated_turn=state.turn_index,
         ))
     event_id = "n09-thread-start"
     if not any(item.id == event_id for item in state.events):
@@ -152,7 +153,9 @@ def test_n09_starts_waiting_instance_and_maps_f7_pause_resume_terminal_aftermath
 
     paused_candidate = started.model_copy(deep=True)
     paused_candidate.turn_index += 1
-    paused_candidate.story_threads[0] = paused_candidate.story_threads[0].model_copy(update={
+    thread_index = next(i for i, row in enumerate(paused_candidate.story_threads)
+                        if row.id == thread_id)
+    paused_candidate.story_threads[thread_index] = paused_candidate.story_threads[thread_index].model_copy(update={
         "state": "stalled", "updated_turn": paused_candidate.turn_index,
     })
     paused, _ = StateTransitionService.apply_npl_program_instance_reconciliation(
@@ -164,7 +167,9 @@ def test_n09_starts_waiting_instance_and_maps_f7_pause_resume_terminal_aftermath
 
     resumed_candidate = paused.model_copy(deep=True)
     resumed_candidate.turn_index += 1
-    resumed_candidate.story_threads[0] = resumed_candidate.story_threads[0].model_copy(update={
+    thread_index = next(i for i, row in enumerate(resumed_candidate.story_threads)
+                        if row.id == thread_id)
+    resumed_candidate.story_threads[thread_index] = resumed_candidate.story_threads[thread_index].model_copy(update={
         "state": "developing", "updated_turn": resumed_candidate.turn_index,
     })
     resumed, _ = StateTransitionService.apply_npl_program_instance_reconciliation(
@@ -175,7 +180,7 @@ def test_n09_starts_waiting_instance_and_maps_f7_pause_resume_terminal_aftermath
 
     terminal_candidate = resumed.model_copy(deep=True)
     terminal_candidate.turn_index += 1
-    terminal_candidate.story_threads[0] = terminal_candidate.story_threads[0].model_copy(update={
+    terminal_candidate.story_threads[thread_index] = terminal_candidate.story_threads[thread_index].model_copy(update={
         "state": "resolved", "terminal_outcome": "completed",
         "updated_turn": terminal_candidate.turn_index,
     })
@@ -189,7 +194,7 @@ def test_n09_starts_waiting_instance_and_maps_f7_pause_resume_terminal_aftermath
 
     reopen_candidate = terminal.model_copy(deep=True)
     reopen_candidate.turn_index += 1
-    reopen_candidate.story_threads[0] = reopen_candidate.story_threads[0].model_copy(update={
+    reopen_candidate.story_threads[thread_index] = reopen_candidate.story_threads[thread_index].model_copy(update={
         "state": "developing", "terminal_outcome": None,
         "updated_turn": reopen_candidate.turn_index,
     })
