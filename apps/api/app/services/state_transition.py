@@ -342,6 +342,8 @@ def migrate_world_state(
     validate_extension_entity_states(world, state)
     from app.services.npl_entity_capabilities import validate_lifecycle_snapshot
     validate_lifecycle_snapshot(world, state)
+    from app.services.npl_social_information import validate_snapshot as validate_n03_snapshot
+    validate_n03_snapshot(world, state)
     return state, migrated
 
 
@@ -827,6 +829,41 @@ class StateTransitionService:
             if len(expected.events) > MAX_WORLD_EVENTS or _historical_event_rejection(expected) is not None:
                 return current_state, None
             return expected, event
+        except (ValueError, TypeError, KeyError):
+            return current_state, None
+
+    @staticmethod
+    def apply_reviewed_social_information(world: WorldDefinition, current_state: WorldState, proposal):
+        """F3 independently recomputes an accepted actor consequence before append."""
+        from app.domain.actions import SocialInformationPayload
+        from app.services.action_executor import ActionExecutor
+        from app.services.action_preconditions import (
+            build_action_validation_context, validate_action_preconditions,
+        )
+        from app.services.npl_social_information import (
+            request_for, candidate, canonical_event, validate_snapshot,
+        )
+        if (not isinstance(proposal.payload, SocialInformationPayload)
+                or _historical_event_rejection(current_state) is not None):
+            return current_state, None
+        try:
+            request = request_for(world, current_state, proposal)
+            context = build_action_validation_context(world, current_state)
+            checks = validate_action_preconditions(context, request, proposal)
+            result = ActionExecutor().execute(context, request, proposal, checks)
+            expected = candidate(world, current_state, proposal)
+            if (not checks.is_valid or result.status != "accepted"
+                    or result.outcome != "success" or result.consumed_minutes
+                    or result.candidate_state != expected):
+                return current_state, None
+            occurrence = canonical_event(world, current_state, proposal)
+            expected.events.append(occurrence)
+            validate_extension_entity_states(world, expected)
+            validate_snapshot(world, expected)
+            if (len(expected.events) > MAX_WORLD_EVENTS
+                    or _historical_event_rejection(expected) is not None):
+                return current_state, None
+            return expected, occurrence
         except (ValueError, TypeError, KeyError):
             return current_state, None
 
