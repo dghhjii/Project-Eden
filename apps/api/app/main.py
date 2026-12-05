@@ -537,6 +537,8 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
         state_warnings=candidate.state_warnings,
         model=candidate.model,
         cache=candidate.cache,
+        recipe_proposal=(candidate.route_decision.recipe_proposal
+                         if candidate.route_decision is not None else None),
     )
     record("turn_end", "ephemeral_returned")
     return response
@@ -725,6 +727,8 @@ async def create_session_turn_endpoint(
         state_warnings=candidate.state_warnings,
         model=candidate.model,
         cache=candidate.cache,
+        recipe_proposal=(candidate.route_decision.recipe_proposal
+                         if candidate.route_decision is not None else None),
         session_id=session_id,
         turn_index=turn_index,
     )

@@ -1095,6 +1095,8 @@ class GameTurnResponse(BaseModel):
     state_warnings: list[str] = Field(default_factory=list)
     model: str
     cache: CacheMetrics
+    # Read-only URE2-U11 proposal; it does not authorize or execute a world action.
+    recipe_proposal: dict[str, Any] | None = None
 
 
 class SessionCreateRequest(BaseModel):

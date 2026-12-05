@@ -4,6 +4,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from typing import Any
 
+from app.services.ure_recipe_admission import MAX_PROPOSAL_NODES
 from app.services.ure_recipe_bridge import (
     RECIPE_QUESTION, admit_answer_for_context, no_provider_outcome,
 )
@@ -87,10 +88,19 @@ class RecipeTelemetry:
         }
 
 
-def question_payload():
-    return {RECIPE_QUESTION: deepcopy(RECIPE_QUESTION_SPEC)}
-
-
+def question_payload(question_key=RECIPE_QUESTION, *, max_nodes=MAX_PROPOSAL_NODES,
+                    instructions_suffix=""):
+    if (type(question_key) is not str or not question_key or len(question_key) > 64
+            or any(ch not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-"
+                   for ch in question_key)):
+        raise ValueError("invalid recipe question key")
+    if type(max_nodes) is not int or not 2 <= max_nodes <= MAX_PROPOSAL_NODES:
+        raise ValueError("invalid recipe question node limit")
+    spec = deepcopy(RECIPE_QUESTION_SPEC)
+    spec["schema"]["properties"]["nodes"]["maxItems"] = max_nodes
+    if instructions_suffix:
+        spec["instructions"] += " " + str(instructions_suffix)[:500]
+    return {question_key: spec}
 def request_recipe(
     answer, *, dependencies, registered_capabilities, telemetry, cache=None, source="jev",
 ):
@@ -124,6 +134,7 @@ def request_recipe(
 
 def request_recipe_from_result(
     result, *, dependencies, registered_capabilities, telemetry, cache=None, source="jev",
+    question_key=RECIPE_QUESTION,
 ):
     """Consume one structured answer from an existing budgeted JEV batch; no second call."""
     answers = getattr(result, "answers", None)
@@ -132,14 +143,12 @@ def request_recipe_from_result(
             None, dependencies=dependencies, registered_capabilities=registered_capabilities,
             telemetry=telemetry, cache=cache, source=source,
         )
-    payload = answers.get(RECIPE_QUESTION)
+    payload = answers.get(question_key)
     answer = {RECIPE_QUESTION: payload} if payload is not None else {}
     return request_recipe(
         answer, dependencies=dependencies, registered_capabilities=registered_capabilities,
         telemetry=telemetry, cache=cache, source=source,
     )
-
-
 async def request_recipe_from_port(
     port, state, *, dependencies, registered_capabilities, telemetry, cache=None, source="jev",
 ):
@@ -175,3 +184,8 @@ def serialize_admitted_recipe(admitted):
         "edges": [list(edge) for edge in admitted.graph.edges],
         "max_total_minutes": admitted.graph.max_total_minutes,
     }
+
+
+# Process-local bounded structure cache and telemetry; neither stores authority.
+RECIPE_CACHE = DependencyCheckedCache()
+RECIPE_TELEMETRY = RecipeTelemetry()
