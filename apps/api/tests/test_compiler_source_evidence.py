@@ -303,3 +303,19 @@ def test_n03_model_compilation_cannot_self_authorize_social_or_secret_access(
     entities = candidate.world.world_bible.entities
     assert [e.ref.storage_key for e in entities] == ["artifact:normal-prop"]
     assert not any(N03_CONFIG in e.components for e in entities)
+
+
+@pytest.mark.parametrize("version", [1, 99])
+def test_n04_model_compilation_cannot_grant_environment_authority(monkeypatch, version):
+    from app.services.npl_environment_task import CONFIG, KIND
+    world = make_legacy_world()
+    world["world_bible"] = {"entities": [
+        {"ref": {"kind": "artifact", "id": "harmless"}, "name": "普通背景物"},
+        {"ref": {"kind": KIND, "id": "unreviewed-closure"}, "name": "未审核的禁入令",
+         "components": {CONFIG: {"type_id": CONFIG, "schema_version": version,
+             "data": {"operation": "location_state_change", "actor_id": "unknown",
+                      "source_event_id": "invented", "location_id": "unknown",
+                      "duration_minutes": 720}}}},
+    ]}
+    candidate = compile_api(monkeypatch, "普通背景物。", world)
+    assert [e.ref.storage_key for e in candidate.world.world_bible.entities] == ["artifact:harmless"]
