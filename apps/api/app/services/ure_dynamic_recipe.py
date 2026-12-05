@@ -64,6 +64,7 @@ class DynamicRecipeBinding:
     structure_digest: str
     dependency_digest: str
     rule: ReviewedCompositionActionRule
+    npc_plan_id: str | None = None
 
 
 def _catalog(world, state, package, actor_key):
@@ -96,20 +97,29 @@ def _catalog(world, state, package, actor_key):
     return dict(list(result.items())[:MAX_CATALOG])
 
 
-def bind_dynamic_recipe(world, state, payload, *, scope, actor_key=None):
+def bind_dynamic_recipe(world, state, payload, *, scope, actor_key=None, npc_plan_id=None):
     """Read-only re-admission from authoritative definitions and live snapshot."""
     if not isinstance(world, WorldDefinition) or not isinstance(state, WorldState):
         raise ValueError("typed recipe snapshot required")
-    actor = player_actor(world)
+    if npc_plan_id is not None:
+        from app.services.ure_npc_recipe import accepted_recipe_plan
+        plan, accepted_payload = accepted_recipe_plan(world, state, npc_plan_id)
+        if payload != accepted_payload:
+            raise ValueError("recipe differs from the accepted NPC plan")
+        actor = "character:" + plan.character_id
+    else:
+        actor = player_actor(world)
+        if (not state.current_location_id
+                or sum(l.id == state.current_location_id for l in world.world_bible.locations) != 1):
+            raise ValueError("valid recipe location required")
     if actor_key is not None and actor_key != actor:
         raise ValueError("recipe actor mismatch")
-    if (not state.current_location_id
-            or sum(l.id == state.current_location_id for l in world.world_bible.locations) != 1):
-        raise ValueError("valid recipe location required")
     package = resolve_world_profile(world.world_bible).rule_package
     if package is None:
         raise ValueError("reviewed rule package required")
     caps = _catalog(world, state, package, actor)
+    if npc_plan_id is not None:
+        caps = {key: cap for key, cap in caps.items() if all(w.startswith(actor + ".") for w in cap.writes)}
     admitted = admit_recipe_proposal(payload, source="explicit-selection", registered_capabilities=caps)
     deps = build_recipe_dependencies(world, state, actor_key=actor, scope=scope, capabilities=caps)
     dependency = _digest([
@@ -138,14 +148,14 @@ def bind_dynamic_recipe(world, state, payload, *, scope, actor_key=None):
     rule = ReviewedCompositionActionRule(label=DYNAMIC_LABEL,
         minutes=max(1, graph.declared_elapsed_minutes()), reviewed_composition=spec)
     return DynamicRecipeBinding(normalized, rule_id, actor, scope,
-                                admitted.structure_digest, dependency, rule)
+                                admitted.structure_digest, dependency, rule, npc_plan_id)
 
 
 def rebind_dynamic_recipe(world, state, binding):
     if type(binding) is not DynamicRecipeBinding:
         raise ValueError("typed explicit recipe binding required")
     live = bind_dynamic_recipe(world, state, binding.payload, scope=binding.scope,
-                               actor_key=binding.actor_key)
+                               actor_key=binding.actor_key, npc_plan_id=binding.npc_plan_id)
     if live != binding:
         raise ValueError("stale recipe binding")
     return live
@@ -198,7 +208,7 @@ def settle_dynamic_recipe(world, state, binding, *, attempt_id, composition_even
                 package.attributes[key].check(value)
     return CompositionSettlement(
         candidate_state=composed.candidate_state, baseline_state=baseline,
-        elapsed_minutes=composed.result.elapsed_minutes, baseline_minute=start,
+        elapsed_minutes=int(composed.result.elapsed_minutes), baseline_minute=start,
         lineage=tuple(composed.lineage), composed=composed, activity_id=activity_id,
         cursor_after=composed.cursor, status=composed.status)
 
