@@ -338,6 +338,30 @@ async def coordinate_turn(
                 director_request, runtime_metadata=runtime,
             )
 
+    # N08 player-owned transfer is never inferred from prose or a model delta.
+    # The existing F8 selection is the only authority for the entire reviewed
+    # action entry and fixed recipient. Reject before F3 can settle a lone leg.
+    from app.services import npl_dsl_compiler as npl_compiler
+    from app.services import npl_composition_executor as composition
+    try:
+        activation = npl_compiler.activation_plans(request.world)
+        player_entries = {p.player_rule: p for p in activation if p.player_rule}
+        player_plan = player_entries.get(route.action_id) if route is not None else None
+        if player_plan is not None:
+            if (structured_route is None or route != structured_route
+                    or route.npl_player_program != player_plan.program.program_id
+                    or route.npl_player_target != player_plan.player_target
+                    or route.mode != "local"
+                    or len(delta.rule_actions) != 1
+                    or delta.rule_actions[0].action_id != player_plan.player_rule
+                    or delta.rule_actions[0].target_entity_id != player_plan.player_target):
+                raise ValueError("N08 transfer requires actual structured selection")
+            composition.probe_player_entry(request.world, current_state, player_plan)
+        elif any(item.action_id in player_entries for item in delta.rule_actions):
+            raise ValueError("N08 reserved transfer cannot execute separately")
+    except (ValueError, TypeError, KeyError):
+        raise TurnRejected("primary_rejected") from None
+
     dedicated_f5_selection = (
         structured_route is not None
         and cohort_promotion_rule_id is not None
@@ -366,6 +390,28 @@ async def coordinate_turn(
         raise TurnRejected("primary_rejected")
     next_state, warnings = outcome.state, list(outcome.warnings)
     accepted_proposal_event_ids = newly_accepted_event_ids(current_state, next_state)
+    composed_director_step = None
+    if player_plan is not None:
+        # No social/provider dispatch observes the isolated transfer candidate
+        # until the entire required group has passed. A player-authorized
+        # composition can use the existing local director slot when permitted.
+        director_ctx = None
+        if (player_plan.needs_director and director_port is None
+                and not cache.budget_blocked and director_preference != "no_intervention"):
+            primary_patterns = detect_story_patterns(request.world, current_state, next_state,
+                delta, outcome.receipts, accepted_proposal_event_ids)
+            director_ctx = composition.DirectorContext(current_state, primary_patterns,
+                frozenset(accepted_proposal_event_ids), delta, outcome.receipts)
+        completed = composition.complete_player_stage(request.world, current_state,
+            outcome, player_plan, delta, director=director_ctx)
+        if completed.status != "accepted":
+            record("primary_acceptance", "rejected")
+            raise TurnRejected("primary_rejected")
+        next_state = completed.state
+        if completed.director_steps:
+            composed_director_step, = completed.director_steps
+        # Do not turn secondary owner receipts into model-origin primary facts.
+        # The normal narrative and F7 consumers still see all retained effects.
     record("primary_acceptance", "accepted", len(accepted_proposal_event_ids))
     record("primary_receipts", "accepted", len(outcome.receipts))
 
@@ -434,13 +480,12 @@ async def coordinate_turn(
     # N08: only explicitly reviewed activation owns a composition stage.
     # Legacy V2 definitions remain preview-only. Reserve exact source/operation
     # before any old owner loop so a failed atomic group cannot leak one leg.
-    from app.services import npl_dsl_compiler as npl_compiler
-    from app.services import npl_composition_executor as composition
-    activation = npl_compiler.activation_plans(request.world)
     reserved = frozenset(pair for plan in activation for pair in plan.reserved)
     handled_programs = set()
     if not (planning_only or contest_disengage or dynamic_execution):
         for plan in activation:
+            if plan.player_rule is not None:
+                continue
             # Do not prematurely omit an optional director leg when the
             # actual local director slot is available later in this turn.
             if (plan.needs_director and director_port is None
@@ -520,7 +565,6 @@ async def coordinate_turn(
     selected_pair = None
     accepted_pair = ()
     director_runtime = None
-    composed_director_step = None
     # Opt-in only suppresses NEW director interventions. Existing accepted facts,
     # claim/refusal choices, primary/social settlement and clocks remain unchanged.
     if not (contest_disengage or dynamic_execution or planning_only) and not cache.budget_blocked and director_preference != "no_intervention":
@@ -532,7 +576,8 @@ async def coordinate_turn(
                 current_state, patterns, frozenset(accepted_proposal_event_ids),
                 delta, outcome.receipts)
             for plan in activation:
-                if plan.program.program_id in handled_programs or not plan.needs_director:
+                if (composed_director_step is not None or plan.player_rule is not None
+                        or plan.program.program_id in handled_programs or not plan.needs_director):
                     continue
                 composed = composition.execute_activated(request.world, next_state, plan, director=dctx)
                 if composed.status != "accepted":
