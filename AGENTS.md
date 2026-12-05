@@ -10,7 +10,7 @@ Before starting or resuming work, the single ordinary ChatGPT development chat a
 2. Read AGENTS.md, the relevant sections of docs/PROJECT_MASTER_PLAN.md and docs/ROADMAP.md, and only the contracts / subsystem documents needed for the current feature.
 3. Verify the local repository, current branch, local HEAD, origin, uncommitted changes, unpushed commits, and the latest remote main SHA.
 4. Inspect only the relevant source, consumers, tests, and existing feature branches / PRs.
-5. Resume the single active feature under master plan §0.15; do not restart completed work or assume historical snapshots are current.
+5. Resume the single active feature under master plan §0.16; do not restart completed work or assume historical snapshots are current.
 
 One ordinary ChatGPT chat is the sole architecture and code-writing agent. OpenCode is the Windows-local acceptance runner only; it must not independently edit production code or tests. Do not use the former A/B/C/D/E five-window parallel workflow. Do not allow multiple agents or chats to write the same project concurrently.
 
