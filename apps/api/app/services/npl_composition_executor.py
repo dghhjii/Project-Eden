@@ -826,17 +826,17 @@ def resume_waiting_stage(world, state, instance, observer_id, *, director=None):
                 trial_iterations=1,
                 continuation=frames,
             )
-    result = _unwind_continuation(
+    if next_boundary is not None:
+        # The Repeat owns the continuation until its reviewed maximum or
+        # stop predicate completes; do not execute the enclosing Sequence yet.
+        return CompositionResult(
+            "accepted" if ids else "waiting", changed, ids, trace,
+            next_boundary, tuple(keys),
+        )
+    return _unwind_continuation(
         world, engine, compiled, instance, state, changed, ids, trace,
         frames, keys, observer_id,
     )
-    if next_boundary is not None and result.boundary is None:
-        return CompositionResult(
-            "accepted" if result.receipt_ids else "waiting",
-            result.state, result.receipt_ids, result.director_steps,
-            next_boundary, result.stage_keys,
-        )
-    return result
 
 
 def _unwind_continuation(
@@ -908,7 +908,7 @@ def _unwind_continuation(
                 iteration = sum(key.startswith(prefix) for key in instance.completed_stage_keys)
                 if iteration >= node["maximum"]:
                     raise Refused("N10 Repeat cursor exceeds its maximum")
-                keys.append(stage_key("repeat", frame.program_id, frame.node_id, iteration + 1))
+                keys.append(f"n10-repeat:{frame.program_id}:{frame.node_id}:{iteration + 1}")
                 if iteration + 1 < node["maximum"]:
                     next_boundary = WaitBoundary(
                         root_program_id=instance.program_id,
