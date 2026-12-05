@@ -216,17 +216,21 @@ def test_v5_legacy_identity_and_required_pair_preserved():
 
 
 def test_actual_manual_review_rejects_invalid_program_and_preserves_normalized_save(api,monkeypatch):
-    from test_world_review_lifecycle import install_mock,draft,compile_draft,edit,confirm,ok,counts
+    from test_world_review_lifecycle import install_mock,compile_draft,edit,confirm,ok,counts
     from app.repositories.sessions import get_session
     world,_=rule_fixture()
     raw=simple(world)
     raw["scope"].reverse()
     install(world,raw)
-    # Existing F5 flow requires model definitions to be explicitly restored
-    # through manual edit, not minted by generated output.
-    install_mock(monkeypatch,draft())
-    first=ok(compile_draft(api))
+    # Generate the draft from the SAME synthetic world. The production
+    # compiler strips N05/N06 authorization, and manual edit restores it.
+    # Do not bypass the immutable-world-ID guard with a different fixture.
     valid=world.model_dump(mode="json")
+    install_mock(monkeypatch,deepcopy(valid))
+    first=ok(compile_draft(api))
+    assert first["world"]["id"]==valid["id"]
+    assert not any(compiler.CONFIG in e["components"] or n05.CONFIG in e["components"]
+                   for e in first["world"]["world_bible"]["entities"])
     invalid=deepcopy(valid)
     entry=next(e for e in invalid["world_bible"]["entities"] if e["ref"]["kind"]==compiler.KIND)
     entry["components"][compiler.CONFIG]["data"]["nodes"][0]["capability"]["version"]=2
@@ -235,10 +239,18 @@ def test_actual_manual_review_rejects_invalid_program_and_preserves_normalized_s
     assert rejected.status_code==409,rejected.text
     assert "N06" in rejected.text and counts()==before
     revised=ok(edit(api,first,valid))
+    # Reusing the original revision proves rejection did not consume it or
+    # add a hidden revision. No persistent rows are written before confirm.
+    assert revised["revision"]["number"]==first["revision"]["number"]+1
+    assert revised["revision"]["parent_revision_id"]==first["revision"]["revision_id"]
+    assert revised["history"][:-1]==first["history"]
+    assert counts()==before
     reviewed=next(e for e in revised["world"]["world_bible"]["entities"] if e["ref"]["kind"]==compiler.KIND)
     scope=reviewed["components"][compiler.CONFIG]["data"]["scope"]
     assert scope==sorted(scope,key=lambda r:(r["kind"],r["id"]))
     created=ok(confirm(api,revised))
+    assert created["review"]["confirmed_revision_id"]==revised["revision"]["revision_id"]
+    assert counts()[0:3]==tuple(n+1 for n in before[0:3])
     stored=get_session(created["session_id"])
     compiled,=compiler.compile_world_programs(stored["world"])
     assert compiled.normalized()==reviewed["components"][compiler.CONFIG]["data"]
