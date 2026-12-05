@@ -506,3 +506,29 @@ def test_shared_interval_dependency_cycle_is_rejected():
                            interval_source_node_id="parent"),
             ),
             (("child", "parent"),), 5).validate_time_model()
+
+
+def test_shared_interval_parent_and_child_cannot_be_opposite_branch_outcomes():
+    from app.services.rule_engine import CompositionSpecV2
+
+    with pytest.raises(ValueError, match="opposite branch outcomes"):
+        CompositionSpecV2.model_validate({
+            "version": 2, "recipe_id": "interval-branch-conflict",
+            "nodes": [
+                {"node_id": "source", "rule_id": "source_rule",
+                 "operation": "evolution", "minutes": 1, "writes": ["source"]},
+                {"node_id": "parent", "rule_id": "parent_rule",
+                 "operation": "production", "minutes": 5, "writes": ["parent"]},
+                {"node_id": "child", "rule_id": "child_rule",
+                 "operation": "production", "minutes": 3, "writes": ["child"],
+                 "time_mode": "shared_interval",
+                 "interval_source_node_id": "parent"},
+            ],
+            "edges": [["source", "parent"], ["source", "child"]],
+            "branches": [{
+                "branch_id": "choose", "source_node_id": "source",
+                "fact": "minutes", "operator": "ge", "threshold": 1,
+                "when_true": ["parent"], "when_false": ["child"],
+            }],
+            "max_total_minutes": 6,
+        })
