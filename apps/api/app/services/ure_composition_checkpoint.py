@@ -177,6 +177,9 @@ class ActivityCheckpoint:
 
     @classmethod
     def from_body(cls, body, *, version=CHECKPOINT_VERSION):
+        _require(type(version) is int
+                 and version in (LEGACY_CHECKPOINT_VERSION, CHECKPOINT_VERSION),
+                 "unsupported activity checkpoint version")
         required = {
             "activity_id", "world_id", "scope", "actor_key", "source_rule_id",
             "review_revision", "recipe_id", "recipe_digest", "dependency_digest",
@@ -233,7 +236,9 @@ def _document(raw):
         document = json.loads(raw)
     except (TypeError, ValueError) as error:
         raise CompositionCheckpointError("invalid composition checkpoint document") from error
-    _require(type(document) is dict and document.get("version") in
+    _require(type(document) is dict
+             and type(document.get("version")) is int
+             and document["version"] in
              (LEGACY_CHECKPOINT_VERSION, CHECKPOINT_VERSION),
              "unsupported composition checkpoint document")
     _require(set(document) == {"version", "activities"},
