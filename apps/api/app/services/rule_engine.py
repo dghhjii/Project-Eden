@@ -327,6 +327,13 @@ class ProductionSpecV2(StrictModel):
     outcomes: Annotated[list[ProductionOutcomeV2], Field(min_length=1, max_length=3)]
     failure_authorized: StrictBool = False
 
+    @model_validator(mode="before")
+    @classmethod
+    def exact_version(cls, value):
+        if isinstance(value, dict) and type(value.get("version")) is not int:
+            raise ValueError("explicit integer multi-resource production version required")
+        return value
+
     @model_validator(mode="after")
     def validate_recipe(self):
         # The same typed solver contract validates roles, units, duplicate keys,
