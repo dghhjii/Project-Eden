@@ -3,7 +3,7 @@ import json
 
 from app.schemas import NplCompositionObservation, NplWaitObservation, StateDelta, WorldState
 from app.repositories.sessions import get_session
-from app.services.state_transition import StateTransitionService
+from app.services.state_transition import StateTransitionService, migrate_world_state
 from app.services import npl_dsl_compiler as compiler
 from app.services import opportunity_rules as op
 from app.services.completion_port import ModelResult
@@ -86,6 +86,9 @@ def test_n10_delay_waits_for_accepted_game_time_then_resumes_once_saved_and_ephe
     assert due == op.clock(first_state) + 5
     assert process.completed_stage_keys == []
     assert process.remaining_effect_budget == compiled.max_effects
+    restored, _ = migrate_world_state(world, first_state.model_dump(mode="json"))
+    assert restored.npl_program_instances[0].wait_boundary == process.wait_boundary
+    assert get_session(sid)["world_state"] == first_state
     assert n05.rule_available(world, first_state, "work", "port")
 
     # Four game minutes are insufficient: no execution, no cursor consumption.
