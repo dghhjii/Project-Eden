@@ -431,6 +431,22 @@ async def coordinate_turn(
         raise TurnRejected("revision_mismatch")
     warnings.extend(jev_warnings)
 
+    # N03: only derive consequences of independently accepted F6 actor choices.
+    # The director cannot manufacture social loyalty, membership or knowledge.
+    # F2 and F3 rebind each stage to the new exact accepted snapshot. These
+    # writes travel in the existing single Saved Turn SQLite transaction.
+    if not (planning_only or contest_disengage or dynamic_execution):
+        from app.services.npl_social_information import proposals_for as n03_proposals
+        for _ in range(4):
+            legal = n03_proposals(request.world, next_state)
+            if not legal:
+                break
+            revised, accepted = StateTransitionService.apply_reviewed_social_information(
+                request.world, next_state, legal[0],
+            )
+            if accepted is None:
+                break
+            next_state = revised
     # Derive E02 only from the final post-social primary evidence. A local
     # director may select a legally configured opportunity, never a character
     # action. F3 revalidates the exact same-revision proposal before appending.
