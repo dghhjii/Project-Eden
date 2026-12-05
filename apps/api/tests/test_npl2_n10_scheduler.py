@@ -48,6 +48,7 @@ def _seeded_delay_case():
     child["capability"]["family"] = "scheduling"
     child["capability"]["operation"] = "schedule"
     raw["root"] = "root"
+    raw["thread_goal"] = {"character_id": "mira", "goal_id": "n09-goal"}
     root_node = next(node for node in raw["nodes"] if node["id"] == "root")
     root_node["children"] = ["a", "b", temporal["id"]]
     raw["nodes"].append(temporal)
