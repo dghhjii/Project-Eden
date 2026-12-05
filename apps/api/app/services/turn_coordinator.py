@@ -474,14 +474,8 @@ async def coordinate_turn(
         # Do not override explicit JEV no-intervention or an existing selection.
         if proposal is None and director_port is None:
             from app.services.npl_entity_capabilities import proposals_for as lifecycle_proposals
-            from app.services import external_resource_grant as resource_rules
-            from app.services import opportunity_rules as opportunity_rules
-            if (not resource_rules.blocks_opportunity_opening(request.world, next_state)
-                    and not any(
-                        opportunity_rules.read_record(request.world, next_state, entity.ref.id, spec) is not None
-                        for entity in opportunity_rules.definitions(request.world)
-                        for spec in (opportunity_rules.config_for(request.world, entity.ref.id)[1],)
-                    )):
+            from app.services.npl_entity_capabilities import capacity_available
+            if capacity_available(request.world, next_state):
                 proposals = lifecycle_proposals(request.world, next_state)
                 proposal = proposals[0] if proposals else None
         from app.domain.actions import EntityLifecyclePayload
