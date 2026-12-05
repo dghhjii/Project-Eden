@@ -112,7 +112,7 @@ def _composition_prior(state, activity_id):
 
 
 def _commit_composition_cursor(state, world, recomputed, activity_id, rule_id,
-                               actor_key, scope, package, turn_index=None):
+                               actor_key, scope, package, turn_index=None, *, dynamic_recipe=None):
     """Persist the resumable activity cursor in the SAME F3 transaction."""
     from app.services.ure_composition_checkpoint import (
         ActivityCheckpoint, decode_activities, encode_activities, upsert_activity,
@@ -121,15 +121,16 @@ def _commit_composition_cursor(state, world, recomputed, activity_id, rule_id,
         return
     entries = decode_activities(state)
     prior = entries.get(activity_id)
-    recipe_digest = _composition_recipe_digest(world, package, rule_id)
+    recipe_digest = (dynamic_recipe.structure_digest if dynamic_recipe is not None
+                     else _composition_recipe_digest(world, package, rule_id))
     from app.services.ure_composition_trusted import _review_revision
     entry = ActivityCheckpoint(
         activity_id=activity_id, world_id=world.id, scope=scope,
         actor_key=actor_key, source_rule_id=rule_id,
-        review_revision=_review_revision(world),
+        review_revision=(dynamic_recipe.dependency_digest if dynamic_recipe is not None else _review_revision(world)),
         recipe_id=recomputed.composed.result.recipe_id,
         recipe_digest=recipe_digest,
-        dependency_digest=recipe_digest,
+        dependency_digest=(dynamic_recipe.dependency_digest if dynamic_recipe is not None else recipe_digest),
         status=recomputed.status,
         cursor=tuple(recomputed.cursor_after),
         decisions=tuple(recomputed.composed.branch_decisions),
@@ -630,6 +631,7 @@ class CompositionAuditCapture:
     budget_minutes: int = 720
     cursor_before: tuple[str, ...] = ()
     event_id: str = ""
+    dynamic_recipe: object | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -1255,7 +1257,7 @@ class StateTransitionService:
         replay_scope: tuple[str, str] | None = None,
         contest_review=None, contest_rule_id: str | None = None,
         contest_disengage: bool = False,
-        world_review=None,
+        world_review=None, dynamic_recipe=None,
     ) -> ProposalTransitionOutcome:
         """Return detached state and exact proposal-to-event acceptance receipts."""
         if turn_index != current_state.turn_index + 1:
@@ -1278,6 +1280,7 @@ class StateTransitionService:
             _contest_review=contest_review, _contest_rule_id=contest_rule_id,
             _contest_disengage=contest_disengage,
             _world_review=world_review,
+            **({"_dynamic_recipe": dynamic_recipe} if dynamic_recipe is not None else {}),
         )
         # A saved Progress Work candidate is part of the selected action's
         # authoritative settlement. If F3 cannot independently reproduce it,
@@ -1300,6 +1303,11 @@ class StateTransitionService:
             if event.id in prior_ids and event.turn_index <= current_state.turn_index
         }
         saved_scope = replay_scope is not None and replay_scope[0] == "saved"
+        if dynamic_recipe is not None:
+            from app.services.ure_composition_receipts import composition_parent_event_id
+            parent = composition_parent_event_id(world.id, dynamic_recipe.rule_id, turn_index, dynamic_recipe.actor_key)
+            if parent not in retained_ids or not any(r.event_id == parent for r in receipts):
+                return ProposalTransitionOutcome(current_state.model_copy(deep=True), tuple(warnings), (), "rejected")
         if (state.turn_index != turn_index or len(graded_audits) > 1
                 or any(a.event_id not in retained_ids for a in graded_audits)
                 or len(contest_audits) > 1 or any(a.event_id not in retained_ids for a in contest_audits)
@@ -1337,7 +1345,7 @@ class StateTransitionService:
         _composition_audits: list[CompositionAuditCapture] | None = None,
         _contest_review=None, _contest_rule_id: str | None = None,
         _contest_disengage: bool = False,
-        _world_review=None,
+        _world_review=None, _dynamic_recipe=None,
     ) -> tuple[WorldState, list[str]]:
         """Validate model-proposed state changes, then apply them deterministically."""
         rejection = _historical_event_rejection(current_state)
@@ -1351,6 +1359,17 @@ class StateTransitionService:
         state, _ = migrate_world_state(world, current_state)
         warnings: list[str] = []
         rule_package = _validated_rule_package(world)
+        if _dynamic_recipe is not None:
+            try:
+                from app.services.ure_dynamic_recipe import extend_package, rebind_dynamic_recipe
+                _dynamic_recipe = rebind_dynamic_recipe(world, current_state, _dynamic_recipe)
+                if (_dynamic_recipe.scope != _replay_scope or _player_action != _dynamic_recipe.rule.label
+                        or len(delta.rule_actions) != 1 or delta.rule_actions[0].action_id != _dynamic_recipe.rule_id
+                        or delta != StateDelta(time_advance_minutes=0, rule_actions=delta.rule_actions)):
+                    raise ValueError("dynamic recipe requires an isolated explicit action")
+                rule_package = extend_package(rule_package, _dynamic_recipe)
+            except (ValueError, TypeError, KeyError):
+                return current_state.model_copy(deep=True), ["组合方案已失效，未执行。"]
         composed_transition_ids: set[str] = set()
         v2_event_ids: set[str] = set()
         if rule_package is None:
@@ -2232,7 +2251,8 @@ class StateTransitionService:
                     "rule": RulePackageActionHandler(execution_turn_index=turn_index, replay_scope=_replay_scope,
                         contest_review=_contest_review or _world_review,
                         contest_rule_id=_contest_rule_id,
-                        contest_disengage=_contest_disengage, player_action=_player_action),
+                        contest_disengage=_contest_disengage, player_action=_player_action,
+                        **({"dynamic_recipe": _dynamic_recipe} if _dynamic_recipe is not None else {})),
                 })
                 from app.services.opportunity_rules import (
                     is_opportunity_rule, is_claim_rule, is_decline_rule, match_opportunity_rule, opportunity_rule_candidate,
@@ -2504,6 +2524,7 @@ class StateTransitionService:
                             )
                         preconditions = validate_action_preconditions(
                             context, request, candidate_proposal,
+                            **({"dynamic_recipe": _dynamic_recipe} if _dynamic_recipe is not None else {}),
                         )
                         result = executor.execute(context, request, candidate_proposal, preconditions)
                     except (ImportError, ValueError, TypeError) as exc:
@@ -2551,23 +2572,28 @@ class StateTransitionService:
                                 # activity identity itself, so F2 and F3 agree by
                                 # construction rather than by caller cooperation.
                                 composition_budget = PER_TURN_BUDGET_MINUTES
-                                composition_cursor_before = _composition_prior(
-                                    authoritative_baseline,
-                                    _composition_activity_id(
-                                        authoritative_baseline, world,
+                                if _dynamic_recipe is not None:
+                                    from app.services.ure_dynamic_recipe import settle_dynamic_recipe
+                                    composition_recomputed = settle_dynamic_recipe(world, authoritative_baseline,
+                                        _dynamic_recipe, attempt_id=event_id, composition_event_id=composition_parent)
+                                else:
+                                    composition_cursor_before = _composition_prior(
+                                        authoritative_baseline,
+                                        _composition_activity_id(
+                                            authoritative_baseline, world,
+                                            proposal.action_id,
+                                            request.actor_ref.storage_key, _replay_scope,
+                                            event_id))
+                                    composition_recomputed = settle_reviewed_composition(
+                                        world, rule_package, authoritative_baseline,
                                         proposal.action_id,
-                                        request.actor_ref.storage_key, _replay_scope,
-                                        event_id))
-                                composition_recomputed = settle_reviewed_composition(
-                                    world, rule_package, authoritative_baseline,
-                                    proposal.action_id,
-                                    actor_key=request.actor_ref.storage_key,
-                                    replay_scope=_replay_scope,
-                                    attempt_id=event_id,
-                                    budget_minutes=composition_budget,
-                                    review_receipt=_world_review,
-                                    composition_event_id=composition_parent,
-                                )
+                                        actor_key=request.actor_ref.storage_key,
+                                        replay_scope=_replay_scope,
+                                        attempt_id=event_id,
+                                        budget_minutes=composition_budget,
+                                        review_receipt=_world_review,
+                                        composition_event_id=composition_parent,
+                                    )
                                 composition_activity_id = (
                                     composition_recomputed.activity_id)
                                 recomputed = composition_recomputed
@@ -2789,7 +2815,7 @@ class StateTransitionService:
                             state, world, composition_recomputed,
                             composition_activity_id, proposal.action_id,
                             request.actor_ref.storage_key, _replay_scope,
-                            rule_package, turn_index)
+                            rule_package, turn_index, dynamic_recipe=_dynamic_recipe)
                         rule_action_elapsed = max(
                             rule_action_elapsed,
                             composition_recomputed.elapsed_minutes)
@@ -2900,7 +2926,7 @@ class StateTransitionService:
                             candidate_state=composition_recomputed.candidate_state.model_copy(deep=True),
                             budget_minutes=composition_budget,
                             cursor_before=composition_cursor_before,
-                            event_id=event_id,
+                            event_id=event_id, dynamic_recipe=_dynamic_recipe,
                         ))
                     if composition_parent is not None:
                         # One trusted child event per accepted audited instance.
