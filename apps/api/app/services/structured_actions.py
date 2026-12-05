@@ -123,6 +123,12 @@ def _action_options(world, state, scope, *, contest_review=None, include_cohort_
                 validate_layered_values(package, state.entity_attributes.get(key, {}))
     except (ValueError, TypeError, KeyError):
         return ()
+    from app.services import npl_dsl_compiler as npl_compiler
+    from app.services.npl_composition_executor import probe_player_entry
+    try:
+        player_entries = {p.player_rule: p for p in npl_compiler.activation_plans(world) if p.player_rule}
+    except (ValueError, TypeError, KeyError):
+        return ()
     eligible = []
     withdrawal = None
     from app.services.npl_constraints_scheduling import rule_available as n05_rule_available
@@ -130,6 +136,20 @@ def _action_options(world, state, scope, *, contest_review=None, include_cohort_
     for key, rule in sorted(package.actions.items()):
         if (not rule_available(world, state, key, state.current_location_id)
                 or not n05_rule_available(world, state, key, state.current_location_id)):
+            continue
+        if key in player_entries:
+            # The explicit reviewed transfer target is not arbitrary free
+            # text or an inferred JEV target. Only actual structured choices.
+            if scope[0] == "semantic_intent":
+                continue
+            plan = player_entries[key]
+            try:
+                probe_player_entry(world, state, plan)
+            except (ValueError, TypeError, KeyError):
+                continue
+            eligible.append((key, rule, plan.player_target))
+            if len(eligible) > MAX_OPTIONS:
+                return ()
             continue
         if isinstance(rule, DirectedContestActionRule):
             from app.services.ure_contest_public_runtime import probe_contest_option
@@ -352,10 +372,14 @@ def resolve_selection(world, state, selection, scope, *, contest_review=None):
         record = validate_contest_world_binding(world, contest_review)
         action_id = record.plan.config.rule_id
     directed = isinstance(package.actions.get(action_id), DirectedContestActionRule)
+    from app.services.npl_composition_executor import player_plan_for_rule
+    plan = player_plan_for_rule(world, action_id)
     return ActionRoute(mode="local", reason="deterministic_rule",
         action_id=action_id, action_label=selected.label, contest_disengage=disengage,
         confidence=1.0, model="local-rule-engine", task_category="structured_intent",
         initial_route="local", eligibility_reason="structured_rule_intent",
+        npl_player_program=plan.program.program_id if plan else None,
+        npl_player_target=plan.player_target if plan else None,
         contest_target_key=(("faction:" + selected.target.faction_id if isinstance(selected.target, StructuredFactionActionTarget)
                             else "character:" + selected.target.character_id) if directed and selected.target else None))
 
