@@ -340,3 +340,18 @@ python -m pytest -q tests/test_director_opportunities.py tests/test_npl_narrativ
 ```
   The N08 file is expected to collect 47 cases (42 prior + two nested Delay/Repeat cases + corrupted-wait consumer + actual nested Saved/Ephemeral case + Repeat-stop no-op); confirm actual collection. The second group was 306 passed at 0a but must be rerun because executor/response schema changed. Require both commands exit 0, zero failures and skips. No default backend full, frontend, real provider or real save.
 - Remaining limits: no-op from other sources beyond root-stop/Repeat-stop, multiple simultaneous waiting-root capacity, front-end rendering, durable cursor/process identity, cross-turn restore/resume, full backend and all 25 operations end-to-end remain unverified. N09 must implement only the architecture row: persisted process identity mapped to F7 threads, start/pause/resume/terminal/aftermath and old saves; N10 owns actual multi-turn scheduler/Delay/Repeat resume. **Do not start N09 until this exact N08 successor passes the above local matrix.**
+
+
+### 2026-12-06 — N08 three-failure diagnosis and test-only correction
+- Exact user-forwarded OpenCode log: tested SHA `31a64d34561dfe203f4151964aaecb13339e700d`; N08 44 passed / 3 failed; coordinator/API group 306 passed. Do not call N08 accepted.
+- Current test-only code checkpoint: `26cc8cf2a3410ffe5106ff91fb698aa801136a8e`, branch `feature/npl2-n08-composition-execution-20261206`. Only `apps/api/tests/test_npl2_n08_composition.py` changed; production source, coordinator order, N06 limits, review guards and effect semantics unchanged. This SHA is not locally tested yet.
+- Failure 1 nested Repeat: one child effect × maximum 2 requires budget 2 in both child and parent; fixture had 1/1. Corrected fixture budgets only; no N06 weakening.
+- Failure 2 real review 409: fixture pinned nested child digest before `world_compiler._normalize_world`; manual review canonicalizes RulePackage mechanics before final N06 recompile, so the old digest correctly became stale. Fixture now normalizes before pinning and asserts the exact nested digest survives the review's second normalization. No stale-digest or review gate change.
+- Failure 3 Repeat-stop no-op: N08 root correctly stops before its social child. The N08 activation plan reserves only that social owner. Independent accepted actor events for N04 closure and N05 scheduling remain eligible in the existing coordinator; their effects `(False, True, True)` are correct and causally tied to `turn-5-npc-interaction-n08-closure` and `turn-5-npc-interaction-n08-constraint`. The test now asserts exact N04/N05 receipt IDs, target owners and causal source IDs, while proving the N08 social effect remains absent. Waiting/blocked N08 stages that own those legs retain the original no-partial-effect assertions.
+- Minimum exact-SHA local matrix from `apps/api`, read-only detached OpenCode worktree:
+```powershell
+python -m pytest -q tests/test_npl2_n08_composition.py
+python -m pytest -q tests/test_npl2_n06_typed_dsl.py tests/test_npl2_n07_conditions.py
+```
+  N08 expected collection 47; record actual counts, skip/fail and exit. The 306 coordinator/API tests passed at 31a and do not need repetition because only the N08 test file changed; do not label that historical 306 as a new-SHA run. No full backend, no Actions, no real provider/save. N09 remains blocked until this exact candidate passes.
+- Detailed diagnosis and acceptance boundaries: `docs/NPL_2_N08_EXECUTION.md`; status snapshot: `docs/PROJECT_STATUS.md`.
