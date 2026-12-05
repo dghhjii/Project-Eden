@@ -382,6 +382,7 @@ async def coordinate_turn(
         **({"contest_review": contest_review, "contest_rule_id": contest_rule_id,
             **({"contest_disengage": True} if contest_disengage else {})} if contest_rule_id else {}),
         **({"world_review": world_review} if world_review is not None else {}),
+        **({"n08_player_plan": player_plan} if player_plan is not None else {}),
         **({"dynamic_recipe": route.dynamic_recipe} if dynamic_execution else {}),
         **({"recipe_planning_only": True} if planning_only else {}),
     )
