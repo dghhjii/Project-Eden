@@ -1,6 +1,16 @@
 正式验收目标和依赖以[总方案 §25](PROJECT_MASTER_PLAN.md#25-总开发顺序)及 §0.16 为准；当前一个 ChatGPT 普通聊天独占架构、开发和全部项目写入，Codex 仅只读调度 / 检查 / 转发，OpenCode 仅执行完整功能的 Windows 本地只读验收。GitHub 仅交付、备份和版本追溯，不触发、不等待、不依赖 CI。开始或恢复开发时，先看[项目状态 · 当前快照](PROJECT_STATUS.md#当前快照)、ACTIVE_WORK.md 和[工作流](OPENCODE_WORKFLOW.md)。下文含各阶段在实施当时留下的历史任务、基线与证据。
 
-## 当前执行状态（2026-12-05）
+## 当前执行状态（2026-12-06）
+
+**N08 finite LOCAL_ACCEPTED:** user-forwarded OpenCode result for `c2654339018df50ed15a39d358403cb8eae266e5`: N08 47 passed; N06/N07 combined 115 passed. This closes only the bounded N08 candidate, not N09/N10 or the full NPL2 stage.
+
+**N09 implementation candidate:** `feature/npl2-n09-process-lifecycle-20261206`, descended from the accepted N08 checkpoint. N09 implements durable process identity bound to a reviewed F7 goal/thread, immutable start evidence, progress references, pause/resume/terminal/aftermath projection, definition-change/missing pause, activation replay filtering, F3-authorized Saved/Ephemeral integration and WorldState v18 old-save compatibility. Focused N09 file contains 18 cases. **Awaiting Windows local acceptance; no ChatGPT-side pytest or GitHub Actions acceptance is claimed.** Exact read-only Windows commands and expected outcomes are in [N09 execution record](NPL_2_N09_EXECUTION.md).
+
+**N10 remains separate and not implemented:** actual multi-turn due-time scheduling, Delay/Repeat execution, condition re-evaluation, cursor consumption/resume, restore and termination remain N10. N09 does not advance the game clock, run background jobs or execute a waiting continuation.
+
+The N09 branch remains separate from `main`; its ancestry includes the N08 acceptance checkpoint. A compare against `main` showed a 3-commit divergence on the main side (F11 documentation changes); do not rebase, force-push or merge as part of N09. GitHub Actions are not used as an acceptance gate.
+
+
 
 **2026-12-05 NPL2-N01:** LOCAL_ACCEPTED, exact user-forwarded OpenCode PASS SHA 7605228082779583c63f7b5a1c8d19bf8305283f: 156 focused; full backend 4379 passed/3 existing skips/0 failed; Web and Windows pass. No main merge implied.
 
