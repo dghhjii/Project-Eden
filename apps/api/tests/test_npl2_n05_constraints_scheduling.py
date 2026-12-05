@@ -177,7 +177,7 @@ def test_owner_and_dedicated_decline_protection():
     contract(world,"foreign","cancel","foreign-source",actor="worker",target_id="meeting")
     with pytest.raises(ValueError,match="control ownership"):
         n05.validate_definitions(world)
-    world.world_bible.entities.pop()
+    world.world_bible.entities.clear()
     configure(world,goal="g2")
     decline=op.decline_rule_id("slot")
     world.world_bible.mechanics["actions"][decline]={"label":"同名普通规则","minutes":5}
@@ -326,3 +326,55 @@ def test_saved_due_trigger_sqlite_rollback_retry_once(offline,monkeypatch):
     assert sum(e.id==n05.occurrence("meeting","fire") for e in state.events)==1
     assert op.clock(state)==op.clock(initial)+20
     assert client.post(url,json=body).status_code==409
+
+
+@pytest.mark.parametrize("operation",["cancel","reschedule","condition_watch"])
+def test_real_dual_api_owner_control_or_fresh_goal_watch(offline,monkeypatch,operation):
+    world,initial=rule_fixture()
+    watch=operation=="condition_watch"
+    start(world,"meeting",operation if watch else "schedule",
+          source="turn-5-npc-interaction-n05-register",
+          **({"goal_id":"g2","goal_status":"suspended"} if watch else {}))
+    if not watch:
+        contract(world,"control",operation,"turn-6-npc-interaction-n05-control",
+                 target_id="meeting",**({"delay_minutes":40} if operation=="reschedule" else {}))
+    def actor_delta(key,minutes=0):
+        return {"time_advance_minutes":minutes,"npc_interactions":[{
+            "id":key,"actor_character_id":"mira","target_character_id":"hero",
+            "interaction_type":"conversation","location_id":"port","summary":"负责人自主决定",
+        }]}
+    fake,_=configure_api(monkeypatch,actor_delta("n05-register"))
+    first_complete=fake.complete
+    from app.services.completion_port import ModelResult
+    async def reply(messages,**kwargs):
+        revision=json.loads(messages[2]["content"].split("\n",1)[1])["turn_index"]
+        if revision==4:
+            return await first_complete(messages,**kwargs)
+        fake.calls.append(revision)
+        delta=actor_delta("n05-control",5) if revision==5 else {"time_advance_minutes":40}
+        if watch and revision==5:
+            delta["npc_goal_updates"]=[{"character_id":"mira","goal_id":"g2",
+                "status":"suspended","progress":0,"source_event_id":"n05-control"}]
+        return ModelResult(content=json.dumps({"turn":NEUTRAL.model_dump(mode="json"),"state_delta":delta}),
+            model=fake.model,usage={"prompt_tokens":20,"completion_tokens":10})
+    monkeypatch.setattr(fake,"complete",reply)
+    sid=seed(world,initial)
+    registered=both(offline,world,initial.model_dump(mode="json"),sid,"观察","n05-register")
+    updated=both(offline,world,registered["world_state"],sid,"观察","n05-control")
+    state=WorldState.model_validate(updated["world_state"])
+    row=n05.row_for(world,state,"meeting")
+    if watch:
+        assert row.status=="active"
+        assert row.fired_source_id=="turn-6-npc-interaction-n05-control"
+        assert_available(world,state,False)
+    elif operation=="cancel":
+        assert row.status=="canceled"
+        assert_available(world,state,True)
+    else:
+        assert row.status=="pending" and row.due==op.clock(state)+40
+        assert_available(world,state,True)
+    if not watch:
+        next_turn=both(offline,world,updated["world_state"],sid,"等待","n05-later")
+        state=WorldState.model_validate(next_turn["world_state"])
+        assert n05.row_for(world,state,"meeting").status==("canceled" if operation=="cancel" else "active")
+        assert_available(world,state,operation=="cancel")
