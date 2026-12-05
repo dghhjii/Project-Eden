@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from hashlib import sha256
 
+from app.domain import narrative_dsl as dsl
+
 from app.schemas import (
     NplCompositionObservation,
     NplProgramInstanceRecord,
