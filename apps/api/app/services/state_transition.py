@@ -779,6 +779,28 @@ def _retain_transition_events(
     return retained_event_ids
 
 
+def _prune_retained_evidence(state: WorldState, retained: set[str]) -> None:
+    """The ordinary F3 reference pruning contract, also used by N05 appends."""
+    state.npc_memories = [m for m in state.npc_memories if m.source_event_id in retained][-MAX_NPC_MEMORIES:]
+    for row in (*state.npc_goals, *state.npc_plans, *state.faction_states,
+                *state.faction_relations, *state.npc_relationships):
+        if row.last_event_id and row.last_event_id not in retained:
+            row.last_event_id = ""
+    for plan in state.npc_plans:
+        for step in plan.steps:
+            if step.last_event_id and step.last_event_id not in retained:
+                step.last_event_id = ""
+    for task in state.tasks:
+        task.related_event_ids = [key for key in task.related_event_ids if key in retained]
+    for travel in state.npc_travel:
+        if travel.departure_event_id and travel.departure_event_id not in retained:
+            travel.departure_event_id = ""
+        if travel.arrival_event_id and travel.arrival_event_id not in retained:
+            travel.arrival_event_id = ""
+    for relationship in state.relationships:
+        relationship.evidence_event_ids = [key for key in relationship.evidence_event_ids if key in retained]
+
+
 class StateTransitionService:
     """Own deterministic acceptance of game-state changes.
 
@@ -858,12 +880,31 @@ class StateTransitionService:
                 return current_state, None
             event = canonical_event(world, current_state, proposal)
             expected.events.append(event)
+            if len(expected.events) > MAX_WORLD_EVENTS:
+                # Reuse the canonical bounded ledger; never evict an
+                # already accepted occurrence in this invocation to make
+                # room for a new scheduled effect.
+                current_ids = {e.id for e in expected.events if e.turn_index == expected.turn_index}
+                protected_rules = {e.id for e in expected.events
+                                   if e.turn_index == expected.turn_index and e.event_type == "rule_action"}
+                retained = _retain_transition_events(expected, expected.turn_index, protected_rules)
+                if not current_ids.issubset(retained):
+                    return current_state, None
+                _prune_retained_evidence(expected, retained)
+                # Existing lifecycle/closure authority must survive this
+                # extra bounded retention operation unchanged.
+                migrate_world_state(world, expected)
+                from app.services import opportunity_rules
+                for entity in opportunity_rules.definitions(world):
+                    if any(row.ref == entity.ref for row in expected.entity_states):
+                        _, spec, _ = opportunity_rules.config_for(world, entity.ref.id)
+                        opportunity_rules.read_record(world, expected, entity.ref.id, spec)
             validate_extension_entity_states(world, expected)
             validate_snapshot(world, expected)
             if len(expected.events) > MAX_WORLD_EVENTS or _historical_event_rejection(expected) is not None:
                 return current_state, None
-            return expected, event
-        except (ValueError, TypeError, KeyError):
+            return expected, next(e for e in expected.events if e.id == event.id)
+        except (ValueError, TypeError, KeyError, StopIteration):
             return current_state, None
 
     @staticmethod
