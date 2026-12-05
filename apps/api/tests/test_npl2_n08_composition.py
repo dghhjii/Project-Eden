@@ -395,3 +395,12 @@ def test_fresh_rebinding_cannot_choose_other_branch_after_same_turn_receipt():
     assert not n05.rule_available(world, first.state, "work", "port")
     replay = execute(world, first.state)
     assert replay.status == "blocked" and replay.state == first.state
+
+
+def test_activation_cannot_pretend_temporal_wait_is_same_stage():
+    world, _, entry = fixture(activate=True)
+    raw = entry.components[compiler.CONFIG].data
+    raw["nodes"][0]["children"] = ["a", "b", "delay"]
+    raw["nodes"].append({"kind": "delay", "id": "delay", "minutes": 5, "child": "c"})
+    with pytest.raises(ValueError, match="N09/N10"):
+        compiler.activation_plans(world)
