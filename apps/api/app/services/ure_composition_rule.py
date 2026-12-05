@@ -95,10 +95,10 @@ def prepare_plan(*, recipe_id, stages, edges, requests, max_total_minutes=720,
     # executes rather than after the first stage refuses.
     graph = plan.graph()
     graph.validate_time_model()
-    graph.parallel_groups()
     if plan.branches:
         from app.services.ure_composition_branch import validate_branches
         validate_branches(graph, plan.branches)
+    graph.parallel_groups(plan.branches)
     return plan
 
 
