@@ -54,6 +54,9 @@ class ActionRoute:
     # Only saved server-recomputed structured choices set this internal binding.
     contest_target_key: str | None = None
     contest_disengage: bool = False
+    # Server-recomputed F8 selection for reviewed N08 player entry only.
+    npl_player_program: str | None = None
+    npl_player_target: str | None = None
     # Read-only URE2-U11 proposal; never an accepted action or world-state write.
     recipe_proposal: dict[str, Any] | None = None
     recipe_planning_only: bool = False
@@ -367,14 +370,14 @@ def build_local_action_turn(
     package = resolve_world_profile(request.world.world_bible).rule_package
     rule = package.actions.get(route.action_id) if package is not None else None
     target = (rule.objective_contest.target_key if rule is not None
-              and rule.objective_contest is not None else route.contest_target_key)
+              and rule.objective_contest is not None else route.contest_target_key or route.npl_player_target)
     delta = StateDelta(
         time_advance_minutes=0,
         rule_actions=[{
             "action_id": route.action_id,
             "summary": rule.label if route.contest_disengage else route.action_label,
             **({"target_entity_id": target} if target is not None else {}),
-            **({"location_id": request.world_state.current_location_id} if route.contest_target_key else {}),
+            **({"location_id": request.world_state.current_location_id} if route.contest_target_key or route.npl_player_target else {}),
             "importance": 2,
         }],
     )
