@@ -464,6 +464,7 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
             source = by_id[source_id]
             if (continuation.get(source_id, 0) >= source.repeat
                     and continuation.get(node.node_id, 0) < node.repeat
+                    and node.node_id not in resume.skipped
                     and source_id not in node_windows):
                 raise CompositionContractError(
                     "shared interval source window is missing from the resume checkpoint")
