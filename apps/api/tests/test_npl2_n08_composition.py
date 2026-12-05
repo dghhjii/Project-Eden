@@ -443,7 +443,13 @@ def test_temporal_wait_can_enter_n08_active_system_program_without_committing_pr
 
 
 def _install_nested_wait(world, parent_entry, *, kind="delay"):
+    # World review canonicalizes RulePackage mechanics before the final N06
+    # fingerprint pass. Pin nested dependencies against that same canonical
+    # world, not the pre-review raw mechanics representation.
+    from app.services import world_compiler
+    world_compiler._normalize_world(world)
     parent_raw = parent_entry.components[compiler.CONFIG].data
+    effect_budget = 2 if kind == "repeat" else 1
     child = {
         "schema_version": 2, "program_id": "nested-wait", "root": "wait",
         "nodes": [
@@ -457,7 +463,7 @@ def _install_nested_wait(world, parent_entry, *, kind="delay"):
                          "minute": 52560000}] if kind == "repeat" else []),
         "scope": deepcopy(parent_raw["scope"]),
         "audience": deepcopy(parent_raw["audience"]),
-        "budget": {"effects": 1, "horizon_minutes": 60},
+        "budget": {"effects": effect_budget, "horizon_minutes": 60},
         "provenance": "Explicitly reviewed nested temporal fixture",
     }
     install(world, child)
@@ -469,7 +475,14 @@ def _install_nested_wait(world, parent_entry, *, kind="delay"):
         {"kind": "nested", "id": "nested", "program_id": "nested-wait",
          "version": 2, "dependency_digest": child_compiled.fingerprint},
     ]
-    parent_raw["budget"]["effects"] = 1
+    parent_raw["budget"]["effects"] = effect_budget
+    # The review editor normalizes the world again before rebinding all N06
+    # definitions. Prove that this second normalization preserves the pinned
+    # child digest and the parent's exact nested dependency.
+    world_compiler._normalize_world(world)
+    rebound = {p.program_id: p for p in compiler.compile_world_programs(world)}
+    assert rebound["nested-wait"].fingerprint == child_compiled.fingerprint
+    assert rebound["mixed"].nested_dependencies == (("nested-wait", child_compiled.fingerprint),)
     return child_compiled
 
 
@@ -887,14 +900,31 @@ def test_actual_temporal_observation_saved_ephemeral_no_partial_effect(offline, 
     assert final.turn_index == initial.turn_index + 1
     assert op.clock(final) == op.clock(initial)
     assert final.entity_attributes == initial.entity_attributes
-    assert _actual_effects(world, final) == (False, False, False)
     evidence = {e.id for e in final.events}
     assert "turn-5-npc-interaction-n08-social" in evidence
     assert "turn-5-npc-interaction-n08-closure" in evidence
     assert ("turn-5-npc-interaction-n08-constraint" in evidence) == (mode != "blocked")
-    # Actual owner events are absent, rather than hidden only from narration.
-    assert n04.receipt_id("closure") not in evidence
-    assert n05.occurrence("meeting", "accept") not in evidence
+    if mode == "repeat_no_op":
+        # N08's Repeat root stops before its child, so its social composition
+        # effect is absent. The unrelated N04/N05 consumers must still settle
+        # their own independently accepted actor events in this same turn.
+        assert _actual_effects(world, final) == (False, True, True)
+        environment_id = n04.receipt_id("closure")
+        schedule_id = n05.occurrence("meeting", "accept")
+        assert {environment_id, schedule_id}.issubset(evidence)
+        environment_receipt = next(e for e in final.events if e.id == environment_id)
+        schedule_receipt = next(e for e in final.events if e.id == schedule_id)
+        assert environment_receipt.caused_by_event_ids == ["turn-5-npc-interaction-n08-closure"]
+        assert environment_receipt.target_refs[0].storage_key == f"{n04.KIND}:closure"
+        assert schedule_receipt.caused_by_event_ids == ["turn-5-npc-interaction-n08-constraint"]
+        assert schedule_receipt.target_refs[0].storage_key == f"{n05.KIND}:meeting"
+    else:
+        # A waiting/blocked composition reserves its own source operations;
+        # neither an N08 prefix nor the corresponding independent owner leg
+        # may leak from the rejected atomic stage.
+        assert _actual_effects(world, final) == (False, False, False)
+        assert n04.receipt_id("closure") not in evidence
+        assert n05.occurrence("meeting", "accept") not in evidence
     assert not any(e.event_type == "story_event" and e.source_action_id == e.id
                    and any(ref.storage_key == "npl_social_info:meeting-social" for ref in e.target_refs)
                    for e in final.events if e.turn_index == final.turn_index)
