@@ -55,3 +55,22 @@ python -m pytest -q tests/test_npl2_n04_environment_task.py tests/test_npl2_n03_
 ```
 
 Require actual before/after direct F2 and F3 eligibility/resource effect, F8 options, delay not early/one fire, legitimate reschedule and cancellation, watch actual dual API and fresh owner evidence/expiry, terminal no resurrection, prior receipt unchanged, invalid owner/aliases/digest/clock/source/fabricated F2 rejected, full retained history/pruned registration and JSON reload, real SQLite injection rollback at due boundary, same-request retry exactly once and subsequent 409. Negative review and compiler tests must execute. Any failure: report full traceback and exact state diff; OpenCode never writes patches. No default full backend. Web typecheck and product-flow if available since action options changed, but do not claim a dedicated N05 frontend scenario unless actually run. Do not run real model, real saves, unrelated full suite or GitHub Actions. Report every executed command, exit code, count/skip, duration, exact SHA, cleanliness, any limitations. Broaden only on actual cross-module risk or at the later full NPL2 exit. Developer chat must not mark LOCAL_ACCEPTED before actual returned evidence.
+
+
+
+## N05 selective PASS and targeted authorization follow-up — 2026-12-05
+
+First candidate `d135550c24adf8635506462d150d394def957944`: **PASS within executed matrix; formal LOCAL_ACCEPTED pending two critical coverage checks**. User-forwarded OpenCode native Windows evidence: backend batches 35+7+364+36 = 442 passed, 0 failed/skipped; Web typecheck and real browser product-flow passed. Real F2/F3/F8 constraints, deadline/cancel/reschedule, dual APIs, 200 retained events, SQLite injected failure whole-turn rollback and same-request retry verified. Original workspace and controlled worktrees unchanged. Local report `work/eden-n05-acceptance-d135550.md` not directly opened by this chat.
+
+Critical unverified paths (not reported failures): pure read-only recipe planning preview must not fire an otherwise eligible due schedule; actual F3 candidate refusal must emit the coordinator's fail-closed warning and preserve the pending instance and resources. Both are mandatory because they distinguish proposal from execution and safe deferral from silent partial settlement.
+
+Test checkpoint `e22b656ade7c083db327f921b6b45d542bf17e3c`: only `apps/api/tests/test_npl2_n05_constraints_scheduling.py` changes, two new integrated regression functions. Actual production preview admission and both HTTP routes with fake routing result, due pending instance, direct F3 rejected planning guard, exact snapshot/clock/turn/history/runtime preservation, and subsequent ordinary-turn exactly-once firing. Actual dual HTTP routes with corrupted detached F2 candidate at fire; unchanged resources and pending instance, real F3 refusal, both state_warnings, legitimate primary clock advancement, persisted state, duplicate committed request 409 and later ordinary-turn retry once without extra elapsed time. No production changes and no test execution by developer chat.
+
+In new isolated detached Windows worktree at final exact handoff HEAD, from apps/api:
+```powershell
+python -m pytest -vv --tb=long tests/test_npl2_n05_constraints_scheduling.py::test_due_schedule_is_inert_in_actual_read_only_recipe_preview_in_both_apis tests/test_npl2_n05_constraints_scheduling.py::test_due_f3_fail_closed_is_visible_in_both_apis_and_retries_without_partial_effect
+python -m pytest -q tests/test_npl2_n05_constraints_scheduling.py
+```
+Only these tests and changed file required. No repeats of 442-case matrix, no default full pytest, no Actions. Preserve original PASS evidence for unchanged production. If a test fails, supply traceback and exact state differences; OpenCode must not modify candidate. No N06 until formal N05 disposition.
+
+Retain all other limits: no dedicated promotion/recipe permission negatives, historical schema upgrade, Windows native launcher, N05-specific front-end assertions or real models/saves reverified. Watch reschedule prohibition, repeated/late reschedule and some capacity limits have temporary probe evidence only; mixed full-ledger retention case not covered. Full backend not run. Preview follow-up tests read-only routing with fake decision, not the full U11 provider/admission recipe matrix. Injected F2 fault tests coordinator warning on candidate mismatch, not every possible pruning or snapshot failure. Existing finite reviewed scope and turn-boundary semantics remain unchanged.
