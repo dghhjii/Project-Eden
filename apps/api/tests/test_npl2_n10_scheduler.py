@@ -395,3 +395,68 @@ def test_n10_repeat_waits_inside_delay_then_rechecks_stop_after_real_fire(
     replayed = WorldState.model_validate(fourth["world_state"])
     assert replayed.npl_program_instances[0].completed_stage_keys == completed.completed_stage_keys
     assert sum(event.id == fire_id for event in replayed.events) == 1
+
+
+def _seeded_sequence_suffix_case():
+    world, initial, _, thread_id = _seeded_delay_case()
+    entry = next(row for row in world.world_bible.entities
+                 if row.ref.id == "mixed" and compiler.CONFIG in row.components)
+    raw = entry.components[compiler.CONFIG].data
+    delay = next(node for node in raw["nodes"] if node["kind"] == "delay")
+    child = next(node for node in raw["nodes"] if node["id"] == delay["child"])
+    suffix_effect = dict(child)
+    suffix_effect["id"] = "c2"
+    raw["root"] = "root"
+    raw["nodes"] = [
+        {"kind": "sequence", "id": "root", "children": [delay["id"], "after"]},
+        delay, child,
+        {"kind": "repeat", "id": "after", "maximum": 1,
+         "interval_minutes": 5, "stop_when": "stopped", "child": "c2"},
+        suffix_effect,
+    ]
+    raw["conditions"] = [
+        {"kind": "not", "id": "stopped", "child": "available"},
+        {"kind": "environment", "id": "available",
+         "location": {"kind": "location", "id": "port"},
+         "predicate": "rule_available", "rule_id": "work"},
+    ]
+    raw["budget"]["effects"] = 2
+    compiled, = [row for row in compiler.compile_world_programs(world)
+                 if row.program_id == "mixed"]
+    return world, initial, compiled, thread_id
+
+
+def test_n10_sequence_suffix_rechecks_condition_after_due_child(offline, monkeypatch):
+    world, initial, compiled, thread_id = _seeded_sequence_suffix_case()
+    sid, world, initial = _review_and_seed(offline, monkeypatch, world, initial)
+    _configure_turn_clock(monkeypatch, initial.turn_index + 1)
+
+    first = _both_turn(
+        offline, world, initial.model_dump(mode="json"), sid, "观察",
+        "n10-sequence-suffix-start",
+    )
+    first_state = WorldState.model_validate(first["world_state"])
+    process, = first_state.npl_program_instances
+    assert process.thread_id == thread_id
+    frame, = process.wait_boundary.continuation
+    assert (frame.kind, frame.node_id, frame.child_id, frame.child_index) == (
+        "sequence", "root", "temporal", 0,
+    )
+
+    second = _both_turn(
+        offline, world, first_state.model_dump(mode="json"), sid, "继续等待",
+        "n10-sequence-suffix-not-due",
+    )
+    second_state = WorldState.model_validate(second["world_state"])
+    third = _both_turn(
+        offline, world, second_state.model_dump(mode="json"), sid, "继续等待",
+        "n10-sequence-suffix-due",
+    )
+    final = WorldState.model_validate(third["world_state"])
+    completed, = final.npl_program_instances
+    assert completed.wait_boundary is None
+    assert completed.completed_stage_keys == ["n10-delay:mixed:temporal"]
+    assert completed.remaining_effect_budget == compiled.max_effects - 1
+    fire_id = n05.occurrence("meeting", "fire")
+    assert sum(event.id == fire_id for event in final.events) == 1
+    assert not n05.rule_available(world, final, "work", "port")
