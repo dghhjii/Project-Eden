@@ -205,7 +205,7 @@ class RulePackageActionHandler:
     def __init__(self, *, execution_turn_index: int | None = None,
                  replay_scope: tuple[str, str] | None = None, contest_review=None,
                  contest_rule_id: str | None = None, contest_disengage: bool = False,
-                 player_action: str | None = None) -> None:
+                 player_action: str | None = None, dynamic_recipe=None) -> None:
         # Trusted legacy facade may explicitly name its execution turn.
         # This is never read from model parameters or the action proposal.
         self._execution_turn_index = execution_turn_index
@@ -214,6 +214,7 @@ class RulePackageActionHandler:
         self._contest_rule_id = contest_rule_id
         self._contest_disengage = contest_disengage
         self._player_action = player_action
+        self._dynamic_recipe = dynamic_recipe
 
     def handle(
         self,
@@ -274,6 +275,16 @@ class RulePackageActionHandler:
                 context, request, proposal, precondition_result, "rule_version_mismatch"
             )
 
+        if self._dynamic_recipe is not None:
+            try:
+                from app.services.ure_dynamic_recipe import extend_package, rebind_dynamic_recipe
+                binding = rebind_dynamic_recipe(context.world, context.state, self._dynamic_recipe)
+                if (binding.rule_id != proposal.payload.rule_id or binding.actor_key != request.actor_ref.storage_key
+                        or binding.scope != self._replay_scope or request.intent != binding.rule.label):
+                    raise ValueError("dynamic recipe action mismatch")
+                package = extend_package(package, binding)
+            except (ValueError, TypeError, KeyError):
+                return _blocked_result(context, request, proposal, precondition_result, "composition_blocked")
         rule = package.actions.get(proposal.payload.rule_id)
         if rule is None:
             return _blocked_result(
@@ -324,13 +335,18 @@ class RulePackageActionHandler:
                 # settlement. The executor no longer owns a private copy of the
                 # request-building rules, so a recomputation cannot silently
                 # disagree with what the action actually proposed.
-                settlement = settle_reviewed_composition(
-                    context.world, package, context.state,
-                    proposal.payload.rule_id,
-                    actor_key=request.actor_ref.storage_key,
-                    replay_scope=self._replay_scope,
-                    attempt_id=request.action_id,
-                    review_receipt=self._contest_review)
+                if self._dynamic_recipe is not None:
+                    from app.services.ure_dynamic_recipe import settle_dynamic_recipe
+                    settlement = settle_dynamic_recipe(context.world, context.state, binding,
+                        attempt_id=request.action_id, composition_event_id=request.action_id)
+                else:
+                    settlement = settle_reviewed_composition(
+                        context.world, package, context.state,
+                        proposal.payload.rule_id,
+                        actor_key=request.actor_ref.storage_key,
+                        replay_scope=self._replay_scope,
+                        attempt_id=request.action_id,
+                        review_receipt=self._contest_review)
                 if not settlement.accepted:
                     # A stopped recipe (atomic rollback, merge refusal, skipped
                     # branch) or one that used no time and changed no
