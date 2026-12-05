@@ -6,7 +6,7 @@ import { WorldEventTimeline } from "./components/WorldEventTimeline";
 import { WorldClock } from "./components/WorldClock";
 import { demoWorld } from "./data/demoWorld";
 import { advanceLocally } from "./lib/localRuntime";
-import { selectPendingSavedTurn, SavedTurnRequestError, type PendingSavedTurn, type StructuredActionOption } from "./lib/sessionTurnRequest";
+import { selectPendingSavedTurn, SavedTurnRequestError, type PendingSavedTurn, type StructuredActionOption, type RecipeTurnMetadata } from "./lib/sessionTurnRequest";
 import { projectPlayerVisibleEvents } from "./lib/playerVisibleEvents";
 import { requestActionOptions, requestEphemeralStructuredTurn, openingTurn, compileReviewWorld, editReviewWorld, confirmReviewWorld, discardReviewWorld, requestNextTurn, listSavedSessions, createSavedSession, loadSavedSession, deleteSavedSession, requestSavedSessionTurn, getProviderSettings, saveProviderSettings, testProviderConnection, getJevSettings, saveJevSettings, testJevConnection, getBudgetSettings, saveBudgetSettings, createLocalInitialWorldState, downloadDatabaseBackup, restoreDatabaseBackup } from "./lib/worldClient";
 import type { BudgetSettings, BudgetSettingsInput, ModelPriceSettings, JevSettings, JevTestResult, ProviderSettings, ProviderTestResult, ReviewDraft, SessionCreateResult, SessionSummary, SourceIndexSummary, StoryTurn, WorldDefinition, WorldState } from "./types";
@@ -47,6 +47,12 @@ export default function App() {
   const [optionPool, setOptionPool] = useState<{ world: WorldDefinition; state: WorldState; sessionId: string | null; options: StructuredActionOption[]; cohortPromotions: StructuredActionOption[]; refresh: number } | null>(null);
   const [optionNotice, setOptionNotice] = useState("");
   const [structuredRetry, setStructuredRetry] = useState<StructuredActionOption | null>(null);
+  const [recipePanel, setRecipePanel] = useState<{
+    world: WorldDefinition; state: WorldState; sessionId: string | null;
+    metadata: RecipeTurnMetadata; notice: string;
+  } | null>(null);
+  const currentRecipe = recipePanel && recipePanel.world === world &&
+    recipePanel.state === worldState && recipePanel.sessionId === sessionId ? recipePanel : null;
   const currentOptions = optionPool && optionPool.world === world && optionPool.state === worldState &&
     optionPool.sessionId === sessionId && optionPool.refresh === optionRefresh ? optionPool.options : null;
   const currentCohortPromotions = optionPool && optionPool.world === world && optionPool.state === worldState &&
@@ -284,32 +290,50 @@ export default function App() {
     if (!world || !turn || !action || submittingRef.current) return;
     if (structuredRetry && option !== structuredRetry) return;
     if (option && (!worldState || (option !== structuredRetry &&
-        !currentOptions?.includes(option) && !currentCohortPromotions?.includes(option)))) return;
+        !currentOptions?.includes(option) && !currentCohortPromotions?.includes(option) &&
+        currentRecipe?.metadata.recipeOffer?.option !== option))) return;
     // React state may not have rendered yet when a second click arrives.
     submittingRef.current = true;
     setBusy(true);
     try {
       let nextTurn: StoryTurn;
+      let receivedState: WorldState | null = null;
+      let metadata: Partial<RecipeTurnMetadata> = {};
+      const checkPreview = (result: { world_state: WorldState | null } & Partial<RecipeTurnMetadata>) => {
+        if (result.recipePreview && (!result.world_state || !worldState ||
+            result.world_state.turn_index !== worldState.turn_index || option)) {
+          throw new Error("组合预览的回合身份不一致，请重新载入。");
+        }
+      };
       if (sessionId) {
         const pending = selectPendingSavedTurn(pendingSavedTurnRef.current, sessionId, action, undefined,
           noDirectorIntervention ? "no_intervention" : undefined, option?.selection);
         pendingSavedTurnRef.current = pending;
         const result = await requestSavedSessionTurn(sessionId, action, pending.requestId, pending.directorPreference, pending.selection);
+        checkPreview(result);
         nextTurn = result.turn;
-        setWorldState(result.world_state);
+        receivedState = result.world_state;
+        metadata = result;
+        setWorldState(receivedState);
         pendingSavedTurnRef.current = null;
         setNoDirectorIntervention(false);
       } else if (option && worldState) {
         const result = await requestEphemeralStructuredTurn(world, ephemeralMode === "initial" ? null : worldState, history, option.selection);
+        checkPreview(result);
         nextTurn = result.turn;
-        setWorldState(result.world_state);
+        receivedState = result.world_state;
+        metadata = result;
+        setWorldState(receivedState);
         setEphemeralMode("server");
       } else {
-        const result = ephemeralMode === "offline"
+        const result: { turn: StoryTurn; world_state: WorldState | null } & Partial<RecipeTurnMetadata> = ephemeralMode === "offline"
           ? { turn: advanceLocally(world, action, (worldState?.turn_index ?? 0) + 1), world_state: null }
           : await requestNextTurn(world, history, action, ephemeralMode === "server" ? worldState : null,
             !serverContactRef.current, () => { serverContactRef.current = true; });
+        checkPreview(result);
         nextTurn = result.turn;
+        receivedState = result.world_state;
+        metadata = result;
         if (result.world_state) {
           setWorldState(result.world_state);
           setEphemeralMode("server");
@@ -323,6 +347,24 @@ export default function App() {
         }
       }
       setStructuredRetry(null);
+      if (receivedState && (metadata.recipePreview || metadata.recipeOffer)) {
+        setRecipePanel({
+          world, state: receivedState, sessionId,
+          metadata: {
+            recipeOffer: metadata.recipeOffer ?? null,
+            recipePreview: metadata.recipePreview ?? false,
+            recipePendingCalls: metadata.recipePendingCalls ?? 0,
+          },
+          notice: metadata.recipePreview ? nextTurn.narration : "",
+        });
+      } else setRecipePanel(null);
+      if (metadata.recipePreview) {
+        // Preview is not a committed narrative turn. The returned authoritative
+        // snapshot (including ephemeral usage projection) is already applied.
+        setPlayerInput("");
+        setError("");
+        return;
+      }
       setHistory((current) => [...current, action].slice(-6));
       setTurn(nextTurn);
       setPlayerInput("");
@@ -335,6 +377,7 @@ export default function App() {
           // authoritative snapshot instead of inventing a new local turn.
           const saved = await loadSavedSession(sessionId);
           if (!saved) throw new Error("存档不存在。");
+          setRecipePanel(null);
           setWorld(saved.world);
           setWorldState(saved.world_state);
           setSourceIndex(saved.source_index ?? null);
@@ -357,6 +400,7 @@ export default function App() {
         if (option) {
           if (actionError instanceof SavedTurnRequestError && actionError.status >= 400 && actionError.status < 500) {
             setStructuredRetry(null);
+            setRecipePanel(null);
             pendingSavedTurnRef.current = null;
             refreshOptions();
           } else setStructuredRetry(option);
@@ -431,6 +475,8 @@ export default function App() {
         cohortPromotions={currentCohortPromotions ?? []}
         optionNotice={optionNotice}
         structuredRetry={structuredRetry}
+        recipePanel={currentRecipe}
+        onDiscardRecipe={() => { if (!submittingRef.current && !structuredRetry) setRecipePanel(null); }}
         onRefreshOptions={refreshOptions}
         onStructuredAction={option => submitAction(option.label, option)}
         onAction={submitAction}
@@ -445,6 +491,7 @@ export default function App() {
           setPendingWorld(null);
           setPendingReview(null);
           setStructuredRetry(null);
+          setRecipePanel(null);
           setOptionPool(null);
           serverContactRef.current = false;
           setSessionId(null);
@@ -1455,6 +1502,8 @@ interface GameViewProps {
   cohortPromotions: StructuredActionOption[];
   optionNotice: string;
   structuredRetry: StructuredActionOption | null;
+  recipePanel: { metadata: RecipeTurnMetadata; notice: string } | null;
+  onDiscardRecipe: () => void;
   onRefreshOptions: () => void;
   onStructuredAction: (option: StructuredActionOption) => Promise<void>;
   onAction: (action: string) => Promise<void>;
@@ -1814,6 +1863,23 @@ function GameView(props: GameViewProps) {
                 ? ordinaryRetry && <button type="button" className="choice-button" disabled={props.busy} onClick={() => void props.onStructuredAction(ordinaryRetry)}><span>重试：{ordinaryRetry.label}{optionTarget(ordinaryRetry)}</span><small>{optionDuration(ordinaryRetry)}</small></button>
                 : props.options.map(option => <button type="button" className="choice-button" key={option.selection.option_id} disabled={props.busy} onClick={() => void props.onStructuredAction(option)}><span>{option.label}{optionTarget(option)}</span><small>{optionDuration(option)}</small></button>)}
             </div>
+            {props.recipePanel && !props.structuredRetry && <div className="choice-list" aria-label="组合提议">
+              <div className="choice-heading"><span>组合提议 · 尚未执行</span></div>
+              {props.recipePanel.notice && <p role="status">{props.recipePanel.notice}</p>}
+              {props.recipePanel.metadata.recipePreview && <small>本次预览未推进剧情回合；待记账模型调用：{props.recipePanel.metadata.recipePendingCalls}</small>}
+              {props.recipePanel.metadata.recipeOffer && <>
+                <small>请检查各节点及依赖；实际效果由后端重新校验并结算。</small>
+                {props.recipePanel.metadata.recipeOffer.nodes.map(node =>
+                  <div key={node.node_id}><strong>{node.node_id} · {node.label}</strong><small> · {node.operation} · {node.time_mode === "instant" ? "即时" : node.minutes + " 分钟"} × {node.repeat}</small></div>
+                )}
+                <small>依赖：{props.recipePanel.metadata.recipeOffer.edges.map(([from, to]) => from + " → " + to).join("；") || "无"}</small>
+                <button type="button" className="choice-button" disabled={props.busy}
+                  onClick={() => void props.onStructuredAction(props.recipePanel!.metadata.recipeOffer!.option)}>
+                  <span>确认组合提议</span><small>{optionDuration(props.recipePanel.metadata.recipeOffer.option)}</small>
+                </button>
+              </>}
+              <button type="button" className="button-quiet" disabled={props.busy} onClick={props.onDiscardRecipe}>关闭提议（不执行）</button>
+            </div>}
             {(props.cohortPromotions.length > 0 || promotionRetry) && <div className="choice-list" aria-label="群体晋升">
               <div className="choice-heading"><span>群体晋升</span></div>
               {props.structuredRetry
