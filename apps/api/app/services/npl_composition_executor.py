@@ -687,6 +687,10 @@ def resume_waiting_stage(world, state, instance, observer_id, *, director=None):
         boundary.kind, boundary.program_id, boundary.node_id,
         boundary_iteration if boundary.kind == "repeat" else None,
     )
+    wait_transition_key = (
+        f"n10-repeat-wait:{boundary.program_id}:{boundary.node_id}:{boundary_iteration}"
+        if boundary.kind == "repeat" else current_stage_key
+    )
 
     parallel_index = next((i for i, frame in enumerate(frames)
                            if frame.kind == "parallel"), None)
@@ -741,7 +745,10 @@ def resume_waiting_stage(world, state, instance, observer_id, *, director=None):
                             pending.boundary,
                             continuation=tuple(frames[:index]) + tuple(pending.boundary.continuation),
                         )
-                        return CompositionResult("waiting", state, boundary=new_boundary)
+                        return CompositionResult(
+                            "waiting", state, boundary=new_boundary,
+                            stage_keys=(wait_transition_key,),
+                        )
                     except Refused:
                         return blocked()
                 keys = [stage_key(boundary.kind, boundary.program_id, boundary.node_id,
@@ -819,7 +826,10 @@ def resume_waiting_stage(world, state, instance, observer_id, *, director=None):
             pending.boundary,
             continuation=frames + (temporal_frame,) + tuple(pending.boundary.continuation),
         )
-        return CompositionResult("waiting", state, boundary=new_boundary)
+        return CompositionResult(
+            "waiting", state, boundary=new_boundary,
+            stage_keys=(wait_transition_key,),
+        )
     except Refused:
         return blocked()
 
