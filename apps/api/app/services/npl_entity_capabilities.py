@@ -102,18 +102,21 @@ def validate_lifecycle_snapshot(world, state):
         if row is None:
             continue
         phase = row.components[STATE].data["phase"]
-        # The complete finite history is retained; no reappearance after departure.
+        # Retention may prune older event receipts. The durable record remains
+        # authoritative: never resurrect a departed item because an event fell
+        # out of the bounded history. Validate each receipt still retained.
         present = {event.id: event for event in state.events}
-        path = OPERATIONS[:OPERATIONS.index(phase)+1]
+        path = OPERATIONS[:OPERATIONS.index(phase) + 1]
         for operation in path:
             occurrence = _identity(entity.ref.id, operation)
-            if occurrence not in present:
-                raise ValueError("lifecycle record has no accepted evidence")
-            if present[occurrence].target_refs != [entity.ref]:
-                raise ValueError("lifecycle evidence target mismatch")
+            event = present.get(occurrence)
+            if event is not None and (event.target_refs != [entity.ref]
+                    or event.source_action_id != occurrence
+                    or event.turn_index > row.components[STATE].data["accepted_turn"]):
+                raise ValueError("lifecycle retained evidence mismatch")
         for operation in OPERATIONS[len(path):]:
             if _identity(entity.ref.id, operation) in present:
-                raise ValueError("lifecycle event without state advancement")
+                raise ValueError("lifecycle event without accepted state advancement")
 
 
 def validate_lifecycle_definitions(world):
