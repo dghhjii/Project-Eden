@@ -12,7 +12,7 @@ from app.services import npl_dsl_compiler as compiler
 from app.services import opportunity_rules as op
 from app.services import npl_entity_capabilities as item
 from app.services.state_transition import StateTransitionService
-from test_npl2_n06_typed_dsl import install, simple, ref
+from test_npl2_n06_typed_dsl import install, simple, ref, effect
 from test_npl2_n04_environment_task import rule_fixture, initial_stage, accepted_actor_event, contract as environment, settle as settle_environment
 from test_npl2_n05_constraints_scheduling import start, advance, settle as settle_schedule
 from test_npl2_n03_social_information import contract as social, interaction, settle as settle_social
@@ -22,15 +22,13 @@ from test_local_npc_behavior import offline
 T,F,U=n07.T,n07.F,n07.U
 
 
-def branch_program(world, condition, *, observer="hero", other=True, extra=(), trigger=None, stop=None, schedule_exists=False):
-    if schedule_exists:
+def branch_program(world, condition, *, observer="hero", other=True, extra=(), trigger=None, stop=None, effect_node=None):
+    # Some fixtures already own a reviewed capability. Bind it explicitly
+    # rather than introducing an unrelated N05 schedule that assumes "work".
+    # Production N06 must still validate the exact family/operation/version.
+    if effect_node is not None:
         raw={"schema_version":2,"program_id":"decision","root":"e",
-             "nodes":[{"kind":"effect","id":"e","capability":{
-                 "family":"scheduling","operation":"schedule","version":1,
-                 "definition":ref("npl_constraint_schedule","meeting")}}],
-             "scope":[ref("npl_constraint_schedule","meeting"),ref("character","hero"),
-                      ref("character","mira"),ref("location","port")],
-             "audience":[ref("character","hero")],
+             "nodes":[deepcopy(effect_node)],
              "budget":{"effects":1,"horizon_minutes":60},"provenance":"Reviewed N07"}
     else:
         raw=simple(world,"decision")
@@ -178,22 +176,38 @@ def test_entity_reads_own_location_and_no_remote_presence_disclosure():
 def test_actual_item_lifecycle_updates_entity_condition_not_catalog_identity():
     from test_npl2_entity_lifecycle import fixture, advance_with_evidence
     world,state=fixture()
+    original_entities=[e.ref for e in world.world_bible.entities]
     branch_program(world,{"kind":"entity","id":"c","entity":ref("item","ordinary-letter"),
-                          "predicate":"available"})
+                          "predicate":"available"},
+                   effect_node=effect("e","entity","state_change","item","ordinary-letter"))
+    # The observation program must not mint another capability or modify
+    # the N02 fixture's rule package to make an irrelevant schedule legal.
+    assert [e.ref for e in world.world_bible.entities if e.ref.kind!=compiler.KIND]==original_entities
+    compiled,=compiler.compile_world_programs(world)
+    assert len(compiled.dependencies)==2
+    assert {(r.family,r.operation,r.source_key) for r in compiled.dependencies}=={
+        ("entity","state_change","item:ordinary-letter")}
     expect(world,state,F)
     stage=state.model_copy(update={"turn_index":state.turn_index+1},deep=True)
     p,=item.proposals_for(world,stage)
+    assert p.payload.operation=="introduce"
     introduced,event=StateTransitionService.apply_director_entity_lifecycle(world,stage,p)
     assert event is not None
+    assert item.available(world,introduced,"ordinary-letter")
     expect(world,introduced,T)
     later=advance_with_evidence(introduced,"reviewed-letter-opened")
     p,=item.proposals_for(world,later)
+    assert p.payload.operation=="state_change"
     changed,event=StateTransitionService.apply_director_entity_lifecycle(world,later,p)
     assert event is not None
+    assert item.available(world,changed,"ordinary-letter")
+    expect(world,changed,T)
     last=advance_with_evidence(changed,"reviewed-letter-stored")
     p,=item.proposals_for(world,last)
+    assert p.payload.operation=="depart"
     departed,event=StateTransitionService.apply_director_entity_lifecycle(world,last,p)
     assert event is not None
+    assert not item.available(world,departed,"ordinary-letter")
     expect(world,departed,F)
 
 
@@ -245,13 +259,32 @@ def test_actual_n05_constraint_changes_environmental_branch():
     world,state=rule_fixture()
     start(world,"meeting","apply")
     branch_program(world,{"kind":"environment","id":"c","location":ref("location","port"),
-                          "predicate":"rule_available","rule_id":"work"},schedule_exists=True)
+                          "predicate":"rule_available","rule_id":"work"},
+                   effect_node=effect("e","constraint","apply","npl_constraint_schedule","meeting"))
+    compiled,=compiler.compile_world_programs(world)
+    assert len(compiled.dependencies)==2
+    assert {(r.family,r.operation,r.source_key) for r in compiled.dependencies}=={
+        ("constraint","apply","npl_constraint_schedule:meeting")}
+    # The previous incorrect reference must still be rejected by N06.
+    invalid=world.model_copy(deep=True)
+    definition=next(e for e in invalid.world_bible.entities if e.ref.kind==compiler.KIND)
+    for node in definition.components[compiler.CONFIG].data["nodes"]:
+        if node["kind"]=="effect":
+            node["capability"].update(family="scheduling",operation="schedule")
+    with pytest.raises(ValueError,match="N06 schedule operation mismatch"):
+        compiler.compile_world_programs(invalid)
+    from app.services import npl_constraints_scheduling as n05
     stage=initial_stage(world,state)
     expect(world,stage,T)
+    assert n05.rule_available(world,stage,"work","port")
     stage.events.append(accepted_actor_event(stage,"start-source"))
     blocked=settle_schedule(world,stage,"meeting")
+    assert n05.row_for(world,blocked,"meeting").status=="active"
+    assert not n05.rule_available(world,blocked,"work","port")
     expect(world,blocked,F)
     expired=settle_schedule(world,advance(world,blocked,30),"meeting","expire")
+    assert n05.row_for(world,expired,"meeting").status=="expired"
+    assert n05.rule_available(world,expired,"work","port")
     expect(world,expired,T)
 
 
