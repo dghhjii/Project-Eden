@@ -7,7 +7,7 @@ Only the existing atomic external-pair consumer calls this first registry slice.
 from dataclasses import dataclass
 from types import MappingProxyType
 
-from app.domain.actions import ExternalPairPayload
+from app.domain.actions import ExternalPairPayload, OpportunityOpenPayload, ResourceGrantPayload
 from app.domain.entities import EntityRef
 from app.domain.narrative_program import DebitReference, OpeningReference
 from app.services import external_resource_grant as grant, opportunity_rules as op
@@ -32,6 +32,8 @@ class BoundCapability:
 
 def bind_v5_capabilities(world, state, proposal):
     """Resolve existing V5 refs, no caller/model-supplied amounts or permissions."""
+    from app.services.external_pair import request_for
+    request_for(world, state, proposal)
     payload = proposal.payload
     if not isinstance(payload, ExternalPairPayload):
         raise ValueError("typed external pair required")
@@ -51,6 +53,8 @@ def bind_v5_capabilities(world, state, proposal):
     refs = {type(ref): ref for ref in programs[0].effects}
     if set(refs) != set(_DISPATCH):
         raise ValueError("unsupported capability reference")
+    require_enabled("resource", "debit", entity.components[grant.CONFIG].schema_version)
+    require_enabled("opportunity_task", "opportunity_open", slot.components[op.CONFIG].schema_version)
     location = EntityRef(kind="location", id=spec.location_id)
     owner = EntityRef(kind="character", id=player.id).storage_key
     return (
@@ -99,3 +103,84 @@ def dispatch_reviewed_pair(world, state, proposal):
     # The existing consumer independently checks the complete write union and
     # F3 reconstructs the canonical accepted occurrences; no commit here.
     return tuple(results)
+
+
+# Catalog metadata is not authority. Only the three operations with existing
+# lawful constructors are enabled; future modules must supply actual consumers.
+@dataclass(frozen=True)
+class CapabilityDefinition:
+    family: str
+    operation: str
+    enabled: bool
+    authority: str | None = None
+    parameter: str | None = None
+    versions: tuple[int, ...] = ()
+
+
+_FAMILIES = (
+    ("resource", ("grant", "debit", "transfer")),
+    ("entity", ("introduce", "depart", "state_change")),
+    ("social", ("relationship_change", "membership_change", "authority_change")),
+    ("information", ("introduce", "reveal", "transmit")),
+    ("environment", ("location_state_change", "modifier_apply", "modifier_remove")),
+    ("opportunity_task", ("opportunity_open", "opportunity_close", "task_introduce", "objective_change")),
+    ("constraint", ("apply", "remove")),
+    ("scheduling", ("schedule", "cancel", "reschedule", "condition_watch")),
+)
+_ENABLED = {
+    ("resource", "grant"): ("reviewed_system", "integer_resource", (1, 2, 3)),
+    ("resource", "debit"): ("reviewed_system", "integer_resource", (4, 5)),
+    ("opportunity_task", "opportunity_open"): ("reviewed_system", "duration_minutes", (1, 2, 3, 4)),
+}
+CAPABILITIES = MappingProxyType({
+    (family, operation): CapabilityDefinition(
+        family, operation, (family, operation) in _ENABLED,
+        *_ENABLED.get((family, operation), (None, None, ())))
+    for family, operations in _FAMILIES for operation in operations
+})
+
+
+def require_enabled(family, operation, version):
+    definition = CAPABILITIES.get((family, operation))
+    if (definition is None or not definition.enabled or type(version) is not int
+            or version not in definition.versions):
+        raise ValueError("unsupported capability or version")
+    return definition
+
+
+def dispatch_standalone(world, state, request, proposal):
+    """Rebind system authority on every F2/F3 invocation; never commit here."""
+    payload = proposal.payload
+    if isinstance(payload, OpportunityOpenPayload):
+        if not op.validate_open_binding(world, state, request, proposal):
+            raise ValueError("unbound opportunity capability")
+        entity, spec, _ = op.config_for(world, payload.opportunity_id)
+        require_enabled("opportunity_task", "opportunity_open",
+                        entity.components[op.CONFIG].schema_version)
+        if type(spec.duration_minutes) is not int or not 1 <= spec.duration_minutes <= 1440:
+            raise ValueError("invalid duration")
+        candidate = op.open_candidate(world, state, payload.opportunity_id)
+        expected_attributes = state.entity_attributes
+    elif isinstance(payload, ResourceGrantPayload):
+        if not grant.validate_binding(world, state, request, proposal):
+            raise ValueError("unbound resource capability")
+        entity, spec, player, _, attr, _, _ = grant.config_for(world, payload.grant_id)
+        operation = "debit" if isinstance(spec, grant.ResourceDebitConfig) else "grant"
+        require_enabled("resource", operation, entity.components[grant.CONFIG].schema_version)
+        if type(spec.amount) is not int or not 1 <= spec.amount <= 20:
+            raise ValueError("invalid resource amount")
+        owner = EntityRef(kind="character", id=player.id).storage_key
+        expected_attributes = {key: dict(values) for key, values in state.entity_attributes.items()}
+        expected_attributes[owner][spec.attribute_id] = grant.checked_integer_add(
+            attr, expected_attributes[owner][spec.attribute_id], grant.resource_delta(spec))
+        candidate = grant.grant_candidate(world, state, payload.grant_id)
+    else:
+        raise ValueError("unsupported standalone capability payload")
+    if (len(candidate.entity_states) != len(state.entity_states) + 1
+            or candidate.entity_states[:-1] != state.entity_states
+            or candidate.entity_states[-1].ref != entity.ref
+            or candidate.entity_attributes != expected_attributes
+            or candidate.model_copy(update={"entity_states": state.entity_states,
+                                            "entity_attributes": state.entity_attributes}) != state):
+        raise ValueError("unexpected capability write set")
+    return candidate
