@@ -1051,6 +1051,10 @@ def validate_npc_plan_step(
         )
         return output
     plan = plan_matches[0]
+    from app.services.npl_environment_task import objective_available
+    if not objective_available(context.world, context.state, plan.character_id, plan.goal_id):
+        _add_issue(output, code="n04_objective_suspended", field="proposal.payload.plan_id",
+                   message="The goal owner has suspended this reviewed objective.")
     if plan.character_id != actor_id:
         _add_issue(
             output,
