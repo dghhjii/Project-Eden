@@ -123,15 +123,17 @@ def test_a_v16_snapshot_cannot_promote_a_forged_composition_checkpoint():
 
 def test_a_v17_composition_checkpoint_survives_then_migration_is_idempotent():
     world, _ = fixture()
+    import json
     from app.services.ure_composition_checkpoint import (
-        ActivityCheckpoint, encode_activities,
+        ActivityCheckpoint, CompositionCheckpointError, decode_activities,
+        encode_activities,
     )
     entry = ActivityCheckpoint(
         activity_id="act-1", world_id=world.id, scope=("saved", "migrate"),
         actor_key="character:hero", source_rule_id="plan",
         review_revision="a" * 64, recipe_id="recipe", recipe_digest="b" * 64,
         dependency_digest="c" * 64, status="paused", cursor=("work#0",),
-        turn_index=3)
+        continuation=(("work", 1),), turn_index=3)
     holder = WorldState.model_validate(_v15(schema_version=17))
     encode_activities({"act-1": entry}, holder)
     payload = holder.ure_composition_checkpoints_json
@@ -140,3 +142,26 @@ def test_a_v17_composition_checkpoint_survives_then_migration_is_idempotent():
     again, changed_again = migrate_world_state(world, state)
     assert changed_again is False
     assert again.ure_composition_checkpoints_json == payload
+    assert decode_activities(again) == {"act-1": entry}
+
+    # The pre-window v1 document is also authoritative at WorldState v17.
+    # Preserve its original bytes; do not fabricate interval evidence.
+    old_body = entry.body()
+    old_body.pop("windows")
+    old_payload = json.dumps({"version": 1, "activities": [old_body]},
+                             sort_keys=True, separators=(",", ":"))
+    old_holder = holder.model_copy(deep=True)
+    old_holder.ure_composition_checkpoints_json = old_payload
+    migrated, _ = migrate_world_state(world, old_holder)
+    assert migrated.ure_composition_checkpoints_json == old_payload
+    assert decode_activities(migrated) == {"act-1": entry}
+    migrated_again, changed_again = migrate_world_state(world, migrated)
+    assert changed_again is False
+    assert migrated_again.ure_composition_checkpoints_json == old_payload
+
+    # A cursor that claims a settled instance without its count is invalid,
+    # not a legitimate current checkpoint to normalize or resume.
+    invalid = entry.body()
+    invalid["continuation"] = []
+    with pytest.raises(CompositionCheckpointError, match="does not match continuation"):
+        ActivityCheckpoint.from_body(invalid)

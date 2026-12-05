@@ -1,8 +1,9 @@
 """URE 2.0 U10 composition with the real U06 progress solver.
 
 ADR-URE2-015 requires U06 to be usable as a composition node. U06 owns a durable
-checkpoint document, which a parallel merge cannot combine, so a shared-group
-progress stage must be refused rather than silently dropped.
+checkpoint document. Parallel peers supply complete detached snapshots; the
+merge compares each to the common authoritative base and combines only actual
+identity-keyed changes. Conflicting changes and deletions are refused.
 
 The fixture is the real reviewed U06 runtime: one settlement writes the reviewed
 output attribute, debits the reviewed input, and advances the reviewed interval.
@@ -122,16 +123,25 @@ def test_two_peers_cannot_disagree_about_one_checkpoint_identity():
     records = decode_checkpoints(base_payload, world_id=world.id, scope=SCOPE)
     assert len(records) == 1
 
-    # Two peers that both advanced the SAME identity differently: same fields,
-    # different witness. This is exactly the case the merge must refuse.
+    # The common base is not a competing writer. A peer that leaves the
+    # record unchanged must not block another peer's legitimate update.
     from dataclasses import replace
     advanced = replace(records[0], progress_witness=records[0].progress_witness + 4)
     diverged = encode_checkpoints((advanced,), world_id=world.id, scope=SCOPE)
     assert diverged != base_payload
+    for peers in ([base_payload, diverged], [diverged, base_payload],
+                  [diverged, diverged]):
+        merged = _merge_checkpoints("ure_progress_checkpoints_json", world, SCOPE,
+                                    base_payload, peers)
+        assert decode_checkpoints(merged, world_id=world.id, scope=SCOPE) == (advanced,)
 
-    with pytest.raises(ValueError, match="checkpoint conflict"):
-        _merge_checkpoints("ure_progress_checkpoints_json", world, SCOPE,
-                           base_payload, [base_payload, diverged])
+    # Real disagreement requires TWO changes relative to the same base.
+    other = replace(records[0], progress_witness=records[0].progress_witness + 7)
+    other_payload = encode_checkpoints((other,), world_id=world.id, scope=SCOPE)
+    for peers in ([diverged, other_payload], [other_payload, diverged]):
+        with pytest.raises(ValueError, match="checkpoint conflict"):
+            _merge_checkpoints("ure_progress_checkpoints_json", world, SCOPE,
+                               base_payload, peers)
 
 
 def test_the_merge_adds_a_new_identity_instead_of_replacing_it():
@@ -152,15 +162,36 @@ def test_the_merge_adds_a_new_identity_instead_of_replacing_it():
         identity=replace(records[0].identity, project_id="project-other"),
         progress_witness=3)
     from app.services.ure_progress_checkpoint import encode_checkpoints
-    other_payload = encode_checkpoints((other_identity,), world_id=world.id,
-                                       scope=SCOPE)
+    # The runtime passes a complete peer document, not an additions-only
+    # patch. Its untouched baseline record must remain present.
+    other_payload = encode_checkpoints((*records, other_identity),
+                                       world_id=world.id, scope=SCOPE)
+    advanced = replace(records[0], progress_witness=records[0].progress_witness + 4)
+    advanced_payload = encode_checkpoints((advanced,), world_id=world.id, scope=SCOPE)
 
     merged = _merge_checkpoints("ure_progress_checkpoints_json", world, SCOPE,
                                 payload, [other_payload])
     merged_records = decode_checkpoints(merged, world_id=world.id, scope=SCOPE)
     assert len(merged_records) == 2
-    assert {r.identity.project_id for r in merged_records} == {
-        "project_work", "project-other"}
+    assert {r.identity: r for r in merged_records} == {
+        records[0].identity: records[0], other_identity.identity: other_identity}
+
+    # An independent new project and a real update to an existing project
+    # both survive the merge, regardless of peer evaluation order.
+    for peers in ([other_payload, advanced_payload], [advanced_payload, other_payload]):
+        merged = _merge_checkpoints("ure_progress_checkpoints_json", world, SCOPE,
+                                    payload, peers)
+        merged_records = decode_checkpoints(merged, world_id=world.id, scope=SCOPE)
+        assert len(merged_records) == 2
+        assert {r.identity: r for r in merged_records} == {
+            advanced.identity: advanced, other_identity.identity: other_identity}
+
+    # A document missing the existing record is a deletion, not an addition.
+    missing_base = encode_checkpoints((other_identity,), world_id=world.id,
+                                      scope=SCOPE)
+    with pytest.raises(CompositionContractError, match="checkpoint deletion"):
+        _merge_checkpoints("ure_progress_checkpoints_json", world, SCOPE,
+                           payload, [missing_base])
 
 
 def test_a_sequential_world_stage_after_progress_is_allowed():
