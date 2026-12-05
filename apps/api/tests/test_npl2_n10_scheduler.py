@@ -676,7 +676,7 @@ def test_n10_terminal_f7_thread_cancels_due_cursor_before_fire(offline, monkeypa
             "updated_turn": abandoned_candidate.turn_index,
         })
     )
-    terminal = StateTransitionService.apply_npl_program_instance_reconciliation(
+    terminal, _ = StateTransitionService.apply_npl_program_instance_reconciliation(
         world, waiting, abandoned_candidate, (),
     )
     ended = terminal.npl_program_instances[0]
@@ -704,8 +704,6 @@ def test_n10_paused_f7_cursor_is_not_run_until_thread_resumes():
     from app.services.npl_program_lifecycle import reconcile_program_instances
     from app.services.npl_program_scheduler import resume_due_processes
 
-    candidate = initial.model_copy(deep=True)
-    candidate.turn_index += 1
     from test_npl2_n09_lifecycle import _add_f7_goal_thread
     initial, thread_id, _ = _add_f7_goal_thread(world, initial)
     candidate = initial.model_copy(deep=True)
@@ -739,7 +737,7 @@ def test_n10_paused_f7_cursor_is_not_run_until_thread_resumes():
             )],
         }),
     })
-    started = StateTransitionService.apply_npl_program_instance_reconciliation(
+    started, _ = StateTransitionService.apply_npl_program_instance_reconciliation(
         world, initial, candidate, (waiting_observation,),
     )
     paused = started.npl_program_instances[0]
@@ -752,7 +750,7 @@ def test_n10_paused_f7_cursor_is_not_run_until_thread_resumes():
         world, started, StateDelta(time_advance_minutes=5), due_candidate.turn_index,
     )
     assert due_outcome.status == "accepted"
-    still_paused = StateTransitionService.apply_npl_program_instance_reconciliation(
+    still_paused, _ = StateTransitionService.apply_npl_program_instance_reconciliation(
         world, started, due_outcome.state, (),
     )
     assert still_paused.npl_program_instances[0].status == "paused"
@@ -766,7 +764,7 @@ def test_n10_paused_f7_cursor_is_not_run_until_thread_resumes():
     resume_candidate.story_threads[thread_index] = resume_candidate.story_threads[thread_index].model_copy(update={
         "state": "developing", "updated_turn": resume_candidate.turn_index,
     })
-    resumed = StateTransitionService.apply_npl_program_instance_reconciliation(
+    resumed, _ = StateTransitionService.apply_npl_program_instance_reconciliation(
         world, still_paused, resume_candidate, (),
     )
     assert resumed.npl_program_instances[0].status == "active"
