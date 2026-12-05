@@ -396,19 +396,9 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
     if branches:
         from app.services.ure_composition_branch import validate_branches
         validate_branches(graph, branches)
-        # A branch-controlled node must not settle before its source does. Order
-        # it explicitly after that source, without claiming the source already
-        # gates it (validate_branches rejects that case as undecidable).
-        extra = []
-        for plan in branches:
-            source = plan.condition.source_node_id
-            for successor in plan.when_true + plan.when_false:
-                if (source, successor) not in graph.edges:
-                    extra.append((source, successor))
-        if extra:
-            graph = RecipeGraph(
-                graph.version, graph.recipe_id, graph.nodes,
-                graph.edges + tuple(extra), graph.max_total_minutes)
+    # Branch facts and shared-interval windows are causal dependencies. F2/F3
+    # consume this same effective DAG for ordering, skip closure and cursor checks.
+    graph = graph.with_implicit_edges(branches)
     if (any(n.time_mode == "shared_interval" for n in graph.nodes)
             and interval_start_minute is None):
         raise CompositionContractError(
