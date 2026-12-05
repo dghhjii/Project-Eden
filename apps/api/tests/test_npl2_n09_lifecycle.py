@@ -455,3 +455,47 @@ def test_n09_terminal_f7_goal_is_not_resurrected_by_a_true_n07_trigger():
     plans = compiler.activation_plans(world)
     assert plans
     assert lifecycle.filter_started_activations(world, terminal, plans) == ()
+
+
+def _accepted_terminal_n09_state():
+    world, previous, _, observation, thread_id, _ = _seeded_waiting_case()
+    candidate = previous.model_copy(deep=True)
+    candidate.turn_index += 1
+    started, _ = StateTransitionService.apply_npl_program_instance_reconciliation(
+        world, previous, candidate, (observation,),
+    )
+    terminal_candidate = started.model_copy(deep=True)
+    terminal_candidate.turn_index += 1
+    thread_index = next(
+        i for i, row in enumerate(terminal_candidate.story_threads) if row.id == thread_id
+    )
+    terminal_candidate.story_threads[thread_index] = (
+        terminal_candidate.story_threads[thread_index].model_copy(update={
+            "state": "resolved",
+            "terminal_outcome": "completed",
+            "updated_turn": terminal_candidate.turn_index,
+        })
+    )
+    terminal, _ = StateTransitionService.apply_npl_program_instance_reconciliation(
+        world, started, terminal_candidate, (),
+    )
+    return terminal
+
+
+def test_n09_saved_terminal_outcome_must_match_canonical_f7_state():
+    raw = _accepted_terminal_n09_state().model_dump(mode="json")
+    raw["npl_program_instances"][0]["terminal_outcome"] = "failed"
+    with pytest.raises(ValueError, match="NPL terminal outcome must match canonical F7 thread state"):
+        WorldState.model_validate(raw)
+
+
+def test_n09_saved_terminal_aftermath_must_match_exact_f7_progress_evidence():
+    raw = _accepted_terminal_n09_state().model_dump(mode="json")
+    instance = raw["npl_program_instances"][0]
+    thread = next(row for row in raw["story_threads"] if row["id"] == instance["thread_id"])
+    # A retained but non-current historical reference is valid F7 evidence, but
+    # it cannot replace the exact progress event that ended this process.
+    thread["evidence_event_ids"].append("n09-extra-aftermath")
+    instance["aftermath_event_ids"] = ["n09-extra-aftermath"]
+    with pytest.raises(ValueError, match="NPL terminal aftermath must match exact F7 progress evidence"):
+        WorldState.model_validate(raw)
