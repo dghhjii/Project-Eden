@@ -324,7 +324,8 @@ def _read_record(world: WorldDefinition, state: WorldState, key: str, spec: Oppo
         if (record.claimed_turn is not None
                 or not record.opened_turn < record.closed_turn <= state.turn_index
                 or not closed_receipt_valid(world, state, key, record.closed_turn,
-                                            record.close_receipt_id)):
+                                            record.close_receipt_id,
+                                            record.opened_minute, record.deadline_minute)):
             raise ValueError("invalid reviewed N04 closure")
     elif component.schema_version == 5:
         if not isinstance(spec, CompetitiveOpportunityConfig) or spec.mode != "optional":
