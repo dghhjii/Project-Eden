@@ -184,6 +184,9 @@ def validate_snapshot(world, state):
                 raise ValueError("N05 orphan accepted receipt")
             continue
         if spec.operation in CONTROL:
+            if any(event.id in {occurrence(key, "fire"), occurrence(key, "expire")}
+                   for event in state.events):
+                raise ValueError("N05 control cannot fire")
             target = records[spec.target_id]
             if target is None or (data.turn, data.minute) < (target.turn, target.minute):
                 raise ValueError("N05 control without earlier instance")
@@ -198,7 +201,9 @@ def validate_snapshot(world, state):
         expected_due = data.minute + (spec.delay_minutes or 0)
         if rescheduled:
             change, receipt = rescheduled[0]
-            if receipt.minute >= expected_due:
+            if (receipt.minute >= expected_due
+                    or (data.finished_minute is not None and receipt.minute > data.finished_minute)
+                    or (data.fired_minute is not None and receipt.minute > data.fired_minute)):
                 raise ValueError("N05 reschedule after due")
             expected_due = receipt.minute + change.delay_minutes
         if data.due != expected_due:
@@ -221,6 +226,10 @@ def validate_snapshot(world, state):
                     or (rescheduled and data.fired_minute < rescheduled[0][1].minute)):
                 raise ValueError("N05 premature/late trigger")
             _receipt(world, state, key, "fire", data.fired_turn, data.fired_minute)
+        for stage, present in (("fire", fired and spec.operation != "apply"),
+                               ("expire", data.status == "expired")):
+            if not present and any(event.id == occurrence(key, stage) for event in state.events):
+                raise ValueError("N05 orphan lifecycle receipt")
         if data.status == "pending" and (fired or finished):
             raise ValueError("N05 pending instance has terminal history")
         if data.status == "active" and (not fired or finished):
@@ -235,9 +244,10 @@ def validate_snapshot(world, state):
                         not fired or not data.fired_minute <= data.finished_minute < data.fired_minute + spec.duration_minutes))):
                 raise ValueError("N05 invalid control receipt")
         elif data.status == "expired":
-            if (not finished or fired or spec.operation != "condition_watch"
-                    or data.finished_minute < data.due):
-                raise ValueError("N05 invalid watch expiry")
+            if (not finished or (fired and data.finished_minute < data.fired_minute + spec.duration_minutes)
+                    or (not fired and (spec.operation != "condition_watch"
+                                       or data.finished_minute < data.due))):
+                raise ValueError("N05 invalid expiry")
             _receipt(world, state, key, "expire", data.finished_turn, data.finished_minute)
 
 
@@ -283,6 +293,8 @@ def _watch_source(world, state, spec):
     rows = [e for e in state.events if e.id == goal.last_event_id]
     if (len(rows) != 1 or rows[0].turn_index != state.turn_index
             or rows[0].source_action_id != rows[0].id
+            or rows[0].actor_ref != EntityRef(kind="character", id=spec.actor_id)
+            or rows[0].event_type not in {"npc_action", "rule_action", "npc_interaction"}
             or not {spec.actor_id,op.protagonist(world).id}.issubset(rows[0].known_by_character_ids)):
         return None
     return rows[0]
@@ -290,11 +302,10 @@ def _watch_source(world, state, spec):
 
 def _bound(world, state, key, stage):
     from app.services.npl_capability_registry import require_enabled
-    validate_snapshot(world, state)
     entity, spec, digest = config_for(world, key)
     require_enabled("constraint" if spec.operation in {"apply","remove"} else "scheduling",
                     spec.operation, 1)
-    if len(state.events) >= 200 or any(e.id == occurrence(key,stage) for e in state.events):
+    if any(e.id == occurrence(key,stage) for e in state.events):
         raise ValueError("N05 receipt capacity or replay")
     now = op.clock(state)
     record = row_for(world,state,key)
@@ -315,12 +326,18 @@ def _bound(world, state, key, stage):
         elif spec.operation == "apply" and not rule_available(world,state,spec.rule_id,spec.location_id):
             raise ValueError("N05 overlapping live restriction")
         return entity,spec,digest,source
-    if not isinstance(record, Instance) or record.status != "pending":
-        raise ValueError("N05 not pending")
+    if not isinstance(record, Instance):
+        raise ValueError("N05 instance unavailable")
     if stage == "expire":
-        if spec.operation != "condition_watch" or now < record.due:
-            raise ValueError("N05 watch not expired")
+        watch_due = (record.status == "pending" and spec.operation == "condition_watch"
+                     and now >= record.due)
+        active_due = (record.status == "active"
+                      and now >= record.fired_minute + spec.duration_minutes)
+        if not (watch_due or active_due):
+            raise ValueError("N05 not expired")
         return entity,spec,digest,None
+    if record.status != "pending":
+        raise ValueError("N05 not pending")
     if stage != "fire":
         raise ValueError("N05 invalid stage")
     if spec.operation == "schedule" and now >= record.due:
@@ -331,13 +348,17 @@ def _bound(world, state, key, stage):
             raise ValueError("N05 no newly accepted watched condition")
     else:
         raise ValueError("N05 not due")
-    if not rule_available(world,state,spec.rule_id,spec.location_id):
-        raise ValueError("N05 conflicting live restriction")
+    # Independent scheduled restrictions combine as an intersection of
+    # eligibility; neither can erase or extend the other's duration.
     return entity,spec,digest,source
 
 
 def proposals_for(world,state):
     if not definitions(world):
+        return ()
+    try:
+        validate_snapshot(world, state)
+    except (ValueError, TypeError, KeyError):
         return ()
     output = []
     for entry in definitions(world):
@@ -432,7 +453,7 @@ def canonical_event(world,state,proposal):
         causes.append(occurrence(spec.target_id))
     return WorldEventRecord(
         id=rid,source_action_id=rid,event_type="story_event",turn_index=state.turn_index,
-        summary=("游戏时间计划触发行动约束" if stage=="fire" else "条件观察到期未触发" if stage=="expire" else labels[spec.operation]),
+        summary=("游戏时间计划触发行动约束" if stage=="fire" else "计划或行动约束到期" if stage=="expire" else labels[spec.operation]),
         importance=2,world_time=state.world_time,day_index=state.day_index,minute_of_day=state.minute_of_day,
         actor_ref=op.SYSTEM,target_refs=[entity.ref],caused_by_event_ids=list(dict.fromkeys(causes)),
         location_id=spec.location_id or (source.location_id if source else None),
