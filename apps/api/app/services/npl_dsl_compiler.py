@@ -452,13 +452,16 @@ class ActivationPlan:
     program: CompiledProgram
     reserved: frozenset[tuple[str, str]]
     needs_director: bool
+    player_rule: str | None = None
+    player_target: str | None = None
+    player_node: str | None = None
 
 
 def _activation_plans(world, compiled):
     """Explicitly reviewed, exclusive ownership of enabled system stages.
 
-    Existing preview-only V2 definitions remain inert. Activation cannot turn
-    reviewed-player authority into a system action or install an N09 cursor.
+    Existing preview-only V2 definitions remain inert. Player-owned entry
+    actions require the existing explicit F8 selection; no N09 cursor.
     """
     from app.services.opportunity_rules import protagonist
     by_id = {p.program_id: p for p in compiled}
@@ -489,17 +492,41 @@ def _activation_plans(world, compiled):
                 collect(child)
 
         collect(root)
-        if any(ref.authority != "reviewed_system" for ref in refs):
-            raise ValueError("N08 active system program cannot invoke player authority")
+        player_refs = [ref for ref in refs if ref.authority == "reviewed_player"]
+        if any(ref.authority not in {"reviewed_system", "reviewed_player"} for ref in refs):
+            raise ValueError("N08 unknown execution authority")
+        player_rule = player_target = player_node = None
+        if player_refs:
+            # The existing F3 turn owns exactly one time-bearing player
+            # action. A reviewed graph cannot invent a second player action
+            # or execute it after a discretionary effect. It may compose
+            # arbitrary legal same-stage descendants AFTER that action.
+            ast = dsl.ProgramDefinition.model_validate(root.normalized())
+            nodes = {n.id: n for n in ast.nodes}
+            first = nodes[ast.root]
+            if isinstance(first, dsl.Sequence):
+                first = nodes[first.children[0]]
+            if (len(player_refs) != 1 or not isinstance(first, dsl.Effect)
+                    or (first.capability.family, first.capability.operation) != ("resource", "transfer")
+                    or not any(r.node_id == first.id and r == player_refs[0] for r in root.dependencies)):
+                raise ValueError("N08 player transfer must be the single explicit entry action")
+            player_rule, player_target = first.capability.rule_id, first.capability.target.storage_key
+            player_node = first.id
+            package = resolve_world_profile(world.world_bible).rule_package
+            rule = package.actions[player_rule]
+            if rule.label != rule.label.strip() or not 0 <= rule.minutes <= 720:
+                raise ValueError("N08 unsupported explicit transfer label or time interval")
         sources = {ref.source_key for ref in refs}
         if sources & claimed:
             raise ValueError("N08 active programs share an effect owner")
         claimed.update(sources)
         reserved = frozenset((ref.source_key, ref.operation) for ref in refs)
-        needs_director = any(ref.family in {"resource", "entity"}
+        needs_director = any((ref.family == "resource" and ref.operation != "transfer")
+                             or ref.family == "entity"
                              or (ref.family, ref.operation) == ("opportunity_task", "opportunity_open")
                              for ref in refs)
-        plans.append(ActivationPlan(root, reserved, needs_director))
+        plans.append(ActivationPlan(root, reserved, needs_director,
+                                    player_rule, player_target, player_node))
     return tuple(plans)
 
 
