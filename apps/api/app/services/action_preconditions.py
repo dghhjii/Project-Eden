@@ -323,6 +323,7 @@ def validate_action_preconditions(
     context: ActionValidationContext,
     request: ActionRequest,
     proposal: ActionProposal,
+    *, dynamic_recipe=None,
 ) -> ActionPreconditionResult:
     """Run shared and payload-specific preconditions against detached snapshots.
 
@@ -369,6 +370,15 @@ def validate_action_preconditions(
         if isinstance(proposal.payload, RuleActionPayload)
         else None
     )
+    if dynamic_recipe is not None:
+        from app.services.ure_dynamic_recipe import extend_package, rebind_dynamic_recipe
+        live = rebind_dynamic_recipe(context.world, context.state, dynamic_recipe)
+        if (not isinstance(proposal.payload, RuleActionPayload)
+                or proposal.payload.rule_id != live.rule_id
+                or request.actor_ref.storage_key != live.actor_key
+                or request.requested_by != "player"):
+            raise ValueError("dynamic recipe action mismatch")
+        rule_package = extend_package(rule_package, live)
     policy = _build_action_validation_policy(
         request, proposal, rule_package
     )
