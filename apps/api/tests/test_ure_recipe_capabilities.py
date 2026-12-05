@@ -11,7 +11,7 @@ from app.services.ure_recipe_capabilities import build_recipe_capabilities
 def _world_state(*, ore=8, smithing=20):
     world = WorldDefinition.model_construct(id="world-1")
     state = WorldState.model_construct(entity_attributes={
-        "character:hero": {"ore": ore, "iron": 0, "smithing": smithing},
+        "character:hero": {"ore": ore, "iron": 100, "smithing": smithing},
         "faction:smiths": {"iron": 0},
     })
     production = ReviewedProductionActionRule.model_construct(
@@ -32,10 +32,6 @@ def _world_state(*, ore=8, smithing=20):
             version=1, resource_attribute="iron", resource_unit="ingot",
             stock_ticks=100, capacity_ticks=50, policy="priority",
             claimants=[
-                AllocationClaimant.model_construct(
-                    claimant_key="character:hero", demand_ticks=20, capacity_ticks=20,
-                    eligible=True,
-                ),
                 AllocationClaimant.model_construct(
                     claimant_key="faction:smiths", demand_ticks=30, capacity_ticks=30,
                     eligible=True,
