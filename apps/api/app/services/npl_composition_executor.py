@@ -496,3 +496,24 @@ def complete_player_stage(world, before, primary, plan, delta, *, director=None)
         return CompositionResult("accepted", current, ids, trace)
     except (ValueError, TypeError, KeyError, AttributeError):
         return CompositionResult("blocked", before)
+
+
+def validate_player_entry_delta(world, state, delta, plan=None):
+    """Shared F3 entry fence; only the trusted turn coordinator supplies plan."""
+    from app.schemas import StateDelta
+    from app.services.world_profile import resolve_world_profile
+
+    reserved = {p.player_rule: p for p in compiler.activation_plans(world) if p.player_rule}
+    matches = [p for p in delta.rule_actions if p.action_id in reserved]
+    if not matches and plan is None:
+        return
+    if (len(matches) != 1 or len(delta.rule_actions) != 1
+            or plan is None or plan != reserved.get(matches[0].action_id)
+            or delta != StateDelta(time_advance_minutes=0, rule_actions=delta.rule_actions)):
+        raise Refused("N08 reserved transfer requires isolated structured entry")
+    rule = resolve_world_profile(world.world_bible).rule_package.actions[plan.player_rule]
+    action = matches[0]
+    if (action.target_entity_id != plan.player_target or action.summary != rule.label
+            or action.location_id != state.current_location_id):
+        raise Refused("N08 structured transfer parameters mismatch")
+    probe_player_entry(world, state, plan)
