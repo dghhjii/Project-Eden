@@ -666,6 +666,7 @@ class SocialSimulationProposal:
     warnings: tuple[str, ...] = ()
     npc_plan_creations: tuple[NPCPlanProposal, ...] = ()
     npc_opportunity_claims: tuple[ActionProposal, ...] = ()
+    npc_recipe_admissions: tuple[NPCPlanProposal, ...] = ()
 
 
 def _historical_event_rejection(current_state: WorldState) -> str | None:
@@ -949,6 +950,11 @@ class StateTransitionService:
 
         state, _ = migrate_world_state(world, current_state)
         warnings = list(proposal.warnings)
+        from app.services.ure_npc_recipe import is_recipe_plan, validate_recipe_creation
+        approved_recipes = tuple(p for p in proposal.npc_recipe_admissions
+                                 if p in proposal.npc_plan_creations and validate_recipe_creation(world, state, p))
+        if len(approved_recipes) > 1:
+            approved_recipes = ()
         if (
             proposal.npc_actions or proposal.faction_actions
             or proposal.npc_interactions or proposal.npc_relationship_changes
@@ -965,6 +971,7 @@ class StateTransitionService:
                     npc_interactions=list(proposal.npc_interactions),
                     npc_relationship_changes=list(proposal.npc_relationship_changes),
                 ), proposal.evaluated_turn, allow_npc_relationship_changes=True,
+                **({"_npc_recipe_admissions": approved_recipes} if approved_recipes else {}),
             )
             warnings.extend(action_warnings)
         # Recheck original intent, then bind the same action to the actual
@@ -1354,6 +1361,7 @@ class StateTransitionService:
         _contest_review=None, _contest_rule_id: str | None = None,
         _contest_disengage: bool = False,
         _world_review=None, _dynamic_recipe=None,
+        _npc_recipe_admissions=(),
     ) -> tuple[WorldState, list[str]]:
         """Validate model-proposed state changes, then apply them deterministically."""
         rejection = _historical_event_rejection(current_state)
@@ -3722,7 +3730,11 @@ class StateTransitionService:
             for plan in state.npc_plans
             if plan.status in {"active", "paused"}
         }
+        from app.services.ure_npc_recipe import is_recipe_plan
         for proposal_index, proposal in enumerate(delta.npc_plan_creations):
+            if is_recipe_plan(proposal) and proposal not in _npc_recipe_admissions:
+                warnings.append("未授权的数学组合计划已拒绝。")
+                continue
             plan_id = _safe_id(proposal.id)
             character_id = proposal.character_id.strip()
             goal_id = proposal.goal_id.strip()
@@ -3874,6 +3886,9 @@ class StateTransitionService:
             plan = plans_by_id.get(proposal.plan_id.strip())
             if not valid_plan_record(plan) or plan.character_id != character_id or plan.status != "active":
                 warnings.append("NPC 行动没有引用该人物拥有的活动计划。")
+                continue
+            if is_recipe_plan(plan):
+                warnings.append("数学组合计划只能由本地求解器执行。")
                 continue
             step = next((item for item in plan.steps if item.id == proposal.step_id), None)
             if step is None or step.action_type != proposal.action_type:
