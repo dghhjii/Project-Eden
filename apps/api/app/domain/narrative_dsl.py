@@ -76,7 +76,7 @@ class Nested(DomainModel):
     kind: Literal["nested"]
     id: ID
     program_id: ID
-    version: Literal[2]
+    version: StrictInt = Field(ge=2, le=2)
     dependency_digest: Digest
 
 
