@@ -1,6 +1,6 @@
 # NPL2-N08 composition execution — finite stage implementation candidate (2026-12-06)
 
-Status: **FROZEN_LOCAL_CANDIDATE / NOT LOCAL_ACCEPTED** for the applicable N08 same-stage implementation contract. The previous checkpoint's missing player-authorized resource transfer is implemented. No N09/N10 advancement. This is a code and test-source delivery, not executed test evidence.
+Status: **POST-REPORT TEMPORAL-ENTRY FIX / TARGETED LOCAL RECHECK PENDING**. The user-forwarded OpenCode report records 683 passed, 0 failed/skipped at pre-fix SHA `b7627b61feecd916b81e06bbb0fabcdb253bda59`. The source/test correction below is code/test SHA `056548275fe0dce83576f2456f2cf3bd916bebcd` and has not yet been executed locally. The prior player-transfer implementation is preserved. No N09/N10 advancement.
 
 ## Baseline and continuation
 - N07 tested SHA c80a3c55af95a3e1ba9c9aea369fe2835ced0023: finite LOCAL_ACCEPTED (220 unique local passes, 52+102+66, user-forwarded OpenCode final report work/eden-n07-recheck-c80a3c5.md). Documentation-only acceptance successor ddd219218cc35aae74d9a23709e5c9702414dc4f.
@@ -19,6 +19,18 @@ Status: **FROZEN_LOCAL_CANDIDATE / NOT LOCAL_ACCEPTED** for the applicable N08 s
 - Shared Saved/Ephemeral coordinator: reserve authored effects before independent legacy owner loops (N05 due/expiry preserved); no standalone leakage from blocked active groups. Existing Saved Turn SQLite transaction remains sole durable owner. Actual retained receipts remain exact until final acceptance; player-visible non-director summaries derived only from scoped accepted receipts. F7 director evidence and F8 final action eligibility remain owning consumers. Real providers not called by development.
 - New test source: tests/test_npl2_n08_composition.py covers three or more real owner primitives, required and optional parallel/sequence, branch re-evaluation, UNKNOWN, nested fingerprint, replay and temporal boundary, real reviewed session creation, dual API, V5 pair, SQLite rollback/retry, explicit character/faction transfer, same-unit conservation, one action interval, actor consequences after numerical condition change, scoped narration, direct F3 and forged/model selection rejection, late failure, transfer+grant and no-intervention. Tests committed, not executed here.
 
+## Post-report N08 temporal activity-entry correction (2026-12-06)
+
+The formal NPL2 §8 N08 exit row requires all six composition structures. The prior `_activation_plans` gate rejected every program with `max_wait_minutes > 0`, so typed Delay and multi-iteration Repeat could produce an internal detached waiting boundary in direct executor tests but could not enter the actual reviewed N08 activity-plan path. That was narrower than the finite N08 contract.
+
+Correction at source/test SHA `056548275fe0dce83576f2456f2cf3bd916bebcd`:
+- System-authorized, finite active programs may now enter N08 with Delay or Repeat and produce the existing typed `WaitBoundary`.
+- N08 still runs the whole current-stage invocation detached. If a future continuation is reached, it returns `waiting` with the original state, zero receipts and no clock advance; any earlier speculative prefix is discarded. No pending process is persisted or resumed by N08.
+- Player-owned transfer programs with any future temporal continuation remain rejected at activation. The existing F3 player action is one atomic time-bearing turn; exposing a transfer and then suspending it without the N09 durable handoff would either lose the continuation or commit a partial player action.
+- New tests exercise Delay and Repeat through `activation_plans` + `execute_activated`, and preserve the player-temporal rejection. The minimum local recheck is the complete N08 test file (no default full suite or Actions).
+
+N09 must persist the process identity and exact waiting cursor/boundary; N10 must own due-time revalidation and actual cross-turn resume/repeat. The N08 fix does not claim either capability.
+ 
 ## Explicit phase boundary and limitations
 - N09 owns durable process identity, F7 linkage, execution cursor, lifecycle and restore. N10 owns actual game-time due scheduling, cross-turn delay/repeat/condition re-evaluation, resumption, cancellation and termination. N08 returns a detached waiting boundary without claiming an accepted partial prefix or persisted cursor. Do not count future-time execution as completed in N08.
 - The existing single explicit player action/turn must be the entry to a player composition, not an automatically authorized later/parallel action. All subsequent effects retain their owning authority, not arbitrary player transfer permutations. Parallel conflict policy is conservative rejection, not unrestricted merge. Representative combinations do not establish every possible combination or all 25 per-operation end-to-end proofs (formal N15 scope).
