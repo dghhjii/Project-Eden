@@ -19,6 +19,25 @@ Status: **POST-REPORT TEMPORAL-ENTRY FIX / TARGETED LOCAL RECHECK PENDING**. The
 - Shared Saved/Ephemeral coordinator: reserve authored effects before independent legacy owner loops (N05 due/expiry preserved); no standalone leakage from blocked active groups. Existing Saved Turn SQLite transaction remains sole durable owner. Actual retained receipts remain exact until final acceptance; player-visible non-director summaries derived only from scoped accepted receipts. F7 director evidence and F8 final action eligibility remain owning consumers. Real providers not called by development.
 - New test source: tests/test_npl2_n08_composition.py covers three or more real owner primitives, required and optional parallel/sequence, branch re-evaluation, UNKNOWN, nested fingerprint, replay and temporal boundary, real reviewed session creation, dual API, V5 pair, SQLite rollback/retry, explicit character/faction transfer, same-unit conservation, one action interval, actor consequences after numerical condition change, scoped narration, direct F3 and forged/model selection rejection, late failure, transfer+grant and no-intervention. Tests committed, not executed here.
 
+## User-forwarded OpenCode final report — pre-fix SHA b7627b6
+
+Exact tested SHA: `b7627b61feecd916b81e06bbb0fabcdb253bda59`. Five Windows local groups completed at that same SHA: N08 35, DSL/conditions 154, owner consumers 123, director/external pair 134, review/F8 Saved/Ephemeral 237; total **683 passed, 0 failed, 0 skipped**. This evidence belongs to the pre-correction SHA only.
+
+Confirmed real behavior:
+- F8 explicit structured selection, F2 precondition/conservation check, canonical F3 settlement and receipt, Saved/Ephemeral parity.
+- Player transfer to both character and faction; exact balance conservation and 15-minute action interval.
+- Forged/model-authored transfer rejection; required late failure does not leak state; SQLite injected failure rolls back and same-request retry succeeds; replay is rejected.
+- Three actual owner primitive families and mandatory V5 pair are exercised.
+
+Limitations and unproven assertions (retain; do not describe N08 as globally complete):
+- For an ordinary non-player active composition with missing required evidence, the composition is not applied, but the API request completes normally and the game turn advances. This is not a whole-turn HTTP rejection. Reserved owner legs remain withheld; no partial composition effects are claimed.
+- Delay direct execution returns only a waiting boundary with unchanged state/receipts. The pre-fix activity-plan gate prevented active Delay/Repeat graphs from entering the N08 activity path; the post-report patch below addresses only this finite entry gap.
+- Cross-turn cursor persistence, due-time resume, and actual multi-turn Repeat execution remain N09/N10 work and were not verified by the report.
+- A single-point mutation of the internal balance/clock third recheck and the internal parallel-merge conflict raise still left the 35 N08 tests passing; independent failure assertions for those exact internal guards are therefore not established. In contrast, mutations of the F3 entry fence and same-stage receipt fence were detected by existing tests.
+- No real model/provider or real player save, frontend/browser, full backend suite, or 25-primitive-per-operation end-to-end matrix was run.
+
+The 683 pre-fix passes remain historical evidence. The temporal activity-entry correction must pass the focused N08 file at the new exact branch HEAD before finite N08 LOCAL_ACCEPTED is recorded.
+
 ## Post-report N08 temporal activity-entry correction (2026-12-06)
 
 The formal NPL2 §8 N08 exit row requires all six composition structures. The prior `_activation_plans` gate rejected every program with `max_wait_minutes > 0`, so typed Delay and multi-iteration Repeat could produce an internal detached waiting boundary in direct executor tests but could not enter the actual reviewed N08 activity-plan path. That was narrower than the finite N08 contract.
