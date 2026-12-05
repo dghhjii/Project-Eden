@@ -68,6 +68,12 @@ def _scope_ref(catalog, scope, ref, kind=None):
     return _key(ref)
 
 
+def _entity_contract(entity):
+    # Display names/descriptions are not authority or mechanical dependencies.
+    raw = entity.model_dump(mode="json")
+    return {key: value for key,value in raw.items() if key not in {"name","description"}}
+
+
 def _derived_scope(spec):
     fields = {"actor_id":"character","target_id":"character","beneficiary_character_id":"character",
               "goal_character_id":"character","location_id":"location","faction_id":"faction"}
@@ -126,6 +132,7 @@ def _bind(world, catalog, scope, node):
                 raise ValueError("N06 unreviewed pair")
             pair_key = ref.paired_opening_id
             extra.append(EntityRef(kind="opportunity",id=pair_key))
+            extra.extend(_derived_scope(op.config_for(world,pair_key)[1]))
         component = grant.CONFIG
     elif (family,operation) == ("opportunity_task","opportunity_open"):
         entity,spec,_ = op.config_for(world,source.id)
@@ -150,8 +157,14 @@ def _bind(world, catalog, scope, node):
         component = env.CONFIG
         if spec.modifier_id:
             extra.append(EntityRef(kind=env.KIND,id=spec.modifier_id))
+            extra.extend(_derived_scope(env.config_for(world,spec.modifier_id)[1]))
         if spec.opportunity_id:
             extra.append(EntityRef(kind="opportunity",id=spec.opportunity_id))
+            extra.extend(_derived_scope(op.config_for(world,spec.opportunity_id)[1]))
+            player=op.protagonist(world)
+            if player is None:
+                raise ValueError("N06 missing player scope")
+            extra.append(EntityRef(kind="character",id=player.id))
     elif family in {"constraint","scheduling"}:
         entity,spec,_ = schedule.config_for(world,source.id)
         actual_family = "constraint" if spec.operation in {"apply","remove"} else "scheduling"
@@ -160,6 +173,11 @@ def _bind(world, catalog, scope, node):
         component = schedule.CONFIG
         if spec.operation in schedule.CONTROL:
             extra.append(EntityRef(kind=schedule.KIND,id=spec.target_id))
+            extra.extend(_derived_scope(schedule.config_for(world,spec.target_id)[1]))
+        player=op.protagonist(world)
+        if player is None:
+            raise ValueError("N06 missing player scope")
+        extra.append(EntityRef(kind="character",id=player.id))
     else:
         raise ValueError("N06 unsupported capability")
     if (entity.ref != source or entity.components[component].schema_version != ref.version
@@ -173,7 +191,7 @@ def _bind(world, catalog, scope, node):
             raise ValueError("N06 missing player authority scope")
         keys.add(_scope_ref(catalog,scope,EntityRef(kind="character",id=player.id)))
     return BoundReference(node.id,family,operation,ref.version,key,
-                          digest([entity.model_dump(mode="json"),spec.model_dump(mode="json")]),
+                          digest([_entity_contract(entity),spec.model_dump(mode="json")]),
                           cap.authority,tuple(sorted(keys)),pair_key)
 
 
@@ -352,13 +370,13 @@ def _compile(world,program,nested,depth):
     # not changing prose or generated review report metadata. Bound component
     # parameters and authored provenance are included separately in bindings.
     world_contract={
-        "mechanics":bible.mechanics,
+        "mechanics":bible.model_dump(mode="json")["mechanics"],
         "characters":sorted((c.id,sorted(c.faction_ids),sorted(g.id for g in c.goals))
                             for c in bible.characters),
         "factions":sorted(f.id for f in bible.factions),
         "locations":sorted(l.id for l in bible.locations),
         "protagonist":world.protagonist_name,
-        "scoped_entities":[e.model_dump(mode="json") for e in
+        "scoped_entities":[_entity_contract(e) for e in
                            sorted(bible.entities,key=lambda e:e.ref.storage_key)
                            if e.ref.storage_key in scope and e.ref.kind!=KIND],
     }
@@ -381,6 +399,18 @@ def compile_world_programs(world):
         return ()
     if len(entries)>MAX_PROGRAMS:
         raise ValueError("N06 program capacity exceeded")
+    # Review the owning module's cross-definition contracts as well as
+    # each bound ref (e.g. duplicate causal IDs or foreign cancellation).
+    from app.services import npl_entity_capabilities as item
+    from app.services import npl_social_information as social
+    from app.services import npl_environment_task as env
+    from app.services import npl_constraints_scheduling as schedule
+    from app.services import external_resource_grant as grant
+    item.validate_lifecycle_definitions(world)
+    social.validate_definitions(world)
+    env.validate_definitions(world)
+    schedule.validate_definitions(world)
+    grant.validate_debit_definitions(world)
     programs={}
     for entity in entries:
         if (entity.ref.kind!=KIND or entity.attribute_schema or set(entity.components)!={CONFIG}
