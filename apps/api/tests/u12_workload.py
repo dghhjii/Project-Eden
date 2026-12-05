@@ -98,3 +98,73 @@ def test_100_turn_reviewed_saved_workload(api, monkeypatch):
     print(json.dumps(report, ensure_ascii=False), flush=True)
     assert elapsed <= MAX_SECONDS, report
     assert peak <= MAX_PEAK_BYTES, report
+
+
+def test_100_turn_reviewed_mixed_factory_workload(api, monkeypatch, tmp_path):
+    """Separate fixed workload: 300 solver stages over 100 real saved turns.
+
+    Same predeclared provisional resource targets as the single-stage workload.
+    Time includes API settlement, readback and audit verification of all turns;
+    backup/restore is checked and timed separately. No replenishment or provider.
+    """
+    from app.database import create_database_backup, restore_database_backup
+    from app.schemas import WorldState
+    from test_ure2_u12_multi_production import reviewed_factory, factory_expected
+
+    saved = reviewed_factory(api, monkeypatch, long_run=True)
+    sid = saved["session_id"]
+    _wire(monkeypatch)
+    before = get_session(sid)["world_state"]
+    client = TestClient(main_module.app)
+    audit_ids = set()
+    start = perf_counter()
+    for index in range(1, TURNS + 1):
+        response = client.post(f"/api/sessions/{sid}/turns", json={
+            "player_action": "Run factory", "request_id": f"u12-mixed-{index:03d}"})
+        assert response.status_code == 200, (index, response.text)
+        body = response.json()
+        after = WorldState.model_validate(body["world_state"])
+        assert after.turn_index == before.turn_index + index
+        assert not body["state_warnings"], (index, body["state_warnings"])
+        assert after.entity_attributes["character:lyra"] == factory_expected(before, index)
+        assert absolute(after) - absolute(before) == 23 * index
+        audit = read_composition_audit(sid, after.turn_index)
+        assert audit and audit.status == "completed" and audit.elapsed_minutes == 23
+        assert {r.operation for r in audit.receipts} == {"production", "progress", "evolution"}
+        assert audit.event_id not in audit_ids
+        audit_ids.add(audit.event_id)
+        assert get_session(sid)["world_state"] == after
+    elapsed = perf_counter() - start
+    entries = decode_activities(after)
+    assert 1 <= len(entries) <= MAX_ACTIVITIES and all(entry.completed for entry in entries.values())
+    assert len(audit_ids) == TURNS
+    # Verify actual persisted history and duplicate identity across restore.
+    restore_start = perf_counter()
+    backup = create_database_backup()
+    monkeypatch.setenv("EDEN_DATABASE_PATH", str(tmp_path / "mixed-restored.db"))
+    assert restore_database_backup(backup) == 1
+    restored = get_session(sid)
+    assert restored["world_state"] == after and restored["turn_count"] == TURNS
+    for index in range(1, TURNS + 1):
+        audit = read_composition_audit(sid, before.turn_index + index)
+        assert audit and audit.event_id in audit_ids
+    duplicate = client.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "Run factory", "request_id": "u12-mixed-100"})
+    assert duplicate.status_code == 409
+    assert get_session(sid)["world_state"] == after
+    restore_elapsed = perf_counter() - restore_start
+    peak = peak_bytes()
+    report = {
+        "workload": "u12-reviewed-mixed-factory-v1", "turns": TURNS,
+        "solver_stages": 3 * TURNS,
+        "platform": platform.platform(), "machine": platform.machine(),
+        "processor": platform.processor(), "python": sys.version,
+        "seconds": elapsed, "turns_per_second": TURNS / elapsed,
+        "stages_per_second": 3 * TURNS / elapsed,
+        "backup_restore_seconds": restore_elapsed,
+        "peak_process_bytes": peak, "max_seconds": MAX_SECONDS,
+        "max_peak_process_bytes": MAX_PEAK_BYTES,
+    }
+    print(json.dumps(report, ensure_ascii=False), flush=True)
+    assert elapsed <= MAX_SECONDS, report
+    assert peak <= MAX_PEAK_BYTES, report
