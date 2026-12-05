@@ -8,7 +8,7 @@ than silently losing sequence/nested work.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 
 from app.domain import narrative_dsl as dsl
 from app.schemas import NplProgramWaitBoundaryRecord, WorldDefinition, WorldState
@@ -27,7 +27,7 @@ class N10ExecutionPatch:
     instance_id: str
     expected_boundary: NplProgramWaitBoundaryRecord
     next_boundary: NplProgramWaitBoundaryRecord | None
-    stage_key: str
+    stage_keys: tuple[str, ...]
     effects_used: int
 
 
@@ -102,59 +102,42 @@ def resume_due_processes(world: WorldDefinition, state: WorldState, *, director=
             warnings.append("N10 due process awaits an available local director slot.")
             continue
         lifecycle._validate_pinned_wait_boundary(root, boundary, compiled)
-        if boundary.program_id != instance.program_id:
-            warnings.append("N10 nested continuation remains queued until its continuation stack is supported.")
+        if boundary.program_id != instance.program_id and not boundary.continuation:
+            warnings.append("N10 legacy nested cursor lacks a verified continuation path.")
             continue
-        raw, nodes = _program_nodes(root)
+        owner = compiled.get(boundary.program_id)
+        if owner is None or owner.fingerprint != boundary.fingerprint:
+            raise ValueError("N10 wait cursor owner is stale")
+        raw, nodes = _program_nodes(owner)
         temporal = nodes.get(boundary.node_id)
         child = nodes.get(boundary.child_id)
-        if (raw["root"] != boundary.node_id or temporal is None
-                or temporal.get("kind") != boundary.kind
-                or child is None or child.get("kind") != "effect"):
-            warnings.append("N10 complex continuation remains queued; no partial stage was executed.")
-            continue
-
+        if (temporal is None or temporal.get("kind") != boundary.kind
+                or child is None):
+            raise ValueError("N10 temporal cursor does not match its reviewed owner")
         if boundary.kind == "repeat":
             prefix = f"n10-repeat:{boundary.program_id}:{boundary.node_id}:"
             iteration = sum(key.startswith(prefix) for key in instance.completed_stage_keys)
             if iteration >= temporal["maximum"]:
                 raise ValueError("N10 Repeat cursor exceeds its reviewed maximum")
-            stage_key = prefix + str(iteration + 1)
-        else:
-            stage_key = f"n10-delay:{boundary.program_id}:{boundary.node_id}"
-        if stage_key in instance.completed_stage_keys:
-            raise ValueError("N10 due cursor would replay a completed stage")
 
         result = executor.resume_waiting_stage(
             world, working, instance, observer.id, director=director,
         )
-        if result.status == "waiting":
-            # Same-turn owner receipt already used this program's slot. Keep
-            # the due cursor; it can be reconsidered on the next game turn.
-            continue
         if result.status == "blocked":
             warnings.append("N10 due stage was not eligible; its cursor remains due.")
             continue
+        if (result.status == "waiting" and result.boundary == boundary
+                and not result.stage_keys and not result.receipt_ids):
+            # Same-turn owner receipt or a fail-closed unsupported continuation.
+            continue
+        if not result.stage_keys:
+            warnings.append("N10 continuation made no verifiable cursor progress.")
+            continue
 
-        next_boundary = None
-        if boundary.kind == "repeat" and result.status == "accepted":
-            stop = _repeat_stop(world, result.state, boundary, temporal)
-            if stop == conditions.U:
-                warnings.append("N10 Repeat stop condition is unknown; stage was not committed.")
-                continue
-            if stop == conditions.F and iteration + 1 < temporal["maximum"]:
-                next_boundary = NplProgramWaitBoundaryRecord(
-                    root_program_id=boundary.root_program_id,
-                    program_id=boundary.program_id,
-                    fingerprint=boundary.fingerprint,
-                    node_id=boundary.node_id,
-                    child_id=boundary.child_id,
-                    kind="repeat",
-                    due_minute=op.clock(result.state) + temporal["interval_minutes"],
-                    remaining_iterations=temporal["maximum"],
-                    trial_iterations=1,
-                    committed_iterations=0,
-                )
+        next_boundary = (
+            NplProgramWaitBoundaryRecord.model_validate(asdict(result.boundary))
+            if result.boundary is not None else None
+        )
         effects_used = len(result.receipt_ids)
         if effects_used > instance.remaining_effect_budget:
             raise ValueError("N10 execution exceeds the persisted effect budget")
@@ -164,7 +147,7 @@ def resume_due_processes(world: WorldDefinition, state: WorldState, *, director=
             instance_id=instance.id,
             expected_boundary=boundary,
             next_boundary=next_boundary,
-            stage_key=stage_key,
+            stage_keys=tuple(result.stage_keys),
             effects_used=effects_used,
         ))
 
@@ -202,14 +185,15 @@ def apply_execution_patches(
             raise ValueError("N10 cannot consume an invalid process status")
         if row.wait_boundary != patch.expected_boundary:
             raise ValueError("N10 wait cursor changed before consumption")
-        if patch.stage_key in row.completed_stage_keys:
-            raise ValueError("N10 stage key replay")
+        if (not patch.stage_keys or len(patch.stage_keys) != len(set(patch.stage_keys))
+                or set(patch.stage_keys).intersection(row.completed_stage_keys)):
+            raise ValueError("N10 stage ledger replay or empty commit")
         if (patch.effects_used < 0 or patch.effects_used > row.remaining_effect_budget
-                or len(row.completed_stage_keys) >= 64):
+                or len(row.completed_stage_keys) + len(patch.stage_keys) > 64):
             raise ValueError("N10 persisted stage/effect budget exceeded")
         records[row.id] = row.model_copy(update={
             "wait_boundary": patch.next_boundary,
-            "completed_stage_keys": [*row.completed_stage_keys, patch.stage_key],
+            "completed_stage_keys": [*row.completed_stage_keys, *patch.stage_keys],
             "remaining_effect_budget": row.remaining_effect_budget - patch.effects_used,
             "updated_turn": candidate_state.turn_index,
         })
