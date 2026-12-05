@@ -114,8 +114,10 @@ class ActivityCheckpoint:
         _require(self.status in STATUSES, "invalid activity status")
         _require(type(self.cursor) is tuple and len(self.cursor) <= MAX_CURSOR,
                  "invalid activity cursor")
-        _require(all(_is_key(item) or "#" in item for item in self.cursor),
-                 "invalid activity cursor entry")
+        _require(all(type(item) is str and (_is_key(item) or "#" in item)
+                     for item in self.cursor)
+                 and len(set(self.cursor)) == len(self.cursor),
+                 "invalid or duplicate activity cursor entry")
         _require(type(self.decisions) is tuple, "invalid activity decisions")
         for item in self.decisions:
             _require(type(item) is tuple and len(item) == 2
