@@ -113,7 +113,14 @@ async def route_player_action(
             recipe_capabilities = _catalog(request.world, request.world_state, package, player_actor(request.world))
         except (ValueError, TypeError, KeyError):
             pass
-    if recipe_capabilities:
+    from app.services.rule_engine import (
+        ReviewedProductionActionRule, ReviewedAllocationActionRule, ReviewedEvolutionActionRule,
+    )
+    recipe_world = recipe_requested and package is not None and any(
+        isinstance(rule, (ReviewedProductionActionRule, ReviewedAllocationActionRule,
+                          ReviewedEvolutionActionRule)) for rule in package.actions.values()
+    )
+    if recipe_world:
         metadata["recipe_planning_only"] = True
         actions = []
         semantic_options = ()
@@ -121,6 +128,8 @@ async def route_player_action(
     client = jev_client if jev_client is not None else JevClient()
     if not client.configured:
         record("route_port", "disabled")
+        if recipe_world:
+            record("recipe_port", "disabled")
         return ActionRoute(mode="deepseek", reason="jev_unavailable", **metadata)
 
     protagonist = next(
@@ -226,6 +235,8 @@ async def route_player_action(
     )
     if not budget_decision.allowed:
         record("route_port", "budget_denied")
+        if recipe_world:
+            record("recipe_port", "budget_denied")
         return ActionRoute(mode="deepseek", reason="budget_skipped_jev", **metadata)
     record("route_port", "attempted", 1)
     try:
