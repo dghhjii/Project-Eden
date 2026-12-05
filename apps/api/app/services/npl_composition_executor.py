@@ -29,6 +29,9 @@ class WaitBoundary:
     All speculative effects (including a Repeat probe) are discarded.
     Re-enter the reviewed root, not child_id, until N09/N10 own a checkpoint.
     """
+    # program_id/fingerprint/node_id identify the program that owns the wait node.
+    # root_program_id identifies the active root attempt observed by the coordinator.
+    root_program_id: str
     program_id: str
     fingerprint: str
     node_id: str
@@ -205,7 +208,8 @@ class _Invocation:
                  and p.payload.opportunity_id == resource.pair_key)
         return _accepted(self.world, state, p, F3.apply_director_external_pair, intervention=True)
 
-    def run(self, program_id, fingerprint, state, node_id=None):
+    def run(self, program_id, fingerprint, state, node_id=None, *, root_program_id=None):
+        root_program_id = root_program_id or program_id
         self.remaining_visits -= 1
         if self.remaining_visits < 0:
             raise ValueError("N08 invocation work budget exceeded")
@@ -227,14 +231,16 @@ class _Invocation:
         def child(snapshot, child_id):
             # No caller-chosen branch entry point: all edges come from the
             # freshly bound reviewed graph, starting at the root.
-            return self.run(program_id, fingerprint, snapshot, child_id)
+            return self.run(program_id, fingerprint, snapshot, child_id,
+                            root_program_id=root_program_id)
 
         if isinstance(node, dsl.Effect):
             return self._effect(state, node, refs[key])
         if isinstance(node, dsl.Branch):
             return child(state, decision.selected_node_id)
         if isinstance(node, dsl.Nested):
-            return self.run(node.program_id, node.dependency_digest, state)
+            return self.run(node.program_id, node.dependency_digest, state,
+                            root_program_id=root_program_id)
         if isinstance(node, dsl.Sequence):
             current, ids, trace = state, (), ()
             for child_id in node.children:
@@ -306,12 +312,15 @@ class _Invocation:
                 raise Refused("N08 unknown repeat stop after effect")
             # The attempted iteration is detached. N09/N10 must supply an
             # accepted process checkpoint before a prefix can be persisted.
-            raise Deferred(WaitBoundary(program_id, fingerprint, key, node.child,
-                "repeat", op.clock(state) + node.interval_minutes, node.maximum,
-                trial_iterations=1))
+            raise Deferred(WaitBoundary(root_program_id=root_program_id,
+                program_id=program_id, fingerprint=fingerprint, node_id=key,
+                child_id=node.child, kind="repeat",
+                due_minute=op.clock(state) + node.interval_minutes,
+                remaining_iterations=node.maximum, trial_iterations=1))
         if isinstance(node, dsl.Delay):
-            raise Deferred(WaitBoundary(program_id, fingerprint, key, node.child,
-                "delay", op.clock(state) + node.minutes))
+            raise Deferred(WaitBoundary(root_program_id=root_program_id,
+                program_id=program_id, fingerprint=fingerprint, node_id=key,
+                child_id=node.child, kind="delay", due_minute=op.clock(state) + node.minutes))
         raise Refused("N08 unknown structure")
 
 
