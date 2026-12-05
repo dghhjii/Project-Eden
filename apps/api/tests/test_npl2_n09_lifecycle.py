@@ -1,4 +1,6 @@
 """N09: F7-linked persisted NPL process identity and lifecycle projection."""
+import json
+
 import pytest
 
 from app.schemas import (
@@ -16,6 +18,8 @@ from app.schemas import (
 from app.services import npl_dsl_compiler as compiler
 from app.services import npl_program_lifecycle as lifecycle
 from app.services import opportunity_rules as op
+from app.services import story_director
+from app.services.completion_port import ModelResult
 from app.services.state_transition import (
     StateTransitionService, migrate_world_state,
 )
@@ -29,7 +33,7 @@ from test_npl2_n08_composition import (
 )
 from test_director_opportunities import configure_api
 from test_local_npc_behavior import offline
-from test_f6_exit_matrix import ok
+from test_f6_exit_matrix import NEUTRAL, ok
 
 
 def _add_f7_goal_thread(world, state, goal_id="n09-goal"):
@@ -810,3 +814,168 @@ def test_n09_saved_terminal_aftermath_must_match_exact_f7_progress_evidence():
     instance["aftermath_event_ids"] = ["n09-extra-aftermath"]
     with pytest.raises(ValueError, match="NPL terminal aftermath must match exact F7 progress evidence"):
         WorldState.model_validate(raw)
+
+def _configure_two_turn_n09_api(monkeypatch, first_turn_index, first_delta, terminal_delta):
+    fake, _ = configure_api(monkeypatch, first_delta)
+
+    async def complete(messages, **kwargs):
+        turn_index = json.loads(messages[2]["content"].split("\\n", 1)[1])["turn_index"]
+        delta = first_delta if turn_index == first_turn_index else terminal_delta
+        return ModelResult(
+            content=json.dumps({
+                "turn": NEUTRAL.model_dump(mode="json"),
+                "state_delta": delta,
+            }),
+            model=fake.model,
+            usage={"prompt_tokens": 20, "completion_tokens": 10},
+        )
+
+    monkeypatch.setattr(fake, "complete", complete)
+    return fake
+
+
+def _n09_complete_goal_delta():
+    return {
+        "time_advance_minutes": 0,
+        "events": [{
+            "id": "n09-goal-completed",
+            "summary": "米拉完成了已登记的调查目标",
+            "participant_character_ids": ["mira"],
+            "known_by_character_ids": ["mira", "hero"],
+            "importance": 3,
+        }],
+        "npc_goal_updates": [{
+            "character_id": "mira",
+            "goal_id": "n09-goal",
+            "status": "completed",
+            "progress": 100,
+            "source_event_id": "n09-goal-completed",
+        }],
+    }
+
+
+def test_n09_real_resolved_goal_flows_through_saved_and_ephemeral_coordinator(
+    offline, monkeypatch,
+):
+    from app.repositories.sessions import get_session
+
+    world, initial, _, _, thread_id, _ = _seeded_waiting_case()
+    sid, world, initial = _review_and_seed(offline, monkeypatch, world, initial)
+    first_delta = _actor_payload()
+    terminal_delta = _n09_complete_goal_delta()
+    _configure_two_turn_n09_api(monkeypatch, initial.turn_index, first_delta, terminal_delta)
+
+    ephemeral_start = ok(offline.post("/api/game/turn", json={
+        "world": world.model_dump(mode="json"),
+        "world_state": initial.model_dump(mode="json"),
+        "player_action": "观察",
+    }))
+    saved_start = ok(offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "观察", "request_id": "n09-resolved-start",
+    }))
+    assert ephemeral_start["world_state"] == saved_start["world_state"]
+    started = WorldState.model_validate(saved_start["world_state"])
+    active = next(row for row in started.npl_program_instances if row.thread_id == thread_id)
+    assert active.status == "active"
+
+    ephemeral_terminal = ok(offline.post("/api/game/turn", json={
+        "world": world.model_dump(mode="json"),
+        "world_state": ephemeral_start["world_state"],
+        "player_action": "继续调查",
+    }))
+    saved_terminal = ok(offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "继续调查", "request_id": "n09-resolved-terminal",
+    }))
+    assert ephemeral_terminal["world_state"] == saved_terminal["world_state"]
+
+    final = WorldState.model_validate(saved_terminal["world_state"])
+    thread = next(row for row in final.story_threads if row.id == thread_id)
+    instance = next(row for row in final.npl_program_instances if row.thread_id == thread_id)
+    assert thread.state == "resolved"
+    assert instance.status == "terminal"
+    assert instance.terminal_outcome == "resolved"
+    assert instance.wait_boundary is None
+    assert instance.aftermath_event_ids == ["n09-goal-completed"]
+    assert WorldState.model_validate(final.model_dump(mode="python")) == final
+    assert get_session(sid)["world_state"] == final
+
+
+def test_n09_failure_after_real_f7_resolution_rolls_back_saved_and_ephemeral_turns(
+    offline, monkeypatch,
+):
+    from app.repositories.sessions import get_session
+
+    world, initial, _, _, thread_id, _ = _seeded_waiting_case()
+    sid, world, initial = _review_and_seed(offline, monkeypatch, world, initial)
+    first_delta = _actor_payload()
+    terminal_delta = _n09_complete_goal_delta()
+    _configure_two_turn_n09_api(monkeypatch, initial.turn_index, first_delta, terminal_delta)
+
+    ephemeral_start = ok(offline.post("/api/game/turn", json={
+        "world": world.model_dump(mode="json"),
+        "world_state": initial.model_dump(mode="json"),
+        "player_action": "观察",
+    }))
+    saved_start = ok(offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "观察", "request_id": "n09-rollback-start",
+    }))
+    assert ephemeral_start["world_state"] == saved_start["world_state"]
+
+    before = get_session(sid)
+    before_state = before["world_state"].model_dump(mode="json")
+    before_history = list(before["history"])
+    before_turn_count = before["turn_count"]
+    before_runtime = before["runtime_metadata"]
+    before_generation = before["database_generation"]
+    before_thread = next(row for row in before["world_state"].story_threads if row.id == thread_id)
+    before_process = next(row for row in before["world_state"].npl_program_instances
+                          if row.thread_id == thread_id)
+    assert before_thread.state == "developing" and before_process.status == "active"
+
+    original_f7 = StateTransitionService.apply_story_thread_reconciliation
+    f7_candidates = []
+
+    def capture_f7_candidate(*args, **kwargs):
+        candidate, warnings = original_f7(*args, **kwargs)
+        f7_candidates.append(candidate)
+        return candidate, warnings
+
+    def reject_n09(*args, **kwargs):
+        raise ValueError("injected N09 lifecycle validation failure")
+
+    monkeypatch.setattr(
+        StateTransitionService, "apply_story_thread_reconciliation",
+        staticmethod(capture_f7_candidate),
+    )
+    monkeypatch.setattr(
+        StateTransitionService, "apply_npl_program_instance_reconciliation",
+        staticmethod(reject_n09),
+    )
+
+    ephemeral_rejected = offline.post("/api/game/turn", json={
+        "world": world.model_dump(mode="json"),
+        "world_state": ephemeral_start["world_state"],
+        "player_action": "继续调查",
+    })
+    assert ephemeral_rejected.status_code == 409
+
+    saved_rejected = offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "继续调查", "request_id": "n09-rollback-terminal",
+    })
+    assert saved_rejected.status_code == 409
+    assert len(f7_candidates) == 2
+    for candidate in f7_candidates:
+        thread = next(row for row in candidate.story_threads if row.id == thread_id)
+        assert thread.state == "resolved"
+
+    after = get_session(sid)
+    assert after["world_state"].model_dump(mode="json") == before_state
+    assert after["history"] == before_history
+    assert after["turn_count"] == before_turn_count
+    assert after["runtime_metadata"] == before_runtime
+    assert after["database_generation"] == before_generation
+    retained_thread = next(row for row in after["world_state"].story_threads if row.id == thread_id)
+    retained_process = next(row for row in after["world_state"].npl_program_instances
+                            if row.thread_id == thread_id)
+    assert retained_thread.state == "developing"
+    assert retained_process.status == "active"
