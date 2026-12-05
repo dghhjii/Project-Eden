@@ -1,8 +1,9 @@
 """U11 capability catalogue is derived only from live reviewed U07/U08/U09 rules."""
 from app.schemas import WorldDefinition, WorldState
 from app.services.rule_engine import (
-    RulePackage, ProductionSpec, AllocationSpec, AllocationClaimant, EvolutionSpec,
-    ReviewedProductionActionRule, ReviewedAllocationActionRule, ReviewedEvolutionActionRule,
+    RulePackage, ProductionSpec, ProductionGrade, AllocationSpec, AllocationClaimant,
+    EvolutionSpec, ReviewedProductionActionRule, ReviewedAllocationActionRule,
+    ReviewedEvolutionActionRule,
 )
 from app.services.ure_recipe_capabilities import build_recipe_capabilities
 
@@ -16,9 +17,13 @@ def _world_state(*, ore=8, smithing=20):
     production = ReviewedProductionActionRule.model_construct(
         label="Smelt ore", minutes=60,
         reviewed_production=ProductionSpec.model_construct(
-            version=1, input_attribute="ore", output_attribute="iron",
-            input_per_batch=2, output_per_batch=1,
+            version=1, conversion_ref="ore-smelt",
+            input_attribute="ore", input_unit="ore", input_per_batch=2,
+            output_attribute="iron", output_unit="ingot", output_per_batch=1,
             minutes_per_batch=30, requested_batches=2,
+            grades=[ProductionGrade.model_construct(
+                grade="standard", weight=10000, yield_per_batch=1,
+            )],
         ),
     )
     allocation = ReviewedAllocationActionRule.model_construct(
@@ -84,9 +89,7 @@ def test_evolution_owned_by_another_actor_is_not_exposed():
             update={"owner_key": "character:other"}
         )
     })
-    package = RulePackage.model_construct(actions={
-        **package.actions, "train": evolution,
-    })
+    package = RulePackage.model_construct(actions={**package.actions, "train": evolution})
     caps = build_recipe_capabilities(world, state, package, actor_key="character:hero")
     assert "train" not in caps
 

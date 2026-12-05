@@ -56,14 +56,16 @@ class RegisteredRecipeCapability:
         }
 
 
-def _fingerprint(world, actor_key, rule_id, rule, writes, actor_state):
+def _fingerprint(world, actor_key, rule_id, rule, spec, writes, actor_state):
     state_keys = sorted({x.split(".", 1)[1] for x in writes
                          if x.startswith(actor_key + ".")})
     payload = {
         "world_id": getattr(world, "id", ""),
         "actor_key": actor_key,
         "rule_id": rule_id,
-        "rule": rule.model_dump(mode="json"),
+        "rule_label": rule.label,
+        "rule_minutes": rule.minutes,
+        "reviewed_spec": spec.model_dump(mode="json", exclude_unset=True),
         "writes": list(writes),
         "actor_state": {key: actor_state.get(key) for key in state_keys},
     }
@@ -128,7 +130,7 @@ def build_recipe_capabilities(
             continue
         if not writes or not 1 <= minutes <= 720:
             continue
-        fingerprint = _fingerprint(world, actor_key, rule_id, rule, writes, actor_state)
+        fingerprint = _fingerprint(world, actor_key, rule_id, rule, spec, writes, actor_state)
         try:
             result[rule_id] = RegisteredRecipeCapability(
                 rule_id, operation, rule.label, minutes, max_repeat, writes,
