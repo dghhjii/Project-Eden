@@ -82,8 +82,16 @@ def resume_due_processes(world: WorldDefinition, state: WorldState, *, director=
     patches: list[N10ExecutionPatch] = []
     receipts: list[str] = []
 
+    threads = {row.id: row for row in state.story_threads}
+    terminal_threads = {"resolved", "failed", "abandoned", "merged", "split"}
     for instance in due[:MAX_DUE_PROCESSES_PER_TURN]:
         boundary = instance.wait_boundary
+        thread = threads.get(instance.thread_id)
+        if thread is None:
+            raise ValueError("N10 process lost its canonical F7 thread")
+        if thread.state in terminal_threads or thread.state in {"stalled", "dormant"}:
+            # The final N09 projection will clear or pause this cursor.
+            continue
         root = compiled.get(instance.program_id)
         plan = plans.get(instance.program_id)
         if (root is None or root.fingerprint != instance.program_fingerprint
