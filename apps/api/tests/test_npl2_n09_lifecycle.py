@@ -223,9 +223,9 @@ def _valid_split_parent_transition(started, merge_id, start_event_id):
             id="n09-valid-split-ivy", lineage_kind="split",
             goal_keys=[StoryThreadGoalRef(character_id="ivy", goal_id="n09-ivy-goal")],
             state="developing", parent_thread_ids=[merge_id],
-            evidence_event_ids=[parent.evidence_event_ids[-1]],
+            evidence_event_ids=["n09-ivy-parent-evidence"],
             last_progress_turn=candidate.turn_index,
-            last_progress_event_id=parent.evidence_event_ids[-1],
+            last_progress_event_id="n09-ivy-parent-evidence",
             created_turn=candidate.turn_index, updated_turn=candidate.turn_index,
         ),
         StoryThreadRecord(
