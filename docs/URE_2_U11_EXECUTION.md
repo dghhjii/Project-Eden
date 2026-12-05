@@ -1,6 +1,6 @@
 # URE 2.0 — U11 AI recipe proposal interface
 
-**Status:** INTEGRATED IMPLEMENTATION CHECKPOINT — not locally accepted; open acceptance boundaries below  
+**Status:** CONTRACT-GAP REPAIR IMPLEMENTATION — execution verification blocked; NOT LOCAL_ACCEPTED, not released to OpenCode  
 **Starting accepted producer:** U10 candidate `52018a9b100d494e85e72d8d2555a30b26743722`  
 **Branch:** `feature/ure2-u11-ai-recipe-interface-20261205`  
 **Formal contract:** [URE_2_ARCHITECTURE.md](URE_2_ARCHITECTURE.md) §6 U11 and §7 U11 row.
@@ -65,9 +65,9 @@ Code/test checkpoint: `f2a8097032ffb8f72a64994aa9a1e1e40e9188e1`. Preserves `e3f
 - F4 uses existing budget preflight and usage accounting, with bounded recipe output estimates, no additional provider call for confirmation and fallback on disabled/denied provider. Cache retains normalized structure, not authorization or outcomes; world/snapshot/rule dependencies are checked again.
 - New actual-API Fake-JEV tests exercise saved/ephemeral proposals, explicit confirmation, three solver families, stale/forged/consumed offers and refusal. F6 tests exercise real social batch and accepted pending plans, stale/invalid responses and budget denial. Tests are committed but have NOT been executed by the development chat.
 
-### Open acceptance boundaries
+### Historical open acceptance boundaries at the earlier checkpoint
 
-This checkpoint is NOT LOCAL_ACCEPTED. The submitted planning request is handled as an explicitly accepted zero-simulation-time turn; it updates technical revision/history and existing F4 usage metadata, even if the proposal is refused. It must not modify simulation clock, resources, events, tasks, goals or composition checkpoints. This implementation choice does not prove the original literal no-SQLite-write requirement in item 9 / the Authority row; that criterion remains open if interpreted to include technical revision/history/usage. Do not mark the original criterion passed merely because simulated fields are unchanged. NPC pending F6 plan acceptance does not establish automatic execution of recipe steps. Process-local offer tokens expire on restart; saved execution is additionally subject to normal revision and transaction checks. No real provider or player save was used.
+This earlier checkpoint is NOT LOCAL_ACCEPTED. The submitted planning request is handled as an explicitly accepted zero-simulation-time turn; it updates technical revision/history and existing F4 usage metadata, even if the proposal is refused. It must not modify simulation clock, resources, events, tasks, goals or composition checkpoints. This implementation choice does not prove the original literal no-SQLite-write requirement in item 9 / the Authority row; that criterion remains open if interpreted to include technical revision/history/usage. Do not mark the original criterion passed merely because simulated fields are unchanged. NPC pending F6 plan acceptance does not establish automatic execution of recipe steps. Process-local offer tokens expire on restart; saved execution is additionally subject to normal revision and transaction checks. No real provider or player save was used.
 
 ### Local validation commands
 
@@ -89,3 +89,27 @@ npm run build
 ```
 
 Repeat the U10 local Windows CheckOnly, isolated startup, save/restore, idempotency and port-shutdown procedures, and include dynamic v3 saved history and replay in the checks. All tests use synthetic worlds, temporary databases and fake providers. Report actual commands, exit codes, failures, counts, exact SHA and logs; do not change files, fix tests, commit or push. The sole development chat owns any repairs. No manual GitHub CI dispatch or waiting.
+
+
+## Contract-gap repair (2026-12-05)
+
+Code checkpoint before documentation: `aeb90a4ced4254fc181439c9e2748d52e0aab8dc`. Previous integrated candidate `24973eed5bb710ce14a65d17d7ed2a22e2d4c7ed` is preserved as an ancestor. The following supersedes the earlier implementation description for the two gaps; it is not executed acceptance evidence.
+
+- Saved preview/refusal uses SQLite mode=ro plus query_only, no migration or repair writes, no turn coordinator or append_turn, and unchanged revision/history/world state. Ephemeral preview does not advance the simulation. F4 preview costs are recorded outside SQLite in a bounded per-save atomic JSON journal; budget preflight includes pending costs and a later legitimate saved turn folds them into the ordinary F4 ledger atomically. Request identities prevent rebilling retained preview requests, and cleanup after commit recognizes committed usage IDs. Ordinary non-preview saved turns retain CAS concurrency.
+- NPC recipe plans are accepted via the existing F6 evidence/task/goal rules, with private admission evidence; ordinary narrative creation/completion cannot manufacture or complete reserved steps. Local deterministic waiting intervals (等待 / 等一等 / 休息 / wait) select at most one due actor-local plan, preserving exact player action priority. F2 independently binds the accepted graph to current capabilities; F3 recomputes U10 math, elapsed time, event, cursor and plan completion, never inferring goal completion. SQLite v4 NPC audits bind the prior accepted plan, scope and graph; commit and recovery replay the math and verify the projection. Existing v1/v2/v3 audit formats remain supported.
+- Tests added in `test_ure2_u11_recipe_consumers.py`: actual saved and ephemeral consumers, strict read-only connection and SQL snapshot invariance, denied/invalid proposal, pending F4 budget and usage merge, repeated request refusal, F6 admission to local math and audit replay, forged marker/absent admission/stale task/repeated settlement refusal.
+- Explicit engineering boundaries: one-process local API; pending journals are separate from SQLite backups, and incompatible restored saves or changed budget settings fail closed rather than erase costs. Provider response to journal persistence is not crash-atomic; journal failure is not proof that a provider did not incur a charge. Offer tokens expire on restart. NPC execution is bounded to actor-local approved capabilities and a local waiting interval, not simultaneous execution alongside arbitrary player actions. No cross-actor NPC allocation authority, real provider validation, or real-save access is claimed.
+
+### Verification status and next action
+
+The development environment could read/write via the GitHub connector, but a read-only git ls-remote attempt failed with exit 128, Could not resolve host: github.com. No isolated executable worktree was obtained. The new tests, full backend regression, Web and Windows checks have **not been run**. Neither contract is certified closed; U11 is not released for OpenCode acceptance. No manual CI dispatch or waiting. Remain on this feature until required execution evidence is available and remaining issues are repaired.
+
+When execution is available, use exact HEAD in an isolated checkout with synthetic worlds, Fake JEV and temporary SQLite, starting with:
+
+```powershell
+cd apps/api
+python -m pytest -q tests/test_ure_recipe_admission.py tests/test_ure_recipe_bridge.py tests/test_ure_recipe_dependencies.py tests/test_ure_recipe_capabilities.py tests/test_ure2_recipe_consumer.py tests/test_ure2_u11_recipe_consumers.py
+python -m pytest -q
+```
+
+Then the Web/Windows commands above, including v3/v4 recovery and no duplicate effects or charges. Verify clean checkout and exact HEAD; capture actual exit codes/counts/logs. No handoff to OpenCode until the feature is judged complete by the sole development chat.
