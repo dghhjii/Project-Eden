@@ -1258,6 +1258,41 @@ class StateTransitionService:
             visit(thread_id)
 
     @staticmethod
+    def apply_npc_recipe_turn(world, current_state, plan_id, *, scope):
+        """F3 independently rebinds and recomputes a selected accepted F6 plan."""
+        from app.services.action_executor import execute_npc_recipe
+        from app.services.ure_dynamic_recipe import bind_dynamic_recipe, settle_dynamic_recipe
+        from app.services.ure_npc_recipe import accepted_recipe_plan
+        from app.services.ure_composition_receipts import composition_parent_event_id
+        try:
+            if _historical_event_rejection(current_state) is not None:
+                raise ValueError("invalid historical event graph")
+            plan, payload = accepted_recipe_plan(world, current_state, plan_id)
+            binding = bind_dynamic_recipe(world, current_state, payload, scope=scope,
+                actor_key="character:" + plan.character_id, npc_plan_id=plan_id)
+            parent = composition_parent_event_id(world.id, binding.rule_id,
+                current_state.turn_index + 1, binding.actor_key)
+            request, claimed_binding, claimed = execute_npc_recipe(world, current_state.model_copy(deep=True),
+                plan_id, scope=scope)
+            recomputed = settle_dynamic_recipe(world, current_state, binding,
+                attempt_id=parent, composition_event_id=parent)
+            if (claimed_binding != binding or claimed != recomputed or not recomputed.accepted
+                    or request.requested_by != "npc" or request.action_id != parent
+                    or request.actor_ref.storage_key != binding.actor_key
+                    or request.evidence_event_ids != [plan.last_event_id]):
+                raise ValueError("NPC recipe execution does not match authority")
+            state, warnings = project_npc_recipe_execution(world, current_state, binding, recomputed, parent)
+            capture = CompositionAuditCapture(rule_id=binding.rule_id, activity_id=recomputed.activity_id,
+                baseline_minute=recomputed.baseline_minute, status=recomputed.status,
+                outcome=recomputed.outcome, minutes=recomputed.elapsed_minutes, request=request,
+                candidate_state=recomputed.candidate_state, event_id=parent, dynamic_recipe=binding)
+            return ProposalTransitionOutcome(state, tuple(warnings), (), "accepted",
+                frozenset({parent}), composition_audits=(capture,) if scope[0] == "saved" else ())
+        except (ValueError, TypeError, KeyError, AttributeError):
+            return ProposalTransitionOutcome(current_state.model_copy(deep=True),
+                ("NPC 数学组合未通过本地权威结算。",), (), "rejected")
+
+    @staticmethod
     def apply_with_outcome(
         world: WorldDefinition, current_state: WorldState,
         delta: StateDelta, turn_index: int, *, player_action: str | None = None,
@@ -1273,13 +1308,8 @@ class StateTransitionService:
                 ("状态转移的目标回合编号与当前状态不连续。",), (), "rejected",
             )
         if recipe_planning_only:
-            # The submitted planning turn records a revision and the F4 ledger,
-            # not a simulated action, clock tick, event or lifecycle transition.
-            if (delta != StateDelta(time_advance_minutes=0) or dynamic_recipe is not None
-                    or _historical_event_rejection(current_state) is not None):
-                return ProposalTransitionOutcome(current_state.model_copy(deep=True), (), (), "rejected")
-            return ProposalTransitionOutcome(current_state.model_copy(deep=True, update={"turn_index": turn_index}),
-                                             (), (), "accepted")
+            # Planning is never a simulation turn. The HTTP preview owns F4 usage.
+            return ProposalTransitionOutcome(current_state.model_copy(deep=True), (), (), "rejected")
         receipts: list[ProposalAcceptance] = []
         dispatch_ids: set[str] = set()
         expiry_events: list[str] = []
@@ -4838,3 +4868,60 @@ class StateTransitionService:
                     continue
                 _dispatch_event_ids.add(event.id)
         return state, warnings[:30]
+
+
+def project_npc_recipe_execution(world, baseline, binding, recomputed, event_id):
+    """Shared deterministic projection for F3 and SQLite independent replay.
+
+    No model delta is accepted. The ordinary F3 clock/lifecycle facade runs
+    once; the trusted solver owns all mechanical effects and the exact plan
+    completion record. Goal progress is deliberately not inferred.
+    """
+    from app.services.ure_npc_recipe import accepted_recipe_plan
+    from app.services.ure_composition_trusted import AUTHORITATIVE_FIELDS
+    from app.services.ure_composition_receipts import composition_parent_event_id
+    plan, payload = accepted_recipe_plan(world, baseline, binding.npc_plan_id)
+    index = baseline.turn_index + 1
+    if (payload != binding.payload or not recomputed.accepted
+            or recomputed.status != "completed"
+            or event_id != composition_parent_event_id(world.id, binding.rule_id, index, binding.actor_key)
+            or event_id in {e.id for e in baseline.events}):
+        raise ValueError("NPC recipe projection not authorized")
+    state, warnings = StateTransitionService.apply_legacy_delta(
+        world, baseline, StateDelta(time_advance_minutes=recomputed.elapsed_minutes), index)
+    if (state.turn_index != index or
+            (state.day_index - 1) * 1440 + state.minute_of_day !=
+            recomputed.baseline_minute + recomputed.elapsed_minutes):
+        raise ValueError("NPC recipe clock rejected")
+    matching = [p for p in state.npc_plans if p.id == plan.id]
+    if len(matching) != 1 or matching[0] != plan:
+        raise ValueError("NPC plan changed during the execution interval")
+    if state.entity_attributes != baseline.entity_attributes:
+        raise ValueError("unrelated mechanical effect during NPC recipe clock advance")
+    for field_name in AUTHORITATIVE_FIELDS:
+        setattr(state, field_name, getattr(recomputed.candidate_state, field_name))
+    package = resolve_world_profile(world.world_bible).rule_package
+    _commit_composition_cursor(state, world, recomputed, recomputed.activity_id,
+        binding.rule_id, binding.actor_key, binding.scope, package, index, dynamic_recipe=binding)
+    finished = plan.model_copy(deep=True)
+    finished.status = "completed"
+    finished.status_reason = "本地数学结算完成；未自动推定目标达成。"
+    finished.current_step_id = ""
+    finished.last_event_id = event_id
+    finished.updated_turn = index
+    for step in finished.steps:
+        step.status = "completed"
+        step.progress = 100
+        step.updated_turn = index
+        step.last_event_id = event_id
+    state.npc_plans = [finished if p.id == plan.id else p for p in state.npc_plans]
+    state.events = [*state.events, WorldEventRecord(
+        id=event_id, turn_index=index,
+        summary=("NPC 已执行数学组合。" + _composition_trace(recomputed, recomputed.activity_id))[:500],
+        actor_ref=EntityRef(kind="character", id=plan.character_id),
+        source_action_id=event_id, location_id=plan.steps[0].location_id,
+        participant_character_ids=[plan.character_id], known_by_character_ids=[plan.character_id],
+        caused_by_event_ids=[plan.last_event_id], event_type="rule_action",
+        world_time=baseline.world_time, day_index=baseline.day_index,
+        minute_of_day=baseline.minute_of_day, importance=2)][-MAX_WORLD_EVENTS:]
+    return state, warnings
