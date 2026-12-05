@@ -192,7 +192,7 @@ def reconcile_program_instances(
                 raise ValueError("N09 process identity cannot be rebound")
             records[instance_id] = old.model_copy(update={
                 "wait_boundary": NplProgramWaitBoundaryRecord.model_validate(
-                    observation.boundary.model_dump(mode="python")),
+                    observation.boundary.model_dump(mode="python", exclude={"resumable"})),
                 "updated_turn": final_state.turn_index,
             })
             continue
@@ -275,7 +275,7 @@ def validate_program_instance_transition(
                     or row.program_fingerprint != definition.fingerprint
                     or row.wait_boundary is None
                     or row.wait_boundary.model_dump(mode="python")
-                       != observation.boundary.model_dump(mode="python")):
+                       != observation.boundary.model_dump(mode="python", exclude={"resumable"})):
                 raise ValueError("N09 process start lacks an actual reviewed waiting observation")
             raw = definition.normalized()
             goal = _goal_key(raw)
