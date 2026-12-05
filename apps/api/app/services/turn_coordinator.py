@@ -748,6 +748,7 @@ async def coordinate_turn(
         next_state, thread_warnings = StateTransitionService.apply_story_thread_reconciliation(
             request.world, current_state, next_state, delta, outcome.receipts,
             accepted_proposal_event_ids, accepted_thread_events,
+            defer_npl_reconciliation=True,
         )
         warnings.extend(thread_warnings)
         # N09 process identity is written only after F7 has reconciled the exact
