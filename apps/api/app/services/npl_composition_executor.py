@@ -927,29 +927,28 @@ def _unwind_continuation(
             ).evaluate(node["stop_when"])
             if stop == conditions.U:
                 return CompositionResult("blocked", original_state)
-            if stop == conditions.F:
-                prefix = f"n10-repeat:{frame.program_id}:{frame.node_id}:"
-                iteration = sum(key.startswith(prefix) for key in instance.completed_stage_keys)
-                if iteration >= node["maximum"]:
-                    raise Refused("N10 Repeat cursor exceeds its maximum")
-                keys.append(f"n10-repeat:{frame.program_id}:{frame.node_id}:{iteration + 1}")
-                if iteration + 1 < node["maximum"]:
-                    next_boundary = WaitBoundary(
-                        root_program_id=instance.program_id,
-                        program_id=frame.program_id,
-                        fingerprint=frame.fingerprint,
-                        node_id=frame.node_id,
-                        child_id=frame.child_id,
-                        kind="repeat",
-                        due_minute=op.clock(current) + node["interval_minutes"],
-                        remaining_iterations=node["maximum"],
-                        trial_iterations=1,
-                        continuation=tuple(frames[:index]),
-                    )
-                    return CompositionResult(
-                        "accepted" if ids else "waiting", current, ids, trace,
-                        next_boundary, tuple(keys),
-                    )
+            prefix = f"n10-repeat:{frame.program_id}:{frame.node_id}:"
+            iteration = sum(key.startswith(prefix) for key in instance.completed_stage_keys)
+            if iteration >= node["maximum"]:
+                raise Refused("N10 Repeat cursor exceeds its maximum")
+            keys.append(f"n10-repeat:{frame.program_id}:{frame.node_id}:{iteration + 1}")
+            if stop == conditions.F and iteration + 1 < node["maximum"]:
+                next_boundary = WaitBoundary(
+                    root_program_id=instance.program_id,
+                    program_id=frame.program_id,
+                    fingerprint=frame.fingerprint,
+                    node_id=frame.node_id,
+                    child_id=frame.child_id,
+                    kind="repeat",
+                    due_minute=op.clock(current) + node["interval_minutes"],
+                    remaining_iterations=node["maximum"],
+                    trial_iterations=1,
+                    continuation=tuple(frames[:index]),
+                )
+                return CompositionResult(
+                    "accepted" if ids else "waiting", current, ids, trace,
+                    next_boundary, tuple(keys),
+                )
         elif frame.kind in {"nested", "branch", "delay"}:
             continue
         elif frame.kind == "parallel":
