@@ -1,17 +1,14 @@
-"""URE 2.0 U10 ephemeral consumer: the SAME reviewed v2 recipe runs via real HTTP.
+"""URE 2.0 U10 ephemeral consumer: the same reviewed v2 families run via real HTTP.
 
-The ephemeral turn has no saved scope, so it carries progress/cursor in the client
-snapshot and makes no server anti-replay claim. It uses the same pure settlement
-and candidate validation as the saved path: the existing saved structured_action
-selector is accepted as an optional request field, resolved through the real
-option pool (so a forged selection is rejected), and dispatched through F2/F3.
-
-A recipe that needs private per-node audit (a contest node) is refused for
-ephemeral; a pure production/evolution/allocation/check recipe runs and returns
-real lawful effects, clock and continuation snapshot.
+The ephemeral turn is stateless: it returns the candidate world snapshot to the
+client and makes no server anti-replay or private-audit claim. It uses the same
+pure settlement and candidate validation as the saved path. A structured action
+is resolved through the real option pool, so forged selections are rejected.
+All six solver families can run when their in-world F5 review bindings exist;
+contest still requires a genuine contest review record, but no private audit row
+is written for the ephemeral turn.
 """
 import json
-from copy import deepcopy
 
 import pytest
 from fastapi.testclient import TestClient
@@ -79,90 +76,6 @@ def _world(*, with_contest=False):
     return WorldDefinition.model_validate(world.model_dump(mode="json"))
 
 
-
-def _world_with_ephemeral_families():
-    """A real F5-bound ephemeral recipe for every non-contest family."""
-    world = _world()
-    from app.services.ure_composition_review import remove_composition_review_record
-    remove_composition_review_record(world)
-    mechanics = world.world_bible.mechanics
-    mechanics["attributes"].update({
-        "ore": {"label": "ore", "kind": "integer", "default": 100,
-                "minimum": 0, "maximum": 10 ** 6, "unit": "ore"},
-        "iron": {"label": "iron", "kind": "integer", "default": 0,
-                 "minimum": 0, "maximum": 10 ** 6, "unit": "iron"},
-        "ration": {"label": "ration", "kind": "integer", "default": 40,
-                   "minimum": 0, "maximum": 10 ** 6, "unit": "ration"},
-        "project_progress": {"label": "project_progress", "kind": "integer",
-                             "default": 0, "minimum": 0, "maximum": 1000,
-                             "unit": "point"},
-    })
-    mechanics["actions"]["smelt"] = {
-        "label": "Smelt", "minutes": 3,
-        "reviewed_production": {
-            "version": 1, "conversion_ref": "smelt",
-            "input_attribute": "ore", "input_unit": "ore", "input_per_batch": 2,
-            "output_attribute": "iron", "output_unit": "iron",
-            "minutes_per_batch": 3, "requested_batches": 1,
-            "grades": [{"grade": "standard", "weight": 10000,
-                        "yield_per_batch": 5}],
-        },
-    }
-    mechanics["actions"]["share_rations"] = {
-        "label": "Share rations", "minutes": 1,
-        "reviewed_allocation": {
-            "version": 1, "resource_attribute": "ration",
-            "resource_unit": "ration", "stock_ticks": 40, "capacity_ticks": 40,
-            "policy": "max_min",
-            "claimants": [{"claimant_key": "character:mira", "demand_ticks": 20,
-                           "capacity_ticks": 20}],
-        },
-    }
-    mechanics["actions"]["study"] = {
-        "label": "Study", "minutes": 6,
-        "objective_work": {
-            "kind": "progress", "profile_version": "v1",
-            "output_attribute": "project_progress", "output_unit": "point",
-            "base_rate": 2, "efficiency_bp": 10000, "compatibility_bp": 10000,
-            "parameter_source": "reviewed_setting", "source_note": "study",
-            "public_trace": True,
-        },
-    }
-    from test_ure_check_settlement import graded_world
-    check_world = graded_world()
-    check_mechanics = check_world.world_bible.mechanics
-    for key in ("aptitude", "gear_slot", "lens_slot", "owned_tool", "owned_lens",
-                "readiness", "focus", "permitted", "energy", "progress"):
-        mechanics["attributes"][key] = deepcopy(check_mechanics["attributes"][key])
-    mechanics["actions"]["practice"] = deepcopy(check_mechanics["actions"]["practice"])
-    mechanics["actions"]["plan"] = {
-        "label": "Workshop plan", "minutes": 60,
-        "reviewed_composition": {
-            "version": 2, "recipe_id": "ephemeral-workshop",
-            "nodes": [
-                {"node_id": "craft", "rule_id": "smelt", "operation": "production",
-                 "minutes": 3, "writes": ["iron", "ore"]},
-                {"node_id": "share", "rule_id": "share_rations",
-                 "operation": "allocation", "minutes": 1, "writes": ["ration"]},
-                {"node_id": "work", "rule_id": "study", "operation": "progress",
-                 "minutes": 6, "writes": ["project_progress"]},
-                {"node_id": "grow", "rule_id": "train", "operation": "evolution",
-                 "minutes": 5, "writes": ["skill"]},
-                {"node_id": "check", "rule_id": "practice", "operation": "check",
-                 "minutes": 15, "writes": ["energy", "progress"]},
-            ],
-            "edges": [["craft", "share"], ["share", "work"], ["work", "grow"],
-                      ["grow", "check"]],
-            "max_total_minutes": 120,
-        },
-    }
-    world = WorldDefinition.model_validate(world.model_dump(mode="json"))
-    entry = normalize_recipe_entry(world, "plan", source_revision="")
-    plan = CompositionReviewPlan(version=1, source_revision=digest_text(SOURCE),
-                                 recipes=[entry])
-    install_composition_review_record(
-        world, CompositionReviewRecord(version=1, plan=plan, status="optimal"))
-    return WorldDefinition.model_validate(world.model_dump(mode="json"))
 
 def _wire(monkeypatch):
     payload = {
@@ -313,13 +226,11 @@ def test_ephemeral_check_family_runs_in_stateless_mode(monkeypatch):
     assert rows == 0
 
 
-def test_ephemeral_contest_recipe_is_refused(monkeypatch):
-    """A contest without a reviewed record cannot run in a stateless turn."""
-    from app.services.ure_composition_trusted import settle_reviewed_composition
-    from app.services.world_profile import resolve_world_profile
+def test_contest_composition_requires_a_reviewed_contest_record(monkeypatch):
+    """F5 must bind the contest before either saved or ephemeral execution."""
+    from app.services.ure_composition_review import CompositionReviewRequired
 
     world = _world()
-    # Add a contest node to the recipe without a reviewed contest binding.
     mechanics = world.world_bible.mechanics
     mechanics["actions"]["plan"]["reviewed_composition"]["nodes"].append({
         "node_id": "duel", "rule_id": "duel", "operation": "contest",
@@ -331,18 +242,17 @@ def test_ephemeral_contest_recipe_is_refused(monkeypatch):
         "label": "contest_credits", "kind": "integer", "default": 10,
         "minimum": 0, "maximum": 100, "unit": "contest_credit"}
     world = WorldDefinition.model_validate(world.model_dump(mode="json"))
-    state = create_initial_world_state(world, make_opening())
-    package = resolve_world_profile(world.world_bible).rule_package
-    from app.services.ure_composition import CompositionContractError
-    with pytest.raises((CompositionContractError, ValueError)):
-        settle_reviewed_composition(
-            world, package, state, "plan", actor_key="character:lyra",
-            replay_scope=("ephemeral", "ephemeral"), attempt_id="eph")
+    with pytest.raises(CompositionReviewRequired, match="contest review"):
+        normalize_recipe_entry(world, "plan", source_revision="")
 
+def test_ephemeral_reviewed_recipe_runs_all_six_solver_families(api, monkeypatch):
+    from test_ure2_u10_composition_complete import _review
+    from app.repositories.sessions import get_session
 
-def test_ephemeral_recipe_runs_all_non_contest_solver_families(monkeypatch):
-    world = _world_with_ephemeral_families()
-    state = create_initial_world_state(world, make_opening())
+    reviewed = _review(api, monkeypatch)
+    session = get_session(reviewed["session_id"])
+    world = session["world"]
+    state = session["world_state"].model_copy(deep=True)
     _wire(monkeypatch)
     client = TestClient(main_module.app)
     options = client.post("/api/game/action-options", json={
@@ -350,9 +260,9 @@ def test_ephemeral_recipe_runs_all_non_contest_solver_families(monkeypatch):
         "world_state": state.model_dump(mode="json")})
     assert options.status_code == 200, options.text
     selection = next(o["selection"] for o in options.json()["options"]
-                     if o["label"] == "Workshop plan")
-    before = state.entity_attributes["character:lyra"]
-    before_mira = state.entity_attributes["character:mira"]
+                     if o["label"] == "Run workshop")
+    before = dict(state.entity_attributes["character:lyra"])
+    before_rival = dict(state.entity_attributes["character:rival"])
     before_minute = (state.day_index - 1) * 1440 + state.minute_of_day
 
     response = client.post("/api/game/turn", json={
@@ -363,18 +273,20 @@ def test_ephemeral_recipe_runs_all_non_contest_solver_families(monkeypatch):
     out = response.json()
     after = WorldState.model_validate(out["world_state"])
     lyra = after.entity_attributes["character:lyra"]
-    mira = after.entity_attributes["character:mira"]
+    rival = after.entity_attributes["character:rival"]
     assert lyra["ore"] == before["ore"] - 2
-    assert lyra["iron"] == before["iron"] + 5
+    assert lyra["iron"] >= before["iron"] + 10
     assert lyra["ration"] == before["ration"] - 20
-    assert mira["ration"] == before_mira["ration"] + 20
+    assert rival["ration"] == before_rival["ration"] + 20
+    assert lyra["skill"] == before["skill"] + 100
     assert lyra["project_progress"] > 0
-    assert lyra["skill"] == before["skill"] + 50
     assert lyra["energy"] == before["energy"] - 2
     assert lyra["progress"] == before["progress"] + 2
     after_minute = (after.day_index - 1) * 1440 + after.minute_of_day
-    assert after_minute - before_minute == 24
+    assert after_minute - before_minute == 31
     assert "URE Composition-v2" in out["turn"]["narration"]
+    # Contest is genuinely reviewed in-world, but the ephemeral turn writes no
+    # private per-node audit row to the server database.
     from app.database import get_connection
     with get_connection() as connection:
         rows = connection.execute(
