@@ -457,6 +457,7 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
                 or node_id in node_windows):
             raise CompositionContractError("invalid resumed composition interval window")
         node_windows[node_id] = (start_minute, end_minute)
+    resume_node_windows = dict(node_windows)
     for node in graph.nodes:
         if node.time_mode == "shared_interval":
             source_id = node.interval_source_node_id
@@ -784,6 +785,9 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
                 receipts = []
                 observations = {}
                 continuation = dict(resume.continuation)
+                skipped = list(resume.skipped)
+                decisions = list(resume.decisions)
+                node_windows = dict(resume_node_windows)
                 executed_minutes = 0
             break
 
