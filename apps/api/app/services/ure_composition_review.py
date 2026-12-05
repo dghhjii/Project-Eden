@@ -188,10 +188,12 @@ def normalize_recipe_entry(world, rule_id, *, source_revision) -> ReviewedRecipe
     _require(rule is not None, "composition review names an unknown rule")
     spec = _recipe_spec(rule)
     version = spec.version
+    from app.services.ure_composition_expand import expand_for_package
+    expanded = expand_for_package(spec, package)
     bindings = []
     attributes = []
     written = set()
-    for node in spec.nodes:
+    for node in expanded.nodes:
         bound_id = getattr(node, "rule_id", None) or node.node_id
         bound = package.actions.get(bound_id)
         _require(bound is not None, "composition node binds a missing rule")
@@ -210,7 +212,7 @@ def normalize_recipe_entry(world, rule_id, *, source_revision) -> ReviewedRecipe
     contest_revision = None
     from app.services.rule_engine import DirectedContestActionRule
     if any(isinstance(package.actions.get(getattr(n, "rule_id", None) or n.node_id),
-                     DirectedContestActionRule) for n in spec.nodes):
+                     DirectedContestActionRule) for n in expanded.nodes):
         from app.services.ure_contest_review_binding import (
             read_contest_review_record,
         )
@@ -234,8 +236,10 @@ def _dependencies_digest(world, rule_id) -> str:
     rule = package.actions.get(rule_id)
     _require(rule is not None, "composition dependencies name an unknown rule")
     spec = _recipe_spec(rule)
+    from app.services.ure_composition_expand import expand_for_package
+    expanded = expand_for_package(spec, package)
     parts = []
-    for node in spec.nodes:
+    for node in expanded.nodes:
         bound_id = getattr(node, "rule_id", None) or node.node_id
         bound = package.actions.get(bound_id)
         _require(bound is not None, "composition node binds a missing rule")
@@ -246,6 +250,16 @@ def _dependencies_digest(world, rule_id) -> str:
                 attrs[attribute] = spec_attr.model_dump(mode="json")
         parts.append([node.node_id, bound_id, node.operation,
                       bound.model_dump(mode="json"), attrs])
+    if expanded is not spec:
+        # Bind every transitive wrapper and the exact flattened topology as
+        # well as every leaf rule and its declared attribute definitions.
+        references = [
+            [node_id, bound_id, child.model_dump(mode="json"),
+             _rule_digest(package.actions[bound_id])]
+            for node_id, bound_id, child in expanded.references
+        ]
+        return _digest(["eden/ure2/u10-composition-dependencies-nested-v1",
+                        parts, references, list(expanded.edges)])
     return _digest(["eden/ure2/u10-composition-dependencies-v1", parts])
 
 
