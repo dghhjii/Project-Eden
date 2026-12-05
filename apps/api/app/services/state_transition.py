@@ -340,6 +340,8 @@ def migrate_world_state(
                 break
     state.schema_version = CURRENT_WORLD_STATE_SCHEMA_VERSION
     validate_extension_entity_states(world, state)
+    from app.services.npl_entity_capabilities import validate_lifecycle_snapshot
+    validate_lifecycle_snapshot(world, state)
     return state, migrated
 
 
@@ -820,6 +822,8 @@ class StateTransitionService:
             event = canonical_opening_event(world, current_state, key)
             expected.events.append(event)
             validate_extension_entity_states(world, expected)
+            from app.services.npl_entity_capabilities import validate_lifecycle_snapshot
+            validate_lifecycle_snapshot(world, expected)
             if len(expected.events) > MAX_WORLD_EVENTS or _historical_event_rejection(expected) is not None:
                 return current_state, None
             return expected, event
