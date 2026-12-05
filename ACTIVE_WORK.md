@@ -319,3 +319,9 @@ Exact tested SHA `c80a3c55af95a3e1ba9c9aea369fe2835ced0023`: user-forwarded fina
 python -m pytest -q tests/test_npl2_n08_composition.py
 ```
 Record exact SHA, collection/pass/fail/skip counts and exit code. No full backend, no Actions, no real providers/saves. If this focused file passes, record N08 finite LOCAL_ACCEPTED with the 683 pre-fix report as historical evidence plus the exact post-fix N08 rerun; then create N09 from this exact successor SHA. If it fails, repair only the demonstrated N08 temporal-entry defect and rerun this file.
+
+
+### 2026-12-06 — N08 waiting-consumer correction (NOT LOCAL_ACCEPTED)
+- OpenCode local log at d9c89c4ae684c607dd61ea03ed67c3a3747a9a75: 37 passed, 0 failed/skipped, exit 0; final report pending. Earlier 683 at b7627b61 remains historical evidence. Actual coordinator review confirmed waiting was discarded at both system attempt sites.
+- User authorized immediate minimal consumer repair. Same N08 branch; production/test checkpoint 6afcc77d31ff6fc3fd53204c7156879a09ab5cda. CandidateTurn and Saved/Ephemeral response now carry typed response-only observations, distinguishing accepted/waiting/blocked/no_op, with no speculative receipts or state changes on wait. Repeat probe does not decrement committed iteration budget. Real dual API tests include waiting and no partial owner effects, V5 pair and blocked/no_op. No cursor/schema migration or cross-turn resume; N09/N10 reserved. Existing player entry and F3 fences preserved.
+- Targeted local matrix: tests/test_npl2_n08_composition.py; then tests/test_director_opportunities.py tests/test_npl_narrative_program.py tests/test_structured_actions.py tests/test_world_review_lifecycle.py. See docs/NPL_2_N08_EXECUTION.md. Use final exact HEAD, read-only detached OpenCode, fake ports/temporary DB. No full suite by default, no Actions acceptance, no main merge. All commits [skip ci]. N09 remains gated by actual local evidence and final report.
