@@ -319,3 +319,18 @@ def test_n04_model_compilation_cannot_grant_environment_authority(monkeypatch, v
     ]}
     candidate = compile_api(monkeypatch, "普通背景物。", world)
     assert [e.ref.storage_key for e in candidate.world.world_bible.entities] == ["artifact:harmless"]
+
+
+@pytest.mark.parametrize("version",[1,99])
+def test_n05_model_compilation_cannot_self_grant_scheduled_authority(monkeypatch,version):
+    from app.services.npl_constraints_scheduling import CONFIG,KIND
+    world=make_legacy_world()
+    world["world_bible"]={"entities":[
+        {"ref":{"kind":"artifact","id":"harmless"},"name":"普通背景物"},
+        {"ref":{"kind":KIND,"id":"unreviewed-schedule"},"name":"未经授权的计划",
+         "components":{CONFIG:{"type_id":CONFIG,"schema_version":version,"data":{
+             "operation":"schedule","actor_id":"unknown","source_event_id":"fabricated",
+             "rule_id":"missing","location_id":"missing","duration_minutes":30,"delay_minutes":20}}}},
+    ]}
+    candidate=compile_api(monkeypatch,"普通背景物。",world)
+    assert [e.ref.storage_key for e in candidate.world.world_bible.entities]==["artifact:harmless"]
