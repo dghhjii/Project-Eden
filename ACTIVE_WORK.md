@@ -138,3 +138,24 @@ Branch: `feature/ure2-u12-formal-exit-20261205`, directly descended from accepte
 ## Current handoff — U12 accepted, NPL2-N01 next
 
 **2026-12-05 current disposition:** URE2-U12 LOCAL_ACCEPTED / finite URE2 exit at tested SHA `411bfd3e3d397831febce97ab1c7ed2d14d90e5e`. User-forwarded Windows PASS: focused 221, full 4370 passed / 3 skipped / 0 failed, both 100-turn workloads and U05 all targets, Web and Windows pass. See docs/URE_2_U12_EXECUTION.md final disposition for precise metrics, scope limits and report paths. No main merge implied. Next serial feature NPL2-N01 typed capability registry and real dispatch, from accepted successor tree; retain bilateral anonymous Saved API and ephemeral browser coverage obligations. No Actions gate. No N01 implementation or local acceptance claimed yet.
+
+
+## NPL2-N01 frozen local acceptance candidate (2026-12-05)
+
+Branch `feature/npl2-n01-chat-integrated-20261205`, base `b55ab4cda208dbc5f39d8547c5846cb3dce87161`, code/test checkpoint `3164d3648d3036c0417dc3f78a29bb36469a5bd6`. U12 accepted code `411bfd3e3d397831febce97ab1c7ed2d14d90e5e` remains unchanged. Only subsequent handoff documentation may differ from checkpoint. N01 **FROZEN_LOCAL_ACCEPTANCE_CANDIDATE, NOT LOCAL_ACCEPTED**. No tests executed by the development chat; actual Windows evidence required. No N02 until acceptance.
+
+N01 registers the 25 named operations in eight families, enables only reviewed resource grant/debit and opportunity opening; 22 future operations are disabled, not implementation claims. Existing V1/V4 standalone and V2/V3/V5 atomic pair consumers now use typed bound contracts in F2 and F3. Rebind exact provenance, scope, version, units, integer bounds, before/after, receipt identity and detached write sets. One admission per complete standalone or two-leg pair, no second budget ledger; existing director selection, shared cap/cooldown and F3 events unchanged. Reject split/unauthorized/stale/conflicting stages and excess retained capacity. Historical wire, persisted record, event IDs and hashes unchanged by design; no migration, model opcode execution or new provider. Existing ordinary game mechanisms outside this private director capability registry are unchanged. N02–N05 implement remaining capability consumers; N12 owns adaptive budget expansion. Preserve U12 finite coverage boundaries.
+
+Changed code/tests: apps/api/app/services/{npl_capability_registry,action_executor,state_transition,external_pair}.py and apps/api/tests/test_npl2_capability_registry.py. Added actual dual-API standalone observations, version and disabled-op refusal, historical V2/V3/V4 contract checks, forged provenance/parameters, split/duplicate stage rejection, injected second-leg failure. Static source review only; no executed results or independently verified runtime behavior.
+
+### Unified local acceptance
+
+OpenCode read-only: verify original checkout and origin, fetch named branch, create separate detached worktree at the exact delivered final full SHA, no real credentials or saves, temp SQLite/mock only. Preserve original checkout, no edits/ref mutation/Actions gate. From apps/api:
+
+```powershell
+python -m pytest -q tests/test_npl2_capability_registry.py tests/test_npl_resource_debit.py tests/test_npl_narrative_program.py tests/test_external_resource_grant.py tests/test_external_pair.py tests/test_director_opportunities.py tests/test_ure2_npl_compatibility.py
+python -m pytest -q
+```
+
+From apps/web: npm run typecheck; npm test; npm run test:review-page; npm run test:product-flow; npm run test:ure2-flow; npm run build (run separately, report each exit).
+From detached root: pwsh -NoProfile -File .\scripts\Test-Ure2LocalWindows.ps1 -ExpectedSha (git rev-parse HEAD), after checking HEAD equals delivered exact SHA. Record exact SHA, clean tracked worktree, original unchanged, commands/counts/exit/duration and raw logs; all required checks pass, no failures/errors, only explained existing conditional skips. Do not repeat U12 explicit performance workload solely for N01 (no change to URE numerical core or workloads); full default backend regressions remain mandatory. Return all failures to this chat, no local repair. No Actions dispatch/poll/wait. Next N02 only after returned PASS and formal disposition.
