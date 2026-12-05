@@ -1,0 +1,57 @@
+# NPL2-N05 — Reviewed constraints and game-time scheduling
+
+2026-12-05 — **FROZEN_LOCAL_ACCEPTANCE_CANDIDATE / NOT LOCAL_ACCEPTED**.
+Branch `feature/npl2-n05-constraints-scheduling-20261205` inherits the exact N04 accepted SHA `c10669b0ac8fcf1fda6b320e923706a84ddf8ec5`. Production and test checkpoint `926ac4daa2e395790097ca971858ff0fd6d0bd93`; later commits only document the handoff. Verify the final remote HEAD before starting a fresh isolated Windows detached worktree. No pytest, Web, or Windows execution in the developer chat; no GitHub Actions.
+
+## N04 finite LOCAL_ACCEPTED disposition
+
+User-forwarded OpenCode PASS at exact `c10669b0ac8fcf1fda6b320e923706a84ddf8ec5`: selective backend batches 31 + 7 + 390 + 24 = **452 passed, 0 failures, 0 skips**. Web typecheck and real-browser product-flow passed; dual real APIs, F8 filtering, game-time expiration, tasks/opportunities, SQLite injected whole-turn rollback and same-request retry exercised. Original checkout and controlled files unchanged. Report is local `work/eden-n04-acceptance-c10669b.md`, not directly opened by this chat.
+
+Retained exclusions: full backend, historical schema forward upgrade, native Windows launcher smoke, dedicated promotion and recipe authority negatives, N04 pruning boundaries, N04-specific frontend option assertion, real provider and real player saves. Foreign goal owner and paired opportunity refusal have probe evidence but relatively few dedicated repository regressions. No main merge or broad all-genre assertion.
+
+Correct the earlier generalization: v1/v3 same-name decline rules are ordinary rules and may be affected by N04 modifiers; dedicated v2/v4/v5 refusal contracts remain protected in their supported scopes. This is a scope distinction, not a reported failure requiring N04 production changes. N05 separately refuses to configure restrictions on all configured opportunity claim/refusal labels, including ordinary same-name aliases, as a conservative new finite policy; it does not change accepted N04 behavior.
+
+## N05 implemented contract
+
+All 25 catalog names now have finite registered constructors/consumers in this descendant, not a claim of full NPL2 stage exit or unbounded capability coverage. Six new N05 operations share a typed `constraint_schedule` v1 payload. An immutable reviewed WorldBible definition owns a single source event ID, actor, operation, scope, bounds, provenance and digest. At most 12 definitions, one reviewed reschedule per pending instance, 1–1440 game minutes delay/watch horizon, 1–720 game minutes active restriction. Registration/control requires exact accepted same-turn actor-owned evidence known to issuer and player. No untrusted compiler authorization, arbitrary user scripts, global permission override, resource mutation or provider requests.
+
+- Constraint apply/remove: immediate temporary restriction of the exact ordinary rule at the specified location; only the same reviewed issuer may remove the still-live restriction. Actual F2 preconditions/execution, F3 settlement and F8 action-options consume it. Resource effects of the restricted rule are not executed; unrelated rules and dedicated authorities keep their own owners.
+- Event schedule: stable pending instance and registration receipt, due absolute game minute based on the existing WorldState day/minute. At first eligible accepted turn boundary, F2/F3 settle an exact-once fire receipt and activate the reviewed restriction. No extra time charge or fictional action during registration.
+- Cancel/reschedule: distinct owner-approved source; only existing pending instance before current due; no rewriting original receipt/history. Cancel is terminal, reschedule preserves stable instance identity and changes only due minute; stale/foreign/late/duplicate controls rejected.
+- Condition watch: fixed owner-qualified goal state dependency, indexed by fresh goal updates in the current accepted turn; require retained fresh owner-owned action evidence known to owner and player, not an old/private/model-only claim. Trigger at most once before deadline; otherwise explicit expiry. Fire never forces the goal status. Watches can be canceled, not arbitrarily rescheduled.
+- Active effects end at existing game clock duration and are explicitly settled expired when due. Independent scheduled restrictions intersect without hidden attribute stacking. F2/F3 exact candidate/digest comparison and canonical source/audience/cause and lifecycle receipts, pending/due/status/owner validation and JSON round trip. F4's existing coordinated turn dispatch calls deterministic local settlement before final F7/F8 output, including actual elapsed reviewed composition; pure planning preview does not trigger. One existing Saved Turn SQLite transaction covers effect, receipt, clock, request identity and history.
+- At 200 retained events use existing F3 bounded retention, preserve current-turn accepted occurrences and prune obsolete references following existing contract, revalidate other lifecycle records and stored opportunity authority. Fail closed and emit warning if a stage cannot safely settle; do not fabricate success. If a due stage cannot be appended without losing required evidence, it may defer to a later legal boundary.
+
+**Finite limitations and explicit design decisions:** accepted game-turn boundary semantics, not mid-action interruption or retroactive splitting at a deadline crossed within an already accepted long action; no external real-time schedule or infinite background polling, no general purpose constraint expression, no global resource freeze, no arbitrary route graph restrictions or arbitrary scheduled capability payload, no change to dedicated recipe/contest/promotion authority, no cancellation of already accepted historical effects. Here scheduled effect is precisely the reviewed ordinary-rule restriction, and watch condition is a single owner-qualified goal-status dependency. N06–N15 still required; do not treat 25 finite registered names as full completion of original generalized NPL2 architecture. No N06 until actual N05 disposition. Full implementation of broader DSL/effect/condition composition belongs to subsequent modules; general scheduling variants remain unverified/unsupported.
+
+## Changed files versus accepted N04
+
+Production:
+- apps/api/app/domain/actions.py
+- apps/api/app/services/action_executor.py
+- apps/api/app/services/action_preconditions.py
+- apps/api/app/services/npl_capability_registry.py
+- apps/api/app/services/npl_constraints_scheduling.py
+- apps/api/app/services/state_transition.py
+- apps/api/app/services/structured_actions.py
+- apps/api/app/services/turn_coordinator.py
+- apps/api/app/services/world_compiler.py
+- apps/api/app/services/world_review.py
+
+Tests:
+- apps/api/tests/test_npl2_n05_constraints_scheduling.py
+- apps/api/tests/test_npl2_capability_registry.py
+- apps/api/tests/test_world_review_lifecycle.py
+- apps/api/tests/test_compiler_source_evidence.py
+
+## Required selective Windows acceptance
+Fresh detached exact final HEAD, native project pytest without injected plugins, mock providers and temporary SQLite only, original checkout unchanged. From apps/api:
+
+```powershell
+python -m pytest -q tests/test_npl2_n05_constraints_scheduling.py tests/test_npl2_capability_registry.py
+python -m pytest -q tests/test_world_review_lifecycle.py::test_n05_manual_review_rejects_illegal_schedule_authority tests/test_compiler_source_evidence.py::test_n05_model_compilation_cannot_self_grant_scheduled_authority
+python -m pytest -q tests/test_action_preconditions.py tests/test_structured_actions.py tests/test_director_opportunities.py
+python -m pytest -q tests/test_npl2_n04_environment_task.py tests/test_npl2_n03_social_information.py
+```
+
+Require actual before/after direct F2 and F3 eligibility/resource effect, F8 options, delay not early/one fire, legitimate reschedule and cancellation, watch actual dual API and fresh owner evidence/expiry, terminal no resurrection, prior receipt unchanged, invalid owner/aliases/digest/clock/source/fabricated F2 rejected, full retained history/pruned registration and JSON reload, real SQLite injection rollback at due boundary, same-request retry exactly once and subsequent 409. Negative review and compiler tests must execute. Any failure: report full traceback and exact state diff; OpenCode never writes patches. No default full backend. Web typecheck and product-flow if available since action options changed, but do not claim a dedicated N05 frontend scenario unless actually run. Do not run real model, real saves, unrelated full suite or GitHub Actions. Report every executed command, exit code, count/skip, duration, exact SHA, cleanliness, any limitations. Broaden only on actual cross-module risk or at the later full NPL2 exit. Developer chat must not mark LOCAL_ACCEPTED before actual returned evidence.
