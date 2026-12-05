@@ -376,3 +376,12 @@ python -m pytest -q tests/test_npl2_n06_typed_dsl.py tests/test_npl2_n07_conditi
 - Test-only repair SHA: `fbd8ad3a2fa2d192a09abbb18a45a248e9a60780`. Only `apps/api/tests/test_npl2_n09_lifecycle.py` changed: it now constructs a valid two-parent merge and a valid two-child split with reciprocal IDs, exact goal partition, event evidence and matching timeline; imports the same offline fixture used by N08/F7 tests. The parity test still hits both real HTTP routes.
 - Minimal exact-SHA Windows rerun: `python -m pytest -q tests/test_npl2_n09_lifecycle.py` (20 cases; require 20 passed, zero failed/error/skipped). Other previously passing groups need not be repeated unless the N09 run or OpenCode review identifies a relevant regression.
 - N09 remains not locally accepted pending this exact rerun. No production change, no validator weakening, no test removal/skip, no Actions/full suite/real save/provider.
+
+
+### N09 production F7/N09 transaction repair — 2026-12-06
+
+- Latest implementation/test SHA: `73f23b351eeef92b46646febd14cd9ead46d3214`.
+- Root cause: F7 thread reconciliation performed full WorldState validation while an N09 process still projected `active` against a newly merged/split F7 thread. The validator correctly rejected the intermediate state, and F7's exception handler preserved the old threads; N09 therefore never saw the terminal graph.
+- Fix: coordinator opts into `defer_npl_reconciliation=True` for the F7 step. F7 still validates lineage and all ordinary WorldState constraints while omitting only the N09 cross-record projection for this single in-transaction intermediate. The coordinator immediately runs N09 reconciliation; its final WorldState validation enforces the active/paused/terminal mapping before the turn is accepted. Other F7 callers retain fully validated default behavior.
+- New real F3 test executes accepted event/goal-update transitions through actual `apply_with_outcome`, `apply_story_thread_reconciliation` and `apply_npl_program_instance_reconciliation`; it creates an actual merge then an actual split and verifies N09 maps both owning processes to `terminal/superseded`. N09 focused expected count is now 21.
+- Exact-SHA Windows matrix: `python -m pytest -q tests/test_npl2_n09_lifecycle.py` and `python -m pytest -q tests/test_story_threads.py`. Do not claim accepted until both exact-SHA runs pass. No Actions/full suite/real saves/providers.
