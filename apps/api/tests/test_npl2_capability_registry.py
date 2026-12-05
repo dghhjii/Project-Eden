@@ -192,3 +192,84 @@ def test_standalone_open_dispatch_actual_both_apis(offline, monkeypatch):
         with pytest.raises(ValueError):
             actual(world, before, request, forged)
         assert before.model_dump_json() == snapshot
+
+
+def test_bound_contract_rejects_forgery_and_changed_source():
+    from dataclasses import replace
+    from test_external_resource_grant import prepare as prepare_grant
+    world, initial = prepare_grant()
+    stage = settled(world, initial)
+    proposal, = grant.grant_proposals(world, stage)
+    request = grant.grant_request(world, stage, proposal)
+    bound = registry.bind_standalone(world, stage, request, proposal)
+    assert bound.definition.operation == "grant"
+    assert bound.parameter.before == 0 and bound.parameter.after == 2
+    assert bound.parameter.delta == 2
+    assert bound.beneficiary_ref.storage_key == "character:hero"
+    assert bound.write_set == (("entity_states", bound.source_ref.storage_key),
+                              ("entity_attributes", "character:hero", "supply"))
+    assert registry.stage_admission_cost((bound,)) == 1
+    before = stage.model_dump_json()
+    for forged in (
+        replace(bound, source_digest="0" * 64),
+        replace(bound, receipt_id="forged"),
+        replace(bound, parameter=replace(bound.parameter, unit="forged")),
+        replace(bound, parameter=replace(bound.parameter, maximum=999)),
+        replace(bound, beneficiary_ref=None),
+    ):
+        with pytest.raises(ValueError):
+            registry._dispatch_stage(world, stage, (forged,))
+        assert stage.model_dump_json() == before
+    changed = world.model_copy(deep=True)
+    changed.world_bible.entities[-1].components[grant.CONFIG].data["amount"] = 3
+    with pytest.raises(ValueError):
+        registry._dispatch_stage(changed, stage, (bound,))
+    assert stage.model_dump_json() == before
+
+
+def test_atomic_pair_cost_one_and_refuses_split_or_conflicting_stage(monkeypatch):
+    from dataclasses import replace
+    world, initial, _ = prepare(resource="grain", label="粮食", consumer="领取口粮")
+    stage = settled(world, initial)
+    proposal, = pair.proposals_for(world, stage)
+    observed = []
+    actual = registry._dispatch_stage
+
+    def observe(world, state, contracts):
+        observed.append(contracts)
+        return actual(world, state, contracts)
+
+    monkeypatch.setattr(registry, "_dispatch_stage", observe)
+    accepted, events = StateTransitionService.apply_director_external_pair(world, stage, proposal)
+    assert len(events) == 2 and accepted != stage
+    assert observed
+    before = stage.model_dump_json()
+    for contracts in observed:
+        opening, resource = contracts
+        assert registry.stage_admission_cost(contracts) == 1
+        assert opening.paired_opening_id == resource.paired_opening_id == "slot"
+        for invalid in ((opening,), (resource,), (resource, opening),
+                        (opening, replace(resource, receipt_id=opening.receipt_id)),
+                        (opening, replace(resource, paired_opening_id="other"))):
+            with pytest.raises(ValueError):
+                actual(world, stage, invalid)
+            assert stage.model_dump_json() == before
+    assert pair.proposals_for(world, accepted) == ()
+
+
+def test_f3_rejects_invalid_registry_result_without_committing(monkeypatch):
+    world, initial, _ = prepare(resource="grain", label="粮食", consumer="领取口粮")
+    stage = settled(world, initial)
+    proposal, = pair.proposals_for(world, stage)
+    actual = registry._dispatch_bound
+
+    def fail_resource(world, state, contract):
+        if contract.definition.family == "resource":
+            raise ValueError("injected second leg failure")
+        return actual(world, state, contract)
+
+    monkeypatch.setattr(registry, "_dispatch_bound", fail_resource)
+    before = stage.model_dump_json()
+    accepted, events = StateTransitionService.apply_director_external_pair(world, stage, proposal)
+    assert accepted is stage and events == ()
+    assert stage.model_dump_json() == before
