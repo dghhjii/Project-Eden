@@ -144,10 +144,11 @@ def _merge_independent(base, legs):
 
 
 class _Invocation:
-    def __init__(self, world, observer_id, director):
+    def __init__(self, world, observer_id, director, *, due_mode=False):
         self.world = world
         self.observer_id = observer_id
         self.director = director
+        self.due_mode = due_mode
         # Bound evaluation work as well as the final effect budget. Parallel
         # rechecks may visit a node more than once; no unbounded expansion.
         self.remaining_visits = dsl.MAX_EXPANSION * 8
@@ -179,8 +180,18 @@ class _Invocation:
             p = _match(social.proposals_for(world, state), ref)
             return _accepted(world, state, p, F3.apply_reviewed_social_information)
         if family in {"constraint", "scheduling"}:
-            # Do not confuse due/expiry with an authored effect admission.
-            p = _match(scheduling.proposals_for(world, state), ref, accept_only=True)
+            proposals = scheduling.proposals_for(world, state)
+            if self.due_mode:
+                # N10 may consume only the exact due FIRE stage of an
+                # already accepted N05 schedule/watch. It cannot create,
+                # rewrite, cancel or reschedule the underlying registration.
+                p = _one(row for row in proposals
+                         if ref.definition in row.target_refs
+                         and row.payload.operation == ref.operation
+                         and row.payload.stage == "fire")
+            else:
+                # N08 owns authored acceptance, never the later due/expiry.
+                p = _match(proposals, ref, accept_only=True)
             return _accepted(world, state, p, F3.apply_reviewed_constraint_schedule)
         if family == "resource":
             p = _one(p for p in self._ranked(state)
@@ -588,7 +599,7 @@ def resume_waiting_stage(world, state, instance, observer_id, *, director=None):
             raise Refused("N10 Repeat stop condition is unknown")
 
     try:
-        engine = _Invocation(world.model_copy(deep=True), observer_id, director)
+        engine = _Invocation(world.model_copy(deep=True), observer_id, director, due_mode=True)
         changed, ids, trace = engine.run(
             instance.program_id, instance.program_fingerprint,
             state.model_copy(deep=True), boundary.child_id,
