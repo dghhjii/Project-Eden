@@ -164,11 +164,17 @@ def validate_binding(world, state, request, proposal):
 
 def candidate(world, state, proposal):
     request_for(world, state, proposal)
-    opened = op.open_candidate(world, state, proposal.payload.opportunity_id)
     _, spec, player, _, attr, _, _ = grant.config_for(
         world, proposal.payload.grant_id, proposal.payload.opportunity_id)
-    args = ((proposal.payload.opportunity_id,) if grant.is_composable(spec) else ())
-    supplied = grant.grant_candidate(world, state, proposal.payload.grant_id, *args)
+    if isinstance(spec, grant.ComposableResourceDebitConfig):
+        # NPL2 N01: dispatch the already-reviewed typed V5 references through
+        # the private registry; the existing atomic F2/F3 fence remains below.
+        from app.services.npl_capability_registry import dispatch_reviewed_pair
+        opened, supplied = dispatch_reviewed_pair(world, state, proposal)
+    else:
+        opened = op.open_candidate(world, state, proposal.payload.opportunity_id)
+        args = ((proposal.payload.opportunity_id,) if grant.is_composable(spec) else ())
+        supplied = grant.grant_candidate(world, state, proposal.payload.grant_id, *args)
     owner = f"character:{player.id}"
     expected_attributes = {key: dict(values) for key, values in state.entity_attributes.items()}
     expected_attributes[owner][spec.attribute_id] = grant.checked_integer_add(
