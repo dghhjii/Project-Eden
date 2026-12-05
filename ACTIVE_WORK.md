@@ -1,5 +1,16 @@
 # Project Eden — ACTIVE WORK
 
+## Current NPL2 handoff — N09 accepted, N10 implementation active (2026-12-06)
+
+- N09 finite scope is **LOCAL_ACCEPTED** at exact tested code/test SHA `2fa2cd431818fc3fd9acf5fc2104214b5cfac3d9` (GitHub ref verified before documentation-only handoff commits). OpenCode report: `work/eden-n09-recheck-2fa2.md`. Windows results: N09 23 + F7 52 + N08 47 + F3 save 11 + N06 63 + N07 52 = 248 passed, zero failures/skips.
+- Acceptance boundary: actual Saved/Ephemeral HTTP resolved and injected 409 rollback passed; Merge/Split passed through actual F3 service reconciliation, not HTTP end-to-end. Abandoned full F3, HTTP Merge/Split E2E, concurrent processes, real providers/saves and full backend remain untested. No blocking reproducible product defect found.
+- N09 production is frozen; no further N09 scope expansion. Exact acceptance and limitations: `docs/NPL_2_N09_EXECUTION.md`.
+- N10 is the next serial module. Its contract is `docs/NPL_2_ARCHITECTURE.md` §5 (runtime evolution), §8 N10 row, and §9 mandatory long-run/restore/termination matrix. N10 owns real multi-turn Delay/Repeat due-time execution, fresh N07 condition re-evaluation, persisted cursor consumption/resume, restore/replay safety and terminal cleanup.
+- Reuse F4 game clock/scheduler, N06 typed compiler, N07 tri-state evaluator, N08 composition executor and N09 process identity. Do not add a second clock/state writer, wall-clock scheduler, arbitrary code execution, live provider or real save access.
+- Only current ChatGPT ordinary chat writes source/tests/docs/GitHub. OpenCode is read-only Windows local acceptance. No Codex/Work/Codex Workbench, no parallel developer, no Actions gate, no force-push or merge.
+- N10 feature branch will start from the N09 accepted checkpoint plus this documentation handoff; preserve all N09 commits and no merge to main implied.
+
+
 Updated: 2026-12-05  
 Repository: `dghhjii/Project-Eden`
 
