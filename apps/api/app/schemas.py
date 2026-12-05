@@ -1089,6 +1089,44 @@ class GameTurnRequest(PlayerIntentInput):
     director_preference: DirectorPreference | None = None
 
 
+class NplWaitObservation(BaseModel):
+    """Response-only detached wait; not an accepted effect or resume token."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    program_id: StrictStr
+    fingerprint: StrictStr
+    node_id: StrictStr
+    child_id: StrictStr
+    kind: Literal["delay", "repeat"]
+    due_minute: int = Field(ge=0)
+    remaining_iterations: int = Field(ge=0, le=8)
+    trial_iterations: Literal[0, 1]
+    committed_iterations: Literal[0]
+    resumable: Literal[False] = False
+
+    @model_validator(mode="after")
+    def detached_iteration_accounting(self):
+        if self.kind == "delay":
+            if self.remaining_iterations or self.trial_iterations:
+                raise ValueError("Delay cannot account for Repeat iterations")
+        elif self.remaining_iterations < 2 or self.trial_iterations != 1:
+            raise ValueError("Repeat wait must retain its full uncommitted bound")
+        return self
+
+
+class NplCompositionObservation(BaseModel):
+    """One attempted active root in the actual turn; not world state."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+    program_id: StrictStr
+    status: Literal["accepted", "waiting", "blocked", "no_op"]
+    boundary: NplWaitObservation | None = None
+
+    @model_validator(mode="after")
+    def waiting_has_boundary(self):
+        if (self.status == "waiting") != (self.boundary is not None):
+            raise ValueError("Only a waiting composition has a wait boundary")
+        return self
+
+
 class GameTurnResponse(BaseModel):
     turn: StoryTurn
     world_state: WorldState = Field(default_factory=WorldState)
@@ -1099,6 +1137,8 @@ class GameTurnResponse(BaseModel):
     recipe_proposal: dict[str, Any] | None = None
     # Separate F4 accounting for a read-only preview; not world state authority.
     recipe_usage: dict[str, Any] | None = None
+    # Observations of reviewed N08 attempts, never input authority or saved cursors.
+    npl_composition_observations: list[NplCompositionObservation] = Field(default_factory=list, max_length=8)
 
 
 class SessionCreateRequest(BaseModel):
