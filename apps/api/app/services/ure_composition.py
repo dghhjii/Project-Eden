@@ -29,7 +29,8 @@ from typing import Literal
 
 COMPOSITION_VERSION = 1
 MAX_NODES = 32
-MAX_EDGES = 64
+# Up to 64 authored edges plus at most one branch and one interval edge per node.
+MAX_EDGES = 128
 MAX_REPEAT = 16
 MAX_TOTAL_MINUTES = 10 ** 6
 MAX_WRITES_PER_NODE = 32
