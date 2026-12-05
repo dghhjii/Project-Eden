@@ -355,7 +355,7 @@ export default function App() {
             recipePreview: metadata.recipePreview ?? false,
             recipePendingCalls: metadata.recipePendingCalls ?? 0,
           },
-          notice: metadata.recipePreview ? nextTurn.narration : "",
+          notice: metadata.recipePreview ? nextTurn.narration + " " + nextTurn.dialogue : "",
         });
       } else setRecipePanel(null);
       if (metadata.recipePreview) {
@@ -1866,11 +1866,11 @@ function GameView(props: GameViewProps) {
             {props.recipePanel && !props.structuredRetry && <div className="choice-list" aria-label="组合提议">
               <div className="choice-heading"><span>组合提议 · 尚未执行</span></div>
               {props.recipePanel.notice && <p role="status">{props.recipePanel.notice}</p>}
-              {props.recipePanel.metadata.recipePreview && <small>本次预览未推进剧情回合；待记账模型调用：{props.recipePanel.metadata.recipePendingCalls}</small>}
+              {props.recipePanel.metadata.recipePreview && <small>预览未推进剧情回合；规划用量（模型调用）：{props.recipePanel.metadata.recipePendingCalls}</small>}
               {props.recipePanel.metadata.recipeOffer && <>
                 <small>请检查各节点及依赖；实际效果由后端重新校验并结算。</small>
                 {props.recipePanel.metadata.recipeOffer.nodes.map(node =>
-                  <div key={node.node_id}><strong>{node.node_id} · {node.label}</strong><small> · {node.operation} · {node.time_mode === "instant" ? "即时" : node.minutes + " 分钟"} × {node.repeat}</small></div>
+                  <div key={node.node_id}><strong>{node.node_id} · {node.label}</strong><small> · {({ production: "生产", allocation: "分配", evolution: "演化" } as Record<string, string>)[node.operation]} · {node.time_mode === "instant" ? "即时" : node.minutes + " 分钟"} × {node.repeat}</small></div>
                 )}
                 <small>依赖：{props.recipePanel.metadata.recipeOffer.edges.map(([from, to]) => from + " → " + to).join("；") || "无"}</small>
                 <button type="button" className="choice-button" disabled={props.busy}
