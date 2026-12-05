@@ -329,6 +329,8 @@ async def compile_world_candidate(request: WorldCompileRequest) -> CompilationCa
                         # ability to create or depart entities at runtime.
                         if isinstance(components, dict) and "eden_npl_item_lifecycle" in components:
                             continue
+                        if isinstance(components, dict) and "eden_npl_environment_task" in components:
+                            continue
                         if isinstance(components, dict) and "eden_npl_social_information" in components:
                             # Model-authored social/knowledge mandates are never
                             # reviewed actor consent or permission to reveal secrets.
