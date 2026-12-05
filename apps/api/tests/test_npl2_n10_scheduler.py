@@ -2,6 +2,8 @@
 import json
 
 from app.schemas import NplCompositionObservation, NplWaitObservation, StateDelta, WorldState
+from app.repositories.sessions import get_session
+from app.services.state_transition import StateTransitionService
 from app.services import npl_dsl_compiler as compiler
 from app.services import opportunity_rules as op
 from app.services.completion_port import ModelResult
@@ -203,3 +205,73 @@ def test_n10_repeat_rechecks_stop_condition_at_due_boundary_without_effect():
     assert final.wait_boundary is None
     assert final.completed_stage_keys == ["n10-repeat:mixed:temporal:1"]
     assert final.remaining_effect_budget == compiled.max_effects
+
+
+def test_n10_due_stage_failure_rolls_back_saved_and_ephemeral_then_retries_once(
+    offline, monkeypatch,
+):
+    world, initial, _, _, _, _ = _seeded_waiting_case()
+    _install_root_delay(world)
+    sid, world, initial = _review_and_seed(offline, monkeypatch, world, initial)
+    _configure_turn_clock(monkeypatch, initial.turn_index + 1)
+
+    first = _both_turn(
+        offline, world, initial.model_dump(mode="json"), sid, "观察", "n10-rollback-start",
+    )
+    first_state = WorldState.model_validate(first["world_state"])
+    second = _both_turn(
+        offline, world, first_state.model_dump(mode="json"), sid, "继续等待",
+        "n10-rollback-not-due",
+    )
+    second_state = WorldState.model_validate(second["world_state"])
+    before = get_session(sid)
+    before_state = before["world_state"].model_dump(mode="json")
+    before_history = list(before["history"])
+    before_turn_count = before["turn_count"]
+    before_runtime = before["runtime_metadata"]
+    before_generation = before["database_generation"]
+    assert second_state.npl_program_instances[0].wait_boundary is not None
+    assert n05.rule_available(world, second_state, "work", "port")
+
+    original = StateTransitionService.apply_npl_program_execution_patches
+
+    def reject_n10(*args, **kwargs):
+        raise ValueError("injected N10 cursor-commit failure")
+
+    monkeypatch.setattr(
+        StateTransitionService, "apply_npl_program_execution_patches",
+        staticmethod(reject_n10),
+    )
+    ephemeral_rejected = offline.post("/api/game/turn", json={
+        "world": world.model_dump(mode="json"),
+        "world_state": second_state.model_dump(mode="json"),
+        "player_action": "继续等待",
+    })
+    saved_rejected = offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "继续等待", "request_id": "n10-rollback-due",
+    })
+    assert ephemeral_rejected.status_code == 409
+    assert saved_rejected.status_code == 409
+    after = get_session(sid)
+    assert after["world_state"].model_dump(mode="json") == before_state
+    assert after["history"] == before_history
+    assert after["turn_count"] == before_turn_count
+    assert after["runtime_metadata"] == before_runtime
+    assert after["database_generation"] == before_generation
+    assert n05.rule_available(world, after["world_state"], "work", "port")
+
+    monkeypatch.setattr(
+        StateTransitionService, "apply_npl_program_execution_patches",
+        staticmethod(original),
+    )
+    retried = _both_turn(
+        offline, world, second_state.model_dump(mode="json"), sid, "继续等待",
+        "n10-rollback-due",
+    )
+    final = WorldState.model_validate(retried["world_state"])
+    assert final.npl_program_instances[0].wait_boundary is None
+    assert final.npl_program_instances[0].completed_stage_keys == [
+        "n10-delay:mixed:temporal",
+    ]
+    receipt_id = n05.occurrence("meeting", "accept")
+    assert sum(event.id == receipt_id for event in final.events) == 1
