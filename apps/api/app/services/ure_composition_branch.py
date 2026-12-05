@@ -157,6 +157,15 @@ def validate_branches(graph, branches):
         raise CompositionContractError("typed branch plan collection required")
     by_id = {node.node_id: node for node in graph.nodes}
     known = set(by_id)
+    for node in graph.nodes:
+        if node.time_mode != "shared_interval":
+            continue
+        source_id = node.interval_source_node_id
+        for plan in branches:
+            if ((source_id in plan.when_true and node.node_id in plan.when_false)
+                    or (source_id in plan.when_false and node.node_id in plan.when_true)):
+                raise CompositionContractError(
+                    "shared interval parent and child cannot be opposite branch outcomes")
     ancestors = _ancestors(graph)
     seen_branch_ids = set()
     controlled = {}
