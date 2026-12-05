@@ -470,7 +470,21 @@ async def coordinate_turn(
                 request.world, next_state, candidates, director_runtime, director_port,
                 **({"creative_pair": creative_pair} if creative_pair is not None else {}),
             )
-        if isinstance(getattr(proposal, "payload", None), ExternalPairPayload):
+        # N02 ordinary reviewed item lifecycle shares the one-intervention slot.
+        # Do not override explicit JEV no-intervention or an existing selection.
+        if proposal is None and director_port is None:
+            from app.services.npl_entity_capabilities import proposals_for as lifecycle_proposals
+            from app.services import external_resource_grant as resource_rules
+            from app.services.opportunity_rules import blocks_external_grant
+            if not resource_rules.blocks_opportunity_opening(request.world, next_state) and not blocks_external_grant(request.world, next_state):
+                proposals = lifecycle_proposals(request.world, next_state)
+                proposal = proposals[0] if proposals else None
+        from app.domain.actions import EntityLifecyclePayload
+        if isinstance(getattr(proposal, "payload", None), EntityLifecyclePayload):
+            next_state, lifecycle_event = StateTransitionService.apply_director_entity_lifecycle(
+                request.world, next_state, proposal,
+            )
+        elif isinstance(getattr(proposal, "payload", None), ExternalPairPayload):
             before_pair = next_state.model_copy(deep=True)
             selected_pair = proposal
             next_state, pair_events = StateTransitionService.apply_director_external_pair(
