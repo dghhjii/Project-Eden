@@ -936,15 +936,21 @@ class WorldState(BaseModel):
                     or len(item.last_transition_event_ids) != len(set(item.last_transition_event_ids))
                     or len(item.aftermath_event_ids) != len(set(item.aftermath_event_ids))):
                 raise ValueError("NPL program instance contains duplicate event references")
+            thread_event_refs = set(thread.evidence_event_ids)
+            if thread.last_progress_event_id:
+                thread_event_refs.add(thread.last_progress_event_id)
             if (item.start_event_id not in item.parent_event_ids
                     or not set(item.parent_event_ids).issubset(set(thread.evidence_event_ids))
-                    or not set(item.last_transition_event_ids).issubset(set(thread.evidence_event_ids))
-                    or not set(item.aftermath_event_ids).issubset(set(thread.evidence_event_ids))):
+                    or not item.last_transition_event_ids
+                    or not set(item.last_transition_event_ids).issubset(thread_event_refs)
+                    or not set(item.aftermath_event_ids).issubset(thread_event_refs)):
                 raise ValueError("NPL program instance event references are not F7 accepted thread evidence")
             if not item.created_turn <= item.updated_turn <= self.turn_index:
                 raise ValueError("NPL program instance revision outside accepted timeline")
             if item.wait_boundary is not None and item.wait_boundary.root_program_id != item.program_id:
                 raise ValueError("NPL program instance wait boundary root mismatch")
+            if item.status != "terminal" and item.wait_boundary is None:
+                raise ValueError("nonterminal NPL process must retain its reviewed wait cursor")
             if item.status == "active":
                 if (item.pause_reason is not None or item.terminal_outcome is not None
                         or thread.state not in {"developing", "resolving"}):
