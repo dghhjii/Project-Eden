@@ -253,6 +253,12 @@ class ReviewWorkspace:
             # Normalization can sanitize/truncate/deduplicate IDs. A reviewed
             # link or ending must not silently switch to a different definition.
             bible = world.world_bible
+            from app.services.npl_dsl_compiler import validate_definitions as validate_n06_definitions
+            from app.services.npl_dsl_compiler import normalize_reviewed_definitions
+            try:
+                validate_n06_definitions(world)
+            except (ValueError, TypeError, KeyError) as error:
+                raise ReviewConflict("N06 剧情程序必须使用合法的类型化结构、范围和审阅能力引用。") from error
             from app.services.npl_constraints_scheduling import validate_definitions as validate_n05_definitions
             try:
                 validate_n05_definitions(world)
@@ -383,7 +389,11 @@ class ReviewWorkspace:
                         "recipes": [entry.rule_id
                                     for entry in composition_record.plan.recipes],
                         "review_required": True}
+                # Rebind after all ordinary world normalization and review records.
+                # A compiled DSL is read-only metadata, never an execution grant.
+                normalize_reviewed_definitions(world)
                 world = WorldDefinition.model_validate_json(world.model_dump_json())
+                validate_n06_definitions(world)
             except (ImportError, ValueError, TypeError, KeyError) as error:
                 raise ReviewConflict("规范化后的世界关联、数值来源或定义无效，请修订。") from error
             return self._install(prior.request, world, {
