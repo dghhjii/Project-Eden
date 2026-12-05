@@ -90,14 +90,8 @@ def _graph(expanded):
         b.when_true, b.when_false) for b in expanded.branches)
     validate_branches(graph, plans)
     graph.parallel_groups(plans)
-    # Validate the same implicit branch dependencies execution will add.
-    edges = tuple(dict.fromkeys((*graph.edges, *(
-        (b.source_node_id, target) for b in expanded.branches
-        for target in (*b.when_true, *b.when_false)))))
-    if edges != graph.edges:
-        graph = RecipeGraph(graph.version, graph.recipe_id, graph.nodes,
-                            edges, graph.max_total_minutes)
-        graph.parallel_groups(plans)
+    graph = graph.with_implicit_edges(plans)
+    graph.parallel_groups(plans)
     return graph
 
 
