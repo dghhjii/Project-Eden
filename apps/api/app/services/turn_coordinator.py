@@ -777,11 +777,13 @@ async def coordinate_turn(
                     accepted_proposal_event_ids, n10_events,
                     defer_npl_reconciliation=True,
                 )
-                warnings.extend(n10_thread_warnings)
+                if n10_thread_warnings:
+                    raise TurnRejected("primary_rejected")
                 n10_state, n10_process_warnings = StateTransitionService.apply_npl_program_instance_reconciliation(
                     request.world, current_state, n10_state, tuple(n08_observations),
                 )
-                warnings.extend(n10_process_warnings)
+                if n10_process_warnings:
+                    raise TurnRejected("primary_rejected")
             next_state = StateTransitionService.apply_npl_program_execution_patches(
                 request.world, current_state, n10_state, n10.patches,
             )
