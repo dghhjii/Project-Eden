@@ -206,6 +206,8 @@ def get_session(session_id: str, *, read_only: bool = False) -> dict[str, Any] |
             validate_review_snapshot(row["world_json"], review, row["review_source_text"] or "",
                                      row["review_source_name"] or "")
             validate_world_source_spans(world, row["review_source_text"] or "")
+        from app.services.npl_dsl_compiler import require_program_review
+        require_program_review(world, review)
         validate_initialization_review_binding(world, review)
         validate_cohort_review_binding(world, review)
         from app.services.ure_contest_public_runtime import validate_contest_world_binding, validate_contest_snapshot
