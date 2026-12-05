@@ -415,3 +415,66 @@ def test_resume_rejects_a_completed_node_whose_dependency_is_not_complete(monkey
                 "child": {"key": "child", "delta": 1, "minutes": 1},
             },
             resume=corrupt, budget_minutes=2, allow_chunking=True)
+
+
+def test_parallel_evolution_resumes_at_real_solver_wave_barrier():
+    from test_ure2_composition_interval import _request, _state
+    from test_source_claim_integrity import fixture
+    from app.services.ure_evolution_checkpoint import read_carry
+
+    world, _ = fixture()
+    graph = RecipeGraph(
+        COMPOSITION_VERSION, "parallel-evolution-resume",
+        (
+            RecipeNode("craft", "evolution", 1, StageWrites(("craft",)), repeat=3),
+            RecipeNode("focus", "evolution", 1, StageWrites(("focus",)), repeat=2),
+        ), (), 3)
+    requests = {"craft": _request(attribute="craft"),
+                "focus": _request(current=10, attribute="focus")}
+    scope = ("saved", "s")
+    initial = _state()
+    full = compose_states(graph, initial, requests, world=world,
+                          checkpoint_scope=scope, interval_start_minute=100)
+    first = compose_states(
+        graph, initial, requests, world=world, checkpoint_scope=scope,
+        interval_start_minute=100, budget_minutes=1, allow_chunking=True)
+    assert first.status == "paused"
+    assert first.cursor == ("craft#0", "focus#0")
+    assert first.result.elapsed_minutes == 1
+    resume = ResumeState(
+        completed=frozenset(first.cursor), continuation=_continuation(first.cursor),
+        executed_minutes=first.result.elapsed_minutes, windows=first.node_windows)
+    second = compose_states(
+        graph, first.candidate_state, requests, world=world, checkpoint_scope=scope,
+        interval_start_minute=101, resume=resume,
+        budget_minutes=2, allow_chunking=True)
+    assert second.status == "completed"
+    assert second.cursor == full.cursor
+    assert first.result.elapsed_minutes + second.result.elapsed_minutes == 3
+    assert second.candidate_state.entity_attributes == full.candidate_state.entity_attributes
+    for key in ("craft", "focus"):
+        assert read_carry(second.candidate_state, "character:hero", key) == \
+            read_carry(full.candidate_state, "character:hero", key)
+    assert second.node_windows == full.node_windows
+    assert len(first.receipts) + len(second.receipts) == 5
+    assert not ({(r.node_id, r.instance) for r in first.receipts}
+                & {(r.node_id, r.instance) for r in second.receipts})
+
+
+def test_resume_rejects_unsynchronized_parallel_evolution_cursor():
+    from test_ure2_composition_interval import _request, _state
+    graph = RecipeGraph(
+        COMPOSITION_VERSION, "parallel-invalid-cursor",
+        (RecipeNode("craft", "evolution", 1, StageWrites(("craft",)), repeat=2),
+         RecipeNode("focus", "evolution", 1, StageWrites(("focus",)), repeat=2)),
+        (), 2)
+    resume = ResumeState(completed=frozenset(("craft#0",)),
+                         continuation=(("craft", 1),), executed_minutes=1,
+                         windows=(("craft", 100, 101),))
+    with pytest.raises(CompositionContractError, match="wave barrier"):
+        compose_states(
+            graph, _state(),
+            {"craft": _request(attribute="craft"),
+             "focus": _request(current=10, attribute="focus")},
+            resume=resume, interval_start_minute=101,
+            budget_minutes=1, allow_chunking=True)
