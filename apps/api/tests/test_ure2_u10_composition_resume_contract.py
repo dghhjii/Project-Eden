@@ -174,6 +174,11 @@ def test_shared_interval_window_survives_a_paused_chunk_and_checkpoint_roundtrip
         compose_states(
             graph, stale_state, requests, interval_start_minute=105,
             resume=resume, budget_minutes=5, allow_chunking=True)
+    expired_state = checkpoint_state.model_copy(deep=True)
+    with pytest.raises(CompositionContractError, match="source-window boundary"):
+        compose_states(
+            graph, expired_state, requests, interval_start_minute=106,
+            resume=resume, budget_minutes=5, allow_chunking=True)
     second = compose_states(
         graph, checkpoint_state, requests, interval_start_minute=105,
         resume=resume, budget_minutes=5, allow_chunking=True)
