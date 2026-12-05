@@ -703,6 +703,15 @@ class RulePackageActionHandler:
                 "candidate_state_invalid",
                 warnings=(str(exc)[:240],),
             )
+        from app.services.npl_resource_capabilities import is_registered_transfer, verify_transfer_candidate
+        if is_registered_transfer(context.world, package, proposal.payload.rule_id, rule):
+            try:
+                if result.status != "success":
+                    raise ValueError("registered transfer must succeed")
+                verify_transfer_candidate(context.world, context.state, request, proposal, package, candidate_state)
+            except (ValueError, TypeError, KeyError) as exc:
+                return _blocked_result(context, request, proposal, precondition_result,
+                                       "resource_transfer_contract_rejected", warnings=(str(exc)[:240],))
         consumed_minutes = result.minutes
         if (self._replay_scope is not None and self._replay_scope[0] == "saved"
                 and rule.objective_work is not None and rule.objective_work.kind == "progress"
