@@ -466,3 +466,43 @@ def test_branch_successor_cannot_appear_on_both_sides():
             }],
             "max_total_minutes": 2,
         })
+
+
+def test_shared_interval_parent_is_an_implicit_dependency(monkeypatch):
+    monkeypatch.setattr(
+        "app.services.ure_composition_states._stage_apply", _fake_stage_apply)
+    graph = RecipeGraph(
+        COMPOSITION_VERSION, "implicit-interval-parent",
+        (
+            RecipeNode("parent", "production", 5, StageWrites(("parent",))),
+            RecipeNode("child", "production", 3, StageWrites(("child",)),
+                       time_mode="shared_interval",
+                       interval_source_node_id="parent"),
+        ),
+        (), 5)
+    assert graph.parallel_groups() == (("parent",), ("child",))
+    composed = compose_states(
+        graph, WorldState(entity_attributes={"character:lyra": {}}),
+        {
+            "parent": {"key": "parent", "delta": 1, "minutes": 5},
+            "child": {"key": "child", "delta": 1, "minutes": 3},
+        },
+        interval_start_minute=100, budget_minutes=10)
+    assert composed.result.elapsed_minutes == 5
+    assert dict((name, (start, end)) for name, start, end in composed.node_windows) == {
+        "parent": (100, 105), "child": (100, 103)}
+    assert composed.candidate_state.entity_attributes["character:lyra"] == {
+        "parent": 1, "child": 1}
+
+
+def test_shared_interval_dependency_cycle_is_rejected():
+    with pytest.raises(ValueError, match="cycle"):
+        RecipeGraph(
+            COMPOSITION_VERSION, "interval-cycle",
+            (
+                RecipeNode("parent", "production", 5, StageWrites(("parent",))),
+                RecipeNode("child", "production", 3, StageWrites(("child",)),
+                           time_mode="shared_interval",
+                           interval_source_node_id="parent"),
+            ),
+            (("child", "parent"),), 5).validate_time_model()
