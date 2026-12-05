@@ -55,6 +55,7 @@ class BranchDecision:
     program_id: str
     fingerprint: str
     snapshot_digest: str
+    observation_world_digest: str
     turn_index: int
     observer_id: str
     node_id: str
@@ -68,6 +69,9 @@ class Evaluation:
     def __init__(self, world, state, binding, observer_id):
         compiler.revalidate_binding(world,state,binding)
         self.binding = binding
+        # N06's mechanical fingerprint need not include every read dependency
+        # (e.g. daily schedules). Pin the full world for N07 proof freshness.
+        self.observation_world_digest=compiler.digest(world.model_dump(mode="json"))
         self.program = dsl.ProgramDefinition.model_validate(binding.compiled.normalized())
         observer = EntityRef(kind="character",id=observer_id)
         if observer not in self.program.audience:
@@ -116,9 +120,22 @@ class Evaluation:
             receipt=self._event(row.components[social.STATE].data["receipt_id"])
             if (receipt is not None and receipt.event_type=="story_event"
                     and receipt.actor_ref==EntityRef(kind="character",id=spec.actor_id)
+                    and set(receipt.known_by_character_ids)=={spec.actor_id,spec.target_id}
+                    and len(receipt.known_by_character_ids)==2
                     and key in receipt.caused_by_event_ids
                     and subject.turn_index<=receipt.turn_index
                     and (subject.day_index,subject.minute_of_day)<=(receipt.day_index,receipt.minute_of_day)):
+                retained_source=self.ctx.events_by_id.get(spec.source_event_id)
+                if retained_source is not None and (
+                    retained_source.event_type!="npc_interaction"
+                    or retained_source.actor_ref!=EntityRef(kind="character",id=spec.actor_id)
+                    or EntityRef(kind="character",id=spec.target_id) not in retained_source.target_refs
+                    or not {spec.actor_id,spec.target_id}.issubset(
+                        set(retained_source.participant_character_ids)&set(retained_source.known_by_character_ids))
+                    or retained_source.turn_index!=receipt.turn_index
+                    or spec.source_event_id not in receipt.caused_by_event_ids
+                ):
+                    continue
                 return T
         return U
 
@@ -183,8 +200,9 @@ class Evaluation:
             row=matches[0]
             if row.last_updated_turn>self.state.turn_index:
                 return U
-            if ((row.last_updated_turn>0 and not row.last_event_id)
-                    or (row.last_event_id and self._event(row.last_event_id) is None)):
+            evidence=self._event(row.last_event_id) if row.last_event_id else None
+            if ((row.last_updated_turn>0 and evidence is None)
+                    or (row.last_event_id and (evidence is None or evidence.turn_index>row.last_updated_turn))):
                 return U
             return truth(row.familiarity>=c.threshold)
         char=self.ctx.characters_by_id[c.actor.id]
@@ -230,8 +248,9 @@ class Evaluation:
             if len(rows)!=1 or rows[0].last_updated_turn>self.state.turn_index:
                 return U
             row=rows[0]
-            if ((row.last_updated_turn>0 and not row.last_event_id)
-                    or (row.last_event_id and self._event(row.last_event_id) is None)):
+            evidence=self._event(row.last_event_id) if row.last_event_id else None
+            if ((row.last_updated_turn>0 and evidence is None)
+                    or (row.last_event_id and (evidence is None or evidence.turn_index>row.last_updated_turn))):
                 return U
         else:
             rows=[t for t in self.state.tasks if t.id==c.task_id]
@@ -239,8 +258,9 @@ class Evaluation:
                     or rows[0].updated_turn>self.state.turn_index):
                 return U
             row=rows[0]
-            if (row.updated_turn>0 and not row.related_event_ids) or (
-                row.related_event_ids and not any(self._event(e) for e in row.related_event_ids)
+            evidence=[self._event(e) for e in row.related_event_ids]
+            if (row.updated_turn>0 or row.related_event_ids) and not any(
+                e is not None and e.turn_index==row.updated_turn for e in evidence
             ):
                 return U
         return truth(row.status==c.status)
@@ -301,7 +321,7 @@ class Evaluation:
             raise ValueError("N07 unknown node")
         def result(status,selected=None,value=None):
             return BranchDecision(self.program.program_id,self.binding.compiled.fingerprint,
-                                  self.binding.snapshot_digest,self.binding.turn_index,
+                                  self.binding.snapshot_digest,self.observation_world_digest,self.binding.turn_index,
                                   self.observer.id,key,status,selected,value)
         if self.program.stop_when:
             stop=self.evaluate(self.program.stop_when)
