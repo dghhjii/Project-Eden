@@ -56,6 +56,8 @@ class ActionRoute:
     contest_disengage: bool = False
     # Read-only URE2-U11 proposal; never an accepted action or world-state write.
     recipe_proposal: dict[str, Any] | None = None
+    recipe_planning_only: bool = False
+    dynamic_recipe: object | None = None
 
 
 def _explicit_recipe_request(text: str) -> bool:
@@ -101,6 +103,20 @@ async def route_player_action(
         actions = []
     else:
         actions = [(candidate.action_id, candidate.label, candidate.minutes)]
+
+    # A planning request in a U11-enabled world cannot itself execute a rule.
+    from app.services.ure_dynamic_recipe import _catalog, player_actor
+    package = resolve_world_profile(request.world.world_bible).rule_package
+    recipe_capabilities = {}
+    if recipe_requested and package is not None:
+        try:
+            recipe_capabilities = _catalog(request.world, request.world_state, package, player_actor(request.world))
+        except (ValueError, TypeError, KeyError):
+            pass
+    if recipe_capabilities:
+        metadata["recipe_planning_only"] = True
+        actions = []
+        semantic_options = ()
 
     client = jev_client if jev_client is not None else JevClient()
     if not client.configured:
@@ -170,14 +186,8 @@ async def route_player_action(
             ),
             "criteria": criteria,
         }
-    recipe_capabilities = {}
     recipe_dependencies = None
     if recipe_requested and player_entity_id:
-        package = resolve_world_profile(request.world.world_bible).rule_package
-        all_capabilities = build_recipe_capabilities(
-            request.world, request.world_state, package, actor_key=player_entity_id,
-        )
-        recipe_capabilities = dict(list(all_capabilities.items())[:24])
         if recipe_capabilities:
             state["recipe_capabilities"] = [
                 capability.prompt_record() for capability in recipe_capabilities.values()
