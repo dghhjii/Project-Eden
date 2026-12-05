@@ -388,8 +388,17 @@ def proposals_for(world,state):
     except (ValueError, TypeError, KeyError):
         return ()
     output = []
+    # Index only freshly changed owner-qualified goal dependencies at this
+    # accepted turn boundary. A watch never polls every character, nor
+    # repeatedly evaluates an unchanged historical condition.
+    changed_goals = {(g.character_id,g.goal_id,g.status)
+                     for g in state.npc_goals if g.last_updated_turn == state.turn_index}
     for entry in definitions(world):
+        _, spec, _ = config_for(world, entry.ref.id)
         for stage in ("expire","fire","accept"):
+            if (stage == "fire" and spec.operation == "condition_watch"
+                    and (spec.actor_id,spec.goal_id,spec.goal_status) not in changed_goals):
+                continue
             try:
                 entity,spec,digest,source = _bound(world,state,entry.ref.id,stage)
                 rid = occurrence(entity.ref.id,stage)
