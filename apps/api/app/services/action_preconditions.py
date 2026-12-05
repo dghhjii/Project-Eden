@@ -1421,7 +1421,11 @@ def validate_group_operation(
         member = context.characters_by_id.get(member_ref.id)
         if member is not None and actor_ref.id not in member.faction_ids:
             from app.services.npl_social_information import dynamic_member
-            if dynamic_member(context.world, context.state, actor_ref.id, member_ref.id):
+            try:
+                allowed = dynamic_member(context.world, context.state, actor_ref.id, member_ref.id)
+            except (ValueError, TypeError, KeyError):
+                allowed = False
+            if allowed:
                 continue
             _add_issue(
                 output,
