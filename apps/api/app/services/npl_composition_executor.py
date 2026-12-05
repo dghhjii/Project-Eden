@@ -3,7 +3,7 @@
 Internal engine, not a public execution endpoint or an independent state writer.
 No clock advancement or persistent process cursor (N09/N10).
 """
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from app.domain import narrative_dsl as dsl
 from app.domain.actions import ExternalPairPayload, OpportunityOpenPayload, ResourceGrantPayload
@@ -41,6 +41,24 @@ class WaitBoundary:
     remaining_iterations: int = 0
     trial_iterations: int = 0
     committed_iterations: int = 0
+    continuation: tuple["ContinuationFrame", ...] = ()
+
+
+@dataclass(frozen=True)
+class ContinuationFrame:
+    program_id: str
+    fingerprint: str
+    node_id: str
+    kind: str
+    child_id: str
+    child_index: int = -1
+
+
+def _prepend_continuation(pending, frame):
+    return Deferred(replace(
+        pending.boundary,
+        continuation=(frame,) + tuple(pending.boundary.continuation),
+    ))
 
 
 class Deferred(Refused):
@@ -245,17 +263,37 @@ class _Invocation:
             return self.run(program_id, fingerprint, snapshot, child_id,
                             root_program_id=root_program_id)
 
+        def guarded_child(snapshot, child_id, kind, child_index=-1):
+            try:
+                return child(snapshot, child_id)
+            except Deferred as pending:
+                frame = ContinuationFrame(
+                    program_id=program_id, fingerprint=fingerprint,
+                    node_id=key, kind=kind, child_id=child_id,
+                    child_index=child_index,
+                )
+                raise _prepend_continuation(pending, frame)
+
         if isinstance(node, dsl.Effect):
             return self._effect(state, node, refs[key])
         if isinstance(node, dsl.Branch):
-            return child(state, decision.selected_node_id)
+            return guarded_child(state, decision.selected_node_id, "branch",
+                                 0 if decision.selected_node_id == node.then else 1)
         if isinstance(node, dsl.Nested):
-            return self.run(node.program_id, node.dependency_digest, state,
-                            root_program_id=root_program_id)
+            try:
+                return self.run(node.program_id, node.dependency_digest, state,
+                                root_program_id=root_program_id)
+            except Deferred as pending:
+                raise _prepend_continuation(pending, ContinuationFrame(
+                    program_id=program_id, fingerprint=fingerprint,
+                    node_id=key, kind="nested", child_id=node.program_id,
+                ))
         if isinstance(node, dsl.Sequence):
             current, ids, trace = state, (), ()
-            for child_id in node.children:
-                current, accepted, steps = child(current, child_id)
+            for index, child_id in enumerate(node.children):
+                current, accepted, steps = guarded_child(
+                    current, child_id, "sequence", index,
+                )
                 ids += accepted
                 trace += steps
                 if len(trace) > 1:
@@ -274,8 +312,6 @@ class _Invocation:
                 except (ValueError, TypeError, KeyError) as error:
                     raise Refused("N08 parallel observed-write conflict") from error
                 # Each leg must be legal on the SAME pre-stage snapshot.
-                # Reexecute through F3 on the growing detached stage; only
-                # a matching real accepted result can leave this function.
                 current, all_ids, trace = state, (), ()
                 for child_id, _, ids, step_count in legs:
                     current, actual, steps = child(current, child_id)
@@ -290,13 +326,18 @@ class _Invocation:
                 return current, all_ids, trace
 
             selected = []
-            for child_id in node.required:
-                candidate, ids, steps = child(state, child_id)
+            for index, child_id in enumerate(node.required):
+                try:
+                    candidate, ids, steps = child(state, child_id)
+                except Deferred as pending:
+                    raise _prepend_continuation(pending, ContinuationFrame(
+                        program_id=program_id, fingerprint=fingerprint,
+                        node_id=key, kind="parallel", child_id=child_id,
+                        child_index=index,
+                    ))
                 selected.append((child_id, candidate, ids, len(steps)))
             accepted = confirm(selected)
-            # Optional legs can be omitted if unavailable or conflicting;
-            # they never weaken a required leg or the mandatory V5 pair.
-            for child_id in node.optional:
+            for index, child_id in enumerate(node.optional):
                 try:
                     candidate, ids, steps = child(state, child_id)
                     trial = selected + [(child_id, candidate, ids, len(steps))]
@@ -311,7 +352,13 @@ class _Invocation:
                 return state, (), ()
             if stop == conditions.U:
                 raise Refused("N08 unknown repeat stop")
-            changed, ids, trace = child(state, node.child)
+            try:
+                changed, ids, trace = child(state, node.child)
+            except Deferred as pending:
+                raise _prepend_continuation(pending, ContinuationFrame(
+                    program_id=program_id, fingerprint=fingerprint,
+                    node_id=key, kind="repeat", child_id=node.child,
+                ))
             if node.maximum == 1:
                 return changed, ids, trace
             rebound = compiler.bind_reviewed_program(self.world, changed, program_id, fingerprint)
@@ -321,8 +368,6 @@ class _Invocation:
                 return changed, ids, trace
             if stop == conditions.U:
                 raise Refused("N08 unknown repeat stop after effect")
-            # The attempted iteration is detached. N09/N10 must supply an
-            # accepted process checkpoint before a prefix can be persisted.
             raise Deferred(WaitBoundary(root_program_id=root_program_id,
                 program_id=program_id, fingerprint=fingerprint, node_id=key,
                 child_id=node.child, kind="repeat",
