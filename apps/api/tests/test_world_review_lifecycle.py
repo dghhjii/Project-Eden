@@ -546,3 +546,55 @@ def test_ure04_parameter_mapping_exact_typed_leaves(kind, path, value):
     action["objective_parameter_evidence"][0]["value"] = value + 1
     with pytest.raises(ValidationError):
         RulePackage.model_validate(config)
+
+
+@pytest.mark.parametrize("fault", ["duplicate_causal_id", "missing_reviewed_location"])
+def test_n02_lifecycle_manual_review_conflict_rejects_invalid_authority(
+    api, monkeypatch, fault,
+):
+    """The real /review/{draft}/edit endpoint must fail closed at N02's ReviewConflict."""
+    from app.domain.entities import (
+        ComponentInstance, EntityDefinition, EntityProvenance, EntityRef,
+    )
+    from app.services.npl_entity_capabilities import CONFIG, validate_lifecycle_definitions
+
+    install_mock(monkeypatch, draft())
+    original = ok(compile_draft(api))
+    base = copy.deepcopy(original["world"])
+    location_id = base["world_bible"]["locations"][0]["id"]
+    definition = EntityDefinition(
+        ref=EntityRef(kind="item", id="n02-review-letter"),
+        name="待审核信件",
+        provenance=EntityProvenance(
+            source_kind="creative_addition", note="Explicitly authored in manual review",
+        ),
+        components={CONFIG: ComponentInstance(type_id=CONFIG, data={
+            "mode": "optional", "location_id": location_id,
+            "source_event_id": "n02-reviewed-introduce",
+            "changed_event_id": "n02-reviewed-change",
+            "departure_event_id": "n02-reviewed-depart",
+            "not_before_turn": 5,
+        })},
+    )
+    valid = copy.deepcopy(base)
+    valid["world_bible"]["entities"].append(definition.model_dump(mode="json"))
+    assert validate_lifecycle_definitions(WorldDefinition.model_validate(valid)) is None
+    invalid = copy.deepcopy(valid)
+    bad = invalid["world_bible"]["entities"][-1]["components"][CONFIG]["data"]
+    if fault == "duplicate_causal_id":
+        bad["changed_event_id"] = bad["source_event_id"]
+    else:
+        bad["location_id"] = "n02-nonexistent-location"
+    # Input is structurally valid JSON/typed entity; it is the N02 review
+    # authorization branch, not Pydantic, which must reject it.
+    WorldDefinition.model_validate(invalid)
+    before = counts()
+    rejected = edit(api, original, invalid)
+    assert rejected.status_code == 409, rejected.text
+    assert "N02 物品生命周期" in rejected.text
+    assert counts() == before
+    # Failed edits never increment the revision or poison the pending draft.
+    reviewed = ok(edit(api, original, valid))
+    assert reviewed["revision"]["origin"] == "manual_edit"
+    assert reviewed["revision"]["number"] == original["revision"]["number"] + 1
+    assert reviewed["world"]["world_bible"]["entities"][-1]["ref"]["id"] == "n02-review-letter"
