@@ -652,3 +652,129 @@ def test_n10_parallel_delay_replays_required_legs_from_one_snapshot(offline, mon
     fire_id = n05.occurrence("meeting", "fire")
     assert sum(event.id == fire_id for event in final.events) == 1
     assert not n05.rule_available(world, final, "work", "port")
+
+
+def test_n10_terminal_f7_thread_cancels_due_cursor_before_fire(offline, monkeypatch):
+    world, initial, _, _ = _seeded_delay_case()
+    sid, world, initial = _review_and_seed(offline, monkeypatch, world, initial)
+    _configure_turn_clock(monkeypatch, initial.turn_index + 1)
+    first = _both_turn(
+        offline, world, initial.model_dump(mode="json"), sid, "观察",
+        "n10-terminal-start",
+    )
+    waiting = WorldState.model_validate(first["world_state"])
+    process, = waiting.npl_program_instances
+    assert process.wait_boundary is not None
+
+    abandoned_candidate = waiting.model_copy(deep=True)
+    abandoned_candidate.turn_index += 1
+    thread_index = next(i for i, row in enumerate(abandoned_candidate.story_threads)
+                        if row.id == process.thread_id)
+    abandoned_candidate.story_threads[thread_index] = (
+        abandoned_candidate.story_threads[thread_index].model_copy(update={
+            "state": "abandoned", "terminal_outcome": "abandoned",
+            "updated_turn": abandoned_candidate.turn_index,
+        })
+    )
+    terminal = StateTransitionService.apply_npl_program_instance_reconciliation(
+        world, waiting, abandoned_candidate, (),
+    )
+    ended = terminal.npl_program_instances[0]
+    assert ended.status == "terminal"
+    assert ended.wait_boundary is None
+
+    due_candidate = terminal.model_copy(deep=True)
+    due_candidate.turn_index += 1
+    due_outcome = StateTransitionService.apply_with_outcome(
+        world, terminal, StateDelta(time_advance_minutes=5), due_candidate.turn_index,
+    )
+    assert due_outcome.status == "accepted"
+    from app.services.npl_program_scheduler import resume_due_processes
+    result = resume_due_processes(world, due_outcome.state)
+    assert result.patches == ()
+    assert result.receipt_ids == ()
+    assert n05.row_for(world, due_outcome.state, "meeting").status == "pending"
+    assert n05.occurrence("meeting", "fire") not in {
+        event.id for event in due_outcome.state.events
+    }
+
+
+def test_n10_paused_f7_cursor_is_not_run_until_thread_resumes():
+    world, initial, _, _ = _seeded_delay_case()
+    from app.services.npl_program_lifecycle import reconcile_program_instances
+    from app.services.npl_program_scheduler import resume_due_processes
+
+    candidate = initial.model_copy(deep=True)
+    candidate.turn_index += 1
+    from test_npl2_n09_lifecycle import _add_f7_goal_thread
+    initial, thread_id, _ = _add_f7_goal_thread(world, initial)
+    candidate = initial.model_copy(deep=True)
+    candidate.turn_index += 1
+    thread_index = next(i for i, row in enumerate(candidate.story_threads)
+                        if row.id == thread_id)
+    candidate.story_threads[thread_index] = candidate.story_threads[thread_index].model_copy(update={
+        "state": "stalled", "updated_turn": candidate.turn_index,
+    })
+    # Construct the actual accepted waiting identity through the same N09
+    # F3 path before exercising pause/resume transitions.
+    from app.schemas import NplCompositionObservation, NplWaitObservation
+    compiled = next(row for row in compiler.compile_world_programs(world)
+                    if row.program_id == "mixed")
+    waiting_observation = NplCompositionObservation(
+        program_id="mixed", status="waiting",
+        boundary=NplWaitObservation(
+            root_program_id="mixed", program_id="mixed",
+            fingerprint=compiled.fingerprint, node_id="temporal",
+            child_id="c", kind="delay", due_minute=op.clock(initial) + 5,
+            remaining_iterations=0, trial_iterations=0, committed_iterations=0,
+        ),
+    )
+    # The fixture's actual root is a Sequence; persist its validated path frame.
+    from app.schemas import NplProgramContinuationFrame
+    waiting_observation = waiting_observation.model_copy(update={
+        "boundary": waiting_observation.boundary.model_copy(update={
+            "continuation": [NplProgramContinuationFrame(
+                program_id="mixed", fingerprint=compiled.fingerprint,
+                node_id="root", kind="sequence", child_id="temporal", child_index=2,
+            )],
+        }),
+    })
+    started = StateTransitionService.apply_npl_program_instance_reconciliation(
+        world, initial, candidate, (waiting_observation,),
+    )
+    paused = started.npl_program_instances[0]
+    assert paused.status == "paused"
+    assert paused.wait_boundary is not None
+
+    due_candidate = started.model_copy(deep=True)
+    due_candidate.turn_index += 1
+    due_outcome = StateTransitionService.apply_with_outcome(
+        world, started, StateDelta(time_advance_minutes=5), due_candidate.turn_index,
+    )
+    assert due_outcome.status == "accepted"
+    still_paused = StateTransitionService.apply_npl_program_instance_reconciliation(
+        world, started, due_outcome.state, (),
+    )
+    assert still_paused.npl_program_instances[0].status == "paused"
+    assert resume_due_processes(world, still_paused).patches == ()
+    assert n05.row_for(world, still_paused, "meeting").status == "pending"
+
+    resume_candidate = still_paused.model_copy(deep=True)
+    resume_candidate.turn_index += 1
+    thread_index = next(i for i, row in enumerate(resume_candidate.story_threads)
+                        if row.id == thread_id)
+    resume_candidate.story_threads[thread_index] = resume_candidate.story_threads[thread_index].model_copy(update={
+        "state": "developing", "updated_turn": resume_candidate.turn_index,
+    })
+    resumed = StateTransitionService.apply_npl_program_instance_reconciliation(
+        world, still_paused, resume_candidate, (),
+    )
+    assert resumed.npl_program_instances[0].status == "active"
+    assert resumed.npl_program_instances[0].wait_boundary == paused.wait_boundary
+    due = resume_due_processes(world, resumed)
+    assert len(due.patches) == 1
+    final = StateTransitionService.apply_npl_program_execution_patches(
+        world, still_paused, resumed, due.patches,
+    )
+    assert final.npl_program_instances[0].wait_boundary is None
+    assert n05.row_for(world, final, "meeting").status == "active"
