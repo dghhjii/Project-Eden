@@ -2,6 +2,7 @@
 import pytest
 
 from app.schemas import (
+    CharacterProfile,
     NPCGoalDefinition,
     NPCGoalRecord,
     NplCompositionObservation,
@@ -22,6 +23,7 @@ from test_npl2_n08_composition import (
     fixture as n08_fixture,
 )
 from test_director_opportunities import configure_api
+from test_local_npc_behavior import offline
 from test_f6_exit_matrix import ok
 
 
@@ -105,6 +107,140 @@ def _seeded_waiting_case():
     compiled = _install_waiting_program(world, entry)
     observation = _waiting_observation(compiled, op.clock(initial) + 5)
     return world, initial, compiled, observation, thread_id, start_event_id
+
+
+
+
+def _add_ivy_goal_and_evidence(world, state):
+    ivy = CharacterProfile(
+        id="ivy", name="艾薇", role="supporting NPC",
+        goals=[NPCGoalDefinition(id="n09-ivy-goal", title="独立调查", description="以独立证据推进")],
+    )
+    if not any(item.id == "ivy" for item in world.world_bible.characters):
+        world.world_bible.characters.append(ivy)
+    if not any((item.character_id, item.goal_id) == ("ivy", "n09-ivy-goal")
+               for item in state.npc_goals):
+        state.npc_goals.append(NPCGoalRecord(
+            character_id="ivy", goal_id="n09-ivy-goal", status="active",
+            progress=20, last_event_id="n09-ivy-parent-evidence",
+            last_updated_turn=state.turn_index,
+        ))
+    event_id = "n09-ivy-parent-evidence"
+    if not any(item.id == event_id for item in state.events):
+        state.events.append(WorldEventRecord(
+            id=event_id, turn_index=state.turn_index, event_type="story_event",
+            summary="艾薇获得独立调查证据", participant_character_ids=["ivy"],
+            known_by_character_ids=["ivy", "hero"], location_id="port",
+            importance=2, day_index=state.day_index, minute_of_day=state.minute_of_day,
+            world_time=state.world_time,
+        ))
+    ivy_thread_id = "n09-ivy-goal-thread"
+    if not any(item.id == ivy_thread_id for item in state.story_threads):
+        state.story_threads.append(StoryThreadRecord(
+            id=ivy_thread_id, lineage_kind="goal",
+            goal_keys=[StoryThreadGoalRef(character_id="ivy", goal_id="n09-ivy-goal")],
+            state="developing", evidence_event_ids=[event_id],
+            last_progress_turn=state.turn_index, last_progress_event_id=event_id,
+            created_turn=state.turn_index, updated_turn=state.turn_index,
+        ))
+    return ivy_thread_id, event_id
+
+
+def _valid_merge_parent_transition(world, started, thread_id, start_event_id):
+    candidate = started.model_copy(deep=True)
+    candidate.turn_index += 1
+    ivy_thread_id, ivy_event_id = _add_ivy_goal_and_evidence(world, candidate)
+    merge_id = "n09-valid-merge-child"
+    parent_ids = sorted([thread_id, ivy_thread_id])
+    parents = []
+    for parent_id in parent_ids:
+        parent = next(row for row in candidate.story_threads if row.id == parent_id)
+        parents.append(parent.model_copy(update={
+            "state": "merged", "terminal_outcome": None,
+            "child_thread_ids": [merge_id], "updated_turn": candidate.turn_index,
+        }))
+    by_id = {row.id: row for row in candidate.story_threads}
+    by_id.update({row.id: row for row in parents})
+    merge = StoryThreadRecord(
+        id=merge_id, lineage_kind="merge",
+        goal_keys=[
+            StoryThreadGoalRef(character_id="ivy", goal_id="n09-ivy-goal"),
+            StoryThreadGoalRef(character_id="mira", goal_id="n09-goal"),
+        ],
+        state="developing", parent_thread_ids=parent_ids,
+        evidence_event_ids=sorted([start_event_id, ivy_event_id]),
+        last_progress_turn=candidate.turn_index,
+        last_progress_event_id=start_event_id,
+        created_turn=candidate.turn_index, updated_turn=candidate.turn_index,
+    )
+    by_id[merge_id] = merge
+    candidate.story_threads = list(by_id.values())
+    return WorldState.model_validate(candidate.model_dump(mode="python"))
+
+
+def _valid_split_start_state(world, initial, thread_id, start_event_id):
+    candidate = initial.model_copy(deep=True)
+    ivy_thread_id, ivy_event_id = _add_ivy_goal_and_evidence(world, candidate)
+    merge_id = "n09-valid-merge-parent"
+    parent_ids = sorted([thread_id, ivy_thread_id])
+    by_id = {row.id: row for row in candidate.story_threads}
+    for parent_id in parent_ids:
+        parent = by_id[parent_id]
+        by_id[parent_id] = parent.model_copy(update={
+            "state": "merged", "terminal_outcome": None,
+            "child_thread_ids": [merge_id], "updated_turn": candidate.turn_index,
+        })
+    by_id[merge_id] = StoryThreadRecord(
+        id=merge_id, lineage_kind="merge",
+        goal_keys=[
+            StoryThreadGoalRef(character_id="ivy", goal_id="n09-ivy-goal"),
+            StoryThreadGoalRef(character_id="mira", goal_id="n09-goal"),
+        ],
+        state="developing", parent_thread_ids=parent_ids,
+        evidence_event_ids=sorted([start_event_id, ivy_event_id]),
+        last_progress_turn=candidate.turn_index,
+        last_progress_event_id=start_event_id,
+        created_turn=candidate.turn_index, updated_turn=candidate.turn_index,
+    )
+    candidate.story_threads = list(by_id.values())
+    return WorldState.model_validate(candidate.model_dump(mode="python")), merge_id
+
+
+def _valid_split_parent_transition(started, merge_id, start_event_id):
+    candidate = started.model_copy(deep=True)
+    candidate.turn_index += 1
+    split_ids = ["n09-valid-split-ivy", "n09-valid-split-mira"]
+    by_id = {row.id: row for row in candidate.story_threads}
+    parent = by_id[merge_id]
+    by_id[merge_id] = parent.model_copy(update={
+        "state": "split", "terminal_outcome": None,
+        "child_thread_ids": split_ids, "updated_turn": candidate.turn_index,
+        "last_progress_turn": candidate.turn_index,
+        "last_progress_event_id": start_event_id,
+    })
+    children = [
+        StoryThreadRecord(
+            id="n09-valid-split-ivy", lineage_kind="split",
+            goal_keys=[StoryThreadGoalRef(character_id="ivy", goal_id="n09-ivy-goal")],
+            state="developing", parent_thread_ids=[merge_id],
+            evidence_event_ids=[parent.evidence_event_ids[-1]],
+            last_progress_turn=candidate.turn_index,
+            last_progress_event_id=parent.evidence_event_ids[-1],
+            created_turn=candidate.turn_index, updated_turn=candidate.turn_index,
+        ),
+        StoryThreadRecord(
+            id="n09-valid-split-mira", lineage_kind="split",
+            goal_keys=[StoryThreadGoalRef(character_id="mira", goal_id="n09-goal")],
+            state="developing", parent_thread_ids=[merge_id],
+            evidence_event_ids=[start_event_id],
+            last_progress_turn=candidate.turn_index,
+            last_progress_event_id=start_event_id,
+            created_turn=candidate.turn_index, updated_turn=candidate.turn_index,
+        ),
+    ]
+    by_id.update({row.id: row for row in children})
+    candidate.story_threads = list(by_id.values())
+    return WorldState.model_validate(candidate.model_dump(mode="python"))
 
 
 def test_reviewed_thread_goal_is_fingerprint_bound_and_must_be_in_scope():
@@ -370,6 +506,10 @@ def test_n09_projects_all_f7_pause_and_terminal_outcomes_without_rebinding(
     thread_state, thread_outcome, expected_status, expected_pause, expected_outcome,
 ):
     world, previous, _, observation, thread_id, start_event_id = _seeded_waiting_case()
+    if thread_state == "split":
+        previous, thread_id = _valid_split_start_state(world, previous, thread_id, start_event_id)
+    if thread_state == "merged":
+        _add_ivy_goal_and_evidence(world, previous)
     candidate = previous.model_copy(deep=True)
     candidate.turn_index += 1
     started, _ = StateTransitionService.apply_npl_program_instance_reconciliation(
@@ -377,14 +517,19 @@ def test_n09_projects_all_f7_pause_and_terminal_outcomes_without_rebinding(
     )
     before, = started.npl_program_instances
 
-    changed = started.model_copy(deep=True)
-    changed.turn_index += 1
-    thread_index = next(i for i, row in enumerate(changed.story_threads) if row.id == thread_id)
-    changed.story_threads[thread_index] = changed.story_threads[thread_index].model_copy(update={
-        "state": thread_state,
-        "terminal_outcome": thread_outcome,
-        "updated_turn": changed.turn_index,
-    })
+    if thread_state == "merged":
+        changed = _valid_merge_parent_transition(world, started, thread_id, start_event_id)
+    elif thread_state == "split":
+        changed = _valid_split_parent_transition(started, thread_id, start_event_id)
+    else:
+        changed = started.model_copy(deep=True)
+        changed.turn_index += 1
+        thread_index = next(i for i, row in enumerate(changed.story_threads) if row.id == thread_id)
+        changed.story_threads[thread_index] = changed.story_threads[thread_index].model_copy(update={
+            "state": thread_state,
+            "terminal_outcome": thread_outcome,
+            "updated_turn": changed.turn_index,
+        })
     projected, _ = StateTransitionService.apply_npl_program_instance_reconciliation(
         world, started, changed, (),
     )
