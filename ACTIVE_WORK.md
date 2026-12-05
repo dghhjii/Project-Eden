@@ -159,3 +159,12 @@ python -m pytest -q
 
 From apps/web: npm run typecheck; npm test; npm run test:review-page; npm run test:product-flow; npm run test:ure2-flow; npm run build (run separately, report each exit).
 From detached root: pwsh -NoProfile -File .\scripts\Test-Ure2LocalWindows.ps1 -ExpectedSha (git rev-parse HEAD), after checking HEAD equals delivered exact SHA. Record exact SHA, clean tracked worktree, original unchanged, commands/counts/exit/duration and raw logs; all required checks pass, no failures/errors, only explained existing conditional skips. Do not repeat U12 explicit performance workload solely for N01 (no change to URE numerical core or workloads); full default backend regressions remain mandatory. Return all failures to this chat, no local repair. No Actions dispatch/poll/wait. Next N02 only after returned PASS and formal disposition.
+
+
+## NPL2-N02 finite code/test freeze and risk-based local acceptance (2026-12-05)
+
+N01 LOCAL_ACCEPTED at exact 7605228082779583c63f7b5a1c8d19bf8305283f, user-forwarded OpenCode PASS (156 focused; full backend 4379 passed/3 existing skips/0 failures; Web and Windows PASS), without a main merge claim.
+
+N02 code/tests froze at 86fbeae495501ee98ed67c8179f0638435e78c5e on branch feature/npl2-n02-chat-integrated-20261205, followed by documentation-only handoff. Current status: FROZEN_LOCAL_ACCEPTANCE_CANDIDATE, NOT LOCAL_ACCEPTED. Development chat has not run pytest or Windows. Actual scoped behaviors: reviewed transfer with F2/F3 conservation, existing grant/debit V1-V5 compatibility, finite pre-reviewed ordinary-item introduce/state_change/depart, real director selection, action target eligibility and atomic Saved/Ephemeral WorldState effects. Arbitrary runtime new WorldBible entities, legacy characters/factions/places, forced NPC behavior and actual GUI item selection remain unimplemented/disabled. Comprehensive design/targeted matrix and excluded scopes at docs/NPL_2_N02_EXECUTION.md.
+
+OpenCode should verify exact final HEAD in a separate detached Windows worktree, run the specified N02-focused and affected-historical checks, API Saved rollback and Windows isolation, report failures/logs, and preserve all original worktrees. For every feature no longer require backend full pytest without a specific cross-module risk or stage-wide integration; report exclusions honestly. No Actions/provider/real saves. Do not start N03 before N02 acceptance.
