@@ -351,3 +351,94 @@ def test_saved_and_ephemeral_waiting_process_identity_parity_and_replay_filter(o
     assert offline.post(f"/api/sessions/{sid}/turns", json={
         "player_action": "观察", "request_id": "n09-waiting-start",
     }).status_code == 409
+
+
+
+@pytest.mark.parametrize(
+    ("thread_state", "thread_outcome", "expected_status", "expected_pause", "expected_outcome"),
+    [
+        ("stalled", None, "paused", "thread_stalled", None),
+        ("dormant", None, "paused", "thread_dormant", None),
+        ("resolved", "completed", "terminal", None, "resolved"),
+        ("failed", "failed", "terminal", None, "failed"),
+        ("abandoned", "abandoned", "terminal", None, "abandoned"),
+        ("merged", None, "terminal", None, "superseded"),
+        ("split", None, "terminal", None, "superseded"),
+    ],
+)
+def test_n09_projects_all_f7_pause_and_terminal_outcomes_without_rebinding(
+    thread_state, thread_outcome, expected_status, expected_pause, expected_outcome,
+):
+    world, previous, _, observation, thread_id, start_event_id = _seeded_waiting_case()
+    candidate = previous.model_copy(deep=True)
+    candidate.turn_index += 1
+    started, _ = StateTransitionService.apply_npl_program_instance_reconciliation(
+        world, previous, candidate, (observation,),
+    )
+    before, = started.npl_program_instances
+
+    changed = started.model_copy(deep=True)
+    changed.turn_index += 1
+    thread_index = next(i for i, row in enumerate(changed.story_threads) if row.id == thread_id)
+    changed.story_threads[thread_index] = changed.story_threads[thread_index].model_copy(update={
+        "state": thread_state,
+        "terminal_outcome": thread_outcome,
+        "updated_turn": changed.turn_index,
+    })
+    projected, _ = StateTransitionService.apply_npl_program_instance_reconciliation(
+        world, started, changed, (),
+    )
+    instance, = projected.npl_program_instances
+
+    assert instance.id == before.id
+    assert instance.program_fingerprint == before.program_fingerprint
+    assert instance.thread_id == before.thread_id
+    assert instance.start_event_id == start_event_id
+    assert instance.parent_event_ids == before.parent_event_ids
+    assert instance.status == expected_status
+    assert instance.pause_reason == expected_pause
+    assert instance.terminal_outcome == expected_outcome
+    assert instance.last_transition_event_ids == [start_event_id]
+    if expected_status == "terminal":
+        assert instance.wait_boundary is None
+        assert instance.aftermath_event_ids == [start_event_id]
+    else:
+        assert instance.wait_boundary == before.wait_boundary
+        assert instance.aftermath_event_ids == []
+
+
+def test_n09_missing_reviewed_definition_pauses_without_discarding_pinned_identity():
+    world, previous, compiled, observation, _, _ = _seeded_waiting_case()
+    candidate = previous.model_copy(deep=True)
+    candidate.turn_index += 1
+    started, _ = StateTransitionService.apply_npl_program_instance_reconciliation(
+        world, previous, candidate, (observation,),
+    )
+    before, = started.npl_program_instances
+
+    world.world_bible.entities[:] = [
+        entity for entity in world.world_bible.entities
+        if not (entity.ref.kind == compiler.KIND and entity.ref.id == compiled.program_id)
+    ]
+    next_candidate = started.model_copy(deep=True)
+    next_candidate.turn_index += 1
+    paused, _ = StateTransitionService.apply_npl_program_instance_reconciliation(
+        world, started, next_candidate, (),
+    )
+    instance, = paused.npl_program_instances
+    assert instance.status == "paused"
+    assert instance.pause_reason == "definition_missing"
+    assert instance.program_fingerprint == compiled.fingerprint
+    assert instance.wait_boundary == before.wait_boundary
+    assert instance.thread_id == before.thread_id
+    assert instance.parent_event_ids == before.parent_event_ids
+
+
+def test_n09_rejects_duplicate_wait_observations_for_one_root():
+    world, previous, _, observation, _, _ = _seeded_waiting_case()
+    candidate = previous.model_copy(deep=True)
+    candidate.turn_index += 1
+    with pytest.raises(ValueError, match="duplicate composition observation"):
+        StateTransitionService.apply_npl_program_instance_reconciliation(
+            world, previous, candidate, (observation, observation),
+        )
