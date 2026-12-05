@@ -428,3 +428,19 @@ def test_resume_rejects_a_completed_node_whose_dependency_is_not_complete(monkey
                 "child": {"key": "child", "delta": 1, "minutes": 1},
             },
             resume=corrupt, budget_minutes=2, allow_chunking=True)
+
+
+def test_unconditional_parallel_peers_still_reject_shared_writes():
+    from app.services.rule_engine import CompositionSpecV2
+
+    with pytest.raises(ValueError, match="parallel composition write conflict"):
+        CompositionSpecV2.model_validate({
+            "version": 2, "recipe_id": "unconditional-peer-conflict",
+            "nodes": [
+                {"node_id": "left", "rule_id": "left_rule",
+                 "operation": "evolution", "minutes": 1, "writes": ["shared"]},
+                {"node_id": "right", "rule_id": "right_rule",
+                 "operation": "evolution", "minutes": 1, "writes": ["shared"]},
+            ],
+            "edges": [], "max_total_minutes": 2,
+        })
