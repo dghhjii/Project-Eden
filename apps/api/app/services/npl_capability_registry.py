@@ -98,7 +98,7 @@ class CapabilityDefinition:
     family: str
     operation: str
     enabled: bool
-    authority: Literal["reviewed_system"] | None = None
+    authority: Literal["reviewed_system", "reviewed_player"] | None = None
     parameter: Literal["integer_resource", "duration_minutes"] | None = None
     versions: tuple[int, ...] = ()
 
@@ -116,6 +116,7 @@ _FAMILIES = (
 _ENABLED = {
     ("resource", "grant"): ("reviewed_system", "integer_resource", (1, 2, 3)),
     ("resource", "debit"): ("reviewed_system", "integer_resource", (4, 5)),
+    ("resource", "transfer"): ("reviewed_player", "integer_resource", (1,)),
     ("opportunity_task", "opportunity_open"): ("reviewed_system", "duration_minutes", (1, 2, 3, 4)),
 }
 CAPABILITIES = MappingProxyType({
