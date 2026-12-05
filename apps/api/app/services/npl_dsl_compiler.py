@@ -442,7 +442,69 @@ def compile_world_programs(world):
             cache[key,depth]=_compile(world,programs[key],
                         lambda child,d:compile_one(child,d,stack+(key,)),depth)
         return cache[key,depth]
-    return tuple(compile_one(key,1) for key in sorted(programs))
+    compiled = tuple(compile_one(key,1) for key in sorted(programs))
+    _activation_plans(world, compiled)
+    return compiled
+
+
+@dataclass(frozen=True)
+class ActivationPlan:
+    program: CompiledProgram
+    reserved: frozenset[tuple[str, str]]
+    needs_director: bool
+
+
+def _activation_plans(world, compiled):
+    """Explicitly reviewed, exclusive ownership of enabled system stages.
+
+    Existing preview-only V2 definitions remain inert. Activation cannot turn
+    reviewed-player authority into a system action or install an N09 cursor.
+    """
+    from app.services.opportunity_rules import protagonist
+    by_id = {p.program_id: p for p in compiled}
+    enabled = {p.program_id for p in compiled
+               if p.normalized().get("execution_mode") == "atomic_stage"}
+    player = protagonist(world) if enabled else None
+    if enabled and player is None:
+        raise ValueError("N08 active program needs a reviewed player observer")
+    plans, claimed = [], set()
+    for key in sorted(enabled):
+        root = by_id[key]
+        refs = []
+        visited = set()
+
+        def collect(program):
+            if program.program_id in visited:
+                return
+            visited.add(program.program_id)
+            if {"kind": "character", "id": player.id} not in program.normalized()["audience"]:
+                raise ValueError("N08 active program outside player audience")
+            if program.max_wait_minutes:
+                raise ValueError("N08 activation needs N09/N10 for multi-turn temporal stages")
+            refs.extend(program.dependencies)
+            for child_id, fingerprint in program.nested_dependencies:
+                child = by_id[child_id]
+                if child.fingerprint != fingerprint or child_id in enabled:
+                    raise ValueError("N08 nested active program has conflicting ownership")
+                collect(child)
+
+        collect(root)
+        if any(ref.authority != "reviewed_system" for ref in refs):
+            raise ValueError("N08 active system program cannot invoke player authority")
+        sources = {ref.source_key for ref in refs}
+        if sources & claimed:
+            raise ValueError("N08 active programs share an effect owner")
+        claimed.update(sources)
+        reserved = frozenset((ref.source_key, ref.operation) for ref in refs)
+        needs_director = any(ref.family in {"resource", "entity"}
+                             or (ref.family, ref.operation) == ("opportunity_task", "opportunity_open")
+                             for ref in refs)
+        plans.append(ActivationPlan(root, reserved, needs_director))
+    return tuple(plans)
+
+
+def activation_plans(world):
+    return _activation_plans(world, compile_world_programs(world))
 
 
 def validate_definitions(world):
