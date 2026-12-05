@@ -760,6 +760,33 @@ async def coordinate_turn(
         except (ValueError, TypeError, KeyError):
             raise TurnRejected("primary_rejected") from None
         warnings.extend(process_warnings)
+        # N10 consumes only server-persisted N09 cursors whose due game time
+        # has been reached by this already accepted primary turn. It reuses
+        # F4's clock and N08's F3 capability executor; no wall-clock job.
+        try:
+            from app.services.npl_program_scheduler import resume_due_processes
+            n10 = resume_due_processes(request.world, next_state)
+            warnings.extend(n10.warnings)
+            n10_state = n10.state
+            if n10.receipt_ids:
+                # Feed the newly accepted continuation effects back through
+                # the same F7/N09 projection before consuming the cursor.
+                n10_events = newly_accepted_event_ids(current_state, n10_state)
+                n10_state, n10_thread_warnings = StateTransitionService.apply_story_thread_reconciliation(
+                    request.world, current_state, n10_state, delta, outcome.receipts,
+                    accepted_proposal_event_ids, n10_events,
+                    defer_npl_reconciliation=True,
+                )
+                warnings.extend(n10_thread_warnings)
+                n10_state, n10_process_warnings = StateTransitionService.apply_npl_program_instance_reconciliation(
+                    request.world, current_state, n10_state, tuple(n08_observations),
+                )
+                warnings.extend(n10_process_warnings)
+            next_state = StateTransitionService.apply_npl_program_execution_patches(
+                request.world, current_state, n10_state, n10.patches,
+            )
+        except (ValueError, TypeError, KeyError, AttributeError):
+            raise TurnRejected("primary_rejected") from None
     # A composed receipt cannot silently disappear or be rewritten before
     # the owning Saved/Ephemeral final acceptance. Present only the visible
     # non-director receipts; existing F7 notices still own director output.
