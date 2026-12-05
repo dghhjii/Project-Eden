@@ -195,6 +195,12 @@ def build_recipe_dependencies(world, state, *, actor_key, scope, capabilities):
         "day_index": getattr(state, "day_index", None),
         "minute_of_day": getattr(state, "minute_of_day", None),
         "entity_attributes": getattr(state, "entity_attributes", {}),
+        "world_definition": world.model_dump(mode="json") if hasattr(world, "model_dump") else None,
+        "snapshot": state.model_dump(mode="json", exclude={
+            "model_usage", "model_usage_total_calls", "total_estimated_cost_usd",
+            "unpriced_model_calls", "budget_enabled", "budget_limit_usd",
+            "budget_tracking_started_turn", "budget_spent_usd", "budget_unpriced_calls",
+        }) if hasattr(state, "model_dump") else None,
     })
     permission_digest = _context_digest({
         "actor_key": actor_key,
