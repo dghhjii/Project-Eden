@@ -329,6 +329,7 @@ async def coordinate_turn(
             **({"contest_disengage": True} if contest_disengage else {})} if contest_rule_id else {}),
         **({"world_review": world_review} if world_review is not None else {}),
         **({"dynamic_recipe": route.dynamic_recipe} if dynamic_execution else {}),
+        **({"recipe_planning_only": True} if planning_only else {}),
     )
     if outcome.status == "rejected":
         record("primary_acceptance", "rejected")
@@ -486,11 +487,12 @@ async def coordinate_turn(
     # Durable thread reconciliation is a separate F3 write. Preserve the exact
     # pre/post intervention snapshots used by narrative settlement above.
     accepted_thread_events = newly_accepted_event_ids(current_state, next_state)
-    next_state, thread_warnings = StateTransitionService.apply_story_thread_reconciliation(
-        request.world, current_state, next_state, delta, outcome.receipts,
-        accepted_proposal_event_ids, accepted_thread_events,
-    )
-    warnings.extend(thread_warnings)
+    if not planning_only:
+        next_state, thread_warnings = StateTransitionService.apply_story_thread_reconciliation(
+            request.world, current_state, next_state, delta, outcome.receipts,
+            accepted_proposal_event_ids, accepted_thread_events,
+        )
+        warnings.extend(thread_warnings)
     # Replace any model-supplied result with the authoritative F3 projection.
     turn = turn.model_copy(update={"story_result": StateTransitionService.project_story_result(
         request.world, next_state,
