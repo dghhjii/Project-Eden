@@ -362,3 +362,25 @@ def test_atomic_refusal_on_resume_preserves_prior_branch_decision_and_cursor(mon
     assert second.node_windows == first.node_windows
     assert second.candidate_state.model_dump(mode="json") == \
         first.candidate_state.model_dump(mode="json")
+
+
+def test_v2_recipe_rejects_a_branch_edge_that_would_create_a_cycle():
+    from app.services.rule_engine import CompositionSpecV2
+
+    with pytest.raises(Exception, match="cycle"):
+        CompositionSpecV2.model_validate({
+            "version": 2, "recipe_id": "branch-cycle",
+            "nodes": [
+                {"node_id": "upstream", "rule_id": "upstream_rule",
+                 "operation": "evolution", "minutes": 1, "writes": ["a"]},
+                {"node_id": "source", "rule_id": "source_rule",
+                 "operation": "evolution", "minutes": 1, "writes": ["b"]},
+            ],
+            "edges": [["upstream", "source"]],
+            "branches": [{
+                "branch_id": "invalid", "source_node_id": "source",
+                "fact": "minutes", "operator": "ge", "threshold": 1,
+                "when_true": ["upstream"], "when_false": [],
+            }],
+            "max_total_minutes": 2,
+        })
