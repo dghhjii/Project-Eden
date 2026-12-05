@@ -57,14 +57,14 @@ def test_cumulative_ceiling_is_not_reset_by_resume():
     first = compose_states(recipe, _state(), requests, interval_start_minute=100,
                            budget_minutes=3)
     assert first.cursor == ("train#0",)
-    second = compose_states(
-        recipe, first.candidate_state, requests, interval_start_minute=102,
-        budget_minutes=2, resume=_resume(first, elapsed=2))
-    assert second.cursor == ("train#0", "train#1")
+    # The second chunk can tentatively settle one instance but the remaining
+    # instance cannot ever fit the reviewed total. Reject the whole new chunk.
+    before = first.candidate_state.model_dump(mode="json")
     with pytest.raises(CompositionContractError, match="reviewed ceiling"):
-        compose_states(recipe, second.candidate_state, requests,
-                       interval_start_minute=104, budget_minutes=2,
-                       resume=_resume(second, elapsed=4))
+        compose_states(recipe, first.candidate_state, requests,
+                       interval_start_minute=102, budget_minutes=2,
+                       resume=_resume(first, elapsed=2))
+    assert first.candidate_state.model_dump(mode="json") == before
 
 
 def test_parallel_repetitions_see_their_own_previous_state():
