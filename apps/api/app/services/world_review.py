@@ -253,6 +253,11 @@ class ReviewWorkspace:
             # Normalization can sanitize/truncate/deduplicate IDs. A reviewed
             # link or ending must not silently switch to a different definition.
             bible = world.world_bible
+            from app.services.npl_entity_capabilities import validate_lifecycle_definitions
+            try:
+                validate_lifecycle_definitions(world)
+            except (ValueError, TypeError, KeyError) as error:
+                raise ReviewConflict("N02 物品生命周期必须绑定唯一审核定义和独立因果事件。") from error
             from app.services.external_resource_grant import validate_debit_definitions
             try:
                 validate_debit_definitions(world)
@@ -321,6 +326,7 @@ class ReviewWorkspace:
                                 raise ValueError("normalized allocation identity mismatch")
                             config_for(world, matches[0])
                 validate_debit_definitions(world)
+                validate_lifecycle_definitions(world)
                 objective_parameters = bind_objective_parameter_sources(world, source)
                 calibration_report = None
                 if plan is not None:
