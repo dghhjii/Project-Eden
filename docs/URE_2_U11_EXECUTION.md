@@ -1,6 +1,6 @@
 # URE 2.0 — U11 AI recipe proposal interface
 
-**Status:** IN PROGRESS — not locally accepted  
+**Status:** INTEGRATED IMPLEMENTATION CHECKPOINT — not locally accepted; open acceptance boundaries below  
 **Starting accepted producer:** U10 candidate `52018a9b100d494e85e72d8d2555a30b26743722`  
 **Branch:** `feature/ure2-u11-ai-recipe-interface-20261205`  
 **Formal contract:** [URE_2_ARCHITECTURE.md](URE_2_ARCHITECTURE.md) §6 U11 and §7 U11 row.
@@ -53,3 +53,39 @@ These components are reusable foundations only. They are not yet wired to the ac
 - Use Fake JEV and temporary databases only; no real provider credentials, real saves or real novels.
 - The sole ChatGPT development chat writes all project files and GitHub commits. Codex only dispatches/checks/forwards. OpenCode only performs the final Windows-local acceptance after the whole U11 feature is frozen.
 - Do not declare U11 complete until the actual player and NPC consumers, both API scopes, negative authority tests and the full local acceptance matrix pass.
+
+
+## Integrated implementation checkpoint (2026-12-05)
+
+Code/test checkpoint: `f2a8097032ffb8f72a64994aa9a1e1e40e9188e1`. Preserves `e3fe2c9fdf62117fe556e2050e38ff53597179f9` and the accepted U10 ancestor. Current branch HEAD includes the documentation handoff.
+
+- Live reviewed U07/U08/U09 catalogue binds actor, rule, actual donor/recipient write sets, time and permitted parameters. Conditional/targeted/reserved mechanisms not safely supported by the dynamic graph remain excluded.
+- Player saved and ephemeral turn APIs can return a normalized proposal; explicit one-time structured selection is tied to the exact snapshot and scope. F2 and F3 independently reconstruct the accepted graph and settle via the U10 runtime, atomically within one turn. Dynamic v3 audit records preserve v1/v2 formats and are independently reconstructed from stored pre-turn state; no invented F5 receipt.
+- NPC recipe question is batched into the existing F6 social request, using the existing goal/task/plan acceptance path, with fallback to the local plan. Admitted recipe steps are pending `other` plan steps, not simulated completion or a new autonomous mathematical action executor.
+- F4 uses existing budget preflight and usage accounting, with bounded recipe output estimates, no additional provider call for confirmation and fallback on disabled/denied provider. Cache retains normalized structure, not authorization or outcomes; world/snapshot/rule dependencies are checked again.
+- New actual-API Fake-JEV tests exercise saved/ephemeral proposals, explicit confirmation, three solver families, stale/forged/consumed offers and refusal. F6 tests exercise real social batch and accepted pending plans, stale/invalid responses and budget denial. Tests are committed but have NOT been executed by the development chat.
+
+### Open acceptance boundaries
+
+This checkpoint is NOT LOCAL_ACCEPTED. The submitted planning request is handled as an explicitly accepted zero-simulation-time turn; it updates technical revision/history and existing F4 usage metadata, even if the proposal is refused. It must not modify simulation clock, resources, events, tasks, goals or composition checkpoints. This implementation choice does not prove the original literal no-SQLite-write requirement in item 9 / the Authority row; that criterion remains open if interpreted to include technical revision/history/usage. Do not mark the original criterion passed merely because simulated fields are unchanged. NPC pending F6 plan acceptance does not establish automatic execution of recipe steps. Process-local offer tokens expire on restart; saved execution is additionally subject to normal revision and transaction checks. No real provider or player save was used.
+
+### Local validation commands
+
+Use the exact delivered branch HEAD, verify clean checkout and SHA before execution. In `apps/api` using the existing project test environment:
+
+```powershell
+python -m pytest -q tests/test_ure_recipe_admission.py tests/test_ure_recipe_bridge.py tests/test_ure_recipe_dependencies.py tests/test_ure_recipe_capabilities.py tests/test_ure2_recipe_consumer.py tests/test_ure2_u11_recipe_consumers.py
+python -m pytest -q
+```
+
+In `apps/web`:
+
+```powershell
+npm run typecheck
+npm test
+npm run test:review-page
+npm run test:product-flow
+npm run build
+```
+
+Repeat the U10 local Windows CheckOnly, isolated startup, save/restore, idempotency and port-shutdown procedures, and include dynamic v3 saved history and replay in the checks. All tests use synthetic worlds, temporary databases and fake providers. Report actual commands, exit codes, failures, counts, exact SHA and logs; do not change files, fix tests, commit or push. The sole development chat owns any repairs. No manual GitHub CI dispatch or waiting.
