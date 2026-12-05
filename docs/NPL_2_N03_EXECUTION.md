@@ -2,7 +2,7 @@
 
 **State (2026-12-05): FROZEN_LOCAL_ACCEPTANCE_CANDIDATE / NOT LOCAL_ACCEPTED.**
 Branch `feature/npl2-n03-social-information-20261205`; accepted N02 base `7cc7b62cb7e4896a93bbf986ea7545d186e74a91`.
-**Production and targeted-test checkpoint:** `1663a58478f40fc24f31e75cfc7d69393aed7ca2`.
+**Production and targeted-test checkpoint:** `970a08c77f40ccfe3a5da4a68f3c157781508638`.
 The handoff document and project status commits follow this checkpoint. Run the **exact final branch HEAD** in a detached Windows worktree, not a moving ref.
 No project pytest or Windows run was performed in the developer chat. No GitHub Actions.
 
@@ -54,4 +54,20 @@ python -m pytest -q tests/test_npl2_entity_lifecycle.py tests/test_npl2_n02_cons
 6. `apps/web` was unchanged: Web `npm run typecheck` and `npm run test:product-flow` only if necessary to establish that the new API behavior does not break the player flow; otherwise mark untested with rationale. Windows isolated saved/start/backup smoke is warranted if the N03 Saved tests do not sufficiently exercise the existing process/backup path. **Do not run backend full pytest, U12 perf, all browser suites or GitHub Actions by default.** Broaden only on an actual detected cross-module risk or stage integration.
 7. Return exact SHA, commands, logs, pass/fail/skip, elapsed, original worktree unchanged, any discovered gap and `PASS`/`NOT PASS`/`INCOMPLETE`. OpenCode must never fix code; developer chat owns every new SHA.
 
-No real provider / real player save / live factual world is permitted. A passing selective matrix means local acceptance only for the **finite reviewed v1 capability** described above; it does not assert completion of every possible social or information scenario or NPL2 full stage.
+No real provider / real player save / live factual world is permitted. Important downstream repair included at this checkpoint: legacy F3 faction
+normalization previously reset every member roster to static WorldBible
+affiliations, and the faction-action facade rejected newly consented representatives
+before reaching F2. N03 now carries reviewed durable membership through this
+normalization, while group actor admission still requires the **two** legitimate
+membership/office receipts. `test_dynamic_group_representative_permission_uses_two_accepted_roles`
+now checks an actual following-turn `StateTransitionService.apply_with_outcome`
+faction action and retained member roster. A pruned receipt can preserve old
+membership while new delegation/action fails closed. F3 roster normalization
+is a high-risk changed consumer, so include the following additional focused
+historical group facade test if present:
+```powershell
+python -m pytest -q tests/test_group_facade_migration_audit.py tests/test_group_operation_handler.py
+```
+No independent N03 local pass has been reported at this point.
+
+A passing selective matrix means local acceptance only for the **finite reviewed v1 capability** described above; it does not assert completion of every possible social or information scenario or NPL2 full stage.
