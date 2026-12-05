@@ -31,6 +31,7 @@ from app.schemas import (
     ProviderSettingsResponse,
     ProviderTestResponse,
     GameTurnResponse,
+    StoryTurn,
     SessionCreateRequest,
     SessionCreateResponse,
     SessionDeleteResponse,
@@ -52,7 +53,16 @@ from app.repositories.sessions import (
     list_sessions,
 )
 from app.services.story_director import direct_story_turn
-from app.services.decision_router import ActionRoute, route_player_action
+from app.services.decision_router import (ActionRoute, route_player_action, is_recipe_planning_request,
+                                          _explicit_recipe_request)
+from app.services.ure_recipe_preview_usage import (
+    saved_turn_lease, load_pending, check_preview_capacity, store_preview_usage,
+    clear_committed, usage_summary,
+)
+from app.services.budget_manager import prepare_runtime_budget
+from app.services.usage_tracking import append_runtime_usage
+from app.compat.legacy_runtime import (runtime_metadata_from_legacy_state,
+                                      project_runtime_metadata_to_legacy_state)
 from app.services.ure_dynamic_recipe import issue_recipe_offer, resolve_recipe_offer
 from app.services.turn_coordinator import TurnRejected, coordinate_turn
 from app.services.routing_telemetry import record, trace_turn
@@ -521,10 +531,40 @@ def saved_action_options_endpoint(session_id: str) -> ActionOptionsResponse:
         options=list(options), cohort_promotions=list(cohort_promotions))
 
 
+def _preview_turn(request, route):
+    return StoryTurn(chapter="组合方案", narration="已检查可用规则，尚未执行任何组合。",
+                     speaker_name=request.world.protagonist_name,
+                     speaker_role=request.world.protagonist_role,
+                     dialogue="请确认方案后再执行。" if route.recipe_proposal else "目前没有可确认的组合方案。",
+                     choices=[])
+
+
+async def _read_only_recipe_route(request, metadata):
+    runtime = prepare_runtime_budget(metadata, request.world_state.turn_index)
+    route = await route_player_action(request, runtime_metadata=runtime)
+    if not route.recipe_planning_only:
+        raise HTTPException(status_code=409, detail="规划请求不符合组合提议准入条件。")
+    return route
+
+
 @app.post("/api/game/turn", response_model=GameTurnResponse)
 @trace_turn("ephemeral")
 async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
     current_state = _ephemeral_snapshot(request.world, request.world_state)
+    preview_request = request.model_copy(update={"world_state": current_state})
+    if request.structured_action is None and is_recipe_planning_request(preview_request):
+        prior = runtime_metadata_from_legacy_state(current_state)
+        route = await _read_only_recipe_route(preview_request, prior)
+        runtime = prepare_runtime_budget(prior, current_state.turn_index)
+        if route.usage is not None or route.estimated_cost_usd is not None:
+            append_runtime_usage(runtime, turn_index=current_state.turn_index + 1,
+                                 provider="jev", task_type="action_routing", model=route.model,
+                                 usage=route.usage, estimated_cost_usd=route.estimated_cost_usd)
+        projected = project_runtime_metadata_to_legacy_state(current_state, runtime)
+        return GameTurnResponse(turn=_preview_turn(preview_request, route), world_state=projected,
+            model=route.model, cache=CacheMetrics(), recipe_usage=usage_summary(runtime, prior),
+            recipe_proposal=issue_recipe_offer(request.world, current_state, route.recipe_proposal,
+                                               scope=("ephemeral",)))
     structured_route = _structured_route_or_conflict(
         request.world, current_state, request.structured_action, ("ephemeral",))
     request = request.model_copy(update={"world_state": current_state, "structured_action": None,
@@ -619,9 +659,43 @@ async def create_session_turn_endpoint(
     session_id: str,
     request: SessionTurnRequest,
 ) -> SessionTurnResponse:
-    session = _load_session_or_conflict(session_id)
+    try:
+        with saved_turn_lease(session_id):
+            return await _create_session_turn(session_id, request)
+    except (ValueError, OSError) as exc:
+        raise HTTPException(status_code=409, detail="存档或规划用量账本暂不可用，本回合未提交。") from exc
+
+
+async def _create_session_turn(session_id, request):
+    potential_preview = request.structured_action is None and _explicit_recipe_request(request.player_action)
+    session = (get_session(session_id, read_only=True) if potential_preview else _load_session_or_conflict(session_id))
     if session is None:
         raise HTTPException(status_code=404, detail="存档不存在或已被删除。")
+    if potential_preview:
+        preview = GameTurnRequest(world=session["world"], world_state=session["world_state"],
+                                  history=session["history"], player_action=request.player_action)
+        if is_recipe_planning_request(preview):
+            if request.request_id is not None and not check_turn_request(
+                    session_id, request.request_id, request.player_action,
+                    director_preference=request.director_preference,
+                    expected_database_generation=session["database_generation"], read_only=True):
+                raise HTTPException(status_code=409, detail="存档已更新。")
+            pending, journal = load_pending(session_id, session)
+            check_preview_capacity(session, pending, journal, request.request_id)
+            route = await _read_only_recipe_route(preview, pending)
+            runtime = store_preview_usage(session_id, session, pending, journal, request.request_id, route)
+            fresh = get_session(session_id, read_only=True)
+            if fresh is None or fresh["database_generation"] != session["database_generation"] or fresh["world_state"] != session["world_state"]:
+                raise HTTPException(status_code=409, detail="规划期间存档已更新。")
+            return SessionTurnResponse(turn=_preview_turn(preview, route), world_state=session["world_state"],
+                model=route.model, cache=CacheMetrics(), recipe_usage=usage_summary(runtime, session["runtime_metadata"]),
+                recipe_proposal=issue_recipe_offer(session["world"], session["world_state"], route.recipe_proposal,
+                                                   scope=_saved_option_scope(session_id, session)),
+                session_id=session_id, turn_index=session["turn_count"])
+        session = _load_session_or_conflict(session_id)
+        if session is None:
+            raise HTTPException(status_code=404, detail="存档不存在。")
+    pending_runtime, pending_journal = load_pending(session_id, session)
     structured_identity = ({"structured_action": request.structured_action}
                            if request.structured_action is not None else {})
     if request.request_id is not None:
@@ -680,7 +754,7 @@ async def create_session_turn_endpoint(
             direct_story=direct_story_turn,
             run_social=run_jev_social_simulation,
             route_player=route_player_action,
-            runtime_metadata=session["runtime_metadata"],
+            runtime_metadata=pending_runtime,
             replay_scope=("saved", session_id),
             world_review=session["world_review"],
             **({"contest_review": session["world_review"]} if structured_route is not None and structured_route.contest_target_key else {}),
@@ -690,6 +764,8 @@ async def create_session_turn_endpoint(
         raise _turn_rejected_http_error(error) from None
     # Only the saved-turn caller commits. Never fall back to legacy runtime
     # metadata here: the captured typed authority must survive the candidate.
+    if candidate.route_decision is not None and candidate.route_decision.recipe_planning_only:
+        raise HTTPException(status_code=409, detail="规划必须走只读入口。")
     if candidate.runtime_metadata is None:
         raise RuntimeError("Saved turn candidate has no runtime metadata")
     next_history = [*session["history"], player_action]
@@ -728,6 +804,7 @@ async def create_session_turn_endpoint(
         )
 
     # append_turn returned a committed revision; candidate-ready is not commit.
+    clear_committed(session_id, pending_journal)
     record("turn_end", "saved_committed")
     return SessionTurnResponse(
         turn=candidate.turn,
