@@ -1,0 +1,268 @@
+"""N09: F7-linked persisted NPL process identity and lifecycle projection."""
+from copy import deepcopy
+
+import pytest
+
+from app.schemas import (
+    NPCGoalDefinition,
+    NPCGoalRecord,
+    NplCompositionObservation,
+    NplWaitObservation,
+    StoryThreadGoalRef,
+    StoryThreadRecord,
+    WorldEventRecord,
+    WorldState,
+)
+from app.services import npl_dsl_compiler as compiler
+from app.services import npl_program_lifecycle as lifecycle
+from app.services import opportunity_rules as op
+from app.services.state_transition import StateTransitionService, migrate_world_state
+from app.services.story_threads import _stable_id
+from test_npl2_n08_composition import (
+    _actor_payload,
+    _review_and_seed,
+    fixture as n08_fixture,
+)
+from test_director_opportunities import configure_api
+from test_f6_exit_matrix import ok
+
+
+def _add_f7_goal_thread(world, state, goal_id="n09-goal"):
+    owner = next(item for item in world.world_bible.characters if item.id == "mira")
+    if not any(item.id == goal_id for item in owner.goals):
+        owner.goals.append(NPCGoalDefinition(
+            id=goal_id, title="持续调查", description="沿已接受证据推进调查",
+        ))
+    if not any((item.character_id, item.goal_id) == ("mira", goal_id)
+               for item in state.npc_goals):
+        state.npc_goals.append(NPCGoalRecord(
+            character_id="mira", goal_id=goal_id, status="active", progress=20,
+        ))
+    event_id = "n09-thread-start"
+    if not any(item.id == event_id for item in state.events):
+        state.events.append(WorldEventRecord(
+            id=event_id,
+            turn_index=state.turn_index,
+            event_type="story_event",
+            summary="米拉开始调查港口失踪的物资",
+            participant_character_ids=["mira"],
+            known_by_character_ids=["mira", "hero"],
+            location_id="port",
+            importance=2,
+            day_index=state.day_index,
+            minute_of_day=state.minute_of_day,
+            world_time=state.world_time,
+        ))
+    thread_id = _stable_id("goal-thread", "mira", goal_id)
+    if not any(item.id == thread_id for item in state.story_threads):
+        state.story_threads.append(StoryThreadRecord(
+            id=thread_id,
+            lineage_kind="goal",
+            goal_keys=[StoryThreadGoalRef(character_id="mira", goal_id=goal_id)],
+            state="developing",
+            evidence_event_ids=[event_id],
+            last_progress_turn=state.turn_index,
+            last_progress_event_id=event_id,
+            created_turn=state.turn_index,
+            updated_turn=state.turn_index,
+        ))
+    return WorldState.model_validate(state.model_dump(mode="python")), thread_id, event_id
+
+
+def _install_waiting_program(world, entry, goal_id="n09-goal"):
+    raw = entry.components[compiler.CONFIG].data
+    raw["nodes"][0]["children"] = ["a", "b", "temporal"]
+    raw["nodes"].append({
+        "kind": "delay", "id": "temporal", "minutes": 5, "child": "c",
+    })
+    raw["budget"]["effects"] = 4
+    raw["thread_goal"] = {"character_id": "mira", "goal_id": goal_id}
+    compiled = {row.program_id: row for row in compiler.compile_world_programs(world)}["mixed"]
+    return compiled
+
+
+def _waiting_observation(compiled, due_minute):
+    return NplCompositionObservation(
+        program_id=compiled.program_id,
+        status="waiting",
+        boundary=NplWaitObservation(
+            root_program_id=compiled.program_id,
+            program_id=compiled.program_id,
+            fingerprint=compiled.fingerprint,
+            node_id="temporal",
+            child_id="c",
+            kind="delay",
+            due_minute=due_minute,
+            remaining_iterations=0,
+            trial_iterations=0,
+            committed_iterations=0,
+        ),
+    )
+
+
+def _seeded_waiting_case():
+    world, initial, entry = n08_fixture(live=True, activate=True)
+    initial, thread_id, start_event_id = _add_f7_goal_thread(world, initial)
+    compiled = _install_waiting_program(world, entry)
+    observation = _waiting_observation(compiled, op.clock(initial) + 5)
+    return world, initial, compiled, observation, thread_id, start_event_id
+
+
+def test_reviewed_thread_goal_is_fingerprint_bound_and_must_be_in_scope():
+    world, initial, entry = n08_fixture(live=True, activate=True)
+    _add_f7_goal_thread(world, initial)
+    compiled = _install_waiting_program(world, entry)
+    assert compiled.normalized()["thread_goal"] == {
+        "character_id": "mira", "goal_id": "n09-goal",
+    }
+    before = compiled.fingerprint
+    raw = entry.components[compiler.CONFIG].data
+    raw["thread_goal"]["goal_id"] = "unknown-goal"
+    with pytest.raises(ValueError, match="reviewed F7 goal"):
+        compiler.compile_world_programs(world)
+    raw["thread_goal"]["goal_id"] = "n09-goal"
+    raw["scope"] = [ref for ref in raw["scope"]
+                    if ref != {"kind": "character", "id": "mira"}]
+    with pytest.raises(ValueError, match="owner must be included"):
+        compiler.compile_world_programs(world)
+    raw["scope"].append({"kind": "character", "id": "mira"})
+    assert compiler.compile_world_programs(world)[-1].fingerprint == before
+
+
+def test_n09_starts_waiting_instance_and_maps_f7_pause_resume_terminal_aftermath():
+    world, previous, compiled, observation, thread_id, start_event_id = _seeded_waiting_case()
+    candidate = previous.model_copy(deep=True)
+    candidate.turn_index += 1
+    started, warnings = StateTransitionService.apply_npl_program_instance_reconciliation(
+        world, previous, candidate, (observation,),
+    )
+    assert not warnings
+    instance, = started.npl_program_instances
+    assert instance.program_id == "mixed"
+    assert instance.program_fingerprint == compiled.fingerprint
+    assert instance.thread_id == thread_id
+    assert instance.thread_goal.model_dump(mode="json") == {
+        "character_id": "mira", "goal_id": "n09-goal",
+    }
+    assert instance.status == "active" and instance.pause_reason is None
+    assert instance.start_event_id == start_event_id
+    assert instance.parent_event_ids == [start_event_id]
+    assert instance.wait_boundary.due_minute == observation.boundary.due_minute
+    assert migrate_world_state(world, started)[0] == started
+
+    paused_candidate = started.model_copy(deep=True)
+    paused_candidate.turn_index += 1
+    paused_candidate.story_threads[0] = paused_candidate.story_threads[0].model_copy(update={
+        "state": "stalled", "updated_turn": paused_candidate.turn_index,
+    })
+    paused, _ = StateTransitionService.apply_npl_program_instance_reconciliation(
+        world, started, paused_candidate, (),
+    )
+    assert paused.npl_program_instances[0].status == "paused"
+    assert paused.npl_program_instances[0].pause_reason == "thread_stalled"
+    assert paused.npl_program_instances[0].wait_boundary == instance.wait_boundary
+
+    resumed_candidate = paused.model_copy(deep=True)
+    resumed_candidate.turn_index += 1
+    resumed_candidate.story_threads[0] = resumed_candidate.story_threads[0].model_copy(update={
+        "state": "developing", "updated_turn": resumed_candidate.turn_index,
+    })
+    resumed, _ = StateTransitionService.apply_npl_program_instance_reconciliation(
+        world, paused, resumed_candidate, (),
+    )
+    assert resumed.npl_program_instances[0].status == "active"
+    assert resumed.npl_program_instances[0].pause_reason is None
+
+    terminal_candidate = resumed.model_copy(deep=True)
+    terminal_candidate.turn_index += 1
+    terminal_candidate.story_threads[0] = terminal_candidate.story_threads[0].model_copy(update={
+        "state": "resolved", "terminal_outcome": "completed",
+        "updated_turn": terminal_candidate.turn_index,
+    })
+    terminal, _ = StateTransitionService.apply_npl_program_instance_reconciliation(
+        world, resumed, terminal_candidate, (),
+    )
+    ended = terminal.npl_program_instances[0]
+    assert ended.status == "terminal" and ended.terminal_outcome == "resolved"
+    assert ended.wait_boundary is None
+    assert ended.aftermath_event_ids == [start_event_id]
+
+    reopen_candidate = terminal.model_copy(deep=True)
+    reopen_candidate.turn_index += 1
+    reopen_candidate.story_threads[0] = reopen_candidate.story_threads[0].model_copy(update={
+        "state": "developing", "terminal_outcome": None,
+        "updated_turn": reopen_candidate.turn_index,
+    })
+    with pytest.raises(ValueError, match="lifecycle does not match"):
+        StateTransitionService.apply_npl_program_instance_reconciliation(
+            world, terminal, reopen_candidate, (),
+        )
+
+
+def test_n09_definition_change_pauses_without_rebinding_existing_process():
+    world, previous, compiled, observation, _, _ = _seeded_waiting_case()
+    candidate = previous.model_copy(deep=True)
+    candidate.turn_index += 1
+    started, _ = StateTransitionService.apply_npl_program_instance_reconciliation(
+        world, previous, candidate, (observation,),
+    )
+    raw = next(item for item in world.world_bible.entities
+               if item.ref.kind == compiler.KIND and item.ref.id == "mixed").components[compiler.CONFIG].data
+    raw["provenance"] = "A changed reviewed definition must not silently rebind an old process"
+    changed = started.model_copy(deep=True)
+    changed.turn_index += 1
+    paused, _ = StateTransitionService.apply_npl_program_instance_reconciliation(
+        world, started, changed, (),
+    )
+    instance = paused.npl_program_instances[0]
+    assert instance.status == "paused"
+    assert instance.pause_reason == "definition_changed"
+    assert instance.program_fingerprint == compiled.fingerprint
+    assert instance.wait_boundary is not None
+
+
+def test_v17_save_drops_untrusted_n09_process_extension_and_upgrades_to_v18():
+    world, state, _, _, _, _ = _seeded_waiting_case()
+    raw = state.model_dump(mode="json")
+    raw["schema_version"] = 17
+    raw["npl_program_instances"] = [{
+        "id": "forged", "program_id": "mixed", "program_fingerprint": "0" * 64,
+    }]
+    migrated, changed = migrate_world_state(world, raw)
+    assert changed
+    assert migrated.schema_version == 18
+    assert migrated.npl_program_instances == []
+    assert migrated.story_threads == state.story_threads
+
+
+def test_saved_and_ephemeral_waiting_process_identity_parity_and_replay_filter(offline, monkeypatch):
+    from app.repositories.sessions import get_session
+    world, initial, compiled, _, thread_id, start_event_id = _seeded_waiting_case()
+    sid, world, initial = _review_and_seed(offline, monkeypatch, world, initial)
+    configure_api(monkeypatch, _actor_payload())
+    ephemeral = ok(offline.post("/api/game/turn", json={
+        "world": world.model_dump(mode="json"),
+        "world_state": initial.model_dump(mode="json"),
+        "player_action": "观察",
+    }))
+    saved = ok(offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "观察", "request_id": "n09-waiting-start",
+    }))
+    assert ephemeral["world_state"] == saved["world_state"]
+    state = WorldState.model_validate(saved["world_state"])
+    instance, = state.npl_program_instances
+    assert instance.program_id == compiled.program_id
+    assert instance.thread_id == thread_id
+    assert instance.start_event_id == start_event_id
+    assert instance.wait_boundary.kind == "delay"
+    assert get_session(sid)["world_state"].npl_program_instances == state.npl_program_instances
+
+    all_plans = compiler.activation_plans(world)
+    filtered = lifecycle.filter_started_activations(world, state, all_plans)
+    assert filtered == ()
+    # The owning plan still reserves its exact N04/N05/social sources while
+    # execution is suppressed, so independent consumers cannot leak a stage.
+    assert len(all_plans) == 1 and len(all_plans[0].reserved) == 3
+    assert offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "观察", "request_id": "n09-waiting-start",
+    }).status_code == 409
