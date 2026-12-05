@@ -598,3 +598,65 @@ def test_n02_lifecycle_manual_review_conflict_rejects_invalid_authority(
     assert reviewed["revision"]["origin"] == "manual_edit"
     assert reviewed["revision"]["number"] == original["revision"]["number"] + 1
     assert reviewed["world"]["world_bible"]["entities"][-1]["ref"]["id"] == "n02-review-letter"
+
+
+@pytest.mark.parametrize("bad", ["unknown_actor", "family_mismatch", "duplicate_source", "nine_definitions"])
+def test_n03_review_rejects_unreviewed_actor_authority_without_revision_write(
+    api, monkeypatch, bad,
+):
+    """Real review-edit API rejects N03 coercion/leak gates before persistence."""
+    from app.domain.entities import (
+        ComponentInstance, EntityDefinition, EntityProvenance, EntityRef,
+    )
+    from app.services.npl_social_information import CONFIG as N03_CONFIG, validate_definitions
+
+    install_mock(monkeypatch, draft())
+    first = ok(compile_draft(api))
+    world = copy.deepcopy(first["world"])
+    world["world_bible"]["characters"].extend([
+        {"id": "n03-review-actor", "name": "独立决定者"},
+        {"id": "n03-review-target", "name": "另一人物"},
+    ])
+    definition = EntityDefinition(
+        ref=EntityRef(kind="npl_social_info", id="n03-reviewed-action"),
+        name="审核过的有限关系变化",
+        provenance=EntityProvenance(
+            source_kind="creative_addition", note="Author-only manual review",
+        ),
+        components={N03_CONFIG: ComponentInstance(
+            type_id=N03_CONFIG, data={
+                "family": "social", "operation": "relationship_change",
+                "actor_id": "n03-review-actor", "target_id": "n03-review-target",
+                "source_event_id": "accepted-npc-interaction", "not_before_turn": 1,
+            },
+        )},
+    )
+    world["world_bible"]["entities"].append(definition.model_dump(mode="json"))
+    validate_definitions(WorldDefinition.model_validate(world))
+    invalid = copy.deepcopy(world)
+    definitions = invalid["world_bible"]["entities"]
+    if bad == "unknown_actor":
+        definitions[-1]["components"][N03_CONFIG]["data"]["actor_id"] = "unknown-person"
+    elif bad == "family_mismatch":
+        definitions[-1]["components"][N03_CONFIG]["data"]["family"] = "information"
+    elif bad == "duplicate_source":
+        duplicate = copy.deepcopy(definitions[-1])
+        duplicate["ref"]["id"] = "n03-duplicated"
+        definitions.append(duplicate)
+    elif bad == "nine_definitions":
+        for index in range(2, 10):
+            more = copy.deepcopy(definitions[-1])
+            more["ref"]["id"] = "n03-action-" + str(index)
+            more["components"][N03_CONFIG]["data"]["source_event_id"] = "n03-accepted-" + str(index)
+            definitions.append(more)
+    WorldDefinition.model_validate(invalid)
+    before = counts()
+    response = edit(api, first, invalid)
+    assert response.status_code == 409, response.text
+    assert "N03" in response.text
+    assert counts() == before
+    # The failed draft has not consumed its version; the preexisting version
+    # can still accept a normal manual edit.
+    normal = copy.deepcopy(first["world"])
+    normal["title"] = "合法后续修订"
+    assert ok(edit(api, first, normal))["revision"]["origin"] == "manual_edit"
