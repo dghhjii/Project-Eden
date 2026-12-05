@@ -131,7 +131,10 @@ def test_catalog_is_complete_and_disabled_operations_fail_closed():
                        ("environment", "location_state_change"),
                        ("environment", "modifier_apply"), ("environment", "modifier_remove"),
                        ("opportunity_task", "opportunity_open"), ("opportunity_task", "opportunity_close"),
-                       ("opportunity_task", "task_introduce"), ("opportunity_task", "objective_change")}
+                       ("opportunity_task", "task_introduce"), ("opportunity_task", "objective_change"),
+                       ("constraint", "apply"), ("constraint", "remove"),
+                       ("scheduling", "schedule"), ("scheduling", "cancel"),
+                       ("scheduling", "reschedule"), ("scheduling", "condition_watch")}
     for key, definition in registry.CAPABILITIES.items():
         if definition.enabled:
             for version in definition.versions:
