@@ -840,3 +840,27 @@ def test_n10_due_queue_caps_eight_and_rotates_oldest_due_batch(monkeypatch):
     second_ids = {patch.instance_id for patch in second.patches}
     assert len(second_ids) == 8
     assert first_ids | second_ids == {row.id for row in instances}
+
+
+def test_n10_f3_cursor_validation_rejects_forged_sequence_child_index():
+    world, initial, compiled, _ = _seeded_delay_case()
+    from app.services.npl_program_lifecycle import _validate_pinned_wait_boundary
+
+    valid = NplProgramWaitBoundaryRecord(
+        root_program_id="mixed", program_id="mixed",
+        fingerprint=compiled.fingerprint, node_id="temporal", child_id="c",
+        kind="delay", due_minute=op.clock(initial) + 5,
+        remaining_iterations=0, trial_iterations=0, committed_iterations=0,
+        continuation=[NplProgramContinuationFrame(
+            program_id="mixed", fingerprint=compiled.fingerprint,
+            node_id="root", kind="sequence", child_id="temporal", child_index=2,
+        )],
+    )
+    compiled_map = {row.program_id: row for row in compiler.compile_world_programs(world)}
+    _validate_pinned_wait_boundary(compiled, valid, compiled_map)
+    forged = valid.model_copy(update={
+        "continuation": [valid.continuation[0].model_copy(update={"child_index": 1})],
+    })
+    import pytest
+    with pytest.raises(ValueError, match="Sequence continuation edge mismatch"):
+        _validate_pinned_wait_boundary(compiled, forged, compiled_map)
