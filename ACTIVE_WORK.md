@@ -3,7 +3,7 @@
 Updated: 2026-12-05  
 Repository: `dghhjii/Project-Eden`
 
-## Current accepted checkpoint
+## Historical U10 accepted checkpoint
 
 - URE2-U10 is **LOCAL_ACCEPTED** at `52018a9b100d494e85e72d8d2555a30b26743722`.
 - Frozen source branch: `feature/ure2-u10-chat-integrated-20261205`.
@@ -11,11 +11,11 @@ Repository: `dghhjii/Project-Eden`
 - Exact local report: `C:\Users\欲望钟摆\Documents\Codex\2026-12-05\new-chat\work\eden-u10-acceptance-52018a9.md`.
 - Keep the U10 candidate and all ancestors unchanged. LOCAL_ACCEPTED does not imply merged to main.
 
-## Current feature: URE2-U11 AI recipe proposal interface
+## Historical URE2-U11 development record
 
 - New feature branch: `feature/ure2-u11-ai-recipe-interface-20261205`.
 - Starting point: U10 accepted candidate SHA above, with current main documentation/workflow synchronized by an ancestry-preserving merge commit.
-- Status: frozen final local acceptance candidate; OpenCode read-only verification authorized; NOT LOCAL_ACCEPTED.
+- Status: LOCAL_ACCEPTED; see current handoff at end.
 - Formal contract: `docs/URE_2_ARCHITECTURE.md` §6 U11 and §7 U11 row.
 - Execution plan: `docs/URE_2_U11_EXECUTION.md`.
 
@@ -86,3 +86,14 @@ These inherited foundations are now connected to the live capability catalog, pl
 - Supersedes earlier pending/hold instructions. User-reported full report for `c60f0675e5d2e37085a9f05510c150f502e5a456` is FAIL: focused 65 passed / 1 failed; full API 4301 passed / 3 skipped / 9 failed / 2 warnings; Web all five commands passed, Windows CheckOnly and six isolated runtime checks passed. Report: `C:\Users\欲望钟摆\Documents\Codex\2026-12-05\new-chat\work\eden-u11-acceptance-c60f067.md`; logs `work/log-u11-c60f067-*`. User reports original worktree unchanged, and U11 business matrix covered by existing API tests, no separate Windows process-level Fake JEV entry.
 - All nine reported failures have corresponding repairs. Frozen code/test content `593447a2cd37f9b5a10590312e114d1f7a39ed97`; subsequent commits are documentation only. Latest remote feature HEAD is the exact candidate communicated by the sole developer. See execution plan final revalidation section for complete commands, file scope, pass criteria and limitations.
 - Development environment still cannot resolve github.com via git ls-remote (exit 128); new candidate tests not executed here. Old evidence cannot certify the new SHA. OpenCode may run final unified local acceptance on the newly communicated exact SHA, read-only, in an isolated detached worktree. No source/test edits or ref mutations; fake providers and temporary SQLite only. Report evidence to this chat. No new feature or phase advancement until actual LOCAL_ACCEPTED.
+
+
+## U11 formal local acceptance (2026-12-05)
+
+**LOCAL_ACCEPTED** at exact tested SHA `2794ed0f3f1d995f011aa1a8a9617eb70a105193` on frozen branch `feature/ure2-u11-ai-recipe-interface-20261205`. Remote HEAD independently matched. User forwarded OpenCode PASS: U11 90 passed; full API 4320 passed, 3 existing conditional skips, 0 failed, 700.98 s; Web typecheck, 21 unit, 4 review-page, 1 product-flow and build passed; Windows CheckOnly and isolated flow 7 checks passed. All nine previous failures disappeared without weakening assertions. Original worktree clean and unchanged; isolated tracked files unchanged, ports released. Report: `C:\Users\欲望钟摆\Documents\Codex\2026-12-05\new-chat\work\eden-u11-acceptance-2794ed0.md`; logs `work\log-u11-2794ed0-*`. Evidence is user-transmitted; development chat did not directly read local logs.
+
+Accepted limitations: U11 business matrix uses real API integration tests, no standalone process-level Fake JEV black-box entry. NPC execution only actor-local approved capabilities in local waiting intervals. Pending usage journal is not crash-atomic and has separate backup/restore boundaries. Ordinary planning turns may still write technical revision/history/usage; dedicated recipe preview uses read-only SQLite. Do not generalize preview zero-write guarantees to ordinary turns. No live provider or real-save validation. No merge to main implied. URE2 formal exit remains U12; NPL2 follows U12.
+
+## Current feature — URE2-U12 formal exit
+
+Branch: `feature/ure2-u12-formal-exit-20261205`, directly descended from accepted U11. U11 branch remains frozen. U12 IN_PROGRESS; formal cross-genre, API/UI, compatibility, lifecycle and performance exit matrix per URE_2_ARCHITECTURE.md §7. Preserve existing U12 work, do not claim URE2 exit or start NPL2 until required evidence. Same sole development chat, read-only local acceptance by OpenCode only after integrated candidate.
