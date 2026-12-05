@@ -827,6 +827,34 @@ class StateTransitionService:
             return current_state, None
 
     @staticmethod
+    def apply_director_entity_lifecycle(world: WorldDefinition, current_state: WorldState, proposal):
+        """Independently reconstruct the reviewed lifecycle and its accepted event."""
+        from app.domain.actions import EntityLifecyclePayload
+        from app.services.action_executor import ActionExecutor
+        from app.services.action_preconditions import build_action_validation_context, validate_action_preconditions
+        from app.services.npl_entity_capabilities import request_for, candidate, canonical_event
+        if (not isinstance(proposal.payload, EntityLifecyclePayload)
+                or _historical_event_rejection(current_state) is not None):
+            return current_state, None
+        try:
+            request = request_for(world, current_state, proposal)
+            context = build_action_validation_context(world, current_state)
+            checks = validate_action_preconditions(context, request, proposal)
+            result = ActionExecutor().execute(context, request, proposal, checks)
+            expected = candidate(world, current_state, proposal)
+            if (not checks.is_valid or result.status != "accepted" or result.outcome != "success"
+                    or result.consumed_minutes or result.candidate_state != expected):
+                return current_state, None
+            event = canonical_event(world, current_state, proposal)
+            expected.events.append(event)
+            validate_extension_entity_states(world, expected)
+            if len(expected.events) > MAX_WORLD_EVENTS or _historical_event_rejection(expected) is not None:
+                return current_state, None
+            return expected, event
+        except (ValueError, TypeError, KeyError):
+            return current_state, None
+
+    @staticmethod
     def apply_director_resource_grant(world: WorldDefinition, current_state: WorldState, proposal):
         """Accept one same-revision external effect atomically with its occurrence."""
         from app.domain.actions import ResourceGrantPayload
