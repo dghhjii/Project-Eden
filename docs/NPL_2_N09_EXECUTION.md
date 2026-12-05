@@ -108,3 +108,23 @@ python -m pytest -q tests/test_npl2_n09_lifecycle.py
 python -m pytest -q tests/test_story_threads.py
 ```
   N09 now has 21 expected collected cases (20 prior cases plus the actual F3 merge/split transaction integration test). Require N09 21 passed, and F7 suite clean. The production change touches the F3 reconciliation boundary, so rerun `tests/test_story_threads.py` as a targeted cross-regression. Do not run the full backend suite or GitHub Actions. This candidate is **NOT LOCAL_ACCEPTED** until exact-SHA Windows results return.
+
+
+## 2026-12-06 — formal test collection repair and coordinator-level terminal/rollback coverage
+
+- The user-forwarded Windows run on 862c5775e486a2618747209d4ed57328d39fdb4c did **not collect** N09: the test module imported newly_accepted_event_ids from state_transition, while its actual definition is app.services.narrative_consistency. The import now points to the defining module.
+- The seven-case pytest.mark.parametrize block for F7 pause/terminal projection had been attached to test_n09_real_f3_merge_and_split_reconcile_active_process_atomically instead of test_n09_projects_all_f7_pause_and_terminal_outcomes_without_rebinding. It is now attached to the latter. The real Merge/Split integration test is a single test again. No production validation or guard was changed.
+- Added test_n09_real_resolved_goal_flows_through_saved_and_ephemeral_coordinator: starts a real waiting process through both HTTP paths, then submits an accepted F3 completion event and goal update. It asserts the canonical F7 thread becomes resolved, the same N09 process becomes terminal/resolved, the wait cursor clears, aftermath points to the exact accepted completion event, and Saved/Ephemeral final snapshots match.
+- Added test_n09_failure_after_real_f7_resolution_rolls_back_saved_and_ephemeral_turns: injects failure only at the N09 reconciliation seam after the real F7 reconciler has produced a resolved candidate. Both HTTP paths must return 409; the saved WorldState, F7 thread, active N09 process, history, turn count, runtime metadata and database generation must remain unchanged. This is failure injection at the consumer boundary, not a production guard relaxation.
+- The test module now contains 17 test functions and **23 expected collected cases** (the seven-case projection matrix contributes six additional cases). This is a source-level count only; it is not a pytest collection or pass result.
+- Latest test-only candidate: f21264da4e5762395c61c3ed6a3f0772f458b8f1. Production files are unchanged from 56cb6804941efc3bd72b972c0333ac8912f11b6e. The N09 branch remains **NOT LOCAL_ACCEPTED**. No local Windows pytest was available in this development session.
+
+Required exact-SHA Windows detached-worktree recheck from apps/api:
+
+```powershell
+python -m pytest -q tests/test_npl2_n09_lifecycle.py
+python -m pytest -q tests/test_story_threads.py
+python -m pytest -q tests/test_npl2_n08_composition.py
+python -m pytest -q tests/test_f3_save_lifecycle.py
+```
+Also rerun the N06/N07 typed DSL group and schema migration group if the N09 run exposes related failures. Report exact collection and outcomes; no probe or CI result substitutes for this local run.
