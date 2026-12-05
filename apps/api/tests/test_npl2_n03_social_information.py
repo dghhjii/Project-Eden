@@ -354,3 +354,52 @@ def test_dynamic_group_representative_permission_uses_two_accepted_roles():
     corrupted.events = [e for e in corrupted.events
                         if e.id != n03._receipt("npl_social_info:office", "approved-office")]
     assert "group_representative_not_member" in missing_membership(corrupted)
+
+
+def test_real_n03_saved_turn_sqlite_injected_append_failure_is_atomic(
+    offline, monkeypatch,
+):
+    """No partial relationship, information, usage or turn count on SQL abort."""
+    from fastapi.testclient import TestClient
+    from app import main as main_module
+    from app.database import get_connection
+    from app.repositories.sessions import get_session
+    from test_director_opportunities import configure_api
+    from test_f6_exit_matrix import seed
+    from test_story_patterns import prepare as prepare_exchange
+
+    world, initial, _ = prepare_exchange()
+    initial.current_location_id = "port"
+    contract(world, "n03-rollback", "relationship_change",
+             "turn-5-npc-interaction-n03-rollback")
+    configure_api(monkeypatch, {
+        "time_advance_minutes": 0,
+        "npc_interactions": [{
+            "id": "n03-rollback", "actor_character_id": "mira",
+            "target_character_id": "worker", "interaction_type": "conversation",
+            "location_id": "port", "summary": "NPC 自主互动",
+        }],
+    })
+    sid = seed(world, initial)
+    before = get_session(sid)
+    with get_connection() as db:
+        db.execute("CREATE TRIGGER n03_abort_turn BEFORE INSERT ON session_turns "
+                   "BEGIN SELECT RAISE(ABORT, 'n03 test rollback'); END")
+    client = TestClient(main_module.app, raise_server_exceptions=False)
+    url = f"/api/sessions/{sid}/turns"
+    payload = {"player_action": "观察", "request_id": "n03-rollback"}
+    try:
+        failed = client.post(url, json=payload)
+        assert failed.status_code == 500, failed.text
+        after = get_session(sid)
+        for key in ("world_state", "runtime_metadata", "history", "turn_count"):
+            assert after[key] == before[key]
+    finally:
+        with get_connection() as db:
+            db.execute("DROP TRIGGER IF EXISTS n03_abort_turn")
+    restored = client.post(url, json=payload)
+    assert restored.status_code == 200, restored.text
+    snapshot = get_session(sid)["world_state"]
+    assert any(row.ref.id == "n03-rollback" for row in snapshot.entity_states)
+    assert any(event.id.startswith("npl3-") for event in snapshot.events)
+    assert client.post(url, json=payload).status_code == 409
