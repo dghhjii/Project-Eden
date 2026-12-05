@@ -212,7 +212,7 @@ async def route_player_action(
         else budget_metadata_from_legacy_state(request.world_state),
         "jev",
         json.dumps({"state": state, "questions": questions}, ensure_ascii=False, separators=(",", ":")),
-        24 + len(questions) * 32,
+        24 + (2400 if recipe_capabilities else 0),
     )
     if not budget_decision.allowed:
         record("route_port", "budget_denied")
@@ -241,9 +241,11 @@ async def route_player_action(
             registered_capabilities=recipe_capabilities,
             telemetry=RECIPE_TELEMETRY, cache=RECIPE_CACHE, source="player",
         )
-        record("recipe_port", "admitted" if recipe_outcome.ok else "refused")
+        record("recipe_port", "admitted" if recipe_outcome.ok else "rejected")
         if recipe_outcome.ok:
             recipe_proposal = serialize_admitted_recipe(recipe_outcome.admitted)
+            recipe_proposal["dependency_commitment"] = recipe_dependencies.commitment()
+            recipe_proposal["revision"] = request.world_state.turn_index
     if "route" in questions:
         answer = result.answers.get("route", {})
         if semantic_options:
