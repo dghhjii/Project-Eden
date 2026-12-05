@@ -97,14 +97,7 @@ def prepare_plan(*, recipe_id, stages, edges, requests, max_total_minutes=720,
     if plan.branches:
         from app.services.ure_composition_branch import validate_branches
         validate_branches(graph, plan.branches)
-    branch_edges = tuple(
-        (branch.condition.source_node_id, target)
-        for branch in plan.branches
-        for target in (*branch.when_true, *branch.when_false))
-    edges = tuple(dict.fromkeys((*graph.edges, *branch_edges)))
-    if edges != graph.edges:
-        graph = RecipeGraph(graph.version, graph.recipe_id, graph.nodes,
-                            edges, graph.max_total_minutes)
+    graph = graph.with_implicit_edges(plan.branches)
     graph.order()
     graph.validate_time_model()
     graph.parallel_groups(plan.branches)
