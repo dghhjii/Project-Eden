@@ -439,6 +439,26 @@ def validate_definitions(world):
     compile_world_programs(world)
 
 
+class ProgramReviewRequired(ValueError):
+    """A saved world containing N06 templates needs the existing review receipt."""
+
+
+def validate_creation(world, review_receipt):
+    if not definitions(world):
+        return
+    if review_receipt is None:
+        raise ProgramReviewRequired("N06 saved program requires world review")
+    validate_definitions(world)
+
+
+def validate_snapshot(world,state):
+    validate_definitions(world)
+    # N06 owns immutable definitions only; persisted execution instances
+    # require N09's explicit state owner, not arbitrary component data.
+    if any(row.ref.kind==KIND or CONFIG in row.components for row in state.entity_states):
+        raise ValueError("N06 program definitions cannot own runtime instance state")
+
+
 def normalize_reviewed_definitions(world):
     """Normalize only newly reviewed V2 definitions; never rewrite V5 history."""
     compiled={p.program_id:p for p in compile_world_programs(world)}
