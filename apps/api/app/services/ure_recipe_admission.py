@@ -105,7 +105,9 @@ def admit_recipe_proposal(payload, *, source, registered_capabilities):
         try:
             node = RecipeNode(
                 raw["node_id"], capability.operation, capability.minutes,
-                StageWrites(capability.writes), repeat, time_mode=capability.time_mode,
+                # Write permissions are a set, not an execution sequence.
+                # Normalize at U11 admission before hashing the graph.
+                StageWrites(tuple(sorted(capability.writes))), repeat, time_mode=capability.time_mode,
             )
         except (ValueError, KeyError, TypeError) as error:
             raise ProposalRejected(f"invalid node: {error}") from error
