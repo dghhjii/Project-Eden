@@ -26,7 +26,8 @@ import json
 from dataclasses import dataclass, field
 from hashlib import sha256
 
-CHECKPOINT_VERSION = 1
+CHECKPOINT_VERSION = 2
+LEGACY_CHECKPOINT_VERSION = 1
 FIELD_NAME = "ure_composition_checkpoints_json"
 MAX_DOCUMENT_BYTES = 128 * 1024
 MAX_ACTIVITIES = 64
@@ -90,6 +91,7 @@ class ActivityCheckpoint:
     decisions: tuple[tuple[str, bool], ...] = ()
     skipped: tuple[str, ...] = ()
     continuation: tuple[tuple[str, int], ...] = ()
+    windows: tuple[tuple[str, int, int], ...] = ()
     baseline_minute: int = 0
     elapsed_minutes: int = 0
     turn_index: int = 0
@@ -128,6 +130,15 @@ class ActivityCheckpoint:
                      and _is_key(item[0]) and type(item[1]) is int
                      and 0 <= item[1] <= MAX_NODE_INSTANCES,
                      "invalid activity continuation entry")
+        _require(type(self.windows) is tuple, "invalid activity interval windows")
+        seen_windows = set()
+        for item in self.windows:
+            _require(type(item) is tuple and len(item) == 3
+                     and _is_key(item[0]) and type(item[1]) is int
+                     and type(item[2]) is int and 0 <= item[1] <= item[2]
+                     and item[0] not in seen_windows,
+                     "invalid activity interval window")
+            seen_windows.add(item[0])
         _require(type(self.baseline_minute) is int and self.baseline_minute >= 0,
                  "invalid activity baseline minute")
         _require(type(self.elapsed_minutes) is int and self.elapsed_minutes >= 0,
@@ -155,6 +166,8 @@ class ActivityCheckpoint:
             "decisions": [[b, h] for b, h in self.decisions],
             "skipped": list(self.skipped),
             "continuation": [[k, v] for k, v in self.continuation],
+            "windows": [[node_id, start, end]
+                        for node_id, start, end in self.windows],
             "baseline_minute": self.baseline_minute,
             "elapsed_minutes": self.elapsed_minutes,
             "turn_index": self.turn_index,
@@ -163,13 +176,15 @@ class ActivityCheckpoint:
         }
 
     @classmethod
-    def from_body(cls, body):
+    def from_body(cls, body, *, version=CHECKPOINT_VERSION):
         required = {
             "activity_id", "world_id", "scope", "actor_key", "source_rule_id",
             "review_revision", "recipe_id", "recipe_digest", "dependency_digest",
             "status", "cursor", "decisions", "skipped", "continuation",
             "baseline_minute", "elapsed_minutes", "turn_index", "pending_decision",
             "stop_reason"}
+        if version == CHECKPOINT_VERSION:
+            required.add("windows")
         _require(type(body) is dict and set(body) == required,
                  "invalid activity checkpoint fields")
         _require(type(body["scope"]) is list and len(body["scope"]) == 2,
@@ -182,6 +197,10 @@ class ActivityCheckpoint:
                  and all(type(i) is str for i in body["skipped"]),
                  "invalid activity skipped set")
         _require(type(body["continuation"]) is list, "invalid activity continuation")
+        raw_windows = body.get("windows", [])
+        _require(type(raw_windows) is list, "invalid activity interval windows")
+        _require(all(type(item) is list and len(item) == 3 for item in raw_windows),
+                 "invalid activity interval window")
         return cls(
             activity_id=body["activity_id"], world_id=body["world_id"],
             scope=tuple(body["scope"]), actor_key=body["actor_key"],
@@ -193,6 +212,7 @@ class ActivityCheckpoint:
             decisions=tuple((item[0], item[1]) for item in body["decisions"]),
             skipped=tuple(body["skipped"]),
             continuation=tuple((item[0], item[1]) for item in body["continuation"]),
+            windows=tuple((item[0], item[1], item[2]) for item in raw_windows),
             baseline_minute=body["baseline_minute"],
             elapsed_minutes=body["elapsed_minutes"],
             turn_index=body["turn_index"],
@@ -213,7 +233,8 @@ def _document(raw):
         document = json.loads(raw)
     except (TypeError, ValueError) as error:
         raise CompositionCheckpointError("invalid composition checkpoint document") from error
-    _require(type(document) is dict and document.get("version") == CHECKPOINT_VERSION,
+    _require(type(document) is dict and document.get("version") in
+             (LEGACY_CHECKPOINT_VERSION, CHECKPOINT_VERSION),
              "unsupported composition checkpoint document")
     _require(set(document) == {"version", "activities"},
              "unexpected composition checkpoint fields")
@@ -222,7 +243,7 @@ def _document(raw):
              "invalid composition activity list")
     entries = {}
     for item in activities:
-        entry = ActivityCheckpoint.from_body(item)
+        entry = ActivityCheckpoint.from_body(item, version=document["version"])
         _require(entry.activity_id not in entries, "duplicate composition activity id")
         entries[entry.activity_id] = entry
     return entries
