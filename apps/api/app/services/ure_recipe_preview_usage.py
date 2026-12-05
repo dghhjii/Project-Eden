@@ -1,0 +1,179 @@
+"""F4 usage incurred by read-only U11 previews.
+
+SQLite is never written by a preview. A bounded, content-free sidecar records
+only normalized F4 entries until the next accepted saved turn atomically folds
+them into the existing ledger. A leftover journal after a successful commit is
+recognized by its unique entry IDs, not charged again. An incompatible restored
+save fails closed instead of silently dropping incurred costs.
+
+Single-process local API; the lease rejects overlapping saved-turn calls.
+"""
+from contextlib import contextmanager
+from hashlib import sha256
+from pathlib import Path
+from secrets import token_hex
+from threading import RLock
+import json
+import os
+import tempfile
+
+from app.database import get_database_path
+from app.domain.runtime import SessionRuntimeMetadata, runtime_continues, validate_runtime_money
+from app.services.budget_manager import prepare_runtime_budget
+from app.services.usage_tracking import append_runtime_usage
+from app.services.ure_dynamic_recipe import RUNTIME_FIELDS
+
+MAX_PENDING = 64
+MAX_JOURNAL_BYTES = 512 * 1024
+_LOCK = RLock()
+_ACTIVE = set()
+
+
+def _key(session_id):
+    return (str(get_database_path()), session_id)
+
+
+@contextmanager
+def saved_turn_lease(session_id):
+    key = _key(session_id)
+    with _LOCK:
+        if key in _ACTIVE:
+            raise ValueError("saved turn already in progress")
+        _ACTIVE.add(key)
+    try:
+        yield
+    finally:
+        with _LOCK:
+            _ACTIVE.discard(key)
+
+
+def _path(session_id):
+    db = get_database_path()
+    name = sha256(session_id.encode("utf-8")).hexdigest()
+    return db.with_name(db.name + ".u11-usage") / (name + ".json")
+
+
+def _digest(value):
+    return sha256(json.dumps(value, ensure_ascii=True, sort_keys=True,
+                             separators=(",", ":"), allow_nan=False).encode("ascii")).hexdigest()
+
+
+def _snapshot(session):
+    return _digest([session["world"].model_dump(mode="json"),
+                    session["world_state"].model_dump(mode="json", exclude=RUNTIME_FIELDS)])
+
+
+def _load(path):
+    if not path.exists():
+        return None
+    if path.stat().st_size > MAX_JOURNAL_BYTES:
+        raise ValueError("preview usage journal too large")
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        if (type(data) is not dict or set(data) != {"version", "snapshot", "base", "pending", "requests"}
+                or data["version"] != 1 or type(data["requests"]) is not list
+                or len(data["requests"]) > MAX_PENDING
+                or any(type(key) is not str or len(key) != 64 for key in data["requests"])):
+            raise ValueError("invalid preview usage journal")
+        return data
+    except (OSError, ValueError, TypeError) as exc:
+        raise ValueError("cannot read preview usage journal") from exc
+
+
+def _write(path, data):
+    raw = json.dumps(data, ensure_ascii=True, separators=(",", ":"), allow_nan=False)
+    if len(raw.encode("ascii")) > MAX_JOURNAL_BYTES:
+        raise ValueError("preview usage journal too large")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="ascii", dir=path.parent,
+                                         prefix=".pending-", delete=False) as stream:
+            temp = Path(stream.name)
+            stream.write(raw)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temp, path)
+    finally:
+        if temp is not None and temp.exists():
+            temp.unlink()
+
+
+def load_pending(session_id, session):
+    """Return detached pending metadata plus a journal record, if any."""
+    path = _path(session_id)
+    data = _load(path)
+    prior = session["runtime_metadata"]
+    if data is None:
+        return prior, None
+    base = SessionRuntimeMetadata.model_validate(data["base"])
+    pending = SessionRuntimeMetadata.model_validate(data["pending"])
+    validate_runtime_money(base)
+    validate_runtime_money(pending)
+    added = pending.total_calls - base.total_calls
+    if not 1 <= added <= MAX_PENDING:
+        raise ValueError("invalid preview usage count")
+    entries = pending.usage_ledger[-added:]
+    ids = {entry.id for entry in entries}
+    if len(ids) != added or any(not entry.id.startswith("u11-preview-") for entry in entries):
+        raise ValueError("invalid preview usage identities")
+    # A crash after the SQLite commit but before journal cleanup is harmless.
+    committed = {entry.id: entry for entry in prior.usage_ledger}
+    if all(committed.get(entry.id) == entry for entry in entries):
+        path.unlink(missing_ok=True)
+        return prior, None
+    if (prior != base or data["snapshot"] != _snapshot(session)
+            or not runtime_continues(base, pending, session["turn_count"] + 1)):
+        raise ValueError("preview usage belongs to another save revision")
+    refreshed = prepare_runtime_budget(pending, session["turn_count"])
+    if refreshed.budget != pending.budget:
+        raise ValueError("budget settings changed with pending preview usage")
+    return pending, data
+
+
+def check_preview_capacity(session, pending, journal, request_id):
+    if pending.total_calls - session["runtime_metadata"].total_calls >= MAX_PENDING:
+        raise ValueError("preview usage capacity reached; commit a game turn first")
+    if journal is not None and request_id is not None:
+        if _digest(request_id) in journal["requests"]:
+            raise ValueError("preview request already billed; use a new request identity")
+
+
+def store_preview_usage(session_id, session, pending, journal, request_id, route):
+    if route.usage is None and route.estimated_cost_usd is None:
+        return pending
+    candidate = prepare_runtime_budget(pending, session["turn_count"])
+    append_runtime_usage(candidate, turn_index=session["turn_count"] + 1, provider="jev",
+                         task_type="action_routing", model=route.model, usage=route.usage,
+                         estimated_cost_usd=route.estimated_cost_usd)
+    candidate.usage_ledger[-1].id = "u11-preview-" + token_hex(16)
+    prior = session["runtime_metadata"]
+    if not runtime_continues(prior, candidate, session["turn_count"] + 1):
+        raise ValueError("invalid preview runtime continuation")
+    requests = list(journal["requests"]) if journal is not None else []
+    if request_id is not None:
+        requests.append(_digest(request_id))
+    _write(_path(session_id), {"version": 1, "snapshot": _snapshot(session),
+                              "base": prior.model_dump(mode="json"),
+                              "pending": candidate.model_dump(mode="json"),
+                              "requests": requests})
+    return candidate
+
+
+def clear_committed(session_id, journal):
+    # This runs only after append_turn returned a committed revision. If cleanup
+    # fails, next read verifies retained IDs instead of double billing.
+    if journal is not None:
+        try:
+            _path(session_id).unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def usage_summary(metadata, prior):
+    return {"total_calls": metadata.total_calls,
+            "pending_calls": metadata.total_calls - prior.total_calls,
+            "total_estimated_cost_usd": metadata.total_estimated_cost_usd,
+            "unpriced_calls": metadata.unpriced_calls,
+            "budget_spent_usd": metadata.budget.spent_usd,
+            "budget_unpriced_calls": metadata.budget.unpriced_calls}
