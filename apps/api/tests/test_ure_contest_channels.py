@@ -209,3 +209,29 @@ def test_shared_cap_across_named_and_aggregate_spans():
     r=run(a,b)
     assert r.steps[0].actor_effects[0].effective_members==3
     assert r.actor_after.channels[0].progress==9
+
+
+def test_u12_fictional_aggregate_quality_not_just_population():
+    """Detached abstract objective fixture: not a real-world battle prediction.
+
+    Two anonymous fictional aggregate populations on the same reviewed unit
+    scale. Independent integer oracle: 10,000 * 1 vs 1,000 * 20. No hardcoded
+    outcome from group identity. Reverse only the smaller group's rate.
+    """
+    big = side("faction:alpha", count=10000, points=1,
+               channels=(channel(goal=20000),))
+    small = side("faction:beta", count=1000, points=20,
+                 channels=(channel(goal=20000),))
+    stronger = run(big, small)
+    assert stronger.outcome == "target_objective" and stronger.minutes == 1
+    assert stronger.actor_after.channels[0].progress == 10000
+    assert stronger.target_after.channels[0].progress == 20000
+    weaker = side("faction:beta", count=1000, points=2,
+                  channels=(channel(goal=20000),))
+    changed = run(big, weaker, 2)
+    assert changed.outcome == "actor_objective" and changed.minutes == 2
+    assert changed.actor_after.channels[0].progress == 20000
+    assert changed.target_after.channels[0].progress == 4000
+    assert stronger.actor_after.population == big.population
+    assert stronger.target_after.population == small.population
+    assert changed.target_after.population == weaker.population
