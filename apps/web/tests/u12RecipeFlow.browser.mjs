@@ -59,12 +59,12 @@ test("U12 live browser: read-only recipe preview, discard, confirm and reload", 
       assert.equal(response.status(), 200, await response.text());
       return { body: await response.json(), request: response.request().postDataJSON() };
     };
-    const preview = async () => {
+    const preview = async pendingCalls => {
       await page.getByRole("textbox", { name: "输入自己的行动" }).fill("设计一套生产工序");
       const result = (await turn(page.getByRole("button", { name: "提交行动" }))).body;
       await panel().getByRole("button", { name: /确认组合提议/ }).waitFor();
       assert.equal(result.recipe_proposal.version, 2);
-      assert.equal(result.recipe_usage.pending_calls, 1);
+      assert.equal(result.recipe_usage.pending_calls, pendingCalls);
       assert.equal(result.world_state.turn_index, before.world_state.turn_index);
       const stored = await read(path);
       assert.deepEqual(stored.world_state, before.world_state);
@@ -72,11 +72,11 @@ test("U12 live browser: read-only recipe preview, discard, confirm and reload", 
       assert.deepEqual(stored.current_turn, before.current_turn);
       return result.recipe_proposal.selection;
     };
-    await preview();
+    await preview(1);
     await panel().getByRole("button", { name: "关闭提议（不执行）" }).click();
     await panel().waitFor({ state: "detached" });
     assert.deepEqual((await read(path)).world_state, before.world_state);
-    const selection = await preview();
+    const selection = await preview(2);
     const accepted = await turn(panel().getByRole("button", { name: /确认组合提议/ }));
     assert.deepEqual(accepted.request.structured_action, selection);
     assert.equal("player_action" in accepted.request, false);
