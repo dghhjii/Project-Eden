@@ -1,6 +1,6 @@
 import type { BudgetSettings, BudgetSettingsInput, JevSettings, JevSettingsInput, JevTestResult, ProviderSettings, ProviderSettingsInput, ProviderTestResult, SessionCreateResult, SessionDetail, SessionSummary, SessionTurnResult, StoryTurn, WorldDefinition, WorldState } from "../types";
 import { advanceLocally, createOpeningTurn } from "./localRuntime";
-import { savedTurnHttpError, playerIntentBody, parseActionOptions, assertStructuredTurnIdentity, type DirectorPreference, type StructuredActionSelection, type ActionOptionsResponse } from "./sessionTurnRequest";
+import { savedTurnHttpError, playerIntentBody, parseActionOptions, parseRecipeTurnMetadata, assertStructuredTurnIdentity, type RecipeTurnMetadata, type DirectorPreference, type StructuredActionSelection, type ActionOptionsResponse } from "./sessionTurnRequest";
 import { createReviewClient } from "./worldReviewClient";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
@@ -40,7 +40,7 @@ export async function requestNextTurn(
   state: WorldState | null = null,
   allowOffline = true,
   onServerContact?: () => void
-): Promise<{ turn: StoryTurn; world_state: WorldState | null }> {
+): Promise<{ turn: StoryTurn; world_state: WorldState | null } & Partial<RecipeTurnMetadata>> {
   if (USE_LOCAL_API) {
     let response: Response | undefined;
     // Only an actual transport failure permits an initial offline preview.
@@ -72,7 +72,7 @@ export async function requestActionOptions(world: WorldDefinition, state: WorldS
   return parseActionOptions(await response.json());
 }
 
-export async function requestEphemeralStructuredTurn(world: WorldDefinition, state: WorldState | null, history: string[], selection: StructuredActionSelection): Promise<{ turn: StoryTurn; world_state: WorldState }> {
+export async function requestEphemeralStructuredTurn(world: WorldDefinition, state: WorldState | null, history: string[], selection: StructuredActionSelection): Promise<{ turn: StoryTurn; world_state: WorldState } & RecipeTurnMetadata> {
   if (!USE_LOCAL_API) throw new Error("可信行动需要本机 API。");
   const response = await fetch(apiUrl("/api/game/turn"), {
     method: "POST", headers: { "Content-Type": "application/json" },
@@ -83,19 +83,19 @@ export async function requestEphemeralStructuredTurn(world: WorldDefinition, sta
   return result;
 }
 
-async function readAuthoritativeTurn(response: Response): Promise<{ turn: StoryTurn; world_state: WorldState }> {
+async function readAuthoritativeTurn(response: Response): Promise<{ turn: StoryTurn; world_state: WorldState } & RecipeTurnMetadata> {
   if (!response.ok) throw savedTurnHttpError(response.status, (await response.json().catch(() => ({})))?.detail);
   return validateAuthoritativeTurn(await response.json());
 }
 
-function validateAuthoritativeTurn(payload: any): { turn: StoryTurn; world_state: WorldState } {
+function validateAuthoritativeTurn(payload: any): { turn: StoryTurn; world_state: WorldState } & RecipeTurnMetadata {
   if (!payload?.turn || typeof payload.turn.narration !== "string" ||
       !Array.isArray(payload.turn.choices) || !payload.world_state ||
       !Number.isInteger(payload.world_state.turn_index) || payload.world_state.turn_index < 0 ||
       !Number.isInteger(payload.world_state.schema_version)) {
     throw new Error("本机 API 返回的回合状态不完整，本回合未应用。");
   }
-  return { turn: payload.turn, world_state: payload.world_state };
+  return { turn: payload.turn, world_state: payload.world_state, ...parseRecipeTurnMetadata(payload, payload.world_state.turn_index) };
 }
 
 export function openingTurn(world: WorldDefinition): StoryTurn {
@@ -280,7 +280,7 @@ export async function requestSavedSessionTurn(
   requestId: string,
   directorPreference?: DirectorPreference,
   selection?: StructuredActionSelection
-): Promise<SessionTurnResult> {
+): Promise<SessionTurnResult & RecipeTurnMetadata> {
   const response = await fetch(apiUrl("/api/sessions/" + encodeURIComponent(sessionId) + "/turns"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -291,11 +291,12 @@ export async function requestSavedSessionTurn(
     throw savedTurnHttpError(response.status, payload?.detail);
   }
   const payload = await response.json();
-  if (selection) {
-    validateAuthoritativeTurn(payload);
-    assertStructuredTurnIdentity(payload, selection, sessionId);
+  const validated = validateAuthoritativeTurn(payload);
+  if (payload.session_id !== sessionId || payload.turn_index !== validated.world_state.turn_index) {
+    throw new Error("本机 API 返回的存档身份不一致。");
   }
-  return payload as SessionTurnResult;
+  if (selection) assertStructuredTurnIdentity(payload, selection, sessionId);
+  return { ...payload, ...validated } as SessionTurnResult & RecipeTurnMetadata;
 }
 
 
