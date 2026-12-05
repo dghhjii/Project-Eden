@@ -136,3 +136,70 @@ export function savedTurnHttpError(status: number, detail: unknown): SavedTurnRe
   }
   return new SavedTurnRequestError(fallback, "", false, status);
 }
+
+
+// U11 proposals are separate from ordinary F8 options and carry no authority.
+// The exact server token is returned unchanged on explicit confirmation.
+export interface RecipeOffer {
+  recipe_id: string;
+  nodes: { node_id: string; label: string; operation: string; minutes: number; repeat: number; time_mode: string }[];
+  edges: [string, string][];
+  option: StructuredActionOption;
+}
+
+export interface RecipeTurnMetadata {
+  recipeOffer: RecipeOffer | null;
+  recipePreview: boolean;
+  recipePendingCalls: number;
+}
+
+export function parseRecipeTurnMetadata(payload: unknown, revision: number): RecipeTurnMetadata {
+  const fail = (): never => { throw new Error("本机 API 返回的组合提议无效。"); };
+  if (!payload || typeof payload !== "object" || !Number.isSafeInteger(revision) || revision < 0) return fail();
+  const value = payload as Record<string, unknown>;
+  const raw = value.recipe_proposal;
+  const usage = value.recipe_usage;
+  let pending = 0;
+  if (usage != null) {
+    if (typeof usage !== "object") return fail();
+    const calls = (usage as { pending_calls?: number }).pending_calls;
+    if (typeof calls !== "number" || !Number.isSafeInteger(calls) || calls < 0) return fail();
+    pending = calls;
+  }
+  if (raw == null) return { recipeOffer: null, recipePreview: usage != null, recipePendingCalls: pending };
+  if (typeof raw !== "object") return fail();
+  const offer = raw as {
+    version: number; recipe_id: string; revision: number; structure_digest: string; dependency_commitment: string;
+    nodes: RecipeOffer["nodes"]; edges: RecipeOffer["edges"];
+    max_total_minutes: number; selection: StructuredActionSelection;
+  };
+  const id = (x: unknown): x is string => typeof x === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(x);
+  const digest = (x: unknown): x is string => typeof x === "string" && /^[a-f0-9]{64}$/.test(x);
+  if (offer.version !== 2 || !id(offer.recipe_id) || offer.revision !== revision ||
+      !digest(offer.structure_digest) || !digest(offer.dependency_commitment) ||
+      !offer.selection || !id(offer.selection.action_id) || !offer.selection.action_id.startsWith("u11-") ||
+      offer.selection.revision !== revision || !digest(offer.selection.option_id) ||
+      !Number.isInteger(offer.max_total_minutes) || offer.max_total_minutes < 1 || offer.max_total_minutes > 720 ||
+      !Array.isArray(offer.nodes) || offer.nodes.length < 2 || offer.nodes.length > 12 ||
+      !Array.isArray(offer.edges) || offer.edges.length > 24) return fail();
+  const ids = new Set<string>();
+  for (const node of offer.nodes) {
+    if (!node || !id(node.node_id) || ids.has(node.node_id) ||
+        typeof node.label !== "string" || !node.label.trim() || node.label.length > 100 ||
+        !["production", "allocation", "evolution"].includes(node.operation) ||
+        !Number.isInteger(node.minutes) || node.minutes < 1 || node.minutes > 720 ||
+        !Number.isInteger(node.repeat) || node.repeat < 1 || node.repeat > 16 ||
+        !["elapsed", "instant"].includes(node.time_mode)) return fail();
+    ids.add(node.node_id);
+  }
+  for (const edge of offer.edges) {
+    if (!Array.isArray(edge) || edge.length !== 2 || !ids.has(edge[0]) || !ids.has(edge[1]) || edge[0] === edge[1]) return fail();
+  }
+  return {
+    recipeOffer: { recipe_id: offer.recipe_id, nodes: offer.nodes, edges: offer.edges,
+      option: { label: "确认组合提议", minutes: offer.max_total_minutes, minutes_are_limit: true,
+        selection: { ...offer.selection } } },
+    recipePreview: usage != null,
+    recipePendingCalls: pending,
+  };
+}
