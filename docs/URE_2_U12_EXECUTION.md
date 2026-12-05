@@ -1,6 +1,6 @@
 # URE2-U12 formal exit — implementation and validation matrix
 
-**Status:** IN_PROGRESS — real UI consumer and first additional cross-genre/workload coverage implemented; no execution evidence yet. Not a frozen acceptance candidate.
+**Status:** FROZEN_LOCAL_ACCEPTANCE_CANDIDATE — implementation and executable validation matrix supplied; every new runtime result remains UNVERIFIED. NOT LOCAL_ACCEPTED.
 
 **Accepted producer:** U11 exact SHA `2794ed0f3f1d995f011aa1a8a9617eb70a105193` on `feature/ure2-u11-ai-recipe-interface-20261205` (LOCAL_ACCEPTED). See U11 execution record for user-reported exact-SHA evidence and limitations. This successor branch preserves the accepted tree. Main and accepted U11 refs must remain unchanged.
 
@@ -41,3 +41,83 @@ python -m pytest -q -s tests/u12_workload.py
 python -m pytest -q
 ```
 Web: typecheck, test, test:review-page, test:product-flow, test:ure2-flow, build. Windows: same required isolated startup/restore/idempotency/shutdown/CheckOnly plus new loopback browser flow. Expand exact matrix as remaining actual consumers are completed. Record logs, exit codes, counts, peak memory, throughput, exact SHA, original worktree unchanged. No source edits by OpenCode.
+
+
+## Final local-only acceptance handoff (2026-12-05)
+
+Supersedes the preliminary matrix and old instructions above. Per user's latest directive, all runtime, regression, UI, Windows and performance acceptance is executed by OpenCode **on the user's Windows machine**, not GitHub Actions. GitHub is source history/delivery only. No remote CI dispatch, polling, status gate or substitution. Sole ordinary ChatGPT chat is the only developer; OpenCode performs no repair or project writes. No NPL2 start before U12 disposition.
+
+Code/test checkpoint: `ce5d6e1c566cc9febc1af653d71dc10e28873866`; subsequent commits are handoff documentation only. U11 stays frozen at `2794ed0f3f1d995f011aa1a8a9617eb70a105193`. Current U12 HEAD including handoff is the exact SHA communicated separately. No test execution or measured performance claimed by the development chat; local worktree state must be verified by OpenCode.
+
+### Implemented rule contract
+
+The former single-input/output ProductionSpec V1 remains unchanged for backward compatibility. Additive ProductionSpecV2 uses explicit integer version 2 and per-grade inputs (attribute/unit/amount/loss), outputs (attribute/unit/amount/primary or byproduct), requested batches and interval. The existing U07 compute/probe solver enforces consistent resource roles/units, capacity, losses, grade and failure constraints. Reviewed capacities derive from integer attribute declarations, not model arguments. F2 actual action, F3 independent recomputation, F8 option preflight, U10 reviewed static and U11 dynamic graph write sets all bind the exact resources. Conditional V2 standalone actions use actor gates; conditional V2 composition is refused without an instance-local gate interpreter. V2 requires composition V2; historical V1 wire shape and hashes remain. V2 direct action persists normal authoritative rule effect/event; no separate per-batch standalone audit schema is claimed. Composition uses existing private receipt/recomputation audit.
+
+Test examples: vehicle factory three inputs/two outputs; capacity-limited sci-fi module factory; partial/blocked batches, byproduct, loss, quality grades, invalid versions/units/roles/keys, forged F2 effect, genuine F5 static graph with project progress and evolution, stale graph missing waste, dynamic both scopes. Browser fixture now uses actual V2 manufacturing.
+
+### Phase evidence matrix (new SHA: UNVERIFIED throughout)
+
+| Obligation | Executable evidence |
+|---|---|
+| U01/U02 math and mixed attributes | Full backend includes test_ure_math, U02 scale/equipment/factor tests and existing migration; no new real-world calibration. |
+| U03 review/init | Full backend initialization/cohort/migration, real F5 manual review in new factory fixture. |
+| U04 check | Full backend graded checks/audits; all-six U10 both APIs. |
+| U05 contest | Actual saved individual, named group, homogeneous target, 1 vs aggregate 10,000, fictional cross-genre, factors, immunity, restore and conservation suites. New detached 10,000 vs 1,000 numerical sensitivity case in test_ure_contest_channels. Dual anonymous populations via real saved API are not established by that detached test; do not claim full bilateral cohort deployment. Existing limited U05 behavior remains. |
+| U06 progress | Actual saved runtime/continuation, review and mixed factory workflow. |
+| U07 production | V1 historical full suite; V2 direct/dynamic/static both APIs, capacity, unit, grade, loss, multiple inputs/outputs, forged result, saved reload. |
+| U08 allocation | Full existing allocation dispatch/consumer/contended policy tests, actual all-six graph; no new autonomous multi-party policy introduced here. |
+| U09 evolution | Full evolution/interval/merge tests, genre bounds and mixed factory chain. |
+| U10 composition | Full structures, nested/repeat/branch/shared-clock/concurrency/tamper/cursor/restore matrix, real all-six saved + ephemeral. New genuine F5 static factory and mixed 100-turn workload. |
+| U11 proposal | Full existing 90-test matrix, live-capability rebind, actual F6 actor-local waiting execution/v4 audit; new real saved browser Fake JEV flow, including close/confirm/reload/replay. |
+| F5/F6/F7/NPL1 compatibility | F5 actual review, F6 real NPC plan and event, F7 component guard and accepted U10 event, NPL narrative program's actual director/URE/F6/F7 consumer and restore tests; existing URE2 NPL coexistence component test (not a full new NPL2 phase). |
+| Five genres × two APIs | test_ure2_u12_genre_workflows ten distinct parameter cases plus two actual sci-fi V2 cases; modern factory both APIs; existing wuxia/cultivation/modern/ancient/scifi contest cases. |
+| UI | Existing F8 live browser import/review/save/restore + new saved Fake JEV preview/discard/confirm/reload with exact V2 math. Both API scopes have actual tests; no separate ephemeral browser flow claimed. |
+| Lifecycle | Full backend including legacy v8/v16, current schema, restore/tamper, U10/U11 v3/v4 and mixed workload actual SQLite backup/recovery/duplicate. |
+| Long workload | Two separate fresh-process fixed 100-turn saved workloads (single production; 3-stage mixed factory). Existing U05 detached precision benchmark opt-in, not a saved dual-cohort campaign. |
+| Windows | scripts/Test-Ure2LocalWindows.ps1 — local copy of existing launcher checks with exact detached worktree and temp database guards, no GitHub Actions call. |
+| Full exit | Pending exact-SHA local evidence and architecture disposition; no claims of unexecuted results or unimplemented scope. |
+
+Preserve U11 limitations: actor-local NPC waiting, pending journal non-crash-atomic, ordinary planning can write technical revision/history/usage. All synthetic fixture rates and numeric examples are fictional game rules. Distinguish detached dual-population and single-scope UI evidence from a real dual-cohort deployment or ephemeral browser session. If a required architecture row lacks evidence or an unapproved scope gap remains, report it explicitly instead of claiming unrestricted URE2 exit.
+
+### Complete commands
+
+Verify origin and original checkout clean/unpushed status; do not reset/clean it. Fetch the named U12 branch for synchronization only. Use a new detached linked worktree pinned to the delivered full SHA; no real .env or real saves, fake/mock only, never copy real credentials. Run in existing installed test environment, logs outside tracked tree. Record exact commands, exit codes, pytest counts, conditional skip reasons, environment and raw traces. Do not edit to fix failures or thresholds. All tests below must run; report failures even if some later independent checks pass.
+
+From apps/api:
+
+```powershell
+python -m pytest -q tests/test_ure2_u12_multi_production.py tests/test_ure_production_multi_adapter.py tests/test_ure2_u12_genre_workflows.py tests/test_ure2_lifecycle.py tests/test_ure2_genre_neutrality.py tests/test_ure2_f5_compatibility.py tests/test_ure2_f6_compatibility.py tests/test_ure2_f7_compatibility.py tests/test_ure2_npl_compatibility.py tests/test_ure2_schema_migration.py tests/test_ure2_u10_legacy_history_restore.py tests/test_ure2_u10_composition_complete.py tests/test_ure2_u10_ephemeral_all_six.py tests/test_ure2_u11_recipe_consumers.py tests/test_ure_contest_cross_genre.py tests/test_ure_contest_channels.py tests/test_ure_contest_api_integration.py tests/test_ure_contest_factor_sensitivity.py tests/test_ure_contest_homogeneous_cohort.py tests/test_ure_contest_named_group.py tests/test_ure_contest_categorical_immunity.py tests/test_npl_narrative_program.py
+python -m pytest -q -s tests/u12_workload.py -k test_100_turn_reviewed_saved_workload
+python -m pytest -q -s tests/u12_workload.py -k test_100_turn_reviewed_mixed_factory_workload
+$env:EDEN_U05_BENCHMARK = "1"
+python -m pytest -q -s tests/test_ure_contest_precision_workload.py -k benchmark
+Remove-Item Env:EDEN_U05_BENCHMARK
+python -m pytest -q
+```
+
+Run each benchmark in a fresh Python process. Both saved profiles: 100 accepted turns, <=300 s each, >=1/3 turn/s, <=768 MiB peak process working set (provisional pre-run targets). Mixed profile requires 300 stages, exact per-turn oracle, 23 minutes/turn, 100 unique persisted audit events, restore and duplicate refusal; separately report backup/restore seconds. U05 detached benchmark uses its own pinned target and tracemalloc metric (not Windows working set). Report host OS/build, CPU, RAM, Python, disk, timings, throughput and peak bytes, including failures. No loosening after the fact.
+
+From apps/web:
+
+```powershell
+npm run typecheck
+npm test
+npm run test:review-page
+npm run test:product-flow
+npm run test:ure2-flow
+npm run build
+```
+
+Browser runner uses actual loopback backend and OS-assigned ports; ensure Playwright browser and the chosen Python environment are available (PYTHON may point to the installed test interpreter). No real API credentials.
+
+From isolated repository root in PowerShell 7:
+
+```powershell
+pwsh -NoProfile -File .\scripts\Test-Ure2LocalWindows.ps1 -ExpectedSha (git rev-parse HEAD)
+git status --porcelain
+git rev-parse HEAD
+```
+
+Before this command compare HEAD against the **delivered full SHA**, not merely the branch name. Windows script checks detached linked worktree, unchanged tracked files, example-only .env, empty temp DB and idle ports; runs CheckOnly, foreign-process safety, startup, SQLite autosave, backup restore/restart, idempotency/conflict, continued play and shutdown. Preserve logs; if ports occupied report blocker, never terminate unrelated processes. Verify original checkout still unchanged and ports released.
+
+Pass criterion: all required focused/full/default and explicit benchmark/Browser/Windows checks pass on identical exact SHA, no failed/error, only justified pre-existing conditional skips; no fabricated results, no relaxed assertions. Any implementation defect returns to sole development chat. Only after actual evidence may the chat decide LOCAL_ACCEPTED and the URE2 formal exit; NPL2 then follows.
