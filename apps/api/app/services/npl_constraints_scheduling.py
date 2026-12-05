@@ -49,6 +49,7 @@ class Instance(Receipt):
     status: Literal["pending", "active", "canceled", "removed", "expired"]
     fired_turn: StrictInt | None = Field(default=None, ge=1)
     fired_minute: StrictInt | None = Field(default=None, ge=0)
+    fired_source_id: StrictStr | None = Field(default=None, min_length=1, max_length=96)
     finished_turn: StrictInt | None = Field(default=None, ge=1)
     finished_minute: StrictInt | None = Field(default=None, ge=0)
 
@@ -131,17 +132,29 @@ def validate_definitions(world):
             controls.add((spec.target_id, spec.operation))
 
 
-def _receipt(world, state, key, stage, turn, minute):
+def _receipt(world, state, key, stage, turn, minute, *, watched_source=None):
     rid = occurrence(key, stage)
     rows = [e for e in state.events if e.id == rid]
     entity, spec, _ = config_for(world, key)
     audience = list(dict.fromkeys([spec.actor_id, op.protagonist(world).id]))
+    retained = {e.id for e in state.events}
+    causes = []
+    if stage == "accept":
+        causes.append(spec.source_event_id)
+        if spec.operation in CONTROL:
+            causes.append(occurrence(spec.target_id))
+    else:
+        if watched_source is not None:
+            causes.append(watched_source)
+        causes.append(occurrence(key))
+    expected_causes = [cause for cause in dict.fromkeys(causes) if cause in retained]
     if (len(rows) > 1 or (not rows and not op._pruned_occurrence(state, turn))
             or (rows and (rows[0].event_type != "story_event"
                           or rows[0].source_action_id != rid
                           or rows[0].actor_ref != op.SYSTEM
                           or rows[0].target_refs != [entity.ref]
                           or rows[0].known_by_character_ids != audience
+                          or rows[0].caused_by_event_ids != expected_causes
                           or rows[0].turn_index != turn
                           or (rows[0].day_index-1)*1440+rows[0].minute_of_day != minute))):
         raise ValueError("N05 inconsistent accepted receipt")
@@ -217,6 +230,19 @@ def validate_snapshot(world, state):
                 or (finished and not (data.turn <= data.finished_turn <= state.turn_index
                                       and data.minute <= data.finished_minute <= op.clock(state)))):
             raise ValueError("N05 invalid lifecycle chronology")
+        if (data.fired_source_id is not None) != (fired and spec.operation == "condition_watch"):
+            raise ValueError("N05 inconsistent watch source")
+        if fired and finished and (data.finished_turn,data.finished_minute) < (data.fired_turn,data.fired_minute):
+            raise ValueError("N05 finish precedes trigger")
+        if data.fired_source_id is not None:
+            sources = [e for e in state.events if e.id == data.fired_source_id]
+            if (len(sources)>1 or (sources and (
+                    sources[0].turn_index != data.fired_turn
+                    or sources[0].actor_ref != EntityRef(kind="character",id=spec.actor_id)
+                    or sources[0].source_action_id != sources[0].id
+                    or sources[0].event_type not in {"npc_action","rule_action","npc_interaction"}
+                    or not {spec.actor_id,op.protagonist(world).id}.issubset(sources[0].known_by_character_ids)))):
+                raise ValueError("N05 invalid retained watch source")
         if spec.operation == "apply":
             if not fired or (data.fired_turn, data.fired_minute) != (data.turn, data.minute):
                 raise ValueError("N05 immediate constraint not applied")
@@ -225,7 +251,8 @@ def validate_snapshot(world, state):
                     or (spec.operation == "condition_watch" and data.fired_minute >= data.due)
                     or (rescheduled and data.fired_minute < rescheduled[0][1].minute)):
                 raise ValueError("N05 premature/late trigger")
-            _receipt(world, state, key, "fire", data.fired_turn, data.fired_minute)
+            _receipt(world, state, key, "fire", data.fired_turn, data.fired_minute,
+                     watched_source=data.fired_source_id)
         for stage, present in (("fire", fired and spec.operation != "apply"),
                                ("expire", data.status == "expired")):
             if not present and any(event.id == occurrence(key, stage) for event in state.events):
@@ -400,7 +427,7 @@ def validate_binding(world,state,request,proposal):
 def candidate(world,state,proposal):
     request_for(world,state,proposal)
     key,stage = proposal.payload.definition_id,proposal.payload.stage
-    entity,spec,digest,_ = _bound(world,state,key,stage)
+    entity,spec,digest,source = _bound(world,state,key,stage)
     out = state.model_copy(deep=True)
     now,turn = op.clock(state),state.turn_index
     def store(ref,data):
@@ -432,6 +459,7 @@ def candidate(world,state,proposal):
         if stage == "fire":
             record.status = "active"
             record.fired_turn,record.fired_minute = turn,now
+            record.fired_source_id = source.id if source else None
         else:
             record.status = "expired"
             record.finished_turn,record.finished_minute = turn,now
