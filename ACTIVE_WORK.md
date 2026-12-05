@@ -26,7 +26,7 @@ Last updated: 2026-12-05
 
 - The per-turn elapsed budget is 720 minutes; the reviewed total recipe ceiling is cumulative.
 - A parallel group, a branch-source group, and a shared-interval source/child group are indivisible. If the whole group cannot fit in a chunk, it is deferred or refused without partial commit. General partial parallel-group continuation is not supported.
-- A shared-interval child uses the original accepted parent window, including after a turn boundary. The child group itself remains atomic.
+- A shared-interval child uses the original accepted parent window. It may cross a chunk boundary only to the immediately following saved turn, with no intervening accepted turn and only when the parent window ends exactly at the new turn's start; if the chunk clock passes the parent end before the child settles, the chunk is refused. The child group itself remains atomic.
 - No provider calls, real player saves or secrets are used in tests.
 
 ## Added/updated tests — not yet executed
