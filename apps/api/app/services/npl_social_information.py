@@ -162,10 +162,8 @@ def _source(world, state, spec):
         if (len(subjects) != 1 or subjects[0].turn_index > state.turn_index
                 or spec.actor_id not in subjects[0].known_by_character_ids):
             raise ValueError("N03 sender does not know the subject")
-        if (spec.target_id in subjects[0].known_by_character_ids
-                or any(e.id == _receipt("npl_social_info:" + spec.source_event_id,
-                                        spec.subject_event_id) for e in state.events)):
-            raise ValueError("N03 information already known or duplicated")
+        if spec.target_id in subjects[0].known_by_character_ids:
+            raise ValueError("N03 information recipient already knows subject")
     return source
 
 
@@ -306,6 +304,13 @@ def dynamic_member(world, state, faction_id, actor_id):
         if (spec.operation not in {"membership_change", "authority_change"}
                 or spec.faction_id != faction_id or spec.target_id != actor_id):
             continue
-        if _row(world, state, entity, digest) is not None:
-            found.add(spec.operation)
+        row = _row(world, state, entity, digest)
+        if row is not None:
+            # A pruned historical event may retain the saved role record, but
+            # a fresh group operation cannot elevate that record into new
+            # authority without its accepted canonical receipt still present.
+            receipt_id = row.components[STATE].data["receipt_id"]
+            accepted = [e for e in state.events if e.id == receipt_id]
+            if len(accepted) == 1 and accepted[0].target_refs == [entity.ref]:
+                found.add(spec.operation)
     return found == {"membership_change", "authority_change"}
