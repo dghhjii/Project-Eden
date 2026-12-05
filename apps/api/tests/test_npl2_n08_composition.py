@@ -499,6 +499,10 @@ def test_actual_player_structured_transfer_composition_both_api(offline, monkeyp
     assert a["world_state"] == b["world_state"]
     state = WorldState.model_validate(a["world_state"])
     _assert_transfer_effects(world, initial, state, target)
+    for eid in (n04.receipt_id("closure"), n05.occurrence("meeting", "accept")):
+        event = next(e for e in state.events if e.id == eid)
+        assert event.summary in a["turn"]["narration"]
+        assert event.summary in b["turn"]["narration"]
     assert get_session(sid)["world_state"] == state
     assert state.model_usage_total_calls == 0
     assert saved_turn(offline, sid, choose(sp, "transfer"), "n08-player-transfer").status_code == 409
