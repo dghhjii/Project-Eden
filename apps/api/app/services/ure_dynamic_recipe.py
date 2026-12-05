@@ -19,7 +19,6 @@ from app.services.rule_engine import (
 )
 from app.services.ure_recipe_admission import admit_recipe_proposal
 from app.services.ure_recipe_capabilities import build_recipe_capabilities
-from app.services.ure_recipe_consumer import serialize_admitted_recipe
 from app.services.ure_recipe_dependencies import build_recipe_dependencies
 from app.services.world_profile import resolve_world_profile
 
@@ -131,7 +130,8 @@ def bind_dynamic_recipe(world, state, payload, *, scope, actor_key=None):
     spec = CompositionSpecV2.model_validate({
         "version": 2, "recipe_id": graph.recipe_id,
         "nodes": [{"node_id": n.node_id, "rule_id": by_node[n.node_id].capability_id,
-                   "operation": n.operation, "minutes": n.minutes, "writes": list(n.writes.keys),
+                   "operation": n.operation, "minutes": n.minutes,
+                   "writes": sorted({key.rsplit(".", 1)[1] for key in n.writes.keys}),
                    "repeat": n.repeat, "time_mode": n.time_mode} for n in graph.nodes],
         "edges": normalized["edges"], "max_total_minutes": graph.max_total_minutes,
     })
@@ -184,6 +184,13 @@ def settle_dynamic_recipe(world, state, binding, *, attempt_id, composition_even
     if composed.status != "completed" or composed.stopped:
         raise ValueError("dynamic recipe must settle atomically")
     _assert_authoritative_effects(baseline, composed.candidate_state)
+    # U10 declares attribute keys; U11 additionally proves each actual owner.
+    caps = _catalog(world, baseline, package, live.actor_key)
+    authorized = {n["node_id"]: set(caps[n["capability_id"]].writes) for n in live.payload["nodes"]}
+    for receipt in composed.receipts:
+        if any(f"{owner}.{key}" not in authorized[receipt.node_id]
+               for owner, key, _, _ in receipt.writes):
+            raise ValueError("dynamic recipe wrote outside its owner-bound capability")
     for owner, values in composed.candidate_state.entity_attributes.items():
         old = baseline.entity_attributes.get(owner, {})
         for key, value in values.items():
