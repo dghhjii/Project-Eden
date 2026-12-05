@@ -215,6 +215,46 @@ def test_n09_starts_waiting_instance_and_maps_f7_pause_resume_terminal_aftermath
         )
 
 
+def test_n09_tracks_new_f7_progress_without_rewriting_start_evidence():
+    world, previous, _, observation, thread_id, start_event_id = _seeded_waiting_case()
+    candidate = previous.model_copy(deep=True)
+    candidate.turn_index += 1
+    started, _ = StateTransitionService.apply_npl_program_instance_reconciliation(
+        world, previous, candidate, (observation,),
+    )
+    progressed = started.model_copy(deep=True)
+    progressed.turn_index += 1
+    progress_event_id = "n09-thread-progress"
+    progressed.events.append(WorldEventRecord(
+        id=progress_event_id,
+        turn_index=progressed.turn_index,
+        event_type="story_event",
+        summary="调查取得新进展",
+        participant_character_ids=["mira"],
+        known_by_character_ids=["mira", "hero"],
+        location_id="port",
+        importance=3,
+        day_index=progressed.day_index,
+        minute_of_day=progressed.minute_of_day,
+        world_time=progressed.world_time,
+    ))
+    thread_index = next(i for i, row in enumerate(progressed.story_threads)
+                        if row.id == thread_id)
+    progressed.story_threads[thread_index] = progressed.story_threads[thread_index].model_copy(update={
+        "last_progress_event_id": progress_event_id,
+        "last_progress_turn": progressed.turn_index,
+        "updated_turn": progressed.turn_index,
+    })
+    updated, _ = StateTransitionService.apply_npl_program_instance_reconciliation(
+        world, started, progressed, (),
+    )
+    instance, = updated.npl_program_instances
+    assert instance.start_event_id == start_event_id
+    assert instance.parent_event_ids == [start_event_id]
+    assert instance.last_transition_event_ids == [progress_event_id]
+    assert instance.updated_turn == progressed.turn_index
+
+
 def test_n09_requires_one_unambiguous_active_f7_thread():
     world, previous, _, observation, thread_id, _ = _seeded_waiting_case()
     candidate = previous.model_copy(deep=True)
