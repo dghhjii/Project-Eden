@@ -312,3 +312,86 @@ def test_n10_due_stage_failure_rolls_back_saved_and_ephemeral_then_retries_once(
     ]
     receipt_id = n05.occurrence("meeting", "fire")
     assert sum(event.id == receipt_id for event in final.events) == 1
+
+
+def _seeded_repeat_delay_case():
+    world, initial, _, thread_id = _seeded_delay_case()
+    entry = next(row for row in world.world_bible.entities
+                 if row.ref.id == "mixed" and compiler.CONFIG in row.components)
+    raw = entry.components[compiler.CONFIG].data
+    delay = next(node for node in raw["nodes"] if node["kind"] == "delay")
+    child = next(node for node in raw["nodes"] if node["id"] == delay["child"])
+    raw["root"] = "repeat"
+    raw["nodes"] = [
+        {"kind": "repeat", "id": "repeat", "maximum": 3,
+         "interval_minutes": 5, "stop_when": "stopped", "child": delay["id"]},
+        delay, child,
+    ]
+    raw["conditions"] = [
+        {"kind": "not", "id": "stopped", "child": "available"},
+        {"kind": "environment", "id": "available",
+         "location": {"kind": "location", "id": "port"},
+         "predicate": "rule_available", "rule_id": "work"},
+    ]
+    raw["budget"]["effects"] = 3
+    compiled, = [row for row in compiler.compile_world_programs(world)
+                 if row.program_id == "mixed"]
+    return world, initial, compiled, thread_id
+
+
+def test_n10_repeat_waits_inside_delay_then_rechecks_stop_after_real_fire(
+    offline, monkeypatch,
+):
+    world, initial, compiled, thread_id = _seeded_repeat_delay_case()
+    sid, world, initial = _review_and_seed(offline, monkeypatch, world, initial)
+    _configure_turn_clock(monkeypatch, initial.turn_index + 1)
+
+    first = _both_turn(
+        offline, world, initial.model_dump(mode="json"), sid, "观察", "n10-repeat-start",
+    )
+    first_state = WorldState.model_validate(first["world_state"])
+    process, = first_state.npl_program_instances
+    assert process.thread_id == thread_id
+    assert process.wait_boundary.kind == "delay"
+    repeat_frame, = process.wait_boundary.continuation
+    assert (repeat_frame.kind, repeat_frame.node_id, repeat_frame.child_id) == (
+        "repeat", "repeat", "temporal",
+    )
+    due = process.wait_boundary.due_minute
+    assert process.completed_stage_keys == []
+    assert process.remaining_effect_budget == compiled.max_effects
+    assert n05.rule_available(world, first_state, "work", "port")
+
+    second = _both_turn(
+        offline, world, first_state.model_dump(mode="json"), sid, "继续等待",
+        "n10-repeat-not-due",
+    )
+    second_state = WorldState.model_validate(second["world_state"])
+    assert op.clock(second_state) == due - 1
+    assert second_state.npl_program_instances[0].wait_boundary == process.wait_boundary
+    assert n05.rule_available(world, second_state, "work", "port")
+
+    third = _both_turn(
+        offline, world, second_state.model_dump(mode="json"), sid, "继续等待",
+        "n10-repeat-due",
+    )
+    final = WorldState.model_validate(third["world_state"])
+    completed, = final.npl_program_instances
+    assert op.clock(final) == due
+    assert completed.wait_boundary is None
+    assert completed.completed_stage_keys == [
+        "n10-delay:mixed:temporal",
+        "n10-repeat:mixed:repeat:1",
+    ]
+    assert completed.remaining_effect_budget == compiled.max_effects - 1
+    assert not n05.rule_available(world, final, "work", "port")
+    fire_id = n05.occurrence("meeting", "fire")
+    assert sum(event.id == fire_id for event in final.events) == 1
+
+    fourth = _both_turn(
+        offline, world, final.model_dump(mode="json"), sid, "继续",
+        "n10-repeat-no-replay",
+    )
+    replayed = WorldState.model_validate(fourth["world_state"])
+    assert replayed.npl_program_instances[0].completed_stage_keys == completed.completed_stage_keys
+    assert sum(event.id == fire_id for event in replayed.events) == 1
