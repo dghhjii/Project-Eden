@@ -11,6 +11,7 @@ from test_director_opportunities import configure_api
 from test_f6_exit_matrix import NEUTRAL, ok
 from test_local_npc_behavior import offline
 from test_npl2_n08_composition import _actor_payload, _review_and_seed, fixture as n08_fixture, n05
+from test_npl2_n06_typed_dsl import install
 from test_npl2_n09_lifecycle import _add_f7_goal_thread, _seeded_waiting_case
 from test_npl2_n04_environment_task import accepted_actor_event
 
@@ -458,6 +459,74 @@ def test_n10_sequence_suffix_rechecks_condition_after_due_child(offline, monkeyp
     assert completed.wait_boundary is None
     assert completed.completed_stage_keys == ["n10-delay:mixed:temporal"]
     assert completed.remaining_effect_budget == compiled.max_effects - 1
+    fire_id = n05.occurrence("meeting", "fire")
+    assert sum(event.id == fire_id for event in final.events) == 1
+    assert not n05.rule_available(world, final, "work", "port")
+
+
+def _seeded_nested_delay_case():
+    world, initial, compiled, thread_id = _seeded_delay_case()
+    child_entry = next(row for row in world.world_bible.entities
+                       if row.ref.id == "mixed" and compiler.CONFIG in row.components)
+    child_raw = child_entry.components[compiler.CONFIG].data
+    child_raw.pop("thread_goal", None)
+    child_raw.pop("execution_mode", None)
+    child_compiled, = [row for row in compiler.compile_world_programs(world)
+                       if row.program_id == "mixed"]
+    parent = {
+        "schema_version": 2, "program_id": "parent", "root": "nested",
+        "nodes": [{
+            "kind": "nested", "id": "nested", "program_id": "mixed",
+            "version": 2, "dependency_digest": child_compiled.fingerprint,
+        }],
+        "scope": child_raw["scope"], "audience": child_raw["audience"],
+        "budget": {"effects": 3, "horizon_minutes": 60},
+        "provenance": "N10 nested continuation integration fixture",
+        "thread_goal": {"character_id": "mira", "goal_id": "n09-goal"},
+        "execution_mode": "atomic_stage",
+    }
+    install(world, parent)
+    parent_compiled, = [row for row in compiler.compile_world_programs(world)
+                        if row.program_id == "parent"]
+    return world, initial, parent_compiled, thread_id
+
+
+def test_n10_nested_program_cursor_resumes_through_parent_thread_and_saved_api(
+    offline, monkeypatch,
+):
+    world, initial, compiled, thread_id = _seeded_nested_delay_case()
+    sid, world, initial = _review_and_seed(offline, monkeypatch, world, initial)
+    _configure_turn_clock(monkeypatch, initial.turn_index + 1)
+
+    first = _both_turn(
+        offline, world, initial.model_dump(mode="json"), sid, "观察",
+        "n10-nested-start",
+    )
+    first_state = WorldState.model_validate(first["world_state"])
+    process, = first_state.npl_program_instances
+    assert process.program_id == "parent"
+    assert process.thread_id == thread_id
+    assert process.wait_boundary.program_id == "mixed"
+    nested_frame, = process.wait_boundary.continuation
+    assert (nested_frame.program_id, nested_frame.node_id,
+            nested_frame.kind, nested_frame.child_id) == (
+        "parent", "nested", "nested", "mixed",
+    )
+    assert process.program_fingerprint == compiled.fingerprint
+
+    second = _both_turn(
+        offline, world, first_state.model_dump(mode="json"), sid, "继续等待",
+        "n10-nested-not-due",
+    )
+    second_state = WorldState.model_validate(second["world_state"])
+    third = _both_turn(
+        offline, world, second_state.model_dump(mode="json"), sid, "继续等待",
+        "n10-nested-due",
+    )
+    final = WorldState.model_validate(third["world_state"])
+    completed, = final.npl_program_instances
+    assert completed.wait_boundary is None
+    assert completed.completed_stage_keys == ["n10-delay:mixed:temporal"]
     fire_id = n05.occurrence("meeting", "fire")
     assert sum(event.id == fire_id for event in final.events) == 1
     assert not n05.rule_available(world, final, "work", "port")
