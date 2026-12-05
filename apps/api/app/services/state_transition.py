@@ -48,6 +48,7 @@ from app.schemas import (
     WorldEventRecord,
     WorldState,
     NPCPresenceRecord,
+    NplCompositionObservation,
 )
 
 MAX_WORLD_EVENTS = 200
@@ -1239,6 +1240,32 @@ class StateTransitionService:
                 update={"story_threads": list(previous.story_threads)}, deep=True,
             )
             return preserved, ("持久剧情线程状态转移未通过 F3 校验，本回合未写入线程变更。",)
+
+    @staticmethod
+    def apply_npl_program_instance_reconciliation(
+        world: WorldDefinition,
+        previous_state: WorldState,
+        candidate_state: WorldState,
+        observations: tuple[NplCompositionObservation, ...],
+    ) -> tuple[WorldState, tuple[str, ...]]:
+        """F3-authorized N09 process lifecycle, linked to accepted F7 threads."""
+        from app.services.npl_program_lifecycle import (
+            reconcile_program_instances, validate_program_instance_transition,
+        )
+        previous, _ = migrate_world_state(world, previous_state)
+        candidate, _ = migrate_world_state(world, candidate_state)
+        if candidate.turn_index != previous.turn_index + 1:
+            return candidate, ()
+        records, warnings = reconcile_program_instances(
+            world, previous, candidate, observations,
+        )
+        validate_program_instance_transition(
+            world, previous, candidate, records, observations,
+        )
+        updated = candidate.model_copy(
+            update={"npl_program_instances": list(records)}, deep=True,
+        )
+        return WorldState.model_validate(updated.model_dump(mode="python")), warnings
 
     @staticmethod
     def _validate_story_thread_lineage(
