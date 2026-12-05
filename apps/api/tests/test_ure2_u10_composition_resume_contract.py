@@ -207,8 +207,8 @@ def test_accepted_branch_decision_and_skip_set_survive_a_chunk_boundary(monkeypa
         COMPOSITION_VERSION, "branch-resume",
         (
             RecipeNode("source", "production", 5, StageWrites(("source",))),
-            RecipeNode("true_path", "production", 5, StageWrites(("true_path",))),
-            RecipeNode("false_path", "production", 5, StageWrites(("false_path",))),
+            RecipeNode("true_path", "production", 5, StageWrites(("result",))),
+            RecipeNode("false_path", "production", 5, StageWrites(("result",))),
         ),
         (), 15)
     branch = BranchPlan(
@@ -216,8 +216,8 @@ def test_accepted_branch_decision_and_skip_set_survive_a_chunk_boundary(monkeypa
         ("true_path",), ("false_path",))
     requests = {
         "source": {"key": "source", "delta": 1, "minutes": 5},
-        "true_path": {"key": "true_path", "delta": 1, "minutes": 5},
-        "false_path": {"key": "false_path", "delta": 1, "minutes": 5},
+        "true_path": {"key": "result", "delta": 1, "minutes": 5},
+        "false_path": {"key": "result", "delta": 1, "minutes": 5},
     }
     initial = WorldState(entity_attributes={"character:lyra": {}})
     first = compose_states(
@@ -243,5 +243,5 @@ def test_accepted_branch_decision_and_skip_set_survive_a_chunk_boundary(monkeypa
     assert second.cursor == ("source#0", "true_path#0")
     assert second.branch_decisions == (("choose", True),)
     assert second.skipped == ("false_path",)
-    assert attributes == {"source": 1, "true_path": 1}
+    assert attributes == {"source": 1, "result": 1}
     assert "false_path" not in attributes
