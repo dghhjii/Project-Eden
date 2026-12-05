@@ -107,7 +107,7 @@ python -m pytest -q tests/test_npl2_n09_lifecycle.py
 python -m pytest -q tests/test_npl2_n09_lifecycle.py
 python -m pytest -q tests/test_story_threads.py
 ```
-  N09 now has 21 expected collected cases (20 prior cases plus the actual F3 merge/split transaction integration test). Require N09 21 passed, and F7 suite clean. The production change touches the F3 reconciliation boundary, so rerun `tests/test_story_threads.py` as a targeted cross-regression. Do not run the full backend suite or GitHub Actions. This candidate is **NOT LOCAL_ACCEPTED** until exact-SHA Windows results return.
+  N09 now has 21 expected collected cases (20 prior cases plus the actual F3 merge/split transaction integration test). Require N09 23 passed, and F7 suite clean. The production change touches the F3 reconciliation boundary, so rerun `tests/test_story_threads.py` as a targeted cross-regression. Do not run the full backend suite or GitHub Actions. This candidate is **NOT LOCAL_ACCEPTED** until exact-SHA Windows results return.
 
 
 ## 2026-12-06 — formal test collection repair and coordinator-level terminal/rollback coverage
