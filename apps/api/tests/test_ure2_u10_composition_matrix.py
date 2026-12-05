@@ -328,6 +328,7 @@ def test_real_saved_turn_pauses_then_resumes_without_replaying_completed_repeat(
     assert first_activity.cursor == ("train_twice#0",)
     assert first_activity.continuation == (("train_twice", 1),)
     assert first_activity.elapsed_minutes == 720
+    assert first_activity.windows == (("train_twice", before_minute, before_minute + 720),)
     minute1 = (state1.day_index - 1) * 1440 + state1.minute_of_day
     assert minute1 - before_minute == 720
     assert state1.entity_attributes["character:lyra"]["skill"] == before_skill + 720
@@ -342,6 +343,7 @@ def test_real_saved_turn_pauses_then_resumes_without_replaying_completed_repeat(
     assert final_activity.cursor == ("train_twice#0", "train_twice#1")
     assert final_activity.continuation == (("train_twice", 2),)
     assert final_activity.elapsed_minutes == 1440
+    assert final_activity.windows == first_activity.windows
     minute2 = (state2.day_index - 1) * 1440 + state2.minute_of_day
     assert minute2 - before_minute == 1440
     assert state2.entity_attributes["character:lyra"]["skill"] == before_skill + 1440
