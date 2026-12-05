@@ -1024,6 +1024,28 @@ class ResourceGrantHandler:
                                      outcome="success", candidate_state=candidate)
 
 
+class SocialInformationHandler:
+    """F2 detached effects require independently accepted F6/F3 evidence."""
+    def handle(self, context, request, proposal, precondition_result):
+        from app.services.npl_social_information import candidate, validate_binding
+        _validate_correlation(request, proposal, precondition_result)
+        if not precondition_result.is_valid or not validate_binding(
+            context.world, context.state, request, proposal,
+        ):
+            return _blocked_result(context, request, proposal, precondition_result,
+                                   "n03_actor_evidence_unavailable")
+        try:
+            prepared = candidate(context.world, context.state, proposal)
+        except (ValueError, TypeError, KeyError):
+            return _blocked_result(context, request, proposal, precondition_result,
+                                   "n03_actor_evidence_unavailable")
+        return ActionExecutionResult(
+            action_id=request.action_id, proposal_id=proposal.proposal_id,
+            precondition_result=precondition_result, status="accepted",
+            outcome="success", candidate_state=prepared,
+        )
+
+
 class EntityLifecycleHandler:
     """Prepare a reviewed entity transition without committing it."""
     def handle(self, context, request, proposal, precondition_result):
@@ -1078,6 +1100,7 @@ class ActionExecutor:
                 "resource_grant": ResourceGrantHandler(),
                 "external_pair": ExternalPairHandler(),
                 "entity_lifecycle": EntityLifecycleHandler(),
+                "social_information": SocialInformationHandler(),
             }
         )
 
