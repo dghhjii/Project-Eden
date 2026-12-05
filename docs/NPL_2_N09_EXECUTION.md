@@ -117,7 +117,7 @@ python -m pytest -q tests/test_story_threads.py
 - Added test_n09_real_resolved_goal_flows_through_saved_and_ephemeral_coordinator: starts a real waiting process through both HTTP paths, then submits an accepted F3 completion event and goal update. It asserts the canonical F7 thread becomes resolved, the same N09 process becomes terminal/resolved, the wait cursor clears, aftermath points to the exact accepted completion event, and Saved/Ephemeral final snapshots match.
 - Added test_n09_failure_after_real_f7_resolution_rolls_back_saved_and_ephemeral_turns: injects failure only at the N09 reconciliation seam after the real F7 reconciler has produced a resolved candidate. Both HTTP paths must return 409; the saved WorldState, F7 thread, active N09 process, history, turn count, runtime metadata and database generation must remain unchanged. This is failure injection at the consumer boundary, not a production guard relaxation.
 - The test module now contains 17 test functions and **23 expected collected cases** (the seven-case projection matrix contributes six additional cases). This is a source-level count only; it is not a pytest collection or pass result.
-- Latest test-only candidate: f21264da4e5762395c61c3ed6a3f0772f458b8f1. Production files are unchanged from 56cb6804941efc3bd72b972c0333ac8912f11b6e. The N09 branch remains **NOT LOCAL_ACCEPTED**. No local Windows pytest was available in this development session.
+- Latest test-only candidate: f21264da4e5762395c61c3ed6a3f0772f458b8f1. Production files are unchanged from 56cb6804941efc3bd72b972c0333ac8912f11b6e. At exact final SHA `2fa2cd431818fc3bd9acf5fc2104214b5cfac3d9`, OpenCode Windows local acceptance passed N09 23, F7 52, N08 47, F3 save 11, N06 63 and N07 52: 248 passed total, zero failures and zero skips. The accepted scope is finite: Saved/Ephemeral HTTP resolved and injected 409 rollback passed; Merge/Split passed through real F3 service-level reconciliation, not full HTTP end-to-end. Abandoned full F3 path, concurrent processes, real provider/saves, full backend and N10 remain unverified. No blocking reproducible product defect was found. N09 is **LOCAL_ACCEPTED (finite scope)**.
 
 Required exact-SHA Windows detached-worktree recheck from apps/api:
 
@@ -136,3 +136,16 @@ Also rerun the N06/N07 typed DSL group and schema migration group if the N09 run
 - Source trace: F3 accepts and canonicalizes authored event IDs into turn-scoped IDs. `accepted_effect_links` and F7 goal evidence use the canonical accepted event. `story_threads._latest_progress_event` chooses the exact current F7 progress evidence, persisted as `StoryThreadRecord.last_progress_event_id`. `npl_program_lifecycle.apply_npl_program_instance_reconciliation` then copies that reference into `last_transition_event_ids` and terminal `aftermath_event_ids`. The production chain is consistent; the test's raw alias expectation was wrong.
 - Test-only repair SHA: `c2b81edcec623e7c664f2a44c1787ba292d0ac3a`. The test now locates exactly one accepted event with canonical ID `turn-6-n09-goal-completed`, current turn index and expected summary, then asserts F7 `last_progress_event_id`, N09 `last_transition_event_ids` and N09 `aftermath_event_ids` all equal that exact accepted event ID. This strengthens provenance assertions rather than weakening them.
 - No production file changed. Existing F7/N08/F3 evidence forwarded by the user remains 52/47/11 passed; it is predecessor/regression evidence, not N09 acceptance. Candidate remains **NOT LOCAL_ACCEPTED** until the full exact-SHA N09 test file and required adjacent regression groups pass on Windows. No GitHub Actions or probe substitutes for that.
+
+
+## Final finite acceptance — 2026-12-06
+
+- Exact accepted code/test SHA: `2fa2cd431818fc3fd9acf5fc2104214b5cfac3d9`.
+- OpenCode report: `work/eden-n09-recheck-2fa2.md`.
+- Windows local matrix: N09 23 + F7 52 + N08 47 + F3 save 11 + N06 63 + N07 52 = **248 passed**, 0 failed, 0 skipped.
+- The diff from `886df22020ff3c5d748a9602cbe9b423a3585930` to `2fa2cd431818fc3fd9acf5fc2104214b5cfac3d9` changes tests and documentation only; production is unchanged. The aftermath test asserts one exact accepted canonical event and equality across F7 progress, N09 transition and aftermath references.
+- Real Saved/Ephemeral HTTP goal resolution and failure-injection 409 rollback passed. The rollback preserves saved WorldState, history, turn count, runtime metadata and database generation.
+- Real F3 service-level Merge/Split reconciliation passed; this is **not** an HTTP end-to-end Merge/Split claim.
+- Not tested: real F3 abandoned full path, HTTP Merge/Split end-to-end, concurrent processes, real provider, real player saves, full backend suite, and N10.
+- Review found no blocking reproducible product defect. Minor non-blocking limitations: turn-6 canonical event ID is fixture-specific; old handoff/count drift is corrected here.
+- N09 status: **LOCAL_ACCEPTED — finite scope only**. N10 remains separate and starts from this exact accepted checkpoint.
