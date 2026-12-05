@@ -615,3 +615,7 @@ def resume_waiting_stage(world, state, instance, observer_id, *, director=None):
         # The v1 direct-effect contract makes this unreachable; preserve the
         # original accepted snapshot if an unexpected nested wait is proposed.
         return CompositionResult("blocked", state, boundary=pending.boundary)
+    except Refused:
+        # Ineligible due-stage effects remain queued; a failed speculative
+        # continuation never blocks or partially mutates the player's turn.
+        return CompositionResult("blocked", state, boundary=boundary)
