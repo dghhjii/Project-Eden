@@ -1,7 +1,7 @@
 """N10: real multi-turn game-time Delay scheduling through both API entries."""
 import json
 
-from app.schemas import NplCompositionObservation, NplWaitObservation, StateDelta, WorldState
+from app.schemas import (NplCompositionObservation, NplWaitObservation, StateDelta, WorldState,\n                         NplProgramContinuationFrame, NplProgramInstanceRecord, NplProgramWaitBoundaryRecord,\n                         StoryThreadGoalRef, StoryThreadRecord)
 from app.repositories.sessions import get_session
 from app.services.state_transition import StateTransitionService, migrate_world_state
 from app.services import npl_dsl_compiler as compiler
@@ -776,3 +776,67 @@ def test_n10_paused_f7_cursor_is_not_run_until_thread_resumes():
     )
     assert final.npl_program_instances[0].wait_boundary is None
     assert n05.row_for(world, final, "meeting").status == "active"
+
+
+def test_n10_due_queue_caps_eight_and_rotates_oldest_due_batch(monkeypatch):
+    world, initial, compiled, _ = _seeded_delay_case()
+    from app.services import npl_composition_executor as executor
+    from app.services.npl_program_lifecycle import _instance_id
+    from app.services.npl_program_scheduler import MAX_DUE_PROCESSES_PER_TURN, resume_due_processes
+
+    frame = NplProgramContinuationFrame(
+        program_id="mixed", fingerprint=compiled.fingerprint,
+        node_id="root", kind="sequence", child_id="temporal", child_index=2,
+    )
+    boundary = NplProgramWaitBoundaryRecord(
+        root_program_id="mixed", program_id="mixed",
+        fingerprint=compiled.fingerprint, node_id="temporal", child_id="c",
+        kind="delay", due_minute=0, remaining_iterations=0,
+        trial_iterations=0, committed_iterations=0, continuation=[frame],
+    )
+    event_id = "n09-thread-start"
+    assert any(event.id == event_id for event in initial.events)
+    threads = []
+    instances = []
+    for index in range(10):
+        thread_id = f"n10-stress-thread-{index}"
+        threads.append(StoryThreadRecord(
+            id=thread_id, lineage_kind="goal",
+            goal_keys=[StoryThreadGoalRef(character_id="mira", goal_id="n09-goal")],
+            state="developing", evidence_event_ids=[event_id],
+            last_progress_turn=initial.turn_index, last_progress_event_id=event_id,
+            created_turn=initial.turn_index, updated_turn=initial.turn_index,
+        ))
+        instances.append(NplProgramInstanceRecord(
+            id=_instance_id(world.id, "mixed", compiled.fingerprint, thread_id),
+            program_id="mixed", program_fingerprint=compiled.fingerprint,
+            thread_id=thread_id,
+            thread_goal={"character_id": "mira", "goal_id": "n09-goal"},
+            status="active", start_event_id=event_id, parent_event_ids=[event_id],
+            remaining_effect_budget=compiled.max_effects,
+            last_transition_event_ids=[event_id], wait_boundary=boundary,
+            created_turn=initial.turn_index, updated_turn=initial.turn_index,
+        ))
+    stress = initial.model_copy(update={
+        "story_threads": threads, "npl_program_instances": instances,
+    }, deep=True)
+    calls = []
+
+    def fake_resume(world_arg, state_arg, instance, observer_id, *, director=None):
+        calls.append(instance.id)
+        return executor.CompositionResult(
+            status="accepted", state=state_arg,
+            stage_keys=(f"stress:{instance.id}",),
+        )
+
+    monkeypatch.setattr(executor, "resume_waiting_stage", fake_resume)
+    first = resume_due_processes(world, stress)
+    assert len(first.patches) == MAX_DUE_PROCESSES_PER_TURN == 8
+    first_ids = {patch.instance_id for patch in first.patches}
+    assert len(first_ids) == 8
+
+    next_turn = stress.model_copy(update={"turn_index": stress.turn_index + 1}, deep=True)
+    second = resume_due_processes(world, next_turn)
+    second_ids = {patch.instance_id for patch in second.patches}
+    assert len(second_ids) == 8
+    assert first_ids | second_ids == {row.id for row in instances}
