@@ -3,6 +3,8 @@ from copy import deepcopy
 
 import pytest
 
+from test_local_npc_behavior import offline
+
 from app.services import npl_dsl_compiler as compiler
 from app.services import npl_composition_executor as n08
 from app.services import npl_environment_task as n04
@@ -15,12 +17,16 @@ from test_npl2_n05_constraints_scheduling import start
 from test_npl2_n03_social_information import contract as social, interaction
 
 
-def fixture(kind="sequence", *, missing=None, optional=False):
+def fixture(kind="sequence", *, missing=None, optional=False, live=False, activate=False):
     world, initial = rule_fixture()
-    social(world, "meeting-social", "relationship_change", "social-source")
-    environment(world, "closure", "location_state_change", "closure-source",
+    sources = (["turn-5-npc-interaction-n08-social",
+                "turn-5-npc-interaction-n08-closure",
+                "turn-5-npc-interaction-n08-constraint"]
+               if live else ["social-source", "closure-source", "start-source"])
+    social(world, "meeting-social", "relationship_change", sources[0])
+    environment(world, "closure", "location_state_change", sources[1],
                 location_id="port", duration_minutes=20)
-    start(world, "meeting", "apply")
+    start(world, "meeting", "apply", source=sources[2])
     raw = {
         "schema_version": 2, "program_id": "mixed", "root": "root",
         "nodes": [
@@ -39,7 +45,11 @@ def fixture(kind="sequence", *, missing=None, optional=False):
         "budget": {"effects": 3, "horizon_minutes": 60},
         "provenance": "Explicitly reviewed synthetic composition",
     }
+    if activate:
+        raw["execution_mode"] = "atomic_stage"
     entry = install(world, raw)
+    if live:
+        return world, initial, entry
     state = initial_stage(world, initial)
     for name, event in (
         ("a", interaction(state, "social-source")),
@@ -156,8 +166,11 @@ def test_temporal_boundary_does_not_fake_completion_or_leak_prefix(kind):
         raw["budget"]["effects"] = 4
     raw["nodes"].append(node)
     result = execute(world, state)
-    assert result.status == "blocked" and result.state == state
+    assert result.status == "waiting" and result.state == state
     assert result.receipt_ids == ()
+    assert result.boundary.kind == kind
+    assert result.boundary.due_minute == op.clock(state) + 5
+    assert result.boundary.remaining_iterations == (1 if kind == "repeat" else 0)
 
 
 def test_parallel_duplicate_real_effect_rejected_instead_of_double_receipt():
@@ -169,3 +182,186 @@ def test_parallel_duplicate_real_effect_rejected_instead_of_double_receipt():
     raw["budget"]["effects"] = 4
     result = execute(world, state)
     assert result.status == "blocked" and result.state == state
+
+
+@pytest.mark.parametrize("stop_now,expected_count", [(True, 2), (False, 3)])
+def test_bounded_single_repeat_executes_at_most_once(stop_now, expected_count):
+    world, state, entry = fixture()
+    raw = entry.components[compiler.CONFIG].data
+    raw["nodes"][0]["children"] = ["a", "b", "repeat"]
+    raw["nodes"].append({"kind": "repeat", "id": "repeat", "maximum": 1,
+                         "interval_minutes": 5, "stop_when": "stop", "child": "c"})
+    raw["conditions"] = [{"kind": "game_time", "id": "stop",
+                          "comparison": "ge", "minute": 0 if stop_now else 52560000}]
+    result = execute(world, state)
+    assert result.status == "accepted"
+    assert len(result.receipt_ids) == expected_count
+    assert n05.rule_available(world, result.state, "work", "port") == stop_now
+
+
+def test_activation_conflicts_and_legacy_preview_semantics():
+    world, state, entry = fixture()
+    before = compiler.bind_reviewed_program(world, state, "mixed").compiled
+    assert compiler.activation_plans(world) == ()
+    assert "execution_mode" not in before.normalized()
+    raw = entry.components[compiler.CONFIG].data
+    raw["execution_mode"] = "atomic_stage"
+    plan, = compiler.activation_plans(world)
+    assert plan.program.fingerprint != before.fingerprint
+    assert len(plan.reserved) == 3
+    other = deepcopy(raw)
+    other["program_id"] = "overlapping"
+    install(world, other)
+    with pytest.raises(ValueError, match="share an effect owner"):
+        compiler.activation_plans(world)
+
+
+def _review_and_seed(offline, monkeypatch, world, initial):
+    """Use the real manual review and immutable reviewed session, not an
+    injected review receipt or a bypass of create_session's N06 guard."""
+    from app import main as main_module
+    from app.services.world_review import ReviewWorkspace
+    from app.repositories.sessions import get_session, append_turn
+    from test_world_review_lifecycle import install_mock, compile_draft, edit, confirm, ok
+    from test_f6_exit_matrix import NEUTRAL
+    monkeypatch.setattr(main_module, "review_workspace", ReviewWorkspace())
+    raw = world.model_dump(mode="json")
+    install_mock(monkeypatch, deepcopy(raw))
+    draft = ok(compile_draft(offline))
+    assert not any(compiler.CONFIG in e["components"]
+                   for e in draft["world"]["world_bible"]["entities"])
+    reviewed = ok(edit(offline, draft, raw))
+    created = ok(confirm(offline, reviewed))
+    sid = created["session_id"]
+    for index in range(1, initial.turn_index + 1):
+        snapshot = (initial if index == initial.turn_index else
+                    get_session(sid)["world_state"].model_copy(update={"turn_index": index}))
+        assert append_turn(sid, "fixture", NEUTRAL, ["fixture"] * index,
+                           snapshot, index - 1) == index
+    saved = get_session(sid)
+    return sid, saved["world"], saved["world_state"]
+
+
+def _actor_payload(missing=False, only_social=False):
+    rows = [("n08-social", "worker")]
+    if not only_social:
+        rows.append(("n08-closure", "hero"))
+        if not missing:
+            rows.append(("n08-constraint", "hero"))
+    return {"time_advance_minutes": 0, "npc_interactions": [
+        {"id": key, "actor_character_id": "mira", "target_character_id": target,
+         "interaction_type": "conversation", "location_id": "port", "summary": "自主交流"}
+        for key, target in rows]}
+
+
+def _actual_effects(world, state):
+    return (
+        any(r.source_character_id == "mira" and r.target_character_id == "worker"
+            and r.familiarity == 1 for r in state.npc_relationships),
+        not n04.location_available(world, state, "port"),
+        not n05.rule_available(world, state, "work", "port"),
+    )
+
+
+@pytest.mark.parametrize("kind,active,missing,expected", [
+    ("sequence", True, False, (True, True, True)),
+    ("parallel", True, False, (True, True, True)),
+    ("sequence", True, True, (False, False, False)),
+    ("parallel", True, True, (False, False, False)),
+    ("sequence", False, True, (True, True, False)),
+])
+def test_actual_reviewed_saved_ephemeral_composition_no_split(offline, monkeypatch,
+                                                               kind, active, missing, expected):
+    from app.schemas import WorldState
+    from test_director_opportunities import both, configure_api
+    world, initial, _ = fixture(kind, live=True, activate=active)
+    sid, world, initial = _review_and_seed(offline, monkeypatch, world, initial)
+    configure_api(monkeypatch, _actor_payload(missing))
+    response = both(offline, world, initial.model_dump(mode="json"), sid,
+                    "观察", "n08-composed")
+    final = WorldState.model_validate(response["world_state"])
+    evidence = {e.id for e in final.events}
+    assert "turn-5-npc-interaction-n08-social" in evidence
+    assert "turn-5-npc-interaction-n08-closure" in evidence
+    assert ("turn-5-npc-interaction-n08-constraint" in evidence) == (not missing)
+    assert _actual_effects(world, final) == expected
+    assert op.clock(final) == op.clock(initial)
+    assert final.turn_index == initial.turn_index + 1
+    assert offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "观察", "request_id": "n08-composed"}).status_code == 409
+
+
+def test_actual_saved_whole_composition_sqlite_rollback_retry(offline, monkeypatch):
+    from app import main as main_module
+    from app.database import get_connection
+    from app.repositories.sessions import get_session
+    from fastapi.testclient import TestClient
+    from test_director_opportunities import configure_api
+    world, initial, _ = fixture("parallel", live=True, activate=True)
+    sid, world, initial = _review_and_seed(offline, monkeypatch, world, initial)
+    configure_api(monkeypatch, _actor_payload())
+    before = get_session(sid)
+    with get_connection() as db:
+        db.execute("CREATE TRIGGER n08_abort BEFORE INSERT ON session_turns "
+                   "BEGIN SELECT RAISE(ABORT, 'n08 rollback'); END")
+    client = TestClient(main_module.app, raise_server_exceptions=False)
+    url = f"/api/sessions/{sid}/turns"
+    body = {"player_action": "观察", "request_id": "n08-retry"}
+    try:
+        assert client.post(url, json=body).status_code == 500
+        after = get_session(sid)
+        for key in ("world_state", "history", "turn_count", "runtime_metadata"):
+            assert after[key] == before[key]
+        assert _actual_effects(world, after["world_state"]) == (False, False, False)
+    finally:
+        with get_connection() as db:
+            db.execute("DROP TRIGGER IF EXISTS n08_abort")
+    reply = client.post(url, json=body)
+    assert reply.status_code == 200, reply.text
+    final = get_session(sid)["world_state"]
+    assert _actual_effects(world, final) == (True, True, True)
+    assert client.post(url, json=body).status_code == 409
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_actual_v5_pair_and_actor_consequence_one_director_slot(offline, monkeypatch, missing):
+    from app.schemas import WorldState
+    from test_npl_narrative_program import prepare, KEY
+    from test_director_opportunities import both, configure_api
+    from app.services import external_resource_grant as grant
+    world, initial, _ = prepare()
+    social(world, "meeting-social", "relationship_change", "turn-5-npc-interaction-n08-social")
+    slot, _, _ = op.config_for(world, "slot")
+    raw = {"schema_version": 2, "program_id": "mixed-pair", "root": "seq",
+           "nodes": [
+               {"kind": "sequence", "id": "seq", "children": ["pair", "social"]},
+               {"kind": "parallel", "id": "pair", "required": ["debit", "open"]},
+               effect("debit", "resource", "debit", "external_effect", KEY, 5,
+                      paired_opening_id="slot"),
+               effect("open", "opportunity_task", "opportunity_open", "opportunity", "slot",
+                      slot.components[op.CONFIG].schema_version),
+               effect("social", "social", "relationship_change", "npl_social_info", "meeting-social"),
+           ],
+           "scope": [ref("external_effect", KEY), ref("opportunity", "slot"),
+                     ref("character", "hero"), ref("character", "mira"),
+                     ref("character", "worker"), ref("location", "port"),
+                     ref("npl_social_info", "meeting-social")],
+           "audience": [ref("character", "hero")],
+           "budget": {"effects": 3, "horizon_minutes": 1},
+           "provenance": "Reviewed atomic V5 pair and accepted actor consequence",
+           "execution_mode": "atomic_stage"}
+    install(world, raw)
+    sid, world, initial = _review_and_seed(offline, monkeypatch, world, initial)
+    configure_api(monkeypatch, {"time_advance_minutes": 0} if missing else
+                  _actor_payload(only_social=True))
+    reply = both(offline, world, initial.model_dump(mode="json"), sid,
+                 "观察", "n08-pair")
+    state = WorldState.model_validate(reply["world_state"])
+    assert op.claim_available(world, state, "slot") == (not missing)
+    assert state.entity_attributes["character:hero"]["supply"] == (2 if missing else 1)
+    ids = {e.id for e in state.events}
+    assert (grant.event_id(KEY, state.turn_index) in ids) == (not missing)
+    assert (op.event_id("slot", state.turn_index) in ids) == (not missing)
+    assert any(r.source_character_id == "mira" and r.target_character_id == "worker"
+               and r.familiarity == 1 for r in state.npc_relationships) == (not missing)
+    assert any(c["id"] == "director-opportunity-slot" for c in reply["turn"]["choices"]) == (not missing)
