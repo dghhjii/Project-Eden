@@ -255,6 +255,20 @@ class ExternalPairPayload(DomainModel):
     mechanism_digest: StrictStr = Field(pattern=r"^[a-f0-9]{64}$")
 
 
+class SocialInformationPayload(DomainModel):
+    """Exact NPL2-N03 consequence of an already accepted actor-owned action."""
+    kind: Literal["social_information"] = "social_information"
+    definition_id: StrictStr = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,95}$")
+    family: Literal["social", "information"]
+    operation: Literal[
+        "relationship_change", "membership_change", "authority_change",
+        "introduce", "reveal", "transmit",
+    ]
+    source_event_id: StrictStr = Field(min_length=1, max_length=96)
+    base_digest: StrictStr = Field(pattern=r"^[a-f0-9]{64}$")
+    config_digest: StrictStr = Field(pattern=r"^[a-f0-9]{64}$")
+
+
 class EntityLifecyclePayload(DomainModel):
     """Reviewed finite extension-item lifecycle; not a model StateDelta."""
     kind: Literal["entity_lifecycle"] = "entity_lifecycle"
@@ -273,7 +287,8 @@ ActionPayload = Annotated[
     | OpportunityNpcClaimPayload
     | ResourceGrantPayload
     | ExternalPairPayload
-    | EntityLifecyclePayload,
+    | EntityLifecyclePayload
+    | SocialInformationPayload,
     Field(discriminator="kind"),
 ]
 
