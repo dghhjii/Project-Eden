@@ -103,3 +103,65 @@ def test_a_reference_node_package_loads_without_expanding_yet():
         },
     })
     assert isinstance(package.actions["parent"], ReviewedCompositionActionRule)
+
+
+def test_nested_review_binds_transitive_leaf_and_executes_real_settlement():
+    from app.schemas import WorldState
+    from app.services.ure_composition_review import (
+        CompositionReviewPlan, CompositionReviewRecord,
+        install_composition_review_record, normalize_recipe_entry,
+        CompositionReviewRequired, reviewed_recipe_entry,
+    )
+    from app.services.ure_composition_trusted import settle_reviewed_composition
+    from app.services.world_profile import resolve_world_profile
+    from app.domain.world_review import digest_text
+    from test_ure2_u10_repair_closures import _mechanics_world
+
+    def mutate(mechanics):
+        mechanics["attributes"]["skill"] = {
+            "label": "Skill", "kind": "integer", "default": 10,
+            "minimum": 0, "maximum": 1000, "unit": "point"}
+        actions = mechanics["actions"]
+        actions["train"] = _rule()
+        def leaf(node_id):
+            return {"node_id": node_id, "rule_id": "train",
+                    "operation": "evolution", "minutes": 1, "writes": ["skill"]}
+        def ref(node_id, rule_id):
+            return {"node_id": node_id, "rule_id": rule_id,
+                    "operation": "recipe", "minutes": 1}
+        def plan(recipe_id, nodes, edges):
+            return {"label": recipe_id, "minutes": 4,
+                    "reviewed_composition": {
+                        "version": 2, "recipe_id": recipe_id,
+                        "nodes": nodes, "edges": edges, "max_total_minutes": 60}}
+        actions["child"] = plan("child", [leaf("one"), leaf("two")],
+                                [["one", "two"]])
+        actions["middle"] = plan("middle", [ref("inner", "child")], [])
+        actions["parent"] = plan("parent", [
+            leaf("before"), ref("sub", "middle"), leaf("after")],
+            [["before", "sub"], ["sub", "after"]])
+
+    world = _mechanics_world(mutate)
+    entry = normalize_recipe_entry(world, "parent", source_revision="")
+    assert [b.node_id for b in entry.bindings] == [
+        "before", "sub.inner.one", "sub.inner.two", "after"]
+    install_composition_review_record(world, CompositionReviewRecord(
+        version=1, plan=CompositionReviewPlan(
+            version=1, source_revision=digest_text("src"), recipes=[entry]),
+        status="optimal"))
+    state = WorldState(schema_version=17,
+                       entity_attributes={"character:lyra": {"skill": 10}})
+    package = resolve_world_profile(world.world_bible).rule_package
+    settlement = settle_reviewed_composition(
+        world, package, state, "parent", actor_key="character:lyra",
+        replay_scope=("saved", "s1"), attempt_id="nested-test")
+    assert settlement.accepted and settlement.status == "completed"
+    assert settlement.elapsed_minutes == 4
+    assert settlement.candidate_state.entity_attributes["character:lyra"]["skill"] == 14
+    assert [r.node_id for r in settlement.composed.receipts] == [
+        "before", "sub.inner.one", "sub.inner.two", "after"]
+    changed = world.model_copy(deep=True)
+    changed.world_bible.mechanics["actions"]["train"]["reviewed_evolution"][
+        "rate_ticks_per_minute"] = 2
+    with pytest.raises(CompositionReviewRequired):
+        reviewed_recipe_entry(changed, "parent")
