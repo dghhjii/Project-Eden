@@ -870,3 +870,43 @@ def test_n10_f3_cursor_validation_rejects_forged_sequence_child_index():
     import pytest
     with pytest.raises(ValueError, match="Sequence continuation edge mismatch"):
         _validate_pinned_wait_boundary(compiled, forged, compiled_map)
+
+
+def test_n10_maximum_seven_day_delay_fires_only_at_exact_game_minute(offline, monkeypatch):
+    world, initial, compiled, thread_id = _seeded_delay_case(delay_minutes=10080)
+    sid, world, initial = _review_and_seed(offline, monkeypatch, world, initial)
+    _configure_turn_clock(
+        monkeypatch, initial.turn_index + 1, first_advance=10079, second_advance=1,
+    )
+    first = _both_turn(
+        offline, world, initial.model_dump(mode="json"), sid, "观察",
+        "n10-seven-day-start",
+    )
+    first_state = WorldState.model_validate(first["world_state"])
+    process, = first_state.npl_program_instances
+    assert process.thread_id == thread_id
+    due_minute = process.wait_boundary.due_minute
+    assert due_minute == op.clock(first_state) + 10080
+    assert process.remaining_effect_budget == compiled.max_effects
+
+    second = _both_turn(
+        offline, world, first_state.model_dump(mode="json"), sid, "等待七日",
+        "n10-seven-day-before-due",
+    )
+    second_state = WorldState.model_validate(second["world_state"])
+    assert op.clock(second_state) == due_minute - 1
+    assert second_state.npl_program_instances[0].wait_boundary == process.wait_boundary
+    assert n05.rule_available(world, second_state, "work", "port")
+
+    third = _both_turn(
+        offline, world, second_state.model_dump(mode="json"), sid, "等待到期",
+        "n10-seven-day-due",
+    )
+    final = WorldState.model_validate(third["world_state"])
+    assert op.clock(final) == due_minute
+    completed, = final.npl_program_instances
+    assert completed.wait_boundary is None
+    assert completed.completed_stage_keys == ["n10-delay:mixed:temporal"]
+    assert completed.remaining_effect_budget == compiled.max_effects - 1
+    fire_id = n05.occurrence("meeting", "fire")
+    assert sum(event.id == fire_id for event in final.events) == 1
