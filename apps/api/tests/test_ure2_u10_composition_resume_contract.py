@@ -133,6 +133,7 @@ def test_shared_interval_window_survives_a_paused_chunk_and_checkpoint_roundtrip
         windows=first.node_windows, baseline_minute=100,
         elapsed_minutes=first.result.elapsed_minutes, turn_index=1)
     checkpoint_state = first.candidate_state.model_copy(deep=True)
+    checkpoint_state.turn_index = 1
     put_activity(checkpoint_state, activity)
     restored = decode_activities(checkpoint_state)[activity.activity_id]
     assert restored.windows == (("parent", 100, 105),)
@@ -165,9 +166,16 @@ def test_shared_interval_window_survives_a_paused_chunk_and_checkpoint_roundtrip
         completed=frozenset(restored.cursor),
         continuation=restored.continuation,
         executed_minutes=restored.elapsed_minutes,
-        windows=restored.windows)
+        windows=restored.windows,
+        turn_index=restored.turn_index)
+    stale_state = checkpoint_state.model_copy(deep=True)
+    stale_state.turn_index = 2
+    with pytest.raises(CompositionContractError, match="immediately following turn"):
+        compose_states(
+            graph, stale_state, requests, interval_start_minute=105,
+            resume=resume, budget_minutes=5, allow_chunking=True)
     second = compose_states(
-        graph, first.candidate_state, requests, interval_start_minute=105,
+        graph, checkpoint_state, requests, interval_start_minute=105,
         resume=resume, budget_minutes=5, allow_chunking=True)
 
     attributes = second.candidate_state.entity_attributes["character:lyra"]
