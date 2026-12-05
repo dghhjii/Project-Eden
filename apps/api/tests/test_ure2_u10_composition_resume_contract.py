@@ -1,0 +1,167 @@
+"""U10 runtime contract tests for persisted windows, parallel repeats and budgets.
+
+These tests exercise the detached authoritative composition runtime and its
+protected WorldState checkpoint codec. The HTTP/SQLite continuation path is
+covered separately by the saved-turn matrix.
+"""
+import json
+
+import pytest
+
+from app.schemas import WorldState
+from app.services.ure_composition import (
+    COMPOSITION_VERSION, CompositionContractError, RecipeGraph, RecipeNode,
+    StageWrites,
+)
+from app.services.ure_composition_checkpoint import (
+    ActivityCheckpoint, decode_activities, put_activity,
+)
+from app.services.ure_composition_states import ResumeState, compose_states
+
+
+def _fake_stage_apply(state, node, request, **_kwargs):
+    candidate = state.model_copy(deep=True)
+    key = request.get("key")
+    if key is not None:
+        owner = "character:lyra"
+        bucket = candidate.entity_attributes.setdefault(owner, {})
+        bucket[key] = bucket.get(key, 0) + request["delta"]
+    return candidate, f"stub:{node.node_id}", request["minutes"], {
+        "family": node.operation,
+    }
+
+
+def _continuation(cursor):
+    counts = {}
+    for key in cursor:
+        node_id = key.split("#", 1)[0]
+        counts[node_id] = counts.get(node_id, 0) + 1
+    return tuple(sorted(counts.items()))
+
+
+def test_parallel_repeats_merge_each_peer_delta_once_and_charge_shared_time(monkeypatch):
+    monkeypatch.setattr(
+        "app.services.ure_composition_states._stage_apply", _fake_stage_apply)
+    graph = RecipeGraph(
+        COMPOSITION_VERSION, "parallel-repeats",
+        (
+            RecipeNode("left", "production", 5, StageWrites(("ore",)), repeat=2),
+            RecipeNode("right", "production", 5, StageWrites(("grain",)), repeat=2),
+        ),
+        (), 10)
+    initial = WorldState(entity_attributes={"character:lyra": {"ore": 0, "grain": 0}})
+    result = compose_states(
+        graph, initial,
+        {
+            "left": {"key": "ore", "delta": 2, "minutes": 5},
+            "right": {"key": "grain", "delta": 3, "minutes": 5},
+        },
+        interval_start_minute=100, budget_minutes=10, allow_chunking=True)
+
+    attributes = result.candidate_state.entity_attributes["character:lyra"]
+    assert attributes["ore"] == 4
+    assert attributes["grain"] == 6
+    assert result.result.elapsed_minutes == 10
+    assert len(result.receipts) == 4
+    assert [receipt.instance for receipt in result.receipts] == [0, 0, 1, 1]
+    assert {receipt.start_minute for receipt in result.receipts[:2]} == {100}
+    assert {receipt.start_minute for receipt in result.receipts[2:]} == {105}
+    assert result.status == "completed"
+
+
+def test_parallel_repeat_group_is_not_partially_committed_when_it_cannot_fit(monkeypatch):
+    monkeypatch.setattr(
+        "app.services.ure_composition_states._stage_apply", _fake_stage_apply)
+    graph = RecipeGraph(
+        COMPOSITION_VERSION, "parallel-repeats-over-budget",
+        (
+            RecipeNode("left", "production", 5, StageWrites(("ore",)), repeat=2),
+            RecipeNode("right", "production", 5, StageWrites(("grain",)), repeat=2),
+        ),
+        (), 10)
+    initial = WorldState(entity_attributes={"character:lyra": {"ore": 0, "grain": 0}})
+    before = initial.model_dump(mode="json")
+    with pytest.raises(CompositionContractError, match="indivisible group"):
+        compose_states(
+            graph, initial,
+            {
+                "left": {"key": "ore", "delta": 2, "minutes": 5},
+                "right": {"key": "grain", "delta": 3, "minutes": 5},
+            },
+            interval_start_minute=100, budget_minutes=5, allow_chunking=True)
+    assert initial.model_dump(mode="json") == before
+
+
+def test_shared_interval_window_survives_a_paused_chunk_and_checkpoint_roundtrip(monkeypatch):
+    monkeypatch.setattr(
+        "app.services.ure_composition_states._stage_apply", _fake_stage_apply)
+    graph = RecipeGraph(
+        COMPOSITION_VERSION, "shared-window-resume",
+        (
+            RecipeNode("parent", "production", 5, StageWrites(("parent",))),
+            RecipeNode("gate_one", "allocation", 1, StageWrites(()), repeat=16),
+            RecipeNode("gate_two", "allocation", 1, StageWrites(()), repeat=16),
+            RecipeNode("child", "production", 3, StageWrites(("child",)),
+                       time_mode="shared_interval",
+                       interval_source_node_id="parent"),
+        ),
+        (("parent", "gate_one"), ("gate_one", "gate_two"),
+         ("gate_two", "child"), ("parent", "child")),
+        10)
+    requests = {
+        "parent": {"key": "parent", "delta": 1, "minutes": 5},
+        "gate_one": {"key": None, "delta": 0, "minutes": 0},
+        "gate_two": {"key": None, "delta": 0, "minutes": 0},
+        "child": {"key": "child", "delta": 1, "minutes": 3},
+    }
+    initial = WorldState(entity_attributes={"character:lyra": {}})
+    first = compose_states(
+        graph, initial, requests, interval_start_minute=100,
+        budget_minutes=5, allow_chunking=True)
+    assert first.status == "paused"
+    assert len(first.cursor) == 32
+    assert first.node_windows == (("parent", 100, 105),)
+    assert first.candidate_state.entity_attributes["character:lyra"]["parent"] == 1
+
+    activity = ActivityCheckpoint(
+        activity_id="act:shared-window:test", world_id="world",
+        scope=("saved", "session"), actor_key="character:lyra",
+        source_rule_id="plan", review_revision="a" * 64,
+        recipe_id="shared-window-resume", recipe_digest="b" * 64,
+        dependency_digest="c" * 64, status="paused",
+        cursor=first.cursor, continuation=_continuation(first.cursor),
+        windows=first.node_windows, baseline_minute=100,
+        elapsed_minutes=first.result.elapsed_minutes, turn_index=1)
+    checkpoint_state = first.candidate_state.model_copy(deep=True)
+    put_activity(checkpoint_state, activity)
+    restored = decode_activities(checkpoint_state)[activity.activity_id]
+    assert restored.windows == (("parent", 100, 105),)
+
+    # A version-1 document remains readable; it simply has no saved windows.
+    legacy_body = activity.body()
+    legacy_body.pop("windows")
+    checkpoint_state.ure_composition_checkpoints_json = json.dumps(
+        {"version": 1, "activities": [legacy_body]},
+        sort_keys=True, separators=(",", ":"))
+    legacy = decode_activities(checkpoint_state)[activity.activity_id]
+    assert legacy.windows == ()
+
+    # Restore the v2 document and resume with the exact accepted cursor/window.
+    put_activity(checkpoint_state, activity)
+    restored = decode_activities(checkpoint_state)[activity.activity_id]
+    resume = ResumeState(
+        completed=frozenset(restored.cursor),
+        continuation=restored.continuation,
+        executed_minutes=restored.elapsed_minutes,
+        windows=restored.windows)
+    second = compose_states(
+        graph, first.candidate_state, requests, interval_start_minute=105,
+        resume=resume, budget_minutes=5, allow_chunking=True)
+
+    attributes = second.candidate_state.entity_attributes["character:lyra"]
+    assert second.status == "completed"
+    assert attributes["parent"] == 1
+    assert attributes["child"] == 1
+    child_receipt = next(r for r in second.receipts if r.node_id == "child")
+    assert child_receipt.start_minute == 100
+    assert second.node_windows == (("child", 100, 103), ("parent", 100, 105))
