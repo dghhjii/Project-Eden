@@ -124,6 +124,10 @@ def test_catalog_is_complete_and_disabled_operations_fail_closed():
     assert enabled == {("resource", "grant"), ("resource", "debit"),
                        ("resource", "transfer"), ("entity", "introduce"),
                        ("entity", "state_change"), ("entity", "depart"),
+                       ("social", "relationship_change"),
+                       ("social", "membership_change"), ("social", "authority_change"),
+                       ("information", "introduce"), ("information", "reveal"),
+                       ("information", "transmit"),
                        ("opportunity_task", "opportunity_open")}
     for key, definition in registry.CAPABILITIES.items():
         if definition.enabled:
