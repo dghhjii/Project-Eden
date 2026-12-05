@@ -1482,6 +1482,7 @@ class StateTransitionService:
         contest_review=None, contest_rule_id: str | None = None,
         contest_disengage: bool = False,
         world_review=None, dynamic_recipe=None, recipe_planning_only=False,
+        n08_player_plan=None,
     ) -> ProposalTransitionOutcome:
         """Return detached state and exact proposal-to-event acceptance receipts."""
         if turn_index != current_state.turn_index + 1:
@@ -1507,6 +1508,7 @@ class StateTransitionService:
             _contest_review=contest_review, _contest_rule_id=contest_rule_id,
             _contest_disengage=contest_disengage,
             _world_review=world_review,
+            **({"_n08_player_plan": n08_player_plan} if n08_player_plan is not None else {}),
             **({"_dynamic_recipe": dynamic_recipe} if dynamic_recipe is not None else {}),
         )
         # A saved Progress Work candidate is part of the selected action's
@@ -1573,7 +1575,7 @@ class StateTransitionService:
         _contest_review=None, _contest_rule_id: str | None = None,
         _contest_disengage: bool = False,
         _world_review=None, _dynamic_recipe=None,
-        _npc_recipe_admissions=(),
+        _npc_recipe_admissions=(), _n08_player_plan=None,
     ) -> tuple[WorldState, list[str]]:
         """Validate model-proposed state changes, then apply them deterministically."""
         rejection = _historical_event_rejection(current_state)
@@ -1584,6 +1586,15 @@ class StateTransitionService:
             validate_cohort_snapshot(world, current_state)
         except (ValueError, TypeError, KeyError):
             return current_state.model_copy(deep=True), ["群体分配快照无效，拒绝本回合，未重置成员。"]
+        # N08's structured entry is an internal, detached candidate path.
+        # A legacy/model delta must never independently settle its reserved
+        # transfer even when a different caller bypasses the coordinator.
+        if delta.rule_actions or _n08_player_plan is not None:
+            from app.services.npl_composition_executor import validate_player_entry_delta
+            try:
+                validate_player_entry_delta(world, current_state, delta, _n08_player_plan)
+            except (ValueError, TypeError, KeyError):
+                return current_state.model_copy(deep=True), ["剧情组合行动缺少有效的玩家授权，未执行。"]
         state, _ = migrate_world_state(world, current_state)
         warnings: list[str] = []
         rule_package = _validated_rule_package(world)
