@@ -346,3 +346,58 @@ def test_real_saved_turn_pauses_then_resumes_without_replaying_completed_repeat(
     assert minute2 - before_minute == 1440
     assert state2.entity_attributes["character:lyra"]["skill"] == before_skill + 1440
     assert state2.model_dump(mode="json") == second.json()["world_state"]
+
+
+def test_nested_reviewed_recipe_executes_real_leaf_rule_and_receipt(api, monkeypatch):
+    draft, world, raw, _action, _proposal = _pending_world(api, monkeypatch)
+    mechanics = world.world_bible.mechanics
+    _layer(mechanics)
+    mechanics["actions"]["child_plan"] = {
+        "label": "Child training recipe", "minutes": 5,
+        "reviewed_composition": {
+            "version": 2, "recipe_id": "child-training",
+            "nodes": [{
+                "node_id": "work", "rule_id": "train",
+                "operation": "evolution", "minutes": 5,
+                "writes": ["skill"],
+            }],
+            "edges": [], "max_total_minutes": 5,
+        },
+    }
+    mechanics["actions"]["plan"]["reviewed_composition"] = {
+        "version": 2, "recipe_id": "parent-training",
+        "nodes": [{
+            "node_id": "sub", "rule_id": "child_plan",
+            "operation": "recipe", "minutes": 1, "writes": ["skill"],
+        }],
+        "edges": [], "max_total_minutes": 5,
+    }
+    proposed = deepcopy(draft["world"])
+    proposed["world_bible"]["mechanics"] = deepcopy(mechanics)
+    world = WorldDefinition.model_validate(proposed)
+    install_contest_review_record(
+        world, prepare_contest_review_record(world, raw, CONTEST_SOURCE))
+    composition = _composition_plan(world)
+    remove_contest_review_record(world)
+    pending = ok(api.post(
+        f"/api/worlds/review/{draft['draft_id']}/edit",
+        json={"expected_revision_id": draft["revision"]["revision_id"],
+              "world": proposed, "contest_plan": raw,
+              "composition_plan": composition}))
+    confirmed = ok(confirm(api, pending))
+    sid = confirmed["session_id"]
+    before = get_session(sid)["world_state"].entity_attributes["character:lyra"]["skill"]
+
+    _wire(monkeypatch)
+    client = TestClient(main_module.app)
+    response = _run(client, sid, "Run workshop", "u10-nested-recipe")
+    assert response.status_code == 200, response.text
+    after = get_session(sid)["world_state"].entity_attributes["character:lyra"]["skill"]
+    assert after == before + 50
+
+    audit = read_composition_audit(sid, 1)
+    assert audit is not None and audit.status == "completed"
+    assert any(receipt.node_id == "sub.work"
+               and receipt.rule_id == "train"
+               and receipt.operation == "evolution"
+               for receipt in audit.receipts)
