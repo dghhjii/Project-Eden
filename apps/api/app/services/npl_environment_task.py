@@ -5,6 +5,7 @@ resource ledger or unrestricted director mutation. F2 builds detached candidates
 F3 independently verifies and appends the canonical receipt in the usual turn.
 """
 from hashlib import sha256
+import re
 from typing import Literal
 
 from pydantic import Field, StrictInt, StrictStr
@@ -51,7 +52,8 @@ def config_for(world, key):
     if len(entries) != 1:
         raise ValueError("N04 requires unique reviewed identity")
     entity = entries[0]
-    if (entity.ref.kind != KIND or entity.attribute_schema
+    if (entity.ref.kind != KIND or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,47}", key)
+            or entity.attribute_schema
             or set(entity.components) != {CONFIG}
             or entity.components[CONFIG].schema_version != 1
             or entity.provenance.source_kind != "creative_addition"
@@ -71,6 +73,8 @@ def config_for(world, key):
         "objective_change": {"goal_id", "goal_status"},
     }[spec.operation]
     supplied = {k for k, v in spec.model_dump().items() if v is not None}
+    if spec.operation == "task_introduce" and spec.opportunity_id is not None:
+        fields.add("opportunity_id")
     if supplied != common | fields:
         raise ValueError("N04 operation parameter mismatch")
     if spec.location_id is not None and sum(
@@ -82,9 +86,13 @@ def config_for(world, key):
         rule = package.actions.get(spec.rule_id) if package is not None else None
         # Only reviewed ordinary work. Do not interfere with dedicated
         # opportunity/refusal, promotion, contest withdrawal or recipe authority.
-        from app.services.rule_engine import DirectedContestActionRule
+        from app.services.rule_engine import ActionRule, GradedActionRule
+        from app.services.ure_cohort_initialization import is_cohort_promotion_rule
         if (rule is None or op.is_opportunity_rule(world, spec.rule_id)
-                or isinstance(rule, DirectedContestActionRule)
+                or is_cohort_promotion_rule(world, spec.rule_id)
+                or type(rule) not in (ActionRule, GradedActionRule)
+                or not (rule.minutes or rule.costs or rule.success_effects
+                        or rule.failure_effects or rule.objective_check or rule.objective_work)
                 or any(getattr(rule, field, None) is not None for field in (
                     "objective_contest", "objective_work_gate", "objective_allocation_gate",
                 ))):
@@ -96,6 +104,13 @@ def config_for(world, key):
                 or spec.opportunity_id in paired_keys(world)
                 or offer.goal_character_id != spec.actor_id):
             raise ValueError("N04 close requires ordinary unpaired issuer-owned opportunity")
+    if spec.operation == "task_introduce" and spec.opportunity_id is not None:
+        from app.services.external_resource_grant import paired_keys
+        _, offer, _ = op.config_for(world, spec.opportunity_id)
+        if (offer.mode != "optional" or offer.goal_character_id != spec.actor_id
+                or offer.goal_id != spec.goal_id or offer.location_id != spec.location_id
+                or spec.opportunity_id in paired_keys(world)):
+            raise ValueError("N04 task offer must be an existing optional scoped F7 opportunity")
     if spec.goal_id is not None and sum(g.id == spec.goal_id for g in actors[0].goals) != 1:
         raise ValueError("N04 unknown owned objective")
     if spec.modifier_id is not None and spec.modifier_id == key:
@@ -110,11 +125,16 @@ def validate_definitions(world):
         raise ValueError("N04 reviewed definition capacity exceeded")
     sources = set()
     removals = set()
+    task_offers = set()
     for entry in entries:
         _, spec, _ = config_for(world, entry.ref.id)
         if spec.source_event_id in sources:
             raise ValueError("N04 duplicate reviewed source")
         sources.add(spec.source_event_id)
+        if spec.operation == "task_introduce" and spec.opportunity_id is not None:
+            if spec.opportunity_id in task_offers:
+                raise ValueError("N04 duplicate task offer")
+            task_offers.add(spec.opportunity_id)
         if spec.operation == "modifier_remove":
             _, original, _ = config_for(world, spec.modifier_id)
             if (original.operation != "modifier_apply" or original.actor_id != spec.actor_id
@@ -159,6 +179,19 @@ def validate_snapshot(world, state):
         data = _row(world, state, entity.ref.id)
         if data is None and any(e.id == receipt_id(entity.ref.id) for e in state.events):
             raise ValueError("N04 orphan receipt")
+        if data is not None:
+            _, spec, _ = config_for(world, entity.ref.id)
+            if spec.operation == "opportunity_close":
+                _, offer, _ = op.config_for(world, spec.opportunity_id)
+                record = op.read_record(world, state, spec.opportunity_id, offer)
+                if (record is None or op.closed_turn(record) != data["turn"]
+                        or record.close_receipt_id != data["receipt"]):
+                    raise ValueError("N04 closure receipt lacks canonical closed opportunity")
+            if spec.operation == "modifier_remove":
+                original = _row(world, state, spec.modifier_id)
+                if (original is None or original["turn"] > data["turn"]
+                        or original["minute"] > data["minute"]):
+                    raise ValueError("N04 removal without prior accepted modifier")
 
 
 def _live(world, state, key, spec):
@@ -197,6 +230,41 @@ def rule_available(world, state, rule_id, location_id):
             if (spec.operation == "modifier_apply" and spec.rule_id == rule_id
                     and spec.location_id == location_id and _live(world, state, e.ref.id, spec)):
                 return False
+        return True
+    except (ValueError, TypeError, KeyError):
+        return False
+
+
+def task_offer_available(world, state, opportunity_id):
+    """An N04 task-linked offer cannot appear before its actual open task."""
+    try:
+        for entity in definitions(world):
+            _, spec, _ = config_for(world, entity.ref.id)
+            if spec.operation != "task_introduce" or spec.opportunity_id != opportunity_id:
+                continue
+            row = _row(world, state, entity.ref.id)
+            tasks = [t for t in state.tasks if t.id == receipt_id(entity.ref.id)]
+            if (row is None or len(tasks) != 1
+                    or tasks[0].status not in {"open", "in_progress"}
+                    or tasks[0].owner_character_ids != [spec.actor_id]
+                    or tasks[0].goal_character_id != spec.actor_id
+                    or tasks[0].goal_id != spec.goal_id
+                    or tasks[0].location_id != spec.location_id):
+                return False
+        return True
+    except (ValueError, TypeError, KeyError):
+        return False
+
+
+def objective_available(world, state, actor_id, goal_id):
+    """Only explicit N04-managed suspended objectives block legacy plan steps."""
+    try:
+        for entity in definitions(world):
+            _, spec, _ = config_for(world, entity.ref.id)
+            if (spec.operation == "objective_change" and spec.actor_id == actor_id
+                    and spec.goal_id == goal_id and _row(world, state, entity.ref.id) is not None):
+                goals = [g for g in state.npc_goals if g.character_id == actor_id and g.goal_id == goal_id]
+                return len(goals) == 1 and goals[0].status == "active"
         return True
     except (ValueError, TypeError, KeyError):
         return False
