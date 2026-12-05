@@ -19,6 +19,7 @@ from app.domain.actions import (
     EntityLifecyclePayload,
     SocialInformationPayload,
     EnvironmentTaskPayload,
+    ConstraintSchedulePayload,
     PlanStepActionPayload,
     RuleActionPayload,
 )
@@ -475,6 +476,12 @@ def validate_action_preconditions(
             _add_issue(issues, code="opportunity_not_eligible", field="proposal.payload",
                        message="The configured opportunity or exact snapshot is not eligible.")
 
+    elif isinstance(proposal.payload, ConstraintSchedulePayload):
+        from app.services.npl_constraints_scheduling import validate_binding
+        if not validate_binding(context.world, context.state, request, proposal):
+            _add_issue(issues, code="n05_constraint_schedule_unavailable",
+                       field="proposal.payload", message="Reviewed constraint/schedule binding unavailable.")
+
     elif isinstance(proposal.payload, EnvironmentTaskPayload):
         from app.services.npl_environment_task import validate_binding
         if not validate_binding(context.world, context.state, request, proposal):
@@ -861,6 +868,7 @@ def _check_payload_action_binding(
         "entity_lifecycle": ("system.entity_lifecycle", "system"),
         "social_information": ("system.social_information", "system"),
         "environment_task": ("system.environment_task", "system"),
+        "constraint_schedule": ("system.constraint_schedule", "system"),
     }[proposal.payload.kind]
     expected_action_kind, expected_source = expected
     if proposal.action_kind != expected_action_kind:
@@ -950,6 +958,11 @@ def validate_rule_action(
             _add_issue(output, code="opportunity_decline_authority", field="request.actor_ref",
                        message="Decline requires the exact player action.")
 
+    from app.services.npl_constraints_scheduling import rule_available as n05_rule_available
+    if not n05_rule_available(context.world, context.state, proposal.payload.rule_id,
+                              _current_location_for_ref(context, request.actor_ref)):
+        _add_issue(output, code="n05_action_restricted", field="proposal.payload.rule_id",
+                   message="An accepted scoped constraint restricts this action.")
     from app.services.npl_environment_task import rule_available
     if not rule_available(context.world, context.state, proposal.payload.rule_id,
                           _current_location_for_ref(context, request.actor_ref)):
