@@ -572,8 +572,8 @@ class CompositionSpecV2(StrictModel):
             tuple((edge[0], edge[1]) for edge in self.edges),
             self.max_total_minutes)
         graph.order()
-        graph.parallel_groups()
         graph.validate_time_model()
+        plans = ()
         if self.branches:
             from app.services.ure_composition_branch import BranchOn, BranchPlan
             plans = tuple(
@@ -586,6 +586,7 @@ class CompositionSpecV2(StrictModel):
                 for item in self.branches)
             from app.services.ure_composition_branch import validate_branches
             validate_branches(graph, plans)
+        graph.parallel_groups(plans)
         return self
 
 
