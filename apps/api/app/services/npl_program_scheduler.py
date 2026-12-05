@@ -1,19 +1,16 @@
 """N10 bounded cross-turn execution of persisted N09 temporal cursors.
 
 Uses accepted game time only. F4 remains the sole clock; N08 remains the
-only capability executor; F3 remains the only state writer. This first
-vertical slice resumes reviewed root Delay/Repeat nodes whose child is one
-direct Effect. Complex continuation stacks are deliberately rejected rather
-than silently losing sequence/nested work.
+reviewed capability executor; F3 remains the only state writer. Continuation
+frames are validated against pinned N06 AST fingerprints before resuming
+Sequence, Branch, Nested, Delay, Repeat or supported atomic Parallel paths.
 """
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 
-from app.domain import narrative_dsl as dsl
 from app.schemas import NplProgramWaitBoundaryRecord, WorldDefinition, WorldState
 from app.services import npl_composition_executor as executor
-from app.services import npl_condition_evaluator as conditions
 from app.services import npl_dsl_compiler as compiler
 from app.services import npl_program_lifecycle as lifecycle
 from app.services import opportunity_rules as op
@@ -44,15 +41,6 @@ def _program_nodes(compiled):
     return raw, {node["id"]: node for node in raw["nodes"]}
 
 
-def _repeat_stop(world, state, boundary, node):
-    binding = compiler.bind_reviewed_program(
-        world, state, boundary.program_id, boundary.fingerprint,
-    )
-    return conditions.Evaluation(world, state, binding, op.protagonist(world).id).evaluate(
-        node["stop_when"],
-    )
-
-
 def resume_due_processes(world: WorldDefinition, state: WorldState, *, director=None) -> N10ExecutionResult:
     """Execute due persisted cursors in deterministic order, at most once each.
 
@@ -78,6 +66,13 @@ def resume_due_processes(world: WorldDefinition, state: WorldState, *, director=
         warnings.append(
             f"N10 due queue capped at {MAX_DUE_PROCESSES_PER_TURN}; remaining cursors stay due."
         )
+        earliest_due = due[0].wait_boundary.due_minute
+        earliest = [row for row in due if row.wait_boundary.due_minute == earliest_due]
+        later = [row for row in due if row.wait_boundary.due_minute != earliest_due]
+        if len(earliest) > MAX_DUE_PROCESSES_PER_TURN:
+            offset = state.turn_index % len(earliest)
+            earliest = earliest[offset:] + earliest[:offset]
+        due = earliest + later
     working = state
     patches: list[N10ExecutionPatch] = []
     receipts: list[str] = []
