@@ -265,7 +265,9 @@ def _validate_pinned_wait_boundary(root, boundary, compiled_by_id):
     # trust a serialized child index or caller-selected resume node.
     frames = tuple(boundary.continuation)
     if frames:
-        if len(frames) > dsl.MAX_DEPTH or frames[0].program_id != root.program_id:
+        root_node_id = root.normalized()["root"]
+        if (len(frames) > dsl.MAX_DEPTH or frames[0].program_id != root.program_id
+                or frames[0].node_id != root_node_id):
             raise ValueError("N10 continuation root/depth mismatch")
         for index, frame in enumerate(frames):
             parent = compiled_by_id.get(frame.program_id)
@@ -290,7 +292,10 @@ def _validate_pinned_wait_boundary(root, boundary, compiled_by_id):
                         or frame.child_index != (0 if frame.child_id == parent_node["then"] else 1)):
                     raise ValueError("N10 Branch continuation edge mismatch")
             elif frame.kind == "nested":
-                if frame.child_id != parent_node["program_id"]:
+                if frame.child_index != -1:
+                    raise ValueError("N10 Nested continuation index mismatch")
+            elif frame.kind == "nested":
+                if frame.child_id != parent_node["program_id"] or frame.child_index != -1:
                     raise ValueError("N10 Nested continuation edge mismatch")
                 child_program = compiled_by_id.get(frame.child_id)
                 if (child_program is None
@@ -303,7 +308,12 @@ def _validate_pinned_wait_boundary(root, boundary, compiled_by_id):
             if index:
                 previous = frames[index - 1]
                 if previous.kind == "nested":
-                    connected = frame.program_id == previous.child_id
+                    nested_program = compiled_by_id.get(previous.child_id)
+                    connected = (
+                        nested_program is not None
+                        and frame.program_id == previous.child_id
+                        and frame.node_id == nested_program.normalized()["root"]
+                    )
                 else:
                     connected = (
                         frame.program_id == previous.program_id
@@ -314,7 +324,12 @@ def _validate_pinned_wait_boundary(root, boundary, compiled_by_id):
 
         final = frames[-1]
         if final.kind == "nested":
-            connected = boundary.program_id == final.child_id
+            nested_program = compiled_by_id.get(final.child_id)
+            connected = (
+                nested_program is not None
+                and boundary.program_id == final.child_id
+                and boundary.node_id == nested_program.normalized()["root"]
+            )
         else:
             connected = (
                 boundary.program_id == final.program_id
