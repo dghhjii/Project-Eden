@@ -128,17 +128,18 @@ def reconcile_program_instances(
         status, pause_reason, outcome = _transition_for_thread(thread, definition_status)
         if old.status == "terminal":
             continue
+        transition_refs = (
+            [thread.last_progress_event_id] if thread.last_progress_event_id
+            else list(thread.evidence_event_ids)
+        )
         changed = (
             old.status != status
             or old.pause_reason != pause_reason
             or old.terminal_outcome != outcome
-            or (status == "terminal" and old.aftermath_event_ids != thread.evidence_event_ids)
+            or old.last_transition_event_ids != transition_refs
+            or (status == "terminal" and old.aftermath_event_ids != transition_refs)
         )
         if changed:
-            transition_refs = (
-                [thread.last_progress_event_id] if thread.last_progress_event_id
-                else list(thread.evidence_event_ids)
-            )
             records[instance_id] = old.model_copy(update={
                 "status": status,
                 "pause_reason": pause_reason,
