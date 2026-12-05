@@ -70,7 +70,7 @@ def resume_due_processes(world: WorldDefinition, state: WorldState, *, director=
         earliest = [row for row in due if row.wait_boundary.due_minute == earliest_due]
         later = [row for row in due if row.wait_boundary.due_minute != earliest_due]
         if len(earliest) > MAX_DUE_PROCESSES_PER_TURN:
-            offset = state.turn_index % len(earliest)
+            offset = (state.turn_index * MAX_DUE_PROCESSES_PER_TURN) % len(earliest)
             earliest = earliest[offset:] + earliest[:offset]
         due = earliest + later
     working = state
