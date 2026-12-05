@@ -963,6 +963,15 @@ def _unwind_continuation(
                 return CompositionResult("blocked", original_state)
             for child_index in range(frame.child_index + 1, len(children)):
                 child_id = children[child_index]
+                if _same_stage_receipt_for_subtree(
+                    world, current, compiled, frame.program_id, child_id,
+                ):
+                    # The exact owning effect was already accepted earlier in
+                    # this same turn; do not replay it or starve later siblings.
+                    keys.append(
+                        f"n10-observed:{frame.program_id}:{child_id}:{current.turn_index}"
+                    )
+                    continue
                 try:
                     changed, accepted, steps = engine.run(
                         frame.program_id, frame.fingerprint, current, child_id,
