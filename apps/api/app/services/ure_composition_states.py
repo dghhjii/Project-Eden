@@ -399,6 +399,8 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
     # Branch facts and shared-interval windows are causal dependencies. F2/F3
     # consume this same effective DAG for ordering, skip closure and cursor checks.
     graph = graph.with_implicit_edges(branches)
+    graph.validate_time_model()
+    graph.order()
     if (any(n.time_mode == "shared_interval" for n in graph.nodes)
             and interval_start_minute is None):
         raise CompositionContractError(
