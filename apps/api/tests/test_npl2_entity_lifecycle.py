@@ -224,7 +224,8 @@ def test_ninth_lifecycle_definition_exceeds_authority_limit_and_cannot_settle():
     with pytest.raises(ValueError, match="too many lifecycle entities"):
         item.validate_lifecycle_definitions(world)
     assert item.proposals_for(world, state) == ()
-    assert not item.capacity_available(world, state) or item.proposals_for(world, state) == ()
+    with pytest.raises(ValueError, match="invalid lifecycle proposal"):
+        item.request_for(world, state, candidate)
 
     before = state.model_dump_json()
     settled, event = StateTransitionService.apply_director_entity_lifecycle(
