@@ -97,7 +97,7 @@ def decoded_rows(connection, sid, world, receipt, context=None):
                        context.decode_bundle(
                            payload, commitment,
                            world_digest=world_digest(world),
-                           review_digest=digest_text(receipt.model_dump_json()))))
+                           review_digest=digest_text(receipt.model_dump_json()) if receipt is not None else "0" * 64)))
     return result
 
 
@@ -137,16 +137,17 @@ def _bundle_from_recomputation(world, receipt, recomputed, baseline, index,
     """Build the canonical bundle body from a fresh trusted recomputation."""
     from app.services.ure_composition_receipts import CompositionAuditBundle
     from app.services.ure_composition_review import composition_review_digest
+    dynamic = capture.dynamic_recipe
     return CompositionAuditBundle(
         world_id=world.id,
         world_digest=world_digest(world),
-        review_revision_id=digest_text(receipt.confirmed_revision_id),
-        review_source_digest=receipt.history[-1].source_sha256,
-        review_receipt_digest=digest_text(receipt.model_dump_json()),
+        review_revision_id=digest_text(receipt.confirmed_revision_id) if receipt else "0" * 64,
+        review_source_digest=receipt.history[-1].source_sha256 if receipt else "0" * 64,
+        review_receipt_digest=digest_text(receipt.model_dump_json()) if receipt else "0" * 64,
         recipe_id=rule.reviewed_composition.recipe_id,
         spec_version=rule.reviewed_composition.version,
-        configuration_digest=composition_review_digest(world, capture.rule_id),
-        dependency_digest=composition_review_digest(world, capture.rule_id),
+        configuration_digest=dynamic.structure_digest if dynamic else composition_review_digest(world, capture.rule_id),
+        dependency_digest=dynamic.dependency_digest if dynamic else composition_review_digest(world, capture.rule_id),
         rule_id=capture.rule_id,
         actor_key=capture.request.actor_ref.storage_key,
         budget_minutes=capture.budget_minutes,
@@ -167,6 +168,7 @@ def _bundle_from_recomputation(world, receipt, recomputed, baseline, index,
         event_id=capture.event_id,
         baseline_state_commitment=baseline_commitment,
         post_state_commitment=post_commitment,
+        dynamic_proposal=dynamic.payload if dynamic else None,
     )
 
 
@@ -243,7 +245,7 @@ def _receipt_targets(receipt):
 
 def _verify_committed_cursor(projected, recomputed, activity_id, *,
                              world, package, rule_id, actor_key, scope,
-                             legacy_history=False):
+                             legacy_history=False, dynamic_recipe=None):
     """Rebuild the whole scheduling document, not merely its cursor strings.
 
     The prior state belongs to the trusted repository baseline. F3's pure
@@ -262,7 +264,7 @@ def _verify_committed_cursor(projected, recomputed, activity_id, *,
     actual = decode_activities(projected)
     expected_state = recomputed.baseline_state.model_copy(deep=False)
     _commit_composition_cursor(expected_state, world, recomputed, activity_id,
-                               rule_id, actor_key, scope, package)
+                               rule_id, actor_key, scope, package, dynamic_recipe=dynamic_recipe)
     expected = decode_activities(expected_state)
     raw = projected.ure_composition_checkpoints_json
     if (legacy_history and raw is not None
@@ -274,7 +276,7 @@ def _verify_committed_cursor(projected, recomputed, activity_id, *,
 
 
 def prepare_committed_composition_audit(connection, sid, index, existing, projected,
-                                        captures, post_state_commitment=None):
+                                        captures, post_state_commitment=None, *, structured_action=None):
     """Rebuild one composition bundle from actual stored state under the CAS lock.
 
     Returns ``(payload, action_id, commitment)`` to store, or ``(None, None, None)``
@@ -296,13 +298,19 @@ def prepare_committed_composition_audit(connection, sid, index, existing, projec
     _require(post_state_commitment is not None,
              "Composition turn requires a repository-bound post-state commitment")
     world = WorldDefinition.model_validate_json(existing["world_json"])
-    rules = _composition_rules(world)
-    rule = rules.get(capture.rule_id)
-    _require(rule is not None, "Composition capture names an unknown rule")
-    _require(rule.reviewed_composition.version == 2,
-             "Only a v2 composition owns private audit evidence")
-    receipt = _receipt(existing["world_json"], existing["world_review_json"],
+    dynamic = capture.dynamic_recipe
+    if dynamic is None:
+        rule = _composition_rules(world).get(capture.rule_id)
+        _require(rule is not None and rule.reviewed_composition.version == 2,
+                 "Composition capture names an unknown or non-v2 rule")
+    else:
+        _require(structured_action is not None and structured_action.action_id == capture.rule_id
+                 and structured_action.revision == index - 1,
+                 "Dynamic recipe requires an explicit structured selection")
+        rule = dynamic.rule
+    receipt = (_receipt(existing["world_json"], existing["world_review_json"],
                        existing["review_source_text"], existing["review_source_name"])
+               if dynamic is None or existing["world_review_json"] is not None else None)
 
     old_payload, metadata, _ = decode_runtime_snapshot(
         existing["world_state_json"], existing["runtime_metadata_json"])
@@ -323,12 +331,22 @@ def prepare_committed_composition_audit(connection, sid, index, existing, projec
 
     package = resolve_world_profile(world.world_bible).rule_package
     scope = ("saved", sid)
-    recomputed = settle_reviewed_composition(
-        world, package, baseline, capture.rule_id,
-        actor_key=actor_key, replay_scope=scope,
-        attempt_id=capture.event_id, activity_id=capture.activity_id,
-        budget_minutes=capture.budget_minutes, review_receipt=receipt,
-        composition_event_id=expected_parent)
+    if dynamic is not None:
+        from app.services.ure_dynamic_recipe import bind_dynamic_recipe, settle_dynamic_recipe
+        rebound = bind_dynamic_recipe(world, baseline, dynamic.payload, scope=scope, actor_key=actor_key)
+        _require(rebound == dynamic and capture.rule_id == rebound.rule_id
+                 and capture.budget_minutes == 720 and not capture.cursor_before,
+                 "Dynamic recipe binding differs from original save")
+        recomputed = settle_dynamic_recipe(world, baseline, rebound,
+            attempt_id=capture.event_id, composition_event_id=expected_parent)
+        _require(recomputed.activity_id == capture.activity_id, "Dynamic activity identity mismatch")
+    else:
+        recomputed = settle_reviewed_composition(
+            world, package, baseline, capture.rule_id,
+            actor_key=actor_key, replay_scope=scope,
+            attempt_id=capture.event_id, activity_id=capture.activity_id,
+            budget_minutes=capture.budget_minutes, review_receipt=receipt,
+            composition_event_id=expected_parent)
     _require(recomputed.accepted, "Composition did not settle an accepted chunk")
     _require(recomputed.status == capture.status, "Composition status mismatch")
     _require(recomputed.outcome == capture.outcome, "Composition outcome mismatch")
@@ -356,7 +374,7 @@ def prepare_committed_composition_audit(connection, sid, index, existing, projec
                  "Composition accepted state does not match the recomputed effect")
     _verify_committed_cursor(
         projected, recomputed, capture.activity_id, world=world, package=package,
-        rule_id=capture.rule_id, actor_key=actor_key, scope=scope)
+        rule_id=capture.rule_id, actor_key=actor_key, scope=scope, dynamic_recipe=dynamic)
     _require(absolute_minute(projected) - absolute_minute(baseline)
              == recomputed.elapsed_minutes,
              "Composition accepted clock interval mismatch")
@@ -509,6 +527,13 @@ def validate_composition_history(connection, sid, world, receipt, state, count,
         _require(body.world_id == world.id, "Composition history world mismatch")
         _require(body.world_digest == world_digest(world),
                  "Composition history world digest mismatch")
+        if body.dynamic_proposal is None:
+            _require(receipt is not None and body.rule_id in _composition_rules(world),
+                     "Static composition lacks its reviewed world rule")
+        else:
+            _require(body.review_receipt_digest == (digest_text(receipt.model_dump_json()) if receipt else "0" * 64)
+                     and body.event_id == composition_parent_event_id(world.id, body.rule_id, index, body.actor_key)
+                     and body.budget_minutes == 720, "Dynamic recipe history identity mismatch")
         _require(body.activity_id not in completed,
                  "Composition history resumes a completed activity")
         _require(body.cursor_before == cursors.get(body.activity_id, ()),
@@ -535,12 +560,27 @@ def validate_composition_history(connection, sid, world, receipt, state, count,
             base_state, _ = migrate_world_state(world, WorldState.model_validate(baseline))
             _require(absolute_minute(base_state) == body.baseline_minute,
                      "Composition history baseline minute mismatch")
-            recomputed = settle_reviewed_composition(
-                world, package, base_state, body.rule_id,
-                actor_key=body.actor_key, replay_scope=scope,
-                attempt_id=body.action_id, activity_id=body.activity_id,
-                budget_minutes=body.budget_minutes, review_receipt=receipt,
-                composition_event_id=body.event_id)
+            dynamic = None
+            if body.dynamic_proposal is not None:
+                from app.services.ure_dynamic_recipe import bind_dynamic_recipe, settle_dynamic_recipe
+                dynamic = bind_dynamic_recipe(world, base_state, body.dynamic_proposal,
+                                              scope=scope, actor_key=body.actor_key)
+                _require(dynamic.rule_id == body.rule_id
+                         and dynamic.structure_digest == body.configuration_digest
+                         and dynamic.dependency_digest == body.dependency_digest
+                         and dynamic.rule.reviewed_composition.recipe_id == body.recipe_id,
+                         "Dynamic recipe history binding mismatch")
+                verify_state_commitment(body.baseline_state_commitment, world.id, sid, index - 1, base_state)
+                recomputed = settle_dynamic_recipe(world, base_state, dynamic,
+                    attempt_id=body.action_id, composition_event_id=body.event_id)
+                _require(recomputed.activity_id == body.activity_id, "Dynamic activity history mismatch")
+            else:
+                recomputed = settle_reviewed_composition(
+                    world, package, base_state, body.rule_id,
+                    actor_key=body.actor_key, replay_scope=scope,
+                    attempt_id=body.action_id, activity_id=body.activity_id,
+                    budget_minutes=body.budget_minutes, review_receipt=receipt,
+                    composition_event_id=body.event_id)
             _require(recomputed.accepted
                      and recomputed.status == body.status
                      and recomputed.outcome == body.outcome
@@ -562,7 +602,7 @@ def validate_composition_history(connection, sid, world, receipt, state, count,
                 _verify_committed_cursor(
                     state, recomputed, body.activity_id, world=world, package=package,
                     rule_id=body.rule_id, actor_key=body.actor_key, scope=scope,
-                    legacy_history=True)
+                    legacy_history=True, dynamic_recipe=dynamic)
                 _require(absolute_minute(state) - absolute_minute(base_state)
                          == body.elapsed_minutes,
                          "Composition final clock interval mismatch")
@@ -602,9 +642,7 @@ def validate_saved_composition_audits(connection):
                 _require(split_composition_event(event.id) is None,
                          "Reserved composition event lacks its evidence row")
             continue
-        rules = _composition_rules(world)
-        _require(bool(rules), "Composition evidence outside a composition world")
-        receipt = _receipt(raw_world, raw_review, source, source_name)
+        receipt = _receipt(raw_world, raw_review, source, source_name) if raw_review is not None else None
         state, _ = migrate_world_state(world, WorldState.model_validate(state_payload))
         validate_composition_history(connection, sid, world, receipt, state, int(count))
 
