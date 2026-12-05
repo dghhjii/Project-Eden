@@ -1289,6 +1289,21 @@ class StateTransitionService:
         return WorldState.model_validate(updated.model_dump(mode="python")), warnings
 
     @staticmethod
+    def apply_npl_program_execution_patches(
+        world: WorldDefinition,
+        previous_state: WorldState,
+        candidate_state: WorldState,
+        patches: tuple,
+    ) -> WorldState:
+        """F3-owned N10 cursor consumption and monotone execution ledger."""
+        from app.services.npl_program_scheduler import apply_execution_patches
+        previous, _ = migrate_world_state(world, previous_state)
+        candidate, _ = migrate_world_state(world, candidate_state)
+        if candidate.turn_index != previous.turn_index + 1:
+            return candidate
+        return apply_execution_patches(world, previous, candidate, patches)
+
+    @staticmethod
     def _validate_story_thread_lineage(
         world: WorldDefinition,
         previous_state: WorldState,
