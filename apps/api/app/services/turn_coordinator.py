@@ -210,6 +210,36 @@ async def coordinate_turn(
         # Reserved exact text does not authorize a target or a reviewed action.
         raise TurnRejected("primary_rejected")
     explicit_claim = match_opportunity_rule(request.world, request.player_action)
+    # A player wait grants the ordinary bounded local scheduling interval.
+    # Never displace an exact reviewed player action or a dedicated choice.
+    from app.services.ure_npc_recipe import WAIT_ACTIONS, select_due_recipe_plan
+    if (structured_route is None and explicit_claim is None and replay_scope is not None
+            and request.player_action.strip().casefold() in WAIT_ACTIONS):
+        from app.services.task_routing import classify_player_task
+        wait_eligibility = classify_player_task(request)
+        if wait_eligibility.route != "local" and wait_eligibility.reason != "dedicated_authority_required":
+            plan_id = select_due_recipe_plan(request.world, current_state)
+            if plan_id is not None:
+                outcome = StateTransitionService.apply_npc_recipe_turn(
+                    request.world, current_state, plan_id, scope=replay_scope)
+                if outcome.status != "accepted":
+                    raise TurnRejected("primary_rejected")
+                settled = outcome.state
+                if runtime is not None:
+                    settled = project_runtime_metadata_to_legacy_state(settled, runtime)
+                # Do not reveal off-screen NPC identity or private plan contents.
+                turn = StoryTurn(chapter="等待", narration="你等待了一段时间，世界继续运行。",
+                    speaker_name=request.world.protagonist_name, speaker_role=request.world.protagonist_role,
+                    dialogue="时间已经推进。", choices=[])
+                turn = turn.model_copy(update={"story_result": StateTransitionService.project_story_result(
+                    request.world, settled)})
+                turn = normalize_scene_plan(request.world, settled, turn)
+                record("selected_route", "local")
+                record("primary_acceptance", "accepted")
+                record("final_route", "local")
+                record("candidate", "ready")
+                return CandidateTurn(turn, settled, list(outcome.warnings), "local-rule-engine",
+                    CacheMetrics(), runtime, final_route="local", composition_audits=outcome.composition_audits)
     if structured_route is not None:
         # Only the API supplies an exact server-recomputed route. Reserved
         # opportunities must also match F7's exact explicit label and remain
