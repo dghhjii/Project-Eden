@@ -622,6 +622,56 @@ class StoryThreadRecord(BaseModel):
     updated_turn: int = Field(ge=0)
 
 
+class NplProgramWaitBoundaryRecord(BaseModel):
+    """Persisted N08 wait boundary; N10 alone may consume it for due-time execution."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    root_program_id: StrictStr = Field(min_length=1, max_length=48)
+    program_id: StrictStr = Field(min_length=1, max_length=48)
+    fingerprint: StrictStr = Field(pattern=r"^[a-f0-9]{64}$")
+    node_id: StrictStr = Field(min_length=1, max_length=48)
+    child_id: StrictStr = Field(min_length=1, max_length=48)
+    kind: Literal["delay", "repeat"]
+    due_minute: int = Field(ge=0)
+    remaining_iterations: int = Field(ge=0, le=8)
+    trial_iterations: Literal[0, 1]
+    committed_iterations: Literal[0]
+    resumable: Literal[False] = False
+
+    @model_validator(mode="after")
+    def detached_iteration_accounting(self):
+        if self.kind == "delay":
+            if self.remaining_iterations or self.trial_iterations:
+                raise ValueError("Delay cannot account for Repeat iterations")
+        elif self.remaining_iterations < 2 or self.trial_iterations != 1:
+            raise ValueError("Repeat wait must retain its full uncommitted bound")
+        return self
+
+
+class NplProgramInstanceRecord(BaseModel):
+    """N09 durable process identity linked to one canonical F7 StoryThreadRecord."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str = Field(min_length=1, max_length=96)
+    program_id: str = Field(min_length=1, max_length=48)
+    program_fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
+    thread_id: str = Field(min_length=1, max_length=96)
+    thread_goal: StoryThreadGoalRef
+    status: Literal["active", "paused", "terminal"]
+    pause_reason: Literal["thread_stalled", "thread_dormant",
+                          "definition_changed", "definition_missing"] | None = None
+    terminal_outcome: Literal["resolved", "failed", "abandoned", "superseded"] | None = None
+    start_event_id: str = Field(min_length=1, max_length=96)
+    parent_event_ids: list[str] = Field(min_length=1, max_length=16)
+    last_transition_event_ids: list[str] = Field(default_factory=list, max_length=16)
+    aftermath_event_ids: list[str] = Field(default_factory=list, max_length=16)
+    wait_boundary: NplProgramWaitBoundaryRecord | None = None
+    created_turn: int = Field(ge=0)
+    updated_turn: int = Field(ge=0)
+
+
 class WorldTaskRecord(BaseModel):
     id: str
     title: str
@@ -786,7 +836,7 @@ class SimulationDecisionRecord(BaseModel):
 
 
 class WorldState(BaseModel):
-    schema_version: int = 17
+    schema_version: int = 18
     turn_index: int = Field(default=0, ge=0)
     world_time: str = Field(default="第 1 天 08:00", max_length=120)
     day_index: int = Field(default=1, ge=1)
@@ -799,6 +849,8 @@ class WorldState(BaseModel):
     npc_goals: list[NPCGoalRecord] = Field(default_factory=list, max_length=100)
     # Canonical durable thread identity/lineage; the detailed graph remains derived.
     story_threads: list[StoryThreadRecord] = Field(default_factory=list, max_length=128)
+    # N09 process identity/cursor projection; F7 threads remain canonical story identity.
+    npl_program_instances: list[NplProgramInstanceRecord] = Field(default_factory=list, max_length=128)
     npc_plans: list[NPCPlanRecord] = Field(default_factory=list, max_length=50)
     npc_travel: list[NPCTravelRecord] = Field(default_factory=list, max_length=100)
     faction_states: list[FactionStateRecord] = Field(default_factory=list, max_length=50)
@@ -858,10 +910,63 @@ class WorldState(BaseModel):
             rejected.add("ure_evolution_checkpoints_json")
         if version < 17:
             rejected.add("ure_composition_checkpoints_json")
+        if version < 18:
+            rejected.add("npl_program_instances")
 
         if not rejected.intersection(value):
             return value
         return {key: item for key, item in value.items() if key not in rejected}
+
+    @model_validator(mode="after")
+    def validate_npl_program_instance_links(self) -> WorldState:
+        threads = {item.id: item for item in self.story_threads}
+        ids = [item.id for item in self.npl_program_instances]
+        pairs = [(item.program_id, item.thread_id) for item in self.npl_program_instances]
+        if len(ids) != len(set(ids)) or len(pairs) != len(set(pairs)):
+            raise ValueError("WorldState contains duplicate NPL program-instance identity")
+        terminal_thread_states = {"resolved", "failed", "abandoned", "merged", "split"}
+        for item in self.npl_program_instances:
+            thread = threads.get(item.thread_id)
+            if thread is None:
+                raise ValueError("NPL program instance must reference an existing F7 thread")
+            goal = (item.thread_goal.character_id, item.thread_goal.goal_id)
+            thread_goals = {(ref.character_id, ref.goal_id) for ref in thread.goal_keys}
+            if goal not in thread_goals:
+                raise ValueError("NPL program instance thread-goal binding mismatch")
+            if (len(item.parent_event_ids) != len(set(item.parent_event_ids))
+                    or len(item.last_transition_event_ids) != len(set(item.last_transition_event_ids))
+                    or len(item.aftermath_event_ids) != len(set(item.aftermath_event_ids))):
+                raise ValueError("NPL program instance contains duplicate event references")
+            if (item.start_event_id not in item.parent_event_ids
+                    or not set(item.parent_event_ids).issubset(set(thread.evidence_event_ids))
+                    or not set(item.last_transition_event_ids).issubset(set(thread.evidence_event_ids))
+                    or not set(item.aftermath_event_ids).issubset(set(thread.evidence_event_ids))):
+                raise ValueError("NPL program instance event references are not F7 accepted thread evidence")
+            if not item.created_turn <= item.updated_turn <= self.turn_index:
+                raise ValueError("NPL program instance revision outside accepted timeline")
+            if item.wait_boundary is not None and item.wait_boundary.root_program_id != item.program_id:
+                raise ValueError("NPL program instance wait boundary root mismatch")
+            if item.status == "active":
+                if (item.pause_reason is not None or item.terminal_outcome is not None
+                        or thread.state not in {"developing", "resolving"}):
+                    raise ValueError("active NPL process must map to an active F7 thread")
+            elif item.status == "paused":
+                if item.terminal_outcome is not None or thread.state in terminal_thread_states:
+                    raise ValueError("paused NPL process cannot map to a terminal F7 thread")
+                if item.pause_reason not in {"thread_stalled", "thread_dormant",
+                                             "definition_changed", "definition_missing"}:
+                    raise ValueError("paused NPL process requires an explicit pause reason")
+                if (item.pause_reason == "thread_stalled" and thread.state != "stalled"
+                        or item.pause_reason == "thread_dormant" and thread.state != "dormant"):
+                    raise ValueError("NPL pause reason disagrees with F7 thread state")
+            else:
+                if (item.terminal_outcome is None or item.pause_reason is not None
+                        or thread.state not in terminal_thread_states
+                        or item.wait_boundary is not None
+                        or not item.aftermath_event_ids):
+                    raise ValueError("terminal NPL process requires terminal F7 outcome and aftermath")
+        return self
+
 
     @model_validator(mode="after")
     def validate_extension_state_ownership(self) -> WorldState:
@@ -1089,30 +1194,8 @@ class GameTurnRequest(PlayerIntentInput):
     director_preference: DirectorPreference | None = None
 
 
-class NplWaitObservation(BaseModel):
-    """Response-only detached wait; not an accepted effect or resume token."""
-    model_config = ConfigDict(extra="forbid", frozen=True)
-    # The owner may be a nested child; the outer observation names the active root.
-    root_program_id: StrictStr
-    program_id: StrictStr
-    fingerprint: StrictStr
-    node_id: StrictStr
-    child_id: StrictStr
-    kind: Literal["delay", "repeat"]
-    due_minute: int = Field(ge=0)
-    remaining_iterations: int = Field(ge=0, le=8)
-    trial_iterations: Literal[0, 1]
-    committed_iterations: Literal[0]
-    resumable: Literal[False] = False
-
-    @model_validator(mode="after")
-    def detached_iteration_accounting(self):
-        if self.kind == "delay":
-            if self.remaining_iterations or self.trial_iterations:
-                raise ValueError("Delay cannot account for Repeat iterations")
-        elif self.remaining_iterations < 2 or self.trial_iterations != 1:
-            raise ValueError("Repeat wait must retain its full uncommitted bound")
-        return self
+class NplWaitObservation(NplProgramWaitBoundaryRecord):
+    """Response-only view of a detached wait; not an accepted effect or resume token."""
 
 
 class NplCompositionObservation(BaseModel):
