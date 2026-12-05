@@ -787,6 +787,22 @@ async def coordinate_turn(
             next_state = StateTransitionService.apply_npl_program_execution_patches(
                 request.world, current_state, n10_state, n10.patches,
             )
+            if any(receipt_id not in {event.id for event in next_state.events}
+                   for receipt_id in n10.receipt_ids):
+                raise TurnRejected("primary_rejected")
+            if n10.receipt_ids:
+                from app.services.opportunity_rules import protagonist
+                player = protagonist(request.world)
+                if player is not None:
+                    notices = [event.summary for event in next_state.events
+                               if event.id in n10.receipt_ids
+                               and event.event_type == "story_event"
+                               and player.id in event.known_by_character_ids
+                               and event.summary not in turn.narration]
+                    if notices:
+                        turn = turn.model_copy(update={"narration": (
+                            turn.narration + "\\n\\n" + "\\n".join(dict.fromkeys(notices))
+                        ).strip()})
         except (ValueError, TypeError, KeyError, AttributeError):
             raise TurnRejected("primary_rejected") from None
     # A composed receipt cannot silently disappear or be rewritten before
