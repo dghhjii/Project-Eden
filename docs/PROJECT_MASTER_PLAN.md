@@ -207,7 +207,7 @@ Ready 仅表示该小任务真实前置和接口已满足；登记正式合同�
 - 一次完成一个完整功能。开发过程的子批次/小提交不单独正式验收；完成整个功能与真实消费者后，ChatGPT 交付分支、完整 SHA、修改文件、统一本机命令及成功标准。OpenCode 实际执行完整功能矩阵及必要集成回归，回传命令、退出码、通过/失败/跳过计数、失败日志。失败由同一聊天修复并提交新 SHA；本地验收通过才进入下一个既定功能。
 - Windows 本地验收是唯一正式技术验证门槛。GitHub 仅交付、备份和版本追溯，不手动触发、不等待、不轮询、不依赖 Actions 或 PR/main CI 绿灯。现有自动工作流不擅自删除。平台强制合并门槛保留，若阻塞则记录 MERGE_BLOCKED 并保留本地 LOCAL_ACCEPTED 分支；不把平台合并状态混同于技术验收。
 - 必要 pytest、Web typecheck/build、SQLite、保存恢复、权限和 Windows 集成/端到端测试按完整功能范围及实际脚本执行；不删原定功能矩阵、不降低数据安全。不重复执行未变化 SHA 或安排重复独立审查；使用合成数据、临时数据库、fake/mock provider，禁止真实小说、密钥和真实玩家存档。
-- URE2-U10 已在本机完整验收通过：精确候选 `52018a9b100d494e85e72d8d2555a30b26743722`，状态 `LOCAL_ACCEPTED`；本机证据见 `ACTIVE_WORK.md` 与项目状态快照。当前下一完整功能为 URE2-U11 AI 配方提议接口。U05 已恢复开发资格但仍未完成其强制矩阵；U11 不得使用未注册的 U05/U06 模型提议能力。URE2 整体仍未正式退出，U01–U12 全部满足后才能进入 NPL2。路线 F8 → URE2 → NPL2 → F9 → F11 → F10 不变。未确认可用的自动调度不得声称启用。
+- 2026-12-05 baseline snapshot (historical): URE2-U10 exact candidate `52018a9b100d494e85e72d8d2555a30b26743722` was reported LOCAL_ACCEPTED; at that time URE2-U11 was next. This feature-order snapshot is superseded by the dated current status in `docs/PROJECT_STATUS.md` and `ACTIVE_WORK.md`. Current module and phase progress must be read from those live status records and exact GitHub evidence, not inferred from this historical paragraph. The approved formal route F8 → URE2 → NPL2 → F9 → F11 → F10 remains unchanged; no real provider or real player save before F10.
 
 详细执行见 [工作流](OPENCODE_WORKFLOW.md) 与 [工程规则](../AGENTS.md)。
 
