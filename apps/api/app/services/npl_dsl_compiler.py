@@ -262,6 +262,8 @@ def _normalize(program):
 def _compile(world,program,nested,depth):
     if depth > dsl.MAX_DEPTH:
         raise ValueError("N06 nested depth exceeded")
+    if not program.provenance.strip():
+        raise ValueError("N06 explicit program provenance required")
     catalog = build_legacy_entity_catalog(world)
     scope = {_key(ref) for ref in program.scope}
     audience = {_key(ref) for ref in program.audience}
@@ -451,11 +453,13 @@ class ProgramReviewRequired(ValueError):
     """A saved world containing N06 templates needs the existing review receipt."""
 
 
-def validate_creation(world, review_receipt):
-    if not definitions(world):
-        return
-    if review_receipt is None:
+def require_program_review(world, review_receipt):
+    if definitions(world) and review_receipt is None:
         raise ProgramReviewRequired("N06 saved program requires world review")
+
+
+def validate_creation(world, review_receipt):
+    require_program_review(world, review_receipt)
     validate_definitions(world)
 
 
