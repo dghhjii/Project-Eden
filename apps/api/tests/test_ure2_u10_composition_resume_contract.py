@@ -270,3 +270,31 @@ def test_v2_recipe_load_allows_shared_writes_only_across_exclusive_branch_sides(
     })
     assert spec.branches[0].when_true == ["success"]
     assert spec.branches[0].when_false == ["failure"]
+
+
+def test_co_selected_branch_peers_still_reject_shared_write_conflicts():
+    from app.services.rule_engine import CompositionSpecV2
+
+    with pytest.raises(ValueError, match="parallel composition write conflict"):
+        CompositionSpecV2.model_validate({
+            "version": 2, "recipe_id": "branch-peer-conflict",
+            "nodes": [
+                {"node_id": "source", "rule_id": "source_rule",
+                 "operation": "evolution", "minutes": 1, "writes": ["source"]},
+                {"node_id": "success_a", "rule_id": "a_rule",
+                 "operation": "evolution", "minutes": 1, "writes": ["result"]},
+                {"node_id": "success_b", "rule_id": "b_rule",
+                 "operation": "evolution", "minutes": 1, "writes": ["result"]},
+                {"node_id": "failure", "rule_id": "failure_rule",
+                 "operation": "evolution", "minutes": 1, "writes": ["result"]},
+            ],
+            "edges": [["source", "success_a"], ["source", "success_b"],
+                      ["source", "failure"]],
+            "branches": [{
+                "branch_id": "choose", "source_node_id": "source",
+                "fact": "minutes", "operator": "ge", "threshold": 1,
+                "when_true": ["success_a", "success_b"],
+                "when_false": ["failure"],
+            }],
+            "max_total_minutes": 3,
+        })
