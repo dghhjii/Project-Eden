@@ -439,9 +439,9 @@ def decode_composition_audit(payload, *, expected_commitment, expected_domain=No
     _require(type(version) is int and version in BUNDLE_VERSIONS,
              "unsupported composition audit version")
     domain = body.get("domain")
-    expected_domain = expected_domain or {1: LEGACY_BUNDLE_DOMAIN, 2: BUNDLE_DOMAIN,
-                                           3: DYNAMIC_BUNDLE_DOMAIN, 4: NPC_BUNDLE_DOMAIN}[version]
-    _require(domain == expected_domain
+    canonical_domain = {1: LEGACY_BUNDLE_DOMAIN, 2: BUNDLE_DOMAIN,
+                        3: DYNAMIC_BUNDLE_DOMAIN, 4: NPC_BUNDLE_DOMAIN}[version]
+    _require(domain == canonical_domain and (expected_domain is None or domain == expected_domain)
              and body.get("replay_algorithm") == REPLAY_ALGORITHM,
              "unsupported composition audit domain or algorithm")
     _require(canonical(raw).decode("ascii") == payload,
