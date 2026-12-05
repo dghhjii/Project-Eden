@@ -273,3 +273,38 @@ def test_f3_rejects_invalid_registry_result_without_committing(monkeypatch):
     accepted, events = StateTransitionService.apply_director_external_pair(world, stage, proposal)
     assert accepted is stage and events == ()
     assert stage.model_dump_json() == before
+
+
+@pytest.mark.parametrize("version", [2, 3])
+def test_historical_positive_pairs_share_one_stage_without_digest_changes(version):
+    from test_external_pair import prepare as prepare_pair
+    world, initial = prepare_pair()
+    source = world.world_bible.entities[-1].components[grant.CONFIG]
+    if version == 3:
+        source.schema_version = 3
+        source.data["paired_opportunity_ids"] = [source.data.pop("paired_opportunity_id")]
+    stage = settled(world, initial)
+    proposal, = pair.proposals_for(world, stage)
+    opened, supplied = registry.dispatch_legacy_pair(world, stage, proposal)
+    assert opened == op.open_candidate(world, stage, "slot")
+    args = ("slot",) if version == 3 else ()
+    assert supplied == grant.grant_candidate(world, stage, KEY, *args)
+    accepted, events = StateTransitionService.apply_director_external_pair(world, stage, proposal)
+    assert len(events) == 2
+    assert records(accepted.model_dump(mode="json"))[0]["config_digest"] == proposal.payload.config_digest
+    assert accepted.entity_attributes["character:hero"]["supply"] == 2
+
+
+def test_v4_debit_uses_reviewed_unit_bounds_and_negative_delta():
+    from test_npl_resource_debit import debit_world
+    world, initial = debit_world()
+    stage = settled(world, initial)
+    proposal, = grant.grant_proposals(world, stage)
+    request = grant.grant_request(world, stage, proposal)
+    bound = registry.bind_standalone(world, stage, request, proposal)
+    assert bound.source_version == 4 and bound.definition.operation == "debit"
+    assert (bound.parameter.before, bound.parameter.delta, bound.parameter.after) == (2, -1, 1)
+    accepted, event = StateTransitionService.apply_director_resource_grant(world, stage, proposal)
+    assert event is not None
+    assert accepted.entity_attributes["character:hero"]["supply"] == 1
+    assert grant.grant_proposals(world, accepted) == ()
