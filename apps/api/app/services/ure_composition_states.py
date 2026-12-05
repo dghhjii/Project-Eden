@@ -389,6 +389,9 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
         raise ValueError("typed resume state required")
     if budget_minutes is not None and (type(budget_minutes) is not int or budget_minutes < 0):
         raise ValueError("invalid composition minute budget")
+    if (interval_start_minute is not None
+            and (type(interval_start_minute) is not int or interval_start_minute < 0)):
+        raise ValueError("invalid authoritative composition clock")
     branches = tuple(branches)
     if branches:
         from app.services.ure_composition_branch import validate_branches
