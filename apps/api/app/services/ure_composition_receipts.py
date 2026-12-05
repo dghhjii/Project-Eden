@@ -28,10 +28,11 @@ from dataclasses import dataclass
 from hashlib import sha256
 
 BUNDLE_VERSION = 2
-BUNDLE_VERSIONS = (1, 2)
+BUNDLE_VERSIONS = (1, 2, 3)
+DYNAMIC_BUNDLE_DOMAIN = "eden/ure2/u11-dynamic-composition-audit-v3"
 BUNDLE_DOMAIN = "eden/ure2/u10-composition-audit-v2"
 LEGACY_BUNDLE_DOMAIN = "eden/ure2/u10-composition-audit-v1"
-BUNDLE_DOMAINS = (LEGACY_BUNDLE_DOMAIN, BUNDLE_DOMAIN)
+BUNDLE_DOMAINS = (LEGACY_BUNDLE_DOMAIN, BUNDLE_DOMAIN, DYNAMIC_BUNDLE_DOMAIN)
 REPLAY_ALGORITHM = "re-execute-reviewed-recipe-v1"
 MAX_AUDITED_NODES = 8
 MAX_BUNDLE_BYTES = 1024 * 1024
@@ -261,6 +262,7 @@ class CompositionAuditBundle:
     # per-turn state commitment, so it must never be presented as one.
     baseline_state_commitment: str | None = None
     post_state_commitment: str | None = None
+    dynamic_proposal: dict | None = None
 
     def __post_init__(self):
         _require(type(self.world_id) is str and self.world_id, "invalid bundle world id")
@@ -313,6 +315,12 @@ class CompositionAuditBundle:
         if self.post_state_commitment is not None:
             _require(self.baseline_state_commitment is not None,
                      "post-state evidence requires a baseline commitment")
+        if self.dynamic_proposal is not None:
+            _require(type(self.dynamic_proposal) is dict and self.rule_id.startswith("u11-")
+                     and self.spec_version == 2 and self.status == "completed"
+                     and not self.cursor_before and not self.decisions and not self.skipped
+                     and self.post_state_commitment is not None and not self.audited_receipts,
+                     "invalid dynamic composition audit binding")
 
     @property
     def audited_receipts(self):
@@ -359,10 +367,14 @@ class CompositionAuditBundle:
         if self.post_state_commitment is not None:
             body["baseline_state_commitment"] = self.baseline_state_commitment
             body["post_state_commitment"] = self.post_state_commitment
+        if self.dynamic_proposal is not None:
+            body.update(version=3, domain=DYNAMIC_BUNDLE_DOMAIN,
+                        dynamic_proposal=self.dynamic_proposal)
         return body
 
     def commitment(self):
-        return _digest([BUNDLE_DOMAIN, self.body()])
+        body = self.body()
+        return _digest([body["domain"], body])
 
 
 def encode_composition_audit(bundle, *, require_post_state=True):
@@ -389,7 +401,8 @@ _BODY_FIELDS_V1 = {
     "decisions", "skipped", "cursor_before", "cursor_after", "event_id"}
 _BODY_FIELDS_V2 = _BODY_FIELDS_V1 | {
     "baseline_state_commitment", "post_state_commitment"}
-_BODY_FIELDS = {1: _BODY_FIELDS_V1, 2: _BODY_FIELDS_V2}
+_BODY_FIELDS = {1: _BODY_FIELDS_V1, 2: _BODY_FIELDS_V2,
+                3: _BODY_FIELDS_V2 | {"dynamic_proposal"}}
 
 
 def decode_composition_audit(payload, *, expected_commitment, expected_domain=None):
@@ -418,8 +431,8 @@ def decode_composition_audit(payload, *, expected_commitment, expected_domain=No
     _require(type(version) is int and version in BUNDLE_VERSIONS,
              "unsupported composition audit version")
     domain = body.get("domain")
-    expected_domain = expected_domain or (LEGACY_BUNDLE_DOMAIN if version == 1
-                                          else BUNDLE_DOMAIN)
+    expected_domain = expected_domain or {1: LEGACY_BUNDLE_DOMAIN, 2: BUNDLE_DOMAIN,
+                                           3: DYNAMIC_BUNDLE_DOMAIN}[version]
     _require(domain == expected_domain
              and body.get("replay_algorithm") == REPLAY_ALGORITHM,
              "unsupported composition audit domain or algorithm")
@@ -429,6 +442,8 @@ def decode_composition_audit(payload, *, expected_commitment, expected_domain=No
              "composition audit body does not match its commitment")
     _require(set(body) == _BODY_FIELDS[version],
              "unexpected composition audit fields")
+    if version == 3:
+        _require(type(body["dynamic_proposal"]) is dict, "missing dynamic proposal")
     review, recipe = body["review"], body["recipe"]
     _require(type(review) is dict and set(review) == {
         "revision_id", "source_digest", "receipt_digest"}, "invalid bundle review")
@@ -474,6 +489,7 @@ def decode_composition_audit(payload, *, expected_commitment, expected_domain=No
         event_id=body["event_id"],
         baseline_state_commitment=body.get("baseline_state_commitment"),
         post_state_commitment=body.get("post_state_commitment"),
+        dynamic_proposal=body.get("dynamic_proposal"),
     )
 
 
