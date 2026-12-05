@@ -1092,6 +1092,8 @@ class GameTurnRequest(PlayerIntentInput):
 class NplWaitObservation(BaseModel):
     """Response-only detached wait; not an accepted effect or resume token."""
     model_config = ConfigDict(extra="forbid", frozen=True)
+    # The owner may be a nested child; the outer observation names the active root.
+    root_program_id: StrictStr
     program_id: StrictStr
     fingerprint: StrictStr
     node_id: StrictStr
@@ -1124,6 +1126,8 @@ class NplCompositionObservation(BaseModel):
     def waiting_has_boundary(self):
         if (self.status == "waiting") != (self.boundary is not None):
             raise ValueError("Only a waiting composition has a wait boundary")
+        if self.boundary is not None and self.boundary.root_program_id != self.program_id:
+            raise ValueError("Wait boundary root identity must match the active composition")
         return self
 
 
