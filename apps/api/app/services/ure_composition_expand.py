@@ -113,9 +113,10 @@ def expand_recipe(recipe, recipes, *, prefix="", depth=0, stack=()):
         if node.operation == "recipe":
             _require(bound_id in recipes,
                      "composition reference names an unknown recipe")
-            _require(node.repeat == 1 and getattr(node, "time_mode", None) is None
+            _require(node.repeat == 1 and node.minutes == 1
+                     and getattr(node, "time_mode", None) is None
                      and getattr(node, "interval_source_node_id", None) is None,
-                     "composition reference wrapper cannot repeat or own an interval")
+                     "composition reference wrapper cannot own time, repeat or an interval")
             child = recipes[bound_id]
             _require(child.version == 2, "composition references require a v2 recipe")
             expanded = expand_recipe(child, recipes, prefix=ident,
