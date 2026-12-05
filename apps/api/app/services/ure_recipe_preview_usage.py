@@ -6,7 +6,8 @@ them into the existing ledger. A leftover journal after a successful commit is
 recognized by its unique entry IDs, not charged again. An incompatible restored
 save fails closed instead of silently dropping incurred costs.
 
-Single-process local API; the lease rejects overlapping saved-turn calls.
+Single-process local API; previews and pending journals use an exclusive lease.
+Ordinary turns without pending usage retain existing CAS concurrency.
 """
 from contextlib import contextmanager
 from hashlib import sha256
@@ -26,7 +27,8 @@ from app.services.ure_dynamic_recipe import RUNTIME_FIELDS
 MAX_PENDING = 64
 MAX_JOURNAL_BYTES = 512 * 1024
 _LOCK = RLock()
-_ACTIVE = set()
+_ACTIVE = {}
+_EXCLUSIVE = set()
 
 
 def _key(session_id):
@@ -34,17 +36,24 @@ def _key(session_id):
 
 
 @contextmanager
-def saved_turn_lease(session_id):
+def saved_turn_lease(session_id, *, exclusive=False):
     key = _key(session_id)
     with _LOCK:
-        if key in _ACTIVE:
+        exclusive = exclusive or _path(session_id).exists()
+        if key in _EXCLUSIVE or (exclusive and _ACTIVE.get(key, 0)):
             raise ValueError("saved turn already in progress")
-        _ACTIVE.add(key)
+        _ACTIVE[key] = _ACTIVE.get(key, 0) + 1
+        if exclusive:
+            _EXCLUSIVE.add(key)
     try:
         yield
     finally:
         with _LOCK:
-            _ACTIVE.discard(key)
+            _ACTIVE[key] -= 1
+            if not _ACTIVE[key]:
+                del _ACTIVE[key]
+            if exclusive:
+                _EXCLUSIVE.discard(key)
 
 
 def _path(session_id):
