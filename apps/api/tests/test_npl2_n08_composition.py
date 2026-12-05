@@ -504,7 +504,7 @@ def test_wait_consumer_rejects_mutated_candidate_before_saved_or_ephemeral_commi
         if result.status != "waiting":
             return result
         leaked = result.state.model_copy(deep=True)
-        leaked.entity_attributes["character:hero"]["n08_wait_probe"] = 1
+        leaked.entity_attributes.setdefault("character:hero", {})["n08_wait_probe"] = 1
         return n08.CompositionResult(
             status="waiting", state=leaked, receipt_ids=result.receipt_ids,
             director_steps=result.director_steps, boundary=result.boundary,
@@ -524,7 +524,7 @@ def test_wait_consumer_rejects_mutated_candidate_before_saved_or_ephemeral_commi
     after = get_session(sid)
     for key in ("world_state", "history", "turn_count", "runtime_metadata"):
         assert after[key] == before[key]
-    assert "n08_wait_probe" not in after["world_state"].entity_attributes["character:hero"]
+    assert "n08_wait_probe" not in after["world_state"].entity_attributes.get("character:hero", {})
 
 
 def test_actual_nested_wait_observation_saved_ephemeral_names_root_and_owner(offline, monkeypatch):
@@ -542,6 +542,11 @@ def test_actual_nested_wait_observation_saved_ephemeral_names_root_and_owner(off
     assert observation["boundary"]["root_program_id"] == "mixed"
     assert observation["boundary"]["program_id"] == "nested-wait"
     assert observation["boundary"]["fingerprint"] == child.fingerprint
+    from app.schemas import NplCompositionObservation
+    invalid = deepcopy(observation)
+    invalid["boundary"]["root_program_id"] = "different-root"
+    with pytest.raises(ValueError, match="root identity"):
+        NplCompositionObservation.model_validate(invalid)
 
 
 
