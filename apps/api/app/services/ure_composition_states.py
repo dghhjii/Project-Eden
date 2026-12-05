@@ -405,8 +405,8 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
             graph = RecipeGraph(
                 graph.version, graph.recipe_id, graph.nodes,
                 graph.edges + tuple(extra), graph.max_total_minutes)
-    if any(n.time_mode == "shared_interval" for n in graph.nodes) \
-            and interval_start_minute is None:
+    if (any(n.time_mode == "shared_interval" for n in graph.nodes)
+            and interval_start_minute is None):
         raise CompositionContractError(
             "shared interval composition requires an authoritative absolute clock")
     needs_world = any(n.operation in ("contest", "progress", "check") for n in graph.nodes)
