@@ -140,6 +140,10 @@ def test_shared_interval_window_survives_a_paused_chunk_and_checkpoint_roundtrip
     duplicate_body["cursor"] = ["parent#0", "parent#0"]
     with pytest.raises(CompositionCheckpointError, match="duplicate"):
         ActivityCheckpoint.from_body(duplicate_body)
+    noncanonical_body = activity.body()
+    noncanonical_body["cursor"] = ["parent#00"]
+    with pytest.raises(CompositionCheckpointError, match="cursor"):
+        ActivityCheckpoint.from_body(noncanonical_body)
 
     # A version-1 document remains readable; it simply has no saved windows.
     legacy_body = activity.body()
