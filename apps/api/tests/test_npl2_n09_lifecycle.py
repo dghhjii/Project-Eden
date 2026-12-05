@@ -150,6 +150,13 @@ def test_n09_starts_waiting_instance_and_maps_f7_pause_resume_terminal_aftermath
     assert instance.remaining_effect_budget == compiled.max_effects
     assert instance.wait_boundary.due_minute == observation.boundary.due_minute
     assert migrate_world_state(world, started)[0] == started
+    model_deletion = started.model_copy(deep=True)
+    model_deletion.turn_index += 1
+    model_deletion.npl_program_instances = []
+    preserved, _ = StateTransitionService.apply_npl_program_instance_reconciliation(
+        world, started, model_deletion, (),
+    )
+    assert preserved.npl_program_instances == started.npl_program_instances
     pruned = started.model_copy(deep=True)
     pruned.events = []
     restored = WorldState.model_validate_json(pruned.model_dump_json())
@@ -209,9 +216,10 @@ def test_n09_starts_waiting_instance_and_maps_f7_pause_resume_terminal_aftermath
 
 
 def test_n09_requires_one_unambiguous_active_f7_thread():
-    world, previous, _, observation, _, _ = _seeded_waiting_case()
+    world, previous, _, observation, thread_id, _ = _seeded_waiting_case()
     candidate = previous.model_copy(deep=True)
-    duplicate = candidate.story_threads[0].model_copy(update={"id": "ambiguous-f7-thread"})
+    original = next(row for row in candidate.story_threads if row.id == thread_id)
+    duplicate = original.model_copy(update={"id": "ambiguous-f7-thread"})
     candidate.story_threads.append(duplicate)
     candidate.turn_index += 1
     with pytest.raises(ValueError, match="exactly one active F7 thread"):
