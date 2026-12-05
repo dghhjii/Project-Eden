@@ -313,3 +313,28 @@ def execute_reviewed_stage(world, state, binding, observer_id, *, director=None)
         return CompositionResult("waiting", state, boundary=pending.boundary)
     except (ValueError, TypeError, KeyError, AttributeError):
         return CompositionResult("blocked", state)
+
+
+def proposal_reserved(proposal, reserved):
+    """An activated root owns its authored accept operation, not N05 due/expiry."""
+    if not reserved:
+        return False
+    payload = proposal.payload
+    if getattr(payload, "stage", "accept") != "accept":
+        return False
+    operation = getattr(payload, "operation", None)
+    targets = {ref.storage_key for ref in proposal.target_refs}
+    return any(key in targets and (operation is None or operation == op_name)
+               for key, op_name in reserved)
+
+
+def execute_activated(world, state, plan, *, director=None):
+    """Only the actual coordinator calls this for reviewed activation plans."""
+    if plan not in compiler.activation_plans(world):
+        return CompositionResult("blocked", state)
+    player = op.protagonist(world)
+    if player is None:
+        return CompositionResult("blocked", state)
+    binding = compiler.bind_reviewed_program(world, state, plan.program.program_id,
+                                             plan.program.fingerprint)
+    return execute_reviewed_stage(world, state, binding, player.id, director=director)
