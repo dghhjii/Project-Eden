@@ -930,9 +930,10 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
         raise CompositionContractError(
             "a branch source never produced an accepted outcome")
     if stopped and failure_policy == "atomic":
-        # Nothing was committed, so nothing can be reported as skipped either.
-        skipped = []
-        decisions = []
+        # Roll back only this chunk. Prior-turn branch decisions and skips are
+        # already committed in the protected cursor and must remain authoritative.
+        skipped = list(resume.skipped)
+        decisions = list(resume.decisions)
 
     cursor = tuple(f"{node_id}#{index}"
                    for node_id in graph.order()
