@@ -16,7 +16,9 @@ from app.schemas import (
 from app.services import npl_dsl_compiler as compiler
 from app.services import npl_program_lifecycle as lifecycle
 from app.services import opportunity_rules as op
-from app.services.state_transition import StateTransitionService, migrate_world_state
+from app.services.state_transition import (
+    StateTransitionService, migrate_world_state, newly_accepted_event_ids,
+)
 from app.services import story_threads as story_thread_service
 from app.services.story_threads import _stable_id
 from test_npl2_n08_composition import (
@@ -509,6 +511,124 @@ def test_saved_and_ephemeral_waiting_process_identity_parity_and_replay_filter(o
         ("split", None, "terminal", None, "superseded"),
     ],
 )
+
+
+def test_n09_real_f3_merge_and_split_reconcile_active_process_atomically():
+    world, initial, entry = n08_fixture(live=True, activate=True)
+    initial, mira_thread_id, _ = _add_f7_goal_thread(world, initial)
+    _add_ivy_goal_and_evidence(world, initial)
+    compiled = _install_waiting_program(world, entry)
+
+    # First create an actual waiting N09 process bound to Mira's active F7 goal.
+    start_candidate = initial.model_copy(deep=True)
+    start_candidate.turn_index += 1
+    start_observation = _waiting_observation(compiled, op.clock(initial) + 5)
+    active, _ = StateTransitionService.apply_npl_program_instance_reconciliation(
+        world, initial, start_candidate, (start_observation,),
+    )
+    root_process = next(row for row in active.npl_program_instances
+                        if row.thread_id == mira_thread_id)
+    assert root_process.status == "active"
+
+    # Actual accepted F3 event + goal updates create a shared occurrence and
+    # real F7 merge via reconcile_persistent_story_threads (no mocked F7 logic).
+    merge_delta = StateDelta.model_validate({
+        "time_advance_minutes": 0,
+        "events": [{
+            "id": "n09-actual-shared",
+            "summary": "双方共同确认的线索",
+            "participant_character_ids": ["mira", "ivy"],
+            "known_by_character_ids": ["mira", "ivy"],
+            "importance": 2,
+        }],
+        "npc_goal_updates": [
+            {"character_id": "mira", "goal_id": "n09-goal", "status": "active",
+             "progress": 40, "source_event_id": "n09-actual-shared"},
+            {"character_id": "ivy", "goal_id": "n09-ivy-goal", "status": "active",
+             "progress": 40, "source_event_id": "n09-actual-shared"},
+        ],
+    })
+    merge_outcome = StateTransitionService.apply_with_outcome(
+        world, active, merge_delta, active.turn_index + 1,
+    )
+    assert merge_outcome.status == "accepted" and not merge_outcome.warnings
+    merge_event_ids = newly_accepted_event_ids(active, merge_outcome.state)
+    merged_f7, warnings = StateTransitionService.apply_story_thread_reconciliation(
+        world, active, merge_outcome.state, merge_delta, merge_outcome.receipts,
+        merge_event_ids, merge_event_ids, defer_npl_reconciliation=True,
+    )
+    assert not warnings
+    merged_thread = next(row for row in merged_f7.story_threads
+                         if row.lineage_kind == "merge" and row.state == "developing")
+    mira_root = next(row for row in merged_f7.story_threads if row.id == mira_thread_id)
+    assert mira_root.state == "merged"
+    # The cross-record intermediate is intentionally not serializable yet.
+    assert next(row for row in merged_f7.npl_program_instances
+                if row.thread_id == mira_thread_id).status == "active"
+    merged, _ = StateTransitionService.apply_npl_program_instance_reconciliation(
+        world, active, merged_f7, (),
+    )
+    superseded_root = next(row for row in merged.npl_program_instances
+                           if row.thread_id == mira_thread_id)
+    assert superseded_root.status == "terminal"
+    assert superseded_root.terminal_outcome == "superseded"
+    assert WorldState.model_validate(merged.model_dump(mode="python")) == merged
+
+    # Start a second process on the now-active merge thread, then produce a
+    # real accepted causal fork so F7 splits that parent in the next F3 turn.
+    merge_start_candidate = merged.model_copy(deep=True)
+    merge_start_candidate.turn_index += 1
+    merge_process_state, _ = StateTransitionService.apply_npl_program_instance_reconciliation(
+        world, merged, merge_start_candidate, (start_observation,),
+    )
+    merge_process = next(row for row in merge_process_state.npl_program_instances
+                         if row.thread_id == merged_thread.id)
+    assert merge_process.status == "active"
+
+    source_event_id = merged_thread.evidence_event_ids[-1]
+    split_delta = StateDelta.model_validate({
+        "time_advance_minutes": 0,
+        "events": [
+            {"id": "n09-actual-mira-branch", "summary": "Mira 的后续分支",
+             "participant_character_ids": ["mira", "ivy"],
+             "known_by_character_ids": ["mira", "ivy"],
+             "caused_by_event_ids": [source_event_id], "importance": 2},
+            {"id": "n09-actual-ivy-branch", "summary": "Ivy 的后续分支",
+             "participant_character_ids": ["mira", "ivy"],
+             "known_by_character_ids": ["mira", "ivy"],
+             "caused_by_event_ids": [source_event_id], "importance": 2},
+        ],
+        "npc_goal_updates": [
+            {"character_id": "mira", "goal_id": "n09-goal", "status": "active",
+             "progress": 60, "source_event_id": "n09-actual-mira-branch"},
+            {"character_id": "ivy", "goal_id": "n09-ivy-goal", "status": "active",
+             "progress": 60, "source_event_id": "n09-actual-ivy-branch"},
+        ],
+    })
+    split_outcome = StateTransitionService.apply_with_outcome(
+        world, merge_process_state, split_delta, merge_process_state.turn_index + 1,
+    )
+    assert split_outcome.status == "accepted" and not split_outcome.warnings
+    split_event_ids = newly_accepted_event_ids(merge_process_state, split_outcome.state)
+    split_f7, warnings = StateTransitionService.apply_story_thread_reconciliation(
+        world, merge_process_state, split_outcome.state, split_delta, split_outcome.receipts,
+        split_event_ids, split_event_ids, defer_npl_reconciliation=True,
+    )
+    assert not warnings
+    split_parent = next(row for row in split_f7.story_threads if row.id == merged_thread.id)
+    assert split_parent.state == "split" and len(split_parent.child_thread_ids) == 2
+    assert next(row for row in split_f7.npl_program_instances
+                if row.thread_id == merged_thread.id).status == "active"
+    split, _ = StateTransitionService.apply_npl_program_instance_reconciliation(
+        world, merge_process_state, split_f7, (),
+    )
+    superseded_merge = next(row for row in split.npl_program_instances
+                            if row.thread_id == merged_thread.id)
+    assert superseded_merge.status == "terminal"
+    assert superseded_merge.terminal_outcome == "superseded"
+    assert WorldState.model_validate(split.model_dump(mode="python")) == split
+
+
 def test_n09_projects_all_f7_pause_and_terminal_outcomes_without_rebinding(
     monkeypatch, thread_state, thread_outcome, expected_status, expected_pause, expected_outcome,
 ):
