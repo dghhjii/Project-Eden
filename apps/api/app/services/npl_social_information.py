@@ -313,6 +313,26 @@ def canonical_event(world, state, proposal):
     )
 
 
+def reviewed_member(world, state, faction_id, character_id):
+    """F3 target-member lookup backed by consented roster and accepted receipt."""
+    matches = [r for r in state.faction_states if r.faction_id == faction_id]
+    if len(matches) != 1 or character_id not in matches[0].member_character_ids:
+        return False
+    for entity in definitions(world):
+        _, spec, digest = config_for(world, entity.ref.storage_key)
+        if (spec.operation != "membership_change"
+                or spec.faction_id != faction_id or spec.target_id != character_id):
+            continue
+        row = _row(world, state, entity, digest)
+        if row is None:
+            continue
+        receipt_id = row.components[STATE].data["receipt_id"]
+        accepted = [e for e in state.events if e.id == receipt_id]
+        if len(accepted) == 1 and accepted[0].target_refs == [entity.ref]:
+            return True
+    return False
+
+
 def dynamic_member(world, state, faction_id, actor_id):
     """Only mutually consented, accepted membership *and* delegation grant access."""
     # The durable member list is authoritative for actual group eligibility.
