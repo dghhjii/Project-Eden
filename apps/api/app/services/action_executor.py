@@ -249,6 +249,11 @@ class RulePackageActionHandler:
             return _blocked_result(
                 context, request, proposal, precondition_result, "handler_payload_mismatch"
             )
+        from app.services.npl_constraints_scheduling import rule_available as n05_rule_available
+        if not n05_rule_available(context.world, context.state, proposal.payload.rule_id,
+                                  context.state.current_location_id):
+            return _blocked_result(context, request, proposal, precondition_result,
+                                   "n05_action_restricted")
         from app.services.npl_environment_task import rule_available
         if not rule_available(context.world, context.state, proposal.payload.rule_id,
                               context.state.current_location_id):
@@ -1029,6 +1034,26 @@ class ResourceGrantHandler:
                                      outcome="success", candidate_state=candidate)
 
 
+class ConstraintScheduleHandler:
+    """F2 computes a detached, reviewed N05 stage; F3 owns commit."""
+    def handle(self, context, request, proposal, precondition_result):
+        from app.services.npl_constraints_scheduling import candidate, validate_binding
+        _validate_correlation(request, proposal, precondition_result)
+        if not precondition_result.is_valid or not validate_binding(context.world, context.state, request, proposal):
+            return _blocked_result(context, request, proposal, precondition_result,
+                                   "n05_constraint_schedule_unavailable")
+        try:
+            prepared = candidate(context.world, context.state, proposal)
+        except (ValueError, TypeError, KeyError):
+            return _blocked_result(context, request, proposal, precondition_result,
+                                   "n05_constraint_schedule_unavailable")
+        return ActionExecutionResult(
+            action_id=request.action_id, proposal_id=proposal.proposal_id,
+            precondition_result=precondition_result, status="accepted",
+            outcome="success", candidate_state=prepared,
+        )
+
+
 class EnvironmentTaskHandler:
     """F2 detached reviewed environmental/task consequence."""
     def handle(self, context, request, proposal, precondition_result):
@@ -1129,6 +1154,7 @@ class ActionExecutor:
                 "entity_lifecycle": EntityLifecycleHandler(),
                 "social_information": SocialInformationHandler(),
                 "environment_task": EnvironmentTaskHandler(),
+                "constraint_schedule": ConstraintScheduleHandler(),
             }
         )
 
