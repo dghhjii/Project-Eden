@@ -447,6 +447,20 @@ async def coordinate_turn(
             if accepted is None:
                 break
             next_state = revised
+    # N04 consequences are derived from accepted actor actions, not a new
+    # discretionary director slot. Rebind after each accepted effect.
+    if not (planning_only or contest_disengage or dynamic_execution):
+        from app.services.npl_environment_task import proposals_for as n04_proposals
+        for _ in range(8):
+            legal = n04_proposals(request.world, next_state)
+            if not legal:
+                break
+            updated, occurrence = StateTransitionService.apply_reviewed_environment_task(
+                request.world, next_state, legal[0],
+            )
+            if occurrence is None:
+                break
+            next_state = updated
     # Derive E02 only from the final post-social primary evidence. A local
     # director may select a legally configured opportunity, never a character
     # action. F3 revalidates the exact same-revision proposal before appending.
