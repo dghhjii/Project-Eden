@@ -12,7 +12,7 @@ Before starting or resuming work, the single ordinary ChatGPT development chat a
 4. Inspect only the relevant source, consumers, tests, and existing feature branches / PRs.
 5. Resume the single active feature under master plan §0.16; do not restart completed work or assume historical snapshots are current.
 
-One ordinary ChatGPT chat is the sole architecture and code-writing agent. OpenCode is the Windows-local acceptance runner only; it must not independently edit production code or tests. Do not use the former A/B/C/D/E five-window parallel workflow. Do not allow multiple agents or chats to write the same project concurrently.
+One ordinary ChatGPT chat is the sole developer and sole writer of all project source, tests, documentation, configuration, assets and Git commits. OpenCode is a read-only Windows-local acceptance runner only. It must not edit any project file, apply patches, change dependencies, create commits/branches/PRs, push or merge. Do not use the former A/B/C/D/E five-window parallel workflow or allow multiple development chats.
 
 ### Authority and change control
 
@@ -28,7 +28,7 @@ One ordinary ChatGPT chat is the sole architecture and code-writing agent. OpenC
 
 ### Authorized execution and acceptance
 
-The single development chat implements approved architecture. Escalate genuinely unresolved product or contract decisions to the user; OpenCode must not independently alter code, tests, public interfaces, mathematical contracts, save schemas, authority boundaries, or phase scope.
+The single development chat implements and modifies the approved feature. Escalate genuinely unresolved product or contract decisions to the user. OpenCode may only synchronize an exact frozen SHA in an isolated detached worktree, run the supplied tests and return logs; it has no source, test, documentation, configuration, asset or Git write permission.
 
 A complete feature is delivered for one unified Windows-local acceptance on an exact frozen SHA. Mark LOCAL_ACCEPTED only after the required local tests actually pass, evidence is returned, and the code checkpoint is recorded. No separate formal acceptance for small commits, no mandatory duplicate independent review, and no GitHub CI acceptance gate. A bottom-layer capability without a real downstream consumer must be labelled "底层功能已实现，集成待完成". Never claim a partial feature or phase is complete.
 
@@ -116,7 +116,7 @@ Prioritize by newly executable system behavior, real dependencies / critical-pat
 
 - Only one ordinary ChatGPT chat may write project code. No Work, Workbench, Codex, Codex development tasks, or Codex coding quota. Switch chats only for actual interruption or context limits after saving handoff.
 - ChatGPT completes one full feature, performs necessary self-checks and delivers a frozen branch, full SHA, exact file list, local commands and pass criteria. Intermediate checkpoints are not formal acceptance candidates.
-- OpenCode performs acceptance in the verified Windows checkout at D:\BaiduNetdiskDownload\Project Eden. Check origin, branch, HEAD, dirty/untracked state and unpushed work; preserve backups and use a clean acceptance branch or isolated worktree at the exact SHA. No destructive reset/clean or force-push.
+- OpenCode performs read-only acceptance in the Windows checkout at D:\\BaiduNetdiskDownload\\Project Eden. Check origin, branch, HEAD, dirty/untracked state and unpushed work; preserve backups and use only a detached isolated worktree or safe copy at the exact SHA. It may fetch and read but must not create/move branches or write any project file. No destructive reset/clean, force-push or overwrite.
 - Run the agreed integrated feature matrix and necessary regression tests using actual repository scripts: backend pytest, frontend typecheck/test/build when applicable, SQLite persistence, save/resume, Windows and end-to-end checks as required. Synthetic data, temporary databases and fake/mock providers only.
 - Return actual HEAD, commands, exit codes, pass/fail/skip counts and failure evidence. The same chat fixes failures and delivers a new SHA; OpenCode revalidates the fix and necessary regressions. No claim of tests not run. Complete local acceptance before starting the next planned feature.
 - GitHub is for delivery, backup and version history. Do not manually dispatch, poll/wait for, or require GitHub Actions as project acceptance. Existing automatic workflows may remain. No per-small-commit formal acceptance or repetitive independent review.
@@ -157,7 +157,7 @@ If these cannot be answered, audit or clarify first; do not start coding.
 - The two-hour hard stop is cancelled. There is no fixed maximum duration for a feature. Continue complex work while it is making meaningful progress. If two evidence-backed attempts at the same repair fail, stop repeating the same approach and ask ChatGPT for a redesigned or simplified solution; this is not an automatic feature-abandonment rule.
 - URE2-U05 is restored to development eligibility. The former ABANDONED / PARTIALLY RETAINED decision is historical and superseded. Preserve all previous U05 code, branches, PRs, tests, and failure evidence; reassess the unfinished scope against current code and dependencies before implementation. Restoration does not mean U05 is complete or automatically the next task.
 - Keep the formal route F8 → URE2 → NPL2 → F9 → F11 → F10. URE2 includes U01–U12, including U05; NPL2 includes N01–N15. F9 requires formal URE2 and NPL2 exits; F11 precedes F10. No live game provider or real player-save validation before the approved F10 gate.
-- Use ChatGPT image generation available in the ordinary chat UI for original art, subject to the account's actual usage limits. Do not assume unlimited free quota and do not call paid image APIs without explicit user authorization. OpenCode organizes, saves, validates, and integrates assets; if it cannot retrieve an image from the UI, ask the user for the generated file rather than inventing a path.
+- Use ChatGPT image generation available in the ordinary chat UI for original art, subject to the account's actual usage limits. Do not assume unlimited free quota and do not call paid image APIs without explicit user authorization. The single development chat is responsible for all project asset files and manifests; OpenCode may only inspect existing assets as part of read-only acceptance and may not save, rename, modify or integrate them.
 - Keep the product story-first and bounded to story-relevant characters, places, events, and groups. Support relevant production, politics, conflict, and battle simulation without silently changing the approved product into a whole-world grand-strategy simulator.
 - Maintain ACTIVE_WORK.md for recovery and ASSET_MANIFEST.md for generated assets when the repository does not already have an equivalent authoritative file.
 
