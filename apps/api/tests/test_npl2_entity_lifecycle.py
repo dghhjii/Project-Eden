@@ -147,3 +147,48 @@ def test_invalid_authored_state_and_review_scope_rejected_without_repair():
     world.world_bible.entities[-1].attribute_schema["energy"] = {"key": "energy", "default": 0}
     with pytest.raises((ValueError, TypeError)):
         item.validate_lifecycle_definitions(world)
+
+
+def test_actual_preconditions_consume_item_presence_not_just_definition():
+    from app.domain.actions import ActionProposal, ActionRequest, RuleActionPayload
+    from app.services.action_preconditions import (
+        build_action_validation_context, validate_action_preconditions,
+    )
+    world, initial = fixture()
+    state = initial.model_copy(update={"turn_index": initial.turn_index + 1}, deep=True)
+    item_ref = EntityRef(kind="item", id="ordinary-letter")
+    actor = EntityRef(kind="character", id="hero")
+    def reasons(snapshot):
+        request = ActionRequest(
+            action_id="inspect-item", intent="Inspect reviewed item",
+            actor_ref=actor, target_refs=[item_ref], requested_by="player",
+            expected_turn_index=snapshot.turn_index, rule_version=1,
+        )
+        proposal = ActionProposal(
+            proposal_id="inspect-item", action_id="inspect-item",
+            action_kind="player.rule", target_refs=[item_ref],
+            payload=RuleActionPayload(rule_id="inspect-item"),
+        )
+        context = build_action_validation_context(world, snapshot)
+        return {issue.code for issue in validate_action_preconditions(context, request, proposal).issues}
+    assert "item_not_available" in reasons(state)
+    proposal, = item.proposals_for(world, state)
+    introduced, event = StateTransitionService.apply_director_entity_lifecycle(world, state, proposal)
+    assert event is not None
+    assert "item_not_available" not in reasons(introduced)
+    moved = advance_with_evidence(introduced, "reviewed-letter-opened")
+    changed, _ = StateTransitionService.apply_director_entity_lifecycle(
+        world, moved, item.proposals_for(world, moved)[0])
+    departing = advance_with_evidence(changed, "reviewed-letter-stored")
+    departed, _ = StateTransitionService.apply_director_entity_lifecycle(
+        world, departing, item.proposals_for(world, departing)[0])
+    assert "item_not_available" in reasons(departed)
+
+
+def test_orphan_lifecycle_event_must_not_be_interpreted_as_presence():
+    world, initial = fixture()
+    corrupt = initial.model_copy(deep=True)
+    corrupt.events.append(evidence(initial, item._identity("ordinary-letter", "introduce"), 4))
+    with pytest.raises(ValueError, match="without durable"):
+        migrate_world_state(world, corrupt)
+    assert not item.available(world, initial, "ordinary-letter")
