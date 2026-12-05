@@ -682,6 +682,35 @@ def resume_waiting_stage(world, state, instance, observer_id, *, director=None):
     def blocked():
         return CompositionResult("blocked", state)
 
+    boundary_iteration = iteration_for(boundary.program_id, boundary.node_id) + 1
+    current_stage_key = stage_key(
+        boundary.kind, boundary.program_id, boundary.node_id,
+        boundary_iteration if boundary.kind == "repeat" else None,
+    )
+
+    parallel_index = next((i for i, frame in enumerate(frames)
+                           if frame.kind == "parallel"), None)
+    if parallel_index is not None:
+        # A Delay inside Parallel can be resumed atomically by replaying the
+        # entire required group from one pre-stage snapshot. Repeat inside a
+        # Parallel remains blocked because its siblings would need durable
+        # per-iteration receipts to avoid replay.
+        if boundary.kind != "delay" or child.get("kind") != "effect":
+            return blocked()
+        frame = frames[parallel_index]
+        try:
+            changed, ids, trace = engine.run(
+                frame.program_id, frame.fingerprint, state,
+                frame.node_id, root_program_id=instance.program_id,
+                resume_boundary=boundary.model_copy(update={"continuation": []}),
+            )
+        except (Deferred, Refused):
+            return blocked()
+        return _unwind_continuation(
+            world, engine, compiled, instance, state, changed, ids, trace,
+            tuple(frames[:parallel_index]), [current_stage_key], observer_id,
+        )
+
     # Re-evaluate every path condition before performing the resumed effect.
     # A changed branch/finished Repeat cancels the old cursor and continues
     # only the still-valid outer composition path.
@@ -759,11 +788,6 @@ def resume_waiting_stage(world, state, instance, observer_id, *, director=None):
             # same pre-stage snapshot. A partial branch replay is forbidden.
             return blocked()
 
-    boundary_iteration = iteration_for(boundary.program_id, boundary.node_id) + 1
-    current_stage_key = stage_key(
-        boundary.kind, boundary.program_id, boundary.node_id,
-        boundary_iteration if boundary.kind == "repeat" else None,
-    )
     if current_stage_key in instance.completed_stage_keys:
         raise Refused("N10 temporal stage would replay")
 
