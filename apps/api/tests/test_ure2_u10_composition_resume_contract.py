@@ -384,3 +384,26 @@ def test_v2_recipe_rejects_a_branch_edge_that_would_create_a_cycle():
             }],
             "max_total_minutes": 2,
         })
+
+
+def test_resume_rejects_a_completed_node_whose_dependency_is_not_complete(monkeypatch):
+    monkeypatch.setattr(
+        "app.services.ure_composition_states._stage_apply", _fake_stage_apply)
+    graph = RecipeGraph(
+        COMPOSITION_VERSION, "cursor-before-dependency",
+        (
+            RecipeNode("source", "production", 1, StageWrites(("source",))),
+            RecipeNode("child", "production", 1, StageWrites(("child",))),
+        ),
+        (("source", "child"),), 2)
+    corrupt = ResumeState(
+        completed=frozenset({"child#0"}),
+        continuation=(("child", 1),))
+    with pytest.raises(CompositionContractError, match="before its dependencies"):
+        compose_states(
+            graph, WorldState(entity_attributes={"character:lyra": {}}),
+            {
+                "source": {"key": "source", "delta": 1, "minutes": 1},
+                "child": {"key": "child", "delta": 1, "minutes": 1},
+            },
+            resume=corrupt, budget_minutes=2, allow_chunking=True)
