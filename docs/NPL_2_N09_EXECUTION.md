@@ -66,3 +66,17 @@ Run from `D:\\BaiduNetdiskDownload\\Project Eden\\apps\\api` against the exact f
 For each command, report exact tested SHA, command, exit code, collected/passed/failed/skipped counts and failure log. All five groups must exit 0 with zero failures; no skips are expected in the focused N09 cases. If a failure is found, return the exact failing test and log to the same ChatGPT development chat for a scoped fix and a new SHA. Do not repair in OpenCode.
 
 No default full backend suite, frontend build, GitHub Actions, real provider, real player save or N10 continuation test is required for this N09-only candidate. N09 remains **not locally accepted** until the user supplies the exact-SHA Windows results.
+
+
+## 2026-12-06 — first Windows report and scoped test-fixture repair
+
+- User-forwarded OpenCode result for implementation candidate `cf96c049db9199f76598503135e0ae639c47dd7c`: N09 17 passed / 2 failed / 1 error. Other groups passed on that SHA: N08 47, N06/N07 115, F7 52, migration/F3 22.
+- Both failed parameter cases were invalid test fixtures, not production defects: the test directly changed a goal-rooted `StoryThreadRecord` to `merged` or `split` without constructing the reciprocal F7 lineage required by the unchanged WorldState validator. A merged parent must point to exactly one merge child with two reciprocal parents; a split parent must be a valid two-goal merge thread with exactly two reciprocal split children. Production lineage guards remain unchanged.
+- The parity test's `offline` argument was unresolved because this test module had not imported the shared pytest fixture. It now imports the same `offline` fixture used by the N08 and F7 consumer tests. The test still exercises both real HTTP consumers: `/api/game/turn` and `/api/sessions/{id}/turns`, then checks identical persisted process identity and replay rejection.
+- Repair on the same branch: `fbd8ad3a2fa2d192a09abbb18a45a248e9a60780`. Only `apps/api/tests/test_npl2_n09_lifecycle.py` changed from the failed candidate. Added valid reciprocal merge/split graph construction with two real goal identities, accepted synthetic evidence, exact parent/child links and timeline alignment; split children retain their own goal-specific evidence. No production file, validator, or test deletion/skip was changed.
+- Minimal recheck on exact repair SHA from `apps/api` in detached read-only Windows worktree:
+```powershell
+python -m pytest -q tests/test_npl2_n09_lifecycle.py
+```
+  This re-runs all 20 N09 cases, including both repaired lineage cases and the real Saved/Ephemeral parity consumer. Require exit 0, 20 passed, zero failed/errors/skips. The other four groups above passed on the previous SHA and no production source changed in this repair; rerun them only if OpenCode's complete review finds a relevant regression or the N09 run exposes one.
+- No GitHub Actions, full backend suite, real provider or real player save. The repair SHA remains **NOT LOCAL_ACCEPTED** until its exact-SHA N09 command passes.
