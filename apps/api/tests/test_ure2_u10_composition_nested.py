@@ -198,3 +198,14 @@ def test_nested_branch_sources_and_alternative_targets_are_namespaced():
     assert branch.source_node_id == "sub.source"
     assert branch.when_true == ("sub.success",)
     assert branch.when_false == ("sub.failure",)
+
+
+def test_reference_wrapper_cannot_smuggle_ignored_time_or_repetition():
+    child = _spec("child", [{
+        "node_id": "work", "rule_id": "train", "operation": "evolution",
+        "minutes": 1, "writes": ["skill"]}])
+    parent = _spec("parent", [{
+        "node_id": "sub", "rule_id": "child", "operation": "recipe",
+        "minutes": 2, "repeat": 2, "writes": ["skill"]}])
+    with pytest.raises(ExpansionError, match="cannot own time, repeat"):
+        expand_recipe(parent, {"child": child})
