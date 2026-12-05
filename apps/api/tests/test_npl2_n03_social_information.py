@@ -194,6 +194,7 @@ def test_group_membership_needs_independent_actor_consent_and_office_delegation(
     ])
     assert not n03.dynamic_member(world, state, "guild", "worker")
     member, receipt = settle(world, state)
+    assert "worker" in next(r for r in member.faction_states if r.faction_id == "guild").member_character_ids
     assert not n03.dynamic_member(world, member, "guild", "worker")
     later = member.model_copy(deep=True)
     later.turn_index += 1
@@ -343,6 +344,7 @@ def test_dynamic_group_representative_permission_uses_two_accepted_roles():
 
     state.events.extend([consent("join-consent", 2), decision("approved-join", 3)])
     member, _ = settle(world, state)
+    assert "newcomer" in next(r for r in member.faction_states if r.faction_id == "a").member_character_ids
     assert "group_representative_not_member" in missing_membership(member)
     advanced = member.model_copy(deep=True)
     advanced.turn_index = 4
