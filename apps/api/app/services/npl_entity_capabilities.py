@@ -100,6 +100,9 @@ def validate_lifecycle_snapshot(world, state):
     for entity in definitions(world):
         row = _record(world, state, entity.ref.id)
         if row is None:
+            if any(event.id in {_identity(entity.ref.id, operation) for operation in OPERATIONS}
+                   for event in state.events):
+                raise ValueError("lifecycle receipt without durable entity record")
             continue
         phase = row.components[STATE].data["phase"]
         # Retention may prune older event receipts. The durable record remains
