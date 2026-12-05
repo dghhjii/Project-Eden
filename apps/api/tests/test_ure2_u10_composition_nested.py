@@ -165,3 +165,36 @@ def test_nested_review_binds_transitive_leaf_and_executes_real_settlement():
         "rate_ticks_per_minute"] = 2
     with pytest.raises(CompositionReviewRequired):
         reviewed_recipe_entry(changed, "parent")
+
+
+def test_nested_branch_sources_and_alternative_targets_are_namespaced():
+    child = CompositionSpecV2.model_validate({
+        "version": 2, "recipe_id": "child-with-branch",
+        "nodes": [
+            {"node_id": "source", "rule_id": "train",
+             "operation": "evolution", "minutes": 1, "writes": ["source"]},
+            {"node_id": "success", "rule_id": "train",
+             "operation": "evolution", "minutes": 1, "writes": ["result"]},
+            {"node_id": "failure", "rule_id": "train",
+             "operation": "evolution", "minutes": 1, "writes": ["result"]},
+        ],
+        "edges": [["source", "success"], ["source", "failure"]],
+        "branches": [{
+            "branch_id": "choose", "source_node_id": "source",
+            "fact": "minutes", "operator": "ge", "threshold": 1,
+            "when_true": ["success"], "when_false": ["failure"],
+        }],
+        "max_total_minutes": 3,
+    })
+    parent = _spec("parent-with-branch", [{
+        "node_id": "sub", "rule_id": "child",
+        "operation": "recipe", "minutes": 1,
+        "writes": ["source", "result"],
+    }])
+    expanded = expand_recipe(parent, {"child": child})
+    assert len(expanded.branches) == 1
+    branch = expanded.branches[0]
+    assert branch.branch_id == "sub.choose"
+    assert branch.source_node_id == "sub.source"
+    assert branch.when_true == ("sub.success",)
+    assert branch.when_false == ("sub.failure",)
