@@ -801,7 +801,7 @@ async def coordinate_turn(
                                and event.summary not in turn.narration]
                     if notices:
                         turn = turn.model_copy(update={"narration": (
-                            turn.narration + "\\n\\n" + "\\n".join(dict.fromkeys(notices))
+                            turn.narration + "\n\n" + "\n".join(dict.fromkeys(notices))
                         ).strip()})
         except (ValueError, TypeError, KeyError, AttributeError):
             raise TurnRejected("primary_rejected") from None
