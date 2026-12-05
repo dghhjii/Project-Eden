@@ -281,7 +281,17 @@ async def coordinate_turn(
         record("initial_route", "direct_story")
         record("selected_route", "deepseek")
 
-    if route is not None and route.mode == "local":
+    planning_only = route is not None and route.recipe_planning_only
+    dynamic_execution = route is not None and route.dynamic_recipe is not None
+    if planning_only:
+        turn = StoryTurn(chapter="组合方案", narration="已检查可用规则，尚未执行任何组合。",
+                         speaker_name=request.world.protagonist_name,
+                         speaker_role=request.world.protagonist_role,
+                         dialogue="请确认方案后再执行。" if route.recipe_proposal else "目前没有可确认的组合方案。",
+                         choices=[])
+        delta = StateDelta(time_advance_minutes=0)
+        model, cache = "local-fallback", CacheMetrics()
+    elif route is not None and route.mode == "local":
         turn, delta = build_local_action_turn(request, route)
         model = ("local-rule-engine" if route.reason == "deterministic_rule"
                  else f"{route.model} + local-rule-engine")
@@ -318,6 +328,7 @@ async def coordinate_turn(
         **({"contest_review": contest_review, "contest_rule_id": contest_rule_id,
             **({"contest_disengage": True} if contest_disengage else {})} if contest_rule_id else {}),
         **({"world_review": world_review} if world_review is not None else {}),
+        **({"dynamic_recipe": route.dynamic_recipe} if dynamic_execution else {}),
     )
     if outcome.status == "rejected":
         record("primary_acceptance", "rejected")
@@ -327,7 +338,7 @@ async def coordinate_turn(
     record("primary_acceptance", "accepted", len(accepted_proposal_event_ids))
     record("primary_receipts", "accepted", len(outcome.receipts))
 
-    if route is not None and route.mode != "local":
+    if route is not None and route.mode != "local" and not planning_only:
         if route.reason == "jev_unavailable":
             warnings.append("JEV 决策路由不可用，已交由主叙事模型处理本回合。")
         elif route.reason == "budget_skipped_jev":
@@ -362,8 +373,8 @@ async def coordinate_turn(
         record("dispatch", "budget_denied")
         warnings.append("本存档预算不足，已跳过主模型调用并使用本地剧情回退。")
         jev_warnings = ["主剧情预算保护已触发，本轮同时暂停后台 JEV 社会模拟。"]
-    elif contest_disengage:
-        # A zero-time explicit decision is not an NPC scheduling interval.
+    elif contest_disengage or dynamic_execution or planning_only:
+        # Isolated composition or a zero-time explicit decision is not an NPC scheduling interval.
         jev_warnings = []
     else:
         # Only the post-primary accepted occurrence set may trigger this
@@ -407,7 +418,7 @@ async def coordinate_turn(
     director_runtime = None
     # Opt-in only suppresses NEW director interventions. Existing accepted facts,
     # claim/refusal choices, primary/social settlement and clocks remain unchanged.
-    if not contest_disengage and not cache.budget_blocked and director_preference != "no_intervention":
+    if not (contest_disengage or dynamic_execution or planning_only) and not cache.budget_blocked and director_preference != "no_intervention":
         if director_port is None:
             # Production remains deterministic until the separate F10 provider gate.
             proposal = select_opportunity(request.world, current_state, next_state,
