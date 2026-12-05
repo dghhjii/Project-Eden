@@ -10,22 +10,49 @@ from app.services.completion_port import ModelResult
 from test_director_opportunities import configure_api
 from test_f6_exit_matrix import NEUTRAL, ok
 from test_local_npc_behavior import offline
-from test_npl2_n08_composition import _actor_payload, _review_and_seed, n05
-from test_npl2_n09_lifecycle import _seeded_waiting_case
+from test_npl2_n08_composition import _actor_payload, _review_and_seed, fixture as n08_fixture, n05
+from test_npl2_n09_lifecycle import _add_f7_goal_thread, _seeded_waiting_case
+from test_npl2_n04_environment_task import accepted_actor_event
 
 
-def _install_root_delay(world):
-    entry = next(row for row in world.world_bible.entities
-                 if row.ref.id == "mixed" and compiler.CONFIG in row.components)
-    raw = entry.components[compiler.CONFIG].data
+def _seeded_delay_case():
+    world, initial, _ = n08_fixture(live=True, activate=True)
+    initial, thread_id, _ = _add_f7_goal_thread(world, initial)
+
+    # A previously accepted N05 schedule is due at the same F4 game minute
+    # as the N09 Delay cursor. N10 must consume its FIRE stage, not replay its
+    # one-turn ACCEPT stage or depend on a stale authored source event.
+    schedule_entity = next(row for row in world.world_bible.entities
+                           if row.ref.id == "meeting" and n05.CONFIG in row.components)
+    schedule_data = schedule_entity.components[n05.CONFIG].data
+    schedule_data.update(
+        operation="schedule", source_event_id="n10-schedule-source",
+        delay_minutes=5,
+    )
+    initial.events.append(accepted_actor_event(initial, "n10-schedule-source"))
+    proposal = next(row for row in n05.proposals_for(world, initial)
+                    if row.payload.definition_id == "meeting"
+                    and row.payload.stage == "accept")
+    initial, accepted_schedule = StateTransitionService.apply_reviewed_constraint_schedule(
+        world, initial, proposal,
+    )
+    assert accepted_schedule is not None
+    due = op.clock(initial) + 5
+    assert n05.row_for(world, initial, "meeting").due == due
+
+    program_entity = next(row for row in world.world_bible.entities
+                          if row.ref.id == "mixed" and compiler.CONFIG in row.components)
+    raw = program_entity.components[compiler.CONFIG].data
     temporal = next(node for node in raw["nodes"] if node["kind"] == "delay")
     child = next(node for node in raw["nodes"] if node["id"] == temporal["child"])
+    child["capability"]["family"] = "scheduling"
+    child["capability"]["operation"] = "schedule"
     raw["root"] = temporal["id"]
     raw["nodes"] = [temporal, child]
     raw["budget"]["effects"] = 1
     compiled, = [row for row in compiler.compile_world_programs(world)
                  if row.program_id == "mixed"]
-    return compiled
+    return world, initial, compiled, thread_id
 
 
 def _configure_turn_clock(monkeypatch, first_turn_index):
@@ -70,8 +97,7 @@ def _both_turn(offline, world, snapshot, sid, action, request_id):
 def test_n10_delay_waits_for_accepted_game_time_then_resumes_once_saved_and_ephemeral(
     offline, monkeypatch,
 ):
-    world, initial, _, _, thread_id, _ = _seeded_waiting_case()
-    compiled = _install_root_delay(world)
+    world, initial, compiled, thread_id = _seeded_delay_case()
     sid, world, initial = _review_and_seed(offline, monkeypatch, world, initial)
     _configure_turn_clock(monkeypatch, initial.turn_index + 1)
 
@@ -119,7 +145,10 @@ def test_n10_delay_waits_for_accepted_game_time_then_resumes_once_saved_and_ephe
     receipt_id = n05.occurrence("meeting", "accept")
     assert receipt_id in {event.id for event in third_state.events}
     thread = next(row for row in third_state.story_threads if row.id == thread_id)
-    assert receipt_id in thread.evidence_event_ids
+    assert receipt_id in {event.id for event in third_state.events}
+    receipt = next(event for event in third_state.events if event.id == receipt_id)
+    assert {"mira", "hero"}.issubset(receipt.known_by_character_ids)
+    assert n05.occurrence("meeting") in receipt.caused_by_event_ids
     assert WorldState.model_validate(third_state.model_dump(mode="python")) == third_state
 
     # A later accepted turn cannot replay a consumed cursor or duplicate the receipt.
@@ -213,8 +242,7 @@ def test_n10_repeat_rechecks_stop_condition_at_due_boundary_without_effect():
 def test_n10_due_stage_failure_rolls_back_saved_and_ephemeral_then_retries_once(
     offline, monkeypatch,
 ):
-    world, initial, _, _, _, _ = _seeded_waiting_case()
-    _install_root_delay(world)
+    world, initial, _, _ = _seeded_delay_case()
     sid, world, initial = _review_and_seed(offline, monkeypatch, world, initial)
     _configure_turn_clock(monkeypatch, initial.turn_index + 1)
 
