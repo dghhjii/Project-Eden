@@ -7,6 +7,7 @@ from app.schemas import (
     NPCGoalRecord,
     NplCompositionObservation,
     NplWaitObservation,
+    StateDelta,
     StoryThreadGoalRef,
     StoryThreadRecord,
     WorldEventRecord,
@@ -16,6 +17,7 @@ from app.services import npl_dsl_compiler as compiler
 from app.services import npl_program_lifecycle as lifecycle
 from app.services import opportunity_rules as op
 from app.services.state_transition import StateTransitionService, migrate_world_state
+from app.services import story_threads as story_thread_service
 from app.services.story_threads import _stable_id
 from test_npl2_n08_composition import (
     _actor_payload,
@@ -180,7 +182,7 @@ def _valid_merge_parent_transition(world, started, thread_id, start_event_id):
     )
     by_id[merge_id] = merge
     candidate.story_threads = list(by_id.values())
-    return WorldState.model_validate(candidate.model_dump(mode="python"))
+    return candidate
 
 
 def _valid_split_start_state(world, initial, thread_id, start_event_id):
@@ -208,7 +210,7 @@ def _valid_split_start_state(world, initial, thread_id, start_event_id):
         created_turn=candidate.turn_index, updated_turn=candidate.turn_index,
     )
     candidate.story_threads = list(by_id.values())
-    return WorldState.model_validate(candidate.model_dump(mode="python")), merge_id
+    return candidate, merge_id
 
 
 def _valid_split_parent_transition(started, merge_id, start_event_id):
@@ -245,7 +247,7 @@ def _valid_split_parent_transition(started, merge_id, start_event_id):
     ]
     by_id.update({row.id: row for row in children})
     candidate.story_threads = list(by_id.values())
-    return WorldState.model_validate(candidate.model_dump(mode="python"))
+    return candidate
 
 
 def test_reviewed_thread_goal_is_fingerprint_bound_and_must_be_in_scope():
@@ -508,7 +510,7 @@ def test_saved_and_ephemeral_waiting_process_identity_parity_and_replay_filter(o
     ],
 )
 def test_n09_projects_all_f7_pause_and_terminal_outcomes_without_rebinding(
-    thread_state, thread_outcome, expected_status, expected_pause, expected_outcome,
+    monkeypatch, thread_state, thread_outcome, expected_status, expected_pause, expected_outcome,
 ):
     world, previous, _, observation, thread_id, start_event_id = _seeded_waiting_case(
         include_ivy=thread_state in {"merged", "split"},
@@ -535,9 +537,35 @@ def test_n09_projects_all_f7_pause_and_terminal_outcomes_without_rebinding(
             "terminal_outcome": thread_outcome,
             "updated_turn": changed.turn_index,
         })
-    projected, _ = StateTransitionService.apply_npl_program_instance_reconciliation(
-        world, started, changed, (),
-    )
+    if thread_state in {"merged", "split"}:
+        # Exercise the production F7 -> N09 transaction seam: F7 has produced
+        # a valid terminal graph, but the active N09 projection must remain
+        # temporarily unvalidated until N09 consumes that exact graph.
+        monkeypatch.setattr(
+            story_thread_service, "reconcile_persistent_story_threads",
+            lambda *args, **kwargs: (tuple(changed.story_threads), ()),
+        )
+        monkeypatch.setattr(
+            StateTransitionService, "_validate_story_thread_lineage",
+            staticmethod(lambda *args, **kwargs: None),
+        )
+        f7_state, f7_warnings = StateTransitionService.apply_story_thread_reconciliation(
+            world, started, changed, StateDelta(time_advance_minutes=0), (),
+            frozenset(), frozenset(), defer_npl_reconciliation=True,
+        )
+        assert not f7_warnings
+        f7_thread = next(row for row in f7_state.story_threads if row.id == thread_id)
+        assert f7_thread.state == thread_state
+        # This is an intentional in-transaction intermediate: N09 still has
+        # the previous active projection. It must not escape the coordinator.
+        assert f7_state.npl_program_instances[0].status == "active"
+        projected, _ = StateTransitionService.apply_npl_program_instance_reconciliation(
+            world, started, f7_state, (),
+        )
+    else:
+        projected, _ = StateTransitionService.apply_npl_program_instance_reconciliation(
+            world, started, changed, (),
+        )
     instance, = projected.npl_program_instances
 
     assert instance.id == before.id
