@@ -292,9 +292,6 @@ def _validate_pinned_wait_boundary(root, boundary, compiled_by_id):
                         or frame.child_index != (0 if frame.child_id == parent_node["then"] else 1)):
                     raise ValueError("N10 Branch continuation edge mismatch")
             elif frame.kind == "nested":
-                if frame.child_index != -1:
-                    raise ValueError("N10 Nested continuation index mismatch")
-            elif frame.kind == "nested":
                 if frame.child_id != parent_node["program_id"] or frame.child_index != -1:
                     raise ValueError("N10 Nested continuation edge mismatch")
                 child_program = compiled_by_id.get(frame.child_id)
