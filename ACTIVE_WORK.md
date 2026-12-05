@@ -249,3 +249,20 @@ Retain all other limits: no dedicated promotion/recipe permission negatives, his
 
 **2026-12-06 NPL2-N06:** serial branch `feature/npl2-n06-typed-dsl-20261206` directly from accepted N05. Production/test checkpoint `3e3069dcd468e4669c8b234963b1093591398b44`. Versioned typed static AST, six structures, eight condition families, all 25 capability references, scope/owner/version/budget/dependency/snapshot binding, normalization and V5 preservation. Actual world review, compiler stripping, Saved review-receipt creation/read, Ephemeral request and save validation. No program execution or runtime condition evaluation (N07/N08/N09). **FROZEN_LOCAL_ACCEPTANCE_CANDIDATE / NOT LOCAL_ACCEPTED**. See `docs/NPL_2_N06_EXECUTION.md` for exact scope and selective commands. No tests run here, no Actions/default full suite, no N07 before actual disposition.
 
+
+
+
+## 2026-12-06 — N06 selective acceptance failure and test-only repair
+
+OpenCode user-forwarded evidence for `b9797e6cbb9372692a021be7a2891ac1d307fee8`: backend batches 62 passed / 1 failed, 90 passed, 75 passed, 221 passed (448 passed, 1 failed in total). Final local report still being assembled at time of handoff. **NOT LOCAL_ACCEPTED.** No failed run is represented as a pass.
+
+Failure: tests/test_npl2_n06_typed_dsl.py::test_actual_manual_review_rejects_invalid_program_and_preserves_normalized_save. Expected N06 review rejection but HTTP 409 returned the immutable world identity guard ("不能在修订中更改世界身份。"). Source confirms ReviewWorkspace.edit checks request.world.id against prior.world.id before N06 validation; original test compiled an unrelated legacy draft and edited it with rule_fixture's world. This is a test-fixture mismatch, not evidence that the N06 validation rejected the bad capability version.
+
+Repair `7978f653582757929f585a7df232aaa5dcd91a14`: compile a deepcopy of the same synthetic world through the actual model compiler, assert returned world identity matches and unreviewed N05/N06 components were stripped, then submit the invalid and valid manual revisions using that exact world identity. Preserve specific N06 rejection and unchanged DB counts. Additional assertions ensure unchanged prior revision/history after rejection, no DB writes before confirmation, exact confirmed revision, one new world/review/session row and canonical reload. No production identity guard, compiler, repository, frontend, or test expectation weakened. The remaining successful paths of this test have not yet been executed on the new candidate.
+
+Minimum local recheck in a fresh isolated detached worktree at final exact handoff HEAD, from apps/api:
+```powershell
+python -m pytest -vv --tb=long tests/test_npl2_n06_typed_dsl.py::test_actual_manual_review_rejects_invalid_program_and_preserves_normalized_save
+python -m pytest -q tests/test_npl2_n06_typed_dsl.py
+```
+Require specific N06 409 for invalid version, successful same-world manual review, unchanged database/revision history before confirmation, confirmed canonical save and migration roundtrip. Report exact SHA, native pytest counts, failures/skips and tracebacks if any. Preserve prior 90/75/221 passed batches if production and other tests remain unchanged; no default full suite, no Actions, no N07. No test run by developer chat. Retain original finite N06 scope and all unverified boundaries; await complete first report for additional findings.
