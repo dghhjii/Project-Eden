@@ -375,7 +375,7 @@ def build_local_action_turn(
         time_advance_minutes=0,
         rule_actions=[{
             "action_id": route.action_id,
-            "summary": rule.label if route.contest_disengage else route.action_label,
+            "summary": rule.label if route.contest_disengage or route.npl_player_program else route.action_label,
             **({"target_entity_id": target} if target is not None else {}),
             **({"location_id": request.world_state.current_location_id} if route.contest_target_key or route.npl_player_target else {}),
             "importance": 2,
