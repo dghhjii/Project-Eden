@@ -405,6 +405,10 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
             graph = RecipeGraph(
                 graph.version, graph.recipe_id, graph.nodes,
                 graph.edges + tuple(extra), graph.max_total_minutes)
+    if any(n.time_mode == "shared_interval" for n in graph.nodes) \
+            and interval_start_minute is None:
+        raise CompositionContractError(
+            "shared interval composition requires an authoritative absolute clock")
     needs_world = any(n.operation in ("contest", "progress", "check") for n in graph.nodes)
     if needs_world and world is None:
         raise CompositionContractError(
@@ -529,10 +533,14 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
             source = by_id[source_id]
             if (continuation.get(source_id, 0) >= source.repeat
                     and continuation.get(node.node_id, 0) < node.repeat
-                    and node.node_id not in expected_skipped
-                    and source_id not in node_windows):
-                raise CompositionContractError(
-                    "shared interval source window is missing from the resume checkpoint")
+                    and node.node_id not in expected_skipped):
+                source_window = node_windows.get(source_id)
+                if source_window is None:
+                    raise CompositionContractError(
+                        "shared interval source window is missing from the resume checkpoint")
+                if source_window[1] != interval_start_minute:
+                    raise CompositionContractError(
+                        "shared interval child can resume only at its source-window boundary")
     pending = [p for p in branches if p.branch_id not in {d[0] for d in resume.decisions}]
     stopped = False
     paused = False
@@ -940,8 +948,27 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
             skipped.extend(item for item in skip if item not in skipped)
             decisions.extend(decided)
             pending = [p for p in pending if p not in ready]
-        # Accepted interval windows are part of the protected activity cursor,
-        # so a dependent shared-interval node may safely resume in a later turn.
+        # Close newly selected branch skips before deciding whether an
+        # unfinished shared-interval child can cross this chunk boundary.
+        changed = True
+        while changed:
+            changed = False
+            for node_id in by_id:
+                if node_id not in skipped and any(
+                        dep in skipped for dep in direct_deps[node_id]):
+                    skipped.append(node_id)
+                    changed = True
+        chunk_end = (interval_start_minute + executed_minutes
+                     if interval_start_minute is not None else None)
+        for node in graph.nodes:
+            if (node.time_mode != "shared_interval"
+                    or node.node_id in skipped
+                    or continuation.get(node.node_id, 0) >= node.repeat):
+                continue
+            source_window = node_windows.get(node.interval_source_node_id)
+            if source_window is not None and source_window[1] != chunk_end:
+                raise CompositionContractError(
+                    "shared interval child must settle before its source interval expires")
     if pending and not stopped and not paused:
         raise CompositionContractError(
             "a branch source never produced an accepted outcome")
