@@ -467,6 +467,17 @@ def test_v17_save_drops_untrusted_n09_process_extension_and_upgrades_to_v18():
 
 def test_saved_and_ephemeral_waiting_process_identity_parity_and_replay_filter(offline, monkeypatch):
     from app.repositories.sessions import get_session
+    original_f7_reconcile = StateTransitionService.apply_story_thread_reconciliation
+    defer_flags = []
+
+    def capture_f7_reconcile(*args, **kwargs):
+        defer_flags.append(kwargs.get("defer_npl_reconciliation", False))
+        return original_f7_reconcile(*args, **kwargs)
+
+    monkeypatch.setattr(
+        StateTransitionService, "apply_story_thread_reconciliation",
+        staticmethod(capture_f7_reconcile),
+    )
     world, initial, compiled, _, thread_id, start_event_id = _seeded_waiting_case()
     sid, world, initial = _review_and_seed(offline, monkeypatch, world, initial)
     configure_api(monkeypatch, _actor_payload())
@@ -478,6 +489,7 @@ def test_saved_and_ephemeral_waiting_process_identity_parity_and_replay_filter(o
     saved = ok(offline.post(f"/api/sessions/{sid}/turns", json={
         "player_action": "观察", "request_id": "n09-waiting-start",
     }))
+    assert defer_flags == [True, True]
     assert ephemeral["world_state"] == saved["world_state"]
     state = WorldState.model_validate(saved["world_state"])
     instance, = state.npl_program_instances
