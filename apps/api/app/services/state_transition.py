@@ -1214,8 +1214,16 @@ class StateTransitionService:
         receipts: tuple[ProposalAcceptance, ...],
         primary_event_ids: frozenset[str],
         accepted_event_ids: frozenset[str],
+        *,
+        defer_npl_reconciliation: bool = False,
     ) -> tuple[WorldState, tuple[str, ...]]:
-        """F3-authorized, same-transaction persistence of derived thread lifecycle."""
+        """F3-authorized, same-transaction persistence of derived thread lifecycle.
+
+        The turn coordinator may defer only the cross-record WorldState check
+        until N09 has projected the matching process lifecycle. F7 lineage is
+        still validated here; the final WorldState is validated by N09 before
+        the accepted turn is returned.
+        """
         from app.services.story_threads import (
             _stable_id, reconcile_persistent_story_threads, summarize_thread_relations,
         )
@@ -1233,7 +1241,20 @@ class StateTransitionService:
                 delta, receipts, primary_event_ids, accepted_event_ids,
             )
             updated = candidate.model_copy(update={"story_threads": list(records)}, deep=True)
-            updated = WorldState.model_validate(updated.model_dump(mode="python"))
+            if defer_npl_reconciliation and updated.npl_program_instances:
+                # Validate every ordinary WorldState invariant while temporarily
+                # excluding only the N09 projection that is about to be reconciled
+                # against these exact F7 records in the same F3 transaction.
+                without_npl = updated.model_copy(
+                    update={"npl_program_instances": []}, deep=True,
+                )
+                validated = WorldState.model_validate(without_npl.model_dump(mode="python"))
+                updated = validated.model_copy(
+                    update={"npl_program_instances": list(updated.npl_program_instances)},
+                    deep=True,
+                )
+            else:
+                updated = WorldState.model_validate(updated.model_dump(mode="python"))
             return updated, warnings
         except (ValueError, TypeError):
             preserved = candidate.model_copy(
