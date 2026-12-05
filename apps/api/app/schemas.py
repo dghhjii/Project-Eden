@@ -622,6 +622,19 @@ class StoryThreadRecord(BaseModel):
     updated_turn: int = Field(ge=0)
 
 
+class NplProgramContinuationFrame(BaseModel):
+    """Pinned parent edge needed to resume a temporal node inside a composition."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    program_id: StrictStr = Field(min_length=1, max_length=48)
+    fingerprint: StrictStr = Field(pattern=r"^[a-f0-9]{64}$")
+    node_id: StrictStr = Field(min_length=1, max_length=48)
+    kind: Literal["sequence", "parallel", "branch", "nested", "delay", "repeat"]
+    child_id: StrictStr = Field(min_length=1, max_length=48)
+    child_index: StrictInt = Field(ge=-1, le=7)
+
+
 class NplProgramWaitBoundaryRecord(BaseModel):
     """Persisted N08 wait boundary; N10 alone may consume it for due-time execution."""
 
@@ -637,6 +650,9 @@ class NplProgramWaitBoundaryRecord(BaseModel):
     remaining_iterations: int = Field(ge=0, le=8)
     trial_iterations: Literal[0, 1]
     committed_iterations: Literal[0]
+    # Ordered outermost-to-innermost path from the N09 root to this temporal
+    # node. Empty is retained for backward-compatible root-only N09 cursors.
+    continuation: list[NplProgramContinuationFrame] = Field(default_factory=list, max_length=8)
 
     @model_validator(mode="after")
     def detached_iteration_accounting(self):
