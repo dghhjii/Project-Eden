@@ -118,9 +118,8 @@ def resolve_npc_recipe_plan(world, state, candidate, result):
             return None
         cap = binding[node_id]
         node = nodes[node_id]
-        # Deliberately pending/non-autonomous until a separate trusted action
-        # consumer is available. A generic prepare/investigate step must not
-        # masquerade as a completed mathematical solver operation.
+        # Remain pending until the trusted local waiting scheduler settles
+        # the graph. Ordinary narrative actions cannot complete these steps.
         steps.append(NPCPlanStepDefinition(
             id=node_id, title=cap.label, action_type="other",
             description=f"{STEP_MARKER}{cap.capability_id}:{node.repeat}",
@@ -133,8 +132,8 @@ def resolve_npc_recipe_plan(world, state, candidate, result):
 
 
 def is_recipe_plan(plan):
-    return plan.rationale.startswith(PLAN_MARKER) or any(
-        step.description.startswith(STEP_MARKER) for step in plan.steps)
+    return plan.rationale.strip().startswith(PLAN_MARKER) or any(
+        step.description.strip().startswith(STEP_MARKER) for step in plan.steps)
 
 
 def _read_steps(plan, recipe_id):
@@ -245,6 +244,10 @@ def accepted_recipe_plan(world, state, plan_id):
     if (not location or len(tasks) != 1 or source[0].location_id != location
             or any(s.location_id != location for s in plan.steps)):
         raise ValueError("NPC recipe task/location no longer eligible")
+    expected_id = "local-plan-" + sha256(repr((plan.character_id, plan.goal_id,
+        tasks[0].id, plan.last_event_id)).encode()).hexdigest()[:32]
+    if plan.id != expected_id:
+        raise ValueError("NPC recipe plan origin identity mismatch")
     payload, graph = _validated_payload(world, state, plan, plan.last_event_id)
     # Require an uninterrupted work location for the whole bounded interval.
     start = (state.day_index - 1) * 1440 + state.minute_of_day
