@@ -17,6 +17,8 @@ Project Eden 是一款 Windows 本地运行、通过浏览器访问的 AI 原生
 
 阶段顺序见[总方案 §25](docs/PROJECT_MASTER_PLAN.md#25-总开发顺序)。F7、URE 1.0、NPL 1.0 与 [F8 玩家流程](https://github.com/dghhjii/Project-Eden/pull/266#issuecomment-7364637799) 已正式有限验收；当前按串行路线推进 URE 2.0（U01–U12，含恢复开发资格的 U05），随后 NPL 2.0（N01–N15），再进入 F9、F11 和最后的 F10。旧并行分支与 PR 保留为历史候选，须按当前代码和依赖逐项评估。详见 [F8 后交接](docs/POST_F8_ENGINE_EXPANSION.md) 和 [OpenCode 工作流](docs/OPENCODE_WORKFLOW.md)。
 
+**基础游戏交付后首个大型扩展（暂缓）：** [OAE 组织自治引擎](docs/OAE_ARCHITECTURE.md)。不属于基础游戏验收范围，不提前开发。
+
 ## 技术架构
 
 - **运行位置：** Windows 本机，不部署 Eden 云端游戏服务器。
