@@ -5,6 +5,12 @@
 
 ## 当前快照
 
+**2026-12-06 NPL2-N07 LOCAL_ACCEPTED:** exact tested SHA `c80a3c55af95a3e1ba9c9aea369fe2835ced0023`; user-forwarded OpenCode report records 52 + 102 + 66 = 220 unique local passes, no new failures. Finite condition-evaluation scope only; no main merge or full NPL2 exit.
+
+**2026-12-06 NPL2-N08 final-report disposition:** OpenCode report `work/eden-n08-recheck-0a4ba7c.md`, exact tested SHA `0a4ba7c58007f0ce73bf93c7690a0aae278f03f0`: N08 42 + shared coordinator/API consumers 306 = 348 passed, 0 failed/skipped. Report findings: the waiting-state equality guard lacked a direct mutation-sensitive negative assertion; nested wait root vs boundary-owner identity was ambiguous. A narrow code/test successor `af233def2cd3f6905403e595bb9abae61c7fb49a` adds a malformed-wait Saved/Ephemeral rejection test, explicit root/owner identity and nested Delay/Repeat consumer coverage. This successor is **PENDING_TARGETED_LOCAL_RECHECK / NOT LOCAL_ACCEPTED**; its tests have not been run. Exact commands and all limitations are in [N08 execution record](NPL_2_N08_EXECUTION.md). No N09 implementation until the exact successor passes the focused matrix.
+
+**NPL2 phase boundaries:** N09 = persisted process identity mapped to F7 StoryThreadRecord, start/pause/resume/terminal/aftermath and old-save compatibility. N10 = real multi-turn scheduling, Delay/Repeat/condition re-evaluation, restore and termination. Cross-turn cursor persistence/resume, frontend observation display, real provider/save, full backend and 25-operation end-to-end matrix remain unverified; N08 does not claim them.
+
 **2026-12-05 NPL2-N01:** LOCAL_ACCEPTED, exact user-forwarded OpenCode PASS SHA 7605228082779583c63f7b5a1c8d19bf8305283f: 156 focused; full backend 4379 passed/3 existing skips/0 failed; Web and Windows pass. No main merge implied.
 
 **2026-12-05 NPL2-N02:** Code/test freeze SHA 86fbeae495501ee98ed67c8179f0638435e78c5e on feature/npl2-n02-chat-integrated-20261205, followed by documentation-only handoff commits. Reviewed resource transfer, authorized ordinary item lifecycle with F2/F3, actual coordinator selection, retained identity and SQLite append rollback; historical NPL1 V1-V5 preserved. **NOT LOCAL_ACCEPTED**: tests not executed by ChatGPT; read the exact targeted selective Windows matrix in docs/NPL_2_N02_EXECUTION.md. No GitHub Actions, no compulsory backend full suite each feature, no N03 development until N02 acceptance. New legacy characters/factions/locations are not enabled by the N02 ordinary-item consumer.
