@@ -47,9 +47,11 @@ def _seeded_delay_case():
     child = next(node for node in raw["nodes"] if node["id"] == temporal["child"])
     child["capability"]["family"] = "scheduling"
     child["capability"]["operation"] = "schedule"
-    raw["root"] = temporal["id"]
-    raw["nodes"] = [temporal, child]
-    raw["budget"]["effects"] = 1
+    raw["root"] = "root"
+    root_node = next(node for node in raw["nodes"] if node["id"] == "root")
+    root_node["children"] = ["a", "b", temporal["id"]]
+    raw["nodes"].append(temporal)
+    raw["budget"]["effects"] = 3
     compiled, = [row for row in compiler.compile_world_programs(world)
                  if row.program_id == "mixed"]
     return world, initial, compiled, thread_id
@@ -108,6 +110,11 @@ def test_n10_delay_waits_for_accepted_game_time_then_resumes_once_saved_and_ephe
     process, = first_state.npl_program_instances
     assert process.thread_id == thread_id
     assert process.wait_boundary is not None
+    assert len(process.wait_boundary.continuation) == 1
+    frame, = process.wait_boundary.continuation
+    assert (frame.program_id, frame.node_id, frame.kind, frame.child_id, frame.child_index) == (
+        "mixed", "root", "sequence", "temporal", 2,
+    )
     due = process.wait_boundary.due_minute
     assert due == op.clock(first_state) + 5
     assert process.completed_stage_keys == []
