@@ -326,6 +326,13 @@ def test_stale_snapshot_same_revision_changed_mechanics_and_forged_selection():
     modified.world_bible.mechanics["actions"]["work"]["minutes"]+=1
     with pytest.raises(ValueError,match="stale program"):
         n07.verify_decision(modified,state,binding,d,observer_id="hero")
+    # N06 does not hash decorative/daily schedule detail, but N07 must
+    # invalidate a proof when its wider observation world changes.
+    schedule_changed=world.model_copy(deep=True)
+    next(c for c in schedule_changed.world_bible.characters if c.id=="mira").daily_schedule[0].activity="新的日程"
+    assert compiler.bind_reviewed_program(schedule_changed,state,"decision")==binding
+    with pytest.raises(ValueError,match="forged"):
+        n07.verify_decision(schedule_changed,state,binding,d,observer_id="hero")
     with pytest.raises(ValueError,match="forged"):
         n07.verify_decision(world,state,binding,replace(d,selected_node_id="no"),observer_id="hero")
     with pytest.raises(ValueError,match="forged"):
@@ -375,3 +382,84 @@ def test_real_review_saved_ephemeral_previews_are_read_only_and_player_scoped(ap
     for key in ("world","world_state","history","turn_count","runtime_metadata"):
         assert after[key]==before[key]
     assert counts()==before_counts
+
+
+def test_real_ordinary_rule_f3_updates_numeric_branch():
+    from app.schemas import StateDelta
+    world,state=rule_fixture()
+    world.world_bible.mechanics["attributes"]["stock"]["unit"]="crate"
+    branch_program(world,{"kind":"numeric","id":"c","owner":ref("character","hero"),
+                          "attribute":"stock","unit":"crate","comparison":"ge","value":1})
+    expect(world,state,F)
+    outcome=StateTransitionService.apply_with_outcome(
+        world,state,StateDelta(time_advance_minutes=0,rule_actions=[
+            {"action_id":"work","summary":"整理物资"},
+        ]),state.turn_index+1,player_action="整理物资")
+    assert outcome.status=="accepted",outcome.warnings
+    assert outcome.state.entity_attributes["character:hero"]["stock"]==1
+    expect(world,outcome.state,T)
+
+
+def test_real_n04_task_introduction_produces_owner_known_open_task():
+    from app.services import npl_environment_task as n04
+    world,state=rule_fixture()
+    environment(world,"task","task_introduce","task-source",
+                location_id="port",goal_id="g2",task_title="核查")
+    branch_program(world,{"kind":"objective","id":"c","owner":ref("character","mira"),
+                          "task_id":n04.receipt_id("task"),"status":"open"},observer="mira")
+    stage=initial_stage(world,state)
+    expect(world,stage,U,"mira")
+    stage.events.append(accepted_actor_event(stage,"task-source"))
+    accepted,receipt=settle_environment(world,stage)
+    expect(world,accepted,T,"mira")
+    corrupted=accepted.model_copy(deep=True)
+    row=next(t for t in corrupted.tasks if t.id==n04.receipt_id("task"))
+    row.updated_turn+=1
+    corrupted.turn_index+=1
+    # A future update cannot borrow old retained evidence.
+    expect(world,corrupted,U,"mira")
+
+
+def test_actual_consented_dynamic_membership_and_delegation_read():
+    from app.services import npl_social_information as n03
+    world,state=rule_fixture()
+    social(world,"membership","membership_change","faction-accepts-member",
+           target="worker",faction="guild",consent="worker-accepts-guild")
+    social(world,"authority","authority_change","faction-appoints-member",
+           target="worker",faction="guild",consent="worker-accepts-office")
+    entry=branch_program(world,{"kind":"social","id":"c","actor":ref("character","worker"),
+                                "target":ref("faction","guild"),"predicate":"member"},
+                         observer="worker")
+    stage=initial_stage(world,state)
+    expect(world,stage,F,"worker")
+    def consent(key,turn):
+        return WorldEventRecord(id=key,turn_index=turn,event_type="npc_action",summary="同意",
+            actor_ref=EntityRef(kind="character",id="worker"),
+            target_refs=[EntityRef(kind="faction",id="guild")],known_by_character_ids=["worker"],
+            location_id="port",day_index=stage.day_index,minute_of_day=stage.minute_of_day)
+    def approval(key,turn):
+        return WorldEventRecord(id=key,turn_index=turn,event_type="faction_action",summary="批准",
+            actor_ref=EntityRef(kind="faction",id="guild"),target_refs=[EntityRef(kind="character",id="worker")],
+            participant_character_ids=["mira"],known_by_character_ids=["mira","worker"],
+            location_id="port",day_index=stage.day_index,minute_of_day=stage.minute_of_day)
+    stage.events.extend([consent("worker-accepts-guild",stage.turn_index-1),
+                         approval("faction-accepts-member",stage.turn_index)])
+    member,_=settle_social(world,stage)
+    expect(world,member,T,"worker")
+    entry.components[compiler.CONFIG].data["conditions"][0]["predicate"]="representative"
+    expect(world,member,U,"worker")
+    later=member.model_copy(deep=True)
+    later.turn_index+=1
+    later.events.extend([consent("worker-accepts-office",later.turn_index-1),
+                         approval("faction-appoints-member",later.turn_index)])
+    delegated,receipt=settle_social(world,later)
+    assert n03.dynamic_member(world,delegated,"guild","worker")
+    expect(world,delegated,T,"worker")
+    hidden=delegated.model_copy(deep=True)
+    e=next(e for e in hidden.events if e.id==receipt.id)
+    e.known_by_character_ids=["mira"]
+    e.sync_legacy_event_refs()
+    expect(world,hidden,U,"worker")
+    pruned=delegated.model_copy(deep=True)
+    pruned.events=[e for e in pruned.events if e.id!=receipt.id]
+    expect(world,pruned,U,"worker")
