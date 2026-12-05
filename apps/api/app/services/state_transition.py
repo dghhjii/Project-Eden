@@ -112,7 +112,7 @@ def _composition_prior(state, activity_id):
 
 
 def _commit_composition_cursor(state, world, recomputed, activity_id, rule_id,
-                               actor_key, scope, package):
+                               actor_key, scope, package, turn_index=None):
     """Persist the resumable activity cursor in the SAME F3 transaction."""
     from app.services.ure_composition_checkpoint import (
         ActivityCheckpoint, decode_activities, encode_activities, upsert_activity,
@@ -140,7 +140,8 @@ def _commit_composition_cursor(state, world, recomputed, activity_id, rule_id,
                          else recomputed.baseline_minute),
         elapsed_minutes=((prior.elapsed_minutes if prior is not None else 0)
                          + recomputed.elapsed_minutes),
-        turn_index=state.turn_index + 1,
+        turn_index=(recomputed.baseline_state.turn_index + 1
+                    if turn_index is None else turn_index),
         pending_decision=None,
         stop_reason=recomputed.composed.stop_reason[:240],
     )
@@ -2788,7 +2789,7 @@ class StateTransitionService:
                             state, world, composition_recomputed,
                             composition_activity_id, proposal.action_id,
                             request.actor_ref.storage_key, _replay_scope,
-                            rule_package)
+                            rule_package, turn_index)
                         rule_action_elapsed = max(
                             rule_action_elapsed,
                             composition_recomputed.elapsed_minutes)
