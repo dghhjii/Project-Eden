@@ -128,3 +128,11 @@ python -m pytest -q tests/test_npl2_n08_composition.py
 python -m pytest -q tests/test_f3_save_lifecycle.py
 ```
 Also rerun the N06/N07 typed DSL group and schema migration group if the N09 run exposes related failures. Report exact collection and outcomes; no probe or CI result substitutes for this local run.
+
+
+## 2026-12-06 — canonical accepted event aftermath assertion repair
+
+- User-forwarded Windows run for `886df22020ff3c5d748a9602cbe9b423a3585930`: N09 22 passed / 1 failed. The only failure was the new real resolved Saved/Ephemeral coordinator case. Both API snapshots matched; F7 was `resolved`; N09 was `terminal/resolved`; the wait cursor was cleared. The mismatch was only the expected aftermath ID: actual `turn-6-n09-goal-completed`, raw proposed alias `n09-goal-completed`.
+- Source trace: F3 accepts and canonicalizes authored event IDs into turn-scoped IDs. `accepted_effect_links` and F7 goal evidence use the canonical accepted event. `story_threads._latest_progress_event` chooses the exact current F7 progress evidence, persisted as `StoryThreadRecord.last_progress_event_id`. `npl_program_lifecycle.apply_npl_program_instance_reconciliation` then copies that reference into `last_transition_event_ids` and terminal `aftermath_event_ids`. The production chain is consistent; the test's raw alias expectation was wrong.
+- Test-only repair SHA: `c2b81edcec623e7c664f2a44c1787ba292d0ac3a`. The test now locates exactly one accepted event with canonical ID `turn-6-n09-goal-completed`, current turn index and expected summary, then asserts F7 `last_progress_event_id`, N09 `last_transition_event_ids` and N09 `aftermath_event_ids` all equal that exact accepted event ID. This strengthens provenance assertions rather than weakening them.
+- No production file changed. Existing F7/N08/F3 evidence forwarded by the user remains 52/47/11 passed; it is predecessor/regression evidence, not N09 acceptance. Candidate remains **NOT LOCAL_ACCEPTED** until the full exact-SHA N09 test file and required adjacent regression groups pass on Windows. No GitHub Actions or probe substitutes for that.
