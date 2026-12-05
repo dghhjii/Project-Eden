@@ -84,12 +84,15 @@ test("U12 live browser: read-only recipe preview, discard, confirm and reload", 
     const after = accepted.body.world_state;
     const old = before.world_state.entity_attributes["character:hero"];
     const now = after.entity_attributes["character:hero"];
-    assert.equal(now.ore, old.ore - 2);
-    assert.equal(now.iron, old.iron + 10);
+    assert.equal(now.steel, old.steel - 9);
+    assert.equal(now.power, old.power - 6);
+    assert.equal(now.parts, old.parts - 3);
+    assert.equal(now.vehicle, old.vehicle + 6);
+    assert.equal(now.waste, old.waste + 3);
     assert.equal(now.skill, old.skill + 50);
     assert.equal(after.turn_index, before.world_state.turn_index + 1);
     const absolute = s => (s.day_index - 1) * 1440 + s.minute_of_day;
-    assert.equal(absolute(after) - absolute(before.world_state), 8);
+    assert.equal(absolute(after) - absolute(before.world_state), 17);
     assert.equal(after.model_usage_total_calls, before.world_state.model_usage_total_calls + 2);
     assert.deepEqual((await read(path)).world_state, after);
     // An old selector is not an ordinary action; server must refuse replay.
