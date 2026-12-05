@@ -507,10 +507,14 @@ def test_n10_nested_program_cursor_resumes_through_parent_thread_and_saved_api(
     assert process.program_id == "parent"
     assert process.thread_id == thread_id
     assert process.wait_boundary.program_id == "mixed"
-    nested_frame, = process.wait_boundary.continuation
+    nested_frame, sequence_frame = process.wait_boundary.continuation
     assert (nested_frame.program_id, nested_frame.node_id,
             nested_frame.kind, nested_frame.child_id) == (
         "parent", "nested", "nested", "mixed",
+    )
+    assert (sequence_frame.program_id, sequence_frame.node_id,
+            sequence_frame.kind, sequence_frame.child_id, sequence_frame.child_index) == (
+        "mixed", "root", "sequence", "temporal", 2,
     )
     assert process.program_fingerprint == compiled.fingerprint
 
