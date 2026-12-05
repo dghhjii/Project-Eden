@@ -437,7 +437,7 @@ async def coordinate_turn(
     # writes travel in the existing single Saved Turn SQLite transaction.
     if not (planning_only or contest_disengage or dynamic_execution):
         from app.services.npl_social_information import proposals_for as n03_proposals
-        for _ in range(4):
+        for _ in range(8):
             legal = n03_proposals(request.world, next_state)
             if not legal:
                 break
