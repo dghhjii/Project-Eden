@@ -289,6 +289,7 @@ def validate_program_instance_transition(
                     or row.program_fingerprint != definition.fingerprint
                     or row.remaining_effect_budget != definition.max_effects
                     or row.completed_stage_keys
+                    or row.parent_event_ids != thread.evidence_event_ids
                     or row.wait_boundary is None
                     or row.wait_boundary.model_dump(mode="python")
                        != observation.boundary.model_dump(mode="python", exclude={"resumable"})):
