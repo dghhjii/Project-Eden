@@ -5,7 +5,14 @@
 
 ## 当前快照
 
-- **2026-12-04 工作流切换（当前有效）：** 用户已批准 OpenCode 单执行代理串行开发。OpenCode + DeepSeek 4.1 Flash 负责代码实现、本地 Windows 测试和 GitHub 备份；ChatGPT 普通聊天窗口负责架构、技术合同和最终代码审查。禁止 Work、Workbench、Codex；聊天窗口故障时保存 ACTIVE_WORK.md 并新建普通聊天窗口继续。
+- **2026-12-05 用户最新决定：** 一个 ChatGPT 普通聊天独占开发、架构与修复；OpenCode 仅负责本机验收与证据回传。禁止 Work、Workbench、Codex 和 Codex 编码额度。详见总方案 §0.16 与 [工作流](OPENCODE_WORKFLOW.md)。
+- **本地统一验收：** 当前完整功能完成后，冻结分支和准确 SHA，OpenCode 安全同步至 D:\BaiduNetdiskDownload\Project Eden 并执行完整功能矩阵；失败回传原聊天修复，成功记录 LOCAL_ACCEPTED。GitHub 仅备份/交付，不手动触发、不等待、不依赖 Actions；平台合并限制另记。
+- **当前功能：** URE2-U10，仍在开发，未完成本机正式验收。活动分支 feature/ure2-u10-chat-completion；准确候选和交接以该分支最新远端事实及 ACTIVE_WORK.md 为准，不把历史 SHA 当最终候选。此次只修改工作流，不改变 U10 代码、不派新功能。
+- **正式路线：** URE2（含已恢复开发资格的 U05）→ NPL2 → F9 → F11 → F10；原已验收事实、旧 PR 与分支保留。禁止真实游戏 provider、真实小说、真实存档及敏感凭证；未确认调度方式前不声称自动调度启用。
+
+## 2026-12-04 历史工作流快照（被 2026-12-05 规则取代）
+
+- **2026-12-04 工作流切换（历史）：** 用户已批准 OpenCode 单执行代理串行开发。OpenCode + DeepSeek 4.1 Flash 负责代码实现、本地 Windows 测试和 GitHub 备份；ChatGPT 普通聊天窗口负责架构、技术合同和最终代码审查。禁止 Work、Workbench、Codex；聊天窗口故障时保存 ACTIVE_WORK.md 并新建普通聊天窗口继续。
 - **开发制度：** 一次只实施一个主要功能；取消单功能两小时硬止损；80/20 改为软性功能优先原则，不设固定比例。功能、测试和审查按实际需要安排，避免重复工作。
 - **验证与备份：** 日常验证在用户 Windows 本地项目 D:\BaiduNetdiskDownload\Project Eden 执行。GitHub 用于远程备份和版本追溯，不手动触发或等待 GitHub Actions，不绕过分支保护。
 - **U05 状态：** 原 URE2-U05 ABANDONED / PARTIALLY RETAINED 决定已由用户新决定撤销；U05 恢复开发资格，纳入 URE2 U01–U12。既有成果、分支、PR、测试和失败证据全部保留；恢复资格不等于完成，也不自动指定为下一个任务。

@@ -4,15 +4,15 @@
 
 This repository is the long-term source of truth for Project Eden. Chat-window memory is not a substitute for repository documentation.
 
-Before starting or resuming work, OpenCode must:
+Before starting or resuming work, the single ordinary ChatGPT development chat and OpenCode (for local acceptance only) must check the facts available to their respective tools:
 
 1. Read the current snapshot in docs/PROJECT_STATUS.md and ACTIVE_WORK.md.
 2. Read AGENTS.md, the relevant sections of docs/PROJECT_MASTER_PLAN.md and docs/ROADMAP.md, and only the contracts / subsystem documents needed for the current feature.
 3. Verify the local repository, current branch, local HEAD, origin, uncommitted changes, unpushed commits, and the latest remote main SHA.
 4. Inspect only the relevant source, consumers, tests, and existing feature branches / PRs.
-5. Resume the single active feature under master plan §0.15; do not restart completed work or assume historical snapshots are current.
+5. Resume the single active feature under master plan §0.16; do not restart completed work or assume historical snapshots are current.
 
-OpenCode is the sole code-writing and execution agent. Do not use the former A/B/C/D/E five-window parallel workflow. Do not allow multiple agents or chats to write the same project concurrently.
+One ordinary ChatGPT chat is the sole architecture and code-writing agent. OpenCode is the Windows-local acceptance runner only; it must not independently edit production code or tests. Do not use the former A/B/C/D/E five-window parallel workflow. Do not allow multiple agents or chats to write the same project concurrently.
 
 ### Authority and change control
 
@@ -21,20 +21,20 @@ OpenCode is the sole code-writing and execution agent. Do not use the former A/B
 - PROJECT_STATUS.md records formal project status; ACTIVE_WORK.md records the current resumable task.
 - ROADMAP.md is the execution view of the master plan and cannot independently change priorities.
 - Source code, local test results, Git history, and exact commit SHAs are implementation evidence. GitHub Actions may run automatically, but they are not the project's validation gate.
-- ChatGPT in an ordinary chat window is the final architecture and technical-contract authority. OpenCode / DeepSeek implements the approved design and submits real code for review.
+- ChatGPT in one ordinary chat owns architecture, implementation, repair, and delivery. OpenCode safely syncs the exact frozen candidate, runs local acceptance, and returns actual evidence to that chat. No Codex task or coding quota may be used.
 - If a new explicit user decision conflicts with historical documentation, preserve the historical record, update the authoritative plan and dependent workflow documents, and follow the latest user decision.
 - Do not treat an assistant proposal, a historical chat summary, a mock, or a documentation statement as proof of implemented capability.
 - Preserve the story-first product scope and formal phase order. A new workflow does not authorize an unapproved whole-world grand-strategy simulator.
 
 ### Authorized execution and acceptance
 
-Routine implementation details may be decided by OpenCode within the approved architecture. Ask ChatGPT before changing public interfaces, mathematical contracts, database / save schemas, authority boundaries, cross-module state semantics, or formal phase scope.
+The single development chat implements approved architecture. Escalate genuinely unresolved product or contract decisions to the user; OpenCode must not independently alter code, tests, public interfaces, mathematical contracts, save schemas, authority boundaries, or phase scope.
 
-A feature is complete only when its production behavior is implemented, necessary Windows-local validation has actually run, the exact code diff has been reviewed by ChatGPT, and its Git checkpoint / backup is recorded. A bottom-layer capability without a real downstream consumer must be labelled "底层功能已实现，集成待完成". Never claim a partial feature or phase is complete.
+A complete feature is delivered for one unified Windows-local acceptance on an exact frozen SHA. Mark LOCAL_ACCEPTED only after the required local tests actually pass, evidence is returned, and the code checkpoint is recorded. No separate formal acceptance for small commits, no mandatory duplicate independent review, and no GitHub CI acceptance gate. A bottom-layer capability without a real downstream consumer must be labelled "底层功能已实现，集成待完成". Never claim a partial feature or phase is complete.
 
 ### End-of-session handoff — required
 
-Before ending or switching a ChatGPT chat window, OpenCode must update ACTIVE_WORK.md with:
+Before ending or switching a ChatGPT chat window, the development chat must update ACTIVE_WORK.md with:
 
 - feature ID and scope;
 - original start time (informational only; no fixed two-hour stop);
@@ -112,20 +112,17 @@ Follow F0–F11 in `docs/PROJECT_MASTER_PLAN.md` and `docs/ROADMAP.md`. The curr
 
 Prioritize by newly executable system behavior, real dependencies / critical-path value, Ready status, and bounded deliverability—not by presentation layer. Player-visible gameplay and bottom-layer capabilities are equally eligible feature work. A backend or simulation engine, URE / NPL mathematical kernel, condition evaluator, rule engine, scheduler, state-settlement or persistence path, module adapter, or module combination counts as feature development when it adds explicit runnable behavior under a stable / frozen contract with focused synthetic or real-consumer proof. UI visibility is neither an eligibility requirement nor a priority gate. Distinguish a standalone tested capability from one wired into an actual gameplay consumer; mark integration pending until the real consumer is connected. Build only the minimum stable contract needed by the feature; if a lower-level dependency is difficult, use a simpler implementation, a bounded fallback, or a disabled / feature-flagged path and continue with unrelated work. Do not let architectural perfection or an optional contract gap block all feature development. Do not add abstractions without a concrete consumer, ownership boundary, and focused test. Preserve working code and old-save compatibility; do not rewrite the repository wholesale.
 
-## 6. OpenCode, local validation, and GitHub backup
+## 6. Single-chat development, Windows-local acceptance, and GitHub delivery
 
-- Use ChatGPT ordinary chat windows only. ChatGPT Work, Workbench, Codex, and Codex development workspaces are prohibited.
-- OpenCode + DeepSeek 4.1 Flash is the sole project code-execution agent. ChatGPT ordinary chat is the final architecture, algorithm, interface-contract, and code-review authority.
-- Implement one primary feature at a time. Do not run parallel feature-writing windows or let multiple agents edit the repository concurrently.
-- Ask ChatGPT during implementation when a genuine architecture / contract issue appears. Submit the complete real diff for final review when the feature slice is ready.
-- Perform development and daily validation in the user's Windows checkout at D:\BaiduNetdiskDownload\Project Eden. Verify the actual checkout before assuming the path, branch, or files are current.
-- Run relevant backend pytest, frontend typecheck / build, database, persistence, and Windows integration tests locally according to the repository's actual scripts. Use synthetic data, temporary databases, and fake / mock providers.
-- GitHub is for remote backup, version history, branches, commits, and meaningful feature PRs—not validation. Do not manually dispatch GitHub Actions, do not wait for Actions, and do not use green GitHub CI as the acceptance condition. Existing workflows may trigger automatically; do not disable or rewrite them merely to suppress runs.
-- Never bypass branch protection, required approvals, or platform permissions. If a required platform check blocks a merge, preserve the locally validated feature branch and report the blocker; do not weaken repository settings.
-- Create a feature branch from a freshly verified base. Commit meaningful local checkpoints, including WIP checkpoints when useful, and push them to the same feature branch for remote backup. Never force-push, overwrite another commit, or push feature code directly to main.
-- Use a PR for a meaningful completed feature / integration slice, not for every tiny edit. Merge only after local validation and ChatGPT review, and only when repository permissions allow without bypassing protections.
-- Before any write or push, inspect current main, the target branch head, local dirty state, and relevant open PRs. Preserve all uncommitted and historical work.
-- Do not commit generated binaries, user novels, secrets, API keys, or private source material.
+- Only one ordinary ChatGPT chat may write project code. No Work, Workbench, Codex, Codex development tasks, or Codex coding quota. Switch chats only for actual interruption or context limits after saving handoff.
+- ChatGPT completes one full feature, performs necessary self-checks and delivers a frozen branch, full SHA, exact file list, local commands and pass criteria. Intermediate checkpoints are not formal acceptance candidates.
+- OpenCode performs acceptance in the verified Windows checkout at D:\BaiduNetdiskDownload\Project Eden. Check origin, branch, HEAD, dirty/untracked state and unpushed work; preserve backups and use a clean acceptance branch or isolated worktree at the exact SHA. No destructive reset/clean or force-push.
+- Run the agreed integrated feature matrix and necessary regression tests using actual repository scripts: backend pytest, frontend typecheck/test/build when applicable, SQLite persistence, save/resume, Windows and end-to-end checks as required. Synthetic data, temporary databases and fake/mock providers only.
+- Return actual HEAD, commands, exit codes, pass/fail/skip counts and failure evidence. The same chat fixes failures and delivers a new SHA; OpenCode revalidates the fix and necessary regressions. No claim of tests not run. Complete local acceptance before starting the next planned feature.
+- GitHub is for delivery, backup and version history. Do not manually dispatch, poll/wait for, or require GitHub Actions as project acceptance. Existing automatic workflows may remain. No per-small-commit formal acceptance or repetitive independent review.
+- Preserve platform permissions and branch protection. If mandatory checks block merging, retain the locally accepted branch and report MERGE_BLOCKED separately; do not wait for or bypass the platform gate as a project acceptance condition.
+- Verify remote base and target HEAD before writes; do not overwrite another writer. Local state is verified by OpenCode, not assumed by ChatGPT. Feature code is not pushed directly to main.
+- Never commit secrets, private novels, real player saves or generated binaries.
 
 ## 7. Quality gates
 
@@ -152,9 +149,9 @@ Before implementing a task, verify:
 If these cannot be answered, audit or clarify first; do not start coding.
 
 
-## 9. OpenCode serial workflow and feature-first principle
+## 9. Single-chat serial workflow and feature-first principle
 
-- One primary feature is implemented at a time. Complete, locally validate, and obtain ChatGPT's final review for the current feature before beginning the next primary feature.
+- One primary feature is implemented at a time. Complete and locally accept the entire current feature before beginning the next primary feature.
 - Player-visible gameplay and hidden executable capabilities have equal feature eligibility. Bottom-layer simulation, URE / NPL mathematics, condition evaluation, rules, scheduling, state settlement, persistence, adapters, and module combinations count when they add real runnable behavior for a defined game purpose.
 - Prefer actual feature progress and useful behavior. The 80/20 rule is a soft principle only: feature design and implementation take priority, but there is no fixed percentage cap on necessary testing or review.
 - The two-hour hard stop is cancelled. There is no fixed maximum duration for a feature. Continue complex work while it is making meaningful progress. If two evidence-backed attempts at the same repair fail, stop repeating the same approach and ask ChatGPT for a redesigned or simplified solution; this is not an automatic feature-abandonment rule.
@@ -166,13 +163,13 @@ If these cannot be answered, audit or clarify first; do not start coding.
 
 ## 10. ChatGPT chat-channel and recovery rules
 
-- All ChatGPT architecture and review work must occur in an ordinary ChatGPT chat window.
+- All ChatGPT architecture, coding, repair and review work must occur in the same ordinary ChatGPT chat window.
 - If the current chat fails, disconnects, reaches its context limit, or cannot reliably send / read messages, save the local code and ACTIVE_WORK.md, then open a new ordinary ChatGPT chat window.
 - Send the new chat the feature ID, scope, original start record, current branch and SHAs, exact diff or relevant code, tests, approved architecture decisions, review history, blockers, and next action.
 - A new chat window is a continuity handoff, not a new project or a new feature. Do not reset the task, discard work, or redesign frozen contracts.
 - Never switch to ChatGPT Work, Workbench, or Codex as a fallback.
-- **CORE PRINCIPLE (the user stated it explicitly): contacting the architect is not optional.** Every finished feature must be handed to the architect with reviewable coordinates: SHA plus the exact file paths plus the evidence. A SHA alone is not reviewable. Writing findings into a document and continuing to develop is NOT a substitute for contacting the architect - that is unilateral decision-making while the architect is absent, which is exactly what this protocol exists to prevent.
-- **A browser accessibility tree being empty is not a reason to stop.** Reading the page is one attempt, not the only one: try writing into the composer (fill / press), a refreshed tab, and a brand-new ordinary chat window. Converting "I cannot read this page" into "the channel is unavailable" and then offering the user a manual relay is a substitution of excuses for the required action.
+- **CORE PRINCIPLE:** The single development chat must deliver every complete feature to OpenCode with the full SHA, exact files, acceptance commands and criteria; OpenCode must return actual evidence to that same chat before work proceeds. A SHA alone is not a complete handoff.
+- If communication fails, try the existing ordinary chat or refresh it. Open a replacement ordinary chat only for an actual unrecoverable interruption, after preserving the handoff; never leave multiple writers active.
 - **While a question is awaiting an architect ruling, only undisputed work is allowed**: fixing real defects, adding evidence, and adding refusal-style safeguards. Do not choose a disputed contract on the architect's behalf (audit semantics, authority source, product boundaries, which value is authoritative).
 
 
