@@ -261,8 +261,11 @@ def _dispatch_bound(world, state, bound):
     expected_attributes = {key: dict(values) for key, values in state.entity_attributes.items()}
     if definition.operation == "opportunity_open" and isinstance(parameter, OpeningParameter):
         candidate = op.open_candidate(world, state, bound.source_ref.id)
+        if len(candidate.entity_states) != len(state.entity_states) + 1:
+            raise ValueError("missing opening receipt")
         record = candidate.entity_states[-1].components[op.STATE].data
-        if (record["opened_minute"] != op.clock(state)
+        if (record["opened_turn"] != state.turn_index
+                or record["opened_minute"] != op.clock(state)
                 or record["deadline_minute"] != op.clock(state) + parameter.duration_minutes
                 or bound.receipt_id != op.event_id(bound.source_ref.id, state.turn_index)):
             raise ValueError("unexpected opening receipt")
@@ -280,8 +283,13 @@ def _dispatch_bound(world, state, bound):
         selection = bound.paired_opening_id if bound.source_version in (3, 5) else None
         args = (selection,) if selection is not None else ()
         candidate = grant.grant_candidate(world, state, bound.source_ref.id, *args)
+        if len(candidate.entity_states) != len(state.entity_states) + 1:
+            raise ValueError("missing resource receipt")
         record = candidate.entity_states[-1].components[grant.STATE].data
-        if (record["before"] != parameter.before or record["after"] != parameter.after
+        if (record["applied_turn"] != state.turn_index
+                or record["applied_minute"] != op.clock(state)
+                or record["world_time"] != state.world_time
+                or record["before"] != parameter.before or record["after"] != parameter.after
                 or record["config_digest"] != bound.source_digest):
             raise ValueError("unexpected resource receipt")
     else:
