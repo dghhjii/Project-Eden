@@ -102,7 +102,7 @@ def config_for(world, key):
         definition, offer, _ = op.config_for(world, spec.opportunity_id)
         if (definition.components[op.CONFIG].schema_version not in {1, 2}
                 or spec.opportunity_id in paired_keys(world)
-                or offer.goal_character_id != spec.actor_id):
+                or offer.mode != "optional" or offer.goal_character_id != spec.actor_id):
             raise ValueError("N04 close requires ordinary unpaired issuer-owned opportunity")
     if spec.operation == "task_introduce" and spec.opportunity_id is not None:
         from app.services.external_resource_grant import paired_keys
@@ -143,6 +143,18 @@ def validate_definitions(world):
             removals.add(spec.modifier_id)
 
 
+def _audience(world, spec):
+    if spec.operation in OPERATIONS[:3]:
+        player = op.protagonist(world)
+        if player is None:
+            raise ValueError("N04 missing protagonist")
+        return list(dict.fromkeys([spec.actor_id, player.id]))
+    if spec.operation == "opportunity_close":
+        _, offer, _ = op.config_for(world, spec.opportunity_id)
+        return op.opening_audience(world, offer)
+    return [spec.actor_id]
+
+
 def _row(world, state, key):
     entity, spec, digest = config_for(world, key)
     rows = [e for e in state.entity_states if e.ref == entity.ref]
@@ -167,6 +179,10 @@ def _row(world, state, key):
             or (matches and (matches[0].actor_ref != op.SYSTEM
                              or matches[0].source_action_id != data["receipt"]
                              or matches[0].target_refs != [entity.ref]
+                             or matches[0].event_type != "story_event"
+                             or matches[0].known_by_character_ids != _audience(world, spec)
+                             or matches[0].caused_by_event_ids != (
+                                 [data["source"]] if any(e.id == data["source"] for e in state.events) else [])
                              or matches[0].turn_index != data["turn"]
                              or (matches[0].day_index-1)*1440+matches[0].minute_of_day != data["minute"]))):
         raise ValueError("N04 inconsistent accepted occurrence")
@@ -175,6 +191,14 @@ def _row(world, state, key):
 
 def validate_snapshot(world, state):
     validate_definitions(world)
+    owned = {e.ref.storage_key for e in definitions(world)}
+    for stored in state.entity_states:
+        if STATE in stored.components and stored.ref.storage_key not in owned:
+            raise ValueError("N04 state has no reviewed definition")
+        component = stored.components.get(op.STATE)
+        if stored.ref.kind == "opportunity" and component is not None and component.schema_version == 6:
+            _, offer, _ = op.config_for(world, stored.ref.id)
+            op.read_record(world, state, stored.ref.id, offer)
     for entity in definitions(world):
         data = _row(world, state, entity.ref.id)
         if data is None and any(e.id == receipt_id(entity.ref.id) for e in state.events):
@@ -413,12 +437,7 @@ def canonical_event(world, state, proposal):
         "task_introduce": "负责人提出新任务（未完成）",
         "objective_change": "目标所有者调整目标状态",
     }[spec.operation]
-    audience = [spec.actor_id]
-    if spec.operation in OPERATIONS[:3]:
-        audience = list(dict.fromkeys([spec.actor_id, op.protagonist(world).id]))
-    elif spec.operation == "opportunity_close":
-        _, offer, _ = op.config_for(world, spec.opportunity_id)
-        audience = op.opening_audience(world, offer)
+    audience = _audience(world, spec)
     return WorldEventRecord(
         id=rid, source_action_id=rid, turn_index=state.turn_index,
         event_type="story_event", summary=label, importance=2,
@@ -428,11 +447,12 @@ def canonical_event(world, state, proposal):
     )
 
 
-def closed_receipt_valid(world, state, opportunity_id, closed_turn, rid):
+def closed_receipt_valid(world, state, opportunity_id, closed_turn, rid, opened_minute, deadline_minute):
     for entity in definitions(world):
         _, spec, _ = config_for(world, entity.ref.id)
         if spec.operation == "opportunity_close" and spec.opportunity_id == opportunity_id:
             row = _row(world, state, entity.ref.id)
-            if row is not None and row["turn"] == closed_turn and row["receipt"] == rid:
+            if (row is not None and row["turn"] == closed_turn and row["receipt"] == rid
+                    and opened_minute <= row["minute"] < deadline_minute):
                 return True
     return False
