@@ -93,16 +93,18 @@ def resume_due_processes(world: WorldDefinition, state: WorldState, *, director=
         if plan.needs_director and director is None:
             warnings.append("N10 due process awaits an available local director slot.")
             continue
-        if boundary.program_id != instance.program_id:
-            raise ValueError("N10 v1 refuses nested temporal cursors without a continuation stack")
         lifecycle._validate_pinned_wait_boundary(root, boundary, compiled)
+        if boundary.program_id != instance.program_id:
+            warnings.append("N10 nested continuation remains queued until its continuation stack is supported.")
+            continue
         raw, nodes = _program_nodes(root)
         temporal = nodes.get(boundary.node_id)
         child = nodes.get(boundary.child_id)
         if (raw["root"] != boundary.node_id or temporal is None
                 or temporal.get("kind") != boundary.kind
                 or child is None or child.get("kind") != "effect"):
-            raise ValueError("N10 v1 requires a root Delay/Repeat with a direct Effect child")
+            warnings.append("N10 complex continuation remains queued; no partial stage was executed.")
+            continue
 
         if boundary.kind == "repeat":
             prefix = f"n10-repeat:{boundary.program_id}:{boundary.node_id}:"
@@ -182,12 +184,14 @@ def apply_execution_patches(
         row = records.get(patch.instance_id)
         if row is None:
             raise ValueError("N10 process disappeared before cursor commit")
-        if row.status != "active":
+        if row.status == "terminal":
             # F7 may have terminally resolved/superseded the process using
             # the very receipts produced by this resumed stage.
-            if row.status == "terminal" and row.wait_boundary is None:
+            if row.wait_boundary is None:
                 continue
-            raise ValueError("N10 cannot consume a paused or terminal cursor")
+            raise ValueError("N10 terminal process retained a wait cursor")
+        if row.status not in {"active", "paused"}:
+            raise ValueError("N10 cannot consume an invalid process status")
         if row.wait_boundary != patch.expected_boundary:
             raise ValueError("N10 wait cursor changed before consumption")
         if patch.stage_key in row.completed_stage_keys:
