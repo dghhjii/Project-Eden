@@ -5,6 +5,8 @@
 
 ## 当前快照
 
+- **2026-12-05 产品路线补充（不改变当前功能状态）：** [OAE 组织自治引擎](OAE_ARCHITECTURE.md) 登记为完整基础游戏交付后的首个大型扩展，当前 DEFERRED / 未实现。现有正式阶段、活动任务与验收范围不变；不提前启动、不增加基础游戏门槛。
+
 - **2026-12-05 用户最新决定：** 一个 ChatGPT 普通聊天独占开发、架构与修复；OpenCode 仅负责本机验收与证据回传。禁止 Work、Workbench、Codex 和 Codex 编码额度。详见总方案 §0.16 与 [工作流](OPENCODE_WORKFLOW.md)。
 - **本地统一验收：** 当前完整功能完成后，冻结分支和准确 SHA，OpenCode 安全同步至 D:\BaiduNetdiskDownload\Project Eden 并执行完整功能矩阵；失败回传原聊天修复，成功记录 LOCAL_ACCEPTED。GitHub 仅备份/交付，不手动触发、不等待、不依赖 Actions；平台合并限制另记。
 - **当前功能：** URE2-U10，仍在开发，未完成本机正式验收。活动分支 feature/ure2-u10-chat-completion；准确候选和交接以该分支最新远端事实及 ACTIVE_WORK.md 为准，不把历史 SHA 当最终候选。此次只修改工作流，不改变 U10 代码、不派新功能。
