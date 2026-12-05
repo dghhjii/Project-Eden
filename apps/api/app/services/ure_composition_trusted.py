@@ -554,6 +554,20 @@ def settle_reviewed_composition(world, package, state, rule_id, *,
         review_receipt=review_receipt)
     resume, activity = (_resume_state(baseline, activity_id, plan.stages)
                         if resumable else (ResumeState(), None))
+    if activity is not None:
+        continuation = dict(resume.continuation)
+        skipped = set(resume.skipped)
+        stages = {stage.node_id: stage for stage in plan.stages}
+        for stage in plan.stages:
+            if (stage.time_mode != "shared_interval"
+                    or stage.node_id in skipped
+                    or continuation.get(stage.node_id, 0) >= stage.repeat):
+                continue
+            source = stages[stage.interval_source_node_id]
+            if continuation.get(source.node_id, 0) >= source.repeat:
+                if activity.turn_index != baseline.turn_index:
+                    raise CompositionContractError(
+                        "shared interval child must resume on the immediately following turn")
     composed = settle_composition(
         plan, baseline, world=world, checkpoint_scope=replay_scope,
         interval_start_minute=start, resume=resume,
