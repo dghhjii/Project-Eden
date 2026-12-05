@@ -2621,6 +2621,16 @@ class StateTransitionService:
                                               else ("success", "failure")):
                         warnings.append("通用行动未执行：缺少有效结算结果。")
                         continue
+                    from app.services.npl_resource_capabilities import is_registered_transfer, verify_transfer_candidate
+                    if is_registered_transfer(world, rule_package, proposal.action_id, objective_rule):
+                        try:
+                            if result.outcome != "success" or result.consumed_minutes != objective_rule.minutes:
+                                raise ValueError("transfer outcome or time mismatch")
+                            verify_transfer_candidate(world, context.state, request, candidate_proposal,
+                                                      rule_package, result.candidate_state)
+                        except (ValueError, TypeError, KeyError):
+                            warnings.append("资源转移未通过权威守恒及权限检查，未接受。")
+                            continue
                     composition_activity_id = None
                     composition_budget = 720
                     composition_cursor_before = ()
