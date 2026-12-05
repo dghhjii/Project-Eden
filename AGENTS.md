@@ -8,7 +8,7 @@ Before any design, code, refactor, or documentation work:
 
 1. Read `docs/PROJECT_MASTER_PLAN.md` in full.
 2. Read the current snapshot and latest handoff in `docs/PROJECT_STATUS.md`; dated older sections are historical evidence.
-3. Read this file (`AGENTS.md`) and the current task / relevant phase in `docs/ROADMAP.md`.
+3. Read this file (`AGENTS.md`), the current [single-chat development and local acceptance workflow](docs/CHAT_WORKFLOW.md), and the current task / relevant phase in `docs/ROADMAP.md`.
 4. Read relevant contracts in `docs/FOUNDATION_CONTRACTS.md` while F1–F3 domain / state / persistence work is active; consult dated `docs/ARCHITECTURE_AUDIT_2026-11-30.md` for historical evidence, `docs/VISUAL_SYSTEM_MODULAR_PORTRAIT_PLAN.md` while F11 visual work is active, and the subsystem documents relevant to the task.
 5. Inspect the latest `main` commit, recent Git history, open PRs, open issues, and the active work branch.
 6. Compare the documented status with current source code and tests.
@@ -114,30 +114,21 @@ Follow F0–F11 in `docs/PROJECT_MASTER_PLAN.md` and `docs/ROADMAP.md`. The curr
 
 Do not prioritize a playable vertical slice or new gameplay feature while its lower-level contracts are unstable. Do not add abstractions without a concrete consumer, ownership boundary, and test. Preserve working code and old-save compatibility; do not rewrite the repository wholesale.
 
-## 6. GitHub workflow and review
+## 6. Single-chat execution and local-only acceptance
 
-- Daily project direction and development should continue in the current ChatGPT chat mode against `dghhjii/Project-Eden`.
-- Do not silently switch the main development workflow to Work, Codex, or another environment. Codex may be used for later verification when the user chooses.
-- Organize implementation by coherent module batches: group dependent subtasks that share a module, contract boundary and meaningful acceptance outcome. Keep one feature branch and one PR for the completed batch, not a separate PR for every micro-task. Keep the subtask history clear with sequential commits on that branch.
-- Each subtask still receives its own focused regression tests and code / interface / architecture checks. Fix ordinary defects on the current batch branch instead of opening a new branch or PR for routine corrections. Where practical, accumulate the batch commits and push at a checkpoint; do not disable or bypass existing automatic CI triggers.
-- At the batch boundary, perform the complete code review and exact-head API / Web / Windows PR and branch CI gates. Merge only after all existing gates pass, then verify the independent main CI. Never reduce the required checks to save time or quota.
-- Include necessary assigned module-local contract updates in the same batch PR whenever practical. Workers submit status and handoff evidence via #268; A alone updates shared management documents, in an authorized integration batch or a genuinely independent cross-module documentation PR. Maintain one current status entry point; avoid a separate pure-documentation PR for each code batch.
-- Keep database migrations, security-boundary changes, core architecture changes and high-risk state-settlement changes under independent risk review and acceptance when warranted. Batch grouping must not conceal or dilute those risks.
-- Before every write, refresh main, open PRs and the target branch head. Never overwrite a commit from another session; if the branch advanced, inspect and reconcile the new commit before proceeding.
-- Do not push feature implementation directly to `main`.
-- PR descriptions must state the master-plan phase, scope, acceptance criteria, and test evidence. Assigned module-local contract updates may accompany code; shared status updates are A-owned, and a separate documentation PR is not mandatory for every code PR. Existing CI gates still apply.
-- Apply the authorization in master plan §0.9; merge reviewed work within scope only after current-head checks pass. Escalate changes beyond that scope.
-- Never commit generated binaries, user novels, secrets, API keys, or private source material.
+The current [CHAT_WORKFLOW.md](docs/CHAT_WORKFLOW.md) is authoritative for execution ownership and acceptance. It supersedes older multi-window, OpenCode-developer and GitHub-CI acceptance instructions.
 
-## Dependency-driven rolling parallel execution (user decision 2026-12-03)
+- **Sole writer:** the one active ordinary ChatGPT chat is the only Project Eden developer and the only party authorized to modify source code, tests, project documents, branches and commits. No parallel development chats, agents or delegated coding tasks.
+- **Forbidden environments:** do not use ChatGPT Work, Workbench, Codex, Codex development tasks or Codex coding quota. Do not delegate implementation, repairs, test edits, documentation edits or Git writes to OpenCode or another agent/chat.
+- **Serial feature scope:** develop one complete feature at a time. Define its complete functional boundary and acceptance criteria before implementation. Do not hand incomplete subtask/checkpoint candidates to local acceptance, and do not start unrelated features before the current complete feature is delivered.
+- **OpenCode is acceptance-only:** after the ChatGPT chat freezes a complete feature candidate, OpenCode may safely sync that exact SHA to `D:\\BaiduNetdiskDownload\\Project Eden`, verify it and execute only the supplied local acceptance commands. It may read code and collect logs, but must not edit/generate/delete source, tests, configuration or documentation; apply patches; change dependencies; commit; create branches/PRs; push; merge; or decide acceptance.
+- **Failure loop:** OpenCode reports exact SHA, command, exit code, test counts, failing test names and unmodified logs. The ChatGPT chat alone diagnoses and edits code/tests/docs, creates a new candidate SHA and requests a new local verification. OpenCode never repairs the candidate.
+- **Safe local verification:** never overwrite a dirty or unknown local worktree. Use an isolated worktree/safe copy for the exact candidate; no `reset --hard`, `git clean` or destructive checkout. Use fake/mock providers, synthetic data and temporary databases. Do not access or export secrets, real novels or real player saves. Keep test logs outside tracked project files.
+- **GitHub role:** GitHub branches and commits are for delivery, backup and history. Do not manually dispatch or wait for GitHub Actions, and do not use green Actions as the functional acceptance gate. Automatic Actions may run; do not delete workflows or weaken branch protection to suppress them. Never push feature implementation directly to `main`.
+- **One-chat continuity:** if a real connection/context failure makes this chat unusable, save a complete `ACTIVE_WORK.md` handoff, confirm the old chat has stopped writing, then continue in one new ordinary ChatGPT chat. Do not run two development chats concurrently.
+- **Automation honesty:** do not claim five-minute monitoring or any scheduled task is active unless it was actually created and verified.
 
-Five Chat-mode windows by default: A is the sole project coordinator, integration, management-document and CI writer; B/C/D/E dynamically claim independent Ready work. The existing [project-wide coordination register](docs/URE_2_PARALLEL_COORDINATION.md) and [live #268 coordination](https://github.com/dghhjii/Project-Eden/pull/268) are the single ownership/dependency entry point. Before every write refresh main, open PRs, target head, existing ownership and CI. One branch/task/file set has exactly one writer. A records explicit narrow ownership transfers; no concurrent writes, force-push, self-merge or direct main commits. Independent reviewers are non-authors.
-
-- Ready means actual dependencies and interfaces for the named slice are frozen at exact source pins. Register formal contract, actual/planned downstream consumer (distinguish them), exclusive paths, base/head SHA, branch/PR, focused tests, reviewer, CI, blockers and recovery. A can pin a module-local contract derived from its formal plan; do not invent a provisional public interface or authority. Do not claim a detached solver is an actual gameplay consumer.
-- Failure or missing prerequisites pause only the affected node and actual dependent descendants, with one resolver, exact evidence and an explicit recovery condition. Keep waiting CI/review candidates immutable; while waiting, claim another nonoverlapping Ready node anywhere in the project. Do not duplicate work, repeat unchanged-SHA CI, idle all windows or create more than five active Chat windows. Parked candidates are not new concurrent writers.
-- URE2 and NPL2 independent slices may execute concurrently. Later-stage independent preparations or implementations are allowed only on real frozen interfaces and satisfied prerequisites; never early formal entry or completion. NPL URE-dependent consumers require their actual accepted producer contracts. Both complete formal URE2 and NPL2 exits precede F9 formal entry; F9 formal acceptance precedes F11 formal acceptance (including portraits), then F10 real-game-provider validation last. No real providers or user saves outside authorized gates. Product scope and all mandatory matrices remain unchanged.
-- Each slice requires focused regression, independent source/risk review and exact-head evidence. Use existing automatic Branch CI once per new head; preserve required exact Branch/PR/Ready (where applicable) API/Web/Windows and independent merged-main CI, compatibility and actual consumer evidence. A integrates admitted child pins in dependency order. Waiting or child green CI is not a phase exit.
-- A maintains live Ready/Blocked/Hold graph and coordinates one owner for each blocker, not a global pause. Current status links the register; historical assignment records never override newer exact registrations.
+Never commit generated binaries, user novels, secrets, API keys, real player saves or private source material.
 
 ## 7. Quality gates
 
@@ -163,18 +154,8 @@ Before implementing a task, verify:
 
 If these cannot be answered, audit or clarify first; do not start coding.
 
-## Execution authority override (2026-12-04)
+## Current execution authority (2026-12-05)
 
-For the bounded feature batch **EDEN-ADR-20261204-CODEX-01 / URE2-COMPOSITION-F3**
-and its supplement **EDEN-ADR-20261204-CODEX-02**, the user has authorized this
-Codex chat as chief architect and delegated all code, test and Git execution to
-OpenCode + `commandcode/deepseek/deepseek-v4.1-flash`. Windows-local validation
-is the acceptance evidence; GitHub Actions is history/backup only and must not be
-dispatched or awaited.
+The user explicitly superseded all earlier execution delegations and parallel-window arrangements. The current ordinary ChatGPT chat is the sole developer and sole writer of Project Eden source code, tests, project documentation and Git commits. OpenCode is restricted to read-only local synchronization and testing of complete frozen candidates, after an explicit handoff from this chat. OpenCode may not edit, patch, commit, push, or otherwise develop the project. Codex, ChatGPT Work, Workbench, Codex development tasks and delegated coding agents are prohibited.
 
-This override is scoped to that batch, and is reaffirmed for its repair batch
-**EDEN-ADR-20261205-CODEX-03** (independent-review P1-1…P1-5), under the same
-constraints. It does not change product scope, the
-formal route URE2 -> NPL2 -> F9 -> F11 -> F10, the phase gates, or any other
-standing rule in this file.
-
+The current chat completes one full feature before starting another. GitHub is delivery/backup only; GitHub Actions are not the acceptance gate. The detailed binding procedure is in [docs/CHAT_WORKFLOW.md](docs/CHAT_WORKFLOW.md). This authority does not alter product scope, functional requirements or the formal route URE2 -> NPL2 -> F9 -> F11 -> F10.
