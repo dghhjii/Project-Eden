@@ -132,12 +132,24 @@ class ActivityCheckpoint:
         _require(type(self.skipped) is tuple
                  and all(type(item) is str for item in self.skipped),
                  "invalid activity skipped set")
-        _require(type(self.continuation) is tuple, "invalid activity continuation")
+        _require(type(self.continuation) is tuple
+                 and len(self.continuation) <= MAX_NODE_INSTANCES,
+                 "invalid activity continuation")
+        continuation_map = {}
         for item in self.continuation:
             _require(type(item) is tuple and len(item) == 2
                      and _is_key(item[0]) and type(item[1]) is int
-                     and 0 <= item[1] <= MAX_NODE_INSTANCES,
+                     and 1 <= item[1] <= 16 and item[0] not in continuation_map,
                      "invalid activity continuation entry")
+            continuation_map[item[0]] = item[1]
+        expected_cursor = {
+            f"{node_id}#{index}"
+            for node_id, count in continuation_map.items()
+            for index in range(count)
+        }
+        _require(set(self.cursor) == expected_cursor
+                 and len(self.cursor) == len(expected_cursor),
+                 "activity cursor does not match continuation")
         _require(type(self.windows) is tuple, "invalid activity interval windows")
         seen_windows = set()
         for item in self.windows:
