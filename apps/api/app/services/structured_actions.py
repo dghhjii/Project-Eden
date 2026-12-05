@@ -125,7 +125,10 @@ def _action_options(world, state, scope, *, contest_review=None, include_cohort_
         return ()
     eligible = []
     withdrawal = None
+    from app.services.npl_environment_task import rule_available
     for key, rule in sorted(package.actions.items()):
+        if not rule_available(world, state, key, state.current_location_id):
+            continue
         if isinstance(rule, DirectedContestActionRule):
             from app.services.ure_contest_public_runtime import probe_contest_option
             target_key = probe_contest_option(world, state, contest_review, scope, key)
