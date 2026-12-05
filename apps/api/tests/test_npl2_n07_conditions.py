@@ -353,6 +353,11 @@ def test_real_review_saved_ephemeral_previews_are_read_only_and_player_scoped(ap
     npc["program_id"]="private"
     npc["audience"]=[ref("character","mira")]
     install(world,npc)
+    hidden=deepcopy(entry.components[compiler.CONFIG].data)
+    hidden["program_id"]="hidden-check"
+    hidden["conditions"]=[{"kind":"not","id":"c","child":"hidden"},
+                          {"kind":"causal","id":"hidden","event_id":"unseen-future"}]
+    install(world,hidden)
     raw=world.model_dump(mode="json")
     install_mock(monkeypatch,deepcopy(raw))
     first=ok(compile_draft(api))
@@ -373,6 +378,10 @@ def test_real_review_saved_ephemeral_previews_are_read_only_and_player_scoped(ap
               "status":"selected","selected_node_id":"yes"}
     assert ok(api.post(ep+"decision/preview",json=payload))==expected
     assert ok(api.get(saved+"decision/preview"))==expected
+    hidden_result={"program_id":"hidden-check","revision":before["turn_count"],
+                   "status":"unknown","selected_node_id":None}
+    assert ok(api.post(ep+"hidden-check/preview",json=payload))==hidden_result
+    assert ok(api.get(saved+"hidden-check/preview"))==hidden_result
     for key in ("private","missing"):
         a=api.post(ep+key+"/preview",json={**payload,"observer_id":"mira"})
         b=api.get(saved+key+"/preview",params={"observer_id":"mira"})
