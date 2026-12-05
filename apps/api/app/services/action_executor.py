@@ -249,6 +249,11 @@ class RulePackageActionHandler:
             return _blocked_result(
                 context, request, proposal, precondition_result, "handler_payload_mismatch"
             )
+        from app.services.npl_environment_task import rule_available
+        if not rule_available(context.world, context.state, proposal.payload.rule_id,
+                              context.state.current_location_id):
+            return _blocked_result(context, request, proposal, precondition_result,
+                                   "n04_environment_modifier")
         if proposal.payload.parameters and not (
             len(proposal.payload.parameters) == 1
             and proposal.payload.parameters[0].key == "importance"
@@ -1024,6 +1029,28 @@ class ResourceGrantHandler:
                                      outcome="success", candidate_state=candidate)
 
 
+class EnvironmentTaskHandler:
+    """F2 detached reviewed environmental/task consequence."""
+    def handle(self, context, request, proposal, precondition_result):
+        from app.services.npl_environment_task import candidate, validate_binding
+        _validate_correlation(request, proposal, precondition_result)
+        if not precondition_result.is_valid or not validate_binding(
+            context.world, context.state, request, proposal,
+        ):
+            return _blocked_result(context, request, proposal, precondition_result,
+                                   "n04_reviewed_effect_unavailable")
+        try:
+            prepared = candidate(context.world, context.state, proposal)
+        except (ValueError, TypeError, KeyError):
+            return _blocked_result(context, request, proposal, precondition_result,
+                                   "n04_reviewed_effect_unavailable")
+        return ActionExecutionResult(
+            action_id=request.action_id, proposal_id=proposal.proposal_id,
+            precondition_result=precondition_result, status="accepted",
+            outcome="success", candidate_state=prepared,
+        )
+
+
 class SocialInformationHandler:
     """F2 detached effects require independently accepted F6/F3 evidence."""
     def handle(self, context, request, proposal, precondition_result):
@@ -1101,6 +1128,7 @@ class ActionExecutor:
                 "external_pair": ExternalPairHandler(),
                 "entity_lifecycle": EntityLifecycleHandler(),
                 "social_information": SocialInformationHandler(),
+                "environment_task": EnvironmentTaskHandler(),
             }
         )
 
