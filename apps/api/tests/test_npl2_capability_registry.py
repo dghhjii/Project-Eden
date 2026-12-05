@@ -115,3 +115,80 @@ def test_f3_rejects_forged_v5_digest_without_partial_writes(digest_field):
     }
     assert not any(event["id"] in pair_event_ids for event in snapshot["events"])
 
+
+
+def test_catalog_is_complete_and_disabled_operations_fail_closed():
+    assert len(registry.CAPABILITIES) == 25
+    assert len({family for family, _ in registry.CAPABILITIES}) == 8
+    enabled = {key for key, value in registry.CAPABILITIES.items() if value.enabled}
+    assert enabled == {("resource", "grant"), ("resource", "debit"),
+                       ("opportunity_task", "opportunity_open")}
+    for key, definition in registry.CAPABILITIES.items():
+        if definition.enabled:
+            for version in definition.versions:
+                assert registry.require_enabled(*key, version) is definition
+        else:
+            with pytest.raises(ValueError):
+                registry.require_enabled(*key, 1)
+    for version in (True, 0, 6, "1"):
+        with pytest.raises(ValueError):
+            registry.require_enabled("resource", "grant", version)
+    with pytest.raises(ValueError):
+        registry.require_enabled("unknown", "grant", 1)
+
+
+def test_standalone_resource_dispatch_actual_both_apis(offline, monkeypatch):
+    from test_external_resource_grant import prepare as prepare_grant
+    world, initial = prepare_grant()
+    configure_api(monkeypatch, {"time_advance_minutes": 0})
+    observed = []
+    actual = registry.dispatch_standalone
+
+    def observe(world, state, request, proposal):
+        candidate = actual(world, state, request, proposal)
+        observed.append((request, proposal, state, candidate))
+        return candidate
+
+    monkeypatch.setattr(registry, "dispatch_standalone", observe)
+    sid = seed(world, initial)
+    result = both(offline, world, initial.model_dump(mode="json"), sid,
+                  "观察", "n01-standalone-resource")
+    assert len(accepted_grants(result["world_state"])) == 1
+    assert len(observed) >= 4  # F2 and F3 in each API scope
+    for request, proposal, before, after in observed:
+        assert request.requested_by == "system"
+        assert after.entity_attributes["character:hero"]["supply"] == 2
+        snapshot = before.model_dump_json()
+        forged = request.model_copy(update={"requested_by": "player"})
+        with pytest.raises(ValueError):
+            actual(world, before, forged, proposal)
+        assert before.model_dump_json() == snapshot
+
+
+def test_standalone_open_dispatch_actual_both_apis(offline, monkeypatch):
+    from test_director_opportunities import prepare as prepare_open, configure
+    from test_director_opportunities import records as opening_records
+    world, initial, payload = prepare_open()
+    configure(world, goal="g2")
+    configure_api(monkeypatch, payload)
+    observed = []
+    actual = registry.dispatch_standalone
+
+    def observe(world, state, request, proposal):
+        candidate = actual(world, state, request, proposal)
+        observed.append((state, request, proposal))
+        return candidate
+
+    monkeypatch.setattr(registry, "dispatch_standalone", observe)
+    sid = seed(world, initial)
+    result = both(offline, world, initial.model_dump(mode="json"), sid,
+                  "观察", "n01-standalone-opening")
+    assert len(opening_records(result["world_state"])) == 1
+    assert len(observed) >= 4
+    for before, request, proposal in observed:
+        snapshot = before.model_dump_json()
+        forged = proposal.model_copy(update={"payload": proposal.payload.model_copy(
+            update={"base_digest": "0" * 64})})
+        with pytest.raises(ValueError):
+            actual(world, before, request, forged)
+        assert before.model_dump_json() == snapshot
