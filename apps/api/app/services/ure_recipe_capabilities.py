@@ -89,19 +89,37 @@ def build_recipe_capabilities(
         operation, writes, minutes, max_repeat, time_mode = "", (), 0, 1, "elapsed"
         if isinstance(rule, ReviewedProductionActionRule):
             spec = rule.reviewed_production
-            source = actor_state.get(spec.input_attribute)
-            target = actor_state.get(spec.output_attribute)
             total_minutes = spec.minutes_per_batch * spec.requested_batches
-            if (type(source) is not int or type(target) is not int
-                    or source < spec.input_per_batch or not 1 <= total_minutes <= 720):
+            if not 1 <= total_minutes <= 720:
                 continue
+            if spec.version == 2:
+                from app.services.ure_production_adapter import reviewed_plan, production_inventory
+                from app.services.ure_production_batches import InventorySlot, ProductionRequest, probe_production
+                from app.services.ure_math import Quantity
+                try:
+                    plan = reviewed_plan(spec, package.attributes)
+                    inventory = production_inventory(plan, actor_state)
+                    slots = tuple(InventorySlot(k, Quantity(inventory[k], 1, unit),
+                                                Quantity(dict(plan.capacities)[k], 1, unit))
+                                  for k, unit in sorted(plan.multi.resources().items()))
+                    probe = probe_production(ProductionRequest(actor_key, plan.recipe(), slots,
+                        spec.requested_batches, spec.requested_batches, total_minutes, True))
+                    if probe.status != "ready":
+                        continue
+                    keys = plan.world_keys()
+                except (ValueError, KeyError, TypeError):
+                    continue
+            else:
+                source = actor_state.get(spec.input_attribute)
+                target = actor_state.get(spec.output_attribute)
+                if (type(source) is not int or type(target) is not int
+                        or source < spec.input_per_batch):
+                    continue
+                keys = (spec.input_attribute, spec.output_attribute)
             operation = "production"
             minutes = total_minutes
             max_repeat = 1
-            writes = tuple(sorted({
-                f"{actor_key}.{spec.input_attribute}",
-                f"{actor_key}.{spec.output_attribute}",
-            }))
+            writes = tuple(sorted({f"{actor_key}.{key}" for key in keys}))
         elif isinstance(rule, ReviewedAllocationActionRule):
             spec = rule.reviewed_allocation
             claimants = tuple(x for x in spec.claimants if x.eligible)

@@ -472,8 +472,8 @@ class RulePackageActionHandler:
             # plan mismatch rejects the action instead of falling back.
             try:
                 from app.services.ure_production_adapter import (
-                    ProductionPlan, build_replay_identity, plan_digest,
-                    settle_production,
+                    reviewed_plan, production_inventory, project_multi_production,
+                    build_replay_identity, plan_digest, settle_production,
                 )
                 from app.services.ure_math import Quantity
                 from hashlib import sha256
@@ -482,32 +482,19 @@ class RulePackageActionHandler:
                 if self._replay_scope is None:
                     raise RuleError("trusted production replay scope required")
                 spec = rule.reviewed_production
-                plan = ProductionPlan(
-                    conversion_ref=spec.conversion_ref,
-                    minutes_per_batch=spec.minutes_per_batch,
-                    input_key=spec.input_attribute, input_unit=spec.input_unit,
-                    input_per_batch=spec.input_per_batch,
-                    output_key=spec.output_attribute, output_unit=spec.output_unit,
-                    grades=tuple((item.grade, item.weight, item.yield_per_batch)
-                                 for item in spec.grades),
-                    failure_authorized=spec.failure_authorized,
-                )
+                plan = reviewed_plan(spec, package.attributes)
                 actor_key = request.actor_ref.storage_key
                 values = context.state.entity_attributes.get(actor_key, {})
                 snapshot = sha256(_json.dumps(
                     {"world": context.world.id, "turn": context.state.turn_index,
-                     "values": {k: values.get(k) for k in (
-                         spec.input_attribute, spec.output_attribute)}},
+                     "values": {k: values.get(k) for k in plan.world_keys()}},
                     sort_keys=True, separators=(",", ":")).encode("utf-8")).hexdigest()
                 identity = build_replay_identity(
                     world_id=context.world.id, scope=self._replay_scope,
                     attempt_id=request.action_id, actor_key=actor_key, plan=plan,
                     snapshot_digest=snapshot, configuration_digest=plan_digest(plan),
                 )
-                inventory = {
-                    spec.input_attribute: values.get(spec.input_attribute, 0),
-                    spec.output_attribute: values.get(spec.output_attribute, 0),
-                }
+                inventory = production_inventory(plan, values)
                 probe, settled = settle_production(
                     plan, inventory, batches=spec.requested_batches,
                     identity=identity)
@@ -522,28 +509,31 @@ class RulePackageActionHandler:
                 # byproduct keys are matched strictly and never guessed.
                 candidate = context.state.model_copy(deep=True)
                 bucket = candidate.entity_attributes.setdefault(actor_key, {})
-                for receipt in settled.batches:
-                    for effect in receipt.outputs:
-                        if effect.key == spec.output_attribute:
-                            if effect.amount.unit != spec.output_unit:
-                                raise ValueError("production output unit mismatch")
-                            bucket[spec.output_attribute] = (
-                                bucket.get(spec.output_attribute, 0)
-                                + effect.amount.mantissa)
-                        elif effect.key == spec.output_attribute + "-executed_failure":
-                            # Reviewed byproduct channel: recorded but not credited
-                            # to the primary output.
-                            continue
-                        else:
-                            raise ValueError("undeclared production output channel")
-                    for debit in receipt.inputs:
-                        if debit.key != spec.input_attribute:
-                            raise ValueError("undeclared production input channel")
-                        if debit.consumed.unit != spec.input_unit:
-                            raise ValueError("production input unit mismatch")
-                        bucket[spec.input_attribute] = (
-                            bucket.get(spec.input_attribute, 0)
-                            - debit.consumed.mantissa)
+                if plan.multi is not None:
+                    project_multi_production(plan, bucket, settled)
+                else:
+                    for receipt in settled.batches:
+                        for effect in receipt.outputs:
+                            if effect.key == spec.output_attribute:
+                                if effect.amount.unit != spec.output_unit:
+                                    raise ValueError("production output unit mismatch")
+                                bucket[spec.output_attribute] = (
+                                    bucket.get(spec.output_attribute, 0)
+                                    + effect.amount.mantissa)
+                            elif effect.key == spec.output_attribute + "-executed_failure":
+                                # Reviewed byproduct channel: recorded but not credited
+                                # to the primary output.
+                                continue
+                            else:
+                                raise ValueError("undeclared production output channel")
+                        for debit in receipt.inputs:
+                            if debit.key != spec.input_attribute:
+                                raise ValueError("undeclared production input channel")
+                            if debit.consumed.unit != spec.input_unit:
+                                raise ValueError("production input unit mismatch")
+                            bucket[spec.input_attribute] = (
+                                bucket.get(spec.input_attribute, 0)
+                                - debit.consumed.mantissa)
                 return ActionExecutionResult(
                     action_id=request.action_id, proposal_id=proposal.proposal_id,
                     precondition_result=precondition_result, status="accepted",

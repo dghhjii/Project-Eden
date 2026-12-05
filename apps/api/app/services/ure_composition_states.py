@@ -213,7 +213,7 @@ def _stage_apply(state, node, request, *, world=None, interval_start_minute=None
     """
     if node.operation == "production":
         from app.services.ure_production_adapter import (
-            ProductionPlan, settle_production,
+            ProductionPlan, settle_production, project_multi_production,
         )
         plan, identity, batches = request
         probe, settled = settle_production(plan, _inventory(state, plan, identity.actor_key),
@@ -224,15 +224,18 @@ def _stage_apply(state, node, request, *, world=None, interval_start_minute=None
         candidate = _writable_view(state)
         actor = identity.actor_key
         bucket = candidate.entity_attributes.setdefault(actor, {})
-        for receipt in settled.batches:
-            for output in receipt.outputs:
-                if output.key.startswith(plan.output_key):
-                    bucket[plan.output_key] = (bucket.get(plan.output_key, 0)
-                                               + output.amount.mantissa)
-            for debit in receipt.inputs:
-                if debit.key == plan.input_key:
-                    bucket[plan.input_key] = (bucket.get(plan.input_key, 0)
-                                              - debit.consumed.mantissa)
+        if plan.multi is not None:
+            project_multi_production(plan, bucket, settled)
+        else:
+            for receipt in settled.batches:
+                for output in receipt.outputs:
+                    if output.key.startswith(plan.output_key):
+                        bucket[plan.output_key] = (bucket.get(plan.output_key, 0)
+                                                   + output.amount.mantissa)
+                for debit in receipt.inputs:
+                    if debit.key == plan.input_key:
+                        bucket[plan.input_key] = (bucket.get(plan.input_key, 0)
+                                                  - debit.consumed.mantissa)
         return (guard.verify(candidate), f"production:{settled.outcome}", _production_minutes(
             settled, plan), {"family": "production", "outcome": settled.outcome})
 
@@ -338,7 +341,7 @@ def _inventory(state, plan, owner):
         raise ValueError("production inventory owner has no attributes")
     bucket = state.entity_attributes[owner]
     values = {}
-    for key in (plan.input_key, plan.output_key):
+    for key in plan.world_keys():
         if key not in bucket:
             raise ValueError(f"production inventory missing {key} on {owner}")
         values[key] = bucket[key]
@@ -423,7 +426,7 @@ def _resumable_parallel_independent(nodes, requests, branch_sources, shared_sour
                     or node.time_mode != "elapsed"
                     or request[0].minutes_per_batch * request[2] != node.minutes):
                 return False
-            keys = {request[0].input_key, request[0].output_key}
+            keys = set(request[0].world_keys())
         elif node.operation == "allocation":
             if (len(request) != 2 or type(request[0]) is not AllocationRequest
                     or type(request[1]) is not str or node.time_mode != "instant"):

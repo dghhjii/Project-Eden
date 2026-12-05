@@ -58,8 +58,15 @@ class ProductionPlan:
     output_unit: str
     grades: tuple[tuple[str, int, int], ...]      # (grade, weight_bp, yield)
     failure_authorized: bool = False
+    multi: ProductionRecipe | None = None
+    capacities: tuple[tuple[str, int], ...] = ()
+
+    def world_keys(self):
+        return tuple(sorted(self.multi.resources())) if self.multi is not None else (self.input_key, self.output_key)
 
     def recipe(self):
+        if self.multi is not None:
+            return self.multi
         return ProductionRecipe(
             key=self.conversion_ref,
             conversion_ref=self.conversion_ref + "-v1",
@@ -76,6 +83,71 @@ class ProductionPlan:
                                          GRADE_ROLES[grade]),),
                 ) for grade, weight, yield_per_batch in self.grades),
         )
+
+
+def multi_recipe(spec):
+    if spec.version != 2:
+        raise ValueError("explicit multi-resource production version required")
+    return ProductionRecipe(
+        key=spec.conversion_ref, conversion_ref=spec.conversion_ref + "-v2",
+        minutes_per_batch=spec.minutes_per_batch,
+        failure_authorized=spec.failure_authorized,
+        outcomes=tuple(BatchOutcome(
+            grade=b.grade, weight=b.weight,
+            inputs=tuple(InputDebit(x.attribute, Quantity(x.amount, 1, x.unit),
+                                    Quantity(x.loss, 1, x.unit)) for x in b.inputs),
+            outputs=tuple(OutputYield(x.attribute, Quantity(x.amount, 1, x.unit), x.kind)
+                          for x in b.outputs),
+        ) for b in spec.outcomes),
+    )
+
+
+def reviewed_plan(spec, attributes):
+    """Bind a reviewed spec to the real declared attribute capacities."""
+    if spec.version == 1:
+        return ProductionPlan(
+            conversion_ref=spec.conversion_ref, minutes_per_batch=spec.minutes_per_batch,
+            input_key=spec.input_attribute, input_unit=spec.input_unit,
+            input_per_batch=spec.input_per_batch, output_key=spec.output_attribute,
+            output_unit=spec.output_unit,
+            grades=tuple((g.grade, g.weight, g.yield_per_batch) for g in spec.grades),
+            failure_authorized=spec.failure_authorized,
+        )
+    recipe = multi_recipe(spec)
+    capacities = []
+    for key, unit in sorted(recipe.resources().items()):
+        definition = attributes.get(key)
+        if (definition is None or definition.kind != "integer" or definition.unit != unit
+                or definition.minimum != 0 or type(definition.maximum) is not int
+                or not 0 <= definition.maximum <= 10**9):
+            raise ValueError("multi-resource production requires bounded compatible integer stock: " + key)
+        capacities.append((key, definition.maximum))
+    return ProductionPlan(
+        conversion_ref=spec.conversion_ref, minutes_per_batch=spec.minutes_per_batch,
+        input_key="", input_unit="", input_per_batch=0, output_key="", output_unit="",
+        grades=(), failure_authorized=spec.failure_authorized,
+        multi=recipe, capacities=tuple(capacities),
+    )
+
+
+def production_inventory(plan, values):
+    if plan.multi is not None:
+        if any(type(values.get(k)) is not int for k in plan.world_keys()):
+            raise ValueError("multi-resource production inventory missing or untyped")
+    return {k: values.get(k, 0) for k in plan.world_keys()}
+
+
+def project_multi_production(plan, bucket, settled):
+    """Apply exact reviewed channels, never prefix-match or synthesize stock."""
+    if plan.multi is None or settled.before.recipe.resources() != plan.multi.resources():
+        raise ValueError("multi-resource production projection mismatch")
+    after = {slot.key: slot.balance.mantissa for slot in settled.after}
+    if set(after) != set(plan.world_keys()):
+        raise ValueError("production result resource mismatch")
+    for slot in settled.before.inventory:
+        if type(bucket.get(slot.key)) is not int or bucket[slot.key] != slot.balance.mantissa:
+            raise ValueError("production baseline changed")
+    bucket.update(after)
 
 
 def _digest(payload):
@@ -112,6 +184,9 @@ def build_replay_identity(*, world_id, scope, attempt_id, actor_key, plan,
 
 def plan_digest(plan):
     """Configuration digest over the reviewed plan, not over caller input."""
+    if plan.multi is not None:
+        from dataclasses import asdict
+        return _digest({"version": 2, "recipe": asdict(plan.multi), "capacities": plan.capacities})
     return _digest({
         "conversion_ref": plan.conversion_ref,
         "minutes_per_batch": plan.minutes_per_batch,
@@ -134,6 +209,18 @@ def settle_production(plan, inventory, *, batches, identity):
         raise ValueError("trusted production replay identity required")
     if type(batches) is not int or not 1 <= batches <= 720:
         raise ValueError("invalid production batch count")
+    if plan.multi is not None:
+        capacities = dict(plan.capacities)
+        units = plan.multi.resources()
+        if set(inventory) != set(units) or set(capacities) != set(units):
+            raise ValueError("multi-resource inventory/capacity mismatch")
+        slots = tuple(InventorySlot(k, Quantity(inventory[k], 1, u),
+                                    Quantity(capacities[k], 1, u))
+                      for k, u in sorted(units.items()))
+        request = ProductionRequest(identity.actor_key, plan.recipe(), slots, batches,
+                                    batches, batches * plan.minutes_per_batch, True)
+        probe = probe_production(request)
+        return (probe, compute_production(request, identity) if probe.status == "ready" else None)
     seen = {}
     for key, unit in ((plan.input_key, plan.input_unit),
                       (plan.output_key, plan.output_unit)):

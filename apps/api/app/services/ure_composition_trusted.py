@@ -255,11 +255,18 @@ def _production_request(world, state, bound, node, *, actor_key, replay_scope,
     from hashlib import sha256
     import json
     from app.services.ure_production_adapter import (
-        ProductionPlan, build_replay_identity, plan_digest,
+        reviewed_plan, build_replay_identity, plan_digest,
     )
     sub = bound.reviewed_production
     live = state.entity_attributes.get(actor_key, {})
-    needed = (sub.input_attribute, sub.output_attribute)
+    from app.services.world_profile import resolve_world_profile
+    package = resolve_world_profile(world.world_bible).rule_package
+    if package is None:
+        raise ValueError("production rule package missing")
+    plan = reviewed_plan(sub, package.attributes)
+    needed = plan.world_keys()
+    if plan.multi is not None and set(node.writes) != set(needed):
+        raise ValueError("composition multi-production write set must match reviewed resources")
     if any(type(live.get(key)) is not int for key in needed):
         raise ValueError("composition production inventory missing")
     snapshot = json.dumps(
@@ -268,15 +275,6 @@ def _production_request(world, state, bound, node, *, actor_key, replay_scope,
         sort_keys=True, separators=(",", ":"))
     if replay_scope is None:
         raise ValueError("composition production requires a scope")
-    plan = ProductionPlan(
-        conversion_ref=sub.conversion_ref,
-        minutes_per_batch=sub.minutes_per_batch,
-        input_key=sub.input_attribute, input_unit=sub.input_unit,
-        input_per_batch=sub.input_per_batch,
-        output_key=sub.output_attribute, output_unit=sub.output_unit,
-        grades=tuple((g.grade, g.weight, g.yield_per_batch) for g in sub.grades),
-        failure_authorized=sub.failure_authorized,
-    )
     identity = build_replay_identity(
         world_id=world.id, scope=replay_scope,
         attempt_id=f"{attempt_id}:{node.node_id}",

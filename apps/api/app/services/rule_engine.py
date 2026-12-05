@@ -291,6 +291,55 @@ class ProductionGrade(StrictModel):
     yield_per_batch: Annotated[StrictInt, Field(ge=1, le=MAX_CHECK_VALUE)]
 
 
+
+class ProductionInputV2(StrictModel):
+    attribute: Annotated[StrictStr, Field(min_length=1, max_length=64,
+                                         pattern=r"^[A-Za-z0-9_-]+$")]
+    unit: Annotated[StrictStr, Field(min_length=1, max_length=16,
+                                    pattern=r"^[A-Za-z0-9_-]+$")]
+    amount: Annotated[StrictInt, Field(ge=1, le=10**9)]
+    loss: Annotated[StrictInt, Field(ge=0, le=10**9)] = 0
+
+
+class ProductionOutputV2(StrictModel):
+    attribute: Annotated[StrictStr, Field(min_length=1, max_length=64,
+                                         pattern=r"^[A-Za-z0-9_-]+$")]
+    unit: Annotated[StrictStr, Field(min_length=1, max_length=16,
+                                    pattern=r"^[A-Za-z0-9_-]+$")]
+    amount: Annotated[StrictInt, Field(ge=1, le=10**9)]
+    kind: Literal["primary", "byproduct"]
+
+
+class ProductionOutcomeV2(StrictModel):
+    grade: Literal["standard", "high", "executed_failure"]
+    weight: Annotated[StrictInt, Field(ge=1, le=10000)]
+    inputs: Annotated[list[ProductionInputV2], Field(min_length=1, max_length=16)]
+    outputs: Annotated[list[ProductionOutputV2], Field(max_length=16)]
+
+
+class ProductionSpecV2(StrictModel):
+    """Explicit per-grade material debits and yields; V1 remains wire-compatible."""
+    version: Literal[2]
+    conversion_ref: Annotated[StrictStr, Field(min_length=1, max_length=61,
+                                               pattern=r"^[A-Za-z0-9_-]+$")]
+    minutes_per_batch: Annotated[StrictInt, Field(ge=1, le=720)]
+    requested_batches: Annotated[StrictInt, Field(ge=1, le=720)] = 1
+    outcomes: Annotated[list[ProductionOutcomeV2], Field(min_length=1, max_length=3)]
+    failure_authorized: StrictBool = False
+
+    @model_validator(mode="after")
+    def validate_recipe(self):
+        # The same typed solver contract validates roles, units, duplicate keys,
+        # loss bounds, failure output restrictions and total resource count.
+        from app.services.ure_production_adapter import multi_recipe
+        multi_recipe(self)
+        if sum(b.weight for b in self.outcomes) > 10000:
+            raise ValueError("production weights exceed the basis-point sum")
+        if self.minutes_per_batch * self.requested_batches > 720:
+            raise ValueError("production batch interval exceeds turn budget")
+        return self
+
+
 class AllocationSpec(StrictModel):
     """Reviewed U08 allocation plan carried on the rule (ADR-URE2-010).
 
@@ -341,7 +390,7 @@ class ReviewedProductionActionRule(ActionRule):
     execution layer must build a trusted ReplayIdentity from its real context.
     """
 
-    reviewed_production: "ProductionSpec"
+    reviewed_production: ProductionSpec | ProductionSpecV2
 
     @model_validator(mode="after")
     def exclusive_slot(self):
@@ -709,6 +758,13 @@ class RulePackage(StrictModel):
                 raise ValueError("invalid rule or attribute id")
         contest_keys: set[str] = set()
         for rule_id, rule in self.actions.items():
+            if isinstance(rule, ReviewedProductionActionRule) and rule.reviewed_production.version == 2:
+                from app.services.ure_production_adapter import reviewed_plan
+                plan = reviewed_plan(rule.reviewed_production, self.attributes)
+                if set(plan.world_keys()) & protected_layered_keys(self):
+                    raise RuleError("production cannot write protected layered attributes")
+                if rule.minutes != rule.reviewed_production.minutes_per_batch * rule.reviewed_production.requested_batches:
+                    raise RuleError("production interval must match reviewed batch duration")
             if rule.objective_allocation_gate is not None:
                 validate_allocation_binding(self, rule_id, rule)
             check = rule.objective_check
@@ -815,6 +871,9 @@ class RulePackage(StrictModel):
                     writes.update(i.attribute for i in rule.objective_work.inputs)
                 if rule.objective_contest is not None:
                     writes.update(rule.objective_contest.counter_keys)
+                if isinstance(rule, ReviewedProductionActionRule) and rule.reviewed_production.version == 2:
+                    from app.services.ure_production_adapter import multi_recipe
+                    writes.update(multi_recipe(rule.reviewed_production).resources())
                 if writes & reserved:
                     raise RuleError("directed contest counters require exclusive U05 settlement")
                 check = rule.objective_check
