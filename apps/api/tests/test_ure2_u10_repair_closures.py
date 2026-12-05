@@ -263,7 +263,8 @@ def test_only_complete_markers_are_pruned_and_the_table_never_locks_play():
             scope=("saved", "s1"), actor_key="character:lyra",
             source_rule_id="practice", review_revision="a" * 64,
             recipe_id="repeat-plan", recipe_digest="b" * 64,
-            dependency_digest="c" * 64, status="completed", cursor=("grow#0",)))
+            dependency_digest="c" * 64, status="completed", cursor=("grow#0",),
+            continuation=(("grow", 1),)))
     assert len(decode_activities(state)) == MAX_ACTIVITIES
     put_activity(state, ActivityCheckpoint(
         activity_id="act:fresh:9999", world_id=world.id, scope=("saved", "s1"),
@@ -281,7 +282,8 @@ def test_only_complete_markers_are_pruned_and_the_table_never_locks_play():
             scope=("saved", "s1"), actor_key="character:lyra",
             source_rule_id="practice", review_revision="a" * 64,
             recipe_id="repeat-plan", recipe_digest="b" * 64,
-            dependency_digest="c" * 64, status="completed", cursor=("grow#0",)))
+            dependency_digest="c" * 64, status="completed", cursor=("grow#0",),
+            continuation=(("grow", 1),)))
         assert "act:fresh:9999" in decode_activities(state)
 
 
@@ -529,3 +531,46 @@ def test_a_later_ordinary_turn_keeps_the_chain_valid(api, monkeypatch):
         expected_database_generation=session["database_generation"]) == 2
     assert get_session(sid)["turn_count"] == 2
 
+
+
+def test_repository_verifies_entire_committed_activity_document():
+    from dataclasses import replace
+    from app.repositories.composition_audits import _verify_committed_cursor
+    from app.services.ure_composition_checkpoint import encode_activities
+
+    world = _small_v2_world()
+    package = resolve_world_profile(world.world_bible).rule_package
+    state = WorldState(schema_version=17, turn_index=0, day_index=1, minute_of_day=0,
+                       entity_attributes={"character:lyra": {"ore": 1000, "iron": 0}})
+    scope = ("saved", "s1")
+    settlement = settle_reviewed_composition(
+        world, package, state, "practice", actor_key="character:lyra",
+        replay_scope=scope, attempt_id="turn-1-rule-practice")
+    assert settlement.accepted
+    committed = _apply_cursor(state, settlement, world)
+    params = dict(world=world, package=package, rule_id="practice",
+                  actor_key="character:lyra", scope=scope)
+    _verify_committed_cursor(committed, settlement, settlement.activity_id, **params)
+    entry = decode_activities(committed)[settlement.activity_id]
+    assert entry.baseline_minute == 0
+    assert entry.turn_index == 1
+    assert entry.elapsed_minutes == settlement.elapsed_minutes
+
+    # The old verifier checked only cursor strings and status. Each of these
+    # still has those same values but would poison the next continuation.
+    for altered in (
+        replace(entry, elapsed_minutes=entry.elapsed_minutes + 1),
+        replace(entry, baseline_minute=1),
+        replace(entry, windows=()),
+        replace(entry, actor_key="character:rival"),
+        replace(entry, turn_index=2),
+    ):
+        tampered = committed.model_copy(deep=True)
+        encode_activities({entry.activity_id: altered}, tampered)
+        with pytest.raises(ValueError, match="activity document"):
+            _verify_committed_cursor(tampered, settlement, settlement.activity_id, **params)
+    unrelated = replace(entry, activity_id="act:unrelated")
+    tampered = committed.model_copy(deep=True)
+    encode_activities({entry.activity_id: entry, unrelated.activity_id: unrelated}, tampered)
+    with pytest.raises(ValueError, match="activity document"):
+        _verify_committed_cursor(tampered, settlement, settlement.activity_id, **params)
