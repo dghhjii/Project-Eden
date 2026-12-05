@@ -126,6 +126,8 @@ def test_actual_player_propose_confirm_and_refuse_replay(api, monkeypatch, saved
     assert len(fake.calls) == 1
     assert settled.model_usage_total_calls == planning.model_usage_total_calls
     assert call(settled, {"structured_action": preview["selection"]}, "u11-replay").status_code == 409
+    if not saved_scope:
+        assert call(planning, {"structured_action": preview["selection"]}, "u11-rewind").status_code == 409
     if saved_scope:
         assert get_session(sid)["world_state"] == settled
         audit = read_composition_audit(sid, settled.turn_index)
