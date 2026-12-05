@@ -512,6 +512,33 @@ def _saved_option_scope(session_id, session):
     return ("saved", session_id, session["database_generation"])
 
 
+@app.post("/api/game/narrative-programs/{program_id}/preview")
+def preview_ephemeral_narrative_program(program_id: str, request: ActionOptionsRequest):
+    """Read-only N07 root decision; never accept a caller-supplied observer."""
+    from app.services.npl_condition_evaluator import player_preview
+    state = _ephemeral_snapshot(request.world, request.world_state)
+    try:
+        return player_preview(request.world, state, program_id)
+    except (ValueError, TypeError, KeyError):
+        raise HTTPException(status_code=409, detail="剧情程序当前不可预览。") from None
+
+
+@app.get("/api/sessions/{session_id}/narrative-programs/{program_id}/preview")
+def preview_saved_narrative_program(session_id: str, program_id: str):
+    """A real read-only repository connection; do not repair or advance saves."""
+    from app.services.npl_condition_evaluator import player_preview
+    try:
+        session = get_session(session_id, read_only=True)
+        if session is None:
+            raise HTTPException(status_code=404, detail="存档不存在或已被删除。")
+        state = session["world_state"]
+        if state.turn_index != session["turn_count"]:
+            raise ValueError("inconsistent saved revision")
+        return player_preview(session["world"], state, program_id)
+    except (ValueError, TypeError, KeyError):
+        raise HTTPException(status_code=409, detail="剧情程序当前不可预览。") from None
+
+
 @app.post("/api/game/action-options", response_model=ActionOptionsResponse, response_model_exclude_none=True)
 def game_action_options_endpoint(request: ActionOptionsRequest) -> ActionOptionsResponse:
     state = _ephemeral_snapshot(request.world, request.world_state)
