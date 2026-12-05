@@ -28,6 +28,7 @@ from app.services.state_engine import create_initial_world_state
 from app.domain.world_review import digest_text
 from test_completion_port import envelope
 from test_state_engine import make_opening, make_world
+from test_world_review_lifecycle import api
 from app.schemas import CharacterProfile, NPCScheduleEntry
 
 SOURCE = "Ephemeral training source."
@@ -226,7 +227,7 @@ def test_ephemeral_check_family_runs_in_stateless_mode(monkeypatch):
     assert rows == 0
 
 
-def test_contest_composition_requires_a_reviewed_contest_record(monkeypatch):
+def test_contest_composition_requires_a_reviewed_contest_record():
     """F5 must bind the contest before either saved or ephemeral execution."""
     from app.services.ure_composition_review import CompositionReviewRequired
 
