@@ -975,3 +975,76 @@ def test_n10_terminal_history_survives_thirty_and_365_game_day_advances(offline,
     assert op.clock(state) >= op.clock(terminal) + 365 * 1440
     assert state.npl_program_instances[0].status == "terminal"
     assert state.npl_program_instances[0].wait_boundary is None
+
+
+def _seeded_two_delay_chain_case():
+    world, initial, _, thread_id = _seeded_delay_case(delay_minutes=10)
+    entry = next(row for row in world.world_bible.entities
+                 if row.ref.id == "mixed" and compiler.CONFIG in row.components)
+    raw = entry.components[compiler.CONFIG].data
+    original_delay = next(node for node in raw["nodes"] if node["kind"] == "delay")
+    child = next(node for node in raw["nodes"] if node["id"] == original_delay["child"])
+    first_delay = {
+        "kind": "delay", "id": "temporal1", "minutes": 5, "child": "temporal2",
+    }
+    second_delay = {
+        "kind": "delay", "id": "temporal2", "minutes": 5, "child": child["id"],
+    }
+    raw["root"] = "root"
+    raw["nodes"] = [
+        {"kind": "sequence", "id": "root", "children": ["temporal1"]},
+        first_delay, second_delay, child,
+    ]
+    raw["budget"]["effects"] = 1
+    compiled, = [row for row in compiler.compile_world_programs(world)
+                 if row.program_id == "mixed"]
+    return world, initial, compiled, thread_id
+
+
+def test_n10_sequence_can_persist_multiple_temporal_boundaries(offline, monkeypatch):
+    world, initial, compiled, thread_id = _seeded_two_delay_chain_case()
+    sid, world, initial = _review_and_seed(offline, monkeypatch, world, initial)
+    _configure_turn_clock(monkeypatch, initial.turn_index + 1, first_advance=5, second_advance=5)
+
+    first = _both_turn(
+        offline, world, initial.model_dump(mode="json"), sid, "观察",
+        "n10-two-delay-start",
+    )
+    first_state = WorldState.model_validate(first["world_state"])
+    process, = first_state.npl_program_instances
+    assert process.thread_id == thread_id
+    assert process.wait_boundary.node_id == "temporal1"
+    assert process.wait_boundary.due_minute == op.clock(first_state) + 5
+
+    second = _both_turn(
+        offline, world, first_state.model_dump(mode="json"), sid, "等待第一段",
+        "n10-two-delay-first",
+    )
+    second_state = WorldState.model_validate(second["world_state"])
+    process = second_state.npl_program_instances[0]
+    assert op.clock(second_state) == process.wait_boundary.due_minute
+    assert process.wait_boundary.node_id == "temporal2"
+    assert process.wait_boundary.due_minute == op.clock(second_state) + 5
+    assert process.completed_stage_keys == ["n10-delay:mixed:temporal1"]
+    sequence_frame, delay_frame = process.wait_boundary.continuation
+    assert (sequence_frame.kind, sequence_frame.child_id, sequence_frame.child_index) == (
+        "sequence", "temporal1", 0,
+    )
+    assert (delay_frame.kind, delay_frame.node_id, delay_frame.child_id) == (
+        "delay", "temporal1", "temporal2",
+    )
+    assert n05.row_for(world, second_state, "meeting").status == "pending"
+
+    third = _both_turn(
+        offline, world, second_state.model_dump(mode="json"), sid, "等待第二段",
+        "n10-two-delay-second",
+    )
+    final = WorldState.model_validate(third["world_state"])
+    completed, = final.npl_program_instances
+    assert completed.wait_boundary is None
+    assert completed.completed_stage_keys == [
+        "n10-delay:mixed:temporal1", "n10-delay:mixed:temporal2",
+    ]
+    assert completed.remaining_effect_budget == compiled.max_effects - 1
+    fire_id = n05.occurrence("meeting", "fire")
+    assert sum(event.id == fire_id for event in final.events) == 1
