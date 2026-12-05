@@ -84,8 +84,12 @@ def resume_due_processes(world: WorldDefinition, state: WorldState, *, director=
 
     threads = {row.id: row for row in state.story_threads}
     terminal_threads = {"resolved", "failed", "abandoned", "merged", "split"}
+    processed_thread_ids: set[str] = set()
     for instance in due[:MAX_DUE_PROCESSES_PER_TURN]:
         boundary = instance.wait_boundary
+        if instance.thread_id in processed_thread_ids:
+            warnings.append("N10 defers a second process on the same F7 thread to the next accepted turn.")
+            continue
         thread = threads.get(instance.thread_id)
         if thread is None:
             raise ValueError("N10 process lost its canonical F7 thread")
@@ -150,6 +154,7 @@ def resume_due_processes(world: WorldDefinition, state: WorldState, *, director=
             stage_keys=tuple(result.stage_keys),
             effects_used=effects_used,
         ))
+        processed_thread_ids.add(instance.thread_id)
 
     return N10ExecutionResult(
         state=working, patches=tuple(patches),
