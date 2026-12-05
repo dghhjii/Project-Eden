@@ -21,6 +21,16 @@ def test_recipe_question_without_schema_is_rejected():
         }})
 
 
+@pytest.mark.parametrize("schema", [
+    None, [], {}, {"type": "object", "additionalProperties": True,
+                   "required": [], "properties": {}},
+])
+def test_recipe_question_with_invalid_schema_is_rejected(schema):
+    question = dict(question_payload()[RECIPE_QUESTION], schema=schema)
+    with pytest.raises(ValueError, match="strict object schema"):
+        prepare_jev_batch({}, {RECIPE_QUESTION: question})
+
+
 def test_recipe_question_with_extra_fields_is_rejected():
     question = dict(question_payload()[RECIPE_QUESTION], criteria={"yes": "yes"})
     with pytest.raises(ValueError, match="unsupported fields"):
