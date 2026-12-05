@@ -142,13 +142,12 @@ def test_n10_delay_waits_for_accepted_game_time_then_resumes_once_saved_and_ephe
     assert third_process.completed_stage_keys == ["n10-delay:mixed:temporal"]
     assert third_process.remaining_effect_budget == compiled.max_effects - 1
     assert not n05.rule_available(world, third_state, "work", "port")
-    receipt_id = n05.occurrence("meeting", "accept")
-    assert receipt_id in {event.id for event in third_state.events}
-    thread = next(row for row in third_state.story_threads if row.id == thread_id)
+    receipt_id = n05.occurrence("meeting", "fire")
     assert receipt_id in {event.id for event in third_state.events}
     receipt = next(event for event in third_state.events if event.id == receipt_id)
     assert {"mira", "hero"}.issubset(receipt.known_by_character_ids)
     assert n05.occurrence("meeting") in receipt.caused_by_event_ids
+    assert n05.row_for(world, third_state, "meeting").status == "active"
     assert WorldState.model_validate(third_state.model_dump(mode="python")) == third_state
 
     # A later accepted turn cannot replay a consumed cursor or duplicate the receipt.
@@ -304,5 +303,5 @@ def test_n10_due_stage_failure_rolls_back_saved_and_ephemeral_then_retries_once(
     assert final.npl_program_instances[0].completed_stage_keys == [
         "n10-delay:mixed:temporal",
     ]
-    receipt_id = n05.occurrence("meeting", "accept")
+    receipt_id = n05.occurrence("meeting", "fire")
     assert sum(event.id == receipt_id for event in final.events) == 1
