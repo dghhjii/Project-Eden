@@ -1,6 +1,6 @@
 # URE 2.0 — U11 AI recipe proposal interface
 
-**Status:** FINAL LOCAL ACCEPTANCE CANDIDATE — frozen for OpenCode read-only acceptance; NOT LOCAL_ACCEPTED  
+**Status:** LOCAL_ACCEPTED at `2794ed0f3f1d995f011aa1a8a9617eb70a105193` (see final record below)  
 **Starting accepted producer:** U10 candidate `52018a9b100d494e85e72d8d2555a30b26743722`  
 **Branch:** `feature/ure2-u11-ai-recipe-interface-20261205`  
 **Formal contract:** [URE_2_ARCHITECTURE.md](URE_2_ARCHITECTURE.md) §6 U11 and §7 U11 row.
@@ -140,3 +140,10 @@ python -m pytest -q
 The expanded focused matrix explicitly includes the two modules omitted by the original focused list. All focused tests must pass; full suite must exit 0 with no failures/errors and only justified existing conditional skips. Record actual collection counts, not a fixed expected count. Verify real saved/ephemeral player preview, zero SQLite writes and no revision/time changes, F4 pending-usage budget and merge, stale/forged/repeated rejection, F6 admission then local mathematical settlement, v3/v4 audit replay and no duplicate effects. In apps/web repeat typecheck, test, test:review-page, test:product-flow and build. Repeat previous Windows CheckOnly and isolated startup/restore/idempotency/shutdown matrix. Keep explicit limitation that there is no separate Windows process-level Fake JEV entry; use existing genuine API integration tests for U11 behavior, not a claim of a new process-level test.
 
 Return exact HEAD, commands, logs, exit codes, counts, failure traces, existing skip rationale and original-worktree cleanliness. No test or code changes by OpenCode. Preserve known actor-local waiting-only NPC and preview-usage-journal limitations documented above; do not claim broader behavior or crash-atomic billing. No manual CI dispatch or wait. Do not mark LOCAL_ACCEPTED until this exact candidate passes the required matrix and the same development chat records evidence. Do not advance U12 or NPL2 before that decision.
+
+
+## U11 formal local acceptance (2026-12-05)
+
+**LOCAL_ACCEPTED** at exact tested SHA `2794ed0f3f1d995f011aa1a8a9617eb70a105193` on frozen branch `feature/ure2-u11-ai-recipe-interface-20261205`. Remote HEAD independently matched. User forwarded OpenCode PASS: U11 90 passed; full API 4320 passed, 3 existing conditional skips, 0 failed, 700.98 s; Web typecheck, 21 unit, 4 review-page, 1 product-flow and build passed; Windows CheckOnly and isolated flow 7 checks passed. All nine previous failures disappeared without weakening assertions. Original worktree clean and unchanged; isolated tracked files unchanged, ports released. Report: `C:\Users\欲望钟摆\Documents\Codex\2026-12-05\new-chat\work\eden-u11-acceptance-2794ed0.md`; logs `work\log-u11-2794ed0-*`. Evidence is user-transmitted; development chat did not directly read local logs.
+
+Accepted limitations: U11 business matrix uses real API integration tests, no standalone process-level Fake JEV black-box entry. NPC execution only actor-local approved capabilities in local waiting intervals. Pending usage journal is not crash-atomic and has separate backup/restore boundaries. Ordinary planning turns may still write technical revision/history/usage; dedicated recipe preview uses read-only SQLite. Do not generalize preview zero-write guarantees to ordinary turns. No live provider or real-save validation. No merge to main implied. URE2 formal exit remains U12; NPL2 follows U12.
