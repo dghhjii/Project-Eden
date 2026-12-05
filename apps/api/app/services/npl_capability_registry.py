@@ -88,8 +88,7 @@ def dispatch_reviewed_pair(world, state, proposal):
             or bound_debit.attribute_write != debit.attribute_write
             or bound_debit.parameter.delta != debit.delta):
         raise ValueError("inconsistent V5 capability binding")
-    return (_dispatch_bound(world, state, bound_open),
-            _dispatch_bound(world, state, bound_debit))
+    return _dispatch_stage(world, state, (bound_open, bound_debit))
 
 
 # Catalog metadata is not authority. Only the three operations with existing
@@ -179,11 +178,6 @@ class BoundOperation:
             return (record,)
         return (record, ("entity_attributes", *self.attribute_write))
 
-    @property
-    def admission_cost(self) -> int:
-        # The existing director owns one intervention admission per standalone
-        # or atomic pair, NOT per leg. This registry never spends that budget.
-        return 0 if self.paired_opening_id is not None else 1
 
 
 def _bind_open(world, state, key, *, paired=False):
@@ -248,6 +242,17 @@ def _dispatch_bound(world, state, bound):
             or bound.snapshot_digest != op.snapshot_digest(state)
             or bound.location_ref.id != state.current_location_id):
         raise ValueError("stale capability contract")
+    # Never use a caller-supplied contract as authority, even inside this module.
+    # Re-derive the exact reviewed parameters, provenance and role binding.
+    if definition.operation == "opportunity_open":
+        fresh = _bind_open(world, state, bound.source_ref.id,
+                           paired=bound.paired_opening_id is not None)
+    elif definition.family == "resource":
+        fresh = _bind_resource(world, state, bound.source_ref.id, bound.paired_opening_id)
+    else:
+        raise ValueError("unsupported capability")
+    if fresh != bound:
+        raise ValueError("changed capability contract")
     parameter = bound.parameter
     expected_attributes = {key: dict(values) for key, values in state.entity_attributes.items()}
     if definition.operation == "opportunity_open" and isinstance(parameter, OpeningParameter):
@@ -279,6 +284,7 @@ def _dispatch_bound(world, state, bound):
     if (len(candidate.entity_states) != len(state.entity_states) + 1
             or candidate.entity_states[:-1] != state.entity_states
             or candidate.entity_states[-1].ref != bound.source_ref
+            or candidate.entity_states[-1].location_ref != bound.location_ref
             or candidate.entity_attributes != expected_attributes
             or candidate.model_copy(update={"entity_states": state.entity_states,
                                             "entity_attributes": state.entity_attributes}) != state):
@@ -286,9 +292,46 @@ def _dispatch_bound(world, state, bound):
     return candidate
 
 
+def stage_admission_cost(contracts: tuple[BoundOperation, ...]) -> int:
+    """One existing F7 admission per complete legal stage, never per leg.
+
+    The director owns selection/budget/cooldown; this is not a new ledger.
+    Reject split pairs, unrelated legs, duplicate receipts or overlapping writes.
+    """
+    if len(contracts) == 1:
+        if contracts[0].paired_opening_id is not None:
+            raise ValueError("paired capability cannot execute alone")
+    elif len(contracts) == 2:
+        opening, resource = contracts
+        if (opening.definition.operation != "opportunity_open"
+                or resource.definition.family != "resource"
+                or opening.paired_opening_id != opening.source_ref.id
+                or resource.paired_opening_id != opening.source_ref.id
+                or resource.location_ref != opening.location_ref
+                or resource.snapshot_digest != opening.snapshot_digest):
+            raise ValueError("invalid atomic capability stage")
+    else:
+        raise ValueError("unsupported capability stage size")
+    writes = [key for contract in contracts for key in contract.write_set]
+    receipts = {contract.receipt_id for contract in contracts}
+    if len(writes) != len(set(writes)) or len(receipts) != len(contracts):
+        raise ValueError("conflicting capability writes or receipts")
+    return 1
+
+
+def _dispatch_stage(world, state, contracts):
+    # This checks stage shape and admission cost, not a new spend operation.
+    # Existing director chooses at most one proposal and F3 owns settlement.
+    if stage_admission_cost(contracts) != 1:
+        raise ValueError("unsupported intervention cost")
+    if len(state.events) + len(contracts) > 200 or len(state.entity_states) + len(contracts) > 2000:
+        raise ValueError("capability stage exceeds retained capacity")
+    return tuple(_dispatch_bound(world, state, contract) for contract in contracts)
+
+
 def dispatch_standalone(world, state, request, proposal):
     """F2/F3 each derive a fresh contract; detached candidate only."""
-    return _dispatch_bound(world, state, bind_standalone(world, state, request, proposal))
+    return _dispatch_stage(world, state, (bind_standalone(world, state, request, proposal),))[0]
 
 
 def dispatch_legacy_pair(world, state, proposal):
@@ -303,4 +346,4 @@ def dispatch_legacy_pair(world, state, proposal):
         raise ValueError("unsupported legacy pair")
     opening = _bind_open(world, state, payload.opportunity_id, paired=True)
     resource = _bind_resource(world, state, payload.grant_id, payload.opportunity_id)
-    return _dispatch_bound(world, state, opening), _dispatch_bound(world, state, resource)
+    return _dispatch_stage(world, state, (opening, resource))
