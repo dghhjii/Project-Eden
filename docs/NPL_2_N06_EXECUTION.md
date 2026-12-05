@@ -58,3 +58,10 @@ python -m pytest -vv --tb=long tests/test_npl2_n06_typed_dsl.py::test_actual_man
 python -m pytest -q tests/test_npl2_n06_typed_dsl.py
 ```
 Require specific N06 409 for invalid version, successful same-world manual review, unchanged database/revision history before confirmation, confirmed canonical save and migration roundtrip. Report exact SHA, native pytest counts, failures/skips and tracebacks if any. Preserve prior 90/75/221 passed batches if production and other tests remain unchanged; no default full suite, no Actions, no N07. No test run by developer chat. Retain original finite N06 scope and all unverified boundaries; await complete first report for additional findings.
+
+
+## 2026-12-06 — N06 accepted, N07 frozen candidate
+
+**2026-12-06 NPL2-N06 LOCAL_ACCEPTED:** exact `4be37e19817ab26e6452c99fce09143a5afbdcbe`; user-forwarded actual local repair logs 1 passed former failed case, 63 passed full N06 file, exit codes 0, other unchanged batches 90+75+221 passed (449 total, do not double-count single rerun). Test/document-only repair; production identical. Final OpenCode report pending; later concrete findings may reopen affected scope. Static DSL only, not runtime condition evaluation, execution, real providers/saves or backend full suite. No main merge.
+
+**2026-12-06 NPL2-N07:** serial branch `feature/npl2-n07-condition-evaluation-20261206` from accepted N06, code/test checkpoint `3ca721473ad5cb5f13083c7f68ff00cb481e0e68`. Eight scoped condition families, three-valued logic, actual branch decisions, trigger/stop guards, N02–N05 authoritative reads, explicit N03 disclosure, snapshot/world/observer proof freshness, actual player-only read-only Saved/Ephemeral preview routes and tests. **FROZEN_LOCAL_ACCEPTANCE_CANDIDATE / NOT LOCAL_ACCEPTED**; no developer-chat test execution. See `docs/NPL_2_N07_EXECUTION.md` for finite visibility contract, limitations and selective local matrix. No Actions/default full suite, no N08 before actual disposition.
