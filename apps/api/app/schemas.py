@@ -975,6 +975,21 @@ class WorldState(BaseModel):
                         or item.wait_boundary is not None
                         or not item.aftermath_event_ids):
                     raise ValueError("terminal NPL process requires terminal F7 outcome and aftermath")
+                expected_outcome = {
+                    "resolved": "resolved",
+                    "failed": "failed",
+                    "abandoned": "abandoned",
+                    "merged": "superseded",
+                    "split": "superseded",
+                }[thread.state]
+                if item.terminal_outcome != expected_outcome:
+                    raise ValueError("NPL terminal outcome must match canonical F7 thread state")
+                expected_aftermath = (
+                    [thread.last_progress_event_id]
+                    if thread.last_progress_event_id else list(thread.evidence_event_ids)
+                )
+                if item.aftermath_event_ids != expected_aftermath:
+                    raise ValueError("NPL terminal aftermath must match exact F7 progress evidence")
             if item.status != "terminal" and item.aftermath_event_ids:
                 raise ValueError("nonterminal NPL process cannot claim aftermath")
         return self
