@@ -441,12 +441,14 @@ async def coordinate_turn(
     handled_programs = set()
     if not (planning_only or contest_disengage or dynamic_execution):
         for plan in activation:
-            if plan.needs_director:
-                continue
+            # A mixed graph may choose an entirely natural actor-owned branch.
+            # Try without director authority first; only unresolved mixed
+            # roots can be offered the actual director slot later.
             composed = composition.execute_activated(request.world, next_state, plan)
             if composed.status == "accepted":
                 next_state = composed.state
-            handled_programs.add(plan.program.program_id)
+            if composed.status != "blocked" or not plan.needs_director:
+                handled_programs.add(plan.program.program_id)
 
     # N03: only derive consequences of independently accepted F6 actor choices.
     # The director cannot manufacture social loyalty, membership or knowledge.
