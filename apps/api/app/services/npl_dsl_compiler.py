@@ -482,8 +482,6 @@ def _activation_plans(world, compiled):
             visited.add(program.program_id)
             if {"kind": "character", "id": player.id} not in program.normalized()["audience"]:
                 raise ValueError("N08 active program outside player audience")
-            if program.max_wait_minutes:
-                raise ValueError("N08 activation needs N09/N10 for multi-turn temporal stages")
             refs.extend(program.dependencies)
             for child_id, fingerprint in program.nested_dependencies:
                 child = by_id[child_id]
@@ -493,6 +491,11 @@ def _activation_plans(world, compiled):
 
         collect(root)
         player_refs = [ref for ref in refs if ref.authority == "reviewed_player"]
+        if player_refs and root.max_wait_minutes:
+            # The current F3 player action and the complete same-stage graph are
+            # one atomic turn. Do not expose a player transfer whose later
+            # temporal continuation would require a durable N09/N10 handoff.
+            raise ValueError("N08 player entry cannot cross a pending temporal boundary before N09/N10")
         if any(ref.authority not in {"reviewed_system", "reviewed_player"} for ref in refs):
             raise ValueError("N08 unknown execution authority")
         player_rule = player_target = player_node = None
