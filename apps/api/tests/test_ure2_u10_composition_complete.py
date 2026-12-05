@@ -39,6 +39,7 @@ from app.repositories.composition_audits import read_composition_audit
 from test_completion_port import envelope
 
 from test_ure_contest_review_binding import pending_world, SOURCE as CONTEST_SOURCE
+from test_ure_check_settlement import graded_world
 from test_world_review_lifecycle import api, ok, confirm  # noqa: F401
 
 
@@ -101,6 +102,13 @@ def _layer(mechanics):
             "public_trace": True,
         },
     }
+    # Reuse the genuine deterministic U04 graded-check fixture so the saved
+    # composition proves Check and Contest together, not just the other families.
+    check_world = graded_world()
+    check_mechanics = check_world.world_bible.mechanics
+    for key in ("energy", "progress"):
+        mechanics["attributes"][key] = deepcopy(check_mechanics["attributes"][key])
+    mechanics["actions"]["practice"] = deepcopy(check_mechanics["actions"]["practice"])
     mechanics["actions"]["plan"] = {
         "label": "Run workshop", "minutes": 40,
         "reviewed_composition": {
@@ -116,13 +124,15 @@ def _layer(mechanics):
                  "minutes": 5, "writes": ["skill"]},
                 {"node_id": "grow", "rule_id": "train", "operation": "evolution",
                  "minutes": 5, "writes": ["skill"]},
-                # Contest family: a real graded action to drive the recipe.
+                {"node_id": "check", "rule_id": "practice", "operation": "check",
+                 "minutes": 15, "writes": ["energy", "progress"]},
+                # Contest family: a real directed contest action to drive the recipe.
                 {"node_id": "judge", "rule_id": "contest", "operation": "contest",
                  "minutes": 2, "writes": ["contest_credits", "craft_progress",
                                           "craft_shield", "craft_carry"]},
             ],
             "edges": [["craft", "share"], ["share", "work"], ["work", "drill"],
-                      ["drill", "grow"], ["grow", "judge"]],
+                      ["drill", "grow"], ["grow", "check"], ["check", "judge"]],
             "max_total_minutes": 120,
         },
     }
@@ -222,6 +232,8 @@ def test_all_six_families_settle_in_a_reviewed_v2_saved_turn(api, monkeypatch):
     assert rival["ration"] == before_rival["ration"] + 20
     assert lyra["skill"] == before_lyra["skill"] + 100
     assert lyra["project_progress"] > 0
+    assert lyra["energy"] == before_lyra["energy"] - 2
+    assert lyra["progress"] == before_lyra["progress"] + 2
     assert get_session(sid)["world_state"].model_dump(mode="json") == \
         response.json()["world_state"]
 
@@ -229,7 +241,7 @@ def test_all_six_families_settle_in_a_reviewed_v2_saved_turn(api, monkeypatch):
     assert audit is not None
     assert audit.spec_version == 2 and audit.status == "completed"
     assert {r.operation for r in audit.receipts} >= {
-        "production", "allocation", "progress", "evolution", "contest"}
+        "check", "contest", "progress", "production", "allocation", "evolution"}
     evolution = [r for r in audit.receipts if r.operation == "evolution"]
     assert {r.node_id for r in evolution} == {"drill", "grow"}
     assert {r.rule_id for r in evolution} == {"train"}
