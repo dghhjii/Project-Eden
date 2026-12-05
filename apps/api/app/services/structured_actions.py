@@ -312,7 +312,8 @@ def _action_options(world, state, scope, *, contest_review=None, include_cohort_
         selection=StructuredActionSelection(action_id=key, revision=state.turn_index,
             option_id=_digest({"bound": bound, "action_id": key,
                                **({"target": target_key} if target_key is not None else {})})),
-        label=rule.label, minutes=rule.minutes,
+        label=rule.label + "（剧情组合）" if key in player_entries else rule.label,
+        minutes=rule.minutes,
         target=_fixed_target(world, target_key),
         minutes_are_limit=True if (isinstance(rule, GradedActionRule) or rule.objective_work is not None
                                   or target_key is not None or (isinstance(rule, ReviewedProductionActionRule)
