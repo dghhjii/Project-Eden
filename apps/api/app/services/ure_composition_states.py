@@ -420,7 +420,7 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
     for source, target in graph.edges:
         direct_deps[target].add(source)
         downstream[source].add(target)
-    group_index = {node_id: index for index, members in enumerate(graph.parallel_groups())
+    group_index = {node_id: index for index, members in enumerate(graph.parallel_groups(branches))
                    for node_id in members}
     rule_ids = dict(rule_ids or {})
     current = initial
@@ -487,7 +487,7 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
         if 0 < count < by_id[node_id].repeat:
             raise CompositionContractError(
                 "resumed composition cursor splits an indivisible branch/interval node")
-    for group in graph.parallel_groups():
+    for group in graph.parallel_groups(branches):
         active = [node_id for node_id in group if node_id not in expected_skipped]
         if len(active) > 1:
             counts = [continuation.get(node_id, 0) for node_id in active]
@@ -537,7 +537,7 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
             raise ValueError("invalid composition chunking policy")
         chunking = allow_chunking and budget_minutes is not None
 
-    for group in graph.parallel_groups():
+    for group in graph.parallel_groups(branches):
         # Resolve every branch whose source has already been accepted, *before*
         # this group runs. A successor in the same group would otherwise have
         # settled before its condition was even evaluated.
@@ -940,7 +940,7 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
 
     status = "paused" if paused else ("stopped" if stopped else "completed")
     result = CompositionResult(
-        1, graph.recipe_id, graph.order(), graph.parallel_groups(),
+        1, graph.recipe_id, graph.order(), graph.parallel_groups(branches),
         tuple(), executed_minutes, stopped, reason)
     return ComposedState(current, result, tuple(lineage),
                          failure_policy, stopped, reason,
