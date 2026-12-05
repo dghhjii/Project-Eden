@@ -173,8 +173,13 @@ def test_opportunity_close_is_neither_player_refusal_nor_expiry():
     assert not op.claim_available(world, closed, "slot")
     assert not op.open_legal(world, closed, "slot")
     from app.services.story_graph import build_story_graph
-    assert any(n.key == ("opportunity", "slot") and n.status == "closed"
-               for n in build_story_graph(world, closed).nodes)
+    from app.services.story_threads import summarize_goal_threads
+    graph = build_story_graph(world, closed)
+    assert any(n.key == ("opportunity", "slot") and n.status == "closed" for n in graph.nodes)
+    row = next(t for t in summarize_goal_threads(graph) if t.goal_key == ("mira", "g2"))
+    assert ("slot", "closed") in row.opportunity_states
+    assert "opportunity_closed" in row.branch_predicates
+    assert any(m.kind == "opportunity_closed" and receipt.id in m.evidence_ids for m in row.milestones)
     corrupt = closed.model_copy(deep=True)
     corrupt.entity_states = [e for e in corrupt.entity_states if e.ref.kind != n04.KIND]
     with pytest.raises(ValueError):
@@ -365,3 +370,56 @@ def test_n04_tampered_f2_result_is_rejected_without_partial_task(monkeypatch):
     before = stage.model_dump_json()
     assert StateTransitionService.apply_reviewed_environment_task(world, stage, proposal) == (stage, None)
     assert stage.model_dump_json() == before
+
+
+def test_closed_location_blocks_real_npc_departure_until_expiry():
+    world, initial, _ = prepare()
+    world.world_bible.locations.append(WorldLocation(id="warehouse", name="仓库", description="测试地点"))
+    plan = next(p for p in initial.npc_plans if p.id == "inspect")
+    step = plan.steps[0]
+    step.action_type = "travel"
+    step.location_id = "warehouse"
+    step.target_character_id = None
+    contract(world, "gate", "location_state_change", "gate-source",
+             location_id="warehouse", duration_minutes=30)
+    stage = initial_stage(world, initial)
+    stage.events.append(accepted_actor_event(stage, "gate-source"))
+    blocked, _ = settle(world, stage)
+    delta = StateDelta.model_validate({"time_advance_minutes": 0, "npc_actions": [{
+        "id": "n04-departure", "character_id": "mira", "plan_id": "inspect",
+        "step_id": "start", "action_type": "travel", "status": "in_progress",
+        "progress": 0, "travel_minutes": 30, "summary": "前往仓库",
+        "source_event_id": "market-dispute",
+    }]})
+    rejected = StateTransitionService.apply_with_outcome(world, blocked, delta, blocked.turn_index+1)
+    assert rejected.status == "accepted"
+    assert not any(t.character_id == "mira" for t in rejected.state.npc_travel)
+    expired = StateTransitionService.apply_with_outcome(
+        world, rejected.state, StateDelta(time_advance_minutes=30),
+        rejected.state.turn_index+1,
+    ).state
+    assert n04.location_available(world, expired, "warehouse")
+    accepted = StateTransitionService.apply_with_outcome(world, expired, delta, expired.turn_index+1)
+    assert accepted.status == "accepted"
+    assert any(t.character_id == "mira" and t.to_location_id == "warehouse"
+               for t in accepted.state.npc_travel)
+
+
+def test_real_dual_api_modifier_hides_previously_eligible_structured_action(offline, monkeypatch):
+    from test_structured_actions import saved_options, ephemeral_options
+
+    world, initial = rule_fixture()
+    contract(world, "storm", "modifier_apply", "turn-5-npc-interaction-n04-storm",
+             location_id="port", rule_id="work", duration_minutes=30)
+    configure_api(monkeypatch, {"time_advance_minutes": 0, "npc_interactions": [{
+        "id": "n04-storm", "actor_character_id": "mira", "target_character_id": "hero",
+        "interaction_type": "conversation", "location_id": "port", "summary": "物资整理暂时不可行",
+    }]})
+    sid = seed(world, initial)
+    assert "work" in {o["selection"]["action_id"] for o in saved_options(offline, sid)["options"]}
+    result = both(offline, world, initial.model_dump(mode="json"), sid, "观察", "n04-storm")
+    snapshot = result["world_state"]
+    assert any(e["id"] == n04.receipt_id("storm") for e in snapshot["events"])
+    for pool in (saved_options(offline, sid), ephemeral_options(offline, world, snapshot)):
+        assert "work" not in {o["selection"]["action_id"] for o in pool["options"]}
+    assert snapshot["entity_attributes"]["character:hero"]["stock"] == 0
