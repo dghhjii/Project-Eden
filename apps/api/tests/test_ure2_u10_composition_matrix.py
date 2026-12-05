@@ -270,3 +270,79 @@ def test_tampered_candidate_state_is_rejected_by_f3(api, monkeypatch):
         player_action="wait", replay_scope=("saved", sid))
     assert benign.state.entity_attributes == state.entity_attributes
 
+
+
+def _review_two_turn_evolution_recipe(api, monkeypatch):
+    """A real F5-reviewed 1,440-minute recipe, split by the 720-minute turn cap."""
+    draft, world, raw, _action, _proposal = _pending_world(api, monkeypatch)
+    mechanics = world.world_bible.mechanics
+    _layer(mechanics)
+    mechanics["attributes"]["skill"]["maximum"] = 100000
+    evolution = mechanics["actions"]["train"]["reviewed_evolution"]
+    evolution["upper_ticks"] = 100000
+    evolution["rate_ticks_per_minute"] = 1
+    mechanics["actions"]["plan"]["reviewed_composition"] = {
+        "version": 2,
+        "recipe_id": "two-turn-training",
+        "nodes": [{
+            "node_id": "train_twice", "rule_id": "train",
+            "operation": "evolution", "minutes": 720,
+            "writes": ["skill"], "repeat": 2,
+        }],
+        "edges": [],
+        "max_total_minutes": 1440,
+    }
+    proposed = deepcopy(draft["world"])
+    proposed["world_bible"]["mechanics"] = deepcopy(mechanics)
+    world = WorldDefinition.model_validate(proposed)
+    install_contest_review_record(
+        world, prepare_contest_review_record(world, raw, CONTEST_SOURCE))
+    composition = _composition_plan(world)
+    remove_contest_review_record(world)
+    pending = ok(api.post(
+        f"/api/worlds/review/{draft['draft_id']}/edit",
+        json={"expected_revision_id": draft["revision"]["revision_id"],
+              "world": proposed, "contest_plan": raw,
+              "composition_plan": composition}))
+    return ok(confirm(api, pending))
+
+
+def test_real_saved_turn_pauses_then_resumes_without_replaying_completed_repeat(
+        api, monkeypatch):
+    saved = _review_two_turn_evolution_recipe(api, monkeypatch)
+    sid = saved["session_id"]
+    before = get_session(sid)["world_state"]
+    before_skill = before.entity_attributes["character:lyra"]["skill"]
+    before_minute = (before.day_index - 1) * 1440 + before.minute_of_day
+
+    _wire(monkeypatch)
+    client = TestClient(main_module.app)
+    first = _run(client, sid, "Run workshop", "u10-two-turn-first")
+    assert first.status_code == 200, first.text
+    state1 = get_session(sid)["world_state"]
+    from app.services.ure_composition_checkpoint import decode_activities
+    first_entries = decode_activities(state1)
+    assert len(first_entries) == 1
+    first_activity = next(iter(first_entries.values()))
+    assert first_activity.status == "paused"
+    assert first_activity.cursor == ("train_twice#0",)
+    assert first_activity.continuation == (("train_twice", 1),)
+    assert first_activity.elapsed_minutes == 720
+    minute1 = (state1.day_index - 1) * 1440 + state1.minute_of_day
+    assert minute1 - before_minute == 720
+    assert state1.entity_attributes["character:lyra"]["skill"] == before_skill + 720
+
+    second = _run(client, sid, "Run workshop", "u10-two-turn-second")
+    assert second.status_code == 200, second.text
+    state2 = get_session(sid)["world_state"]
+    final_entries = decode_activities(state2)
+    assert len(final_entries) == 1
+    final_activity = next(iter(final_entries.values()))
+    assert final_activity.status == "completed"
+    assert final_activity.cursor == ("train_twice#0", "train_twice#1")
+    assert final_activity.continuation == (("train_twice", 2),)
+    assert final_activity.elapsed_minutes == 1440
+    minute2 = (state2.day_index - 1) * 1440 + state2.minute_of_day
+    assert minute2 - before_minute == 1440
+    assert state2.entity_attributes["character:lyra"]["skill"] == before_skill + 1440
+    assert state2.model_dump(mode="json") == second.json()["world_state"]
