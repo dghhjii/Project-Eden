@@ -438,6 +438,65 @@ def _same_stage_receipt(world, state, root):
                for e in state.events)
 
 
+def _same_stage_receipt_for_subtree(world, state, compiled, program_id, node_id):
+    """Fence only receipts belonging to the exact resumed child subtree.
+
+    A sibling prefix or unrelated owner effect in the same turn must not starve
+    a due cursor; the F3 owner still rejects an actually consumed capability.
+    """
+    sources = set()
+    visited = set()
+
+    def collect(current_program_id, current_node_id):
+        key = (current_program_id, current_node_id)
+        if key in visited:
+            return
+        visited.add(key)
+        program = compiled.get(current_program_id)
+        if program is None:
+            raise Refused("N10 child subtree references a missing reviewed program")
+        raw = program.normalized()
+        nodes = {node["id"]: node for node in raw["nodes"]}
+        node = nodes.get(current_node_id)
+        if node is None:
+            raise Refused("N10 child subtree references a missing reviewed node")
+        kind = node["kind"]
+        if kind == "effect":
+            dependency = next(
+                (row for row in program.dependencies if row.node_id == current_node_id),
+                None,
+            )
+            if dependency is None:
+                raise Refused("N10 child effect has no compiled dependency")
+            sources.add(dependency.source_key)
+        elif kind == "nested":
+            child_program = compiled.get(node["program_id"])
+            if child_program is None or child_program.fingerprint != node["dependency_digest"]:
+                raise Refused("N10 nested child digest is stale")
+            collect(node["program_id"], child_program.normalized()["root"])
+        elif kind == "sequence":
+            for child_id in node["children"]:
+                collect(current_program_id, child_id)
+        elif kind == "parallel":
+            for child_id in node["required"] + node["optional"]:
+                collect(current_program_id, child_id)
+        elif kind == "branch":
+            collect(current_program_id, node["then"])
+            if node["otherwise"] is not None:
+                collect(current_program_id, node["otherwise"])
+        elif kind in {"delay", "repeat"}:
+            collect(current_program_id, node["child"])
+
+    collect(program_id, node_id)
+    return any(
+        event.turn_index == state.turn_index
+        and event.event_type == "story_event"
+        and event.source_action_id == event.id
+        and any(ref.storage_key in sources for ref in event.target_refs)
+        for event in state.events
+    )
+
+
 def execute_reviewed_stage(world, state, binding, observer_id, *, director=None):
     """Execute a reviewed root on detached copies, all or nothing.
 
@@ -659,7 +718,9 @@ def resume_waiting_stage(world, state, instance, observer_id, *, director=None):
         world, state, instance.program_id, instance.program_fingerprint,
     )
     compiler.revalidate_binding(world, state, root_binding)
-    if _same_stage_receipt(world, state, root):
+    if _same_stage_receipt_for_subtree(
+        world, state, compiled, boundary.program_id, boundary.child_id,
+    ):
         return CompositionResult("waiting", state, boundary=boundary)
 
     frames = tuple(boundary.continuation)
