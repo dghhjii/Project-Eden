@@ -60,13 +60,26 @@ def prepare_jev_batch(state: str | dict[str, Any], questions: JevQuestions) -> J
             raise ValueError("Each JEV question must be an object")
         kind = question.get("type")
         instructions = question.get("instructions")
-        if not isinstance(kind, str) or kind not in {"noul", "choice", "score"}:
+        if not isinstance(kind, str) or kind not in {"noul", "choice", "score", "recipe"}:
             raise ValueError(f"Unsupported JEV question type for {key}")
         if not isinstance(instructions, str) or not instructions.strip() or len(instructions) > 2_000:
             raise ValueError(f"JEV question {key} requires concise instructions")
         item: dict[str, Any] = {"type": kind, "instructions": instructions.strip()}
         criteria = question.get("criteria")
-        if kind == "choice":
+        if kind == "recipe":
+            if set(question) != {"type", "instructions", "schema"}:
+                raise ValueError(f"JEV recipe question {key} has unsupported fields")
+            schema = question.get("schema")
+            if (not isinstance(schema, dict) or schema.get("type") != "object"
+                    or schema.get("additionalProperties") is not False
+                    or not isinstance(schema.get("required"), list)
+                    or not isinstance(schema.get("properties"), dict)
+                    or criteria is not None):
+                raise ValueError(f"JEV recipe question {key} requires a strict object schema")
+            if len(json.dumps(schema, ensure_ascii=False, separators=(",", ":"))) > 8_000:
+                raise ValueError(f"JEV recipe schema {key} is too large")
+            item["schema"] = deepcopy(schema)
+        elif kind == "choice":
             if not isinstance(criteria, dict) or not 2 <= len(criteria) <= 20:
                 raise ValueError(f"JEV choice question {key} requires 2-20 named criteria")
             item["criteria"] = criteria

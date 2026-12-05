@@ -1,151 +1,182 @@
-"""URE 2.0 U11 recipe proposal admission: reject forged/unknown/stale input.
-
-A model proposal is untrusted input. These tests exercise the structural and
-capability checks, including the cases the U11 exit matrix names: novel valid
-recipe, invalid forged proposal, unknown mechanism, ambiguous shape, and the
-guarantee that a cached structure carries no authorisation.
-"""
+"""URE2-U11 proposal admission: only backend-registered capabilities may be composed."""
+import hashlib
 import pytest
 
 from app.services.ure_recipe_admission import (
     AdmittedRecipe, ProposalRejected, RecipeStructureCache, admit_recipe_proposal,
 )
+from app.services.ure_recipe_capabilities import RegisteredRecipeCapability
+
+
+def capability(identifier, operation, writes, *, minutes=10, repeat=2, time_mode="elapsed"):
+    return RegisteredRecipeCapability(
+        capability_id=identifier, operation=operation, label=f"{operation} {identifier}",
+        minutes=minutes, max_repeat=repeat, writes=tuple(writes), time_mode=time_mode,
+        fingerprint=hashlib.sha256(identifier.encode()).hexdigest(),
+    )
+
+
+def registry():
+    return {
+        "produce-ore": capability("produce-ore", "production",
+            ("character:hero.ore", "character:hero.iron"), minutes=30, repeat=2),
+        "allocate-iron": capability("allocate-iron", "allocation",
+            ("character:hero.iron", "faction:smiths.iron"),
+            minutes=1, repeat=1, time_mode="instant"),
+        "evolve-skill": capability("evolve-skill", "evolution",
+            ("character:hero.smithing",), minutes=60, repeat=1),
+    }
 
 
 def proposal(**overrides):
     base = {
-        "version": 1,
-        "recipe_id": "winter-craft",
+        "version": 2, "recipe_id": "winter-craft",
         "nodes": [
-            {"node_id": "gather", "operation": "production", "minutes": 60,
-             "writes": ["material"], "repeat": 1},
-            {"node_id": "split", "operation": "allocation", "minutes": 5,
-             "writes": ["material.claim"], "repeat": 1},
+            {"node_id": "produce", "capability_id": "produce-ore", "repeat": 1},
+            {"node_id": "allocate", "capability_id": "allocate-iron"},
         ],
-        "edges": [["gather", "split"]],
-        "max_total_minutes": 240,
+        "edges": [["produce", "allocate"]],
     }
     base.update(overrides)
     return base
 
 
-def test_novel_valid_recipe_is_admitted():
-    admitted = admit_recipe_proposal(proposal(), source="jev")
+def test_novel_valid_recipe_is_admitted_and_backend_bound():
+    admitted = admit_recipe_proposal(proposal(), source="jev", registered_capabilities=registry())
     assert type(admitted) is AdmittedRecipe
     assert admitted.source == "jev"
-    assert admitted.graph.order() == ("gather", "split")
+    assert admitted.graph.order() == ("produce", "allocate")
+    assert [node.operation for node in admitted.graph.nodes] == ["production", "allocation"]
+    assert admitted.graph.nodes[0].writes.keys == (
+        "character:hero.iron", "character:hero.ore",
+    )
+    assert admitted.graph.nodes[1].time_mode == "instant"
+    assert [item.capability.capability_id for item in admitted.bindings] == [
+        "produce-ore", "allocate-iron",
+    ]
     assert len(admitted.structure_digest) == 64
 
 
-def test_unknown_mechanism_is_rejected_not_invented():
+def test_unknown_or_forged_capability_id_is_rejected():
     bad = proposal()
-    bad["nodes"][0]["operation"] = "summon_dragon"
-    with pytest.raises(ProposalRejected, match="unregistered composition operation"):
-        admit_recipe_proposal(bad, source="jev")
+    bad["nodes"][0]["capability_id"] = "summon-dragon"
+    with pytest.raises(ProposalRejected, match="unregistered recipe capability"):
+        admit_recipe_proposal(bad, source="jev", registered_capabilities=registry())
 
 
-def test_extra_top_level_key_is_forged_shape():
+def test_model_cannot_supply_operation_or_write_keys():
+    bad = proposal()
+    bad["nodes"][0]["operation"] = "evolution"
+    with pytest.raises(ProposalRejected, match="unsupported keys"):
+        admit_recipe_proposal(bad, source="jev", registered_capabilities=registry())
+    bad = proposal()
+    bad["nodes"][0]["writes"] = ["character:hero.admin"]
+    with pytest.raises(ProposalRejected, match="unsupported keys"):
+        admit_recipe_proposal(bad, source="jev", registered_capabilities=registry())
+
+
+def test_extra_top_level_authority_key_is_rejected():
     bad = proposal()
     bad["grant_authority"] = True
     with pytest.raises(ProposalRejected, match="unsupported keys"):
-        admit_recipe_proposal(bad, source="jev")
-
-
-def test_extra_node_key_is_rejected():
-    bad = proposal()
-    bad["nodes"][0]["execute_python"] = "import os"
-    with pytest.raises(ProposalRejected, match="unsupported keys"):
-        admit_recipe_proposal(bad, source="jev")
+        admit_recipe_proposal(bad, source="jev", registered_capabilities=registry())
 
 
 def test_missing_required_node_key_is_rejected():
     bad = proposal()
-    del bad["nodes"][0]["minutes"]
+    del bad["nodes"][0]["capability_id"]
     with pytest.raises(ProposalRejected, match="missing keys"):
-        admit_recipe_proposal(bad, source="jev")
+        admit_recipe_proposal(bad, source="jev", registered_capabilities=registry())
 
 
-def test_cycle_in_proposal_is_rejected():
-    bad = proposal(edges=[["gather", "split"], ["split", "gather"]])
-    with pytest.raises(ProposalRejected, match="cycle"):
-        admit_recipe_proposal(bad, source="jev")
-
-
-def test_parallel_write_conflict_is_rejected_at_admission():
-    bad = proposal(
-        nodes=[
-            {"node_id": "a", "operation": "production", "minutes": 10, "writes": ["inv"]},
-            {"node_id": "b", "operation": "evolution", "minutes": 10, "writes": ["inv"]},
-        ],
-        edges=[],
-    )
-    with pytest.raises(ProposalRejected, match="write conflict"):
-        admit_recipe_proposal(bad, source="jev")
-
-
-def test_wrong_version_rejected():
-    with pytest.raises(ProposalRejected, match="unsupported proposal version"):
-        admit_recipe_proposal(proposal(version=99), source="jev")
-
-
-def test_empty_node_list_rejected():
-    with pytest.raises(ProposalRejected, match="node list out of bounds"):
-        admit_recipe_proposal(proposal(nodes=[]), source="jev")
-
-
-def test_non_string_write_key_rejected():
+def test_repeat_cannot_exceed_reviewed_capability_limit():
     bad = proposal()
-    bad["nodes"][0]["writes"] = [123]
-    with pytest.raises(ProposalRejected, match="write keys must be strings"):
-        admit_recipe_proposal(bad, source="jev")
+    bad["nodes"][0]["repeat"] = 3
+    with pytest.raises(ProposalRejected, match="repeat exceeds"):
+        admit_recipe_proposal(bad, source="jev", registered_capabilities=registry())
+
+
+def test_cycle_is_rejected():
+    bad = proposal(edges=[["produce", "allocate"], ["allocate", "produce"]])
+    with pytest.raises(ProposalRejected, match="cycle"):
+        admit_recipe_proposal(bad, source="jev", registered_capabilities=registry())
+
+
+def test_parallel_write_conflict_is_rejected():
+    caps = registry()
+    caps["evolve-same"] = capability("evolve-same", "evolution", ("character:hero.ore",))
+    bad = proposal(nodes=[
+        {"node_id": "a", "capability_id": "produce-ore"},
+        {"node_id": "b", "capability_id": "evolve-same"},
+    ], edges=[])
+    with pytest.raises(ProposalRejected, match="write conflict"):
+        admit_recipe_proposal(bad, source="jev", registered_capabilities=caps)
+
+
+def test_elapsed_time_budget_is_backend_bounded():
+    caps = registry()
+    caps["long"] = capability("long", "evolution", ("character:hero.skill",),
+                              minutes=500, repeat=2)
+    bad = proposal(nodes=[
+        {"node_id": "a", "capability_id": "long", "repeat": 2},
+        {"node_id": "b", "capability_id": "evolve-skill"},
+    ], edges=[["a", "b"]])
+    with pytest.raises(ProposalRejected, match="elapsed-time budget"):
+        admit_recipe_proposal(bad, source="jev", registered_capabilities=caps)
+
+
+def test_wrong_version_and_empty_nodes_are_rejected():
+    with pytest.raises(ProposalRejected, match="unsupported proposal version"):
+        admit_recipe_proposal(proposal(version=99), source="jev", registered_capabilities=registry())
+    with pytest.raises(ProposalRejected, match="node list out of bounds"):
+        admit_recipe_proposal(proposal(nodes=[]), source="jev", registered_capabilities=registry())
+
+
+def test_empty_or_untyped_capability_catalog_is_rejected():
+    with pytest.raises(ProposalRejected, match="live registered recipe capabilities"):
+        admit_recipe_proposal(proposal(), source="jev", registered_capabilities={})
+    with pytest.raises(ProposalRejected, match="live registered recipe capabilities"):
+        admit_recipe_proposal(proposal(), source="jev", registered_capabilities={"x": object()})
 
 
 def test_source_is_required():
     with pytest.raises(ProposalRejected, match="proposal source required"):
-        admit_recipe_proposal(proposal(), source="  ")
+        admit_recipe_proposal(proposal(), source="  ", registered_capabilities=registry())
 
 
-def test_digest_is_stable_and_order_sensitive():
-    first = admit_recipe_proposal(proposal(), source="jev")
-    second = admit_recipe_proposal(proposal(), source="jev")
+def test_digest_binds_capability_fingerprint_and_graph():
+    first = admit_recipe_proposal(proposal(), source="jev", registered_capabilities=registry())
+    second = admit_recipe_proposal(proposal(), source="jev", registered_capabilities=registry())
     assert first.structure_digest == second.structure_digest
-    changed = proposal(recipe_id="winter-craft-2")
-    third = admit_recipe_proposal(changed, source="jev")
+    changed = registry()
+    changed["produce-ore"] = capability("produce-ore", "production",
+        ("character:hero.ore", "character:hero.iron"), minutes=31, repeat=2)
+    third = admit_recipe_proposal(proposal(), source="jev", registered_capabilities=changed)
     assert third.structure_digest != first.structure_digest
 
 
 def test_cache_stores_structure_only_and_is_bounded():
     cache = RecipeStructureCache(limit=2)
-    a = admit_recipe_proposal(proposal(), source="jev")
-    b = admit_recipe_proposal(proposal(recipe_id="r2"), source="jev")
-    c = admit_recipe_proposal(proposal(recipe_id="r3"), source="jev")
+    a = admit_recipe_proposal(proposal(), source="jev", registered_capabilities=registry())
+    b = admit_recipe_proposal(proposal(recipe_id="r2"), source="jev", registered_capabilities=registry())
+    c = admit_recipe_proposal(proposal(recipe_id="r3"), source="jev", registered_capabilities=registry())
     cache.put(a)
     cache.put(b)
     assert cache.get(a.structure_digest) is a
     cache.put(c)
     assert len(cache) == 2
-    assert cache.get(a.structure_digest) is None   # oldest evicted
-
-    # The cached value carries no outcome and no permission surface.
+    assert cache.get(a.structure_digest) is None
     cached = cache.get(b.structure_digest)
     assert not hasattr(cached, "outcome")
     assert not hasattr(cached, "authorized")
     assert not hasattr(cached, "granted")
 
 
-def test_cached_structure_still_requires_revalidation_before_execution():
-    """A cache hit must not substitute for admission of fresh input."""
+def test_cached_structure_does_not_launder_a_tampered_live_proposal():
     cache = RecipeStructureCache()
-    admitted = admit_recipe_proposal(proposal(), source="jev")
+    admitted = admit_recipe_proposal(proposal(), source="jev", registered_capabilities=registry())
     cache.put(admitted)
     tampered = proposal()
-    tampered["nodes"][0]["operation"] = "summon_dragon"
+    tampered["nodes"][0]["capability_id"] = "forged"
     with pytest.raises(ProposalRejected):
-        # Re-admission is the only path; the cache cannot launder a bad proposal.
-        admit_recipe_proposal(tampered, source="jev")
-
-
-def test_registered_operations_can_be_narrowed():
-    with pytest.raises(ProposalRejected, match="unregistered composition operation"):
-        admit_recipe_proposal(proposal(), source="jev",
-                              registered_operations=("allocation",))
+        admit_recipe_proposal(tampered, source="jev", registered_capabilities=registry())

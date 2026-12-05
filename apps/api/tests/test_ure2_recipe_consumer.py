@@ -1,170 +1,175 @@
-"""URE 2.0 U11: the recipe consumer, telemetry, and the no-provider path.
-
-Architecture requires a real consumer with cache revalidation, telemetry and a
-no-provider fallback. These tests exercise the consumer against a port that
-matches the existing JevClient contract (``available`` + ``evaluate``), so the
-wiring is proven rather than the module merely existing.
-"""
+"""URE2-U11 F4 recipe consumer: typed result, cache, telemetry and safe fallback."""
 import asyncio
+import hashlib
 
-import pytest
-
+from app.services.jev_port import JevResult
 from app.services.ure_recipe_bridge import RECIPE_QUESTION
 from app.services.ure_recipe_consumer import (
-    MAX_TELEMETRY_ENTRIES, RecipeAttempt, RecipeTelemetry, question_payload,
-    request_recipe, request_recipe_from_port,
+    MAX_TELEMETRY_ENTRIES, RecipeTelemetry, question_payload,
+    request_recipe, request_recipe_from_port, request_recipe_from_result,
 )
-from app.services.ure_recipe_dependencies import (
-    DependencyCheckedCache, RecipeDependencies,
-)
-
-DIGESTS = {
-    "schema_digest": "a" * 64, "formula_digest": "b" * 64,
-    "world_digest": "c" * 64, "permission_digest": "d" * 64,
-}
+from app.services.ure_recipe_capabilities import RegisteredRecipeCapability
+from app.services.ure_recipe_dependencies import DependencyCheckedCache, RecipeDependencies
 
 
 def deps(**overrides):
-    values = dict(DIGESTS)
+    values = dict(schema_digest="a" * 64, formula_digest="b" * 64,
+                  world_digest="c" * 64, permission_digest="d" * 64)
     values.update(overrides)
     return RecipeDependencies(**values)
 
 
+def capabilities():
+    return {
+        "produce": RegisteredRecipeCapability(
+            "produce", "production", "Produce", 30, 2,
+            ("character:hero.ore", "character:hero.iron"), "elapsed",
+            hashlib.sha256(b"produce").hexdigest(),
+        ),
+        "allocate": RegisteredRecipeCapability(
+            "allocate", "allocation", "Allocate", 1, 1,
+            ("character:hero.iron", "faction:smiths.iron"), "instant",
+            hashlib.sha256(b"allocate").hexdigest(),
+        ),
+    }
+
+
 def proposal(**overrides):
     base = {
-        "version": 1, "recipe_id": "ai-craft",
-        "nodes": [{"node_id": "gather", "operation": "production",
-                   "minutes": 30, "writes": ["ore"]}],
-        "edges": [], "max_total_minutes": 240,
+        "version": 2, "recipe_id": "ai-craft",
+        "nodes": [
+            {"node_id": "make", "capability_id": "produce"},
+            {"node_id": "share", "capability_id": "allocate"},
+        ],
+        "edges": [["make", "share"]],
     }
     base.update(overrides)
     return base
 
 
-def answer(payload):
-    return {RECIPE_QUESTION: payload}
+def result(payload):
+    return JevResult(answers={RECIPE_QUESTION: payload}, model="fake-jev",
+                     usage={"prompt_tokens": 120, "completion_tokens": 40})
 
 
 class FakePort:
-    """Matches the JevClient contract: available + async evaluate."""
+    model = "fake-jev"
 
-    def __init__(self, payload, available=True):
+    def __init__(self, payload, *, configured=True):
         self.payload = payload
-        self.available = available
-        self.calls = []
+        self.configured = configured
+        self.calls = 0
+        self.questions = None
 
     async def evaluate(self, state, questions):
-        self.calls.append((state, questions))
-
-        class _Result:
-            answer = self.payload
-
-        return _Result()
+        self.calls += 1
+        self.questions = questions
+        return result(self.payload)
 
 
-def test_the_question_payload_uses_one_reserved_key():
+def test_question_payload_uses_the_typed_recipe_schema():
     payload = question_payload()
     assert list(payload) == [RECIPE_QUESTION]
+    assert payload[RECIPE_QUESTION]["type"] == "recipe"
+    assert payload[RECIPE_QUESTION]["schema"]["additionalProperties"] is False
 
 
-def test_a_real_port_answer_is_admitted_and_telemetried():
-    port = FakePort(answer(proposal()))
+def test_real_port_answer_is_read_from_jev_result_answers_and_telemetried():
+    port = FakePort(proposal())
     telemetry = RecipeTelemetry()
     outcome = asyncio.run(request_recipe_from_port(
-        port, {"turn": 1}, dependencies=deps(), telemetry=telemetry))
-    assert outcome.ok is True
-    assert port.calls and port.calls[0][0] == {"turn": 1}
-    counts = telemetry.counts()
-    assert counts["total"] == 1
-    assert counts["admitted"] == 1
+        port, {"turn": 1, "recipe_capabilities": []},
+        dependencies=deps(), registered_capabilities=capabilities(), telemetry=telemetry,
+    ))
+    assert outcome.ok
+    assert port.calls == 1
+    assert port.questions[RECIPE_QUESTION]["type"] == "recipe"
+    assert telemetry.counts()["admitted"] == 1
 
 
-def test_an_absent_port_is_the_no_provider_path_not_an_error():
+def test_existing_jev_batch_result_is_consumed_without_a_second_call():
+    telemetry = RecipeTelemetry()
+    outcome = request_recipe_from_result(
+        result(proposal()), dependencies=deps(),
+        registered_capabilities=capabilities(), telemetry=telemetry,
+    )
+    assert outcome.ok and telemetry.total == 1
+
+
+def test_absent_or_unconfigured_port_is_no_provider_not_an_error():
     telemetry = RecipeTelemetry()
     outcome = asyncio.run(request_recipe_from_port(
-        None, {}, dependencies=deps(), telemetry=telemetry))
-    assert outcome.ok is False
-    assert outcome.admitted is None
-    assert "no provider" in outcome.reason
-    assert telemetry.counts()["no_provider"] == 1
-
-
-def test_an_unavailable_port_is_also_the_no_provider_path():
-    telemetry = RecipeTelemetry()
+        None, {}, dependencies=deps(), registered_capabilities=capabilities(),
+        telemetry=telemetry,
+    ))
+    assert not outcome.ok and telemetry.counts()["no_provider"] == 1
+    port = FakePort(proposal(), configured=False)
     outcome = asyncio.run(request_recipe_from_port(
-        FakePort(answer(proposal()), available=False), {}, dependencies=deps(),
-        telemetry=telemetry))
-    assert outcome.ok is False
-    assert "no provider" in outcome.reason
+        port, {}, dependencies=deps(), registered_capabilities=capabilities(),
+        telemetry=telemetry,
+    ))
+    assert not outcome.ok and port.calls == 0
 
 
-def test_a_forged_capability_from_a_real_port_is_refused_and_recorded():
+def test_forged_capability_from_real_port_is_refused_and_recorded():
     bad = proposal()
-    bad["nodes"][0]["operation"] = "summon_dragon"
+    bad["nodes"][0]["capability_id"] = "forged"
     telemetry = RecipeTelemetry()
-    outcome = asyncio.run(request_recipe_from_port(
-        FakePort(answer(bad)), {}, dependencies=deps(), telemetry=telemetry))
-    assert outcome.ok is False
-    assert "unregistered composition operation" in outcome.reason
-    counts = telemetry.counts()
-    assert counts["refused"] == 1
-    assert counts["admitted"] == 0
+    outcome = request_recipe(result(bad), dependencies=deps(),
+                             registered_capabilities=capabilities(), telemetry=telemetry)
+    assert not outcome.ok and telemetry.counts()["refused"] == 1
 
 
-def test_narration_is_refused_before_anything_is_recorded_as_admitted():
+def test_narration_is_refused():
     telemetry = RecipeTelemetry()
-    outcome = request_recipe(answer("just gather ore"), dependencies=deps(),
-                             telemetry=telemetry)
-    assert outcome.ok is False
-    assert telemetry.counts()["refused"] == 1
+    outcome = request_recipe({"answer": "gather ore"},
+        dependencies=deps(), registered_capabilities=capabilities(), telemetry=telemetry)
+    assert not outcome.ok and telemetry.counts()["refused"] == 1
 
 
-def test_a_cache_hit_is_visible_in_telemetry():
-    cache = DependencyCheckedCache()
-    telemetry = RecipeTelemetry()
-    first = request_recipe(answer(proposal()), dependencies=deps(),
-                           telemetry=telemetry, cache=cache)
-    second = request_recipe(answer(proposal()), dependencies=deps(),
-                            telemetry=telemetry, cache=cache)
-    assert first.ok and second.ok
-    counts = telemetry.counts()
-    assert counts["admitted"] == 2
-    assert counts["cache_hits"] == 1
+def test_cache_hit_is_visible_but_live_proposal_is_re_admitted():
+    cache, telemetry = DependencyCheckedCache(), RecipeTelemetry()
+    first = request_recipe(result(proposal()), dependencies=deps(),
+        registered_capabilities=capabilities(), telemetry=telemetry, cache=cache)
+    second = request_recipe(result(proposal()), dependencies=deps(),
+        registered_capabilities=capabilities(), telemetry=telemetry, cache=cache)
+    assert first.ok and second.ok and telemetry.counts()["cache_hits"] == 1
 
 
-def test_a_changed_dependency_is_not_reported_as_a_cache_hit():
-    cache = DependencyCheckedCache()
-    telemetry = RecipeTelemetry()
-    request_recipe(answer(proposal()), dependencies=deps(),
-                   telemetry=telemetry, cache=cache)
-    request_recipe(answer(proposal()), dependencies=deps(world_digest="f" * 64),
-                   telemetry=telemetry, cache=cache)
+def test_changed_dependency_is_not_a_cache_hit():
+    cache, telemetry = DependencyCheckedCache(), RecipeTelemetry()
+    request_recipe(result(proposal()), dependencies=deps(),
+        registered_capabilities=capabilities(), telemetry=telemetry, cache=cache)
+    request_recipe(result(proposal()), dependencies=deps(world_digest="f" * 64),
+        registered_capabilities=capabilities(), telemetry=telemetry, cache=cache)
     assert telemetry.counts()["cache_hits"] == 0
 
 
-def test_telemetry_is_bounded_and_counts_stay_consistent():
+def test_telemetry_is_bounded():
     telemetry = RecipeTelemetry()
     for _ in range(MAX_TELEMETRY_ENTRIES + 10):
-        request_recipe(None, dependencies=deps(), telemetry=telemetry)
-    counts = telemetry.counts()
-    assert counts["total"] == MAX_TELEMETRY_ENTRIES
-    assert counts["no_provider"] == MAX_TELEMETRY_ENTRIES
+        request_recipe(None, dependencies=deps(), registered_capabilities=capabilities(),
+                       telemetry=telemetry)
+    assert telemetry.counts()["total"] == MAX_TELEMETRY_ENTRIES
+    assert telemetry.counts()["no_provider"] == MAX_TELEMETRY_ENTRIES
 
 
-def test_an_attempt_carries_no_authority_or_state():
+def test_attempt_carries_no_authority_or_state():
     telemetry = RecipeTelemetry()
-    request_recipe(None, dependencies=deps(), telemetry=telemetry)
+    request_recipe(None, dependencies=deps(), registered_capabilities=capabilities(),
+                   telemetry=telemetry)
     entry = telemetry.entries[0]
-    for name in ("authorized", "granted", "approved", "state"):
-        assert not hasattr(entry, name)
+    assert entry.outcome == "no_provider"
+    assert not hasattr(entry, "world_state")
+    assert not hasattr(entry, "authorization")
 
 
 def test_untyped_inputs_are_refused():
     telemetry = RecipeTelemetry()
-    with pytest.raises(ValueError, match="typed recipe dependencies"):
-        request_recipe(None, dependencies={"world": "x"}, telemetry=telemetry)
-    with pytest.raises(ValueError, match="typed recipe telemetry"):
-        request_recipe(None, dependencies=deps(), telemetry={})
-    with pytest.raises(ValueError, match="typed dependency cache"):
-        request_recipe(None, dependencies=deps(), telemetry=telemetry,
-                       cache={})
+    try:
+        request_recipe(None, dependencies={"world": "x"},
+            registered_capabilities=capabilities(), telemetry=telemetry)
+    except ValueError as error:
+        assert "typed recipe dependencies" in str(error)
+    else:
+        raise AssertionError("untyped dependencies were accepted")

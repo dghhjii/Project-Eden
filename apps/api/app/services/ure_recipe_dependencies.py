@@ -151,3 +151,54 @@ class DependencyCheckedCache:
 
     def __len__(self):
         return len(self._entries)
+
+
+def _context_digest(value):
+    return sha256(json.dumps(value, sort_keys=True, separators=(",", ":"),
+                             ensure_ascii=False, default=str).encode("utf-8")).hexdigest()
+
+
+def build_recipe_dependencies(world, state, *, actor_key, scope, capabilities):
+    """Compute current schema/formula/world/permission digests for every proposal attempt."""
+    from app.services.ure_composition import COMPOSITION_VERSION
+    from app.services.ure_recipe_admission import PROPOSAL_VERSION
+    from app.services.ure_recipe_capabilities import RegisteredRecipeCapability
+
+    if (type(actor_key) is not str or not actor_key
+            or type(scope) is not tuple or len(scope) != 2
+            or any(type(item) is not str or not item for item in scope)
+            or type(capabilities) is not dict
+            or any(type(item) is not RegisteredRecipeCapability
+                   for item in capabilities.values())):
+        raise ValueError("live recipe context required")
+    schema_digest = _context_digest({
+        "dependency_version": DEPENDENCY_VERSION,
+        "proposal_version": PROPOSAL_VERSION,
+        "composition_version": COMPOSITION_VERSION,
+        "node_keys": ("node_id", "capability_id", "repeat"),
+    })
+    formula_digest = _context_digest({
+        "production": "ure-production-batches-v2",
+        "allocation": "ure-allocation-v1",
+        "evolution": "ure-evolution-v1",
+        "composition": COMPOSITION_VERSION,
+    })
+    world_digest = _context_digest({
+        "world_id": getattr(world, "id", ""),
+        "turn_index": getattr(state, "turn_index", None),
+        "world_time": getattr(state, "world_time", None),
+        "day_index": getattr(state, "day_index", None),
+        "minute_of_day": getattr(state, "minute_of_day", None),
+        "entity_attributes": getattr(state, "entity_attributes", {}),
+    })
+    permission_digest = _context_digest({
+        "actor_key": actor_key,
+        "scope": list(scope),
+        "capabilities": [(key, capabilities[key].fingerprint) for key in sorted(capabilities)],
+    })
+    return RecipeDependencies(
+        schema_digest=schema_digest,
+        formula_digest=formula_digest,
+        world_digest=world_digest,
+        permission_digest=permission_digest,
+    )
