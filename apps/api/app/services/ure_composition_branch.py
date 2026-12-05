@@ -139,6 +139,9 @@ class BranchPlan:
                 _key(successor)
             if len(set(group)) != len(group):
                 raise ValueError("duplicate branch successor")
+        if set(self.when_true) & set(self.when_false):
+            raise CompositionContractError(
+                "branch successor cannot be selected and skipped")
 
 
 def validate_branches(graph, branches):
