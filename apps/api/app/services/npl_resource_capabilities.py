@@ -240,3 +240,58 @@ def reviewed_player_transfer(world: WorldDefinition, state: WorldState,
                              expected_configuration_digest, request.action_id,
                              tuple((o, k, v) for (o, k), v in sorted(reads.items())),
                              (), (), result.consumed_minutes)
+
+
+def is_registered_transfer(world, package, key, rule):
+    """Recognize the finite N02 subset, not every historical transfer rule."""
+    if (rule is None or op.is_opportunity_rule(world, key)
+            or not rule.requires_target or not rule.distinct_target
+            or rule.success_percent != 100 or rule.costs or rule.failure_effects
+            or len(rule.success_effects) != 1
+            or any((rule.objective_check, rule.objective_work, rule.objective_work_gate,
+                    rule.objective_allocation_gate, rule.objective_contest))
+            or getattr(rule, "directed_contest", None) is not None):
+        return False
+    effect = rule.success_effects[0]
+    attr = package.attributes.get(effect.attribute)
+    return (effect.op == "transfer" and effect.role == "actor"
+            and type(effect.value) is int and effect.value > 0
+            and attr is not None and attr.kind == "integer" and attr.unit is not None
+            and attr.minimum is not None and attr.maximum is not None
+            and effect.attribute not in _protected(package))
+
+
+def verify_transfer_candidate(world, state, request, proposal, package, candidate):
+    """Shared F2/F3 guard; no nested executor, no writes and no time advance."""
+    from app.services.npl_capability_registry import require_enabled
+    require_enabled("resource", "transfer", 1)
+    key = proposal.payload.rule_id
+    rule = package.actions.get(key)
+    if not is_registered_transfer(world, package, key, rule):
+        raise ValueError("unregistered transfer contract")
+    player = op.protagonist(world)
+    if (player is None or request.requested_by != "player"
+            or request.actor_ref != EntityRef(kind="character", id=player.id)
+            or request.action_id != proposal.action_id
+            or proposal.action_kind != "player.rule"
+            or request.rule_version != package.version
+            or request.expected_turn_index != state.turn_index
+            or request.target_refs != proposal.target_refs
+            or len(request.target_refs) != 1
+            or request.target_refs[0] == request.actor_ref):
+        raise ValueError("transfer owner or authority mismatch")
+    effect = rule.success_effects[0]
+    source, target = request.actor_ref.storage_key, request.target_refs[0].storage_key
+    expected = _f2_normalized_attributes(world, state, package)
+    debit, credit = (_write(state, candidate, package, owner, effect.attribute)
+                     for owner in (source, target))
+    expected[source][effect.attribute] = debit.after
+    expected[target][effect.attribute] = credit.after
+    if (debit.before - debit.after != effect.value
+            or credit.after - credit.before != effect.value
+            or debit.before + credit.before != debit.after + credit.after
+            or debit.unit != credit.unit
+            or candidate.entity_attributes != expected
+            or candidate.model_copy(update={"entity_attributes": state.entity_attributes}) != state):
+        raise ValueError("transfer violates conservation or write contract")
+    return debit, credit
