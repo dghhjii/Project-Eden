@@ -245,3 +245,28 @@ def test_accepted_branch_decision_and_skip_set_survive_a_chunk_boundary(monkeypa
     assert second.skipped == ("false_path",)
     assert attributes == {"source": 1, "result": 1}
     assert "false_path" not in attributes
+
+
+def test_v2_recipe_load_allows_shared_writes_only_across_exclusive_branch_sides():
+    from app.services.rule_engine import CompositionSpecV2
+
+    spec = CompositionSpecV2.model_validate({
+        "version": 2, "recipe_id": "branch-write-alternatives",
+        "nodes": [
+            {"node_id": "source", "rule_id": "source_rule",
+             "operation": "evolution", "minutes": 1, "writes": ["source"]},
+            {"node_id": "success", "rule_id": "success_rule",
+             "operation": "evolution", "minutes": 1, "writes": ["result"]},
+            {"node_id": "failure", "rule_id": "failure_rule",
+             "operation": "evolution", "minutes": 1, "writes": ["result"]},
+        ],
+        "edges": [["source", "success"], ["source", "failure"]],
+        "branches": [{
+            "branch_id": "choose", "source_node_id": "source",
+            "fact": "minutes", "operator": "ge", "threshold": 1,
+            "when_true": ["success"], "when_false": ["failure"],
+        }],
+        "max_total_minutes": 3,
+    })
+    assert spec.branches[0].when_true == ["success"]
+    assert spec.branches[0].when_false == ["failure"]
