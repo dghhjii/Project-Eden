@@ -139,6 +139,9 @@ class _Invocation:
         self.world = world
         self.observer_id = observer_id
         self.director = director
+        # Bound evaluation work as well as the final effect budget. Parallel
+        # rechecks may visit a node more than once; no unbounded expansion.
+        self.remaining_visits = dsl.MAX_EXPANSION * 8
 
     def _ranked(self, state):
         if self.director is None:
@@ -197,12 +200,15 @@ class _Invocation:
         return _accepted(self.world, state, p, F3.apply_director_external_pair, intervention=True)
 
     def run(self, program_id, fingerprint, state, node_id=None):
+        self.remaining_visits -= 1
+        if self.remaining_visits < 0:
+            raise ValueError("N08 invocation work budget exceeded")
         binding = compiler.bind_reviewed_program(self.world, state, program_id, fingerprint)
         evaluation = conditions.Evaluation(self.world, state, binding, self.observer_id)
         program = evaluation.program
         key = node_id or program.root
         decision = evaluation.decide(key)
-        if decision.status == "no_op":
+        if decision.status in {"no_op", "stopped"}:
             return state, (), ()
         if decision.status not in {"ready", "selected"}:
             raise Refused("N08 trigger/stop/unknown condition blocked")
@@ -235,32 +241,44 @@ class _Invocation:
                 if len(pair_refs) != 2 or len(node.required) != 2 or node.optional:
                     raise Refused("N08 invalid atomic pair structure")
                 return self._pair(state, pair_refs)
-            legs, selected = [], []
-            for child_id in node.required + node.optional:
+
+            def confirm(legs):
+                try:
+                    expected = _merge_independent(state, [leg[1] for leg in legs])
+                except (ValueError, TypeError, KeyError) as error:
+                    raise Refused("N08 parallel observed-write conflict") from error
+                # Each leg must be legal on the SAME pre-stage snapshot.
+                # Reexecute through F3 on the growing detached stage; only
+                # a matching real accepted result can leave this function.
+                current, all_ids, trace = state, (), ()
+                for child_id, _, ids, step_count in legs:
+                    current, actual, steps = child(current, child_id)
+                    if actual != ids or len(steps) != step_count:
+                        raise Refused("N08 parallel dependency or receipt changed")
+                    all_ids += actual
+                    trace += steps
+                    if len(trace) > 1:
+                        raise Refused("N08 shared director slot exceeded")
+                if current != expected or len(all_ids) != len(set(all_ids)):
+                    raise Refused("N08 parallel combined result disagrees")
+                return current, all_ids, trace
+
+            selected = []
+            for child_id in node.required:
+                candidate, ids, steps = child(state, child_id)
+                selected.append((child_id, candidate, ids, len(steps)))
+            accepted = confirm(selected)
+            # Optional legs can be omitted if unavailable or conflicting;
+            # they never weaken a required leg or the mandatory V5 pair.
+            for child_id in node.optional:
                 try:
                     candidate, ids, steps = child(state, child_id)
+                    trial = selected + [(child_id, candidate, ids, len(steps))]
+                    merged = confirm(trial)
                 except Refused:
-                    if child_id in node.required:
-                        raise
                     continue
-                legs.append(candidate)
-                selected.append((child_id, ids, len(steps)))
-            expected = _merge_independent(state, legs)
-            # Each leg had to be legal on the SAME pre-stage snapshot.
-            # Reexecute with actual F3 on the growing detached stage as well:
-            # shared capacity, consent and changed reads must still agree.
-            current, all_ids, trace = state, (), ()
-            for child_id, ids, step_count in selected:
-                current, actual, steps = child(current, child_id)
-                if actual != ids or len(steps) != step_count:
-                    raise Refused("N08 parallel dependency or receipt changed")
-                all_ids += actual
-                trace += steps
-                if len(trace) > 1:
-                    raise Refused("N08 shared director slot exceeded")
-            if current != expected or len(all_ids) != len(set(all_ids)):
-                raise Refused("N08 parallel combined result disagrees")
-            return current, all_ids, trace
+                selected, accepted = trial, merged
+            return accepted
         if isinstance(node, dsl.Repeat):
             stop = evaluation.evaluate(node.stop_when)
             if stop == conditions.T:
@@ -287,6 +305,31 @@ class _Invocation:
         raise Refused("N08 unknown structure")
 
 
+def _same_stage_receipt(world, state, root):
+    """Use existing canonical owner occurrences, not a new process ledger.
+
+    Even a freshly rebound root cannot choose a second branch in the same
+    revision after any of its reachable reviewed effects has been accepted.
+    Long-lived process identity and cross-turn cursors remain N09's owner.
+    """
+    compiled = {p.program_id: p for p in compiler.compile_world_programs(world)}
+    visited, sources = set(), set()
+
+    def collect(program):
+        if program.program_id in visited:
+            return
+        visited.add(program.program_id)
+        sources.update(r.source_key for r in program.dependencies)
+        for child_id, _ in program.nested_dependencies:
+            collect(compiled[child_id])
+
+    collect(root)
+    return any(e.turn_index == state.turn_index and e.event_type == "story_event"
+               and e.source_action_id == e.id
+               and any(ref.storage_key in sources for ref in e.target_refs)
+               for e in state.events)
+
+
 def execute_reviewed_stage(world, state, binding, observer_id, *, director=None):
     """Execute a reviewed root on detached copies, all or nothing.
 
@@ -296,6 +339,8 @@ def execute_reviewed_stage(world, state, binding, observer_id, *, director=None)
     """
     try:
         compiler.revalidate_binding(world, state, binding)
+        if _same_stage_receipt(world, state, binding.compiled):
+            raise Refused("N08 root already has a current-stage owner receipt")
         if director is not None and state.turn_index != director.previous.turn_index + 1:
             raise Refused("N08 director revision mismatch")
         engine = _Invocation(world.model_copy(deep=True), observer_id, director)
