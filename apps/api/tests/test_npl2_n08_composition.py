@@ -404,3 +404,156 @@ def test_activation_cannot_pretend_temporal_wait_is_same_stage():
     raw["nodes"].append({"kind": "delay", "id": "delay", "minutes": 5, "child": "c"})
     with pytest.raises(ValueError, match="N09/N10"):
         compiler.activation_plans(world)
+
+
+def transfer_world(*, missing=False, target_kind="character"):
+    """Synthetic player-owned transfer followed by two actual F3 consequences."""
+    from test_npl2_n05_constraints_scheduling import contract as constraint
+    world, initial = rule_fixture()
+    mechanics = world.world_bible.mechanics
+    mechanics["attributes"]["stock"]["unit"] = "crate"
+    mechanics["actions"]["transfer"] = {
+        "label": "转交物资", "requires_target": True, "distinct_target": True,
+        "same_location": target_kind == "character", "minutes": 15,
+        "success_effects": [{"role": "actor", "attribute": "stock",
+                             "op": "transfer", "value": 3}],
+    }
+    mechanics["actions"]["inspect"] = {"label": "检查物资", "minutes": 5}
+    initial.entity_attributes["character:hero"]["stock"] = 10
+    target = "mira" if target_kind == "character" else "guild"
+    initial.entity_attributes[f"{target_kind}:{target}"]["stock"] = 2
+    source = f"turn-{initial.turn_index + 1}-rule-transfer"
+    environment(world, "closure", "modifier_apply", source, actor="hero",
+                location_id="port", rule_id="work", duration_minutes=20)
+    constraint(world, "meeting", "apply", "missing-accepted-source" if missing else source,
+               actor="hero", location_id="port", rule_id="inspect", duration_minutes=30)
+    raw = {
+        "schema_version": 2, "program_id": "transfer-composite", "root": "root",
+        "nodes": [
+            {"kind": "sequence", "id": "root", "children": ["transfer", "branch"]},
+            {"kind": "effect", "id": "transfer", "capability": {
+                "family": "resource", "operation": "transfer", "version": 1,
+                "rule_id": "transfer", "target": ref(target_kind, target)}},
+            {"kind": "branch", "id": "branch", "condition": "low", "then": "consequences"},
+            {"kind": "parallel", "id": "consequences", "required": ["close", "limit"]},
+            effect("close", "environment", "modifier_apply", n04.KIND, "closure"),
+            effect("limit", "constraint", "apply", n05.KIND, "meeting"),
+        ],
+        "conditions": [
+            {"kind": "numeric", "id": "admit", "owner": ref("character", "hero"),
+             "attribute": "stock", "unit": "crate", "comparison": "ge", "value": 10},
+            {"kind": "numeric", "id": "low", "owner": ref("character", "hero"),
+             "attribute": "stock", "unit": "crate", "comparison": "lt", "value": 10},
+        ],
+        "trigger": "admit",
+        "scope": [ref("character", "hero"), ref(target_kind, target), ref("location", "port"),
+                  ref(n04.KIND, "closure"), ref(n05.KIND, "meeting")],
+        "audience": [ref("character", "hero")],
+        "budget": {"effects": 3, "horizon_minutes": 60},
+        "provenance": "Reviewed transfer and finite actor-owned consequences",
+        "execution_mode": "atomic_stage",
+    }
+    entry = install(world, raw)
+    return world, initial, entry, f"{target_kind}:{target}"
+
+
+def _assert_transfer_effects(world, initial, state, target):
+    assert state.turn_index == initial.turn_index + 1
+    assert op.clock(state) == op.clock(initial) + 15
+    assert state.entity_attributes["character:hero"]["stock"] == 7
+    assert state.entity_attributes[target]["stock"] == 5
+    assert state.entity_attributes["character:hero"]["stock"] + state.entity_attributes[target]["stock"] == 12
+    rid = f"turn-{state.turn_index}-rule-transfer"
+    receipt, = [e for e in state.events if e.id == rid]
+    assert receipt.event_type == "rule_action"
+    assert receipt.actor_ref.storage_key == "character:hero"
+    assert [r.storage_key for r in receipt.target_refs] == [target]
+    for source_key, eid in ((n04.KIND, n04.receipt_id("closure")),
+                            (n05.KIND, n05.occurrence("meeting", "accept"))):
+        occurrence, = [e for e in state.events if e.id == eid]
+        assert occurrence.caused_by_event_ids == [rid]
+        assert occurrence.target_refs[0].kind == source_key
+    assert not n04.rule_available(world, state, "work", "port")
+    assert not n05.rule_available(world, state, "inspect", "port")
+
+
+@pytest.mark.parametrize("target_kind", ["character", "faction"])
+def test_actual_player_structured_transfer_composition_both_api(offline, monkeypatch, target_kind):
+    from app.schemas import WorldState
+    from app.repositories.sessions import get_session
+    from test_structured_actions import (
+        saved_options, ephemeral_options, saved_turn, ephemeral_turn, choose,
+    )
+    from test_f6_exit_matrix import ok
+    world, initial, _, target = transfer_world(target_kind=target_kind)
+    sid, world, initial = _review_and_seed(offline, monkeypatch, world, initial)
+    snapshot = initial.model_dump(mode="json")
+    sp = saved_options(offline, sid)
+    ep = ephemeral_options(offline, world, snapshot)
+    chosen = next(o for o in sp["options"] if o["selection"]["action_id"] == "transfer")
+    assert "剧情组合" in chosen["label"]
+    assert chosen["target"].get("character_id", chosen["target"].get("faction_id")) == target.split(":")[1]
+    a = ok(saved_turn(offline, sid, choose(sp, "transfer"), "n08-player-transfer"))
+    b = ok(ephemeral_turn(offline, world, snapshot, choose(ep, "transfer")))
+    assert a["model"] == b["model"] == "local-rule-engine"
+    assert a["world_state"] == b["world_state"]
+    state = WorldState.model_validate(a["world_state"])
+    _assert_transfer_effects(world, initial, state, target)
+    assert get_session(sid)["world_state"] == state
+    assert state.model_usage_total_calls == 0
+    assert saved_turn(offline, sid, choose(sp, "transfer"), "n08-player-transfer").status_code == 409
+    assert saved_turn(offline, sid, choose(sp, "transfer"), "n08-player-stale").status_code == 409
+    assert not any(o["selection"]["action_id"] == "transfer" for o in saved_options(offline, sid)["options"])
+
+
+def test_player_transfer_late_required_failure_no_partial_turn(offline, monkeypatch):
+    from app.repositories.sessions import get_session
+    from test_structured_actions import saved_options, ephemeral_options, saved_turn, ephemeral_turn, choose
+    world, initial, _, target = transfer_world(missing=True)
+    sid, world, initial = _review_and_seed(offline, monkeypatch, world, initial)
+    before = get_session(sid)
+    snapshot = initial.model_dump(mode="json")
+    sp = choose(saved_options(offline, sid), "transfer")
+    ep = choose(ephemeral_options(offline, world, snapshot), "transfer")
+    assert saved_turn(offline, sid, sp, "n08-required-failure").status_code == 409
+    assert ephemeral_turn(offline, world, snapshot, ep).status_code == 409
+    after = get_session(sid)
+    for key in ("world_state", "runtime_metadata", "history", "turn_count"):
+        assert after[key] == before[key]
+    assert after["world_state"].entity_attributes[target]["stock"] == 2
+    assert n04.rule_available(world, after["world_state"], "work", "port")
+
+
+def test_player_transfer_not_authorized_by_model_or_forged_selection(offline, monkeypatch):
+    from app.repositories.sessions import get_session
+    from test_director_opportunities import configure_api
+    from test_structured_actions import saved_options, saved_turn, choose
+    world, initial, _, target = transfer_world()
+    sid, world, initial = _review_and_seed(offline, monkeypatch, world, initial)
+    before = get_session(sid)
+    selection = choose(saved_options(offline, sid), "transfer")
+    forged = {**selection, "option_id": "0" * 64}
+    assert saved_turn(offline, sid, forged, "n08-forged").status_code == 409
+    configure_api(monkeypatch, {"time_advance_minutes": 0, "rule_actions": [
+        {"action_id": "transfer", "summary": "转交物资", "target_entity_id": target}]})
+    result = offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "观察", "request_id": "n08-model-transfer"})
+    assert result.status_code == 409
+    after = get_session(sid)
+    for key in ("world_state", "runtime_metadata", "history", "turn_count"):
+        assert after[key] == before[key]
+
+
+def test_player_transfer_cannot_be_automatic_or_parallel_time_leg():
+    world, initial, entry, _ = transfer_world()
+    plan, = compiler.activation_plans(world)
+    assert plan.player_rule == "transfer" and plan.player_target == "character:mira"
+    result = n08.execute_activated(world, initial, plan)
+    assert result.status == "blocked" and result.state == initial
+    assert n08.execute_reviewed_stage(world, initial,
+        compiler.bind_reviewed_program(world, initial, plan.program.program_id), "hero").status == "blocked"
+    root = entry.components[compiler.CONFIG].data["nodes"][0]
+    root.clear()
+    root.update(kind="parallel", id="root", required=["transfer", "branch"])
+    with pytest.raises(ValueError, match="single explicit entry"):
+        compiler.activation_plans(world)
