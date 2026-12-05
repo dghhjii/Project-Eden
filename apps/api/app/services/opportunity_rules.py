@@ -574,6 +574,9 @@ def open_legal(world: WorldDefinition, state: WorldState, key: str) -> bool:
         if not 1 <= len(entities) <= MAX_DEFINITIONS or len(state.events) >= 200 or len(state.entity_states) >= 2000:
             return False
         definition, spec, rule = config_for(world, key)
+        from app.services.npl_environment_task import task_offer_available
+        if not task_offer_available(world, state, key):
+            return False
         mechanism = _mechanism_key(definition, spec, rule)
         if (spec.mode != "optional" or state.turn_index < spec.not_before_turn
                 or state.current_location_id != spec.location_id or not reward_possible(world, state, rule)
@@ -646,6 +649,9 @@ def claim_available(world: WorldDefinition, state: WorldState, key: str) -> bool
         if not 1 <= len(definitions(world)) <= MAX_DEFINITIONS:
             return False
         _, spec, rule = config_for(world, key)
+        from app.services.npl_environment_task import task_offer_available
+        if not task_offer_available(world, state, key):
+            return False
         rec = read_record(world, state, key, spec)
         if (rec is None or not is_active(rec, state) or player_declined_turn(rec) is not None
                 or state.current_location_id != spec.location_id
