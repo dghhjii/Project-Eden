@@ -170,7 +170,9 @@ def test_temporal_boundary_does_not_fake_completion_or_leak_prefix(kind):
     assert result.receipt_ids == ()
     assert result.boundary.kind == kind
     assert result.boundary.due_minute == op.clock(state) + 5
-    assert result.boundary.remaining_iterations == (1 if kind == "repeat" else 0)
+    assert result.boundary.remaining_iterations == (2 if kind == "repeat" else 0)
+    assert result.boundary.trial_iterations == (1 if kind == "repeat" else 0)
+    assert result.boundary.committed_iterations == 0
 
 
 def test_parallel_duplicate_real_effect_rejected_instead_of_double_receipt():
@@ -323,8 +325,8 @@ def test_actual_saved_whole_composition_sqlite_rollback_retry(offline, monkeypat
     assert client.post(url, json=body).status_code == 409
 
 
-@pytest.mark.parametrize("missing", [False, True])
-def test_actual_v5_pair_and_actor_consequence_one_director_slot(offline, monkeypatch, missing):
+@pytest.mark.parametrize("missing,temporal", [(False, False), (True, False), (False, True)])
+def test_actual_v5_pair_and_actor_consequence_one_director_slot(offline, monkeypatch, missing, temporal):
     from app.schemas import WorldState
     from test_npl_narrative_program import prepare, KEY
     from test_director_opportunities import both, configure_api
@@ -350,21 +352,35 @@ def test_actual_v5_pair_and_actor_consequence_one_director_slot(offline, monkeyp
            "budget": {"effects": 3, "horizon_minutes": 1},
            "provenance": "Reviewed atomic V5 pair and accepted actor consequence",
            "execution_mode": "atomic_stage"}
+    if temporal:
+        # The director pair really executes on a detached candidate BEFORE
+        # the wait is encountered. It must not debit or open on either API.
+        raw["nodes"][0]["children"] = ["pair", "wait"]
+        raw["nodes"].append({"kind": "delay", "id": "wait", "minutes": 5, "child": "social"})
+        raw["budget"]["horizon_minutes"] = 10
     install(world, raw)
     sid, world, initial = _review_and_seed(offline, monkeypatch, world, initial)
     configure_api(monkeypatch, {"time_advance_minutes": 0} if missing else
                   _actor_payload(only_social=True))
-    reply = both(offline, world, initial.model_dump(mode="json"), sid,
-                 "观察", "n08-pair")
+    reply = _both_with_observations(offline, world, initial, sid, "n08-pair")
     state = WorldState.model_validate(reply["world_state"])
-    assert op.claim_available(world, state, "slot") == (not missing)
-    assert state.entity_attributes["character:hero"]["supply"] == (2 if missing else 1)
+    expected = not missing and not temporal
+    assert op.claim_available(world, state, "slot") == expected
+    assert state.entity_attributes["character:hero"]["supply"] == (1 if expected else 2)
     ids = {e.id for e in state.events}
-    assert (grant.event_id(KEY, state.turn_index) in ids) == (not missing)
-    assert (op.event_id("slot", state.turn_index) in ids) == (not missing)
+    assert (grant.event_id(KEY, state.turn_index) in ids) == expected
+    assert (op.event_id("slot", state.turn_index) in ids) == expected
     assert any(r.source_character_id == "mira" and r.target_character_id == "worker"
-               and r.familiarity == 1 for r in state.npc_relationships) == (not missing)
-    assert any(c["id"] == "director-opportunity-slot" for c in reply["turn"]["choices"]) == (not missing)
+               and r.familiarity == 1 for r in state.npc_relationships) == expected
+    assert any(c["id"] == "director-opportunity-slot" for c in reply["turn"]["choices"]) == expected
+    observation, = reply["npl_composition_observations"]
+    assert observation["program_id"] == "mixed-pair"
+    assert observation["status"] == ("waiting" if temporal else "blocked" if missing else "accepted")
+    if temporal:
+        _assert_wait_observation(observation, world, initial, "mixed-pair", "wait", "social", "delay")
+        assert op.clock(state) == op.clock(initial)
+    else:
+        assert observation["boundary"] is None
 
 
 def test_parallel_conflicting_optional_leg_cannot_cancel_required_group():
@@ -420,7 +436,9 @@ def test_temporal_wait_can_enter_n08_active_system_program_without_committing_pr
     assert result.receipt_ids == ()
     assert result.boundary.kind == kind
     assert result.boundary.due_minute == op.clock(state) + 5
-    assert result.boundary.remaining_iterations == (1 if kind == "repeat" else 0)
+    assert result.boundary.remaining_iterations == (2 if kind == "repeat" else 0)
+    assert result.boundary.trial_iterations == (1 if kind == "repeat" else 0)
+    assert result.boundary.committed_iterations == 0
 
 
 
@@ -691,3 +709,79 @@ def test_player_transfer_composition_cannot_enter_temporal_wait_boundary():
     raw["nodes"].append({"kind": "delay", "id": "delay", "minutes": 5, "child": "branch"})
     with pytest.raises(ValueError, match="player entry cannot cross"):
         compiler.activation_plans(world)
+
+
+def _both_with_observations(offline, world, initial, sid, request_id):
+    from app.repositories.sessions import get_session
+    from test_f6_exit_matrix import ok
+    ep = ok(offline.post("/api/game/turn", json={
+        "world": world.model_dump(mode="json"), "world_state": initial.model_dump(mode="json"),
+        "player_action": "观察"}))
+    saved = ok(offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "观察", "request_id": request_id}))
+    assert ep["world_state"] == saved["world_state"]
+    assert ep["turn"] == saved["turn"]
+    assert ep["npl_composition_observations"] == saved["npl_composition_observations"]
+    assert get_session(sid)["world_state"].model_dump(mode="json") == saved["world_state"]
+    return saved
+
+
+def _assert_wait_observation(observation, world, initial, program_id, node_id, child_id, kind):
+    fingerprint = next(p.program.fingerprint for p in compiler.activation_plans(world)
+                       if p.program.program_id == program_id)
+    assert observation == {
+        "program_id": program_id, "status": "waiting",
+        "boundary": {"program_id": program_id, "fingerprint": fingerprint,
+                     "node_id": node_id, "child_id": child_id, "kind": kind,
+                     "due_minute": op.clock(initial) + 5,
+                     "remaining_iterations": 2 if kind == "repeat" else 0,
+                     "trial_iterations": 1 if kind == "repeat" else 0,
+                     "committed_iterations": 0, "resumable": False},
+    }
+
+
+@pytest.mark.parametrize("mode", ["delay", "repeat", "blocked", "no_op"])
+def test_actual_temporal_observation_saved_ephemeral_no_partial_effect(offline, monkeypatch, mode):
+    from app.schemas import WorldState
+    from test_director_opportunities import configure_api
+    world, initial, entry = fixture(live=True, activate=True)
+    raw = entry.components[compiler.CONFIG].data
+    raw["nodes"][0]["children"] = ["a", "b", "temporal"]
+    if mode == "delay":
+        raw["nodes"].append({"kind": "delay", "id": "temporal", "minutes": 5, "child": "c"})
+    else:
+        raw["nodes"].append({"kind": "repeat", "id": "temporal", "maximum": 2,
+                             "interval_minutes": 5, "stop_when": "future", "child": "c"})
+        raw["conditions"] = [{"kind": "game_time", "id": "future",
+                              "comparison": "ge", "minute": 0 if mode == "no_op" else 52560000}]
+        if mode == "no_op":
+            # Stop at the root before a speculative prefix can execute.
+            raw["stop_when"] = "future"
+    raw["budget"]["effects"] = 4
+    sid, world, initial = _review_and_seed(offline, monkeypatch, world, initial)
+    configure_api(monkeypatch, _actor_payload(missing=mode == "blocked"))
+    reply = _both_with_observations(offline, world, initial, sid, "n08-temporal")
+    final = WorldState.model_validate(reply["world_state"])
+    assert final.turn_index == initial.turn_index + 1
+    assert op.clock(final) == op.clock(initial)
+    assert final.entity_attributes == initial.entity_attributes
+    assert _actual_effects(world, final) == (False, False, False)
+    evidence = {e.id for e in final.events}
+    assert "turn-5-npc-interaction-n08-social" in evidence
+    assert "turn-5-npc-interaction-n08-closure" in evidence
+    assert ("turn-5-npc-interaction-n08-constraint" in evidence) == (mode != "blocked")
+    # Actual owner events are absent, rather than hidden only from narration.
+    assert n04.receipt_id("closure") not in evidence
+    assert n05.occurrence("meeting", "accept") not in evidence
+    assert not any(e.event_type == "story_event" and e.source_action_id == e.id
+                   and any(ref.storage_key == "npl_social_info:meeting-social" for ref in e.target_refs)
+                   for e in final.events if e.turn_index == final.turn_index)
+    observation, = reply["npl_composition_observations"]
+    if mode in {"delay", "repeat"}:
+        _assert_wait_observation(observation, world, initial, "mixed", "temporal", "c", mode)
+    else:
+        assert observation == {"program_id": "mixed", "status": mode, "boundary": None}
+    # No response-only observation is accepted as a persistent state cursor.
+    assert "npl_composition_observations" not in reply["world_state"]
+    assert offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "观察", "request_id": "n08-temporal"}).status_code == 409
