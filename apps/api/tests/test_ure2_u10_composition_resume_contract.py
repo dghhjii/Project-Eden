@@ -165,3 +165,34 @@ def test_shared_interval_window_survives_a_paused_chunk_and_checkpoint_roundtrip
     child_receipt = next(r for r in second.receipts if r.node_id == "child")
     assert child_receipt.start_minute == 100
     assert second.node_windows == (("child", 100, 103), ("parent", 100, 105))
+
+
+def test_atomic_refusal_discards_new_cursor_and_interval_windows(monkeypatch):
+    def refusing_stage(state, node, request, **kwargs):
+        if node.node_id == "fail":
+            raise ValueError("lawful stage refusal")
+        return _fake_stage_apply(state, node, request, **kwargs)
+
+    monkeypatch.setattr(
+        "app.services.ure_composition_states._stage_apply", refusing_stage)
+    graph = RecipeGraph(
+        COMPOSITION_VERSION, "atomic-rollback",
+        (
+            RecipeNode("parent", "production", 5, StageWrites(("parent",))),
+            RecipeNode("fail", "production", 1, StageWrites(("failure",))),
+        ),
+        (("parent", "fail"),), 10)
+    initial = WorldState(entity_attributes={"character:lyra": {}})
+    result = compose_states(
+        graph, initial,
+        {
+            "parent": {"key": "parent", "delta": 1, "minutes": 5},
+            "fail": {"key": "failure", "delta": 1, "minutes": 1},
+        },
+        interval_start_minute=100, failure_policy="atomic")
+
+    assert result.status == "stopped"
+    assert result.cursor == ()
+    assert result.node_windows == ()
+    assert result.result.elapsed_minutes == 0
+    assert result.candidate_state.model_dump(mode="json") == initial.model_dump(mode="json")
