@@ -253,6 +253,11 @@ class ReviewWorkspace:
             # Normalization can sanitize/truncate/deduplicate IDs. A reviewed
             # link or ending must not silently switch to a different definition.
             bible = world.world_bible
+            from app.services.npl_constraints_scheduling import validate_definitions as validate_n05_definitions
+            try:
+                validate_n05_definitions(world)
+            except (ValueError, TypeError, KeyError) as error:
+                raise ReviewConflict("N05 约束和调度必须绑定合法负责人、游戏时间及审阅范围。") from error
             from app.services.npl_environment_task import validate_definitions as validate_n04_definitions
             try:
                 validate_n04_definitions(world)
@@ -339,6 +344,7 @@ class ReviewWorkspace:
                 validate_lifecycle_definitions(world)
                 validate_n03_definitions(world)
                 validate_n04_definitions(world)
+                validate_n05_definitions(world)
                 objective_parameters = bind_objective_parameter_sources(world, source)
                 calibration_report = None
                 if plan is not None:
