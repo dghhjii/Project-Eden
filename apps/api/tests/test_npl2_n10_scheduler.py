@@ -1,7 +1,7 @@
 """N10: real multi-turn game-time Delay scheduling through both API entries."""
 import json
 
-from app.schemas import WorldState
+from app.schemas import NplCompositionObservation, NplWaitObservation, StateDelta, WorldState
 from app.services import npl_dsl_compiler as compiler
 from app.services import opportunity_rules as op
 from app.services.completion_port import ModelResult
@@ -159,9 +159,9 @@ def test_n10_repeat_rechecks_stop_condition_at_due_boundary_without_effect():
     candidate.turn_index += 1
     started, warnings = StateTransitionService.apply_npl_program_instance_reconciliation(
         world, initial, candidate,
-        (__import__("app.schemas", fromlist=["NplCompositionObservation"]).NplCompositionObservation(
+        (NplCompositionObservation(
             program_id="mixed", status="waiting",
-            boundary=__import__("app.schemas", fromlist=["NplWaitObservation"]).NplWaitObservation(
+            boundary=NplWaitObservation(
                 root_program_id="mixed", program_id="mixed",
                 fingerprint=compiled.fingerprint, node_id="temporal",
                 child_id="c", kind="repeat", due_minute=op.clock(initial) + 5,
@@ -176,9 +176,7 @@ def test_n10_repeat_rechecks_stop_condition_at_due_boundary_without_effect():
 
     not_due = started.model_copy(deep=True)
     not_due.turn_index += 1
-    not_due.time_advance_minutes = 4 if hasattr(not_due, "time_advance_minutes") else None
     # Advance only the canonical game clock using the same F3 time owner.
-    from app.schemas import StateDelta
     outcome = StateTransitionService.apply_with_outcome(
         world, started, StateDelta(time_advance_minutes=4), not_due.turn_index,
     )
