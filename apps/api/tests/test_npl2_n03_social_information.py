@@ -307,7 +307,8 @@ def test_dynamic_group_representative_permission_uses_two_accepted_roles():
         event.known_by_character_ids.append("newcomer")
     expected = stale.model_copy(deep=True)
     for event in expected.events:
-        assert event.sync_legacy_event_refs()
+        assert consented not in event.known_by_refs
+        event.known_by_refs.append(consented)
     restored, migrated = migrate_world_state(world, stale)
     assert migrated
     assert restored == expected  # Only the derived event refs may differ.
@@ -367,11 +368,15 @@ def test_dynamic_group_representative_permission_uses_two_accepted_roles():
     advanced.events.extend([consent("office-consent", 3), decision("approved-office", 4)])
     granted, _ = settle(world, advanced)
     assert "group_representative_not_member" not in missing_membership(granted)
+    # Exercise the actual persisted JSON representation, not just a model copy.
+    reloaded, migrated = migrate_world_state(world, granted.model_dump(mode="json"))
+    assert reloaded == granted and not migrated
+    assert "group_representative_not_member" not in missing_membership(reloaded)
     # The real F3 faction-action facade must accept this newly authorized
     # representative on the following turn; a mere F2 green result is not enough.
     from app.schemas import FactionActionProposal, StateDelta
     resumed = StateTransitionService.apply_with_outcome(
-        world, granted, StateDelta(
+        world, reloaded, StateDelta(
             time_advance_minutes=0,
             faction_actions=[FactionActionProposal(
                 id="n03-delegated-reform", faction_id="a",
