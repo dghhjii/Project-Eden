@@ -228,9 +228,17 @@ def _condition(world,catalog,scope,c):
             raise ValueError("N06 unknown environmental rule")
     elif isinstance(c,dsl.Objective):
         check(c.owner,"character")
-        actor = next(a for a in world.world_bible.characters if a.id==c.owner.id)
-        if sum(g.id==c.goal_id for g in actor.goals)!=1:
-            raise ValueError("N06 unknown owner-qualified objective")
+        if (c.goal_id is None)==(c.task_id is None):
+            raise ValueError("N06 exactly one goal or task reference required")
+        if c.goal_id is not None:
+            actor = next(a for a in world.world_bible.characters if a.id==c.owner.id)
+            if (sum(g.id==c.goal_id for g in actor.goals)!=1
+                    or c.status not in {"active","suspended","completed","failed","abandoned"}):
+                raise ValueError("N06 unknown owner-qualified objective or goal status")
+        elif c.status not in {"open","in_progress","blocked","completed","cancelled"}:
+            raise ValueError("N06 invalid task status")
+        # A task may be created by a later accepted stage. N07 must check
+        # actual task identity, owner and visibility; absence is UNKNOWN.
     # Event references are typed, but future/hidden/pruned events cannot be
     # resolved as known here. N07 must evaluate them with audience and UNKNOWN.
 
