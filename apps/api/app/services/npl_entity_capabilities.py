@@ -62,7 +62,8 @@ def _record(world, state, key):
         raise ValueError("duplicate lifecycle record")
     row = rows[0]
     component = row.components.get(STATE)
-    if (row.attributes or set(row.components) != {STATE} or component.schema_version != 1
+    if (row.attributes or set(row.components) != {STATE} or component is None
+            or component.schema_version != 1
             or row.location_ref != EntityRef(kind="location", id=spec.location_id)):
         raise ValueError("invalid lifecycle record")
     data = component.data
@@ -75,9 +76,58 @@ def _record(world, state, key):
 
 
 def available(world, state, key):
-    """Actual interaction availability; departed items retain identity, not presence."""
+    """Actual action-target availability; departed items retain identity, not presence."""
     row = _record(world, state, key)
     return row is not None and row.components[STATE].data["phase"] != "depart"
+
+
+def visible_items(world, state):
+    """Actual scoped read consumer. Unintroduced and departed items never appear."""
+    result = []
+    if len(definitions(world)) > 8:
+        return ()
+    for entity in definitions(world):
+        _, spec, _ = config_for(world, entity.ref.id)
+        if spec.location_id == state.current_location_id and available(world, state, entity.ref.id):
+            result.append(entity.ref)
+    return tuple(sorted(result, key=lambda ref: ref.storage_key))
+
+
+def validate_lifecycle_snapshot(world, state):
+    """Saved/API restoration must not silently repair forged lifecycle records."""
+    if len(definitions(world)) > 8:
+        raise ValueError("too many lifecycle definitions")
+    for entity in definitions(world):
+        row = _record(world, state, entity.ref.id)
+        if row is None:
+            continue
+        phase = row.components[STATE].data["phase"]
+        # The complete finite history is retained; no reappearance after departure.
+        present = {event.id: event for event in state.events}
+        path = OPERATIONS[:OPERATIONS.index(phase)+1]
+        for operation in path:
+            occurrence = _identity(entity.ref.id, operation)
+            if occurrence not in present:
+                raise ValueError("lifecycle record has no accepted evidence")
+            if present[occurrence].target_refs != [entity.ref]:
+                raise ValueError("lifecycle evidence target mismatch")
+        for operation in OPERATIONS[len(path):]:
+            if _identity(entity.ref.id, operation) in present:
+                raise ValueError("lifecycle event without state advancement")
+
+
+def validate_lifecycle_definitions(world):
+    """Review gate; model cannot invent identities or free-form attributes."""
+    entries = definitions(world)
+    if len(entries) > 8:
+        raise ValueError("too many lifecycle entities")
+    event_ids = []
+    for entity in entries:
+        _, spec, _ = config_for(world, entity.ref.id)
+        event_ids.extend((spec.source_event_id, spec.changed_event_id, spec.departure_event_id))
+    if len(set(event_ids)) != len(event_ids):
+        raise ValueError("shared lifecycle evidence ids are not allowed")
+
 
 
 def _bound(world, state, key, operation):
