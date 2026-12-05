@@ -368,6 +368,8 @@ async def coordinate_turn(
     from app.services import npl_composition_executor as composition
     try:
         activation = npl_compiler.activation_plans(request.world)
+        from app.services.npl_program_lifecycle import filter_started_activations
+        activation = filter_started_activations(request.world, current_state, activation)
         player_entries = {p.player_rule: p for p in activation if p.player_rule}
         player_plan = player_entries.get(route.action_id) if route is not None else None
         if player_plan is not None:
@@ -745,6 +747,15 @@ async def coordinate_turn(
             accepted_proposal_event_ids, accepted_thread_events,
         )
         warnings.extend(thread_warnings)
+        # N09 process identity is written only after F7 has reconciled the exact
+        # accepted goal-thread evidence in this same candidate revision.
+        try:
+            next_state, process_warnings = StateTransitionService.apply_npl_program_instance_reconciliation(
+                request.world, current_state, next_state, tuple(n08_observations),
+            )
+        except (ValueError, TypeError, KeyError):
+            raise TurnRejected("primary_rejected") from None
+        warnings.extend(process_warnings)
     # A composed receipt cannot silently disappear or be rewritten before
     # the owning Saved/Ephemeral final acceptance. Present only the visible
     # non-director receipts; existing F7 notices still own director output.
