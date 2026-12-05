@@ -273,6 +273,16 @@ def _compile(world,program,nested,depth):
         _scope_ref(catalog,scope,ref)
     for ref in program.audience:
         _scope_ref(catalog,scope,ref,"character")
+    if program.thread_goal is not None:
+        goal_owner = program.thread_goal.character_id
+        goal_id = program.thread_goal.goal_id
+        if _key(EntityRef(kind="character", id=goal_owner)) not in scope:
+            raise ValueError("N09 thread-goal owner must be included in program scope")
+        owner_rows = [character for character in world.world_bible.characters
+                      if character.id == goal_owner]
+        if (len(owner_rows) != 1
+                or sum(goal.id == goal_id for goal in owner_rows[0].goals) != 1):
+            raise ValueError("N09 thread-goal binding must reference one reviewed F7 goal")
     nodes = {n.id:n for n in program.nodes}
     conditions = {c.id:c for c in program.conditions}
     _unique([n.id for n in program.nodes],"node id")
