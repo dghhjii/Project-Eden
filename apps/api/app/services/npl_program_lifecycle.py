@@ -228,6 +228,36 @@ def reconcile_program_instances(
     return ordered, tuple(dict.fromkeys(warnings))
 
 
+def _validate_pinned_wait_boundary(root, boundary, compiled_by_id):
+    """Prove the persisted cursor still names a reviewed Delay/Repeat AST node."""
+    owner = compiled_by_id.get(boundary.program_id)
+    if owner is None or owner.fingerprint != boundary.fingerprint:
+        raise ValueError("N09 wait cursor owner fingerprint is stale")
+
+    def descendant(program_id, target_id, target_digest, visited=()):
+        if program_id in visited:
+            return False
+        program = compiled_by_id.get(program_id)
+        if program is None:
+            return False
+        for child_id, child_digest in program.nested_dependencies:
+            if child_id == target_id and child_digest == target_digest:
+                return True
+            if descendant(child_id, target_id, target_digest, visited + (program_id,)):
+                return True
+        return False
+
+    if (boundary.program_id != root.program_id
+            and not descendant(root.program_id, boundary.program_id, boundary.fingerprint)):
+        raise ValueError("N09 wait cursor owner is not a reviewed nested descendant")
+    nodes = {node["id"]: node for node in owner.normalized()["nodes"]}
+    node = nodes.get(boundary.node_id)
+    if node is None or node.get("kind") != boundary.kind or node.get("child") != boundary.child_id:
+        raise ValueError("N09 wait cursor does not match its reviewed Delay/Repeat node")
+    if boundary.kind == "repeat" and boundary.remaining_iterations != node.get("maximum"):
+        raise ValueError("N09 Repeat cursor changed its reviewed iteration bound")
+
+
 def validate_program_instance_transition(
     world: WorldDefinition,
     previous_state: WorldState,
@@ -254,6 +284,10 @@ def validate_program_instance_transition(
             (goal.character_id, goal.goal_id) for goal in thread.goal_keys
         }:
             raise ValueError("N09 process/F7 goal link mismatch")
+        if row.wait_boundary is not None and row.program_id in compiled:
+            root_definition = compiled[row.program_id]
+            if root_definition.fingerprint == row.program_fingerprint:
+                _validate_pinned_wait_boundary(root_definition, row.wait_boundary, compiled)
         if row.start_event_id not in row.parent_event_ids:
             raise ValueError("N09 process lacks its accepted parent event")
         if not set(row.parent_event_ids).issubset(set(thread.evidence_event_ids)):
