@@ -329,6 +329,9 @@ async def compile_world_candidate(request: WorldCompileRequest) -> CompilationCa
                         # ability to create or depart entities at runtime.
                         if isinstance(components, dict) and "eden_npl_item_lifecycle" in components:
                             continue
+                        if ((isinstance(ref, dict) and ref.get("kind") == "npl_program")
+                                or (isinstance(components, dict) and "eden_npl_program" in components)):
+                            continue
                         if isinstance(components, dict) and "eden_npl_constraint_schedule" in components:
                             continue
                         if isinstance(components, dict) and "eden_npl_environment_task" in components:
