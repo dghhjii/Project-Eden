@@ -217,19 +217,16 @@ class RecipeGraph:
                 raise ValueError("sub-interval cannot exceed its parent interval")
         return True
 
-    def declared_elapsed_minutes(self):
-        """World-clock advance the runtime *would* charge for one full run.
+    def declared_elapsed_minutes(self, branches=()):
+        """World-clock advance for one run, optionally aware of branch alternatives.
 
-        A parallel group settles against one shared wall-clock window, so the
-        group costs its longest member, never the sum of its members. Instant and
-        shared-interval stages contribute no global time. This mirrors the real
-        executor (``ure_composition_states.compose_states``); the old
-        ``total_elapsed_minutes`` summed every node and therefore disagreed with
-        what the runtime billed.
+        Parallel peers share one wall-clock window and cost their longest member.
+        Nodes on opposite sides of the same validated branch are mutually
+        exclusive, so they may share a write key without becoming concurrent.
         """
         by_id = {node.node_id: node for node in self.nodes}
         total = 0
-        for group in self.parallel_groups():
+        for group in self.parallel_groups(branches):
             group_minutes = 0
             for node_id in group:
                 node = by_id[node_id]
@@ -237,21 +234,24 @@ class RecipeGraph:
             total += group_minutes
         return total
 
-    def total_elapsed_minutes(self):
-        """Deprecated alias kept for old callers; delegates to the real model.
+    def total_elapsed_minutes(self, branches=()):
+        """Deprecated alias; delegates to the branch-aware declaration."""
+        return self.declared_elapsed_minutes(branches)
 
-        Summing stage durations was never the runtime contract, so this now
-        returns the group-aware declaration instead of a larger, misleading sum.
+    def parallel_groups(self, branches=()):
+        """Group dependency peers, allowing shared writes across exclusive branches.
+
+        Two nodes are parallel when neither is reachable from the other. Within
+        one group declared write sets must be disjoint, except when the nodes are
+        on opposite sides of the same validated branch: only one side can run.
         """
-        return self.declared_elapsed_minutes()
-
-    def parallel_groups(self):
-        """Group nodes that share the same dependency frontier.
-
-        Two nodes are parallel when neither is reachable from the other. Inside
-        one group every declared write set must be disjoint, because a group
-        commits against a single original snapshot.
-        """
+        exclusive = set()
+        for plan in branches:
+            true_nodes = set(plan.when_true)
+            false_nodes = set(plan.when_false)
+            for left in true_nodes:
+                for right in false_nodes:
+                    exclusive.add(frozenset((left, right)))
         deps = {n.node_id: set() for n in self.nodes}
         for source, target in self.edges:
             deps[target].add(source)
@@ -268,9 +268,11 @@ class RecipeGraph:
             seen = {}
             for nid in members:
                 for key in by_id[nid].writes.keys:
-                    if key in seen:
+                    previous = seen.get(key)
+                    if previous is not None and frozenset((previous, nid)) not in exclusive:
                         raise ValueError(
                             f"parallel composition write conflict on {key}")
-                    seen[key] = nid
+                    if previous is None:
+                        seen[key] = nid
             result.append(members)
         return tuple(result)
