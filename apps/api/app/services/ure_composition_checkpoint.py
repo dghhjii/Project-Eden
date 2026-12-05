@@ -32,7 +32,9 @@ FIELD_NAME = "ure_composition_checkpoints_json"
 MAX_DOCUMENT_BYTES = 128 * 1024
 MAX_ACTIVITIES = 64
 MAX_CURSOR = 512
-MAX_NODE_INSTANCES = 32 * 16
+MAX_RECIPE_NODES = 32
+MAX_BRANCHES = 16
+MAX_NODE_INSTANCES = MAX_RECIPE_NODES * 16
 STATUSES = ("ongoing", "paused", "completed", "failed", "partial")
 
 
@@ -100,10 +102,11 @@ class ActivityCheckpoint:
 
     def __post_init__(self):
         _require(_is_key(self.activity_id), "invalid activity id")
-        _require(type(self.world_id) is str and self.world_id, "invalid activity world")
+        _require(type(self.world_id) is str and 1 <= len(self.world_id) <= 128,
+                 "invalid activity world")
         _require(type(self.scope) is tuple and len(self.scope) == 2
                  and self.scope[0] in ("saved", "ephemeral")
-                 and type(self.scope[1]) is str and self.scope[1],
+                 and type(self.scope[1]) is str and 1 <= len(self.scope[1]) <= 128,
                  "invalid activity scope")
         _require(_is_key(self.actor_key), "invalid activity actor")
         _require(_is_key(self.source_rule_id), "invalid activity source rule")
@@ -124,16 +127,24 @@ class ActivityCheckpoint:
                      "invalid activity cursor entry")
         _require(len(set(self.cursor)) == len(self.cursor),
                  "duplicate activity cursor entry")
-        _require(type(self.decisions) is tuple, "invalid activity decisions")
+        _require(type(self.decisions) is tuple
+                 and len(self.decisions) <= MAX_BRANCHES,
+                 "invalid activity decisions")
+        decision_ids = []
         for item in self.decisions:
             _require(type(item) is tuple and len(item) == 2
-                     and type(item[0]) is str and type(item[1]) is bool,
+                     and _is_key(item[0]) and type(item[1]) is bool,
                      "invalid activity decision")
+            decision_ids.append(item[0])
+        _require(len(set(decision_ids)) == len(decision_ids),
+                 "duplicate activity decision")
         _require(type(self.skipped) is tuple
-                 and all(type(item) is str for item in self.skipped),
+                 and len(self.skipped) <= MAX_RECIPE_NODES
+                 and all(_is_key(item) for item in self.skipped)
+                 and len(set(self.skipped)) == len(self.skipped),
                  "invalid activity skipped set")
         _require(type(self.continuation) is tuple
-                 and len(self.continuation) <= MAX_NODE_INSTANCES,
+                 and len(self.continuation) <= MAX_RECIPE_NODES,
                  "invalid activity continuation")
         continuation_map = {}
         for item in self.continuation:
@@ -150,7 +161,9 @@ class ActivityCheckpoint:
         _require(set(self.cursor) == expected_cursor
                  and len(self.cursor) == len(expected_cursor),
                  "activity cursor does not match continuation")
-        _require(type(self.windows) is tuple, "invalid activity interval windows")
+        _require(type(self.windows) is tuple
+                 and len(self.windows) <= MAX_RECIPE_NODES,
+                 "invalid activity interval windows")
         seen_windows = set()
         for item in self.windows:
             _require(type(item) is tuple and len(item) == 3
@@ -165,7 +178,7 @@ class ActivityCheckpoint:
                  "invalid activity elapsed minutes")
         _require(type(self.turn_index) is int and self.turn_index >= 0,
                  "invalid activity turn index")
-        _require(self.pending_decision is None or type(self.pending_decision) is str,
+        _require(self.pending_decision is None or _is_key(self.pending_decision),
                  "invalid activity pending decision")
         _require(type(self.stop_reason) is str and len(self.stop_reason) <= 240,
                  "invalid activity stop reason")
