@@ -378,3 +378,161 @@ def test_real_dual_api_owner_control_or_fresh_goal_watch(offline,monkeypatch,ope
         state=WorldState.model_validate(next_turn["world_state"])
         assert n05.row_for(world,state,"meeting").status==("canceled" if operation=="cancel" else "active")
         assert_available(world,state,operation=="cancel")
+
+
+def test_due_schedule_is_inert_in_actual_read_only_recipe_preview_in_both_apis(
+    offline, monkeypatch,
+):
+    """An eligible due effect must not fire in either actual planning endpoint."""
+    from copy import deepcopy
+    from app import main as main_module
+    from app.repositories.sessions import get_session
+    from app.schemas import GameTurnRequest
+    from app.services.decision_router import ActionRoute, is_recipe_planning_request
+    from test_ure2_u10_composition_complete import _layer
+
+    world, initial = rule_fixture()
+    # Actual reviewed production capability is needed for real preview
+    # admission. Do not replace the production is_recipe_planning_request gate.
+    template = _layer({})
+    world.world_bible.mechanics["attributes"].update({
+        key: deepcopy(template["attributes"][key]) for key in ("ore", "iron")
+    })
+    world.world_bible.mechanics["actions"]["smelt"] = deepcopy(template["actions"]["smelt"])
+    for values in initial.entity_attributes.values():
+        values.update(ore=100, iron=0)
+    start(world, "meeting")
+    stage = initial_stage(world, initial)
+    stage.events.append(accepted_actor_event(stage, "start-source"))
+    pending = settle(world, stage, "meeting")
+    due = advance(world, pending, 20)
+    assert n05.row_for(world, due, "meeting").status == "pending"
+    assert any(p.payload.stage == "fire" for p in n05.proposals_for(world, due))
+    action = "制定生产计划"
+    assert is_recipe_planning_request(GameTurnRequest(
+        world=world, world_state=due, player_action=action,
+    ))
+    # Prove the lower-level F3 execution guard also fails closed rather than
+    # creating a simulation revision if a preview is sent there by mistake.
+    blocked = StateTransitionService.apply_with_outcome(
+        world, due, StateDelta(time_advance_minutes=0), due.turn_index+1,
+        recipe_planning_only=True,
+    )
+    assert blocked.status == "rejected" and blocked.state == due
+    sid = seed(world, due)
+    before = get_session(sid, read_only=True)
+    calls = []
+
+    async def preview_route(request, *, runtime_metadata=None):
+        assert is_recipe_planning_request(request)
+        calls.append(request.world_state.turn_index)
+        # The only fake seam is the routing/model result. The production HTTP
+        # admission, read-only response and Saved repository path stay real.
+        return ActionRoute(mode="deepseek", reason="fake", recipe_planning_only=True)
+
+    def unexpected_scheduler(*args, **kwargs):
+        pytest.fail("read-only preview called N05 scheduling")
+
+    async def unexpected_provider(*args, **kwargs):
+        pytest.fail("read-only preview called primary or social simulation")
+
+    with monkeypatch.context() as m:
+        m.setattr(main_module, "route_player_action", preview_route)
+        m.setattr(main_module, "direct_story_turn", unexpected_provider)
+        m.setattr(main_module, "run_jev_social_simulation", unexpected_provider)
+        m.setattr(n05, "proposals_for", unexpected_scheduler)
+        m.setattr(StateTransitionService, "apply_reviewed_constraint_schedule",
+                  staticmethod(unexpected_scheduler))
+        ephemeral = offline.post("/api/game/turn", json={
+            "world": world.model_dump(mode="json"),
+            "world_state": before["world_state"].model_dump(mode="json"),
+            "player_action": action,
+        })
+        saved = offline.post(f"/api/sessions/{sid}/turns", json={
+            "player_action": action, "request_id": "n05-read-only-preview",
+        })
+    for response in (ephemeral, saved):
+        assert response.status_code == 200, response.text
+        payload = response.json()
+        assert payload["recipe_usage"]["pending_calls"] == 0
+        assert WorldState.model_validate(payload["world_state"]) == before["world_state"]
+        assert payload["turn"]["chapter"] == "组合方案"
+    assert calls == [due.turn_index, due.turn_index]
+    after = get_session(sid, read_only=True)
+    for key in ("world", "world_state", "runtime_metadata", "history", "turn_count"):
+        assert after[key] == before[key]
+    assert n05.row_for(world, after["world_state"], "meeting").status == "pending"
+    # The exact same due instance still fires on a subsequent genuine turn.
+    configure_api(monkeypatch, {"time_advance_minutes": 0})
+    committed = both(offline, world, after["world_state"].model_dump(mode="json"),
+                     sid, "观察", "n05-real-after-preview")
+    state = WorldState.model_validate(committed["world_state"])
+    assert state.turn_index == due.turn_index+1 and op.clock(state) == op.clock(due)
+    assert n05.row_for(world, state, "meeting").status == "active"
+    assert sum(e.id == n05.occurrence("meeting", "fire") for e in state.events) == 1
+
+
+def test_due_f3_fail_closed_is_visible_in_both_apis_and_retries_without_partial_effect(
+    offline, monkeypatch,
+):
+    """Real coordinator and F3 must reject a corrupted F2 result and warn."""
+    from app.repositories.sessions import get_session
+    world, initial = setup_api(monkeypatch)
+    sid = seed(world, initial)
+    registered = both(offline, world, initial.model_dump(mode="json"), sid,
+                      "观察", "n05-warning-register")
+    before = WorldState.model_validate(registered["world_state"])
+    assert n05.row_for(world, before, "meeting").status == "pending"
+    original = ActionExecutor.execute
+    attempts = []
+
+    def corrupt(self, context, request, proposal, checked):
+        result = original(self, context, request, proposal, checked)
+        if proposal.payload.kind == "constraint_schedule" and proposal.payload.stage == "fire":
+            assert checked.is_valid and result.status == "accepted"
+            attempts.append(proposal.action_id)
+            wrong = result.candidate_state.model_copy(deep=True)
+            wrong.entity_attributes["character:hero"]["stock"] = 19
+            return result.model_copy(update={"candidate_state": wrong})
+        return result
+
+    # Inject an actual inconsistent detached F2 write. Do not stub F3, the
+    # coordinator or warning output; the complete production path must refuse.
+    with monkeypatch.context() as m:
+        m.setattr(ActionExecutor, "execute", corrupt)
+        ephemeral = offline.post("/api/game/turn", json={
+            "world": world.model_dump(mode="json"),
+            "world_state": registered["world_state"], "player_action": "等待",
+        })
+        saved = offline.post(f"/api/sessions/{sid}/turns", json={
+            "player_action": "等待", "request_id": "n05-warning-due",
+        })
+    assert attempts == [n05.occurrence("meeting", "fire")] * 2
+    warning = "已审核的游戏时间计划暂未结算：当前快照或事件保留条件不满足。"
+    for response in (ephemeral, saved):
+        assert response.status_code == 200, response.text
+        assert response.json()["state_warnings"].count(warning) == 1
+    assert ephemeral.json()["world_state"] == saved.json()["world_state"]
+    deferred = WorldState.model_validate(saved.json()["world_state"])
+    assert deferred.turn_index == before.turn_index+1
+    assert op.clock(deferred) == op.clock(before)+20
+    assert deferred.entity_attributes == before.entity_attributes
+    assert deferred.entity_states == before.entity_states
+    assert n05.row_for(world, deferred, "meeting") == n05.row_for(world, before, "meeting")
+    assert not any(e.id == n05.occurrence("meeting", "fire") for e in deferred.events)
+    assert_available(world, deferred, True)
+    assert get_session(sid)["world_state"] == deferred
+    assert offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "等待", "request_id": "n05-warning-due",
+    }).status_code == 409
+    # A new real turn, not a duplicate committed request, can settle once
+    # the transient bad candidate is gone. No fake extra game time is needed.
+    configure_api(monkeypatch, {"time_advance_minutes": 0})
+    retry = both(offline, world, deferred.model_dump(mode="json"), sid,
+                 "观察", "n05-warning-retry")
+    recovered = WorldState.model_validate(retry["world_state"])
+    assert op.clock(recovered) == op.clock(deferred)
+    assert n05.row_for(world, recovered, "meeting").status == "active"
+    assert sum(e.id == n05.occurrence("meeting", "fire") for e in recovered.events) == 1
+    assert warning not in retry["state_warnings"]
+    assert_available(world, recovered, False)
