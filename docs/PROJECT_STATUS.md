@@ -1,6 +1,15 @@
 # Project Eden 当前进度与聊天交接状态
 
-## 当前快照
+## 当前执行工作流（2026-12-05，优先适用）
+
+- **唯一开发写入方：** 当前一个普通 ChatGPT 聊天窗口负责架构、源码、测试、项目文档和 Git 提交；不使用 Work、Workbench、Codex，不委派 OpenCode 或其他 Agent/聊天开发。
+- **OpenCode 权限：** 仅在完整功能候选冻结后，按精确 SHA 做 Windows 本机只读同步与测试；不得修改源码、测试、文档、应用补丁、提交或推送。失败证据返回当前聊天，由当前聊天修复。
+- **验收：** 在 `D:\\BaiduNetdiskDownload\\Project Eden` 本机执行本聊天提供的完整功能验收命令。GitHub 只作代码交付和备份；不手动触发、不等待、不依赖 GitHub Actions 验收。
+- **开发节奏：** 一次一个完整功能；中间提交不交本机验收。当前 URE2-U10 未完成前，不启动下一功能或新的组织自治研究。
+- **当前 U10 代码分支最近一次核实：** `feature/ure2-u10-chat-completion` @ `7a4f494bfd0763414ff6f3bdc9201801064ec880`（仅为最后观察到的开发 HEAD，不是完整候选，不代表本机已验收）。下一次源码写入前必须刷新远端精确 HEAD。
+- **完整规则：** [单一普通聊天开发与本地验收工作流](CHAT_WORKFLOW.md)。以下旧状态记录包含历史 main、分支、PR 和旧执行安排；除非重新核实，不得把它们当作当前实时状态。
+
+## 历史快照（截至 2026-12-04；非当前实时状态）
 
 - **Main / #296：正式完成。** 当前 main `9003dc784b3fa688629db21ba848ed57e48af7f3`；PR #296 已合并，独立 Main CI [47071268639](https://github.com/dghhjii/Project-Eden/actions/runs/47071268639) 三项全绿，完整日志和精确 checkout 记录见 [#7373496233](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7373496233)。API 2685 passed / 2 skipped / 1 warning；Web 构建、类型及浏览器契约检查通过；Windows PowerShell 5.1 启动/存档路径通过。
 - **当前正式阶段：URE 2.0；NPL 2.0 允许在真实冻结依赖上并行推进。** U01–U04 仅有 Draft-module 有限验收；U05、URE2 整体、NPL2 整体均未正式退出。NPL2 的 URE 依赖消费者仍须真实冻结接口；F9 正式进入须等 URE2 与 NPL2 各自完整退出，F11、F10 顺序不变。
