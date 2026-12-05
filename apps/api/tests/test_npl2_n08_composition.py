@@ -397,13 +397,32 @@ def test_fresh_rebinding_cannot_choose_other_branch_after_same_turn_receipt():
     assert replay.status == "blocked" and replay.state == first.state
 
 
-def test_activation_cannot_pretend_temporal_wait_is_same_stage():
-    world, _, entry = fixture(activate=True)
+@pytest.mark.parametrize("kind", ["delay", "repeat"])
+def test_temporal_wait_can_enter_n08_active_system_program_without_committing_prefix(kind):
+    world, state, entry = fixture(activate=True)
     raw = entry.components[compiler.CONFIG].data
-    raw["nodes"][0]["children"] = ["a", "b", "delay"]
-    raw["nodes"].append({"kind": "delay", "id": "delay", "minutes": 5, "child": "c"})
-    with pytest.raises(ValueError, match="N09/N10"):
-        compiler.activation_plans(world)
+    raw["nodes"][0]["children"] = ["a", "b", "temporal"]
+    if kind == "delay":
+        node = {"kind": "delay", "id": "temporal", "minutes": 5, "child": "c"}
+    else:
+        node = {"kind": "repeat", "id": "temporal", "maximum": 2,
+                "interval_minutes": 5, "stop_when": "future", "child": "c"}
+        raw["conditions"] = [{"kind": "game_time", "id": "future",
+                              "comparison": "ge", "minute": 52560000}]
+    raw["nodes"].append(node)
+    raw["budget"]["effects"] = 4
+
+    plans = compiler.activation_plans(world)
+    assert len(plans) == 1
+    result = n08.execute_activated(world, state, plans[0])
+    assert result.status == "waiting"
+    assert result.state == state
+    assert result.receipt_ids == ()
+    assert result.boundary.kind == kind
+    assert result.boundary.due_minute == op.clock(state) + 5
+    assert result.boundary.remaining_iterations == (1 if kind == "repeat" else 0)
+
+
 
 
 def transfer_world(*, missing=False, target_kind="character"):
@@ -664,3 +683,11 @@ def test_required_unknown_branch_rolls_back_prior_owner_effect():
     result = execute(world, state)
     assert result.status == "blocked" and result.state == state
     assert not result.receipt_ids
+
+def test_player_transfer_composition_cannot_enter_temporal_wait_boundary():
+    world, _, entry, _ = transfer_world()
+    raw = entry.components[compiler.CONFIG].data
+    raw["nodes"][0]["children"] = ["transfer", "delay"]
+    raw["nodes"].append({"kind": "delay", "id": "delay", "minutes": 5, "child": "branch"})
+    with pytest.raises(ValueError, match="player entry cannot cross"):
+        compiler.activation_plans(world)
