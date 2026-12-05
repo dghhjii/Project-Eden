@@ -370,3 +370,11 @@ def test_f5_reviewed_static_multi_production_progress_and_evolution(api, monkeyp
 
 def test_f5_review_refuses_factory_graph_missing_byproduct(api, monkeypatch):
     assert reviewed_factory(api, monkeypatch, invalid="missing_byproduct") is None
+
+
+@pytest.mark.parametrize("version", [2.0, "2", True, None])
+def test_multi_production_requires_exact_integer_version(version):
+    raw = manufacturing_mechanics()
+    raw["actions"]["assemble"]["reviewed_production"]["version"] = version
+    with pytest.raises(ValueError):
+        RulePackage.model_validate(raw)
