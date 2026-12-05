@@ -93,10 +93,34 @@ class Evaluation:
             return None
         return event
 
-    def _known(self,key):
-        # Exact retained occurrence, not hearsay inferred from shared location
-        # or a generic causal edge. N03 disclosure itself is a distinct event.
-        return T if self._event(key) is not None else U
+    def _known(self,key,*,disclosure=False):
+        if self._event(key) is not None:
+            return T
+        if not disclosure:
+            return U
+        # Only an explicit accepted N03 reveal/transmit can disclose the
+        # subject. A generic causal successor or shared location cannot.
+        subject=self.ctx.events_by_id.get(key)
+        if (subject is None or subject.turn_index>self.state.turn_index
+                or (subject.day_index-1)*1440+subject.minute_of_day>op.clock(self.state)):
+            return U
+        social.validate_snapshot(self.world,self.state)
+        for entity in social.definitions(self.world):
+            _,spec,digest=social.config_for(self.world,entity.ref.storage_key)
+            if (spec.operation not in {"reveal","transmit"} or spec.subject_event_id!=key
+                    or spec.target_id!=self.observer.id or spec.actor_id not in subject.known_by_character_ids):
+                continue
+            row=social._row(self.world,self.state,entity,digest)
+            if row is None:
+                continue
+            receipt=self._event(row.components[social.STATE].data["receipt_id"])
+            if (receipt is not None and receipt.event_type=="story_event"
+                    and receipt.actor_ref==EntityRef(kind="character",id=spec.actor_id)
+                    and key in receipt.caused_by_event_ids
+                    and subject.turn_index<=receipt.turn_index
+                    and (subject.day_index,subject.minute_of_day)<=(receipt.day_index,receipt.minute_of_day)):
+                return T
+        return U
 
     def _own(self,ref):
         return ref==self.observer
@@ -122,6 +146,13 @@ class Evaluation:
             if c.predicate=="available":
                 return T if pos is not None else U
             return truth(pos==c.location.id) if pos is not None else U
+        if ref.kind=="faction":
+            char=self.ctx.characters_by_id[self.observer.id]
+            # Existing membership is the only supported private-faction
+            # visibility evidence; a catalog row alone grants no knowledge.
+            if c.predicate=="exists" and ref.id in char.faction_ids:
+                return T
+            return U
         if ref.kind=="location":
             # Authored geography is static; entry availability has its own
             # environmental predicate, and a location is not a moving actor.
@@ -152,7 +183,8 @@ class Evaluation:
             row=matches[0]
             if row.last_updated_turn>self.state.turn_index:
                 return U
-            if row.last_event_id and self._event(row.last_event_id) is None:
+            if ((row.last_updated_turn>0 and not row.last_event_id)
+                    or (row.last_event_id and self._event(row.last_event_id) is None)):
                 return U
             return truth(row.familiarity>=c.threshold)
         char=self.ctx.characters_by_id[c.actor.id]
@@ -168,6 +200,8 @@ class Evaluation:
         social.validate_snapshot(self.world,self.state)
         member=social.reviewed_member(self.world,self.state,c.target.id,char.id)
         if c.predicate=="member":
+            if char.id in row.member_character_ids and not member:
+                return U
             return truth(member)
         # A missing retained delegation proof is not a negative fact that
         # can be inverted by NOT. Keep it UNKNOWN for representative checks.
@@ -196,7 +230,8 @@ class Evaluation:
             if len(rows)!=1 or rows[0].last_updated_turn>self.state.turn_index:
                 return U
             row=rows[0]
-            if row.last_event_id and self._event(row.last_event_id) is None:
+            if ((row.last_updated_turn>0 and not row.last_event_id)
+                    or (row.last_event_id and self._event(row.last_event_id) is None)):
                 return U
         else:
             rows=[t for t in self.state.tasks if t.id==c.task_id]
@@ -204,7 +239,9 @@ class Evaluation:
                     or rows[0].updated_turn>self.state.turn_index):
                 return U
             row=rows[0]
-            if row.related_event_ids and not any(self._event(e) for e in row.related_event_ids):
+            if (row.updated_turn>0 and not row.related_event_ids) or (
+                row.related_event_ids and not any(self._event(e) for e in row.related_event_ids)
+            ):
                 return U
         return truth(row.status==c.status)
 
@@ -227,7 +264,7 @@ class Evaluation:
         if isinstance(c,dsl.Social):
             return self._social(c)
         if isinstance(c,dsl.Knowledge):
-            return self._known(c.event_id) if self._own(c.actor) else U
+            return self._known(c.event_id,disclosure=True) if self._own(c.actor) else U
         if isinstance(c,dsl.Environment):
             return self._environment(c)
         if isinstance(c,dsl.Objective):
@@ -289,10 +326,10 @@ def select_branch(world,state,binding,observer_id,node_id=None):
     return Evaluation(world,state,binding,observer_id).decide(node_id)
 
 
-def verify_decision(world,state,binding,decision):
+def verify_decision(world,state,binding,decision,*,observer_id,node_id=None):
     if not isinstance(decision,BranchDecision):
         raise ValueError("N07 typed branch decision required")
-    expected=select_branch(world,state,binding,decision.observer_id,decision.node_id)
+    expected=select_branch(world,state,binding,observer_id,node_id)
     if expected!=decision:
         raise ValueError("N07 stale or forged branch decision")
     return expected
