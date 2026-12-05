@@ -210,3 +210,61 @@ def test_prompt_version_and_legacy_save_schema():
     assert "provenance.evidence" in messages[0]["content"]
     legacy = draft(dict(source_kind="source_fact", source_excerpt="旧原文"))
     assert WorldDefinition.model_validate(legacy).world_bible.characters[0].provenance.source_kind == "source_fact"
+
+
+@pytest.mark.parametrize("shape", ["single_component", "mixed_components", "malformed_version"])
+def test_n02_compiler_strips_model_authored_item_lifecycle_whole_entity(
+    monkeypatch, shape,
+):
+    """Real fake-provider compile API cannot mint reviewed runtime item authority."""
+    from app.services.npl_entity_capabilities import CONFIG
+
+    world = make_legacy_world()
+    world["world_bible"] = {"entities": [
+        {
+            "ref": {"kind": "item", "id": "ordinary-background-object"},
+            "name": "普通背景物",
+            "provenance": {
+                "source_kind": "creative_addition",
+                "note": "Unprivileged model content remains a harmless definition",
+            },
+        },
+        {
+            "ref": {"kind": "item", "id": "untrusted-lifecycle"},
+            "name": "未经审核的可变物品",
+            "provenance": {
+                "source_kind": "creative_addition",
+                "note": "Untrusted model must not grant lifecycle execution",
+            },
+            "components": {
+                CONFIG: {
+                    "type_id": CONFIG,
+                    "schema_version": 99 if shape == "malformed_version" else 1,
+                    "data": {
+                        "mode": "optional", "location_id": "starting-location",
+                        "source_event_id": "untrusted-introduction",
+                        "changed_event_id": "untrusted-change",
+                        "departure_event_id": "untrusted-depart",
+                        "not_before_turn": 1,
+                    },
+                },
+                **({
+                    "other_metadata": {
+                        "type_id": "other_metadata", "schema_version": 1,
+                        "data": {"label": "not a grant"},
+                    },
+                } if shape == "mixed_components" else {}),
+            },
+        },
+    ]}
+    result = compile_api(monkeypatch, "测试世界的背景物。", world)
+    entity_ids = [definition.ref.id for definition in result.world.world_bible.entities]
+    assert "ordinary-background-object" in entity_ids
+    assert "untrusted-lifecycle" not in entity_ids
+    assert not any(
+        CONFIG in definition.components
+        for definition in result.world.world_bible.entities
+    )
+    # Stripping the privileged component alone would leave a misleading ghost
+    # identity; the entire unauthorized entity must disappear.
+    assert len(entity_ids) == 1
