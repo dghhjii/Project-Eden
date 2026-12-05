@@ -365,3 +365,33 @@ def test_actual_v5_pair_and_actor_consequence_one_director_slot(offline, monkeyp
     assert any(r.source_character_id == "mira" and r.target_character_id == "worker"
                and r.familiarity == 1 for r in state.npc_relationships) == (not missing)
     assert any(c["id"] == "director-opportunity-slot" for c in reply["turn"]["choices"]) == (not missing)
+
+
+def test_parallel_conflicting_optional_leg_cannot_cancel_required_group():
+    world, state, entry = fixture("parallel", optional=True)
+    raw = entry.components[compiler.CONFIG].data
+    raw["nodes"].append(effect("duplicate", "social", "relationship_change",
+                                "npl_social_info", "meeting-social"))
+    raw["nodes"][0]["optional"].append("duplicate")
+    raw["budget"]["effects"] = 4
+    result = execute(world, state)
+    assert result.status == "accepted" and len(result.receipt_ids) == 3
+    assert _actual_effects(world, result.state) == (True, True, True)
+
+
+def test_fresh_rebinding_cannot_choose_other_branch_after_same_turn_receipt():
+    world, state, entry = fixture()
+    raw = entry.components[compiler.CONFIG].data
+    raw["nodes"] = [{"kind": "branch", "id": "root", "condition": "available",
+                     "then": "c", "otherwise": "b"}] + [
+        n for n in raw["nodes"] if n["id"] in {"b", "c"}]
+    raw["conditions"] = [{"kind": "environment", "id": "available",
+                          "location": ref("location", "port"),
+                          "predicate": "rule_available", "rule_id": "work"}]
+    raw["budget"]["effects"] = 1
+    first = execute(world, state)
+    assert first.status == "accepted" and len(first.receipt_ids) == 1
+    assert n04.location_available(world, first.state, "port")
+    assert not n05.rule_available(world, first.state, "work", "port")
+    replay = execute(world, first.state)
+    assert replay.status == "blocked" and replay.state == first.state
