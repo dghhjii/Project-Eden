@@ -571,8 +571,6 @@ class CompositionSpecV2(StrictModel):
             COMPOSITION_VERSION, self.recipe_id, tuple(nodes),
             tuple((edge[0], edge[1]) for edge in self.edges),
             self.max_total_minutes)
-        graph.order()
-        graph.validate_time_model()
         plans = ()
         if self.branches:
             from app.services.ure_composition_branch import BranchOn, BranchPlan
@@ -586,6 +584,16 @@ class CompositionSpecV2(StrictModel):
                 for item in self.branches)
             from app.services.ure_composition_branch import validate_branches
             validate_branches(graph, plans)
+        branch_edges = tuple(
+            (plan.condition.source_node_id, target)
+            for plan in plans
+            for target in (*plan.when_true, *plan.when_false))
+        edges = tuple(dict.fromkeys((*graph.edges, *branch_edges)))
+        if edges != graph.edges:
+            graph = RecipeGraph(graph.version, graph.recipe_id, graph.nodes,
+                                edges, graph.max_total_minutes)
+        graph.order()
+        graph.validate_time_model()
         graph.parallel_groups(plans)
         return self
 
