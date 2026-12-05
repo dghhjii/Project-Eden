@@ -283,3 +283,73 @@ def test_real_ephemeral_saved_apis_apply_only_accepted_actor_meeting(
     again = offline.post(f"/api/sessions/{sid}/turns", json={
         "player_action": "观察", "request_id": "n03-actor-meeting-" + str(approved)})
     assert again.status_code == 409
+
+
+def test_dynamic_group_representative_permission_uses_two_accepted_roles():
+    """A newcomer cannot represent a faction until BOTH independent approvals."""
+    from app.schemas import CharacterProfile
+    from test_group_operation_handler import make_case
+
+    context, old_request, old_proposal = make_case()
+    world = context.world.model_copy(deep=True)
+    state = context.state.model_copy(deep=True)
+    world.world_bible.characters.append(CharacterProfile(id="newcomer", name="新人"))
+    state.current_location_id = "square"
+    consented = EntityRef(kind="character", id="newcomer")
+    for event in state.events:
+        event.known_by_character_ids.append("newcomer")
+    request = old_request.model_copy(update={
+        "participant_refs": [consented],
+        "expected_turn_index": state.turn_index,
+    })
+    proposal = old_proposal.model_copy(update={"participant_refs": [consented]})
+
+    def missing_membership(snapshot):
+        check = validate_action_preconditions(
+            build_action_validation_context(world, snapshot),
+            request.model_copy(update={"expected_turn_index": snapshot.turn_index}),
+            proposal,
+        )
+        return {issue.code for issue in check.issues}
+
+    assert "group_representative_not_member" in missing_membership(state)
+    contract(world, "join", "membership_change", "approved-join",
+             actor="member", target="newcomer", faction="a",
+             consent="join-consent")
+    contract(world, "office", "authority_change", "approved-office",
+             actor="member", target="newcomer", faction="a",
+             consent="office-consent")
+
+    def consent(name, turn):
+        return WorldEventRecord(
+            id=name, turn_index=turn, event_type="npc_action",
+            summary="本人自愿同意", actor_ref=consented,
+            target_refs=[EntityRef(kind="faction", id="a")],
+            known_by_character_ids=["newcomer"],
+            location_id="square", day_index=state.day_index,
+            minute_of_day=state.minute_of_day,
+        )
+    def decision(name, turn):
+        return WorldEventRecord(
+            id=name, turn_index=turn, event_type="faction_action",
+            summary="商会经正式代表作出授权",
+            actor_ref=EntityRef(kind="faction", id="a"),
+            target_refs=[consented], participant_character_ids=["member"],
+            known_by_character_ids=["member", "newcomer"],
+            location_id="square", day_index=state.day_index,
+            minute_of_day=state.minute_of_day,
+        )
+
+    state.events.extend([consent("join-consent", 2), decision("approved-join", 3)])
+    member, _ = settle(world, state)
+    assert "group_representative_not_member" in missing_membership(member)
+    advanced = member.model_copy(deep=True)
+    advanced.turn_index = 4
+    advanced.events.extend([consent("office-consent", 3), decision("approved-office", 4)])
+    granted, _ = settle(world, advanced)
+    assert "group_representative_not_member" not in missing_membership(granted)
+    # Revocation by removal of the accepted authority receipt fails closed.
+    corrupted = granted.model_copy(deep=True)
+    corrupted.events = [e for e in corrupted.events
+                        if e.id != n03._receipt("npl_social_info:office", "approved-office")]
+    assert "group_representative_not_member" in missing_membership(corrupted)
