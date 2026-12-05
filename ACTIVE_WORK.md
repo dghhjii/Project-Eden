@@ -15,7 +15,7 @@ Repository: `dghhjii/Project-Eden`
 
 - New feature branch: `feature/ure2-u11-ai-recipe-interface-20261205`.
 - Starting point: U10 accepted candidate SHA above, with current main documentation/workflow synchronized by an ancestry-preserving merge commit.
-- Status: integrated implementation checkpoint; not locally accepted. See open acceptance boundaries in the execution plan.
+- Status: contract-gap repair implementation checkpoint; execution verification blocked; not locally accepted or released to OpenCode.
 - Formal contract: `docs/URE_2_ARCHITECTURE.md` §6 U11 and §7 U11 row.
 - Execution plan: `docs/URE_2_U11_EXECUTION.md`.
 
@@ -50,9 +50,17 @@ These inherited foundations are now connected to the live capability catalog, pl
 - OpenCode: read-only Windows-local acceptance only; no development, repair, commits, branch changes, pushes or merges.
 - No Work / Workbench, no parallel development chats, no force-push, no overwriting prior work, no manual or awaited GitHub CI.
 
-## Next actions
+## Historical checkpoint (superseded by repair below)
 
 - Integrated code/test checkpoint: `f2a8097032ffb8f72a64994aa9a1e1e40e9188e1`. Use the actual feature branch HEAD including this handoff for verification.
 - The execution plan records the integrated implementation, exact test commands and unresolved original literal no-SQLite-write criterion: the accepted zero-simulation-time planning turn still records technical revision/history/usage. NPC plans remain pending; no automatic execution is claimed.
 - No local test result is available yet. Do not declare LOCAL_ACCEPTED or advance to U12/NPL2.
 - OpenCode may only perform the agreed local acceptance/checks and forward evidence; all fixes and any contract resolution are the sole ChatGPT development chat's responsibility.
+
+
+## Current U11 contract-gap repair — next actions
+
+- Latest code/test checkpoint before documentation: `580997977143697280a85e435c9ca552a0145265` plus the subsequent ephemeral routing-scope correction. Authoritative exact delivery SHA is the remote feature branch HEAD.
+- Preserved prior integrated candidate `24973eed5bb710ce14a65d17d7ed2a22e2d4c7ed`. Implemented literal saved-preview SQLite read-only mode, detached F4 usage journal and next-turn ledger fold, and F6 accepted NPC plan -> local waiting scheduler -> U10 F2/F3 settlement -> SQLite v4 audit/replay.
+- Tests committed, not executed. Sandbox git ls-remote failed exit 128 (Could not resolve host: github.com); no local checkout obtained. Do not equate implementation with closure or acceptance.
+- See execution plan for pending-journal backup/crash/config limitations, actor-local waiting-only NPC scheduling, test commands and required evidence. Remain U11; do not release to OpenCode or start U12/NPL2. All fixes remain in this sole ordinary ChatGPT chat.
