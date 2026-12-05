@@ -46,7 +46,7 @@ Production integration spans:
 - `apps/api/app/services/turn_coordinator.py`: same-turn Saved/Ephemeral integration after F7 reconciliation, with original reservations retained.
 - `apps/api/tests/test_npl2_n09_lifecycle.py` and `apps/api/tests/test_ure2_schema_migration.py`: focused lifecycle, saved/ephemeral and migration regressions.
 
-The N09 focused file now covers reviewed binding/fingerprint/scope, waiting-process creation, immutable start evidence, F7 progress, ambiguous and unbound threads, definition change/missing, all pause/terminal mappings, terminal aftermath, duplicate observations, v17 migration, Saved/Ephemeral parity, durable session projection, activation replay filtering and request replay rejection.
+The N09 focused file now collects **18 cases** covering reviewed binding/fingerprint/scope, waiting-process creation, immutable start evidence, F7 progress, ambiguous and unbound threads, definition change/missing, stalled/dormant pause, all terminal outcomes and aftermath, duplicate observations, terminal-goal non-resurrection, v17 migration, Saved/Ephemeral parity, durable session projection, activation replay filtering and request replay rejection.
 
 ## Required read-only Windows local acceptance
 
