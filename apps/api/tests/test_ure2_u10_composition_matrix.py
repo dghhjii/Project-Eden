@@ -21,6 +21,7 @@ from app.services.ure_composition_receipts import (
     CompositionAuditError, decode_composition_audit,
     encode_composition_audit,
 )
+LEGACY_BUNDLE_DOMAIN = "eden/ure2/u10-composition-audit-v1"
 from app.repositories.sessions import get_session
 from app.repositories.composition_audits import read_composition_audit
 from test_completion_port import envelope
@@ -99,10 +100,14 @@ def test_a_tampered_bundle_is_rejected():
         recipe_id="r", spec_version=2, configuration_digest="e" * 64,
         dependency_digest="f" * 64, rule_id="plan", actor_key="character:lyra",
         budget_minutes=720, scope=("saved", "s"), turn_index=1,
-        action_id="event", activity_id="act", status="completed",
+        action_id="turn-1-composition-v2-0123456789abcdef", activity_id="act",
+        status="completed",
         outcome="success", baseline_minute=0, elapsed_minutes=5,
         baseline_state={"schema_version": 17}, receipts=(), decisions=(),
-        skipped=(), cursor_before=(), cursor_after=(), event_id="event")
+        skipped=(), cursor_before=(), cursor_after=(),
+        event_id="turn-1-composition-v2-0123456789abcdef",
+        baseline_state_commitment='{"version":1}',
+        post_state_commitment='{"version":1}')
     payload, commitment = encode_composition_audit(bundle)
     # A single flipped byte must fail the canonical/commitment check.
     tampered = payload.replace('"status":"completed"', '"status":"paused"')
@@ -110,6 +115,34 @@ def test_a_tampered_bundle_is_rejected():
         decode_composition_audit(tampered, expected_commitment=commitment)
     with pytest.raises(CompositionAuditError):
         decode_composition_audit(payload, expected_commitment="0" * 64)
+
+
+def test_a_legacy_v1_bundle_stays_valid_under_its_original_format():
+    """A genuine v1 envelope predates post-state evidence; it stays decodable."""
+    import json as _json
+    from app.services.ure_composition_receipts import (
+        CompositionAuditBundle, canonical, _digest,
+    )
+    legacy_domain = LEGACY_BUNDLE_DOMAIN
+    legacy = CompositionAuditBundle(
+        world_id="w", world_digest="a" * 64, review_revision_id="b" * 64,
+        review_source_digest="c" * 64, review_receipt_digest="d" * 64,
+        recipe_id="r", spec_version=2, configuration_digest="e" * 64,
+        dependency_digest="f" * 64, rule_id="plan", actor_key="character:lyra",
+        budget_minutes=720, scope=("saved", "s"), turn_index=1,
+        action_id="turn-1-rule-plan", activity_id="act", status="completed",
+        outcome="success", baseline_minute=0, elapsed_minutes=5,
+        baseline_state={"schema_version": 17}, receipts=(), decisions=(),
+        skipped=(), cursor_before=(), cursor_after=(), event_id="turn-1-rule-plan")
+    body = legacy.body()
+    body["version"] = 1
+    body["domain"] = legacy_domain
+    payload = canonical({"body": body,
+                         "commitment": _digest([legacy_domain, body])}).decode("ascii")
+    decoded = decode_composition_audit(
+        payload, expected_commitment=_digest([legacy_domain, body]))
+    assert decoded.post_state_commitment is None
+    assert decoded.baseline_state_commitment is None
 
 
 def test_resume_completed_activity_refuses_duplicate(api, monkeypatch):

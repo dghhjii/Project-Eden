@@ -91,11 +91,20 @@ def test_a_contest_stage_refuses_a_synthetic_unreviewed_binding():
     assert state.model_dump(mode="json") == snapshot
 
 
-def test_a_contest_stage_without_a_saved_scope_is_a_contract_error():
-    """Without a saved scope the node cannot produce auditable evidence."""
+def test_an_ephemeral_contest_stage_without_a_reviewed_record_is_refused():
+    """A stateless contest still requires the reserved in-world review record.
+
+    The synthetic ``ContestBinding`` in this fixture is not a reviewed record, so
+    the ephemeral path must fail closed exactly like the saved one. This replaces
+    the old blanket "contest needs a saved scope" refusal: the v2 stateless path
+    is now real, but it may only use an actual reviewed world.
+    """
     world, state, request, declared = contest_inputs()
     ephemeral = (request[0], request[1], request[2], ("ephemeral", "ephemeral"), False)
     g = graph([node("duel", "contest", 5, declared)])
-    with pytest.raises(CompositionContractError, match="trusted saved scope"):
-        compose_states(g, state, {"duel": ephemeral}, world=world,
-                       checkpoint_scope=("ephemeral", "ephemeral"))
+    snapshot = state.model_dump(mode="json")
+    composed = compose_states(g, state, {"duel": ephemeral}, world=world,
+                              checkpoint_scope=("ephemeral", "ephemeral"))
+    assert composed.stopped is True
+    assert composed.receipts == ()
+    assert state.model_dump(mode="json") == snapshot

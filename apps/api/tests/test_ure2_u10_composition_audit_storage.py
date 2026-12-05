@@ -29,15 +29,15 @@ COMPOSITION_COLUMNS = (
     "composition_audit_commitment")
 
 
-def test_fresh_database_is_v9_with_nullable_composition_columns(tmp_path, monkeypatch):
+def test_fresh_database_is_v10_with_nullable_audit_and_commitment_columns(tmp_path, monkeypatch):
     monkeypatch.setenv("EDEN_DATABASE_PATH", str(tmp_path / "fresh.db"))
     with get_connection() as connection:
         assert connection.execute("PRAGMA user_version").fetchone()[0] == \
-            CURRENT_SCHEMA_VERSION == 9
+            CURRENT_SCHEMA_VERSION == 10
     with sqlite3.connect(str(tmp_path / "fresh.db")) as raw:
         columns = {row[1]: tuple(row) for row in raw.execute(
             "PRAGMA table_info(session_turns)")}
-    for name in COMPOSITION_COLUMNS:
+    for name in (*COMPOSITION_COLUMNS, "accepted_state_commitment"):
         assert columns[name][2:5] == ("TEXT", 0, None)
 
 
@@ -49,11 +49,11 @@ def test_v8_upgrade_adds_columns_rolls_back_and_is_idempotent(tmp_path, monkeypa
     path = tmp_path / "v8-fault.db"
     path.write_bytes(create_database_backup())
     with sqlite3.connect(str(path)) as conn:
-        for name in COMPOSITION_COLUMNS:
+        for name in (*COMPOSITION_COLUMNS, "accepted_state_commitment"):
             conn.execute(f"ALTER TABLE session_turns DROP COLUMN {name}")
         conn.execute("PRAGMA user_version=8")
         conn.commit()
-    # Fault on the second ALTER: the whole migration must roll back to v8.
+    # Fault on the second composition ALTER: the whole v9 step must roll back.
     with sqlite3.connect(str(path)) as conn:
         alters = []
 
@@ -71,11 +71,39 @@ def test_v8_upgrade_adds_columns_rolls_back_and_is_idempotent(tmp_path, monkeypa
         assert conn.execute("PRAGMA user_version").fetchone()[0] == 8
         remaining = {row[1] for row in conn.execute("PRAGMA table_info(session_turns)")}
         assert not (set(COMPOSITION_COLUMNS) & remaining)
+        assert "accepted_state_commitment" not in remaining
         _ensure_schema(conn)
-        assert conn.execute("PRAGMA user_version").fetchone()[0] == 9
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 10
         # Idempotent second pass.
         _ensure_schema(conn)
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 10
+
+
+def test_the_v9_to_v10_step_rolls_back_independently(tmp_path, monkeypatch):
+    from app.database import _ensure_schema
+    monkeypatch.setenv("EDEN_DATABASE_PATH", str(tmp_path / "v9.db"))
+    with get_connection():
+        pass
+    path = tmp_path / "v9-fault.db"
+    path.write_bytes(create_database_backup())
+    with sqlite3.connect(str(path)) as conn:
+        conn.execute("ALTER TABLE session_turns DROP COLUMN accepted_state_commitment")
+        conn.execute("PRAGMA user_version=9")
+        conn.commit()
+    with sqlite3.connect(str(path)) as conn:
+        def authorizer(action, arg1, arg2, dbname, trigger):
+            if action == sqlite3.SQLITE_ALTER_TABLE:
+                return sqlite3.SQLITE_DENY
+            return sqlite3.SQLITE_OK
+        conn.set_authorizer(authorizer)
+        with pytest.raises(sqlite3.DatabaseError):
+            _ensure_schema(conn)
+        conn.set_authorizer(None)
         assert conn.execute("PRAGMA user_version").fetchone()[0] == 9
+        remaining = {row[1] for row in conn.execute("PRAGMA table_info(session_turns)")}
+        assert "accepted_state_commitment" not in remaining
+        _ensure_schema(conn)
+        assert conn.execute("PRAGMA user_version").fetchone()[0] == 10
 
 
 def test_a_future_version_is_refused_not_downgraded(tmp_path, monkeypatch):

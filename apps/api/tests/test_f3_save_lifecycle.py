@@ -94,7 +94,8 @@ def restored_v4(tmp_path, monkeypatch):
         for column in ("graded_audit_json", "graded_audit_action_id", "graded_audit_commitment",
                      "contest_audit_json", "contest_audit_action_id", "contest_audit_commitment",
                      "composition_audit_json", "composition_audit_action_id",
-                     "composition_audit_commitment"):
+                     "composition_audit_commitment",
+                     "accepted_state_commitment"):
             connection.execute(f"ALTER TABLE session_turns DROP COLUMN {column}")
         connection.execute("DROP TABLE world_reviews")
         connection.execute("ALTER TABLE game_sessions DROP COLUMN runtime_metadata_json")

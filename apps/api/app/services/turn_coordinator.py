@@ -187,9 +187,19 @@ async def coordinate_turn(
     from app.services.ure_contest_disengagement import withdrawal_identity
     withdrawal_label = withdrawal_identity(package)[1] if directed_rules else None
     if structured_route is not None and structured_route.action_id in directed_rules:
-        if (runtime_metadata is None or contest_review is None or not structured_route.contest_target_key
-                or replay_scope is None or replay_scope[0] != "saved"):
+        if not structured_route.contest_target_key or replay_scope is None:
             raise TurnRejected("primary_rejected")
+        ephemeral = replay_scope == ("ephemeral", "ephemeral")
+        if not ephemeral and (runtime_metadata is None or contest_review is None
+                              or replay_scope[0] != "saved"):
+            raise TurnRejected("primary_rejected")
+        if ephemeral:
+            # A stateless contest carries no durable receipt; the reserved
+            # in-world review record must still be structurally valid.
+            from app.services.ure_contest_review_binding import (
+                require_structural_contest_review,
+            )
+            require_structural_contest_review(request.world)
         contest_rule_id = structured_route.action_id
         contest_disengage = structured_route.contest_disengage
         if contest_disengage and request.player_action != withdrawal_label:

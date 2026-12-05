@@ -52,8 +52,10 @@ def prepare_saved_progress_candidate(
     if (not isinstance(world, WorldDefinition) or not isinstance(state, WorldState)
             or not isinstance(request, ActionRequest) or not isinstance(proposal, ActionProposal)
             or type(scope) is not tuple or len(scope) != 2
-            or scope[0] != "saved" or type(scope[1]) is not str or not scope[1].strip()):
-        raise ValueError("saved U06 progress scope and typed inputs required")
+            or scope[0] not in ("saved", "ephemeral")
+            or type(scope[1]) is not str or not scope[1].strip()
+            or (scope[0] == "ephemeral" and scope[1] != "ephemeral")):
+        raise ValueError("trusted U06 progress scope and typed inputs required")
     if (request.requested_by != "player" or request.actor_ref.kind != "character"
             or request.expected_turn_index != state.turn_index
             or request.target_refs or request.participant_refs

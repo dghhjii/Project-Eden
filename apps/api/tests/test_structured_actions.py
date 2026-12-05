@@ -1983,8 +1983,14 @@ def test_f5_cohort_promotion_uses_dedicated_public_route_and_keeps_ledger_author
         "world": world.model_dump(mode="json"),
         "world_state": state.model_dump(mode="json"),
     })
-    assert ephemeral_response.status_code == 409
-    assert ephemeral_response.json()["detail"] == "竞赛必须使用真实已审核存档。"
+    # A stateless contest is a real v2 path now, but this world has no reviewed
+    # contest record, so no contest/promotion option may be offered. The blanket
+    # "saved only" 409 is gone; the option pool itself stays closed.
+    assert ephemeral_response.status_code == 200, ephemeral_response.text
+    offered_ids = {o["selection"]["action_id"]
+                   for o in ephemeral_response.json()["options"]}
+    assert "promote_member" not in offered_ids
+    assert "contest" not in offered_ids
 
     # If the F5-specific candidate validator rejects, the dedicated F5 group
     # loses the option; there is no generic fallback or ordinary-list leakage.

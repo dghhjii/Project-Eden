@@ -289,7 +289,10 @@ def _contest_request(world, state, bound, node, *, rule_id, actor_key,
 
     The reviewed binding comes from the same public runtime the standalone path
     uses, then ``build_directed_action_pair`` constructs the exact backend role
-    references. Nothing here is caller-supplied or model-chosen.
+    references. Nothing here is caller-supplied or model-chosen. Both save scopes
+    are supported: a saved turn binds the immutable stored F5 receipt, while a
+    stateless ephemeral turn binds the in-world review record structurally (it is
+    only ever installed by the trusted manual F5 path) and claims no anti-replay.
     """
     from app.services.ure_contest_public_runtime import (
         build_directed_action_pair, bind_public_contest,
@@ -300,10 +303,11 @@ def _contest_request(world, state, bound, node, *, rule_id, actor_key,
     if record is None:
         raise CompositionContractError(
             "contest composition node requires a reviewed contest record")
-    if replay_scope is None or replay_scope[0] != "saved":
+    if replay_scope is None or replay_scope[0] not in ("saved", "ephemeral"):
         raise CompositionContractError(
-            "contest composition node requires a trusted saved scope")
-    binding = bind_public_contest(world, state, review_receipt, replay_scope, rule_id)
+            "contest composition node requires a trusted save scope")
+    binding = bind_public_contest(
+        world, state, review_receipt, replay_scope, rule_id)
     # The legacy identity the pair builder expects: a reviewed rule id, label,
     # reviewed target and reviewed location.
     config = record.plan.config
@@ -343,7 +347,7 @@ def _progress_request(bound, node, *, rule_id, actor_key, replay_scope, state):
     from app.domain.actions import ActionProposal, ActionRequest, RuleActionPayload
     from app.domain.entities import EntityRef
     if replay_scope is None:
-        raise CompositionContractError("progress composition requires a saved scope")
+        raise CompositionContractError("progress composition requires a save scope")
     location = state.current_location_id
     location_ref = EntityRef(kind="location", id=location) if location else None
     action_request = ActionRequest(
@@ -401,6 +405,14 @@ def prepare_reviewed_composition(world, package, state, rule, *,
 
     spec = rule.reviewed_composition
     version = spec.version
+    if version == 1:
+        # The finite legacy exemption: a v1 recipe keeps only its pre-existing
+        # limited behaviour. Contest was refused at the accepted baseline and
+        # stays refused, so v1 can never bypass the reviewed v2 contest path by
+        # changing a version. Neither F2 nor F3 may dispatch it.
+        if any(node.operation == "contest" for node in spec.nodes):
+            raise CompositionContractError(
+                "v1 composition remains refused for contest; use a reviewed v2 recipe")
     if version == 2:
         # New v2 content is never admitted unreviewed. The gate fails closed on a
         # missing/stale/forged record and is re-run at execution/resume.
@@ -511,29 +523,35 @@ def _assert_authoritative_effects(baseline: WorldState, candidate: WorldState):
 def settle_reviewed_composition(world, package, state, rule_id, *,
                                 actor_key, replay_scope, attempt_id,
                                 activity_id=None, budget_minutes=PER_TURN_BUDGET_MINUTES,
-                                turn_index=None, review_receipt=None):
+                                turn_index=None, review_receipt=None,
+                                composition_event_id=None):
     """Recompute the whole reviewed recipe chunk from the authoritative snapshot.
 
-    ``activity_id`` selects a resumable activity. When it is not supplied, the one
-    in-flight activity for this (scope, actor, recipe digest) is used, or a fresh
-    deterministic one is started. The identity is derived *inside* this function so
-    F2 and F3 always agree by construction rather than by caller cooperation. A
-    completed activity refuses to resume: a fresh repeat requires a new invocation.
+    ``activity_id`` selects a resumable activity. When it is not supplied, an
+    in-flight activity for this (scope, actor, recipe digest) is resumed, or a
+    fresh deterministic one is started from the authorized attempt identity. The
+    identity is derived *inside* this function so F2 and F3 always agree by
+    construction rather than by caller cooperation. A completed activity refuses
+    to resume: a fresh repeat mints a new invocation-scoped activity.
     """
     rule = package.actions.get(rule_id)
     if not isinstance(rule, ReviewedCompositionActionRule):
         raise ValueError("reviewed composition rule required")
+    if type(attempt_id) is not str or not attempt_id.strip():
+        raise ValueError("composition attempt identity required")
+    if type(budget_minutes) is not int or not 0 <= budget_minutes <= PER_TURN_BUDGET_MINUTES:
+        raise ValueError("invalid per-turn composition budget")
     baseline = state.model_copy(deep=True)
     start = absolute_minute(baseline)
     # Resumable cursor semantics are a v2 feature. A legacy v1 recipe keeps its
     # original behaviour: each explicit turn re-settles from the live state with
-    # no persisted cursor. Only v2 reads/derives an activity identity.
+    # no persisted cursor, and its whole chunk must fit the turn budget.
     resumable = rule.reviewed_composition.version == 2
     if not resumable:
         activity_id = None
     elif activity_id is None:
         activity_id = _resolve_activity_id(
-            baseline, world, package, rule_id, actor_key, replay_scope)
+            baseline, world, rule_id, actor_key, replay_scope, attempt_id)
     resume, activity = _resume_state(baseline, activity_id) if resumable else (
         ResumeState(), None)
     if activity is not None and activity.completed:
@@ -560,13 +578,20 @@ def settle_reviewed_composition(world, package, state, rule_id, *,
     composed = settle_composition(
         plan, baseline, world=world, checkpoint_scope=replay_scope,
         interval_start_minute=start, resume=resume,
-        budget_minutes=budget_minutes if resumable else None,
-        review_receipt=review_receipt)
+        budget_minutes=budget_minutes, allow_chunking=resumable,
+        review_receipt=review_receipt, composition_event_id=composition_event_id)
+    elapsed = int(composed.result.elapsed_minutes)
+    # Defence in depth: nothing may settle more than the authoritative per-turn
+    # game-minute budget. The engine already refuses a non-chunked overflow; this
+    # also stops a future caller from reaching F3 with an over-budget chunk.
+    if elapsed > budget_minutes:
+        raise CompositionContractError(
+            "composition chunk exceeds the authoritative turn budget")
     _assert_authoritative_effects(baseline, composed.candidate_state)
     return CompositionSettlement(
         candidate_state=composed.candidate_state,
         baseline_state=baseline,
-        elapsed_minutes=int(composed.result.elapsed_minutes),
+        elapsed_minutes=elapsed,
         baseline_minute=start,
         lineage=tuple(composed.lineage),
         composed=composed,
@@ -583,16 +608,38 @@ def _review_revision(world):
     return record.plan.source_revision
 
 
-def _resolve_activity_id(state, world, package, rule_id, actor_key, replay_scope):
+def _activity_attempt_digest(attempt_id):
+    """Stable short digest of the authorized attempt identity."""
+    from hashlib import sha256
+    return sha256(("eden/ure2/u10-activity-attempt-v1\0" + attempt_id)
+                  .encode("utf-8")).hexdigest()[:16]
+
+
+def _activity_base(rule_id, actor_key, recipe_digest, attempt_id):
+    """Fresh invocation identity: recipe + authorized attempt/action identity.
+
+    A completed activity must never permanently block a lawful fresh run. The
+    fixed ``act:<rule>:<actor>:<digest>`` id could not distinguish a second
+    authorized invocation from the first, so it collided forever. The attempt
+    digest is derived from the actual backend attempt identity, never from model
+    text.
+    """
+    return (f"act:{rule_id}:{actor_key}:{recipe_digest[:16]}:"
+            f"{_activity_attempt_digest(attempt_id)}")
+
+
+def resolve_activity_id(state, world, rule_id, actor_key, replay_scope, attempt_id):
     """Pick the resumable activity identity deterministically.
 
     One in-flight activity per (scope, actor, recipe digest): an unfinished one is
-    resumed; a finished one is never reused (that would replay a completed recipe).
+    resumed regardless of which later attempt asks for it; otherwise a fresh
+    activity is minted from this authorized attempt. A finished one is never
+    reused (that would replay a completed recipe).
     """
     from app.services.ure_composition_checkpoint import decode_activities
     from app.services.ure_composition_review import composition_review_digest
     recipe_digest = composition_review_digest(world, rule_id)
-    base = f"act:{rule_id}:{actor_key}:{recipe_digest[:16]}"
+    base = _activity_base(rule_id, actor_key, recipe_digest, attempt_id)
     try:
         entries = decode_activities(state)
     except ValueError:
@@ -603,6 +650,11 @@ def _resolve_activity_id(state, world, package, rule_id, actor_key, replay_scope
                 and entry.scope == replay_scope and not entry.completed):
             return activity_id
     return base
+
+
+def _resolve_activity_id(state, world, rule_id, actor_key, replay_scope, attempt_id):
+    return resolve_activity_id(state, world, rule_id, actor_key, replay_scope,
+                               attempt_id)
 
 
 def settle_reviewed_evolution(package, state, rule_id, *, owner_key,

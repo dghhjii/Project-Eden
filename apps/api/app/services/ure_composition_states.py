@@ -126,6 +126,70 @@ def _production_minutes(settled, plan):
     return total if total else plan.minutes_per_batch
 
 
+def _writable_view(state):
+    """A candidate that owns only the surfaces a composition node may write.
+
+    Every reviewed node settles into ``entity_attributes`` (and, for the U06/U09
+    families, an immutable JSON checkpoint string). Deep-copying the *whole*
+    world state per node would also copy the growing accepted-event/memory
+    history, which no composition node can write, so a long save would pay for it
+    32 times per turn.
+
+    The returned view therefore shares every non-writable surface with ``state``
+    and owns a fresh ``entity_attributes`` table. The guard below proves that the
+    shared surfaces were not mutated in place, so the shared-fields shortcut can
+    never hide a write that the previous full copy would have caught.
+    """
+    view = state.model_copy(deep=False)
+    view.entity_attributes = {
+        owner: dict(values) for owner, values in state.entity_attributes.items()
+    }
+    return view
+
+
+class _SharedSurfaceGuard:
+    """Detect an in-place mutation of any shared, non-writable state surface."""
+
+    __slots__ = ("_baseline", "_fingerprint")
+
+    WRITABLE = frozenset({"entity_attributes", "ure_progress_checkpoints_json",
+                          "ure_evolution_checkpoints_json",
+                          "ure_composition_checkpoints_json", "schema_version"})
+
+    def __init__(self, state):
+        self._baseline = state
+        self._fingerprint = self._snapshot(state)
+
+    def _snapshot(self, state):
+        marks = {}
+        for field in type(state).model_fields:
+            if field in self.WRITABLE:
+                continue
+            value = getattr(state, field)
+            if isinstance(value, list):
+                marks[field] = (len(value), tuple(id(item) for item in value))
+            elif isinstance(value, dict):
+                marks[field] = (len(value), tuple(sorted(value)))
+            else:
+                marks[field] = (value,)
+        return marks
+
+    def verify(self, candidate):
+        for field, mark in self._snapshot(candidate).items():
+            if mark != self._fingerprint[field]:
+                raise CompositionContractError(
+                    f"composition candidate mutated shared non-writable field {field}")
+        # The untouched fields must still be the very same objects the baseline
+        # holds, so nothing can be silently aliased into the committed state.
+        for field in self._fingerprint:
+            if field in self.WRITABLE:
+                continue
+            if getattr(candidate, field) is not getattr(self._baseline, field):
+                raise CompositionContractError(
+                    f"composition candidate replaced shared field {field}")
+        return candidate
+
+
 def _stage_apply(state, node, request, *, world=None, interval_start_minute=None,
                  scope=None, review_receipt=None):
     """Apply one reviewed stage to the current candidate.
@@ -153,7 +217,8 @@ def _stage_apply(state, node, request, *, world=None, interval_start_minute=None
                                            batches=batches, identity=identity)
         if probe.status != "ready" or settled is None or settled.outcome == "blocked":
             raise ValueError(f"production stage refused: {probe.status}")
-        candidate = state.model_copy(deep=True)
+        guard = _SharedSurfaceGuard(state)
+        candidate = _writable_view(state)
         actor = identity.actor_key
         bucket = candidate.entity_attributes.setdefault(actor, {})
         for receipt in settled.batches:
@@ -165,7 +230,7 @@ def _stage_apply(state, node, request, *, world=None, interval_start_minute=None
                 if debit.key == plan.input_key:
                     bucket[plan.input_key] = (bucket.get(plan.input_key, 0)
                                               - debit.consumed.mantissa)
-        return (candidate, f"production:{settled.outcome}", _production_minutes(
+        return (guard.verify(candidate), f"production:{settled.outcome}", _production_minutes(
             settled, plan), {"family": "production", "outcome": settled.outcome})
 
     if node.operation == "allocation":
@@ -176,14 +241,21 @@ def _stage_apply(state, node, request, *, world=None, interval_start_minute=None
         granted = sum(s.granted_ticks for s in settlement.result.shares)
         if granted <= 0:
             raise ValueError("allocation stage produced no grant")
-        candidate = settlement.candidate_state
+        guard = _SharedSurfaceGuard(state)
+        candidate = _writable_view(state)
+        # The reviewed settlement already computed every claimant's grant; adopt
+        # its per-entity attributes (a bounded table) and share the rest.
+        candidate.entity_attributes = {
+            key: dict(values)
+            for key, values in settlement.candidate_state.entity_attributes.items()
+        }
         bucket = candidate.entity_attributes.setdefault(holder, {})
         bucket[request_value.resource_key] = (bucket.get(request_value.resource_key, 0)
                                               - granted)
         if bucket[request_value.resource_key] < 0:
             raise ValueError("allocation stage overdrew the holder")
         # A transfer of existing stock costs no time by contract.
-        return (candidate, f"allocation:{granted}", 0,
+        return (guard.verify(candidate), f"allocation:{granted}", 0,
                 {"family": "allocation", "outcome": "granted"})
 
     if node.operation == "evolution":
@@ -273,8 +345,8 @@ def _inventory(state, plan, owner):
 def compose_states(graph, initial, requests, *, failure_policy="atomic",
                    world=None, branches=(), checkpoint_scope=None,
                    interval_start_minute=None, resume=None, budget_minutes=None,
-                   turn_index=None, activity_id=None, rule_ids=None,
-                   review_receipt=None):
+                   allow_chunking=None, turn_index=None, activity_id=None, rule_ids=None,
+                   review_receipt=None, composition_event_id=None):
     """Execute a recipe over one shared WorldState and return one candidate.
 
     Exception text and forged writes are always fatal. Under ``atomic`` any
@@ -370,10 +442,16 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
     budget = graph.max_total_minutes if budget_minutes is None else min(
         budget_minutes, graph.max_total_minutes)
     # Chunking is only lawful when the caller supplied an explicit per-turn
-    # budget it can resume under. Without one, the recipe ceiling is a hard
-    # contract: a detached settlement that would exceed it is a contract error,
-    # never a silently paused chunk (that was the old, correct behaviour).
-    chunking = budget_minutes is not None
+    # budget it can resume under *and* the recipe is resumable. A non-resumable
+    # (legacy v1) recipe keeps its hard atomic contract: a chunk that would
+    # exceed the authoritative budget is a refusal, never a silent partial
+    # cursor the caller cannot resume.
+    if allow_chunking is None:
+        chunking = budget_minutes is not None
+    else:
+        if type(allow_chunking) is not bool:
+            raise ValueError("invalid composition chunking policy")
+        chunking = allow_chunking and budget_minutes is not None
 
     for group in graph.parallel_groups():
         # Resolve every branch whose source has already been accepted, *before*
@@ -466,12 +544,18 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
 
         def _build_receipt(*, node_id, node, instance, start, minutes, base,
                            result, meta, group_index, rule_ids):
-            from app.services.ure_composition_receipts import NodeReceipt
+            from app.services.ure_composition_receipts import (
+                NodeReceipt, composition_child_event_id,
+            )
             writes = []
             for owner, key, value in _observed_writes(base, result):
                 before = base.entity_attributes.get(owner, {}).get(key)
                 writes.append((owner, key, before, value))
             writes.sort()
+            audited = node.operation in AUDITED_OPERATIONS
+            event_id = (composition_child_event_id(
+                composition_event_id, node_id, instance)
+                if audited and composition_event_id is not None else None)
             return NodeReceipt(
                 node_id=node_id, operation=node.operation,
                 rule_id=rule_ids.get(node_id, node_id), instance=instance,
@@ -479,7 +563,11 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
                 minutes=minutes, writes=tuple(writes),
                 family=meta.get("family", node.operation),
                 family_commitment=meta.get("commitment"),
-                grade=meta.get("grade"), outcome=meta.get("outcome"))
+                grade=meta.get("grade"), outcome=meta.get("outcome"),
+                event_id=event_id,
+                summary=(meta.get("summary") if audited else None),
+                target_key=(meta.get("target_key")
+                            if node.operation == "contest" else None))
 
         def _reserve(node_id, node, instance, start, minutes, receipt):
             """Register one accepted instance, refusing a duplicate key."""

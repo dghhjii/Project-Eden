@@ -49,10 +49,12 @@ def _prepare(world, state, binding, request, proposal, scope, disengage):
              and type(binding) is ContestBinding and type(request) is ActionRequest
              and type(proposal) is ActionProposal and type(disengage) is bool,
              "typed trusted directed contest inputs required")
-    _require(type(scope) is tuple and len(scope) == 2 and scope[0] == "saved"
+    _require(type(scope) is tuple and len(scope) == 2
+             and scope[0] in ("saved", "ephemeral")
              and type(scope[1]) is str and 1 <= len(scope[1]) <= 256
-             and scope[1].isprintable() and bool(scope[1].strip()),
-             "directed contest requires trusted saved scope")
+             and scope[1].isprintable() and bool(scope[1].strip())
+             and (scope[0] != "ephemeral" or scope[1] == "ephemeral"),
+             "directed contest requires a trusted save scope")
     package = resolve_world_profile(world.world_bible).rule_package
     _require(package is not None, "invalid directed contest package")
     rule = package.actions.get(binding.rule_id)

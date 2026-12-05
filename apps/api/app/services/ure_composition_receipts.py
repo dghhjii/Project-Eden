@@ -23,16 +23,59 @@ before the transaction commits.
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass
 from hashlib import sha256
 
-BUNDLE_VERSION = 1
-BUNDLE_DOMAIN = "eden/ure2/u10-composition-audit-v1"
+BUNDLE_VERSION = 2
+BUNDLE_VERSIONS = (1, 2)
+BUNDLE_DOMAIN = "eden/ure2/u10-composition-audit-v2"
+LEGACY_BUNDLE_DOMAIN = "eden/ure2/u10-composition-audit-v1"
+BUNDLE_DOMAINS = (LEGACY_BUNDLE_DOMAIN, BUNDLE_DOMAIN)
 REPLAY_ALGORITHM = "re-execute-reviewed-recipe-v1"
 MAX_AUDITED_NODES = 8
 MAX_BUNDLE_BYTES = 1024 * 1024
 MAX_NODE_INSTANCES = 32 * 16
 GRADE_ORDER = ("executed_failure", "partial", "success")
+# A bundle may declare an audited instance only for one of these operations.
+COMPOSITION_AUDITED_OPERATIONS = ("check", "contest")
+
+# Reserved backend-only event namespace for a composed v2 turn. A model story
+# event cannot mint this id: the namespace carries a digest of the turn identity,
+# so ordinary narration that merely *mentions* it stays ordinary.
+PARENT_ID_DOMAIN = "eden/ure2/u10-composition-parent-v1"
+_PARENT_PATTERN = re.compile(r"^turn-(\d+)-composition-v2-([0-9a-f]{16})$")
+CHILD_SEPARATOR = ":n-"
+
+
+def composition_parent_event_id(world_id, rule_id, turn_index, actor_key):
+    """Deterministic reserved parent event id for one composed v2 turn."""
+    digest = sha256(canonical([
+        PARENT_ID_DOMAIN, world_id, rule_id, turn_index, actor_key,
+    ])).hexdigest()[:16]
+    return f"turn-{turn_index}-composition-v2-{digest}"[:96]
+
+
+def composition_child_event_id(parent_id, node_id, instance):
+    """Deterministic child event id for one audited node instance."""
+    return f"{parent_id}{CHILD_SEPARATOR}{node_id}-{instance}"[:96]
+
+
+def split_composition_event(event_id):
+    """Return ``(parent_id, child_key_or_None)`` for a reserved id, else None."""
+    if type(event_id) is not str or not event_id.startswith("turn-"):
+        return None
+    parent, separator, child = event_id.partition(CHILD_SEPARATOR)
+    if _PARENT_PATTERN.match(parent) is None:
+        return None
+    if separator and not child:
+        return None
+    return parent, (child if separator else None)
+
+
+def is_composition_event_id(event_id):
+    return split_composition_event(event_id) is not None
+
 
 
 class CompositionAuditError(ValueError):
@@ -84,6 +127,15 @@ class NodeReceipt:
     family_commitment: str | None = None
     grade: str | None = None
     outcome: str | None = None
+    # Reserved accepted event id of this audited instance (check/contest only).
+    # It binds the receipt to the single trusted child event F3 appended; an
+    # unaudited node carries no event id and produces no event.
+    event_id: str | None = None
+    # Bounded family-derived public summary, never free model text. Repository
+    # recomputes it from the typed settlement and compares.
+    summary: str | None = None
+    # Reviewed target entity of an accepted contest instance (audience binding).
+    target_key: str | None = None
 
     def __post_init__(self):
         _require(_is_key(self.node_id), "invalid receipt node id")
@@ -113,6 +165,21 @@ class NodeReceipt:
                  "invalid receipt family commitment")
         _require(self.grade is None or self.grade in GRADE_ORDER,
                  "invalid receipt grade")
+        _require(self.event_id is None or (
+                     _is_key(self.event_id) and is_composition_event_id(self.event_id)
+                     and split_composition_event(self.event_id)[1] is not None),
+                 "invalid receipt accepted event id")
+        if self.event_id is not None:
+            _require(self.operation in ("check", "contest"),
+                     "an accepted node event id belongs only to an audited node")
+        _require(self.summary is None or
+                 (type(self.summary) is str and len(self.summary) <= 500),
+                 "invalid receipt summary")
+        _require(self.target_key is None or _is_key(self.target_key),
+                 "invalid receipt target key")
+        if self.target_key is not None:
+            _require(self.operation == "contest",
+                     "only a contest receipt owns a target entity")
 
     @property
     def witness_digest(self):
@@ -129,6 +196,8 @@ class NodeReceipt:
             "family": self.family,
             "family_commitment": self.family_commitment,
             "grade": self.grade, "outcome": self.outcome,
+            "event_id": self.event_id, "summary": self.summary,
+            "target_key": self.target_key,
         }
 
     @classmethod
@@ -136,7 +205,9 @@ class NodeReceipt:
         _require(type(body) is dict and set(body) == {
             "node_id", "operation", "rule_id", "instance", "group",
             "start_minute", "minutes", "writes", "family",
-            "family_commitment", "grade", "outcome"}, "invalid receipt fields")
+            "family_commitment", "grade", "outcome", "event_id", "summary",
+            "target_key"},
+            "invalid receipt fields")
         writes = body["writes"]
         _require(type(writes) is list, "invalid receipt write list")
         return cls(
@@ -144,6 +215,7 @@ class NodeReceipt:
             body["group"], body["start_minute"], body["minutes"],
             tuple(tuple(item) for item in writes), body["family"],
             body["family_commitment"], body["grade"], body["outcome"],
+            body["event_id"], body["summary"], body["target_key"],
         )
 
 
@@ -178,6 +250,11 @@ class CompositionAuditBundle:
     cursor_before: tuple[str, ...]
     cursor_after: tuple[str, ...]
     event_id: str
+    # Repository-bound post-turn evidence (bundle v2 only). ``None`` is an
+    # honest legacy v1 bundle: it proves the arithmetic but predates the
+    # per-turn state commitment, so it must never be presented as one.
+    baseline_state_commitment: str | None = None
+    post_state_commitment: str | None = None
 
     def __post_init__(self):
         _require(type(self.world_id) is str and self.world_id, "invalid bundle world id")
@@ -223,6 +300,13 @@ class CompositionAuditBundle:
         _require(type(self.cursor_before) is tuple and type(self.cursor_after) is tuple,
                  "invalid bundle cursor")
         _require(_is_key(self.event_id), "invalid bundle event id")
+        for value in (self.baseline_state_commitment, self.post_state_commitment):
+            _require(value is None or (type(value) is str and value.isascii()
+                                       and 1 <= len(value) <= 512),
+                     "invalid bundle state commitment")
+        if self.post_state_commitment is not None:
+            _require(self.baseline_state_commitment is not None,
+                     "post-state evidence requires a baseline commitment")
 
     @property
     def audited_receipts(self):
@@ -230,7 +314,7 @@ class CompositionAuditBundle:
                      if item.operation in ("check", "contest"))
 
     def body(self):
-        return {
+        body = {
             "version": BUNDLE_VERSION,
             "domain": BUNDLE_DOMAIN,
             "replay_algorithm": REPLAY_ALGORITHM,
@@ -266,16 +350,24 @@ class CompositionAuditBundle:
             "cursor_after": list(self.cursor_after),
             "event_id": self.event_id,
         }
+        if self.post_state_commitment is not None:
+            body["baseline_state_commitment"] = self.baseline_state_commitment
+            body["post_state_commitment"] = self.post_state_commitment
+        return body
 
     def commitment(self):
         return _digest([BUNDLE_DOMAIN, self.body()])
 
 
-def encode_composition_audit(bundle):
+def encode_composition_audit(bundle, *, require_post_state=True):
     """Canonical bounded bundle payload plus its commitment digest."""
     _require(type(bundle) is CompositionAuditBundle, "typed composition bundle required")
     _require(len(bundle.audited_receipts) <= MAX_AUDITED_NODES,
              "too many audited composition nodes")
+    if require_post_state:
+        _require(bundle.post_state_commitment is not None
+                 and bundle.baseline_state_commitment is not None,
+                 "current composition bundle requires repository-bound state evidence")
     payload = {"body": bundle.body(), "commitment": bundle.commitment()}
     encoded = canonical(payload)
     _require(len(encoded) <= MAX_BUNDLE_BYTES,
@@ -283,16 +375,25 @@ def encode_composition_audit(bundle):
     return encoded.decode("ascii"), bundle.commitment()
 
 
-_BODY_FIELDS = {
+_BODY_FIELDS_V1 = {
     "version", "domain", "replay_algorithm", "world_id", "world_digest",
     "review", "recipe", "rule_id", "actor_key", "budget_minutes", "scope",
     "turn_index", "action_id", "activity_id", "status", "outcome",
     "baseline_minute", "elapsed_minutes", "baseline_snapshot", "nodes",
     "decisions", "skipped", "cursor_before", "cursor_after", "event_id"}
+_BODY_FIELDS_V2 = _BODY_FIELDS_V1 | {
+    "baseline_state_commitment", "post_state_commitment"}
+_BODY_FIELDS = {1: _BODY_FIELDS_V1, 2: _BODY_FIELDS_V2}
 
 
-def decode_composition_audit(payload, *, expected_commitment):
-    """Verify and decode one stored bundle; any deviation fails closed."""
+def decode_composition_audit(payload, *, expected_commitment, expected_domain=None):
+    """Verify and decode one stored bundle; any deviation fails closed.
+
+    Both the legacy version-1 envelope (no per-turn post-state evidence) and the
+    current version-2 envelope are accepted, but each is validated under the
+    exact canonical shape it was written with. A v1 bundle is never upgraded or
+    presented as if it proved a post-state commitment.
+    """
     _require(type(payload) is str and payload,
              "missing composition audit payload")
     _require(len(payload.encode("utf-8")) <= MAX_BUNDLE_BYTES,
@@ -307,15 +408,21 @@ def decode_composition_audit(payload, *, expected_commitment):
     _require(_is_digest(commitment) and commitment == expected_commitment,
              "composition audit commitment mismatch")
     _require(type(body) is dict, "invalid composition audit body")
-    _require(body.get("version") == BUNDLE_VERSION
-             and body.get("domain") == BUNDLE_DOMAIN
+    version = body.get("version")
+    _require(type(version) is int and version in BUNDLE_VERSIONS,
+             "unsupported composition audit version")
+    domain = body.get("domain")
+    expected_domain = expected_domain or (LEGACY_BUNDLE_DOMAIN if version == 1
+                                          else BUNDLE_DOMAIN)
+    _require(domain == expected_domain
              and body.get("replay_algorithm") == REPLAY_ALGORITHM,
              "unsupported composition audit domain or algorithm")
     _require(canonical(raw).decode("ascii") == payload,
              "noncanonical composition audit encoding")
-    _require(_digest([BUNDLE_DOMAIN, body]) == commitment,
+    _require(_digest([domain, body]) == commitment,
              "composition audit body does not match its commitment")
-    _require(set(body) == _BODY_FIELDS, "unexpected composition audit fields")
+    _require(set(body) == _BODY_FIELDS[version],
+             "unexpected composition audit fields")
     review, recipe = body["review"], body["recipe"]
     _require(type(review) is dict and set(review) == {
         "revision_id", "source_digest", "receipt_digest"}, "invalid bundle review")
@@ -359,6 +466,8 @@ def decode_composition_audit(payload, *, expected_commitment):
         cursor_before=tuple(body["cursor_before"]),
         cursor_after=tuple(body["cursor_after"]),
         event_id=body["event_id"],
+        baseline_state_commitment=body.get("baseline_state_commitment"),
+        post_state_commitment=body.get("post_state_commitment"),
     )
 
 

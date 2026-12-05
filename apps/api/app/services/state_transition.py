@@ -91,27 +91,15 @@ def _composition_recipe_digest(world, package, rule_id):
     return composition_review_digest(world, rule_id)
 
 
-def _composition_activity_id(state, world, package, rule_id, actor_key, scope):
+def _composition_activity_id(state, world, rule_id, actor_key, scope, attempt_id):
     """One in-flight activity per (scope, actor, recipe digest).
 
-    A new explicit invocation with no existing activity starts a fresh one keyed
-    by the recipe digest so it is deterministic; if an unfinished activity with
-    the same identity exists, its id is reused so the invocation resumes rather
-    than restarting. A completed activity is *not* reused (that would silently
-    replay a finished recipe); the caller's new action id keys the new run.
+    Delegates to the single trusted derivation so F2 and F3 always agree by
+    construction. A new explicit invocation with no unfinished activity starts a
+    fresh one from the authorized attempt identity; an unfinished one is resumed.
     """
-    from app.services.ure_composition_checkpoint import decode_activities
-    recipe_digest = _composition_recipe_digest(world, package, rule_id)
-    base = f"act:{rule_id}:{actor_key}:{recipe_digest[:16]}"
-    try:
-        entries = decode_activities(state)
-    except ValueError:
-        return base
-    for activity_id, entry in entries.items():
-        if (entry.recipe_digest == recipe_digest and entry.actor_key == actor_key
-                and entry.scope == scope and not entry.completed):
-            return activity_id
-    return base
+    from app.services.ure_composition_trusted import resolve_activity_id
+    return resolve_activity_id(state, world, rule_id, actor_key, scope, attempt_id)
 
 
 def _composition_prior(state, activity_id):
@@ -127,7 +115,7 @@ def _commit_composition_cursor(state, world, recomputed, activity_id, rule_id,
                                actor_key, scope, package):
     """Persist the resumable activity cursor in the SAME F3 transaction."""
     from app.services.ure_composition_checkpoint import (
-        ActivityCheckpoint, decode_activities, encode_activities,
+        ActivityCheckpoint, decode_activities, encode_activities, upsert_activity,
     )
     if activity_id is None:
         return
@@ -156,7 +144,7 @@ def _commit_composition_cursor(state, world, recomputed, activity_id, rule_id,
         stop_reason=recomputed.composed.stop_reason[:240],
     )
     entries[activity_id] = entry
-    encode_activities(entries, state)
+    encode_activities(entries, state, pinned=(activity_id,))
 
 
 def _continuation_from_cursor(cursor):
@@ -186,6 +174,63 @@ def _composition_trace(recomputed, activity_id):
             parts.append(f"{receipt.node_id}:{receipt.family}:{grade}:"
                          f"{receipt.family_commitment[:16]}")
     return "；".join(parts) + "】"
+
+
+def _append_composition_child_events(
+    state, recomputed, request, *, event_id, actor, participants, known_by,
+    event_location_id, world_time, day_index, minute_of_day, importance,
+):
+    """Append exactly one trusted child event per accepted audited instance.
+
+    The parent is the reserved backend-only ``turn-N-composition-v2-<digest>``
+    event. Each accepted Check/Contest instance owns one deterministic child id
+    under it, carries the family-derived bounded summary from the typed receipt,
+    and is causally linked to the parent through the existing
+    ``caused_by_event_ids``/``source_action_id`` evidence fields. No public event
+    schema is added, and a skipped/refused instance has no receipt so it produces
+    no event.
+    """
+    if event_id is None:
+        return ()
+    from app.domain.entities import EntityRef
+    child_ids = []
+    for receipt in recomputed.composed.receipts:
+        if receipt.operation not in ("check", "contest") or receipt.event_id is None:
+            continue
+        child_id = receipt.event_id
+        start = receipt.start_minute
+        if start is None:
+            child_day, child_minute, child_time = day_index, minute_of_day, world_time
+        else:
+            child_day = start // 1440 + 1
+            child_minute = start % 1440
+            child_time = _format_world_time(child_day, child_minute)
+        targets = []
+        child_participants = list(participants)
+        if receipt.target_key:
+            kind, identifier = receipt.target_key.split(":", 1)
+            targets.append(EntityRef(kind=kind, id=identifier))
+            if kind == "character" and identifier not in child_participants:
+                child_participants.append(identifier)
+        child_participants = list(dict.fromkeys(child_participants))[:12]
+        # The audited instance's audience is exactly its participants: the acting
+        # character and the reviewed target. It never inherits co-present
+        # bystanders of the whole turn window.
+        child_known_by = list(child_participants)
+        summary = receipt.summary or _composition_trace(recomputed, None)
+        state.events.append(WorldEventRecord(
+            id=child_id, turn_index=state.turn_index + 1, summary=summary[:500],
+            location_id=event_location_id,
+            participant_character_ids=child_participants,
+            known_by_character_ids=child_known_by,
+            event_type="rule_action", world_time=child_time,
+            day_index=child_day, minute_of_day=child_minute,
+            importance=importance, caused_by_event_ids=[event_id],
+            actor_ref=request.actor_ref, target_refs=targets,
+            source_action_id=child_id,
+        ))
+        child_ids.append(child_id)
+    return tuple(child_ids)
 
 
 def migrate_world_state(
@@ -1252,12 +1297,13 @@ class StateTransitionService:
             event.id for event in state.events
             if event.id in prior_ids and event.turn_index <= current_state.turn_index
         }
+        saved_scope = replay_scope is not None and replay_scope[0] == "saved"
         if (state.turn_index != turn_index or len(graded_audits) > 1
                 or any(a.event_id not in retained_ids for a in graded_audits)
                 or len(contest_audits) > 1 or any(a.event_id not in retained_ids for a in contest_audits)
                 or len(composition_audits) > 1
                 or any(a.event_id not in retained_ids for a in composition_audits)
-                or (contest_rule_id is not None and len(contest_audits) != 1)):
+                or (contest_rule_id is not None and saved_scope and len(contest_audits) != 1)):
             return ProposalTransitionOutcome(
                 current_state.model_copy(deep=True), tuple(warnings), (), "rejected",
             )
@@ -2238,7 +2284,10 @@ class StateTransitionService:
                         v2_check_attempt = is_v2_check(objective_rule)
                         try:
                             if directed_attempt and (_contest_rule_id != proposal.action_id
-                                    or _contest_review is None or _contest_audits is None
+                                    or _contest_audits is None
+                                    or (_contest_review is None
+                                        and (_replay_scope is None
+                                             or _replay_scope[0] != "ephemeral"))
                                     or opportunity_claim or cohort_promotion
                                     or current_state.entity_attributes != state.entity_attributes
                                     or current_state.faction_states != state.faction_states
@@ -2396,6 +2445,19 @@ class StateTransitionService:
                         warnings.append("玩家必须位于通用行动指定的地点。")
                         continue
                     event_id = f"turn-{turn_index}-rule-{_safe_id(proposal.action_id)}"[:96]
+                    composition_parent = None
+                    if (composition_attempt
+                            and objective_rule.reviewed_composition.version == 2):
+                        # Reserved backend-only namespace for a composed v2 turn.
+                        # The id is derived from the turn identity, so ordinary
+                        # narration can never mint or collide with it.
+                        from app.services.ure_composition_receipts import (
+                            composition_parent_event_id,
+                        )
+                        event_id = composition_parent_event_id(
+                            world.id, proposal.action_id, turn_index,
+                            f"character:{protagonist_id}")
+                        composition_parent = event_id
                     if event_id in existing_event_ids:
                         warnings.append("重复的通用行动事件已被忽略。")
                         continue
@@ -2491,8 +2553,9 @@ class StateTransitionService:
                                     authoritative_baseline,
                                     _composition_activity_id(
                                         authoritative_baseline, world,
-                                        rule_package, proposal.action_id,
-                                        request.actor_ref.storage_key, _replay_scope))
+                                        proposal.action_id,
+                                        request.actor_ref.storage_key, _replay_scope,
+                                        event_id))
                                 composition_recomputed = settle_reviewed_composition(
                                     world, rule_package, authoritative_baseline,
                                     proposal.action_id,
@@ -2501,6 +2564,7 @@ class StateTransitionService:
                                     attempt_id=event_id,
                                     budget_minutes=composition_budget,
                                     review_receipt=_world_review,
+                                    composition_event_id=composition_parent,
                                 )
                                 composition_activity_id = (
                                     composition_recomputed.activity_id)
@@ -2803,7 +2867,8 @@ class StateTransitionService:
                         minute_of_day=current_state.minute_of_day, importance=proposal.importance,
                         **_accepted_action_event_fields(request),
                     ))
-                    bind_occurrence("rule_action", proposal_index, state.events[-1])
+                    parent_event = state.events[-1]
+                    bind_occurrence("rule_action", proposal_index, parent_event)
                     if (graded_attempt and _graded_audits is not None
                             and _replay_scope is not None and _replay_scope[0] == "saved"):
                         _graded_audits.append(GradedAuditCapture(
@@ -2811,7 +2876,8 @@ class StateTransitionService:
                             receipt, dict(pure.state.entities[actor_key].attributes),
                             pure.minutes, event_id,
                         ))
-                    if directed_attempt and _contest_audits is not None:
+                    if (directed_attempt and _contest_audits is not None
+                            and _replay_scope is not None and _replay_scope[0] == "saved"):
                         _contest_audits.append(ContestAuditCapture(request.model_copy(deep=True),
                             candidate_proposal.model_copy(deep=True), directed_receipt, detached,
                             directed_receipt.result.minutes, event_id))
@@ -2834,8 +2900,27 @@ class StateTransitionService:
                             cursor_before=composition_cursor_before,
                             event_id=event_id,
                         ))
-                    if v2_check_attempt or directed_attempt:
+                    if composition_parent is not None:
+                        # One trusted child event per accepted audited instance.
+                        # Skipped/refused/rolled-back instances have no receipt and
+                        # therefore produce no event.
+                        children = _append_composition_child_events(
+                            state, composition_recomputed, request,
+                            event_id=composition_parent,
+                            actor=actor, participants=participants, known_by=known_by,
+                            event_location_id=event_location_id,
+                            world_time=current_state.world_time,
+                            day_index=current_state.day_index,
+                            minute_of_day=current_state.minute_of_day,
+                            importance=proposal.importance)
+                        existing_event_ids.update(children)
+                    if v2_check_attempt or directed_attempt or composition_parent is not None:
                         v2_event_ids.add(event_id)
+                        if composition_parent is not None:
+                            v2_event_ids.update(
+                                receipt.event_id for receipt in
+                                composition_recomputed.composed.receipts
+                                if receipt.event_id is not None)
                     if _proposal_receipts is not None:
                         _proposal_receipts.append(RuleActionAcceptance(
                             kind="rule_action", proposal_index=proposal_index, event_id=event_id,
@@ -2844,7 +2929,7 @@ class StateTransitionService:
                             proposal_json=proposal.model_dump_json(), outcome=result.outcome,
                             event_summary=summary[:500], actor_key=request.actor_ref.storage_key,
                             target_keys=tuple(ref.storage_key for ref in request.target_refs),
-                            location_id=event_location_id, event_json=state.events[-1].model_dump_json(),
+                            location_id=event_location_id, event_json=parent_event.model_dump_json(),
                         ))
                     existing_event_ids.add(event_id)
                     source_event_ids[event_id] = event_id
@@ -3179,6 +3264,12 @@ class StateTransitionService:
                 continue
             if reserved_competition_event(world, occurrence_id, turn_index):
                 warnings.append("忽略了模型伪造的共享机会行动事件。")
+                continue
+            from app.services.ure_composition_receipts import is_composition_event_id
+            if is_composition_event_id(occurrence_id):
+                # The reserved composition parent/child namespace is backend-only;
+                # model-authored story text can never mint or collide with it.
+                warnings.append("忽略了模型伪造的组合行动事件。")
                 continue
             if not safe_id:
                 warnings.append("忽略了缺少有效 ID 的世界事件。")

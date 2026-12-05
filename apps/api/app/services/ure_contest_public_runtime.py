@@ -76,15 +76,31 @@ def validate_contest_snapshot(world, state):
 
 
 def bind_public_contest(world, state, receipt, scope, rule_id):
-    record = validate_contest_world_binding(world, receipt)
-    if (record is None or record.plan.config.rule_id != rule_id
-            or type(scope) is not tuple or len(scope) != 2 or scope[0] != "saved"):
+    """Resolve the fixed reviewed contest binding for the actual save scope.
+
+    ``scope`` is either a saved ``("saved", <session>)`` pair (which requires the
+    immutable stored review receipt) or ``("ephemeral", "ephemeral")`` (which
+    validates the in-world review record structurally and claims no anti-replay).
+    """
+    if (type(scope) is not tuple or len(scope) != 2
+            or scope[0] not in ("saved", "ephemeral")
+            or (scope[0] == "ephemeral" and scope[1] != "ephemeral")):
+        raise ContestReviewRequired("fixed reviewed contest save scope required")
+    if scope[0] == "saved":
+        record = validate_contest_world_binding(world, receipt)
+    else:
+        from app.services.ure_contest_review_binding import (
+            require_structural_contest_review,
+        )
+        record = require_structural_contest_review(world)
+    if record is None or record.plan.config.rule_id != rule_id:
         raise ContestReviewRequired("fixed reviewed saved contest required")
     from app.services.ure_contest_disengagement import read_closure
     if read_closure(world, state) is not None:
         raise ContestReviewRequired("reviewed engagement is closed")
     from app.services.ure_contest_review_binding import bind_reviewed_contest
-    return bind_reviewed_contest(world, state, receipt=receipt, scope=scope, rule_id=rule_id)
+    return bind_reviewed_contest(world, state, receipt=receipt, scope=scope,
+                                 rule_id=rule_id)
 
 
 def build_directed_action_pair(world, state, binding, legacy, context):
@@ -118,19 +134,39 @@ def build_directed_action_pair(world, state, binding, legacy, context):
     return request, proposal.validate_candidate_for_request(request)
 
 
+def _settlement_scope(scope):
+    """Effective two-element scope for one offered option.
+
+    Saved options arrive as ``("saved", sid, generation)``; ephemeral options
+    arrive as ``("ephemeral",)``. Both resolve to a real two-element settlement
+    scope, and every other shape is refused.
+    """
+    if type(scope) is not tuple or not scope:
+        return None
+    if scope[0] == "saved" and len(scope) == 3 and type(scope[1]) is str:
+        return ("saved", scope[1])
+    if scope[0] == "ephemeral" and len(scope) in (1, 2) and (
+            len(scope) == 1 or scope[1] == "ephemeral"):
+        return ("ephemeral", "ephemeral")
+    return None
+
+
 def probe_contest_option(world, state, receipt, scope, rule_id, *, disengage=False):
     """Probe actual reviewed fixed-target settlement without a draw or mutation."""
-    if type(scope) is not tuple or len(scope) != 3 or scope[0] != "saved":
+    effective = _settlement_scope(scope)
+    if effective is None:
         return None
     try:
         from app.services.ure_contest_settlement import settle_reviewed_contest
         # No offer until the historical evidence codec is available. The
-        # actual repository gate still owns durable commit.
-        from app.services.ure_contest_audit_evidence import encode_contest_audit
+        # actual repository gate still owns durable commit. A stateless turn has
+        # no durable receipt to preflight, so it skips only that private check.
+        if effective[0] == "saved":
+            from app.services.ure_contest_audit_evidence import encode_contest_audit
         from app.services.action_preconditions import build_action_validation_context
         from app.domain.actions import RuleActionPayload
         from app.schemas import RuleActionProposal
-        binding = bind_public_contest(world, state, receipt, scope[:2], rule_id)
+        binding = bind_public_contest(world, state, receipt, effective, rule_id)
         rule = resolve_world_profile(world.world_bible).rule_package.actions[rule_id]
         legacy = RuleActionProposal(action_id=rule_id, summary=rule.label, importance=2,
             target_entity_id=binding.target.entity_key, location_id=binding.location_id)
@@ -138,13 +174,14 @@ def probe_contest_option(world, state, receipt, scope, rule_id, *, disengage=Fal
         request, proposal = build_directed_action_pair(world, state, binding, legacy, context)
         from app.services.ure_contest_disengagement import settle_disengagement
         settle = settle_disengagement if disengage else settle_reviewed_contest
-        detached, candidate = settle(world, state, binding, request, proposal, scope=scope[:2])
+        detached, candidate = settle(world, state, binding, request, proposal, scope=effective)
         # Per-record evidence capacity is a real preflight boundary, not a
         # reason to silently drop history. No predicted outcome is returned.
-        normalized = proposal.model_copy(update={"payload": RuleActionPayload(rule_id=rule_id)})
-        encode_contest_audit(world, state, binding, request, normalized, receipt=receipt,
-            scope=scope[:2], candidate=candidate, candidate_state=detached,
-            consumed_minutes=candidate.result.minutes, disengage=disengage)
+        if effective[0] == "saved":
+            normalized = proposal.model_copy(update={"payload": RuleActionPayload(rule_id=rule_id)})
+            encode_contest_audit(world, state, binding, request, normalized, receipt=receipt,
+                scope=effective, candidate=candidate, candidate_state=detached,
+                consumed_minutes=candidate.result.minutes, disengage=disengage)
         return binding.target.entity_key
     except (ImportError, ValueError, TypeError, KeyError):
         return None

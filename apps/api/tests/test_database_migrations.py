@@ -128,7 +128,7 @@ def test_legacy_database_migrates_and_session_remains_readable(tmp_path, monkeyp
             ("legacy-session",),
         ).fetchone()
 
-    assert version == CURRENT_SCHEMA_VERSION == 9
+    assert version == CURRENT_SCHEMA_VERSION == 10
     assert "world_state_json" in columns
     assert "source_documents" in tables
     assert "source_chunks" in tables
@@ -299,7 +299,7 @@ def _assert_current_schema(connection) -> None:
     columns = {row[1]: tuple(row) for row in connection.execute("PRAGMA table_info(session_turns)")}
     for name in ("request_id", "request_hash", "graded_audit_json", "graded_audit_action_id", "graded_audit_commitment",
                  "contest_audit_json", "contest_audit_action_id", "contest_audit_commitment",
-                 "composition_audit_json", "composition_audit_action_id", "composition_audit_commitment"):
+                 "composition_audit_json", "composition_audit_action_id", "composition_audit_commitment", "accepted_state_commitment"):
         assert columns[name][2:5] == ("TEXT", 0, None)
     indexes = {row[1]: tuple(row) for row in connection.execute("PRAGMA index_list(session_turns)")}
     assert indexes["idx_session_turns_request_id"][2] == 1

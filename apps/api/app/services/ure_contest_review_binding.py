@@ -194,22 +194,50 @@ def validate_contest_review_binding(world: WorldDefinition,
     return record
 
 
+def require_structural_contest_review(world: WorldDefinition) -> ContestReviewRecord:
+    """Validate an in-world review record without a stored F5 receipt.
+
+    A stateless (ephemeral) turn has no database row to hold the receipt, so the
+    review is validated structurally: the reserved record must exist exactly once,
+    be well typed, and still match the current reviewed world/config/cohort. The
+    record itself can only be written by the trusted manual F5 edit path, so this
+    does not let a client invent a review. It is explicitly NOT an anti-replay or
+    durable-evidence claim.
+    """
+    record = read_contest_review_record(world)
+    _require(record is not None, "contest requires a reviewed contest record")
+    _validate_plan(world, record.plan, record.source_revision)
+    # The in-world record must also satisfy the same exclusive-reservation and
+    # interval checks the saved receipt path enforces, so a client-edited minutes
+    # or counter reservation inside the supplied world is refused.
+    from app.services.ure_contest_public_runtime import validate_contest_plan_reservation
+    validate_contest_plan_reservation(world, record.plan.config)
+    return record
+
+
 def bind_reviewed_contest(world: WorldDefinition, state: WorldState, *,
                           receipt: WorldReviewReceipt | None,
                           scope: tuple[str, str], rule_id: str) -> ContestBinding:
     """Convert actual reviewed record + current authoritative state.
 
-    Controller supplies trusted saved scope, original state and receipt,
-    not external evidence strings. Fixed deployment is explicitly reviewed
-    immutable policy; dynamic orders/disengagement and legal writes remain
-    separate actual F2/F3 authority. Nothing here settles a turn.
+    Controller supplies trusted scope, original state and (for a saved turn) the
+    immutable receipt, not external evidence strings. Fixed deployment is
+    explicitly reviewed immutable policy; dynamic orders/disengagement and legal
+    writes remain separate actual F2/F3 authority. A stateless ephemeral turn
+    validates the review record structurally and claims no private audit.
     """
-    _require(type(scope) is tuple and len(scope) == 2 and scope[0] == "saved"
-             and type(scope[1]) is str and 1 <= len(scope[1]) <= 256
-             and scope[1].strip() and scope[1].isprintable()
-             and isinstance(state, WorldState),
-             "contest review requires authoritative saved scope and state")
-    record = validate_contest_review_binding(world, receipt)
+    if (type(scope) is not tuple or len(scope) != 2
+            or scope[0] not in ("saved", "ephemeral")
+            or type(scope[1]) is not str or not 1 <= len(scope[1]) <= 256
+            or not scope[1].strip() or not scope[1].isprintable()
+            or (scope[0] == "ephemeral" and scope[1] != "ephemeral")
+            or not isinstance(state, WorldState)):
+        raise ContestReviewRequired(
+            "contest review requires authoritative save scope and state")
+    if scope[0] == "saved":
+        record = validate_contest_review_binding(world, receipt)
+    else:
+        record = require_structural_contest_review(world)
     _require(record is not None and record.plan.config.rule_id == rule_id,
              "missing exact reviewed contest rule")
     config, fingerprint = _validate_plan(world, record.plan, record.source_revision)
@@ -239,10 +267,15 @@ def bind_reviewed_contest(world: WorldDefinition, state: WorldState, *,
                      and summary.remaining + len(selected) >= 1,
                      "missing or stale reviewed cohort remainder")
         # Stable correlation for this reviewed plan and save, not a signed
-        # deployment credential. Current state digest is separately bound;
-        # no new reference based on names or per-turn arbitrary identities.
-        anchor = [receipt.confirmed_revision_id, receipt.history[-1].world_sha256,
-                  scope[1], config.rule_id, deployment.model_dump(mode="json")]
+        # deployment credential. Current state digest is separately bound; no new
+        # reference based on names or per-turn arbitrary identities. A saved turn
+        # anchors on its immutable receipt; a stateless turn anchors on the
+        # reviewed world/source revision it carries.
+        anchor = ([receipt.confirmed_revision_id, receipt.history[-1].world_sha256,
+                   scope[1], config.rule_id, deployment.model_dump(mode="json")]
+                  if scope[0] == "saved" else
+                  [record.source_revision, world_digest(world),
+                   scope[1], config.rule_id, deployment.model_dump(mode="json")])
         ref = _digest(["eden/ure2/fixed-deployment-v1", anchor])
         cohort_ref = (_digest(["eden/ure2/fixed-cohort-deployment-v1", anchor])
                       if deployment.cohort_id is not None else None)

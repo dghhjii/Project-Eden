@@ -38,6 +38,28 @@ def _json(value: Any) -> str:
     return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
 
+def _world_id_of(raw_world_json: str) -> str:
+    """The authoritative world id of the immutable stored world row."""
+    return WorldDefinition.model_validate_json(raw_world_json).id
+
+
+def _is_composition_turn(state, turn_index: int) -> bool:
+    """True when the accepted state carries a reserved composition parent event.
+
+    This is a semantic classification over the accepted event namespace, not a
+    caller boolean or a marker-text bypass. Only the trusted composition path can
+    mint a ``turn-N-composition-v2-<digest>`` parent id.
+    """
+    from app.services.ure_composition_receipts import split_composition_event
+    for event in state.events:
+        if event.turn_index != turn_index:
+            continue
+        split = split_composition_event(event.id)
+        if split is not None and split[1] is None:
+            return True
+    return False
+
+
 def create_session(
     world: WorldDefinition,
     opening_turn: StoryTurn,
@@ -219,12 +241,23 @@ def get_session(session_id: str) -> dict[str, Any] | None:
                 raise ValueError("Session snapshot changed during runtime projection repair")
         world_state = projected_state
         from app.repositories.contest_audits import validate_contest_history
-        validate_contest_history(connection, row["id"], world, review, world_state, int(row["turn_count"]))
         from app.repositories.composition_audits import (
             validate_composition_history,
         )
+        from app.services.validation_context import new_context
+        # One explicit context scoped to this read transaction: the composition
+        # validator and the merged contest walk read the same immutable bundles
+        # and reviewed profile. It is never durable and never authorizes anything.
+        context = new_context()
+        validate_contest_history(connection, row["id"], world, review,
+                                 world_state, int(row["turn_count"]),
+                                 context=context)
+        # The live load path validates the commitment chain and the last
+        # composition turn; the full replay of every retained row belongs to the
+        # backup/restore validator, so a long save does not pay O(turns) on load.
         validate_composition_history(connection, row["id"], world, review,
-                                     world_state, int(row["turn_count"]))
+                                     world_state, int(row["turn_count"]),
+                                     full=False, context=context)
 
         current_turn = StoryTurn.model_validate(json.loads(row["current_turn_json"]))
         # Current turn is a presentation snapshot, never a second result authority.
@@ -388,6 +421,14 @@ def append_turn(
         ).fetchone()
         if existing is None:
             return None
+        # Commit exactly the canonical projected snapshot the load path will read
+        # back. ``migrate_world_state`` is idempotent and also performs the
+        # projection repair that a later read would otherwise apply, so binding the
+        # post-state commitment to the value written cannot drift from the value
+        # read. This runs under the same CAS transaction.
+        world_for_state = WorldDefinition.model_validate_json(existing["world_json"])
+        projected_state, _ = migrate_world_state(
+            world_for_state, projected_state.model_dump(mode="json"))
         # Recheck the new opt-in ledger against the immutable reviewed world
         # inside the same CAS transaction. Old rows keep their original path.
         from app.services.ure_cohort_initialization import validate_cohort_continuation, _reserved
@@ -421,14 +462,28 @@ def append_turn(
         contest_json, contest_action, contest_commitment = prepare_committed_contest_audit(
             connection, session_id, next_turn_index, existing, projected_state, contest_audits,
             structured_action=structured_action, player_action=player_action,
-            composition_present=bool(composition_audits))
+            composition_present=_is_composition_turn(projected_state, next_turn_index))
+        from app.services.turn_state_commitment import build_state_commitment
+        world_id = _world_id_of(existing["world_json"])
+        # Private per-turn post-state evidence (schema 10). Computed under this
+        # transaction from the exact final accepted value the UPDATE below writes,
+        # never from a caller/model supplied digest, and before the composition
+        # bundle binds it.
+        accepted_state_commitment = build_state_commitment(
+            world_id, session_id, next_turn_index, projected_state)
         from app.repositories.composition_audits import (
             prepare_committed_composition_audit,
         )
+        composition_turn = _is_composition_turn(projected_state, next_turn_index)
+        # Semantic classification: a composition turn is a turn whose accepted
+        # state carries the reserved parent event this repository can recompute.
+        # It is never inferred from caller booleans or marker text.
+        if composition_turn != bool(composition_audits):
+            raise ValueError("Composition turn/evidence classification mismatch")
         composition_json, composition_action, composition_commitment = (
             prepare_committed_composition_audit(
                 connection, session_id, next_turn_index, existing, projected_state,
-                composition_audits))
+                composition_audits, post_state_commitment=accepted_state_commitment))
         result = connection.execute(
             """
             UPDATE game_sessions
@@ -456,9 +511,10 @@ def append_turn(
                 session_id, turn_index, player_action, turn_json, created_at,
                 request_id, request_hash, graded_audit_json, graded_audit_action_id, graded_audit_commitment,
                 contest_audit_json, contest_audit_action_id, contest_audit_commitment,
-                composition_audit_json, composition_audit_action_id, composition_audit_commitment
+                composition_audit_json, composition_audit_action_id, composition_audit_commitment,
+                accepted_state_commitment
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 session_id,
@@ -471,6 +527,7 @@ def append_turn(
                 audit_json, audit_action, audit_commitment,
                 contest_json, contest_action, contest_commitment,
                 composition_json, composition_action, composition_commitment,
+                accepted_state_commitment,
             ),
         )
 

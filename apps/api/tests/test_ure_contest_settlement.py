@@ -107,7 +107,7 @@ def test_f3_recompute_rejects_tampered_candidate_or_state(fault):
 
 
 @pytest.mark.parametrize("fault", ["unreserved", "extra_key", "missing_key",
-    "missing_counter", "boolean_counter", "ephemeral", "wrong_attempt", "parameter",
+    "missing_counter", "boolean_counter", "wrong_attempt", "parameter",
     "zero_interval", "disengage", "terminal", "wrong_location"])
 def test_reject_invalid_reservation_inputs_and_unexecuted_stage(fault):
     args = reserve(setup())
@@ -124,8 +124,6 @@ def test_reject_invalid_reservation_inputs_and_unexecuted_stage(fault):
         del state.entity_attributes[binding.target.entity_key]["craft_carry"]
     elif fault == "boolean_counter":
         state.entity_attributes[binding.target.entity_key]["contest_credits"] = True
-    elif fault == "ephemeral":
-        scope = ("ephemeral", "ephemeral")
     elif fault == "wrong_attempt":
         request = request.model_copy(update={"action_id": "other-attempt"})
         proposal = proposal.model_copy(update={"action_id": request.action_id})
@@ -146,6 +144,16 @@ def test_reject_invalid_reservation_inputs_and_unexecuted_stage(fault):
     with pytest.raises(ValueError):
         settle((world, state, binding, request, proposal), scope=scope, disengage=disengage)
     assert state.model_dump(mode="json") == before
+
+
+def test_the_pure_engine_accepts_a_trusted_ephemeral_scope():
+    """The pure solver supports a trusted stateless scope (P0-2), no audit claim."""
+    world, state, binding, request, proposal = reserve(setup())
+    detached, candidate = settle((world, state, binding, request, proposal),
+                                 scope=("ephemeral", "ephemeral"))
+    assert candidate.result.minutes > 0
+    assert detached.entity_attributes[binding.actor.entity_key]["contest_credits"] != \
+        state.entity_attributes[binding.actor.entity_key]["contest_credits"]
 
 
 def test_bounded_importance_and_two_stage_continuation_without_reset():

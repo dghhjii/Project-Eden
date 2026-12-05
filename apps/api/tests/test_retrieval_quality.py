@@ -136,7 +136,8 @@ def test_old_v5_index_is_reused_and_other_saves_are_isolated(tmp_path, monkeypat
         for column in ("graded_audit_json", "graded_audit_action_id", "graded_audit_commitment",
                      "contest_audit_json", "contest_audit_action_id", "contest_audit_commitment",
                      "composition_audit_json", "composition_audit_action_id",
-                     "composition_audit_commitment"):
+                     "composition_audit_commitment",
+                     "accepted_state_commitment"):
             c.execute(f"ALTER TABLE session_turns DROP COLUMN {column}")
         c.execute("DROP TABLE world_reviews")
         c.execute("PRAGMA user_version=5")

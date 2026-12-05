@@ -68,7 +68,11 @@ def settle_evolution(world, state, request, *, owner, attribute):
     if type(after_value) is not int:
         raise ValueError("evolution result must resolve to whole ticks")
 
-    candidate = state.model_copy(deep=True)
+    # Only per-entity attributes may change here; share the rest of the state so
+    # a long accumulated history is not deep-copied on every evolution node.
+    candidate = state.model_copy(deep=False)
+    candidate.entity_attributes = {
+        key: dict(values) for key, values in state.entity_attributes.items()}
     candidate.entity_attributes[owner][attribute] = after_value
     writes = () if after_value == before_value else (
         (owner, attribute, before_value, after_value),)

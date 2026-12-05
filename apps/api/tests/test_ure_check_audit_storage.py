@@ -196,7 +196,8 @@ def test_v6_backup_migrates_only_private_nullable_columns(offline, monkeypatch, 
         for name in ("graded_audit_json", "graded_audit_action_id", "graded_audit_commitment",
                      "contest_audit_json", "contest_audit_action_id", "contest_audit_commitment",
                      "composition_audit_json", "composition_audit_action_id",
-                     "composition_audit_commitment"):
+                     "composition_audit_commitment",
+                     "accepted_state_commitment"):
             conn.execute(f"ALTER TABLE session_turns DROP COLUMN {name}")
         conn.execute("PRAGMA user_version=6")
     assert restore_database_backup(path.read_bytes()) == 1
@@ -271,7 +272,8 @@ def test_v7_ddl_failure_is_atomic(offline, tmp_path):
         for name in ("graded_audit_json", "graded_audit_action_id", "graded_audit_commitment",
                      "contest_audit_json", "contest_audit_action_id", "contest_audit_commitment",
                      "composition_audit_json", "composition_audit_action_id",
-                     "composition_audit_commitment"):
+                     "composition_audit_commitment",
+                     "accepted_state_commitment"):
             conn.execute(f"ALTER TABLE session_turns DROP COLUMN {name}")
         conn.execute("PRAGMA user_version=6")
     with edit_backup(path) as conn:
@@ -401,7 +403,8 @@ def test_v7_contest_columns_migration_preserves_actual_graded_history(offline, m
     with edit_backup(path) as conn:
         for name in ("contest_audit_json", "contest_audit_action_id", "contest_audit_commitment",
                      "composition_audit_json", "composition_audit_action_id",
-                     "composition_audit_commitment"):
+                     "composition_audit_commitment",
+                     "accepted_state_commitment"):
             conn.execute(f"ALTER TABLE session_turns DROP COLUMN {name}")
         conn.execute("PRAGMA user_version=7")
     assert restore_database_backup(path.read_bytes()) == 1
@@ -422,7 +425,8 @@ def test_v8_ddl_failure_is_atomic(offline, tmp_path):
     with edit_backup(path) as conn:
         for name in ("contest_audit_json", "contest_audit_action_id", "contest_audit_commitment",
                      "composition_audit_json", "composition_audit_action_id",
-                     "composition_audit_commitment"):
+                     "composition_audit_commitment",
+                     "accepted_state_commitment"):
             conn.execute(f"ALTER TABLE session_turns DROP COLUMN {name}")
         conn.execute("PRAGMA user_version=7")
     with edit_backup(path) as conn:

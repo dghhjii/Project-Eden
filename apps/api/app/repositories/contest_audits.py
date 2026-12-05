@@ -101,8 +101,10 @@ def _verify_row(world, receipt, sid, index, payload, action_id, commitment, *, s
         actual_binding = bind_reviewed_contest(world, inputs.original_state, receipt=receipt,
                                                scope=scope, rule_id=verified.rule_id)
         _require(_exact(asdict(actual_binding), asdict(inputs.binding)), "Stale historical contest binding")
-        detached, candidate = settle(world, inputs.original_state, actual_binding,
-            inputs.request, inputs.proposal, scope=scope)
+        from app.services.archival_replay import archival_replay
+        with archival_replay():
+            detached, candidate = settle(world, inputs.original_state, actual_binding,
+                inputs.request, inputs.proposal, scope=scope)
         _require(_exact(asdict(candidate), asdict(verified.candidate))
                  and _exact({key: detached.entity_attributes[key] for key in verified.after_attributes},
                             verified.after_attributes), "Historical contest settlement mismatch")
@@ -126,7 +128,7 @@ def _rows(connection, sid):
         "ORDER BY turn_index", (sid,))
 
 
-def validate_contest_history(connection, sid, world, receipt, state, count):
+def validate_contest_history(connection, sid, world, receipt, state, count, *, context=None):
     """Recompute every retained private row and check reserved counter continuity.
 
     A composition-owned contest node is settled as part of one turn and its
@@ -153,7 +155,8 @@ def validate_contest_history(connection, sid, world, receipt, state, count):
         _require(type(index) is int and 1 <= index <= count, "Invalid contest audit history turn")
         verified = _verify_row(world, receipt, sid, index, payload, action_id, commitment, state=state)
         timeline.append(("standalone", index, verified, action_id))
-    for index, writes, action_ids in composition_counter_writes(connection, sid, world):
+    for index, writes, action_ids in composition_counter_writes(
+            connection, sid, world, receipt, context):
         _require(type(index) is int and 1 <= index <= count,
                  "Invalid composition audit history turn")
         timeline.append(("composition", index, writes, action_ids))

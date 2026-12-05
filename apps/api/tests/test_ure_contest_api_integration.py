@@ -274,13 +274,16 @@ def test_ephemeral_client_cannot_activate_unreviewed_contest(client, group, mult
     body = {"world": world.model_dump(mode="json"), "world_state": snapshot}
     before = db_snapshot()
     detail = ok(client.get(f"/api/sessions/{ordinary}"))
+    # A v2 stateless contest is now a real path, but this world has no reviewed
+    # contest record at all, so it must not be offered or executed. The refusal
+    # is the invalid-pooling 409, not the removed blanket "saved only" guard.
     for _ in range(2):
-        reject(client.post("/api/game/action-options", json=body), detail=SAVED_ONLY)
-    # Retain first batch's existing invalid-selection regression, now assert
-    # the earlier saved-only guard's exact reason, not just any 409.
+        pool = client.post("/api/game/action-options", json=body)
+        assert pool.status_code == 200, pool.text
+        assert all(o["selection"]["action_id"] != RULE for o in pool.json()["options"])
     invalid = {"action_id": RULE, "revision": snapshot["turn_index"], "option_id": "0" * 64}
     reject(client.post("/api/game/turn", json={**body, "structured_action": invalid}),
-           detail=SAVED_ONLY)
+           code="invalid_action_option")
     assert ok(client.get(f"/api/sessions/{ordinary}")) == detail
     assert db_snapshot() == before
 

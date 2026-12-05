@@ -238,10 +238,49 @@ def decode_activities(entity) -> dict[str, ActivityCheckpoint]:
     return _document(getattr(entity, FIELD_NAME, None))
 
 
-def encode_activities(entries, entity) -> None:
+def prune_completed(entries, *, keep=MAX_ACTIVITIES, pinned=()):
+    """Deterministically prune COMPLETE markers only until the table fits.
+
+    A long-lived save legitimately accumulates finished activities. Only an
+    inactive marker may be evicted; the accepted turn history and attempt identity
+    still own every old execution, so dropping a marker never re-runs one. An
+    unfinished authoritative activity is never evicted, and the entry this write is
+    committing is never the one evicted -- if the table cannot be reduced below the
+    bound without touching either, that is a real capacity error.
+    """
+    _require(type(entries) is dict, "invalid composition activity table")
+    protected = set(pinned)
+    if len(entries) <= keep:
+        return entries
+    for key in sorted(entries):
+        if len(entries) <= keep:
+            break
+        if key in protected:
+            continue
+        if entries[key].completed:
+            del entries[key]
+    _require(len(entries) <= keep,
+             "composition activity table is full of unfinished activities")
+    return entries
+
+
+def upsert_activity(entries, entry, *, keep=MAX_ACTIVITIES):
+    """Insert or replace one activity, then prune only completed markers.
+
+    This is the single canonical write policy shared by every caller that
+    materializes the document (F3 cursor commit and the pure ``put_activity``
+    helper), so a stale base document can never reintroduce a completed entry or
+    exceed the bound.
+    """
+    _require(type(entry) is ActivityCheckpoint, "typed composition activity required")
+    _require(type(entries) is dict, "invalid composition activity table")
+    entries[entry.activity_id] = entry
+    return prune_completed(entries, keep=keep, pinned=(entry.activity_id,))
+
+
+def encode_activities(entries, entity, *, pinned=()) -> None:
     """Write activities back onto the entity as one canonical bounded document."""
-    _require(type(entries) is dict and len(entries) <= MAX_ACTIVITIES,
-             "invalid composition activity table")
+    entries = prune_completed(entries, pinned=pinned)
     activities = []
     for activity_id in sorted(entries):
         entry = entries[activity_id]
@@ -259,14 +298,10 @@ def get_activity(entity, activity_id):
 
 
 def put_activity(entity, entry):
-    """Insert or replace one activity without evicting any other."""
+    """Insert or replace one activity without evicting unfinished work."""
     _require(type(entry) is ActivityCheckpoint, "typed composition activity required")
-    entries = decode_activities(entity)
-    if entry.activity_id not in entries:
-        _require(len(entries) < MAX_ACTIVITIES,
-                 "composition activity table is full; finish an activity first")
-    entries[entry.activity_id] = entry
-    encode_activities(entries, entity)
+    entries = upsert_activity(decode_activities(entity), entry)
+    encode_activities(entries, entity, pinned=(entry.activity_id,))
 
 
 def restore_marker(state) -> None:

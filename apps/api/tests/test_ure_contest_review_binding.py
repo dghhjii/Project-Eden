@@ -129,8 +129,10 @@ def test_actual_confirmed_world_receipt_drives_existing_candidate(api, monkeypat
 
 def test_record_requires_exact_saved_manual_revision(api, monkeypatch):
     saved, _, _ = reviewed(api, monkeypatch)
-    for kwargs in ({"receipt": None}, {"scope": ("ephemeral", "ephemeral")},
-                   {"rule_id": "practice"}):
+    # A saved scope without a receipt (or with a wrong rule) is refused. An
+    # ephemeral scope is now a lawful stateless path, so it is not in this list;
+    # it is covered by the composition/stateless suite.
+    for kwargs in ({"receipt": None}, {"rule_id": "practice"}):
         with pytest.raises(ContestReviewRequired):
             bind(saved, **kwargs)
     changed = saved["world"].model_copy(deep=True)

@@ -38,6 +38,8 @@ MAX_WRITES_PER_NODE = 32
 COMPOSITION_OPERATIONS = (
     "production", "allocation", "evolution", "contest", "progress", "check",
 )
+# Instance operations whose accepted settlement owns one trusted child event.
+COMPOSITION_AUDITED_OPERATIONS = ("check", "contest")
 
 
 class CompositionContractError(ValueError):

@@ -210,6 +210,19 @@ def _restore(model, raw):
     return value
 
 
+def _restore_state(raw):
+    """Restore an archived WorldState under its OWN canonical field set.
+
+    A genuine pre-upgrade receipt embeds the full snapshot of the schema that
+    wrote it. Re-validating it with the current model adds later fields with
+    neutral defaults, which must not invalidate the original commitment. The
+    helper refuses a snapshot that self-claims a field its schema did not own,
+    and keeps the archived ``schema_version`` so replay hashes still use the
+    archived algorithm.
+    """
+    from app.services.legacy_state_view import restore_versioned_world_state
+    return restore_versioned_world_state(raw)
+
 def _restore_binding(raw):
     # JSON strict mode reconstructs the dataclass tuple structure; canonical
     # round trip also rejects omitted/defaulted or extra nested fields.
@@ -282,14 +295,16 @@ def _verify(world, payload, receipt, session_id, turn_index, action_id,
              and _same(body["review"], review) and body["scope"] == list(scope)
              and type(body["turn_index"]) is int and body["turn_index"] == turn_index
              and body["action_id"] == action_id, "contest audit row/review association mismatch")
-    state = _restore(WorldState, body["snapshot"])
+    state = _restore_state(body["snapshot"])
     request = _restore(ActionRequest, body["request"])
     proposal = _restore(ActionProposal, body["proposal"])
     binding = _restore_binding(body["binding"])
     _require(state.turn_index + 1 == turn_index and request.action_id == action_id,
              "contest audit original turn mismatch")
-    actual, _, before, after = _replay(world, state, binding, request, proposal,
-                                       scope, body["disengage"])
+    from app.services.archival_replay import archival_replay
+    with archival_replay():
+        actual, _, before, after = _replay(world, state, binding, request, proposal,
+                                           scope, body["disengage"])
     _require(_same(_result(actual, after), body["result"]),
              "contest audit complete replay result mismatch")
     if expected_commitment is not None:

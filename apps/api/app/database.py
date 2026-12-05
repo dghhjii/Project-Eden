@@ -17,7 +17,7 @@ from app.domain.world_review import WorldReviewReceipt, validate_review_snapshot
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_DATABASE_PATH = PROJECT_ROOT / ".eden" / "data" / "eden.db"
-CURRENT_SCHEMA_VERSION = 9
+CURRENT_SCHEMA_VERSION = 10
 MAX_DATABASE_BACKUP_BYTES = 100 * 1024 * 1024
 DATABASE_LOCK = threading.RLock()
 # Process-local epoch for the supported single-process local API. It is not
@@ -287,7 +287,7 @@ def _ensure_schema(connection: sqlite3.Connection) -> None:
                     # TEXT, nullable, no default: identical shape to v7/v8.
                     connection.execute(f"ALTER TABLE session_turns ADD COLUMN {name} TEXT")
                 connection.execute("PRAGMA user_version = 9")
-            elif locked_version != 9:
+            elif locked_version not in range(9, CURRENT_SCHEMA_VERSION + 1):
                 raise sqlite3.DatabaseError(
                     "Unexpected schema version during v9 migration.")
             connection.commit()
@@ -300,6 +300,37 @@ def _ensure_schema(connection: sqlite3.Connection) -> None:
         if row is None or row[2].upper() != "TEXT" or row[3] or row[4] is not None or row[5]:
             raise sqlite3.DatabaseError(
                 "SQLite v9 has invalid private composition audit columns.")
+
+    # Private U10 per-turn accepted post-state commitment. Every newly appended
+    # turn writes one; pre-v10 rows keep NULL because no historical digest may be
+    # invented for them.
+    state_commitment_column = "accepted_state_commitment"
+    if current_version < 10:
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            locked_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+            if locked_version == 9:
+                columns = {row[1] for row in connection.execute(
+                    "PRAGMA table_info(session_turns)")}
+                if state_commitment_column in columns:
+                    raise sqlite3.DatabaseError(
+                        "SQLite v9 has an incomplete state commitment migration.")
+                # TEXT, nullable, no default: same atomic discipline as v7/v8/v9.
+                connection.execute(
+                    f"ALTER TABLE session_turns ADD COLUMN {state_commitment_column} TEXT")
+                connection.execute("PRAGMA user_version = 10")
+            elif locked_version != CURRENT_SCHEMA_VERSION:
+                raise sqlite3.DatabaseError(
+                    "Unexpected schema version during v10 migration.")
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+    columns = {row[1]: row for row in connection.execute("PRAGMA table_info(session_turns)")}
+    row = columns.get(state_commitment_column)
+    if row is None or row[2].upper() != "TEXT" or row[3] or row[4] is not None or row[5]:
+        raise sqlite3.DatabaseError(
+            "SQLite v10 has invalid state commitment column.")
 
 
 def validate_saved_reviews(connection: sqlite3.Connection) -> None:
@@ -347,10 +378,12 @@ def _check_audit_backup_capacity(connection: sqlite3.Connection) -> None:
                    "OR composition_audit_action_id IS NOT NULL "
                    "OR composition_audit_commitment IS NOT NULL"
                    if connection.execute("PRAGMA user_version").fetchone()[0] >= 9 else "")
+    accepted_state = (" OR accepted_state_commitment IS NOT NULL"
+                      if connection.execute("PRAGMA user_version").fetchone()[0] >= 10 else "")
     if connection.execute(
         "SELECT 1 FROM session_turns WHERE graded_audit_json IS NOT NULL "
         "OR graded_audit_action_id IS NOT NULL OR graded_audit_commitment IS NOT NULL"
-        + contest + composition + " LIMIT 1"
+        + contest + composition + accepted_state + " LIMIT 1"
     ).fetchone() is not None:
         raise AuditStorageCapacityError("Private audit save exceeds supported backup capacity")
 

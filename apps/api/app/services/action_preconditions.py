@@ -333,17 +333,23 @@ def validate_action_preconditions(
     issues: list[ActionPreconditionIssue] = []
 
     if context.state.schema_version != CURRENT_WORLD_STATE_SCHEMA_VERSION:
-        _add_issue(
-            issues,
-            code="unsupported_state_schema",
-            field="state.schema_version",
-            message="The WorldState snapshot has not been migrated to the current schema.",
-        )
-        return ActionPreconditionResult(
-            action_id=request.action_id,
-            proposal_id=proposal.proposal_id,
-            issues=issues,
-        )
+        # A live turn must always present the migrated schema. The only caller
+        # that may present an older version is the private archival verifier,
+        # which has already proved the snapshot canonical for that version; it
+        # replays the archived commitment and never applies any effect.
+        from app.services.archival_replay import is_archival_replay
+        if not is_archival_replay():
+            _add_issue(
+                issues,
+                code="unsupported_state_schema",
+                field="state.schema_version",
+                message="The WorldState snapshot has not been migrated to the current schema.",
+            )
+            return ActionPreconditionResult(
+                action_id=request.action_id,
+                proposal_id=proposal.proposal_id,
+                issues=issues,
+            )
 
     if request.expected_turn_index != context.state.turn_index:
         _add_issue(

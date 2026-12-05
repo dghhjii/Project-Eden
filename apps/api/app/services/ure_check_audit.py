@@ -324,7 +324,9 @@ def _verify(world, payload, session_id, turn_index, action_id, expected_receipt_
     state = _restore_snapshot(world, body["snapshot"], request, proposal)
     _require(state.turn_index + 1 == turn_index and request.action_id == action_id,
              "graded audit original turn or attempt mismatch")
-    receipt, after, minutes = _replay(world, state, request, proposal, ("saved", session_id))
+    from app.services.archival_replay import archival_replay
+    with archival_replay():
+        receipt, after, minutes = _replay(world, state, request, proposal, ("saved", session_id))
     _require(_same(_result(receipt, after, minutes), body["result"]),
              "graded audit full replay result mismatch")
     if expected_receipt_commitment is not None:

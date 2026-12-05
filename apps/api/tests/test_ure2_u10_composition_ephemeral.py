@@ -228,7 +228,7 @@ def test_ephemeral_check_family_runs_in_stateless_mode(monkeypatch):
 
 
 def test_ephemeral_contest_recipe_is_refused(monkeypatch):
-    """A private-audit family (contest) cannot run without a saved scope."""
+    """A contest without a reviewed record cannot run in a stateless turn."""
     from app.services.ure_composition_trusted import settle_reviewed_composition
     from app.services.world_profile import resolve_world_profile
 

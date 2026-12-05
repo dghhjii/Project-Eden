@@ -26,16 +26,16 @@ def _contest_binding(world, state, request, scope, *, receipt=None):
     """Resolve the exact reviewed contest binding for this node and scope.
 
     Saved scope uses the immutable stored F5 receipt. Ephemeral scope has no
-    stored receipt, so the reserved in-world review record is used directly; the
-    record is only written by the trusted manual F5 edit path, and an ephemeral
-    request is explicitly not an anti-replay authority. Nothing here can mint a
-    record: a missing/malformed one still raises.
+    stored receipt, so the reserved in-world review record is validated
+    structurally (it is only ever written by the trusted manual F5 edit path) and
+    an ephemeral request is explicitly not an anti-replay authority. Nothing here
+    can mint a record: a missing/malformed one still raises.
     """
     from app.services.ure_contest_public_runtime import (
         validate_contest_world_binding, validate_contest_snapshot,
     )
     from app.services.ure_contest_review_binding import (
-        bind_reviewed_contest, validate_contest_review_binding,
+        bind_reviewed_contest, require_structural_contest_review,
     )
 
     _receipt, action_request, proposal, _embedded, _disengage = request
@@ -45,11 +45,7 @@ def _contest_binding(world, state, request, scope, *, receipt=None):
         validate_contest_snapshot(world, state)
         return bind_reviewed_contest(
             world, state, receipt=receipt, scope=scope, rule_id=rule_id)
-    record = validate_contest_review_binding(world, None)
-    if record is None:
-        raise CompositionContractError(
-            "ephemeral contest composition requires a reviewed contest record")
-    validate_contest_world_binding(world, None)
+    require_structural_contest_review(world)
     validate_contest_snapshot(world, state)
     return bind_reviewed_contest(
         world, state, receipt=None, scope=scope, rule_id=rule_id)
@@ -74,13 +70,14 @@ def settle_contest_stage(world, state, request, *, scope=None, review_receipt=No
             "contest stage disengage flag must be explicit")
     if type(state) is not WorldState:
         raise CompositionContractError("contest stage requires a typed state")
-    # The contest stage is only meaningful against a trusted saved scope: its
-    # accepted effect must be independently auditable. An ephemeral recipe that
-    # declares a contest node is refused upstream, so this path always has one.
+    # Both trust scopes settle the same pure reviewed contest. Saved scope ties
+    # the evidence to the immutable stored review; ephemeral scope carries its
+    # reviewed record in the supplied world and claims no private audit.
     resolved_scope = scope if scope is not None else embedded_scope
-    if type(resolved_scope) is not tuple or resolved_scope[0] != "saved":
+    if (type(resolved_scope) is not tuple or len(resolved_scope) != 2
+            or resolved_scope[0] not in ("saved", "ephemeral")):
         raise CompositionContractError(
-            "contest stage requires a trusted saved scope")
+            "contest stage requires a trusted save scope")
     # Prefer the caller-supplied trusted receipt; fall back to the node request's
     # embedded receipt for a detached engine settlement.
     receipt = review_receipt if review_receipt is not None else request[0]
@@ -103,18 +100,23 @@ def settle_contest_stage(world, state, request, *, scope=None, review_receipt=No
         for write in candidate.writes)
     if not writes:
         raise ValueError("contest stage produced no counter write")
+    from app.services.ure_contest_public_runtime import contest_event_summary
     meta = {"family": "contest", "outcome": candidate.result.outcome,
             "commitment": candidate.commitment(),
-            "authorized_minutes": int(binding.minutes)}
+            "authorized_minutes": int(binding.minutes),
+            "target_key": binding.target.entity_key,
+            "summary": contest_event_summary(candidate)}
     return detached, writes, int(candidate.result.minutes), meta
 
 
 def settle_progress_stage(world, state, request, *, scope=None):
-    """Settle one reviewed saved Progress Work action as a composition node.
+    """Settle one reviewed Progress Work action as a composition node.
 
     ``request`` is ``(action_request, proposal, scope)``. The U06 adapter owns
     the checkpoint document, so its candidate carries the updated field and the
-    write witness is the reviewed output attribute only.
+    write witness is the reviewed output attribute only. Saved scope persists the
+    document in the authoritative save; ephemeral scope carries the exact same
+    document in the client snapshot, with no anti-replay claim.
     """
     from app.services.ure_progress_saved_consumer import (
         prepare_saved_progress_candidate,
@@ -132,6 +134,8 @@ def settle_progress_stage(world, state, request, *, scope=None):
     elif embedded_scope is not None and scope != embedded_scope:
         raise CompositionContractError("progress stage scope mismatch")
     if type(scope) is not tuple or len(scope) != 2:
+        raise CompositionContractError("progress stage requires a trusted scope")
+    if scope[0] not in ("saved", "ephemeral"):
         raise CompositionContractError("progress stage requires a trusted scope")
     candidate = prepare_saved_progress_candidate(
         world, state, action_request, proposal, scope=scope)
@@ -187,7 +191,9 @@ def settle_check_stage(world, state, request, *, scope=None):
     ACTUAL registered family enum from the U04 receipt, not an invented ordinal.
     Returns ``(detached_state, writes, minutes, family_meta)``.
     """
-    from app.services.ure_check_settlement import settle_graded_action
+    from app.services.ure_check_settlement import (
+        graded_event_summary, settle_graded_action,
+    )
 
     if type(request) is not tuple or len(request) != 3:
         raise CompositionContractError(
@@ -218,5 +224,6 @@ def settle_check_stage(world, state, request, *, scope=None):
     candidate.entity_attributes[actor] = after
     meta = {"family": "check", "grade": receipt.receipt.grade,
             "commitment": receipt.commitment,
-            "authorized_minutes": int(pure.minutes)}
+            "authorized_minutes": int(pure.minutes),
+            "summary": graded_event_summary(receipt, pure.minutes)}
     return (candidate, writes, int(pure.minutes), meta)

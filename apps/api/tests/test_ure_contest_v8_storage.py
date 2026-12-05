@@ -48,7 +48,8 @@ def _rows(conn, *, legacy_columns=False):
                        if name not in CONTEST_COLUMNS
                        and name not in ("composition_audit_json",
                                         "composition_audit_action_id",
-                                        "composition_audit_commitment")]
+                                        "composition_audit_commitment",
+                                        "accepted_state_commitment")]
         result[table] = [tuple(row) for row in conn.execute(
             f"SELECT {','.join(columns)} FROM {table} ORDER BY 1")]
     return result
@@ -137,7 +138,8 @@ def _v7_file(path):
             # removed here by their own historical step).
             for name in (*CONTEST_COLUMNS,
                          "composition_audit_json", "composition_audit_action_id",
-                         "composition_audit_commitment"):
+                         "composition_audit_commitment",
+                         "accepted_state_commitment"):
                 conn.execute(f"ALTER TABLE session_turns DROP COLUMN {name}")
             conn.execute("PRAGMA user_version=7")
     return path
