@@ -1,6 +1,6 @@
-"""URE 2.0 U12: the v15 -> v16 migration path, proven rather than assumed.
+"""URE 2.0 U12 / NPL2 N09: additive WorldState v18 migration, proven rather than assumed.
 
-Raising WorldState to v16 was the riskiest change in this branch: it added
+The v16 and v17 upgrades added protected checkpoint/process fields. Each is a separate trust boundary; this test verifies v15 -> v18 and v17 -> v18 migration. Historical note: raising WorldState to v16 added
 `ure_evolution_checkpoints_json` and was rejected once by the architect for
 sharing the U06 field. Upgrading the schema produced 23 regressions that were
 fixed by semantics, and the migration itself deserves its own evidence instead of
@@ -11,7 +11,7 @@ What must hold, and is asserted here:
 - its U06 progress checkpoint survives the upgrade untouched (the field existed
   at v15, so it is authoritative data, not an ignored extension)
 - the new U09/U10/N09 fields are empty afterwards, never inferred or fabricated
-- a v15 snapshot that *claims* an evolution checkpoint is not promoted: at v15 the
+- a v15 snapshot that *claims* a later evolution checkpoint is not promoted: at v15 the
   field was unknown, so promoting it would accept a forged durable record
 - migration is idempotent, so a second pass changes nothing
 - a state that lacks a checkpoint document at all still upgrades cleanly
