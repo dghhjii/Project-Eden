@@ -1,5 +1,7 @@
 # Project Eden 开发路线
 
+**交付后扩展（2026-12-05 用户决定，暂缓开发）：** [OAE 组织自治引擎](OAE_ARCHITECTURE.md) 是完整基础游戏交付后的首个大型扩展。现有 URE2 → NPL2 → F9 → F11 → F10 顺序、范围及验收门槛不变；F10 完成且基础游戏交付后，重新核查架构与实际体验再启动 OAE-01 → OAE-02 → OAE-03。当前不得派发 OAE 实现任务。详见总方案 §25。
+
 正式验收目标和依赖以[总方案 §25](PROJECT_MASTER_PLAN.md#25-总开发顺序)及 §0.16 为准；唯一 ChatGPT 普通聊天串行负责架构、开发和修复，OpenCode 只执行完整功能的 Windows 本地验收。GitHub 仅交付、备份和版本追溯，不触发、不等待、不依赖 GitHub CI。开始或恢复开发时，先看[项目状态 · 当前快照](PROJECT_STATUS.md#当前快照)、ACTIVE_WORK.md 和[OpenCode 工作流](OPENCODE_WORKFLOW.md)。下文含各阶段在实施当时留下的历史任务、基线与证据。
 
 | 阶段 | 交付顺序 |
