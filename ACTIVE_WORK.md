@@ -1,28 +1,36 @@
 # ACTIVE_WORK — URE2 U10 COMPLETE RUNTIME
 
-**Status: IN DEVELOPMENT — single ordinary ChatGPT conversation; no final local acceptance yet.**
+**Status: IN DEVELOPMENT — no complete local acceptance candidate has been issued.**  
 Last updated: 2026-12-05
 
-## Current authoritative handoff
+## Current execution authority
 
-- Active delivery branch: `feature/ure2-u10-chat-completion`.
-- Preserved source candidate: `487efc918cf44bf70fa4b712b2622d6d57c26ce1` on `feature/ure2-u10-complete-runtime`.
-- Current code/test checkpoint: `1466505cb82e23b52784455745bfd7b255a2930d`. This is an intermediate checkpoint, not REVIEW_READY.
-- Execution: ordinary ChatGPT chat owns architecture and code changes; OpenCode performs Windows-local acceptance on exact frozen candidates only, at `D:\BaiduNetdiskDownload\Project Eden`. GitHub is backup/delivery, not an acceptance dependency. No Work/Codex, no manually dispatched Actions, no automatic scheduling claim.
-- Scope remains U10. No U11/NPL2/F9/organization expansion.
+- The current single ordinary ChatGPT chat is the sole developer and sole writer for Project Eden source, tests, project documentation and Git commits.
+- OpenCode is restricted to read-only local synchronization and testing of a complete, explicitly frozen candidate. It may not edit source, tests, docs, apply patches, commit or push. No Codex, Work, Workbench, delegated coding agent or parallel development chat.
+- One complete feature at a time. URE2-U10 remains the current feature; do not start U11, NPL2, F9 or organization-autonomy work until U10 has passed its full local acceptance.
+- GitHub is delivery/backup only. No manually dispatched or awaited GitHub Actions; no CI-based acceptance claim.
+- Local acceptance location: `D:\\BaiduNetdiskDownload\\Project Eden`. OpenCode may be scheduled only after a complete U10 candidate is frozen and accompanied by exact commands and success criteria.
+- No five-minute monitoring automation is claimed as active.
 
-### Implemented since preserved source candidate
+## Current U10 handoff
+
+- Active code branch: `feature/ure2-u10-chat-completion`.
+- Last observed exact code-branch HEAD while updating this workflow: `7a4f494bfd0763414ff6f3bdc9201801064ec880`. Refresh the remote branch before the next source write; this SHA is not a final candidate or local-acceptance handoff.
+- Workflow-documentation branch: `docs/chat-only-workflow-20261205`, created from code-branch snapshot `941e18958ab274b9f23c8c0764ca532f94293d03`. This branch contains workflow documentation changes only.
+- U10 remains IN DEVELOPMENT. The current local acceptance has not been run and no partial checkpoint is to be sent for acceptance.
+
+### Implemented scope already recorded
 
 - Shared static nested-recipe expansion for F5 review and F2/F3 settlement; namespaced leaves, inbound/outbound edges, transitive rule dependencies and internal branches.
-- Per-chunk elapsed minutes/work counters separate from cumulative activity budget; accepted singleton repeat effects, receipts and cursor finalized together.
-- Parallel peers repeat on their own detached snapshots, merging final observed deltas once. U06 progress checkpoint changes are merged relative to the common base.
-- Refused groups discard their unaccepted receipts. Tests added for repeat/cursor/clock, cumulative ceiling, peer repetition, undeclared writes and nested trusted execution/stale review.
+- Per-chunk elapsed minutes/work counters separated from cumulative activity budget; accepted singleton repeat effects, receipts and cursor finalized together.
+- Parallel peers repeat on detached snapshots and merge final observed deltas once. U06 progress checkpoint changes are merged relative to the common base.
+- Refused groups discard their unaccepted receipts. Regression coverage has been added for repeat/cursor/clock, cumulative ceiling, peer repetition, undeclared writes and nested trusted execution/stale review.
 
 ### Remaining before one complete U10 acceptance
 
-- Parallel groups and branch-source groups that cannot fit a single chunk currently defer intact or refuse. General partial-group continuation and durable shared-window handling across chunks remain open; do not report these supported.
-- Verify exact F5/F2/F3 saved and ephemeral consumers, all six families, audited events, nested branches, resume/rollback, persistence and old-save compatibility under the integrated candidate. No local tests have been run for the new commits.
-- Complete implementation, then hand one frozen SHA and file list to OpenCode for local verification; report actual failing tests back to this chat. Do not proceed to U11 until U10 passes.
+- Complete partial continuation for parallel groups and branch-source groups, with durable shared-interval windows across chunks and consistent resume cursors.
+- Verify exact F5/F2/F3 saved and ephemeral consumers, all six solver families, audited events, nested branches, resume/rollback, persistence and old-save compatibility under one integrated candidate.
+- The complete U10 candidate must be frozen once, then handed to OpenCode for local-only verification. If it fails, all repairs remain in this chat.
 
 ---
 
