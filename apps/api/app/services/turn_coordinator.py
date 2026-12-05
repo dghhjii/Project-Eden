@@ -18,7 +18,7 @@ from app.domain.actions import ResourceGrantPayload, ExternalPairPayload
 from app.schemas import CacheMetrics, Choice, GameTurnRequest, StateDelta, StoryTurn, WorldState
 from app.services.budget_manager import prepare_budget_state, prepare_runtime_budget
 from app.services.decision_router import (
-    ActionRoute, build_local_action_turn, finalize_local_action_turn,
+    ActionRoute, build_local_action_turn, finalize_local_action_turn, _explicit_recipe_request,
 )
 from app.services.narrative_consistency import (
     AcceptedNarrativeContext, newly_accepted_event_ids, reconcile_story_turn,
@@ -248,7 +248,8 @@ async def coordinate_turn(
         current_state = project_runtime_metadata_to_legacy_state(current_state, runtime)
         request.world_state = current_state
     elif ephemeral_semantic_route is not None and (
-            _explicit_graded_intent(request) or semantic_intent_options(request)):
+            _explicit_graded_intent(request) or semantic_intent_options(request)
+            or _explicit_recipe_request(request.player_action)):
         # Explicit opt-in graded actions and the admitted paraphrase pool only.
         # The exact local rule route does not require a provider, even when
         # execution is blocked. Legacy free text retains direct-story behavior.
