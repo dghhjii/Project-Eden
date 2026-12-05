@@ -39,7 +39,6 @@ from app.repositories.composition_audits import read_composition_audit
 from test_completion_port import envelope
 
 from test_ure_contest_review_binding import pending_world, SOURCE as CONTEST_SOURCE
-from test_ure_check_settlement import graded_world
 from test_world_review_lifecycle import api, ok, confirm  # noqa: F401
 
 
@@ -104,6 +103,7 @@ def _layer(mechanics):
     }
     # Reuse the genuine deterministic U04 graded-check fixture so the saved
     # composition proves Check and Contest together, not just the other families.
+    from test_ure_check_settlement import graded_world
     check_world = graded_world()
     check_mechanics = check_world.world_bible.mechanics
     for key in ("aptitude", "gear_slot", "lens_slot", "owned_tool", "owned_lens",
