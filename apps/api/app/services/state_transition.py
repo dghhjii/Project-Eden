@@ -3426,6 +3426,8 @@ class StateTransitionService:
                 state.current_location_id = location_id
                 if location_id not in state.explored_location_ids:
                     state.explored_location_ids.append(location_id)
+            elif location_id in location_ids:
+                warnings.append("地点当前暂时停止进入，当前地点未改变。")
             else:
                 warnings.append("忽略了不存在的地点 ID，当前地点未改变。")
 
