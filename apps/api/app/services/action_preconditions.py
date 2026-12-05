@@ -18,6 +18,7 @@ from app.domain.actions import (
     ExternalPairPayload,
     EntityLifecyclePayload,
     SocialInformationPayload,
+    EnvironmentTaskPayload,
     PlanStepActionPayload,
     RuleActionPayload,
 )
@@ -474,6 +475,12 @@ def validate_action_preconditions(
             _add_issue(issues, code="opportunity_not_eligible", field="proposal.payload",
                        message="The configured opportunity or exact snapshot is not eligible.")
 
+    elif isinstance(proposal.payload, EnvironmentTaskPayload):
+        from app.services.npl_environment_task import validate_binding
+        if not validate_binding(context.world, context.state, request, proposal):
+            _add_issue(issues, code="n04_reviewed_effect_unavailable", field="proposal.payload",
+                       message="The reviewed environment or task consequence is not eligible.")
+
     elif isinstance(proposal.payload, SocialInformationPayload):
         from app.services.npl_social_information import validate_binding
         if not validate_binding(context.world, context.state, request, proposal):
@@ -853,6 +860,7 @@ def _check_payload_action_binding(
         "external_pair": ("system.external_pair", "system"),
         "entity_lifecycle": ("system.entity_lifecycle", "system"),
         "social_information": ("system.social_information", "system"),
+        "environment_task": ("system.environment_task", "system"),
     }[proposal.payload.kind]
     expected_action_kind, expected_source = expected
     if proposal.action_kind != expected_action_kind:
@@ -941,6 +949,12 @@ def validate_rule_action(
                 or request.intent != rule.label):
             _add_issue(output, code="opportunity_decline_authority", field="request.actor_ref",
                        message="Decline requires the exact player action.")
+
+    from app.services.npl_environment_task import rule_available
+    if not rule_available(context.world, context.state, proposal.payload.rule_id,
+                          _current_location_for_ref(context, request.actor_ref)):
+        _add_issue(output, code="n04_environment_modifier", field="proposal.payload.rule_id",
+                   message="A current reviewed environmental modifier prevents this action.")
 
     if rule.requires_target:
         if len(request.target_refs) != 1 or len(proposal.target_refs) != 1:
@@ -1155,6 +1169,10 @@ def validate_npc_plan_step(
                 message="A travel step may only begin as in_progress with zero progress.",
             )
         destination_id = step.location_id
+        from app.services.npl_environment_task import location_available
+        if destination_id and not location_available(context.world, context.state, destination_id):
+            _add_issue(output, code="n04_location_closed", field="proposal.payload.plan_id",
+                       message="The reviewed destination is temporarily closed to entry.")
         if not destination_id or destination_id not in context.locations_by_id:
             _add_issue(
                 output,
