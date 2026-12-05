@@ -246,3 +246,5 @@ def test_all_six_families_settle_in_a_reviewed_v2_saved_turn(api, monkeypatch):
     evolution = [r for r in audit.receipts if r.operation == "evolution"]
     assert {r.node_id for r in evolution} == {"drill", "grow"}
     assert {r.rule_id for r in evolution} == {"train"}
+    check_receipt = next(r for r in audit.receipts if r.operation == "check")
+    assert check_receipt.grade == "partial"
