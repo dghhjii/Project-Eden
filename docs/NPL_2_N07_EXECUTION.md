@@ -51,3 +51,22 @@ python -m pytest -q tests/test_npl2_entity_lifecycle.py tests/test_npl2_n03_soci
 ```
 
 Require all new cases to run: three-valued truth tables, eight condition families, actual branch selections, game-clock transitions, actual F3 resource change, item appearance/departure, N03 explicit disclosure and consented dynamic representation, N04 task and goal change, N05 active/expired restriction, owner/audience and missing/private/future evidence, NOT unknown, trigger/stop gates, stale exact state/world/observer proof, same-world actual review-confirm save and both real read-only preview endpoints (no provider, no save/clock/history mutation, no unauthorized NPC preview). Require prior N06 and directly read owner contracts to remain compatible. If a failure occurs, capture full traceback and exact field evidence; OpenCode does not patch. Record exact SHA, counts, skips, elapsed, exit codes, worktree cleanliness and retained limits. No frontend source changes; dedicated N07 UI, historical schema forward upgrades, native launcher, full backend, actual model/saves and N08+ execution remain unverified; do not automatically broaden unless concrete risk emerges. No N08 until local disposition.
+
+
+
+## 2026-12-06 — N07 selective NOT PASS and test-only fixture repair
+
+Exact initial candidate `c7d0e5f6b24bcfbd54618d1a84aebd017903c8b1`: user-forwarded OpenCode Windows logs, N07 50 passed / 2 failed; N06 and original narrative regressions 102 passed; entity/N03–N05 regressions 66 passed. Total 218 passed / 2 failed across those three groups. Final local report still being prepared; no complete report or fresh recheck read here. N07 remains NOT LOCAL_ACCEPTED.
+
+The shared N07 branch fixture previously called N06 simple(), which always registers a schedule referencing ordinary rule "work". The N02 ordinary item world does not provide that required eligible rule; this is why item test compilation was rejected by the N05 "cannot restrict dedicated authority or no-op" guard. The other failed fixture explicitly registered N05 meeting as apply but the helper hardcoded scheduling/schedule, triggering the correct N06 "schedule operation mismatch" guard.
+
+Test-only repair `33113c35ea5deb80f2dd1b6cc117f2784df56c30`: allow the branch fixture to accept an explicit existing typed effect node, without minting an unrelated schedule. Item test binds entity/state_change to the reviewed ordinary-letter definition, asserts no other entity definition added and both branch leaf dependencies bind the actual item; preserves real introduce/state_change/depart F3 transitions and checks branch false/true/true/false plus actual availability after each transition. Environmental test binds constraint/apply to the existing meeting definition, explicitly proves the previous wrong scheduling/schedule reference remains rejected, checks actual active/expired durable records and rule availability, and retains true/false/true branch checks using real N05 F2/F3 and accepted game time. No production guard changed, no mock replacement of compiler/evaluator/owner transitions, no weakening of assertions.
+
+Required isolated Windows recheck at final exact handoff HEAD, from apps/api:
+```powershell
+python -m pytest -vv --tb=long tests/test_npl2_n07_conditions.py::test_actual_item_lifecycle_updates_entity_condition_not_catalog_identity tests/test_npl2_n07_conditions.py::test_actual_n05_constraint_changes_environmental_branch
+python -m pytest -q tests/test_npl2_n07_conditions.py
+```
+Preserve original 102 and 66 passes for unchanged production/other tests; no default full suite or Actions. Record exact SHA, exit codes, counts/skips and traceback on any failure; OpenCode does not patch. The two original tests never reached their intended condition paths; repair is a source diagnosis pending actual execution. Do not mark N07 accepted or start N08 before required recheck and any concrete final report findings are dispositioned.
+
+N06 clarification: final report work/eden-n06-recheck-4be37e1.md is a targeted PASS, not a whole-module fresh pass. Architect's finite static DSL acceptance uses combined 63 fresh plus 386 unchanged prior passes (449 effective), documented separately in N06 branch docs commit 8164ceb753e91026707b43ff0b4b0e2d40f753b0. The N07 initial 102 regression passes are additional actual descendant evidence, not full runtime composition integration. Retain all prior exclusions; no main merge, no real provider/saves, no actual N08+ execution claim.
