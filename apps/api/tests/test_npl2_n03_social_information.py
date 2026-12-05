@@ -298,8 +298,24 @@ def test_dynamic_group_representative_permission_uses_two_accepted_roles():
     world.world_bible.characters.append(CharacterProfile(id="newcomer", name="新人"))
     state.current_location_id = "square"
     consented = EntityRef(kind="character", id="newcomer")
-    for event in state.events:
+    # The synthetic fixture grants knowledge to a new character *after*
+    # WorldEventRecord construction. Legacy IDs are authoritative, but an
+    # in-place append does not refresh their typed projection automatically.
+    # Construct the same canonical snapshot a real save/load would produce.
+    stale = state.model_copy(deep=True)
+    for event in stale.events:
         event.known_by_character_ids.append("newcomer")
+    expected = stale.model_copy(deep=True)
+    for event in expected.events:
+        assert event.sync_legacy_event_refs()
+    restored, migrated = migrate_world_state(world, stale)
+    assert migrated
+    assert restored == expected  # Only the derived event refs may differ.
+    assert restored.faction_states == stale.faction_states
+    assert restored.entity_states == stale.entity_states
+    assert restored.npc_relationships == stale.npc_relationships
+    assert migrate_world_state(world, restored) == (restored, False)
+    state = restored
     request = old_request.model_copy(update={
         "participant_refs": [consented],
         "expected_turn_index": state.turn_index,
