@@ -13,7 +13,7 @@ from app.services.action_preconditions import (
     build_action_validation_context, validate_action_preconditions,
 )
 from app.services.state_transition import StateTransitionService, migrate_world_state
-from test_local_npc_behavior import fixture
+from test_local_npc_behavior import fixture, offline
 
 
 def setup():
