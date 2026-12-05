@@ -85,6 +85,13 @@ def test_direct_constraint_remove_restores_actual_f2_and_f8_eligibility():
     state.events.append(accepted_actor_event(state,"start-source"))
     active=settle(world,state,"restriction")
     assert_available(world,active,False)
+    denied = StateTransitionService.apply_with_outcome(
+        world, active, StateDelta(time_advance_minutes=0, rule_actions=[
+            {"action_id":"work","summary":"整理物资"},
+        ]), active.turn_index+1, player_action="整理物资",
+    )
+    assert denied.state.entity_attributes==active.entity_attributes
+    assert not any(r.kind=="rule_action" for r in denied.receipts)
     later=advance(world,active)
     later.events.append(accepted_actor_event(later,"release-source"))
     removed=settle(world,later,"release")
@@ -233,7 +240,7 @@ def test_schedule_fires_with_full_retained_history_and_survives_pruning():
     pending=settle(world,state,"meeting")
     due=advance(world,pending,20)
     # A full newer retained window legitimately prunes the registration.
-    due.events=[WorldEventRecord(id=f"later-{i}",turn_index=due.turn_index-1,
+    due.events=[WorldEventRecord(id=f"later-{i}",turn_index=due.turn_index,
                                  day_index=due.day_index,minute_of_day=due.minute_of_day,
                                  summary="bounded history") for i in range(200)]
     # Make every retained revision strictly newer than the registration.
