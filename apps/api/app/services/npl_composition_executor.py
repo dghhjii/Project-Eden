@@ -760,7 +760,8 @@ def resume_waiting_stage(world, state, instance, observer_id, *, director=None):
         # entire required group from one pre-stage snapshot. Repeat inside a
         # Parallel remains blocked because its siblings would need durable
         # per-iteration receipts to avoid replay.
-        if boundary.kind != "delay" or child.get("kind") != "effect":
+        if (boundary.kind != "delay" or child.get("kind") != "effect"
+                or any(frame.kind == "repeat" for frame in frames[parallel_index + 1:])):
             return blocked()
         frame = frames[parallel_index]
         try:
