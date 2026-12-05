@@ -589,3 +589,66 @@ def test_n10_branch_reselects_against_due_turn_snapshot(offline, monkeypatch):
     fire_id = n05.occurrence("meeting", "fire")
     assert sum(event.id == fire_id for event in final.events) == 1
     assert not n05.rule_available(world, final, "work", "port")
+
+
+def _seeded_parallel_delay_case():
+    world, initial, _, thread_id = _seeded_delay_case()
+    entry = next(row for row in world.world_bible.entities
+                 if row.ref.id == "mixed" and compiler.CONFIG in row.components)
+    raw = entry.components[compiler.CONFIG].data
+    delay = next(node for node in raw["nodes"] if node["kind"] == "delay")
+    child = next(node for node in raw["nodes"] if node["id"] == delay["child"])
+    noop_effect = dict(child)
+    noop_effect["id"] = "c2"
+    raw["root"] = "root"
+    raw["nodes"] = [
+        {"kind": "parallel", "id": "root",
+         "required": [delay["id"], "noop"], "optional": []},
+        delay, child,
+        {"kind": "repeat", "id": "noop", "maximum": 1,
+         "interval_minutes": 5, "stop_when": "always", "child": "c2"},
+        noop_effect,
+    ]
+    raw["conditions"] = [{
+        "kind": "game_time", "id": "always", "comparison": "ge", "minute": 0,
+    }]
+    raw["budget"]["effects"] = 2
+    compiled, = [row for row in compiler.compile_world_programs(world)
+                 if row.program_id == "mixed"]
+    return world, initial, compiled, thread_id
+
+
+def test_n10_parallel_delay_replays_required_legs_from_one_snapshot(offline, monkeypatch):
+    world, initial, compiled, thread_id = _seeded_parallel_delay_case()
+    sid, world, initial = _review_and_seed(offline, monkeypatch, world, initial)
+    _configure_turn_clock(monkeypatch, initial.turn_index + 1)
+
+    first = _both_turn(
+        offline, world, initial.model_dump(mode="json"), sid, "观察",
+        "n10-parallel-start",
+    )
+    first_state = WorldState.model_validate(first["world_state"])
+    process, = first_state.npl_program_instances
+    assert process.thread_id == thread_id
+    frame, = process.wait_boundary.continuation
+    assert (frame.kind, frame.node_id, frame.child_id, frame.child_index) == (
+        "parallel", "root", "temporal", 0,
+    )
+
+    second = _both_turn(
+        offline, world, first_state.model_dump(mode="json"), sid, "继续等待",
+        "n10-parallel-not-due",
+    )
+    second_state = WorldState.model_validate(second["world_state"])
+    third = _both_turn(
+        offline, world, second_state.model_dump(mode="json"), sid, "继续等待",
+        "n10-parallel-due",
+    )
+    final = WorldState.model_validate(third["world_state"])
+    completed, = final.npl_program_instances
+    assert completed.wait_boundary is None
+    assert completed.completed_stage_keys == ["n10-delay:mixed:temporal"]
+    assert completed.remaining_effect_budget == compiled.max_effects - 1
+    fire_id = n05.occurrence("meeting", "fire")
+    assert sum(event.id == fire_id for event in final.events) == 1
+    assert not n05.rule_available(world, final, "work", "port")
