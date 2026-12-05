@@ -1024,6 +1024,22 @@ class ResourceGrantHandler:
                                      outcome="success", candidate_state=candidate)
 
 
+class EntityLifecycleHandler:
+    """Prepare a reviewed entity transition without committing it."""
+    def handle(self, context, request, proposal, precondition_result):
+        from app.services.npl_entity_capabilities import candidate, validate_binding
+        _validate_correlation(request, proposal, precondition_result)
+        if not precondition_result.is_valid or not validate_binding(context.world, context.state, request, proposal):
+            return _blocked_result(context, request, proposal, precondition_result, "entity_lifecycle_not_eligible")
+        try:
+            prepared = candidate(context.world, context.state, proposal)
+        except (ValueError, TypeError, KeyError):
+            return _blocked_result(context, request, proposal, precondition_result, "entity_lifecycle_not_eligible")
+        return ActionExecutionResult(action_id=request.action_id, proposal_id=proposal.proposal_id,
+                                     precondition_result=precondition_result, status="accepted",
+                                     outcome="success", candidate_state=prepared)
+
+
 class ExternalPairHandler:
     """One detached two-effect candidate through the common F2 executor."""
 
@@ -1061,6 +1077,7 @@ class ActionExecutor:
                 "opportunity_npc_claim": OpportunityNpcClaimHandler(),
                 "resource_grant": ResourceGrantHandler(),
                 "external_pair": ExternalPairHandler(),
+                "entity_lifecycle": EntityLifecycleHandler(),
             }
         )
 
