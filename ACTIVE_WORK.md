@@ -1,5 +1,35 @@
 # ACTIVE_WORK — URE2 U10 COMPLETE RUNTIME
 
+**Status: IN DEVELOPMENT — single ordinary ChatGPT conversation; no final local acceptance yet.**
+Last updated: 2026-12-05
+
+## Current authoritative handoff
+
+- Active delivery branch: `feature/ure2-u10-chat-completion`.
+- Preserved source candidate: `487efc918cf44bf70fa4b712b2622d6d57c26ce1` on `feature/ure2-u10-complete-runtime`.
+- Current code/test checkpoint: `1466505cb82e23b52784455745bfd7b255a2930d`. This is an intermediate checkpoint, not REVIEW_READY.
+- Execution: ordinary ChatGPT chat owns architecture and code changes; OpenCode performs Windows-local acceptance on exact frozen candidates only, at `D:\BaiduNetdiskDownload\Project Eden`. GitHub is backup/delivery, not an acceptance dependency. No Work/Codex, no manually dispatched Actions, no automatic scheduling claim.
+- Scope remains U10. No U11/NPL2/F9/organization expansion.
+
+### Implemented since preserved source candidate
+
+- Shared static nested-recipe expansion for F5 review and F2/F3 settlement; namespaced leaves, inbound/outbound edges, transitive rule dependencies and internal branches.
+- Per-chunk elapsed minutes/work counters separate from cumulative activity budget; accepted singleton repeat effects, receipts and cursor finalized together.
+- Parallel peers repeat on their own detached snapshots, merging final observed deltas once. U06 progress checkpoint changes are merged relative to the common base.
+- Refused groups discard their unaccepted receipts. Tests added for repeat/cursor/clock, cumulative ceiling, peer repetition, undeclared writes and nested trusted execution/stale review.
+
+### Remaining before one complete U10 acceptance
+
+- Parallel groups and branch-source groups that cannot fit a single chunk currently defer intact or refuse. General partial-group continuation and durable shared-window handling across chunks remain open; do not report these supported.
+- Verify exact F5/F2/F3 saved and ephemeral consumers, all six families, audited events, nested branches, resume/rollback, persistence and old-save compatibility under the integrated candidate. No local tests have been run for the new commits.
+- Complete implementation, then hand one frozen SHA and file list to OpenCode for local verification; report actual failing tests back to this chat. Do not proceed to U11 until U10 passes.
+
+---
+
+## Historical prior-candidate record (not current authority)
+
+# ACTIVE_WORK — URE2 U10 COMPLETE RUNTIME
+
 **Status: REVIEW_READY (local module complete candidate) — awaiting chief-architect final module acceptance. URE2 whole exit remains later U12.**
 Last updated: 2026-12-05
 
