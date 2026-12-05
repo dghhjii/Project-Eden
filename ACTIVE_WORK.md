@@ -367,3 +367,12 @@ python -m pytest -q tests/test_npl2_n06_typed_dsl.py tests/test_npl2_n07_conditi
 - N10 is not included: no game-time advancement, scheduler, Delay/Repeat continuation execution, condition re-evaluation, cross-turn resume, wall-clock job or background worker.
 - No GitHub Actions, full backend suite, real provider or real player save is used as an acceptance dependency.
 
+
+
+### N09 Windows initial result and repair — 2026-12-06
+
+- First exact-SHA report: `cf96c049db9199f76598503135e0ae639c47dd7c`; N09 17 passed / 2 failed / 1 error. N08 47, N06/N07 115, F7 52, migration/F3 22 passed on that SHA.
+- Root causes: the two F7 terminal test fixtures mutated a goal-rooted thread into `merged` / `split` without reciprocal lineage; the Saved/Ephemeral test omitted the shared imported `offline` pytest fixture. The production validator is correct and unchanged.
+- Test-only repair SHA: `fbd8ad3a2fa2d192a09abbb18a45a248e9a60780`. Only `apps/api/tests/test_npl2_n09_lifecycle.py` changed: it now constructs a valid two-parent merge and a valid two-child split with reciprocal IDs, exact goal partition, event evidence and matching timeline; imports the same offline fixture used by N08/F7 tests. The parity test still hits both real HTTP routes.
+- Minimal exact-SHA Windows rerun: `python -m pytest -q tests/test_npl2_n09_lifecycle.py` (20 cases; require 20 passed, zero failed/error/skipped). Other previously passing groups need not be repeated unless the N09 run or OpenCode review identifies a relevant regression.
+- N09 remains not locally accepted pending this exact rerun. No production change, no validator weakening, no test removal/skip, no Actions/full suite/real save/provider.
