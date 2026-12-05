@@ -344,6 +344,38 @@ def _inventory(state, plan, owner):
     return values
 
 
+def _resumable_parallel_evolution(nodes, requests, branch_sources, shared_sources):
+    """Prove a safe cross-turn barrier for independently integrated repeats.
+
+    The general parallel group remains atomic. U09's typed request reads/writes
+    only its own owner/attribute and identity-keyed carry. Disjoint targets with
+    equal declared intervals can therefore commit at a synchronized wave
+    boundary, then continue from the authoritative snapshot without reading a
+    sibling's earlier effects. Branch sources and shared windows still require
+    a whole-node observation and cannot use this optimization.
+    """
+    from app.services.ure_evolution import EvolutionRequest
+    if len(nodes) < 2 or len({node.minutes for node in nodes}) != 1:
+        return False
+    targets = set()
+    for node in nodes:
+        if (node.operation != "evolution" or node.time_mode != "elapsed"
+                or node.node_id in branch_sources or node.node_id in shared_sources):
+            return False
+        request = requests.get(node.node_id)
+        if (type(request) is not tuple or len(request) != 3
+                or type(request[0]) is not EvolutionRequest
+                or type(request[1]) is not str or type(request[2]) is not str
+                or request[0].requested_minutes != node.minutes
+                or node.writes.keys != (request[2],)):
+            return False
+        target = (request[1], request[2])
+        if target in targets:
+            return False
+        targets.add(target)
+    return True
+
+
 def compose_states(graph, initial, requests, *, failure_policy="atomic",
                    world=None, branches=(), checkpoint_scope=None,
                    interval_start_minute=None, resume=None, budget_minutes=None,
@@ -499,8 +531,17 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
             if any(counts) and not all(
                     count == by_id[node_id].repeat
                     for node_id, count in zip(active, counts)):
-                raise CompositionContractError(
-                    "resumed composition cursor splits an indivisible parallel group")
+                if not _resumable_parallel_evolution(
+                        [by_id[nid] for nid in active], requests,
+                        branch_sources, shared_sources):
+                    raise CompositionContractError(
+                        "resumed composition cursor splits an indivisible parallel group")
+                # A wave commits every still-active peer, never a subset.
+                wave = max(counts)
+                if any(count != min(wave, by_id[nid].repeat)
+                       for nid, count in zip(active, counts)):
+                    raise CompositionContractError(
+                        "resumed parallel evolution cursor is not at a wave barrier")
     node_windows = {}
     for node_id, start_minute, end_minute in resume.windows:
         node = by_id.get(node_id)
@@ -582,6 +623,10 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
                      and continuation.get(nid, 0) < by_id[nid].repeat)
         if not live:
             continue
+        active_group = tuple(nid for nid in group if nid not in skipped)
+        resumable_parallel = _resumable_parallel_evolution(
+            [by_id[nid] for nid in active_group], requests,
+            branch_sources, shared_sources)
         group = live
         group_snapshot = current
         group_minutes = {}
@@ -689,7 +734,7 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
         audited_before = audited_instances
         # A branch must observe its entire source, not just its last resumed
         # fragment. A shared window must also be settled within this chunk.
-        atomic_group = (len(group) > 1 or any(
+        atomic_group = ((len(group) > 1 and not resumable_parallel) or any(
             p.condition.source_node_id in group for p in pending)
             or any(by_id[nid].time_mode == "shared_interval" for nid in group)
             or any(n.interval_source_node_id in group for n in graph.nodes))
@@ -857,8 +902,18 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
                 executed_minutes = 0
             break
 
+        if paused and resumable_parallel:
+            # An unfinished peer must have reached the billed wall-clock
+            # frontier. If real family durations differ, do not claim that a
+            # shorter peer also used that interval or resume from the wrong time.
+            frontier = max(group_minutes.values(), default=0)
+            if any(group_minutes.get(nid, 0) != frontier
+                   for nid in group
+                   if already[nid] + len(group_instances.get(nid, ()))
+                   < by_id[nid].repeat):
+                atomic_group = True
         if paused and atomic_group:
-            # Splitting a parallel group changes the shared snapshot, and
+            # Splitting a general parallel group changes the shared snapshot, and
             # splitting a branch source loses its aggregate fact. Defer such
             # groups intact until their full continuation law is available.
             del receipts[receipt_start:]
@@ -903,7 +958,13 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
             if node.time_mode == "elapsed":
                 first = instances[0][0] if instances else None
                 if first is not None:
-                    node_windows.setdefault(node_id, (first, first + minutes))
+                    previous = node_windows.get(node_id)
+                    if previous is not None and previous[1] == first:
+                        node_windows[node_id] = (previous[0], first + minutes)
+                    else:
+                        # An intervening ordinary turn may advance the clock.
+                        # Never represent that idle gap as a settled interval.
+                        node_windows[node_id] = (first, first + minutes)
                 group_elapsed = max(group_elapsed, minutes)
             elif node.time_mode == "shared_interval" and instances:
                 first = instances[0][0]
