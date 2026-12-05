@@ -196,3 +196,52 @@ def test_atomic_refusal_discards_new_cursor_and_interval_windows(monkeypatch):
     assert result.node_windows == ()
     assert result.result.elapsed_minutes == 0
     assert result.candidate_state.model_dump(mode="json") == initial.model_dump(mode="json")
+
+
+def test_accepted_branch_decision_and_skip_set_survive_a_chunk_boundary(monkeypatch):
+    monkeypatch.setattr(
+        "app.services.ure_composition_states._stage_apply", _fake_stage_apply)
+    from app.services.ure_composition_branch import BranchOn, BranchPlan
+
+    graph = RecipeGraph(
+        COMPOSITION_VERSION, "branch-resume",
+        (
+            RecipeNode("source", "production", 5, StageWrites(("source",))),
+            RecipeNode("true_path", "production", 5, StageWrites(("true_path",))),
+            RecipeNode("false_path", "production", 5, StageWrites(("false_path",))),
+        ),
+        (), 15)
+    branch = BranchPlan(
+        "choose", BranchOn("source", "minutes", "ge", 5),
+        ("true_path",), ("false_path",))
+    requests = {
+        "source": {"key": "source", "delta": 1, "minutes": 5},
+        "true_path": {"key": "true_path", "delta": 1, "minutes": 5},
+        "false_path": {"key": "false_path", "delta": 1, "minutes": 5},
+    }
+    initial = WorldState(entity_attributes={"character:lyra": {}})
+    first = compose_states(
+        graph, initial, requests, branches=(branch,),
+        interval_start_minute=100, budget_minutes=5, allow_chunking=True)
+    assert first.status == "paused"
+    assert first.cursor == ("source#0",)
+    assert first.branch_decisions == (("choose", True),)
+    assert first.skipped == ("false_path",)
+
+    resume = ResumeState(
+        completed=frozenset(first.cursor),
+        decisions=first.branch_decisions,
+        skipped=first.skipped,
+        continuation=_continuation(first.cursor),
+        executed_minutes=first.result.elapsed_minutes)
+    second = compose_states(
+        graph, first.candidate_state, requests, branches=(branch,),
+        interval_start_minute=105, resume=resume,
+        budget_minutes=5, allow_chunking=True)
+    attributes = second.candidate_state.entity_attributes["character:lyra"]
+    assert second.status == "completed"
+    assert second.cursor == ("source#0", "true_path#0")
+    assert second.branch_decisions == (("choose", True),)
+    assert second.skipped == ("false_path",)
+    assert attributes == {"source": 1, "true_path": 1}
+    assert "false_path" not in attributes
