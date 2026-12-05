@@ -522,6 +522,13 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
                          for dep in direct_deps[node_id]):
             raise CompositionContractError(
                 "resumed composition cursor contains a node before its dependencies")
+    for plan in branches:
+        source_id = plan.condition.source_node_id
+        if (continuation.get(source_id, 0) == by_id[source_id].repeat
+                and plan.branch_id not in decision_ids
+                and source_id not in expected_skipped):
+            raise CompositionContractError(
+                "resumed composition cursor lacks an accepted branch decision")
     branch_sources = {plan.condition.source_node_id for plan in branches}
     shared_nodes = {node.node_id for node in graph.nodes
                     if node.time_mode == "shared_interval"}
@@ -532,16 +539,24 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
         if 0 < count < by_id[node_id].repeat:
             raise CompositionContractError(
                 "resumed composition cursor splits an indivisible branch/interval node")
+    unfinished_frontier = False
+    partial_parallel_frontiers = []
     for group in graph.parallel_groups(branches):
         active = [node_id for node_id in group if node_id not in expected_skipped]
+        if unfinished_frontier and any(continuation.get(nid, 0) for nid in active):
+            raise CompositionContractError(
+                "resumed composition cursor jumps past an unfinished group")
+        if any(continuation.get(nid, 0) < by_id[nid].repeat for nid in active):
+            unfinished_frontier = True
         if len(active) > 1:
             counts = [continuation.get(node_id, 0) for node_id in active]
             if any(counts) and not all(
                     count == by_id[node_id].repeat
                     for node_id, count in zip(active, counts)):
-                if not _resumable_parallel_evolution(
-                        [by_id[nid] for nid in active], requests,
-                        branch_sources, shared_sources):
+                if (interval_start_minute is None
+                        or not _resumable_parallel_evolution(
+                            [by_id[nid] for nid in active], requests,
+                            branch_sources, shared_sources)):
                     raise CompositionContractError(
                         "resumed composition cursor splits an indivisible parallel group")
                 # A wave commits every still-active peer, never a subset.
@@ -550,6 +565,7 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
                        for nid, count in zip(active, counts)):
                     raise CompositionContractError(
                         "resumed parallel evolution cursor is not at a wave barrier")
+                partial_parallel_frontiers.append(tuple(active))
     node_windows = {}
     for node_id, start_minute, end_minute in resume.windows:
         node = by_id.get(node_id)
@@ -571,6 +587,16 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
                     or child_window[1] > parent_window[1]):
                 raise CompositionContractError(
                     "resumed shared interval window exceeds its source window")
+    for group in partial_parallel_frontiers:
+        if any(continuation.get(nid, 0) and nid not in node_windows
+               for nid in group):
+            raise CompositionContractError(
+                "resumed parallel evolution cursor lacks its accepted windows")
+        frontier = max(node_windows[nid][1] for nid in group if nid in node_windows)
+        if any(node_windows[nid][1] != frontier for nid in group
+               if continuation.get(nid, 0) < by_id[nid].repeat):
+            raise CompositionContractError(
+                "resumed parallel evolution windows disagree at the wave barrier")
     resume_node_windows = dict(node_windows)
     for node in graph.nodes:
         if node.time_mode == "shared_interval":
@@ -590,7 +616,9 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
                 if source_window[1] != interval_start_minute:
                     raise CompositionContractError(
                         "shared interval child can resume only at its source-window boundary")
-    pending = [p for p in branches if p.branch_id not in {d[0] for d in resume.decisions}]
+    pending = [p for p in branches
+               if p.branch_id not in decision_ids
+               and p.condition.source_node_id not in expected_skipped]
     stopped = False
     paused = False
     reason = ""
@@ -635,14 +663,16 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
                     skipped.append(node_id)
                     changed = True
 
+        pending = [p for p in pending if p.condition.source_node_id not in skipped]
         live = tuple(nid for nid in group if nid not in skipped
                      and continuation.get(nid, 0) < by_id[nid].repeat)
         if not live:
             continue
         active_group = tuple(nid for nid in group if nid not in skipped)
-        resumable_parallel = _resumable_parallel_evolution(
-            [by_id[nid] for nid in active_group], requests,
-            branch_sources, shared_sources)
+        resumable_parallel = (interval_start_minute is not None
+                              and _resumable_parallel_evolution(
+                                  [by_id[nid] for nid in active_group], requests,
+                                  branch_sources, shared_sources))
         group = live
         group_snapshot = current
         group_minutes = {}
@@ -698,6 +728,9 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
                 raise CompositionContractError(
                     f"composition node {node_id} used an interval outside "
                     f"its reviewed duration")
+            if node.time_mode == "instant" and minutes:
+                raise CompositionContractError(
+                    f"composition instant node {node_id} attempted to consume time")
             receipt = _build_receipt(
                 node_id=node_id, node=node, instance=instance, start=start,
                 minutes=minutes, base=base, result=inner, meta=meta,
