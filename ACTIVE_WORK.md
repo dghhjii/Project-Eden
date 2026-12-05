@@ -355,3 +355,15 @@ python -m pytest -q tests/test_npl2_n06_typed_dsl.py tests/test_npl2_n07_conditi
 ```
   N08 expected collection 47; record actual counts, skip/fail and exit. The 306 coordinator/API tests passed at 31a and do not need repetition because only the N08 test file changed; do not label that historical 306 as a new-SHA run. No full backend, no Actions, no real provider/save. N09 remains blocked until this exact candidate passes.
 - Detailed diagnosis and acceptance boundaries: `docs/NPL_2_N08_EXECUTION.md`; status snapshot: `docs/PROJECT_STATUS.md`.
+
+
+## Current handoff — 2026-12-06 NPL2-N09 (supersedes the earlier N08-blocked note above)
+
+- N08 finite acceptance was reported by the user from OpenCode for checkpoint `c2654339018df50ed15a39d358403cb8eae266e5`: N08 47 passed and combined N06/N07 115 passed. This is bounded N08 evidence only.
+- N09 branch: `feature/npl2-n09-process-lifecycle-20261206`, descended from c265433. The implementation is present on this branch; do not rebase/force-push/merge. A comparison with `main` showed the branch 3 commits behind due to separate F11 documentation changes.
+- N09 code is implemented across reviewed F7 goal binding/fingerprint, typed process and wait records, WorldState v18 migration, F3 lifecycle reconciliation, Saved/Ephemeral coordinator integration, activation replay filtering and immutable F7 evidence projection.
+- N09 focused test file: `apps/api/tests/test_npl2_n09_lifecycle.py`, 18 collected cases expected. It covers start, immutable start evidence, F7 progress, stalled/dormant pause, resume, resolved/failed/abandoned/merged/split terminal outcomes, aftermath, ambiguous/unbound threads, definition changed/missing, terminal no-resurrection, duplicate observations, v17 migration, Saved/Ephemeral parity, durable persistence and replay rejection.
+- N09 is an **implementation candidate, not locally accepted**. ChatGPT has not run pytest. OpenCode is read-only and must run the five exact groups in `docs/NPL_2_N09_EXECUTION.md` on the final frozen SHA, then return commands, exit codes, pass/fail/skip counts and logs. Any failure returns to this same ChatGPT chat for a scoped repair and a new SHA.
+- N10 is not included: no game-time advancement, scheduler, Delay/Repeat continuation execution, condition re-evaluation, cross-turn resume, wall-clock job or background worker.
+- No GitHub Actions, full backend suite, real provider or real player save is used as an acceptance dependency.
+
