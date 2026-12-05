@@ -474,6 +474,7 @@ class RulePackageActionHandler:
                 from app.services.ure_production_adapter import (
                     reviewed_plan, production_inventory, project_multi_production,
                     build_replay_identity, plan_digest, settle_production, multi_action_outcome,
+                    verify_multi_conditions,
                 )
                 from app.services.ure_math import Quantity
                 from hashlib import sha256
@@ -485,6 +486,8 @@ class RulePackageActionHandler:
                 plan = reviewed_plan(spec, package.attributes)
                 actor_key = request.actor_ref.storage_key
                 values = context.state.entity_attributes.get(actor_key, {})
+                if plan.multi is not None:
+                    verify_multi_conditions(rule, package.attributes, values)
                 snapshot = sha256(_json.dumps(
                     {"world": context.world.id, "turn": context.state.turn_index,
                      "values": {k: values.get(k) for k in plan.world_keys()}},

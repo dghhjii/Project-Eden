@@ -14,7 +14,7 @@ from app.services.opportunity_rules import (
 )
 from app.services.rule_engine import (
     MechanicsState, EntityState as MechanicsEntityState, RuleActionRequest, execute_action, resolve_objective_check,
-    is_v2_check, probe_v2_check, protected_layered_keys, validate_layered_values, GradedActionRule, DirectedContestActionRule,
+    is_v2_check, probe_v2_check, protected_layered_keys, validate_layered_values, GradedActionRule, DirectedContestActionRule, ReviewedProductionActionRule,
 )
 from app.services.state_engine import resolve_npc_presence
 from app.services.state_transition import CURRENT_WORLD_STATE_SCHEMA_VERSION
@@ -237,6 +237,14 @@ def _action_options(world, state, scope, *, contest_review=None, include_cohort_
                 if len(eligible) > MAX_OPTIONS:
                     return ()
                 continue
+            if isinstance(rule, ReviewedProductionActionRule) and rule.reviewed_production.version == 2:
+                from app.services.ure_production_adapter import probe_reviewed_multi_rule
+                if probe_reviewed_multi_rule(rule, package.attributes, values, actor_key).status != "ready":
+                    continue
+                eligible.append((key, rule, None))
+                if len(eligible) > MAX_OPTIONS:
+                    return ()
+                continue
             if is_v2_check(rule):
                 if not probe_v2_check(package, mechanics, RuleActionRequest(rule_id=key, actor_id=actor_key)):
                     continue
@@ -281,7 +289,9 @@ def _action_options(world, state, scope, *, contest_review=None, include_cohort_
                                **({"target": target_key} if target_key is not None else {})})),
         label=rule.label, minutes=rule.minutes,
         target=_fixed_target(world, target_key),
-        minutes_are_limit=True if isinstance(rule, GradedActionRule) or rule.objective_work is not None or target_key is not None else None,
+        minutes_are_limit=True if (isinstance(rule, GradedActionRule) or rule.objective_work is not None
+                                  or target_key is not None or (isinstance(rule, ReviewedProductionActionRule)
+                                  and rule.reviewed_production.version == 2)) else None,
     ) for key, rule, target_key in eligible)
     if withdrawal is not None:
         from app.services.ure_contest_disengagement import withdrawal_identity

@@ -243,6 +243,36 @@ def settle_production(plan, inventory, *, batches, identity):
     return probe, compute_production(request, identity)
 
 
+def verify_multi_conditions(rule, attributes, values):
+    for condition in rule.conditions:
+        if condition.role != "actor" or condition.attribute not in values:
+            raise ValueError("multi-production condition requires live actor attribute")
+        actual = values[condition.attribute]
+        attributes[condition.attribute].check(actual)
+        expected = condition.value
+        passed = (actual == expected if condition.op == "eq" else
+                  actual != expected if condition.op == "ne" else
+                  actual >= expected if condition.op == "gte" else
+                  actual <= expected)
+        if not passed:
+            raise ValueError("multi-production condition failed")
+
+
+def probe_reviewed_multi_rule(rule, attributes, values, actor_key):
+    """No sampling or writes: exact material and storage-capacity preflight."""
+    verify_multi_conditions(rule, attributes, values)
+    plan = reviewed_plan(rule.reviewed_production, attributes)
+    if plan.multi is None:
+        raise ValueError("explicit multi-resource rule required")
+    inventory = production_inventory(plan, values)
+    slots = tuple(InventorySlot(key, Quantity(inventory[key], 1, unit),
+                                Quantity(dict(plan.capacities)[key], 1, unit))
+                  for key, unit in sorted(plan.multi.resources().items()))
+    batches = rule.reviewed_production.requested_batches
+    return probe_production(ProductionRequest(actor_key, plan.recipe(), slots,
+        batches, batches, batches * plan.minutes_per_batch, True))
+
+
 def multi_action_outcome(settled):
     if settled.outcome == "executed_failure":
         return "failure"
@@ -256,7 +286,9 @@ def recompute_multi_action(world, state, package, rule, *, actor_key, scope, att
     plan = reviewed_plan(rule.reviewed_production, package.attributes)
     if plan.multi is None:
         raise ValueError("V2 production required")
-    inventory = production_inventory(plan, state.entity_attributes.get(actor_key, {}))
+    values = state.entity_attributes.get(actor_key, {})
+    verify_multi_conditions(rule, package.attributes, values)
+    inventory = production_inventory(plan, values)
     snapshot = _digest({"world": world.id, "turn": state.turn_index, "values": inventory})
     identity = build_replay_identity(
         world_id=world.id, scope=scope, attempt_id=attempt_id, actor_key=actor_key,

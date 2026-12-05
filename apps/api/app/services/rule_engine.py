@@ -1479,6 +1479,8 @@ def execute_action(
         return ActionResult("blocked", current.model_copy(deep=True), 0, "graded settlement requires trusted runtime")
     if isinstance(rule, DirectedContestActionRule):
         return ActionResult("blocked", current.model_copy(deep=True), 0, "directed contest requires trusted reviewed runtime")
+    if isinstance(rule, ReviewedProductionActionRule) and rule.reviewed_production.version == 2:
+        return ActionResult("blocked", current.model_copy(deep=True), 0, "multi-resource production requires trusted reviewed runtime")
     if request.actor_id not in current.entities:
         return ActionResult("blocked", current.model_copy(deep=True), 0, "unknown_actor")
     if rule.requires_target:
