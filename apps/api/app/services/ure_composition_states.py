@@ -507,6 +507,8 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
         if (node is None or node.time_mode not in ("elapsed", "shared_interval")
                 or type(start_minute) is not int or start_minute < 0
                 or type(end_minute) is not int or end_minute < start_minute
+                or (interval_start_minute is not None
+                    and end_minute > interval_start_minute)
                 or continuation.get(node_id, 0) == 0
                 or node_id in node_windows):
             raise CompositionContractError("invalid resumed composition interval window")
