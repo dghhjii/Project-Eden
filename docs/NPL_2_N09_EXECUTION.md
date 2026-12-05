@@ -80,3 +80,16 @@ python -m pytest -q tests/test_npl2_n09_lifecycle.py
 ```
   This re-runs all 20 N09 cases, including both repaired lineage cases and the real Saved/Ephemeral parity consumer. Require exit 0, 20 passed, zero failed/errors/skips. The other four groups above passed on the previous SHA and no production source changed in this repair; rerun them only if OpenCode's complete review finds a relevant regression or the N09 run exposes one.
 - No GitHub Actions, full backend suite, real provider or real player save. The repair SHA remains **NOT LOCAL_ACCEPTED** until its exact-SHA N09 command passes.
+
+
+## 2026-12-06 — second Windows report and fingerprint-order repair
+
+- User-forwarded exact-SHA result for `502560b8a8e2e9dde2429597bd4d736f45df3175`: N09 18 passed / 2 failed / 0 errors; Saved/Ephemeral parity passed. The two failures were the valid-lineage merged/split cases, both rejected by `_validate_pinned_wait_boundary` with `N09 wait cursor owner fingerprint is stale`.
+- Independent source trace: `npl_dsl_compiler.py` includes the complete authored character/goal identity set in `world_contract` before computing each program fingerprint (not only the root program's explicitly bound goal). The merged/split fixtures added Ivy and Ivy's goal **after** `_seeded_waiting_case()` had compiled the root and minted its wait cursor. F3 then correctly recompiled the now-changed world definition and rejected the stale fingerprint. This is a fixture ordering defect; the production fingerprint pinning and stale-cursor guard are correct.
+- Repair SHA: `f7f57dc8ebd8023d4d0e212e987e16e392493b32`. Only `apps/api/tests/test_npl2_n09_lifecycle.py` changed (9 additions / 4 deletions). `_seeded_waiting_case(include_ivy=True)` now adds all lineage participant identities/goals and evidence before calling `compile_world_programs` and creating the observation. Both merged and split cases use this setup; the later graph construction is unchanged. Production `npl_program_lifecycle.py`, compiler fingerprint logic and all security guards are byte-for-byte unchanged. No test removed/skipped.
+- Minimal exact-SHA Windows recheck from `apps/api`, detached read-only worktree:
+```powershell
+python -m pytest -q tests/test_npl2_n09_lifecycle.py
+```
+  Require exit 0, 20 passed, zero failed/errors/skips. This includes the two legal F7 lineage transitions, Saved/Ephemeral HTTP parity, persisted session projection and HTTP 409 replay check.
+- Prior four groups on `cf96c049` and parity on `502560b8` remain historical evidence only; they do not constitute acceptance of `f7f57dc`. N09 remains **NOT LOCAL_ACCEPTED** until the exact-SHA recheck is returned. No Actions, full suite, real provider or real save.
