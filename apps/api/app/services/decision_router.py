@@ -76,7 +76,8 @@ def is_recipe_planning_request(request: GameTurnRequest) -> bool:
     if not _explicit_recipe_request(request.player_action):
         return False
     eligibility = classify_player_task(request)
-    if eligibility.route == "local" or eligibility.reason == "dedicated_authority_required":
+    if (eligibility.route == "local" or eligibility.reason == "dedicated_authority_required"
+            or eligibility.category in {"negated", "high_impact", "target_required", "ambiguous", "invalid_context"}):
         return False
     from app.services.opportunity_rules import match_opportunity_rule
     if match_opportunity_rule(request.world, request.player_action) is not None:
@@ -99,7 +100,7 @@ async def route_player_action(
     metadata = dict(task_category=eligibility.category, initial_route=eligibility.route,
                     eligibility_reason=eligibility.reason)
     candidate = eligibility.candidate
-    recipe_requested = _explicit_recipe_request(request.player_action)
+    recipe_requested = is_recipe_planning_request(request)
     semantic_options = ()
     semantic_text = request.player_action
     if eligibility.category == "unknown":
