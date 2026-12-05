@@ -1,0 +1,271 @@
+"""U12 real reviewed V2 multi-resource production, no external providers."""
+from copy import deepcopy
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import main as main_module
+from app.repositories.sessions import create_session, get_session
+from app.repositories.composition_audits import read_composition_audit
+from app.schemas import WorldDefinition, WorldState
+from app.services.action_executor import ActionExecutor
+from app.services.rule_engine import RulePackage, ReviewedProductionActionRule
+from app.services.ure_production_adapter import (
+    reviewed_plan, probe_reviewed_multi_rule, build_replay_identity,
+    plan_digest, settle_production, project_multi_production,
+)
+from app.services.ure_recipe_capabilities import build_recipe_capabilities
+from app.services.world_profile import resolve_world_profile
+from test_player_relationship_evidence import make_world, opening
+from test_ure2_u10_composition_complete import _attr
+from test_ure2_u11_recipe_consumers import FakeJev, wire, absolute
+from test_ure_production_saved_turn import _wire
+from test_world_review_lifecycle import api  # noqa: F401
+
+ACTOR = "character:hero"
+RESOURCES = {"steel", "power", "parts", "vehicle", "waste"}
+
+
+def manufacturing_mechanics(*, waste_capacity=20, steel=20, power=20, gate=None):
+    attrs = {
+        "steel": _attr("steel", steel, 0, 100, "kg"),
+        "power": _attr("power", power, 0, 100, "kwh"),
+        "parts": _attr("parts", 20, 0, 100, "piece"),
+        "vehicle": _attr("vehicle", 0, 0, 20, "car"),
+        "waste": _attr("waste", 0, 0, waste_capacity, "kg"),
+        "skill": _attr("skill", 10, 0, 1000, "point"),
+    }
+    rule = {
+        "label": "Assemble vehicle", "minutes": 12,
+        "reviewed_production": {
+            "version": 2, "conversion_ref": "assemble", "minutes_per_batch": 4,
+            "requested_batches": 3,
+            "outcomes": [{
+                "grade": "standard", "weight": 10000,
+                "inputs": [
+                    {"attribute": "steel", "unit": "kg", "amount": 3, "loss": 1},
+                    {"attribute": "power", "unit": "kwh", "amount": 2},
+                    {"attribute": "parts", "unit": "piece", "amount": 1},
+                ],
+                "outputs": [
+                    {"attribute": "vehicle", "unit": "car", "amount": 2, "kind": "primary"},
+                    {"attribute": "waste", "unit": "kg", "amount": 1, "kind": "byproduct"},
+                ],
+            }],
+        },
+    }
+    if gate is not None:
+        attrs["licensed"] = {"label": "licensed", "kind": "boolean", "default": gate}
+        rule["conditions"] = [{"role": "actor", "attribute": "licensed", "op": "eq", "value": True}]
+    return {"version": 1, "attributes": attrs, "actions": {
+        "assemble": rule,
+        "develop": {"label": "Train", "minutes": 5, "reviewed_evolution": {
+            "version": 1, "owner_key": ACTOR, "attribute": "skill", "unit": "point",
+            "lower_ticks": 0, "upper_ticks": 1000, "rate_ticks_per_minute": 10,
+            "direction": "increase",
+        }},
+    }}
+
+
+def manufacturing_world(**kwargs):
+    world = make_world()
+    world.title = "Synthetic multi-resource factory"
+    world.world_bible.mechanics = manufacturing_mechanics(**kwargs)
+    return WorldDefinition.model_validate(world.model_dump(mode="json"))
+
+
+def manufacturing_graph():
+    return {"version": 2, "recipe_id": "manufacturing-workflow",
+            "nodes": [{"node_id": "build", "capability_id": "assemble"},
+                      {"node_id": "train", "capability_id": "develop"}],
+            "edges": [["build", "train"]]}
+
+
+def expected(before, count):
+    old = before.entity_attributes[ACTOR]
+    return {**old, "steel": old["steel"] - 3 * count,
+            "power": old["power"] - 2 * count, "parts": old["parts"] - count,
+            "vehicle": old["vehicle"] + 2 * count, "waste": old["waste"] + count}
+
+
+def create_test_session(monkeypatch, **kwargs):
+    monkeypatch.setenv("EDEN_BUDGET_ENABLED", "false")
+    sid = create_session(manufacturing_world(**kwargs), opening())["session_id"]
+    saved = get_session(sid)
+    return sid, saved["world"], saved["world_state"]
+
+
+def post(client, sid, world, before, saved_scope, body, request_id):
+    if saved_scope:
+        return client.post(f"/api/sessions/{sid}/turns", json={**body, "request_id": request_id})
+    return client.post("/api/game/turn", json={**body, "world": world.model_dump(mode="json"),
+                       "world_state": before.model_dump(mode="json")})
+
+
+def options(client, sid, world, state, saved_scope):
+    response = (client.get(f"/api/sessions/{sid}/action-options") if saved_scope else
+                client.post("/api/game/action-options", json={"world": world.model_dump(mode="json"),
+                            "world_state": state.model_dump(mode="json")}))
+    assert response.status_code == 200, response.text
+    return response.json()["options"]
+
+
+@pytest.mark.parametrize("saved_scope", [True, False])
+@pytest.mark.parametrize("capacity,count", [(20, 3), (2, 2)])
+def test_actual_structured_production_conserves_all_channels(api, monkeypatch, saved_scope, capacity, count):
+    sid, world, before = create_test_session(monkeypatch, waste_capacity=capacity)
+    _wire(monkeypatch)
+    client = TestClient(main_module.app)
+    selection = next(o for o in options(client, sid, world, before, saved_scope)
+                     if o["selection"]["action_id"] == "assemble")
+    assert selection["minutes_are_limit"] is True
+    result = post(client, sid, world, before, saved_scope,
+                  {"structured_action": selection["selection"]}, "u12-multi")
+    assert result.status_code == 200, result.text
+    after = WorldState.model_validate(result.json()["world_state"])
+    assert after.entity_attributes[ACTOR] == expected(before, count)
+    assert absolute(after) - absolute(before) == 4 * count
+    assert after.turn_index == before.turn_index + 1
+    for key in before.entity_attributes:
+        if key != ACTOR:
+            assert after.entity_attributes[key] == before.entity_attributes[key]
+    assert get_session(sid)["world_state"] == (after if saved_scope else before)
+    if saved_scope:
+        duplicate = post(client, sid, world, after, True,
+                         {"structured_action": selection["selection"]}, "u12-multi")
+        assert duplicate.status_code == 409
+        assert get_session(sid)["world_state"] == after
+
+
+@pytest.mark.parametrize("saved_scope", [True, False])
+def test_actual_dynamic_multi_production_then_evolution(api, monkeypatch, saved_scope):
+    sid, world, before = create_test_session(monkeypatch)
+    package = resolve_world_profile(world.world_bible).rule_package
+    caps = build_recipe_capabilities(world, before, package, actor_key=ACTOR)
+    assert set(caps["assemble"].writes) == {f"{ACTOR}.{k}" for k in RESOURCES}
+    fake = FakeJev(manufacturing_graph())
+    wire(monkeypatch, fake)
+    client = TestClient(main_module.app)
+    preview = post(client, sid, world, before, saved_scope,
+                   {"player_action": "设计一套生产工序"}, "u12-multi-preview")
+    assert preview.status_code == 200, preview.text
+    offer = preview.json()["recipe_proposal"]
+    assert offer and offer["recipe_id"] == "manufacturing-workflow"
+    planned = WorldState.model_validate(preview.json()["world_state"])
+    assert planned.entity_attributes == before.entity_attributes
+    assert absolute(planned) == absolute(before) and planned.turn_index == before.turn_index
+    assert get_session(sid)["world_state"] == before
+    settled = post(client, sid, world, planned, saved_scope,
+                   {"structured_action": offer["selection"]}, "u12-multi-confirm")
+    assert settled.status_code == 200, settled.text
+    after = WorldState.model_validate(settled.json()["world_state"])
+    assert after.entity_attributes[ACTOR] == {**expected(before, 3), "skill": 60}
+    assert absolute(after) - absolute(before) == 17
+    assert len(fake.calls) == 1
+    if saved_scope:
+        assert get_session(sid)["world_state"] == after
+        audit = read_composition_audit(sid, after.turn_index)
+        assert audit and audit.body()["version"] == 3
+        assert {r.operation for r in audit.receipts} == {"production", "evolution"}
+    else:
+        assert get_session(sid)["world_state"] == before
+
+
+@pytest.mark.parametrize("defect", ["steel", "power", "capacity", "condition"])
+def test_blocked_multi_production_is_not_offered_or_applied(api, monkeypatch, defect):
+    kwargs = {"steel": {"steel": 2}, "power": {"power": 1}, "capacity": {"waste_capacity": 0},
+              "condition": {"gate": False}}[defect]
+    sid, world, before = create_test_session(monkeypatch, **kwargs)
+    _wire(monkeypatch)
+    client = TestClient(main_module.app)
+    assert not any(o["selection"]["action_id"] == "assemble"
+                   for o in options(client, sid, world, before, True))
+    response = post(client, sid, world, before, True,
+                    {"player_action": "Assemble vehicle"}, "u12-multi-blocked")
+    assert response.status_code in (200, 409), response.text
+    after = get_session(sid)["world_state"]
+    assert after.entity_attributes == before.entity_attributes
+    assert absolute(after) == absolute(before)
+    assert not any(e.event_type == "rule_action" for e in after.events)
+
+
+def test_f3_refuses_forged_multi_output_after_real_f2(api, monkeypatch):
+    sid, world, before = create_test_session(monkeypatch)
+    _wire(monkeypatch)
+    original = ActionExecutor.execute
+    def forged(self, context, request, proposal, precondition_result):
+        result = original(self, context, request, proposal, precondition_result)
+        if result.status == "accepted" and request.intent == "Assemble vehicle":
+            candidate = result.candidate_state.model_copy(deep=True)
+            candidate.entity_attributes[ACTOR]["vehicle"] += 1
+            return result.model_copy(update={"candidate_state": candidate})
+        return result
+    monkeypatch.setattr(ActionExecutor, "execute", forged)
+    response = post(TestClient(main_module.app), sid, world, before, True,
+                    {"player_action": "Assemble vehicle"}, "u12-multi-forged")
+    assert response.status_code in (200, 409), response.text
+    after = get_session(sid)["world_state"]
+    assert after.entity_attributes == before.entity_attributes
+    assert absolute(after) == absolute(before)
+    assert not any(e.event_type == "rule_action" for e in after.events)
+
+
+@pytest.mark.parametrize("defect", ["missing_attribute", "unit", "duplicate", "loss", "role", "mixed_version"])
+def test_invalid_multi_rule_is_rejected_at_package_load(defect):
+    raw = manufacturing_mechanics()
+    spec = raw["actions"]["assemble"]["reviewed_production"]
+    outcome = spec["outcomes"][0]
+    if defect == "missing_attribute":
+        del raw["attributes"]["waste"]
+    elif defect == "unit":
+        outcome["inputs"][1]["unit"] = "wrong"
+    elif defect == "duplicate":
+        outcome["inputs"].append(deepcopy(outcome["inputs"][0]))
+    elif defect == "loss":
+        outcome["inputs"][0]["loss"] = 4
+    elif defect == "role":
+        outcome["outputs"][0]["attribute"] = "steel"
+        outcome["outputs"][0]["unit"] = "kg"
+    else:
+        spec["input_attribute"] = "steel"
+    with pytest.raises(ValueError):
+        RulePackage.model_validate(raw)
+
+
+def test_grade_specific_waste_and_quality_replay():
+    raw = manufacturing_mechanics()
+    spec = raw["actions"]["assemble"]["reviewed_production"]
+    spec["outcomes"][0]["weight"] = 4000
+    high = deepcopy(spec["outcomes"][0])
+    high.update(grade="high", weight=4000)
+    high["outputs"][0]["amount"] = 3
+    failure = {"grade": "executed_failure", "weight": 2000,
+               "inputs": [{"attribute": "steel", "unit": "kg", "amount": 2, "loss": 1}],
+               "outputs": [{"attribute": "waste", "unit": "kg", "amount": 1, "kind": "byproduct"}]}
+    spec["outcomes"].extend([high, failure])
+    spec["failure_authorized"] = True
+    package = RulePackage.model_validate(raw)
+    rule = package.actions["assemble"]
+    assert isinstance(rule, ReviewedProductionActionRule)
+    plan = reviewed_plan(rule.reviewed_production, package.attributes)
+    inventory = {key: package.attributes[key].default for key in RESOURCES}
+    assert probe_reviewed_multi_rule(rule, package.attributes, inventory, ACTOR).batches == 3
+    seen = set()
+    for i in range(100):
+        identity = build_replay_identity(world_id="synthetic", scope=("saved", "test"),
+            attempt_id=f"attempt-{i}", actor_key=ACTOR, plan=plan,
+            snapshot_digest="a"*64, configuration_digest=plan_digest(plan))
+        _, result = settle_production(plan, inventory, batches=1, identity=identity)
+        assert result == settle_production(plan, inventory, batches=1, identity=identity)[1]
+        receipt, = result.batches
+        seen.add(receipt.grade)
+        bucket = dict(inventory)
+        project_multi_production(plan, bucket, result)
+        if receipt.grade == "executed_failure":
+            assert bucket == {**inventory, "steel": 18, "waste": 1}
+        else:
+            assert bucket == {**inventory, "steel": 17, "power": 18, "parts": 19,
+                              "vehicle": 3 if receipt.grade == "high" else 2, "waste": 1}
+        if len(seen) == 3:
+            break
+    assert seen == {"standard", "high", "executed_failure"}
