@@ -325,6 +325,7 @@ def test_real_saved_turn_pauses_then_resumes_without_replaying_completed_repeat(
     assert len(first_entries) == 1
     first_activity = next(iter(first_entries.values()))
     assert first_activity.status == "paused"
+    assert first_activity.turn_index == state1.turn_index
     assert first_activity.cursor == ("train_twice#0",)
     assert first_activity.continuation == (("train_twice", 1),)
     assert first_activity.elapsed_minutes == 720
@@ -340,6 +341,7 @@ def test_real_saved_turn_pauses_then_resumes_without_replaying_completed_repeat(
     assert len(final_entries) == 1
     final_activity = next(iter(final_entries.values()))
     assert final_activity.status == "completed"
+    assert final_activity.turn_index == state2.turn_index
     assert final_activity.cursor == ("train_twice#0", "train_twice#1")
     assert final_activity.continuation == (("train_twice", 2),)
     assert final_activity.elapsed_minutes == 1440
