@@ -128,7 +128,10 @@ def test_catalog_is_complete_and_disabled_operations_fail_closed():
                        ("social", "membership_change"), ("social", "authority_change"),
                        ("information", "introduce"), ("information", "reveal"),
                        ("information", "transmit"),
-                       ("opportunity_task", "opportunity_open")}
+                       ("environment", "location_state_change"),
+                       ("environment", "modifier_apply"), ("environment", "modifier_remove"),
+                       ("opportunity_task", "opportunity_open"), ("opportunity_task", "opportunity_close"),
+                       ("opportunity_task", "task_introduce"), ("opportunity_task", "objective_change")}
     for key, definition in registry.CAPABILITIES.items():
         if definition.enabled:
             for version in definition.versions:
