@@ -135,13 +135,17 @@ def reconcile_program_instances(
             or (status == "terminal" and old.aftermath_event_ids != thread.evidence_event_ids)
         )
         if changed:
+            transition_refs = (
+                [thread.last_progress_event_id] if thread.last_progress_event_id
+                else list(thread.evidence_event_ids)
+            )
             records[instance_id] = old.model_copy(update={
                 "status": status,
                 "pause_reason": pause_reason,
                 "terminal_outcome": outcome,
                 "wait_boundary": None if status == "terminal" else old.wait_boundary,
-                "last_transition_event_ids": list(thread.evidence_event_ids),
-                "aftermath_event_ids": list(thread.evidence_event_ids) if status == "terminal" else [],
+                "last_transition_event_ids": transition_refs,
+                "aftermath_event_ids": transition_refs if status == "terminal" else [],
                 "updated_turn": final_state.turn_index,
             })
 
@@ -252,6 +256,11 @@ def validate_program_instance_transition(
             raise ValueError("N09 process lacks its accepted parent event")
         if not set(row.parent_event_ids).issubset(set(thread.evidence_event_ids)):
             raise ValueError("N09 process parent events are not F7 evidence")
+        thread_event_refs = set(thread.evidence_event_ids)
+        if thread.last_progress_event_id:
+            thread_event_refs.add(thread.last_progress_event_id)
+        if not set(row.last_transition_event_ids).issubset(thread_event_refs):
+            raise ValueError("N09 transition references are not F7 accepted progress")
         if (row.created_turn > row.updated_turn
                 or row.updated_turn > candidate_state.turn_index):
             raise ValueError("N09 process revision outside accepted timeline")
@@ -293,8 +302,12 @@ def validate_program_instance_transition(
         ):
             raise ValueError("N09 process lifecycle does not match canonical F7 state")
         if row.status == "terminal":
+            expected_aftermath = (
+                [thread.last_progress_event_id] if thread.last_progress_event_id
+                else list(thread.evidence_event_ids)
+            )
             if (row.wait_boundary is not None
-                    or row.aftermath_event_ids != thread.evidence_event_ids):
+                    or row.aftermath_event_ids != expected_aftermath):
                 raise ValueError("N09 terminal process requires exact F7 aftermath evidence")
         elif row.aftermath_event_ids:
             raise ValueError("N09 nonterminal process cannot claim aftermath")
