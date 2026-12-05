@@ -394,3 +394,43 @@ def test_control_cannot_hide_affected_location_outside_scope():
     install(world,raw)
     with pytest.raises(ValueError,match="out-of-scope"):
         compiler.compile_world_programs(world)
+
+
+def test_task_condition_is_typed_and_never_assumes_future_task_exists():
+    world,state=rule_fixture()
+    raw=simple(world)
+    raw["conditions"]=[{"kind":"objective","id":"task","owner":ref("character","mira"),
+                         "task_id":"future-task","status":"open"}]
+    raw["trigger"]="task"
+    entry=install(world,raw)
+    assert compiler.compile_world_programs(world)
+    assert not any(t.id=="future-task" for t in state.tasks)
+    entry.components[compiler.CONFIG].data["conditions"][0]["status"]="active"
+    with pytest.raises(ValueError,match="task status"):
+        compiler.compile_world_programs(world)
+
+
+def test_actual_unreviewed_saved_creation_and_ephemeral_invalid_ast_refused(offline,monkeypatch):
+    from test_f6_exit_matrix import NEUTRAL
+    from test_world_review_lifecycle import counts
+    world,state=rule_fixture()
+    entry=install(world,simple(world))
+    before=counts()
+    rejected=offline.post("/api/sessions",json={
+        "world":world.model_dump(mode="json"),"opening_turn":NEUTRAL.model_dump(mode="json")})
+    assert rejected.status_code==409 and "N06" in rejected.text
+    assert counts()==before
+    payload={"world":world.model_dump(mode="json"),"world_state":state.model_dump(mode="json")}
+    options=offline.post("/api/game/action-options",json=payload)
+    assert options.status_code==200,options.text
+    assert "work" in {o["selection"]["action_id"] for o in options.json()["options"]}
+    corrupt=state.model_copy(deep=True)
+    corrupt.entity_states.append(EntityState(ref=entry.ref))
+    bad={**payload,"world_state":corrupt.model_dump(mode="json")}
+    assert offline.post("/api/game/action-options",json=bad).status_code==409
+    assert offline.post("/api/game/turn",json={**bad,"player_action":"观察"}).status_code==409
+    entry.components[compiler.CONFIG].data["nodes"][0]["capability"]["version"]=2
+    bad={**payload,"world":world.model_dump(mode="json")}
+    assert offline.post("/api/game/action-options",json=bad).status_code==409
+    assert offline.post("/api/game/turn",json={**bad,"player_action":"观察"}).status_code==409
+    assert counts()==before
