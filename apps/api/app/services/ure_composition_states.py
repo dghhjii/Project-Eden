@@ -477,6 +477,11 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
             or any(continuation.get(node_id, 0) for node_id in expected_skipped)):
         raise CompositionContractError(
             "resumed composition skipped set disagrees with its branch decisions")
+    for node_id, count in continuation.items():
+        if count and any(continuation.get(dep, 0) != by_id[dep].repeat
+                         for dep in direct_deps[node_id]):
+            raise CompositionContractError(
+                "resumed composition cursor contains a node before its dependencies")
     branch_sources = {plan.condition.source_node_id for plan in branches}
     shared_nodes = {node.node_id for node in graph.nodes
                     if node.time_mode == "shared_interval"}
