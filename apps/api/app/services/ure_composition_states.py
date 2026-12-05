@@ -447,6 +447,54 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
     if completed != {f"{nid}#{index}" for nid, count in continuation.items()
                      for index in range(count)}:
         raise CompositionContractError("composition cursor does not match continuation")
+    branch_by_id = {plan.branch_id: plan for plan in branches}
+    decision_ids = [branch_id for branch_id, _choice in resume.decisions]
+    if (len(decision_ids) != len(set(decision_ids))
+            or any(branch_id not in branch_by_id or type(choice) is not bool
+                   for branch_id, choice in resume.decisions)):
+        raise CompositionContractError("invalid resumed composition branch decisions")
+    skip_roots = set()
+    for branch_id, choice in resume.decisions:
+        plan = branch_by_id[branch_id]
+        source_id = plan.condition.source_node_id
+        if continuation.get(source_id, 0) != by_id[source_id].repeat:
+            raise CompositionContractError(
+                "resumed branch decision has an incomplete source cursor")
+        skip_roots.update(plan.when_false if choice else plan.when_true)
+    expected_skipped = set(skip_roots)
+    changed = True
+    while changed:
+        changed = False
+        for node_id in by_id:
+            if node_id not in expected_skipped and any(
+                    dep in expected_skipped for dep in direct_deps[node_id]):
+                expected_skipped.add(node_id)
+                changed = True
+    resumed_skipped = set(resume.skipped)
+    if (len(resumed_skipped) != len(resume.skipped)
+            or not skip_roots.issubset(resumed_skipped)
+            or not resumed_skipped.issubset(expected_skipped)):
+        raise CompositionContractError(
+            "resumed composition skipped set disagrees with its branch decisions")
+    branch_sources = {plan.condition.source_node_id for plan in branches}
+    shared_nodes = {node.node_id for node in graph.nodes
+                    if node.time_mode == "shared_interval"}
+    shared_sources = {node.interval_source_node_id for node in graph.nodes
+                      if node.time_mode == "shared_interval"}
+    for node_id in branch_sources | shared_nodes | shared_sources:
+        count = continuation.get(node_id, 0)
+        if 0 < count < by_id[node_id].repeat:
+            raise CompositionContractError(
+                "resumed composition cursor splits an indivisible branch/interval node")
+    for group in graph.parallel_groups():
+        active = [node_id for node_id in group if node_id not in resumed_skipped]
+        if len(active) > 1:
+            counts = [continuation.get(node_id, 0) for node_id in active]
+            if any(counts) and not all(
+                    count == by_id[node_id].repeat
+                    for node_id, count in zip(active, counts)):
+                raise CompositionContractError(
+                    "resumed composition cursor splits an indivisible parallel group")
     node_windows = {}
     for node_id, start_minute, end_minute in resume.windows:
         node = by_id.get(node_id)
