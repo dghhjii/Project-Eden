@@ -1105,3 +1105,24 @@ class ActionExecutor:
         if result.precondition_result != precondition_result:
             raise ValueError("handler result precondition result does not match validated result")
         return result
+
+
+def execute_npc_recipe(world, state, plan_id, *, scope):
+    """F2 private solver entry. Accepts a plan identity, not model output."""
+    from app.domain.actions import ActionRequest
+    from app.domain.entities import EntityRef
+    from app.services.ure_npc_recipe import accepted_recipe_plan
+    from app.services.ure_dynamic_recipe import bind_dynamic_recipe, settle_dynamic_recipe
+    from app.services.ure_composition_receipts import composition_parent_event_id
+    plan, payload = accepted_recipe_plan(world, state, plan_id)
+    binding = bind_dynamic_recipe(world, state, payload, scope=scope,
+                                  actor_key="character:" + plan.character_id, npc_plan_id=plan_id)
+    parent = composition_parent_event_id(world.id, binding.rule_id, state.turn_index + 1,
+                                         binding.actor_key)
+    request = ActionRequest(action_id=parent, intent=binding.rule.label,
+        actor_ref=EntityRef(kind="character", id=plan.character_id),
+        location_ref=EntityRef(kind="location", id=plan.steps[0].location_id),
+        requested_by="npc", evidence_event_ids=[plan.last_event_id],
+        expected_turn_index=state.turn_index, rule_version=1)
+    result = settle_dynamic_recipe(world, state, binding, attempt_id=parent, composition_event_id=parent)
+    return request, binding, result
