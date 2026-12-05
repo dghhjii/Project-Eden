@@ -307,6 +307,19 @@ def _review_two_turn_evolution_recipe(api, monkeypatch, *, parallel=False):
             "operation": "evolution", "minutes": 720,
             "writes": ["focus"], "repeat": 2,
         })
+    if parallel == "production":
+        # Two independent elapsed families share the same 720-minute wave.
+        # Remove the extra pure-evolution peer used by the other test.
+        nodes = mechanics["actions"]["plan"]["reviewed_composition"]["nodes"]
+        nodes[:] = [node for node in nodes if node["node_id"] != "focus_twice"]
+        smelt = mechanics["actions"]["smelt"]
+        smelt["minutes"] = 720
+        smelt["reviewed_production"]["minutes_per_batch"] = 720
+        nodes.append({
+            "node_id": "smelt_twice", "rule_id": "smelt",
+            "operation": "production", "minutes": 720,
+            "writes": ["iron", "ore"], "repeat": 2,
+        })
     proposed = deepcopy(draft["world"])
     proposed["world_bible"]["mechanics"] = deepcopy(mechanics)
     world = WorldDefinition.model_validate(proposed)
@@ -411,3 +424,33 @@ def test_real_saved_parallel_repeats_resume_at_wave_barrier(api, monkeypatch):
         audit = read_composition_audit(sid, index)
         assert {(receipt.node_id, receipt.instance) for receipt in audit.receipts} == {
             ("train_twice", instance), ("focus_twice", instance)}
+
+
+def test_real_saved_production_and_growth_resume_without_double_spend(api, monkeypatch):
+    from app.services.ure_composition_checkpoint import decode_activities
+    saved = _review_two_turn_evolution_recipe(api, monkeypatch, parallel="production")
+    sid = saved["session_id"]
+    before = get_session(sid)["world_state"]
+    values = dict(before.entity_attributes["character:lyra"])
+    start = (before.day_index - 1) * 1440 + before.minute_of_day
+    _wire(monkeypatch)
+    client = TestClient(main_module.app)
+    activity_id = None
+    for index in (1, 2):
+        result = _run(client, sid, "Run workshop", f"mixed-resume-{index}")
+        assert result.status_code == 200, result.text
+        state = get_session(sid)["world_state"]
+        activity = next(iter(decode_activities(state).values()))
+        if activity_id is None:
+            activity_id = activity.activity_id
+        assert activity.activity_id == activity_id
+        assert activity.status == ("paused" if index == 1 else "completed")
+        assert activity.elapsed_minutes == index * 720
+        assert (state.day_index - 1) * 1440 + state.minute_of_day == start + index * 720
+        after = state.entity_attributes["character:lyra"]
+        assert after["ore"] == values["ore"] - 2 * index
+        assert after["iron"] == values["iron"] + 10 * index
+        assert after["skill"] == values["skill"] + 720 * index
+        audit = read_composition_audit(sid, index)
+        assert {(receipt.node_id, receipt.instance) for receipt in audit.receipts} == {
+            ("smelt_twice", index - 1), ("train_twice", index - 1)}

@@ -382,35 +382,58 @@ def _instance_request(node, request, state, instance, activity_id):
     return request
 
 
-def _resumable_parallel_evolution(nodes, requests, branch_sources, shared_sources):
-    """Prove a safe cross-turn barrier for independently integrated repeats.
+def _resumable_parallel_independent(nodes, requests, branch_sources, shared_sources):
+    """Prove a safe cross-turn barrier for independent pure solver peers.
 
-    The general parallel group remains atomic. U09's typed request reads/writes
-    only its own owner/attribute and identity-keyed carry. Disjoint targets with
-    equal declared intervals can therefore commit at a synchronized wave
-    boundary, then continue from the authoritative snapshot without reading a
-    sibling's earlier effects. Branch sources and shared windows still require
-    a whole-node observation and cannot use this optimization.
+    Production, allocation and evolution have explicit, bounded mechanical
+    read/write footprints. Disjoint reviewed attributes permit a synchronized
+    wave commit without making a sibling's previous effects part of a peer's
+    inputs. Elapsed peers must declare the same interval length; the actual
+    settled frontier is checked before accepting a pause. General check,
+    contest and progress peers can read broader context and remain indivisible,
+    as do branch sources and shared-window sources/children.
     """
+    from app.services.ure_allocation import AllocationRequest
     from app.services.ure_evolution import EvolutionRequest
-    if len(nodes) < 2 or len({node.minutes for node in nodes}) != 1:
+    from app.services.ure_math import ReplayIdentity
+    from app.services.ure_production_adapter import ProductionPlan
+
+    if len(nodes) < 2 or len({node.minutes for node in nodes
+                              if node.time_mode == "elapsed"}) > 1:
         return False
-    targets = set()
+    claimed = set()
     for node in nodes:
-        if (node.operation != "evolution" or node.time_mode != "elapsed"
+        if (node.time_mode == "shared_interval"
                 or node.node_id in branch_sources or node.node_id in shared_sources):
             return False
         request = requests.get(node.node_id)
-        if (type(request) is not tuple or len(request) != 3
-                or type(request[0]) is not EvolutionRequest
-                or type(request[1]) is not str or type(request[2]) is not str
-                or request[0].requested_minutes != node.minutes
-                or node.writes.keys != (request[2],)):
+        if type(request) is not tuple:
             return False
-        target = (request[1], request[2])
-        if target in targets:
+        if node.operation == "evolution":
+            if (len(request) != 3 or type(request[0]) is not EvolutionRequest
+                    or type(request[1]) is not str or type(request[2]) is not str
+                    or node.time_mode != "elapsed"
+                    or request[0].requested_minutes != node.minutes):
+                return False
+            keys = {request[2]}
+        elif node.operation == "production":
+            if (len(request) != 3 or type(request[0]) is not ProductionPlan
+                    or type(request[1]) is not ReplayIdentity
+                    or type(request[2]) is not int or request[2] < 1
+                    or node.time_mode != "elapsed"
+                    or request[0].minutes_per_batch * request[2] != node.minutes):
+                return False
+            keys = {request[0].input_key, request[0].output_key}
+        elif node.operation == "allocation":
+            if (len(request) != 2 or type(request[0]) is not AllocationRequest
+                    or type(request[1]) is not str or node.time_mode != "instant"):
+                return False
+            keys = {request[0].resource_key}
+        else:
             return False
-        targets.add(target)
+        if set(node.writes.keys) != keys or claimed & keys:
+            return False
+        claimed.update(keys)
     return True
 
 
@@ -591,7 +614,7 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
                     count == by_id[node_id].repeat
                     for node_id, count in zip(active, counts)):
                 if (interval_start_minute is None
-                        or not _resumable_parallel_evolution(
+                        or not _resumable_parallel_independent(
                             [by_id[nid] for nid in active], requests,
                             branch_sources, shared_sources)):
                     raise CompositionContractError(
@@ -625,15 +648,17 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
                 raise CompositionContractError(
                     "resumed shared interval window exceeds its source window")
     for group in partial_parallel_frontiers:
+        elapsed_peers = [nid for nid in group if by_id[nid].time_mode == "elapsed"]
         if any(continuation.get(nid, 0) and nid not in node_windows
-               for nid in group):
+               for nid in elapsed_peers):
             raise CompositionContractError(
-                "resumed parallel evolution cursor lacks its accepted windows")
-        frontier = max(node_windows[nid][1] for nid in group if nid in node_windows)
-        if any(node_windows[nid][1] != frontier for nid in group
+                "resumed parallel cursor lacks its accepted windows")
+        frontier = max((node_windows[nid][1] for nid in elapsed_peers
+                        if nid in node_windows), default=None)
+        if any(node_windows[nid][1] != frontier for nid in elapsed_peers
                if continuation.get(nid, 0) < by_id[nid].repeat):
             raise CompositionContractError(
-                "resumed parallel evolution windows disagree at the wave barrier")
+                "resumed parallel windows disagree at the wave barrier")
     resume_node_windows = dict(node_windows)
     for node in graph.nodes:
         if node.time_mode == "shared_interval":
@@ -707,7 +732,7 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
             continue
         active_group = tuple(nid for nid in group if nid not in skipped)
         resumable_parallel = (interval_start_minute is not None
-                              and _resumable_parallel_evolution(
+                              and _resumable_parallel_independent(
                                   [by_id[nid] for nid in active_group], requests,
                                   branch_sources, shared_sources))
         group = live
@@ -994,10 +1019,11 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
             # An unfinished peer must have reached the billed wall-clock
             # frontier. If real family durations differ, do not claim that a
             # shorter peer also used that interval or resume from the wrong time.
-            frontier = max(group_minutes.values(), default=0)
+            frontier = max((group_minutes.get(nid, 0) for nid in group
+                            if by_id[nid].time_mode == "elapsed"), default=0)
             if any(group_minutes.get(nid, 0) != frontier
-                   for nid in group
-                   if already[nid] + len(group_instances.get(nid, ()))
+                   for nid in group if by_id[nid].time_mode == "elapsed"
+                   and already[nid] + len(group_instances.get(nid, ()))
                    < by_id[nid].repeat):
                 atomic_group = True
         if paused and atomic_group:
