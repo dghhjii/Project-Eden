@@ -398,6 +398,23 @@ def validate_action_preconditions(
             context, issues, request.actor_ref,
             code="actor_unresolved", field="request.actor_ref",
         )
+    # An authored item definition is not evidence of physical availability.
+    # Lifecycle itself is the sole exception: it brings an absent item into
+    # the accepted scene, or advances a visible item's reviewed phase.
+    if not isinstance(proposal.payload, EntityLifecyclePayload):
+        from app.services.npl_entity_capabilities import CONFIG as ITEM_CONFIG, available
+        for ref in (*request.target_refs, *proposal.target_refs, *request.participant_refs,
+                    *proposal.participant_refs):
+            entity = context.entities_by_key.get(ref.storage_key)
+            if entity is not None and ITEM_CONFIG in entity.components:
+                try:
+                    usable = available(context.world, context.state, ref.id)
+                except (ValueError, TypeError, KeyError):
+                    usable = False
+                if not usable:
+                    _add_issue(issues, code="item_not_available", field="proposal.target_refs",
+                               subject_ref=ref,
+                               message="The item has not entered the world or has departed.")
     for index, ref in enumerate(request.target_refs):
         _check_entity_reference(
             context, issues, ref,
