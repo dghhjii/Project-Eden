@@ -660,8 +660,11 @@ async def create_session_turn_endpoint(
     request: SessionTurnRequest,
 ) -> SessionTurnResponse:
     try:
-        with saved_turn_lease(session_id):
+        with saved_turn_lease(session_id, exclusive=(request.structured_action is None
+                and _explicit_recipe_request(request.player_action))):
             return await _create_session_turn(session_id, request)
+    except TurnRequestIdentityError as exc:
+        raise _turn_identity_http_error(exc) from exc
     except (ValueError, OSError) as exc:
         raise HTTPException(status_code=409, detail="存档或规划用量账本暂不可用，本回合未提交。") from exc
 
@@ -685,7 +688,10 @@ async def _create_session_turn(session_id, request):
             route = await _read_only_recipe_route(preview, pending)
             runtime = store_preview_usage(session_id, session, pending, journal, request.request_id, route)
             fresh = get_session(session_id, read_only=True)
-            if fresh is None or fresh["database_generation"] != session["database_generation"] or fresh["world_state"] != session["world_state"]:
+            if (fresh is None or fresh["database_generation"] != session["database_generation"]
+                    or fresh["world_state"] != session["world_state"] or fresh["world"] != session["world"]
+                    or fresh["runtime_metadata"] != session["runtime_metadata"]
+                    or fresh["turn_count"] != session["turn_count"]):
                 raise HTTPException(status_code=409, detail="规划期间存档已更新。")
             return SessionTurnResponse(turn=_preview_turn(preview, route), world_state=session["world_state"],
                 model=route.model, cache=CacheMetrics(), recipe_usage=usage_summary(runtime, session["runtime_metadata"]),
