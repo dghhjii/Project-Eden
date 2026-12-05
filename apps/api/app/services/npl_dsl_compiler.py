@@ -514,7 +514,8 @@ def _activation_plans(world, compiled):
             player_node = first.id
             package = resolve_world_profile(world.world_bible).rule_package
             rule = package.actions[player_rule]
-            if rule.label != rule.label.strip() or not 0 <= rule.minutes <= 720:
+            if (rule.label != rule.label.strip() or len(rule.label + "（剧情组合）") > 180
+                    or not 0 <= rule.minutes <= 720):
                 raise ValueError("N08 unsupported explicit transfer label or time interval")
         sources = {ref.source_key for ref in refs}
         if sources & claimed:
