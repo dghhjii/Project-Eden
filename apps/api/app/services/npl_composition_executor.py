@@ -625,75 +625,315 @@ def validate_player_entry_delta(world, state, delta, plan=None):
 
 
 def resume_waiting_stage(world, state, instance, observer_id, *, director=None):
-    """N10: resume one exact persisted root Delay/Repeat cursor at due game time.
+    """Resume a pinned N09 cursor and unwind its reviewed composition path.
 
-    The cursor is supplied only by the server-owned N09 process record. This
-    deliberately supports a temporal root with one direct effect child in the
-    first N10 slice; nested/sequence continuations remain fail-closed until
-    their continuation stack is persisted by a later N10 slice.
+    Sequence suffixes, nested-program returns, elapsed Delay parents, and
+    Repeat parents are resumed from the exact persisted AST path. Parallel
+    parents remain fail-closed in this slice because their same-snapshot
+    observed-write merge must be replayed as one complete detached unit.
     """
     from app.services import npl_program_lifecycle as lifecycle
-    from app.services.opportunity_rules import clock
     from app.schemas import WorldState
 
     boundary = instance.wait_boundary
     if (instance.status != "active" or boundary is None
-            or boundary.root_program_id != instance.program_id
-            or boundary.program_id != instance.program_id):
+            or boundary.root_program_id != instance.program_id):
         raise Refused("N10 process is not a resumable root cursor")
-    if boundary.due_minute > clock(state):
-        return CompositionResult("waiting", state, boundary=boundary)
 
     compiled = {row.program_id: row for row in compiler.compile_world_programs(world)}
     root = compiled.get(instance.program_id)
-    if root is None or root.fingerprint != instance.program_fingerprint:
-        raise Refused("N10 root definition is missing or stale")
+    owner = compiled.get(boundary.program_id)
+    if (root is None or root.fingerprint != instance.program_fingerprint
+            or owner is None or owner.fingerprint != boundary.fingerprint):
+        raise Refused("N10 root or temporal owner definition is stale")
     lifecycle._validate_pinned_wait_boundary(root, boundary, compiled)
-    raw = root.normalized()
-    if raw["root"] != boundary.node_id:
-        raise Refused("N10 v1 requires the persisted temporal node to be the root")
+    raw = owner.normalized()
     nodes = {node["id"]: node for node in raw["nodes"]}
     temporal = nodes.get(boundary.node_id)
     child = nodes.get(boundary.child_id)
     if (temporal is None or temporal.get("kind") != boundary.kind
-            or child is None or child.get("kind") != "effect"):
-        raise Refused("N10 v1 requires a direct reviewed effect child")
+            or child is None or child.get("id") != boundary.child_id):
+        raise Refused("N10 temporal cursor no longer matches its reviewed AST")
 
-    binding = compiler.bind_reviewed_program(
+    root_binding = compiler.bind_reviewed_program(
         world, state, instance.program_id, instance.program_fingerprint,
     )
-    compiler.revalidate_binding(world, state, binding)
+    compiler.revalidate_binding(world, state, root_binding)
     if _same_stage_receipt(world, state, root):
-        # A same-turn owner receipt already consumed this program's stage slot.
-        # Leave the due cursor for the next accepted game turn; never replay.
         return CompositionResult("waiting", state, boundary=boundary)
 
-    evaluation = conditions.Evaluation(world, state, binding, observer_id)
+    frames = tuple(boundary.continuation)
+    engine = _Invocation(world.model_copy(deep=True), observer_id, director, due_mode=True)
+
+    def stage_key(kind, program_id, node_id, iteration=None):
+        if kind == "repeat":
+            return f"n10-repeat:{program_id}:{node_id}:{iteration}"
+        return f"n10-delay:{program_id}:{node_id}"
+
+    def iteration_for(program_id, node_id):
+        prefix = f"n10-repeat:{program_id}:{node_id}:"
+        return sum(key.startswith(prefix) for key in instance.completed_stage_keys)
+
+    def bind_eval(program_id, fingerprint, snapshot):
+        binding = compiler.bind_reviewed_program(world, snapshot, program_id, fingerprint)
+        compiler.revalidate_binding(world, snapshot, binding)
+        return conditions.Evaluation(world, snapshot, binding, observer_id)
+
+    def blocked():
+        return CompositionResult("blocked", state)
+
+    # Re-evaluate every path condition before performing the resumed effect.
+    # A changed branch/finished Repeat cancels the old cursor and continues
+    # only the still-valid outer composition path.
+    for index, frame in enumerate(frames):
+        parent = compiled.get(frame.program_id)
+        if parent is None or parent.fingerprint != frame.fingerprint:
+            raise Refused("N10 continuation parent fingerprint is stale")
+        parent_nodes = {node["id"]: node for node in parent.normalized()["nodes"]}
+        parent_node = parent_nodes.get(frame.node_id)
+        if parent_node is None or parent_node.get("kind") != frame.kind:
+            raise Refused("N10 continuation frame no longer matches its AST")
+        if frame.kind == "branch":
+            decision = bind_eval(frame.program_id, frame.fingerprint, state).decide(
+                frame.node_id, check_trigger=False,
+            )
+            selected = decision.selected_node_id if decision.status in {"ready", "selected"} else None
+            if selected != frame.child_id:
+                if selected is None:
+                    changed, ids, trace = state, (), ()
+                else:
+                    try:
+                        changed, ids, trace = engine.run(
+                            frame.program_id, frame.fingerprint, state,
+                            frame.node_id, root_program_id=instance.program_id,
+                        )
+                    except Deferred as pending:
+                        new_boundary = replace(
+                            pending.boundary,
+                            continuation=tuple(frames[:index]) + tuple(pending.boundary.continuation),
+                        )
+                        return CompositionResult("waiting", state, boundary=new_boundary)
+                    except Refused:
+                        return blocked()
+                keys = [stage_key(boundary.kind, boundary.program_id, boundary.node_id,
+                                  iteration_for(boundary.program_id, boundary.node_id) + 1
+                                  if boundary.kind == "repeat" else None)]
+                return _unwind_continuation(
+                    world, engine, compiled, instance, state, changed, ids, trace,
+                    tuple(frames[:index]), keys, observer_id,
+                )
+        elif frame.kind == "repeat":
+            stop = bind_eval(frame.program_id, frame.fingerprint, state).evaluate(
+                parent_node["stop_when"],
+            )
+            if stop == conditions.U:
+                return blocked()
+            if stop == conditions.T:
+                keys = [stage_key(boundary.kind, boundary.program_id, boundary.node_id,
+                                  iteration_for(boundary.program_id, boundary.node_id) + 1
+                                  if boundary.kind == "repeat" else None)]
+                return _unwind_continuation(
+                    world, engine, compiled, instance, state, state, (), (),
+                    tuple(frames[:index]), keys, observer_id,
+                )
+        elif frame.kind == "nested":
+            nested = compiled.get(frame.child_id)
+            if nested is None:
+                return blocked()
+            nested_root = nested.normalized()["root"]
+            decision = bind_eval(frame.child_id, nested.fingerprint, state).decide(
+                nested_root, check_trigger=True,
+            )
+            if decision.status in {"no_op", "stopped"}:
+                keys = [stage_key(boundary.kind, boundary.program_id, boundary.node_id,
+                                  iteration_for(boundary.program_id, boundary.node_id) + 1
+                                  if boundary.kind == "repeat" else None)]
+                return _unwind_continuation(
+                    world, engine, compiled, instance, state, state, (), (),
+                    tuple(frames[:index]), keys, observer_id,
+                )
+            if decision.status not in {"ready", "selected"}:
+                return blocked()
+        elif frame.kind == "parallel":
+            # The detached parallel executor must prove all legs against the
+            # same pre-stage snapshot. A partial branch replay is forbidden.
+            return blocked()
+
+    boundary_iteration = iteration_for(boundary.program_id, boundary.node_id) + 1
+    current_stage_key = stage_key(
+        boundary.kind, boundary.program_id, boundary.node_id,
+        boundary_iteration if boundary.kind == "repeat" else None,
+    )
+    if current_stage_key in instance.completed_stage_keys:
+        raise Refused("N10 temporal stage would replay")
+
     if boundary.kind == "repeat":
-        stop = evaluation.evaluate(temporal["stop_when"])
+        stop = bind_eval(boundary.program_id, boundary.fingerprint, state).evaluate(
+            temporal["stop_when"],
+        )
         if stop == conditions.T:
-            return CompositionResult("no_op", state)
+            return _unwind_continuation(
+                world, engine, compiled, instance, state, state, (), (),
+                frames, [current_stage_key], observer_id,
+            )
         if stop == conditions.U:
-            raise Refused("N10 Repeat stop condition is unknown")
+            return blocked()
 
     try:
-        engine = _Invocation(world.model_copy(deep=True), observer_id, director, due_mode=True)
         changed, ids, trace = engine.run(
-            instance.program_id, instance.program_fingerprint,
+            boundary.program_id, boundary.fingerprint,
             state.model_copy(deep=True), boundary.child_id,
             root_program_id=instance.program_id,
         )
-        if (len(ids) > root.max_effects or len(ids) != len(set(ids))
-                or any(event.id in ids for event in state.events)
-                or not set(ids).issubset({event.id for event in changed.events})
-                or len(trace) > 1 or (not ids and changed != state)):
-            raise Refused("N10 resumed stage failed receipt/effect bounds")
-        return CompositionResult("accepted" if ids else "no_op", changed, ids, trace)
     except Deferred as pending:
-        # The v1 direct-effect contract makes this unreachable; preserve the
-        # original accepted snapshot if an unexpected nested wait is proposed.
-        return CompositionResult("blocked", state, boundary=pending.boundary)
+        temporal_frame = ContinuationFrame(
+            program_id=boundary.program_id, fingerprint=boundary.fingerprint,
+            node_id=boundary.node_id, kind=boundary.kind,
+            child_id=boundary.child_id,
+        )
+        new_boundary = replace(
+            pending.boundary,
+            continuation=frames + (temporal_frame,) + tuple(pending.boundary.continuation),
+        )
+        return CompositionResult("waiting", state, boundary=new_boundary)
     except Refused:
-        # Ineligible due-stage effects remain queued; a failed speculative
-        # continuation never blocks or partially mutates the player's turn.
-        return CompositionResult("blocked", state, boundary=boundary)
+        return blocked()
+
+    if (len(ids) > root.max_effects or len(ids) != len(set(ids))
+            or any(event.id in ids for event in state.events)
+            or not set(ids).issubset({event.id for event in changed.events})
+            or len(trace) > 1 or (not ids and changed != state)):
+        return blocked()
+
+    keys = [current_stage_key]
+    next_boundary = None
+    if boundary.kind == "repeat":
+        stop_after = bind_eval(boundary.program_id, boundary.fingerprint, changed).evaluate(
+            temporal["stop_when"],
+        )
+        if stop_after == conditions.U:
+            return blocked()
+        if stop_after == conditions.F and boundary_iteration < temporal["maximum"]:
+            next_boundary = WaitBoundary(
+                root_program_id=instance.program_id,
+                program_id=boundary.program_id,
+                fingerprint=boundary.fingerprint,
+                node_id=boundary.node_id,
+                child_id=boundary.child_id,
+                kind="repeat",
+                due_minute=op.clock(changed) + temporal["interval_minutes"],
+                remaining_iterations=temporal["maximum"],
+                trial_iterations=1,
+                continuation=frames,
+            )
+    result = _unwind_continuation(
+        world, engine, compiled, instance, state, changed, ids, trace,
+        frames, keys, observer_id,
+    )
+    if next_boundary is not None and result.boundary is None:
+        return CompositionResult(
+            "accepted" if result.receipt_ids else "waiting",
+            result.state, result.receipt_ids, result.director_steps,
+            next_boundary, result.stage_keys,
+        )
+    return result
+
+
+def _unwind_continuation(
+    world, engine, compiled, instance, original_state, current_state,
+    receipt_ids, director_steps, frames, stage_keys, observer_id,
+):
+    """Resume the suffix/parents after one due child, preserving atomic rollback."""
+    from dataclasses import replace
+
+    current = current_state
+    ids = tuple(receipt_ids)
+    trace = tuple(director_steps)
+    keys = list(stage_keys)
+
+    for index in range(len(frames) - 1, -1, -1):
+        frame = frames[index]
+        program = compiled.get(frame.program_id)
+        if program is None or program.fingerprint != frame.fingerprint:
+            return CompositionResult("blocked", original_state)
+        raw = program.normalized()
+        nodes = {node["id"]: node for node in raw["nodes"]}
+        node = nodes.get(frame.node_id)
+        if node is None or node.get("kind") != frame.kind:
+            return CompositionResult("blocked", original_state)
+
+        if frame.kind == "sequence":
+            children = node["children"]
+            if frame.child_index < 0 or frame.child_index >= len(children):
+                return CompositionResult("blocked", original_state)
+            for child_index in range(frame.child_index + 1, len(children)):
+                child_id = children[child_index]
+                try:
+                    changed, accepted, steps = engine.run(
+                        frame.program_id, frame.fingerprint, current, child_id,
+                        root_program_id=instance.program_id,
+                    )
+                except Deferred as pending:
+                    resumed_frame = ContinuationFrame(
+                        program_id=frame.program_id, fingerprint=frame.fingerprint,
+                        node_id=frame.node_id, kind="sequence",
+                        child_id=child_id, child_index=child_index,
+                    )
+                    new_boundary = replace(
+                        pending.boundary,
+                        continuation=tuple(frames[:index]) + (resumed_frame,)
+                                     + tuple(pending.boundary.continuation),
+                    )
+                    return CompositionResult(
+                        "accepted" if ids else "waiting", current, ids, trace,
+                        new_boundary, tuple(keys),
+                    )
+                except Refused:
+                    return CompositionResult("blocked", original_state)
+                current = changed
+                ids += tuple(accepted)
+                trace += tuple(steps)
+                if len(trace) > 1 or len(ids) != len(set(ids)):
+                    return CompositionResult("blocked", original_state)
+        elif frame.kind == "repeat":
+            stop = conditions.Evaluation(
+                world, current,
+                compiler.bind_reviewed_program(world, current, frame.program_id, frame.fingerprint),
+                observer_id,
+            ).evaluate(node["stop_when"])
+            if stop == conditions.U:
+                return CompositionResult("blocked", original_state)
+            if stop == conditions.F:
+                prefix = f"n10-repeat:{frame.program_id}:{frame.node_id}:"
+                iteration = sum(key.startswith(prefix) for key in instance.completed_stage_keys)
+                if iteration >= node["maximum"]:
+                    raise Refused("N10 Repeat cursor exceeds its maximum")
+                keys.append(stage_key("repeat", frame.program_id, frame.node_id, iteration + 1))
+                if iteration + 1 < node["maximum"]:
+                    next_boundary = WaitBoundary(
+                        root_program_id=instance.program_id,
+                        program_id=frame.program_id,
+                        fingerprint=frame.fingerprint,
+                        node_id=frame.node_id,
+                        child_id=frame.child_id,
+                        kind="repeat",
+                        due_minute=op.clock(current) + node["interval_minutes"],
+                        remaining_iterations=node["maximum"],
+                        trial_iterations=1,
+                        continuation=tuple(frames[:index]),
+                    )
+                    return CompositionResult(
+                        "accepted" if ids else "waiting", current, ids, trace,
+                        next_boundary, tuple(keys),
+                    )
+        elif frame.kind in {"nested", "branch", "delay"}:
+            continue
+        elif frame.kind == "parallel":
+            # Parallel waits are explicitly not resumed until the full
+            # same-snapshot continuation replay is available.
+            return CompositionResult("blocked", original_state)
+
+    return CompositionResult(
+        "accepted" if ids else "no_op", current, ids, trace,
+        stage_keys=tuple(keys),
+    )
