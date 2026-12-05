@@ -405,3 +405,64 @@ def test_real_n03_saved_turn_sqlite_injected_append_failure_is_atomic(
     assert any(row.ref.id == "n03-rollback" for row in snapshot.entity_states)
     assert any(event.id.startswith("npl3-") for event in snapshot.events)
     assert client.post(url, json=payload).status_code == 409
+
+
+def test_n03_f3_rejects_forged_f2_candidate_without_any_partial_writes(monkeypatch):
+    world, state = setup()
+    contract(world, "guard", "relationship_change", "guard-source")
+    state.events.append(interaction(state, "guard-source"))
+    proposed, = n03.proposals_for(world, state)
+    before = state.model_dump_json()
+    actual = ActionExecutor.execute
+
+    def falsified(self, context, request, proposal, preconditions):
+        result = actual(self, context, request, proposal, preconditions)
+        if proposal.payload.kind == "social_information":
+            wrong = result.candidate_state.model_copy(deep=True)
+            wrong.npc_relationships.clear()
+            return result.model_copy(update={"candidate_state": wrong})
+        return result
+
+    monkeypatch.setattr(ActionExecutor, "execute", falsified)
+    rejected, event = StateTransitionService.apply_reviewed_social_information(
+        world, state, proposed,
+    )
+    assert rejected == state and event is None
+    assert state.model_dump_json() == before
+    assert not state.entity_states
+
+
+@pytest.mark.parametrize("fault", ["missing_consent", "wrong_owner", "wrong_faction", "late_consent"])
+def test_n03_faction_permission_cannot_be_granted_by_director_claim(fault):
+    world, state = setup()
+    contract(world, "request", "membership_change", "faction-decides",
+             actor="mira", target="worker", faction="guild",
+             consent="worker-opt-in")
+    approved = WorldEventRecord(
+        id="faction-decides", turn_index=state.turn_index, event_type="faction_action",
+        summary="组织独立决定", actor_ref=EntityRef(kind="faction", id="guild"),
+        target_refs=[EntityRef(kind="character", id="worker")],
+        participant_character_ids=["mira"], known_by_character_ids=["mira", "worker"],
+        day_index=state.day_index, minute_of_day=state.minute_of_day,
+    )
+    consent = WorldEventRecord(
+        id="worker-opt-in", turn_index=state.turn_index - 1,
+        event_type="npc_action", summary="接受邀约",
+        actor_ref=EntityRef(kind="character", id="worker"),
+        target_refs=[EntityRef(kind="faction", id="guild")],
+        known_by_character_ids=["worker"],
+        day_index=state.day_index, minute_of_day=state.minute_of_day,
+    )
+    if fault == "missing_consent":
+        state.events.append(approved)
+    else:
+        if fault == "wrong_owner":
+            consent.actor_ref = EntityRef(kind="character", id="hero")
+        elif fault == "wrong_faction":
+            consent.target_refs = [EntityRef(kind="faction", id="unknown")]
+        elif fault == "late_consent":
+            consent.turn_index = state.turn_index + 1
+        state.events.extend((consent, approved))
+    before = state.model_dump_json()
+    assert n03.proposals_for(world, state) == ()
+    assert state.model_dump_json() == before
