@@ -57,6 +57,25 @@ def test_novel_valid_recipe_is_admitted_and_backend_bound():
     assert len(admitted.structure_digest) == 64
 
 
+def test_capability_write_registration_order_does_not_change_graph_or_digest():
+    from dataclasses import replace
+
+    original = registry()
+    reversed_writes = dict(original)
+    cap = original["produce-ore"]
+    reversed_writes["produce-ore"] = replace(cap, writes=tuple(reversed(cap.writes)))
+    left = admit_recipe_proposal(proposal(), source="jev", registered_capabilities=original)
+    right = admit_recipe_proposal(proposal(), source="jev", registered_capabilities=reversed_writes)
+    assert left.graph == right.graph
+    assert left.structure_digest == right.structure_digest
+    assert left.graph.nodes[0].writes.keys == ("character:hero.iron", "character:hero.ore")
+    assert left.bindings[0].capability == cap
+    assert right.bindings[0].capability == reversed_writes["produce-ore"]
+    cache = RecipeStructureCache()
+    cache.put(left)
+    assert cache.get(right.structure_digest) == left
+
+
 def test_unknown_or_forged_capability_id_is_rejected():
     bad = proposal()
     bad["nodes"][0]["capability_id"] = "summon-dragon"
