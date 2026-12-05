@@ -213,7 +213,7 @@ def reconcile_program_instances(
             last_transition_event_ids=[start_event],
             aftermath_event_ids=[],
             wait_boundary=NplProgramWaitBoundaryRecord.model_validate(
-                observation.boundary.model_dump(mode="python")),
+                observation.boundary.model_dump(mode="python", exclude={"resumable"})),
             created_turn=final_state.turn_index,
             updated_turn=final_state.turn_index,
         )
