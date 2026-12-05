@@ -326,10 +326,11 @@ def reviewed_member(world, state, faction_id, character_id):
         row = _row(world, state, entity, digest)
         if row is None:
             continue
-        receipt_id = row.components[STATE].data["receipt_id"]
-        accepted = [e for e in state.events if e.id == receipt_id]
-        if len(accepted) == 1 and accepted[0].target_refs == [entity.ref]:
-            return True
+        # The accepted one-shot membership record survives bounded event
+        # retention. It may maintain the authoritative member roster after
+        # source receipts are pruned; fresh representative *authority* remains
+        # stricter and still needs both retained membership/office receipts.
+        return True
     return False
 
 
