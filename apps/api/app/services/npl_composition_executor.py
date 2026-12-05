@@ -533,3 +533,74 @@ def validate_player_entry_delta(world, state, delta, plan=None):
             or action.location_id != state.current_location_id):
         raise Refused("N08 structured transfer parameters mismatch")
     probe_player_entry(world, state, plan)
+
+
+def resume_waiting_stage(world, state, instance, observer_id, *, director=None):
+    """N10: resume one exact persisted root Delay/Repeat cursor at due game time.
+
+    The cursor is supplied only by the server-owned N09 process record. This
+    deliberately supports a temporal root with one direct effect child in the
+    first N10 slice; nested/sequence continuations remain fail-closed until
+    their continuation stack is persisted by a later N10 slice.
+    """
+    from app.services import npl_program_lifecycle as lifecycle
+    from app.services.opportunity_rules import clock
+    from app.schemas import WorldState
+
+    boundary = instance.wait_boundary
+    if (instance.status != "active" or boundary is None
+            or boundary.root_program_id != instance.program_id
+            or boundary.program_id != instance.program_id):
+        raise Refused("N10 process is not a resumable root cursor")
+    if boundary.due_minute > clock(state):
+        return CompositionResult("waiting", state, boundary=boundary)
+
+    compiled = {row.program_id: row for row in compiler.compile_world_programs(world)}
+    root = compiled.get(instance.program_id)
+    if root is None or root.fingerprint != instance.program_fingerprint:
+        raise Refused("N10 root definition is missing or stale")
+    lifecycle._validate_pinned_wait_boundary(root, boundary, compiled)
+    raw = root.normalized()
+    if raw["root"] != boundary.node_id:
+        raise Refused("N10 v1 requires the persisted temporal node to be the root")
+    nodes = {node["id"]: node for node in raw["nodes"]}
+    temporal = nodes.get(boundary.node_id)
+    child = nodes.get(boundary.child_id)
+    if (temporal is None or temporal.get("kind") != boundary.kind
+            or child is None or child.get("kind") != "effect"):
+        raise Refused("N10 v1 requires a direct reviewed effect child")
+
+    binding = compiler.bind_reviewed_program(
+        world, state, instance.program_id, instance.program_fingerprint,
+    )
+    compiler.revalidate_binding(world, state, binding)
+    if _same_stage_receipt(world, state, root):
+        # A same-turn owner receipt already consumed this program's stage slot.
+        # Leave the due cursor for the next accepted game turn; never replay.
+        return CompositionResult("waiting", state, boundary=boundary)
+
+    evaluation = conditions.Evaluation(world, state, binding, observer_id)
+    if boundary.kind == "repeat":
+        stop = evaluation.evaluate(temporal["stop_when"])
+        if stop == conditions.T:
+            return CompositionResult("no_op", state)
+        if stop == conditions.U:
+            raise Refused("N10 Repeat stop condition is unknown")
+
+    try:
+        engine = _Invocation(world.model_copy(deep=True), observer_id, director)
+        changed, ids, trace = engine.run(
+            instance.program_id, instance.program_fingerprint,
+            state.model_copy(deep=True), boundary.child_id,
+            root_program_id=instance.program_id,
+        )
+        if (len(ids) > root.max_effects or len(ids) != len(set(ids))
+                or any(event.id in ids for event in state.events)
+                or not set(ids).issubset({event.id for event in changed.events})
+                or len(trace) > 1 or (not ids and changed != state)):
+            raise Refused("N10 resumed stage failed receipt/effect bounds")
+        return CompositionResult("accepted" if ids else "no_op", changed, ids, trace)
+    except Deferred as pending:
+        # The v1 direct-effect contract makes this unreachable; preserve the
+        # original accepted snapshot if an unexpected nested wait is proposed.
+        return CompositionResult("blocked", state, boundary=pending.boundary)
