@@ -1,6 +1,6 @@
 # NPL2-N08 composition execution — finite stage implementation candidate (2026-12-06)
 
-Status: **POST-REPORT WAITING-CONSUMER FIX / TARGETED LOCAL RECHECK PENDING**. Historical OpenCode evidence: 683 passed at `b7627b61feecd916b81e06bbb0fabcdb253bda59`; 37 passed, zero failed/skipped, exit 0 at `d9c89c4ae684c607dd61ea03ed67c3a3747a9a75` (final report pending). Production/test successor `6afcc77d31ff6fc3fd53204c7156879a09ab5cda` has not been locally executed. No N09/N10 advancement.
+Status: **POST-REPORT COVERAGE-CLOSURE CANDIDATE / TARGETED LOCAL RECHECK PENDING**. OpenCode final report at `0a4ba7c58007f0ce73bf93c7690a0aae278f03f0`: N08 42 + coordinator/API consumers 306 = 348 passed, 0 failed/skipped. The final report identifies two assurance gaps; the current code/test successor is `af233def2cd3f6905403e595bb9abae61c7fb49a` and has not yet been locally executed. Earlier 683 at b7627b6 and 37 at d9c89c4 are historical evidence only. No N09/N10 advancement.
 
 ## Baseline and continuation
 - N07 tested SHA c80a3c55af95a3e1ba9c9aea369fe2835ced0023: finite LOCAL_ACCEPTED (220 unique local passes, 52+102+66, user-forwarded OpenCode final report work/eden-n07-recheck-c80a3c5.md). Documentation-only acceptance successor ddd219218cc35aae74d9a23709e5c9702414dc4f.
@@ -67,6 +67,24 @@ python -m pytest -q tests/test_npl2_n08_composition.py
 python -m pytest -q tests/test_director_opportunities.py tests/test_npl_narrative_program.py tests/test_structured_actions.py tests/test_world_review_lifecycle.py
 ```
 The second group covers the shared coordinator and API/structured/review consumer changes; no default full suite. Record collection/pass/fail/skip, exit, elapsed, actual dual API observations, no partial effects, exact SHA and remaining limitations. Prior counts are historical and must not be attributed to this candidate. Commits carry [skip ci] to avoid automatic push workflow; never use Actions for acceptance.
+
+## Final OpenCode report at 0a4ba7c and minimum assurance closure (2026-12-06)
+
+Exact OpenCode report `work/eden-n08-recheck-0a4ba7c.md`, tested SHA `0a4ba7c58007f0ce73bf93c7690a0aae278f03f0`: N08 42 + coordinator/API and existing consumers 306 = **348 passed, 0 failed, 0 skipped**. This is the only evidence count directly bound to that shared-coordinator/response-schema candidate; do not add the earlier 683 from b7627b6 or 37 from d9c89c4 to it.
+
+Report findings and disposition:
+1. Removing the coordinator's `waiting` result-state-equals-input guard left 42 tests green, including an added simulated leak. This does not prove a production fault: the real executor currently returns the original input state on wait, and the coordinator never adopts a waiting state. It does show the trust-boundary guard lacked a direct negative test. The current test successor adds a real Saved/Ephemeral coordinator test that injects a malformed waiting result with a mutated candidate, expects both API paths to reject (409), and proves no saved state/history/runtime metadata commit.
+2. Nested wait identity was ambiguous. It is now explicit: outer `NplCompositionObservation.program_id` is the active root; `boundary.root_program_id` must match that root; `boundary.program_id` is the program that owns the wait node and may be a nested child; boundary fingerprint and node ID are local to that owning program. The response schema validates root identity. New direct Delay/Repeat nested tests and an actual Saved/Ephemeral nested Delay test assert this contract and reject mismatched root identity.
+3. Still not covered by this follow-up: every non-wait source of `no_op`, player-entry observations, and multiple simultaneous waiting roots/capacity. These are recorded as limits, not asserted complete. No real provider/save, frontend, full backend, cross-turn resume, persisted process cursor or N10 scheduler.
+
+Code/test checkpoint: `af233def2cd3f6905403e595bb9abae61c7fb49a`. Production files changed: `npl_composition_executor.py` (propagate root identity through nested invocation and boundary), `schemas.py` (root/owner distinction and consistency validator). Tests changed only in `test_npl2_n08_composition.py` (mutated-wait consumer rejection, nested Delay/Repeat identity, actual dual API nested wait and schema mismatch). This is a narrow assurance/schema contract closure, not a scheduler or persistence implementation.
+
+Required new exact-SHA local matrix (from `apps/api`, read-only OpenCode detached worktree):
+```powershell
+python -m pytest -q tests/test_npl2_n08_composition.py
+python -m pytest -q tests/test_director_opportunities.py tests/test_npl_narrative_program.py tests/test_structured_actions.py tests/test_world_review_lifecycle.py
+```
+The first file had 42 passes at the previous SHA and now adds four parameterized/test cases (expected collection 46; actual collection is authoritative). The second group had 306 passes at the previous SHA and must be rerun because the shared schema/executor changed. No other historical batch is automatically carried forward. Require 0 failed/skipped and exit 0 for both commands; inspect real Saved/Ephemeral parity, corrupted waiting rejection, unchanged saved snapshot, nested root/owner identity, and no partial effects. No default full backend, no Actions acceptance, no real credentials or saves.
 
 ## Explicit phase boundary and limitations
 - N09 owns durable process identity, F7 linkage, execution cursor, lifecycle and restore. N10 owns actual game-time due scheduling, cross-turn delay/repeat/condition re-evaluation, resumption, cancellation and termination. N08 returns a detached waiting boundary without claiming an accepted partial prefix or persisted cursor. Do not count future-time execution as completed in N08.
