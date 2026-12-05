@@ -470,12 +470,16 @@ async def coordinate_turn(
             legal = n05_proposals(request.world, next_state)
             if not legal:
                 break
-            updated, occurrence = StateTransitionService.apply_reviewed_constraint_schedule(
-                request.world, next_state, legal[0],
-            )
-            if occurrence is None:
+            for candidate in legal:
+                updated, occurrence = StateTransitionService.apply_reviewed_constraint_schedule(
+                    request.world, next_state, candidate,
+                )
+                if occurrence is not None:
+                    next_state = updated
+                    break
+            else:
+                warnings.append("已审核的游戏时间计划暂未结算：当前快照或事件保留条件不满足。")
                 break
-            next_state = updated
     # Derive E02 only from the final post-social primary evidence. A local
     # director may select a legally configured opportunity, never a character
     # action. F3 revalidates the exact same-revision proposal before appending.
