@@ -47,7 +47,8 @@ def add_npc_recipe_question(world, state, local_plans, payload, questions, metad
                 or not plan.steps or not plan.steps[0].location_id):
             continue
         actor_key = "character:" + plan.character_id
-        caps = build_recipe_capabilities(world, state, package, actor_key=actor_key)
+        from app.services.ure_dynamic_recipe import _catalog
+        caps = _catalog(world, state, package, actor_key)
         # Keep actor-local capabilities only. Shared allocation and third-party
         # effects need additional authority, not an F6 plan recommendation.
         caps = {key: cap for key, cap in caps.items()
@@ -85,7 +86,8 @@ def resolve_npc_recipe_plan(world, state, candidate, result):
     plan = candidate.local_plan
     actor_key = "character:" + plan.character_id
     package = resolve_world_profile(world.world_bible).rule_package
-    caps = build_recipe_capabilities(world, state, package, actor_key=actor_key)
+    from app.services.ure_dynamic_recipe import _catalog
+    caps = _catalog(world, state, package, actor_key) if package is not None else {}
     caps = {key: cap for key, cap in caps.items()
             if all(write.startswith(actor_key + ".") for write in cap.writes)}
     deps = build_recipe_dependencies(world, state, actor_key=actor_key,
