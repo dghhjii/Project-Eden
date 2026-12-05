@@ -71,6 +71,23 @@ def _explicit_recipe_request(text: str) -> bool:
     return bool(normalized) and any(marker in normalized for marker in markers)
 
 
+def is_recipe_planning_request(request: GameTurnRequest) -> bool:
+    """Explicit opt-in; exact local and dedicated authority routes retain priority."""
+    if not _explicit_recipe_request(request.player_action):
+        return False
+    eligibility = classify_player_task(request)
+    if eligibility.route == "local" or eligibility.reason == "dedicated_authority_required":
+        return False
+    from app.services.opportunity_rules import match_opportunity_rule
+    if match_opportunity_rule(request.world, request.player_action) is not None:
+        return False
+    from app.services.rule_engine import (ReviewedProductionActionRule, ReviewedAllocationActionRule,
+                                          ReviewedEvolutionActionRule)
+    package = resolve_world_profile(request.world.world_bible).rule_package
+    return package is not None and any(isinstance(rule, (ReviewedProductionActionRule,
+        ReviewedAllocationActionRule, ReviewedEvolutionActionRule)) for rule in package.actions.values())
+
+
 async def route_player_action(
     request: GameTurnRequest,
     *,
