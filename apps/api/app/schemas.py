@@ -937,9 +937,10 @@ class WorldState(BaseModel):
             if goal not in thread_goals:
                 raise ValueError("NPL program instance thread-goal binding mismatch")
             if (len(item.parent_event_ids) != len(set(item.parent_event_ids))
+                    or len(item.completed_stage_keys) != len(set(item.completed_stage_keys))
                     or len(item.last_transition_event_ids) != len(set(item.last_transition_event_ids))
                     or len(item.aftermath_event_ids) != len(set(item.aftermath_event_ids))):
-                raise ValueError("NPL program instance contains duplicate event references")
+                raise ValueError("NPL program instance contains duplicate stage/event references")
             thread_event_refs = set(thread.evidence_event_ids)
             if thread.last_progress_event_id:
                 thread_event_refs.add(thread.last_progress_event_id)
