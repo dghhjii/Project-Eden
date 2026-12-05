@@ -255,6 +255,17 @@ class ExternalPairPayload(DomainModel):
     mechanism_digest: StrictStr = Field(pattern=r"^[a-f0-9]{64}$")
 
 
+class EnvironmentTaskPayload(DomainModel):
+    """Snapshot-bound reviewed N04 operation, never a model delta field."""
+    kind: Literal["environment_task"] = "environment_task"
+    definition_id: StrictStr = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$")
+    operation: Literal["location_state_change", "modifier_apply", "modifier_remove",
+                       "opportunity_close", "task_introduce", "objective_change"]
+    source_event_id: StrictStr = Field(min_length=1, max_length=96)
+    base_digest: StrictStr = Field(pattern=r"^[a-f0-9]{64}$")
+    config_digest: StrictStr = Field(pattern=r"^[a-f0-9]{64}$")
+
+
 class SocialInformationPayload(DomainModel):
     """Exact NPL2-N03 consequence of an already accepted actor-owned action."""
     kind: Literal["social_information"] = "social_information"
@@ -288,7 +299,8 @@ ActionPayload = Annotated[
     | ResourceGrantPayload
     | ExternalPairPayload
     | EntityLifecyclePayload
-    | SocialInformationPayload,
+    | SocialInformationPayload
+    | EnvironmentTaskPayload,
     Field(discriminator="kind"),
 ]
 
