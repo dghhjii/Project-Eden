@@ -576,9 +576,10 @@ async def coordinate_turn(
     n10_patches = ()
     n10_receipt_ids = ()
     if not planning_only:
+        from app.services.opportunity_rules import clock as game_clock
         due_n10 = any(
             row.status == "active" and row.wait_boundary is not None
-            and row.wait_boundary.due_minute <= op.clock(next_state)
+            and row.wait_boundary.due_minute <= game_clock(next_state)
             for row in next_state.npl_program_instances
         )
         if due_n10:
