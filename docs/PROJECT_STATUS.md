@@ -5,6 +5,10 @@
 
 ## 当前快照
 
+**2026-12-05 current disposition:** URE2-U12 LOCAL_ACCEPTED / finite URE2 exit at tested SHA `411bfd3e3d397831febce97ab1c7ed2d14d90e5e`. User-forwarded Windows PASS: focused 221, full 4370 passed / 3 skipped / 0 failed, both 100-turn workloads and U05 all targets, Web and Windows pass. See docs/URE_2_U12_EXECUTION.md final disposition for precise metrics, scope limits and report paths. No main merge implied. Next serial feature NPL2-N01 typed capability registry and real dispatch, from accepted successor tree; retain bilateral anonymous Saved API and ephemeral browser coverage obligations. No Actions gate. No N01 implementation or local acceptance claimed yet.
+
+> 以下旧 U11/U12 当前状态描述为历史记录，以上述最新裁定为准。
+
 - **2026-12-05 最新分工：** 当前一个 ChatGPT 普通聊天独占架构、源码、测试、文档、修复和全部项目写入；Codex 仅做只读调度、检查、状态核对和证据转发；OpenCode 仅做 Windows 本机完整功能只读验收。详见总方案 §0.16 与 [工作流](OPENCODE_WORKFLOW.md)。
 - **URE2-U10：LOCAL_ACCEPTED。** 精确验收候选分支 `feature/ure2-u10-chat-integrated-20261205`，SHA `52018a9b100d494e85e72d8d2555a30b26743722`。本机后端全量 4288 passed / 3 existing conditional skips / 0 failed；U10 专项 90 passed；修复回归模块 21 passed；前端 typecheck、21 单测、4 评审页测试、1 product-flow、build 均通过；Windows CheckOnly、隔离启动、存档恢复、幂等性和停服端口检查通过。验收报告：`C:\Users\欲望钟摆\Documents\Codex\2026-12-05\new-chat\work\eden-u10-acceptance-52018a9.md`；日志为同目录 `log-u10-52018a9-*`。这是本机技术验收，不代表候选已合并 main。
 - **当前功能：URE2-U11 AI 配方提议接口。** 从 U10 精确验收候选继承，继续完成已有 recipe admission / bridge / consumer / dependency-cache 骨架与真实玩家、NPC 消费者集成。执行分支和最新 SHA 以 `ACTIVE_WORK.md` 及 GitHub 远端事实为准。
