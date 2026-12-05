@@ -252,17 +252,23 @@ def _compile(world,program,nested,depth):
     for c in conditions.values():
         _condition(world,catalog,scope,c)
     seen_conditions=set()
+    condition_depths={}
     def condition(key,stack):
         if key is None:
             return
         if key not in conditions or key in stack or len(stack)>=dsl.MAX_DEPTH:
             raise ValueError("N06 invalid/cyclic condition reference")
+        if key in condition_depths:
+            if len(stack)+condition_depths[key]>dsl.MAX_DEPTH:
+                raise ValueError("N06 condition depth exceeded")
+            return condition_depths[key]
         c=conditions[key]
         seen_conditions.add(key)
         children = c.children if isinstance(c,(dsl.All,dsl.AnyOf)) else [c.child] if isinstance(c,dsl.Not) else []
         _unique(children,"condition edge")
-        for child in children:
-            condition(child,stack+(key,))
+        height=1+max((condition(child,stack+(key,)) for child in children),default=0)
+        condition_depths[key]=height
+        return height
     condition(program.trigger,())
     condition(program.stop_when,())
     refs={}
@@ -322,7 +328,7 @@ def _compile(world,program,nested,depth):
     effects,wait,tree_depth=visit(program.root,())
     if seen!=set(nodes) or seen_conditions!=set(conditions):
         raise ValueError("N06 unreachable node or condition")
-    if effects>program.budget.effects or wait>program.budget.horizon_minutes or tree_depth>dsl.MAX_DEPTH:
+    if effects>program.budget.effects or wait>program.budget.horizon_minutes or tree_depth+depth-1>dsl.MAX_DEPTH:
         raise ValueError("N06 program budget exceeded")
     # Existing V2/V3/V5 mandatory pair is never weakened into two independent
     # effects, optional legs or a newly invented resource/opening pairing.
@@ -341,9 +347,22 @@ def _compile(world,program,nested,depth):
     nested_dependencies=tuple(sorted(nested_refs.items()))
     # Pin all non-program authored mechanics and references: changing a rule,
     # provenance, goal or identity invalidates the compiled artifact.
-    bible=world.world_bible.model_dump(mode="json")
-    bible["entities"]=[e for e in bible["entities"] if e["ref"]["kind"]!=KIND]
-    fingerprint=digest({"compiler_version":1,"program":raw,"world":bible,
+    bible=world.world_bible
+    # Use the actual mechanics and canonical authority-relevant identities,
+    # not changing prose or generated review report metadata. Bound component
+    # parameters and authored provenance are included separately in bindings.
+    world_contract={
+        "mechanics":bible.mechanics,
+        "characters":sorted((c.id,sorted(c.faction_ids),sorted(g.id for g in c.goals))
+                            for c in bible.characters),
+        "factions":sorted(f.id for f in bible.factions),
+        "locations":sorted(l.id for l in bible.locations),
+        "protagonist":world.protagonist_name,
+        "scoped_entities":[e.model_dump(mode="json") for e in
+                           sorted(bible.entities,key=lambda e:e.ref.storage_key)
+                           if e.ref.storage_key in scope and e.ref.kind!=KIND],
+    }
+    fingerprint=digest({"compiler_version":1,"program":raw,"world":world_contract,
                         "bindings":[r.__dict__ for r in dependencies],
                         "nested":nested_dependencies})
     return CompiledProgram(program.program_id,json.dumps(raw,ensure_ascii=False,sort_keys=True,
@@ -375,11 +394,14 @@ def compile_world_programs(world):
                 or program.program_id in programs):
             raise ValueError("N06 duplicate or mismatched program identity")
         programs[program.program_id]=program
+    cache={}
     def compile_one(key,depth,stack=()):
         if key not in programs or key in stack or depth>dsl.MAX_DEPTH:
             raise ValueError("N06 unknown or cyclic nested program")
-        return _compile(world,programs[key],
+        if (key,depth) not in cache:
+            cache[key,depth]=_compile(world,programs[key],
                         lambda child,d:compile_one(child,d,stack+(key,)),depth)
+        return cache[key,depth]
     return tuple(compile_one(key,1) for key in sorted(programs))
 
 
