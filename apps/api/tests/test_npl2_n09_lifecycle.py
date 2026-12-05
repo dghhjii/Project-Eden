@@ -18,7 +18,6 @@ from app.schemas import (
 from app.services import npl_dsl_compiler as compiler
 from app.services import npl_program_lifecycle as lifecycle
 from app.services import opportunity_rules as op
-from app.services import story_director
 from app.services.completion_port import ModelResult
 from app.services.state_transition import (
     StateTransitionService, migrate_world_state,
@@ -819,7 +818,7 @@ def _configure_two_turn_n09_api(monkeypatch, first_turn_index, first_delta, term
     fake, _ = configure_api(monkeypatch, first_delta)
 
     async def complete(messages, **kwargs):
-        turn_index = json.loads(messages[2]["content"].split("\\n", 1)[1])["turn_index"]
+        turn_index = json.loads(messages[2]["content"].split("\n", 1)[1])["turn_index"]
         delta = first_delta if turn_index == first_turn_index else terminal_delta
         return ModelResult(
             content=json.dumps({
