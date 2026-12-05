@@ -35,7 +35,7 @@ class AdmittedRecipe:
 
 
 def _exact_keys(mapping, allowed, what):
-    if type(mapping) is not dict:
+    if type(mapping) is not dict or any(type(key) is not str for key in mapping):
         raise ProposalRejected(f"{what} must be an object")
     extra = set(mapping) - allowed
     if extra:
@@ -74,18 +74,25 @@ def admit_recipe_proposal(payload, *, source, registered_capabilities):
     if type(source) is not str or not source.strip():
         raise ProposalRejected("proposal source required")
     _exact_keys(payload, ALLOWED_KEYS, "recipe")
-    if payload.get("version") != PROPOSAL_VERSION:
+    if type(payload.get("version")) is not int or payload["version"] != PROPOSAL_VERSION:
         raise ProposalRejected("unsupported proposal version")
     if (type(registered_capabilities) is not dict or not registered_capabilities
             or any(type(cap) is not RegisteredRecipeCapability or key != cap.capability_id
                    for key, cap in registered_capabilities.items())):
         raise ProposalRejected("live registered recipe capabilities required")
+    def valid_id(value):
+        return (type(value) is str and 1 <= len(value) <= 64 and value.isascii()
+                and all(c.isalnum() or c in "_-" for c in value))
+    if not valid_id(payload.get("recipe_id")):
+        raise ProposalRejected("invalid recipe identity")
     raw_nodes = payload.get("nodes")
     if type(raw_nodes) is not list or not 2 <= len(raw_nodes) <= MAX_PROPOSAL_NODES:
         raise ProposalRejected("proposal node list out of bounds")
     nodes, bindings = [], []
     for raw in raw_nodes:
         _exact_keys(raw, NODE_KEYS, "node")
+        if not valid_id(raw.get("node_id")):
+            raise ProposalRejected("invalid node identity")
         capability_id = raw.get("capability_id")
         if type(capability_id) is not str:
             raise ProposalRejected("node capability id must be a string")
