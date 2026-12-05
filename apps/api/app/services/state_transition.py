@@ -135,6 +135,7 @@ def _commit_composition_cursor(state, world, recomputed, activity_id, rule_id,
         decisions=tuple(recomputed.composed.branch_decisions),
         skipped=tuple(recomputed.composed.skipped),
         continuation=_continuation_from_cursor(recomputed.cursor_after),
+        windows=tuple(recomputed.composed.node_windows),
         baseline_minute=(prior.baseline_minute if prior is not None
                          and prior.baseline_minute else recomputed.baseline_minute),
         elapsed_minutes=((prior.elapsed_minutes if prior is not None else 0)
