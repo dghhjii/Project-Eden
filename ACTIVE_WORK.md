@@ -195,3 +195,17 @@ N03 new branch `feature/npl2-n03-social-information-20261205` begins at accepted
 ### N03 incremental full F3 dynamic roster fix (2026-12-05)
 
 N03 code/test checkpoint superseded by `970a08c77f40ccfe3a5da4a68f3c157781508638`: additional actual F3 `faction_action` representative authority and membership-roster persistence repair; the original static WorldBible roster was previously overwritten on each new turn. Real group F3 consumer test added; existing N03 history and all N02 accepted code preserved. No tests run here. The final separate OpenCode detached worktree must test the exact handoff SHA using `docs/NPL_2_N03_EXECUTION.md`; do not claim N03 accepted yet.
+
+
+## 2026-12-05 — targeted local acceptance repair
+
+**Old candidate `d5cfbefdd859947c020c32197bb5171847dc5c3d`: NOT PASS.** User-forwarded preliminary Windows logs: first batch 176 passed / 1 failed / 3 errors; second batch 7 passed; third batch 49 passed. The missing offline fixture prevented both real Ephemeral/Saved parameter cases and the SQLite rollback case from executing. The dynamic group test failed the exact migration equality assertion at line 82. Full detailed local report not read by this chat.
+
+**Repair checkpoint `376e26ddd2fe2632bf5bbcdd877ba0d757b3a106`, pending local recheck.** Static source diagnosis: the dynamic group test appends newcomer to legacy known_by_character_ids after constructing its events, leaving derived known_by_refs stale. migrate_world_state intentionally reprojects these references. Fix the synthetic fixture to compare the original stale state with an independently constructed exact expected canonical projection; assert the migration only repairs those derived refs, leaves faction/entity/relationship state intact, and is idempotent. Keep the existing exact post-settlement migration equality assertion, and additionally assert accepted delegation survives JSON save reload without migration and the reloaded snapshot can execute the real following-turn F3 faction action. Import the same isolated offline fixture used by earlier accepted API tests. No production code or authority standard changes in this repair. The exact failure diff was not supplied, so the source diagnosis remains subject to local execution.
+
+**Required local recheck at final exact handoff HEAD**, in a separate detached Windows worktree, from apps/api:
+```powershell
+python -m pytest -vv --tb=long tests/test_npl2_n03_social_information.py::test_dynamic_group_representative_permission_uses_two_accepted_roles tests/test_npl2_n03_social_information.py::test_real_ephemeral_saved_apis_apply_only_accepted_actor_meeting tests/test_npl2_n03_social_information.py::test_real_n03_saved_turn_sqlite_injected_append_failure_is_atomic
+python -m pytest -q tests/test_npl2_n03_social_information.py
+```
+The first command selects four test instances. Require all four and the complete changed test file to pass, no errors/skips masking a required consumer. If an assertion still fails, capture the complete traceback and exact state-field diff without changing tests or production code in OpenCode. Existing old-candidate pass counts outside the changed test file remain evidence for identical code; do not repeat unrelated batches or full backend pytest without a specific new risk. No GitHub Actions, real provider, real saves, or N04. **N03 remains NOT LOCAL_ACCEPTED.**
