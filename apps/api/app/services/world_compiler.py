@@ -324,6 +324,11 @@ async def compile_world_candidate(request: WorldCompileRequest) -> CompilationCa
                                     "eden_ure_initialization", "eden_ure_cohort_definition", "eden_ure_cohort_ledger",
                                     "ure_cohort_member_fact")))):
                             continue
+                        # N02 lifecycle is only admitted after explicit world review.
+                        # Untrusted model world generation cannot grant itself the
+                        # ability to create or depart entities at runtime.
+                        if isinstance(components, dict) and "eden_npl_item_lifecycle" in components:
+                            continue
                         config = components.get("eden_external_resource_grant") if isinstance(components, dict) else None
                         if not isinstance(config, dict) or config.get("schema_version") not in (4, 5):
                             retained.append(entity)
