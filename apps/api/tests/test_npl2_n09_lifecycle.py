@@ -894,7 +894,21 @@ def test_n09_real_resolved_goal_flows_through_saved_and_ephemeral_coordinator(
     assert instance.status == "terminal"
     assert instance.terminal_outcome == "resolved"
     assert instance.wait_boundary is None
-    assert instance.aftermath_event_ids == ["n09-goal-completed"]
+    # F3 canonicalizes authored event aliases to turn-scoped accepted IDs.
+    # F7's last_progress_event_id is selected from accepted goal evidence;
+    # N09 aftermath must reference that exact canonical event, not the raw
+    # model-proposed alias.
+    accepted_completion_events = [
+        event for event in final.events
+        if event.id == "turn-6-n09-goal-completed"
+        and event.turn_index == final.turn_index
+        and event.summary == "米拉完成了已登记的调查目标"
+    ]
+    assert len(accepted_completion_events) == 1
+    accepted_completion = accepted_completion_events[0]
+    assert thread.last_progress_event_id == accepted_completion.id
+    assert instance.last_transition_event_ids == [accepted_completion.id]
+    assert instance.aftermath_event_ids == [accepted_completion.id]
     assert WorldState.model_validate(final.model_dump(mode="python")) == final
     assert get_session(sid)["world_state"] == final
 
