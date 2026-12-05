@@ -67,7 +67,9 @@ def prepare_jev_batch(state: str | dict[str, Any], questions: JevQuestions) -> J
         item: dict[str, Any] = {"type": kind, "instructions": instructions.strip()}
         criteria = question.get("criteria")
         if kind == "recipe":
-            if set(question) != {"type", "instructions", "schema"}:
+            # Extra fields and a missing required schema are distinct errors.
+            # Missing/null schema must reach the strict-schema validation below.
+            if set(question) - {"type", "instructions", "schema"}:
                 raise ValueError(f"JEV recipe question {key} has unsupported fields")
             schema = question.get("schema")
             if (not isinstance(schema, dict) or schema.get("type") != "object"
