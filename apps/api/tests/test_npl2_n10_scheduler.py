@@ -16,7 +16,7 @@ from test_npl2_n09_lifecycle import _add_f7_goal_thread, _seeded_waiting_case
 from test_npl2_n04_environment_task import accepted_actor_event
 
 
-def _seeded_delay_case():
+def _seeded_delay_case(delay_minutes=5):
     world, initial, _ = n08_fixture(live=True, activate=True)
     initial, thread_id, _ = _add_f7_goal_thread(world, initial)
 
@@ -28,7 +28,7 @@ def _seeded_delay_case():
     schedule_data = schedule_entity.components[n05.CONFIG].data
     schedule_data.update(
         operation="schedule", source_event_id="n10-schedule-source",
-        delay_minutes=5,
+        delay_minutes=delay_minutes,
     )
     initial.events.append(accepted_actor_event(initial, "n10-schedule-source"))
     proposal = next(row for row in n05.proposals_for(world, initial)
@@ -45,6 +45,8 @@ def _seeded_delay_case():
                           if row.ref.id == "mixed" and compiler.CONFIG in row.components)
     raw = program_entity.components[compiler.CONFIG].data
     temporal = next(node for node in raw["nodes"] if node["kind"] == "delay")
+    temporal["minutes"] = delay_minutes
+    raw["budget"]["horizon_minutes"] = max(raw["budget"]["horizon_minutes"], delay_minutes)
     child = next(node for node in raw["nodes"] if node["id"] == temporal["child"])
     child["capability"]["family"] = "scheduling"
     child["capability"]["operation"] = "schedule"
@@ -59,7 +61,7 @@ def _seeded_delay_case():
     return world, initial, compiled, thread_id
 
 
-def _configure_turn_clock(monkeypatch, first_turn_index):
+def _configure_turn_clock(monkeypatch, first_turn_index, first_advance=4, second_advance=1):
     fake, _ = configure_api(monkeypatch, _actor_payload())
 
     async def complete(messages, **kwargs):
@@ -67,9 +69,9 @@ def _configure_turn_clock(monkeypatch, first_turn_index):
         if turn_index == first_turn_index:
             delta = _actor_payload()
         elif turn_index == first_turn_index + 1:
-            delta = {"time_advance_minutes": 4}
+            delta = {"time_advance_minutes": first_advance}
         elif turn_index == first_turn_index + 2:
-            delta = {"time_advance_minutes": 1}
+            delta = {"time_advance_minutes": second_advance}
         else:
             delta = {"time_advance_minutes": 0}
         return ModelResult(
