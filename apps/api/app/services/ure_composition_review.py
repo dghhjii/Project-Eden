@@ -197,6 +197,15 @@ def normalize_recipe_entry(world, rule_id, *, source_revision) -> ReviewedRecipe
         bound_id = getattr(node, "rule_id", None) or node.node_id
         bound = package.actions.get(bound_id)
         _require(bound is not None, "composition node binds a missing rule")
+        from app.services.rule_engine import ReviewedProductionActionRule
+        if isinstance(bound, ReviewedProductionActionRule) and bound.reviewed_production.version == 2:
+            from app.services.ure_production_adapter import reviewed_plan
+            plan = reviewed_plan(bound.reviewed_production, package.attributes)
+            _require(version == 2 and node.operation == "production" and not bound.conditions
+                     and set(node.writes) == set(plan.world_keys())
+                     and node.minutes == bound.reviewed_production.minutes_per_batch * bound.reviewed_production.requested_batches
+                     and getattr(node, "time_mode", None) in (None, "elapsed"),
+                     "multi-resource production requires exact reviewed v2 composition binding")
         bindings.append(RuleBinding(
             node_id=node.node_id, rule_id=bound_id, operation=node.operation,
             rule_digest=_rule_digest(bound)))

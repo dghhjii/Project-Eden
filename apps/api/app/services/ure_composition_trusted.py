@@ -229,6 +229,10 @@ def _build_requests(world, state, package, spec, *, actor_key, replay_scope,
                     sub, current=live, minutes=min(node.minutes, 720)),
                 sub.owner_key, sub.attribute)
         elif isinstance(bound, ReviewedProductionActionRule):
+            if bound.reviewed_production.version == 2 and spec_version != 2:
+                raise ValueError("multi-resource production requires reviewed v2 composition")
+            if bound.reviewed_production.version == 2 and bound.conditions:
+                raise ValueError("conditional multi-resource production cannot be composed without instance-local gates")
             built[node.node_id] = _production_request(
                 world, state, bound, node, actor_key=actor_key,
                 replay_scope=replay_scope, attempt_id=attempt_id)
@@ -265,8 +269,10 @@ def _production_request(world, state, bound, node, *, actor_key, replay_scope,
         raise ValueError("production rule package missing")
     plan = reviewed_plan(sub, package.attributes)
     needed = plan.world_keys()
-    if plan.multi is not None and set(node.writes) != set(needed):
-        raise ValueError("composition multi-production write set must match reviewed resources")
+    if plan.multi is not None and (set(node.writes) != set(needed)
+            or node.minutes != sub.minutes_per_batch * sub.requested_batches
+            or getattr(node, "time_mode", None) not in (None, "elapsed")):
+        raise ValueError("composition multi-production write set and duration must match reviewed resources")
     if any(type(live.get(key)) is not int for key in needed):
         raise ValueError("composition production inventory missing")
     snapshot = json.dumps(

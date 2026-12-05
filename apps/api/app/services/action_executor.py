@@ -473,7 +473,7 @@ class RulePackageActionHandler:
             try:
                 from app.services.ure_production_adapter import (
                     reviewed_plan, production_inventory, project_multi_production,
-                    build_replay_identity, plan_digest, settle_production,
+                    build_replay_identity, plan_digest, settle_production, multi_action_outcome,
                 )
                 from app.services.ure_math import Quantity
                 from hashlib import sha256
@@ -537,7 +537,8 @@ class RulePackageActionHandler:
                 return ActionExecutionResult(
                     action_id=request.action_id, proposal_id=proposal.proposal_id,
                     precondition_result=precondition_result, status="accepted",
-                    outcome="success" if settled.outcome == "success" else "partial",
+                    outcome=(multi_action_outcome(settled) if plan.multi is not None else
+                             "success" if settled.outcome == "success" else "partial"),
                     candidate_state=candidate,
                     consumed_minutes=settled.probe.minutes)
             except (ImportError, ValueError, TypeError, KeyError, RuleError):

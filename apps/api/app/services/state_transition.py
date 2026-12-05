@@ -18,7 +18,7 @@ from app.services.rule_engine import (
     resolve_allocation_gate, is_v2_check, v2_check_inputs, check_replay_identity,
     protected_layered_keys, validate_layered_values,
     ReviewedCompositionActionRule,
-    ReviewedEvolutionActionRule,
+    ReviewedEvolutionActionRule, ReviewedProductionActionRule,
 )
 from app.services.world_profile import resolve_world_profile
 from app.services.inventory_transition import (
@@ -2319,6 +2319,28 @@ class StateTransitionService:
                         objective_rule, ReviewedCompositionActionRule)
                     evolution_attempt = isinstance(
                         objective_rule, ReviewedEvolutionActionRule)
+                    multi_production_attempt = (isinstance(objective_rule, ReviewedProductionActionRule)
+                                                and objective_rule.reviewed_production.version == 2)
+                    production_recomputed = None
+                    if multi_production_attempt:
+                        label = objective_rule.label.strip()
+                        from app.services.ure_production_adapter import reviewed_plan
+                        try:
+                            plan = reviewed_plan(objective_rule.reviewed_production, rule_package.attributes)
+                            actor_key = f"character:{protagonist_id}"
+                            original = current_state.entity_attributes.get(actor_key, {})
+                            projected = state.entity_attributes.get(actor_key, {})
+                            keys = set(plan.world_keys()) | {c.attribute for c in objective_rule.conditions}
+                            if (not label or (_player_action or "").strip() != label
+                                    or proposal.summary.strip() != label or opportunity_claim or cohort_promotion
+                                    or proposal.target_entity_id
+                                    or sum(r.label.strip().casefold() == label.casefold()
+                                           for r in rule_package.actions.values()) != 1
+                                    or any(k not in original or original[k] != projected.get(k) for k in keys)):
+                                raise RuleError("explicit multi-production action and live inventory required")
+                        except (ValueError, TypeError, KeyError):
+                            warnings.append("多资源生产需要玩家明确选择及有效库存。")
+                            continue
                     authoritative_baseline = None
                     composition_recomputed = None
                     evolution_recomputed = None
@@ -2540,7 +2562,7 @@ class StateTransitionService:
                                 scope=_replay_scope, attempt_id=event_id,
                                 actor_key=f"character:{protagonist_id}",
                             )
-                        if composition_attempt or evolution_attempt:
+                        if composition_attempt or evolution_attempt or multi_production_attempt:
                             # ADR-URE2-016: capture the authoritative baseline
                             # before any injectable F2 executor runs. The verifier
                             # below recomputes from this detached copy, never from
@@ -2592,7 +2614,7 @@ class StateTransitionService:
                         warnings.append(f"通用行动未执行：{reason[:120]}。")
                         continue
                     if result.outcome not in (("success", "partial", "failure") if graded_attempt or directed_attempt
-                                              else ("success", "partial", "failure") if composition_attempt
+                                              else ("success", "partial", "failure") if composition_attempt or multi_production_attempt
                                               else ("success", "failure")):
                         warnings.append("通用行动未执行：缺少有效结算结果。")
                         continue
@@ -2691,6 +2713,20 @@ class StateTransitionService:
                                 or mismatched):
                             warnings.append(
                                 "组合行动候选与独立重算的权威效果/时间不一致，未接受。")
+                            continue
+                    if multi_production_attempt:
+                        from app.services.ure_production_adapter import recompute_multi_action
+                        try:
+                            production_recomputed, expected_outcome, expected_minutes = recompute_multi_action(
+                                world, authoritative_baseline, rule_package, objective_rule,
+                                actor_key=request.actor_ref.storage_key, scope=_replay_scope,
+                                attempt_id=event_id)
+                            if (not preconditions.is_valid or result.candidate_state != production_recomputed
+                                    or result.outcome != expected_outcome
+                                    or result.consumed_minutes != expected_minutes):
+                                raise RuleError("multi-resource production authoritative settlement mismatch")
+                        except (ValueError, TypeError, KeyError):
+                            warnings.append("多资源生产候选与权威结算不一致，未接受。")
                             continue
                     if directed_attempt:
                         from app.services.ure_contest_public_runtime import (
@@ -2879,7 +2915,8 @@ class StateTransitionService:
                         rule_action_elapsed = max(
                             rule_action_elapsed, evolution_recomputed.minutes)
                     else:
-                        state.entity_attributes = result.candidate_state.entity_attributes
+                        state.entity_attributes = (production_recomputed.entity_attributes if multi_production_attempt
+                                                   else result.candidate_state.entity_attributes)
                         if saved_progress is not None:
                             # F3 copies the checkpoint only after independent recomputation above.
                             state.ure_progress_checkpoints_json = saved_progress.state.ure_progress_checkpoints_json

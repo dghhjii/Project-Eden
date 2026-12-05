@@ -241,3 +241,32 @@ def settle_production(plan, inventory, *, batches, identity):
     if probe.status != "ready":
         return probe, None
     return probe, compute_production(request, identity)
+
+
+def multi_action_outcome(settled):
+    if settled.outcome == "executed_failure":
+        return "failure"
+    if settled.outcome in ("success", "partial"):
+        return settled.outcome
+    raise ValueError("production did not execute")
+
+
+def recompute_multi_action(world, state, package, rule, *, actor_key, scope, attempt_id):
+    """Independent F3 settlement of the exact V2 action, without F2 metadata."""
+    plan = reviewed_plan(rule.reviewed_production, package.attributes)
+    if plan.multi is None:
+        raise ValueError("V2 production required")
+    inventory = production_inventory(plan, state.entity_attributes.get(actor_key, {}))
+    snapshot = _digest({"world": world.id, "turn": state.turn_index, "values": inventory})
+    identity = build_replay_identity(
+        world_id=world.id, scope=scope, attempt_id=attempt_id, actor_key=actor_key,
+        plan=plan, snapshot_digest=snapshot, configuration_digest=plan_digest(plan),
+    )
+    probe, settled = settle_production(plan, inventory,
+                                      batches=rule.reviewed_production.requested_batches,
+                                      identity=identity)
+    if probe.status != "ready" or settled is None:
+        raise ValueError("production blocked")
+    candidate = state.model_copy(deep=True)
+    project_multi_production(plan, candidate.entity_attributes[actor_key], settled)
+    return candidate, multi_action_outcome(settled), probe.minutes
