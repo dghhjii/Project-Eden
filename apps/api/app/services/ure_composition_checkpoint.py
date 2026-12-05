@@ -119,6 +119,7 @@ class ActivityCheckpoint:
             node_id, separator, raw_index = item.rpartition("#")
             _require(separator == "#" and _is_key(node_id)
                      and 1 <= len(raw_index) <= 2 and raw_index.isdigit()
+                     and raw_index == str(int(raw_index))
                      and 0 <= int(raw_index) < 16,
                      "invalid activity cursor entry")
         _require(len(set(self.cursor)) == len(self.cursor),
