@@ -389,20 +389,29 @@ def _check_audit_backup_capacity(connection: sqlite3.Connection) -> None:
 
 
 @contextmanager
-def get_connection() -> Iterator[sqlite3.Connection]:
+def get_connection(*, read_only: bool = False) -> Iterator[sqlite3.Connection]:
     # Eden is a single-user local application. Serialize database lifecycle operations
     # so an atomic restore cannot replace the file while another request has it open.
     with DATABASE_LOCK:
         database_path = get_database_path()
-        database_path.parent.mkdir(parents=True, exist_ok=True)
-
-        connection = sqlite3.connect(str(database_path), timeout=15)
+        if read_only:
+            if not database_path.is_file():
+                raise ValueError("read-only database does not exist")
+            connection = sqlite3.connect(database_path.as_uri() + "?mode=ro", uri=True, timeout=15)
+        else:
+            database_path.parent.mkdir(parents=True, exist_ok=True)
+            connection = sqlite3.connect(str(database_path), timeout=15)
         connection.row_factory = sqlite3.Row
         try:
             connection.execute("PRAGMA foreign_keys = ON")
             connection.execute("PRAGMA busy_timeout = 15000")
-            connection.execute("PRAGMA journal_mode = WAL")
-            _ensure_schema(connection)
+            if read_only:
+                connection.execute("PRAGMA query_only = ON")
+                if int(connection.execute("PRAGMA user_version").fetchone()[0]) != CURRENT_SCHEMA_VERSION:
+                    raise ValueError("read-only preview requires an initialized current database")
+            else:
+                connection.execute("PRAGMA journal_mode = WAL")
+                _ensure_schema(connection)
             yield connection
             if connection.total_changes and connection.in_transaction:
                 _check_audit_backup_capacity(connection)
