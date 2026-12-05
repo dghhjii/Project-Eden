@@ -32,6 +32,9 @@ from app.services.state_transition import (
 from app.domain.runtime import SessionRuntimeMetadata
 from app.services.usage_tracking import append_runtime_usage
 from app.services.budget_manager import check_runtime_budget
+from app.services.ure_npc_recipe import (
+    NPC_RECIPE_OUTPUT_TOKENS, add_npc_recipe_question, resolve_npc_recipe_plan,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -1061,6 +1064,11 @@ async def propose_jev_social_simulation(
     local_plans = propose_local_task_plans(world, evidence, trigger_event_ids=triggers)
     state, _ = migrate_world_state(world, evidence)
     payload, questions, metadata = build_social_decision_batch(world, state, local_actions=local_actions, trigger_event_ids=triggers)
+    recipe_candidate = add_npc_recipe_question(
+        world, state, local_plans, payload, questions, metadata,
+        max_questions=SOCIAL_LIMITS.questions,
+        max_state_characters=SOCIAL_LIMITS.state_characters,
+    )
     evaluation = {
         "evaluated_turn": task.turn_index,
         "evaluated_day": state.day_index,
@@ -1079,7 +1087,7 @@ async def propose_jev_social_simulation(
         runtime.budget,
         "jev",
         json.dumps({"state": payload, "questions": questions}, ensure_ascii=False, separators=(",", ":")),
-        64 + len(questions) * 32,
+        64 + len(questions) * 32 + (NPC_RECIPE_OUTPUT_TOKENS if recipe_candidate else 0),
         reserve_story_budget=True,
     )
     admission = scheduler.admit_batch(
@@ -1126,6 +1134,11 @@ async def propose_jev_social_simulation(
         estimated_cost_usd=budget_decision.estimated_cost_usd,
     )
 
+    if recipe_candidate is not None:
+        proposed_plan = resolve_npc_recipe_plan(world, state, recipe_candidate, result)
+        record("recipe_port", "admitted" if proposed_plan is not None else "rejected")
+        if proposed_plan is not None:
+            local_plans = tuple(proposed_plan if p.id == proposed_plan.id else p for p in local_plans)
     decisions: list[SimulationDecisionRecord] = []
     autonomous_actions: list[NPCActionProposal] = list(local_actions)
     autonomous_interactions: list[NPCInteractionProposal] = []
@@ -1133,6 +1146,8 @@ async def propose_jev_social_simulation(
     npc_relationship_changes: list[NPCRelationshipChangeProposal] = []
     simulation_warnings: list[str] = []
     for key, meta in metadata.items():
+        if meta.get("decision_type") == "npc_recipe":
+            continue
         raw_answer = result.answers.get(key, {})
         selected, confidence, probabilities = read_choice_answer(raw_answer)
         allowed_options = questions.get(key, {}).get("criteria", {})
