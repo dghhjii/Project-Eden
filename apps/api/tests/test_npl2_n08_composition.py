@@ -853,13 +853,19 @@ def _assert_wait_observation(observation, world, initial, program_id, node_id, c
     }
 
 
-@pytest.mark.parametrize("mode", ["delay", "repeat", "blocked", "no_op"])
+@pytest.mark.parametrize("mode", ["delay", "repeat", "blocked", "no_op", "repeat_no_op"])
 def test_actual_temporal_observation_saved_ephemeral_no_partial_effect(offline, monkeypatch, mode):
     from app.schemas import WorldState
     from test_director_opportunities import configure_api
     world, initial, entry = fixture(live=True, activate=True)
     raw = entry.components[compiler.CONFIG].data
-    raw["nodes"][0]["children"] = ["a", "b", "temporal"]
+    if mode == "repeat_no_op":
+        raw["nodes"][0] = {"kind": "repeat", "id": "root", "maximum": 2,
+                           "interval_minutes": 5, "stop_when": "future", "child": "a"}
+        raw["conditions"] = [{"kind": "game_time", "id": "future",
+                              "comparison": "ge", "minute": 0}]
+    else:
+        raw["nodes"][0]["children"] = ["a", "b", "temporal"]
     if mode == "delay":
         raw["nodes"].append({"kind": "delay", "id": "temporal", "minutes": 5, "child": "c"})
     else:
@@ -893,7 +899,8 @@ def test_actual_temporal_observation_saved_ephemeral_no_partial_effect(offline, 
     if mode in {"delay", "repeat"}:
         _assert_wait_observation(observation, world, initial, "mixed", "temporal", "c", mode)
     else:
-        assert observation == {"program_id": "mixed", "status": mode, "boundary": None}
+        expected_status = "no_op" if mode in {"no_op", "repeat_no_op"} else mode
+        assert observation == {"program_id": "mixed", "status": expected_status, "boundary": None}
     # No response-only observation is accepted as a persistent state cursor.
     assert "npl_composition_observations" not in reply["world_state"]
     assert offline.post(f"/api/sessions/{sid}/turns", json={
