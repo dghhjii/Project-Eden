@@ -7,7 +7,7 @@ runtime metadata. Only StateTransitionService accepts world facts.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import asdict, dataclass, field, replace
 from typing import Literal
 
 from app.compat.legacy_runtime import (
@@ -15,7 +15,8 @@ from app.compat.legacy_runtime import (
 )
 from app.domain.runtime import SessionRuntimeMetadata
 from app.domain.actions import ResourceGrantPayload, ExternalPairPayload
-from app.schemas import CacheMetrics, Choice, GameTurnRequest, StateDelta, StoryTurn, WorldState
+from app.schemas import (CacheMetrics, Choice, GameTurnRequest, StateDelta, StoryTurn, WorldState,
+                         NplCompositionObservation, NplWaitObservation)
 from app.services.budget_manager import prepare_budget_state, prepare_runtime_budget
 from app.services.decision_router import (
     ActionRoute, build_local_action_turn, finalize_local_action_turn, _explicit_recipe_request,
@@ -67,6 +68,28 @@ class CandidateTurn:
     graded_audits: tuple[GradedAuditCapture, ...] = field(default=(), repr=False)
     contest_audits: tuple[ContestAuditCapture, ...] = field(default=(), repr=False)
     composition_audits: tuple = field(default=(), repr=False)
+    npl_composition_observations: tuple[NplCompositionObservation, ...] = ()
+
+
+def _observe_n08_attempt(plan, before, result):
+    """Consume exact detached executor outcome without accepting a wait as history."""
+    boundary = result.boundary
+    if result.status == "waiting":
+        if (boundary is None or result.state != before or result.receipt_ids
+                or result.director_steps):
+            raise TurnRejected("primary_rejected")
+        # Active root and nested scope/audience were checked by the compiler.
+        # A boundary can name a nested program; root identity stays separate.
+        try:
+            waiting = NplWaitObservation(**asdict(boundary))
+        except (ValueError, TypeError):
+            raise TurnRejected("primary_rejected") from None
+    else:
+        if boundary is not None:
+            raise TurnRejected("primary_rejected")
+        waiting = None
+    return NplCompositionObservation(program_id=plan.program.program_id,
+                                     status=result.status, boundary=waiting)
 
 
 class TurnRejected(Exception):
@@ -393,6 +416,7 @@ async def coordinate_turn(
     accepted_proposal_event_ids = newly_accepted_event_ids(current_state, next_state)
     composed_director_step = None
     n08_receipts = {}
+    n08_observations = []
     n08_director_ids = set()
     if player_plan is not None:
         # No social/provider dispatch observes the isolated transfer candidate
@@ -410,6 +434,7 @@ async def coordinate_turn(
         if completed.status != "accepted":
             record("primary_acceptance", "rejected")
             raise TurnRejected("primary_rejected")
+        n08_observations.append(_observe_n08_attempt(player_plan, next_state, completed))
         next_state = completed.state
         n08_receipts.update({e.id: e.model_dump_json() for e in next_state.events
                              if e.id in completed.receipt_ids})
@@ -499,6 +524,7 @@ async def coordinate_turn(
                 continue
             # Without that slot, a purely natural branch can still settle.
             composed = composition.execute_activated(request.world, next_state, plan)
+            n08_observations.append(_observe_n08_attempt(plan, next_state, composed))
             if composed.status == "accepted":
                 next_state = composed.state
                 n08_receipts.update({e.id: e.model_dump_json() for e in next_state.events
@@ -588,6 +614,7 @@ async def coordinate_turn(
                         or plan.program.program_id in handled_programs or not plan.needs_director):
                     continue
                 composed = composition.execute_activated(request.world, next_state, plan, director=dctx)
+                n08_observations.append(_observe_n08_attempt(plan, next_state, composed))
                 if composed.status != "accepted":
                     continue
                 next_state = composed.state
@@ -780,4 +807,5 @@ async def coordinate_turn(
     return CandidateTurn(turn, next_state, warnings, model, cache, runtime,
                          route_decision=route, final_route=final_route, story_patterns=patterns,
                          graded_audits=outcome.graded_audits, contest_audits=outcome.contest_audits,
-                         composition_audits=outcome.composition_audits)
+                         composition_audits=outcome.composition_audits,
+                         npl_composition_observations=tuple(n08_observations))
