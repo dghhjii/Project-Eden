@@ -838,9 +838,7 @@ def resume_waiting_stage(world, state, instance, observer_id, *, director=None):
                 nested_root, check_trigger=True,
             )
             if decision.status in {"no_op", "stopped"}:
-                keys = [stage_key(boundary.kind, boundary.program_id, boundary.node_id,
-                                  iteration_for(boundary.program_id, boundary.node_id) + 1
-                                  if boundary.kind == "repeat" else None)]
+                keys = [wait_transition_key]
                 return _unwind_continuation(
                     world, engine, compiled, instance, state, state, (), (),
                     tuple(frames[:index]), keys, observer_id,
