@@ -298,3 +298,63 @@ def test_co_selected_branch_peers_still_reject_shared_write_conflicts():
             }],
             "max_total_minutes": 3,
         })
+
+
+def test_atomic_refusal_on_resume_preserves_prior_branch_decision_and_cursor(monkeypatch):
+    def refusing_stage(state, node, request, **kwargs):
+        if node.node_id == "fail":
+            raise ValueError("lawful stage refusal")
+        return _fake_stage_apply(state, node, request, **kwargs)
+
+    monkeypatch.setattr(
+        "app.services.ure_composition_states._stage_apply", refusing_stage)
+    from app.services.ure_composition_branch import BranchOn, BranchPlan
+
+    graph = RecipeGraph(
+        COMPOSITION_VERSION, "branch-atomic-resume",
+        (
+            RecipeNode("source", "production", 5, StageWrites(("source",))),
+            RecipeNode("true_path", "production", 5, StageWrites(("result",))),
+            RecipeNode("false_path", "production", 5, StageWrites(("result",))),
+            RecipeNode("fail", "production", 1, StageWrites(("failure",))),
+        ),
+        (("source", "true_path"), ("source", "false_path"),
+         ("true_path", "fail")),
+        20)
+    branch = BranchPlan(
+        "choose", BranchOn("source", "minutes", "ge", 5),
+        ("true_path",), ("false_path",))
+    requests = {
+        "source": {"key": "source", "delta": 1, "minutes": 5},
+        "true_path": {"key": "result", "delta": 1, "minutes": 5},
+        "false_path": {"key": "result", "delta": 1, "minutes": 5},
+        "fail": {"key": "failure", "delta": 1, "minutes": 1},
+    }
+    initial = WorldState(entity_attributes={"character:lyra": {}})
+    first = compose_states(
+        graph, initial, requests, branches=(branch,),
+        interval_start_minute=100, budget_minutes=5, allow_chunking=True)
+    assert first.status == "paused"
+    assert first.cursor == ("source#0",)
+    assert first.branch_decisions == (("choose", True),)
+    assert first.skipped == ("false_path",)
+
+    resume = ResumeState(
+        completed=frozenset(first.cursor),
+        decisions=first.branch_decisions,
+        skipped=first.skipped,
+        continuation=_continuation(first.cursor),
+        executed_minutes=first.result.elapsed_minutes,
+        windows=first.node_windows)
+    second = compose_states(
+        graph, first.candidate_state, requests, branches=(branch,),
+        interval_start_minute=105, resume=resume,
+        budget_minutes=5, allow_chunking=True, failure_policy="atomic")
+
+    assert second.status == "stopped"
+    assert second.cursor == first.cursor
+    assert second.branch_decisions == first.branch_decisions
+    assert second.skipped == first.skipped
+    assert second.node_windows == first.node_windows
+    assert second.candidate_state.model_dump(mode="json") == \
+        first.candidate_state.model_dump(mode="json")
