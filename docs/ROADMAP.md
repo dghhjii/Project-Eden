@@ -1,6 +1,6 @@
 # Project Eden 开发路线
 
-正式验收目标和依赖以[总方案 §25](PROJECT_MASTER_PLAN.md#25-总开发顺序)及 §0.15 为准；功能由 OpenCode 串行实施，ChatGPT 普通聊天窗口负责架构与最终审查。本地 Windows 测试是日常验证依据，GitHub 用于远程备份和版本追溯，不等待 GitHub CI。开始或恢复开发时，先看[项目状态 · 当前快照](PROJECT_STATUS.md#当前快照)、ACTIVE_WORK.md 和[OpenCode 工作流](OPENCODE_WORKFLOW.md)。下文含各阶段在实施当时留下的历史任务、基线与证据。
+正式验收目标和依赖以[总方案 §25](PROJECT_MASTER_PLAN.md#25-总开发顺序)及 §0.16 为准；唯一 ChatGPT 普通聊天串行负责架构、开发和修复，OpenCode 只执行完整功能的 Windows 本地验收。GitHub 仅交付、备份和版本追溯，不触发、不等待、不依赖 GitHub CI。开始或恢复开发时，先看[项目状态 · 当前快照](PROJECT_STATUS.md#当前快照)、ACTIVE_WORK.md 和[OpenCode 工作流](OPENCODE_WORKFLOW.md)。下文含各阶段在实施当时留下的历史任务、基线与证据。
 
 | 阶段 | 交付顺序 |
 | --- | --- |
@@ -8,7 +8,7 @@
 | F5–F7 | 世界构筑 → 人物与有限组织 → 剧情图谱与叙事一致性 |
 | F7、URE 1.0、NPL 1.0、F8 已正式退出 | URE 2.0 → NPL 2.0 → 两项各自正式退出 → F9 跨题材与长回合 → F11 视觉 → F10 真实模型 |
 
-已验收的有限版本见 [URE 1.0](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md)、[NPL 1.0](NARRATIVE_PRIMITIVE_LIBRARY_PLAN.md) 及 #264/#265 正式记录。2026-12-03 用户新增强制阶段，见 [F8 后交接](POST_F8_ENGINE_EXPANSION.md)、[URE 2.0](URE_2_ARCHITECTURE.md)、[NPL 2.0](NPL_2_ARCHITECTURE.md)。F8 已 [正式有限退出](https://github.com/dghhjii/Project-Eden/pull/266#issuecomment-7364637799)。当前按串行路线推进 URE 2.0，之后推进 NPL 2.0；两者各自正式退出后才能进入 F9。旧并行 PR / 分支保留为历史候选，不再作为实时派工依据，是否复用由 OpenCode 根据当前代码和依赖逐项判断。
+已验收的有限版本见 [URE 1.0](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md)、[NPL 1.0](NARRATIVE_PRIMITIVE_LIBRARY_PLAN.md) 及 #264/#265 正式记录。2026-12-03 用户新增强制阶段，见 [F8 后交接](POST_F8_ENGINE_EXPANSION.md)、[URE 2.0](URE_2_ARCHITECTURE.md)、[NPL 2.0](NPL_2_ARCHITECTURE.md)。F8 已 [正式有限退出](https://github.com/dghhjii/Project-Eden/pull/266#issuecomment-7364637799)。当前按串行路线推进 URE 2.0，之后推进 NPL 2.0；两者各自正式退出后才能进入 F9。旧并行 PR / 分支保留为历史候选，不再作为实时派工依据，是否复用由唯一开发聊天根据当前代码和依赖逐项判断。
 
 ### 历史 F3 实施记录（非当前导航）
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
