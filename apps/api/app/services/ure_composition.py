@@ -268,11 +268,11 @@ class RecipeGraph:
             seen = {}
             for nid in members:
                 for key in by_id[nid].writes.keys:
-                    previous = seen.get(key)
-                    if previous is not None and frozenset((previous, nid)) not in exclusive:
+                    previous_nodes = seen.setdefault(key, [])
+                    if any(frozenset((previous, nid)) not in exclusive
+                           for previous in previous_nodes):
                         raise ValueError(
                             f"parallel composition write conflict on {key}")
-                    if previous is None:
-                        seen[key] = nid
+                    previous_nodes.append(nid)
             result.append(members)
         return tuple(result)
