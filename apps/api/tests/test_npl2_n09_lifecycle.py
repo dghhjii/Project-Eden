@@ -1,6 +1,4 @@
 """N09: F7-linked persisted NPL process identity and lifecycle projection."""
-from copy import deepcopy
-
 import pytest
 
 from app.schemas import (
@@ -148,6 +146,8 @@ def test_n09_starts_waiting_instance_and_maps_f7_pause_resume_terminal_aftermath
     assert instance.status == "active" and instance.pause_reason is None
     assert instance.start_event_id == start_event_id
     assert instance.parent_event_ids == [start_event_id]
+    assert instance.completed_stage_keys == []
+    assert instance.remaining_effect_budget == compiled.max_effects
     assert instance.wait_boundary.due_minute == observation.boundary.due_minute
     assert migrate_world_state(world, started)[0] == started
 
