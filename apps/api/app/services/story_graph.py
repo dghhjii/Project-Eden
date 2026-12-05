@@ -46,7 +46,7 @@ class GraphEdge:
     kind: Literal["recorded_cause", "record_reference", "belongs_to_goal",
                   "opportunity_opened", "opportunity_claimed_by_player",
                   "opportunity_claimed_by_npc", "opportunity_declined_by_player",
-                  "opportunity_expired", "configured_anchor_goal"]
+                  "opportunity_expired", "opportunity_closed", "configured_anchor_goal"]
     source: NodeKey
     target: NodeKey
     known_by: tuple[str, ...] | None = None
@@ -83,7 +83,7 @@ def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events
     """
     from app.services.opportunity_rules import (
         config_for, definitions, decline_rule_id, declined_turn, event_id as opening_event_id,
-        expired_turn, expiry_event_id, is_active, npc_claim_event_id, npc_claimed_turn,
+        expired_turn, expiry_event_id, is_active, npc_claim_event_id, npc_claimed_turn, closed_turn,
         opening_audience, player_declined_turn, protagonist, read_record, rule_id,
     )
 
@@ -155,6 +155,10 @@ def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events
                 add("opportunity_expired", expiry_event_id(key, expiry),
                     audience, expiry, allow_raw=True)
 
+            closure = closed_turn(record)
+            if closure is not None:
+                add("opportunity_closed", record.close_receipt_id, audience, closure, allow_raw=True)
+
             unique = {}
             for ref in refs:
                 unique[(ref[0], ref[1], ref[2])] = ref
@@ -164,7 +168,7 @@ def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events
                 # Preserve only an explicit unknown marker; never infer a branch.
                 revisions = [record.opened_turn]
                 revisions.extend(turn for turn in (
-                    record.claimed_turn, npc_turn, expiry, *declined_turns
+                    record.claimed_turn, npc_turn, expiry, closure, *declined_turns
                 ) if turn is not None)
                 node = GraphNode(("opportunity", key), max(revisions), "evidence_unavailable")
                 grouped.setdefault(goal_key, []).append((node, ()))
@@ -176,6 +180,8 @@ def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events
                 status = "claimed_by_npc"
             elif expiry is not None:
                 status = "expired"
+            elif closure is not None:
+                status = "closed"
             elif any(turn is not None for turn in declined_turns):
                 status = "declined"
             elif is_active(record, state):
@@ -188,6 +194,7 @@ def _opportunity_graph_records(world: WorldDefinition, state: WorldState, events
                 "claimed_by_npc": "opportunity_claimed_by_npc",
                 "declined": "opportunity_declined_by_player",
                 "expired": "opportunity_expired",
+                "closed": "opportunity_closed",
                 "open": "opportunity_opened",
             }.get(status)
             if required_edge and not any(ref[0] == required_edge for ref in refs):
