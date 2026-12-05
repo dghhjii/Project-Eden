@@ -214,6 +214,8 @@ def reconcile_program_instances(
             terminal_outcome=outcome,
             start_event_id=start_event,
             parent_event_ids=list(thread.evidence_event_ids),
+            completed_stage_keys=[],
+            remaining_effect_budget=definition.max_effects,
             last_transition_event_ids=[start_event],
             aftermath_event_ids=[],
             wait_boundary=NplProgramWaitBoundaryRecord.model_validate(
@@ -272,6 +274,9 @@ def validate_program_instance_transition(
             )
             if any(getattr(old, name) != getattr(row, name) for name in immutable):
                 raise ValueError("N09 process identity or accepted parent evidence was rewritten")
+            if (not set(old.completed_stage_keys).issubset(set(row.completed_stage_keys))
+                    or row.remaining_effect_budget > old.remaining_effect_budget):
+                raise ValueError("N09 process stage ledger or remaining budget cannot be replenished")
             if old.status == "terminal" and old != row:
                 raise ValueError("N09 terminal process is monotonic")
             if row != old and row.updated_turn != candidate_state.turn_index:
@@ -282,6 +287,8 @@ def validate_program_instance_transition(
             if (observation is None or definition is None
                     or row.created_turn != candidate_state.turn_index
                     or row.program_fingerprint != definition.fingerprint
+                    or row.remaining_effect_budget != definition.max_effects
+                    or row.completed_stage_keys
                     or row.wait_boundary is None
                     or row.wait_boundary.model_dump(mode="python")
                        != observation.boundary.model_dump(mode="python", exclude={"resumable"})):
