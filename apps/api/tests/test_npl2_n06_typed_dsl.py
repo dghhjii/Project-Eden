@@ -102,6 +102,8 @@ def complete():
 
 def test_all_six_structures_eight_conditions_compile_and_normalize_without_writes():
     world,state,parent=complete()
+    from test_npl2_n04_environment_task import initial_stage
+    state=initial_stage(world,state)
     before=state.model_dump_json()
     first=compiler.compile_world_programs(world)
     result=next(p for p in first if p.program_id=="parent")
@@ -255,3 +257,140 @@ def test_actual_compiler_strips_unreviewed_program_identity_and_component(monkey
     ]}
     result=compile_api(monkeypatch,"普通背景物。",world)
     assert [e.ref.storage_key for e in result.world.world_bible.entities]==["artifact:ordinary"]
+
+
+def test_binding_is_snapshot_and_dependency_pinned_without_state_write():
+    world,state=rule_fixture()
+    install(world,simple(world))
+    before=state.model_dump_json()
+    binding=compiler.bind_reviewed_program(world,state,"child")
+    assert compiler.revalidate_binding(world,state,binding)==binding
+    changed=state.model_copy(update={"turn_index":state.turn_index+1},deep=True)
+    with pytest.raises(ValueError,match="stale snapshot"):
+        compiler.revalidate_binding(world,changed,binding)
+    changed_world=world.model_copy(deep=True)
+    changed_world.world_bible.mechanics["actions"]["work"]["minutes"]+=1
+    with pytest.raises(ValueError,match="stale program dependency"):
+        compiler.revalidate_binding(changed_world,state,binding)
+    assert state.model_dump_json()==before
+
+
+def test_decorative_entity_name_does_not_change_compiled_identity():
+    world,_=rule_fixture()
+    install(world,simple(world))
+    old=compiler.compile_world_programs(world)
+    source=next(e for e in world.world_bible.entities if e.ref.id=="meeting")
+    source.name="Renamed display label"
+    source.description="Presentation only"
+    assert compiler.compile_world_programs(world)==old
+
+
+CAPABILITY_CASES=[
+    ("resource","grant"),("resource","debit"),("resource","transfer"),
+    ("entity","introduce"),("entity","state_change"),("entity","depart"),
+    ("social","relationship_change"),("social","membership_change"),("social","authority_change"),
+    ("information","introduce"),("information","reveal"),("information","transmit"),
+    ("environment","location_state_change"),("environment","modifier_apply"),("environment","modifier_remove"),
+    ("opportunity_task","opportunity_open"),("opportunity_task","opportunity_close"),
+    ("opportunity_task","task_introduce"),("opportunity_task","objective_change"),
+    ("constraint","apply"),("constraint","remove"),("scheduling","schedule"),
+    ("scheduling","cancel"),("scheduling","reschedule"),("scheduling","condition_watch"),
+]
+
+
+@pytest.mark.parametrize("family,operation",CAPABILITY_CASES)
+def test_every_registered_capability_has_real_static_authority_binding(family,operation):
+    from app.compat.legacy_entities import build_legacy_entity_catalog
+    from app.services import external_resource_grant as grant,opportunity_rules as op
+    from app.services.npl_capability_registry import CAPABILITIES
+    from test_director_opportunities import configure
+    from test_npl2_entity_lifecycle import fixture as item_world
+    from test_npl2_resource_capabilities import transfer_fixture
+    from test_external_resource_grant import prepare as grant_world
+    from test_npl_resource_debit import debit_world
+    assert set(CAPABILITY_CASES)==set(CAPABILITIES)
+    if family=="resource":
+        if operation=="transfer":
+            world,_,request,_=transfer_fixture()
+            node={"kind":"effect","id":"e","capability":{
+                "family":family,"operation":operation,"version":1,
+                "rule_id":"transfer","target":request.target_refs[0].model_dump(mode="json")}}
+        else:
+            world,_=grant_world() if operation=="grant" else debit_world()
+            entity,=grant.definitions(world)
+            node=effect("e",family,operation,entity.ref.kind,entity.ref.id,
+                        entity.components[grant.CONFIG].schema_version)
+    elif family=="entity":
+        world,_=item_world()
+        node=effect("e",family,operation,"item","ordinary-letter")
+    elif family in {"social","information"}:
+        world,_=rule_fixture()
+        extra={}
+        if operation in {"membership_change","authority_change"}:
+            extra={"faction":"guild","consent":"consent-event"}
+        elif operation in {"reveal","transmit"}:
+            extra={"subject":"subject-event"}
+        social(world,"effect",operation,"source-event",**extra)
+        node=effect("e",family,operation,"npl_social_info","effect")
+    elif family in {"environment","opportunity_task"}:
+        world,_=rule_fixture()
+        if operation in {"opportunity_open","opportunity_close"}:
+            configure(world,goal="g2")
+        if operation=="opportunity_open":
+            node=effect("e",family,operation,"opportunity","slot")
+        else:
+            if operation=="location_state_change":
+                params={"location_id":"port","duration_minutes":30}
+            elif operation=="modifier_apply":
+                params={"location_id":"port","rule_id":"work","duration_minutes":30}
+            elif operation=="modifier_remove":
+                environment(world,"old","modifier_apply","old-source",location_id="port",
+                            rule_id="work",duration_minutes=30)
+                params={"modifier_id":"old"}
+            elif operation=="opportunity_close":
+                params={"opportunity_id":"slot"}
+            elif operation=="task_introduce":
+                params={"location_id":"port","goal_id":"g2","task_title":"核查"}
+            else:
+                params={"goal_id":"g2","goal_status":"suspended"}
+            environment(world,"effect",operation,"source-event",**params)
+            node=effect("e",family,operation,n04.KIND,"effect")
+    else:
+        from test_npl2_n05_constraints_scheduling import contract as control
+        world,_=rule_fixture()
+        if operation=="apply":
+            schedule(world,"effect","apply")
+        elif operation=="schedule":
+            schedule(world,"effect")
+        elif operation=="condition_watch":
+            schedule(world,"effect","condition_watch",goal_id="g2",goal_status="active")
+        else:
+            schedule(world,"old","apply" if operation=="remove" else "schedule")
+            control(world,"effect",operation,"control-source",target_id="old",
+                    **({"delay_minutes":40} if operation=="reschedule" else {}))
+        node=effect("e",family,operation,n05.KIND,"effect")
+    from app.services.opportunity_rules import protagonist
+    raw={"schema_version":2,"program_id":"p","root":"e","nodes":[node],
+         "scope":[e.ref.model_dump(mode="json") for e in build_legacy_entity_catalog(world).definitions],
+         "audience":[ref("character",protagonist(world).id)],
+         "budget":{"effects":1,"horizon_minutes":60},"provenance":"Reviewed operation test"}
+    install(world,raw)
+    compiled,=compiler.compile_world_programs(world)
+    bound,=compiled.dependencies
+    assert (bound.family,bound.operation)==(family,operation)
+    assert bound.version==node["capability"]["version"]
+    assert bound.authority==CAPABILITIES[(family,operation)].authority
+    assert bound.scope_keys and len(bound.source_digest)==64
+
+
+def test_control_cannot_hide_affected_location_outside_scope():
+    from test_npl2_n05_constraints_scheduling import contract as control
+    world,_=rule_fixture()
+    raw=simple(world)
+    control(world,"cancel","cancel","cancel-source",target_id="meeting")
+    raw["nodes"]=[effect("e","scheduling","cancel",n05.KIND,"cancel")]
+    raw["scope"].append(ref(n05.KIND,"cancel"))
+    raw["scope"].remove(ref("location","port"))
+    install(world,raw)
+    with pytest.raises(ValueError,match="out-of-scope"):
+        compiler.compile_world_programs(world)
