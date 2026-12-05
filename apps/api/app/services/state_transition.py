@@ -2507,8 +2507,8 @@ class StateTransitionService:
                             # before any injectable F2 executor runs. The verifier
                             # below recomputes from this detached copy, never from
                             # the executor's context, result or metadata.
-                            authoritative_baseline = state.model_copy(deep=True)
-                        context = build_action_validation_context(world, current_state if directed_attempt else state)
+                            authoritative_baseline = (current_state if _dynamic_recipe is not None else state).model_copy(deep=True)
+                        context = build_action_validation_context(world, current_state if directed_attempt or _dynamic_recipe is not None else state)
                         if directed_attempt:
                             from app.services.ure_contest_public_runtime import bind_public_contest, build_directed_action_pair
                             binding = bind_public_contest(world, current_state, _contest_review,
