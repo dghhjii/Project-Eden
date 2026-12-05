@@ -169,6 +169,7 @@ def _bundle_from_recomputation(world, receipt, recomputed, baseline, index,
         baseline_state_commitment=baseline_commitment,
         post_state_commitment=post_commitment,
         dynamic_proposal=dynamic.payload if dynamic else None,
+        npc_plan_id=dynamic.npc_plan_id if dynamic else None,
     )
 
 
@@ -275,8 +276,19 @@ def _verify_committed_cursor(projected, recomputed, activity_id, *,
              "Composition committed activity document does not match the accepted chunk")
 
 
+def _verify_npc_projection(world, baseline, binding, recomputed, event_id, actual):
+    from app.services.state_transition import project_npc_recipe_execution
+    from app.services.ure_dynamic_recipe import RUNTIME_FIELDS
+    expected, _ = project_npc_recipe_execution(world, baseline, binding, recomputed, event_id)
+    expected, _ = migrate_world_state(world, expected.model_dump(mode="json"))
+    for field in type(expected).model_fields:
+        if field not in RUNTIME_FIELDS:
+            _require(getattr(expected, field) == getattr(actual, field),
+                     "NPC recipe accepted projection differs from independent F3 replay")
+
+
 def prepare_committed_composition_audit(connection, sid, index, existing, projected,
-                                        captures, post_state_commitment=None, *, structured_action=None):
+                                        captures, post_state_commitment=None, *, structured_action=None, player_action=None):
     """Rebuild one composition bundle from actual stored state under the CAS lock.
 
     Returns ``(payload, action_id, commitment)`` to store, or ``(None, None, None)``
@@ -304,9 +316,17 @@ def prepare_committed_composition_audit(connection, sid, index, existing, projec
         _require(rule is not None and rule.reviewed_composition.version == 2,
                  "Composition capture names an unknown or non-v2 rule")
     else:
-        _require(structured_action is not None and structured_action.action_id == capture.rule_id
-                 and structured_action.revision == index - 1,
-                 "Dynamic recipe requires an explicit structured selection")
+        if dynamic.npc_plan_id is not None:
+            from app.services.ure_npc_recipe import WAIT_ACTIONS
+            _require(structured_action is None and isinstance(player_action, str)
+                     and player_action.strip().casefold() in WAIT_ACTIONS
+                     and capture.request.requested_by == "npc",
+                     "NPC recipe requires a local waiting interval")
+        else:
+            _require(structured_action is not None and structured_action.action_id == capture.rule_id
+                     and structured_action.revision == index - 1
+                     and capture.request.requested_by == "player",
+                     "Dynamic recipe requires an explicit structured selection")
         rule = dynamic.rule
     receipt = (_receipt(existing["world_json"], existing["world_review_json"],
                        existing["review_source_text"], existing["review_source_name"])
@@ -333,13 +353,16 @@ def prepare_committed_composition_audit(connection, sid, index, existing, projec
     scope = ("saved", sid)
     if dynamic is not None:
         from app.services.ure_dynamic_recipe import bind_dynamic_recipe, settle_dynamic_recipe
-        rebound = bind_dynamic_recipe(world, baseline, dynamic.payload, scope=scope, actor_key=actor_key)
+        rebound = bind_dynamic_recipe(world, baseline, dynamic.payload, scope=scope, actor_key=actor_key,
+                                      npc_plan_id=dynamic.npc_plan_id)
         _require(rebound == dynamic and capture.rule_id == rebound.rule_id
                  and capture.budget_minutes == 720 and not capture.cursor_before,
                  "Dynamic recipe binding differs from original save")
         recomputed = settle_dynamic_recipe(world, baseline, rebound,
             attempt_id=capture.event_id, composition_event_id=expected_parent)
         _require(recomputed.activity_id == capture.activity_id, "Dynamic activity identity mismatch")
+        if dynamic.npc_plan_id is not None:
+            _verify_npc_projection(world, baseline, rebound, recomputed, expected_parent, projected)
     else:
         recomputed = settle_reviewed_composition(
             world, package, baseline, capture.rule_id,
@@ -564,7 +587,7 @@ def validate_composition_history(connection, sid, world, receipt, state, count,
             if body.dynamic_proposal is not None:
                 from app.services.ure_dynamic_recipe import bind_dynamic_recipe, settle_dynamic_recipe
                 dynamic = bind_dynamic_recipe(world, base_state, body.dynamic_proposal,
-                                              scope=scope, actor_key=body.actor_key)
+                                              scope=scope, actor_key=body.actor_key, npc_plan_id=body.npc_plan_id)
                 _require(dynamic.rule_id == body.rule_id
                          and dynamic.structure_digest == body.configuration_digest
                          and dynamic.dependency_digest == body.dependency_digest
@@ -592,6 +615,8 @@ def validate_composition_history(connection, sid, world, receipt, state, count,
             _require(tuple(recomputed.cursor_after) == body.cursor_after,
                      "Composition history cursor mismatch")
             if index == last_composition_index and index == count:
+                if dynamic is not None and dynamic.npc_plan_id is not None:
+                    _verify_npc_projection(world, base_state, dynamic, recomputed, body.event_id, state)
                 # The last composition turn is also the last turn: its replay must
                 # match the actually stored authoritative fields, cursor and clock.
                 for field in ("entity_attributes", "ure_progress_checkpoints_json",
