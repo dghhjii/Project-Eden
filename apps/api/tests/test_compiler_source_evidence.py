@@ -268,3 +268,38 @@ def test_n02_compiler_strips_model_authored_item_lifecycle_whole_entity(
     # Stripping the privileged component alone would leave a misleading ghost
     # identity; the entire unauthorized entity must disappear.
     assert len(entity_ids) == 1
+
+
+@pytest.mark.parametrize("variant", ["normal", "mixed", "unknown_version"])
+def test_n03_model_compilation_cannot_self_authorize_social_or_secret_access(
+    monkeypatch, variant,
+):
+    """Actual mock-model compiler excludes the whole unreviewed N03 capability."""
+    from app.services.npl_social_information import CONFIG as N03_CONFIG
+
+    world = make_legacy_world()
+    world["world_bible"] = {"entities": [
+        {"ref": {"kind": "artifact", "id": "normal-prop"}, "name": "无害背景物"},
+        {"ref": {"kind": "npl_social_info", "id": "unreviewed-secret"},
+         "name": "未经审核的信息解密授权",
+         "provenance": {"source_kind": "creative_addition",
+                        "note": "Never allow a model-supplied N03 permission"},
+         "components": {
+             N03_CONFIG: {
+                 "type_id": N03_CONFIG,
+                 "schema_version": 99 if variant == "unknown_version" else 1,
+                 "data": {
+                     "family": "information", "operation": "transmit",
+                     "actor_id": "mira", "target_id": "worker",
+                     "source_event_id": "invented-choice", "not_before_turn": 1,
+                     "subject_event_id": "private-event",
+                 }},
+             **({"metadata": {"type_id": "metadata", "schema_version": 1,
+                              "data": {"note": "unprivileged"}}}
+                if variant == "mixed" else {}),
+         }},
+    ]}
+    candidate = compile_api(monkeypatch, "无害背景物。", world)
+    entities = candidate.world.world_bible.entities
+    assert [e.ref.storage_key for e in entities] == ["artifact:normal-prop"]
+    assert not any(N03_CONFIG in e.components for e in entities)
