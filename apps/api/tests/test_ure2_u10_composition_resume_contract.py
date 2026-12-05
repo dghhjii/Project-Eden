@@ -444,3 +444,25 @@ def test_unconditional_parallel_peers_still_reject_shared_writes():
             ],
             "edges": [], "max_total_minutes": 2,
         })
+
+
+def test_branch_successor_cannot_appear_on_both_sides():
+    from app.services.rule_engine import CompositionSpecV2
+
+    with pytest.raises(ValueError, match="cannot be selected and skipped"):
+        CompositionSpecV2.model_validate({
+            "version": 2, "recipe_id": "overlapping-branch",
+            "nodes": [
+                {"node_id": "source", "rule_id": "source_rule",
+                 "operation": "evolution", "minutes": 1, "writes": ["source"]},
+                {"node_id": "target", "rule_id": "target_rule",
+                 "operation": "evolution", "minutes": 1, "writes": ["result"]},
+            ],
+            "edges": [["source", "target"]],
+            "branches": [{
+                "branch_id": "choose", "source_node_id": "source",
+                "fact": "minutes", "operator": "ge", "threshold": 1,
+                "when_true": ["target"], "when_false": ["target"],
+            }],
+            "max_total_minutes": 2,
+        })
