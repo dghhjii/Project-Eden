@@ -89,7 +89,6 @@ def _graph(expanded):
                               enum_value=b.enum_value),
         b.when_true, b.when_false) for b in expanded.branches)
     validate_branches(graph, plans)
-    graph.parallel_groups(plans)
     graph = graph.with_implicit_edges(plans)
     graph.parallel_groups(plans)
     return graph
