@@ -477,6 +477,11 @@ def _turn_rejected_http_error(error: TurnRejected) -> HTTPException:
 
 
 def _ephemeral_snapshot(world, state):
+    from app.services.npl_dsl_compiler import validate_snapshot as validate_n06_snapshot
+    try:
+        validate_n06_snapshot(world, state)
+    except (ValueError, TypeError, KeyError) as error:
+        raise HTTPException(status_code=409, detail="N06 剧情程序定义或快照无效。") from error
     if (state.turn_index == 0 and not state.current_location_id
             and not state.explored_location_ids and not state.events):
         if has_initialization_record(world) or has_cohort_record(world):
@@ -598,6 +603,7 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
 
 @app.post("/api/sessions", response_model=SessionCreateResponse)
 def create_session_endpoint(request: SessionCreateRequest) -> SessionCreateResponse:
+    from app.services.npl_dsl_compiler import ProgramReviewRequired
     try:
         created = create_session(
             request.world,
@@ -612,6 +618,8 @@ def create_session_endpoint(request: SessionCreateRequest) -> SessionCreateRespo
         raise HTTPException(status_code=409, detail="初始数值配置必须经当前世界审核确认。") from error
     except ContestReviewRequired:
         raise HTTPException(status_code=409, detail="竞赛配置必须经当前世界审核确认。") from None
+    except ProgramReviewRequired:
+        raise HTTPException(status_code=409, detail="N06 剧情程序必须经当前世界审核确认。") from None
     except AuditStorageCapacityError:
         raise HTTPException(status_code=409, detail="存档容量已达可恢复备份上限，未创建新存档。") from None
     return SessionCreateResponse(**created)
