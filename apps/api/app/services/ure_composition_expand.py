@@ -82,7 +82,6 @@ def _graph(expanded):
               for n in expanded.nodes),
         expanded.edges, expanded.max_total_minutes)
     graph.order()
-    graph.parallel_groups()
     graph.validate_time_model()
     plans = tuple(BranchPlan(
         b.branch_id, BranchOn(b.source_node_id, b.fact, b.operator,
@@ -90,6 +89,7 @@ def _graph(expanded):
                               enum_value=b.enum_value),
         b.when_true, b.when_false) for b in expanded.branches)
     validate_branches(graph, plans)
+    graph.parallel_groups(plans)
     # Validate the same implicit branch dependencies execution will add.
     edges = tuple(dict.fromkeys((*graph.edges, *(
         (b.source_node_id, target) for b in expanded.branches
@@ -97,7 +97,7 @@ def _graph(expanded):
     if edges != graph.edges:
         graph = RecipeGraph(graph.version, graph.recipe_id, graph.nodes,
                             edges, graph.max_total_minutes)
-        graph.parallel_groups()
+        graph.parallel_groups(plans)
     return graph
 
 
