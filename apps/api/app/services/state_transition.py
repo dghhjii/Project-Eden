@@ -1616,6 +1616,14 @@ class StateTransitionService:
             }
             for faction in world.world_bible.factions
         }
+        # N03 reviewed membership is an accepted durable state transition.
+        # Preserve it during legacy F3 normalization rather than overwriting
+        # the authoritative member roster with static WorldBible affiliation.
+        from app.services.npl_social_information import reviewed_member, dynamic_member
+        for faction_id, members in faction_members_by_id.items():
+            for character_id in sorted(character_ids - members):
+                if reviewed_member(world, state, faction_id, character_id):
+                    members.add(character_id)
         faction_states_by_id = {item.faction_id: item for item in state.faction_states}
         for faction_id, faction in faction_definitions.items():
             members = sorted(faction_members_by_id[faction_id])
@@ -2064,7 +2072,12 @@ class StateTransitionService:
             if (
                 not actor_ids
                 or any(character_id not in character_ids for character_id in actor_ids)
-                or any(character_id not in faction_members_by_id[faction_id] for character_id in actor_ids)
+                or any(character_id not in faction_members_by_id[faction_id]
+                       or (character_id not in {
+                           c.id for c in world.world_bible.characters
+                           if faction_id in c.faction_ids
+                       } and not dynamic_member(world, state, faction_id, character_id))
+                       for character_id in actor_ids)
             ):
                 warnings.append("势力行动者必须是该势力中已定义的人物成员。")
                 continue
