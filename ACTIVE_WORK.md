@@ -1,6 +1,6 @@
 # ACTIVE_WORK — URE2-U10 composition runtime
 
-**Status: INTEGRATED IMPLEMENTATION CANDIDATE — local acceptance not yet run.**
+**Status: FIXED CANDIDATE — prior local acceptance failed; revalidation required.**
 Updated 2026-12-05.
 
 - Delivery branch: `feature/ure2-u10-chat-integrated-20261205`.
@@ -16,7 +16,15 @@ Updated 2026-12-05.
 - Sequential repeats and independent typed production/allocation/evolution peers cross chunks at accepted wave boundaries. Common original snapshot within a chunk, disjoint mechanical footprints for independent continuation, exact peer deltas and longest elapsed peer billing; 720-minute per-turn budget and cumulative recipe ceiling.
 - General context-dependent parallel groups, branch-source groups, and shared-window sources/children remain indivisible. No arbitrary partial commit, backdated shared interval or speculative write. A shared-window child may continue only immediately at its parent's accepted boundary.
 - Cursor/continuation/window, branch decisions, review/scope binding and the entire committed activity document are revalidated; F3 remains authoritative. Private instance replay identities for U04/U07; bounded nested child event IDs. Legacy checkpoint v1 remains readable when required interval evidence exists; do not invent absent evidence.
-- No local execution or formal U10 acceptance claimed. No force pushes.
+- No formal U10 acceptance claimed. No force pushes.
+
+## Windows-local failure and repair (2026-12-05)
+
+- User/OpenCode reported the exact candidate `db6dc560dcfa4cf6a854814c76a2d539d582b3a8`: 14 U10 test files, 87 passed, 3 failed, 1 warning, exit 1, 62.79 s. Full backend, Web and Windows checks are unconfirmed. Reported local log: `work/log-u10-focused-db6dc56.txt` (not directly accessed by this chat).
+- Both parallel saved-turn fixture failures came from replacing the existing graded U04 `focus` basis-point condition with a points-valued evolution attribute. The full RulePackage failed validation before contest-review construction. The corrected fixture preserves `focus`, uses separate `training_focus` only for the evolution peer, avoids creating that peer in the production case, explicitly validates the entire package, and checks the original focus remains unchanged.
+- The stateless all-six-family test now imports the genuine F5 HTTP review helper from its actual defining module, `test_ure2_u10_composition_matrix`.
+- Scope of this repair: the two failing test modules and this handoff only. No production code, assertion weakening, provider calls, CI dispatch or unrelated feature changes. Prior integrated branch remains the ancestor. The separately moving source branch is retained; later unrelated changes there are not silently mixed into this targeted revalidation.
+- First rerun the three previously failing test nodes, then the same 14-file U10 focused suite. If all pass, perform the outstanding complete local acceptance below. Actual counts and exit codes are required; no new result is presumed.
 
 ## One unified local acceptance
 

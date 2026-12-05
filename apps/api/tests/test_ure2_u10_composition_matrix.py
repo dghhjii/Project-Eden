@@ -292,26 +292,29 @@ def _review_two_turn_evolution_recipe(api, monkeypatch, *, parallel=False):
         "edges": [],
         "max_total_minutes": 1440,
     }
-    if parallel:
-        mechanics["attributes"]["focus"] = {
-            "label": "Focus", "kind": "integer", "default": 10,
+    original_focus = deepcopy(mechanics["attributes"]["focus"])
+    if parallel is True:
+        # The graded-check fixture uses focus as a bounded basis-point
+        # condition. Do not replace that reviewed definition with growth ticks.
+        assert "training_focus" not in mechanics["attributes"]
+        mechanics["attributes"]["training_focus"] = {
+            "label": "Training focus", "kind": "integer", "default": 10,
             "minimum": 0, "maximum": 100000, "unit": "point"}
         mechanics["actions"]["focus_train"] = {
             "label": "Focus training", "minutes": 720,
             "reviewed_evolution": {
-                **evolution, "attribute": "focus",
+                **evolution, "attribute": "training_focus",
             },
         }
         mechanics["actions"]["plan"]["reviewed_composition"]["nodes"].append({
             "node_id": "focus_twice", "rule_id": "focus_train",
             "operation": "evolution", "minutes": 720,
-            "writes": ["focus"], "repeat": 2,
+            "writes": ["training_focus"], "repeat": 2,
         })
-    if parallel == "production":
+    elif parallel == "production":
         # Two independent elapsed families share the same 720-minute wave.
-        # Remove the extra pure-evolution peer used by the other test.
+        # Do not create an unused evolution peer or alter its attributes.
         nodes = mechanics["actions"]["plan"]["reviewed_composition"]["nodes"]
-        nodes[:] = [node for node in nodes if node["node_id"] != "focus_twice"]
         smelt = mechanics["actions"]["smelt"]
         smelt["minutes"] = 720
         smelt["reviewed_production"]["minutes_per_batch"] = 720
@@ -320,6 +323,11 @@ def _review_two_turn_evolution_recipe(api, monkeypatch, *, parallel=False):
             "operation": "production", "minutes": 720,
             "writes": ["iron", "ore"], "repeat": 2,
         })
+    # Validate the entire package before the contest-review adapter, which
+    # otherwise reports only a generic missing-package-or-location error.
+    from app.services.rule_engine import RulePackage
+    assert mechanics["attributes"]["focus"] == original_focus
+    RulePackage.model_validate(mechanics)
     proposed = deepcopy(draft["world"])
     proposed["world_bible"]["mechanics"] = deepcopy(mechanics)
     world = WorldDefinition.model_validate(proposed)
@@ -402,8 +410,9 @@ def test_real_saved_parallel_repeats_resume_at_wave_barrier(api, monkeypatch):
     assert activity1.cursor == ("focus_twice#0", "train_twice#0")
     assert activity1.elapsed_minutes == 720
     assert (state1.day_index - 1) * 1440 + state1.minute_of_day == start + 720
-    for key in ("skill", "focus"):
+    for key in ("skill", "training_focus"):
         assert state1.entity_attributes["character:lyra"][key] == before_values[key] + 720
+    assert state1.entity_attributes["character:lyra"]["focus"] == before_values["focus"]
 
     second = _run(client, sid, "Run workshop", "parallel-resume-2")
     assert second.status_code == 200, second.text
@@ -417,8 +426,9 @@ def test_real_saved_parallel_repeats_resume_at_wave_barrier(api, monkeypatch):
     assert activity2.windows == (("focus_twice", start, start + 1440),
                                  ("train_twice", start, start + 1440))
     assert (state2.day_index - 1) * 1440 + state2.minute_of_day == start + 1440
-    for key in ("skill", "focus"):
+    for key in ("skill", "training_focus"):
         assert state2.entity_attributes["character:lyra"][key] == before_values[key] + 1440
+    assert state2.entity_attributes["character:lyra"]["focus"] == before_values["focus"]
     assert state2.model_dump(mode="json") == second.json()["world_state"]
     for index, instance in ((1, 0), (2, 1)):
         audit = read_composition_audit(sid, index)
@@ -451,6 +461,7 @@ def test_real_saved_production_and_growth_resume_without_double_spend(api, monke
         assert after["ore"] == values["ore"] - 2 * index
         assert after["iron"] == values["iron"] + 10 * index
         assert after["skill"] == values["skill"] + 720 * index
+        assert after["focus"] == values["focus"]
         audit = read_composition_audit(sid, index)
         assert {(receipt.node_id, receipt.instance) for receipt in audit.receipts} == {
             ("smelt_twice", index - 1), ("train_twice", index - 1)}

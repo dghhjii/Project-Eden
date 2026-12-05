@@ -247,7 +247,7 @@ def test_contest_composition_requires_a_reviewed_contest_record():
         normalize_recipe_entry(world, "plan", source_revision="")
 
 def test_ephemeral_reviewed_recipe_runs_all_six_solver_families(api, monkeypatch):
-    from test_ure2_u10_composition_complete import _review
+    from test_ure2_u10_composition_matrix import _review
     from app.repositories.sessions import get_session
 
     reviewed = _review(api, monkeypatch)
