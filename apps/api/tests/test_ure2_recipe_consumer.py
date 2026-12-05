@@ -115,7 +115,7 @@ def test_forged_capability_from_real_port_is_refused_and_recorded():
     bad = proposal()
     bad["nodes"][0]["capability_id"] = "forged"
     telemetry = RecipeTelemetry()
-    outcome = request_recipe(result(bad), dependencies=deps(),
+    outcome = request_recipe_from_result(result(bad), dependencies=deps(),
                              registered_capabilities=capabilities(), telemetry=telemetry)
     assert not outcome.ok and telemetry.counts()["refused"] == 1
 
@@ -129,18 +129,18 @@ def test_narration_is_refused():
 
 def test_cache_hit_is_visible_but_live_proposal_is_re_admitted():
     cache, telemetry = DependencyCheckedCache(), RecipeTelemetry()
-    first = request_recipe(result(proposal()), dependencies=deps(),
+    first = request_recipe_from_result(result(proposal()), dependencies=deps(),
         registered_capabilities=capabilities(), telemetry=telemetry, cache=cache)
-    second = request_recipe(result(proposal()), dependencies=deps(),
+    second = request_recipe_from_result(result(proposal()), dependencies=deps(),
         registered_capabilities=capabilities(), telemetry=telemetry, cache=cache)
     assert first.ok and second.ok and telemetry.counts()["cache_hits"] == 1
 
 
 def test_changed_dependency_is_not_a_cache_hit():
     cache, telemetry = DependencyCheckedCache(), RecipeTelemetry()
-    request_recipe(result(proposal()), dependencies=deps(),
+    request_recipe_from_result(result(proposal()), dependencies=deps(),
         registered_capabilities=capabilities(), telemetry=telemetry, cache=cache)
-    request_recipe(result(proposal()), dependencies=deps(world_digest="f" * 64),
+    request_recipe_from_result(result(proposal()), dependencies=deps(world_digest="f" * 64),
         registered_capabilities=capabilities(), telemetry=telemetry, cache=cache)
     assert telemetry.counts()["cache_hits"] == 0
 
