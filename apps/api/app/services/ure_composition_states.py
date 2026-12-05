@@ -345,6 +345,43 @@ def _inventory(state, plan, owner):
     return values
 
 
+def _instance_request(node, request, state, instance, activity_id):
+    """Bind each repeated U04/U07 settlement to its actual accepted instance.
+
+    Only the private resumable v2 consumer supplies an activity identity.
+    Legacy and detached callers retain their existing request contracts.
+    """
+    if activity_id is None or type(request) is not tuple or len(request) != 3:
+        return request
+    from hashlib import sha256
+    import json
+    from dataclasses import replace
+
+    material = json.dumps(
+        ["eden/ure2/u10-instance-v1", activity_id, node.node_id, instance],
+        ensure_ascii=True, separators=(",", ":"))
+    identity = "u10:" + sha256(material.encode("ascii")).hexdigest()
+    if node.operation == "production":
+        from app.services.ure_math import ReplayIdentity
+        from app.services.ure_production_adapter import ProductionPlan
+        plan, old_identity, batches = request
+        if type(plan) is not ProductionPlan or type(old_identity) is not ReplayIdentity:
+            return request
+        inventory = _inventory(state, plan, old_identity.actor_key)
+        snapshot = json.dumps(
+            [old_identity.world_id, inventory], ensure_ascii=True,
+            sort_keys=True, separators=(",", ":"))
+        return (plan, replace(old_identity, attempt_id=identity,
+                              snapshot_digest=sha256(snapshot.encode("ascii")).hexdigest()),
+                batches)
+    if node.operation == "check":
+        from app.domain.actions import ActionRequest, ActionProposal
+        action, proposal, _ = request
+        if type(action) is ActionRequest and type(proposal) is ActionProposal:
+            return action, proposal, identity
+    return request
+
+
 def _resumable_parallel_evolution(nodes, requests, branch_sources, shared_sources):
     """Prove a safe cross-turn barrier for independently integrated repeats.
 
@@ -712,8 +749,10 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
                 # The U06 request embeds its own prepared save scope. A standalone
                 # progress test that supplies only the request still has a real scope.
                 effective_scope = requests[node_id][2]
+            instance_request = _instance_request(
+                node, requests[node_id], base, instance, activity_id)
             inner, witness, minutes, meta = _stage_apply(
-                base, node, requests[node_id], world=world,
+                base, node, instance_request, world=world,
                 interval_start_minute=start, scope=effective_scope,
                 review_receipt=review_receipt)
             if type(minutes) is not int or minutes < 0:

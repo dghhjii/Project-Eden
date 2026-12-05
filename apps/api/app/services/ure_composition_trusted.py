@@ -158,9 +158,12 @@ def absolute_minute(state: WorldState) -> int:
     return (state.day_index - 1) * 1440 + state.minute_of_day
 
 
-def _instance_attempt(node_id: str, instance: int) -> str:
-    """Deterministic per-instance attempt identity for a composition node."""
-    return f"u10:{node_id}:{instance}"
+def _bounded_composition_key(value: str) -> str:
+    """Preserve existing short IDs; digest long namespaced identifiers."""
+    if len(value) <= 96:
+        return value
+    from hashlib import sha256
+    return "u10:" + sha256(value.encode("utf-8")).hexdigest()
 
 
 def _bound_rule(package, node, spec_version):
@@ -327,7 +330,7 @@ def _check_request(bound, node, *, rule_id, actor_key, attempt_id, state):
     from app.domain.actions import ActionProposal, ActionRequest, RuleActionPayload
     from app.domain.entities import EntityRef
     instance = 0  # a single-instance check node; repeats get distinct attempts
-    identity = f"{attempt_id}:{node.node_id}:{instance}"
+    identity = _bounded_composition_key(f"{attempt_id}:{node.node_id}:{instance}")
     location = state.current_location_id
     location_ref = EntityRef(kind="location", id=location) if location else None
     action_request = ActionRequest(
@@ -336,7 +339,7 @@ def _check_request(bound, node, *, rule_id, actor_key, attempt_id, state):
         location_ref=location_ref, requested_by="player",
         expected_turn_index=state.turn_index, rule_version=1)
     proposal = ActionProposal(
-        proposal_id=f"composition-{node.node_id}", action_id=identity,
+        proposal_id=_bounded_composition_key(f"composition-{node.node_id}"), action_id=identity,
         action_kind="player.rule", location_ref=location_ref,
         rationale=bound.label, payload=RuleActionPayload(rule_id=rule_id))
     return action_request, proposal, identity
@@ -350,14 +353,15 @@ def _progress_request(bound, node, *, rule_id, actor_key, replay_scope, state):
         raise CompositionContractError("progress composition requires a save scope")
     location = state.current_location_id
     location_ref = EntityRef(kind="location", id=location) if location else None
+    identity = _bounded_composition_key(f"u10-progress:{node.node_id}")
     action_request = ActionRequest(
-        action_id=f"u10-progress:{node.node_id}", intent=bound.label,
+        action_id=identity, intent=bound.label,
         actor_ref=EntityRef(kind="character", id=actor_key.split(":", 1)[1]),
         location_ref=location_ref, requested_by="player",
         expected_turn_index=state.turn_index, rule_version=1)
     proposal = ActionProposal(
-        proposal_id=f"composition-{node.node_id}",
-        action_id=f"u10-progress:{node.node_id}", action_kind="player.rule",
+        proposal_id=_bounded_composition_key(f"composition-{node.node_id}"),
+        action_id=identity, action_kind="player.rule",
         location_ref=location_ref, rationale=bound.label,
         payload=RuleActionPayload(rule_id=rule_id))
     return action_request, proposal, replay_scope
@@ -559,7 +563,8 @@ def settle_reviewed_composition(world, package, state, rule_id, *,
         plan, baseline, world=world, checkpoint_scope=replay_scope,
         interval_start_minute=start, resume=resume,
         budget_minutes=budget_minutes, allow_chunking=resumable,
-        review_receipt=review_receipt, composition_event_id=composition_event_id)
+        review_receipt=review_receipt, composition_event_id=composition_event_id,
+        activity_id=activity_id)
     elapsed = int(composed.result.elapsed_minutes)
     # Defence in depth: nothing may settle more than the authoritative per-turn
     # game-minute budget. The engine already refuses a non-chunked overflow; this
@@ -604,8 +609,9 @@ def _activity_base(rule_id, actor_key, recipe_digest, attempt_id):
     digest is derived from the actual backend attempt identity, never from model
     text.
     """
-    return (f"act:{rule_id}:{actor_key}:{recipe_digest[:16]}:"
-            f"{_activity_attempt_digest(attempt_id)}")
+    value = (f"act:{rule_id}:{actor_key}:{recipe_digest[:16]}:"
+             f"{_activity_attempt_digest(attempt_id)}")
+    return _bounded_composition_key(value)
 
 
 def resolve_activity_id(state, world, rule_id, actor_key, replay_scope, attempt_id):

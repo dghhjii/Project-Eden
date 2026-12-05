@@ -58,7 +58,13 @@ def composition_parent_event_id(world_id, rule_id, turn_index, actor_key):
 
 def composition_child_event_id(parent_id, node_id, instance):
     """Deterministic child event id for one audited node instance."""
-    return f"{parent_id}{CHILD_SEPARATOR}{node_id}-{instance}"[:96]
+    value = f"{parent_id}{CHILD_SEPARATOR}{node_id}-{instance}"
+    if len(value) <= 96:
+        return value
+    # Truncation can erase the iteration or the end of a nested node name.
+    # Retain the reserved parent namespace and hash the entire child identity.
+    suffix = sha256(canonical([node_id, instance])).hexdigest()[:32]
+    return f"{parent_id}{CHILD_SEPARATOR}h-{suffix}"
 
 
 def split_composition_event(event_id):

@@ -114,7 +114,8 @@ def prepare_plan(*, recipe_id, stages, edges, requests, max_total_minutes=720,
 def settle_composition(plan, initial, *, world=None, failure_policy="atomic",
                        checkpoint_scope=None, interval_start_minute=None,
                        resume=None, budget_minutes=None, allow_chunking=None,
-                       review_receipt=None, composition_event_id=None):
+                       review_receipt=None, composition_event_id=None,
+                       activity_id=None):
     """Execute a reviewed composition against the authoritative state.
 
     Returns the detached candidate; F3 remains the only writer. ``world`` is
@@ -146,5 +147,6 @@ def settle_composition(plan, initial, *, world=None, failure_policy="atomic",
                               resume=resume, budget_minutes=budget_minutes,
                               allow_chunking=allow_chunking,
                               rule_ids=rule_ids, review_receipt=review_receipt,
-                              composition_event_id=composition_event_id)
+                              composition_event_id=composition_event_id,
+                              activity_id=activity_id)
     return composed
