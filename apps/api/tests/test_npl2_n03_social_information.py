@@ -119,7 +119,8 @@ def test_information_claim_is_private_then_revealed_and_transmitted_by_accepted_
     revealed, news = settle(world, second)
     assert news.id in {e.id for e in actor_known_events(revealed, "hero")}
     assert news.id not in {e.id for e in actor_known_events(revealed, "worker")}
-    assert plan_trigger_matches(news, "hero", news.id)
+    assert plan_trigger_matches(news, "hero", rumor.id)
+    assert rumor.id in news.caused_by_event_ids
     # A derived audience event is not an upgrade of an existing private rumor
     # into a universally known objective fact.
     source = next(e for e in revealed.events if e.id == rumor.id)
