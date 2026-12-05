@@ -290,7 +290,9 @@ def canonical_event(world, state, proposal):
         world_time=state.world_time, day_index=state.day_index,
         minute_of_day=state.minute_of_day, location_id=source.location_id,
         actor_ref=EntityRef(kind="character", id=spec.actor_id),
-        target_refs=[entity.ref], caused_by_event_ids=[source.id],
+        target_refs=[entity.ref],
+        caused_by_event_ids=[source.id, spec.subject_event_id]
+        if spec.operation in ("reveal", "transmit") else [source.id],
         participant_character_ids=[spec.actor_id],
         known_by_character_ids=known_by,
     )
