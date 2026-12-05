@@ -368,6 +368,9 @@ async def coordinate_turn(
     from app.services import npl_composition_executor as composition
     try:
         activation = npl_compiler.activation_plans(request.world)
+        # Keep every reviewed source reservation even when an N09 process is
+        # already started and its N08 root must not be replayed this turn.
+        reservation_activation = activation
         from app.services.npl_program_lifecycle import filter_started_activations
         activation = filter_started_activations(request.world, current_state, activation)
         player_entries = {p.player_rule: p for p in activation if p.player_rule}
@@ -513,7 +516,7 @@ async def coordinate_turn(
     # N08: only explicitly reviewed activation owns a composition stage.
     # Legacy V2 definitions remain preview-only. Reserve exact source/operation
     # before any old owner loop so a failed atomic group cannot leak one leg.
-    reserved = frozenset(pair for plan in activation for pair in plan.reserved)
+    reserved = frozenset(pair for plan in reservation_activation for pair in plan.reserved)
     handled_programs = set()
     if not (planning_only or contest_disengage or dynamic_execution):
         for plan in activation:
