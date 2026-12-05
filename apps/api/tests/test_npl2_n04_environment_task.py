@@ -132,7 +132,7 @@ def test_modifier_blocks_real_f2_then_owner_removes_or_game_clock_expires(remove
     assert "n04_environment_modifier" in {i.code for i in check.issues}
     rejected = ActionExecutor().execute(ctx, req, prop, check)
     assert rejected.status == "blocked" and rejected.candidate_state == blocked
-    assert "work" not in {option.selection.action_id for option in action_options(world, blocked, ("ephemeral", "n04"))}
+    assert "work" not in {option.selection.action_id for option in action_options(world, blocked, ("ephemeral",))}
     if remove:
         next_state = blocked.model_copy(deep=True)
         next_state.turn_index += 1
@@ -256,3 +256,112 @@ def test_real_saved_ephemeral_task_offer_is_voluntary_and_not_premature(offline,
     assert final.entity_attributes["character:hero"]["credit"] == 0
     assert offline.post(f"/api/sessions/{sid}/turns", json={
         "player_action": "观察", "request_id": "n04-task"}).status_code == 409
+    from test_director_opportunities import LABEL
+    from test_structured_actions import saved_options, ephemeral_options, choose
+    for pool in (saved_options(offline, sid),
+                 ephemeral_options(offline, world, reply["world_state"])):
+        assert choose(pool, "opportunity_slot")["action_id"] == "opportunity_slot"
+    claimed = both(offline, world, reply["world_state"], sid, LABEL, "n04-voluntary-claim")
+    assert claimed["world_state"]["entity_attributes"]["character:hero"]["credit"] == 1
+    assert not any(c["id"] == "director-opportunity-slot" for c in claimed["turn"]["choices"])
+    # Claiming the offer is not evidence that the associated task is complete.
+    task = next(t for t in claimed["world_state"]["tasks"] if t["id"] == n04.receipt_id("task"))
+    assert task["status"] == "open" and task["progress"] == 0
+
+
+def test_real_saved_task_and_offer_rollback_with_same_request_retry(offline, monkeypatch):
+    from app.main import app
+    from app.database import get_connection
+    from app.repositories.sessions import get_session
+    from fastapi.testclient import TestClient
+
+    world, initial, _ = prepare()
+    configure(world, goal="g2")
+    contract(world, "task", "task_introduce", "turn-5-npc-interaction-n04-task",
+             location_id="port", goal_id="g2", task_title="核查名额", opportunity_id="slot")
+    configure_api(monkeypatch, {"time_advance_minutes": 0, "npc_interactions": [{
+        "id": "n04-task", "actor_character_id": "mira", "target_character_id": "worker",
+        "interaction_type": "conversation", "location_id": "port", "summary": "发布任务",
+    }]})
+    sid = seed(world, initial)
+    before = get_session(sid)
+    with get_connection() as db:
+        db.execute("CREATE TRIGGER n04_abort_turn BEFORE INSERT ON session_turns "
+                   "BEGIN SELECT RAISE(ABORT, 'n04 rollback'); END")
+    client = TestClient(app, raise_server_exceptions=False)
+    url = f"/api/sessions/{sid}/turns"
+    payload = {"player_action": "观察", "request_id": "n04-rollback"}
+    try:
+        assert client.post(url, json=payload).status_code == 500
+        after = get_session(sid)
+        for key in ("world_state", "runtime_metadata", "history", "turn_count"):
+            assert after[key] == before[key]
+    finally:
+        with get_connection() as db:
+            db.execute("DROP TRIGGER IF EXISTS n04_abort_turn")
+    accepted = client.post(url, json=payload)
+    assert accepted.status_code == 200, accepted.text
+    snapshot = get_session(sid)["world_state"]
+    assert any(t.id == n04.receipt_id("task") and t.status == "open" for t in snapshot.tasks)
+    assert op.claim_available(world, snapshot, "slot")
+    assert client.post(url, json=payload).status_code == 409
+
+
+def test_n04_owned_suspension_blocks_actual_f6_plan_action():
+    world, initial, action_payload = prepare()
+    contract(world, "pause", "objective_change", "pause-source",
+             goal_id="g1", goal_status="suspended")
+    stage = initial_stage(world, initial)
+    stage.events.append(accepted_actor_event(stage, "pause-source"))
+    paused, _ = settle(world, stage)
+    outcome = StateTransitionService.apply_with_outcome(
+        world, paused, StateDelta.model_validate(action_payload), paused.turn_index + 1,
+    )
+    assert outcome.status == "accepted"
+    assert not any(e.id == f"turn-{paused.turn_index+1}-npc-action-exchange-step"
+                   for e in outcome.state.events)
+    plan = next(p for p in outcome.state.npc_plans if p.id == "inspect")
+    assert plan.steps[0].progress == 0
+
+
+def test_n04_wrong_modifier_owner_and_overlap_never_grant_removal():
+    world, initial = rule_fixture()
+    contract(world, "storm", "modifier_apply", "storm-source",
+             location_id="port", rule_id="work", duration_minutes=30)
+    contract(world, "bad-clear", "modifier_remove", "clear-source", actor="worker",
+             modifier_id="storm")
+    with pytest.raises(ValueError, match="original modifier issuer"):
+        n04.validate_definitions(world)
+    world.world_bible.entities.pop()
+    contract(world, "overlap", "modifier_apply", "other-source",
+             location_id="port", rule_id="work", duration_minutes=30)
+    stage = initial_stage(world, initial)
+    stage.events.append(accepted_actor_event(stage, "storm-source"))
+    applied, _ = settle(world, stage)
+    next_state = applied.model_copy(deep=True)
+    next_state.turn_index += 1
+    next_state.events.append(accepted_actor_event(next_state, "other-source"))
+    assert n04.proposals_for(world, next_state) == ()
+    assert not n04.rule_available(world, next_state, "work", "port")
+
+
+def test_n04_tampered_f2_result_is_rejected_without_partial_task(monkeypatch):
+    world, initial, _ = prepare()
+    contract(world, "task", "task_introduce", "task-source",
+             location_id="port", goal_id="g2", task_title="核查名额")
+    stage = initial_stage(world, initial)
+    stage.events.append(accepted_actor_event(stage, "task-source"))
+    proposal, = n04.proposals_for(world, stage)
+    actual = ActionExecutor.execute
+    def corrupt(self, context, request, proposal, checks):
+        result = actual(self, context, request, proposal, checks)
+        if proposal.payload.kind == "environment_task":
+            wrong = result.candidate_state.model_copy(deep=True)
+            wrong.tasks[-1].status = "completed"
+            wrong.tasks[-1].progress = 100
+            return result.model_copy(update={"candidate_state": wrong})
+        return result
+    monkeypatch.setattr(ActionExecutor, "execute", corrupt)
+    before = stage.model_dump_json()
+    assert StateTransitionService.apply_reviewed_environment_task(world, stage, proposal) == (stage, None)
+    assert stage.model_dump_json() == before
