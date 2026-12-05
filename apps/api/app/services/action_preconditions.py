@@ -17,6 +17,7 @@ from app.domain.actions import (
     ResourceGrantPayload,
     ExternalPairPayload,
     EntityLifecyclePayload,
+    SocialInformationPayload,
     PlanStepActionPayload,
     RuleActionPayload,
 )
@@ -473,6 +474,13 @@ def validate_action_preconditions(
             _add_issue(issues, code="opportunity_not_eligible", field="proposal.payload",
                        message="The configured opportunity or exact snapshot is not eligible.")
 
+    elif isinstance(proposal.payload, SocialInformationPayload):
+        from app.services.npl_social_information import validate_binding
+        if not validate_binding(context.world, context.state, request, proposal):
+            _add_issue(issues, code="n03_actor_evidence_unavailable",
+                       field="proposal.payload",
+                       message="N03 effect lacks reviewed independent actor evidence.")
+
     elif isinstance(proposal.payload, EntityLifecyclePayload):
         from app.services.npl_entity_capabilities import validate_binding
         if not validate_binding(context.world, context.state, request, proposal):
@@ -844,6 +852,7 @@ def _check_payload_action_binding(
         "resource_grant": ("system.resource_grant", "system"),
         "external_pair": ("system.external_pair", "system"),
         "entity_lifecycle": ("system.entity_lifecycle", "system"),
+        "social_information": ("system.social_information", "system"),
     }[proposal.payload.kind]
     expected_action_kind, expected_source = expected
     if proposal.action_kind != expected_action_kind:
@@ -1411,6 +1420,9 @@ def validate_group_operation(
             continue
         member = context.characters_by_id.get(member_ref.id)
         if member is not None and actor_ref.id not in member.faction_ids:
+            from app.services.npl_social_information import dynamic_member
+            if dynamic_member(context.world, context.state, actor_ref.id, member_ref.id):
+                continue
             _add_issue(
                 output,
                 code="group_representative_not_member",
