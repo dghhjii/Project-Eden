@@ -487,7 +487,7 @@ def append_turn(
             prepare_committed_composition_audit(
                 connection, session_id, next_turn_index, existing, projected_state,
                 composition_audits, post_state_commitment=accepted_state_commitment,
-                structured_action=structured_action))
+                structured_action=structured_action, player_action=player_action))
         result = connection.execute(
             """
             UPDATE game_sessions
