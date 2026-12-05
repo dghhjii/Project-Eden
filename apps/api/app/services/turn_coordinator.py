@@ -7,7 +7,7 @@ runtime metadata. Only StateTransitionService accepts world facts.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Literal
 
 from app.compat.legacy_runtime import (
@@ -431,6 +431,23 @@ async def coordinate_turn(
         raise TurnRejected("revision_mismatch")
     warnings.extend(jev_warnings)
 
+    # N08: only explicitly reviewed activation owns a composition stage.
+    # Legacy V2 definitions remain preview-only. Reserve exact source/operation
+    # before any old owner loop so a failed atomic group cannot leak one leg.
+    from app.services import npl_dsl_compiler as npl_compiler
+    from app.services import npl_composition_executor as composition
+    activation = npl_compiler.activation_plans(request.world)
+    reserved = frozenset(pair for plan in activation for pair in plan.reserved)
+    handled_programs = set()
+    if not (planning_only or contest_disengage or dynamic_execution):
+        for plan in activation:
+            if plan.needs_director:
+                continue
+            composed = composition.execute_activated(request.world, next_state, plan)
+            if composed.status == "accepted":
+                next_state = composed.state
+            handled_programs.add(plan.program.program_id)
+
     # N03: only derive consequences of independently accepted F6 actor choices.
     # The director cannot manufacture social loyalty, membership or knowledge.
     # F2 and F3 rebind each stage to the new exact accepted snapshot. These
@@ -438,7 +455,8 @@ async def coordinate_turn(
     if not (planning_only or contest_disengage or dynamic_execution):
         from app.services.npl_social_information import proposals_for as n03_proposals
         for _ in range(8):
-            legal = n03_proposals(request.world, next_state)
+            legal = [p for p in n03_proposals(request.world, next_state)
+                     if not composition.proposal_reserved(p, reserved)]
             if not legal:
                 break
             revised, accepted = StateTransitionService.apply_reviewed_social_information(
@@ -452,7 +470,8 @@ async def coordinate_turn(
     if not (planning_only or contest_disengage or dynamic_execution):
         from app.services.npl_environment_task import proposals_for as n04_proposals
         for _ in range(8):
-            legal = n04_proposals(request.world, next_state)
+            legal = [p for p in n04_proposals(request.world, next_state)
+                     if not composition.proposal_reserved(p, reserved)]
             if not legal:
                 break
             updated, occurrence = StateTransitionService.apply_reviewed_environment_task(
@@ -467,7 +486,8 @@ async def coordinate_turn(
     if not planning_only:
         from app.services.npl_constraints_scheduling import proposals_for as n05_proposals, MAX_DEFINITIONS
         for _ in range(2 * MAX_DEFINITIONS):
-            legal = n05_proposals(request.world, next_state)
+            legal = [p for p in n05_proposals(request.world, next_state)
+                     if not composition.proposal_reserved(p, reserved)]
             if not legal:
                 break
             for candidate in legal:
@@ -496,14 +516,40 @@ async def coordinate_turn(
     selected_pair = None
     accepted_pair = ()
     director_runtime = None
+    composed_director_step = None
     # Opt-in only suppresses NEW director interventions. Existing accepted facts,
     # claim/refusal choices, primary/social settlement and clocks remain unchanged.
     if not (contest_disengage or dynamic_execution or planning_only) and not cache.budget_blocked and director_preference != "no_intervention":
         if director_port is None:
-            # Production remains deterministic until the separate F10 provider gate.
-            proposal = select_opportunity(request.world, current_state, next_state,
-                                          patterns, accepted_proposal_event_ids,
-                                          delta=delta, receipts=outcome.receipts)
+            # An activated composition may consume the existing single local
+            # director slot, never create an additional one. Rejected groups
+            # leave the whole stage untouched and their legs stay reserved.
+            dctx = composition.DirectorContext(
+                current_state, patterns, tuple(accepted_proposal_event_ids),
+                delta, outcome.receipts)
+            for plan in activation:
+                if plan.program.program_id in handled_programs or not plan.needs_director:
+                    continue
+                composed = composition.execute_activated(request.world, next_state, plan, director=dctx)
+                if composed.status != "accepted":
+                    continue
+                next_state = composed.state
+                if composed.director_steps:
+                    composed_director_step, = composed.director_steps
+                    break
+            if composed_director_step is not None:
+                proposal = None
+            elif reserved:
+                candidates = ranked_opportunity_candidates(
+                    request.world, current_state, next_state, patterns, accepted_proposal_event_ids,
+                    delta=delta, receipts=outcome.receipts)
+                proposal = next((p for p in candidates
+                                 if not composition.proposal_reserved(p, reserved)), None)
+            else:
+                # Preserve the legacy selection seam for worlds without activation.
+                proposal = select_opportunity(request.world, current_state, next_state,
+                                              patterns, accepted_proposal_event_ids,
+                                              delta=delta, receipts=outcome.receipts)
         else:
             # Explicit injection is exercised only by fake ports in this slice.
             director_runtime = runtime if runtime is not None else runtime_metadata_from_legacy_state(next_state)
@@ -511,6 +557,7 @@ async def coordinate_turn(
                 request.world, current_state, next_state, patterns, accepted_proposal_event_ids,
                 delta=delta, receipts=outcome.receipts,
             )
+            candidates = tuple(p for p in candidates if not composition.proposal_reserved(p, reserved))
             creative_pair = resolve_creative_pair(
                 cache.creative_pair if isinstance(cache, StoryCompletionMetrics) else None,
                 current_state, next_state, candidates,
@@ -521,14 +568,32 @@ async def coordinate_turn(
             )
         # N02 ordinary reviewed item lifecycle shares the one-intervention slot.
         # Do not override explicit JEV no-intervention or an existing selection.
-        if proposal is None and director_port is None:
+        if proposal is None and director_port is None and composed_director_step is None:
             from app.services.npl_entity_capabilities import proposals_for as lifecycle_proposals
             from app.services.npl_entity_capabilities import capacity_available
             if capacity_available(request.world, next_state):
-                proposals = lifecycle_proposals(request.world, next_state)
+                proposals = [p for p in lifecycle_proposals(request.world, next_state)
+                             if not composition.proposal_reserved(p, reserved)]
                 proposal = proposals[0] if proposals else None
         from app.domain.actions import EntityLifecyclePayload
-        if isinstance(getattr(proposal, "payload", None), EntityLifecyclePayload):
+        if composed_director_step is not None:
+            # Use the real F3 pre/post evidence rather than reconstructing a
+            # proposal from the AST or treating a detached candidate as history.
+            step = composed_director_step
+            payload = step.proposal.payload
+            if isinstance(payload, ExternalPairPayload):
+                before_pair = step.before
+                selected_pair = step.proposal
+                accepted_pair = tuple(e.model_dump_json() for e in step.events)
+            elif isinstance(payload, ResourceGrantPayload):
+                before_grant = step.before
+                grant_key = payload.grant_id
+                accepted_grant = step.events[0].model_dump_json()
+            elif not isinstance(payload, EntityLifecyclePayload):
+                before_opening = step.before
+                opening_key = payload.opportunity_id
+                accepted_opening = step.events[0].model_dump_json()
+        elif isinstance(getattr(proposal, "payload", None), EntityLifecyclePayload):
             next_state, lifecycle_event = StateTransitionService.apply_director_entity_lifecycle(
                 request.world, next_state, proposal,
             )
@@ -570,11 +635,19 @@ async def coordinate_turn(
     if shared_enabled:
         turn = reconcile_shared_opportunity_result(turn, context, post_primary, tuple(accepted_npc_claim_events))
         turn = reconcile_shared_opportunity_expiry(turn, context, post_primary, outcome.accepted_expiry_events)
+    director_context = (replace(context, accepted_state=composed_director_step.after)
+                        if composed_director_step is not None else context)
     turn, unconfirmed_openings = reconcile_director_opening(
-        turn, context, before_opening, opening_key, accepted_opening,
+        turn, director_context, before_opening, opening_key, accepted_opening,
     )
-    turn = reconcile_director_grant(turn, context, before_grant, grant_key, accepted_grant)
-    turn, denied_pair = reconcile_director_pair(turn, context, before_pair, selected_pair, accepted_pair)
+    turn = reconcile_director_grant(turn, director_context, before_grant, grant_key, accepted_grant)
+    turn, denied_pair = reconcile_director_pair(turn, director_context, before_pair, selected_pair, accepted_pair)
+    # Do not expose a generated grant choice from an intermediate snapshot if
+    # later composition effects changed the final eligibility. The normal
+    # F8 options consumer still computes authoritative choices from final state.
+    if composed_director_step is not None and composed_director_step.after != next_state:
+        turn = turn.model_copy(update={"choices": [c for c in turn.choices
+            if not c.id.startswith("director-resource-grant-")]})
     unconfirmed_openings |= denied_pair
     # Durable thread reconciliation is a separate F3 write. Preserve the exact
     # pre/post intervention snapshots used by narrative settlement above.
