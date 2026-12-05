@@ -189,6 +189,8 @@ class ProgramDefinition(DomainModel):
     audience: list[EntityRef] = Field(min_length=1, max_length=16)
     budget: ProgramBudget
     provenance: StrictStr = Field(min_length=1, max_length=240)
+    # Opt-in is part of reviewed mechanics. None preserves legacy V2 fingerprints.
+    execution_mode: Literal["atomic_stage"] | None = None
 
 
 def parse_program(raw):
