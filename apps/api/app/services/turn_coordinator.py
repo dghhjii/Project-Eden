@@ -461,6 +461,21 @@ async def coordinate_turn(
             if occurrence is None:
                 break
             next_state = updated
+    # N05 uses the accepted game-time boundary of the existing F4 turn
+    # coordinator, including time spent in reviewed composition. No provider
+    # call, extra time advancement or real-world scheduler is introduced.
+    if not planning_only:
+        from app.services.npl_constraints_scheduling import proposals_for as n05_proposals, MAX_DEFINITIONS
+        for _ in range(2 * MAX_DEFINITIONS):
+            legal = n05_proposals(request.world, next_state)
+            if not legal:
+                break
+            updated, occurrence = StateTransitionService.apply_reviewed_constraint_schedule(
+                request.world, next_state, legal[0],
+            )
+            if occurrence is None:
+                break
+            next_state = updated
     # Derive E02 only from the final post-social primary evidence. A local
     # director may select a legally configured opportunity, never a character
     # action. F3 revalidates the exact same-revision proposal before appending.
