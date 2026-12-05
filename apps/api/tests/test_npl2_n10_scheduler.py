@@ -126,3 +126,82 @@ def test_n10_delay_waits_for_accepted_game_time_then_resumes_once_saved_and_ephe
     assert fourth_state.npl_program_instances[0].completed_stage_keys == third_process.completed_stage_keys
     assert sum(event.id == receipt_id for event in fourth_state.events) == 1
     assert fourth_state == WorldState.model_validate(fourth_state.model_dump(mode="python"))
+
+
+def _install_root_repeat_stopped_by_due_time(world, initial):
+    entry = next(row for row in world.world_bible.entities
+                 if row.ref.id == "mixed" and compiler.CONFIG in row.components)
+    raw = entry.components[compiler.CONFIG].data
+    delay = next(node for node in raw["nodes"] if node["kind"] == "delay")
+    child = next(node for node in raw["nodes"] if node["id"] == delay["child"])
+    raw["root"] = "temporal"
+    raw["nodes"] = [{
+        "kind": "repeat", "id": "temporal", "maximum": 2,
+        "interval_minutes": 5, "stop_when": "due", "child": child["id"],
+    }, child]
+    raw["conditions"] = [{
+        "kind": "game_time", "id": "due", "comparison": "ge",
+        "minute": op.clock(initial) + 5,
+    }]
+    raw["budget"]["effects"] = 2
+    compiled, = [row for row in compiler.compile_world_programs(world)
+                 if row.program_id == "mixed"]
+    return compiled
+
+
+def test_n10_repeat_rechecks_stop_condition_at_due_boundary_without_effect():
+    world, initial, _, _, _, _ = _seeded_waiting_case()
+    compiled = _install_root_repeat_stopped_by_due_time(world, initial)
+    from app.services.npl_program_scheduler import resume_due_processes
+    from app.services.state_transition import StateTransitionService
+
+    candidate = initial.model_copy(deep=True)
+    candidate.turn_index += 1
+    started, warnings = StateTransitionService.apply_npl_program_instance_reconciliation(
+        world, initial, candidate,
+        (__import__("app.schemas", fromlist=["NplCompositionObservation"]).NplCompositionObservation(
+            program_id="mixed", status="waiting",
+            boundary=__import__("app.schemas", fromlist=["NplWaitObservation"]).NplWaitObservation(
+                root_program_id="mixed", program_id="mixed",
+                fingerprint=compiled.fingerprint, node_id="temporal",
+                child_id="c", kind="repeat", due_minute=op.clock(initial) + 5,
+                remaining_iterations=2, trial_iterations=1, committed_iterations=0,
+            ),
+        ),),
+    )
+    assert not warnings
+    process, = started.npl_program_instances
+    assert process.wait_boundary is not None
+    assert process.wait_boundary.kind == "repeat"
+
+    not_due = started.model_copy(deep=True)
+    not_due.turn_index += 1
+    not_due.time_advance_minutes = 4 if hasattr(not_due, "time_advance_minutes") else None
+    # Advance only the canonical game clock using the same F3 time owner.
+    from app.schemas import StateDelta
+    outcome = StateTransitionService.apply_with_outcome(
+        world, started, StateDelta(time_advance_minutes=4), not_due.turn_index,
+    )
+    assert outcome.status == "accepted"
+    waiting = resume_due_processes(world, outcome.state)
+    assert waiting.patches == ()
+    assert waiting.state == outcome.state
+    assert waiting.state.npl_program_instances[0].wait_boundary is not None
+
+    due_candidate = outcome.state.model_copy(deep=True)
+    due_candidate.turn_index += 1
+    due_outcome = StateTransitionService.apply_with_outcome(
+        world, outcome.state, StateDelta(time_advance_minutes=1), due_candidate.turn_index,
+    )
+    assert due_outcome.status == "accepted"
+    due = resume_due_processes(world, due_outcome.state)
+    assert due.receipt_ids == ()
+    assert len(due.patches) == 1
+    assert due.patches[0].next_boundary is None
+    consumed = StateTransitionService.apply_npl_program_execution_patches(
+        world, outcome.state, due.state, due.patches,
+    )
+    final = consumed.npl_program_instances[0]
+    assert final.wait_boundary is None
+    assert final.completed_stage_keys == ["n10-repeat:mixed:temporal:1"]
+    assert final.remaining_effect_budget == compiled.max_effects
