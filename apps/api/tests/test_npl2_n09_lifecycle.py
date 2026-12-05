@@ -101,9 +101,14 @@ def _waiting_observation(compiled, due_minute):
     )
 
 
-def _seeded_waiting_case():
+def _seeded_waiting_case(*, include_ivy=False):
     world, initial, entry = n08_fixture(live=True, activate=True)
     initial, thread_id, start_event_id = _add_f7_goal_thread(world, initial)
+    # The compiler fingerprint pins the complete authored character/goal
+    # identity contract. Install every F7 lineage participant before compiling
+    # the waiting root and minting its persisted wait cursor.
+    if include_ivy:
+        _add_ivy_goal_and_evidence(world, initial)
     compiled = _install_waiting_program(world, entry)
     observation = _waiting_observation(compiled, op.clock(initial) + 5)
     return world, initial, compiled, observation, thread_id, start_event_id
@@ -505,11 +510,11 @@ def test_saved_and_ephemeral_waiting_process_identity_parity_and_replay_filter(o
 def test_n09_projects_all_f7_pause_and_terminal_outcomes_without_rebinding(
     thread_state, thread_outcome, expected_status, expected_pause, expected_outcome,
 ):
-    world, previous, _, observation, thread_id, start_event_id = _seeded_waiting_case()
+    world, previous, _, observation, thread_id, start_event_id = _seeded_waiting_case(
+        include_ivy=thread_state in {"merged", "split"},
+    )
     if thread_state == "split":
         previous, thread_id = _valid_split_start_state(world, previous, thread_id, start_event_id)
-    if thread_state == "merged":
-        _add_ivy_goal_and_evidence(world, previous)
     candidate = previous.model_copy(deep=True)
     candidate.turn_index += 1
     started, _ = StateTransitionService.apply_npl_program_instance_reconciliation(
