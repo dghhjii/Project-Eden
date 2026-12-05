@@ -15,11 +15,11 @@ Repository: `dghhjii/Project-Eden`
 
 - New feature branch: `feature/ure2-u11-ai-recipe-interface-20261205`.
 - Starting point: U10 accepted candidate SHA above, with current main documentation/workflow synchronized by an ancestry-preserving merge commit.
-- Status: implementation in progress; not locally accepted.
+- Status: integrated implementation checkpoint; not locally accepted. See open acceptance boundaries in the execution plan.
 - Formal contract: `docs/URE_2_ARCHITECTURE.md` §6 U11 and §7 U11 row.
 - Execution plan: `docs/URE_2_U11_EXECUTION.md`.
 
-### Existing partial implementation to preserve
+### Inherited foundations (preserve)
 
 - `apps/api/app/services/ure_recipe_admission.py`
 - `apps/api/app/services/ure_recipe_bridge.py`
@@ -30,7 +30,7 @@ Repository: `dghhjii/Project-Eden`
 - `apps/api/tests/test_ure_recipe_dependencies.py`
 - `apps/api/tests/test_ure2_recipe_consumer.py`
 
-These files are scaffolding, not proof of U11 completion: actual player/NPC consumers and live capability binding still require implementation and real Fake-JEV consumer tests.
+These inherited foundations are now connected to the live capability catalog, player saved/ephemeral APIs, F2/F3 dynamic settlement, F6 social planning, F4 budget/usage and v3 audit replay. New Fake-JEV integration tests are committed, not executed. See the execution plan for implementation evidence and limitations.
 
 ### U11 invariants
 
@@ -52,8 +52,7 @@ These files are scaffolding, not proof of U11 completion: actual player/NPC cons
 
 ## Next actions
 
-1. Finish U11 capability catalog and backend binding using the real reviewed RulePackage definitions.
-2. Wire the existing U11 consumer through actual player and NPC/F6 flows without bypassing F2/F3.
-3. Integrate bounded telemetry and dependency-aware cache with the existing F4 budget/usage path.
-4. Add actual saved/ephemeral API tests and Fake-JEV positive/negative consumer tests.
-5. Freeze a complete U11 candidate SHA and hand it to OpenCode for full Windows-local acceptance.
+- Integrated code/test checkpoint: `f2a8097032ffb8f72a64994aa9a1e1e40e9188e1`. Use the actual feature branch HEAD including this handoff for verification.
+- The execution plan records the integrated implementation, exact test commands and unresolved original literal no-SQLite-write criterion: the accepted zero-simulation-time planning turn still records technical revision/history/usage. NPC plans remain pending; no automatic execution is claimed.
+- No local test result is available yet. Do not declare LOCAL_ACCEPTED or advance to U12/NPL2.
+- OpenCode may only perform the agreed local acceptance/checks and forward evidence; all fixes and any contract resolution are the sole ChatGPT development chat's responsibility.
