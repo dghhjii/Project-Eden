@@ -242,6 +242,21 @@ def candidate(world, state, proposal):
             "receipt_id": receipt_id, "accepted_turn": state.turn_index,
         })},
     ))
+    if spec.operation in {"membership_change", "authority_change"}:
+        factions = [record for record in result.faction_states
+                    if record.faction_id == spec.faction_id]
+        if len(factions) != 1:
+            raise ValueError("N03 authoritative faction state missing or ambiguous")
+        faction = factions[0]
+        if spec.operation == "membership_change":
+            if (spec.target_id in faction.member_character_ids
+                    or len(faction.member_character_ids) >= 100):
+                raise ValueError("N03 duplicate or over-capacity membership")
+            faction.member_character_ids.append(spec.target_id)
+            faction.last_event_id = source.id
+            faction.last_updated_turn = state.turn_index
+        elif spec.target_id not in faction.member_character_ids:
+            raise ValueError("N03 office cannot be delegated to a nonmember")
     if spec.operation == "relationship_change":
         records = [r for r in result.npc_relationships
                    if r.source_character_id == spec.actor_id
@@ -300,6 +315,10 @@ def canonical_event(world, state, proposal):
 
 def dynamic_member(world, state, faction_id, actor_id):
     """Only mutually consented, accepted membership *and* delegation grant access."""
+    # The durable member list is authoritative for actual group eligibility.
+    matches = [r for r in state.faction_states if r.faction_id == faction_id]
+    if len(matches) != 1 or actor_id not in matches[0].member_character_ids:
+        return False
     found = set()
     for entity in definitions(world):
         _, spec, digest = config_for(world, entity.ref.storage_key)
