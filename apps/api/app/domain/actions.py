@@ -255,6 +255,15 @@ class ExternalPairPayload(DomainModel):
     mechanism_digest: StrictStr = Field(pattern=r"^[a-f0-9]{64}$")
 
 
+class EntityLifecyclePayload(DomainModel):
+    """Reviewed finite extension-item lifecycle; not a model StateDelta."""
+    kind: Literal["entity_lifecycle"] = "entity_lifecycle"
+    entity_id: StrictStr = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$")
+    operation: Literal["introduce", "state_change", "depart"]
+    base_digest: StrictStr = Field(pattern=r"^[a-f0-9]{64}$")
+    config_digest: StrictStr = Field(pattern=r"^[a-f0-9]{64}$")
+
+
 ActionPayload = Annotated[
     RuleActionPayload
     | InteractionActionPayload
@@ -263,7 +272,8 @@ ActionPayload = Annotated[
     | OpportunityOpenPayload
     | OpportunityNpcClaimPayload
     | ResourceGrantPayload
-    | ExternalPairPayload,
+    | ExternalPairPayload
+    | EntityLifecyclePayload,
     Field(discriminator="kind"),
 ]
 
