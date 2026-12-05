@@ -118,6 +118,7 @@ class ResumeState:
     completed_instances: int = 0
     audited_instances: int = 0
     windows: tuple[tuple[str, int, int], ...] = ()
+    turn_index: int | None = None
 
 
 def _production_minutes(settled, plan):
@@ -534,6 +535,10 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
             if (continuation.get(source_id, 0) >= source.repeat
                     and continuation.get(node.node_id, 0) < node.repeat
                     and node.node_id not in expected_skipped):
+                if (resume.turn_index is not None
+                        and resume.turn_index != initial.turn_index):
+                    raise CompositionContractError(
+                        "shared interval child must resume on the immediately following turn")
                 source_window = node_windows.get(source_id)
                 if source_window is None:
                     raise CompositionContractError(
