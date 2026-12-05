@@ -66,6 +66,16 @@ class PlayerWaivedOpportunityRecord(OpportunityRecord):
     npc_character_id: StrictStr | None = Field(default=None, min_length=1, max_length=64)
 
 
+class ClosedOpportunityRecord(OpportunityRecord):
+    """N04 issuer closure; not a player refusal or a fabricated expiry."""
+    closed_turn: StrictInt = Field(ge=1)
+    close_receipt_id: StrictStr = Field(min_length=1, max_length=96)
+
+
+def closed_turn(record: OpportunityRecord) -> int | None:
+    return record.closed_turn if isinstance(record, ClosedOpportunityRecord) else None
+
+
 class ExpiredOpportunityRecord(OpportunityRecord):
     """V5 state only: an accepted shared-slot clock crossing, not backfill."""
     expired_turn: StrictInt = Field(ge=1)
@@ -306,6 +316,16 @@ def _read_record(world: WorldDefinition, state: WorldState, key: str, spec: Oppo
                     record.npc_character_id != spec.goal_character_id
                     or not record.player_declined_turn < record.npc_claimed_turn <= state.turn_index))):
             raise ValueError("invalid personal waiver chronology")
+    elif component.schema_version == 6:
+        if isinstance(spec, CompetitiveOpportunityConfig) or spec.mode != "optional":
+            raise ValueError("N04 closure requires ordinary optional opportunity")
+        record = ClosedOpportunityRecord.model_validate(component.data)
+        from app.services.npl_environment_task import closed_receipt_valid
+        if (record.claimed_turn is not None
+                or not record.opened_turn < record.closed_turn <= state.turn_index
+                or not closed_receipt_valid(world, state, key, record.closed_turn,
+                                            record.close_receipt_id)):
+            raise ValueError("invalid reviewed N04 closure")
     elif component.schema_version == 5:
         if not isinstance(spec, CompetitiveOpportunityConfig) or spec.mode != "optional":
             raise ValueError("expiry requires optional shared config")
@@ -496,7 +516,7 @@ def read_record(world: WorldDefinition, state: WorldState, key: str, spec: Oppor
 
 def is_active(record: OpportunityRecord, state: WorldState) -> bool:
     return (record.claimed_turn is None and declined_turn(record) is None and npc_claimed_turn(record) is None
-            and expired_turn(record) is None
+            and expired_turn(record) is None and closed_turn(record) is None
             and record.opened_minute <= clock(state) < record.deadline_minute)
 
 
@@ -583,6 +603,7 @@ def open_legal(world: WorldDefinition, state: WorldState, key: str) -> bool:
                                     or player_declined_turn(rec) == state.turn_index
                                     or npc_claimed_turn(rec) == state.turn_index
                                     or expired_turn(rec) == state.turn_index
+                                    or closed_turn(rec) == state.turn_index
                                     or clock(state) - rec.opened_minute < COOLDOWN_MINUTES):
                 return False
         return True
