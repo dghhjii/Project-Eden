@@ -442,3 +442,16 @@ def test_n09_rejects_duplicate_wait_observations_for_one_root():
         StateTransitionService.apply_npl_program_instance_reconciliation(
             world, previous, candidate, (observation, observation),
         )
+
+
+def test_n09_terminal_f7_goal_is_not_resurrected_by_a_true_n07_trigger():
+    world, state, _, _, thread_id, _ = _seeded_waiting_case()
+    terminal = state.model_copy(deep=True)
+    thread_index = next(i for i, row in enumerate(terminal.story_threads) if row.id == thread_id)
+    terminal.story_threads[thread_index] = terminal.story_threads[thread_index].model_copy(update={
+        "state": "resolved",
+        "terminal_outcome": "completed",
+    })
+    plans = compiler.activation_plans(world)
+    assert plans
+    assert lifecycle.filter_started_activations(world, terminal, plans) == ()
