@@ -1,6 +1,6 @@
 # URE 2.0 — U11 AI recipe proposal interface
 
-**Status:** CONTRACT-GAP REPAIR IMPLEMENTATION — execution verification blocked; NOT LOCAL_ACCEPTED, not released to OpenCode  
+**Status:** FINAL LOCAL ACCEPTANCE CANDIDATE — frozen for OpenCode read-only acceptance; NOT LOCAL_ACCEPTED  
 **Starting accepted producer:** U10 candidate `52018a9b100d494e85e72d8d2555a30b26743722`  
 **Branch:** `feature/ure2-u11-ai-recipe-interface-20261205`  
 **Formal contract:** [URE_2_ARCHITECTURE.md](URE_2_ARCHITECTURE.md) §6 U11 and §7 U11 row.
@@ -113,3 +113,30 @@ python -m pytest -q
 ```
 
 Then the Web/Windows commands above, including v3/v4 recovery and no duplicate effects or charges. Verify clean checkout and exact HEAD; capture actual exit codes/counts/logs. No handoff to OpenCode until the feature is judged complete by the sole development chat.
+
+
+## Final local revalidation candidate (2026-12-05)
+
+Supersedes prior handoff restrictions and incomplete verification status; earlier checkpoints and evidence remain historical.
+
+### Evidence and scope
+
+- User-reported full Windows acceptance on `c60f0675e5d2e37085a9f05510c150f502e5a456`: FAIL. Focused U11 65 passed / 1 failed; backend full 4301 passed / 3 skipped / 9 failed / 2 warnings, 648.63 seconds, exit 1. Web typecheck, 21 unit tests, 4 review-page tests, 1 product-flow test and build passed. Windows CheckOnly plus six isolated startup/restore/idempotency/shutdown checks passed. User reports U11 business matrix exercised by existing test entry points, no separate process-level Fake JEV entry. User reports original worktree clean/unchanged. Local report `C:\Users\欲望钟摆\Documents\Codex\2026-12-05\new-chat\work\eden-u11-acceptance-c60f067.md`; logs `work/log-u11-c60f067-*`. The development chat has the reported summary, not direct access to those local files.
+- Frozen code/test content is `593447a2cd37f9b5a10590312e114d1f7a39ed97` plus the final documentation handoff. Nine reported failures have source-level fixes: canonical write-set order at U11 admission; strict JEV missing-schema diagnostic; seven stale V1 context-bridge calls updated to V2 mandatory live capabilities. Tests preserve or strengthen the rejection, cache, and no-authority assertions. No new production change after `593447a2cd37f9b5a10590312e114d1f7a39ed97` is needed for the supplied report. These repairs have not yet run on the new exact SHA.
+- Compared with `c60f067`, code/test changes are limited to `apps/api/app/services/jev_port.py`, `apps/api/app/services/ure_recipe_admission.py`, `apps/api/tests/test_jev_recipe_port.py`, `apps/api/tests/test_ure_recipe_admission.py`, and `apps/api/tests/test_ure_recipe_bridge_context.py`. Documentation: this file and ACTIVE_WORK.md. No other feature changes.
+- Current main observed `bd5ad64897b352af1787c8cd0b9a12b96e68d1e4`; U10 accepted branch remains `52018a9b100d494e85e72d8d2555a30b26743722`. Development chat retried read-only git ls-remote and received exit 128 / Could not resolve host: github.com; no executable full checkout available here. Source checks and GitHub ancestry verification are not test passes.
+
+### Final exact-SHA acceptance instructions
+
+OpenCode may now run the complete unified acceptance, on the exact frozen HEAD communicated by the sole development chat, without editing any project source, tests, configuration, dependencies, documentation or Git refs. Verify original worktree, origin, no new uncommitted or unpushed work; use only an isolated detached worktree or safe copy at that SHA, synthetic worlds, temporary database and Fake JEV/mock providers. Do not use real saves or real credentials.
+
+In apps/api with the existing test environment:
+
+```powershell
+python -m pytest -q tests/test_jev_recipe_port.py tests/test_ure_recipe_admission.py tests/test_ure_recipe_bridge.py tests/test_ure_recipe_bridge_context.py tests/test_ure_recipe_dependencies.py tests/test_ure_recipe_capabilities.py tests/test_ure2_recipe_consumer.py tests/test_ure2_u11_recipe_consumers.py
+python -m pytest -q
+```
+
+The expanded focused matrix explicitly includes the two modules omitted by the original focused list. All focused tests must pass; full suite must exit 0 with no failures/errors and only justified existing conditional skips. Record actual collection counts, not a fixed expected count. Verify real saved/ephemeral player preview, zero SQLite writes and no revision/time changes, F4 pending-usage budget and merge, stale/forged/repeated rejection, F6 admission then local mathematical settlement, v3/v4 audit replay and no duplicate effects. In apps/web repeat typecheck, test, test:review-page, test:product-flow and build. Repeat previous Windows CheckOnly and isolated startup/restore/idempotency/shutdown matrix. Keep explicit limitation that there is no separate Windows process-level Fake JEV entry; use existing genuine API integration tests for U11 behavior, not a claim of a new process-level test.
+
+Return exact HEAD, commands, logs, exit codes, counts, failure traces, existing skip rationale and original-worktree cleanliness. No test or code changes by OpenCode. Preserve known actor-local waiting-only NPC and preview-usage-journal limitations documented above; do not claim broader behavior or crash-atomic billing. No manual CI dispatch or wait. Do not mark LOCAL_ACCEPTED until this exact candidate passes the required matrix and the same development chat records evidence. Do not advance U12 or NPL2 before that decision.
