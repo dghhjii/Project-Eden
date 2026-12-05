@@ -445,3 +445,31 @@ def normalize_reviewed_definitions(world):
     for entity in definitions(world):
         entity.components[CONFIG].data=compiled[entity.ref.id].normalized()
     return tuple(compiled[key] for key in sorted(compiled))
+
+
+@dataclass(frozen=True)
+class ProgramBinding:
+    """Invocation-local compiler result. Not an execution/permission receipt."""
+    compiled: CompiledProgram
+    snapshot_digest: str
+    turn_index: int
+
+
+def bind_reviewed_program(world, state, program_id, expected_fingerprint=None):
+    from app.services.opportunity_rules import snapshot_digest
+    matches=[p for p in compile_world_programs(world) if p.program_id==program_id]
+    if len(matches)!=1 or (expected_fingerprint is not None
+                           and matches[0].fingerprint!=expected_fingerprint):
+        raise ValueError("N06 unknown or stale program dependency")
+    return ProgramBinding(matches[0],snapshot_digest(state),state.turn_index)
+
+
+def revalidate_binding(world,state,binding):
+    """Require a fresh exact match; never silently rebind a stale proposal."""
+    if not isinstance(binding,ProgramBinding):
+        raise ValueError("N06 typed invocation binding required")
+    fresh=bind_reviewed_program(world,state,binding.compiled.program_id,
+                                binding.compiled.fingerprint)
+    if fresh!=binding:
+        raise ValueError("N06 stale snapshot binding")
+    return fresh
