@@ -1097,6 +1097,8 @@ class GameTurnResponse(BaseModel):
     cache: CacheMetrics
     # Read-only URE2-U11 proposal; it does not authorize or execute a world action.
     recipe_proposal: dict[str, Any] | None = None
+    # Separate F4 accounting for a read-only preview; not world state authority.
+    recipe_usage: dict[str, Any] | None = None
 
 
 class SessionCreateRequest(BaseModel):
