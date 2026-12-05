@@ -375,7 +375,7 @@ def proposal_reserved(proposal, reserved):
 
 def execute_activated(world, state, plan, *, director=None):
     """Only the actual coordinator calls this for reviewed activation plans."""
-    if plan not in compiler.activation_plans(world):
+    if plan not in compiler.activation_plans(world) or plan.player_rule is not None:
         return CompositionResult("blocked", state)
     player = op.protagonist(world)
     if player is None:
@@ -383,3 +383,113 @@ def execute_activated(world, state, plan, *, director=None):
     binding = compiler.bind_reviewed_program(world, state, plan.program.program_id,
                                              plan.program.fingerprint)
     return execute_reviewed_stage(world, state, binding, player.id, director=director)
+
+
+def player_plan_for_rule(world, rule_id):
+    matches = [p for p in compiler.activation_plans(world) if p.player_rule == rule_id]
+    if len(matches) > 1:
+        raise Refused("N08 ambiguous player entry")
+    return matches[0] if matches else None
+
+
+def probe_player_entry(world, state, plan):
+    """Detached read-only F2 probe; this does not grant player consent.
+
+    The F8 selection binds the entire reviewed world, target and snapshot.
+    F3 still settles the action and the complete composition atomically.
+    """
+    from app.domain.actions import ActionRequest, ActionProposal, RuleActionPayload
+    from app.domain.entities import EntityRef
+    from app.services.npl_resource_capabilities import (
+        configuration_digest, reviewed_player_transfer,
+    )
+    from app.services.world_profile import resolve_world_profile
+
+    if plan not in compiler.activation_plans(world) or not plan.player_rule:
+        raise Refused("N08 missing reviewed player entry")
+    player = op.protagonist(world)
+    if player is None:
+        raise Refused("N08 player unavailable")
+    binding = compiler.bind_reviewed_program(world, state, plan.program.program_id,
+                                             plan.program.fingerprint)
+    evaluation = conditions.Evaluation(world, state, binding, player.id)
+    if (evaluation.decide().status != "ready"
+            or evaluation.decide(plan.player_node).status != "ready"):
+        raise Refused("N08 player entry trigger/stop unavailable")
+    package = resolve_world_profile(world.world_bible).rule_package
+    rule = package.actions[plan.player_rule]
+    kind, identifier = plan.player_target.split(":", 1)
+    target = EntityRef(kind=kind, id=identifier)
+    actor = EntityRef(kind="character", id=player.id)
+    location = EntityRef(kind="location", id=state.current_location_id) if state.current_location_id else None
+    request = ActionRequest(action_id="n08-transfer-probe", intent=rule.label,
+        actor_ref=actor, target_refs=[target], location_ref=location,
+        requested_by="player", expected_turn_index=state.turn_index, rule_version=package.version)
+    proposal = ActionProposal(action_id=request.action_id, proposal_id=request.action_id,
+        action_kind="player.rule", target_refs=[target], location_ref=location,
+        payload=RuleActionPayload(rule_id=plan.player_rule))
+    candidate = reviewed_player_transfer(world, state, request, proposal,
+        expected_snapshot_digest=op.snapshot_digest(state),
+        expected_configuration_digest=configuration_digest(world))
+    if candidate.consumed_minutes != rule.minutes:
+        raise Refused("N08 transfer time mismatch")
+    return candidate
+
+
+def complete_player_stage(world, before, primary, plan, delta, *, director=None):
+    """Complete the one selected player entry using actual F3 outcome evidence.
+
+    Called only in the shared coordinator before dispatch/social or persistence.
+    The transfer is the normal time-bearing primary action; the descendants
+    use same-revision owner F3. Failure invalidates the ENTIRE candidate turn.
+    """
+    from app.services.state_transition import RuleActionAcceptance
+    from app.services.world_profile import resolve_world_profile
+
+    try:
+        candidate = probe_player_entry(world, before, plan)
+        state = primary.state
+        player = op.protagonist(world)
+        rule = resolve_world_profile(world.world_bible).rule_package.actions[plan.player_rule]
+        submitted = delta.rule_actions
+        if (primary.status != "accepted" or len(submitted) != 1
+                or submitted[0].action_id != plan.player_rule
+                or submitted[0].target_entity_id != plan.player_target
+                or submitted[0].summary != rule.label
+                or delta.time_advance_minutes != 0
+                or state.turn_index != before.turn_index + 1
+                or op.clock(state) != op.clock(before) + candidate.consumed_minutes
+                or state.entity_attributes != candidate.state.entity_attributes):
+            raise Refused("N08 primary transfer did not match verified F2 settlement")
+        receipt = _one(r for r in primary.receipts if isinstance(r, RuleActionAcceptance))
+        event = _one(e for e in state.events if e.id == receipt.event_id)
+        if (receipt.rule_id != plan.player_rule or receipt.outcome != "success"
+                or receipt.proposal_index != 0
+                or receipt.proposal_json != submitted[0].model_dump_json()
+                or receipt.actor_key != "character:" + player.id
+                or receipt.target_keys != (plan.player_target,)
+                or event.model_dump_json() != receipt.event_json
+                or event.turn_index != state.turn_index
+                or event.event_type != "rule_action"
+                or event.id in {e.id for e in before.events}):
+            raise Refused("N08 missing exact F3 player receipt")
+        ast = dsl.ProgramDefinition.model_validate(plan.program.normalized())
+        root = next(n for n in ast.nodes if n.id == ast.root)
+        remaining = root.children[1:] if isinstance(root, dsl.Sequence) else ()
+        engine = _Invocation(world.model_copy(deep=True), player.id, director)
+        current, ids, trace = state.model_copy(deep=True), (receipt.event_id,), ()
+        for child in remaining:
+            current, accepted, steps = engine.run(plan.program.program_id,
+                                                  plan.program.fingerprint, current, child)
+            ids += accepted
+            trace += steps
+            if len(trace) > 1:
+                raise Refused("N08 shared director slot exceeded")
+        if (len(ids) > plan.program.max_effects or len(ids) != len(set(ids))
+                or not set(ids).issubset({e.id for e in current.events})
+                or set(ids) & {e.id for e in before.events}
+                or current.turn_index != state.turn_index or op.clock(current) != op.clock(state)):
+            raise Refused("N08 player composition receipt or time mismatch")
+        return CompositionResult("accepted", current, ids, trace)
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return CompositionResult("blocked", before)
