@@ -269,3 +269,104 @@ def test_grade_specific_waste_and_quality_replay():
         if len(seen) == 3:
             break
     assert seen == {"standard", "high", "executed_failure"}
+
+
+def reviewed_factory(api, monkeypatch, *, long_run=False, invalid=None):
+    """Genuine F5 manual review, not a synthesized in-world review receipt.
+
+    A distinct reviewed V2 static graph binds every resource and runs production,
+    project progress and training. Keep the existing contest fixture's reviewed
+    contract unchanged; the factory recipe does not settle the contest.
+    """
+    from test_ure2_u10_composition_complete import (
+        pending_world, _composition_plan, _layer,
+    )
+    from test_world_review_lifecycle import ok, confirm
+
+    monkeypatch.setenv("EDEN_BUDGET_ENABLED", "false")
+    draft, world, raw, _action, _proposal = pending_world(api, monkeypatch)
+    mechanics = _layer(world.world_bible.mechanics)
+    factory = manufacturing_mechanics()
+    factory["actions"]["develop"]["reviewed_evolution"]["owner_key"] = "character:lyra"
+    if long_run:
+        # Fixed synthetic inventory, no injected resources during execution.
+        for key in ("steel", "power", "parts"):
+            factory["attributes"][key].update(default=10000, maximum=10000)
+        for key in ("vehicle", "waste", "skill"):
+            factory["attributes"][key]["maximum"] = 10000
+        factory["actions"]["develop"]["reviewed_evolution"]["upper_ticks"] = 10000
+        mechanics["attributes"]["project_progress"]["maximum"] = 10000
+    mechanics["attributes"].update(factory["attributes"])
+    mechanics["actions"].update(factory["actions"])
+    mechanics["actions"]["plan"] = {
+        "label": "Run factory", "minutes": 23,
+        "reviewed_composition": {
+            "version": 2, "recipe_id": "factory-workflow",
+            "nodes": [
+                {"node_id": "build", "rule_id": "assemble", "operation": "production",
+                 "minutes": 12, "writes": sorted(RESOURCES)},
+                {"node_id": "work", "rule_id": "study", "operation": "progress",
+                 "minutes": 6, "writes": ["project_progress"]},
+                {"node_id": "train", "rule_id": "develop", "operation": "evolution",
+                 "minutes": 5, "writes": ["skill"]},
+            ],
+            "edges": [["build", "work"], ["work", "train"]],
+            "max_total_minutes": 60,
+        },
+    }
+    proposed = deepcopy(draft["world"])
+    proposed["world_bible"]["mechanics"] = deepcopy(mechanics)
+    world = WorldDefinition.model_validate(proposed)
+    composition = _composition_plan(world)
+    if invalid == "missing_byproduct":
+        # Bind the review to the genuine graph first; then alter the proposed
+        # graph. The edit endpoint must reject the stale/incomplete write set.
+        proposed["world_bible"]["mechanics"]["actions"]["plan"]["reviewed_composition"]["nodes"][0]["writes"].remove("waste")
+    pending = api.post(f"/api/worlds/review/{draft['draft_id']}/edit", json={
+        "expected_revision_id": draft["revision"]["revision_id"],
+        "world": proposed, "contest_plan": raw, "composition_plan": composition,
+    })
+    if invalid is not None:
+        assert pending.status_code in (409, 422), pending.text
+        return None
+    return ok(confirm(api, ok(pending)))
+
+
+def factory_expected(before, count):
+    old = before.entity_attributes["character:lyra"]
+    return {**old, "steel": old["steel"] - 9 * count,
+            "power": old["power"] - 6 * count,
+            "parts": old["parts"] - 3 * count,
+            "vehicle": old["vehicle"] + 6 * count,
+            "waste": old["waste"] + 3 * count,
+            "skill": old["skill"] + 50 * count,
+            "project_progress": old["project_progress"] + 12 * count}
+
+
+@pytest.mark.parametrize("saved_scope", [True, False])
+def test_f5_reviewed_static_multi_production_progress_and_evolution(api, monkeypatch, saved_scope):
+    from test_ure2_u10_composition_complete import _wire as wire_reviewed
+    sid = reviewed_factory(api, monkeypatch)["session_id"]
+    session = get_session(sid)
+    world, before = session["world"], session["world_state"]
+    wire_reviewed(monkeypatch)
+    client = TestClient(main_module.app)
+    offered = options(client, sid, world, before, saved_scope)
+    selection = next(o["selection"] for o in offered if o["label"] == "Run factory")
+    response = post(client, sid, world, before, saved_scope,
+                    {"structured_action": selection}, "factory-static")
+    assert response.status_code == 200, response.text
+    after = WorldState.model_validate(response.json()["world_state"])
+    assert after.entity_attributes["character:lyra"] == factory_expected(before, 1)
+    assert absolute(after) - absolute(before) == 23
+    assert after.turn_index == before.turn_index + 1
+    assert get_session(sid)["world_state"] == (after if saved_scope else before)
+    if saved_scope:
+        audit = read_composition_audit(sid, after.turn_index)
+        assert audit and audit.status == "completed" and audit.elapsed_minutes == 23
+        assert {r.operation for r in audit.receipts} == {"production", "progress", "evolution"}
+        assert any(e.turn_index == after.turn_index and e.id == audit.event_id for e in after.events)
+
+
+def test_f5_review_refuses_factory_graph_missing_byproduct(api, monkeypatch):
+    assert reviewed_factory(api, monkeypatch, invalid="missing_byproduct") is None
