@@ -637,7 +637,6 @@ class NplProgramWaitBoundaryRecord(BaseModel):
     remaining_iterations: int = Field(ge=0, le=8)
     trial_iterations: Literal[0, 1]
     committed_iterations: Literal[0]
-    resumable: Literal[False] = False
 
     @model_validator(mode="after")
     def detached_iteration_accounting(self):
@@ -1196,6 +1195,8 @@ class GameTurnRequest(PlayerIntentInput):
 
 class NplWaitObservation(NplProgramWaitBoundaryRecord):
     """Response-only view of a detached wait; not an accepted effect or resume token."""
+
+    resumable: Literal[False] = False
 
 
 class NplCompositionObservation(BaseModel):
