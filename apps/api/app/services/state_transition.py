@@ -4924,4 +4924,6 @@ def project_npc_recipe_execution(world, baseline, binding, recomputed, event_id)
         caused_by_event_ids=[plan.last_event_id], event_type="rule_action",
         world_time=baseline.world_time, day_index=baseline.day_index,
         minute_of_day=baseline.minute_of_day, importance=2)][-MAX_WORLD_EVENTS:]
+    if plan.last_event_id not in {e.id for e in state.events}:
+        raise ValueError("NPC recipe source evidence would be evicted")
     return state, warnings
