@@ -430,17 +430,30 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
     observations = {}
     completed = set(resume.completed)
     continuation = dict(resume.continuation)
-    executed_minutes = resume.executed_minutes
-    completed_instances = resume.completed_instances
-    audited_instances = resume.audited_instances
+    # Cursor history is cumulative; clock and work ceilings are per chunk.
+    # Never bill an earlier turn again or use its work count as this turn's.
+    executed_minutes = 0
+    completed_instances = 0
+    audited_instances = 0
+    if type(resume.executed_minutes) is not int or not 0 <= resume.executed_minutes <= graph.max_total_minutes:
+        raise CompositionContractError("invalid cumulative composition elapsed")
+    if (len(continuation) != len(resume.continuation)
+            or any(nid not in by_id or type(count) is not int
+                   or not 0 <= count <= by_id[nid].repeat
+                   for nid, count in continuation.items())):
+        raise CompositionContractError("invalid composition continuation")
+    if completed != {f"{nid}#{index}" for nid, count in continuation.items()
+                     for index in range(count)}:
+        raise CompositionContractError("composition cursor does not match continuation")
     node_windows = {}
     pending = [p for p in branches if p.branch_id not in {d[0] for d in resume.decisions}]
     stopped = False
     paused = False
     reason = ""
     pending_decision = None
-    budget = graph.max_total_minutes if budget_minutes is None else min(
-        budget_minutes, graph.max_total_minutes)
+    remaining_total = graph.max_total_minutes - resume.executed_minutes
+    budget = remaining_total if budget_minutes is None else min(
+        budget_minutes, remaining_total)
     # Chunking is only lawful when the caller supplied an explicit per-turn
     # budget it can resume under *and* the recipe is resumable. A non-resumable
     # (legacy v1) recipe keeps its hard atomic contract: a chunk that would
@@ -478,7 +491,8 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
                     skipped.append(node_id)
                     changed = True
 
-        live = tuple(nid for nid in group if nid not in skipped)
+        live = tuple(nid for nid in group if nid not in skipped
+                     and continuation.get(nid, 0) < by_id[nid].repeat)
         if not live:
             continue
         group = live
@@ -505,6 +519,8 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
                 return None
             if node.time_mode == "shared_interval":
                 window = node_windows.get(node.interval_source_node_id)
+                if not instances:
+                    continue
                 if window is None:
                     raise CompositionContractError(
                         "shared interval source has no accepted interval window")
@@ -583,6 +599,15 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
             receipts.append(receipt)
 
         group_lineage = []
+        receipt_start = len(receipts)
+        count_before = completed_instances
+        audited_before = audited_instances
+        # A branch must observe its entire source, not just its last resumed
+        # fragment. A shared window must also be settled within this chunk.
+        atomic_group = (len(group) > 1 or any(
+            p.condition.source_node_id in group for p in pending)
+            or any(by_id[nid].time_mode == "shared_interval" for nid in group)
+            or any(n.interval_source_node_id in group for n in graph.nodes))
         try:
             if len(group) == 1:
                 only = group[0]
@@ -593,16 +618,20 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
                     candidate = _run_one(only, node, inner, instance, offset)
                     # Budget: settle the instance only if billing its interval
                     # keeps the chunk inside the authoritative minute budget.
-                    spent = executed_before + group_minutes.get(only, 0)
-                    if (node.time_mode != "instant"
+                    spent = executed_before + (group_minutes.get(only, 0)
+                                                if node.time_mode == "elapsed" else 0)
+                    if (node.time_mode == "elapsed"
                             and spent + candidate[2] > budget):
+                        if spent + candidate[2] > remaining_total:
+                            raise CompositionContractError(
+                                "recipe actual elapsed exceeds its reviewed ceiling")
                         if not chunking:
                             raise CompositionContractError(
                                 "recipe actual elapsed exceeds its reviewed ceiling")
                         paused = True
                         reason = "composition minute budget reached"
                         break
-                    if completed_instances + _new_instances(group_instances) >= MAX_STAGE_INSTANCES:
+                    if completed_instances >= MAX_STAGE_INSTANCES:
                         if not chunking:
                             raise CompositionContractError(
                                 "composition exceeds its stage-instance ceiling")
@@ -610,7 +639,7 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
                         reason = "composition stage-instance budget reached"
                         break
                     if (node.operation in AUDITED_OPERATIONS
-                            and audited_instances + _new_audited(group_meta) >= MAX_AUDITED_NODES):
+                            and audited_instances >= MAX_AUDITED_NODES):
                         if not chunking:
                             raise CompositionContractError(
                                 "composition exceeds its audited-instance ceiling")
@@ -620,16 +649,14 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
                     inner, witness, minutes, meta, receipt = candidate
                     _reserve(only, node, instance, receipt.start_minute,
                              minutes, receipt)
-                    lineage.append((only, witness))
+                    group_lineage.append((only, witness))
                     if node.time_mode != "instant":
                         offset += minutes
                     if node.operation in AUDITED_OPERATIONS:
                         audited_instances += 1
                     completed_instances += 1
-                if paused:
-                    # Keep the state settled so far; no further instance ran.
-                    current = inner
-                    break
+                # Even a partially completed singleton must pass the same
+                # declared-write and clock/cursor finalization as a full group.
                 group_result = inner
                 declared = set(node.writes.keys)
                 undeclared = {item[1] for item in _observed_writes(group_snapshot, inner)
@@ -639,90 +666,85 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
                         f"composition node {only} wrote undeclared keys: "
                         f"{sorted(undeclared)}")
             else:
-                merged = group_snapshot.model_copy(deep=True)
-                claimed = {}
-                peer_documents = {}
-                # Waves: one instance of every still-pending peer settles against
-                # the current snapshot. A peer with no remaining instance of this
-                # wave index is simply done; finished peers are never replayed.
-                max_repeat = max(node.repeat for node in (by_id[n] for n in group))
+                # All peers start at the same pre-group snapshot. Repetitions
+                # of ONE peer see its own previous candidate, never the other
+                # peer's writes. Merge each peer's final delta exactly once.
+                peer_states = {nid: group_snapshot for nid in group}
+                max_repeat = max(by_id[nid].repeat for nid in group)
                 for wave in range(max_repeat):
-                    wave_peers = [n for n in group
-                                  if already[n] + wave < by_id[n].repeat]
+                    wave_peers = [nid for nid in group
+                                  if already[nid] + wave < by_id[nid].repeat]
                     if not wave_peers:
                         continue
-                    wave_results = []
-                    wave_minutes = 0
-                    instant_wave = True
-                    for node_id in wave_peers:
-                        node = by_id[node_id]
-                        instance = already[node_id] + wave
-                        offset = group_minutes.get(node_id, 0)
-                        wave_results.append((node_id, node, instance, offset,
-                                             _run_one(node_id, node, group_snapshot,
-                                                      instance, offset)))
-                        if node.time_mode != "instant":
-                            instant_wave = False
-                            wave_minutes = max(wave_minutes, wave_results[-1][4][2])
-                    spent = executed_before + max(group_minutes.values() or [0])
-                    if not instant_wave and spent + wave_minutes > budget:
-                        if not chunking:
-                            raise CompositionContractError(
-                                "recipe actual elapsed exceeds its reviewed ceiling")
-                        paused = True
-                        reason = "composition minute budget reached"
-                        break
-                    if completed_instances + _new_instances(group_instances) + len(wave_peers) > MAX_STAGE_INSTANCES:
+                    if completed_instances + len(wave_peers) > MAX_STAGE_INSTANCES:
                         if not chunking:
                             raise CompositionContractError(
                                 "composition exceeds its stage-instance ceiling")
-                        paused = True
-                        reason = "composition stage-instance budget reached"
+                        paused, reason = True, "composition stage-instance budget reached"
                         break
-                    new_audited = sum(1 for item in wave_results
-                                      if item[1].operation in AUDITED_OPERATIONS)
+                    new_audited = sum(by_id[nid].operation in AUDITED_OPERATIONS
+                                      for nid in wave_peers)
                     if audited_instances + new_audited > MAX_AUDITED_NODES:
                         if not chunking:
                             raise CompositionContractError(
                                 "composition exceeds its audited-instance ceiling")
-                        paused = True
-                        reason = "composition audited-instance budget reached"
+                        paused, reason = True, "composition audited-instance budget reached"
                         break
-                    for node_id, node, instance, offset, candidate in wave_results:
+                    wave_results = []
+                    projected = dict(group_minutes)
+                    for nid in wave_peers:
+                        node = by_id[nid]
+                        instance = already[nid] + wave
+                        offset = group_minutes.get(nid, 0)
+                        candidate = _run_one(nid, node, peer_states[nid], instance, offset)
+                        wave_results.append((nid, node, instance, candidate))
+                        projected[nid] = offset + candidate[2]
+                    charge = max((minutes for nid, minutes in projected.items()
+                                  if by_id[nid].time_mode == "elapsed"), default=0)
+                    if executed_before + charge > remaining_total:
+                        raise CompositionContractError(
+                            "recipe actual elapsed exceeds its reviewed ceiling")
+                    if executed_before + charge > budget:
+                        if not chunking:
+                            raise CompositionContractError(
+                                "recipe actual elapsed exceeds its reviewed ceiling")
+                        paused, reason = True, "composition minute budget reached"
+                        break
+                    for nid, node, instance, candidate in wave_results:
                         peer, witness, minutes, meta, receipt = candidate
-                        delta = _observed_writes(group_snapshot, peer)
-                        _assert_parallel_mergeable(group_snapshot, peer)
-                        for field in ("ure_progress_checkpoints_json",
-                                      "ure_evolution_checkpoints_json"):
-                            if getattr(group_snapshot, field) != getattr(peer, field):
-                                peer_documents.setdefault(field, []).append(
-                                    getattr(peer, field))
-                        declared = set(node.writes.keys)
-                        undeclared = {item[1] for item in delta if item[1] not in declared}
+                        _assert_parallel_mergeable(peer_states[nid], peer)
+                        undeclared = {item[1] for item in
+                                      _observed_writes(peer_states[nid], peer)
+                                      if item[1] not in node.writes.keys}
                         if undeclared:
-                            raise ValueError(
-                                f"composition node {node_id} wrote undeclared keys: "
+                            raise CompositionContractError(
+                                f"composition node {nid} wrote undeclared keys: "
                                 f"{sorted(undeclared)}")
-                        for owner, key, value in delta:
-                            slot = (owner, key)
-                            if slot in claimed:
-                                raise ValueError(
-                                    f"parallel composition write conflict on {key} ({owner})")
-                            claimed[slot] = node_id
-                            merged.entity_attributes.setdefault(owner, {})[key] = value
-                        _reserve(node_id, node, instance, receipt.start_minute,
+                        peer_states[nid] = peer
+                        _reserve(nid, node, instance, receipt.start_minute,
                                  minutes, receipt)
-                        group_lineage.append((node_id, witness))
-                        if node.operation in AUDITED_OPERATIONS:
-                            audited_instances += 1
+                        group_lineage.append((nid, witness))
+                        audited_instances += int(node.operation in AUDITED_OPERATIONS)
                         completed_instances += 1
+                merged = group_snapshot.model_copy(deep=True)
+                claimed = set()
+                peer_documents = {}
+                for nid, peer in peer_states.items():
+                    for owner, key, value in _observed_writes(group_snapshot, peer):
+                        slot = (owner, key)
+                        if slot in claimed:
+                            raise CompositionContractError(
+                                f"parallel composition write conflict on {key} ({owner})")
+                        claimed.add(slot)
+                        merged.entity_attributes.setdefault(owner, {})[key] = value
+                    for field in ("ure_progress_checkpoints_json",
+                                  "ure_evolution_checkpoints_json"):
+                        if getattr(group_snapshot, field) != getattr(peer, field):
+                            peer_documents.setdefault(field, []).append(getattr(peer, field))
                 for field, documents in peer_documents.items():
                     setattr(merged, field, _merge_checkpoints(
                         field, world, checkpoint_scope,
                         getattr(group_snapshot, field), documents))
-                if paused:
-                    current = merged
-                    break
                 group_result = merged
         except CompositionContractError:
             # A malformed recipe is never a lawful partial outcome.
@@ -734,12 +756,29 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
                 raise
             stopped = True
             reason = str(error)
+            # No receipt or cursor may survive a refused group.
+            del receipts[receipt_start:]
             if failure_policy == "atomic":
                 # Nothing was committed, so nothing may be charged either: a
                 # rolled-back recipe never advances the world clock.
                 current = initial
                 lineage = []
+                receipts = []
+                observations = {}
+                continuation = dict(resume.continuation)
                 executed_minutes = 0
+            break
+
+        if paused and atomic_group:
+            # Splitting a parallel group changes the shared snapshot, and
+            # splitting a branch source loses its aggregate fact. Defer such
+            # groups intact until their full continuation law is available.
+            del receipts[receipt_start:]
+            completed_instances = count_before
+            audited_instances = audited_before
+            if not lineage and executed_minutes == 0:
+                raise CompositionContractError(
+                    "composition indivisible group exceeds the per-turn budget")
             break
 
         # One authoritative clock: only elapsed instances advance it. Parallel
@@ -779,11 +818,11 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
             elif node.time_mode == "shared_interval" and instances:
                 first = instances[0][0]
                 node_windows.setdefault(node_id, (first, first + minutes))
-        if executed_minutes + group_elapsed > graph.max_total_minutes:
+        if executed_minutes + group_elapsed > remaining_total:
             raise CompositionContractError(
                 "recipe actual elapsed exceeds its reviewed ceiling")
 
-        current = group_result if not paused else current
+        current = group_result
         lineage.extend(group_lineage)
         executed_minutes += group_elapsed
         # Record the accepted facts. A branch reads these and nothing else.
@@ -792,14 +831,32 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
                 continue
             observations[node_id] = _accepted_observations(
                 group_instances[node_id], group_meta.get(node_id, []))
-            accepted.setdefault(node_id, observations[node_id])
             continuation[node_id] = already.get(node_id, 0) + len(
                 group_instances[node_id])
+            if continuation[node_id] == by_id[node_id].repeat:
+                accepted[node_id] = observations[node_id]
             for index in range(continuation[node_id]):
                 completed.add(f"{node_id}#{index}")
         if paused:
             break
 
+    if paused:
+        # Persist all decisions whose source finished in this chunk, including
+        # one directly before a pause. Never infer a fact on a later turn.
+        from app.services.ure_composition_branch import resolve_branch
+        ready = tuple(p for p in pending if p.condition.source_node_id in accepted)
+        if ready:
+            _, skip, decided = resolve_branch(ready, accepted)
+            skipped.extend(item for item in skip if item not in skipped)
+            decisions.extend(decided)
+            pending = [p for p in pending if p not in ready]
+        # Until a durable shared-window cursor exists, refuse a split that
+        # strands an already billed parent interval across turns.
+        if any(n.time_mode == "shared_interval"
+               and n.interval_source_node_id in node_windows
+               and continuation.get(n.node_id, 0) < n.repeat
+               and n.node_id not in skipped for n in graph.nodes):
+            raise CompositionContractError("composition shared interval cannot span chunks")
     if pending and not stopped and not paused:
         raise CompositionContractError(
             "a branch source never produced an accepted outcome")
@@ -958,18 +1015,24 @@ def _merge_checkpoints(field, world, scope, base_payload, peer_payloads):
 
     if field != "ure_progress_checkpoints_json":
         raise ValueError("no merge law for this checkpoint field")
-    merged = list(decode_checkpoints(base_payload, world_id=world.id, scope=scope))
-    by_identity = {record.identity: record for record in merged}
+    baseline = decode_checkpoints(base_payload, world_id=world.id, scope=scope)
+    base = {record.identity: record for record in baseline}
+    changed = {}
     for payload in peer_payloads:
-        for record in decode_checkpoints(payload, world_id=world.id, scope=scope):
-            existing = by_identity.get(record.identity)
-            if existing is None:
-                by_identity[record.identity] = record
-                merged.append(record)
-            elif existing != record:
-                raise ValueError(
+        peer = {record.identity: record for record in
+                decode_checkpoints(payload, world_id=world.id, scope=scope)}
+        if set(base) - set(peer):
+            raise CompositionContractError("parallel composition checkpoint deletion")
+        for identity, record in peer.items():
+            if base.get(identity) == record:
+                continue
+            if identity in changed and changed[identity] != record:
+                raise CompositionContractError(
                     "parallel composition checkpoint conflict on one identity")
-    return encode_checkpoints(tuple(merged), world_id=world.id, scope=scope)
+            changed[identity] = record
+    merged = dict(base)
+    merged.update(changed)
+    return encode_checkpoints(tuple(merged.values()), world_id=world.id, scope=scope)
 
 
 def _merge_evolution_carries(base_payload, peer_payloads):
