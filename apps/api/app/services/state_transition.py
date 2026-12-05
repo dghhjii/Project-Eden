@@ -790,8 +790,9 @@ class StateTransitionService:
         from app.services.action_executor import ActionExecutor
         from app.services.action_preconditions import build_action_validation_context, validate_action_preconditions
         from app.services.opportunity_rules import (
-            SYSTEM, config_for, event_id, open_candidate, protagonist, snapshot_digest, canonical_opening_event,
+            SYSTEM, config_for, event_id, protagonist, snapshot_digest, canonical_opening_event,
         )
+        from app.services.npl_capability_registry import dispatch_standalone
         if not isinstance(proposal.payload, OpportunityOpenPayload):
             return current_state, None
         if (proposal.payload.base_digest != snapshot_digest(current_state)
@@ -813,7 +814,7 @@ class StateTransitionService:
             result = ActionExecutor().execute(context, request, proposal, checks)
             if result.status != "accepted" or result.outcome != "success" or result.consumed_minutes:
                 return current_state, None
-            expected = open_candidate(world, current_state, key)
+            expected = dispatch_standalone(world, current_state, request, proposal)
             if result.candidate_state != expected or player is None:
                 return current_state, None
             event = canonical_opening_event(world, current_state, key)
@@ -831,7 +832,8 @@ class StateTransitionService:
         from app.domain.actions import ResourceGrantPayload
         from app.services.action_executor import ActionExecutor
         from app.services.action_preconditions import build_action_validation_context, validate_action_preconditions
-        from app.services.external_resource_grant import grant_request, grant_candidate, canonical_event
+        from app.services.external_resource_grant import grant_request, canonical_event
+        from app.services.npl_capability_registry import dispatch_standalone
         if (not isinstance(proposal.payload, ResourceGrantPayload)
                 or _historical_event_rejection(current_state) is not None):
             return current_state, None
@@ -840,7 +842,7 @@ class StateTransitionService:
             context = build_action_validation_context(world, current_state)
             checks = validate_action_preconditions(context, request, proposal)
             result = ActionExecutor().execute(context, request, proposal, checks)
-            expected = grant_candidate(world, current_state, proposal.payload.grant_id)
+            expected = dispatch_standalone(world, current_state, request, proposal)
             if (result.status != "accepted" or result.outcome != "success"
                     or result.consumed_minutes or result.candidate_state != expected):
                 return current_state, None
