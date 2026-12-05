@@ -351,7 +351,28 @@ def test_dynamic_group_representative_permission_uses_two_accepted_roles():
     advanced.events.extend([consent("office-consent", 3), decision("approved-office", 4)])
     granted, _ = settle(world, advanced)
     assert "group_representative_not_member" not in missing_membership(granted)
-    # Revocation by removal of the accepted authority receipt fails closed.
+    # The real F3 faction-action facade must accept this newly authorized
+    # representative on the following turn; a mere F2 green result is not enough.
+    from app.schemas import FactionActionProposal, StateDelta
+    resumed = StateTransitionService.apply_with_outcome(
+        world, granted, StateDelta(
+            time_advance_minutes=0,
+            faction_actions=[FactionActionProposal(
+                id="n03-delegated-reform", faction_id="a",
+                actor_character_ids=["newcomer"], action_type="internal_reform",
+                summary="新人获得授权后参与组织内部事务",
+                source_event_id="cause",
+            )],
+        ), granted.turn_index + 1,
+    )
+    assert resumed.status == "accepted"
+    assert any(e.id == "turn-5-faction-action-n03-delegated-reform"
+               for e in resumed.state.events)
+    assert "newcomer" in next(r for r in resumed.state.faction_states
+                              if r.faction_id == "a").member_character_ids
+    # Removal of the accepted authority receipt fails closed, without
+    # silently erasing an already accepted membership.
+
     corrupted = granted.model_copy(deep=True)
     corrupted.events = [e for e in corrupted.events
                         if e.id != n03._receipt("npl_social_info:office", "approved-office")]
