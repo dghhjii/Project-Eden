@@ -301,4 +301,4 @@ def recompute_multi_action(world, state, package, rule, *, actor_key, scope, att
         raise ValueError("production blocked")
     candidate = state.model_copy(deep=True)
     project_multi_production(plan, candidate.entity_attributes[actor_key], settled)
-    return candidate, multi_action_outcome(settled), probe.minutes
+    return candidate, multi_action_outcome(settled), probe.minutes, settled

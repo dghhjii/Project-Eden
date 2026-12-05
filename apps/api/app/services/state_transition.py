@@ -1532,6 +1532,7 @@ class StateTransitionService:
         composed_transition_attempt = False
         composition_attempt = False
         evolution_attempt = False
+        multi_production_attempt = False
         v2_check_attempt = False
         location_ids = {item.id for item in world.world_bible.locations}
         character_ids = {item.id for item in world.world_bible.characters}
@@ -2716,14 +2717,22 @@ class StateTransitionService:
                             continue
                     if multi_production_attempt:
                         from app.services.ure_production_adapter import recompute_multi_action
+                        from app.services.ure_production_batches import ProductionResult
                         try:
-                            production_recomputed, expected_outcome, expected_minutes = recompute_multi_action(
+                            (production_recomputed, expected_outcome, expected_minutes,
+                             expected_receipt) = recompute_multi_action(
                                 world, authoritative_baseline, rule_package, objective_rule,
                                 actor_key=request.actor_ref.storage_key, scope=_replay_scope,
                                 attempt_id=event_id)
                             if (not preconditions.is_valid or result.candidate_state != production_recomputed
                                     or result.outcome != expected_outcome
-                                    or result.consumed_minutes != expected_minutes):
+                                    or result.consumed_minutes != expected_minutes
+                                    or type(result.production_receipt) is not ProductionResult
+                                    or result.production_receipt != expected_receipt
+                                    or result.graded_receipt is not None
+                                    or result.contest_receipt is not None
+                                    or result.composition_receipt is not None
+                                    or result.objective_replay_commitment is not None):
                                 raise RuleError("multi-resource production authoritative settlement mismatch")
                         except (ValueError, TypeError, KeyError):
                             warnings.append("多资源生产候选与权威结算不一致，未接受。")
@@ -3071,7 +3080,7 @@ class StateTransitionService:
                    if (objective_work_attempt or contest_attempt or directed_attempt
                        or allocation_attempt or composed_transition_attempt
                        or v2_check_attempt or composition_attempt
-                       or evolution_attempt)
+                       or evolution_attempt or multi_production_attempt)
                    else max(requested_elapsed, min(rule_action_elapsed, 720)))
         absolute_minutes = previous_absolute_minutes + elapsed
         state.day_index = absolute_minutes // 1440 + 1

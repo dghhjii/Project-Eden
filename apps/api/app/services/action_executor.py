@@ -543,6 +543,7 @@ class RulePackageActionHandler:
                     outcome=(multi_action_outcome(settled) if plan.multi is not None else
                              "success" if settled.outcome == "success" else "partial"),
                     candidate_state=candidate,
+                    production_receipt=settled if plan.multi is not None else None,
                     consumed_minutes=settled.probe.minutes)
             except (ImportError, ValueError, TypeError, KeyError, RuleError):
                 return _blocked_result(context, request, proposal,

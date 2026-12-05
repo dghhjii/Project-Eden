@@ -1,5 +1,6 @@
 """U12 real reviewed V2 multi-resource production, no external providers."""
 from copy import deepcopy
+from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,6 +16,7 @@ from app.services.ure_production_adapter import (
     plan_digest, settle_production, project_multi_production,
 )
 from app.services.ure_recipe_capabilities import build_recipe_capabilities
+from app.services.ure_production_batches import ProductionResult
 from app.services.world_profile import resolve_world_profile
 from test_player_relationship_evidence import make_world, opening
 from test_ure2_u10_composition_complete import _attr
@@ -119,10 +121,31 @@ def test_actual_structured_production_conserves_all_channels(api, monkeypatch, s
     selection = next(o for o in options(client, sid, world, before, saved_scope)
                      if o["selection"]["action_id"] == "assemble")
     assert selection["minutes_are_limit"] is True
+    # Observe the real F2 handler, not a synthetic receipt: a constrained
+    # settlement must be accepted as partial before F3 independently verifies it.
+    original = ActionExecutor.execute
+    observed = []
+    def capture(self, context, request, proposal, precondition_result):
+        result = original(self, context, request, proposal, precondition_result)
+        if request.intent == "Assemble vehicle":
+            observed.append(result)
+        return result
+    monkeypatch.setattr(ActionExecutor, "execute", capture)
     result = post(client, sid, world, before, saved_scope,
                   {"structured_action": selection["selection"]}, "u12-multi")
     assert result.status_code == 200, result.text
     after = WorldState.model_validate(result.json()["world_state"])
+    execution, = observed
+    assert execution.status == "accepted"
+    assert execution.outcome == ("success" if count == 3 else "partial")
+    receipt = execution.production_receipt
+    assert type(receipt) is ProductionResult
+    assert receipt.outcome == execution.outcome
+    assert receipt.probe.batches == len(receipt.batches) == count
+    assert receipt.probe.minutes == execution.consumed_minutes == 4 * count
+    assert receipt.before.requested_batches == 3
+    assert receipt.identity_digest
+    assert "production_receipt" not in execution.model_dump()
     assert after.entity_attributes[ACTOR] == expected(before, count)
     assert absolute(after) - absolute(before) == 4 * count
     assert after.turn_index == before.turn_index + 1
@@ -208,6 +231,50 @@ def test_f3_refuses_forged_multi_output_after_real_f2(api, monkeypatch):
     assert after.entity_attributes == before.entity_attributes
     assert absolute(after) == absolute(before)
     assert not any(e.event_type == "rule_action" for e in after.events)
+
+
+@pytest.mark.parametrize("saved_scope", [True, False])
+@pytest.mark.parametrize("defect", ["missing_receipt", "wrong_identity", "wrong_minutes"])
+def test_f3_refuses_forged_partial_production_receipt(api, monkeypatch, saved_scope, defect):
+    sid, world, before = create_test_session(monkeypatch, waste_capacity=2)
+    _wire(monkeypatch)
+    original = ActionExecutor.execute
+    witnessed = []
+
+    def forged(self, context, request, proposal, precondition_result):
+        result = original(self, context, request, proposal, precondition_result)
+        if request.intent == "Assemble vehicle":
+            # Prove F2 actually settled the partial production before corrupting it.
+            assert result.status == "accepted" and result.outcome == "partial"
+            assert type(result.production_receipt) is ProductionResult
+            witnessed.append(result)
+            if defect == "missing_receipt":
+                updates = {"production_receipt": None}
+            elif defect == "wrong_identity":
+                updates = {"production_receipt": replace(
+                    result.production_receipt, identity_digest="0" * 64)}
+            else:
+                updates = {"consumed_minutes": result.consumed_minutes + 1}
+            return result.model_copy(update=updates)
+        return result
+
+    monkeypatch.setattr(ActionExecutor, "execute", forged)
+    client = TestClient(main_module.app)
+    selection = next(o["selection"] for o in options(client, sid, world, before, saved_scope)
+                     if o["selection"]["action_id"] == "assemble")
+    response = post(client, sid, world, before, saved_scope,
+                    {"structured_action": selection}, "u12-forged-partial")
+    assert len(witnessed) == 1
+    assert response.status_code in (200, 409), response.text
+    after = (WorldState.model_validate(response.json()["world_state"])
+             if response.status_code == 200 else before)
+    assert after.entity_attributes == before.entity_attributes
+    assert absolute(after) == absolute(before)
+    assert not any(e.event_type == "rule_action" for e in after.events)
+    persisted = get_session(sid)["world_state"]
+    assert persisted.entity_attributes == before.entity_attributes
+    assert absolute(persisted) == absolute(before)
+    assert not any(e.event_type == "rule_action" for e in persisted.events)
 
 
 @pytest.mark.parametrize("defect", ["missing_attribute", "unit", "duplicate", "loss", "role", "mixed_version"])
