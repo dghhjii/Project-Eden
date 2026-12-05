@@ -348,12 +348,8 @@ def migrate_world_state(
     validate_n04_snapshot(world, state)
     from app.services.npl_constraints_scheduling import validate_snapshot as validate_n05_snapshot
     validate_n05_snapshot(world, state)
-    from app.services.npl_dsl_compiler import validate_definitions as validate_n06_definitions
-    validate_n06_definitions(world)
-    # N06 defines static templates only. A program instance is not yet an
-    # accepted N09 state owner; reject injected program records at restore.
-    if any(row.ref.kind == "npl_program" for row in state.entity_states):
-        raise ValueError("N06 program definitions cannot own runtime instance state")
+    from app.services.npl_dsl_compiler import validate_snapshot as validate_n06_snapshot
+    validate_n06_snapshot(world, state)
     return state, migrated
 
 
