@@ -97,3 +97,10 @@ Accepted limitations: U11 business matrix uses real API integration tests, no st
 ## Current feature — URE2-U12 formal exit
 
 Branch: `feature/ure2-u12-formal-exit-20261205`, directly descended from accepted U11. U11 branch remains frozen. U12 IN_PROGRESS; formal cross-genre, API/UI, compatibility, lifecycle and performance exit matrix per URE_2_ARCHITECTURE.md §7. Preserve existing U12 work, do not claim URE2 exit or start NPL2 until required evidence. Same sole development chat, read-only local acceptance by OpenCode only after integrated candidate.
+
+
+### U12 active implementation checkpoint (2026-12-05)
+
+- U11 accepted evidence is registered above; U11 branch remains at `2794ed0f3f1d995f011aa1a8a9617eb70a105193`. Current U12 branch inherits that SHA. Implementation checkpoint `7a725855672593ba725e5e58ac24fe271152bbfa`, with documentation following.
+- Implemented actual player UI recipe proposal/preview/explicit confirmation/close, metadata parser and browser process-level test fixture with real saved API and temporary SQLite; added five mechanically different synthetic workflows x both actual API scopes, and a pinned 100-turn saved workload with time/memory/throughput reporting.
+- Current source/test additions are unexecuted. No OpenCode acceptance handoff yet. Remaining formal exit scope and explicit real consumer multi-input/output gap recorded in `docs/URE_2_U12_EXECUTION.md`. Next work: finish required actual reviewed production/genre and integrated compatibility matrix without weakening existing contract; then freeze whole U12 for local acceptance. NPL2 remains gated on U12. No new parallel writer or live provider.
