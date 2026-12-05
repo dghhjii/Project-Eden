@@ -7,7 +7,7 @@ from app.services.ure_recipe_capabilities import RegisteredRecipeCapability
 from app.services.ure_recipe_dependencies import CachedRecipe, RecipeDependencies, DependencyCheckedCache
 
 RECIPE_QUESTION = "recipe_proposal"
-MAX_PROPOSAL_KEYS = 4
+MAX_PROPOSAL_KEYS = 8
 
 
 @dataclass(frozen=True)

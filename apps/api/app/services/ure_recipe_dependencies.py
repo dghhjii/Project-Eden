@@ -138,14 +138,14 @@ class DependencyCheckedCache:
             raise ValueError("invalid structure digest")
         if type(live) is not RecipeDependencies:
             raise ValueError("live recipe dependencies required")
-        for cached in self._entries.values():
+        for key, cached in list(self._entries.items()):
             if cached.admitted.structure_digest != structure_digest:
                 continue
             if cached.dependencies.differences(live):
-                # An incompatible change invalidates the entry outright rather
-                # than leaving a misleading near-miss behind.
-                self._entries.pop(cached.key, None)
-                return None
+                # Remove stale entries safely while iterating and continue in
+                # case another dependency-compatible variant exists.
+                self._entries.pop(key, None)
+                continue
             return cached
         return None
 
