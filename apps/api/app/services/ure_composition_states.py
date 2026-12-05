@@ -473,7 +473,8 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
     resumed_skipped = set(resume.skipped)
     if (len(resumed_skipped) != len(resume.skipped)
             or not skip_roots.issubset(resumed_skipped)
-            or not resumed_skipped.issubset(expected_skipped)):
+            or not resumed_skipped.issubset(expected_skipped)
+            or any(continuation.get(node_id, 0) for node_id in expected_skipped)):
         raise CompositionContractError(
             "resumed composition skipped set disagrees with its branch decisions")
     branch_sources = {plan.condition.source_node_id for plan in branches}
@@ -487,7 +488,7 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
             raise CompositionContractError(
                 "resumed composition cursor splits an indivisible branch/interval node")
     for group in graph.parallel_groups():
-        active = [node_id for node_id in group if node_id not in resumed_skipped]
+        active = [node_id for node_id in group if node_id not in expected_skipped]
         if len(active) > 1:
             counts = [continuation.get(node_id, 0) for node_id in active]
             if any(counts) and not all(
