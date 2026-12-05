@@ -177,6 +177,13 @@ class ProgramBudget(DomainModel):
     horizon_minutes: StrictInt = Field(ge=1, le=10080)
 
 
+class ProgramThreadGoalRef(DomainModel):
+    """Explicit reviewed association to one F7 goal-rooted story thread."""
+
+    character_id: ID
+    goal_id: ID
+
+
 class ProgramDefinition(DomainModel):
     schema_version: StrictInt = Field(ge=2, le=2)
     program_id: ID
@@ -185,6 +192,8 @@ class ProgramDefinition(DomainModel):
     conditions: list[Condition] = Field(default_factory=list, max_length=MAX_CONDITIONS)
     trigger: ID | None = None
     stop_when: ID | None = None
+    # N09 only persists a process when its reviewed F7 goal/thread owner is explicit.
+    thread_goal: ProgramThreadGoalRef | None = None
     scope: list[EntityRef] = Field(min_length=1, max_length=16)
     audience: list[EntityRef] = Field(min_length=1, max_length=16)
     budget: ProgramBudget
