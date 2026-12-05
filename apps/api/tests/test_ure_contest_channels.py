@@ -235,3 +235,29 @@ def test_u12_fictional_aggregate_quality_not_just_population():
     assert stronger.actor_after.population == big.population
     assert stronger.target_after.population == small.population
     assert changed.target_after.population == weaker.population
+
+
+
+def test_cached_stage_rates_preserve_ordered_heterogeneous_coverage_and_credit_boundary():
+    # The first two admitted members have zero rate but still occupy coverage.
+    # Only two of the next three fit. The expensive third span is excluded.
+    a = side("character:alpha", cap=5, credits=4, cost=1, spans=(
+        population("c-last", count=10, rates=(("score", 100, 1),)),
+        population("b-middle", count=3, rates=(("score", 15, 10),)),
+        population("a-first", count=2, rates=(("score", 0, 1),)),
+    ))
+    b = side("character:beta", points=0,
+             channels=(channel(coverage_cap=4, received_bp=5000),))
+    result = run(a, b, 10)
+    assert (result.minutes, result.outcome, result.stop_reason) == (4, "stalemate", "no_available_effect")
+    assert result.actor_after.credits == 0 and result.target_after.credits == b.credits
+    assert result.actor_after.channels[0].progress == 6
+    assert result.actor_after.channels[0].carry == 0
+    for step, generated, carry in zip(result.steps, (1, 2, 1, 2), (RATE_SCALE // 2, 0, RATE_SCALE // 2, 0)):
+        effect, = step.actor_effects
+        assert effect.effective_members == 4
+        assert effect.exact_rate == Quantity(3 * RATE_SCALE // 2, RATE_SCALE, "score")
+        assert (effect.generated, effect.progress_gain, effect.carry_after) == (generated, generated, carry)
+        assert (step.actor_credit_debit, step.target_credit_debit) == (1, 0)
+    assert result.actor_after.population == tuple(sorted(a.population, key=lambda p: p.population_key))
+    assert result.commitment() == run(replace(a, population=tuple(reversed(a.population))), b, 10).commitment()

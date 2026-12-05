@@ -10,11 +10,13 @@ test("actual review page: preview, recompile, edit and explicit confirmation", {
     await server.listen();
     const port = server.httpServer.address().port;
     const { demoWorld } = await server.ssrLoadModule("/src/data/demoWorld.ts");
+    const { createLocalInitialWorldState } = await server.ssrLoadModule("/src/lib/worldClient.ts");
     const world = { ...demoWorld, id: "review-browser-fixture", title: "审核初版" };
     const draftId = "a".repeat(32);
     const calls = [];
     let current;
     let latestTurn;
+    let latestState;
     let turnCount = 0;
     function revision(nextWorld, origin) {
       const previous = current;
@@ -44,7 +46,7 @@ test("actual review page: preview, recompile, edit and explicit confirmation", {
       if (method === "GET" && path === "/api/sessions/review-browser-session") {
         return route.fulfill({ json: { session_id: "review-browser-session", world_id: world.id,
           title: "结局交互存档", world: current.world, current_turn: latestTurn,
-          turn_count: turnCount, history: ["观察", "等待"], world_state: null,
+          turn_count: turnCount, history: ["观察", "等待"], world_state: latestState,
           created_at: "2026-01-01T00:00:00Z", updated_at: "2026-01-01T00:00:00Z" } });
       }
       if (method === "POST" && path === "/api/worlds/review/compile") {
@@ -58,11 +60,15 @@ test("actual review page: preview, recompile, edit and explicit confirmation", {
         const count = calls.filter(call => call.path.endsWith("/confirm")).length;
         if (count === 1) return route.fulfill({ status: 500, json: { detail: "测试事务回滚，未保存" } });
         const w = current.world;
+        const opening = { chapter: "测试序章", narration: w.opening_narration, speaker_name: w.protagonist_name,
+          speaker_role: w.protagonist_role, dialogue: w.opening_line, choices: w.choices };
+        latestState = createLocalInitialWorldState(w, opening);
         return route.fulfill({ json: { session_id: "review-browser-session", world: w,
-          opening_turn: { chapter: "测试序章", narration: w.opening_narration, speaker_name: w.protagonist_name,
-            speaker_role: w.protagonist_role, dialogue: w.opening_line, choices: w.choices },
-          world_state: null, source_index: null, review: { status: "user_confirmed", draft_id: draftId,
+          opening_turn: opening, world_state: latestState, source_index: null, review: { status: "user_confirmed", draft_id: draftId,
             confirmed_revision_id: current.revision.revision_id, history: current.history } } });
+      }
+      if (method === "POST" && path.endsWith("/action-options")) {
+        return route.fulfill({ json: { revision: latestState?.turn_index ?? 0, options: [] } });
       }
       if (method === "POST" && path === "/api/sessions/review-browser-session/turns") {
         const count = calls.filter(c => c.path.endsWith("/turns")).length;
@@ -75,12 +81,16 @@ test("actual review page: preview, recompile, edit and explicit confirmation", {
             ? { rule_id: "branch", title: "放弃旧路线", scope: "branch", outcome: "abandoned", resolved_turn: 1 }
             : { rule_id: "ending", title: "共同结局", scope: "global", outcome: "completed", resolved_turn: 2 },
         };
+        // A successful saved turn has an authoritative state, not the old
+        // null-state narrative-only fixture. Keep its exact turn identity.
+        latestState = { ...latestState, turn_index: turnCount, world_time: "测试时间-" + turnCount };
         return route.fulfill({ json: { session_id: "review-browser-session", turn_index: turnCount,
-          turn: latestTurn, world_state: null } });
+          turn: latestTurn, world_state: latestState } });
       }
       return route.fulfill({ status: 500, json: { detail: "unexpected fixture request" } });
     });
-    const writes = () => calls.filter(call => call.method === "POST");
+    // Action-option queries are POST reads, not save/review mutations.
+    const writes = () => calls.filter(call => call.method === "POST" && !call.path.endsWith("/action-options"));
     await page.goto("http://127.0.0.1:" + port);
     await page.locator(".nav-cta").click();
     await page.getByRole("textbox").first().fill("测试世界设定");

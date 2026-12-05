@@ -292,10 +292,13 @@ export async function requestSavedSessionTurn(
   }
   const payload = await response.json();
   const validated = validateAuthoritativeTurn(payload);
+  // Keep the structured response's exact session/revision rejection contract.
+  // Validate it before the generic saved-envelope check, so its identity
+  // error remains actionable to the existing same-request retry path.
+  if (selection) assertStructuredTurnIdentity(payload, selection, sessionId);
   if (payload.session_id !== sessionId || payload.turn_index !== validated.world_state.turn_index) {
     throw new Error("本机 API 返回的存档身份不一致。");
   }
-  if (selection) assertStructuredTurnIdentity(payload, selection, sessionId);
   return { ...payload, ...validated } as SessionTurnResult & RecipeTurnMetadata;
 }
 

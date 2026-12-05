@@ -233,11 +233,31 @@ def _canonical(side: ContestSide) -> ContestSide:
     return replace(side, population=populations, channels=tuple(sorted(side.channels, key=lambda c: c.key)))
 
 
-def _objective(side: ContestSide) -> bool:
+@dataclass(frozen=True)
+class _StageCounters:
+    """Private minute-local mutable-by-replacement counters, not a public side.
+
+    Population, membership, units, caps and receiving factors are immutable
+    during a stage. Validate them at admission and on materializing the public
+    result, not recursively for every simulated minute.
+    """
+    channels: tuple[ChannelState, ...]
+    credits: int
+    credit_per_minute: int
+
+    @classmethod
+    def from_side(cls, side: ContestSide) -> _StageCounters:
+        return cls(side.channels, side.credits, side.credit_per_minute)
+
+    def materialize(self, original: ContestSide) -> ContestSide:
+        return replace(original, channels=self.channels, credits=self.credits)
+
+
+def _objective(side: ContestSide | _StageCounters) -> bool:
     return all(c.progress == c.goal for c in side.channels)
 
 
-def _outcome(actor: ContestSide, target: ContestSide) -> Outcome | None:
+def _outcome(actor: ContestSide | _StageCounters, target: ContestSide | _StageCounters) -> Outcome | None:
     a, b = _objective(actor), _objective(target)
     if a and b:
         return "mutual_objective"
@@ -248,7 +268,7 @@ def _outcome(actor: ContestSide, target: ContestSide) -> Outcome | None:
     return None
 
 
-def _active_outcome(actor: ContestSide, target: ContestSide) -> Outcome:
+def _active_outcome(actor: ContestSide | _StageCounters, target: ContestSide | _StageCounters) -> Outcome:
     return "partial" if any(c.progress == c.goal for c in (*actor.channels, *target.channels)) else "ongoing"
 
 
@@ -265,25 +285,42 @@ def _participants(side: ContestSide) -> tuple[tuple[PopulationSpan, int], ...]:
     return tuple(selected)
 
 
-def _direction(source: ContestSide, target: ContestSide) -> tuple[tuple[DirectedEffect, ...], int]:
+def _direction_plan(source: ContestSide, target: ContestSide) -> tuple[tuple[int, Quantity], ...]:
+    """Resolve the immutable ordered population contribution once per stage."""
     participants = _participants(source)
-    allowed = source.credits >= source.credit_per_minute
-    effects = []
+    plan = []
     for own, other in zip(source.channels, target.channels):
         remaining = other.coverage_cap
         members = 0
         mantissa = 0
-        if allowed and not other.immune and other.received_bp and own.progress < own.goal:
+        if not other.immune and other.received_bp:
             for p, count in participants:
                 take = min(remaining, count)
                 if not take:
-                    continue
+                    break
                 rate = next(r.per_member_minute for r in p.rates if r.key == own.key)
                 contribution = Quantity(rate.mantissa * take, rate.scale, rate.unit).scaled(other.received_bp)
                 mantissa += contribution.mantissa * (RATE_SCALE // contribution.scale)
                 remaining -= take
                 members += take
-        exact = Quantity(mantissa, RATE_SCALE, own.unit)
+        plan.append((members, Quantity(mantissa, RATE_SCALE, own.unit)))
+    return tuple(plan)
+
+
+def _available(source: _StageCounters, plan: tuple[tuple[int, Quantity], ...]) -> bool:
+    return source.credits >= source.credit_per_minute and any(
+        c.progress < c.goal and rate.mantissa
+        for c, (_, rate) in zip(source.channels, plan)
+    )
+
+
+def _direction(source: _StageCounters, target: _StageCounters,
+               plan: tuple[tuple[int, Quantity], ...]) -> tuple[tuple[DirectedEffect, ...], int]:
+    allowed = source.credits >= source.credit_per_minute
+    effects = []
+    for own, other, (members, exact) in zip(source.channels, target.channels, plan):
+        if not allowed or own.progress == own.goal:
+            members, exact = 0, Quantity(0, RATE_SCALE, own.unit)
         # A zero rate never turns a stored fraction into a whole effect or cost.
         integrated = integrate_rate(exact, 1, remainder=own.carry)
         debit = min(other.protection, integrated.whole)
@@ -296,7 +333,10 @@ def _direction(source: ContestSide, target: ContestSide) -> tuple[tuple[Directed
     return tuple(effects), source.credit_per_minute if active else 0
 
 
-def _apply(side: ContestSide, outgoing, incoming, debit) -> ContestSide:
+def _apply(side: _StageCounters, outgoing, incoming, debit) -> _StageCounters:
+    # Each ChannelState still validates its new progress, protection and carry.
+    # The affordable debit was chosen by _direction; static population and
+    # cross-channel invariants cannot change within these private counters.
     return replace(side, credits=side.credits - debit,
                    channels=tuple(replace(c, progress=c.progress + out.progress_gain,
                                           protection=c.protection - inc.protection_debit,
@@ -315,12 +355,13 @@ def compute_contest_stage(request: ContestRequest, identity: ReplayIdentity | No
         raise ValueError("typed contest request required")
     request.__post_init__()
     request = replace(request, actor=_canonical(request.actor), target=_canonical(request.target))
-    a, b = request.actor, request.target
+    a, b = _StageCounters.from_side(request.actor), _StageCounters.from_side(request.target)
     steps = []
     digest = None
 
     def result(outcome, reason):
-        return ContestStageResult(request, a, b, len(steps), outcome, reason, tuple(steps), digest)
+        return ContestStageResult(request, a.materialize(request.actor), b.materialize(request.target),
+                                  len(steps), outcome, reason, tuple(steps), digest)
 
     if request.admitted is False:
         return result("blocked", "hard_gate")
@@ -334,12 +375,14 @@ def compute_contest_stage(request: ContestRequest, identity: ReplayIdentity | No
         raise ValueError("trusted contest replay identity required")
     identity.__post_init__()
     if (identity.node_id != CONTEST_NODE or identity.formula_version != CONTEST_FORMULA_VERSION
-            or identity.actor_key != a.key):
+            or identity.actor_key != request.actor.key):
         raise ValueError("wrong contest replay domain or actor")
     digest = sha256(identity.canonical_bytes()).hexdigest()
+    ap = _direction_plan(request.actor, request.target)
+    bp = _direction_plan(request.target, request.actor)
     for _ in range(request.minutes):
-        ae, ac = _direction(a, b)
-        be, bc = _direction(b, a)
+        ae, ac = _direction(a, b, ap)
+        be, bc = _direction(b, a, bp)
         if not any(e.exact_rate.mantissa for e in (*ae, *be)):
             return result("stalemate", "no_available_effect")
         new_a, new_b = _apply(a, ae, be, ac), _apply(b, be, ae, bc)
@@ -359,8 +402,9 @@ def compute_contest_stage(request: ContestRequest, identity: ReplayIdentity | No
         outcome = _outcome(a, b)
         if outcome is not None:
             return result(outcome, "objective")
-        # Recompute availability from the new counters; no free extra minute.
-        if not any(e.exact_rate.mantissa for e in (*_direction(a, b)[0], *_direction(b, a)[0])):
+        # Recheck dynamic affordability and objective completion without
+        # rebuilding unchanged population contributions or unused receipts.
+        if not (_available(a, ap) or _available(b, bp)):
             return result("stalemate", "no_available_effect")
         if protection_boundary or credit_boundary or partial_boundary:
             return result(_active_outcome(a, b), "material_boundary")
