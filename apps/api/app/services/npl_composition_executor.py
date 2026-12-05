@@ -82,6 +82,7 @@ class CompositionResult:
     receipt_ids: tuple[str, ...] = ()
     director_steps: tuple[DirectorStep, ...] = ()
     boundary: WaitBoundary | None = None
+    stage_keys: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
