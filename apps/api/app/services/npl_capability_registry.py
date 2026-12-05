@@ -185,6 +185,7 @@ def _bind_open(world, state, key, *, paired=False):
     version = entity.components[op.CONFIG].schema_version
     definition = require_enabled("opportunity_task", "opportunity_open", version)
     if (type(spec.duration_minutes) is not int or not 1 <= spec.duration_minutes <= 1440
+            or (key in grant.paired_keys(world)) != paired
             or not op.open_legal(world, state, key)):
         raise ValueError("invalid opportunity parameter or scope")
     # Private provenance only: preserve historical proposal and event hashes.
@@ -203,6 +204,9 @@ def _bind_resource(world, state, key, opening_id=None):
         entity, spec, player, _, attr, _, digest = grant.config_for(world, key)
     operation = "debit" if isinstance(spec, grant.ResourceDebitConfig) else "grant"
     version = entity.components[grant.CONFIG].schema_version
+    if ((opening_id is not None) != grant.pair_only(world, key)
+            or (opening_id is not None and opening_id not in grant.authorized_keys(spec))):
+        raise ValueError("invalid resource stage scope")
     definition = require_enabled("resource", operation, version)
     if (type(spec.amount) is not int or not 1 <= spec.amount <= 20
             or not grant.grant_legal(world, state, key,
@@ -274,7 +278,8 @@ def _dispatch_bound(world, state, bound):
         # V2 binds the selected opportunity for provenance, but its historical
         # constructor uses the standalone argument shape. V3/V5 use selection.
         selection = bound.paired_opening_id if bound.source_version in (3, 5) else None
-        candidate = grant.grant_candidate(world, state, bound.source_ref.id, selection)
+        args = (selection,) if selection is not None else ()
+        candidate = grant.grant_candidate(world, state, bound.source_ref.id, *args)
         record = candidate.entity_states[-1].components[grant.STATE].data
         if (record["before"] != parameter.before or record["after"] != parameter.after
                 or record["config_digest"] != bound.source_digest):
@@ -324,6 +329,13 @@ def _dispatch_stage(world, state, contracts):
     # Existing director chooses at most one proposal and F3 owns settlement.
     if stage_admission_cost(contracts) != 1:
         raise ValueError("unsupported intervention cost")
+    if len(contracts) == 2:
+        from app.services.external_pair import proposals_for
+        opening, resource = contracts
+        if not any(p.payload.opportunity_id == opening.source_ref.id
+                   and p.payload.grant_id == resource.source_ref.id
+                   for p in proposals_for(world, state)):
+            raise ValueError("pair not jointly authorized")
     if len(state.events) + len(contracts) > 200 or len(state.entity_states) + len(contracts) > 2000:
         raise ValueError("capability stage exceeds retained capacity")
     return tuple(_dispatch_bound(world, state, contract) for contract in contracts)
