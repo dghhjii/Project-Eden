@@ -325,7 +325,7 @@ class Evaluation:
             self.memo[key]=result
         return self.memo[key]
 
-    def decide(self,node_id=None):
+    def decide(self,node_id=None, *, check_trigger=True):
         """Select actual next branch; never simulate sequence or effect execution."""
         key=node_id or self.program.root
         if key not in self.nodes:
@@ -338,7 +338,7 @@ class Evaluation:
             stop=self.evaluate(self.program.stop_when)
             if stop!=F:
                 return result("stopped" if stop==T else "unknown",value=stop)
-        if self.program.trigger:
+        if check_trigger and self.program.trigger:
             trigger=self.evaluate(self.program.trigger)
             if trigger!=T:
                 return result("waiting" if trigger==F else "unknown",value=trigger)
