@@ -242,6 +242,10 @@ def resolve_recipe_offer(world, state, selection, *, scope):
     if selection.action_id != binding.rule_id:
         return None
     try:
-        return rebind_dynamic_recipe(world, state, binding)
+        rebound = rebind_dynamic_recipe(world, state, binding)
     except (ValueError, KeyError, TypeError):
         return None
+    # Consume only a valid explicit selection; a retry needs a new offer.
+    if _OFFERS.pop(selection.option_id, None) != item:
+        return None
+    return rebound
