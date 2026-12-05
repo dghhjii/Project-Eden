@@ -223,7 +223,18 @@ class Evaluation:
             return truth(member)
         # A missing retained delegation proof is not a negative fact that
         # can be inverted by NOT. Keep it UNKNOWN for representative checks.
-        return T if social.dynamic_member(self.world,self.state,c.target.id,char.id) else U
+        if not social.dynamic_member(self.world,self.state,c.target.id,char.id):
+            return U
+        known_roles=set()
+        for entity in social.definitions(self.world):
+            _,spec,digest=social.config_for(self.world,entity.ref.storage_key)
+            if (spec.operation not in {"membership_change","authority_change"}
+                    or spec.faction_id!=c.target.id or spec.target_id!=char.id):
+                continue
+            accepted=social._row(self.world,self.state,entity,digest)
+            if accepted is not None and self._event(accepted.components[social.STATE].data["receipt_id"]) is not None:
+                known_roles.add(spec.operation)
+        return T if known_roles=={"membership_change","authority_change"} else U
 
     def _environment(self,c):
         # N04/N05 restriction evidence is expressly player-known, not
