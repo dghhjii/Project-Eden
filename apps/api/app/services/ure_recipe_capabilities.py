@@ -105,7 +105,8 @@ def build_recipe_capabilities(
         elif isinstance(rule, ReviewedAllocationActionRule):
             spec = rule.reviewed_allocation
             claimants = tuple(x for x in spec.claimants if x.eligible)
-            if (actor_key not in {x.claimant_key for x in claimants}
+            stock = actor_state.get(spec.resource_attribute)
+            if (not claimants or type(stock) is not int or stock <= 0
                     or spec.stock_ticks <= 0 or spec.capacity_ticks <= 0):
                 continue
             operation = "allocation"
@@ -114,7 +115,7 @@ def build_recipe_capabilities(
             time_mode = "instant"
             writes = tuple(sorted({
                 f"{x.claimant_key}.{spec.resource_attribute}" for x in claimants
-            }))
+            } | {f"{actor_key}.{spec.resource_attribute}"}))
         elif isinstance(rule, ReviewedEvolutionActionRule):
             spec = rule.reviewed_evolution
             current = actor_state.get(spec.attribute)
