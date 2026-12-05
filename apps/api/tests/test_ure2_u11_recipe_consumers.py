@@ -81,7 +81,10 @@ def test_actual_player_propose_confirm_and_refuse_replay(api, monkeypatch, saved
     sid = _review(api, monkeypatch)["session_id"]
     session = get_session(sid)
     world, before = session["world"], session["world_state"]
-    fake = FakeJev(graph())
+    proposal = graph()
+    proposal["nodes"].append({"node_id": "share", "capability_id": "share_rations"})
+    proposal["edges"].append(["grow", "share"])
+    fake = FakeJev(proposal)
     wire(monkeypatch, fake)
     client = TestClient(main_module.app)
     endpoint = f"/api/sessions/{sid}/turns" if saved_scope else "/api/game/turn"
@@ -122,6 +125,8 @@ def test_actual_player_propose_confirm_and_refuse_replay(api, monkeypatch, saved
     assert new["ore"] == old["ore"] - 2
     assert new["iron"] == old["iron"] + 10
     assert new["skill"] == old["skill"] + 50
+    assert new["ration"] == old["ration"] - 20
+    assert settled.entity_attributes["character:rival"]["ration"] == planning.entity_attributes["character:rival"]["ration"] + 20
     assert absolute(settled) - absolute(planning) == 8
     assert len(fake.calls) == 1
     assert settled.model_usage_total_calls == planning.model_usage_total_calls
@@ -133,7 +138,8 @@ def test_actual_player_propose_confirm_and_refuse_replay(api, monkeypatch, saved
         audit = read_composition_audit(sid, settled.turn_index)
         assert audit.body()["version"] == 3
         assert audit.dynamic_proposal["recipe_id"] == "new-workflow"
-        assert len(audit.receipts) == 2
+        assert len(audit.receipts) == 3
+        assert {r.operation for r in audit.receipts} == {"production", "allocation", "evolution"}
         assert audit.elapsed_minutes == 8
 
 
