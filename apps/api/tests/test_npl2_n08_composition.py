@@ -641,6 +641,9 @@ def test_actual_player_structured_transfer_composition_both_api(offline, monkeyp
     b = ok(ephemeral_turn(offline, world, snapshot, choose(ep, "transfer")))
     assert a["model"] == b["model"] == "local-rule-engine"
     assert a["world_state"] == b["world_state"]
+    assert a["npl_composition_observations"] == b["npl_composition_observations"]
+    observation, = a["npl_composition_observations"]
+    assert observation == {"program_id": "transfer-composite", "status": "accepted", "boundary": None}
     state = WorldState.model_validate(a["world_state"])
     _assert_transfer_effects(world, initial, state, target)
     for eid in (n04.receipt_id("closure"), n05.occurrence("meeting", "accept")):
