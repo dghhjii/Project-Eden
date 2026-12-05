@@ -392,6 +392,8 @@ async def coordinate_turn(
     next_state, warnings = outcome.state, list(outcome.warnings)
     accepted_proposal_event_ids = newly_accepted_event_ids(current_state, next_state)
     composed_director_step = None
+    n08_receipts = {}
+    n08_director_ids = set()
     if player_plan is not None:
         # No social/provider dispatch observes the isolated transfer candidate
         # until the entire required group has passed. A player-authorized
@@ -409,8 +411,11 @@ async def coordinate_turn(
             record("primary_acceptance", "rejected")
             raise TurnRejected("primary_rejected")
         next_state = completed.state
+        n08_receipts.update({e.id: e.model_dump_json() for e in next_state.events
+                             if e.id in completed.receipt_ids})
         if completed.director_steps:
             composed_director_step, = completed.director_steps
+            n08_director_ids.update(e.id for e in composed_director_step.events)
         # Do not turn secondary owner receipts into model-origin primary facts.
         # The normal narrative and F7 consumers still see all retained effects.
     record("primary_acceptance", "accepted", len(accepted_proposal_event_ids))
@@ -496,6 +501,8 @@ async def coordinate_turn(
             composed = composition.execute_activated(request.world, next_state, plan)
             if composed.status == "accepted":
                 next_state = composed.state
+                n08_receipts.update({e.id: e.model_dump_json() for e in next_state.events
+                                     if e.id in composed.receipt_ids})
             handled_programs.add(plan.program.program_id)
 
     # N03: only derive consequences of independently accepted F6 actor choices.
@@ -584,8 +591,11 @@ async def coordinate_turn(
                 if composed.status != "accepted":
                     continue
                 next_state = composed.state
+                n08_receipts.update({e.id: e.model_dump_json() for e in next_state.events
+                                     if e.id in composed.receipt_ids})
                 if composed.director_steps:
                     composed_director_step, = composed.director_steps
+                    n08_director_ids.update(e.id for e in composed_director_step.events)
                     break
             if composed_director_step is not None:
                 proposal = None
@@ -708,6 +718,23 @@ async def coordinate_turn(
             accepted_proposal_event_ids, accepted_thread_events,
         )
         warnings.extend(thread_warnings)
+    # A composed receipt cannot silently disappear or be rewritten before
+    # the owning Saved/Ephemeral final acceptance. Present only the visible
+    # non-director receipts; existing F7 notices still own director output.
+    if n08_receipts:
+        final_receipts = {e.id: e for e in next_state.events if e.id in n08_receipts}
+        if ({k: e.model_dump_json() for k, e in final_receipts.items()} != n08_receipts):
+            raise TurnRejected("primary_rejected")
+        from app.services.opportunity_rules import protagonist
+        player = protagonist(request.world)
+        if player is not None:
+            notices = [e.summary for e in next_state.events
+                       if e.id in n08_receipts and e.id not in n08_director_ids
+                       and e.event_type == "story_event" and player.id in e.known_by_character_ids
+                       and e.summary not in turn.narration]
+            if notices:
+                turn = turn.model_copy(update={"narration": (turn.narration + "\n\n" +
+                    "\n".join(dict.fromkeys(notices))).strip()})
     # Replace any model-supplied result with the authoritative F3 projection.
     turn = turn.model_copy(update={"story_result": StateTransitionService.project_story_result(
         request.world, next_state,
