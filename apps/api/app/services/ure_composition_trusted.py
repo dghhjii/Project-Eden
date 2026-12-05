@@ -363,8 +363,8 @@ def _progress_request(bound, node, *, rule_id, actor_key, replay_scope, state):
     return action_request, proposal, replay_scope
 
 
-def _resume_state(state, activity_id):
-    """Read the resume cursor for one activity from the protected document."""
+def _resume_state(state, activity_id, stages=()):
+    """Read the resume cursor and its exact reviewed node interval map."""
     from app.services.ure_composition_checkpoint import decode_activities
     if activity_id is None:
         return ResumeState(), None
@@ -372,6 +372,10 @@ def _resume_state(state, activity_id):
     entry = entries.get(activity_id)
     if entry is None:
         return ResumeState(), None
+    operations = {stage.node_id: stage.operation for stage in stages}
+    audited = sum(
+        1 for item in entry.cursor
+        if operations.get(item.split("#", 1)[0]) in ("check", "contest"))
     return ResumeState(
         completed=frozenset(entry.cursor),
         decisions=entry.decisions,
@@ -379,10 +383,9 @@ def _resume_state(state, activity_id):
         continuation=entry.continuation,
         executed_minutes=entry.elapsed_minutes,
         completed_instances=len(entry.cursor),
-        audited_instances=sum(1 for item in entry.cursor
-                              if item.split("#", 1)[0] in ("check", "contest")),
+        audited_instances=audited,
+        windows=entry.windows,
     ), entry
-
 
 def prepare_reviewed_composition(world, package, state, rule, *,
                                  actor_key, replay_scope, attempt_id,
@@ -524,8 +527,10 @@ def settle_reviewed_composition(world, package, state, rule_id, *,
     elif activity_id is None:
         activity_id = _resolve_activity_id(
             baseline, world, rule_id, actor_key, replay_scope, attempt_id)
-    resume, activity = _resume_state(baseline, activity_id) if resumable else (
-        ResumeState(), None)
+    activity = None
+    if resumable and activity_id is not None:
+        from app.services.ure_composition_checkpoint import decode_activities
+        activity = decode_activities(baseline).get(activity_id)
     if activity is not None and activity.completed:
         raise CompositionContractError(
             "composition activity is already completed; start a new invocation")
@@ -535,8 +540,8 @@ def settle_reviewed_composition(world, package, state, rule_id, *,
         from app.services.ure_composition_review import (
             CompositionReviewRequired, composition_review_digest,
         )
-        if activity.world_id != world.id or activity.scope != replay_scope \
-                or activity.actor_key != actor_key:
+        if (activity.world_id != world.id or activity.scope != replay_scope
+                or activity.actor_key != actor_key):
             raise CompositionContractError(
                 "composition activity does not belong to this world/scope/actor")
         if (activity.recipe_digest != composition_review_digest(world, rule_id)
@@ -547,6 +552,8 @@ def settle_reviewed_composition(world, package, state, rule_id, *,
         world, package, baseline, rule, actor_key=actor_key,
         replay_scope=replay_scope, attempt_id=attempt_id,
         review_receipt=review_receipt)
+    resume, activity = (_resume_state(baseline, activity_id, plan.stages)
+                        if resumable else (ResumeState(), None))
     composed = settle_composition(
         plan, baseline, world=world, checkpoint_scope=replay_scope,
         interval_start_minute=start, resume=resume,
