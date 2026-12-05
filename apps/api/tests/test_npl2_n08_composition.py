@@ -557,3 +557,106 @@ def test_player_transfer_cannot_be_automatic_or_parallel_time_leg():
     root.update(kind="parallel", id="root", required=["transfer", "branch"])
     with pytest.raises(ValueError, match="single explicit entry"):
         compiler.activation_plans(world)
+
+
+def test_player_transfer_reserved_rule_cannot_bypass_f3_entry():
+    from app.schemas import StateDelta
+    from app.services.state_transition import StateTransitionService
+    world, initial, _, target = transfer_world()
+    before = initial.model_dump_json()
+    delta = StateDelta(time_advance_minutes=0, rule_actions=[
+        {"action_id": "transfer", "summary": "转交物资",
+         "target_entity_id": target, "location_id": "port"}])
+    rejected = StateTransitionService.apply_with_outcome(
+        world, initial, delta, initial.turn_index + 1, player_action="转交物资")
+    assert rejected.status == "rejected" and rejected.state == initial
+    assert not rejected.receipts and initial.model_dump_json() == before
+    state, warnings = StateTransitionService.apply_legacy_delta(
+        world, initial, delta, initial.turn_index + 1)
+    assert state == initial and warnings
+
+
+def test_player_transfer_sqlite_rollback_and_exact_retry(offline, monkeypatch):
+    from app import main as main_module
+    from app.database import get_connection
+    from app.repositories.sessions import get_session
+    from fastapi.testclient import TestClient
+    from test_structured_actions import saved_options, saved_turn, choose
+    from test_f6_exit_matrix import ok
+    world, initial, _, target = transfer_world()
+    sid, world, initial = _review_and_seed(offline, monkeypatch, world, initial)
+    before = get_session(sid)
+    choice = choose(saved_options(offline, sid), "transfer")
+    with get_connection() as db:
+        db.execute("CREATE TRIGGER n08_transfer_abort BEFORE INSERT ON session_turns "
+                   "BEGIN SELECT RAISE(ABORT, 'n08 transfer rollback'); END")
+    client = TestClient(main_module.app, raise_server_exceptions=False)
+    try:
+        assert saved_turn(client, sid, choice, "n08-transfer-retry").status_code == 500
+        after = get_session(sid)
+        for key in ("world_state", "runtime_metadata", "history", "turn_count"):
+            assert after[key] == before[key]
+    finally:
+        with get_connection() as db:
+            db.execute("DROP TRIGGER IF EXISTS n08_transfer_abort")
+    ok(saved_turn(client, sid, choice, "n08-transfer-retry"))
+    final = get_session(sid)["world_state"]
+    _assert_transfer_effects(world, initial, final, target)
+    assert saved_turn(client, sid, choice, "n08-transfer-retry").status_code == 409
+
+
+@pytest.mark.parametrize("preference", [None, "no_intervention"])
+def test_player_transfer_with_actual_resource_grant_respects_director_slot(offline, monkeypatch, preference):
+    from app.schemas import WorldState
+    from app.repositories.sessions import get_session
+    from app.services import external_resource_grant as grant
+    from test_external_resource_grant import prepare as grant_world, KEY, RULE
+    from test_structured_actions import saved_options, ephemeral_options, saved_turn, ephemeral_turn, choose
+    from test_f6_exit_matrix import ok
+    world, initial, entry, target = transfer_world()
+    external, _ = grant_world()
+    source, = grant.definitions(external)
+    world.world_bible.entities.append(source.model_copy(deep=True))
+    for field in ("attributes", "actions"):
+        world.world_bible.mechanics[field].update(deepcopy(external.world_bible.mechanics[field]))
+    for values in initial.entity_attributes.values():
+        values["supply"] = 0
+    raw = entry.components[compiler.CONFIG].data
+    raw["nodes"][0]["children"].append("grant")
+    raw["nodes"].append(effect("grant", "resource", "grant", "external_effect", KEY))
+    raw["scope"].append(ref("external_effect", KEY))
+    raw["budget"]["effects"] = 4
+    sid, world, initial = _review_and_seed(offline, monkeypatch, world, initial)
+    before = get_session(sid)
+    snapshot = initial.model_dump(mode="json")
+    a = saved_turn(offline, sid, choose(saved_options(offline, sid), "transfer"),
+                   "n08-transfer-grant", **({"director_preference": preference} if preference else {}))
+    b = ephemeral_turn(offline, world, snapshot,
+                       choose(ephemeral_options(offline, world, snapshot), "transfer"),
+                       **({"director_preference": preference} if preference else {}))
+    if preference:
+        assert a.status_code == b.status_code == 409
+        for key in ("world_state", "history", "turn_count", "runtime_metadata"):
+            assert get_session(sid)[key] == before[key]
+        return
+    left, right = ok(a), ok(b)
+    assert left["world_state"] == right["world_state"]
+    final = WorldState.model_validate(left["world_state"])
+    _assert_transfer_effects(world, initial, final, target)
+    assert final.entity_attributes["character:hero"]["supply"] == 2
+    event, = [e for e in final.events if e.id == grant.event_id(KEY, final.turn_index)]
+    assert event.summary in left["turn"]["narration"]
+    assert event.known_by_character_ids == ["hero"]
+    assert any(o["selection"]["action_id"] == RULE for o in saved_options(offline, sid)["options"])
+
+
+def test_required_unknown_branch_rolls_back_prior_owner_effect():
+    world, state, entry = fixture()
+    raw = entry.components[compiler.CONFIG].data
+    raw["nodes"][0]["children"] = ["a", "unknown"]
+    raw["nodes"].append({"kind": "branch", "id": "unknown", "condition": "missing",
+                         "then": "b", "otherwise": "c"})
+    raw["conditions"] = [{"kind": "causal", "id": "missing", "event_id": "unseen-future"}]
+    result = execute(world, state)
+    assert result.status == "blocked" and result.state == state
+    assert not result.receipt_ids
