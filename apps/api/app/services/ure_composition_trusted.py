@@ -458,42 +458,14 @@ def _rule_id_of_rule(package, rule):
 
 
 def _expand_if_needed(spec, package):
-    """Expand a recipe that references other reviewed recipes into flat nodes.
+    """Use the exact same flat graph F5 binds, without rebuilding wire models.
 
-    A node with ``operation == "recipe"`` names another reviewed composition rule
-    whose spec is expanded in place with deterministic namespaced ids. A recipe
-    that names no reference is returned unchanged. Bounds (32 nodes, depth 3,
-    cycles) are enforced by ``expand_recipe``.
+    Namespaced internal node ids intentionally use dots; user-authored v2 node
+    ids keep their existing stricter schema. The internal graph validates the
+    expanded ids and bounds instead.
     """
-    if not any(getattr(node, "operation", None) == "recipe" for node in spec.nodes):
-        return spec
-    from app.services.ure_composition_expand import expand_recipe
-    referenced = {}
-    for node in spec.nodes:
-        if getattr(node, "operation", None) != "recipe":
-            continue
-        ref_id = getattr(node, "rule_id", None) or node.node_id
-        ref_rule = package.actions.get(ref_id)
-        if not isinstance(ref_rule, ReviewedCompositionActionRule):
-            raise ValueError("composition reference names a non-composition rule")
-        referenced[ref_id] = ref_rule.reviewed_composition
-    expanded = expand_recipe(spec, referenced)
-    from app.schemas import (
-        CompositionNodeSpecV2, CompositionSpecV2,
-    )
-    nodes = []
-    for node in expanded.nodes:
-        nodes.append(CompositionNodeSpecV2(
-            node_id=node.node_id, rule_id=node.rule_id,
-            operation=node.operation, minutes=node.minutes,
-            writes=list(node.writes), repeat=node.repeat,
-            time_mode=node.time_mode,
-            interval_source_node_id=node.interval_source_node_id))
-    return CompositionSpecV2(
-        version=2, recipe_id=spec.recipe_id, nodes=nodes,
-        edges=[list(edge) for edge in expanded.edges],
-        branches=list(getattr(spec, "branches", [])),
-        max_total_minutes=expanded.max_total_minutes)
+    from app.services.ure_composition_expand import expand_for_package
+    return expand_for_package(spec, package)
 
 
 def _branch_plans(spec):
