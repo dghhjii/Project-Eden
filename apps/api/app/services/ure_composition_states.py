@@ -507,12 +507,21 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
         if (node is None or node.time_mode not in ("elapsed", "shared_interval")
                 or type(start_minute) is not int or start_minute < 0
                 or type(end_minute) is not int or end_minute < start_minute
+                or end_minute - start_minute > node.minutes * node.repeat
                 or (interval_start_minute is not None
                     and end_minute > interval_start_minute)
                 or continuation.get(node_id, 0) == 0
                 or node_id in node_windows):
             raise CompositionContractError("invalid resumed composition interval window")
         node_windows[node_id] = (start_minute, end_minute)
+    for node in graph.nodes:
+        if node.time_mode == "shared_interval" and node.node_id in node_windows:
+            parent_window = node_windows.get(node.interval_source_node_id)
+            child_window = node_windows[node.node_id]
+            if (parent_window is None or child_window[0] < parent_window[0]
+                    or child_window[1] > parent_window[1]):
+                raise CompositionContractError(
+                    "resumed shared interval window exceeds its source window")
     resume_node_windows = dict(node_windows)
     for node in graph.nodes:
         if node.time_mode == "shared_interval":
