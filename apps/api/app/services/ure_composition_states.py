@@ -519,8 +519,6 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
                 return None
             if node.time_mode == "shared_interval":
                 window = node_windows.get(node.interval_source_node_id)
-                if not instances:
-                    continue
                 if window is None:
                     raise CompositionContractError(
                         "shared interval source has no accepted interval window")
@@ -790,6 +788,8 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
             instances = group_instances.get(node_id, [])
             minutes = group_minutes.get(node_id, 0)
             if node.time_mode == "shared_interval":
+                if not instances:
+                    continue
                 window = node_windows.get(node.interval_source_node_id)
                 if window is None:
                     raise CompositionContractError(
