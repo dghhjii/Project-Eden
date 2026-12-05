@@ -975,6 +975,8 @@ class WorldState(BaseModel):
                         or item.wait_boundary is not None
                         or not item.aftermath_event_ids):
                     raise ValueError("terminal NPL process requires terminal F7 outcome and aftermath")
+            if item.status != "terminal" and item.aftermath_event_ids:
+                raise ValueError("nonterminal NPL process cannot claim aftermath")
         return self
 
 
