@@ -150,6 +150,10 @@ def test_n09_starts_waiting_instance_and_maps_f7_pause_resume_terminal_aftermath
     assert instance.remaining_effect_budget == compiled.max_effects
     assert instance.wait_boundary.due_minute == observation.boundary.due_minute
     assert migrate_world_state(world, started)[0] == started
+    pruned = started.model_copy(deep=True)
+    pruned.events = []
+    restored = WorldState.model_validate_json(pruned.model_dump_json())
+    assert restored.npl_program_instances == started.npl_program_instances
 
     paused_candidate = started.model_copy(deep=True)
     paused_candidate.turn_index += 1
@@ -202,6 +206,34 @@ def test_n09_starts_waiting_instance_and_maps_f7_pause_resume_terminal_aftermath
         StateTransitionService.apply_npl_program_instance_reconciliation(
             world, terminal, reopen_candidate, (),
         )
+
+
+def test_n09_requires_one_unambiguous_active_f7_thread():
+    world, previous, _, observation, _, _ = _seeded_waiting_case()
+    candidate = previous.model_copy(deep=True)
+    duplicate = candidate.story_threads[0].model_copy(update={"id": "ambiguous-f7-thread"})
+    candidate.story_threads.append(duplicate)
+    candidate.turn_index += 1
+    with pytest.raises(ValueError, match="exactly one active F7 thread"):
+        StateTransitionService.apply_npl_program_instance_reconciliation(
+            world, previous, candidate, (observation,),
+        )
+
+
+def test_unbound_n08_wait_remains_response_only_without_forged_process_identity():
+    world, previous, _, _, _, _ = _seeded_waiting_case()
+    entity = next(item for item in world.world_bible.entities
+                  if item.ref.kind == compiler.KIND and item.ref.id == "mixed")
+    entity.components[compiler.CONFIG].data.pop("thread_goal")
+    compiled = {row.program_id: row for row in compiler.compile_world_programs(world)}["mixed"]
+    observation = _waiting_observation(compiled, op.clock(previous) + 5)
+    candidate = previous.model_copy(deep=True)
+    candidate.turn_index += 1
+    result, warnings = StateTransitionService.apply_npl_program_instance_reconciliation(
+        world, previous, candidate, (observation,),
+    )
+    assert result.npl_program_instances == []
+    assert warnings == ("N08 wait remains response-only: reviewed F7 thread binding is absent.",)
 
 
 def test_n09_definition_change_pauses_without_rebinding_existing_process():
