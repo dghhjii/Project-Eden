@@ -30,7 +30,7 @@ def _configure_turn_clock(monkeypatch, first_turn_index):
     fake, _ = configure_api(monkeypatch, _actor_payload())
 
     async def complete(messages, **kwargs):
-        turn_index = json.loads(messages[2]["content"].split("\\n", 1)[1])["turn_index"]
+        turn_index = json.loads(messages[2]["content"].split("\n", 1)[1])["turn_index"]
         if turn_index == first_turn_index:
             delta = _actor_payload()
         elif turn_index == first_turn_index + 1:
