@@ -137,8 +137,10 @@ class Objective(DomainModel):
     kind: Literal["objective"]
     id: ID
     owner: EntityRef
-    goal_id: ID
-    status: Literal["active","suspended","completed","failed","abandoned"]
+    goal_id: ID | None = None
+    task_id: EventID | None = None
+    status: Literal["active","suspended","completed","failed","abandoned",
+                    "open","in_progress","blocked","cancelled"]
 
 
 class Causal(DomainModel):
