@@ -1,40 +1,59 @@
-# ACTIVE_WORK — URE2-U10 composition runtime
+# Project Eden — ACTIVE WORK
 
-**Status: FIXED CANDIDATE — prior local acceptance failed; revalidation required.**
-Updated 2026-12-05.
+Updated: 2026-12-05  
+Repository: `dghhjii/Project-Eden`
 
-- Delivery branch: `feature/ure2-u10-chat-integrated-20261205`.
-- Original U10 baseline: `487efc918cf44bf70fa4b712b2622d6d57c26ce1`.
-- Original moving branch `feature/ure2-u10-chat-completion` preserved without rewrites. Integrated exact source snapshot `8f17b7b0b318c4be9edb4aaec6f0581ab3c8dc64` as the second parent of this commit.
-- Independent continuation started from `83636679bae392a84d47f46f27fc71153aca73b0`; normal merge commits incorporated intervening source work. The actual HEAD of the delivery branch is the candidate, not a stale SHA in this document.
-- Follow master plan §0.16: one ordinary ChatGPT development chat; OpenCode only syncs the exact SHA and performs Windows-local acceptance. No Work/Codex, no manual Actions or CI waiting. Never access real novels, real player saves or credentials.
-- U10 only. Do not enter U11, NPL2, F9/F11/F10 or organization autonomy until the current feature passes acceptance.
+## Current accepted checkpoint
 
-## Implemented bounded contract
+- URE2-U10 is **LOCAL_ACCEPTED** at `52018a9b100d494e85e72d8d2555a30b26743722`.
+- Frozen source branch: `feature/ure2-u10-chat-integrated-20261205`.
+- User-reported local acceptance: backend full suite 4288 passed / 3 existing conditional skips / 0 failed; U10 90 passed; repair regression module 21 passed; web typecheck, 21 unit tests, 4 review-page tests, 1 product-flow and build passed; Windows CheckOnly, isolated startup, save/restore, idempotency and port-shutdown checks passed.
+- Exact local report: `C:\Users\欲望钟摆\Documents\Codex\2026-12-05\new-chat\work\eden-u10-acceptance-52018a9.md`.
+- Keep the U10 candidate and all ancestors unchanged. LOCAL_ACCEPTED does not imply merged to main.
 
-- Six reviewed family adapters, F5-bound nested expansion and branches, F2/F3 trusted recomputation, saved/ephemeral consumers, per-node audit evidence.
-- Sequential repeats and independent typed production/allocation/evolution peers cross chunks at accepted wave boundaries. Common original snapshot within a chunk, disjoint mechanical footprints for independent continuation, exact peer deltas and longest elapsed peer billing; 720-minute per-turn budget and cumulative recipe ceiling.
-- General context-dependent parallel groups, branch-source groups, and shared-window sources/children remain indivisible. No arbitrary partial commit, backdated shared interval or speculative write. A shared-window child may continue only immediately at its parent's accepted boundary.
-- Cursor/continuation/window, branch decisions, review/scope binding and the entire committed activity document are revalidated; F3 remains authoritative. Private instance replay identities for U04/U07; bounded nested child event IDs. Legacy checkpoint v1 remains readable when required interval evidence exists; do not invent absent evidence.
-- No formal U10 acceptance claimed. No force pushes.
+## Current feature: URE2-U11 AI recipe proposal interface
 
-## Windows-local failure and repair (2026-12-05)
+- New feature branch: `feature/ure2-u11-ai-recipe-interface-20261205`.
+- Starting point: U10 accepted candidate SHA above, with current main documentation/workflow synchronized by an ancestry-preserving merge commit.
+- Status: implementation in progress; not locally accepted.
+- Formal contract: `docs/URE_2_ARCHITECTURE.md` §6 U11 and §7 U11 row.
+- Execution plan: `docs/URE_2_U11_EXECUTION.md`.
 
-- User/OpenCode reported the exact candidate `db6dc560dcfa4cf6a854814c76a2d539d582b3a8`: 14 U10 test files, 87 passed, 3 failed, 1 warning, exit 1, 62.79 s. Full backend, Web and Windows checks are unconfirmed. Reported local log: `work/log-u10-focused-db6dc56.txt` (not directly accessed by this chat).
-- Both parallel saved-turn fixture failures came from replacing the existing graded U04 `focus` basis-point condition with a points-valued evolution attribute. The full RulePackage failed validation before contest-review construction. The corrected fixture preserves `focus`, uses separate `training_focus` only for the evolution peer, avoids creating that peer in the production case, explicitly validates the entire package, and checks the original focus remains unchanged.
-- The stateless all-six-family test now imports the genuine F5 HTTP review helper from its actual defining module, `test_ure2_u10_composition_matrix`.
-- Scope of this repair: the two failing test modules and this handoff only. No production code, assertion weakening, provider calls, CI dispatch or unrelated feature changes. Prior integrated branch remains the ancestor. The separately moving source branch is retained; later unrelated changes there are not silently mixed into this targeted revalidation.
-- First rerun the three previously failing test nodes, then the same 14-file U10 focused suite. If all pass, perform the outstanding complete local acceptance below. Actual counts and exit codes are required; no new result is presumed.
+### Existing partial implementation to preserve
 
-## Full backend regression and repair (2026-12-05)
+- `apps/api/app/services/ure_recipe_admission.py`
+- `apps/api/app/services/ure_recipe_bridge.py`
+- `apps/api/app/services/ure_recipe_consumer.py`
+- `apps/api/app/services/ure_recipe_dependencies.py`
+- `apps/api/tests/test_ure_recipe_admission.py`
+- `apps/api/tests/test_ure_recipe_bridge.py`
+- `apps/api/tests/test_ure_recipe_dependencies.py`
+- `apps/api/tests/test_ure2_recipe_consumer.py`
 
-- OpenCode reported exact SHA `2b0737442a67168f810885dc094c8e47d5cede63`: three targeted fixes passed; all 14 U10 focused files passed (90 passed, 1 warning). Full backend: 4291 collected, 4285 passed, 3 failed, 3 skipped, 1 warning, 585.45 s. Full backend acceptance failed; Web/Windows checks not run. Local traceback log `work/log-u10-full-pytest-2b07374.txt` was reported by the user and is not directly accessible here.
-- Static inspection of the three named failing tests identifies obsolete fixture assumptions: the v17 migration fixture claimed work#0 without its matching continuation; the U06 conflict fixture compared a changed peer to an unchanged base; the U06 union fixture submitted a record-only delta rather than a full peer snapshot. F3's actual cursor writer already derives continuation from the settled instances, including before U10 checkpoint v2; the current U06 merge requires full snapshots and rejects deletions.
-- Repair only these two test modules and this handoff: construct a consistent activity, preserve and decode both v1 and v2 checkpoint bytes through migration/idempotence, explicitly reject inconsistent current records; verify unchanged/identical peers do not conflict, two divergent updates do conflict in either order, new and existing records merge correctly, and a peer omitting the existing identity is refused. Production logic unchanged. No tests removed or skipped. New SHA requires actual local execution; no assertion of a successful run.
-- Re-run the three named regressions, then all 14 U10 files and the complete backend suite; only after backend passes proceed with outstanding Web and Windows checks. Retain previous results as evidence for their exact SHA only.
+These files are scaffolding, not proof of U11 completion: actual player/NPC consumers and live capability binding still require implementation and real Fake-JEV consumer tests.
 
-## One unified local acceptance
+### U11 invariants
 
-OpenCode first checks origin, HEAD, working tree and user backups. Safely isolate the exact frozen commit. From apps/api, using Python 3.12 and installed requirements, run `python -m pytest -q`. The suite includes test_ure2_u10_*, test_ure_composition*, U04–U09, saved/ephemeral, F5/F2/F3, persistence, migrations, legacy history and compatibility tests. Capture counts, skips, exact failures and runtime. From apps/web run `npm run typecheck`, `npm test`, `npm run test:review-page`, `npm run test:product-flow`, `npm run build` with repository dependencies and Chromium. From root run `powershell.exe -NoLogo -NoProfile -ExecutionPolicy Bypass -File .\start-eden.ps1 -CheckOnly` and the existing isolated Windows startup/restart/persistence fixture with temporary DB and fake providers only. Do not start against a user's live save. Return actual commands, exit codes, exact SHA, counts, failure names/logs and runtime.
+- JEV proposes only a bounded, versioned graph over currently registered and backend-approved capabilities.
+- Backend rebinds every capability/rule ID and parameter against the current RulePackage and WorldState. Unknown, forged, ambiguous, stale or incompatible proposals are refused.
+- Model proposals cannot create capabilities, outcomes, permissions, state writes or authorizations.
+- Only U07 production, U08 allocation and U09 evolution are eligible for model proposals. U05 contest and U06 progress remain excluded from model-issued proposals; they remain accessible only through their existing trusted paths.
+- Local exact action/recipe first; optional JEV proposal is budgeted and batched through the existing F4 port. No live provider.
+- Cache stores normalized structure only; schema/formula/world/permission dependencies are rechecked on every invocation. No cached outcome or permanent authority.
+- Player acceptance / NPC F6 acceptance is required before any proposed plan becomes actionable. World effects remain exclusively through F2/F3.
+- Both saved and ephemeral API paths must be exercised with Fake JEV. No real player saves or provider credentials.
 
-PASS requires zero failures/errors, no new unexplained skips, new U10 actual-consumer cases passing, no duplicated accepted instances or resource/time charges, correct rollback/resume/audits and compatibility, and successful applicable Web/Windows checks. Failures go back to the same chat. No GitHub CI acceptance condition. OpenCode must not alter source/tests to pass acceptance. No next feature before local acceptance.
+## Roles and write permissions
+
+- Current ChatGPT ordinary chat: sole developer and sole project writer, including source, tests, docs, assets and GitHub commits.
+- Codex: read-only dispatch, checks and evidence forwarding only; no project writes or Git operations that mutate refs.
+- OpenCode: read-only Windows-local acceptance only; no development, repair, commits, branch changes, pushes or merges.
+- No Work / Workbench, no parallel development chats, no force-push, no overwriting prior work, no manual or awaited GitHub CI.
+
+## Next actions
+
+1. Finish U11 capability catalog and backend binding using the real reviewed RulePackage definitions.
+2. Wire the existing U11 consumer through actual player and NPC/F6 flows without bypassing F2/F3.
+3. Integrate bounded telemetry and dependency-aware cache with the existing F4 budget/usage path.
+4. Add actual saved/ephemeral API tests and Fake-JEV positive/negative consumer tests.
+5. Freeze a complete U11 candidate SHA and hand it to OpenCode for full Windows-local acceptance.

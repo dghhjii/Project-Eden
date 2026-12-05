@@ -1,14 +1,21 @@
-# Project Eden 开发路线
+正式验收目标和依赖以[总方案 §25](PROJECT_MASTER_PLAN.md#25-总开发顺序)及 §0.16 为准；当前一个 ChatGPT 普通聊天独占架构、开发和全部项目写入，Codex 仅只读调度 / 检查 / 转发，OpenCode 仅执行完整功能的 Windows 本地只读验收。GitHub 仅交付、备份和版本追溯，不触发、不等待、不依赖 CI。开始或恢复开发时，先看[项目状态 · 当前快照](PROJECT_STATUS.md#当前快照)、ACTIVE_WORK.md 和[工作流](OPENCODE_WORKFLOW.md)。下文含各阶段在实施当时留下的历史任务、基线与证据。
 
-正式验收目标和依赖以[总方案 §25](PROJECT_MASTER_PLAN.md#25-总开发顺序)及 §0.12 为准；实际工作按[全项目依赖图](URE_2_PARALLEL_COORDINATION.md)滚动，独立切片可并行，不提前正式退出。开始或恢复开发时，先看[项目状态 · 当前快照](PROJECT_STATUS.md#当前快照)，从该处进入当前 PR 和验收记录。下文含各阶段在实施当时留下的任务、基线与证据。
+## 当前执行状态（2026-12-05）
+
+- URE2-U10 已在精确 SHA `52018a9b100d494e85e72d8d2555a30b26743722` 完成本机完整验收，状态 LOCAL_ACCEPTED；保留原候选分支和所有提交。
+- 当前串行开发功能为 URE2-U11 AI 配方提议接口：补全 JEV 结构化 recipe proposal、能力绑定、依赖重验、缓存与遥测，并接入真实玩家 / NPC 消费者。U11 继续使用 Fake JEV，不调用真实 provider。
+- U05 已恢复开发资格但仍未完成完整矩阵；U12 负责 URE2 整体退出。URE2 整体退出前不得进入 NPL2；F9、F11、F10 顺序不变。
+
+
+正式验收目标和依赖以[总方案 §25](PROJECT_MASTER_PLAN.md#25-总开发顺序)及 §0.16 为准；唯一 ChatGPT 普通聊天串行负责架构、开发和修复，OpenCode 只执行完整功能的 Windows 本地验收。GitHub 仅交付、备份和版本追溯，不触发、不等待、不依赖 GitHub CI。开始或恢复开发时，先看[项目状态 · 当前快照](PROJECT_STATUS.md#当前快照)、ACTIVE_WORK.md 和[OpenCode 工作流](OPENCODE_WORKFLOW.md)。下文含各阶段在实施当时留下的历史任务、基线与证据。
 
 | 阶段 | 交付顺序 |
 | --- | --- |
 | F0–F4 | 基础契约 → 领域数据 → 行动规则 → 状态与持久化 → 回合协调与决策路由 |
 | F5–F7 | 世界构筑 → 人物与有限组织 → 剧情图谱与叙事一致性 |
-| F7、URE 1.0、NPL 1.0、F8 已正式退出 | URE 2.0 与 NPL 2.0（依赖就绪切片并行）→ 两项各自正式退出 → F9 跨题材与长回合 → F11 视觉 → F10 真实模型 |
+| F7、URE 1.0、NPL 1.0、F8 已正式退出 | URE 2.0 → NPL 2.0 → 两项各自正式退出 → F9 跨题材与长回合 → F11 视觉 → F10 真实模型 |
 
-已验收的有限版本见 [URE 1.0](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md)、[NPL 1.0](NARRATIVE_PRIMITIVE_LIBRARY_PLAN.md) 及 #264/#265 正式记录。2026-12-03 用户新增强制阶段，见 [F8 后交接](POST_F8_ENGINE_EXPANSION.md)、[URE 2.0](URE_2_ARCHITECTURE.md)、[NPL 2.0](NPL_2_ARCHITECTURE.md)。F8 已 [正式有限退出](https://github.com/dghhjii/Project-Eden/pull/266#issuecomment-7364637799)，两项深化已有独立在途候选，均尚未正式验收；以实时协调表和精确证据为准。
+已验收的有限版本见 [URE 1.0](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md)、[NPL 1.0](NARRATIVE_PRIMITIVE_LIBRARY_PLAN.md) 及 #264/#265 正式记录。2026-12-03 用户新增强制阶段，见 [F8 后交接](POST_F8_ENGINE_EXPANSION.md)、[URE 2.0](URE_2_ARCHITECTURE.md)、[NPL 2.0](NPL_2_ARCHITECTURE.md)。F8 已 [正式有限退出](https://github.com/dghhjii/Project-Eden/pull/266#issuecomment-7364637799)。当前按串行路线推进 URE 2.0，之后推进 NPL 2.0；两者各自正式退出后才能进入 F9。旧并行 PR / 分支保留为历史候选，不再作为实时派工依据，是否复用由唯一开发聊天根据当前代码和依赖逐项判断。
 
 ### 历史 F3 实施记录（非当前导航）
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
@@ -739,8 +746,3 @@ Current scope: [adopted execution plan](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md), de
 ### E11 3–5 NPC requirement reconciliation
 
 The PR #241 four-NPC 2×2×2 synthetic matrix satisfies the finite §10 E11 obligations: distinct goals/profiles, cooperation and capacity-one competition, two accepted action types, existing opportunity lifecycle, refusal/player-first/NPC claim/expiry/no-action, actor knowledge isolation, saved/ephemeral API, reload, duplicate 409 and temporary SQLite rollback/retry. The matrix was rerun in #253 main CI's 600-pass F7 suite after WorldState v14 durable threads landed. No specific E11-row criterion remains uncovered; arbitrary multi-NPC allocation is not required. Mark the finite E11 matrix accepted, reuse #241 evidence, and do not duplicate it. Historical E11-only finding; subsequent #257/#258 closed remaining finite F7 obligations. See the formal exit matrix.
-
-
-### 2026-12-03 U04 module exit / U05 current gate
-
-U04 formal **Draft-module** exit: tested `c051a7ae680dd7f9dd12eaec0f7bfb69197b4f19`, base/main `582616060904798c1b5d66c3b61747c92c772ac4`; Branch [47042288006](https://github.com/dghhjii/Project-Eden/actions/runs/47042288006) and PR [47042295861](https://github.com/dghhjii/Project-Eden/actions/runs/47042295861) all six complete logs green. API 3055 passed / 2 existing skipped / 1 warning, U04 125/125 (85+2 endpoint+17 codec+21 storage), U03 67, U02 52, U01 126, F8 196. [Controller acceptance](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7368845178) and [independent final review](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7368833888); third-window v7 sweep [#7368706040](https://github.com/dghhjii/Project-Eden/pull/268#issuecomment-7368706040). Actual typed multi-grade, gate/reachable-branch/no-draw admission, exact receipt/cost/time, private historical evidence persisted atomically in SQLite v7 and replayed from post-turn backup/reopen including aged events, corruption/rollback/compatibility/privacy tested. No unsigned coordinated offline tamper-authentication claim; actor-only, 256KiB record and 100MiB backup envelope. URE2 overall/main exit NOT achieved. U05 unlocked: frozen #277 `344898d89dfd1504964da3c23c33da69d865cc01` (retains #274/#271) integrated once at `a3fdc8edf23e93ff77cc83e994645f2021a6d896`; no actual public settlement accepted yet. #268 remains Draft; U06/U07 independent artifacts stay pinned.
