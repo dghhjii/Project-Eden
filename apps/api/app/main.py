@@ -52,7 +52,8 @@ from app.repositories.sessions import (
     list_sessions,
 )
 from app.services.story_director import direct_story_turn
-from app.services.decision_router import route_player_action
+from app.services.decision_router import ActionRoute, route_player_action
+from app.services.ure_dynamic_recipe import issue_recipe_offer, resolve_recipe_offer
 from app.services.turn_coordinator import TurnRejected, coordinate_turn
 from app.services.routing_telemetry import record, trace_turn
 from app.services.llm_client import OpenAICompatibleClient, cache_metrics_from_usage
@@ -477,6 +478,12 @@ def _ephemeral_snapshot(world, state):
 def _structured_route_or_conflict(world, state, selection, scope, *, contest_review=None):
     if selection is None:
         return None
+    binding = resolve_recipe_offer(world, state, selection, scope=scope)
+    if binding is not None:
+        return ActionRoute(mode="local", reason="deterministic_rule", action_id=binding.rule_id,
+                           action_label=binding.rule.label, confidence=1.0, model="local-rule-engine",
+                           task_category="deterministic_rule", initial_route="local",
+                           eligibility_reason="exact_rule", dynamic_recipe=binding)
     route = resolve_selection(world, state, selection, scope, contest_review=contest_review)
     if route is None:
         raise HTTPException(status_code=409, detail={
@@ -537,7 +544,8 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
         state_warnings=candidate.state_warnings,
         model=candidate.model,
         cache=candidate.cache,
-        recipe_proposal=(candidate.route_decision.recipe_proposal
+        recipe_proposal=(issue_recipe_offer(request.world, candidate.world_state,
+                                             candidate.route_decision.recipe_proposal, scope=("ephemeral",))
                          if candidate.route_decision is not None else None),
     )
     record("turn_end", "ephemeral_returned")
@@ -727,7 +735,9 @@ async def create_session_turn_endpoint(
         state_warnings=candidate.state_warnings,
         model=candidate.model,
         cache=candidate.cache,
-        recipe_proposal=(candidate.route_decision.recipe_proposal
+        recipe_proposal=(issue_recipe_offer(session["world"], candidate.world_state,
+                                             candidate.route_decision.recipe_proposal,
+                                             scope=_saved_option_scope(session_id, session))
                          if candidate.route_decision is not None else None),
         session_id=session_id,
         turn_index=turn_index,
