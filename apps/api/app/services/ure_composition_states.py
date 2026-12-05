@@ -83,6 +83,7 @@ class ComposedState:
     cursor: tuple[str, ...] = ()
     status: str = "completed"
     pending_decision: str | None = None
+    node_windows: tuple[tuple[str, int, int], ...] = ()
 
     @property
     def partial(self):
@@ -116,6 +117,7 @@ class ResumeState:
     executed_minutes: int = 0
     completed_instances: int = 0
     audited_instances: int = 0
+    windows: tuple[tuple[str, int, int], ...] = ()
 
 
 def _production_minutes(settled, plan):
@@ -446,6 +448,24 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
                      for index in range(count)}:
         raise CompositionContractError("composition cursor does not match continuation")
     node_windows = {}
+    for node_id, start_minute, end_minute in resume.windows:
+        node = by_id.get(node_id)
+        if (node is None or node.time_mode not in ("elapsed", "shared_interval")
+                or type(start_minute) is not int or start_minute < 0
+                or type(end_minute) is not int or end_minute < start_minute
+                or continuation.get(node_id, 0) == 0
+                or node_id in node_windows):
+            raise CompositionContractError("invalid resumed composition interval window")
+        node_windows[node_id] = (start_minute, end_minute)
+    for node in graph.nodes:
+        if node.time_mode == "shared_interval":
+            source_id = node.interval_source_node_id
+            source = by_id[source_id]
+            if (continuation.get(source_id, 0) >= source.repeat
+                    and continuation.get(node.node_id, 0) < node.repeat
+                    and source_id not in node_windows):
+                raise CompositionContractError(
+                    "shared interval source window is missing from the resume checkpoint")
     pending = [p for p in branches if p.branch_id not in {d[0] for d in resume.decisions}]
     stopped = False
     paused = False
@@ -850,13 +870,8 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
             skipped.extend(item for item in skip if item not in skipped)
             decisions.extend(decided)
             pending = [p for p in pending if p not in ready]
-        # Until a durable shared-window cursor exists, refuse a split that
-        # strands an already billed parent interval across turns.
-        if any(n.time_mode == "shared_interval"
-               and n.interval_source_node_id in node_windows
-               and continuation.get(n.node_id, 0) < n.repeat
-               and n.node_id not in skipped for n in graph.nodes):
-            raise CompositionContractError("composition shared interval cannot span chunks")
+        # Accepted interval windows are part of the protected activity cursor,
+        # so a dependent shared-interval node may safely resume in a later turn.
     if pending and not stopped and not paused:
         raise CompositionContractError(
             "a branch source never produced an accepted outcome")
@@ -877,7 +892,9 @@ def compose_states(graph, initial, requests, *, failure_policy="atomic",
                          failure_policy, stopped, reason,
                          tuple(skipped), tuple(decisions),
                          tuple(receipts), tuple(sorted(observations.items())),
-                         cursor, status, pending_decision)
+                         cursor, status, pending_decision,
+                         tuple((node_id, window[0], window[1])
+                               for node_id, window in sorted(node_windows.items())))
 
 
 def _accepted_observations(instances, receipts):
