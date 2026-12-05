@@ -491,3 +491,49 @@ def test_resume_rejects_unsynchronized_parallel_evolution_cursor():
              "focus": _request(current=10, attribute="focus")},
             resume=resume, interval_start_minute=101,
             budget_minutes=1, allow_chunking=True)
+
+
+def test_long_nested_child_event_ids_retain_instance_identity():
+    from app.services.ure_composition_receipts import (
+        composition_child_event_id, composition_parent_event_id,
+        split_composition_event,
+    )
+    parent = composition_parent_event_id("world", "recipe", 1, "character:lyra")
+    node = "child." + "x" * 83
+    identities = {
+        composition_child_event_id(parent, node, 0),
+        composition_child_event_id(parent, node, 1),
+        composition_child_event_id(parent, node + "z", 0),
+    }
+    assert len(identities) == 3
+    for identity in identities:
+        assert len(identity) <= 96
+        assert split_composition_event(identity)[0] == parent
+
+
+def test_production_repeat_identity_binds_instance_and_actual_inventory():
+    from app.services.ure_composition_states import _instance_request
+    from app.services.ure_composition_trusted import prepare_reviewed_composition
+    from app.services.world_profile import resolve_world_profile
+    from test_ure2_u10_repair_closures import _small_v2_world
+
+    world = _small_v2_world()
+    state = WorldState(schema_version=17,
+        entity_attributes={"character:lyra": {"ore": 1000, "iron": 0}})
+    package = resolve_world_profile(world.world_bible).rule_package
+    plan = prepare_reviewed_composition(
+        world, package, state, package.actions["practice"],
+        actor_key="character:lyra", replay_scope=("saved", "s1"),
+        attempt_id="turn-1-rule-practice")
+    node = plan.graph().nodes[0]
+    request = plan.requests[node.node_id]
+    first = _instance_request(node, request, state, 0, "act:test")[1]
+    second = _instance_request(node, request, state, 1, "act:test")[1]
+    assert first.attempt_id != second.attempt_id
+    assert first.snapshot_digest == second.snapshot_digest
+    changed = state.model_copy(deep=True)
+    changed.entity_attributes["character:lyra"]["ore"] -= 2
+    third = _instance_request(node, request, changed, 1, "act:test")[1]
+    assert third.attempt_id == second.attempt_id
+    assert third.snapshot_digest != second.snapshot_digest
+    assert _instance_request(node, request, changed, 1, "act:test")[1] == third
