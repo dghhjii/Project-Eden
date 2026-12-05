@@ -24,7 +24,11 @@ class Refused(ValueError):
 
 @dataclass(frozen=True)
 class WaitBoundary:
-    """Detached observation, never a durable deadline, cursor or token.\n\n    All speculative effects (including a Repeat probe) are discarded.\n    Re-enter the reviewed root, not child_id, until N09/N10 own a checkpoint.\n    """
+    """Detached observation, never a durable deadline, cursor or token.
+
+    All speculative effects (including a Repeat probe) are discarded.
+    Re-enter the reviewed root, not child_id, until N09/N10 own a checkpoint.
+    """
     program_id: str
     fingerprint: str
     node_id: str
@@ -303,7 +307,8 @@ class _Invocation:
             # The attempted iteration is detached. N09/N10 must supply an
             # accepted process checkpoint before a prefix can be persisted.
             raise Deferred(WaitBoundary(program_id, fingerprint, key, node.child,
-                "repeat", op.clock(state) + node.interval_minutes, node.maximum,\n                trial_iterations=1))
+                "repeat", op.clock(state) + node.interval_minutes, node.maximum,
+                trial_iterations=1))
         if isinstance(node, dsl.Delay):
             raise Deferred(WaitBoundary(program_id, fingerprint, key, node.child,
                 "delay", op.clock(state) + node.minutes))
