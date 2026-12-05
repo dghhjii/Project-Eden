@@ -17,8 +17,9 @@ from app.services import npl_dsl_compiler as compiler
 from app.services import npl_program_lifecycle as lifecycle
 from app.services import opportunity_rules as op
 from app.services.state_transition import (
-    StateTransitionService, migrate_world_state, newly_accepted_event_ids,
+    StateTransitionService, migrate_world_state,
 )
+from app.services.narrative_consistency import newly_accepted_event_ids
 from app.services import story_threads as story_thread_service
 from app.services.story_threads import _stable_id
 from test_npl2_n08_composition import (
@@ -511,20 +512,6 @@ def test_saved_and_ephemeral_waiting_process_identity_parity_and_replay_filter(o
 
 
 
-@pytest.mark.parametrize(
-    ("thread_state", "thread_outcome", "expected_status", "expected_pause", "expected_outcome"),
-    [
-        ("stalled", None, "paused", "thread_stalled", None),
-        ("dormant", None, "paused", "thread_dormant", None),
-        ("resolved", "completed", "terminal", None, "resolved"),
-        ("failed", "failed", "terminal", None, "failed"),
-        ("abandoned", "abandoned", "terminal", None, "abandoned"),
-        ("merged", None, "terminal", None, "superseded"),
-        ("split", None, "terminal", None, "superseded"),
-    ],
-)
-
-
 def test_n09_real_f3_merge_and_split_reconcile_active_process_atomically():
     world, initial, entry = n08_fixture(live=True, activate=True)
     initial, mira_thread_id, _ = _add_f7_goal_thread(world, initial)
@@ -639,6 +626,20 @@ def test_n09_real_f3_merge_and_split_reconcile_active_process_atomically():
     assert superseded_merge.status == "terminal"
     assert superseded_merge.terminal_outcome == "superseded"
     assert WorldState.model_validate(split.model_dump(mode="python")) == split
+
+
+@pytest.mark.parametrize(
+    ("thread_state", "thread_outcome", "expected_status", "expected_pause", "expected_outcome"),
+    [
+        ("stalled", None, "paused", "thread_stalled", None),
+        ("dormant", None, "paused", "thread_dormant", None),
+        ("resolved", "completed", "terminal", None, "resolved"),
+        ("failed", "failed", "terminal", None, "failed"),
+        ("abandoned", "abandoned", "terminal", None, "abandoned"),
+        ("merged", None, "terminal", None, "superseded"),
+        ("split", None, "terminal", None, "superseded"),
+    ],
+)
 
 
 def test_n09_projects_all_f7_pause_and_terminal_outcomes_without_rebinding(
