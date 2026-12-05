@@ -253,6 +253,11 @@ class ReviewWorkspace:
             # Normalization can sanitize/truncate/deduplicate IDs. A reviewed
             # link or ending must not silently switch to a different definition.
             bible = world.world_bible
+            from app.services.npl_social_information import validate_definitions as validate_n03_definitions
+            try:
+                validate_n03_definitions(world)
+            except (ValueError, TypeError, KeyError) as error:
+                raise ReviewConflict("N03 社会关系与信息授权必须绑定合法角色决策和审阅过的因果证据。") from error
             from app.services.npl_entity_capabilities import validate_lifecycle_definitions
             try:
                 validate_lifecycle_definitions(world)
@@ -327,6 +332,7 @@ class ReviewWorkspace:
                             config_for(world, matches[0])
                 validate_debit_definitions(world)
                 validate_lifecycle_definitions(world)
+                validate_n03_definitions(world)
                 objective_parameters = bind_objective_parameter_sources(world, source)
                 calibration_report = None
                 if plan is not None:
