@@ -860,15 +860,18 @@ def test_actual_temporal_observation_saved_ephemeral_no_partial_effect(offline, 
     world, initial, entry = fixture(live=True, activate=True)
     raw = entry.components[compiler.CONFIG].data
     if mode == "repeat_no_op":
-        raw["nodes"][0] = {"kind": "repeat", "id": "root", "maximum": 2,
-                           "interval_minutes": 5, "stop_when": "future", "child": "a"}
+        raw["nodes"] = [
+            {"kind": "repeat", "id": "root", "maximum": 2,
+             "interval_minutes": 5, "stop_when": "future", "child": "a"},
+            effect("a", "social", "relationship_change", "npl_social_info", "meeting-social"),
+        ]
         raw["conditions"] = [{"kind": "game_time", "id": "future",
                               "comparison": "ge", "minute": 0}]
-    else:
+    elif mode == "delay":
         raw["nodes"][0]["children"] = ["a", "b", "temporal"]
-    if mode == "delay":
         raw["nodes"].append({"kind": "delay", "id": "temporal", "minutes": 5, "child": "c"})
     else:
+        raw["nodes"][0]["children"] = ["a", "b", "temporal"]
         raw["nodes"].append({"kind": "repeat", "id": "temporal", "maximum": 2,
                              "interval_minutes": 5, "stop_when": "future", "child": "c"})
         raw["conditions"] = [{"kind": "game_time", "id": "future",
