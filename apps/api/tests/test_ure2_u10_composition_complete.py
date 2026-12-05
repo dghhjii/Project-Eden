@@ -106,8 +106,8 @@ def _layer(mechanics):
     # composition proves Check and Contest together, not just the other families.
     check_world = graded_world()
     check_mechanics = check_world.world_bible.mechanics
-    for key in ("energy", "progress"):
-        mechanics["attributes"][key] = deepcopy(check_mechanics["attributes"][key])
+    for key, definition in check_mechanics["attributes"].items():
+        mechanics["attributes"].setdefault(key, deepcopy(definition))
     mechanics["actions"]["practice"] = deepcopy(check_mechanics["actions"]["practice"])
     mechanics["actions"]["plan"] = {
         "label": "Run workshop", "minutes": 40,
