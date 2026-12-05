@@ -64,3 +64,10 @@ These inherited foundations are now connected to the live capability catalog, pl
 - Preserved prior integrated candidate `24973eed5bb710ce14a65d17d7ed2a22e2d4c7ed`. Implemented literal saved-preview SQLite read-only mode, detached F4 usage journal and next-turn ledger fold, and F6 accepted NPC plan -> local waiting scheduler -> U10 F2/F3 settlement -> SQLite v4 audit/replay.
 - Tests committed, not executed. Sandbox git ls-remote failed exit 128 (Could not resolve host: github.com); no local checkout obtained. Do not equate implementation with closure or acceptance.
 - See execution plan for pending-journal backup/crash/config limitations, actor-local waiting-only NPC scheduling, test commands and required evidence. Remain U11; do not release to OpenCode or start U12/NPL2. All fixes remain in this sole ordinary ChatGPT chat.
+
+
+### Incremental acceptance repair (2026-12-05)
+
+- User-reported Windows isolated focused test on `c60f0675e5d2e37085a9f05510c150f502e5a456`: `tests/test_ure_recipe_admission.py::test_novel_valid_recipe_is_admitted_and_backend_bound` failed because the admitted write tuple preserved registry order. Remaining executed focused items reported passing; full results pending.
+- The production catalog already sorts write keys. U11 admission now canonicalizes the validated write set before graph construction and hashing; the original assertion is unchanged. Added a regression proving reversed registration order preserves graph and structure digest/cache lookup without replacing the registered capability binding.
+- Code/test checkpoint: `9ae1994942ddae5b41e7f55be8ad44ba29218ae4`. OpenCode continues read-only verification of the earlier SHA; its results do not validate this new revision. No new test execution claimed. U11 remains unaccepted; all repairs belong to this chat. Revalidate the final new SHA after the complete earlier report arrives.
