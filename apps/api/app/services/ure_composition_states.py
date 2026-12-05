@@ -349,7 +349,7 @@ def _inventory(state, plan, owner):
 
 
 def _instance_request(node, request, state, instance, activity_id):
-    """Bind each repeated U04/U07 settlement to its actual accepted instance.
+    """Bind each repeated U04/U06/U07 settlement to its actual accepted instance.
 
     Only the private resumable v2 consumer supplies an activity identity.
     Legacy and detached callers retain their existing request contracts.
@@ -377,10 +377,19 @@ def _instance_request(node, request, state, instance, activity_id):
         return (plan, replace(old_identity, attempt_id=identity,
                               snapshot_digest=sha256(snapshot.encode("ascii")).hexdigest()),
                 batches)
-    if node.operation == "check":
+    if node.operation in ("check", "progress"):
         from app.domain.actions import ActionRequest, ActionProposal
-        action, proposal, _ = request
+        action, proposal, context = request
         if type(action) is ActionRequest and type(proposal) is ActionProposal:
+            if node.operation == "progress":
+                # The project/checkpoint identity remains the reviewed rule ID.
+                # Only the attempt changes: a fresh activity or a new instance
+                # may advance the same project, but replay of one instance has
+                # exactly the same attempt ID and must still be refused by U06.
+                # Unlike a check tuple, the third progress element is the scope.
+                return (action.model_copy(update={"action_id": identity}),
+                        proposal.model_copy(update={"action_id": identity}),
+                        context)
             return action, proposal, identity
     return request
 

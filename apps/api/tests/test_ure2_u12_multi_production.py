@@ -435,6 +435,51 @@ def test_f5_reviewed_static_multi_production_progress_and_evolution(api, monkeyp
         assert any(e.turn_index == after.turn_index and e.id == audit.event_id for e in after.events)
 
 
+def test_f5_reviewed_factory_repeated_saved_progress_attempts(api, monkeypatch):
+    """Fresh activity instances advance one durable project, not new projects."""
+    from app.services.ure_progress_checkpoint import decode_checkpoints
+    from test_ure2_u10_composition_complete import _wire as wire_reviewed
+
+    sid = reviewed_factory(api, monkeypatch, long_run=True)["session_id"]
+    session = get_session(sid)
+    world, before = session["world"], session["world_state"]
+    wire_reviewed(monkeypatch)
+    client = TestClient(main_module.app)
+    project_identity = None
+    attempts = set()
+    audit_ids = set()
+    for index in range(1, 4):
+        response = post(client, sid, world, before, True,
+                        {"player_action": "Run factory"}, f"factory-repeat-{index}")
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert not body["state_warnings"], (index, body["state_warnings"])
+        after = WorldState.model_validate(body["world_state"])
+        assert after.entity_attributes["character:lyra"] == factory_expected(before, index)
+        assert absolute(after) - absolute(before) == 23 * index
+        assert after.turn_index == before.turn_index + index
+        records = decode_checkpoints(after.ure_progress_checkpoints_json,
+                                     world_id=world.id, scope=("saved", sid))
+        record, = records
+        if project_identity is None:
+            project_identity = record.identity
+        assert record.identity == project_identity
+        assert record.progress_witness == factory_expected(before, index)["project_progress"]
+        assert record.last_attempt_id and record.last_attempt_id not in attempts
+        attempts.add(record.last_attempt_id)
+        audit = read_composition_audit(sid, after.turn_index)
+        assert audit and audit.status == "completed" and audit.elapsed_minutes == 23
+        assert {r.operation for r in audit.receipts} == {"production", "progress", "evolution"}
+        assert audit.event_id not in audit_ids
+        audit_ids.add(audit.event_id)
+        assert get_session(sid)["world_state"] == after
+
+    duplicate = post(client, sid, world, after, True,
+                     {"player_action": "Run factory"}, "factory-repeat-3")
+    assert duplicate.status_code == 409
+    assert get_session(sid)["world_state"] == after
+
+
 def test_f5_review_refuses_factory_graph_missing_byproduct(api, monkeypatch):
     assert reviewed_factory(api, monkeypatch, invalid="missing_byproduct") is None
 

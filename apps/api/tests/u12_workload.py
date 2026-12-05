@@ -109,6 +109,7 @@ def test_100_turn_reviewed_mixed_factory_workload(api, monkeypatch, tmp_path):
     """
     from app.database import create_database_backup, restore_database_backup
     from app.schemas import WorldState
+    from app.services.ure_progress_checkpoint import decode_checkpoints
     from test_ure2_u12_multi_production import reviewed_factory, factory_expected
 
     saved = reviewed_factory(api, monkeypatch, long_run=True)
@@ -117,6 +118,9 @@ def test_100_turn_reviewed_mixed_factory_workload(api, monkeypatch, tmp_path):
     before = get_session(sid)["world_state"]
     client = TestClient(main_module.app)
     audit_ids = set()
+    progress_attempts = set()
+    project_identity = None
+    world = get_session(sid)["world"]
     start = perf_counter()
     for index in range(1, TURNS + 1):
         response = client.post(f"/api/sessions/{sid}/turns", json={
@@ -133,11 +137,19 @@ def test_100_turn_reviewed_mixed_factory_workload(api, monkeypatch, tmp_path):
         assert {r.operation for r in audit.receipts} == {"production", "progress", "evolution"}
         assert audit.event_id not in audit_ids
         audit_ids.add(audit.event_id)
+        record, = decode_checkpoints(after.ure_progress_checkpoints_json,
+                                     world_id=world.id, scope=("saved", sid))
+        if project_identity is None:
+            project_identity = record.identity
+        assert record.identity == project_identity
+        assert record.progress_witness == factory_expected(before, index)["project_progress"]
+        assert record.last_attempt_id and record.last_attempt_id not in progress_attempts
+        progress_attempts.add(record.last_attempt_id)
         assert get_session(sid)["world_state"] == after
     elapsed = perf_counter() - start
     entries = decode_activities(after)
     assert 1 <= len(entries) <= MAX_ACTIVITIES and all(entry.completed for entry in entries.values())
-    assert len(audit_ids) == TURNS
+    assert len(audit_ids) == len(progress_attempts) == TURNS
     # Verify actual persisted history and duplicate identity across restore.
     restore_start = perf_counter()
     backup = create_database_backup()
