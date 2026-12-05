@@ -99,7 +99,7 @@ class CapabilityDefinition:
     operation: str
     enabled: bool
     authority: Literal["reviewed_system", "reviewed_player"] | None = None
-    parameter: Literal["integer_resource", "duration_minutes", "item_lifecycle", "social_information"] | None = None
+    parameter: Literal["integer_resource", "duration_minutes", "item_lifecycle", "social_information", "environment_task"] | None = None
     versions: tuple[int, ...] = ()
 
 
@@ -126,6 +126,12 @@ _ENABLED = {
     ("information", "introduce"): ("reviewed_system", "social_information", (1,)),
     ("information", "reveal"): ("reviewed_system", "social_information", (1,)),
     ("information", "transmit"): ("reviewed_system", "social_information", (1,)),
+    ("environment", "location_state_change"): ("reviewed_system", "environment_task", (1,)),
+    ("environment", "modifier_apply"): ("reviewed_system", "environment_task", (1,)),
+    ("environment", "modifier_remove"): ("reviewed_system", "environment_task", (1,)),
+    ("opportunity_task", "opportunity_close"): ("reviewed_system", "environment_task", (1,)),
+    ("opportunity_task", "task_introduce"): ("reviewed_system", "environment_task", (1,)),
+    ("opportunity_task", "objective_change"): ("reviewed_system", "environment_task", (1,)),
     ("opportunity_task", "opportunity_open"): ("reviewed_system", "duration_minutes", (1, 2, 3, 4)),
 }
 CAPABILITIES = MappingProxyType({
