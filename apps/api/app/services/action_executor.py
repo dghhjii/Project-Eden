@@ -960,14 +960,15 @@ class OpportunityOpenHandler:
 
     def handle(self, context: ActionExecutionContext, request: ActionRequest,
                proposal: ActionProposal, precondition_result: ActionPreconditionResult) -> ActionExecutionResult:
-        from app.services.opportunity_rules import open_candidate, validate_open_binding
+        from app.services.opportunity_rules import validate_open_binding
+        from app.services.npl_capability_registry import dispatch_standalone
         _validate_correlation(request, proposal, precondition_result)
         if (not precondition_result.is_valid or not isinstance(proposal.payload, OpportunityOpenPayload)
                 or not validate_open_binding(context.world, context.state, request, proposal)):
             return _blocked_result(context, request, proposal, precondition_result,
                                    "opportunity_not_eligible")
         try:
-            candidate = open_candidate(context.world, context.state, proposal.payload.opportunity_id)
+            candidate = dispatch_standalone(context.world, context.state, request, proposal)
         except (ValueError, TypeError):
             return _blocked_result(context, request, proposal, precondition_result,
                                    "opportunity_not_eligible")
@@ -1000,12 +1001,13 @@ class ResourceGrantHandler:
 
     def handle(self, context: ActionExecutionContext, request: ActionRequest,
                proposal: ActionProposal, precondition_result: ActionPreconditionResult) -> ActionExecutionResult:
-        from app.services.external_resource_grant import grant_candidate, validate_binding
+        from app.services.external_resource_grant import validate_binding
+        from app.services.npl_capability_registry import dispatch_standalone
         _validate_correlation(request, proposal, precondition_result)
         if not precondition_result.is_valid or not validate_binding(context.world, context.state, request, proposal):
             return _blocked_result(context, request, proposal, precondition_result, "resource_grant_not_eligible")
         try:
-            candidate = grant_candidate(context.world, context.state, proposal.payload.grant_id)
+            candidate = dispatch_standalone(context.world, context.state, request, proposal)
         except (ValueError, TypeError, KeyError):
             return _blocked_result(context, request, proposal, precondition_result, "resource_grant_not_eligible")
         return ActionExecutionResult(action_id=request.action_id, proposal_id=proposal.proposal_id,
