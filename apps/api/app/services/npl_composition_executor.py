@@ -812,9 +812,7 @@ def resume_waiting_stage(world, state, instance, observer_id, *, director=None):
                         )
                     except Refused:
                         return blocked()
-                keys = [stage_key(boundary.kind, boundary.program_id, boundary.node_id,
-                                  iteration_for(boundary.program_id, boundary.node_id) + 1
-                                  if boundary.kind == "repeat" else None)]
+                keys = [wait_transition_key]
                 return _unwind_continuation(
                     world, engine, compiled, instance, state, changed, ids, trace,
                     tuple(frames[:index]), keys, observer_id,
@@ -826,9 +824,7 @@ def resume_waiting_stage(world, state, instance, observer_id, *, director=None):
             if stop == conditions.U:
                 return blocked()
             if stop == conditions.T:
-                keys = [stage_key(boundary.kind, boundary.program_id, boundary.node_id,
-                                  iteration_for(boundary.program_id, boundary.node_id) + 1
-                                  if boundary.kind == "repeat" else None)]
+                keys = [wait_transition_key]
                 return _unwind_continuation(
                     world, engine, compiled, instance, state, state, (), (),
                     tuple(frames[:index]), keys, observer_id,
