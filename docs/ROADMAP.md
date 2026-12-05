@@ -2,6 +2,10 @@
 
 ## 当前执行状态（2026-12-05）
 
+**2026-12-05 current disposition:** URE2-U12 LOCAL_ACCEPTED / finite URE2 exit at tested SHA `411bfd3e3d397831febce97ab1c7ed2d14d90e5e`. User-forwarded Windows PASS: focused 221, full 4370 passed / 3 skipped / 0 failed, both 100-turn workloads and U05 all targets, Web and Windows pass. See docs/URE_2_U12_EXECUTION.md final disposition for precise metrics, scope limits and report paths. No main merge implied. Next serial feature NPL2-N01 typed capability registry and real dispatch, from accepted successor tree; retain bilateral anonymous Saved API and ephemeral browser coverage obligations. No Actions gate. No N01 implementation or local acceptance claimed yet.
+
+> 以下旧 U11/U12 当前状态描述为历史记录，以上述最新裁定为准。
+
 - URE2-U10 已在精确 SHA `52018a9b100d494e85e72d8d2555a30b26743722` 完成本机完整验收，状态 LOCAL_ACCEPTED；保留原候选分支和所有提交。
 - 当前串行开发功能为 URE2-U11 AI 配方提议接口：补全 JEV 结构化 recipe proposal、能力绑定、依赖重验、缓存与遥测，并接入真实玩家 / NPC 消费者。U11 继续使用 Fake JEV，不调用真实 provider。
 - U05 已恢复开发资格但仍未完成完整矩阵；U12 负责 URE2 整体退出。URE2 整体退出前不得进入 NPL2；F9、F11、F10 顺序不变。
