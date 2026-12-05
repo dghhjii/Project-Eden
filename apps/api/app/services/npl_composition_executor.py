@@ -237,7 +237,7 @@ class _Invocation:
                  and p.payload.opportunity_id == resource.pair_key)
         return _accepted(self.world, state, p, F3.apply_director_external_pair, intervention=True)
 
-    def run(self, program_id, fingerprint, state, node_id=None, *, root_program_id=None):
+    def run(self, program_id, fingerprint, state, node_id=None, *, root_program_id=None, resume_boundary=None):
         root_program_id = root_program_id or program_id
         self.remaining_visits -= 1
         if self.remaining_visits < 0:
@@ -261,7 +261,8 @@ class _Invocation:
             # No caller-chosen branch entry point: all edges come from the
             # freshly bound reviewed graph, starting at the root.
             return self.run(program_id, fingerprint, snapshot, child_id,
-                            root_program_id=root_program_id)
+                            root_program_id=root_program_id,
+                            resume_boundary=resume_boundary)
 
         def guarded_child(snapshot, child_id, kind, child_index=-1):
             try:
@@ -282,7 +283,8 @@ class _Invocation:
         if isinstance(node, dsl.Nested):
             try:
                 return self.run(node.program_id, node.dependency_digest, state,
-                                root_program_id=root_program_id)
+                                root_program_id=root_program_id,
+                                resume_boundary=resume_boundary)
             except Deferred as pending:
                 raise _prepend_continuation(pending, ContinuationFrame(
                     program_id=program_id, fingerprint=fingerprint,
@@ -352,6 +354,13 @@ class _Invocation:
                 return state, (), ()
             if stop == conditions.U:
                 raise Refused("N08 unknown repeat stop")
+            resuming = (
+                resume_boundary is not None
+                and resume_boundary.program_id == program_id
+                and resume_boundary.fingerprint == fingerprint
+                and resume_boundary.node_id == key
+                and resume_boundary.kind == "repeat"
+            )
             try:
                 changed, ids, trace = child(state, node.child)
             except Deferred as pending:
@@ -368,12 +377,35 @@ class _Invocation:
                 return changed, ids, trace
             if stop == conditions.U:
                 raise Refused("N08 unknown repeat stop after effect")
+            if resuming:
+                raise Deferred(WaitBoundary(root_program_id=root_program_id,
+                    program_id=program_id, fingerprint=fingerprint, node_id=key,
+                    child_id=node.child, kind="repeat",
+                    due_minute=op.clock(changed) + node.interval_minutes,
+                    remaining_iterations=resume_boundary.remaining_iterations,
+                    trial_iterations=1,
+                    continuation=tuple(resume_boundary.continuation)))
             raise Deferred(WaitBoundary(root_program_id=root_program_id,
                 program_id=program_id, fingerprint=fingerprint, node_id=key,
                 child_id=node.child, kind="repeat",
                 due_minute=op.clock(state) + node.interval_minutes,
                 remaining_iterations=node.maximum, trial_iterations=1))
         if isinstance(node, dsl.Delay):
+            resuming = (
+                resume_boundary is not None
+                and resume_boundary.program_id == program_id
+                and resume_boundary.fingerprint == fingerprint
+                and resume_boundary.node_id == key
+                and resume_boundary.kind == "delay"
+            )
+            if resuming:
+                try:
+                    return child(state, node.child)
+                except Deferred as pending:
+                    raise _prepend_continuation(pending, ContinuationFrame(
+                        program_id=program_id, fingerprint=fingerprint,
+                        node_id=key, kind="delay", child_id=node.child,
+                    ))
             raise Deferred(WaitBoundary(root_program_id=root_program_id,
                 program_id=program_id, fingerprint=fingerprint, node_id=key,
                 child_id=node.child, kind="delay", due_minute=op.clock(state) + node.minutes))
