@@ -238,3 +238,48 @@ def test_n03_review_limits_authority_and_save_snapshot_rejects_forged_receipts()
     with pytest.raises(ValueError, match="maximum reviewed definitions"):
         n03.validate_definitions(world)
     assert n03.proposals_for(world, state) == ()
+
+
+@pytest.mark.parametrize("approved", [True, False])
+def test_real_ephemeral_saved_apis_apply_only_accepted_actor_meeting(
+    offline, monkeypatch, approved,
+):
+    """One fake-primary F3-accepted NPC choice drives both actual API consumers."""
+    from app.repositories.sessions import get_session
+    from test_director_opportunities import both, configure_api
+    from test_f6_exit_matrix import seed
+    from test_story_patterns import prepare as prepare_exchange
+
+    world, initial, _ = prepare_exchange()
+    initial.current_location_id = "port"
+    contract(world, "n03-meeting", "relationship_change",
+             "turn-5-npc-interaction-n03-meeting")
+    # Existing F6/legacy F3 independently adjudicates this proposal. The
+    # N03 consumer may act only if its EXACT actor-owned occurrence is kept.
+    payload = {"time_advance_minutes": 0, "npc_interactions": [{
+        "id": "n03-meeting", "actor_character_id": "mira" if approved else "worker",
+        "target_character_id": "worker" if approved else "mira",
+        "interaction_type": "conversation", "location_id": "port",
+        "summary": "自主选择交流",
+    }]}
+    configure_api(monkeypatch, payload)
+    sid = seed(world, initial)
+    result = both(offline, world, initial.model_dump(mode="json"), sid,
+                  "观察", "n03-actor-meeting-" + str(approved))
+    snapshot = result["world_state"]
+    assert any(event["id"] == "turn-5-npc-interaction-n03-meeting"
+               for event in snapshot["events"])
+    derived = [e for e in snapshot["events"] if e["id"].startswith("npl3-")]
+    assert len(derived) == int(approved)
+    changed = [r for r in snapshot["npc_relationships"]
+               if r["source_character_id"] == "mira" and r["target_character_id"] == "worker"]
+    if approved:
+        assert len(changed) == 1
+        assert changed[0]["familiarity"] == 1
+        assert changed[0]["trust"] == changed[0]["affinity"] == 0
+    else:
+        assert not changed
+    assert get_session(sid)["world_state"].model_dump(mode="json") == snapshot
+    again = offline.post(f"/api/sessions/{sid}/turns", json={
+        "player_action": "观察", "request_id": "n03-actor-meeting-" + str(approved)})
+    assert again.status_code == 409
