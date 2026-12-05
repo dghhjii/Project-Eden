@@ -539,9 +539,13 @@ def _preview_turn(request, route):
                      choices=[])
 
 
-async def _read_only_recipe_route(request, metadata):
+async def _read_only_recipe_route(request, metadata, *, saved_scope=True):
     runtime = prepare_runtime_budget(metadata, request.world_state.turn_index)
-    route = await route_player_action(request, runtime_metadata=runtime)
+    if saved_scope:
+        route = await route_player_action(request, runtime_metadata=runtime)
+    else:
+        projected = project_runtime_metadata_to_legacy_state(request.world_state, runtime)
+        route = await route_player_action(request.model_copy(update={"world_state": projected}))
     if not route.recipe_planning_only:
         raise HTTPException(status_code=409, detail="规划请求不符合组合提议准入条件。")
     return route
@@ -554,7 +558,7 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
     preview_request = request.model_copy(update={"world_state": current_state})
     if request.structured_action is None and is_recipe_planning_request(preview_request):
         prior = runtime_metadata_from_legacy_state(current_state)
-        route = await _read_only_recipe_route(preview_request, prior)
+        route = await _read_only_recipe_route(preview_request, prior, saved_scope=False)
         runtime = prepare_runtime_budget(prior, current_state.turn_index)
         if route.usage is not None or route.estimated_cost_usd is not None:
             append_runtime_usage(runtime, turn_index=current_state.turn_index + 1,
