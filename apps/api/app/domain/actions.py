@@ -255,6 +255,17 @@ class ExternalPairPayload(DomainModel):
     mechanism_digest: StrictStr = Field(pattern=r"^[a-f0-9]{64}$")
 
 
+class ConstraintSchedulePayload(DomainModel):
+    """Reviewed N05 operation or deterministic pending-instance transition."""
+    kind: Literal["constraint_schedule"] = "constraint_schedule"
+    definition_id: StrictStr = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$")
+    operation: Literal["apply", "remove", "schedule", "cancel", "reschedule", "condition_watch"]
+    stage: Literal["accept", "fire", "expire"]
+    source_event_id: StrictStr | None = Field(default=None, min_length=1, max_length=96)
+    base_digest: StrictStr = Field(pattern=r"^[a-f0-9]{64}$")
+    config_digest: StrictStr = Field(pattern=r"^[a-f0-9]{64}$")
+
+
 class EnvironmentTaskPayload(DomainModel):
     """Snapshot-bound reviewed N04 operation, never a model delta field."""
     kind: Literal["environment_task"] = "environment_task"
@@ -300,7 +311,8 @@ ActionPayload = Annotated[
     | ExternalPairPayload
     | EntityLifecyclePayload
     | SocialInformationPayload
-    | EnvironmentTaskPayload,
+    | EnvironmentTaskPayload
+    | ConstraintSchedulePayload,
     Field(discriminator="kind"),
 ]
 
