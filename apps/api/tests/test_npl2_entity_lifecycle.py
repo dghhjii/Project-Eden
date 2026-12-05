@@ -192,3 +192,45 @@ def test_orphan_lifecycle_event_must_not_be_interpreted_as_presence():
     with pytest.raises(ValueError, match="without durable"):
         migrate_world_state(world, corrupt)
     assert not item.available(world, initial, "ordinary-letter")
+
+
+def test_ninth_lifecycle_definition_exceeds_authority_limit_and_cannot_settle():
+    """Eight independently reviewed definitions are legal; a ninth fails closed."""
+    world, initial = fixture()
+    state = initial.model_copy(update={"turn_index": initial.turn_index + 1}, deep=True)
+    source = next(entity for entity in world.world_bible.entities
+                  if item.CONFIG in entity.components)
+    for count in range(2, 9):
+        copy = source.model_copy(deep=True)
+        copy.ref = EntityRef(kind="item", id=f"ordinary-item-{count}")
+        config = copy.components[item.CONFIG].data
+        config["source_event_id"] = f"reviewed-item-{count}-introduce"
+        config["changed_event_id"] = f"reviewed-item-{count}-change"
+        config["departure_event_id"] = f"reviewed-item-{count}-depart"
+        world.world_bible.entities.append(copy)
+    assert len(item.definitions(world)) == 8
+    item.validate_lifecycle_definitions(world)
+    candidate, = item.proposals_for(world, state)
+
+    ninth = source.model_copy(deep=True)
+    ninth.ref = EntityRef(kind="item", id="ordinary-item-9")
+    ninth_config = ninth.components[item.CONFIG].data
+    ninth_config["source_event_id"] = "reviewed-item-9-introduce"
+    ninth_config["changed_event_id"] = "reviewed-item-9-change"
+    ninth_config["departure_event_id"] = "reviewed-item-9-depart"
+    world.world_bible.entities.append(ninth)
+    assert len(item.definitions(world)) == 9
+
+    with pytest.raises(ValueError, match="too many lifecycle entities"):
+        item.validate_lifecycle_definitions(world)
+    assert item.proposals_for(world, state) == ()
+    assert not item.capacity_available(world, state) or item.proposals_for(world, state) == ()
+
+    before = state.model_dump_json()
+    settled, event = StateTransitionService.apply_director_entity_lifecycle(
+        world, state, candidate
+    )
+    assert settled == state and event is None
+    assert state.model_dump_json() == before
+    with pytest.raises(ValueError, match="too many lifecycle definitions"):
+        migrate_world_state(world, state)
