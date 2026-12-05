@@ -258,6 +258,73 @@ def _validate_pinned_wait_boundary(root, boundary, compiled_by_id):
     if boundary.kind == "repeat" and boundary.remaining_iterations != node.get("maximum"):
         raise ValueError("N09 Repeat cursor changed its reviewed iteration bound")
 
+    # N10 continuation is a bounded, typed path through the already compiled
+    # graph. Validate every edge and fingerprint on load/transition; never
+    # trust a serialized child index or caller-selected resume node.
+    frames = tuple(boundary.continuation)
+    if frames:
+        if len(frames) > dsl.MAX_DEPTH or frames[0].program_id != root.program_id:
+            raise ValueError("N10 continuation root/depth mismatch")
+        for index, frame in enumerate(frames):
+            parent = compiled_by_id.get(frame.program_id)
+            if parent is None or parent.fingerprint != frame.fingerprint:
+                raise ValueError("N10 continuation owner fingerprint is stale")
+            parent_nodes = {item["id"]: item for item in parent.normalized()["nodes"]}
+            parent_node = parent_nodes.get(frame.node_id)
+            if parent_node is None or parent_node.get("kind") != frame.kind:
+                raise ValueError("N10 continuation frame node/kind mismatch")
+            if frame.kind == "sequence":
+                children = parent_node["children"]
+                if (frame.child_index < 0 or frame.child_index >= len(children)
+                        or children[frame.child_index] != frame.child_id):
+                    raise ValueError("N10 Sequence continuation edge mismatch")
+            elif frame.kind == "parallel":
+                children = parent_node["required"] + parent_node["optional"]
+                if (frame.child_index < 0 or frame.child_index >= len(children)
+                        or children[frame.child_index] != frame.child_id):
+                    raise ValueError("N10 Parallel continuation edge mismatch")
+            elif frame.kind == "branch":
+                if (frame.child_id not in {parent_node["then"], parent_node["otherwise"]}
+                        or frame.child_index != (0 if frame.child_id == parent_node["then"] else 1)):
+                    raise ValueError("N10 Branch continuation edge mismatch")
+            elif frame.kind == "nested":
+                if frame.child_id != parent_node["program_id"]:
+                    raise ValueError("N10 Nested continuation edge mismatch")
+                child_program = compiled_by_id.get(frame.child_id)
+                if (child_program is None
+                        or (frame.child_id, child_program.fingerprint) not in parent.nested_dependencies):
+                    raise ValueError("N10 Nested continuation dependency mismatch")
+            elif frame.kind in {"delay", "repeat"}:
+                if frame.child_id != parent_node["child"] or frame.child_index != -1:
+                    raise ValueError("N10 temporal parent continuation edge mismatch")
+
+            if index:
+                previous = frames[index - 1]
+                if previous.kind == "nested":
+                    connected = frame.program_id == previous.child_id
+                else:
+                    connected = (
+                        frame.program_id == previous.program_id
+                        and frame.node_id == previous.child_id
+                    )
+                if not connected:
+                    raise ValueError("N10 continuation path is disconnected")
+
+        final = frames[-1]
+        if final.kind == "nested":
+            connected = boundary.program_id == final.child_id
+        else:
+            connected = (
+                boundary.program_id == final.program_id
+                and boundary.node_id == final.child_id
+            )
+        if not connected:
+            raise ValueError("N10 continuation does not terminate at the wait cursor")
+    elif boundary.program_id != root.program_id:
+        # Legacy N09 nested cursors remain loadable, but N10 will not execute
+        # them without a verifiable path.
+        return
+
 
 def validate_program_instance_transition(
     world: WorldDefinition,
