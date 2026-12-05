@@ -272,7 +272,7 @@ def test_tampered_candidate_state_is_rejected_by_f3(api, monkeypatch):
 
 
 
-def _review_two_turn_evolution_recipe(api, monkeypatch):
+def _review_two_turn_evolution_recipe(api, monkeypatch, *, parallel=False):
     """A real F5-reviewed 1,440-minute recipe, split by the 720-minute turn cap."""
     draft, world, raw, _action, _proposal = _pending_world(api, monkeypatch)
     mechanics = world.world_bible.mechanics
@@ -292,6 +292,21 @@ def _review_two_turn_evolution_recipe(api, monkeypatch):
         "edges": [],
         "max_total_minutes": 1440,
     }
+    if parallel:
+        mechanics["attributes"]["focus"] = {
+            "label": "Focus", "kind": "integer", "default": 10,
+            "minimum": 0, "maximum": 100000, "unit": "point"}
+        mechanics["actions"]["focus_train"] = {
+            "label": "Focus training", "minutes": 720,
+            "reviewed_evolution": {
+                **evolution, "attribute": "focus",
+            },
+        }
+        mechanics["actions"]["plan"]["reviewed_composition"]["nodes"].append({
+            "node_id": "focus_twice", "rule_id": "focus_train",
+            "operation": "evolution", "minutes": 720,
+            "writes": ["focus"], "repeat": 2,
+        })
     proposed = deepcopy(draft["world"])
     proposed["world_bible"]["mechanics"] = deepcopy(mechanics)
     world = WorldDefinition.model_validate(proposed)
@@ -343,10 +358,52 @@ def test_real_saved_turn_pauses_then_resumes_without_replaying_completed_repeat(
     assert final_activity.cursor == ("train_twice#0", "train_twice#1")
     assert final_activity.continuation == (("train_twice", 2),)
     assert final_activity.elapsed_minutes == 1440
-    assert final_activity.windows == first_activity.windows
+    assert final_activity.windows == (("train_twice", before_minute, before_minute + 1440),)
     minute2 = (state2.day_index - 1) * 1440 + state2.minute_of_day
     assert minute2 - before_minute == 1440
     assert state2.entity_attributes["character:lyra"]["skill"] == before_skill + 1440
     assert state2.model_dump(mode="json") == second.json()["world_state"]
 
 
+
+
+def test_real_saved_parallel_repeats_resume_at_wave_barrier(api, monkeypatch):
+    from app.services.ure_composition_checkpoint import decode_activities
+    saved = _review_two_turn_evolution_recipe(api, monkeypatch, parallel=True)
+    sid = saved["session_id"]
+    before = get_session(sid)["world_state"]
+    before_values = before.entity_attributes["character:lyra"]
+    start = (before.day_index - 1) * 1440 + before.minute_of_day
+    _wire(monkeypatch)
+    client = TestClient(main_module.app)
+
+    first = _run(client, sid, "Run workshop", "parallel-resume-1")
+    assert first.status_code == 200, first.text
+    state1 = get_session(sid)["world_state"]
+    activity1 = next(iter(decode_activities(state1).values()))
+    assert activity1.status == "paused"
+    assert activity1.cursor == ("focus_twice#0", "train_twice#0")
+    assert activity1.elapsed_minutes == 720
+    assert (state1.day_index - 1) * 1440 + state1.minute_of_day == start + 720
+    for key in ("skill", "focus"):
+        assert state1.entity_attributes["character:lyra"][key] == before_values[key] + 720
+
+    second = _run(client, sid, "Run workshop", "parallel-resume-2")
+    assert second.status_code == 200, second.text
+    state2 = get_session(sid)["world_state"]
+    activity2 = next(iter(decode_activities(state2).values()))
+    assert activity2.activity_id == activity1.activity_id
+    assert activity2.status == "completed"
+    assert activity2.cursor == ("focus_twice#0", "focus_twice#1",
+                                "train_twice#0", "train_twice#1")
+    assert activity2.elapsed_minutes == 1440
+    assert activity2.windows == (("focus_twice", start, start + 1440),
+                                 ("train_twice", start, start + 1440))
+    assert (state2.day_index - 1) * 1440 + state2.minute_of_day == start + 1440
+    for key in ("skill", "focus"):
+        assert state2.entity_attributes["character:lyra"][key] == before_values[key] + 1440
+    assert state2.model_dump(mode="json") == second.json()["world_state"]
+    for index, instance in ((1, 0), (2, 1)):
+        audit = read_composition_audit(sid, index)
+        assert {(receipt.node_id, receipt.instance) for receipt in audit.receipts} == {
+            ("train_twice", instance), ("focus_twice", instance)}
