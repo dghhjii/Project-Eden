@@ -568,6 +568,37 @@ async def coordinate_turn(
             if occurrence is None:
                 break
             next_state = updated
+    # N10 due processes run after a preliminary F7 projection but before
+    # N05's general due queue. This lets an NPL continuation consume its exact
+    # reviewed N05 FIRE stage first; ordinary due schedules still fall through
+    # to the existing F4 scheduler below. Final F7/N09 reconciliation follows
+    # both sets of accepted events, then F3 commits the N10 cursor patch.
+    n10_patches = ()
+    n10_receipt_ids = ()
+    if not planning_only:
+        due_n10 = any(
+            row.status == "active" and row.wait_boundary is not None
+            and row.wait_boundary.due_minute <= op.clock(next_state)
+            for row in next_state.npl_program_instances
+        )
+        if due_n10:
+            try:
+                pre_events = newly_accepted_event_ids(current_state, next_state)
+                next_state, pre_thread_warnings = StateTransitionService.apply_story_thread_reconciliation(
+                    request.world, current_state, next_state, delta, outcome.receipts,
+                    accepted_proposal_event_ids, pre_events,
+                    defer_npl_reconciliation=True,
+                )
+                if pre_thread_warnings:
+                    raise TurnRejected("primary_rejected")
+                from app.services.npl_program_scheduler import resume_due_processes
+                n10 = resume_due_processes(request.world, next_state)
+                warnings.extend(n10.warnings)
+                next_state = n10.state
+                n10_patches = n10.patches
+                n10_receipt_ids = n10.receipt_ids
+            except (ValueError, TypeError, KeyError, AttributeError):
+                raise TurnRejected("primary_rejected") from None
     # N05 uses the accepted game-time boundary of the existing F4 turn
     # coordinator, including time spent in reviewed composition. No provider
     # call, extra time advancement or real-world scheduler is introduced.
@@ -760,42 +791,21 @@ async def coordinate_turn(
         except (ValueError, TypeError, KeyError):
             raise TurnRejected("primary_rejected") from None
         warnings.extend(process_warnings)
-        # N10 consumes only server-persisted N09 cursors whose due game time
-        # has been reached by this already accepted primary turn. It reuses
-        # F4's clock and N08's F3 capability executor; no wall-clock job.
+        if n10_receipt_ids and process_warnings:
+            raise TurnRejected("primary_rejected")
         try:
-            from app.services.npl_program_scheduler import resume_due_processes
-            n10 = resume_due_processes(request.world, next_state)
-            warnings.extend(n10.warnings)
-            n10_state = n10.state
-            if n10.receipt_ids:
-                # Feed the newly accepted continuation effects back through
-                # the same F7/N09 projection before consuming the cursor.
-                n10_events = newly_accepted_event_ids(current_state, n10_state)
-                n10_state, n10_thread_warnings = StateTransitionService.apply_story_thread_reconciliation(
-                    request.world, current_state, n10_state, delta, outcome.receipts,
-                    accepted_proposal_event_ids, n10_events,
-                    defer_npl_reconciliation=True,
-                )
-                if n10_thread_warnings:
-                    raise TurnRejected("primary_rejected")
-                n10_state, n10_process_warnings = StateTransitionService.apply_npl_program_instance_reconciliation(
-                    request.world, current_state, n10_state, tuple(n08_observations),
-                )
-                if n10_process_warnings:
-                    raise TurnRejected("primary_rejected")
             next_state = StateTransitionService.apply_npl_program_execution_patches(
-                request.world, current_state, n10_state, n10.patches,
+                request.world, current_state, next_state, n10_patches,
             )
             if any(receipt_id not in {event.id for event in next_state.events}
-                   for receipt_id in n10.receipt_ids):
+                   for receipt_id in n10_receipt_ids):
                 raise TurnRejected("primary_rejected")
-            if n10.receipt_ids:
+            if n10_receipt_ids:
                 from app.services.opportunity_rules import protagonist
                 player = protagonist(request.world)
                 if player is not None:
                     notices = [event.summary for event in next_state.events
-                               if event.id in n10.receipt_ids
+                               if event.id in n10_receipt_ids
                                and event.event_type == "story_event"
                                and player.id in event.known_by_character_ids
                                and event.summary not in turn.narration]
