@@ -64,6 +64,7 @@ def test_only_live_actor_eligible_reviewed_capabilities_are_exposed():
     assert set(caps) == {"smelt", "distribute", "train"}
     assert caps["smelt"].operation == "production"
     assert caps["smelt"].minutes == 60
+    assert caps["smelt"].max_repeat == 1
     assert caps["smelt"].writes == ("character:hero.iron", "character:hero.ore")
     assert caps["distribute"].operation == "allocation"
     assert caps["distribute"].time_mode == "instant"

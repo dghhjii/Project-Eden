@@ -97,7 +97,7 @@ def build_recipe_capabilities(
                 continue
             operation = "production"
             minutes = total_minutes
-            max_repeat = min(16, spec.requested_batches)
+            max_repeat = 1
             writes = tuple(sorted({
                 f"{actor_key}.{spec.input_attribute}",
                 f"{actor_key}.{spec.output_attribute}",

@@ -161,21 +161,26 @@ def _context_digest(value):
 def build_recipe_dependencies(world, state, *, actor_key, scope, capabilities):
     """Compute current schema/formula/world/permission digests for every proposal attempt."""
     from app.services.ure_composition import COMPOSITION_VERSION
-    from app.services.ure_recipe_admission import PROPOSAL_VERSION
+    from app.services.ure_recipe_admission import (PROPOSAL_VERSION, MAX_PROPOSAL_NODES, MAX_PROPOSAL_EDGES, MAX_PROPOSAL_TOTAL_MINUTES)
     from app.services.ure_recipe_capabilities import RegisteredRecipeCapability
 
     if (type(actor_key) is not str or not actor_key
             or type(scope) is not tuple or len(scope) != 2
             or any(type(item) is not str or not item for item in scope)
             or type(capabilities) is not dict
-            or any(type(item) is not RegisteredRecipeCapability
-                   for item in capabilities.values())):
+            or any(type(item) is not RegisteredRecipeCapability or key != item.capability_id
+                   for key, item in capabilities.items())
+            or scope[0] not in {"saved", "ephemeral"}):
         raise ValueError("live recipe context required")
     schema_digest = _context_digest({
         "dependency_version": DEPENDENCY_VERSION,
         "proposal_version": PROPOSAL_VERSION,
         "composition_version": COMPOSITION_VERSION,
         "node_keys": ("node_id", "capability_id", "repeat"),
+        "max_nodes": MAX_PROPOSAL_NODES,
+        "max_edges": MAX_PROPOSAL_EDGES,
+        "max_total_minutes": MAX_PROPOSAL_TOTAL_MINUTES,
+        "max_repeat": 16,
     })
     formula_digest = _context_digest({
         "production": "ure-production-batches-v2",
