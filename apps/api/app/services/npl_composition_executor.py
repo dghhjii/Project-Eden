@@ -62,7 +62,7 @@ class DirectorContext:
     """Internal, post-primary accepted context; no model or client input."""
     previous: object
     patterns: object
-    primary_event_ids: tuple
+    primary_event_ids: frozenset[str]
     delta: object = None
     receipts: object = None
 
