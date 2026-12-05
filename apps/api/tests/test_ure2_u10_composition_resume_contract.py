@@ -14,7 +14,7 @@ from app.services.ure_composition import (
     StageWrites,
 )
 from app.services.ure_composition_checkpoint import (
-    ActivityCheckpoint, decode_activities, put_activity,
+    ActivityCheckpoint, CompositionCheckpointError, decode_activities, put_activity,
 )
 from app.services.ure_composition_states import ResumeState, compose_states
 
@@ -136,6 +136,10 @@ def test_shared_interval_window_survives_a_paused_chunk_and_checkpoint_roundtrip
     put_activity(checkpoint_state, activity)
     restored = decode_activities(checkpoint_state)[activity.activity_id]
     assert restored.windows == (("parent", 100, 105),)
+    duplicate_body = activity.body()
+    duplicate_body["cursor"] = ["parent#0", "parent#0"]
+    with pytest.raises(CompositionCheckpointError, match="duplicate"):
+        ActivityCheckpoint.from_body(duplicate_body)
 
     # A version-1 document remains readable; it simply has no saved windows.
     legacy_body = activity.body()
