@@ -174,11 +174,11 @@ def list_sessions(limit: int = 50) -> list[dict[str, Any]]:
     return [dict(row) for row in rows]
 
 
-def get_session(session_id: str) -> dict[str, Any] | None:
-    with get_connection() as connection:
+def get_session(session_id: str, *, read_only: bool = False) -> dict[str, Any] | None:
+    with (get_connection(read_only=True) if read_only else get_connection()) as connection:
         # The first read may import or repair a projection. Serialize the
         # snapshot and optional repair against external SQLite writers too.
-        connection.execute("BEGIN IMMEDIATE")
+        connection.execute("BEGIN" if read_only else "BEGIN IMMEDIATE")
         row = connection.execute(
             """
             SELECT s.*, w.world_json, r.receipt_json AS world_review_json,
@@ -221,6 +221,8 @@ def get_session(session_id: str) -> dict[str, Any] | None:
             metadata = runtime_metadata_from_legacy_state(world_state)
         projected_state = project_runtime_metadata_to_legacy_state(world_state, metadata)
         if raw_metadata is None or migrated or projection_changed or projected_state != world_state:
+            if read_only:
+                raise ValueError("preview requires an already migrated and canonical save")
             repaired = connection.execute(
                 """
                 UPDATE game_sessions
@@ -352,10 +354,11 @@ def check_turn_request(
     *, director_preference: DirectorPreference | None = None,
     expected_database_generation: int | None = None,
     structured_action: StructuredActionSelection | None = None,
+    read_only: bool = False,
 ) -> bool:
     """Read-only preflight; false means the loaded snapshot was superseded."""
     request_hash = _request_hash(player_action, director_preference, structured_action)
-    with get_connection() as connection:
+    with (get_connection(read_only=True) if read_only else get_connection()) as connection:
         if (expected_database_generation is not None
                 and get_database_generation() != expected_database_generation):
             return False
