@@ -207,7 +207,10 @@ class _Invocation:
         evaluation = conditions.Evaluation(self.world, state, binding, self.observer_id)
         program = evaluation.program
         key = node_id or program.root
-        decision = evaluation.decide(key)
+        # A program trigger admits its root once. Descendants re-evaluate
+        # stop and branch predicates on actual accepted prior effects, not
+        # the now-consumed admission condition. Nested roots admit separately.
+        decision = evaluation.decide(key, check_trigger=node_id is None)
         if decision.status in {"no_op", "stopped"}:
             return state, (), ()
         if decision.status not in {"ready", "selected"}:
@@ -414,7 +417,7 @@ def probe_player_entry(world, state, plan):
                                              plan.program.fingerprint)
     evaluation = conditions.Evaluation(world, state, binding, player.id)
     if (evaluation.decide().status != "ready"
-            or evaluation.decide(plan.player_node).status != "ready"):
+            or evaluation.decide(plan.player_node, check_trigger=False).status != "ready"):
         raise Refused("N08 player entry trigger/stop unavailable")
     package = resolve_world_profile(world.world_bible).rule_package
     rule = package.actions[plan.player_rule]
