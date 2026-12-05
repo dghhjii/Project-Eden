@@ -385,6 +385,7 @@ def _resume_state(state, activity_id, stages=()):
         completed_instances=len(entry.cursor),
         audited_instances=audited,
         windows=entry.windows,
+        turn_index=entry.turn_index,
     ), entry
 
 def prepare_reviewed_composition(world, package, state, rule, *,
