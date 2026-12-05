@@ -15,7 +15,7 @@ Repository: `dghhjii/Project-Eden`
 
 - New feature branch: `feature/ure2-u11-ai-recipe-interface-20261205`.
 - Starting point: U10 accepted candidate SHA above, with current main documentation/workflow synchronized by an ancestry-preserving merge commit.
-- Status: contract-gap repair implementation checkpoint; execution verification blocked; not locally accepted or released to OpenCode.
+- Status: frozen final local acceptance candidate; OpenCode read-only verification authorized; NOT LOCAL_ACCEPTED.
 - Formal contract: `docs/URE_2_ARCHITECTURE.md` §6 U11 and §7 U11 row.
 - Execution plan: `docs/URE_2_U11_EXECUTION.md`.
 
@@ -79,3 +79,10 @@ These inherited foundations are now connected to the live capability catalog, pl
 - All nine reported failures have corresponding source-level repairs: earlier canonical write-set ordering (`d7e9d32d0f9b8d7d19c1bc40a318636160b5c9b1`); recipe port missing-schema diagnostic (extra-field rejection unchanged); seven stale V1 bridge-context test invocations migrated to mandatory V2 registered capabilities. No V1 admission compatibility, optional catalog argument, or model-authored write/operation authority introduced.
 - Additional tests cover invalid schema variants, populated-cache forgery refusal, explicit V1 rejection, and missing live capability despite a cached graph. The no-authority assertion now first requires genuine admission. Existing focused assertions are retained or strengthened.
 - Batch code/test SHA: `0d585c811dfd9fe27bbaf261d531dc714f538d32`. No execution of the new SHA has been performed by this chat. Await the remaining old-SHA evidence; do not interrupt OpenCode or assign it repairs. Final retest on the eventual exact frozen HEAD must include `tests/test_jev_recipe_port.py`, `tests/test_ure_recipe_admission.py`, `tests/test_ure_recipe_bridge_context.py` and the complete U11 focused matrix plus full backend, Web and Windows acceptance. U11 remains NOT LOCAL_ACCEPTED; no U12/NPL2 advancement.
+
+
+## Final local acceptance candidate — current handoff (2026-12-05)
+
+- Supersedes earlier pending/hold instructions. User-reported full report for `c60f0675e5d2e37085a9f05510c150f502e5a456` is FAIL: focused 65 passed / 1 failed; full API 4301 passed / 3 skipped / 9 failed / 2 warnings; Web all five commands passed, Windows CheckOnly and six isolated runtime checks passed. Report: `C:\Users\欲望钟摆\Documents\Codex\2026-12-05\new-chat\work\eden-u11-acceptance-c60f067.md`; logs `work/log-u11-c60f067-*`. User reports original worktree unchanged, and U11 business matrix covered by existing API tests, no separate Windows process-level Fake JEV entry.
+- All nine reported failures have corresponding repairs. Frozen code/test content `593447a2cd37f9b5a10590312e114d1f7a39ed97`; subsequent commits are documentation only. Latest remote feature HEAD is the exact candidate communicated by the sole developer. See execution plan final revalidation section for complete commands, file scope, pass criteria and limitations.
+- Development environment still cannot resolve github.com via git ls-remote (exit 128); new candidate tests not executed here. Old evidence cannot certify the new SHA. OpenCode may run final unified local acceptance on the newly communicated exact SHA, read-only, in an isolated detached worktree. No source/test edits or ref mutations; fake providers and temporary SQLite only. Report evidence to this chat. No new feature or phase advancement until actual LOCAL_ACCEPTED.
