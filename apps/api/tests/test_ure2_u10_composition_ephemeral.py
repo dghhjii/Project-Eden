@@ -31,7 +31,6 @@ from app.services.state_engine import create_initial_world_state
 from app.domain.world_review import digest_text
 from test_completion_port import envelope
 from test_state_engine import make_opening, make_world
-from test_ure_check_settlement import graded_world
 from app.schemas import CharacterProfile, NPCScheduleEntry
 
 SOURCE = "Ephemeral training source."
@@ -129,6 +128,7 @@ def _world_with_ephemeral_families():
             "public_trace": True,
         },
     }
+    from test_ure_check_settlement import graded_world
     check_world = graded_world()
     check_mechanics = check_world.world_bible.mechanics
     for key in ("aptitude", "gear_slot", "lens_slot", "owned_tool", "owned_lens",
