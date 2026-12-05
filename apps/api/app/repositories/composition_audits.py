@@ -241,21 +241,36 @@ def _receipt_targets(receipt):
     return [EntityRef(kind=kind, id=identifier)]
 
 
-def _verify_committed_cursor(projected, recomputed, activity_id):
-    """The stored composition cursor must be exactly the accepted chunk cursor.
+def _verify_committed_cursor(projected, recomputed, activity_id, *,
+                             world, package, rule_id, actor_key, scope,
+                             legacy_history=False):
+    """Rebuild the whole scheduling document, not merely its cursor strings.
 
-    F3 persists the activity document after the settlement, so the detached
-    candidate still holds the pre-chunk document. The committed value must carry
-    the recomputed cursor for this activity and nothing about another activity.
+    The prior state belongs to the trusted repository baseline. F3's pure
+    cursor writer deterministically reconstructs the entry and the bounded
+    pruning of completed entries. Compare every surviving activity, including
+    the cumulative minute total, windows, branch choices, scope and review
+    binding. A legacy v1 history lacked interval windows; only historical
+    replay of such a document may omit that newly encoded field.
     """
-    from app.services.ure_composition_checkpoint import decode_activities
-    entries = decode_activities(projected)
-    entry = entries.get(activity_id)
-    _require(entry is not None, "Composition cursor was not committed")
-    _require(tuple(entry.cursor) == tuple(recomputed.cursor_after),
-             "Composition committed cursor does not match the accepted chunk")
-    _require(entry.status == recomputed.status,
-             "Composition committed cursor status mismatch")
+    from dataclasses import replace
+    import json
+    from app.services.state_transition import _commit_composition_cursor
+    from app.services.ure_composition_checkpoint import (
+        decode_activities, LEGACY_CHECKPOINT_VERSION,
+    )
+    actual = decode_activities(projected)
+    expected_state = recomputed.baseline_state.model_copy(deep=False)
+    _commit_composition_cursor(expected_state, world, recomputed, activity_id,
+                               rule_id, actor_key, scope, package)
+    expected = decode_activities(expected_state)
+    raw = projected.ure_composition_checkpoints_json
+    if (legacy_history and raw is not None
+            and json.loads(raw)["version"] == LEGACY_CHECKPOINT_VERSION):
+        expected = {key: replace(entry, windows=())
+                    for key, entry in expected.items()}
+    _require(actual == expected,
+             "Composition committed activity document does not match the accepted chunk")
 
 
 def prepare_committed_composition_audit(connection, sid, index, existing, projected,
@@ -339,7 +354,9 @@ def prepare_committed_composition_audit(connection, sid, index, existing, projec
         _require(getattr(recomputed.candidate_state, field)
                  == getattr(projected, field),
                  "Composition accepted state does not match the recomputed effect")
-    _verify_committed_cursor(projected, recomputed, capture.activity_id)
+    _verify_committed_cursor(
+        projected, recomputed, capture.activity_id, world=world, package=package,
+        rule_id=capture.rule_id, actor_key=actor_key, scope=scope)
     _require(absolute_minute(projected) - absolute_minute(baseline)
              == recomputed.elapsed_minutes,
              "Composition accepted clock interval mismatch")
@@ -542,7 +559,10 @@ def validate_composition_history(connection, sid, world, receipt, state, count,
                     _require(getattr(recomputed.candidate_state, field)
                              == getattr(state, field),
                              "Composition final replay does not match the stored state")
-                _verify_committed_cursor(state, recomputed, body.activity_id)
+                _verify_committed_cursor(
+                    state, recomputed, body.activity_id, world=world, package=package,
+                    rule_id=body.rule_id, actor_key=body.actor_key, scope=scope,
+                    legacy_history=True)
                 _require(absolute_minute(state) - absolute_minute(base_state)
                          == body.elapsed_minutes,
                          "Composition final clock interval mismatch")
