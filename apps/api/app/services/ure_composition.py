@@ -215,7 +215,31 @@ class RecipeGraph:
             span = parent.minutes * parent.repeat
             if node.minutes * node.repeat > span:
                 raise ValueError("sub-interval cannot exceed its parent interval")
+        # Shared-interval children are causally downstream of their parent
+        # even when the author omitted a redundant explicit edge.
+        self.with_implicit_edges().order()
         return True
+
+    def with_implicit_edges(self, branches=()):
+        """Return the same DAG with interval and accepted-result dependencies.
+
+        Branches and shared-interval sources are semantic dependencies, not
+        optional scheduling hints. Keeping them in one helper ensures F5, F2 and
+        F3 validate and execute the identical effective graph.
+        """
+        extra = [
+            (node.interval_source_node_id, node.node_id)
+            for node in self.nodes if node.time_mode == "shared_interval"
+        ]
+        for plan in branches:
+            extra.extend(
+                (plan.condition.source_node_id, target)
+                for target in (*plan.when_true, *plan.when_false))
+        edges = tuple(dict.fromkeys((*self.edges, *extra)))
+        if edges == self.edges:
+            return self
+        return RecipeGraph(self.version, self.recipe_id, self.nodes, edges,
+                           self.max_total_minutes)
 
     def declared_elapsed_minutes(self, branches=()):
         """World-clock advance for one run, optionally aware of branch alternatives.
@@ -239,12 +263,13 @@ class RecipeGraph:
         return self.declared_elapsed_minutes(branches)
 
     def parallel_groups(self, branches=()):
-        """Group dependency peers, allowing shared writes across exclusive branches.
+        """Group effective dependency peers, respecting exclusive branch paths.
 
         Two nodes are parallel when neither is reachable from the other. Within
         one group declared write sets must be disjoint, except when the nodes are
         on opposite sides of the same validated branch: only one side can run.
         """
+        graph = self.with_implicit_edges(branches)
         exclusive = set()
         for plan in branches:
             true_nodes = set(plan.when_true)
@@ -252,16 +277,16 @@ class RecipeGraph:
             for left in true_nodes:
                 for right in false_nodes:
                     exclusive.add(frozenset((left, right)))
-        deps = {n.node_id: set() for n in self.nodes}
-        for source, target in self.edges:
+        deps = {n.node_id: set() for n in graph.nodes}
+        for source, target in graph.edges:
             deps[target].add(source)
         levels = {}
-        for nid in self.order():
+        for nid in graph.order():
             levels[nid] = 0 if not deps[nid] else 1 + max(levels[d] for d in deps[nid])
         groups = {}
         for nid, level in levels.items():
             groups.setdefault(level, []).append(nid)
-        by_id = {n.node_id: n for n in self.nodes}
+        by_id = {n.node_id: n for n in graph.nodes}
         result = []
         for level in sorted(groups):
             members = tuple(sorted(groups[level]))
