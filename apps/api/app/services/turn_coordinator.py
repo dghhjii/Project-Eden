@@ -637,7 +637,50 @@ async def coordinate_turn(
     before_pair = None
     selected_pair = None
     accepted_pair = ()
-    director_runtime = None
+    director_runtime = runtime if runtime is not None else runtime_metadata_from_legacy_state(next_state)
+
+    async def try_n13_dynamic_recipe(port):
+        from app.services import npl_dynamic_recipe as n13
+        from app.services.director_policy import director_cooldown_active, director_policy_context
+        from app.services.runtime_scheduler import background_jev_attempted
+        from app.services.story_patterns import GoalExecutionObstruction
+
+        if director_cooldown_active(next_state):
+            return None
+        policy = director_policy_context(
+            next_state, patterns=patterns, candidates=(),
+            style=request.director_style, world=request.world,
+        )
+        if policy.get("strategy") in {None, "observe"}:
+            return None
+        if (request.director_style in {"natural_simulation", "high_pressure"}
+                and not any(isinstance(p, GoalExecutionObstruction) for p in patterns)):
+            return None
+        scope = replay_scope or ("ephemeral", str(request.world.id))
+        intent = "npl2-director:" + ":".join(str(policy.get(key) or "-")
+            for key in ("strategy", "category", "evidence_family")) + ":" + request.director_style
+        recipe_port = None if background_jev_attempted(director_runtime, next_state.turn_index) else port
+        outcome_recipe = await n13.request_dynamic_recipe(
+            request.world, next_state, intent, recipe_port,
+            scope=scope, runtime_metadata=director_runtime,
+        )
+        if not outcome_recipe.ok:
+            return None
+        recipe_director = composition.DirectorContext(
+            current_state, patterns, frozenset(accepted_proposal_event_ids),
+            delta, outcome.receipts, style=request.director_style,
+        )
+        composed_recipe = composition.execute_dynamic_recipe(
+            request.world, next_state, outcome_recipe.binding,
+            n13._protagonist_key(request.world).split(":", 1)[1],
+            director=recipe_director,
+        )
+        if composed_recipe.status != "accepted":
+            n13.invalidate_recipe(intent)
+            return None
+        n13.remember_verified_recipe(intent, outcome_recipe.binding)
+        return composed_recipe
+
     # Opt-in only suppresses NEW director interventions. Existing accepted facts,
     # claim/refusal choices, primary/social settlement and clocks remain unchanged.
     if not (contest_disengage or dynamic_execution or planning_only) and not cache.budget_blocked and director_preference != "no_intervention":
@@ -663,6 +706,20 @@ async def coordinate_turn(
                     composed_director_step, = composed.director_steps
                     n08_director_ids.update(e.id for e in composed_director_step.events)
                     break
+            if composed_director_step is None:
+                local_candidates = ranked_opportunity_candidates(
+                    request.world, current_state, next_state, patterns, accepted_proposal_event_ids,
+                    delta=delta, receipts=outcome.receipts, director_style=request.director_style,
+                )
+                local_candidates = tuple(p for p in local_candidates
+                                         if not composition.proposal_reserved(p, reserved))
+                if not local_candidates:
+                    dynamic_recipe = await try_n13_dynamic_recipe(None)
+                    if dynamic_recipe is not None:
+                        next_state = dynamic_recipe.state
+                        composed_director_step, = dynamic_recipe.director_steps
+                        n08_receipts.update({e.id: e.model_dump_json() for e in next_state.events
+                                             if e.id in dynamic_recipe.receipt_ids})
             if composed_director_step is not None:
                 proposal = None
             elif reserved:
@@ -680,7 +737,6 @@ async def coordinate_turn(
                                               director_style=request.director_style)
         else:
             # Explicit injection is exercised only by fake ports in this slice.
-            director_runtime = runtime if runtime is not None else runtime_metadata_from_legacy_state(next_state)
             candidates = ranked_opportunity_candidates(
                 request.world, current_state, next_state, patterns, accepted_proposal_event_ids,
                 delta=delta, receipts=outcome.receipts, director_style=request.director_style,
@@ -690,11 +746,20 @@ async def coordinate_turn(
                 cache.creative_pair if isinstance(cache, StoryCompletionMetrics) else None,
                 current_state, next_state, candidates,
             )
-            proposal = await select_jev_opportunity(
-                request.world, next_state, candidates, director_runtime, director_port,
-                style=request.director_style, patterns=patterns,
-                **({"creative_pair": creative_pair} if creative_pair is not None else {}),
-            )
+            if not candidates:
+                dynamic_recipe = await try_n13_dynamic_recipe(director_port)
+                if dynamic_recipe is not None:
+                    next_state = dynamic_recipe.state
+                    composed_director_step, = dynamic_recipe.director_steps
+                    n08_receipts.update({e.id: e.model_dump_json() for e in next_state.events
+                                         if e.id in dynamic_recipe.receipt_ids})
+                proposal = None
+            else:
+                proposal = await select_jev_opportunity(
+                    request.world, next_state, candidates, director_runtime, director_port,
+                    style=request.director_style, patterns=patterns,
+                    **({"creative_pair": creative_pair} if creative_pair is not None else {}),
+                )
         # N02 ordinary reviewed item lifecycle shares the one-intervention slot.
         # Do not override explicit JEV no-intervention or an existing selection.
         if proposal is None and director_port is None and composed_director_step is None:
@@ -710,7 +775,12 @@ async def coordinate_turn(
             # proposal from the AST or treating a detached candidate as history.
             step = composed_director_step
             payload = step.proposal.payload
-            if isinstance(payload, ExternalPairPayload):
+            from app.services.npl_dynamic_recipe import NplRecipeActionPayload
+            if isinstance(payload, NplRecipeActionPayload):
+                # N13 already reconciles the complete multi-receipt stage through
+                # N08/F3; it is not a legacy single opening/grant/pair proposal.
+                pass
+            elif isinstance(payload, ExternalPairPayload):
                 before_pair = step.before
                 selected_pair = step.proposal
                 accepted_pair = tuple(e.model_dump_json() for e in step.events)
