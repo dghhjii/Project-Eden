@@ -489,13 +489,16 @@ def _same_stage_receipt_for_subtree(world, state, compiled, program_id, node_id)
             collect(current_program_id, node["child"])
 
     collect(program_id, node_id)
-    return any(
-        event.turn_index == state.turn_index
-        and event.event_type == "story_event"
-        and event.source_action_id == event.id
-        and any(ref.storage_key in sources for ref in event.target_refs)
+    observed_sources = {
+        ref.storage_key
         for event in state.events
-    )
+        if event.event_type == "story_event" and event.source_action_id == event.id
+        for ref in event.target_refs
+        if ref.storage_key in sources
+    }
+    # Skip a subtree only when every effect source already has a canonical
+    # receipt. A partially consumed multi-effect subtree remains fail-closed.
+    return bool(sources) and sources.issubset(observed_sources)
 
 
 def execute_reviewed_stage(world, state, binding, observer_id, *, director=None):
@@ -719,11 +722,6 @@ def resume_waiting_stage(world, state, instance, observer_id, *, director=None):
         world, state, instance.program_id, instance.program_fingerprint,
     )
     compiler.revalidate_binding(world, state, root_binding)
-    if _same_stage_receipt_for_subtree(
-        world, state, compiled, boundary.program_id, boundary.child_id,
-    ):
-        return CompositionResult("waiting", state, boundary=boundary)
-
     frames = tuple(boundary.continuation)
     engine = _Invocation(world.model_copy(deep=True), observer_id, director, due_mode=True)
 
@@ -774,6 +772,13 @@ def resume_waiting_stage(world, state, instance, observer_id, *, director=None):
     )
     if current_stage_key in instance.completed_stage_keys:
         raise Refused("N10 temporal stage would replay")
+    if _same_stage_receipt_for_subtree(
+        world, state, compiled, boundary.program_id, boundary.child_id,
+    ):
+        # Every effect in this exact subtree already has an accepted owner
+        # receipt. Consume the stale cursor as a no-op instead of retrying a
+        # permanently unavailable capability or replaying an old occurrence.
+        return unwind(state, (), (), frames, [current_stage_key])
 
     # Re-evaluate every path condition before performing the resumed effect.
     # A changed branch/finished Repeat cancels the old cursor and continues
