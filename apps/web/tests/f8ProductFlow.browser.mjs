@@ -147,6 +147,9 @@ test("F8 live browser: import, review, play, feedback, save and restore", { time
     await page.getByRole("button", { name: "继续故事" }).click();
     await verifyFeedback();
     assert.deepEqual((await read(sessionPath)).world_state, third.world_state);
+    // Director style is a per-turn UI preference, not part of the SQLite save.
+    // Re-select it after restoring the backup before asserting the next request.
+    await page.locator(".director-style select").selectOption("daily_life");
     const fourth = await clickTurn(page.getByRole("button", { name: /前往档案馆/ }), 4);
     assert.equal(fourth.world_state.current_location_id, "archive");
     assert.equal(fourth.world_state.explored_location_ids.length, 2);
