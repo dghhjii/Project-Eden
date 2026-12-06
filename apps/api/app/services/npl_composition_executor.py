@@ -775,27 +775,6 @@ def resume_waiting_stage(world, state, instance, observer_id, *, director=None):
     if current_stage_key in instance.completed_stage_keys:
         raise Refused("N10 temporal stage would replay")
 
-    parallel_index = next((i for i, frame in enumerate(frames)
-                           if frame.kind == "parallel"), None)
-    if parallel_index is not None:
-        # A Delay inside Parallel can be resumed atomically by replaying the
-        # entire required group from one pre-stage snapshot. Repeat inside a
-        # Parallel remains blocked because its siblings would need durable
-        # per-iteration receipts to avoid replay.
-        if (boundary.kind != "delay" or child.get("kind") != "effect"
-                or any(frame.kind == "repeat" for frame in frames[parallel_index + 1:])):
-            return blocked()
-        frame = frames[parallel_index]
-        try:
-            changed, ids, trace = engine.run(
-                frame.program_id, frame.fingerprint, state,
-                frame.node_id, root_program_id=instance.program_id,
-                resume_boundary=boundary.model_copy(update={"continuation": []}),
-            )
-        except (Deferred, Refused):
-            return blocked()
-        return unwind(changed, ids, trace, tuple(frames[:parallel_index]), [current_stage_key])
-
     # Re-evaluate every path condition before performing the resumed effect.
     # A changed branch/finished Repeat cancels the old cursor and continues
     # only the still-valid outer composition path.
@@ -857,9 +836,21 @@ def resume_waiting_stage(world, state, instance, observer_id, *, director=None):
             if decision.status not in {"ready", "selected"}:
                 return blocked()
         elif frame.kind == "parallel":
-            # The detached parallel executor must prove all legs against the
-            # same pre-stage snapshot. A partial branch replay is forbidden.
-            return blocked()
+            # Earlier Branch/Repeat/Nested ancestors have already been
+            # re-evaluated above. Replay the whole required Parallel group
+            # from one pre-stage snapshot; never commit a partial leg.
+            if (boundary.kind != "delay" or child.get("kind") != "effect"
+                    or any(parent.kind == "repeat" for parent in frames[index + 1:])):
+                return blocked()
+            try:
+                changed, ids, trace = engine.run(
+                    frame.program_id, frame.fingerprint, state,
+                    frame.node_id, root_program_id=instance.program_id,
+                    resume_boundary=boundary.model_copy(update={"continuation": []}),
+                )
+            except (Deferred, Refused):
+                return blocked()
+            return unwind(changed, ids, trace, tuple(frames[:index]), [current_stage_key])
 
     if boundary.kind == "repeat":
         stop = bind_eval(boundary.program_id, boundary.fingerprint, state).evaluate(
