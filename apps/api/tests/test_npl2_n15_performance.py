@@ -271,9 +271,12 @@ def _saved_turn(offline, session_id, request_id):
 
 def _seed_one_waiting_process():
     world, initial, _constraint_ids, _thread_ids = _prepare_real_due_workload(1, 1)
+    # N05 acceptance is a prior accepted owner receipt. N08 activation must
+    # happen on the next F3 turn, not in the same revision as that receipt.
+    activation_state = initial_stage(world, initial)
     plans = {row.program.program_id: row for row in compiler.activation_plans(world)}
     plan = plans["mixed"]
-    result = executor.execute_activated(world, initial, plan)
+    result = executor.execute_activated(world, activation_state, plan)
     assert result.status == "waiting" and result.boundary is not None
     observation = NplCompositionObservation(
         program_id="mixed",
@@ -287,11 +290,11 @@ def _seed_one_waiting_process():
             },
         ),
     )
-    candidate = initial.model_copy(
-        update={"turn_index": initial.turn_index + 1}, deep=True,
+    candidate = activation_state.model_copy(
+        update={"turn_index": activation_state.turn_index + 1}, deep=True,
     )
     started, warnings = StateTransitionService.apply_npl_program_instance_reconciliation(
-        world, initial, candidate, (observation,),
+        world, activation_state, candidate, (observation,),
     )
     assert not warnings
     process, = started.npl_program_instances
@@ -547,6 +550,17 @@ def test_npl2_real_n10_attempts_one_sibling_process_per_f7_thread_then_drains(
         "second process on the same F7 thread" in warning
         for warning in second["state_warnings"]
     )
+    process_to_constraint = {
+        "mixed": constraint_ids[0],
+        "mixed-load-1": constraint_ids[1],
+    }
+    deferred_key = process_to_constraint[deferred[0].program_id]
+    completed_key = process_to_constraint[completed[0].program_id]
+    assert n05.row_for(world, once, deferred_key).status == "pending"
+    assert n05.occurrence(deferred_key, "fire") not in {event.id for event in once.events}
+    assert n05.row_for(world, once, completed_key).status == "active"
+    assert n05.occurrence(completed_key, "fire") in {event.id for event in once.events}
+    assert completed[0].execution_receipt_ids == [n05.occurrence(completed_key, "fire")]
 
     third = _saved_turn(offline, session_id, "n15-04-sibling-second-due")
     drained = get_session(session_id)["world_state"]
@@ -558,6 +572,12 @@ def test_npl2_real_n10_attempts_one_sibling_process_per_f7_thread_then_drains(
         for row in drained.npl_program_instances
         for receipt_id in row.execution_receipt_ids
     } == {n05.occurrence(key, "fire") for key in constraint_ids}
+    assert all(
+        row.execution_receipt_ids == [n05.occurrence(
+            process_to_constraint[row.program_id], "fire",
+        )]
+        for row in drained.npl_program_instances
+    )
     assert all(
         n05.row_for(world, drained, key).status == "active"
         and n05.row_for(world, drained, key).fired_turn <= drained.turn_index
