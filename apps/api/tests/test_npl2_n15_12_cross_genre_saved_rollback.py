@@ -9,6 +9,7 @@ must be rejected. All providers are fakes and SQLite is disposable.
 
 import json
 
+import pytest
 from fastapi.testclient import TestClient
 
 from app import main as main_module
@@ -80,9 +81,6 @@ def _session_projection(session):
     }
 
 
-import pytest
-
-
 @pytest.mark.parametrize("genre", GENRES, ids=GENRES)
 def test_each_genre_saved_npl_chain_rolls_back_retries_once_and_rejects_replay(
     offline, monkeypatch, genre,
@@ -117,7 +115,7 @@ def test_each_genre_saved_npl_chain_rolls_back_retries_once_and_rejects_replay(
 
     async def deliver_meeting(messages, **kwargs):
         revision = json.loads(
-            messages[2]["content"].split("\\n", 1)[1]
+            messages[2]["content"].split("\n", 1)[1]
         )["turn_index"]
         delta = (
             meeting_payload
