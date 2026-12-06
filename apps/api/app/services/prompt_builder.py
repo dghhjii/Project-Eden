@@ -477,6 +477,7 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "只使用当前有界图和直接边，不做传递闭包；不得根据相同人物、地点、参与者、文本相似或缺失边推断关系。"
             "空列表只表示当前有界证据中没有符合条件的关系，不证明目标彼此独立，也不证明发生分叉。"
             "cause 仅表示保留事件中的直接且共同知晓的已接受因果边；reinforce/inhibit 仅表示该因果链上的新接受事件通过真实 NPC Goal progress/status 变化强化或抑制同一目标，不代表情绪或主观动机。"
+            "reinforce/inhibit 仅在目标事件仍是该目标的当前 last_event 且记录的 after progress/status 与当前目标快照一致时投影；旧账本记录不代表当前仍有效的影响。"
             "merge/split 仅表示 F7 已验证的持久线程血缘；不得由 shared_occurrence 或 recorded_causal_fork 自动推断。"
             "这些关系是只读导演规划线索，不是持久线程身份、线程闭合、全局结局、人物动机或玩家偏好；不得自动创建事件或改变状态。"
             "关系不会授予任何人物新知识；不得向人物泄露其 actor_known_events 未授权的其他人物私有目标或事件。"
