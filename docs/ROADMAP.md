@@ -6,12 +6,13 @@ N13 LOCAL_ACCEPTED: exact user-reported SHA ae9e73f4741c174b5c10ad27bd75e1d88a84
 
 N14-01 LOCAL_ACCEPTED: exact user-reported SHA 287371c52784814223a2617de7d5094d1c8c2f6e; 1 passed / 0 failed / 0 skipped. F5 reviewed world -> saved F8 turn -> F6 local NPC -> F7 evidence -> F3 SQLite.
 
-N14-02 IN PROGRESS: N02 resource grant -> URE2 U07 multi-resource production -> N04 task from the exact accepted production event -> F7 goal thread -> F3 SQLite reload. Actual Saved/Ephemeral HTTP consumers are compared. Candidate not yet locally accepted. See docs/NPL_2_N14_EXECUTION.md.
+N14-02 LOCAL_ACCEPTED: exact user-reported SHA 24afa9155fee629098cbc527ffb2f555a49cd5b1; N14 backend modules 2 passed / 0 failed / 0 skipped. N02 grant -> URE2 U07 production -> N04 task from exact accepted event -> F7 goal thread -> F3 SQLite; Saved/Ephemeral parity.
+
+N14-03 IN PROGRESS: real Chromium/Vite F8 browser selects the N02-unlocked URE2 production action, verifies N04 task and accepted event in the rendered UI, and reloads the persisted result. Exact test matrix: docs/NPL_2_N14_EXECUTION.md.
 
 N10 finite LOCAL_ACCEPTED: exact user-reported candidate 4c354ce1fd1df20fec40fc5162fac08d74c8f4657; six commands 270 passed / 0 failed / 0 skipped, plus 165 event-retention passes and an effective FIRE-pin mutation probe. No full NPL2 exit implied.
 
 N11 LOCAL_ACCEPTED: user-reported exact SHA 3e5815ce0e1456740d468273fe31719642ee8668, ref acceptance/n11-3e5815c; user-reported test_story_threads.py 70 passed. This chat verified the exact GitHub commit.
-
 
 **N08 finite LOCAL_ACCEPTED:** user-forwarded OpenCode result for `c2654339018df50ed15a39d358403cb8eae266e5`: N08 47 passed; N06/N07 combined 115 passed. This closes only the bounded N08 candidate, not N09/N10 or the full NPL2 stage.
 

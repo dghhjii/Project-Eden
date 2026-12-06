@@ -14,7 +14,8 @@
     "preview": "vite preview",
     "test:review-page": "node --test tests/worldReviewPage.browser.mjs",
     "test:product-flow": "node --test tests/f8ProductFlow.browser.mjs",
-    "test:ure2-flow": "node --test tests/u12RecipeFlow.browser.mjs"
+    "test:ure2-flow": "node --test tests/u12RecipeFlow.browser.mjs",
+    "test:n14-browser": "node --test tests/n14UreBridgeFlow.browser.mjs"
   },
   "dependencies": {
     "pixi.js": "^8.8.1",
