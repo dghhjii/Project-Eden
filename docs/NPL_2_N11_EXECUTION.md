@@ -40,20 +40,21 @@ Cause remains derived from the existing event causal field. Merge/split remain p
 
 Run from `apps/api` on one frozen SHA in a detached worktree. OpenCode is read-only; no source edits, commits, pushes, Actions, real provider, real player save or default full backend suite.
 
-1. **N11 focused** — `pytest -q tests/test_story_threads.py -k "n11 or persists_merge_then_split or primary_director_consumes_persistent_merge_split"` and `pytest -q tests/test_event_semantics.py`
+1. **N11 + F7 graph/lineage** — `pytest -q tests/test_story_threads.py`
    - exact direct cause only;
    - reinforce on progress increase / completion;
    - inhibit on accepted suspension/failure status;
    - no cause, no joint witness, private source, unchanged goal state;
    - relation identity, old-save default, save/reload, 16/thread and 256/global caps;
    - event-prune cleanup and no resurrection;
-   - F3 canonical recomputation against forged client-supplied relation rows.
-2. **F7 thread graph and lifecycle** — `pytest -q tests/test_story_threads.py`
-   - existing shared occurrence, direct causal fork, merge/split, terminal monotonicity and real prompt-consumer tests.
-3. **N09/N10 interaction** — `pytest -q tests/test_npl2_n09_lifecycle.py tests/test_npl2_n10_scheduler.py`
+   - F3 canonical recomputation against forged client-supplied relation rows;
+   - existing F7 shared occurrence, causal fork, merge/split, terminal monotonicity and Saved/Ephemeral director consumption.
+2. **Cause semantics** — `pytest -q tests/test_event_semantics.py`
+   - direct accepted causal edges remain bounded, ordered, jointly known and fail closed.
+3. **N07 / N08 consumers** — `pytest -q tests/test_npl2_n07_conditions.py tests/test_npl2_n08_composition.py`
+   - actual goal progress/status remains the condition source; no inferred condition truth or composition regression.
+4. **N09 / N10 interaction** — `pytest -q tests/test_npl2_n09_lifecycle.py tests/test_npl2_n10_scheduler.py`
    - process-to-thread identity, terminal behavior, due cursor, Saved/Ephemeral and atomic persistence remain unchanged.
-4. **N07 / N08 consumers** — `pytest -q tests/test_npl2_n07_conditions.py tests/test_npl2_n08_composition.py`
-   - the exact goal progress/status source consumed by condition evaluation remains valid; no inferred condition truth.
 5. **F3 session transaction** — `pytest -q tests/test_session_turn_atomicity.py`
    - Saved/Ephemeral relation projection parity, rollback and duplicate request behavior.
 
