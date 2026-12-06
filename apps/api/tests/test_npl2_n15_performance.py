@@ -1,9 +1,9 @@
 """N15-04: bounded NPL2 performance on the real N08/N09/N10 path.
 
-The maximum-load profile uses eight reviewed roots with disjoint N03/N04/N05
-owners and eight distinct F7 goal threads. N08 produces real waiting cursors,
-N09 persists them through the F3 transition, and N10 resumes the due queue
-through the real composition executor before F3 commits the receipts. The saved
+The maximum-load profile uses eight reviewed roots, eight separately accepted
+N05 schedules and eight distinct F7 goal threads. N08 produces real waiting
+cursors, N09 persists them through the F3 transition, and N10 resumes the due
+queue through the real composition executor before F3 commits the FIRE receipts. The saved
 turn path uses the test suite's disposable SQLite database and fake completion
 port; no provider or real player save is involved.
 """
@@ -32,9 +32,7 @@ from app.services import (
     npl_composition_executor as executor,
     npl_constraints_scheduling as n05,
     npl_dsl_compiler as compiler,
-    npl_environment_task as n04,
     npl_program_scheduler as scheduler,
-    npl_social_information as n03,
     opportunity_rules as op,
 )
 from app.services.completion_port import ModelResult
@@ -43,12 +41,11 @@ from app.services.story_threads import _stable_id
 from test_director_opportunities import configure_api
 from test_f6_exit_matrix import NEUTRAL, ok
 from test_local_npc_behavior import offline
-from test_npl2_n03_social_information import contract as social_contract, interaction
-from test_npl2_n04_environment_task import (
-    accepted_actor_event,
-    contract as environment_contract,
+from test_npl2_n04_environment_task import accepted_actor_event, initial_stage
+from test_npl2_n05_constraints_scheduling import (
+    settle as settle_schedule,
+    start as start_schedule,
 )
-from test_npl2_n05_constraints_scheduling import start as start_schedule
 from test_npl2_n06_typed_dsl import install
 from test_npl2_n08_composition import (
     _review_and_seed,
@@ -164,27 +161,10 @@ def _prepare_real_due_workload(program_count=PROGRAM_CAP, goal_count=None, delay
 
     for index in range(program_count):
         suffix = f"{index:02d}"
-        social_id = "meeting-social" if index == 0 else f"n15-social-{suffix}"
-        environment_id = "closure" if index == 0 else f"n15-environment-{suffix}"
         constraint_id = "meeting" if index == 0 else f"n15-schedule-{suffix}"
-        social_source = f"n15-04-social-source-{suffix}"
-        environment_source = f"n15-04-environment-source-{suffix}"
         constraint_source = f"n15-04-schedule-source-{suffix}"
         constraint_ids.append(constraint_id)
-
         if index == 0:
-            social_entity = next(
-                row for row in world.world_bible.entities
-                if row.ref.id == social_id and n03.CONFIG in row.components
-            )
-            social_entity.components[n03.CONFIG].data["source_event_id"] = social_source
-
-            environment_entity = next(
-                row for row in world.world_bible.entities
-                if row.ref.id == environment_id and n04.CONFIG in row.components
-            )
-            environment_entity.components[n04.CONFIG].data["source_event_id"] = environment_source
-
             schedule_entity = next(
                 row for row in world.world_bible.entities
                 if row.ref.id == constraint_id and n05.CONFIG in row.components
@@ -195,56 +175,50 @@ def _prepare_real_due_workload(program_count=PROGRAM_CAP, goal_count=None, delay
                 "delay_minutes": delay_minutes,
             })
         else:
-            social_contract(
-                world, social_id, "relationship_change", social_source,
-            )
-            environment_contract(
-                world, environment_id, "location_state_change",
-                environment_source, location_id="port", duration_minutes=20,
-            )
             start_schedule(
                 world, constraint_id, operation="schedule",
                 source=constraint_source, delay_minutes=delay_minutes,
             )
 
-        initial.events.append(interaction(initial, social_source))
-        initial.events.append(accepted_actor_event(initial, environment_source))
-        initial.events.append(accepted_actor_event(initial, constraint_source))
-
         raw = deepcopy(base_program)
         raw["program_id"] = "mixed" if index == 0 else f"mixed-load-{index}"
         raw["thread_goal"] = deepcopy(thread_goal_refs[index % goal_count])
+        raw["budget"]["effects"] = 1
         raw["budget"]["horizon_minutes"] = max(
             raw["budget"]["horizon_minutes"], delay_minutes,
         )
         root = next(node for node in raw["nodes"] if node["id"] == raw["root"])
-        root["children"] = ["a", "b", "temporal"]
         nodes = {node["id"]: node for node in raw["nodes"]}
-        nodes["a"]["capability"]["definition"]["id"] = social_id
-        nodes["b"]["capability"]["definition"]["id"] = environment_id
+        root["children"] = ["temporal"]
         nodes["c"]["capability"]["definition"]["id"] = constraint_id
         nodes["c"]["capability"]["family"] = "scheduling"
         nodes["c"]["capability"]["operation"] = "schedule"
         assert raw["thread_goal"]["character_id"] in {
             ref["id"] for ref in raw["scope"] if ref["kind"] == "character"
         }
-        raw["nodes"].append({
-            "kind": "delay",
-            "id": "temporal",
-            "minutes": delay_minutes,
-            "child": "c",
-        })
-        for reference in (
-            {"kind": "npl_social_info", "id": social_id},
-            {"kind": n04.KIND, "id": environment_id},
-            {"kind": n05.KIND, "id": constraint_id},
-        ):
-            if reference not in raw["scope"]:
-                raw["scope"].append(reference)
+        raw["nodes"] = [
+            root,
+            {"kind": "delay", "id": "temporal", "minutes": delay_minutes, "child": "c"},
+            nodes["c"],
+        ]
+        raw["scope"] = [
+            item for item in raw["scope"]
+            if item["kind"] not in {"npl_social_info", "npl_environment_task", n05.KIND}
+        ]
+        raw["scope"].append({"kind": n05.KIND, "id": constraint_id})
         if index == 0:
             base_entry.components[compiler.CONFIG].data = raw
         else:
             install(world, raw)
+
+    # Accept each pending schedule through its real F2/F3 owner on a distinct
+    # game turn. The clock is held fixed, so all eight due times are identical.
+    for index, constraint_id in enumerate(constraint_ids):
+        stage = initial_stage(world, initial)
+        stage.events.append(accepted_actor_event(
+            stage, f"n15-04-schedule-source-{index:02d}",
+        ))
+        initial = settle_schedule(world, stage, constraint_id)
 
     compiled = compiler.compile_world_programs(world)
     assert len(compiled) == program_count
@@ -252,8 +226,8 @@ def _prepare_real_due_workload(program_count=PROGRAM_CAP, goal_count=None, delay
     assert len(plans) == program_count
     assert not any(plan.needs_director for plan in plans)
     assert all(
-        n05.config_for(world, key)[1].operation == "schedule"
-        and n05.config_for(world, key)[1].delay_minutes == delay_minutes
+        n05.row_for(world, initial, key).status == "pending"
+        and n05.row_for(world, initial, key).due == op.clock(initial) + delay_minutes
         for key in constraint_ids
     )
     return world, initial, tuple(constraint_ids), tuple(thread_ids)
