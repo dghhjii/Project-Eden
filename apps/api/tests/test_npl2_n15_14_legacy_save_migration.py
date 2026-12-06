@@ -64,9 +64,10 @@ def _accepted_relation(state: WorldState, thread_id: str):
         created_turn=state.turn_index,
     )
     state.events.extend((source, target))
-    state.npl_event_relations = [relation]
+    state.npl_event_relations.append(relation)
     # Validate the synthetic accepted evidence before writing the historical wire form.
-    return WorldState.model_validate(state.model_dump(mode="json")), relation
+    validated = WorldState.model_validate(state.model_dump(mode="json"))
+    return validated, relation
 
 
 @pytest.mark.parametrize(
@@ -92,6 +93,7 @@ def test_legacy_saved_npl_snapshot_migrates_on_load_and_is_idempotent(
     assert any(row.thread_id == thread_id for row in state.npl_program_instances)
 
     state, relation = _accepted_relation(state, thread_id)
+    relations_before = list(state.npl_event_relations)
     historical = state.model_dump(mode="json")
     historical["schema_version"] = source_version
     # These keys did not exist at v20's predecessor boundary and are untrusted.
@@ -116,7 +118,8 @@ def test_legacy_saved_npl_snapshot_migrates_on_load_and_is_idempotent(
     assert migrated.director_cooldown_until_minute == 0
 
     if relation_is_authoritative:
-        assert migrated.npl_event_relations == [relation]
+        assert migrated.npl_event_relations == relations_before
+        assert relation in migrated.npl_event_relations
     else:
         # v18 predates N11: same-named JSON is an ignored extension, not evidence.
         assert migrated.npl_event_relations == []
