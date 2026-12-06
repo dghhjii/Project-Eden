@@ -1,6 +1,6 @@
 # NPL 2.0 — N15 Formal Exit
 
-Status: **IN PROGRESS**. N15-01 through N15-03 have bounded local evidence; N15-04 is the current performance candidate. No NPL 2.0 formal exit is claimed.
+Status: **IN PROGRESS**. N15-01, N15-03, N15-04 and N15-05 have bounded LOCAL_ACCEPTED evidence; N15-02 is covered by N14-05; N15-06 is the current HTTP recipe-cache acceptance candidate. No NPL 2.0 formal exit is claimed.
 
 ## Entry baseline
 
@@ -38,6 +38,12 @@ Expected for the new focused file: 5 passed / 0 failed / 0 skipped. Record actua
 
 All fixtures use synthetic WorldDefinitions, Fake completion/JEV, and disposable SQLite. No real provider, paid call, production clock, or real player save.
 
+**LOCAL_ACCEPTED** at exact SHA `47dce58f5c3eb82990622dd7f3b6acccd88f28d0`: user-forwarded Windows result for the focused five-genre file, **28 passed**. This is the bounded N02/URE2/N04 production-bridge slice, not the full cross-genre NPL matrix.
+
+
+## N15-02 — historical court cross-turn integration
+
+**COVERED by N14-05; no separate branch or acceptance required.** The exact test file `apps/api/tests/test_npl2_n15_historical_court.py` has identical Blob `c5887b6a76b02d00e36e8cecdd128845ae6b1ec9` at N14-05 SHA `0baaaf588757bbce25ede7752c054bd0f9aaf089` and N15-05 base `4cbd3f9450bbaecc6b400953c9d0a7c9ca41dfdb`. N14-05 Windows acceptance included the two tests in its **226 passed** result; the same two tests were independently rerun at `4cbd3f9450bbaecc6b400953c9d0a7c9ca41dfdb` and passed **2/2**. Covered path: N03 scoped information, N04 goal-owned task, N05 schedule, N08 atomic composition, N09 persistence, N10 resume, F7 thread, Saved/Ephemeral parity, SQLite reload and replay rejection. Do not duplicate or re-run this slice.
 
 ## N15-03 — multi-process lifecycle and 365-day durability
 
@@ -45,7 +51,7 @@ All fixtures use synthetic WorldDefinitions, Fake completion/JEV, and disposable
 
 ## N15-04 — bounded performance and load profile
 
-**Candidate; Windows-local acceptance pending.** Branch: `feature/npl2-n15-04-fix-sibling-receipts-20261207`. Repair parent: `f0c299397ac28b3818d16321c8e5f4ad5a6f6b73`; N15-03 accepted baseline: `9546bbe737ad7f72dc11c911f81295c6a6d48c54`. The current `main` is divergent; do not rebase this candidate onto it or modify the sealed N15-03 branch.
+**LOCAL_ACCEPTED** at exact SHA `2f803a227d17ba24c9156518fe439c1e467f83c8`, branch `feature/npl2-n15-04-fix-sibling-receipts-20261207`. User-forwarded Windows result: focused performance file 4 passed; sibling/atomicity regressions 18 passed; N15 long-run/genre/history 9 passed; N08/N09/N10/story-thread/N14 regressions 160 passed; total **191 passed / 0 failed**. Measured: 8 reviewed programs, 8 persisted waiting roots, 8 completed due processes, 8 accepted N05 FIRE receipts; compile 0.059s, N08/N09 saved turn 6.82s, N10 due turn 14.09s, end-to-end 20.97s, 0.568 due processes/s, traced peak 7.4 MiB, provider calls 0. Repair parent: `f0c299397ac28b3818d16321c8e5f4ad5a6f6b73`; N15-03 accepted baseline: `9546bbe737ad7f72dc11c911f81295c6a6d48c54`. The current `main` is divergent; do not rebase this candidate onto it or modify the sealed N15-03 branch.
 
 This candidate changes one scoped production file (`apps/api/app/services/turn_coordinator.py`) and the focused performance test; the remaining changes update coordination/status documentation. It replaces the rejected `b12c72e` queue benchmark: that version monkeypatched `resume_waiting_stage`, so it could not establish real N10 execution or queue behavior. The first real-chain candidate `c527c70c260fb912863bf5262d91a2cfc4366915` exceeded the per-character goal cap and tried to resume an immediate N05 `apply` as a `fire`; `f0c299397ac28b3818d16321c8e5f4ad5a6f6b73` fixed those fixture defects and passed the 8-root maximum-load test, but its fresh local run exposed two additional failures: the direct Delay helper activated N08 in the same F3 turn as the N05 accept receipt, and the generic N05 due queue fired the schedule owned by an N10 sibling that had been deferred by the one-attempt-per-F7-thread rule. The current repair advances the direct helper through an accepted F3 turn before N08 activation, and reserves exact N05 FIRE proposals belonging to still-waiting N10 cursors from the generic queue. N10 cursors completed in the current turn are excluded from that reservation set; a deferred sibling remains pending until its own N10 continuation. No permission guard, threshold or expected receipt count is weakened.
 
@@ -99,15 +105,35 @@ To preserve the accepted N14 scope, also run the existing N14 regression matrix 
 
 All fixtures remain synthetic, providers fake/mock, and SQLite disposable. No full backend suite, GitHub Actions acceptance, live provider, real player save or production-clock test for this slice. A failure returns to this same development chat; do not edit the frozen worktree or weaken thresholds/assertions.
 
+## N15-05 — all 25 primitive positive/negative consumers
+
+**LOCAL_ACCEPTED** at exact SHA `4cbd3f9450bbaecc6b400953c9d0a7c9ca41dfdb`, branch `feature/npl2-n15-05-consumer-closure-20261207`. User-forwarded Windows result: focused consumer matrix **51 passed**, nine-file registry/resource/entity/social/environment/constraint/opportunity regression **194 passed**, total **245 passed / 0 failed**. All 25 positive and all 25 negative real downstream consumers were exercised; the live-registry completeness assertion passed. No production code changed in this slice.
+
+## N15-06 — N13 verified recipe cache through real HTTP consumers
+
+**FROZEN_LOCAL_ACCEPTANCE_CANDIDATE / NOT LOCAL_ACCEPTED.** Branch `feature/npl2-n15-06-recipe-cache-http-20261207`, based on exact N15-05 accepted SHA `4cbd3f9450bbaecc6b400953c9d0a7c9ca41dfdb`. New test: `apps/api/tests/test_npl2_n15_06_recipe_cache_http.py`; production code unchanged.
+
+The test drives the real Ephemeral HTTP turn three times and the real Saved Turn once. It proves: a recipe is cached only after actual N08/F3 acceptance; the same intent/world/state/scope reuses the verified structure without a second JEV call while all three primitive owners execute and emit their receipts; a reviewed N05 delay change invalidates the dependency commitment and forces a fresh JEV proposal with the changed due result; and a Saved session cannot reuse the Ephemeral-scope cache binding. Fake primary/JEV ports and disposable SQLite only.
+
+Exact Windows-local acceptance from `apps/api`, sequentially:
+
+```powershell
+python -m pytest -q tests/test_npl2_n15_06_recipe_cache_http.py
+python -m pytest -q tests/test_npl2_n13_dynamic_recipe.py tests/test_npl2_n14_director_recipe_http.py tests/test_npl2_n14_ure_result_consumption.py
+python -m pytest -q tests/test_npl2_n08_composition.py tests/test_npl2_n09_lifecycle.py tests/test_npl2_n10_scheduler.py tests/test_npl2_n03_social_information.py tests/test_npl2_n05_constraints_scheduling.py tests/test_session_turn_atomicity.py
+```
+
+Require the focused test to pass with zero failures/errors/skips/xfails; record exact HEAD, counts, exit codes, elapsed time and logs. Do not run the default backend full suite or GitHub Actions. N15-06 is not LOCAL_ACCEPTED until the exact-SHA Windows report passes; it does not establish NPL2 formal exit or unblock F9.
+
 ## Remaining N15 formal-exit obligations
 
-N15-01 is one vertical integration slice only. The formal exit remains blocked until evidence covers the complete NPL 2.0 matrix:
+N15-01 through N15-06 are bounded integration/consumer slices only. The formal exit remains blocked until evidence covers the complete NPL 2.0 matrix:
 
 1. **All 25 registered operations:** each needs a real positive and negative downstream consumer. Reuse existing tests only when the exact behavior and consumer are actually asserted; a registry entry, static validator, or test-name inventory is not proof.
-2. **Five genre workflows:** historical/ancient politics, wuxia, cultivation, modern workplace/business, and science-fiction settings must differ in mechanics and actual outcomes, not merely labels or resource names. N15-01 covers one shared N02/URE2/N04 workflow across five distinct mechanical contracts; remaining N03/N05/N08–N13 cross-module paths still need evidence.
-3. **Long-run game time:** 7-day, 30-day and 365-day fixtures with multiple active processes, branch changes, merge/split, terminal outcomes, save/reload and backup restore. Equivalent time chunking must preserve canonical effects; real decision boundaries must remain explicit.
+2. **Five genre workflows:** historical/ancient politics, wuxia, cultivation, modern workplace/business, and science-fiction settings must differ in mechanics and actual outcomes, not merely labels or resource names. N15-01 covers one shared N02/URE2/N04 workflow across five distinct mechanical contracts; N15-02 is covered by N14-05; N14-06/07 add N11–N13 director/URE consumers; N15-06 adds verified N13 cache lifecycle through HTTP. The full cross-genre N03/N05/N08–N13 interaction matrix still requires evidence.
+3. **Long-run game time:** bounded N15-03 LOCAL_ACCEPTED evidence covers two active processes, F7 merge/split/terminal outcomes, 7/30/365-day checkpoints, 730 saved turns, SQLite backup/restore and replay integrity. Formal exit still requires confirming the complete matrix and equivalent-time chunking boundaries.
 4. **Failure and authority boundaries:** forged IDs/refs/amounts, unsupported operations, unknown/contradictory guards, stale revisions, permission escalation, forced NPC intention, invalid knowledge, duplicate effects, exhausted budgets, resource conflicts, recursion/loop bounds, cancel/reschedule, rollback/retry/replay, old-save migration and scope isolation.
-5. **Performance:** pin synthetic workload size, active-process count, queue/catch-up limits, AST/step bounds, Windows baseline, latency, peak memory and throughput before measuring. No post-hoc threshold reduction. Record provider calls as zero and local/fake decision counts.
+5. **Performance:** N15-04 LOCAL_ACCEPTED pins the synthetic 8-program/8-due-process workload and thresholds; Windows evidence records latency, throughput, traced peak memory and zero provider calls. Any additional formal workload/AST bounds must remain fixed before measurement.
 6. **URE2 joint integration:** prove NPL effects consume actual accepted URE2 results through shared WorldState/F3 contracts, not preview values or fabricated fields.
 7. **Formal gate:** exact frozen SHA, complete required Windows-local matrix and evidence. This is distinct from a local acceptance of an individual N15 slice. F9 remains blocked until URE2 and NPL2 formal exits are both accepted.
 
