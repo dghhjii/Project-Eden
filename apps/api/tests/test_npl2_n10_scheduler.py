@@ -915,10 +915,10 @@ def test_n10_maximum_one_day_n05_schedule_fires_only_at_exact_game_minute(offlin
 
 
 def test_n10_terminal_history_survives_thirty_and_365_game_day_advances(offline, monkeypatch):
-    world, initial, _, _ = _seeded_delay_case(delay_minutes=10080)
+    world, initial, _, _ = _seeded_delay_case(delay_minutes=1440)
     sid, world, initial = _review_and_seed(offline, monkeypatch, world, initial)
     _configure_turn_clock(
-        monkeypatch, initial.turn_index + 1, first_advance=10079, second_advance=1,
+        monkeypatch, initial.turn_index + 1, first_advance=1439, second_advance=1,
     )
     first = _both_turn(
         offline, world, initial.model_dump(mode="json"), sid, "观察",
