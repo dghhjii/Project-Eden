@@ -988,6 +988,7 @@ def test_f3_persists_merge_then_split_lineage_and_survives_event_pruning():
     )
     assert not warnings
     assert repeated.story_threads == split_state.story_threads
+    assert repeated.npl_event_relations == split_state.npl_event_relations
 
     evidence_ids = {
         event_id for item in split_state.story_threads for event_id in item.evidence_event_ids
