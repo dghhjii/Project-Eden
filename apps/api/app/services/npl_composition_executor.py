@@ -1,7 +1,8 @@
-"""N08 detached same-stage composition over existing F2/F3 owners.
+"""N08 detached composition engine reused by the N10 due-stage adapter.
 
 Internal engine, not a public execution endpoint or an independent state writer.
-No clock advancement or persistent process cursor (N09/N10).
+F4 owns time, N09 owns durable process identity, N10 owns due-time continuation,
+and F3 remains the only state writer.
 """
 from dataclasses import dataclass, replace
 
@@ -24,10 +25,10 @@ class Refused(ValueError):
 
 @dataclass(frozen=True)
 class WaitBoundary:
-    """Detached observation, never a durable deadline, cursor or token.
+    """Detached wait result; N09 persists it only after F7 acceptance.
 
-    All speculative effects (including a Repeat probe) are discarded.
-    Re-enter the reviewed root, not child_id, until N09/N10 own a checkpoint.
+    All speculative effects (including a Repeat probe) are discarded. N10
+    later re-enters the pinned owner path from the accepted continuation frames.
     """
     # program_id/fingerprint/node_id identify the program that owns the wait node.
     # root_program_id identifies the active root attempt observed by the coordinator.
