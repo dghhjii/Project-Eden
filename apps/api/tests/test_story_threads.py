@@ -1334,6 +1334,11 @@ def test_director_thread_relations_reach_api_prompt_without_actor_knowledge_leak
             ctx = dynamic(messages)
             self.contexts.append(ctx)
             relations = ctx["director_thread_relations"]
+            thread_relations = [
+                row for row in relations
+                if row["kind"] in {"shared_occurrence", "recorded_causal_fork"}
+            ]
+            cause_relations = [row for row in relations if row["kind"] == "cause"]
             policy = ctx["director_thread_relation_policy"]
             assert "仅供导演" in policy
             assert "空列表只表示当前有界证据" in policy
@@ -1360,8 +1365,11 @@ def test_director_thread_relations_reach_api_prompt_without_actor_knowledge_leak
                     ],
                 }
             elif kind == "fork":
-                assert len(relations) == 1
-                assert relations[0]["kind"] == "recorded_causal_fork"
+                assert len(thread_relations) == 1
+                assert thread_relations[0]["kind"] == "recorded_causal_fork"
+                assert len(cause_relations) == 2
+                assert all(set(row["known_by_character_ids"]) == {"mira", "ivy"}
+                           for row in cause_relations)
                 delta = {
                     "time_advance_minutes": 0,
                     "events": [{
@@ -1376,7 +1384,10 @@ def test_director_thread_relations_reach_api_prompt_without_actor_knowledge_leak
                     }],
                 }
             else:
-                assert relations == []
+                assert thread_relations == []
+                assert len(cause_relations) == 2
+                assert all(len(row["known_by_character_ids"]) == 1
+                           for row in cause_relations)
                 delta = {"time_advance_minutes": 0}
 
             return ModelResult(
@@ -2025,7 +2036,35 @@ def test_n11_does_not_infer_reinforcement_from_correlation_or_text(defect):
     world, seeded, source_id = _n11_seed_goal()
     source = next(row for row in seeded.events if row.id == source_id)
     if defect == "private_source":
+        # The deliberately altered prior snapshot is not a valid F3 replay
+        # input. Exercise the pure N11 derivation directly so this negative
+        # case tests audience validation rather than historical-state repair.
         source.known_by_character_ids = ["hero"]
+        delta = StateDelta.model_validate({
+            "time_advance_minutes": 0,
+            "events": [{
+                "id": "n11-negative-private-source", "summary": "来源对目标所有者保密",
+                "participant_character_ids": ["mira"],
+                "known_by_character_ids": ["mira"],
+                "caused_by_event_ids": [source_id], "importance": 2,
+            }],
+            "npc_goal_updates": [{
+                "character_id": "mira", "goal_id": "g1", "status": "active",
+                "progress": 45, "source_event_id": "n11-negative-private-source",
+            }],
+        })
+        outcome = StateTransitionService.apply_with_outcome(
+            world, seeded, delta, seeded.turn_index + 1,
+        )
+        assert outcome.status == "accepted" and not outcome.warnings
+        accepted_ids = newly_accepted_event_ids(seeded, outcome.state)
+        from app.services.npl_multi_event import reconcile_event_relations
+        rows = reconcile_event_relations(
+            world, seeded, outcome.state, delta, outcome.receipts,
+            accepted_ids, accepted_ids,
+        )
+        assert rows == tuple(seeded.npl_event_relations)
+        return
     participants = ["hero"] if defect == "no_joint_witness" else ["mira"]
     known = ["mira"]
     causes = [] if defect == "no_cause" else [source_id]
@@ -2166,15 +2205,29 @@ def test_n11_old_relation_stops_projecting_when_goal_moves_to_unrelated_new_evid
     assert not any(row["relation_id"] == old_relation.id for row in context)
 
 
+def _n11_condition_world(world):
+    # This N07 assertion needs only the goal condition evaluator. Exclude
+    # unrelated N05 fixture definitions whose own authority contract is
+    # intentionally revalidated by the N06 compiler.
+    condition_world = world.model_copy(deep=True)
+    from app.services import npl_constraints_scheduling as n05
+    condition_world.world_bible.entities = [
+        entity for entity in condition_world.world_bible.entities
+        if entity.ref.kind != n05.KIND
+    ]
+    return condition_world
+
+
 def test_n11_inhibition_changes_real_n07_objective_condition():
     world, seeded, source_id = _n11_seed_goal()
+    condition_world = _n11_condition_world(world)
     from test_npl2_n07_conditions import branch_program, expect, F, T
     from test_npl2_n06_typed_dsl import ref
-    branch_program(world, {
+    branch_program(condition_world, {
         "kind": "objective", "id": "n11-goal-active",
         "owner": ref("character", "mira"), "goal_id": "g1", "status": "active",
     }, observer="mira")
-    expect(world, seeded, T, "mira")
+    expect(condition_world, seeded, T, "mira")
     inhibited, _, _ = _apply_and_reconcile_threads(world, seeded, {
         "time_advance_minutes": 0,
         "events": [{
@@ -2190,18 +2243,19 @@ def test_n11_inhibition_changes_real_n07_objective_condition():
     })
     assert len(inhibited.npl_event_relations) == 1
     assert inhibited.npl_event_relations[0].kind == "inhibit"
-    expect(world, inhibited, F, "mira")
+    expect(condition_world, inhibited, F, "mira")
 
 
 def test_n11_reinforcement_changes_real_n07_objective_condition():
     world, seeded, source_id = _n11_seed_goal()
+    condition_world = _n11_condition_world(world)
     from test_npl2_n07_conditions import branch_program, expect, F, T
     from test_npl2_n06_typed_dsl import ref
-    branch_program(world, {
+    branch_program(condition_world, {
         "kind": "objective", "id": "n11-goal-completed",
         "owner": ref("character", "mira"), "goal_id": "g1", "status": "completed",
     }, observer="mira")
-    expect(world, seeded, F, "mira")
+    expect(condition_world, seeded, F, "mira")
     completed, _, _ = _apply_and_reconcile_threads(world, seeded, {
         "time_advance_minutes": 0,
         "events": [{
@@ -2217,7 +2271,7 @@ def test_n11_reinforcement_changes_real_n07_objective_condition():
     })
     assert len(completed.npl_event_relations) == 1
     assert completed.npl_event_relations[0].kind == "reinforce"
-    expect(world, completed, T, "mira")
+    expect(condition_world, completed, T, "mira")
 
 
 def test_n11_v18_snapshot_drops_unrecognized_relation_extension_and_migrates_to_v19():
