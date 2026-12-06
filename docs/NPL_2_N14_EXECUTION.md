@@ -78,7 +78,7 @@ No production UI code is changed in this slice; the purpose is to prove the exis
 
 ## Remaining integration and N15 work
 
-- N15-02 now adds a candidate long-running fictional court investigation across N03/N04/N05/N08/N09/N10 and F7/F3, including a persisted wait, private information, an owned task and a scheduled restriction. It is awaiting exact-SHA Windows-local acceptance; see [N15 execution](./NPL_2_N15_EXECUTION.md).
+- N15-02 now adds a candidate long-running fictional court investigation: N08 composes N02 item lifecycle, N03 private information and N04 goal-owned task effects; the separate N05 natural consumer schedules the restriction; N09/N10 persist and resume the process through F7/F3. It is awaiting exact-SHA Windows-local acceptance; see [N15 execution](./NPL_2_N15_EXECUTION.md).
 - N15-01 is LOCAL_ACCEPTED: five mechanically distinct N02 → URE2 → N04 bridges, 28 passed / 0 failed / 0 skipped / 0 xfail at exact SHA `47dce58f5c3eb82990622dd7f3b6acccd88f28d0`.
 - Additional N11/N12/N13 composition and URE2 contest/progress/evolution results in integrated consumer scenarios remain open.
 - 7/30/365-day, performance, full negative, retry/rollback and compatibility matrices remain N15 formal-exit obligations.
