@@ -146,16 +146,31 @@ python -m pytest -q tests/test_npl2_n15_long_run.py tests/test_npl2_n14_ure_brid
 
 Acceptance commands and the 31-pass evidence are retained above as the exact-scope record. The five genres (ancient/wuxia/cultivation/modern/scifi) each completed 365 game days under 360/720-minute partitions, with full semantic state equivalence at days 7/30/365. This closes only that finite long-run equivalence slice, not NPL2 formal exit.
 
+## N15-09 — five genuinely distinct genre worlds through N03/N05 and N08-N13
+
+**FROZEN_LOCAL_ACCEPTANCE_CANDIDATE / NOT LOCAL_ACCEPTED.** Branch `feature/npl2-n15-09-cross-genre-director-ure-integration-20261207`; based on N15-08 accepted branch tip. New test: `apps/api/tests/test_npl2_n15_09_true_genre_consumer_integration.py`; production code unchanged.
+
+This slice no longer treats genre as a label. For each ancient/wuxia/cultivation/modern/scifi case, it starts with the N15-01 distinct mechanics (genre-specific raw/catalyst units, input ratios, primary output, by-product, and production time), then adds the independently reviewed N03/N04/N05 contracts and the N14 director evidence. The same actual world is manually reviewed and driven through: N02 exact resource grant → URE2 real multi-input/multi-output production → N03 actor-choice relationship change + N04 location/task effects + N05 schedule → N13 Fake-JEV recipe admission → N08 atomic dynamic composition → N11 evidence-backed direction/N12 cooldown. Saved and Ephemeral API states must agree. A second five-case matrix adds the real N08 temporal program to each genre's distinct mechanics and checks N09 persisted process identity plus N10 exact due-time resume and N05 FIRE receipt. The test uses Fake primary/JEV ports, synthetic reviewed worlds and disposable SQLite only.
+
+From `apps/api`, run sequentially in one detached Windows worktree at the exact frozen HEAD:
+
+```powershell
+python -m pytest -q tests/test_npl2_n15_09_true_genre_consumer_integration.py
+python -m pytest -q tests/test_npl2_n15_cross_genre.py tests/test_npl2_n15_07_cross_genre_consumers.py tests/test_npl2_n08_composition.py tests/test_npl2_n09_lifecycle.py tests/test_npl2_n10_scheduler.py tests/test_npl2_n12_director.py tests/test_npl2_n13_dynamic_recipe.py tests/test_session_turn_atomicity.py
+```
+
+Require zero failures/errors/skips/xfails. Capture exact HEAD, counts, elapsed time and logs. Do not run the default backend full suite or GitHub Actions. No live provider, paid call, production database or real player save. Passing this bounded slice does not establish NPL2 formal exit or unblock F9.
+
 ## Remaining N15 formal-exit obligations
 
-N15-01 through N15-08 are bounded integration/consumer/long-run slices. The formal exit remains blocked until evidence covers the complete NPL 2.0 matrix:
+N15-01 through N15-08 are bounded integration/consumer/long-run slices; N15-09 is the current true-genre consumer integration candidate. The formal exit remains blocked until evidence covers the complete NPL 2.0 matrix:
 
 1. **All 25 registered operations:** each needs a real positive and negative downstream consumer. Reuse existing tests only when the exact behavior and consumer are actually asserted; a registry entry, static validator, or test-name inventory is not proof.
-2. **Five genre workflows:** historical/ancient politics, wuxia, cultivation, modern workplace/business, and science-fiction settings must differ in mechanics and actual outcomes, not merely labels or resource names. N15-01 covers one shared N02/URE2/N04 workflow across five distinct mechanical contracts; N15-02 is covered by N14-05; N14-06/07 add N11–N13 director/URE consumers; N15-06 adds verified N13 cache lifecycle through HTTP. The full cross-genre N03/N05/N08–N13 interaction matrix still requires evidence.
+2. **Five genre workflows:** historical/ancient politics, wuxia, cultivation, modern workplace/business, and science-fiction settings must differ in mechanics and actual outcomes, not merely labels or resource names. N15-01 covers one shared N02/URE2/N04 workflow across five distinct mechanical contracts; N15-02 is covered by N14-05; N14-06/07 add N11–N13 director/URE consumers; N15-06 adds verified N13 cache lifecycle through HTTP. N15-09 now supplies a five-case candidate joining each N15-01 mechanical world to N03/N05/N08–N13; exact-SHA Windows acceptance is pending.
 3. **Long-run game time:** bounded N15-03 LOCAL_ACCEPTED evidence covers two active processes, F7 merge/split/terminal outcomes, 7/30/365-day checkpoints, 730 saved turns, SQLite backup/restore and replay integrity. N15-08 is now LOCAL_ACCEPTED and proves five actual genre production worlds remain semantically equivalent under 360-minute versus 720-minute partitions at 7/30/365-day checkpoints (31 passed).
 4. **Failure and authority boundaries:** forged IDs/refs/amounts, unsupported operations, unknown/contradictory guards, stale revisions, permission escalation, forced NPC intention, invalid knowledge, duplicate effects, exhausted budgets, resource conflicts, recursion/loop bounds, cancel/reschedule, rollback/retry/replay, old-save migration and scope isolation.
 5. **Performance:** N15-04 LOCAL_ACCEPTED pins the synthetic 8-program/8-due-process workload and thresholds; Windows evidence records latency, throughput, traced peak memory and zero provider calls. Any additional formal workload/AST bounds must remain fixed before measurement.
-6. **URE2 joint integration:** N14-02/N15-01 prove NPL N02 grants feed actual accepted URE2 multi-input/multi-output results consumed by N04 through shared WorldState/F3 contracts, not preview values. The remaining cross-genre joint path must connect those five distinct production worlds to N03/N05/N08–N13 real consumers.
+6. **URE2 joint integration:** N14-02/N15-01 prove NPL N02 grants feed actual accepted URE2 multi-input/multi-output results consumed by N04 through shared WorldState/F3 contracts, not preview values. N15-09 adds that cross-genre joint path as a bounded candidate: each distinct production world continues through N03/N04/N05, N08 dynamic composition, N09/N10 temporal continuation, and N11/N12/N13 recipe/director consumers; local acceptance remains pending.
 7. **Formal gate:** exact frozen SHA, complete required Windows-local matrix and evidence. This is distinct from a local acceptance of an individual N15 slice. F9 remains blocked until URE2 and NPL2 formal exits are both accepted.
 
 The current higher-authority workflow is `PROJECT_MASTER_PLAN.md §0.16` and `AGENTS.md §6`: OpenCode is a read-only Windows-local acceptance runner, and Windows local evidence is the validation gate. Older architecture wording about CI/independent-main evidence is superseded for the current workflow; do not run GitHub Actions as an acceptance dependency or bypass any platform protection.
