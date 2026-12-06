@@ -8,6 +8,7 @@ must be rejected. All providers are fakes and SQLite is disposable.
 """
 
 import json
+from functools import partial
 
 import pytest
 from fastapi.testclient import TestClient
@@ -17,6 +18,7 @@ from app.database import get_connection
 from app.repositories.sessions import get_session
 from app.schemas import WorldState
 from app.services.completion_port import ModelResult
+from app.services import external_resource_grant as grant
 from app.services.director_policy import DIRECTOR_COOLDOWN_MINUTES
 from app.services.mock_jev_client import MockJevClient
 from app.services.turn_coordinator import coordinate_turn as coordinate_turn_impl
@@ -36,6 +38,8 @@ from test_npl2_n15_10_remaining_genres_integration import (
     GENRE_CASES,
     _remaining_genre_recipe_world,
 )
+from test_ure2_u12_multi_production import options, post
+from test_ure_production_saved_turn import _wire as wire_ure_turn
 
 
 GENRES = ("ancient", *(case[0] for case in GENRE_CASES))
@@ -97,11 +101,71 @@ def test_each_genre_saved_npl_chain_rolls_back_retries_once_and_rejects_replay(
     )
     assert seeded.turn_index == initial.turn_index
     assert meeting_event == (
-        f"turn-{seeded.turn_index + 2}-npc-interaction-n15-12-meeting"
+        f"turn-{seeded.turn_index + 4}-npc-interaction-n15-12-meeting"
     )
 
-    # The reviewed world carries a prior director intervention. N13 is
-    # cooldown-gated, so advance accepted game time before testing the recipe.
+    # Reproduce the real N15-09/N15-10 prerequisite chain. The reviewed
+    # resource grant is a legal director candidate until N02 consumes it;
+    # without this grant + URE production path, N13 is correctly not selected.
+    client = TestClient(main_module.app, raise_server_exceptions=False)
+    url = f"/api/sessions/{session_id}/turns"
+    grant_payload = {
+        "time_advance_minutes": 0,
+        "rule_actions": [{
+            "action_id": next(
+                row.components["npl_resource_capability_config"].data["use_rule_id"]
+                for row in world.world_bible.entities
+                if row.ref.kind == "external_resource_grant" and row.ref.id == "ore"
+            ),
+            "summary": f"Use {genre} raw material",
+        }],
+    }
+    grant_primary, _ = configure_api(monkeypatch, grant_payload)
+    grant_reply = {
+        "answers": {
+            "director_opportunity": {
+                "choice": "grant:ore",
+                "confidence": 0.95,
+            },
+        },
+        "usage": {"input_tokens": 20, "output_tokens": 2},
+    }
+    fake_jev = MockJevClient([grant_reply])
+    monkeypatch.setattr(
+        main_module, "coordinate_turn",
+        partial(coordinate_turn_impl, director_port=fake_jev),
+    )
+    granted_response = client.post(url, json={
+        "player_action": f"Request {genre} supply",
+        "request_id": f"n15-12-{genre}-grant",
+    })
+    assert granted_response.status_code == 200, granted_response.text
+    granted = WorldState.model_validate(granted_response.json()["world_state"])
+    assert granted.turn_index == seeded.turn_index + 1
+    assert grant.read_record(reviewed_world, granted, "ore") is not None
+    assert len(fake_jev.calls) == 1
+
+    production_selection = next(
+        row["selection"]
+        for row in options(client, session_id, reviewed_world, granted, True)
+        if row["selection"]["action_id"] == next(
+            row.components["npl_resource_capability_config"].data["production_rule_id"]
+            for row in world.world_bible.entities
+            if row.ref.kind == "external_resource_grant" and row.ref.id == "ore"
+        )
+    )
+    wire_ure_turn(monkeypatch)
+    production_response = post(
+        client, session_id, reviewed_world, granted, True,
+        {"structured_action": production_selection},
+        f"n15-12-{genre}-production",
+    )
+    assert production_response.status_code == 200, production_response.text
+    produced = WorldState.model_validate(production_response.json()["world_state"])
+    assert produced.turn_index == seeded.turn_index + 2
+
+    # The N02 grant may have consumed the director cooldown. Advance accepted
+    # game time, as the cross-genre integration tests do, before N13 admission.
     monkeypatch.setattr(main_module, "coordinate_turn", coordinate_turn_impl)
     monkeypatch.setattr(main_module, "direct_story_turn", direct_story_turn_impl)
     monkeypatch.setattr(
@@ -126,21 +190,21 @@ def test_each_genre_saved_npl_chain_rolls_back_retries_once_and_rejects_replay(
         )
 
     monkeypatch.setattr(cooldown_primary, "complete", advance_cooldown)
-    client = TestClient(main_module.app, raise_server_exceptions=False)
-    url = f"/api/sessions/{session_id}/turns"
-    cooldown_reply = client.post(url, json={
+    cooldown_response = client.post(url, json={
         "player_action": "Wait for director cooldown",
         "request_id": f"n15-12-{genre}-cooldown-clear",
     })
-    assert cooldown_reply.status_code == 200, cooldown_reply.text
-    ready = WorldState.model_validate(cooldown_reply.json()["world_state"])
+    assert cooldown_response.status_code == 200, cooldown_response.text
+    ready = WorldState.model_validate(cooldown_response.json()["world_state"])
     ready_minute = (ready.day_index - 1) * 1440 + ready.minute_of_day
     assert ready_minute >= (
-        seeded.director_cooldown_until_minute
-        if seeded.director_cooldown_until_minute is not None else ready_minute
+        produced.director_cooldown_until_minute
+        if produced.director_cooldown_until_minute is not None else ready_minute
     )
-    assert ready.turn_index == seeded.turn_index + 1
+    assert ready.turn_index == seeded.turn_index + 3
 
+    # Now the grant is consumed, cooldown is clear, and the actual Saved Turn
+    # route can admit the N13 recipe before N08 executes it.
     recipe_port = RecipePort()
     monkeypatch.setattr(main_module, "JevClient", lambda: recipe_port)
     monkeypatch.setattr(n13, "RECIPE_CACHE", n13.NplRecipeCache())
@@ -157,6 +221,9 @@ def test_each_genre_saved_npl_chain_rolls_back_retries_once_and_rejects_replay(
             "summary": f"{genre} independently accepted meeting",
         }],
     }
+    monkeypatch.setattr(
+        main_module, "run_jev_social_simulation", social_simulation_impl,
+    )
     primary, social_calls = configure_api(monkeypatch, meeting_payload)
 
     async def deliver_meeting(messages, **kwargs):
