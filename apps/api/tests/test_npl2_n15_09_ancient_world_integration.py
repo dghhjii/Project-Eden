@@ -111,7 +111,7 @@ def _ancient_recipe_world():
     )
     social = next(
         row for row in world.world_bible.entities
-        if row.ref.kind == n03.KIND and row.ref.id == "n14-social"
+        if row.ref.kind == "npl_social_info" and row.ref.id == "n14-social"
     )
     social.components[n03.CONFIG].data.update(
         source_event_id=meeting_event,
