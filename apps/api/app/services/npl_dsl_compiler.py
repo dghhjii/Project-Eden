@@ -12,6 +12,8 @@ from app.compat.legacy_entities import build_legacy_entity_catalog
 from app.domain.entities import EntityRef
 from app.domain import narrative_dsl as dsl
 from app.services.npl_capability_registry import require_enabled
+
+NPL_DSL_COMPILER_CONTRACT_VERSION = 2
 from app.services.world_profile import resolve_world_profile
 
 CONFIG = "eden_npl_program"
