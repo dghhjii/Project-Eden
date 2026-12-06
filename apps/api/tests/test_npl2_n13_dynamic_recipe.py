@@ -181,7 +181,7 @@ def test_changed_reviewed_capability_invalidates_cache_and_stale_jev_reply_is_re
 
 @pytest.mark.parametrize("fault", [
     "unknown_capability", "cycle", "extra_key", "two_primitive_types",
-    "duplicate_capability", "disconnected",
+    "duplicate_capability", "disconnected", "too_few_nodes",
 ])
 def test_invalid_fake_jev_graph_is_refused_without_cache(fault):
     world, state, capabilities = context()
@@ -226,6 +226,9 @@ def test_invalid_fake_jev_graph_is_refused_without_cache(fault):
         payload["nodes"].append({
             "node_id": "isolated", "capability_id": isolated_environment,
         })
+    elif fault == "too_few_nodes":
+        payload["nodes"] = payload["nodes"][:2]
+        payload["edges"] = payload["edges"][:1]
     port = FakeJevPort(payload)
     cache, telemetry = n13.NplRecipeCache(), n13.RecipeTelemetry()
     before_state = state.model_dump_json()
