@@ -1120,3 +1120,48 @@ def test_n10_rechecks_outer_branch_before_replaying_parallel_wait(offline, monke
     assert n05.occurrence("meeting", "fire") not in {
         event.id for event in final.events
     }
+
+
+def test_n10_parallel_delay_resumes_nested_sequence_child_atomically(offline, monkeypatch):
+    world, initial, _, thread_id = _seeded_parallel_delay_case()
+    entry = next(row for row in world.world_bible.entities
+                 if row.ref.id == "mixed" and compiler.CONFIG in row.components)
+    raw = entry.components[compiler.CONFIG].data
+    delay = next(node for node in raw["nodes"] if node["kind"] == "delay")
+    child_id = delay["child"]
+    delay["child"] = "delayed-sequence"
+    raw["nodes"].append({
+        "kind": "sequence", "id": "delayed-sequence", "children": [child_id],
+    })
+    compiled, = [row for row in compiler.compile_world_programs(world)
+                 if row.program_id == "mixed"]
+    sid, world, initial = _review_and_seed(offline, monkeypatch, world, initial)
+    _configure_turn_clock(monkeypatch, initial.turn_index + 1)
+
+    first = _both_turn(
+        offline, world, initial.model_dump(mode="json"), sid, "观察",
+        "n10-parallel-sequence-start",
+    )
+    first_state = WorldState.model_validate(first["world_state"])
+    process, = first_state.npl_program_instances
+    assert process.thread_id == thread_id
+    assert process.wait_boundary.child_id == "delayed-sequence"
+    assert process.wait_boundary.continuation[0].kind == "parallel"
+
+    second = _both_turn(
+        offline, world, first_state.model_dump(mode="json"), sid, "等待",
+        "n10-parallel-sequence-not-due",
+    )
+    second_state = WorldState.model_validate(second["world_state"])
+    third = _both_turn(
+        offline, world, second_state.model_dump(mode="json"), sid, "等待到期",
+        "n10-parallel-sequence-due",
+    )
+    final = WorldState.model_validate(third["world_state"])
+    completed, = final.npl_program_instances
+    assert completed.wait_boundary is None
+    assert completed.completed_stage_keys == ["n10-delay:mixed:temporal"]
+    assert completed.remaining_effect_budget == compiled.max_effects - 1
+    fire_id = n05.occurrence("meeting", "fire")
+    assert sum(event.id == fire_id for event in final.events) == 1
+    assert not n05.rule_available(world, final, "work", "port")
