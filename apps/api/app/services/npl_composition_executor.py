@@ -853,10 +853,7 @@ def resume_waiting_stage(world, state, instance, observer_id, *, director=None):
             )
             if decision.status in {"no_op", "stopped"}:
                 keys = [wait_transition_key]
-                return _unwind_continuation(
-                    world, engine, compiled, instance, state, state, (), (),
-                    tuple(frames[:index]), keys, observer_id,
-                )
+                return unwind(state, (), (), tuple(frames[:index]), keys)
             if decision.status not in {"ready", "selected"}:
                 return blocked()
         elif frame.kind == "parallel":
