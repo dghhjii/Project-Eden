@@ -188,7 +188,7 @@ def test_verified_recipe_is_reused_locally_without_second_jev_call():
         world, state, intent, port,
         scope=("ephemeral", str(world.id)), cache=cache, telemetry=telemetry,
     ))
-    assert first.ok and port.calls == 1
+    assert first.ok and len(port.calls) == 1
     assert len(cache) == 0  # N06 admission alone is not execution verification
 
     execution = n08.execute_dynamic_recipe(
@@ -207,7 +207,7 @@ def test_verified_recipe_is_reused_locally_without_second_jev_call():
         scope=("ephemeral", str(world.id)), cache=cache, telemetry=telemetry,
     ))
     assert second.ok and second.used_cache and not second.provider_called
-    assert port.calls == 1
+    assert len(port.calls) == 1
     assert second.binding.snapshot_digest != first.binding.snapshot_digest
     assert n13.revalidate_npl_recipe(world, next_state, second.binding) == second.binding
     assert telemetry.counts()["cache_hits"] == 1
@@ -350,7 +350,7 @@ def test_f4_dynamic_recipe_is_shared_by_saved_and_ephemeral_turn_paths(monkeypat
             kwargs["route_player"] = saved_route
             kwargs["runtime_metadata"] = SessionRuntimeMetadata()
         candidate = await f4.coordinate_turn(request, **kwargs)
-        assert port.calls == 1
+        assert len(port.calls) == 1
         assert candidate.world_state.model_usage[-1].task_type == "recipe_planning"
         assert candidate.world_state.model_usage_total_calls >= 1
         return candidate
