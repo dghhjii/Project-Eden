@@ -60,8 +60,86 @@ def _advance_partition(world, state, minutes, count):
     return current
 
 
+def _partition_state_projection(state, initial, minutes_per_turn):
+    """Compare semantic state while proving partition-specific commit ordinals."""
+    initial_event_ids = {event.id for event in initial.events}
+    events_by_id = {event.id: event for event in state.events}
+    assert len(events_by_id) == len(state.events), "duplicate event identity"
+
+    start_absolute = _absolute(initial)
+    current_absolute = _absolute(state)
+    partition_event_ids = set()
+    event_rows = []
+    for event in state.events:
+        row = event.model_dump(mode="json")
+        if event.id not in initial_event_ids and event.event_type == "npc_schedule":
+            event_absolute = (event.day_index - 1) * 1440 + event.minute_of_day
+            elapsed = event_absolute - start_absolute
+            assert 0 < elapsed <= current_absolute - start_absolute
+            expected_turn = initial.turn_index + (
+                elapsed + minutes_per_turn - 1
+            ) // minutes_per_turn
+            assert event.turn_index == expected_turn, (
+                event.id, event.turn_index, expected_turn
+            )
+            # Schedule event IDs and all event semantics are stable; only the
+            # accepting transaction ordinal depends on the time partition.
+            row.pop("turn_index")
+            partition_event_ids.add(event.id)
+        event_rows.append(row)
+
+    memory_rows = []
+    memory_keys = set()
+    for memory in state.npc_memories:
+        row = memory.model_dump(mode="json")
+        if memory.source_event_id in partition_event_ids:
+            source = events_by_id[memory.source_event_id]
+            assert source.event_type == "npc_schedule"
+            assert memory.turn_index == source.turn_index
+            assert memory.character_id in source.known_by_character_ids
+            # Schedule memories encode the accepting turn in their generated
+            # ID. Replace only that partition-local identity with the stable
+            # (source event, witness) identity; retain source_event_id/content.
+            assert memory.id.startswith(
+                f"memory-{source.turn_index}-{memory.character_id}-"
+            ), (memory.id, source.id, source.turn_index)
+            row["id"] = f"schedule-memory:{memory.source_event_id}:{memory.character_id}"
+            row.pop("turn_index")
+            key = (memory.source_event_id, memory.character_id)
+            assert key not in memory_keys, key
+            memory_keys.add(key)
+        memory_rows.append(row)
+
+    expected_memory_keys = {
+        (event.id, character_id)
+        for event in state.events
+        if event.id in partition_event_ids
+        for character_id in event.known_by_character_ids
+    }
+    assert memory_keys == expected_memory_keys
+
+    projected = state.model_dump(mode="json")
+    # Top-level turn_index is the partition's commit count, not world time.
+    projected.pop("turn_index")
+    # Event IDs, timestamps, event order by semantic time, causal references,
+    # visibility and every non-ordinal event field remain part of the contract.
+    projected["events"] = sorted(
+        event_rows,
+        key=lambda row: (row["day_index"], row["minute_of_day"], row["id"]),
+    )
+    # Memory order/IDs are storage details; source event + witness is identity.
+    # All memory content, source refs, importance and other fields still compare.
+    projected["npc_memories"] = sorted(
+        memory_rows,
+        key=lambda row: (
+            row["source_event_id"], row["character_id"], row["content"], row["id"]
+        ),
+    )
+    return projected
+
+
 def _assert_five_genre_long_run_partition_equivalence(world, initial):
-    """Compare every canonical state field after equal 7/30/365-day advances."""
+    """Compare every semantic field at equal 7/30/365-day checkpoints."""
     coarse = initial.model_copy(deep=True)
     fine = initial.model_copy(deep=True)
     start = _absolute(initial)
@@ -72,13 +150,9 @@ def _assert_five_genre_long_run_partition_equivalence(world, initial):
             expected_clock = start + day * 1440
             assert _absolute(coarse) == expected_clock
             assert _absolute(fine) == expected_clock
-            coarse_state = coarse.model_dump(mode="json")
-            fine_state = fine.model_dump(mode="json")
-            # The two legal partitions necessarily have different turn counts;
-            # no other persisted or derived state field is normalized.
-            coarse_state.pop("turn_index")
-            fine_state.pop("turn_index")
-            assert coarse_state == fine_state
+            assert _partition_state_projection(coarse, initial, 720) == (
+                _partition_state_projection(fine, initial, 360)
+            )
 
 
 def _genre_world(case):
