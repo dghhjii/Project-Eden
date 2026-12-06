@@ -1000,6 +1000,7 @@ class StateTransitionService:
         record_director_intervention(expected)
         try:
             validate_extension_entity_states(world, expected)
+            validate_snapshot(world, expected)
         except (ValueError, TypeError, KeyError):
             return current_state, ()
         if _historical_event_rejection(expected) is not None:
