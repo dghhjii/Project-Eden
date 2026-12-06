@@ -11,6 +11,7 @@ from functools import partial
 
 from app import main as main_module
 from app.repositories.sessions import get_session
+from app.services.completion_port import ModelResult
 from app.schemas import WorldState
 from app.services import external_resource_grant as grant
 from app.services import npl_constraints_scheduling as n05
