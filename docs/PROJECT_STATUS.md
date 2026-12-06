@@ -5,7 +5,16 @@
 
 ## 当前快照
 
-## N14-05 cross-turn integration — pending local acceptance
+
+### N15-04 bounded performance — candidate pending Windows-local acceptance (2026-12-07)
+
+Branch `feature/npl2-n15-04-bounded-performance-20261207`, parent exact N15-03 LOCAL_ACCEPTED SHA `9546bbe737ad7f72dc11c911f81295c6a6d48c54`. This is a test/measurement-only candidate; production code is unchanged. The focused profile pins the six existing caps (8 programs, 8 due processes/turn, 1 process/F7 thread/turn, 10,080-minute Delay, Repeat 8, stage ledger 64) and measures 8 actual N08 compositions plus a 64-process/8-turn due-queue workload. Thresholds: compile ≤5 s; N08 execution ≤20 s and ≥0.4 stages/s; queue ≤10 s and ≥6.4 attempts/s; traced peak ≤128 MiB; Windows working set ≤768 MiB; provider/fake decision calls 0. Exact commands and evidence fields are in `docs/NPL_2_N15_EXECUTION.md`. **Not yet LOCAL_ACCEPTED.**
+
+### N15-03 multi-process long-run — LOCAL_ACCEPTED
+
+Exact SHA `9546bbe737ad7f72dc11c911f81295c6a6d48c54`; user-forwarded OpenCode Windows evidence: long-run 2 passed plus seven-file regression 244 passed; **246 passed / 0 failed / 0 skipped / 0 xfail**. Covers multi-process F7 lineage, 7/30/365-day saved progression, 730 turns, chunking-specific schedule revisions and SQLite backup/restore. Sealed branch preserved.
+
+### Historical handoff — N14-05 cross-turn integration
 
 N14-04 LOCAL_ACCEPTED at exact SHA `881ca31f8962d1ee3dcb87725348cb36e1dd46c7`: user-forwarded OpenCode Windows detached-worktree report, 208 + 45 + 2 + 1 = 256 passed / 0 failed / 0 skipped / 0 xfail; all four commands exit 0 (166.33s, 25.30s, 2.28s, 12.49s).
 

@@ -1,8 +1,17 @@
 正式验收目标和依赖以[总方案 §25](PROJECT_MASTER_PLAN.md#25-总开发顺序)及 §0.16 为准；当前一个 ChatGPT 普通聊天独占架构、开发和全部项目写入，Codex 仅只读调度 / 检查 / 转发；完整功能的 Windows 本地验收代理只读执行（当前 N12 指定 Hermes，历史批次可能使用 OpenCode）。GitHub 仅交付、备份和版本追溯，不触发、不等待、不依赖 CI。开始或恢复开发时，先看[项目状态 · 当前快照](PROJECT_STATUS.md#当前快照)、ACTIVE_WORK.md 和[工作流](OPENCODE_WORKFLOW.md)。下文含各阶段在实施当时留下的历史任务、基线与证据。
 
-## 当前执行状态（2026-12-06）
+## 当前执行状态（2026-12-07）
 
-## N14-05 cross-turn integration — pending local acceptance
+
+### N15-04 bounded performance — current candidate (2026-12-07)
+
+Branch `feature/npl2-n15-04-bounded-performance-20261207`, parent exact accepted N15-03 SHA `9546bbe737ad7f72dc11c911f81295c6a6d48c54`. Test/measurement-only candidate; six existing caps are covered by exact boundary tests. The pinned load profile is 8 reviewed programs, 8 actual N08 compositions and 64 due processes selected over 8 turns. Thresholds: compile ≤5 s; composition ≤20 s / ≥0.4 stages/s; queue ≤10 s / ≥6.4 attempts/s; traced peak ≤128 MiB; Windows working set ≤768 MiB; zero provider/fake decision calls. Exact Windows-local commands and evidence requirements: `NPL_2_N15_EXECUTION.md`. Pending OpenCode acceptance; no NPL2 formal exit or F9 entry.
+
+### N15-03 multi-process long-run — LOCAL_ACCEPTED
+
+Exact SHA `9546bbe737ad7f72dc11c911f81295c6a6d48c54`; user-forwarded Windows evidence: 246 passed / 0 failed / 0 skipped / 0 xfail across the long-run test and seven-file regression. N15-03 branch remains sealed.
+
+### Historical handoff — N14-05 cross-turn integration
 
 N14-04 LOCAL_ACCEPTED at exact SHA `881ca31f8962d1ee3dcb87725348cb36e1dd46c7`: user-forwarded OpenCode Windows detached-worktree report, 208 + 45 + 2 + 1 = 256 passed / 0 failed / 0 skipped / 0 xfail; all four commands exit 0 (166.33s, 25.30s, 2.28s, 12.49s).
 

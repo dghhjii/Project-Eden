@@ -1,6 +1,6 @@
 # NPL 2.0 — N15 Formal Exit
 
-Status: **IN PROGRESS**. N15-01 is a cross-genre NPL2 → URE2 real-consumer candidate. No NPL 2.0 formal exit is claimed.
+Status: **IN PROGRESS**. N15-01 through N15-03 have bounded local evidence; N15-04 is the current performance candidate. No NPL 2.0 formal exit is claimed.
 
 ## Entry baseline
 
@@ -37,6 +37,44 @@ python -m pytest -q tests/test_npl2_n14_ure_bridge.py tests/test_npl2_n02_consum
 Expected for the new focused file: 5 passed / 0 failed / 0 skipped. Record actual collection, counts, exit codes, elapsed time and logs. The regression command must also exit 0 with zero failures/skips. Do not run the default backend full suite or GitHub Actions for this slice.
 
 All fixtures use synthetic WorldDefinitions, Fake completion/JEV, and disposable SQLite. No real provider, paid call, production clock, or real player save.
+
+
+## N15-03 — multi-process lifecycle and 365-day durability
+
+**LOCAL_ACCEPTED** at exact SHA `9546bbe737ad7f72dc11c911f81295c6a6d48c54` on branch `feature/npl2-n15-03-multiprocess-longrun-20261206`. User-forwarded OpenCode Windows detached-worktree evidence: the N15-03 long-run file 2 passed; the seven-file N09/N10/N08/story-thread/N03/N06/backup-restore regression 244 passed; total **246 passed / 0 failed / 0 skipped / 0 xfail**. The long-run test covers two independently reviewed processes, F7 merge/split/terminal outcomes, 7/30/365 game-day checkpoints, 730 saved turns, chunking-specific schedule receipt revisions, SQLite backup/restore and replay integrity. The accepted branch remains frozen.
+
+## N15-04 — bounded performance and load profile
+
+**Candidate; Windows-local acceptance pending.** Branch: `feature/npl2-n15-04-bounded-performance-20261207`. Exact parent: N15-03 accepted SHA `9546bbe737ad7f72dc11c911f81295c6a6d48c54`. The current `main` is divergent; do not rebase this candidate onto it or modify the sealed N15-03 branch.
+
+This slice is deliberately test/measurement-only: the six runtime bounds already exist. It adds regression proof and a pinned performance profile without changing production behavior.
+
+| Bound | Required boundary |
+| --- | ---: |
+| Reviewed N06 programs per world | 8 accepted; ninth rejected |
+| N10 due processes attempted per turn | 8 maximum |
+| Processes attempted per F7 thread per accepted turn | 1 maximum |
+| Delay horizon | 10,080 game minutes (7 days); +1 rejected |
+| Repeat iterations | 8; +1 rejected |
+| Persisted completed-stage keys per process | 64 accepted; 65th rejected by F3 |
+
+Pinned synthetic workload and pass thresholds (fixed before Windows measurement; do not relax after observing results):
+
+- Compile the maximum 8 reviewed programs: **≤5.0 s**.
+- Execute 8 actual N08 three-effect compositions, each on an isolated copy of the same reviewed snapshot: **≤20.0 s**, at least **0.4 accepted stages/s**, and 24 accepted-effect receipt observations across those isolated runs.
+- Schedule 64 simultaneously due processes across 8 accepted-turn selections: exactly 8 distinct processes per turn, all 64 selected once across the 8 turns, **≤10.0 s** and at least **6.4 attempts/s**.
+- Python-traced peak allocation: **≤128 MiB**. OpenCode must additionally record Windows process peak working set and require **≤768 MiB**.
+- Provider calls: **0**; fake decision-port calls: **0**. The scheduler-only queue probe replaces only the final resume callback; actual N08 execution is measured separately through the real owning consumers.
+
+From `apps/api`, run sequentially in one detached worktree at the exact frozen SHA:
+
+```powershell
+python -m pytest -q -s tests/test_npl2_n15_performance.py
+python -m pytest -q tests/test_npl2_n15_long_run.py
+python -m pytest -q tests/test_npl2_n09_lifecycle.py tests/test_npl2_n10_scheduler.py tests/test_npl2_n08_composition.py tests/test_story_threads.py tests/test_npl2_n03_social_information.py tests/test_npl2_n06_typed_dsl.py tests/test_backup_restore.py
+```
+
+Record exact HEAD, commands, exit codes, collected/pass/fail/skip/xfail counts, elapsed time, the `N15-04-PERFORMANCE` JSON line, log paths, Windows build/CPU/RAM/Python version, peak working set, and whether all six exact-boundary checks passed. No full backend suite, GitHub Actions acceptance, live provider, real player save, or production-clock test for this slice. A failure returns to this same development chat; do not edit the frozen worktree.
 
 ## Remaining N15 formal-exit obligations
 
