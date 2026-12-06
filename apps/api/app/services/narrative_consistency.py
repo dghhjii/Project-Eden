@@ -914,6 +914,11 @@ def reconcile_director_grant(turn, context, before, key, accepted_event):
             expected = grant_candidate(world, before, key)
             event = canonical_event(world, before, key)
             expected.events.append(event)
+            # F3 stamps the accepted Director intervention after the resource
+            # write. Mirror that exact policy-owned cooldown before comparing
+            # the complete snapshot; otherwise valid grant/debit receipts fail.
+            from app.services.director_policy import record_director_intervention
+            record_director_intervention(expected)
             if (expected == final and event.id in ids
                     and not any(e.id == event.id for e in before.events)
                     and event.model_dump_json() == accepted_event):
@@ -967,6 +972,11 @@ def reconcile_director_pair(turn, context, before, proposal, accepted_events):
             and fresh_grants == {proposal.payload.grant_id}):
         try:
             expected, events = settled_candidate(world, before, proposal)
+            # F3 records one cooldown for the accepted pair as a single
+            # Director intervention. Include that same owned mutation in the
+            # read-side reconstruction, without relaxing the snapshot check.
+            from app.services.director_policy import record_director_intervention
+            record_director_intervention(expected)
             if (expected == final and all(e.id in ids for e in events)
                     and tuple(e.model_dump_json() for e in events) == accepted_events):
                 notice = "\n".join(e.summary for e in events)
