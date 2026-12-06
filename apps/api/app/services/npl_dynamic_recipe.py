@@ -7,7 +7,6 @@ execution token, review receipt, world effect, or persistent permission.
 from __future__ import annotations
 
 from collections import OrderedDict
-from copy import deepcopy
 from dataclasses import dataclass, field
 from hashlib import sha256
 import json
