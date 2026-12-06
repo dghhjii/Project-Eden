@@ -51,7 +51,8 @@ def context():
     return world, state, capabilities
 
 
-def recipe_payload(world, state, capabilities, *, edges=None, scope=("ephemeral", "ephemeral")):
+def recipe_payload(world, state, capabilities, *, edges=None, scope=None):
+    scope = scope or ("ephemeral", str(world.id))
     dependencies = n13.build_npl_recipe_dependencies(
         world, actor_key=n13._protagonist_key(world),
         scope=scope, capabilities=capabilities,
