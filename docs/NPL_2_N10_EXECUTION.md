@@ -48,7 +48,7 @@ File: `apps/api/tests/test_npl2_n10_scheduler.py`
 - Sequence suffix re-evaluation after the due child.
 - Nested program continuation through the parent thread and both API entries.
 - Branch re-selection against the due-turn snapshot.
-- Atomic Parallel Delay replay from one common snapshot.
+- Atomic Parallel Delay replay from one common snapshot, including re-evaluation of an outer Branch before entering the Parallel group.
 - F7 terminal cancellation and paused/resumed cursor retention.
 - Eight-process due queue cap and equal-deadline fairness rotation.
 - F3 rejection of a forged Sequence continuation index.
