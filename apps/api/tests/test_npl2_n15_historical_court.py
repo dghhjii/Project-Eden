@@ -1,9 +1,8 @@
 """N15-02: a cross-turn fictional court investigation using real NPL2 consumers.
 
 The story starts with a persisted N08/N09 wait, then resumes through N10 on
-accepted game time. N08 composes N03 private information, N04 task ownership and
-N02 item lifecycle in one sequence/parallel transaction. The separate N05
-natural consumer accepts a scheduled restriction from the same actor evidence.
+accepted game time. N08 composes N03 private information with an atomic N04
+task and N05 schedule group; a second Delay resumes the exact N05 FIRE stage.
 Later accepted NPC choices reveal and transmit the rumor to scoped audiences;
 the restriction fires and expires on game time. Every turn compares real
 Saved and Ephemeral HTTP consumers.
@@ -195,8 +194,8 @@ def test_historical_court_investigation_runs_across_saved_ephemeral_turns(
 
     # Turn 6: the accepted game clock reaches the delay boundary at the same
     # time Mira independently speaks with the worker. N10 resumes the root;
-    # N03, N04 and N02 settle through N08; N05's unreserved natural consumer
-    # then accepts the schedule in the same real F4/F3 turn.
+    # N03 and the atomic N04/N05 parallel group settle through N08. The next
+    # Delay keeps the process active until N10 resumes the exact N05 FIRE stage.
     _, investigated = _run_turn(
         offline, monkeypatch, reviewed_world, waiting, sid,
         _interaction_payload("court-rumor", "worker", minutes=20),
