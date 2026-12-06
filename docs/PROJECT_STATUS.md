@@ -6,9 +6,9 @@
 ## 当前快照
 
 
-### N15-08 five-genre 365-day equivalent-time partition closure — FROZEN_LOCAL_ACCEPTANCE_CANDIDATE
+### N15-08 five-genre 365-day equivalent-time partition closure — LOCAL_ACCEPTED
 
-Branch `feature/npl2-n15-08-full-horizon-partition-20261207`, based on N15-07 accepted SHA `f7f1ca481e3912d7fcc35c1d2a18639ca3611e2f`. Changed files: `apps/api/tests/test_npl2_n15_cross_genre.py` plus three execution/status handoff documents; production code unchanged and accepted N15-03 long-run test unchanged. Each of the five N15-01 worlds advances its actual post-production state for 365 days under two 720-minute turns/day and four 360-minute turns/day. At 7/30/365-day checkpoints, the test validates schedule-event accepting turn ordinals from absolute event time and partition size, and validates each schedule memory's generated ID/turn against its source event before projecting partition-local schedule-memory identity to source-event/witness. Only partition-derived top-level/event/memory turn ordinals and schedule-memory IDs are normalized; event semantics, memory content/source/importance and every unrelated serialized state field remain exact. Exact Windows-local matrix is in `docs/NPL_2_N15_EXECUTION.md`. **NOT LOCAL_ACCEPTED** pending exact-branch-HEAD Windows acceptance. No full backend suite, Actions, live provider or real player save. NPL2 formal exit and F9 remain blocked.
+Exact SHA `dc8ac5f10a490aaa2e0dd4a79588e4c848f7ea4f`, branch `feature/npl2-n15-08-full-horizon-partition-20261207`. User-forwarded Windows-local evidence: five-genre long-run test 5 passed (162.07s); long-run/URE bridge/N02/N04/turn atomicity regression 26 passed (62.74s); **31 passed / 0 failed / 0 skipped**. All five actual N15-01 production worlds completed 365 game days under 360/720-minute partitions and matched at 7/30/365-day checkpoints. Production code unchanged. This finite result does not establish NPL2 formal exit.
 
 ### N15-07 five-genre primitive consumer integration — LOCAL_ACCEPTED
 
