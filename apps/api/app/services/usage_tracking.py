@@ -39,8 +39,15 @@ def append_runtime_usage(
         else "unavailable"
     )
 
+    usage_id = f"usage-{turn_index}-{task_type}"
+    retained_ids = {entry.id for entry in metadata.usage_ledger}
+    if usage_id in retained_ids:
+        suffix = 2
+        while f"{usage_id}-{suffix}" in retained_ids:
+            suffix += 1
+        usage_id = f"{usage_id}-{suffix}"
     entry = UsageLedgerEntry(
-        id=f"usage-{turn_index}-{task_type}",
+        id=usage_id,
         turn_index=turn_index,
         provider=provider,
         task_type=task_type,
