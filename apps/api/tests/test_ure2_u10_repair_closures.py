@@ -483,7 +483,8 @@ def test_per_turn_state_commitments_are_recorded_and_verified(api, monkeypatch):
             "WHERE session_id=? AND turn_index=1", (sid,)).fetchone()
     assert row[0] is not None
     record = parse_state_commitment(row[0])
-    assert record["state_schema"] == 17
+    from app.services.state_transition import CURRENT_WORLD_STATE_SCHEMA_VERSION
+    assert record["state_schema"] == CURRENT_WORLD_STATE_SCHEMA_VERSION
     state = get_session(sid)["world_state"]
     expected = parse_state_commitment(
         build_state_commitment(get_session(sid)["world"].id, sid, 1, state))
