@@ -480,7 +480,7 @@ def test_npl2_real_n10_attempts_one_sibling_process_per_f7_thread_then_drains(
     session_id, world, initial = _review_and_seed(
         offline, monkeypatch, world, initial,
     )
-    fake_calls, fake_social_calls = _configure_fake_turn_clock(monkeypatch, initial.turn_index, 5)
+    fake_calls, _fake_social_calls = _configure_fake_turn_clock(monkeypatch, initial.turn_index, 5)
 
     first = _saved_turn(offline, session_id, "n15-04-sibling-start")
     started = WorldState.model_validate(first["world_state"])
@@ -512,5 +512,4 @@ def test_npl2_real_n10_attempts_one_sibling_process_per_f7_thread_then_drains(
         for key in constraint_ids
     )
     assert len(fake_calls) == 3
-    assert len(fake_social_calls) >= 0
     assert WorldState.model_validate_json(drained.model_dump_json()) == drained
