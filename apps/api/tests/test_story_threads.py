@@ -2183,3 +2183,30 @@ def test_n11_inhibition_changes_real_n07_objective_condition():
     assert len(inhibited.npl_event_relations) == 1
     assert inhibited.npl_event_relations[0].kind == "inhibit"
     expect(world, inhibited, F, "mira")
+
+
+def test_n11_reinforcement_changes_real_n07_objective_condition():
+    world, seeded, source_id = _n11_seed_goal()
+    from test_npl2_n07_conditions import branch_program, expect, F, T
+    from test_npl2_n06_typed_dsl import ref
+    branch_program(world, {
+        "kind": "objective", "id": "n11-goal-completed",
+        "owner": ref("character", "mira"), "goal_id": "g1", "status": "completed",
+    }, observer="mira")
+    expect(world, seeded, F, "mira")
+    completed, _, _ = _apply_and_reconcile_threads(world, seeded, {
+        "time_advance_minutes": 0,
+        "events": [{
+            "id": "n11-goal-completed", "summary": "有直接来源的目标完成证据",
+            "participant_character_ids": ["mira"],
+            "known_by_character_ids": ["mira"],
+            "caused_by_event_ids": [source_id], "importance": 2,
+        }],
+        "npc_goal_updates": [{
+            "character_id": "mira", "goal_id": "g1", "status": "completed",
+            "progress": 100, "source_event_id": "n11-goal-completed",
+        }],
+    })
+    assert len(completed.npl_event_relations) == 1
+    assert completed.npl_event_relations[0].kind == "reinforce"
+    expect(world, completed, T, "mira")
