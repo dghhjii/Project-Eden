@@ -52,7 +52,7 @@ From `apps/api`:
 
 1. N13 feature tests:
 ```powershell
-python -m pytest -q -p no:cacheprovider tests/test_npl2_n13_dynamic_recipe.py
+python -m pytest -x -q -p no:cacheprovider tests/test_npl2_n13_dynamic_recipe.py
 ```
 Expected: **15 passed, 0 failed, 0 skipped**. The 10 test functions include a 6-case invalid-graph parameterization.
 
@@ -70,25 +70,25 @@ Named cases:
 
 2. N12 accepted Director/competition regression, including the added exact opening-reconciliation assertion:
 ```powershell
-python -m pytest -q -p no:cacheprovider tests/test_director_competition.py tests/test_npl2_n12_director.py
+python -m pytest -x -q -p no:cacheprovider tests/test_director_competition.py tests/test_npl2_n12_director.py
 ```
 Expected: **32 passed, 0 failed, 0 skipped** (21 competition + 11 Director cases; the new reconciliation assertions strengthen an existing Director case).
 
 3. N06 binder and N01 registry regression:
 ```powershell
-python -m pytest -q -p no:cacheprovider tests/test_npl2_n06_typed_dsl.py tests/test_npl2_capability_registry.py
+python -m pytest -x -q -p no:cacheprovider tests/test_npl2_n06_typed_dsl.py tests/test_npl2_capability_registry.py
 ```
 Expected: **77 passed, 0 failed, 0 skipped** (63 N06 typed-DSL cases + 14 N01 registry cases).
 
 4. N01–N05 owner-definition and live consumer regression:
 ```powershell
-python -m pytest -q -p no:cacheprovider tests/test_npl2_n02_consumers.py tests/test_npl2_n03_social_information.py tests/test_npl2_n04_environment_task.py tests/test_npl2_n05_constraints_scheduling.py
+python -m pytest -x -q -p no:cacheprovider tests/test_npl2_n02_consumers.py tests/test_npl2_n03_social_information.py tests/test_npl2_n04_environment_task.py tests/test_npl2_n05_constraints_scheduling.py
 ```
 Expected: all collected cases pass, 0 failed, 0 skipped. This exercises the owner validators and real source definitions from which the N13 catalog is derived; record exact counts per file.
 
 5. Runtime usage-ledger persistence compatibility:
 ```powershell
-python -m pytest -q -p no:cacheprovider tests/test_runtime_metadata_persistence.py
+python -m pytest -x -q -p no:cacheprovider tests/test_runtime_metadata_persistence.py
 ```
 Expected: all collected cases pass, 0 failed, 0 skipped; record the exact collection count from this SHA. N13's dedicated usage test must prove `recipe_planning` survives typed ledger construction.
 
