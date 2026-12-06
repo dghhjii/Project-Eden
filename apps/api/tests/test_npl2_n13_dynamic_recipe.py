@@ -97,6 +97,33 @@ def test_live_catalog_uses_exact_n01_to_n05_n06_bindings():
     assert state.model_dump_json() == before
 
 
+def test_catalog_binds_npc_owned_system_capabilities_for_player_request():
+    world, state, _ = complete()
+    assert n13._protagonist_key(world) == "character:hero"
+
+    capabilities = n13.build_npl_recipe_capabilities(world, state)
+    expected = {
+        ("environment", "location_state_change"),
+        ("social", "relationship_change"),
+        ("scheduling", "schedule"),
+    }
+    by_operation = {(value.family, value.operation): value
+                    for value in capabilities.values()}
+    assert expected <= set(by_operation)
+    for operation in expected:
+        binding = by_operation[operation].binding
+        assert binding.authority == "reviewed_system"
+        assert "character:mira" in binding.scope_keys
+
+
+def test_catalog_still_rejects_non_protagonist_recipe_requester():
+    world, state, _ = complete()
+    with pytest.raises(ValueError, match="reviewed protagonist"):
+        n13.build_npl_recipe_capabilities(
+            world, state, actor_key="character:mira",
+        )
+
+
 def test_fake_jev_admits_novel_three_primitive_graph_and_rebinds_current_snapshot():
     world, state, capabilities = context()
     payload = recipe_payload(world, state, capabilities)
