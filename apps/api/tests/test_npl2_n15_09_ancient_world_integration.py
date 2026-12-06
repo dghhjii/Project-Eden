@@ -59,6 +59,24 @@ def _ancient_recipe_world():
     )
     world.world_bible.mechanics = mechanics
 
+    # The production-followup N04 task is owned by the hero's reviewed
+    # "workshop" objective. _case() starts from the director fixture and does
+    # not carry that objective, so bring over the exact objective definition
+    # from the N15-01 production world rather than weakening the N04 guard.
+    production_hero = next(
+        row for row in production_world.world_bible.characters
+        if row.id == "hero"
+    )
+    ancient_hero = next(
+        row for row in world.world_bible.characters
+        if row.id == "hero"
+    )
+    for goal in production_hero.goals:
+        if goal.id == "workshop" and not any(
+            existing.id == goal.id for existing in ancient_hero.goals
+        ):
+            ancient_hero.goals.append(goal.model_copy(deep=True))
+
     # Add the reviewed N02 grant and the N04 consumer of the real production
     # event. Keep the independently reviewed N03/N04/N05 contracts from _case.
     for kind, identifier in (
