@@ -125,6 +125,22 @@ python -m pytest -q tests/test_npl2_n08_composition.py tests/test_npl2_n09_lifec
 
 Require the focused test to pass with zero failures/errors/skips/xfails; record exact HEAD, counts, exit codes, elapsed time and logs. Do not run the default backend full suite or GitHub Actions. N15-06 is not LOCAL_ACCEPTED until the exact-SHA Windows report passes; it does not establish NPL2 formal exit or unblock F9.
 
+## N15-07 — five-genre N03/N04/N05 consumer integration through N11-N13 HTTP
+
+**FROZEN_LOCAL_ACCEPTANCE_CANDIDATE / NOT LOCAL_ACCEPTED.** Branch: `feature/npl2-n15-07-cross-genre-consumer-integration-20261207`; parent: `d8c28f40a66db073eab45ebe03c27ec5c16d4096`. New test: `apps/api/tests/test_npl2_n15_07_cross_genre_consumers.py`; no production code changes.
+
+The five parameterized cases exercise the actual Ephemeral and Saved HTTP turn endpoints with Fake primary/JEV ports and disposable SQLite. Each case changes the reviewed N03 relationship target, N04 location-effect duration, and N05 scheduled duration/due horizon. The test checks the exact accepted F3 owner receipts, N03 relationship projection, N04 location availability, N05 durable schedule record, N11 evidence-backed Director direction, N12 cooldown, and N13 recipe-cache/usage record. The next accepted turn verifies cooldown behavior. N09/N10 durability and resume remain covered by the accepted N15-02/N15-03 evidence; this slice does not claim a new N09/N10 long-run result.
+
+From `apps/api`, run sequentially in one isolated detached Windows worktree at the exact frozen SHA:
+
+```powershell
+python -m pytest -q tests/test_npl2_n15_07_cross_genre_consumers.py
+python -m pytest -q tests/test_npl2_n14_director_recipe_http.py tests/test_npl2_n13_dynamic_recipe.py tests/test_npl2_n14_ure_result_consumption.py
+python -m pytest -q tests/test_npl2_n03_social_information.py tests/test_npl2_n04_environment_task.py tests/test_npl2_n05_constraints_scheduling.py tests/test_npl2_n08_composition.py tests/test_session_turn_atomicity.py
+```
+
+Require every command to exit 0 with zero failures/errors/skips/xfails; capture exact HEAD, collection/pass/fail/skip/xfail counts, elapsed time and logs. Do not run the default backend full suite or GitHub Actions. No live provider, paid call or real player save. Passing this slice does not establish NPL2 formal exit or unblock F9.
+
 ## Remaining N15 formal-exit obligations
 
 N15-01 through N15-06 are bounded integration/consumer slices only. The formal exit remains blocked until evidence covers the complete NPL 2.0 matrix:
