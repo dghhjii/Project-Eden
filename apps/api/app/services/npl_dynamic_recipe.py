@@ -32,6 +32,7 @@ from app.services import (
     opportunity_rules as opportunity,
 )
 from app.services.npl_capability_registry import CAPABILITIES, require_enabled
+from app.services.world_profile import resolve_world_profile
 from app.services import npl_dsl_compiler as compiler
 
 RECIPE_VERSION = 1
@@ -306,9 +307,7 @@ def build_npl_recipe_capabilities(
             definition=entity.ref,
         ), entity.name))
 
-    package = __import__(
-        "app.services.world_profile", fromlist=["resolve_world_profile"]
-    ).resolve_world_profile(world.world_bible).rule_package
+    package = resolve_world_profile(world.world_bible).rule_package
     if package is not None and actor == protagonist:
         targets = [
             *(EntityRef(kind="character", id=c.id) for c in world.world_bible.characters
