@@ -1,4 +1,4 @@
-正式验收目标和依赖以[总方案 §25](PROJECT_MASTER_PLAN.md#25-总开发顺序)及 §0.16 为准；当前一个 ChatGPT 普通聊天独占架构、开发和全部项目写入，Codex 仅只读调度 / 检查 / 转发；完整功能的 Windows 本地验收代理只读执行（当前 N12 指定 Hermes，历史批次可能使用 OpenCode）。GitHub 仅交付、备份和版本追溯，不触发、不等待、不依赖 CI。开始或恢复开发时，先看[项目状态 · 当前快照](PROJECT_STATUS.md#当前快照)、ACTIVE_WORK.md 和[工作流](OPENCODE_WORKFLOW.md)。下文含各阶段在实施当时留下的历史任务、基线与证据。
+正式验收目标和依赖以[总方案 §25](PROJECT_MASTER_PLAN.md#25-总开发顺序)及 §0.16 为准；当前一个 ChatGPT 普通聊天独占架构、开发和全部项目写入，Codex 仅只读调度 / 检查 / 转发；完整功能的 Windows 本地验收代理只读执行（当前 N13 指定 Hermes，历史批次可能使用 OpenCode）。GitHub 仅交付、备份和版本追溯，不触发、不等待、不依赖 CI。开始或恢复开发时，先看[项目状态 · 当前快照](PROJECT_STATUS.md#当前快照)、ACTIVE_WORK.md 和[工作流](OPENCODE_WORKFLOW.md)。下文含各阶段在实施当时留下的历史任务、基线与证据。
 
 ## 当前执行状态（2026-12-06）
 
