@@ -512,7 +512,8 @@ def execute_reviewed_stage(world, state, binding, observer_id, *, director=None)
                 or len(ids) != len(set(ids))
                 or any(event.id in ids for event in state.events)
                 or not set(ids).issubset({event.id for event in changed.events})
-                or len(trace) > 1 or (not ids and changed != state)):
+                or (len(trace) > 1 and not binding.dynamic)
+                or (not ids and changed != state)):
             raise Refused("N08 expanded effect budget or replay")
         return CompositionResult("accepted" if ids else "no_op", changed, ids, trace)
     except Deferred as pending:
@@ -525,10 +526,18 @@ def execute_reviewed_stage(world, state, binding, observer_id, *, director=None)
         return CompositionResult("blocked", state)
 
 
-def execute_dynamic_recipe(world, state, binding, proposal, observer_id, *, director=None):
-    """Execute one N13 transient graph through the existing N08/F3 stage."""
+def execute_dynamic_recipe(world, state, recipe_binding, observer_id, *, director=None):
+    """Compile and execute one N13 recipe through N06, N08 and owning F3 handlers."""
+    from app.services import npl_dynamic_recipe as n13
     from app.services.state_transition import StateTransitionService as F3
-    if not getattr(binding, "dynamic", False):
+    try:
+        binding = n13.compile_dynamic_program(world, state, recipe_binding)
+        action = n13.NplRecipeAction(n13.NplRecipeActionPayload(
+            kind="npl_dynamic_recipe",
+            recipe_id=recipe_binding.admitted.payload()["recipe_id"],
+            structure_digest=recipe_binding.admitted.structure_digest,
+        ))
+    except (ValueError, TypeError, KeyError, AttributeError):
         return CompositionResult("blocked", state)
     result = execute_reviewed_stage(
         world, state, binding, observer_id, director=director,
@@ -540,7 +549,7 @@ def execute_dynamic_recipe(world, state, binding, proposal, observer_id, *, dire
     )
     if not events:
         return CompositionResult("blocked", state)
-    step = DirectorStep(state, accepted, proposal, events)
+    step = DirectorStep(state, accepted, action, events)
     return CompositionResult(
         "accepted", accepted, result.receipt_ids, (step,), stage_keys=result.stage_keys,
     )
