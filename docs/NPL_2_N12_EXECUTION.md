@@ -3,7 +3,7 @@
 Status: **FROZEN_LOCAL_ACCEPTANCE_CANDIDATE / NOT LOCAL_ACCEPTED**
 Branch: `feature/npl2-n12-director-20261206`
 Base: N11 user-reported LOCAL_ACCEPTED SHA `3e5815ce0e1456740d468273fe31719642ee8668`
-Source/test implementation checkpoint: `b94118f33055a6a7beab7957164135a288c2ac98`; final candidate includes the status-only documentation handoff commit
+Source/test checkpoints: implementation `b94118f33055a6a7beab7957164135a288c2ac98`; browser retry-coverage fix `f059e3c1022fa97f5bfb712528c0566daae7f44c`; final candidate includes status-only documentation handoff commits
 Contract: `docs/NPL_2_ARCHITECTURE.md` §5, §6, §8 N12 row and §9.
 Execution policy: `AGENTS.md` and `docs/PROJECT_MASTER_PLAN.md` §0.16.
 
