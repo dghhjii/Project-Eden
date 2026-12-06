@@ -195,6 +195,18 @@ def _bind(world, catalog, scope, node):
                           cap.authority,tuple(sorted(keys)),pair_key)
 
 
+def bind_dynamic_capability_reference(world, catalog, scope, reference, node_id):
+    """Bind one transient N13 capability through the exact N06 authority binder.
+
+    The returned BoundReference is invocation-local evidence only. It is not a
+    ProgramDefinition, review receipt, execution token, or persisted authority.
+    """
+    if not isinstance(reference, dsl.CapabilityRef):
+        raise ValueError("N13 typed capability reference required")
+    node = dsl.Effect(kind="effect", id=node_id, capability=reference)
+    return _bind(world, catalog, scope, node)
+
+
 def _condition(world,catalog,scope,c):
     package = resolve_world_profile(world.world_bible).rule_package
     def check(ref,kind=None):
