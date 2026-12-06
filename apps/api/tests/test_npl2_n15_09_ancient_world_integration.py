@@ -9,8 +9,6 @@ import json
 from copy import deepcopy
 from functools import partial
 
-import pytest
-
 from app import main as main_module
 from app.repositories.sessions import get_session
 from app.schemas import WorldState
@@ -41,9 +39,9 @@ def _absolute(state):
     return (state.day_index - 1) * 1440 + state.minute_of_day
 
 
-def _true_genre_recipe_world(case):
-    """Overlay distinct production mechanics on a real N03/N04/N05 evidence world."""
-    genre, target, location_minutes, schedule_minutes, delay_minutes = case
+def _ancient_recipe_world():
+    """Build one ancient world with its own mechanics and real N03/N04/N05 evidence."""
+    genre, target, location_minutes, schedule_minutes, delay_minutes = ANCIENT_CASE
     world, state, _ = _case()
     production_world, production = _genre_world(
         next(row for row in CASES if row[0] == genre)
@@ -143,7 +141,7 @@ def _true_genre_recipe_world(case):
 def test_ancient_world_flows_into_n03_n05_n08_n11_n13_http(offline, monkeypatch):
     monkeypatch.setenv("EDEN_BUDGET_ENABLED", "false")
     genre, target, location_minutes, schedule_minutes, delay_minutes = ANCIENT_CASE
-    world, initial, production, meeting_event = _true_genre_recipe_world(case)
+    world, initial, production, meeting_event = _ancient_recipe_world()
     previous = next((
         row for row in initial.npc_relationships
         if row.source_character_id == "mira" and row.target_character_id == target
