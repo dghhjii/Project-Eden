@@ -377,7 +377,16 @@ def test_actual_v5_pair_and_actor_consequence_one_director_slot(offline, monkeyp
     assert observation["program_id"] == "mixed-pair"
     assert observation["status"] == ("waiting" if temporal else "blocked" if missing else "accepted")
     if temporal:
-        _assert_wait_observation(observation, world, initial, "mixed-pair", "wait", "social", "delay")
+        _assert_wait_observation(
+            observation, world, initial, "mixed-pair", "wait", "social", "delay",
+            continuation=[{
+                "program_id": "mixed-pair", "fingerprint": next(
+                    row.fingerprint for row in compiler.compile_world_programs(world)
+                    if row.program_id == "mixed-pair"
+                ),
+                "node_id": "seq", "kind": "sequence", "child_id": "wait", "child_index": 1,
+            }],
+        )
         assert op.clock(state) == op.clock(initial)
     else:
         assert observation["boundary"] is None
@@ -551,6 +560,26 @@ def test_actual_nested_wait_observation_saved_ephemeral_names_root_and_owner(off
     _assert_wait_observation(
         observation, world, initial, "mixed", "wait", "after", "delay",
         boundary_program_id="nested-wait",
+        continuation=[
+            {
+                "program_id": "mixed",
+                "fingerprint": next(
+                    row.fingerprint for row in compiler.compile_world_programs(world)
+                    if row.program_id == "mixed"
+                ),
+                "node_id": "root", "kind": "sequence", "child_id": "nested",
+                "child_index": 0,
+            },
+            {
+                "program_id": "mixed",
+                "fingerprint": next(
+                    row.fingerprint for row in compiler.compile_world_programs(world)
+                    if row.program_id == "mixed"
+                ),
+                "node_id": "nested", "kind": "nested", "child_id": "nested-wait",
+                "child_index": -1,
+            },
+        ],
     )
     assert observation["boundary"]["root_program_id"] == "mixed"
     assert observation["boundary"]["program_id"] == "nested-wait"
@@ -850,7 +879,7 @@ def _both_with_observations(offline, world, initial, sid, request_id):
 
 
 def _assert_wait_observation(observation, world, initial, program_id, node_id, child_id, kind,
-                             boundary_program_id=None):
+                             boundary_program_id=None, continuation=None):
     boundary_program_id = boundary_program_id or program_id
     fingerprint = next(p.fingerprint for p in compiler.compile_world_programs(world)
                        if p.program_id == boundary_program_id)
@@ -862,7 +891,8 @@ def _assert_wait_observation(observation, world, initial, program_id, node_id, c
                      "due_minute": op.clock(initial) + 5,
                      "remaining_iterations": 2 if kind == "repeat" else 0,
                      "trial_iterations": 1 if kind == "repeat" else 0,
-                     "committed_iterations": 0, "resumable": False},
+                     "committed_iterations": 0,
+                     "continuation": continuation or [], "resumable": False},
     }
 
 
@@ -930,7 +960,18 @@ def test_actual_temporal_observation_saved_ephemeral_no_partial_effect(offline, 
                    for e in final.events if e.turn_index == final.turn_index)
     observation, = reply["npl_composition_observations"]
     if mode in {"delay", "repeat"}:
-        _assert_wait_observation(observation, world, initial, "mixed", "temporal", "c", mode)
+        _assert_wait_observation(
+            observation, world, initial, "mixed", "temporal", "c", mode,
+            continuation=[{
+                "program_id": "mixed",
+                "fingerprint": next(
+                    row.fingerprint for row in compiler.compile_world_programs(world)
+                    if row.program_id == "mixed"
+                ),
+                "node_id": "root", "kind": "sequence", "child_id": "temporal",
+                "child_index": 2,
+            }],
+        )
     else:
         expected_status = "no_op" if mode in {"no_op", "repeat_no_op"} else mode
         assert observation == {"program_id": "mixed", "status": expected_status, "boundary": None}
