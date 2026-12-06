@@ -1,6 +1,6 @@
 # NPL2 N11 — Multi-event Relations
 
-Status: **IN DEVELOPMENT — implementation committed, local acceptance pending**
+Status: **REPAIR CANDIDATE — prior 37dc9ad local acceptance failed; repaired candidate frozen pending a fresh full matrix**
 Branch: `feature/npl2-n11-multi-event-20261206`
 Base: N10 finite LOCAL_ACCEPTED candidate on `feature/npl2-n10-cross-turn-scheduler-20261206`
 Contract: `docs/NPL_2_ARCHITECTURE.md` §5, §8 N11 row and §9 negative/long-run requirements.
@@ -34,13 +34,14 @@ Cause remains derived from the existing event causal field. Merge/split remain p
 - `apps/api/app/services/npl_multi_event.py`: deterministic direction classification, F3 recomputation, bounded retention and director relation projection.
 - `apps/api/app/services/state_transition.py`: F3-owned same-turn reconciliation and pruning with the accepted event window.
 - `apps/api/app/services/prompt_builder.py`: director-only cause/effect and F7 lineage context with explicit policy.
-- `apps/api/tests/test_story_threads.py`: actual accepted positive/negative goal transitions, no-cause/private/unchanged negatives, save/reload, old-save default, per-thread/global bounds, event pruning, forged-ledger replacement, F7 merge/split and Saved/Ephemeral director consumption.
+- `apps/api/tests/test_story_threads.py`: actual accepted positive/negative goal transitions, no-cause/private/no-joint-witness/unchanged negatives, save/reload, old-save default, per-thread/global bounds, event pruning, forged-ledger replacement, F7 merge/split, director relation-kind separation and Saved/Ephemeral director consumption.
+- N07 objective-condition checks isolate the goal-condition evaluator from unrelated N05 fixture definitions; production N05 validation and authority guards remain unchanged.
 
 ## Local acceptance matrix
 
 Run from `apps/api` on one frozen SHA in a detached worktree. OpenCode is read-only; no source edits, commits, pushes, Actions, real provider, real player save or default full backend suite.
 
-1. **N11 + F7 graph/lineage** — `pytest -q tests/test_story_threads.py`
+1. **N11 + F7 graph/lineage** — `pytest -q -p no:cacheprovider tests/test_story_threads.py`
    - exact direct cause only;
    - reinforce on progress increase / completion;
    - inhibit on accepted suspension/failure status;
@@ -49,14 +50,16 @@ Run from `apps/api` on one frozen SHA in a detached worktree. OpenCode is read-o
    - event-prune cleanup and no resurrection;
    - F3 canonical recomputation against forged client-supplied relation rows;
    - existing F7 shared occurrence, causal fork, merge/split, terminal monotonicity and Saved/Ephemeral director consumption.
-2. **Cause semantics** — `pytest -q tests/test_event_semantics.py`
+2. **Cause semantics** — `pytest -q -p no:cacheprovider tests/test_event_semantics.py`
    - direct accepted causal edges remain bounded, ordered, jointly known and fail closed.
-3. **N07 / N08 consumers** — `pytest -q tests/test_npl2_n07_conditions.py tests/test_npl2_n08_composition.py`
+3. **N07 / N08 consumers** — `pytest -q -p no:cacheprovider tests/test_npl2_n07_conditions.py tests/test_npl2_n08_composition.py`
    - actual goal progress/status remains the condition source; no inferred condition truth or composition regression.
-4. **N09 / N10 interaction** — `pytest -q tests/test_npl2_n09_lifecycle.py tests/test_npl2_n10_scheduler.py`
+4. **N09 / N10 interaction** — `pytest -q -p no:cacheprovider tests/test_npl2_n09_lifecycle.py tests/test_npl2_n10_scheduler.py`
    - process-to-thread identity, terminal behavior, due cursor, Saved/Ephemeral and atomic persistence remain unchanged.
-5. **F3 session transaction** — `pytest -q tests/test_session_turn_atomicity.py`
+5. **F3 session transaction** — `pytest -q -p no:cacheprovider tests/test_session_turn_atomicity.py`
    - Saved/Ephemeral relation projection parity, rollback and duplicate request behavior.
+6. **Database backup/restore** — `pytest -q -p no:cacheprovider tests/test_backup_restore.py`
+   - SQLite backup restore round-trip and invalid/future/oversized backup rejection without changing live data.
 
 Record exact candidate SHA, command, exit code, pass/fail/skip, elapsed time and logs. No N11 acceptance until all required commands pass. Do not run the default full backend suite.
 
