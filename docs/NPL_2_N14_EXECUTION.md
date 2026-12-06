@@ -1,6 +1,6 @@
 # NPL 2.0 — N14 Full Integration
 
-Status: IN PROGRESS. N14-01 and N14-02 are locally accepted bounded candidates; N14 and NPL2 formal exit are not claimed.
+Status: N14-01/02/03 bounded candidates are LOCAL_ACCEPTED at their exact reported SHAs. The broader multi-primitive/long-run integration matrix and NPL2 formal exit remain incomplete; no NPL2 phase exit is claimed.
 
 ## Entry baseline
 
@@ -56,7 +56,7 @@ One F5-reviewed synthetic world and one temporary SQLite session exercise this s
 
 ## Candidate N14-03 — real browser action selection and visible integrated result
 
-**Implementation candidate only; not yet LOCAL_ACCEPTED.**
+**LOCAL_ACCEPTED — exact candidate SHA `caf112b5d06c9b512d52af5074d3ef28f846f66b`.** User-reported Windows result: `tests/test_npl2_n14_full_integration.py` 1 passed, `tests/test_npl2_n14_ure_bridge.py` 1 passed, and `npm run test:n14-browser` 1 passed; 3 passed / 0 failed / 0 skipped. The only change relative to the preceding N14 candidate was the browser test file; production code was unchanged.
 
 The isolated loopback fixture creates a fresh F5-reviewed world with N02 ore grant, URE2 U07 multi-input/multi-output production and N04 task-introduction authority. The actual browser then:
 
@@ -76,12 +76,13 @@ Files:
 
 No production UI code is changed in this slice; the purpose is to prove the existing F8 UI is a real consumer of NPL2/URE2 effects, rather than infer browser integration from API tests.
 
-## Remaining N14/N15 work
+## Remaining integration and N15 work
 
 - N03–N13 multi-primitive composition across one long-running real consumer scenario.
 - Additional URE2 contest/progress/evolution results in integrated consumer scenarios.
-- Five-genre, 7/30/365-day, performance, full negative, retry/rollback and compatibility matrices.
-- N15 formal exit. N14-01/02/03 acceptance alone does not complete N14.
+- N15-01 extends the N02 → URE2 → N04 actual consumer across five mechanically distinct genres; see [N15 execution](./NPL_2_N15_EXECUTION.md).
+- Five-genre, 7/30/365-day, performance, full negative, retry/rollback and compatibility matrices remain N15 formal-exit obligations.
+- N14-01/02/03 are accepted bounded integration slices; they do not by themselves satisfy the full NPL2/N15 formal-exit matrix.
 
 ## Exact local acceptance for N14-03
 
