@@ -283,3 +283,12 @@ def test_recipe_usage_is_recorded_in_existing_runtime_ledger():
     assert runtime.total_calls == 1
     assert runtime.usage_ledger[-1].task_type == "recipe_planning"
     assert runtime.usage_ledger[-1].provider == "jev"
+
+    second = asyncio.run(n13.request_dynamic_recipe(
+        world, state, "设计另一条合成流程", port,
+        actor_key=ACTOR, scope=("saved", "synthetic-session"),
+        runtime_metadata=runtime, cache=n13.NplRecipeCache(),
+        telemetry=n13.RecipeTelemetry(),
+    ))
+    assert second.ok and runtime.total_calls == 2
+    assert len({entry.id for entry in runtime.usage_ledger}) == 2
