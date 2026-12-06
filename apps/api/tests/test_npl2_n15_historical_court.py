@@ -66,7 +66,7 @@ def _court_case(*, missing_owner=None):
     # only after distinct later accepted actor choices.
     rumor = next(
         row for row in world.world_bible.entities
-        if row.ref.kind == n03.KIND and row.ref.id == RUMOR_KEY
+        if row.ref.kind == "npl_social_info" and row.ref.id == RUMOR_KEY
     )
     rumor.components[n03.CONFIG].data.update(
         family="information",
@@ -130,7 +130,7 @@ def _court_case(*, missing_owner=None):
     raw["nodes"] = [
         {"kind": "sequence", "id": "root", "children": ["wait", "after-rumor"]},
         {"kind": "delay", "id": "wait", "minutes": 20, "child": "rumor"},
-        effect("rumor", "information", "introduce", n03.KIND, RUMOR_KEY),
+        effect("rumor", "information", "introduce", "npl_social_info", RUMOR_KEY),
         {"kind": "parallel", "id": "after-rumor", "required": ["task", "schedule"]},
         effect("task", "environment", "task_introduce", n04.KIND, TASK_KEY),
         effect("schedule", "scheduling", "schedule", n05.KIND, SCHEDULE_KEY),
@@ -191,7 +191,6 @@ def test_historical_court_investigation_runs_across_saved_ephemeral_turns(
     assert not any(event.id == RUMOR_RECEIPT for event in waiting.events)
     assert not any(task.id == n04.receipt_id(TASK_KEY) for task in waiting.tasks)
     assert n05.row_for(reviewed_world, waiting, SCHEDULE_KEY) is None
-    restored, _ = n06.migrate_world_state if False else (waiting, False)
 
     # Turn 6: the accepted game clock reaches the delay boundary at the same
     # time Mira independently speaks with the worker. N10 resumes the root;
