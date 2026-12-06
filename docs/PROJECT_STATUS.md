@@ -5,6 +5,10 @@
 
 ## 当前快照
 
+**2026-12-06 NPL2-N13 LOCAL_ACCEPTED:** user-reported exact SHA ae9e73f4741c174b5c10ad27bd75e1d88a8410fd, branch feature/npl2-n13-dynamic-recipe-bcb3c71-20261206; 145 passed / 0 failed / 0 skipped. N13 is sealed.
+
+**2026-12-06 NPL2-N14 IN PROGRESS — first candidate:** branch feature/npl2-n14-full-integration-20261206, based on the accepted N13 SHA above. N14-01 adds an actual F5 review -> saved F8 turn -> F6 local NPC action -> F7 story graph/thread -> F3 SQLite reload consumer test, with model/provider calls disabled after Fake F5 compilation. This is an unexecuted implementation candidate, not LOCAL_ACCEPTED. URE2 actual-result integration, browser-level F8, broader N03–N13 composition, cross-genre and long-run proof remain outstanding. Exact scope and command: NPL_2_N14_EXECUTION.md.
+
 **2026-12-06 NPL2-N10 LOCAL_ACCEPTED (finite scope):** user-forwarded OpenCode report `work/eden-n10-accept-4c354ce.md`, exact accepted candidate `4c354ce1fd1df20fec40fc5162fac08d74c8f4657` on `feature/npl2-n10-cross-turn-scheduler-20261206`. Six required commands all exit 0: N10 17, N08 47, N06/N09 86, N05/director opportunities 53, turn coordinator 14, story threads/session atomicity 53 = **270 passed / 0 failed / 0 skipped**. Separate event-retention regression 165 passed; FIRE-pin mutation probe effective. This is N10 finite acceptance only.
 
 **2026-12-06 NPL2-N11 LOCAL_ACCEPTED:** user-reported exact SHA `3e5815ce0e1456740d468273fe31719642ee8668`, ref `acceptance/n11-3e5815c`; user-reported `tests/test_story_threads.py` result **70 passed**. This chat verified that exact commit exists on GitHub. No claim is made here about unreported test groups or a main merge.
@@ -19,7 +23,7 @@
 
 **2026-12-06 NPL2-N09 LOCAL_ACCEPTED (finite scope):** OpenCode final report `work/eden-n09-recheck-2fa2.md`; verified tested SHA `2fa2cd431818fc3fd9acf5fc2104214b5cfac3d9` (the GitHub branch ref observed before this documentation commit; note user message contained a differing `...3bd9...` transcription). Windows results: N09 23, F7 52, N08 47, F3 save 11, N06 63, N07 52 = **248 passed, 0 failed, 0 skipped**. Production unchanged from `56cb6804941efc3bd72b972c0333ac8912f11b6e` after the tested code checkpoint. Real Saved/Ephemeral HTTP resolved and injected 409 rollback passed. Merge/Split passed at real F3 service level, not HTTP end-to-end. Abandoned full F3 path, HTTP Merge/Split end-to-end, concurrent processes, real providers/saves and full backend remain unverified. No blocking reproducible product defect found. See [N09 execution record](NPL_2_N09_EXECUTION.md).
 
-**NPL2 current phase boundary:** N09, N10 and N11 have finite user-reported LOCAL_ACCEPTED dispositions at their recorded exact SHAs. N12 is the current Batch 4 module and remains NOT LOCAL_ACCEPTED until Hermes completes the exact candidate matrix. N13 dynamic recipe is hard-gated on N12; N14/N15 and full NPL2 exit remain future work. No main merge, full backend or real provider/player-save acceptance is implied.
+**NPL2 phase boundary (superseded snapshot):** N09–N13 have finite user-reported LOCAL_ACCEPTED dispositions at their recorded exact SHAs. N14 is the current full-integration stage; N15 formal exit and full NPL2 acceptance remain pending. No main merge, full backend or real provider/player-save acceptance is implied.
 
 **2026-12-05 NPL2-N01:** LOCAL_ACCEPTED, exact user-forwarded OpenCode PASS SHA 7605228082779583c63f7b5a1c8d19bf8305283f: 156 focused; full backend 4379 passed/3 existing skips/0 failed; Web and Windows pass. No main merge implied.
 

@@ -2,13 +2,14 @@
 
 ## 当前执行状态（2026-12-06）
 
-**N10 finite LOCAL_ACCEPTED:** exact user-reported candidate `4c354ce1fd1df20fec40fc5162fac08d74c8f4657`; six commands 270 passed / 0 failed / 0 skipped, plus 165 event-retention passes and an effective FIRE-pin mutation probe. No full NPL2 exit implied.
+N13 LOCAL_ACCEPTED: exact user-reported SHA ae9e73f4741c174b5c10ad27bd75e1d88a8410fd, branch feature/npl2-n13-dynamic-recipe-bcb3c71-20261206; 145 passed / 0 failed / 0 skipped. N13 sealed.
 
-**N11 LOCAL_ACCEPTED:** user-reported exact SHA `3e5815ce0e1456740d468273fe31719642ee8668`, ref `acceptance/n11-3e5815c`; user-reported `test_story_threads.py` 70 passed. This chat verified the exact GitHub commit.
+N14 IN PROGRESS: first candidate branch feature/npl2-n14-full-integration-20261206, based directly on the accepted N13 SHA. N14-01 covers the real F5 review -> saved F8 action -> F6 local NPC behavior -> F7 evidence -> F3 SQLite reload path, with provider calls disabled after Fake F5 compilation. It is not yet locally accepted. URE2 actual-result integration, browser F8, broader primitive composition and N15 formal-exit matrices remain.
 
-**N12 FROZEN_LOCAL_ACCEPTANCE_CANDIDATE / NOT LOCAL_ACCEPTED:** `feature/npl2-n12-director-20261206`, source/test checkpoints `b94118f33055a6a7beab7957164135a288c2ac98` (implementation), `f059e3c1022fa97f5bfb712528c0566daae7f44c` (browser retry coverage), and `b44684edba6dba4dc264d36b83f3dad93e02b913` (evidence-bound high-pressure guard), and `b1e8311c295b99ffe3cf83f2c19abcb4cee2c586` (strict typed N11/N10 evidence and relationship category), based directly on N11 accepted SHA. The frozen final candidate also includes status-only documentation handoff commits; its exact branch HEAD is supplied in the coordinating chat. Incremental Director completion: six evidence families, six strategy directions, six intervention categories, five player-selectable styles, F3-owned 60-game-minute cooldown, v20 migration, Saved/Ephemeral request identity and web selector. Reuses existing budget manager and no-intervention path. The cooldown gates Director-only interventions; natural N03–N05, F6, URE and N09/N10 effects remain independent. High-pressure style never creates hardship. Exact contract, files and Hermes commands: `NPL_2_N12_EXECUTION.md`.
+N10 finite LOCAL_ACCEPTED: exact user-reported candidate 4c354ce1fd1df20fec40fc5162fac08d74c8f4657; six commands 270 passed / 0 failed / 0 skipped, plus 165 event-retention passes and an effective FIRE-pin mutation probe. No full NPL2 exit implied.
 
-**N12 acceptance is pending:** no tests have been run by the ChatGPT development chat. Hermes is the read-only local verifier and must use one detached worktree at the exact candidate SHA, sequential commands, fake/mock providers and temporary data only. N13 must not start until N12 is LOCAL_ACCEPTED.
+N11 LOCAL_ACCEPTED: user-reported exact SHA 3e5815ce0e1456740d468273fe31719642ee8668, ref acceptance/n11-3e5815c; user-reported test_story_threads.py 70 passed. This chat verified the exact GitHub commit.
+
 
 **N08 finite LOCAL_ACCEPTED:** user-forwarded OpenCode result for `c2654339018df50ed15a39d358403cb8eae266e5`: N08 47 passed; N06/N07 combined 115 passed. This closes only the bounded N08 candidate, not N09/N10 or the full NPL2 stage.
 

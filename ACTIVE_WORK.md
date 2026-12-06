@@ -1,6 +1,16 @@
 # Project Eden — ACTIVE WORK
 
-## Current NPL2 handoff — N11 LOCAL_ACCEPTED; N12 frozen local-acceptance candidate (2026-12-06)
+## Current NPL2-N14 handoff — first real-consumer candidate (2026-12-06)
+
+- N13 LOCAL_ACCEPTED: exact user-reported SHA ae9e73f4741c174b5c10ad27bd75e1d88a8410fd, source branch feature/npl2-n13-dynamic-recipe-bcb3c71-20261206; 145 passed / 0 failed / 0 skipped. N13 is sealed; do not modify it.
+- N14 branch: feature/npl2-n14-full-integration-20261206, based directly on the N13 accepted SHA above.
+- N14-01 scope: actual F5 review compile/edit/confirm -> actual saved F8 turn -> F6 local NPC action -> F7 StoryGraph/goal-thread evidence -> F3 SQLite reload, with JEV/StoryDirector/HTTP providers disabled after Fake F5 compilation.
+- Candidate status: implementation candidate only; the new local test has not been run by this chat. Do not mark LOCAL_ACCEPTED. Exact command and limitations are in docs/NPL_2_N14_EXECUTION.md.
+- Still required: URE2 actual results in an integrated consumer scenario; browser-level F8 interaction; wider N03–N13 composition and long-run/cross-genre matrices. N14/N15 formal exit is not claimed.
+- Changed files: apps/api/tests/test_npl2_n14_full_integration.py; docs/NPL_2_N14_EXECUTION.md; ACTIVE_WORK.md; docs/PROJECT_STATUS.md; docs/ROADMAP.md.
+- OpenCode: read-only Windows acceptance on one detached worktree at the exact final candidate SHA; no project writes or Git mutations. No real provider/player save or GitHub Actions acceptance.
+
+## Historical NPL2 handoff — N11/N12 snapshot superseded by N13/N14 (2026-12-06)
 
 - **N11 LOCAL_ACCEPTED:** user-reported exact SHA `3e5815ce0e1456740d468273fe31719642ee8668`, accepted ref `acceptance/n11-3e5815c`. User-reported `tests/test_story_threads.py`: 70 passed. This chat verified the exact GitHub commit exists; no local logs were read here.
 - **N12 branch:** `feature/npl2-n12-director-20261206`, created directly from the N11 accepted SHA above. N12 source/test checkpoints: implementation `b94118f33055a6a7beab7957164135a288c2ac98`, browser retry-coverage fix `f059e3c1022fa97f5bfb712528c0566daae7f44c`, and evidence-bound high-pressure guard `b44684edba6dba4dc264d36b83f3dad93e02b913`, and strict typed N11/N10 evidence plus relationship-category regression `b1e8311c295b99ffe3cf83f2c19abcb4cee2c586`. The final frozen candidate also includes status-only documentation handoff commits; its exact HEAD is reported in the coordinating chat.
