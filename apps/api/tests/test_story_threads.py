@@ -2218,3 +2218,29 @@ def test_n11_reinforcement_changes_real_n07_objective_condition():
     assert len(completed.npl_event_relations) == 1
     assert completed.npl_event_relations[0].kind == "reinforce"
     expect(world, completed, T, "mira")
+
+
+def test_n11_v18_snapshot_drops_unrecognized_relation_extension_and_migrates_to_v19():
+    world, seeded, source_id = _n11_seed_goal()
+    accepted, _, _ = _apply_and_reconcile_threads(world, seeded, {
+        "time_advance_minutes": 0,
+        "events": [{
+            "id": "n11-v18-followup", "summary": "旧版本不认识的关系扩展",
+            "participant_character_ids": ["mira"],
+            "known_by_character_ids": ["mira"],
+            "caused_by_event_ids": [source_id], "importance": 2,
+        }],
+        "npc_goal_updates": [{
+            "character_id": "mira", "goal_id": "g1", "status": "active",
+            "progress": 45, "source_event_id": "n11-v18-followup",
+        }],
+    })
+    assert len(accepted.npl_event_relations) == 1
+    legacy = accepted.model_dump(mode="json")
+    legacy["schema_version"] = 18
+    from app.services.state_transition import migrate_world_state
+    migrated, changed = migrate_world_state(world, legacy)
+    assert changed
+    assert migrated.schema_version == 19
+    assert migrated.npl_event_relations == []
+    assert migrated.story_threads == accepted.story_threads
