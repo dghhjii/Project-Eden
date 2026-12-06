@@ -23,7 +23,6 @@ from app.schemas import (
     NPCGoalRecord,
     NplCompositionObservation,
     NplWaitObservation,
-    StateDelta,
     StoryThreadGoalRef,
     StoryThreadRecord,
     WorldEventRecord,
@@ -394,7 +393,8 @@ def test_npl2_real_n08_n09_n10_maximum_load_sqlite_performance(
         first = _saved_turn(offline, session_id, "n15-04-real-n08-n09-start")
         n08_n09_seconds = time.perf_counter() - started
         first_state = WorldState.model_validate(first["world_state"])
-        assert len(first_state.npl_program_instances) == PROGRAM_CAP
+        assert PROGRAM_CAP == DUE_PER_TURN_CAP
+        assert len(first_state.npl_program_instances) == DUE_PER_TURN_CAP
         assert {row.thread_id for row in first_state.npl_program_instances} == set(thread_ids)
         assert all(row.status == "active" and row.wait_boundary is not None
                    for row in first_state.npl_program_instances)
@@ -441,6 +441,7 @@ def test_npl2_real_n08_n09_n10_maximum_load_sqlite_performance(
     end_to_end_seconds = compile_seconds + n08_n09_seconds + n10_seconds
     metrics = {
         "reviewed_programs": len(compiled),
+        "n10_due_process_cap": DUE_PER_TURN_CAP,
         "compile_seconds": round(compile_seconds, 6),
         "actual_n08_n09_waiting_roots": len(first_state.npl_program_instances),
         "n08_n09_saved_turn_seconds": round(n08_n09_seconds, 6),
