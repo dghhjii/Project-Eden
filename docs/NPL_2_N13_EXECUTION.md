@@ -25,7 +25,7 @@ N13 provides a bounded dynamic-recipe proposal/admission service over the live N
 - Cache stores normalized graph structure and dependency digests only. It stores no BoundReference, snapshot authorization, execution receipt, result, or permanent permission.
 - Every cache hit rebuilds the live catalog and re-admits the graph. Schema, formula/registry, world/capability and actor/scope dependency changes invalidate the cached recipe. A cache hit receives a fresh current-snapshot binding.
 - Routine exact local reuse is checked before the provider and makes zero JEV calls. A cache miss may make at most one call through the existing F4 `JevDecisionPort`, after `prepare_jev_batch` and the existing `check_runtime_budget` gate.
-- Usage is recorded through the existing runtime ledger as `recipe_planning`; bounded telemetry records admitted, refused, no-provider, budget-denied, provider-error and cache-hit outcomes.
+- When a Saved/Ephemeral caller supplies its authoritative `runtime_metadata`, provider usage is recorded through the existing runtime ledger as `recipe_planning`; the N14 API integration must supply it. Isolated N13 calls without that ledger still record bounded in-memory telemetry for admitted, refused, no-provider, budget-denied, provider-error and cache-hit outcomes.
 - No real provider, model credentials, real novel, or real player save. Fake JEV is the only provider in the acceptance matrix.
 
 ## Explicit N13 non-goals / N14 ownership
@@ -101,5 +101,5 @@ No frontend, F3, F6, F8, Saved/Ephemeral API, N08 execution, real provider or fu
 - Budget denial, unavailable provider and provider failure do not invent a recipe or mutate world state.
 - An unchanged dependency cache hit revalidates the graph against the live catalog and current snapshot with zero additional JEV calls.
 - A capability-definition change invalidates the cached graph and a response carrying the old dependency commitment is rejected.
-- The runtime usage entry uses the existing `recipe_planning` task type; no parallel usage ledger is introduced.
+- When `runtime_metadata` is supplied, the runtime usage entry uses the existing `recipe_planning` task type and survives metadata reload; no parallel usage ledger is introduced. N14 must pass the authoritative Saved/Ephemeral runtime metadata.
 - No LOCAL_ACCEPTED label until Hermes returns the exact-SHA Windows results.
