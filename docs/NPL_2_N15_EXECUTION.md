@@ -127,27 +127,32 @@ Require the focused test to pass with zero failures/errors/skips/xfails; record 
 
 ## N15-07 — five-genre N03/N04/N05 consumer integration through N11-N13 HTTP
 
-**FROZEN_LOCAL_ACCEPTANCE_CANDIDATE / NOT LOCAL_ACCEPTED.** Branch: `feature/npl2-n15-07-cross-genre-consumer-integration-20261207`; parent: `d8c28f40a66db073eab45ebe03c27ec5c16d4096`. New test: `apps/api/tests/test_npl2_n15_07_cross_genre_consumers.py`; no production code changes.
+**LOCAL_ACCEPTED** at exact SHA `f7f1ca481e3912d7fcc35c1d2a18639ca3611e2f`, branch `feature/npl2-n15-07-cross-genre-consumer-integration-20261207`. User-forwarded OpenCode Windows evidence: focused five-genre consumer test 5 passed; Director recipe HTTP + dynamic recipe + URE result-consumption regression 29 passed; N03/N04/N05/N08 + turn atomicity regression 107 passed; total **141 passed / 0 failed**. No production code changed. This is a finite slice only; NPL2 formal exit and F9 remain blocked.
 
-The five parameterized cases exercise the actual Ephemeral and Saved HTTP turn endpoints with Fake primary/JEV ports and disposable SQLite. Each case changes the reviewed N03 relationship target, N04 location-effect duration, and N05 scheduled duration/due horizon. The test checks the exact accepted F3 owner receipts, N03 relationship projection, N04 location availability, N05 durable schedule record, N11 evidence-backed Director direction, N12 cooldown, and N13 recipe-cache/usage record. The next accepted turn verifies cooldown behavior. N09/N10 durability and resume remain covered by the accepted N15-02/N15-03 evidence; this slice does not claim a new N09/N10 long-run result.
+The five parameterized cases exercise actual Ephemeral and Saved HTTP turn endpoints with Fake primary/JEV ports and disposable SQLite. Each case varies the reviewed N03 relationship target, N04 location-effect duration, and N05 schedule duration/due horizon. Assertions cover exact accepted F3 owner receipts, N03 relationship projection, N04 location availability, N05 durable schedule, N11 evidence-backed Director direction, N12 cooldown, and N13 recipe-cache/usage. The next accepted turn verifies cooldown behavior. N09/N10 durability and resume remain covered by N15-02/N15-03 evidence; this slice adds no new long-run claim.
 
-From `apps/api`, run sequentially in one isolated detached Windows worktree at the exact frozen SHA:
+## N15-08 — full-horizon equivalent-time partition closure
+
+**FROZEN_LOCAL_ACCEPTANCE_CANDIDATE / NOT LOCAL_ACCEPTED.** Branch `feature/npl2-n15-08-full-horizon-partition-20261207`; base: exact N15-07 LOCAL_ACCEPTED SHA `f7f1ca481e3912d7fcc35c1d2a18639ca3611e2f`. Changed file: `apps/api/tests/test_npl2_n15_long_run.py`; production code unchanged.
+
+N15-03 already proves the 730-turn Saved progression, F7 merge/split/terminal outcomes, 7/30/365-day checkpoints, migration/reload, and SQLite backup/restore. Its equivalent-time comparison previously ran only at day 7. N15-08 advances a second in-memory path using four 360-minute chunks per day alongside the existing two 720-minute Saved turns, and compares the canonical world at **7, 30 and 365 days**. Schedule events are checked against the actual accepting turn under each partition before their partition-specific turn index is normalized; all other canonical event and world-state fields must match exactly. No production logic, threshold, accepted receipt, or backup/restore assertion is changed.
+
+From `apps/api`, run sequentially in one detached Windows worktree at the exact frozen HEAD:
 
 ```powershell
-python -m pytest -q tests/test_npl2_n15_07_cross_genre_consumers.py
-python -m pytest -q tests/test_npl2_n14_director_recipe_http.py tests/test_npl2_n13_dynamic_recipe.py tests/test_npl2_n14_ure_result_consumption.py
-python -m pytest -q tests/test_npl2_n03_social_information.py tests/test_npl2_n04_environment_task.py tests/test_npl2_n05_constraints_scheduling.py tests/test_npl2_n08_composition.py tests/test_session_turn_atomicity.py
+python -m pytest -q tests/test_npl2_n15_long_run.py
+python -m pytest -q tests/test_npl2_n09_lifecycle.py tests/test_npl2_n10_scheduler.py tests/test_npl2_n08_composition.py tests/test_story_threads.py tests/test_npl2_n03_social_information.py tests/test_npl2_n06_typed_dsl.py tests/test_backup_restore.py
 ```
 
-Require every command to exit 0 with zero failures/errors/skips/xfails; capture exact HEAD, collection/pass/fail/skip/xfail counts, elapsed time and logs. Do not run the default backend full suite or GitHub Actions. No live provider, paid call or real player save. Passing this slice does not establish NPL2 formal exit or unblock F9.
+Require both commands to exit 0 with zero failures/errors/skips/xfails; capture exact HEAD, collection/pass/fail/skip/xfail counts, elapsed time and logs. OpenCode is read-only. Do not run the default backend full suite or GitHub Actions. Synthetic worlds, fake review completion and disposable SQLite only; no live provider or real player save. Passing N15-08 closes only the 7/30/365-day 360-vs-720-minute partition comparison, not NPL2 formal exit.
 
 ## Remaining N15 formal-exit obligations
 
-N15-01 through N15-06 are bounded integration/consumer slices only. The formal exit remains blocked until evidence covers the complete NPL 2.0 matrix:
+N15-01 through N15-07 are bounded integration/consumer slices; N15-08 is the current full-horizon partition candidate. The formal exit remains blocked until evidence covers the complete NPL 2.0 matrix:
 
 1. **All 25 registered operations:** each needs a real positive and negative downstream consumer. Reuse existing tests only when the exact behavior and consumer are actually asserted; a registry entry, static validator, or test-name inventory is not proof.
 2. **Five genre workflows:** historical/ancient politics, wuxia, cultivation, modern workplace/business, and science-fiction settings must differ in mechanics and actual outcomes, not merely labels or resource names. N15-01 covers one shared N02/URE2/N04 workflow across five distinct mechanical contracts; N15-02 is covered by N14-05; N14-06/07 add N11–N13 director/URE consumers; N15-06 adds verified N13 cache lifecycle through HTTP. The full cross-genre N03/N05/N08–N13 interaction matrix still requires evidence.
-3. **Long-run game time:** bounded N15-03 LOCAL_ACCEPTED evidence covers two active processes, F7 merge/split/terminal outcomes, 7/30/365-day checkpoints, 730 saved turns, SQLite backup/restore and replay integrity. Formal exit still requires confirming the complete matrix and equivalent-time chunking boundaries.
+3. **Long-run game time:** bounded N15-03 LOCAL_ACCEPTED evidence covers two active processes, F7 merge/split/terminal outcomes, 7/30/365-day checkpoints, 730 saved turns, SQLite backup/restore and replay integrity. N15-08 extends equivalent-time comparison from day 7 to all 7/30/365-day checkpoints (360-minute versus 720-minute partitions); it remains pending exact-SHA Windows acceptance.
 4. **Failure and authority boundaries:** forged IDs/refs/amounts, unsupported operations, unknown/contradictory guards, stale revisions, permission escalation, forced NPC intention, invalid knowledge, duplicate effects, exhausted budgets, resource conflicts, recursion/loop bounds, cancel/reschedule, rollback/retry/replay, old-save migration and scope isolation.
 5. **Performance:** N15-04 LOCAL_ACCEPTED pins the synthetic 8-program/8-due-process workload and thresholds; Windows evidence records latency, throughput, traced peak memory and zero provider calls. Any additional formal workload/AST bounds must remain fixed before measurement.
 6. **URE2 joint integration:** prove NPL effects consume actual accepted URE2 results through shared WorldState/F3 contracts, not preview values or fabricated fields.
