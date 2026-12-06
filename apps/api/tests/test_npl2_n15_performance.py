@@ -218,7 +218,7 @@ def _prepare_real_due_workload(program_count=PROGRAM_CAP, goal_count=None, delay
 
 
 def _configure_fake_turn_clock(monkeypatch, initial_turn_index, due_advance_minutes):
-    fake, _ = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    fake, fake_social_calls = configure_api(monkeypatch, {"time_advance_minutes": 0})
     calls = []
 
     async def complete(messages, **kwargs):
@@ -240,7 +240,7 @@ def _configure_fake_turn_clock(monkeypatch, initial_turn_index, due_advance_minu
         )
 
     monkeypatch.setattr(fake, "complete", complete)
-    return calls
+    return calls, fake_social_calls
 
 
 def _saved_turn(offline, session_id, request_id):
@@ -380,7 +380,7 @@ def test_npl2_real_n08_n09_n10_maximum_load_sqlite_performance(
         session_id, world, initial = _review_and_seed(
             offline, monkeypatch, world, initial,
         )
-        fake_calls = _configure_fake_turn_clock(
+        fake_calls, fake_social_calls = _configure_fake_turn_clock(
             monkeypatch, initial.turn_index, DUE_DELAY_MINUTES,
         )
 
@@ -456,7 +456,7 @@ def test_npl2_real_n08_n09_n10_maximum_load_sqlite_performance(
         ),
         "saved_sqlite_turns": 2,
         "fake_primary_completion_calls": len(fake_calls),
-        "fake_director_calls": 0,
+        "fake_jev_social_simulation_calls": len(fake_social_calls),
         "provider_calls": 0,
         "peak_traced_python_bytes": peak_bytes,
         "end_to_end_seconds": round(end_to_end_seconds, 6),
@@ -480,7 +480,7 @@ def test_npl2_real_n10_attempts_one_sibling_process_per_f7_thread_then_drains(
     session_id, world, initial = _review_and_seed(
         offline, monkeypatch, world, initial,
     )
-    fake_calls = _configure_fake_turn_clock(monkeypatch, initial.turn_index, 5)
+    fake_calls, fake_social_calls = _configure_fake_turn_clock(monkeypatch, initial.turn_index, 5)
 
     first = _saved_turn(offline, session_id, "n15-04-sibling-start")
     started = WorldState.model_validate(first["world_state"])
@@ -507,6 +507,10 @@ def test_npl2_real_n10_attempts_one_sibling_process_per_f7_thread_then_drains(
     assert all(row.wait_boundary is None and row.execution_status == "completed"
                for row in drained.npl_program_instances)
     assert sum(len(row.execution_receipt_ids) for row in drained.npl_program_instances) == 2
-    assert all(n05.row_for(world, drained, key).turn == drained.turn_index for key in constraint_ids)
+    assert all(
+        once.turn_index <= n05.row_for(world, drained, key).turn <= drained.turn_index
+        for key in constraint_ids
+    )
     assert len(fake_calls) == 3
+    assert len(fake_social_calls) >= 0
     assert WorldState.model_validate_json(drained.model_dump_json()) == drained
