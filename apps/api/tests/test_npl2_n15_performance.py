@@ -198,11 +198,13 @@ def _prepare_real_due_workload(program_count=PROGRAM_CAP, goal_count=None, delay
             "minutes": delay_minutes,
             "child": "c",
         })
-        raw["scope"].extend([
+        for reference in (
             {"kind": "npl_social_info", "id": social_id},
             {"kind": n04.KIND, "id": environment_id},
             {"kind": n05.KIND, "id": constraint_id},
-        ])
+        ):
+            if reference not in raw["scope"]:
+                raw["scope"].append(reference)
         if index == 0:
             base_entry.components[compiler.CONFIG].data = raw
         else:
