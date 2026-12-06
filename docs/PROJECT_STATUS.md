@@ -5,6 +5,11 @@
 
 ## 当前快照
 
+**2026-12-06 NPL2-N10 LOCAL_ACCEPTED (finite scope):** user-forwarded OpenCode report `work/eden-n10-accept-4c354ce.md`, exact accepted candidate `4c354ce1fd1df20fec40fc5162fac08d74c8f4657` on `feature/npl2-n10-cross-turn-scheduler-20261206`. Six required commands all exit 0: N10 17, N08 47, N06/N09 86, N05/director opportunities 53, turn coordinator 14, story threads/session atomicity 53 = **270 passed / 0 failed / 0 skipped**. Separate event-retention regression 165 passed; FIRE-pin mutation probe effective. Original user worktree remained clean at `2b0737442a67168f810885dc094c8e47d5cede63`. This is N10 finite acceptance only; no full NPL2 exit, main merge, real provider/save or full backend claim.
+
+**2026-12-06 NPL2-N11 IN DEVELOPMENT:** serial branch `feature/npl2-n11-multi-event-20261206`, created directly from the accepted N10 branch. Contract: `NPL_2_ARCHITECTURE.md` §5, §8 N11, §9; execution/acceptance plan: `NPL_2_N11_EXECUTION.md`. Scope is exact accepted direct cause edges, reinforce/inhibit relations tied to actual NPC goal progress/status changes consumed by N07, and director-only integration of existing F7 verified Merge/Split lineage. F3 owns the bounded relation ledger (16 per thread / 256 global), pruning with referenced events; old snapshots default empty. Candidate is not frozen or LOCAL_ACCEPTED; local matrix not yet run.
+
+
 **2026-12-06 NPL2-N07 LOCAL_ACCEPTED:** exact tested SHA `c80a3c55af95a3e1ba9c9aea369fe2835ced0023`; user-forwarded OpenCode report records 52 + 102 + 66 = 220 unique local passes, no new failures. Finite condition-evaluation scope only; no main merge or full NPL2 exit.
 
 **2026-12-06 NPL2-N08 LOCAL_ACCEPTED:** user-forwarded OpenCode final report for exact checkpoint `c2654339018df50ed15a39d358403cb8eae266e5`: N08 **47 passed**; combined N06/N07 regression **115 passed**. This is finite N08 acceptance only; it does not establish N09/N10, full NPL2, full backend, real provider or real player-save acceptance. Earlier 31a 44 passed / 3 failed and its test-fixture diagnosis remain historical; see [N08 execution record](NPL_2_N08_EXECUTION.md).
