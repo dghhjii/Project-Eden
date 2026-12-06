@@ -5,7 +5,7 @@
 
 ### N15-04 bounded performance — current candidate (2026-12-07)
 
-Branch `feature/npl2-n15-04-bounded-performance-20261207`, parent exact accepted N15-03 SHA `9546bbe737ad7f72dc11c911f81295c6a6d48c54`. Test/measurement-only candidate; six existing caps are covered by exact boundary tests. The pinned load profile is 8 reviewed programs, 8 actual N08 compositions and 64 due processes selected over 8 turns. Thresholds: compile ≤5 s; composition ≤20 s / ≥0.4 stages/s; queue ≤10 s / ≥6.4 attempts/s; traced peak ≤128 MiB; Windows working set ≤768 MiB; zero provider/fake decision calls. Exact Windows-local commands and evidence requirements: `NPL_2_N15_EXECUTION.md`. Pending OpenCode acceptance; no NPL2 formal exit or F9 entry.
+Branch `feature/npl2-n15-04-bounded-performance-20261207`, parent exact accepted N15-03 SHA `9546bbe737ad7f72dc11c911f81295c6a6d48c54`. Test/measurement-only; production files are unchanged. Replaces the rejected mocked-resume probe with the actual Saved Turn N08 → N09/F3 SQLite persistence → N10 due continuation → N05 owner effect → F3 receipt commit chain at the maximum valid eight-root load, plus a same-thread sibling deferral/drain case. Thresholds: compile ≤5 s; N08/N09 start turn ≤30 s; N10 due turn ≤30 s and ≥0.25 processes/s; combined ≤60 s; traced peak ≤128 MiB; Windows working set ≤768 MiB; zero provider/fake JEV/director calls. Exact Windows-local commands and evidence requirements: `NPL_2_N15_EXECUTION.md`. Pending OpenCode acceptance; no NPL2 formal exit or F9 entry.
 
 ### N15-03 multi-process long-run — LOCAL_ACCEPTED
 
