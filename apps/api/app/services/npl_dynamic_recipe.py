@@ -42,6 +42,7 @@ MAX_RECIPE_EDGES = 24
 MAX_CATALOG_CAPABILITIES = 64
 MAX_RECIPE_INTENT = 240
 MAX_TELEMETRY_ENTRIES = 256
+NPL_OWNER_CONTRACT_VERSIONS = {"N01": 1, "N02": 1, "N03": 1, "N04": 1, "N05": 1}
 _ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$")
 
 
@@ -376,7 +377,7 @@ def build_npl_recipe_dependencies(
             for (family, operation), definition in sorted(CAPABILITIES.items())
         ],
         "compiler_contract_version": compiler.NPL_DSL_COMPILER_CONTRACT_VERSION,
-        "owners": ["N01", "N02", "N03", "N04", "N05"],
+        "owner_contract_versions": NPL_OWNER_CONTRACT_VERSIONS,
     })
     world_digest = _digest({
         "world_id": world.id,
