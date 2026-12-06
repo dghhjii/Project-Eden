@@ -55,7 +55,8 @@ def resume_due_processes(world: WorldDefinition, state: WorldState, *, director=
         return N10ExecutionResult(state, (), (), ())
     due = [
         row for row in state.npl_program_instances
-        if row.status == "active" and row.wait_boundary is not None
+        if row.status == "active" and row.execution_status == "active"
+        and row.wait_boundary is not None
         and row.wait_boundary.due_minute <= op.clock(state)
     ]
     due.sort(key=lambda row: (
@@ -197,6 +198,8 @@ def apply_execution_patches(
             raise ValueError("N10 persisted stage/effect budget exceeded")
         records[row.id] = row.model_copy(update={
             "wait_boundary": patch.next_boundary,
+            "execution_status": ("completed" if patch.next_boundary is None
+                                 else row.execution_status),
             "completed_stage_keys": [*row.completed_stage_keys, *patch.stage_keys],
             "remaining_effect_budget": row.remaining_effect_budget - patch.effects_used,
             "updated_turn": candidate_state.turn_index,
