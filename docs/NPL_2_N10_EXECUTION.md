@@ -32,7 +32,7 @@ N10 consumes persisted N09 wait cursors only when the existing accepted F4 game 
 ## Deliberate limits
 
 - N10 does not commit speculative Sequence prefixes from the original N08 attempt. N08's existing atomic contract discards the entire speculative prefix when a later child waits. Only accepted state is persisted; N10 resumes the remaining suffix after the due child.
-- A required Parallel Delay is supported when the resumed temporal node's child is a direct Effect and the continuation has no Repeat parent inside that Parallel. More complex Parallel temporal graphs remain due and are reported rather than partially executed.
+- A required Parallel Delay is replayed as one complete same-snapshot group, including nested Sequence/Branch/Nested child paths, provided the resumed path has no multi-iteration Repeat ancestor. If replay encounters another unresolved temporal boundary, or a multi-iteration Repeat would require partial group commits, the group remains due and fail-closed rather than partially executing.
 - A process that requires a discretionary director slot remains due when no accepted local director context is available. N10 does not bypass F7 capacity or manufacture authorization.
 - N10 considers at most eight due processes per accepted turn and at most one process per F7 thread. Excess processes remain persisted for subsequent turns.
 - This branch has not yet received OpenCode local acceptance. GitHub commits and source-level checks are not a substitute for the local matrix.
@@ -48,7 +48,7 @@ File: `apps/api/tests/test_npl2_n10_scheduler.py`
 - Sequence suffix re-evaluation after the due child.
 - Nested program continuation through the parent thread and both API entries.
 - Branch re-selection against the due-turn snapshot.
-- Atomic Parallel Delay replay from one common snapshot, including re-evaluation of an outer Branch before entering the Parallel group.
+- Atomic Parallel Delay replay from one common snapshot, including nested Sequence children and re-evaluation of an outer Branch before entering the Parallel group.
 - F7 terminal cancellation and paused/resumed cursor retention.
 - Eight-process due queue cap and equal-deadline fairness rotation.
 - F3 rejection of a forged Sequence continuation index.
