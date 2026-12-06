@@ -166,7 +166,7 @@ def test_actual_ure2_contest_progress_evolution_drive_npl_branch(
     assert contest_event.caused_by_event_ids == [parent_id]
     assert "lyra" in contest_event.known_by_character_ids
 
-    gate = n04.row_for(world, after, GATE_KEY)
+    gate = n04._row(world, after, GATE_KEY)
     assert (gate is not None) is expected_gate
     assert n04.location_available(world, after, "harbor") is (not expected_gate)
     gate_events = [
