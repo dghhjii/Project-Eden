@@ -99,6 +99,7 @@ def test_group_membership_and_evidence_fail_closed(defect):
         source = final.tasks[0].related_event_ids[-1]
         if defect == "pruned_source":
             final.events = [e for e in final.events if e.id != source]
+            _prune_n11_relations(final)
         elif defect == "private_source":
             next(e for e in final.events if e.id == source).known_by_character_ids = ["mira"]
         elif defect == "window_cap":
@@ -905,6 +906,14 @@ def _two_goal_base():
     return world, WorldState.model_validate(state.model_dump(mode="python"))
 
 
+def _prune_n11_relations(state):
+    retained = {event.id for event in state.events}
+    state.npl_event_relations = [
+        row for row in state.npl_event_relations
+        if row.source_event_id in retained and row.target_event_id in retained
+    ]
+
+
 def _apply_and_reconcile_threads(world, current, payload):
     delta = StateDelta.model_validate(payload)
     outcome = StateTransitionService.apply_with_outcome(
@@ -985,11 +994,16 @@ def test_f3_persists_merge_then_split_lineage_and_survives_event_pruning():
     }
     pruned = split_state.model_copy(deep=True)
     pruned.events = [event for event in pruned.events if event.id not in evidence_ids]
+    _prune_n11_relations(pruned)
     restored = WorldState.model_validate_json(pruned.model_dump_json())
     assert restored.story_threads == split_state.story_threads
     context = director_persistent_thread_context(restored)
     assert any(item["state"] == "split" for item in context)
     assert all(item["thread_id"] for item in context)
+    relation_context = director_event_relation_context(build_story_graph(world, split_state), split_state)
+    assert any(row["kind"] == "merge" for row in relation_context)
+    assert any(row["kind"] == "split" for row in relation_context)
+    assert any(row["kind"] == "reinforce" for row in relation_context)
 
 
 def test_terminal_goal_waits_for_in_flight_travel_after_plan_abandonment():
@@ -1086,6 +1100,7 @@ def test_persistent_thread_closure_waits_for_accepted_work_to_finish():
     # Prune the original goal evidence, but retain the accepted plan anchor:
     # F3 must still require a newer direct causal event to abandon that plan.
     active.events = [e for e in active.events if e.id == plan.last_event_id]
+    _prune_n11_relations(active)
     assert len(active.events) == 1
     assert thread(summarize_goal_threads(build_story_graph(world, active))).condition == "evidence_unavailable"
     terminal, _, _ = _apply_and_reconcile_threads(world, active, {
@@ -1106,6 +1121,7 @@ def test_persistent_thread_closure_waits_for_accepted_work_to_finish():
     # The goal terminal event is no longer retained; unrelated accepted events
     # fill the window without inventing any goal or plan progress.
     terminal.events = [e for e in terminal.events if e.id == plan.last_event_id]
+    _prune_n11_relations(terminal)
     terminal, _, _ = _apply_and_reconcile_threads(world, terminal, {
         "time_advance_minutes": 0,
         "events": [{"id": f"unrelated-{i}", "summary": "无关观察",
@@ -1135,6 +1151,7 @@ def test_persistent_thread_closure_waits_for_accepted_work_to_finish():
     # circumvent F3. The durable thread remains resolving even if the task ends.
     missing = terminal.model_copy(deep=True)
     missing.events = [e for e in missing.events if e.id != plan.last_event_id]
+    _prune_n11_relations(missing)
     rejected_delta = StateDelta.model_validate(close_payload)
     rejected = StateTransitionService.apply_with_outcome(world, missing, rejected_delta, missing.turn_index + 1)
     assert rejected.status == "accepted" and rejected.warnings
@@ -1641,6 +1658,7 @@ def test_story_result_uses_two_distinct_f3_terminal_leaves_and_survives_pruning(
     # Old/pruned events are opaque references in canonical F3 goal/leaf records.
     restored = WorldState.model_validate_json(final.model_dump_json())
     restored.events = []
+    _prune_n11_relations(restored)
     assert StateTransitionService.project_story_result(world, restored) == result
     # Reproduce F3 retention clearing the goal event pointer. The persisted
     # terminal leaf still carries accepted progress/evidence references.
