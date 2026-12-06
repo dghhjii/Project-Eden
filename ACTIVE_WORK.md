@@ -1,6 +1,24 @@
 # Project Eden — ACTIVE WORK
 
-## Current NPL2-N14 handoff — N14-01/02 accepted; N14-03 browser candidate (2026-12-06)
+## Current handoff — NPL2 N15-02 historical court integration (2026-12-06)
+
+- **Accepted regression baseline:** `92df0f87cfd1f0b06c5cf9e2af0e0b49cce068c6`, branch `fix/npl2-full-regression-47dce58-20261206`. User-forwarded OpenCode detached Windows report: backend full `pytest tests` **4781 passed / 0 failed / 3 skipped** (866.62s); `npm run test:product-flow` **1 passed / 0 failed** (25.97s); mixed-pool Director focused matrix **12 passed / 0 failed** (75.43s). This is LOCAL_ACCEPTED for the full regression candidate only; it is not a main merge or NPL2 formal exit.
+- **N15-01 remains LOCAL_ACCEPTED:** exact SHA `47dce58f5c3eb82990622dd7f3b6acccd88f28d0`, branch `feature/npl2-n15-cross-genre-integration-20261206`; user-reported 5 genre cases plus N14/N02/N04 regressions = 28 passed / 0 failed / 0 skipped / 0 xfail.
+- **Current branch:** `feature/npl2-n15-02-historical-court-20261206`, created directly from accepted full-regression SHA `92df0f87cfd1f0b06c5cf9e2af0e0b49cce068c6`. Code/test checkpoint before the documentation handoff commit: `5bf9c593028070c3a0404ad592dfbeca7a43c296`. Do not rebase onto divergent main or modify the accepted regression branch.
+- **New file:** `apps/api/tests/test_npl2_n15_historical_court.py` (two tests; test-only slice, zero production changes). This is the updated N15-02 historical-court scenario, ported from the prior unaccepted candidate onto the full-regression baseline.
+- **Positive path:** a synthetic F5-reviewed court world starts a persisted N08/N09 program bound to an F7 goal thread. N10 resumes its Delay at an accepted +20 game-minute boundary. N08 runs N03 private-rumor introduction and an atomic N04 task + N05 schedule group. Later accepted actor choices reveal and transmit derived information to distinct audiences; N05 activates at its due game minute and expires after the configured duration. Each turn uses actual Saved/Ephemeral HTTP consumers; F7 goal-thread projection, F3 SQLite reload and request replay rejection are asserted.
+- **Negative path:** the required N04 task owner/source is unavailable after the temporal boundary. The N03/N04/N05 composition group must not partially commit; the N10 process remains waiting/due and the saved state remains canonical.
+- **Exact operation boundary:** this slice covers N03, N04, N05, N08, N09 and N10 in one cross-turn fictional consumer. The final test does **not** introduce an N02 item-lifecycle leg; do not claim N02 coverage from this test. It does not cover N11/N12/N13 or URE2 contest/progress/evolution.
+- **Local acceptance (OpenCode read-only, one Windows detached worktree at the final exact branch HEAD):** from `apps/api`, run sequentially:
+  ```powershell
+  python -m pytest -q tests/test_npl2_n15_historical_court.py
+  python -m pytest -q tests/test_npl2_entity_lifecycle.py tests/test_npl2_n03_social_information.py tests/test_npl2_n04_environment_task.py tests/test_npl2_n05_constraints_scheduling.py tests/test_npl2_n08_composition.py tests/test_npl2_n09_lifecycle.py tests/test_npl2_n10_scheduler.py tests/test_story_threads.py
+  ```
+  The focused file should collect 2 tests. Both commands must exit 0 with zero failures, errors, skips or xfails. Record exact HEAD, collection counts, elapsed times, exit codes and log paths. No default backend full suite is needed for this bounded slice because the complete backend regression was just accepted at the parent SHA; no GitHub Actions, live provider, paid call or real player save.
+- **Not yet LOCAL_ACCEPTED.** If either command fails, return exact evidence to this same chat for a scoped repair and a new SHA. Do not let OpenCode edit files or refs.
+- **Still open after this slice:** actual N11/N12/N13 cross-module consumer integration; URE2 contest/progress/evolution integrated with NPL consumers; all-25-operation positive/negative proof; 7/30/365-day multi-process matrices; performance, security, rollback/retry, compatibility and remaining genre workflows. NPL2 formal exit and F9 remain blocked.
+
+## Historical handoff — NPL2-N14 before N14-03 acceptance (superseded by the current N15-02 handoff above)
 
 - N13 LOCAL_ACCEPTED: exact SHA ae9e73f4741c174b5c10ad27bd75e1d88a8410fd; 145 passed / 0 failed / 0 skipped. N13 is sealed.
 - N14 branch: feature/npl2-n14-full-integration-20261206; base for this slice: 24afa9155fee629098cbc527ffb2f555a49cd5b1.

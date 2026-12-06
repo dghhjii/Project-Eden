@@ -2,13 +2,19 @@
 
 ## 当前执行状态（2026-12-06）
 
+NPL2 full regression LOCAL_ACCEPTED: exact SHA `92df0f87cfd1f0b06c5cf9e2af0e0b49cce068c6`; user-reported Windows full backend 4781 passed / 0 failed / 3 skipped, frontend product-flow 1 passed, cross-genre mixed-pool focused tests 12 passed. This is a local regression acceptance, not NPL2 formal exit or a main merge.
+
+N15-01 LOCAL_ACCEPTED: exact SHA `47dce58f5c3eb82990622dd7f3b6acccd88f28d0`; 28 passed / 0 failed / 0 skipped / 0 xfail across the five-genre test and N14/N02/N04 regression group.
+
+N15-02 current candidate: branch `feature/npl2-n15-02-historical-court-20261206`, base `92df0f87cfd1f0b06c5cf9e2af0e0b49cce068c6`, code/test checkpoint `5bf9c593028070c3a0404ad592dfbeca7a43c296`. Two new Saved/Ephemeral multi-turn tests cover N03/N04/N05/N08/N09/N10 historical-court integration and an atomic negative path. Not locally accepted; exact matrix in `docs/NPL_2_N15_EXECUTION.md`.
+
 N13 LOCAL_ACCEPTED: exact user-reported SHA ae9e73f4741c174b5c10ad27bd75e1d88a8410fd; 145 passed / 0 failed / 0 skipped. N13 sealed.
 
 N14-01 LOCAL_ACCEPTED: exact user-reported SHA 287371c52784814223a2617de7d5094d1c8c2f6e; 1 passed / 0 failed / 0 skipped. F5 reviewed world -> saved F8 turn -> F6 local NPC -> F7 evidence -> F3 SQLite.
 
 N14-02 LOCAL_ACCEPTED: exact user-reported SHA 24afa9155fee629098cbc527ffb2f555a49cd5b1; N14 backend modules 2 passed / 0 failed / 0 skipped. N02 grant -> URE2 U07 production -> N04 task from exact accepted event -> F7 goal thread -> F3 SQLite; Saved/Ephemeral parity.
 
-N14-03 IN PROGRESS: real Chromium/Vite F8 browser selects the N02-unlocked URE2 production action, verifies N04 task and accepted event in the rendered UI, and reloads the persisted result. Exact test matrix: docs/NPL_2_N14_EXECUTION.md.
+N14-03 LOCAL_ACCEPTED: exact SHA `caf112b5d06c9b512d52af5074d3ef28f846f66b`; two N14 API tests and the real Chromium/Vite F8 browser flow passed (3 passed / 0 failed / 0 skipped).
 
 N10 finite LOCAL_ACCEPTED: exact user-reported candidate 4c354ce1fd1df20fec40fc5162fac08d74c8f4657; six commands 270 passed / 0 failed / 0 skipped, plus 165 event-retention passes and an effective FIRE-pin mutation probe. No full NPL2 exit implied.
 
