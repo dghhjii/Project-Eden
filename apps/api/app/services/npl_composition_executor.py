@@ -688,9 +688,9 @@ def resume_waiting_stage(world, state, instance, observer_id, *, director=None):
     """Resume a pinned N09 cursor and unwind its reviewed composition path.
 
     Sequence suffixes, nested-program returns, elapsed Delay parents, and
-    Repeat parents are resumed from the exact persisted AST path. Parallel
-    parents remain fail-closed in this slice because their same-snapshot
-    observed-write merge must be replayed as one complete detached unit.
+    Repeat parents are resumed from the exact persisted AST path. A required
+    Parallel Delay is replayed as one complete detached same-snapshot group;
+    unsupported Repeat/complex Parallel continuations remain fail-closed.
     """
     from app.services import npl_program_lifecycle as lifecycle
     from app.schemas import WorldState
