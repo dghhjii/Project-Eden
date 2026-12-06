@@ -412,7 +412,7 @@ python -m pytest -q tests/test_npl2_n06_typed_dsl.py tests/test_npl2_n07_conditi
 - Exact-SHA Windows matrix: `python -m pytest -q tests/test_npl2_n09_lifecycle.py` and `python -m pytest -q tests/test_story_threads.py`. Do not claim accepted until both exact-SHA runs pass. No Actions/full suite/real saves/providers.
 
 
-## Current handoff — 2026-12-06 NPL2-N15-01 cross-genre integration
+## Previous handoff — 2026-12-06 NPL2-N15-01 cross-genre integration (superseded by the N15-02 handoff below)
 
 - N14-03 exact candidate `caf112b5d06c9b512d52af5074d3ef28f846f66b` was reported by the user as Windows LOCAL_ACCEPTED: two API tests plus one browser test, 3 passed / 0 failed / 0 skipped. This is bounded N14-03 evidence, not NPL2 phase exit.
 - Current feature branch: `feature/npl2-n15-cross-genre-integration-20261206`, created from exact accepted N14 candidate `caf112b5d06c9b512d52af5074d3ef28f846f66b`. Do not rebase/merge onto divergent main without explicit ancestry and conflict review.
