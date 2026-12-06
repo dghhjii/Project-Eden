@@ -1,6 +1,6 @@
 # NPL 2.0 — N15 Formal Exit
 
-Status: **IN PROGRESS**. N15-01 is a cross-genre NPL2 → URE2 real-consumer candidate. No NPL 2.0 formal exit is claimed.
+Status: **IN PROGRESS**. N15-01 is LOCAL_ACCEPTED at its exact reported Windows SHA. N15-02 is an implementation candidate pending Windows-local acceptance. No NPL 2.0 formal exit is claimed.
 
 ## Entry baseline
 
@@ -34,9 +34,37 @@ python -m pytest -q tests/test_npl2_n15_cross_genre.py
 python -m pytest -q tests/test_npl2_n14_ure_bridge.py tests/test_npl2_n02_consumers.py tests/test_npl2_n04_environment_task.py
 ```
 
-Expected for the new focused file: 5 passed / 0 failed / 0 skipped. Record actual collection, counts, exit codes, elapsed time and logs. The regression command must also exit 0 with zero failures/skips. Do not run the default backend full suite or GitHub Actions for this slice.
+Exact accepted candidate: `47dce58f5c3eb82990622dd7f3b6acccd88f28d0`, branch `feature/npl2-n15-cross-genre-integration-20261206`. User-forwarded OpenCode Windows report: focused file 5 passed (8.80s); regression files 1 + 5 + 17 passed (2.77s, 3.46s, 3.49s); total 28 passed / 0 failed / 0 skipped / 0 xfail. Detached worktree was clean at the exact SHA. No production file changed.
 
 All fixtures use synthetic WorldDefinitions, Fake completion/JEV, and disposable SQLite. No real provider, paid call, production clock, or real player save.
+
+## N15-02 — historical court investigation across turns
+
+**Implementation candidate only; not LOCAL_ACCEPTED.** Branch `feature/npl2-n15-historical-court-integration-20261206`, based on the exact N15-01 accepted SHA above. Code/test checkpoint: `045360f9acc104c689a46be898fa9f44ec72d66c`.
+
+The new `apps/api/tests/test_npl2_n15_historical_court.py` creates one manually reviewed fictional court world and executes the following through actual Saved and Ephemeral HTTP consumers:
+
+1. A persisted N08/N09 program starts on a developing F7 investigation thread and records an N10 Delay cursor.
+2. At the accepted 20-minute game-time boundary, one voluntary Mira → Worker interaction resumes the process. N08 executes N03 private-rumor introduction, then an atomic parallel group containing N04 goal-owned investigation-task introduction and N05 schedule acceptance.
+3. A later accepted Mira → protagonist interaction reveals the rumor only to the protagonist; the original rumor remains private to Mira.
+4. N05 fires after its accepted 10-minute delay and blocks the actual ordinary F2 work action / N05 eligibility. Another accepted Mira → Worker interaction transmits a separate derived message only to that recipient.
+5. After 30 more accepted game minutes, N05 expires and the F2 work action becomes valid again. F7 task/thread projection, F3 reload and request replay rejection are asserted.
+6. A negative case makes the required N04 owner unavailable after the temporal boundary and proves the N03 prefix and N05 parallel leg do not partially commit; the N10 cursor remains due.
+
+This slice covers N03 information, N04 task ownership, N05 game-time scheduling, N08 sequence/parallel composition, N09 process-to-F7 binding, N10 persisted resume, F7 goal-thread projection and F3 Saved/Ephemeral persistence. It does not claim N11/N12/N13 coverage or the complete historical-politics genre workflow.
+
+### Exact local acceptance for N15-02
+
+From `apps/api`, one isolated Windows detached worktree at the exact frozen SHA, run sequentially:
+
+```powershell
+python -m pytest -q tests/test_npl2_n15_historical_court.py
+python -m pytest -q tests/test_npl2_n03_social_information.py tests/test_npl2_n04_environment_task.py tests/test_npl2_n05_constraints_scheduling.py tests/test_npl2_n08_composition.py tests/test_npl2_n09_lifecycle.py tests/test_npl2_n10_scheduler.py tests/test_story_threads.py
+```
+
+The new focused file should collect 2 tests; record actual counts. Both commands must exit 0 with zero failures, errors, skips or xfails. Record exact HEAD, elapsed times and log paths. If any failure occurs, return the evidence to this same development chat for a scoped repair and a new SHA. OpenCode remains read-only. No default backend full suite, GitHub Actions, real provider, paid call or real player save.
+
+All fixtures use the existing offline Fake Primary/social path, synthetic reviewed worlds and disposable SQLite. The game clock advances only through accepted StateDelta values; there is no wall-clock worker.
 
 ## Remaining N15 formal-exit obligations
 
