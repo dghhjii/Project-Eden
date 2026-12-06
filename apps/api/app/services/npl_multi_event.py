@@ -62,10 +62,12 @@ def reconcile_event_relations(
         return tuple(previous_state.npl_event_relations)
 
     retained_event_ids = {event.id for event in candidate_state.events}
+    retained_thread_ids = {thread.id for thread in candidate_state.story_threads}
     records = {
         row.id: row for row in previous_state.npl_event_relations
         if row.source_event_id in retained_event_ids
         and row.target_event_id in retained_event_ids
+        and row.thread_id in retained_thread_ids
     }
     previous_goals = {
         (row.character_id, row.goal_id): row for row in previous_state.npc_goals
