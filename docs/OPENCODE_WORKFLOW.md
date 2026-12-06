@@ -1,6 +1,8 @@
-# Project Eden — 单聊天开发与 OpenCode 本机只读验收工作流
+# Project Eden — OpenCode 只读辅助工作流（历史规程保留）
 
-**生效日期：** 2026-12-05  
+> 2026-12-07：本文件下文为历史本机规程；当前以 [总方案 §0.17](PROJECT_MASTER_PLAN.md) 和 [GitHub 验收规范](GITHUB_ACCEPTANCE_POLICY.md) 为准。GitHub 是正式验收平台；OpenCode 仅按需进行 GitHub 无法覆盖的只读本机辅助，不是默认或重复验收门槛。保留以下只读安全边界；与新制度冲突的本机强制验收、禁止 Actions、串行等待均不再执行。
+
+**历史生效日期：** 2026-12-05  
 **唯一开发与架构窗口：** 当前一个 ChatGPT 普通聊天  
 **本机验收执行者：** OpenCode（只读同步、测试与证据回传）  
 **本地验收位置：** `D:\\BaiduNetdiskDownload\\Project Eden`

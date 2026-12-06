@@ -3,7 +3,12 @@
 > 本文件是动态状态快照。每次项目工作结束时必须更新。
 > 产品和架构目标以 PROJECT_MASTER_PLAN.md 为准。
 
-## 当前快照
+## 当前执行制度（2026-12-07）
+
+- 用户十轮明确决策 C/B/C/B/C/C/C/C/C/C 已纳入 [总方案 §0.17](PROJECT_MASTER_PLAN.md) 与 [GitHub 高效率自动验收规范](GITHUB_ACCEPTANCE_POLICY.md)。GitHub Actions 正式验收，完整功能集中专项、重大阶段一次全量基线、增量复验；OpenCode 仅按需只读辅助。单聊天开发及正式阶段顺序不变。
+- 本次只提交制度文档；CI 配置尚未实施，未执行产品测试，未改变任何功能验收结论。下面 2026-12-05 U10 快照为历史记录，最新候选须核对当前开发聊天和实际远端分支，不得据此重启旧任务。
+
+## 2026-12-05 历史快照
 
 - **2026-12-05 用户最新决定：** 一个 ChatGPT 普通聊天独占开发、架构与修复；OpenCode 仅负责本机验收与证据回传。禁止 Work、Workbench、Codex 和 Codex 编码额度。详见总方案 §0.16 与 [工作流](OPENCODE_WORKFLOW.md)。
 - **本地统一验收：** 当前完整功能完成后，冻结分支和准确 SHA，OpenCode 安全同步至 D:\BaiduNetdiskDownload\Project Eden 并执行完整功能矩阵；失败回传原聊天修复，成功记录 LOCAL_ACCEPTED。GitHub 仅备份/交付，不手动触发、不等待、不依赖 Actions；平台合并限制另记。

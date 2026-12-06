@@ -1,5 +1,7 @@
 # Project Eden — ACTIVE_WORK
 
+> **2026-12-07 当前执行规则：** [总方案 §0.17](docs/PROJECT_MASTER_PLAN.md) / [GitHub 验收规范](docs/GITHUB_ACCEPTANCE_POLICY.md)。GitHub 正式验收；OpenCode 仅按需只读辅助；按影响增量复验，独立工作可在 CI 期间推进。下方 U10 交接为历史快照，不代表当前实际开发候选；恢复时核对最新远端和当前开发聊天，不据此重开 U10。此次仅同步制度，不改变当前功能状态或候选。
+
 **Status:** IN_DEVELOPMENT  
 **Current feature ID:** URE2-U10 — Complete Composition Runtime  
 **Sole development writer:** the current ordinary ChatGPT chat  
