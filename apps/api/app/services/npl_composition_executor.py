@@ -744,6 +744,25 @@ def resume_waiting_stage(world, state, instance, observer_id, *, director=None):
     def blocked():
         return CompositionResult("blocked", state)
 
+    def checked(result):
+        if result.status == "blocked":
+            return result
+        ids = tuple(result.receipt_ids)
+        trace = tuple(result.director_steps)
+        changed = result.state
+        if (len(ids) > root.max_effects or len(ids) != len(set(ids))
+                or any(event.id in ids for event in state.events)
+                or not set(ids).issubset({event.id for event in changed.events})
+                or len(trace) > 1 or (not ids and changed != state)):
+            return blocked()
+        return result
+
+    def unwind(changed, ids, trace, frames_to_unwind, keys):
+        return checked(_unwind_continuation(
+            world, engine, compiled, instance, state, changed, ids, trace,
+            frames_to_unwind, keys, observer_id,
+        ))
+
     boundary_iteration = iteration_for(boundary.program_id, boundary.node_id) + 1
     current_stage_key = stage_key(
         boundary.kind, boundary.program_id, boundary.node_id,
@@ -775,10 +794,7 @@ def resume_waiting_stage(world, state, instance, observer_id, *, director=None):
             )
         except (Deferred, Refused):
             return blocked()
-        return _unwind_continuation(
-            world, engine, compiled, instance, state, changed, ids, trace,
-            tuple(frames[:parallel_index]), [current_stage_key], observer_id,
-        )
+        return unwind(changed, ids, trace, tuple(frames[:parallel_index]), [current_stage_key])
 
     # Re-evaluate every path condition before performing the resumed effect.
     # A changed branch/finished Repeat cancels the old cursor and continues
@@ -817,10 +833,7 @@ def resume_waiting_stage(world, state, instance, observer_id, *, director=None):
                     except Refused:
                         return blocked()
                 keys = [wait_transition_key]
-                return _unwind_continuation(
-                    world, engine, compiled, instance, state, changed, ids, trace,
-                    tuple(frames[:index]), keys, observer_id,
-                )
+                return unwind(changed, ids, trace, tuple(frames[:index]), keys)
         elif frame.kind == "repeat":
             stop = bind_eval(frame.program_id, frame.fingerprint, state).evaluate(
                 parent_node["stop_when"],
@@ -829,10 +842,7 @@ def resume_waiting_stage(world, state, instance, observer_id, *, director=None):
                 return blocked()
             if stop == conditions.T:
                 keys = [wait_transition_key]
-                return _unwind_continuation(
-                    world, engine, compiled, instance, state, state, (), (),
-                    tuple(frames[:index]), keys, observer_id,
-                )
+                return unwind(state, (), (), tuple(frames[:index]), keys)
         elif frame.kind == "nested":
             nested = compiled.get(frame.child_id)
             if nested is None:
@@ -859,10 +869,7 @@ def resume_waiting_stage(world, state, instance, observer_id, *, director=None):
             temporal["stop_when"],
         )
         if stop == conditions.T:
-            return _unwind_continuation(
-                world, engine, compiled, instance, state, state, (), (),
-                frames, [current_stage_key], observer_id,
-            )
+            return unwind(state, (), (), frames, [current_stage_key])
         if stop == conditions.U:
             return blocked()
 
@@ -923,10 +930,7 @@ def resume_waiting_stage(world, state, instance, observer_id, *, director=None):
             "accepted" if ids else "waiting", changed, ids, trace,
             next_boundary, tuple(keys),
         )
-    return _unwind_continuation(
-        world, engine, compiled, instance, state, changed, ids, trace,
-        frames, keys, observer_id,
-    )
+    return unwind(changed, ids, trace, frames, keys)
 
 
 def _unwind_continuation(
