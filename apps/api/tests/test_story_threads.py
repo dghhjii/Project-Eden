@@ -1971,14 +1971,20 @@ def test_same_world_player_action_changes_accepted_ending(offline, monkeypatch, 
     assert saved["model"] == ep["model"] == fake.model
 
 
-def _n11_seed_goal():
+def _n11_seed_goal(*, shared_source_witness=False, clean_n07_world=False):
     world, current = _two_goal_base()
+    if clean_n07_world:
+        # N07 compiles all installed capability families together. Use one
+        # internally consistent test world without the unrelated N05 fixture;
+        # the dedicated N05 guard suite remains separately in the matrix.
+        world = _n11_condition_world(world)
+    source_participants = ["mira", "hero"] if shared_source_witness else ["mira"]
     seeded, _, _ = _apply_and_reconcile_threads(world, current, {
         "time_advance_minutes": 0,
         "events": [{
             "id": "n11-seed", "summary": "目标的初始证据",
-            "participant_character_ids": ["mira"],
-            "known_by_character_ids": ["mira"], "importance": 2,
+            "participant_character_ids": source_participants,
+            "known_by_character_ids": source_participants, "importance": 2,
         }],
         "npc_goal_updates": [{
             "character_id": "mira", "goal_id": "g1", "status": "active",
@@ -2033,7 +2039,7 @@ def test_n11_direct_cause_records_actual_goal_reinforcement_or_inhibition(kind, 
 
 @pytest.mark.parametrize("defect", ["no_cause", "private_source", "no_joint_witness", "no_state_change"])
 def test_n11_does_not_infer_reinforcement_from_correlation_or_text(defect):
-    world, seeded, source_id = _n11_seed_goal()
+    world, seeded, source_id = _n11_seed_goal(shared_source_witness=(defect == "no_joint_witness"))
     if defect == "private_source":
         # The deliberately altered prior snapshot is not a valid F3 replay
         # input. Exercise the pure N11 derivation directly so this negative
@@ -2072,11 +2078,10 @@ def test_n11_does_not_infer_reinforcement_from_correlation_or_text(defect):
         return
     if defect == "no_joint_witness":
         # Mira is present at the event location and knows the accepted event,
-        # but is not a participant. The recorded cause remains valid because
-        # the source is known by both Mira and the actual participant, Lyra.
+        # but is not a participant. The cause is valid for the actual
+        # participant (hero), who also witnessed the accepted source event.
+        # No unknown character IDs or model-authored witness grants are used.
         previous = seeded.model_copy(deep=True)
-        source = next(row for row in previous.events if row.id == source_id)
-        source.known_by_character_ids = ["mira", "lyra"]
         final, _, _ = _apply_and_reconcile_threads(world, previous, {
             "time_advance_minutes": 0,
             "current_location_id": "port",
@@ -2084,7 +2089,7 @@ def test_n11_does_not_infer_reinforcement_from_correlation_or_text(defect):
                 "id": "n11-negative-no_joint_witness",
                 "summary": "Mira 目击但未参与的后续事件",
                 "location_id": "port",
-                "participant_character_ids": ["lyra"],
+                "participant_character_ids": ["hero"],
                 "known_by_character_ids": ["mira"],
                 "caused_by_event_ids": [source_id], "importance": 2,
             }],
@@ -2095,7 +2100,7 @@ def test_n11_does_not_infer_reinforcement_from_correlation_or_text(defect):
         })
         target = next(row for row in final.events
                       if row.id.endswith("n11-negative-no_joint_witness"))
-        assert target.participant_character_ids == ["lyra"]
+        assert target.participant_character_ids == ["hero"]
         assert "mira" in target.known_by_character_ids
         assert source_id in target.caused_by_event_ids
         assert final.npl_event_relations == previous.npl_event_relations
@@ -2282,15 +2287,17 @@ def test_n11_inhibition_changes_real_n07_objective_condition():
 
 
 def test_n11_reinforcement_changes_real_n07_objective_condition():
-    world, seeded, source_id = _n11_seed_goal()
-    condition_world = _n11_condition_world(world)
+    # Build, transition and evaluate against the same sanitized fixture world.
+    # This isolates N07's actual objective read from unrelated N05 definitions
+    # without bypassing the N06 compiler or weakening N05 production guards.
+    world, seeded, source_id = _n11_seed_goal(clean_n07_world=True)
     from test_npl2_n07_conditions import branch_program, expect, F, T
     from test_npl2_n06_typed_dsl import ref
-    branch_program(condition_world, {
+    branch_program(world, {
         "kind": "objective", "id": "n11-goal-completed",
         "owner": ref("character", "mira"), "goal_id": "g1", "status": "completed",
     }, observer="mira")
-    expect(condition_world, seeded, F, "mira")
+    expect(world, seeded, F, "mira")
     completed, _, _ = _apply_and_reconcile_threads(world, seeded, {
         "time_advance_minutes": 0,
         "events": [{
@@ -2304,9 +2311,17 @@ def test_n11_reinforcement_changes_real_n07_objective_condition():
             "progress": 100, "source_event_id": "n11-goal-completed",
         }],
     })
+    goal = next(row for row in completed.npc_goals
+                if (row.character_id, row.goal_id) == ("mira", "g1"))
+    evidence = next(row for row in completed.events if row.id == goal.last_event_id)
+    assert goal.status == "completed" and goal.progress == 100
+    assert goal.last_updated_turn == completed.turn_index
+    assert evidence.turn_index == completed.turn_index
+    assert "mira" in evidence.known_by_character_ids
     assert len(completed.npl_event_relations) == 1
     assert completed.npl_event_relations[0].kind == "reinforce"
-    expect(condition_world, completed, T, "mira")
+    # N07 must consume the actual goal record and its accepted evidence.
+    expect(world, completed, T, "mira")
 
 
 def test_n11_v18_snapshot_drops_unrecognized_relation_extension_and_migrates_to_v19():
