@@ -2087,6 +2087,14 @@ def test_n11_relation_history_is_bounded_and_pruned_with_its_events():
                and row.target_event_id in {event.id for event in pruned.events}
                for row in pruned.npl_event_relations)
     assert len(pruned.npl_event_relations) < len(state.npl_event_relations)
+    from app.services.npl_multi_event import reconcile_event_relations
+    threadless = state.model_copy(update={
+        "story_threads": [], "turn_index": state.turn_index + 1,
+    }, deep=True)
+    assert reconcile_event_relations(
+        world, state, threadless, StateDelta(time_advance_minutes=0),
+        (), frozenset(), frozenset(),
+    ) == ()
 
 
 def test_n11_f3_ignores_forged_relation_and_preserves_prior_ledger():
