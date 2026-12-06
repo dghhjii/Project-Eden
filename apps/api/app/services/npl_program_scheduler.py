@@ -91,6 +91,11 @@ def resume_due_processes(world: WorldDefinition, state: WorldState, *, director=
         if thread.state in terminal_threads or thread.state in {"stalled", "dormant"}:
             # The final N09 projection will clear or pause this cursor.
             continue
+        # One canonical F7 thread gets at most one N10 attempt per accepted
+        # turn, even when its first process is blocked or lacks a director
+        # slot. This prevents a sibling process from consuming the same
+        # thread's shared evidence/capacity in the same coordinator pass.
+        processed_thread_ids.add(instance.thread_id)
         root = compiled.get(instance.program_id)
         plan = plans.get(instance.program_id)
         if (root is None or root.fingerprint != instance.program_fingerprint
@@ -149,7 +154,6 @@ def resume_due_processes(world: WorldDefinition, state: WorldState, *, director=
             stage_keys=tuple(result.stage_keys),
             effects_used=effects_used,
         ))
-        processed_thread_ids.add(instance.thread_id)
 
     return N10ExecutionResult(
         state=working, patches=tuple(patches),
