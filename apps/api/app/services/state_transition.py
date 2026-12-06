@@ -768,10 +768,12 @@ def _retain_transition_events(
     protected_v2 = {event.id for event in state.events
                     if event.id in protected_v2_ids and event.turn_index == turn_index
                     and event.event_type == "rule_action"}
-    if len(state.events) > MAX_WORLD_EVENTS and (current_action_ids or protected_v2):
+    from app.services.npl_constraints_scheduling import retained_n10_fire_ids
+    fire_pins = retained_n10_fire_ids(state)
+    if len(state.events) > MAX_WORLD_EVENTS and (current_action_ids or protected_v2 or fire_pins):
         # The current v2 rule-action limit is one. Preserve its accepted proof
         # before filling the remaining slots with existing action identities.
-        keep = set(protected_v2)
+        keep = set(protected_v2) | fire_pins
         remaining = MAX_WORLD_EVENTS - len(keep)
         if remaining:
             keep.update([
