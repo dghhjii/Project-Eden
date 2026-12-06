@@ -302,7 +302,7 @@ class ModelUsageRecord(BaseModel):
     id: str = Field(min_length=1, max_length=96)
     turn_index: int = Field(ge=0)
     provider: Literal["primary", "jev"]
-    task_type: Literal["story_turn", "action_routing", "social_simulation", "director_selection"]
+    task_type: Literal["story_turn", "action_routing", "social_simulation", "director_selection", "recipe_planning"]
     model: str = Field(default="unknown", max_length=120)
     input_tokens: int = Field(default=0, ge=0)
     output_tokens: int = Field(default=0, ge=0)
