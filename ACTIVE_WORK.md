@@ -410,3 +410,20 @@ python -m pytest -q tests/test_npl2_n06_typed_dsl.py tests/test_npl2_n07_conditi
 - Fix: coordinator opts into `defer_npl_reconciliation=True` for the F7 step. F7 still validates lineage and all ordinary WorldState constraints while omitting only the N09 cross-record projection for this single in-transaction intermediate. The coordinator immediately runs N09 reconciliation; its final WorldState validation enforces the active/paused/terminal mapping before the turn is accepted. Other F7 callers retain fully validated default behavior.
 - New real F3 test executes accepted event/goal-update transitions through actual `apply_with_outcome`, `apply_story_thread_reconciliation` and `apply_npl_program_instance_reconciliation`; it creates an actual merge then an actual split and verifies N09 maps both owning processes to `terminal/superseded`. N09 focused expected count is now 21.
 - Exact-SHA Windows matrix: `python -m pytest -q tests/test_npl2_n09_lifecycle.py` and `python -m pytest -q tests/test_story_threads.py`. Do not claim accepted until both exact-SHA runs pass. No Actions/full suite/real saves/providers.
+
+
+## Current handoff — 2026-12-06 NPL2-N15-01 cross-genre integration
+
+- N14-03 exact candidate `caf112b5d06c9b512d52af5074d3ef28f846f66b` was reported by the user as Windows LOCAL_ACCEPTED: two API tests plus one browser test, 3 passed / 0 failed / 0 skipped. This is bounded N14-03 evidence, not NPL2 phase exit.
+- Current feature branch: `feature/npl2-n15-cross-genre-integration-20261206`, created from exact accepted N14 candidate `caf112b5d06c9b512d52af5074d3ef28f846f66b`. Do not rebase/merge onto divergent main without explicit ancestry and conflict review.
+- N15-01 code/test checkpoint: `a732a5acd1e0bb023ad13bd72362dc1b96bbc4a9`. Added `apps/api/tests/test_npl2_n15_cross_genre.py` with five mechanically distinct Ancient/Wuxia/Cultivation/Modern/Sci-Fi cases. Each runs the actual F5 review, N02 grant, F8 option gating, URE2 multi-input/multi-output production, N04 exact accepted-event task, F7 goal-thread projection, and F3 Saved/Ephemeral parity, SQLite reload and replay rejection. No production file changed.
+- Supporting docs added/updated: `docs/NPL_2_N15_EXECUTION.md`, `docs/NPL_2_N14_EXECUTION.md`, `docs/PROJECT_STATUS.md`, and this handoff. The N15 document keeps the remaining all-25-operation, long-run, negative, performance and URE2 joint-exit obligations explicit.
+- N15-01 is **NOT LOCAL_ACCEPTED**. ChatGPT has not run the project tests. OpenCode remains read-only and must test the exact final branch HEAD in an isolated Windows detached worktree. From `apps/api`, run sequentially:
+
+```powershell
+python -m pytest -q tests/test_npl2_n15_cross_genre.py
+python -m pytest -q tests/test_npl2_n14_ure_bridge.py tests/test_npl2_n02_consumers.py tests/test_npl2_n04_environment_task.py
+```
+
+- Expected new-file collection: 5 parameter cases; require 5 passed / 0 failed / 0 skipped. Record actual collection, counts, exit codes, elapsed times and logs for both commands. If any failure occurs, return evidence to this same chat for a scoped fix and a new SHA. No full backend suite, GitHub Actions, real provider, paid call or real player save.
+- Next action: run the documented local matrix; only after this exact candidate passes may N15-01 be marked LOCAL_ACCEPTED and the next N15 slice selected. NPL2 formal exit and F9 remain unaccepted/blocked.
