@@ -774,6 +774,12 @@ def compile_dynamic_program(
     return compiler.bind_dynamic_program(world, state, program)
 
 
+def invalidate_recipe(intent: str, cache: NplRecipeCache | None = None) -> None:
+    if type(intent) is not str or not intent.strip():
+        return
+    (cache if cache is not None else RECIPE_CACHE).invalidate(_intent_key(intent))
+
+
 def remember_verified_recipe(
     intent: str, binding: NplRecipeBinding, cache: NplRecipeCache | None = None,
 ) -> None:
