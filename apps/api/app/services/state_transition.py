@@ -967,6 +967,46 @@ class StateTransitionService:
             return current_state, None
 
     @staticmethod
+    def apply_director_dynamic_recipe(
+        world: WorldDefinition, current_state: WorldState, candidate: WorldState,
+        receipt_ids: tuple[str, ...],
+    ):
+        """Stamp one N13 accepted composition as one Director intervention.
+
+        N08 has already recomputed every primitive through its owning F3
+        handler on detached state. This final F3 seam verifies the exact new
+        receipt set and records one policy cooldown for the complete recipe.
+        """
+        from app.services.director_policy import (
+            director_cooldown_active, record_director_intervention,
+        )
+        if (not isinstance(candidate, WorldState)
+                or director_cooldown_active(current_state)
+                or candidate.turn_index != current_state.turn_index
+                or type(receipt_ids) is not tuple or not receipt_ids
+                or any(type(value) is not str or not value for value in receipt_ids)
+                or len(receipt_ids) != len(set(receipt_ids))
+                or _historical_event_rejection(current_state) is not None):
+            return current_state, ()
+        prior_ids = {event.id for event in current_state.events}
+        new_events = tuple(event for event in candidate.events if event.id not in prior_ids)
+        if (len(new_events) != len(receipt_ids)
+                or {event.id for event in new_events} != set(receipt_ids)
+                or any(event.id in prior_ids for event in new_events)
+                or len(candidate.events) > MAX_WORLD_EVENTS
+                or _historical_event_rejection(candidate) is not None):
+            return current_state, ()
+        expected = candidate.model_copy(deep=True)
+        record_director_intervention(expected)
+        try:
+            validate_extension_entity_states(world, expected)
+        except (ValueError, TypeError, KeyError):
+            return current_state, ()
+        if _historical_event_rejection(expected) is not None:
+            return current_state, ()
+        return expected, new_events
+
+    @staticmethod
     def apply_reviewed_environment_task(world: WorldDefinition, current_state: WorldState, proposal):
         """Recompute the exact N04 detached result before accepting its receipt."""
         from app.domain.actions import EnvironmentTaskPayload
