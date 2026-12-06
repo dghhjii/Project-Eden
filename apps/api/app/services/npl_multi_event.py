@@ -76,6 +76,12 @@ def reconcile_event_relations(
     events = {event.id: event for event in candidate_state.events}
     prior_event_ids = {event.id for event in previous_state.events}
     semantics = {row.event_id: row for row in retained_event_semantics(world, candidate_state)}
+    prior_live_goals = {
+        (goal.character_id, goal.goal_id)
+        for thread in previous_state.story_threads
+        if thread.state not in {"resolved", "failed", "abandoned", "merged", "split"}
+        for goal in thread.goal_keys
+    }
     threads_by_goal = {}
     for thread in candidate_state.story_threads:
         if thread.state in {"merged", "split"}:
@@ -92,6 +98,8 @@ def reconcile_event_relations(
                 or link.event_id in prior_event_ids):
             continue
         key = link.goal_key
+        if key not in prior_live_goals:
+            continue
         before, after = previous_goals.get(key), final_goals.get(key)
         target = events.get(link.event_id)
         if (before is None or after is None or target is None
