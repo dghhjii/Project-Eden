@@ -100,6 +100,40 @@ class TurnRejected(Exception):
         super().__init__(reason)
 
 
+def _npl_waiting_schedule_fire_sources(world, state) -> frozenset[str]:
+    """Keep N05 FIRE stages owned by persisted N10 cursors out of the generic queue.
+
+    A due process can be deferred because another process on the same F7 thread
+    already consumed this turn's N10 attempt. Its exact N05 schedule must remain
+    pending for that cursor's later N10 turn, not be fired by the unrelated
+    general N05 queue in the meantime.
+    """
+    from app.services import npl_dsl_compiler as compiler
+
+    compiled = {row.program_id: row for row in compiler.compile_world_programs(world)}
+    reserved: set[str] = set()
+
+    def collect(program_id: str, visited: set[str]) -> None:
+        if program_id in visited:
+            return
+        visited.add(program_id)
+        program = compiled.get(program_id)
+        if program is None:
+            return
+        for dependency in program.dependencies:
+            if (dependency.family == "scheduling"
+                    and dependency.operation in {"schedule", "condition_watch"}):
+                reserved.add(dependency.source_key)
+        for nested_id, _fingerprint in program.nested_dependencies:
+            collect(nested_id, visited)
+
+    for instance in state.npl_program_instances:
+        if (instance.status == "active" and instance.execution_status == "active"
+                and instance.wait_boundary is not None):
+            collect(instance.program_id, set())
+    return frozenset(reserved)
+
+
 def _explicit_graded_intent(request: GameTurnRequest) -> bool:
     """Only exact, low-risk, opt-in graded labels enter ephemeral local routing.
 
@@ -683,9 +717,19 @@ async def coordinate_turn(
     # call, extra time advancement or real-world scheduler is introduced.
     if not planning_only:
         from app.services.npl_constraints_scheduling import proposals_for as n05_proposals, MAX_DEFINITIONS
+        npl_waiting_schedule_fires = _npl_waiting_schedule_fire_sources(
+            request.world, next_state,
+        )
         for _ in range(2 * MAX_DEFINITIONS):
-            legal = [p for p in n05_proposals(request.world, next_state)
-                     if not composition.proposal_reserved(p, reserved)]
+            legal = [
+                p for p in n05_proposals(request.world, next_state)
+                if not composition.proposal_reserved(p, reserved)
+                and not (
+                    getattr(p.payload, "stage", None) == "fire"
+                    and any(ref.storage_key in npl_waiting_schedule_fires
+                            for ref in p.target_refs)
+                )
+            ]
             if not legal:
                 break
             for candidate in legal:
