@@ -178,7 +178,10 @@ def test_changed_reviewed_capability_invalidates_cache_and_stale_jev_reply_is_re
     assert len(cache) == 0
 
 
-@pytest.mark.parametrize("fault", ["unknown_capability", "cycle", "extra_key", "two_primitive_types"])
+@pytest.mark.parametrize("fault", [
+    "unknown_capability", "cycle", "extra_key", "two_primitive_types",
+    "duplicate_capability", "disconnected",
+])
 def test_invalid_fake_jev_graph_is_refused_without_cache(fault):
     world, state, capabilities = context()
     payload = recipe_payload(world, state, capabilities)
@@ -202,6 +205,26 @@ def test_invalid_fake_jev_graph_is_refused_without_cache(fault):
             and value.capability_id != first_environment
         )
         payload["nodes"][2]["capability_id"] = second_environment
+    elif fault == "duplicate_capability":
+        payload["nodes"].append({
+            "node_id": "repeat", "capability_id": payload["nodes"][0]["capability_id"],
+        })
+        payload["edges"].append(["schedule", "repeat"])
+    elif fault == "disconnected":
+        from test_npl2_n04_environment_task import contract as add_environment
+        add_environment(world, "closure-isolated", "location_state_change",
+                        "closure-isolated-source", location_id="port", duration_minutes=15)
+        capabilities = n13.build_npl_recipe_capabilities(world, state, actor_key=ACTOR)
+        payload = recipe_payload(world, state, capabilities)
+        first_environment = payload["nodes"][0]["capability_id"]
+        isolated_environment = next(
+            value.capability_id for value in capabilities.values()
+            if (value.family, value.operation) == ("environment", "location_state_change")
+            and value.capability_id != first_environment
+        )
+        payload["nodes"].append({
+            "node_id": "isolated", "capability_id": isolated_environment,
+        })
     port = FakeJevPort(payload)
     cache, telemetry = n13.NplRecipeCache(), n13.RecipeTelemetry()
     result = asyncio.run(n13.request_dynamic_recipe(
