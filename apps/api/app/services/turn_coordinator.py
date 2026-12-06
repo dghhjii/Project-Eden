@@ -423,6 +423,7 @@ async def coordinate_turn(
     n08_receipts = {}
     n08_observations = []
     n08_director_ids = set()
+    director_runtime = None
     if player_plan is not None:
         # No social/provider dispatch observes the isolated transfer candidate
         # until the entire required group has passed. A player-authorized
@@ -707,7 +708,7 @@ async def coordinate_turn(
     before_pair = None
     selected_pair = None
     accepted_pair = ()
-    if director_runtime is None:
+    if director_runtime is None and director_port is not None:
         director_runtime = runtime if runtime is not None else runtime_metadata_from_legacy_state(next_state)
 
     # Opt-in only suppresses NEW director interventions. Existing accepted facts,
