@@ -1,5 +1,7 @@
 # Project Eden 开发路线
 
+> 开发恢复先读 [统一开发入口](../DEVELOPMENT_ENTRY.md) 与 [ACTIVE_WORK](../ACTIVE_WORK.md)；本文件为路线与交付范围索引，不是实时任务状态。
+
 正式验收目标及依赖以[总方案 §25](PROJECT_MASTER_PLAN.md#25-总开发顺序)及 §0.17 为准；唯一普通 ChatGPT 聊天负责架构、开发和修复，GitHub Actions 为正式验收平台，OpenCode 仅按需只读辅助。完整功能集中专项验收，重大阶段一次全量基线及增量复验，验收期间可推进依赖独立工作。详见[GitHub 验收规范](GITHUB_ACCEPTANCE_POLICY.md)。开始或恢复开发先核对实际分支、状态、ACTIVE_WORK 与远端 SHA；下文历史任务与证据保留。
 
 | 阶段 | 交付顺序 |

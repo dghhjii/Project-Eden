@@ -3,6 +3,11 @@
 > 本文件是动态状态快照。每次项目工作结束时必须更新。
 > 产品和架构目标以 PROJECT_MASTER_PLAN.md 为准。
 
+## 当前导航（2026-12-07）
+
+- [统一开发入口](../DEVELOPMENT_ENTRY.md) 是现行执行纲领；[ACTIVE_WORK](../ACTIVE_WORK.md) 是唯一动态任务和分支记录，本文件只维护正式完成及验收证据。
+- 远端观察到 NPL2-N15 最新候选正在正式验收；未据此登记新正式退出结论。历史 U12 本机证据可在实际候选分支的 URE_2_U12_EXECUTION.md 核实。不得依据下方历史 U10 快照恢复任务。
+
 ## 当前执行制度（2026-12-07）
 
 - 用户十轮明确决策 C/B/C/B/C/C/C/C/C/C 已纳入 [总方案 §0.17](PROJECT_MASTER_PLAN.md) 与 [GitHub 高效率自动验收规范](GITHUB_ACCEPTANCE_POLICY.md)。GitHub Actions 正式验收，完整功能集中专项、重大阶段一次全量基线、增量复验；OpenCode 仅按需只读辅助。单聊天开发及正式阶段顺序不变。
