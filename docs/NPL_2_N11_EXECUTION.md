@@ -17,7 +17,7 @@ This is a director-only planning projection. It does not grant actor knowledge, 
 
 ## Durable relation contract
 
-`WorldState.npl_event_relations` is an additive, old-save-compatible field (default empty; no schema-version bump). Each reinforce/inhibit record contains:
+`WorldState.npl_event_relations` is a schema-v19 durable field. Version-18 snapshots strip any same-named unknown extension and migrate to v19 with an empty relation ledger, while preserving accepted N10 process instances and F7 threads. Each reinforce/inhibit record contains:
 
 - stable deterministic identity and canonical F7 thread/goal binding;
 - exact source and target event IDs;
