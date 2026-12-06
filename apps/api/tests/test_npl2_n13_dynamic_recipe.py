@@ -51,6 +51,36 @@ def context():
     return world, state, capabilities
 
 
+def executable_context():
+    """N13's three live primitive owners plus accepted synthetic source evidence."""
+    from app.services.npl_composition_executor import DirectorContext
+    from test_npl2_n04_environment_task import (
+        accepted_actor_event, initial_stage,
+    )
+    from test_npl2_n03_social_information import interaction
+
+    world, previous, _ = complete()
+    state = initial_stage(world, previous)
+    state.events.extend((
+        interaction(state, "social-source"),
+        accepted_actor_event(state, "closure-source"),
+        accepted_actor_event(state, "start-source"),
+    ))
+    capabilities = n13.build_npl_recipe_capabilities(world, state)
+    required = {
+        ("environment", "location_state_change"),
+        ("social", "relationship_change"),
+        ("scheduling", "schedule"),
+    }
+    assert required <= {
+        (value.family, value.operation) for value in capabilities.values()
+    }
+    director = DirectorContext(
+        previous, (), frozenset(), None, (), style="balanced",
+    )
+    return world, state, capabilities, director
+
+
 def recipe_payload(world, state, capabilities, *, edges=None, scope=None):
     scope = scope or ("ephemeral", str(world.id))
     dependencies = n13.build_npl_recipe_dependencies(
@@ -149,11 +179,8 @@ def test_fake_jev_admits_novel_three_primitive_graph_and_rebinds_current_snapsho
 
 def test_verified_recipe_is_reused_locally_without_second_jev_call():
     from app.services import npl_composition_executor as n08
-    from app.services.npl_composition_executor import DirectorContext
-    from test_npl2_n08_composition import fixture as n08_fixture
 
-    world, state, _ = n08_fixture("sequence")
-    capabilities = n13.build_npl_recipe_capabilities(world, state)
+    world, state, capabilities, director = executable_context()
     port = FakeJevPort(recipe_payload(world, state, capabilities))
     cache, telemetry = n13.NplRecipeCache(), n13.RecipeTelemetry()
     intent = "安排市场准备步骤"
@@ -164,11 +191,6 @@ def test_verified_recipe_is_reused_locally_without_second_jev_call():
     assert first.ok and port.calls == 1
     assert len(cache) == 0  # N06 admission alone is not execution verification
 
-    previous = state.model_copy(deep=True)
-    previous.turn_index -= 1
-    director = DirectorContext(
-        previous, (), frozenset(), None, (), style="balanced",
-    )
     execution = n08.execute_dynamic_recipe(
         world, state, first.binding, "hero", director=director,
     )
@@ -213,11 +235,8 @@ def test_dynamic_recipe_compiles_as_transient_n06_program():
 def test_dynamic_recipe_executes_three_real_npl_owners_atomically():
     from app.services import npl_composition_executor as n08
     from app.services.director_policy import director_cooldown_active
-    from app.services.npl_composition_executor import DirectorContext
-    from test_npl2_n08_composition import fixture as n08_fixture
 
-    world, state, _ = n08_fixture("sequence")
-    capabilities = n13.build_npl_recipe_capabilities(world, state)
+    world, state, capabilities, director = executable_context()
     port = FakeJevPort(recipe_payload(world, state, capabilities))
     cache, telemetry = n13.NplRecipeCache(), n13.RecipeTelemetry()
     outcome = asyncio.run(n13.request_dynamic_recipe(
@@ -225,11 +244,6 @@ def test_dynamic_recipe_executes_three_real_npl_owners_atomically():
         scope=("ephemeral", str(world.id)), cache=cache, telemetry=telemetry,
     ))
     assert outcome.ok and outcome.provider_called
-    previous = state.model_copy(deep=True)
-    previous.turn_index -= 1
-    director = DirectorContext(
-        previous, (), frozenset(), None, (), style="balanced",
-    )
     result = n08.execute_dynamic_recipe(
         world, state, outcome.binding, "hero", director=director,
     )
@@ -267,10 +281,8 @@ def test_recipe_catalog_never_exposes_player_or_dedicated_authority():
 
 def test_dynamic_recipe_late_owner_failure_leaves_no_partial_effects(monkeypatch):
     from app.services import npl_composition_executor as n08
-    from test_npl2_n08_composition import fixture as n08_fixture
 
-    world, state, _ = n08_fixture("sequence")
-    capabilities = n13.build_npl_recipe_capabilities(world, state)
+    world, state, capabilities, director = executable_context()
     payload = recipe_payload(world, state, capabilities)
     port = FakeJevPort(payload)
     outcome = asyncio.run(n13.request_dynamic_recipe(
@@ -281,7 +293,9 @@ def test_dynamic_recipe_late_owner_failure_leaves_no_partial_effects(monkeypatch
     assert outcome.ok
     before = state.model_dump_json()
     monkeypatch.setattr(n05, "proposals_for", lambda *_args, **_kwargs: ())
-    result = n08.execute_dynamic_recipe(world, state, outcome.binding, "hero")
+    result = n08.execute_dynamic_recipe(
+        world, state, outcome.binding, "hero", director=director,
+    )
     assert result.status == "blocked"
     assert result.state == state
     assert result.state.model_dump_json() == before
@@ -290,9 +304,8 @@ def test_dynamic_recipe_late_owner_failure_leaves_no_partial_effects(monkeypatch
 def test_f4_dynamic_recipe_is_shared_by_saved_and_ephemeral_turn_paths(monkeypatch):
     from app.domain.runtime import SessionRuntimeMetadata
     from app.services import director_policy
-    from test_npl2_n08_composition import fixture as n08_fixture
 
-    world, state, _ = n08_fixture("sequence")
+    world, state, _, _ = executable_context()
     monkeypatch.setattr(n06, "activation_plans", lambda *_args, **_kwargs: ())
     monkeypatch.setattr(f4, "match_opportunity_rule", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(f4, "detect_story_patterns", lambda *_args, **_kwargs: ())
@@ -366,11 +379,8 @@ def test_stale_snapshot_binding_is_refused():
 
 def test_changed_reviewed_capability_invalidates_cache_and_stale_jev_reply_is_refused():
     from app.services import npl_composition_executor as n08
-    from app.services.npl_composition_executor import DirectorContext
-    from test_npl2_n08_composition import fixture as n08_fixture
 
-    world, state, _ = n08_fixture("sequence")
-    capabilities = n13.build_npl_recipe_capabilities(world, state)
+    world, state, capabilities, director = executable_context()
     old_payload = recipe_payload(world, state, capabilities)
     port = FakeJevPort(old_payload)
     cache, telemetry = n13.NplRecipeCache(), n13.RecipeTelemetry()
@@ -381,11 +391,6 @@ def test_changed_reviewed_capability_invalidates_cache_and_stale_jev_reply_is_re
     ))
     assert first.ok and len(cache) == 0
 
-    previous = state.model_copy(deep=True)
-    previous.turn_index -= 1
-    director = DirectorContext(
-        previous, (), frozenset(), None, (), style="balanced",
-    )
     execution = n08.execute_dynamic_recipe(
         world, state, first.binding, "hero", director=director,
     )
