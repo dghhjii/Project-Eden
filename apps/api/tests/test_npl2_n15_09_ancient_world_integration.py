@@ -328,7 +328,7 @@ def test_ancient_world_flows_into_n03_n05_n08_n11_n13_http(offline, monkeypatch)
 
     async def deliver_meeting_at_current_turn(messages, **kwargs):
         revision = json.loads(
-            messages[2]["content"].split("\\n", 1)[1]
+            messages[2]["content"].split("\n", 1)[1]
         )["turn_index"]
         delta = (
             meeting_payload
