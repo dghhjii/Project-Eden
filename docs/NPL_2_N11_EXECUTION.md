@@ -1,6 +1,6 @@
 # NPL2 N11 — Multi-event Relations
 
-Status: **REPAIR CANDIDATE — prior 37dc9ad local acceptance failed; repaired candidate frozen pending a fresh full matrix**
+Status: **REPAIR CANDIDATE — 37dc9ad and 67fd275 local checks failed; next candidate awaits focused story_threads self-test and fresh local acceptance**
 Branch: `feature/npl2-n11-multi-event-20261206`
 Base: N10 finite LOCAL_ACCEPTED candidate on `feature/npl2-n10-cross-turn-scheduler-20261206`
 Contract: `docs/NPL_2_ARCHITECTURE.md` §5, §8 N11 row and §9 negative/long-run requirements.
@@ -62,6 +62,20 @@ Run from `apps/api` on one frozen SHA in a detached worktree. OpenCode is read-o
    - SQLite backup restore round-trip and invalid/future/oversized backup rejection without changing live data.
 
 Record exact candidate SHA, command, exit code, pass/fail/skip, elapsed time and logs. No N11 acceptance until all required commands pass. Do not run the default full backend suite.
+
+## Follow-up repair after 67fd275
+
+OpenCode verified exact HEAD `67fd27530104962ab3d0b720f8d615601a38cdd9` in a clean detached worktree. The user-reported focused rerun found:
+- `test_n11_does_not_infer_reinforcement_from_correlation_or_text[no_joint_witness]`: 1 failed / 3 passed; F3 acceptance emitted warnings because the test used an invalid participant identity / witness setup.
+- `test_n11_reinforcement_changes_real_n07_objective_condition`: 1 failed / 1 warning; the N07 assertion fixture and F3 transition did not use one consistently sanitized world.
+- `tests/test_event_semantics.py`: 13 passed. This is not a complete N11 acceptance result; other groups were correctly stopped.
+
+Repair on the same branch:
+- The no-joint-witness fixture now uses the real protagonist ID `hero`, seeds a valid source event witnessed by `mira` and `hero`, and creates a target event in which `hero` participates while `mira` is present and knows the event but does not participate. The ordinary F3 helper still requires accepted status and zero warnings; the N11 guard still requires the goal owner to be a target-event participant.
+- The reinforcement/N07 test now creates the seed state, installs the N07 program, applies the accepted completion event, and evaluates the completed objective against the same N05-sanitized fixture world. It additionally asserts the authoritative goal status/progress, revision, retained target event and owner visibility before checking the actual N07 TRUE branch.
+- No production file, N05 validator, authority guard, or no-op guard was changed.
+
+Latest source/test commit before documentation update: `53974b8568c904ee643f0b5823c1ef63e2b9d085`. No local pytest execution is available in this chat, so this candidate is **not self-tested and not frozen for OpenCode acceptance yet**. Do not rerun the local matrix until the author-side focused test has actually run; never infer a pass from static inspection.
 
 ## Explicit exclusions
 
