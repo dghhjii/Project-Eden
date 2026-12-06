@@ -753,6 +753,8 @@ def resume_waiting_stage(world, state, instance, observer_id, *, director=None):
         f"n10-repeat-wait:{boundary.program_id}:{boundary.node_id}:{boundary_iteration}"
         if boundary.kind == "repeat" else current_stage_key
     )
+    if current_stage_key in instance.completed_stage_keys:
+        raise Refused("N10 temporal stage would replay")
 
     parallel_index = next((i for i, frame in enumerate(frames)
                            if frame.kind == "parallel"), None)
@@ -851,9 +853,6 @@ def resume_waiting_stage(world, state, instance, observer_id, *, director=None):
             # The detached parallel executor must prove all legs against the
             # same pre-stage snapshot. A partial branch replay is forbidden.
             return blocked()
-
-    if current_stage_key in instance.completed_stage_keys:
-        raise Refused("N10 temporal stage would replay")
 
     if boundary.kind == "repeat":
         stop = bind_eval(boundary.program_id, boundary.fingerprint, state).evaluate(
