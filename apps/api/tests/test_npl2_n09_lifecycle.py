@@ -20,7 +20,7 @@ from app.services import npl_program_lifecycle as lifecycle
 from app.services import opportunity_rules as op
 from app.services.completion_port import ModelResult
 from app.services.state_transition import (
-    StateTransitionService, migrate_world_state,
+    CURRENT_WORLD_STATE_SCHEMA_VERSION, StateTransitionService, migrate_world_state,
 )
 from app.services.narrative_consistency import newly_accepted_event_ids
 from app.services import story_threads as story_thread_service
@@ -455,7 +455,7 @@ def test_n09_definition_change_pauses_without_rebinding_existing_process():
     assert instance.wait_boundary is not None
 
 
-def test_v17_save_drops_untrusted_n09_process_extension_and_upgrades_to_v18():
+def test_v17_save_drops_untrusted_n09_process_extension_and_upgrades_to_current_schema():
     world, state, _, _, _, _ = _seeded_waiting_case()
     raw = state.model_dump(mode="json")
     raw["schema_version"] = 17
@@ -464,7 +464,7 @@ def test_v17_save_drops_untrusted_n09_process_extension_and_upgrades_to_v18():
     }]
     migrated, changed = migrate_world_state(world, raw)
     assert changed
-    assert migrated.schema_version == 18
+    assert migrated.schema_version == CURRENT_WORLD_STATE_SCHEMA_VERSION
     assert migrated.npl_program_instances == []
     assert migrated.story_threads == state.story_threads
 
@@ -992,3 +992,14 @@ def test_n09_failure_after_real_f7_resolution_rolls_back_saved_and_ephemeral_tur
                             if row.thread_id == thread_id)
     assert retained_thread.state == "developing"
     assert retained_process.status == "active"
+
+def test_v18_n10_save_preserves_process_but_drops_untrusted_n11_relation_extension():
+    world, state, _, _, _, _ = _seeded_waiting_case()
+    raw = state.model_dump(mode="json")
+    raw["schema_version"] = 18
+    raw["npl_event_relations"] = [{"id": "untrusted-v18-extra"}]
+    migrated, changed = migrate_world_state(world, raw)
+    assert changed
+    assert migrated.schema_version == CURRENT_WORLD_STATE_SCHEMA_VERSION == 19
+    assert migrated.npl_program_instances == state.npl_program_instances
+    assert migrated.npl_event_relations == []
