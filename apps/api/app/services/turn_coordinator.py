@@ -100,14 +100,27 @@ class TurnRejected(Exception):
         super().__init__(reason)
 
 
-def _npl_waiting_schedule_fire_sources(world, state) -> frozenset[str]:
-    """Keep N05 FIRE stages owned by persisted N10 cursors out of the generic queue.
+def _npl_waiting_schedule_fire_sources(
+    world, state, completed_instance_ids: frozenset[str] = frozenset(),
+) -> frozenset[str]:
+    """Keep N05 FIRE stages owned by still-waiting N10 cursors out of the generic queue.
 
     A due process can be deferred because another process on the same F7 thread
     already consumed this turn's N10 attempt. Its exact N05 schedule must remain
     pending for that cursor's later N10 turn, not be fired by the unrelated
-    general N05 queue in the meantime.
+    general N05 queue in the meantime. Processes whose N10 patch completed their
+    cursor in this turn no longer own a pending schedule continuation.
     """
+    waiting = tuple(
+        instance for instance in state.npl_program_instances
+        if instance.id not in completed_instance_ids
+        and instance.status == "active"
+        and instance.execution_status == "active"
+        and instance.wait_boundary is not None
+    )
+    if not waiting:
+        return frozenset()
+
     from app.services import npl_dsl_compiler as compiler
 
     compiled = {row.program_id: row for row in compiler.compile_world_programs(world)}
@@ -127,10 +140,8 @@ def _npl_waiting_schedule_fire_sources(world, state) -> frozenset[str]:
         for nested_id, _fingerprint in program.nested_dependencies:
             collect(nested_id, visited)
 
-    for instance in state.npl_program_instances:
-        if (instance.status == "active" and instance.execution_status == "active"
-                and instance.wait_boundary is not None):
-            collect(instance.program_id, set())
+    for instance in waiting:
+        collect(instance.program_id, set())
     return frozenset(reserved)
 
 
@@ -717,8 +728,12 @@ async def coordinate_turn(
     # call, extra time advancement or real-world scheduler is introduced.
     if not planning_only:
         from app.services.npl_constraints_scheduling import proposals_for as n05_proposals, MAX_DEFINITIONS
+        completed_n10_instances = frozenset(
+            patch.instance_id for patch in n10_patches
+            if patch.next_boundary is None
+        )
         npl_waiting_schedule_fires = _npl_waiting_schedule_fire_sources(
-            request.world, next_state,
+            request.world, next_state, completed_n10_instances,
         )
         for _ in range(2 * MAX_DEFINITIONS):
             legal = [
