@@ -587,6 +587,13 @@ async def coordinate_turn(
                 request.world, next_state, intent, recipe_port,
                 scope=scope, runtime_metadata=director_runtime,
             )
+            # The ephemeral API has no shared runtime ledger owner. Project the
+            # local adapter's JEV attempt back immediately so usage/budget
+            # accounting is not lost when the candidate is returned.
+            if runtime is None:
+                next_state = project_runtime_metadata_to_legacy_state(
+                    next_state, director_runtime,
+                )
             if recipe_outcome.ok:
                 recipe_director = composition.DirectorContext(
                     current_state, pre_patterns, frozenset(accepted_proposal_event_ids),
