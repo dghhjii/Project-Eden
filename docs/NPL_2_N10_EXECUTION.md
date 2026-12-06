@@ -1,6 +1,6 @@
 # NPL2 N10 — Cross-turn Scheduler Execution
 
-Status: **IN DEVELOPMENT — first vertical slice committed; no local acceptance yet**  
+Status: **IN DEVELOPMENT — continuation implementation committed; local acceptance pending**  
 Base: N09 finite-accepted checkpoint `5ed7cc186be1839b06853998623f4ab4e1380456`  
 Branch: `feature/npl2-n10-cross-turn-scheduler-20261206`
 
@@ -14,52 +14,61 @@ N10 consumes persisted N09 wait cursors only when the existing accepted F4 game 
 - N08 remains the only reviewed capability executor and F3 proposal adapter.
 - N09 remains the process identity/F7 lifecycle owner.
 - F3 remains the state writer and validates cursor/stage-ledger consumption.
-- Saved and Ephemeral calls share the same turn coordinator. N10 effects are fed back through F7 and N09 before the turn candidate can be returned or committed.
+- Saved and Ephemeral calls share the same turn coordinator. N10 effects are fed back through F7 and N09 before the turn candidate can be returned or comm## Current implementation
 
-## First vertical slice implemented
+1. Deterministic due queue ordered by due minute, creation turn and process ID; at most eight due processes are considered per accepted turn. Oversized equal-deadline batches rotate by accepted turn so a fixed first-eight subset cannot monopolize the queue.
+2. One process attempt per canonical F7 thread per accepted turn. Paused and terminal threads are not executed; N09 retains or clears their cursors through its existing lifecycle rules.
+3. F4 accepted game time is the only due clock. A cursor remains untouched before its exact due minute; N10 never advances time or uses wall-clock timers.
+4. The persisted boundary pins the root and temporal-owner fingerprints, node/child IDs, and a bounded outermost-to-innermost typed continuation path. F3/N09 validates every edge against the current N06 AST before persistence or consumption.
+5. Sequence suffixes resume from the next child index. If another temporal node is encountered, N10 persists the next boundary and continuation frame instead of dropping the remaining path.
+6. Nested program returns resume through the pinned parent Nested edge. Branch selection and Repeat stop conditions are re-evaluated against the current accepted game-state snapshot before executing the old child.
+7. Repeat parents retain their maximum and stop predicate. Accepted iterations are recorded with monotone stage keys; remaining iterations are rescheduled from the current F4 minute plus the reviewed interval. No speculative prefix or Repeat probe is committed.
+8. A Delay in a required Parallel leg can resume by replaying the entire required group from one pre-stage snapshot, preserving N08's same-snapshot observed-write merge. Repeat-containing Parallel continuations and Parallel waits whose resumed temporal child is not a direct Effect remain fail-closed; they are not partially committed.
+9. Due effects execute through N08's existing reviewed capability handlers. N10 only permits the exact due FIRE stage of an already accepted N05 schedule/watch; it cannot create, rewrite, cancel or accept a new schedule.
+10. When a due stage accepts receipts, the shared Saved/Ephemeral coordinator re-runs F7 and N09 against the same candidate before F3 consumes the exact cursor and stage-key patch. Any late failure rolls back the whole turn. Accepted visible receipt summaries are projected into narration.
+11. Same-turn receipts for the exact resumed subtree prevent duplicate execution. A blocked/unknown capability or unavailable director slot leaves the cursor due for a later accepted turn.
+12. Save/restore retains the continuation path and stage ledger. Stale fingerprints, disconnected/forged edges, replayed stage keys, exhausted budgets, and unsupported Parallel shapes fail closed.
 
-1. Deterministic due queue ordered by due minute, creation turn and process ID; at most eight processes are considered per accepted turn. Remaining due cursors stay persisted.
-2. Root Delay/Repeat cursor validation against the current compiled program, root fingerprint, exact temporal node and child.
-3. Due check uses `op.clock(state)` after the accepted primary turn. A not-yet-due cursor is untouched.
-4. A due direct Effect child executes through N08's existing `_Invocation` and F3 capability handlers. No caller/model-supplied node ID is trusted; the node comes from the pinned N09 cursor and revalidated compiled AST.
-5. Repeat stop condition is re-evaluated before execution and after an accepted iteration. A remaining Repeat iteration is rescheduled at current game minute plus the reviewed interval, with the original maximum pinned.
-6. F3 consumes the cursor through an immutable execution patch: expected cursor must match, stage key must be new, effect budget cannot increase, and the completed-stage ledger is append-only.
-7. When a resumed stage accepts events, coordinator re-runs F7 and N09 against the same turn candidate before committing the N10 cursor patch. F7/N09 projection warnings reject the whole turn. Accepted visible event summaries are added to narration.
-8. Same-turn owner receipt prevents a second stage execution; it leaves the cursor due for a later accepted game turn.
-9. Paused F7 processes can retain a cursor; terminal processes clear it through N09. Unsupported nested/complex continuations remain queued with a warning rather than partially executing or rejecting the player's unrelated turn.
-10. Injected N10 patch failure is covered by a Saved/Ephemeral HTTP rollback-and-retry test.
+## Deliberate limits
 
-## Deliberate first-slice boundary
+- N10 does not commit speculative Sequence prefixes from the original N08 attempt. N08's existing atomic contract discards the entire speculative prefix when a later child waits. Only accepted state is persisted; N10 resumes the remaining suffix after the due child.
+- A required Parallel Delay is supported when the resumed temporal node's child is a direct Effect and the continuation has no Repeat parent inside that Parallel. More complex Parallel temporal graphs remain due and are reported rather than partially executed.
+- A process that requires a discretionary director slot remains due when no accepted local director context is available. N10 does not bypass F7 capacity or manufacture authorization.
+- N10 considers at most eight due processes per accepted turn and at most one process per F7 thread. Excess processes remain persisted for subsequent turns.
+- This branch has not yet received OpenCode local acceptance. GitHub commits and source-level checks are not a substitute for the local matrix.
 
-The current executor supports a temporal node that is the root of its reviewed program and whose child is one direct Effect. It does **not** yet persist a continuation stack for:
-- temporal nodes nested inside a Nested program;
-- Sequence prefixes/suffixes around a temporal node;
-- temporal nodes inside Branch or Repeat child subgraphs;
-- a sequence containing multiple temporal boundaries;
-- parallel continuations spanning game-time boundaries.
-
-These valid-but-not-yet-supported cursors are left due and reported; no prefix is executed and no cursor is consumed. Do not describe this first slice as full N10 completion.
-
-The scheduler currently defers effects requiring a discretionary director slot. It does not bypass F7 capacity or manufacture a director authorization.
-
-## Current tests added (not yet run locally)
+## Current targeted test matrix (source added; not yet run locally)
 
 File: `apps/api/tests/test_npl2_n10_scheduler.py`
 
-- `test_n10_delay_waits_for_accepted_game_time_then_resumes_once_saved_and_ephemeral`: real Saved/Ephemeral HTTP turns, due-minus-one boundary, exact due execution, F7 evidence, persisted cursor restore, effect budget and no replay.
-- `test_n10_repeat_rechecks_stop_condition_at_due_boundary_without_effect`: F3 time advance, not-due preservation, fresh Repeat stop evaluation at due time and cursor consumption without speculative effect.
-- `test_n10_due_stage_failure_rolls_back_saved_and_ephemeral_then_retries_once`: injects failure at the F3 N10 patch boundary after the actual due effect candidate; both APIs return 409, saved snapshot/history/turn/runtime/database generation remain unchanged, and exact retry commits once.
+- Real Saved/Ephemeral Delay due-minus-one, exact-due, persistence, F7 evidence and replay guard.
+- Root Repeat stop-condition re-evaluation at the due boundary.
+- Saved/Ephemeral late F3 patch failure rollback and exact retry.
+- Repeat parent around Delay, including stop re-evaluation after the real due effect.
+- Sequence suffix re-evaluation after the due child.
+- Nested program continuation through the parent thread and both API entries.
+- Branch re-selection against the due-turn snapshot.
+- Atomic Parallel Delay replay from one common snapshot.
+- F7 terminal cancellation and paused/resumed cursor retention.
+- Eight-process due queue cap and equal-deadline fairness rotation.
+- F3 rejection of a forged Sequence continuation index.
+- Maximum seven-day Delay, exact due minute and no early fire.
+- Terminal process history and save/restore integrity across 30 and 365 game-day advances.
+- Multiple temporal boundaries in one Sequence, persisted and resumed on separate turns.
 
-Expected focused collection is three tests; this is a source-level expectation, not a pytest result.
+Directly affected regression file: `apps/api/tests/test_npl2_n08_composition.py`. Its exact response assertions now include the typed continuation frames for Sequence, Nested and Parallel wait observations. The previously reported eight U10 schema-count failures are outside this change and must remain separately attributed.
 
-## Required next implementation
+## Local acceptance matrix to run after candidate freeze
 
-1. Persist a bounded continuation stack for Sequence/Nested/Branch ancestors, including accepted stage keys and the next child index, so an initial wait does not silently lose earlier or later sequence legs.
-2. Implement Repeat iteration commits and post-iteration scheduling for a repeatable reviewed effect; prove the exact maximum and stop predicate across several accepted turns.
-3. Support multiple due processes with deterministic contention and no duplicate shared owner receipt; test queue cap and fairness.
-4. Add HTTP coverage for nested/sequence Delay and Repeat, paused/resumed cursor restore, terminal cancellation, and injected late failure.
-5. Keep unknown/stale proof fail-closed, maintain exact fingerprint and F7 accepted-event provenance, and verify no extra game-time advancement or double resource/cooldown charge.
-6. Do not run full backend suite by default; OpenCode Windows acceptance runs the focused N10 matrix and directly affected N06/N07/N08/N09/F7/F3 regression groups after a frozen SHA is handed off.
+1. `pytest -q apps/api/tests/test_npl2_n10_scheduler.py`
+2. `pytest -q apps/api/tests/test_npl2_n08_composition.py`
+3. `pytest -q apps/api/tests/test_npl2_n09_lifecycle.py apps/api/tests/test_npl2_n06_typed_dsl.py`
+4. Targeted F3/F7 coordinator regression tests covering `apply_npl_program_execution_patches`, accepted-thread reconciliation, Saved/Ephemeral parity and late rollback. Select exact test files from the changed call sites; do not default to the full backend suite.
+5. Frontend and Windows startup checks only if the final diff touches those surfaces. The current N10 implementation diff is backend/schema/tests/docs only.
+
+For every command, record exact exit code, collected/passed/failed/skipped counts, elapsed time, and the candidate SHA. A test file that fails collection is not an executed N10 test. Do not claim acceptance until this matrix is run against one frozen SHA.
+
+d off.
 
 ## Current source files
 
