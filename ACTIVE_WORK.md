@@ -1,9 +1,9 @@
 ## NPL2-N15-08 — five-genre 365-day equivalent-time partition closure (2026-12-07)
 
 - Branch: `feature/npl2-n15-08-full-horizon-partition-20261207`; base: exact N15-07 accepted SHA `f7f1ca481e3912d7fcc35c1d2a18639ca3611e2f`.
-- Changed file: `apps/api/tests/test_npl2_n15_cross_genre.py`; production code unchanged. The accepted N15-03 long-run test is unchanged.
-- Each of the five N15-01 reviewed ancient/wuxia/cultivation/modern/science-fiction N02 → URE2 → N04 workflows now advances its actual post-production WorldState for 365 days under both two 720-minute and four 360-minute daily partitions.
-- At 7/30/365-day checkpoints, compare the complete serialized WorldState; normalize only the necessarily different `turn_index`. All other fields must match and all transitions must be accepted without warnings.
+- Changed files: `apps/api/tests/test_npl2_n15_cross_genre.py` and the three status/execution handoff documents. Production code unchanged; accepted N15-03 long-run test unchanged.
+- Each of the five N15-01 reviewed ancient/wuxia/cultivation/modern/science-fiction N02 → URE2 → N04 workflows advances its actual post-production WorldState for 365 days under both two 720-minute and four 360-minute daily partitions.
+- At 7/30/365-day checkpoints, compare the complete semantic state. First assert schedule-event accepting turns from absolute event time and partition size; first assert schedule-memory turn and generated ID against the source event. Then normalize only partition-derived top-level/event/memory turn ordinals and schedule-memory IDs to stable source-event/witness identity. Event IDs, timestamps, summaries, visibility, causal references, memory content/source/importance and all unrelated fields remain exact. Event and memory ordering is canonicalized by semantic keys.
 - OpenCode is read-only. From `apps/api`, run sequentially:
   1. `python -m pytest -q tests/test_npl2_n15_cross_genre.py`
   2. `python -m pytest -q tests/test_npl2_n15_long_run.py tests/test_npl2_n14_ure_bridge.py tests/test_npl2_n02_consumers.py tests/test_npl2_n04_environment_task.py tests/test_session_turn_atomicity.py`
