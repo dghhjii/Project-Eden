@@ -18,6 +18,7 @@ import test_npl2_n03_social_information as social_tests
 import test_npl2_n04_environment_task as environment_tests
 import test_npl2_n05_constraints_scheduling as scheduling_tests
 import test_npl2_resource_capabilities as resource_tests
+from test_local_npc_behavior import offline  # register the shared API fixture in this module
 
 from app.services import npl_capability_registry as registry
 from app.services import npl_entity_capabilities as entity
