@@ -1159,8 +1159,10 @@ def test_primary_director_consumes_persistent_merge_split_lineage_in_saved_and_e
     offline, monkeypatch, pruned,
 ):
     world, _, state, _, _ = _persistent_split_state()
+    assert len(state.npl_event_relations) == 2
     if pruned:
         state.events = []
+        state.npl_event_relations = []
         assert not summarize_goal_threads(build_story_graph(world, state))
         state = WorldState.model_validate_json(state.model_dump_json())
         assert not actor_known_events(state, "mira")
@@ -1189,6 +1191,12 @@ def test_primary_director_consumes_persistent_merge_split_lineage_in_saved_and_e
             }
             assert "仅供导演" in ctx["director_story_thread_policy"]
             assert "不得重新开启" in ctx["director_story_thread_policy"]
+            relation_kinds = {row["kind"] for row in ctx["director_thread_relations"]}
+            assert "split" in relation_kinds
+            if not pruned:
+                assert "reinforce" in relation_kinds
+                assert "cause" in relation_kinds
+                assert "通过真实 NPC Goal progress/status 变化" in ctx["director_thread_relation_policy"]
             if pruned:
                 assert "director_goal_threads" not in ctx
                 assert "director_story_graph" not in ctx
