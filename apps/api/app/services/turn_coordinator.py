@@ -146,6 +146,7 @@ async def coordinate_turn(
     runtime_metadata: SessionRuntimeMetadata | None = None,
     ephemeral_semantic_route: RouteCall | None = None,
     director_port: JevDecisionPort | None = None,
+    recipe_port: JevDecisionPort | None = None,
     structured_route: ActionRoute | None = None,
     replay_scope: tuple[str, str] | None = None,
     contest_review=None,
@@ -579,12 +580,12 @@ async def coordinate_turn(
                 str(pre_policy.get(key) or "-")
                 for key in ("strategy", "category", "evidence_family")
             ) + ":" + request.director_style
-            recipe_port = (
+            admitted_recipe_port = (
                 None if background_jev_attempted(director_runtime, next_state.turn_index)
-                else director_port
+                else recipe_port if recipe_port is not None else director_port
             )
             recipe_outcome = await n13.request_dynamic_recipe(
-                request.world, next_state, intent, recipe_port,
+                request.world, next_state, intent, admitted_recipe_port,
                 scope=scope, runtime_metadata=director_runtime,
             )
             # Keep the exact admission snapshot for N08/F3 on both paths.
