@@ -1,8 +1,8 @@
 """N15-02: a cross-turn fictional court investigation using real NPL2 consumers.
 
 The story starts with a persisted N08/N09 wait, then resumes through N10 on
-accepted game time. N08 composes N03 private information with an atomic N04
-task and N05 schedule group; a second Delay resumes the exact N05 FIRE stage.
+accepted game time. N08 atomically composes N03 private information with an N04
+task group; a previously F3-accepted N05 schedule is fired by a second Delay.
 Later accepted NPC choices reveal and transmit the rumor to scoped audiences;
 the restriction fires and expires on game time. Every turn compares real
 Saved and Ephemeral HTTP consumers.
@@ -20,7 +20,8 @@ from app.services.story_threads import summarize_goal_threads
 from test_director_opportunities import both, configure_api
 from test_local_npc_behavior import offline  # noqa: F401
 from test_npl2_n03_social_information import contract as social_contract
-from test_npl2_n04_environment_task import rule_check
+from test_npl2_n04_environment_task import rule_check, accepted_actor_event
+from app.services.state_transition import StateTransitionService
 from test_npl2_n06_typed_dsl import effect, ref
 from test_npl2_n08_composition import (
     _review_and_seed,
@@ -103,8 +104,8 @@ def _court_case(*, missing_task_source=False):
         task_title="核查仓储账册",
     )
 
-    # N05: schedule a 30-minute restriction 10 game-minutes after the
-    # investigation choice. It must affect the real F2/F8 work action.
+    # N10 owns FIRE, not ACCEPT. Establish a reviewed N05 registration
+    # through the real F3 owner before starting the persisted program.
     schedule = next(
         row for row in world.world_bible.entities
         if row.ref.kind == n05.KIND and row.ref.id == SCHEDULE_KEY
@@ -113,30 +114,35 @@ def _court_case(*, missing_task_source=False):
     schedule_data.update(
         operation="schedule",
         actor_id="mira",
-        source_event_id=RUMOR_SOURCE,
+        source_event_id="court-schedule-source",
         rule_id="work",
         location_id="port",
         duration_minutes=30,
-        delay_minutes=10,
+        delay_minutes=30,
     )
-    # The persisted process waits, then runs N03 followed by an atomic
-    # N04/N05 acceptance group. A second Delay resumes the exact N05 FIRE
+    initial.events.append(accepted_actor_event(initial, "court-schedule-source"))
+    proposal, = [p for p in n05.proposals_for(world, initial)
+                 if p.payload.definition_id == SCHEDULE_KEY and p.payload.stage == "accept"]
+    initial, receipt = StateTransitionService.apply_reviewed_constraint_schedule(world, initial, proposal)
+    assert receipt is not None
+    assert n05.row_for(world, initial, SCHEDULE_KEY).due == _clock(initial) + 30
+    # The persisted process waits, then runs the atomic N03/N04 group.
+    # A second Delay resumes the previously registered exact N05 FIRE
     # stage through N10; ordinary N05 expiry remains the natural F4 consumer.
     raw = entry.components[n06.CONFIG].data
     raw["root"] = "root"
     raw["nodes"] = [
         {"kind": "sequence", "id": "root",
-         "children": ["wait-rumor", "after-rumor", "wait-fire"]},
-        {"kind": "delay", "id": "wait-rumor", "minutes": 20, "child": "rumor"},
+         "children": ["wait-rumor", "wait-fire"]},
+        {"kind": "delay", "id": "wait-rumor", "minutes": 20, "child": "after-rumor"},
         effect("rumor", "information", "introduce", "npl_social_info", RUMOR_KEY),
-        {"kind": "parallel", "id": "after-rumor", "required": ["task", "schedule"]},
+        {"kind": "parallel", "id": "after-rumor", "required": ["rumor", "task"]},
         effect("task", "opportunity_task", "task_introduce", n04.KIND, TASK_KEY),
-        effect("schedule", "scheduling", "schedule", n05.KIND, SCHEDULE_KEY),
         {"kind": "delay", "id": "wait-fire", "minutes": 10, "child": "fire"},
         effect("fire", "scheduling", "schedule", n05.KIND, SCHEDULE_KEY),
     ]
     raw["thread_goal"] = {"character_id": "mira", "goal_id": "g1"}
-    raw["budget"]["effects"] = 4
+    raw["budget"]["effects"] = 3
     raw["budget"]["horizon_minutes"] = 60
 
     # The graph is still authored and manually reviewed; no model can add
@@ -215,11 +221,13 @@ def test_historical_court_investigation_runs_across_saved_ephemeral_turns(
     assert process.wait_boundary.due_minute == _clock(initial) + 20
     assert not any(event.id == RUMOR_RECEIPT for event in waiting.events)
     assert not any(task.id == n04.receipt_id(TASK_KEY) for task in waiting.tasks)
-    assert n05.row_for(reviewed_world, waiting, SCHEDULE_KEY) is None
+    registered = n05.row_for(reviewed_world, waiting, SCHEDULE_KEY)
+    assert registered.status == "pending"
+    assert registered.due == _clock(waiting) + 30
 
     # Turn 6: the accepted game clock reaches the delay boundary at the same
     # time Mira independently speaks with the worker. N10 resumes the root;
-    # N03 and the atomic N04/N05 parallel group settle through N08. The next
+    # The atomic N03/N04 parallel group settles through N08. The next
     # Delay keeps the process active until N10 resumes the exact N05 FIRE stage.
     _, investigated = _run_turn(
         offline, monkeypatch, reviewed_world, waiting, sid,
@@ -240,6 +248,7 @@ def test_historical_court_investigation_runs_across_saved_ephemeral_turns(
     )
     assert task.related_event_ids == [RUMOR_SOURCE, task_id]
     scheduled = n05.row_for(reviewed_world, investigated, SCHEDULE_KEY)
+    assert scheduled == registered
     assert scheduled.status == "pending"
     assert scheduled.due == _clock(investigated) + 10
     process, = investigated.npl_program_instances
@@ -359,7 +368,10 @@ def test_historical_court_parallel_source_failure_has_no_partial_effects(
     )
     assert not any(event.id == RUMOR_RECEIPT for event in blocked.events)
     assert not any(task.id == n04.receipt_id(TASK_KEY) for task in blocked.tasks)
-    assert n05.row_for(reviewed_world, blocked, SCHEDULE_KEY) is None
+    registered = n05.row_for(reviewed_world, waiting, SCHEDULE_KEY)
+    assert registered.status == "pending"
+    assert n05.row_for(reviewed_world, blocked, SCHEDULE_KEY) == registered
+    assert not any(e.id == n05.occurrence(SCHEDULE_KEY, "fire") for e in blocked.events)
     process, = blocked.npl_program_instances
     assert process.wait_boundary is not None
     assert process.wait_boundary.due_minute <= _clock(blocked)
