@@ -1,6 +1,6 @@
 # NPL 2.0 — N15 Formal Exit
 
-Status: **IN PROGRESS**. N15-01 through N15-03 have bounded local evidence; N15-04 is the current performance candidate. No NPL 2.0 formal exit is claimed.
+Status: **IN PROGRESS**. N15-05 primitive-consumer closure is LOCAL_ACCEPTED at 4cbd3f9450bbaecc6b400953c9d0a7c9ca41dfdb; N15-02 historical-court integration is the current exact-SHA Windows-local acceptance candidate; N15-04 remains a separate performance candidate. No NPL 2.0 formal exit is claimed.
 
 ## Entry baseline
 
@@ -39,6 +39,23 @@ Expected for the new focused file: 5 passed / 0 failed / 0 skipped. Record actua
 All fixtures use synthetic WorldDefinitions, Fake completion/JEV, and disposable SQLite. No real provider, paid call, production clock, or real player save.
 
 
+## N15-02 — historical court cross-turn integration
+
+**FROZEN_LOCAL_ACCEPTANCE_CANDIDATE; NOT LOCAL_ACCEPTED.** Branch: feature/npl2-n15-02-historical-court-20261207; exact parent: 4cbd3f9450bbaecc6b400953c9d0a7c9ca41dfdb (N15-05 LOCAL_ACCEPTED). The existing integration test is already present at the parent SHA as apps/api/tests/test_npl2_n15_historical_court.py (379 lines, two tests). This branch does not duplicate or rewrite that test and makes no production-code changes; its changes are limited to the execution/status handoff documents.
+
+The positive Saved/Ephemeral HTTP scenario uses real existing consumers across accepted turns: persisted N08/N09 wait → N10 resume on accepted game time → N03 private rumor and scoped reveal/transmission → N04 goal-owned investigation task → N05 scheduled restriction and exact FIRE continuation → ordinary F2 action blocked while active and accepted after expiry → F7 goal-thread projection → SQLite reload and duplicate-request 409. The negative scenario supplies a non-accepted N04 source and asserts the N03/N04/N05 atomic group has no partial effect; the pending schedule and due wait cursor remain persisted.
+
+### Exact local acceptance for N15-02
+
+From apps/api, use one isolated detached Windows worktree at the exact frozen candidate SHA and run:
+
+```powershell
+python -m pytest -q tests/test_npl2_n15_historical_court.py
+```
+
+Expected: **2 passed / 0 failed / 0 errors / 0 skipped / 0 xfail**. Record exact HEAD, collection/result counts, exit code, elapsed time and log path. This is the only new test file for this slice. The N15-05 accepted base already supplies the dependency baseline; do not repeat the separate N14-05 226-case regression batch, the default backend full suite, GitHub Actions, or unrelated browser checks. If the focused file exposes a real defect, return to this branch for a narrowly scoped repair without weakening the assertions.
+
+All fixtures use synthetic worlds, Fake completion/JEV and disposable SQLite. No live provider, paid call, real player save or production clock. Passing this slice is not N14/NPL2 formal exit and does not unblock F9.
 ## N15-03 — multi-process lifecycle and 365-day durability
 
 **LOCAL_ACCEPTED** at exact SHA `9546bbe737ad7f72dc11c911f81295c6a6d48c54` on branch `feature/npl2-n15-03-multiprocess-longrun-20261206`. User-forwarded OpenCode Windows detached-worktree evidence: the N15-03 long-run file 2 passed; the seven-file N09/N10/N08/story-thread/N03/N06/backup-restore regression 244 passed; total **246 passed / 0 failed / 0 skipped / 0 xfail**. The long-run test covers two independently reviewed processes, F7 merge/split/terminal outcomes, 7/30/365 game-day checkpoints, 730 saved turns, chunking-specific schedule receipt revisions, SQLite backup/restore and replay integrity. The accepted branch remains frozen.
@@ -99,12 +116,15 @@ To preserve the accepted N14 scope, also run the existing N14 regression matrix 
 
 All fixtures remain synthetic, providers fake/mock, and SQLite disposable. No full backend suite, GitHub Actions acceptance, live provider, real player save or production-clock test for this slice. A failure returns to this same development chat; do not edit the frozen worktree or weaken thresholds/assertions.
 
+## N15-05 — all 25 primitive positive/negative consumers
+
+**LOCAL_ACCEPTED** at exact SHA 4cbd3f9450bbaecc6b400953c9d0a7c9ca41dfdb, branch feature/npl2-n15-05-consumer-closure-20261207. User-forwarded OpenCode Windows evidence: test_npl2_n15_05_primitive_consumers.py **51 passed**; the nine-file registry/resource/entity/social/environment/constraint/opportunity regression group **194 passed**; total **245 passed / 0 failed**. Coverage audit confirmed 25/25 positive downstream consumers and 25/25 negative downstream consumers. Relative to 291a905b, the tested change was limited to two assertion-line corrections in that test file (+2/-2). This is a bounded N15-05 acceptance only, not N15 or NPL2 formal exit.
 ## Remaining N15 formal-exit obligations
 
-N15-01 is one vertical integration slice only. The formal exit remains blocked until evidence covers the complete NPL 2.0 matrix:
+N15-01, N15-02 and N15-05 are bounded vertical/consumer slices only. The formal exit remains blocked until evidence covers the complete NPL 2.0 matrix:
 
 1. **All 25 registered operations:** each needs a real positive and negative downstream consumer. Reuse existing tests only when the exact behavior and consumer are actually asserted; a registry entry, static validator, or test-name inventory is not proof.
-2. **Five genre workflows:** historical/ancient politics, wuxia, cultivation, modern workplace/business, and science-fiction settings must differ in mechanics and actual outcomes, not merely labels or resource names. N15-01 covers one shared N02/URE2/N04 workflow across five distinct mechanical contracts; remaining N03/N05/N08–N13 cross-module paths still need evidence.
+2. **Five genre workflows:** historical/ancient politics, wuxia, cultivation, modern workplace/business, and science-fiction settings must differ in mechanics and actual outcomes, not merely labels or resource names. N15-01 covers one shared N02/URE2/N04 workflow across five distinct mechanical contracts; N15-02 covers one historical-court N03/N04/N05/N08–N10/F7 cross-turn path; remaining N05/N08–N13 cross-module and genre paths still need evidence.
 3. **Long-run game time:** 7-day, 30-day and 365-day fixtures with multiple active processes, branch changes, merge/split, terminal outcomes, save/reload and backup restore. Equivalent time chunking must preserve canonical effects; real decision boundaries must remain explicit.
 4. **Failure and authority boundaries:** forged IDs/refs/amounts, unsupported operations, unknown/contradictory guards, stale revisions, permission escalation, forced NPC intention, invalid knowledge, duplicate effects, exhausted budgets, resource conflicts, recursion/loop bounds, cancel/reschedule, rollback/retry/replay, old-save migration and scope isolation.
 5. **Performance:** pin synthetic workload size, active-process count, queue/catch-up limits, AST/step bounds, Windows baseline, latency, peak memory and throughput before measuring. No post-hoc threshold reduction. Record provider calls as zero and local/fake decision counts.
