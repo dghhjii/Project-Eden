@@ -443,65 +443,29 @@ def _same_stage_receipt(world, state, root):
 
 
 def _same_stage_receipt_for_subtree(world, state, compiled, program_id, node_id):
-    """Fence only receipts belonging to the exact resumed child subtree.
+    """Recognize only an exact already-fired N05 leaf, never registration.
 
-    A sibling prefix or unrelated owner effect in the same turn must not starve
-    a due cursor; the F3 owner still rejects an actually consumed capability.
+    Composite nodes must still evaluate their conditions and temporal edges.
+    Other owner families retain their own replay guards.
     """
-    sources = set()
-    visited = set()
-
-    def collect(current_program_id, current_node_id):
-        key = (current_program_id, current_node_id)
-        if key in visited:
-            return
-        visited.add(key)
-        program = compiled.get(current_program_id)
-        if program is None:
-            raise Refused("N10 child subtree references a missing reviewed program")
-        raw = program.normalized()
-        nodes = {node["id"]: node for node in raw["nodes"]}
-        node = nodes.get(current_node_id)
-        if node is None:
-            raise Refused("N10 child subtree references a missing reviewed node")
-        kind = node["kind"]
-        if kind == "effect":
-            dependency = next(
-                (row for row in program.dependencies if row.node_id == current_node_id),
-                None,
-            )
-            if dependency is None:
-                raise Refused("N10 child effect has no compiled dependency")
-            sources.add(dependency.source_key)
-        elif kind == "nested":
-            child_program = compiled.get(node["program_id"])
-            if child_program is None or child_program.fingerprint != node["dependency_digest"]:
-                raise Refused("N10 nested child digest is stale")
-            collect(node["program_id"], child_program.normalized()["root"])
-        elif kind == "sequence":
-            for child_id in node["children"]:
-                collect(current_program_id, child_id)
-        elif kind == "parallel":
-            for child_id in node["required"] + node["optional"]:
-                collect(current_program_id, child_id)
-        elif kind == "branch":
-            collect(current_program_id, node["then"])
-            if node["otherwise"] is not None:
-                collect(current_program_id, node["otherwise"])
-        elif kind in {"delay", "repeat"}:
-            collect(current_program_id, node["child"])
-
-    collect(program_id, node_id)
-    observed_sources = {
-        ref.storage_key
-        for event in state.events
-        if event.event_type == "story_event" and event.source_action_id == event.id
-        for ref in event.target_refs
-        if ref.storage_key in sources
-    }
-    # Skip a subtree only when every effect source already has a canonical
-    # receipt. A partially consumed multi-effect subtree remains fail-closed.
-    return bool(sources) and sources.issubset(observed_sources)
+    program = compiled[program_id]
+    node = next((row for row in program.normalized()["nodes"]
+                 if row["id"] == node_id), None)
+    if node is None:
+        raise Refused("N10 child subtree references a missing reviewed node")
+    if node["kind"] != "effect":
+        return False
+    ref = next((row for row in program.dependencies if row.node_id == node_id), None)
+    if ref is None:
+        raise Refused("N10 child effect has no compiled dependency")
+    if ref.family != "scheduling" or ref.operation not in {"schedule", "condition_watch"}:
+        return False
+    key = node["capability"]["definition"]["id"]
+    receipt_id = scheduling.occurrence(key, "fire")
+    return any(event.id == receipt_id and event.source_action_id == receipt_id
+               and event.event_type == "story_event"
+               and any(target.storage_key == ref.source_key for target in event.target_refs)
+               for event in state.events)
 
 
 def execute_reviewed_stage(world, state, binding, observer_id, *, director=None):
@@ -779,14 +743,6 @@ def resume_waiting_stage(world, state, instance, observer_id, *, director=None):
     )
     if current_stage_key in instance.completed_stage_keys:
         raise Refused("N10 temporal stage would replay")
-    if _same_stage_receipt_for_subtree(
-        world, state, compiled, boundary.program_id, boundary.child_id,
-    ):
-        # Every effect in this exact subtree already has an accepted owner
-        # receipt. Consume the stale cursor as a no-op instead of retrying a
-        # permanently unavailable capability or replaying an old occurrence.
-        return unwind(state, (), (), frames, [current_stage_key])
-
     # Re-evaluate every path condition before performing the resumed effect.
     # A changed branch/finished Repeat cancels the old cursor and continues
     # only the still-valid outer composition path.
@@ -885,6 +841,14 @@ def resume_waiting_stage(world, state, instance, observer_id, *, director=None):
             return unwind(state, (), (), frames, [current_stage_key])
         if stop == conditions.U:
             return blocked()
+
+    if _same_stage_receipt_for_subtree(
+        world, state, compiled, boundary.program_id, boundary.child_id,
+    ):
+        # Every effect in this exact subtree already has an accepted owner
+        # receipt. Consume the stale cursor as a no-op instead of retrying a
+        # permanently unavailable capability or replaying an old occurrence.
+        return unwind(state, (), (), frames, [current_stage_key])
 
     try:
         changed, ids, trace = engine.run(
