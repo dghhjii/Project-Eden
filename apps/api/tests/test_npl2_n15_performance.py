@@ -58,6 +58,7 @@ from test_npl2_n08_composition import (
 
 PROGRAM_CAP = 8
 DUE_PER_TURN_CAP = 8
+DUE_DELAY_MINUTES = 5
 DELAY_CAP_MINUTES = 7 * 24 * 60
 REPEAT_CAP = 8
 STAGE_LEDGER_CAP = 64
@@ -130,17 +131,17 @@ def _prepare_real_due_workload(program_count=PROGRAM_CAP, goal_count=None, delay
         _add_goal_thread(world, initial, f"n15-04-goal-{index:02d}", index)
         for index in range(goal_count)
     ]
-    schedule_ids = []
+    constraint_ids = []
 
     for index in range(program_count):
         suffix = f"{index:02d}"
         social_id = "meeting-social" if index == 0 else f"n15-social-{suffix}"
         environment_id = "closure" if index == 0 else f"n15-environment-{suffix}"
-        schedule_id = "meeting" if index == 0 else f"n15-schedule-{suffix}"
+        constraint_id = "meeting" if index == 0 else f"n15-schedule-{suffix}"
         social_source = f"n15-04-social-source-{suffix}"
         environment_source = f"n15-04-environment-source-{suffix}"
-        schedule_source = f"n15-04-schedule-source-{suffix}"
-        schedule_ids.append(schedule_id)
+        constraint_source = f"n15-04-schedule-source-{suffix}"
+        constraint_ids.append(constraint_id)
 
         if index == 0:
             social_entity = next(
@@ -157,13 +158,9 @@ def _prepare_real_due_workload(program_count=PROGRAM_CAP, goal_count=None, delay
 
             schedule_entity = next(
                 row for row in world.world_bible.entities
-                if row.ref.id == schedule_id and n05.CONFIG in row.components
+                if row.ref.id == constraint_id and n05.CONFIG in row.components
             )
-            schedule_entity.components[n05.CONFIG].data.update({
-                "operation": "schedule",
-                "source_event_id": schedule_source,
-                "delay_minutes": delay_minutes,
-            })
+            schedule_entity.components[n05.CONFIG].data["source_event_id"] = constraint_source
         else:
             social_contract(
                 world, social_id, "relationship_change", social_source,
@@ -173,23 +170,12 @@ def _prepare_real_due_workload(program_count=PROGRAM_CAP, goal_count=None, delay
                 environment_source, location_id="port", duration_minutes=20,
             )
             start_schedule(
-                world, schedule_id, operation="schedule",
-                source=schedule_source, delay_minutes=delay_minutes,
+                world, constraint_id, operation="apply", source=constraint_source,
             )
 
         initial.events.append(interaction(initial, social_source))
         initial.events.append(accepted_actor_event(initial, environment_source))
-        initial.events.append(accepted_actor_event(initial, schedule_source))
-
-        proposal, = [
-            row for row in n05.proposals_for(world, initial)
-            if row.payload.definition_id == schedule_id
-            and row.payload.stage == "accept"
-        ]
-        initial, accepted_schedule = StateTransitionService.apply_reviewed_constraint_schedule(
-            world, initial, proposal,
-        )
-        assert accepted_schedule is not None
+        initial.events.append(accepted_actor_event(initial, constraint_source))
 
         raw = deepcopy(base_program)
         raw["program_id"] = "mixed" if index == 0 else f"mixed-load-{index}"
@@ -205,11 +191,7 @@ def _prepare_real_due_workload(program_count=PROGRAM_CAP, goal_count=None, delay
         nodes = {node["id"]: node for node in raw["nodes"]}
         nodes["a"]["capability"]["definition"]["id"] = social_id
         nodes["b"]["capability"]["definition"]["id"] = environment_id
-        nodes["c"]["capability"].update({
-            "family": "scheduling",
-            "operation": "schedule",
-        })
-        nodes["c"]["capability"]["definition"]["id"] = schedule_id
+        nodes["c"]["capability"]["definition"]["id"] = constraint_id
         raw["nodes"].append({
             "kind": "delay",
             "id": "temporal",
@@ -219,7 +201,7 @@ def _prepare_real_due_workload(program_count=PROGRAM_CAP, goal_count=None, delay
         raw["scope"].extend([
             {"kind": "npl_social_info", "id": social_id},
             {"kind": n04.KIND, "id": environment_id},
-            {"kind": n05.KIND, "id": schedule_id},
+            {"kind": n05.KIND, "id": constraint_id},
         ])
         if index == 0:
             base_entry.components[compiler.CONFIG].data = raw
@@ -231,7 +213,7 @@ def _prepare_real_due_workload(program_count=PROGRAM_CAP, goal_count=None, delay
     plans = compiler.activation_plans(world)
     assert len(plans) == program_count
     assert not any(plan.needs_director for plan in plans)
-    return world, initial, tuple(schedule_ids), tuple(thread_ids)
+    return world, initial, tuple(constraint_ids), tuple(thread_ids)
 
 
 def _configure_fake_turn_clock(monkeypatch, initial_turn_index, due_advance_minutes):
@@ -269,7 +251,7 @@ def _saved_turn(offline, session_id, request_id):
 
 
 def _seed_one_waiting_process():
-    world, initial, _schedule_ids, _thread_ids = _prepare_real_due_workload(1, 1)
+    world, initial, _constraint_ids, _thread_ids = _prepare_real_due_workload(1, 1)
     plans = {row.program.program_id: row for row in compiler.activation_plans(world)}
     plan = plans["mixed"]
     result = executor.execute_activated(world, initial, plan)
@@ -318,7 +300,7 @@ def _stage_patch(process, stage_key):
 
 
 def test_npl2_eight_reviewed_programs_compile_and_ninth_is_rejected():
-    world, _state, _schedule_ids, _thread_ids = _prepare_real_due_workload(
+    world, _state, _constraint_ids, _thread_ids = _prepare_real_due_workload(
         PROGRAM_CAP, PROGRAM_CAP,
     )
     compiled = compiler.compile_world_programs(world)
@@ -391,14 +373,14 @@ def test_npl2_real_n08_n09_n10_maximum_load_sqlite_performance(
     gc.collect()
     tracemalloc.start()
     try:
-        world, initial, schedule_ids, thread_ids = _prepare_real_due_workload(
+        world, initial, constraint_ids, thread_ids = _prepare_real_due_workload(
             PROGRAM_CAP, PROGRAM_CAP,
         )
         session_id, world, initial = _review_and_seed(
             offline, monkeypatch, world, initial,
         )
         fake_calls = _configure_fake_turn_clock(
-            monkeypatch, initial.turn_index, DELAY_CAP_MINUTES if False else 5,
+            monkeypatch, initial.turn_index, DUE_DELAY_MINUTES,
         )
 
         started = time.perf_counter()
@@ -433,16 +415,14 @@ def test_npl2_real_n08_n09_n10_maximum_load_sqlite_performance(
         assert all(
             row.completed_stage_keys == [f"n10-delay:{row.program_id}:temporal"]
             and len(row.execution_receipt_ids) == 1
-            and row.execution_receipt_ids[0] == n05.occurrence(
-                schedule_ids[index], "fire",
-            )
+            and row.execution_receipt_ids[0] == n05.occurrence(constraint_ids[index])
             for index, row in enumerate(sorted(
                 final_state.npl_program_instances, key=lambda item: item.program_id,
             ))
         )
         assert all(
-            n05.row_for(world, final_state, key).status == "active"
-            for key in schedule_ids
+            n05.row_for(world, final_state, key).turn == final_state.turn_index
+            for key in constraint_ids
         )
         assert len({event.id for event in final_state.events}) == len(final_state.events)
         assert WorldState.model_validate_json(
@@ -465,7 +445,7 @@ def test_npl2_real_n08_n09_n10_maximum_load_sqlite_performance(
         "n09_sqlite_persisted_instances": len(first_state.npl_program_instances),
         "actual_n10_due_processes_completed": len(final_state.npl_program_instances),
         "actual_n10_due_turn_seconds": round(n10_seconds, 6),
-        "actual_n10_accepted_fire_receipts": sum(
+        "actual_n10_accepted_constraint_receipts": sum(
             len(row.execution_receipt_ids) for row in final_state.npl_program_instances
         ),
         "n10_due_processes_per_second": round(
@@ -491,7 +471,7 @@ def test_npl2_real_n08_n09_n10_maximum_load_sqlite_performance(
 def test_npl2_real_n10_attempts_one_sibling_process_per_f7_thread_then_drains(
     offline, monkeypatch,
 ):
-    world, initial, schedule_ids, thread_ids = _prepare_real_due_workload(
+    world, initial, constraint_ids, thread_ids = _prepare_real_due_workload(
         program_count=2, goal_count=1,
     )
     session_id, world, initial = _review_and_seed(
@@ -524,6 +504,6 @@ def test_npl2_real_n10_attempts_one_sibling_process_per_f7_thread_then_drains(
     assert all(row.wait_boundary is None and row.execution_status == "completed"
                for row in drained.npl_program_instances)
     assert sum(len(row.execution_receipt_ids) for row in drained.npl_program_instances) == 2
-    assert all(n05.row_for(world, drained, key).status == "active" for key in schedule_ids)
+    assert all(n05.row_for(world, drained, key).turn == drained.turn_index for key in constraint_ids)
     assert len(fake_calls) == 3
     assert WorldState.model_validate_json(drained.model_dump_json()) == drained
