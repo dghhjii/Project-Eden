@@ -50,8 +50,7 @@ def context():
 
 def recipe_payload(world, state, capabilities, *, edges=None):
     dependencies = n13.build_npl_recipe_dependencies(
-        world, actor_key=ACTOR,
-        actor_key=ACTOR, scope=("ephemeral", str(world.id)), capabilities=capabilities,
+        world, actor_key=ACTOR, scope=("ephemeral", str(world.id)), capabilities=capabilities,
     )
     selected = []
     for primitive in (
@@ -102,7 +101,7 @@ def test_fake_jev_admits_novel_three_primitive_graph_and_rebinds_current_snapsho
 
     result = asyncio.run(n13.request_dynamic_recipe(
         world, state, "设计市场开办流程", port,
-        scope=("ephemeral", str(world.id)), cache=cache, telemetry=telemetry,
+        actor_key=ACTOR, scope=("ephemeral", str(world.id)), cache=cache, telemetry=telemetry,
     ))
 
     assert result.ok
@@ -122,7 +121,7 @@ def test_verified_recipe_is_reused_locally_without_second_jev_call():
     cache, telemetry = n13.NplRecipeCache(), n13.RecipeTelemetry()
     first = asyncio.run(n13.request_dynamic_recipe(
         world, state, "安排市场准备步骤", port,
-        scope=("ephemeral", str(world.id)), cache=cache, telemetry=telemetry,
+        actor_key=ACTOR, scope=("ephemeral", str(world.id)), cache=cache, telemetry=telemetry,
     ))
     assert first.ok and port.calls == 1
 
@@ -130,7 +129,7 @@ def test_verified_recipe_is_reused_locally_without_second_jev_call():
     next_state.turn_index += 1
     second = asyncio.run(n13.request_dynamic_recipe(
         world, next_state, "安排市场准备步骤", port,
-        scope=("ephemeral", str(world.id)), cache=cache, telemetry=telemetry,
+        actor_key=ACTOR, scope=("ephemeral", str(world.id)), cache=cache, telemetry=telemetry,
     ))
     assert second.ok and second.used_cache and not second.provider_called
     assert port.calls == 1
@@ -145,7 +144,7 @@ def test_stale_snapshot_binding_is_refused():
     port = FakeJevPort(recipe_payload(world, state, capabilities))
     result = asyncio.run(n13.request_dynamic_recipe(
         world, state, "设计一套市场流程", port,
-        scope=("ephemeral", str(world.id)), cache=n13.NplRecipeCache(),
+        actor_key=ACTOR, scope=("ephemeral", str(world.id)), cache=n13.NplRecipeCache(),
         telemetry=n13.RecipeTelemetry(),
     ))
     assert result.ok
@@ -162,7 +161,7 @@ def test_changed_reviewed_capability_invalidates_cache_and_stale_jev_reply_is_re
     cache, telemetry = n13.NplRecipeCache(), n13.RecipeTelemetry()
     first = asyncio.run(n13.request_dynamic_recipe(
         world, state, "制定市场开办流程", port,
-        scope=("ephemeral", str(world.id)), cache=cache, telemetry=telemetry,
+        actor_key=ACTOR, scope=("ephemeral", str(world.id)), cache=cache, telemetry=telemetry,
     ))
     assert first.ok and len(cache) == 1
 
@@ -171,7 +170,7 @@ def test_changed_reviewed_capability_invalidates_cache_and_stale_jev_reply_is_re
     definition.components[n04.CONFIG].data["duration_minutes"] += 1
     stale = asyncio.run(n13.request_dynamic_recipe(
         world, state, "制定市场开办流程", port,
-        scope=("ephemeral", str(world.id)), cache=cache, telemetry=telemetry,
+        actor_key=ACTOR, scope=("ephemeral", str(world.id)), cache=cache, telemetry=telemetry,
     ))
     assert not stale.ok and stale.status == "refused"
     assert "stale recipe dependency commitment" in stale.reason
@@ -207,7 +206,7 @@ def test_invalid_fake_jev_graph_is_refused_without_cache(fault):
     cache, telemetry = n13.NplRecipeCache(), n13.RecipeTelemetry()
     result = asyncio.run(n13.request_dynamic_recipe(
         world, state, "创建无效流程测试", port,
-        scope=("ephemeral", str(world.id)), cache=cache, telemetry=telemetry,
+        actor_key=ACTOR, scope=("ephemeral", str(world.id)), cache=cache, telemetry=telemetry,
     ))
     assert not result.ok and result.status == "refused"
     assert result.provider_called and len(port.calls) == 1
@@ -223,7 +222,7 @@ def test_budget_denial_does_not_call_provider(monkeypatch):
     telemetry = n13.RecipeTelemetry()
     result = asyncio.run(n13.request_dynamic_recipe(
         world, state, "设计预算受限流程", port,
-        scope=("ephemeral", str(world.id)), cache=n13.NplRecipeCache(),
+        actor_key=ACTOR, scope=("ephemeral", str(world.id)), cache=n13.NplRecipeCache(),
         telemetry=telemetry,
     ))
     assert not result.ok and result.status == "budget_denied"
@@ -239,7 +238,7 @@ def test_unconfigured_provider_falls_back_without_fabricating_recipe():
     telemetry = n13.RecipeTelemetry()
     result = asyncio.run(n13.request_dynamic_recipe(
         world, state, "设计本地无模型流程", port,
-        scope=("ephemeral", str(world.id)), cache=n13.NplRecipeCache(),
+        actor_key=ACTOR, scope=("ephemeral", str(world.id)), cache=n13.NplRecipeCache(),
         telemetry=telemetry,
     ))
     assert not result.ok and result.status == "no_provider"
