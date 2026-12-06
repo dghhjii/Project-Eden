@@ -123,6 +123,9 @@ def test_verified_recipe_is_reused_locally_without_second_jev_call():
         scope=("ephemeral", str(world.id)), cache=cache, telemetry=telemetry,
     ))
     assert first.ok and port.calls == 1
+    assert len(cache) == 0  # admission alone is not a verified reusable recipe
+    n13.remember_verified_recipe("安排市场准备步骤", first.binding, cache)
+    assert len(cache) == 1
 
     next_state = state.model_copy(deep=True)
     next_state.turn_index += 1
@@ -136,6 +139,59 @@ def test_verified_recipe_is_reused_locally_without_second_jev_call():
     assert n13.revalidate_npl_recipe(world, next_state, second.binding) == second.binding
     assert telemetry.counts()["cache_hits"] == 1
     assert telemetry.counts()["provider_calls"] == 1
+
+
+def test_dynamic_recipe_compiles_as_transient_n06_program():
+    world, state, capabilities = context()
+    port = FakeJevPort(recipe_payload(world, state, capabilities))
+    result = asyncio.run(n13.request_dynamic_recipe(
+        world, state, "编译三原语配方", port,
+        scope=("ephemeral", str(world.id)), cache=n13.NplRecipeCache(),
+        telemetry=n13.RecipeTelemetry(),
+    ))
+    assert result.ok
+    binding = n13.compile_dynamic_program(world, state, result.binding)
+    assert binding.dynamic
+    assert binding.compiled.program_id.startswith("n13-")
+    assert len(binding.compiled.dependencies) == 3
+    assert {row.family for row in binding.compiled.dependencies} == {
+        "environment", "social", "scheduling",
+    }
+
+
+def test_dynamic_recipe_executes_three_real_npl_owners_atomically():
+    from app.services import npl_composition_executor as n08
+    from app.services.director_policy import director_cooldown_active
+    from app.services.npl_composition_executor import DirectorContext
+    from test_npl2_n08_composition import fixture as n08_fixture
+
+    world, state, _ = n08_fixture("sequence")
+    capabilities = n13.build_npl_recipe_capabilities(world, state)
+    port = FakeJevPort(recipe_payload(world, state, capabilities))
+    cache, telemetry = n13.NplRecipeCache(), n13.RecipeTelemetry()
+    outcome = asyncio.run(n13.request_dynamic_recipe(
+        world, state, "执行市场准备组合", port,
+        scope=("ephemeral", str(world.id)), cache=cache, telemetry=telemetry,
+    ))
+    assert outcome.ok and outcome.provider_called
+    previous = state.model_copy(deep=True)
+    previous.turn_index -= 1
+    director = DirectorContext(
+        previous, (), frozenset(), None, (), style="balanced",
+    )
+    result = n08.execute_dynamic_recipe(
+        world, state, outcome.binding, "hero", director=director,
+    )
+    assert result.status == "accepted", result
+    assert len(result.receipt_ids) == 3
+    assert len(set(result.receipt_ids)) == 3
+    assert result.state != state
+    assert director_cooldown_active(result.state)
+    assert result.state.director_last_intervention_turn == state.turn_index
+    assert len(result.director_steps) == 1
+    assert {event.id for event in result.director_steps[0].events} == set(result.receipt_ids)
+    n13.remember_verified_recipe("执行市场准备组合", outcome.binding, cache)
+    assert len(cache) == 1
 
 
 def test_stale_snapshot_binding_is_refused():
@@ -162,7 +218,9 @@ def test_changed_reviewed_capability_invalidates_cache_and_stale_jev_reply_is_re
         world, state, "制定市场开办流程", port,
         scope=("ephemeral", str(world.id)), cache=cache, telemetry=telemetry,
     ))
-    assert first.ok and len(cache) == 1
+    assert first.ok and len(cache) == 0
+    n13.remember_verified_recipe("制定市场开办流程", first.binding, cache)
+    assert len(cache) == 1
 
     definition = next(e for e in world.world_bible.entities
                       if e.ref.kind == n04.KIND and e.ref.id == "closure")
