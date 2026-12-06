@@ -326,6 +326,7 @@ def test_true_genre_production_flows_into_n03_n05_n08_n11_n13_http(
             "summary": f"{genre} setting: independently chosen meeting",
         }],
     }
+    monkeypatch.setattr(main_module, "run_jev_social_simulation", social_simulation_impl)
     primary, _ = configure_api(monkeypatch, meeting_payload)
 
     async def complete(messages, **kwargs):
