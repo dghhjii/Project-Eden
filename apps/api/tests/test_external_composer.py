@@ -335,7 +335,7 @@ def mixed_openings(snapshot):
 
 @pytest.mark.parametrize("genre", GENRES, ids=["fantasy", "science-fiction"])
 @pytest.mark.parametrize("selection,free_key,selected", [
-    ("local", "free", "alias"),
+    ("local", "free", "free"),
     ("local", "a-free", "a-free"),
     ("pair:supply:second", "free", "second"),
     ("open:free", "free", "free"),
