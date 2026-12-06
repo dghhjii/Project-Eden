@@ -583,6 +583,12 @@ async def _read_only_recipe_route(request, metadata, *, saved_scope=True):
     return route
 
 
+def _configured_npl_recipe_port():
+    """Supply only configured N13 transport; preserve local director choices."""
+    port = JevClient()
+    return port if port.configured else None
+
+
 @app.post("/api/game/turn", response_model=GameTurnResponse)
 @trace_turn("ephemeral")
 async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
@@ -608,6 +614,7 @@ async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
     try:
         candidate = await coordinate_turn(
             request, direct_story=direct_story_turn, run_social=run_jev_social_simulation,
+            recipe_port=_configured_npl_recipe_port(),
             ephemeral_semantic_route=route_player_action,
             replay_scope=("ephemeral", "ephemeral"),
             **({"structured_route": structured_route} if structured_route is not None else {}),
@@ -805,6 +812,7 @@ async def _create_session_turn(session_id, request):
             run_social=run_jev_social_simulation,
             route_player=route_player_action,
             runtime_metadata=pending_runtime,
+            recipe_port=_configured_npl_recipe_port(),
             replay_scope=("saved", session_id),
             world_review=session["world_review"],
             **({"contest_review": session["world_review"]} if structured_route is not None and structured_route.contest_target_key else {}),
