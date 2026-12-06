@@ -384,8 +384,8 @@ NEGATIVE_CASES = [
 def test_n15_05_cases_cover_exact_live_registry():
     assert len(registry.CAPABILITIES) == 25
     assert set(registry.CAPABILITIES) == EXPECTED_OPERATIONS
-    assert {operation for operation, _, _ in POSITIVE_CASES} == EXPECTED_OPERATIONS
-    assert {operation for operation, _, _ in NEGATIVE_CASES} == EXPECTED_OPERATIONS
+    assert {case.values[0] for case in POSITIVE_CASES} == EXPECTED_OPERATIONS
+    assert {case.values[0] for case in NEGATIVE_CASES} == EXPECTED_OPERATIONS
 
 
 @pytest.mark.parametrize("operation,target,kwargs", POSITIVE_CASES)
