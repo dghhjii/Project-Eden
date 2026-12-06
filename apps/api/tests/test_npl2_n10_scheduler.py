@@ -68,7 +68,7 @@ def _seeded_delay_case(delay_minutes=5, schedule_delay_minutes=None):
     return world, initial, compiled, thread_id
 
 
-def _configure_turn_clock(monkeypatch, first_turn_index, first_advance=4, second_advance=1):
+def _configure_turn_clock(monkeypatch, first_turn_index, first_advance=4, second_advance=1, *, third_advance=0):
     fake, _ = configure_api(monkeypatch, _actor_payload())
 
     async def complete(messages, **kwargs):
@@ -79,6 +79,8 @@ def _configure_turn_clock(monkeypatch, first_turn_index, first_advance=4, second
             delta = {"time_advance_minutes": first_advance}
         elif turn_index == first_turn_index + 2:
             delta = {"time_advance_minutes": second_advance}
+        elif turn_index == first_turn_index + 3:
+            delta = {"time_advance_minutes": third_advance}
         else:
             delta = {"time_advance_minutes": 0}
         return ModelResult(
@@ -893,7 +895,7 @@ def test_n10_maximum_one_day_n05_schedule_fires_only_at_exact_game_minute(offlin
     world, initial, compiled, thread_id = _seeded_delay_case(delay_minutes=1440)
     sid, world, initial = _review_and_seed(offline, monkeypatch, world, initial)
     _configure_turn_clock(
-        monkeypatch, initial.turn_index + 1, first_advance=1439, second_advance=1,
+        monkeypatch, initial.turn_index + 1, first_advance=720, second_advance=719, third_advance=1,
     )
     first = _both_turn(
         offline, world, initial.model_dump(mode="json"), sid, "观察",
@@ -911,12 +913,20 @@ def test_n10_maximum_one_day_n05_schedule_fires_only_at_exact_game_minute(offlin
         "n10-seven-day-before-due",
     )
     second_state = WorldState.model_validate(second["world_state"])
-    assert op.clock(second_state) == due_minute - 1
+    assert op.clock(second_state) == due_minute - 720
     assert second_state.npl_program_instances[0].wait_boundary == process.wait_boundary
     assert n05.rule_available(world, second_state, "work", "port")
 
+    before_due = _both_turn(
+        offline, world, second_state.model_dump(mode="json"), sid, "等待",
+        "n10-one-day-last-minute",
+    )
+    before_due_state = WorldState.model_validate(before_due["world_state"])
+    assert op.clock(before_due_state) == due_minute - 1
+    assert before_due_state.npl_program_instances[0].wait_boundary == process.wait_boundary
+    assert n05.rule_available(world, before_due_state, "work", "port")
     third = _both_turn(
-        offline, world, second_state.model_dump(mode="json"), sid, "等待到期",
+        offline, world, before_due_state.model_dump(mode="json"), sid, "等待到期",
         "n10-seven-day-due",
     )
     final = WorldState.model_validate(third["world_state"])
@@ -934,7 +944,7 @@ def test_n10_terminal_history_survives_thirty_and_365_game_day_advances(offline,
     world, initial, _, _ = _seeded_delay_case(delay_minutes=1440)
     sid, world, initial = _review_and_seed(offline, monkeypatch, world, initial)
     _configure_turn_clock(
-        monkeypatch, initial.turn_index + 1, first_advance=1439, second_advance=1,
+        monkeypatch, initial.turn_index + 1, first_advance=720, second_advance=719, third_advance=1,
     )
     first = _both_turn(
         offline, world, initial.model_dump(mode="json"), sid, "观察",
@@ -946,8 +956,14 @@ def test_n10_terminal_history_survives_thirty_and_365_game_day_advances(offline,
         "n10-longrun-before-due",
     )
     second_state = WorldState.model_validate(second["world_state"])
+    before_due = _both_turn(
+        offline, world, second_state.model_dump(mode="json"), sid, "等待",
+        "n10-longrun-last-minute",
+    )
+    before_due_state = WorldState.model_validate(before_due["world_state"])
+    assert op.clock(before_due_state) == op.clock(first_state) + 1439
     third = _both_turn(
-        offline, world, second_state.model_dump(mode="json"), sid, "到期",
+        offline, world, before_due_state.model_dump(mode="json"), sid, "到期",
         "n10-longrun-due",
     )
     completed = WorldState.model_validate(third["world_state"])
@@ -975,13 +991,12 @@ def test_n10_terminal_history_survives_thirty_and_365_game_day_advances(offline,
     state = terminal
     checkpoints = {30, 365}
     for day in range(1, 366):
-        candidate = state.model_copy(deep=True)
-        candidate.turn_index += 1
-        outcome = StateTransitionService.apply_with_outcome(
-            world, state, StateDelta(time_advance_minutes=1440), candidate.turn_index,
-        )
-        assert outcome.status == "accepted"
-        state = outcome.state
+        for _ in range(2):
+            outcome = StateTransitionService.apply_with_outcome(
+                world, state, StateDelta(time_advance_minutes=720), state.turn_index + 1,
+            )
+            assert outcome.status == "accepted"
+            state = outcome.state
         if day in checkpoints:
             result = resume_due_processes(world, state)
             assert result.patches == ()
@@ -1040,7 +1055,7 @@ def test_n10_sequence_can_persist_multiple_temporal_boundaries(offline, monkeypa
     )
     second_state = WorldState.model_validate(second["world_state"])
     process = second_state.npl_program_instances[0]
-    assert op.clock(second_state) == process.wait_boundary.due_minute
+    assert op.clock(second_state) == op.clock(first_state) + 5
     assert process.wait_boundary.node_id == "temporal2"
     assert process.wait_boundary.due_minute == op.clock(second_state) + 5
     assert process.completed_stage_keys == ["n10-delay:mixed:temporal1"]
