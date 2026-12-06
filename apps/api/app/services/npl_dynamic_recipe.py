@@ -217,8 +217,8 @@ def build_npl_recipe_capabilities(
     if not isinstance(world, WorldDefinition) or not isinstance(state, WorldState):
         raise ValueError("typed NPL recipe world and state required")
     protagonist = _protagonist_key(world)
-    actor = protagonist if actor_key is None else actor_key
-    if actor != protagonist:
+    requester_key = protagonist if actor_key is None else actor_key
+    if requester_key != protagonist:
         raise ValueError("N13 player recipe actor must be the reviewed protagonist")
 
     # Run each owning module's cross-definition checks before exposing any IDs.
@@ -241,10 +241,12 @@ def build_npl_recipe_capabilities(
                 definition=entity.ref,
             ), entity.name))
 
+    # The requester is the protagonist, but reviewed N03-N05 definitions may
+    # describe NPC-owned system effects. Their owners are validated by each
+    # module and rebound (including actor/scope) by N06; requester identity
+    # must not be reused as a filter on the reviewed definition owner.
     for entity in social.definitions(world):
         spec = social.SocialInformationConfig.model_validate(entity.components[social.CONFIG].data)
-        if spec.actor_id != actor.split(":", 1)[1]:
-            continue
         candidates.append((dsl.CapabilityRef(
             family=spec.family, operation=spec.operation,
             version=entity.components[social.CONFIG].schema_version,
@@ -254,8 +256,6 @@ def build_npl_recipe_capabilities(
     for entity in environment.definitions(world):
         spec = environment.EnvironmentTaskConfig.model_validate(
             entity.components[environment.CONFIG].data)
-        if spec.actor_id != actor.split(":", 1)[1]:
-            continue
         family = ("environment" if spec.operation in environment.OPERATIONS[:3]
                   else "opportunity_task")
         candidates.append((dsl.CapabilityRef(
@@ -266,8 +266,6 @@ def build_npl_recipe_capabilities(
 
     for entity in schedule.definitions(world):
         spec = schedule.Config.model_validate(entity.components[schedule.CONFIG].data)
-        if spec.actor_id != actor.split(":", 1)[1]:
-            continue
         family = "constraint" if spec.operation in {"apply", "remove"} else "scheduling"
         candidates.append((dsl.CapabilityRef(
             family=family, operation=spec.operation,
@@ -303,7 +301,7 @@ def build_npl_recipe_capabilities(
     if package is not None:
         targets = [
             *(EntityRef(kind="character", id=c.id) for c in world.world_bible.characters
-              if c.id and EntityRef(kind="character", id=c.id).storage_key != actor),
+              if c.id and EntityRef(kind="character", id=c.id).storage_key != requester_key),
             *(EntityRef(kind="faction", id=f.id) for f in world.world_bible.factions if f.id),
         ]
         for rule_id, rule in package.actions.items():
