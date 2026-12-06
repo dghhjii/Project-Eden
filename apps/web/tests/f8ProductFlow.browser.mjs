@@ -121,6 +121,7 @@ test("F8 live browser: import, review, play, feedback, save and restore", { time
     page = await browser.newPage({ acceptDownloads: true });
     await page.goto(url);
     await page.getByRole("button", { name: "继续故事" }).click();
+    await page.locator(".director-style select").selectOption("daily_life");
     await verifyFeedback();
     assert.equal((await read(sessionPath)).turn_count, 3);
     await page.locator(".game-brand").click();
