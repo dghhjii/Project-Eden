@@ -963,9 +963,6 @@ def _unwind_continuation(
                 ):
                     # The exact owning effect was already accepted earlier in
                     # this same turn; do not replay it or starve later siblings.
-                    keys.append(
-                        f"n10-observed:{frame.program_id}:{child_id}:{current.turn_index}"
-                    )
                     continue
                 try:
                     changed, accepted, steps = engine.run(
