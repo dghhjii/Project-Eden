@@ -59,7 +59,7 @@ No production implementation or formal phase status may be inferred from a passi
 
 ## N15-02 — historical court investigation across turns
 
-**Implementation/test candidate; NOT LOCAL_ACCEPTED.** Branch `feature/npl2-n15-02-historical-court-20261206`, based directly on the accepted full-regression SHA `92df0f87cfd1f0b06c5cf9e2af0e0b49cce068c6`. Functional test checkpoint: `5bf9c593028070c3a0404ad592dfbeca7a43c296`; the final follow-up only corrects stale test comments/docstring (no behavior or assertions changed). The only code/test change is new file `apps/api/tests/test_npl2_n15_historical_court.py`; production code is unchanged.
+**Implementation/test candidate; NOT LOCAL_ACCEPTED.** Branch `feature/npl2-n15-02-historical-court-20261206`, based directly on the accepted full-regression SHA `92df0f87cfd1f0b06c5cf9e2af0e0b49cce068c6`. Functional test checkpoint: `5bf9c593028070c3a0404ad592dfbeca7a43c296`; final follow-ups clarify stale comments/docstring and rename the source-failure fixture/test ID; behavior and assertions are unchanged. The only code/test change is new file `apps/api/tests/test_npl2_n15_historical_court.py`; production code is unchanged.
 
 The two tests exercise one synthetic, manually F5-reviewed fictional court world through real Saved and Ephemeral HTTP consumers:
 
