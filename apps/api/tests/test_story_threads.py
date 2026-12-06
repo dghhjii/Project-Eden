@@ -2244,3 +2244,43 @@ def test_n11_v18_snapshot_drops_unrecognized_relation_extension_and_migrates_to_
     assert migrated.schema_version == 19
     assert migrated.npl_event_relations == []
     assert migrated.story_threads == accepted.story_threads
+
+
+
+@pytest.mark.parametrize("defect", ["duplicate", "future", "pruned", "global_capacity"])
+def test_n11_world_state_rejects_invalid_relation_ledger_boundaries(defect):
+    world, seeded, source_id = _n11_seed_goal()
+    accepted, _, _ = _apply_and_reconcile_threads(world, seeded, {
+        "time_advance_minutes": 0,
+        "events": [{
+            "id": "n11-boundary-followup", "summary": "边界验证的直接因果事件",
+            "participant_character_ids": ["mira"],
+            "known_by_character_ids": ["mira"],
+            "caused_by_event_ids": [source_id], "importance": 2,
+        }],
+        "npc_goal_updates": [{
+            "character_id": "mira", "goal_id": "g1", "status": "active",
+            "progress": 45, "source_event_id": "n11-boundary-followup",
+        }],
+    })
+    assert len(accepted.npl_event_relations) == 1
+    raw = accepted.model_dump(mode="python")
+    relation = raw["npl_event_relations"][0]
+
+    if defect == "duplicate":
+        raw["npl_event_relations"] = [relation, dict(relation)]
+    elif defect == "future":
+        raw["npl_event_relations"] = [{
+            **relation, "created_turn": accepted.turn_index + 1,
+        }]
+    elif defect == "pruned":
+        raw["events"] = [
+            event for event in raw["events"] if event["id"] != source_id
+        ]
+    else:
+        # Exercise the schema-level global hard cap independently of the
+        # stricter per-thread retention policy (which is tested above).
+        raw["npl_event_relations"] = [dict(relation) for _ in range(257)]
+
+    with pytest.raises(ValueError):
+        WorldState.model_validate(raw)
