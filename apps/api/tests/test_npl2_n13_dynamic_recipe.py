@@ -315,3 +315,8 @@ def test_recipe_usage_is_recorded_in_existing_runtime_ledger():
     ))
     assert second.ok and runtime.total_calls == 2
     assert len({entry.id for entry in runtime.usage_ledger}) == 2
+    from app.domain.runtime import load_persisted_runtime_metadata
+    restored = load_persisted_runtime_metadata(runtime.model_dump_json())
+    assert [entry.task_type for entry in restored.usage_ledger] == [
+        "recipe_planning", "recipe_planning",
+    ]
