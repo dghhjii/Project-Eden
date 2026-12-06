@@ -695,7 +695,8 @@ async def request_dynamic_recipe(
     if runtime_metadata is not None:
         append_runtime_usage(
             runtime_metadata, turn_index=state.turn_index, provider="jev",
-            task_type="recipe_planning", model=result.model, usage=result.usage,
+            task_type="recipe_planning", model=getattr(result, "model", "unknown"),
+            usage=getattr(result, "usage", {}),
             estimated_cost_usd=budget_decision.estimated_cost_usd,
         )
     answers = getattr(result, "answers", None)
