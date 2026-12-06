@@ -144,6 +144,11 @@ def _prepare_real_due_workload(program_count=PROGRAM_CAP, goal_count=None, delay
     )
     base_program = deepcopy(base_entry.components[compiler.CONFIG].data)
     goal_owners = _allocate_goal_owners(world, goal_count)
+    assert len(goal_owners) == goal_count
+    assert all(
+        len(owner.goals) + goal_owners.count(owner.id) <= 8
+        for owner in world.world_bible.characters
+    )
     goal_threads = [
         _add_goal_thread(
             world, initial, goal_owners[index],
@@ -153,6 +158,8 @@ def _prepare_real_due_workload(program_count=PROGRAM_CAP, goal_count=None, delay
     ]
     thread_ids = [row[0] for row in goal_threads]
     thread_goal_refs = [row[1] for row in goal_threads]
+    assert len(set(thread_ids)) == goal_count
+    assert len({(row["character_id"], row["goal_id"]) for row in thread_goal_refs}) == goal_count
     constraint_ids = []
 
     for index in range(program_count):
@@ -217,6 +224,9 @@ def _prepare_real_due_workload(program_count=PROGRAM_CAP, goal_count=None, delay
         nodes["b"]["capability"]["definition"]["id"] = environment_id
         nodes["c"]["capability"]["definition"]["id"] = constraint_id
         nodes["c"]["capability"]["operation"] = "schedule"
+        assert raw["thread_goal"]["character_id"] in {
+            ref["id"] for ref in raw["scope"] if ref["kind"] == "character"
+        }
         raw["nodes"].append({
             "kind": "delay",
             "id": "temporal",
@@ -240,6 +250,11 @@ def _prepare_real_due_workload(program_count=PROGRAM_CAP, goal_count=None, delay
     plans = compiler.activation_plans(world)
     assert len(plans) == program_count
     assert not any(plan.needs_director for plan in plans)
+    assert all(
+        n05.config_for(world, key)[1].operation == "schedule"
+        and n05.config_for(world, key)[1].delay_minutes == delay_minutes
+        for key in constraint_ids
+    )
     return world, initial, tuple(constraint_ids), tuple(thread_ids)
 
 
@@ -537,6 +552,11 @@ def test_npl2_real_n10_attempts_one_sibling_process_per_f7_thread_then_drains(
     assert all(row.wait_boundary is None and row.execution_status == "completed"
                for row in drained.npl_program_instances)
     assert sum(len(row.execution_receipt_ids) for row in drained.npl_program_instances) == 2
+    assert {
+        receipt_id
+        for row in drained.npl_program_instances
+        for receipt_id in row.execution_receipt_ids
+    } == {n05.occurrence(key, "fire") for key in constraint_ids}
     assert all(
         n05.row_for(world, drained, key).status == "active"
         and n05.row_for(world, drained, key).fired_turn <= drained.turn_index
