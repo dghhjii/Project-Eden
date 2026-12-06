@@ -393,6 +393,11 @@ def validate_program_instance_transition(
             if (not set(old.completed_stage_keys).issubset(set(row.completed_stage_keys))
                     or row.remaining_effect_budget > old.remaining_effect_budget):
                 raise ValueError("N09 process stage ledger or remaining budget cannot be replenished")
+            if row.execution_receipt_ids[:len(old.execution_receipt_ids)] != old.execution_receipt_ids:
+                raise ValueError("N10 accepted execution receipt history cannot be rewritten")
+            if (len(row.execution_receipt_ids) - len(old.execution_receipt_ids)
+                    != old.remaining_effect_budget - row.remaining_effect_budget):
+                raise ValueError("N10 execution receipt ledger disagrees with effect budget")
             if old.execution_status == "completed" and row.execution_status != "completed":
                 raise ValueError("N10 completed execution cannot be reactivated")
             if old.status == "terminal" and old != row:
@@ -407,6 +412,7 @@ def validate_program_instance_transition(
                     or row.program_fingerprint != definition.fingerprint
                     or row.remaining_effect_budget != definition.max_effects
                     or row.completed_stage_keys
+                    or row.execution_receipt_ids
                     or row.parent_event_ids != thread.evidence_event_ids
                     or row.wait_boundary is None
                     or row.wait_boundary.model_dump(mode="python")
