@@ -390,7 +390,10 @@ def _compile(world,program,nested,depth):
     # not changing prose or generated review report metadata. Bound component
     # parameters and authored provenance are included separately in bindings.
     world_contract={
-        "mechanics":bible.model_dump(mode="json")["mechanics"],
+        # Match the reviewed rule-package normalization, including default
+        # fields. Raw JSON spelling is not an authority change.
+        "mechanics": (resolve_world_profile(bible).rule_package.model_dump(mode="json")
+                      if resolve_world_profile(bible).rule_package is not None else {}),
         "characters":sorted((c.id,sorted(c.faction_ids),sorted(g.id for g in c.goals))
                             for c in bible.characters),
         "factions":sorted(f.id for f in bible.factions),
