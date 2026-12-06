@@ -9,7 +9,7 @@
 # Project Eden — ACTIVE WORK
 
 
-## N15-04 bounded performance — current repair candidate (2026-12-07)
+## Historical N15-04 bounded performance — LOCAL_ACCEPTED (2026-12-07)
 
 - Branch: `feature/npl2-n15-04-fix-sibling-receipts-20261207`; repair parent: `f0c299397ac28b3818d16321c8e5f4ad5a6f6b73`; N15-03 baseline: `9546bbe737ad7f72dc11c911f81295c6a6d48c54` (LOCAL_ACCEPTED). Current `main` is divergent; do not rebase or overwrite the sealed N15-03 branch.
 - Scope: preserve all six measured bounds: 8 reviewed programs, 8 due processes per turn, one process per F7 thread per turn, 10,080-minute Delay, Repeat maximum 8, and 64 completed-stage keys. No threshold or expected receipt count was relaxed.
@@ -18,7 +18,7 @@
 - Files changed: `apps/api/app/services/turn_coordinator.py`; `apps/api/tests/test_npl2_n15_performance.py`; `ACTIVE_WORK.md`; `docs/NPL_2_N15_EXECUTION.md`; `docs/PROJECT_STATUS.md`; `docs/ROADMAP.md`.
 - Fixed thresholds: compile ≤5 s; real N08/N09 start turn ≤30 s; real N10 due turn ≤30 s and ≥0.25 due processes/s; combined ≤60 s; traced Python peak ≤128 MiB; Windows process peak working set ≤768 MiB. Fake primary calls 2/3 in the two cases; Fake JEV/social-simulation calls are recorded in metrics; live provider calls 0.
 - OpenCode is read-only: run the documented N15-04, N15-03 and N14 regression commands at the exact frozen SHA; capture the JSON metrics line, process working set, OS/CPU/RAM/Python, exact HEAD, exit codes, counts and logs. No full backend suite or Actions gate.
-- Candidate remains **NOT LOCAL_ACCEPTED** until the fresh exact-SHA Windows report passes. Do not mark N15-04 or NPL2 formal exit accepted. F9 remains blocked.
+- **LOCAL_ACCEPTED** at exact SHA `2f803a227d17ba24c9156518fe439c1e467f83c8`: Windows evidence recorded in `docs/NPL_2_N15_EXECUTION.md` (191 passed / 0 failed; 8 due processes completed, 0.568 processes/s, 20.97s end-to-end, 7.4 MiB traced peak, zero live provider calls). This does not establish NPL2 formal exit; F9 remains blocked.
 
 ## Historical handoff — N14-05 cross-turn integration
 
