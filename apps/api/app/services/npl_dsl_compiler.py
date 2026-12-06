@@ -604,6 +604,24 @@ class ProgramBinding:
     compiled: CompiledProgram
     snapshot_digest: str
     turn_index: int
+    dynamic: bool = False
+
+
+def bind_dynamic_program(world, state, program):
+    """Compile a transient N13 program against live reviewed primitive owners.
+
+    Dynamic programs are never added to WorldBible and never acquire an F5
+    review receipt. Their individual references pass the same N06 binder.
+    """
+    from app.services.opportunity_rules import snapshot_digest
+    if not isinstance(program, dsl.ProgramDefinition):
+        raise ValueError("N13 typed dynamic program required")
+    compiled = _compile(
+        world, program,
+        lambda *_: (_ for _ in ()).throw(ValueError("N13 nested dynamic programs are unsupported")),
+        1,
+    )
+    return ProgramBinding(compiled, snapshot_digest(state), state.turn_index, True)
 
 
 def bind_reviewed_program(world, state, program_id, expected_fingerprint=None):
@@ -619,8 +637,14 @@ def revalidate_binding(world,state,binding):
     """Require a fresh exact match; never silently rebind a stale proposal."""
     if not isinstance(binding,ProgramBinding):
         raise ValueError("N06 typed invocation binding required")
-    fresh=bind_reviewed_program(world,state,binding.compiled.program_id,
-                                binding.compiled.fingerprint)
+    if binding.dynamic:
+        program = dsl.ProgramDefinition.model_validate(binding.compiled.normalized())
+        fresh = bind_dynamic_program(world, state, program)
+        if fresh.compiled.fingerprint != binding.compiled.fingerprint:
+            raise ValueError("N06 stale dynamic program dependency")
+    else:
+        fresh=bind_reviewed_program(world,state,binding.compiled.program_id,
+                                    binding.compiled.fingerprint)
     if fresh!=binding:
         raise ValueError("N06 stale snapshot binding")
     return fresh
