@@ -324,7 +324,27 @@ def test_ancient_world_flows_into_n03_n05_n08_n11_n13_http(offline, monkeypatch)
         }],
     }
     monkeypatch.setattr(main_module, "run_jev_social_simulation", social_simulation_impl)
-    _primary, _ = configure_api(monkeypatch, meeting_payload)
+    meeting_primary, _ = configure_api(monkeypatch, meeting_payload)
+
+    async def deliver_meeting_at_current_turn(messages, **kwargs):
+        revision = json.loads(
+            messages[2]["content"].split("\\n", 1)[1]
+        )["turn_index"]
+        delta = (
+            meeting_payload
+            if revision == ready.turn_index
+            else {"time_advance_minutes": 0}
+        )
+        return ModelResult(
+            content=json.dumps({
+                "turn": NEUTRAL.model_dump(mode="json"),
+                "state_delta": delta,
+            }),
+            model=meeting_primary.model,
+            usage={"prompt_tokens": 20, "completion_tokens": 10},
+        )
+
+    monkeypatch.setattr(meeting_primary, "complete", deliver_meeting_at_current_turn)
 
     integrated_response = both(
         offline, reviewed_world, ready.model_dump(mode="json"), session_id,
