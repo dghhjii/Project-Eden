@@ -72,6 +72,11 @@ def test_five_genres_execute_real_n03_n04_n05_consumers_over_saved_and_ephemeral
     genre, target, location_minutes, schedule_minutes, delay_minutes = case
     world, initial, source = _genre_case(case)
     initial_snapshot = initial.model_dump_json()
+    previous_relationship = next((
+        row for row in initial.npc_relationships
+        if row.source_character_id == "mira" and row.target_character_id == target
+    ), None)
+    expected_familiarity = min(100, (previous_relationship.familiarity if previous_relationship else 0) + 1)
 
     port = RecipePort()
     monkeypatch.setattr(main_module, "JevClient", lambda: port)
@@ -127,7 +132,7 @@ def test_five_genres_execute_real_n03_n04_n05_consumers_over_saved_and_ephemeral
         row for row in final.npc_relationships
         if row.source_character_id == "mira" and row.target_character_id == target
     )
-    assert relationship.familiarity == 1
+    assert relationship.familiarity == expected_familiarity
     assert relationship.last_event_id == source
     assert not n04.location_available(world, final, "port")
 
