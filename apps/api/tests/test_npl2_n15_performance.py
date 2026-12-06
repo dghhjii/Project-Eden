@@ -228,6 +228,8 @@ def _prepare_real_due_workload(program_count=PROGRAM_CAP, goal_count=None, delay
     assert all(
         n05.row_for(world, initial, key).status == "pending"
         and n05.row_for(world, initial, key).due == op.clock(initial) + delay_minutes
+        and n05.occurrence(key, "accept") in {event.id for event in initial.events}
+        and n05.occurrence(key, "fire") not in {event.id for event in initial.events}
         for key in constraint_ids
     )
     return world, initial, tuple(constraint_ids), tuple(thread_ids)
@@ -414,8 +416,28 @@ def test_npl2_real_n08_n09_n10_maximum_load_sqlite_performance(
         assert {row.thread_id for row in first_state.npl_program_instances} == set(thread_ids)
         assert all(row.status == "active" and row.wait_boundary is not None
                    for row in first_state.npl_program_instances)
+        assert all(
+            row.wait_boundary.kind == "delay"
+            and row.wait_boundary.node_id == "temporal"
+            and row.wait_boundary.child_id == "c"
+            and row.wait_boundary.due_minute == n05.row_for(
+                world, first_state, constraint_ids[index],
+            ).due
+            for index, row in enumerate(sorted(
+                first_state.npl_program_instances, key=lambda item: item.program_id,
+            ))
+        )
         assert all(not row.completed_stage_keys and not row.execution_receipt_ids
                    for row in first_state.npl_program_instances)
+        assert all(
+            n05.row_for(world, first_state, key).status == "pending"
+            and n05.occurrence(key, "fire") not in {event.id for event in first_state.events}
+            for key in constraint_ids
+        )
+        assert op.clock(first_state) < min(
+            n05.row_for(world, first_state, key).due for key in constraint_ids
+        )
+        assert get_session(session_id)["world_state"] == first_state
         assert WorldState.model_validate_json(
             first_state.model_dump_json(),
         ) == first_state
@@ -444,7 +466,11 @@ def test_npl2_real_n08_n09_n10_maximum_load_sqlite_performance(
             n05.row_for(world, final_state, key).status == "active"
             and n05.row_for(world, final_state, key).fired_turn == final_state.turn_index
             and n05.row_for(world, final_state, key).fired_minute == op.clock(final_state)
+            and n05.occurrence(key, "fire") in {event.id for event in final_state.events}
             for key in constraint_ids
+        )
+        assert op.clock(final_state) >= max(
+            n05.row_for(world, final_state, key).due for key in constraint_ids
         )
         assert len({event.id for event in final_state.events}) == len(final_state.events)
         assert WorldState.model_validate_json(
