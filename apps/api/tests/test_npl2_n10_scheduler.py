@@ -391,6 +391,7 @@ def test_n10_repeat_waits_inside_delay_then_rechecks_stop_after_real_fire(
     completed, = final.npl_program_instances
     assert op.clock(final) == due
     assert completed.wait_boundary is None
+    assert completed.execution_status == "completed"
     assert completed.completed_stage_keys == [
         "n10-delay:mixed:temporal",
         "n10-repeat:mixed:repeat:1",
@@ -467,6 +468,7 @@ def test_n10_sequence_suffix_rechecks_condition_after_due_child(offline, monkeyp
     final = WorldState.model_validate(third["world_state"])
     completed, = final.npl_program_instances
     assert completed.wait_boundary is None
+    assert completed.execution_status == "completed"
     assert completed.completed_stage_keys == ["n10-delay:mixed:temporal"]
     assert completed.remaining_effect_budget == compiled.max_effects - 1
     fire_id = n05.occurrence("meeting", "fire")
@@ -540,6 +542,7 @@ def test_n10_nested_program_cursor_resumes_through_parent_thread_and_saved_api(
     final = WorldState.model_validate(third["world_state"])
     completed, = final.npl_program_instances
     assert completed.wait_boundary is None
+    assert completed.execution_status == "completed"
     assert completed.completed_stage_keys == ["n10-delay:mixed:temporal"]
     fire_id = n05.occurrence("meeting", "fire")
     assert sum(event.id == fire_id for event in final.events) == 1
@@ -600,6 +603,7 @@ def test_n10_branch_reselects_against_due_turn_snapshot(offline, monkeypatch):
     final = WorldState.model_validate(third["world_state"])
     completed, = final.npl_program_instances
     assert completed.wait_boundary is None
+    assert completed.execution_status == "completed"
     assert completed.completed_stage_keys == ["n10-delay:mixed:temporal"]
     assert completed.remaining_effect_budget == compiled.max_effects - 1
     fire_id = n05.occurrence("meeting", "fire")
@@ -667,6 +671,7 @@ def test_n10_parallel_delay_replays_required_legs_from_one_snapshot(offline, mon
     final = WorldState.model_validate(third["world_state"])
     completed, = final.npl_program_instances
     assert completed.wait_boundary is None
+    assert completed.execution_status == "completed"
     assert completed.completed_stage_keys == ["n10-delay:mixed:temporal"]
     assert completed.remaining_effect_budget == compiled.max_effects - 1
     fire_id = n05.occurrence("meeting", "fire")
@@ -918,6 +923,7 @@ def test_n10_maximum_one_day_n05_schedule_fires_only_at_exact_game_minute(offlin
     assert op.clock(final) == due_minute
     completed, = final.npl_program_instances
     assert completed.wait_boundary is None
+    assert completed.execution_status == "completed"
     assert completed.completed_stage_keys == ["n10-delay:mixed:temporal"]
     assert completed.remaining_effect_budget == compiled.max_effects - 1
     fire_id = n05.occurrence("meeting", "fire")
@@ -1054,6 +1060,7 @@ def test_n10_sequence_can_persist_multiple_temporal_boundaries(offline, monkeypa
     final = WorldState.model_validate(third["world_state"])
     completed, = final.npl_program_instances
     assert completed.wait_boundary is None
+    assert completed.execution_status == "completed"
     assert completed.completed_stage_keys == [
         "n10-delay:mixed:temporal1", "n10-delay:mixed:temporal2",
     ]
@@ -1128,6 +1135,7 @@ def test_n10_rechecks_outer_branch_before_replaying_parallel_wait(offline, monke
     final = WorldState.model_validate(third["world_state"])
     completed, = final.npl_program_instances
     assert completed.wait_boundary is None
+    assert completed.execution_status == "completed"
     assert completed.completed_stage_keys == ["n10-delay:mixed:temporal"]
     assert n05.row_for(world, final, "meeting").status == "pending"
     assert n05.occurrence("meeting", "fire") not in {
@@ -1173,6 +1181,7 @@ def test_n10_parallel_delay_resumes_nested_sequence_child_atomically(offline, mo
     final = WorldState.model_validate(third["world_state"])
     completed, = final.npl_program_instances
     assert completed.wait_boundary is None
+    assert completed.execution_status == "completed"
     assert completed.completed_stage_keys == ["n10-delay:mixed:temporal"]
     assert completed.remaining_effect_budget == compiled.max_effects - 1
     fire_id = n05.occurrence("meeting", "fire")
