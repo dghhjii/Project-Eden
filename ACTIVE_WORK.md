@@ -1,15 +1,16 @@
 # Project Eden — ACTIVE WORK
 
 
-## N15-04 bounded performance — current candidate (2026-12-07)
+## N15-04 bounded performance — current repair candidate (2026-12-07)
 
-- Branch: `feature/npl2-n15-04-fix-load-fixtures-20261207`; repair parent: `c527c70c260fb912863bf5262d91a2cfc4366915`; N15-03 baseline: `9546bbe737ad7f72dc11c911f81295c6a6d48c54` (LOCAL_ACCEPTED). Current `main` is divergent; do not rebase or overwrite the sealed N15-03 branch.
-- Scope: test/measurement-only. Six existing caps are regression-checked: 8 reviewed programs, 8 due processes per turn, one process per F7 thread per turn, 10,080-minute Delay, Repeat maximum 8, and 64 completed-stage keys.
-- Rejected `b12c72e` queue benchmark monkeypatched `resume_waiting_stage`; it is not valid evidence. The replacement uses the actual Saved Turn coordinator: 8 distinct N08 roots and F7 threads, 8 N05 pending schedules accepted through F2/F3 before the Delay, N09/F3 durable process creation in disposable SQLite, then 8 real N10 due continuations through N08 owning N05 `fire` effects and F3 receipt commit. Synthetic F7 goals are distributed across non-player owners without exceeding each character's eight-goal schema cap. A separate sibling test verifies one attempt per F7 thread and next-turn drain.
-- Previous candidate `c527c70c260fb912863bf5262d91a2cfc4366915` was LOCAL_FAILED: the load fixture exceeded Mira's eight-goal schema cap, and an N05 `apply` node could not be resumed as N10 `fire`. The repair keeps production unchanged, distributes goal ownership, and uses matching N05 `scheduling/schedule` definitions, pre-accepted pending instances, and Delay-aligned due times.
+- Branch: `feature/npl2-n15-04-fix-sibling-receipts-20261207`; repair parent: `f0c299397ac28b3818d16321c8e5f4ad5a6f6b73`; N15-03 baseline: `9546bbe737ad7f72dc11c911f81295c6a6d48c54` (LOCAL_ACCEPTED). Current `main` is divergent; do not rebase or overwrite the sealed N15-03 branch.
+- Scope: preserve all six measured bounds: 8 reviewed programs, 8 due processes per turn, one process per F7 thread per turn, 10,080-minute Delay, Repeat maximum 8, and 64 completed-stage keys. No threshold or expected receipt count was relaxed.
+- `f0c2993` fixed the 8-root maximum-load path, but its fresh local run exposed two regressions: the direct Delay fixture attempted N08 in the same F3 turn as its N05 accept receipt; and the generic N05 due queue fired the second sibling's schedule after N10 had deferred that process under the one-attempt-per-F7-thread rule.
+- Current repair: the direct fixture advances through a real accepted F3 turn before N08 activation. In `turn_coordinator.py`, the generic N05 queue excludes FIRE proposals whose exact scheduling capability is still owned by an active N10 wait cursor. N10 patches that complete a cursor in the current turn are excluded from this reservation set; a deferred sibling remains pending until its own N10 continuation. The sibling test checks the intermediate pending/active state and verifies each process stores its own exact FIRE receipt ID.
+- Files changed: `apps/api/app/services/turn_coordinator.py`; `apps/api/tests/test_npl2_n15_performance.py`; `ACTIVE_WORK.md`; `docs/NPL_2_N15_EXECUTION.md`; `docs/PROJECT_STATUS.md`; `docs/ROADMAP.md`.
 - Fixed thresholds: compile ≤5 s; real N08/N09 start turn ≤30 s; real N10 due turn ≤30 s and ≥0.25 due processes/s; combined ≤60 s; traced Python peak ≤128 MiB; Windows process peak working set ≤768 MiB. Fake primary calls 2/3 in the two cases; Fake JEV/social-simulation calls are recorded in metrics; live provider calls 0.
-- Candidate adds one focused performance test and updates N15 execution/status/roadmap docs. Production files remain unchanged. OpenCode is read-only: run the documented N15-04, N15-03 and N14 regression commands at exact frozen SHA; capture the JSON metrics line, process working set, OS/CPU/RAM/Python, exact HEAD, exit codes, counts and logs. No full backend suite or Actions gate.
-- Do not mark N15-04 or NPL2 formal exit accepted until actual OpenCode evidence is returned. F9 remains blocked.
+- OpenCode is read-only: run the documented N15-04, N15-03 and N14 regression commands at the exact frozen SHA; capture the JSON metrics line, process working set, OS/CPU/RAM/Python, exact HEAD, exit codes, counts and logs. No full backend suite or Actions gate.
+- Candidate remains **NOT LOCAL_ACCEPTED** until the fresh exact-SHA Windows report passes. Do not mark N15-04 or NPL2 formal exit accepted. F9 remains blocked.
 
 ## Historical handoff — N14-05 cross-turn integration
 
