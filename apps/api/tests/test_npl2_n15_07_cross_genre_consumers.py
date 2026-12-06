@@ -95,7 +95,7 @@ def test_five_genres_execute_real_n03_n04_n05_consumers_over_saved_and_ephemeral
     primary, _ = configure_api(monkeypatch, payload)
 
     async def complete(messages, **kwargs):
-        revision = json.loads(messages[2]["content"].split("\\n", 1)[1])["turn_index"]
+        revision = json.loads(messages[2]["content"].split("\n", 1)[1])["turn_index"]
         primary.calls.append(revision)
         delta = payload if revision == initial.turn_index else {"time_advance_minutes": 1}
         return ModelResult(
