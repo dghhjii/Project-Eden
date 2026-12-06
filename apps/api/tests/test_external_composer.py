@@ -358,8 +358,12 @@ def test_cross_genre_mixed_pool_actual_choice_and_shared_limits(
     # Exact same finite typed pool in both reskins. Not merely a genre label:
     # the bound resource and reward attributes and actual rule labels differ.
     final = final_snapshot(world, initial)
-    ranked = ranked_opportunity_candidates(world, initial, final, (), frozenset())
-    expected = sorted(["alias", "second", free_key])
+    # Balanced Director policy ranks standalone opportunities before paired
+    # competition candidates; stable IDs break ties within each policy class.
+    # Assert the policy order explicitly rather than imposing global lexical order.
+    ranked = ranked_opportunity_candidates(
+        world, initial, final, (), frozenset(), director_style="balanced")
+    expected = [free_key, "alias", "second"]
     assert [p.payload.opportunity_id for p in ranked] == expected
     assert [p.action_kind for p in ranked] == [
         "system.opportunity_open" if key == free_key else "system.external_pair"
@@ -367,7 +371,8 @@ def test_cross_genre_mixed_pool_actual_choice_and_shared_limits(
     assert len({p.proposal_id for p in ranked}) == 3
     assert len({p.payload.mechanism_digest for p in ranked
                 if p.action_kind == "system.external_pair"}) == 2
-    assert ranked_opportunity_candidates(world, initial, final, (), frozenset()) == ranked
+    assert ranked_opportunity_candidates(
+        world, initial, final, (), frozenset(), director_style="balanced") == ranked
 
     neutral = {"time_advance_minutes": 0}
     fake, calls = configure_api(monkeypatch, neutral)
