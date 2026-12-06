@@ -6,6 +6,10 @@
 ## 当前快照
 
 
+### N15-09 five genuinely distinct genre worlds through N03/N05 and N08-N13 — FROZEN_LOCAL_ACCEPTANCE_CANDIDATE
+
+Branch `feature/npl2-n15-09-cross-genre-director-ure-integration-20261207`, based on N15-08 accepted SHA `dc8ac5f10a490aaa2e0dd4a79588e4c848f7ea4f`. New test: `apps/api/tests/test_npl2_n15_09_true_genre_consumer_integration.py`; production code unchanged. Five cases use N15-01's genuinely different production mechanics, each flowing through N02 grant, actual URE2 multi-input/multi-output production, N03/N04/N05 accepted actor consumers, N13 Fake-JEV recipe admission, N08 atomic composition, and N11/N12 director/cooldown. A second five-case path exercises N08 temporal wait, N09 process persistence and N10 due-time resume/FIRE. Saved and Ephemeral HTTP parity is asserted. Exact commands are in `docs/NPL_2_N15_EXECUTION.md`. **NOT LOCAL_ACCEPTED** pending exact-SHA Windows acceptance. No live provider, real player save, full backend suite or Actions.
+
 ### N15-08 five-genre 365-day equivalent-time partition closure — LOCAL_ACCEPTED
 
 Exact SHA `dc8ac5f10a490aaa2e0dd4a79588e4c848f7ea4f`, branch `feature/npl2-n15-08-full-horizon-partition-20261207`. User-forwarded Windows-local evidence: five-genre long-run test 5 passed (162.07s); long-run/URE bridge/N02/N04/turn atomicity regression 26 passed (62.74s); **31 passed / 0 failed / 0 skipped**. All five actual N15-01 production worlds completed 365 game days under 360/720-minute partitions and matched at 7/30/365-day checkpoints. Production code unchanged. This finite result does not establish NPL2 formal exit.
