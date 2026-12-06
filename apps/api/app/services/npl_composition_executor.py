@@ -839,9 +839,22 @@ def resume_waiting_stage(world, state, instance, observer_id, *, director=None):
             # Earlier Branch/Repeat/Nested ancestors have already been
             # re-evaluated above. Replay the whole required Parallel group
             # from one pre-stage snapshot; never commit a partial leg.
-            if (boundary.kind != "delay" or child.get("kind") != "effect"
-                    or any(parent.kind == "repeat" for parent in frames[index + 1:])):
+            if boundary.kind != "delay":
                 return blocked()
+            for parent_frame in frames[index + 1:]:
+                if parent_frame.kind != "repeat":
+                    continue
+                parent_program = compiled.get(parent_frame.program_id)
+                if parent_program is None:
+                    return blocked()
+                parent_nodes = {
+                    node["id"]: node for node in parent_program.normalized()["nodes"]
+                }
+                repeat_node = parent_nodes.get(parent_frame.node_id)
+                if repeat_node is None or repeat_node.get("maximum") != 1:
+                    # A multi-iteration Repeat would require committing a
+                    # partial Parallel group, which N08's atomic contract forbids.
+                    return blocked()
             try:
                 changed, ids, trace = engine.run(
                     frame.program_id, frame.fingerprint, state,
