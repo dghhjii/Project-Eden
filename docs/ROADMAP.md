@@ -3,6 +3,14 @@
 ## 当前执行状态（2026-12-07）
 
 
+### N15-02 historical court cross-turn integration — candidate pending Windows-local acceptance
+
+Branch feature/npl2-n15-02-historical-court-20261207, parent 4cbd3f9450bbaecc6b400953c9d0a7c9ca41dfdb (N15-05 LOCAL_ACCEPTED). Existing two-test module apps/api/tests/test_npl2_n15_historical_court.py covers N03/N04/N05/N08/N09/N10/F7 cross-turn behavior, Saved/Ephemeral HTTP parity, SQLite persistence/replay and atomic failure. The feature branch changes handoff documentation only; no production/test source changes. Exact Windows-local acceptance: from apps/api, python -m pytest -q tests/test_npl2_n15_historical_court.py; require 2 passed and zero failures/errors/skips/xfails. Do not repeat N14-05's separate 226-case regression batch or run full backend/Actions. NOT LOCAL_ACCEPTED pending exact-SHA evidence.
+
+### N15-05 primitive consumer closure — LOCAL_ACCEPTED
+
+Exact SHA 4cbd3f9450bbaecc6b400953c9d0a7c9ca41dfdb: 51 focused primitive-consumer passes + 194 dependency regression passes = **245 passed / 0 failed**; positive and negative consumers each cover all 25 registered operations. Bounded slice only; NPL2 formal exit remains open.
+
 ### N15-04 bounded performance — current repair candidate (2026-12-07)
 
 Branch `feature/npl2-n15-04-fix-sibling-receipts-20261207`, repair parent `f0c299397ac28b3818d16321c8e5f4ad5a6f6b73`, N15-03 accepted baseline SHA `9546bbe737ad7f72dc11c911f81295c6a6d48c54`. This candidate changes one production coordinator file and the focused performance test, plus the N15 execution/status documents. It advances the direct Delay fixture through a real accepted F3 turn before N08 activation, and prevents the generic N05 due queue from consuming FIRE receipts still owned by active N10 wait cursors. A cursor completed by N10 in the current turn is excluded from the reservation set; a sibling deferred by the one-attempt-per-F7-thread rule remains pending until its next N10 continuation, where F3 records the receipt on the correct process. The eight-root real Saved Turn load case remains unchanged. Thresholds: compile ≤5 s; N08/N09 start turn ≤30 s; N10 due turn ≤30 s and ≥0.25 processes/s; combined ≤60 s; traced peak ≤128 MiB; Windows working set ≤768 MiB; zero live provider calls; fake primary and JEV/social-simulation call counts are recorded. Exact Windows-local commands and evidence requirements: `NPL_2_N15_EXECUTION.md`. The previous `f0c2993` candidate failed 2/4 focused tests; current repair pending fresh OpenCode acceptance. No NPL2 formal exit or F9 entry.
