@@ -52,7 +52,7 @@ File: `apps/api/tests/test_npl2_n10_scheduler.py`
 - F7 terminal cancellation and paused/resumed cursor retention.
 - Eight-process due queue cap and equal-deadline fairness rotation.
 - F3 rejection of a forged Sequence continuation index.
-- Maximum seven-day Delay, exact due minute and no early fire.
+- Maximum one-day N05 schedule delay, exact due minute and no early fire (N05's own reviewed delay limit is 1,440 minutes; N06 Delay has a separate 10,080-minute ceiling).
 - Terminal process history and save/restore integrity across 30 and 365 game-day advances.
 - Multiple temporal boundaries in one Sequence, persisted and resumed on separate turns.
 
