@@ -1,6 +1,6 @@
 # NPL 2.0 — N15 Formal Exit
 
-Status: **IN PROGRESS**. N15-01, N15-03, N15-04, N15-05, N15-06, N15-07, N15-08, N15-09, N15-10 and N15-11 have bounded LOCAL_ACCEPTED evidence; N15-02 is covered by N14-05; N15-12 is the current cross-genre Saved Turn rollback/retry/replay candidate. No NPL 2.0 formal exit is claimed.
+Status: **IN PROGRESS**. N15-01, N15-03, N15-04, N15-05, N15-06, N15-07, N15-08, N15-09, N15-10, N15-11, N15-12, N15-13 and N15-14 have bounded LOCAL_ACCEPTED evidence; N15-02 is covered by N14-05; N15-15 is the current URE2/NPL joint rollback/retry/replay candidate. The final NPL2 exit gate has not run, and no NPL 2.0 formal exit is claimed.
 
 ## Entry baseline
 
@@ -176,7 +176,7 @@ The accepted matrix reuses five mechanically distinct reviewed worlds across Sav
 
 ## N15-12 — cross-genre Saved Turn rollback, exact retry and replay refusal
 
-**FROZEN_LOCAL_ACCEPTANCE_CANDIDATE / NOT LOCAL_ACCEPTED.** Branch `feature/npl2-n15-12-cross-genre-saved-rollback-20261207`, based on exact N15-11 LOCAL_ACCEPTED SHA `7398df1771aa67b3fe2bc9021926d93495ad9612`. New test: `apps/api/tests/test_npl2_n15_12_cross_genre_saved_rollback.py`; production code unchanged.
+**LOCAL_ACCEPTED** at exact SHA `7321630198388e7a9a3dcfdaba23742a7250a625`, branch `feature/npl2-n15-12-cross-genre-saved-rollback-20261207`. User-forwarded OpenCode Windows evidence: focused cross-genre rollback/retry/replay test 5 passed; N15-09/N15-10/N15-06 regression 6 passed; N08/N09/N10/atomicity regression 89 passed; total **100 passed / 0 failed**. Production code unchanged. New test: `apps/api/tests/test_npl2_n15_12_cross_genre_saved_rollback.py`; production code unchanged.
 
 Five mechanically distinct reviewed worlds (ancient, wuxia, cultivation, modern workplace and science-fiction) each execute the actual N03/N04/N05 consumers through the N13 → N08 dynamic recipe path and the Saved Turn HTTP endpoint. A forced SQLite insert failure must leave the saved WorldState, history, turn count and runtime metadata unchanged; the exact same request ID must then commit the three owner receipts once; replay of the committed request must return 409 without adding another turn or receipt. The N13 recipe structure is fake-JEV supplied and locally rebound on retry. This extends the existing one-world N08 rollback proof to all five genre worlds and the complete N13 consumer path; it does not close the remaining full failure/authority matrix.
 
@@ -190,6 +190,35 @@ python -m pytest -q tests/test_npl2_n08_composition.py tests/test_npl2_n09_lifec
 
 Require zero failures/errors/skips/xfails. Capture exact HEAD, counts, exit codes, elapsed time and logs. Synthetic reviewed worlds, Fake primary/JEV and disposable SQLite only; no live provider, real player save, default backend full suite or GitHub Actions. **NOT LOCAL_ACCEPTED** pending exact-SHA Windows evidence.
 
+## N15-13 — URE2 resource-conflict and conservation boundaries
+
+**LOCAL_ACCEPTED** at exact SHA `56b9b99c34df37747e5a7fc4d5f6bfc2b626eeb0`, branch `feature/npl2-n15-13-ure2-resource-conflicts-20261207`. User-forwarded OpenCode Windows evidence: focused conflict file 3 passed; URE composition/state/production-adapter/batch regressions 73 passed; URE2 Saved production/concurrency/NPL compatibility regressions 10 passed; total **86 passed / 0 failed**. One new test file; production code unchanged.
+
+The focused tests prove: parallel producers cannot spend the same input stock under distinct outputs; sequential stages re-read the post-debit balance and an atomic recipe rolls back when the later consumer is blocked; independent disjoint stock flows can still settle together. The tests exercise the real URE2 composition state executor and production adapter without providers or persistent player data.
+
+## N15-14 — legacy saved NPL snapshot migration and integrity
+
+**LOCAL_ACCEPTED** at exact SHA `a838acb76f337677877ac503e863e7e95662d1be`, branch `feature/npl2-n15-14-legacy-save-migration-20261207`. User-forwarded OpenCode Windows evidence: focused v18/v19 migration file 2 passed; URE2 schema migration/N09 lifecycle/N12 Director regressions 46 passed; database migration/turn atomicity/N15-13 regressions 24 passed; total **72 passed / 0 failed**. Only `apps/api/tests/test_npl2_n15_14_legacy_save_migration.py` changed; production code unchanged.
+
+The synthetic historical fixture updates the legacy snapshot and its final accepted-state commitment atomically. It then exercises the real `get_session()` load/migration path, verifies version-owned NPL process/relation preservation and rejection of later Director cooldown fields, and checks persisted v20 state plus idempotent reload. The accepted-state commitment guard remains enabled.
+
+## N15-15 — URE2 and NPL joint Saved Turn rollback/retry/replay
+
+**FROZEN_LOCAL_ACCEPTANCE_CANDIDATE / NOT LOCAL_ACCEPTED.** Branch `feature/npl2-n15-15-ure2-joint-rollback-20261207`, based on exact N15-14 LOCAL_ACCEPTED SHA `a838acb76f337677877ac503e863e7e95662d1be`. Candidate SHA is recorded in the handoff; no local result is claimed here.
+
+The new test `apps/api/tests/test_npl2_n15_15_ure2_joint_rollback.py` reuses the actual F5-reviewed six-family URE2 composition and the real NPL branch/N04 consequence from N14-07. It injects a SQLite failure at the authoritative `session_turns` append after both URE2 and NPL candidate effects have been computed. It requires the saved WorldState, history, turn count, runtime metadata and composition audit to remain unchanged; the same request ID must then commit all six URE2 receipt families and the NPL consequence exactly once; replay must return 409 without duplicating either side. Fake completion/JEV and disposable SQLite only; no production implementation changes.
+
+From `apps/api`, sequentially at the exact frozen SHA:
+
+```powershell
+python -m pytest -q tests/test_npl2_n15_15_ure2_joint_rollback.py
+python -m pytest -q tests/test_npl2_n14_ure_result_consumption.py tests/test_ure2_u10_composition_complete.py
+python -m pytest -q tests/test_npl2_n08_composition.py tests/test_session_turn_atomicity.py tests/test_npl2_n15_12_cross_genre_saved_rollback.py
+python -m pytest -q tests/test_npl2_n15_13_ure2_resource_conflicts.py tests/test_npl2_n15_14_legacy_save_migration.py
+```
+
+Require zero failures/errors/skips/xfails. Record exact HEAD, counts, exit codes, elapsed times and logs. Do not run the default backend full suite or GitHub Actions for this slice.
+
 ## Remaining N15 formal-exit obligations
 
 N15-01 through N15-11 now have bounded accepted evidence; N15-08 closes the 365-day equivalent-time partition matrix; N15-09/10 close the five-genre positive URE2-to-NPL consumer path. N15-12 is the current five-genre Saved Turn rollback/retry/replay candidate. The formal exit remains blocked until evidence covers the complete NPL 2.0 matrix:
@@ -199,7 +228,7 @@ N15-01 through N15-11 now have bounded accepted evidence; N15-08 closes the 365-
 3. **Long-run game time:** bounded N15-03 LOCAL_ACCEPTED evidence covers two active processes, F7 merge/split/terminal outcomes, 7/30/365-day checkpoints, 730 saved turns, SQLite backup/restore and replay integrity. N15-08 LOCAL_ACCEPTED at `dc8ac5f10a490aaa2e0dd4a79588e4c848f7ea4f` extends equivalent-time comparison to all 7/30/365-day checkpoints (360-minute versus 720-minute partitions); user-forwarded Windows matrix: 31 passed / 0 failed.
 4. **Failure and authority boundaries:** forged IDs/refs/amounts, unsupported operations, unknown/contradictory guards, stale revisions, permission escalation, forced NPC intention, invalid knowledge, duplicate effects, exhausted budgets, resource conflicts, recursion/loop bounds, cancel/reschedule, rollback/retry/replay, old-save migration and scope isolation. N15-11 LOCAL_ACCEPTED specifically covers cross-genre N13 unknown-capability, invented-write-set and duplicate-edge refusal plus snapshot/dependency pinning in Saved/Ephemeral scopes. N15-12 currently tests (pending local evidence) actual five-genre Saved Turn SQLite rollback, exact retry and replay refusal through N13/N08/N03/N04/N05.
 5. **Performance:** N15-04 LOCAL_ACCEPTED pins the synthetic 8-program/8-due-process workload and thresholds; Windows evidence records latency, throughput, traced peak memory and zero provider calls. Any additional formal workload/AST bounds must remain fixed before measurement.
-6. **URE2 joint integration:** N15-09/10 LOCAL_ACCEPTED prove NPL consumers run after actual accepted URE2 multi-input/multi-output production through Saved/Ephemeral WorldState/F3 contracts, including exact production-event task linkage and subsequent N03/N04/N05/N08/N11/N12/N13 effects. Remaining negative/rollback paths stay subject to the failure matrix.
+6. **URE2 joint integration:** N15-09/10 LOCAL_ACCEPTED prove the five-genre positive production-to-NPL chain; N14-07 covers actual contest/progress/evolution results driving NPL branches in Saved/Ephemeral scopes; N15-13 closes solver-level resource conflict/conservation; N15-15 adds the same-Saved-Turn URE2 + NPL transaction rollback/retry/replay boundary and remains pending exact Windows-local evidence.
 7. **Formal gate:** exact frozen SHA, complete required Windows-local matrix and evidence. This is distinct from a local acceptance of an individual N15 slice. F9 remains blocked until URE2 and NPL2 formal exits are both accepted.
 
 The current higher-authority workflow is `PROJECT_MASTER_PLAN.md §0.16` and `AGENTS.md §6`: OpenCode is a read-only Windows-local acceptance runner, and Windows local evidence is the validation gate. Older architecture wording about CI/independent-main evidence is superseded for the current workflow; do not run GitHub Actions as an acceptance dependency or bypass any platform protection.
