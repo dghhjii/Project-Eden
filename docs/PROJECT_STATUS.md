@@ -5,13 +5,21 @@
 
 ## 当前快照
 
+**2026-12-06 NPL2 full regression LOCAL_ACCEPTED:** exact SHA `92df0f87cfd1f0b06c5cf9e2af0e0b49cce068c6`; user-forwarded OpenCode detached Windows result: backend full 4781 passed / 0 failed / 3 skipped; frontend product-flow 1 passed / 0 failed; mixed-pool cross-genre regression 12 passed / 0 failed. This is not a main merge or NPL2 formal exit.
+
+**2026-12-06 N14-01/02/03 LOCAL_ACCEPTED:** N14-01 `287371c52784814223a2617de7d5094d1c8c2f6e`; N14-02 `24afa9155fee629098cbc527ffb2f555a49cd5b1`; N14-03 `caf112b5d06c9b512d52af5074d3ef28f846f66b`. Preserve these accepted slices; do not redo them.
+
+**2026-12-06 N14-04 implementation present / dedicated acceptance pending:** branch `feature/npl2-n14-04-regression-closure-20261206`, base `92df0f87cfd1f0b06c5cf9e2af0e0b49cce068c6`. Production fixes are inherited from accepted base: `narrative_consistency.py` reconstructs F3's N12 cooldown before exact external grant/pair reconciliation (commit `a62fd0969ea120d35a0638521f263f7f0d389e7b`); `legacy_state_view.py` maps WorldState v18-v20 fields to their actual schema ownership (commit `fb6e29e1f950fee76f3d1cc7451d49ac2c9d0cbb`). The N14-04 handoff adds scope and a dedicated local acceptance matrix; no duplicate production edits. **NOT LOCAL_ACCEPTED** until exact-HEAD Windows targeted tests pass. Commands: `docs/NPL_2_N14_EXECUTION.md`.
+
+**NPL2 phase boundary:** N14-01/02/03 remain accepted; N14-04 is the current bounded regression-closure candidate. Wider N14 multi-primitive/long-run integration, N15 formal exit, URE2 joint integration and NPL2 formal exit remain incomplete. F9 remains blocked.
+
 **2026-12-06 NPL2-N13 LOCAL_ACCEPTED:** exact user-reported SHA ae9e73f4741c174b5c10ad27bd75e1d88a8410fd; 145 passed / 0 failed / 0 skipped. N13 sealed.
 
 **2026-12-06 N14-01 LOCAL_ACCEPTED:** exact SHA 287371c52784814223a2617de7d5094d1c8c2f6e; user-reported 1 passed / 0 failed / 0 skipped. Actual F5 review -> saved F8 turn -> F6 local NPC -> F7 evidence -> F3 SQLite path.
 
 **2026-12-06 N14-02 LOCAL_ACCEPTED:** exact SHA 24afa9155fee629098cbc527ffb2f555a49cd5b1; user-reported Windows detached-worktree result: tests/test_npl2_n14_full_integration.py 1 passed (4.57s), tests/test_npl2_n14_ure_bridge.py 1 passed (4.24s); 2 passed / 0 failed / 0 skipped. N02 grant -> URE2 U07 multi-input/output -> N04 exact-event task -> F7 goal thread -> F3 SQLite; Saved/Ephemeral parity.
 
-**2026-12-06 N14-03 IN PROGRESS:** browser-level F8 integration. New isolated backend fixture and Chromium/Vite browser test drive a player free-text action through N02 grant, expose and select the actual URE2 production option, verify N04 task/F2 event in rendered UI, then reload and verify persistence. Exact command and acceptance boundary: docs/NPL_2_N14_EXECUTION.md. Not yet locally accepted.
+**2026-12-06 N14-03 LOCAL_ACCEPTED:** exact SHA `caf112b5d06c9b512d52af5074d3ef28f846f66b`; user-reported Windows result: N14 full integration 1 passed, URE bridge 1 passed, `npm run test:n14-browser` 1 passed; 3 passed / 0 failed / 0 skipped.
 
 All N14 tests use synthetic worlds, Fake completion/JEV, loopback-only services and temporary SQLite. No real providers, real player saves, GitHub Actions acceptance or full NPL2 exit is implied. Browser test is read-only at acceptance time.
 
@@ -31,7 +39,7 @@ All N14 tests use synthetic worlds, Fake completion/JEV, loopback-only services 
 
 **2026-12-06 NPL2-N09 LOCAL_ACCEPTED (finite scope):** OpenCode final report `work/eden-n09-recheck-2fa2.md`; verified tested SHA `2fa2cd431818fc3fd9acf5fc2104214b5cfac3d9` (the GitHub branch ref observed before this documentation commit; note user message contained a differing `...3bd9...` transcription). Windows results: N09 23, F7 52, N08 47, F3 save 11, N06 63, N07 52 = **248 passed, 0 failed, 0 skipped**. Production unchanged from `56cb6804941efc3bd72b972c0333ac8912f11b6e` after the tested code checkpoint. Real Saved/Ephemeral HTTP resolved and injected 409 rollback passed. Merge/Split passed at real F3 service level, not HTTP end-to-end. Abandoned full F3 path, HTTP Merge/Split end-to-end, concurrent processes, real providers/saves and full backend remain unverified. No blocking reproducible product defect found. See [N09 execution record](NPL_2_N09_EXECUTION.md).
 
-**NPL2 phase boundary:** N09–N13 have finite user-reported LOCAL_ACCEPTED dispositions at their recorded exact SHAs. N14 is the current full-integration stage; N15 formal exit and full NPL2 acceptance remain pending. N14-01 is locally accepted; N14-02 is awaiting its local Windows matrix. No main merge, full backend or real provider/player-save acceptance is implied.
+**NPL2 phase boundary:** N09–N13 have finite user-reported LOCAL_ACCEPTED dispositions at their recorded exact SHAs. N14-01/02/03 are accepted bounded slices; N14-04 is the current regression-closure candidate. Wider N14 multi-primitive/long-run integration and N15 formal exit remain pending. No main merge, live provider or real player-save acceptance is implied.
 
 **2026-12-05 NPL2-N01:** LOCAL_ACCEPTED, exact user-forwarded OpenCode PASS SHA 7605228082779583c63f7b5a1c8d19bf8305283f: 156 focused; full backend 4379 passed/3 existing skips/0 failed; Web and Windows pass. No main merge implied.
 

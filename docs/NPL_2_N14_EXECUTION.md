@@ -1,6 +1,6 @@
 # NPL 2.0 — N14 Full Integration
 
-Status: N14-01/02/03 bounded candidates are LOCAL_ACCEPTED at their exact reported SHAs. The broader multi-primitive/long-run integration matrix and NPL2 formal exit remain incomplete; no NPL2 phase exit is claimed.
+Status: N14-01/02/03 are LOCAL_ACCEPTED at their exact reported SHAs. N14-04 regression fixes are present in accepted baseline `92df0f87cfd1f0b06c5cf9e2af0e0b49cce068c6`; its dedicated branch is pending the targeted Windows matrix below. The broader multi-primitive/long-run integration matrix and NPL2 formal exit remain incomplete; no NPL2 phase exit is claimed.
 
 ## Entry baseline
 
@@ -75,6 +75,48 @@ Files:
 - \`apps/web/package.json\`: \`test:n14-browser\` command.
 
 No production UI code is changed in this slice; the purpose is to prove the existing F8 UI is a real consumer of NPL2/URE2 effects, rather than infer browser integration from API tests.
+
+## N14-04 — external pair/grant reconciliation and URE2/U10 legacy restore closure
+
+**Implementation present in accepted baseline; dedicated N14-04 handoff branch pending targeted Windows acceptance.** Branch `feature/npl2-n14-04-regression-closure-20261206`, based on `92df0f87cfd1f0b06c5cf9e2af0e0b49cce068c6`. The production fixes are already in this baseline; this branch registers their scope and unified regression matrix rather than duplicating code.
+
+### Gap 1 — external composer / pair / grant / opportunity
+
+F3's accepted state includes a N12 Director intervention cooldown stamped after the resource/event mutation. Read-side reconciliation must reconstruct that same policy-owned mutation before comparing the entire accepted snapshot. The fix in `apps/api/app/services/narrative_consistency.py` (commit `a62fd0969ea120d35a0638521f263f7f0d389e7b`) calls `record_director_intervention(expected)` in both `reconcile_director_grant` and `reconcile_director_pair`. Exact full-state equality and event identity checks remain intact.
+
+Coverage: actual pair proposal binding/candidate visibility/selection; invalid, stale, unknown, altered-effect and unlisted proposal refusal; actual Saved/Ephemeral grant and ordinary consumer; authoritative F2/F3 effects and private evidence; 59/60-minute Director cooldown; actual expiry deadline; mechanism dedup and distinct candidates; rollback/retry, replay rejection and backup/restore.
+
+Relevant tests: `test_external_composer.py`, `test_external_pair.py`, `test_external_resource_grant.py`, `test_director_opportunities.py`, `test_opportunity_mechanism_dedup.py`, `test_shared_opportunity_expiry.py`, `test_shared_opportunity_presentation.py`.
+
+### Gap 2 — URE2/U10 legacy snapshot, replay and backup integrity
+
+WorldState fields introduced at v18/v19/v20 must be in the version ownership map, while a genuine historical v16 snapshot must still restore under its own v16 canonical field set. The fix in `apps/api/app/services/legacy_state_view.py` (commit `fb6e29e1f950fee76f3d1cc7451d49ac2c9d0cbb`) records v18 `npl_program_instances`, v19 `npl_event_relations`, and v20 `director_last_intervention_minute`, `director_last_intervention_turn`, `director_cooldown_until_minute`.
+
+The restore projection retains the original declared version and canonical owned fields; it rejects later self-claimed fields, missing owned fields, unknown fields, unsupported future versions and corrupt audit documents. It does not rewrite the archived commitment to current v20 schema.
+
+Coverage: genuine SQLite v8 / WorldState v16 contest and graded audit fixtures; unchanged replay bytes; backup export/restore; subsequent ordinary saved turn; corrupt/future backup refusal; v16 self-claimed later-field refusal; missing-field refusal; v17 composition checkpoint migration to current WorldState v20.
+
+Relevant tests: `test_ure2_u10_legacy_history_restore.py`, `test_ure2_u10_composition_audit_storage.py`, `test_ure2_u10_repair_closures.py`, `test_ure2_u10_proof_cache_security.py`, `test_ure2_u10_chat_continuation.py`, `test_ure2_u10_composition_complete.py`.
+
+### Exact N14-04 local acceptance
+
+OpenCode is read-only. Use one detached Windows worktree at the final exact branch HEAD; fixtures are synthetic, providers are fake/mock and databases temporary. From `apps/api`, run sequentially:
+
+```powershell
+python -m pytest -q tests/test_external_composer.py tests/test_external_pair.py tests/test_external_resource_grant.py tests/test_director_opportunities.py tests/test_opportunity_mechanism_dedup.py tests/test_shared_opportunity_expiry.py tests/test_shared_opportunity_presentation.py
+python -m pytest -q tests/test_ure2_u10_legacy_history_restore.py tests/test_ure2_u10_composition_audit_storage.py tests/test_ure2_u10_repair_closures.py tests/test_ure2_u10_proof_cache_security.py tests/test_ure2_u10_chat_continuation.py tests/test_ure2_u10_composition_complete.py
+python -m pytest -q tests/test_npl2_n14_full_integration.py tests/test_npl2_n14_ure_bridge.py
+```
+
+From `apps/web` run:
+
+```powershell
+npm run test:n14-browser
+```
+
+All commands must exit 0. Record exact HEAD, pass/fail/skip/xfail counts, elapsed time and log paths. The default backend full suite is not repeated: it passed at parent SHA `92df0f87cfd1f0b06c5cf9e2af0e0b49cce068c6` (4781 passed / 0 failed / 3 skipped). No GitHub Actions, live provider, paid call or real player save. A targeted failure returns to this chat for scoped repair; do not weaken assertions or skip failures.
+
+**Disposition:** N14-04 fixes are present in the accepted base, but this dedicated handoff candidate is **NOT LOCAL_ACCEPTED** until the exact Windows matrix passes. N14-01/02/03 remain preserved; no N14/NPL2 formal exit is claimed.
 
 ## Remaining integration and N15 work
 
