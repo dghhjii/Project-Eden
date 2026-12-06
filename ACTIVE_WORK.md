@@ -427,3 +427,20 @@ python -m pytest -q tests/test_npl2_n14_ure_bridge.py tests/test_npl2_n02_consum
 
 - Expected new-file collection: 5 parameter cases; require 5 passed / 0 failed / 0 skipped. Record actual collection, counts, exit codes, elapsed times and logs for both commands. If any failure occurs, return evidence to this same chat for a scoped fix and a new SHA. No full backend suite, GitHub Actions, real provider, paid call or real player save.
 - Next action: run the documented local matrix; only after this exact candidate passes may N15-01 be marked LOCAL_ACCEPTED and the next N15 slice selected. NPL2 formal exit and F9 remain unaccepted/blocked.
+
+
+## Current handoff — 2026-12-06 NPL2-N15-02 historical court integration (supersedes N15-01 handoff)
+
+- N15-01 is now LOCAL_ACCEPTED at exact SHA `47dce58f5c3eb82990622dd7f3b6acccd88f28d0`, branch `feature/npl2-n15-cross-genre-integration-20261206`. User-forwarded clean detached Windows report: N15-01 5 passed; N14 bridge 1; N02 consumers 5; N04 consumers 17; total 28 passed / 0 failed / 0 skipped / 0 xfail. Production files changed: zero.
+- Current serial feature branch: `feature/npl2-n15-historical-court-integration-20261206`, created directly from the exact N15-01 accepted SHA above. No rebase/merge onto main. Current implementation/test checkpoint before documentation: `045360f9acc104c689a46be898fa9f44ec72d66c`.
+- New test file: `apps/api/tests/test_npl2_n15_historical_court.py`. It contains two actual Saved/Ephemeral multi-turn tests for a fictional court investigation. The positive path: F5 reviewed world; N08/N09 persisted Delay on an F7 goal thread; N10 resumes at accepted +20 game minutes; one accepted NPC interaction feeds N03 private rumor, N04 owned investigation task and N05 scheduled constraint through N08 sequence/parallel composition; later actor choices reveal/transmit the rumor to distinct audiences; N05 fires at +10 and expires after +30; F2 rule eligibility is checked before/after; F7 task/thread, F3 reload and request replay rejection are asserted. The negative path makes the required N04 owner unavailable and asserts N03 prefix/N05 parallel effects do not partially commit and the N10 cursor remains due.
+- The N15-02 code/test change is test-only: no production file changes. Supporting docs updated: `docs/NPL_2_N15_EXECUTION.md`, `docs/NPL_2_N14_EXECUTION.md`, `docs/PROJECT_STATUS.md`, and this handoff.
+- N15-02 is **NOT LOCAL_ACCEPTED**; ChatGPT has not run project tests. OpenCode remains read-only. Freeze the final exact branch HEAD, then run in one isolated Windows detached worktree from `apps/api`:
+
+```powershell
+python -m pytest -q tests/test_npl2_n15_historical_court.py
+python -m pytest -q tests/test_npl2_n03_social_information.py tests/test_npl2_n04_environment_task.py tests/test_npl2_n05_constraints_scheduling.py tests/test_npl2_n08_composition.py tests/test_npl2_n09_lifecycle.py tests/test_npl2_n10_scheduler.py tests/test_story_threads.py
+```
+
+- The new file is expected to collect 2 tests. Record actual collection, pass/fail/skip/xfail, exit codes, elapsed time and log paths for both commands. Require zero failures, errors and skips. No default backend full suite, no GitHub Actions, no real provider, paid call or real player save. Any failure returns to this same chat for scoped repair and a new SHA.
+- N15-02 is one historical-court slice, not the complete historical-politics genre or NPL2 exit. N11/N12/N13 integrated consumers, other genre workflows, 7/30/365-day multi-process matrices, performance, negative/security, rollback/retry, compatibility and remaining URE2 joint scenarios remain open. F9 stays blocked until both URE2 and NPL2 formal exits are accepted.
