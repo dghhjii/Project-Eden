@@ -21,7 +21,7 @@ from test_director_opportunities import both, configure_api
 from test_local_npc_behavior import offline  # noqa: F401
 from test_npl2_n03_social_information import contract as social_contract
 from test_npl2_n04_environment_task import rule_check
-from test_npl2_n06_typed_dsl import effect, ref
+from test_npl2_n06_typed_dsl import effect
 from test_npl2_n08_composition import (
     _review_and_seed,
     fixture as n08_fixture,
@@ -180,7 +180,7 @@ def test_historical_court_investigation_runs_across_saved_ephemeral_turns(
     # boundary. No prefix effect is allowed before the due game minute.
     _, waiting = _run_turn(
         offline, monkeypatch, reviewed_world, initial, sid,
-        {"time_advance_minutes": 0},
+        _interaction_payload("court-watch-start", "hero"),
         "n15-court-start",
         "观察朝堂局势",
     )
@@ -315,7 +315,7 @@ def test_historical_court_parallel_owner_failure_has_no_partial_effects(
     )
     _, waiting = _run_turn(
         offline, monkeypatch, reviewed_world, initial, sid,
-        {"time_advance_minutes": 0},
+        _interaction_payload("court-watch-start", "hero"),
         "n15-court-failure-start",
         "观察朝堂局势",
     )
