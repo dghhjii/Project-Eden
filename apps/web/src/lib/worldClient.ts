@@ -1,6 +1,6 @@
 import type { BudgetSettings, BudgetSettingsInput, JevSettings, JevSettingsInput, JevTestResult, ProviderSettings, ProviderSettingsInput, ProviderTestResult, SessionCreateResult, SessionDetail, SessionSummary, SessionTurnResult, StoryTurn, WorldDefinition, WorldState } from "../types";
 import { advanceLocally, createOpeningTurn } from "./localRuntime";
-import { savedTurnHttpError, playerIntentBody, parseActionOptions, parseRecipeTurnMetadata, assertStructuredTurnIdentity, type RecipeTurnMetadata, type DirectorPreference, type StructuredActionSelection, type ActionOptionsResponse } from "./sessionTurnRequest";
+import { savedTurnHttpError, playerIntentBody, parseActionOptions, parseRecipeTurnMetadata, assertStructuredTurnIdentity, type RecipeTurnMetadata, type DirectorPreference, type DirectorStyle, type StructuredActionSelection, type ActionOptionsResponse } from "./sessionTurnRequest";
 import { createReviewClient } from "./worldReviewClient";
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
@@ -39,14 +39,15 @@ export async function requestNextTurn(
   playerAction: string,
   state: WorldState | null = null,
   allowOffline = true,
-  onServerContact?: () => void
+  onServerContact?: () => void,
+  directorStyle: DirectorStyle = "balanced"
 ): Promise<{ turn: StoryTurn; world_state: WorldState | null } & Partial<RecipeTurnMetadata>> {
   if (USE_LOCAL_API) {
     let response: Response | undefined;
     // Only an actual transport failure permits an initial offline preview.
     // An authoritative rejection or malformed response must never manufacture
     // a successful local turn, even when the option pool was empty.
-    const body = JSON.stringify({ world, history: history.slice(-6), player_action: playerAction, world_state: state ?? undefined });
+    const body = JSON.stringify({ world, history: history.slice(-6), player_action: playerAction, world_state: state ?? undefined, director_style: directorStyle });
     try {
       response = await fetch(apiUrl("/api/game/turn"), {
         method: "POST", headers: { "Content-Type": "application/json" }, body
@@ -72,11 +73,11 @@ export async function requestActionOptions(world: WorldDefinition, state: WorldS
   return parseActionOptions(await response.json());
 }
 
-export async function requestEphemeralStructuredTurn(world: WorldDefinition, state: WorldState | null, history: string[], selection: StructuredActionSelection): Promise<{ turn: StoryTurn; world_state: WorldState } & RecipeTurnMetadata> {
+export async function requestEphemeralStructuredTurn(world: WorldDefinition, state: WorldState | null, history: string[], selection: StructuredActionSelection, directorStyle: DirectorStyle = "balanced"): Promise<{ turn: StoryTurn; world_state: WorldState } & RecipeTurnMetadata> {
   if (!USE_LOCAL_API) throw new Error("可信行动需要本机 API。");
   const response = await fetch(apiUrl("/api/game/turn"), {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ world, world_state: state ?? undefined, history: history.slice(-6), ...playerIntentBody("", selection) })
+    body: JSON.stringify({ world, world_state: state ?? undefined, history: history.slice(-6), director_style: directorStyle, ...playerIntentBody("", selection) })
   });
   const result = await readAuthoritativeTurn(response);
   assertStructuredTurnIdentity(result, selection);
@@ -279,12 +280,13 @@ export async function requestSavedSessionTurn(
   playerAction: string,
   requestId: string,
   directorPreference?: DirectorPreference,
-  selection?: StructuredActionSelection
+  selection?: StructuredActionSelection,
+  directorStyle: DirectorStyle = "balanced"
 ): Promise<SessionTurnResult & RecipeTurnMetadata> {
   const response = await fetch(apiUrl("/api/sessions/" + encodeURIComponent(sessionId) + "/turns"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ ...playerIntentBody(playerAction, selection), request_id: requestId, director_preference: directorPreference })
+    body: JSON.stringify({ ...playerIntentBody(playerAction, selection), request_id: requestId, director_preference: directorPreference, director_style: directorStyle })
   });
   if (!response.ok) {
     const payload = await response.json().catch(() => ({}));

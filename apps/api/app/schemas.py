@@ -905,7 +905,7 @@ class SimulationDecisionRecord(BaseModel):
 
 
 class WorldState(BaseModel):
-    schema_version: int = 19
+    schema_version: int = 20
     turn_index: int = Field(default=0, ge=0)
     world_time: str = Field(default="第 1 天 08:00", max_length=120)
     day_index: int = Field(default=1, ge=1)
@@ -929,6 +929,9 @@ class WorldState(BaseModel):
     simulation_decisions: list[SimulationDecisionRecord] = Field(default_factory=list, max_length=300)
     last_jev_evaluation_day: int = Field(default=0, ge=0)
     last_jev_evaluation_turn: int = Field(default=0, ge=0)
+    director_last_intervention_minute: int = Field(default=0, ge=0)
+    director_last_intervention_turn: int = Field(default=0, ge=0)
+    director_cooldown_until_minute: int = Field(default=0, ge=0)
     tasks: list[WorldTaskRecord] = Field(default_factory=list, max_length=100)
     relationships: list[RelationshipRecord] = Field(default_factory=list, max_length=100)
     npc_relationships: list[NPCRelationshipRecord] = Field(default_factory=list, max_length=500)
@@ -986,6 +989,8 @@ class WorldState(BaseModel):
             rejected.add("npl_program_instances")
         if version < 19:
             rejected.add("npl_event_relations")
+        if version < 20:
+            rejected.update({"director_last_intervention_minute", "director_last_intervention_turn", "director_cooldown_until_minute"})
 
         if not rejected.intersection(value):
             return value
@@ -1262,6 +1267,7 @@ class SourceIndexSummary(BaseModel):
 
 
 DirectorPreference = Literal["no_intervention"]
+DirectorStyle = Literal["natural_simulation", "daily_life", "balanced", "epic", "high_pressure"]
 
 
 class StructuredActionSelection(BaseModel):
@@ -1308,6 +1314,7 @@ class PlayerIntentInput(BaseModel):
     # Exactly one input mode. The empty default is only for an ID-only choice.
     player_action: str = Field(default="", max_length=180)
     structured_action: StructuredActionSelection | None = None
+    director_style: DirectorStyle = "balanced"
 
     @model_validator(mode="after")
     def validate_intent_input(self):

@@ -17,6 +17,7 @@ from app.services import npl_environment_task as environment
 from app.services import npl_constraints_scheduling as scheduling
 from app.services import opportunity_rules as op
 from app.services.director_opportunities import ranked_opportunity_candidates
+from app.services.director_policy import local_director_choice_allowed
 from app.services.state_transition import StateTransitionService as F3
 
 logger = logging.getLogger(__name__)
@@ -97,6 +98,7 @@ class DirectorContext:
     primary_event_ids: frozenset[str]
     delta: object = None
     receipts: object = None
+    style: str = "balanced"
 
 
 def _one(candidates):
@@ -180,10 +182,13 @@ class _Invocation:
         if self.director is None:
             raise Refused("N08 requires accepted director context")
         c = self.director
-        return ranked_opportunity_candidates(
+        candidates = ranked_opportunity_candidates(
             self.world, c.previous, state, c.patterns, c.primary_event_ids,
-            delta=c.delta, receipts=c.receipts,
+            delta=c.delta, receipts=c.receipts, director_style=c.style,
         )
+        if not local_director_choice_allowed(c.style, c.patterns, candidates, self.world):
+            return ()
+        return candidates
 
     def _effect(self, state, node, bound):
         world = self.world

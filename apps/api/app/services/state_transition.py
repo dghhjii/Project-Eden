@@ -56,13 +56,14 @@ MAX_NPC_MEMORIES = 500
 MAX_WORLD_TASKS = 100
 MAX_INVENTORY_ITEMS = 100
 MAX_WORLD_FLAGS = 200
-CURRENT_WORLD_STATE_SCHEMA_VERSION = 19
+CURRENT_WORLD_STATE_SCHEMA_VERSION = 20
 STORY_THREAD_SCHEMA_VERSION = 14
 PROGRESS_CHECKPOINT_SCHEMA_VERSION = 15
 EVOLUTION_CHECKPOINT_SCHEMA_VERSION = 16
 COMPOSITION_CHECKPOINT_SCHEMA_VERSION = 17
 NPL_PROGRAM_INSTANCE_SCHEMA_VERSION = 18
 NPL_EVENT_RELATION_SCHEMA_VERSION = 19
+DIRECTOR_COOLDOWN_SCHEMA_VERSION = 20
 _ID_PATTERN = re.compile(r"[^a-zA-Z0-9_-]+")
 
 
@@ -255,6 +256,7 @@ def migrate_world_state(
             source_version >= COMPOSITION_CHECKPOINT_SCHEMA_VERSION)
         had_npl_program_instances = source_version >= NPL_PROGRAM_INSTANCE_SCHEMA_VERSION
         had_npl_event_relations = source_version >= NPL_EVENT_RELATION_SCHEMA_VERSION
+        had_director_policy = source_version >= DIRECTOR_COOLDOWN_SCHEMA_VERSION
         if source_version < STORY_THREAD_SCHEMA_VERSION:
             # A same-named key in a legacy snapshot was an ignored extension,
             # not an accepted F7 thread record. Never promote it during upgrade.
@@ -274,6 +276,10 @@ def migrate_world_state(
         if source_version < NPL_EVENT_RELATION_SCHEMA_VERSION:
             # A pre-v19 snapshot cannot promote an unknown event-relation ledger.
             state.npl_event_relations = []
+        if source_version < DIRECTOR_COOLDOWN_SCHEMA_VERSION:
+            state.director_last_intervention_minute = 0
+            state.director_last_intervention_turn = 0
+            state.director_cooldown_until_minute = 0
     else:
         if not isinstance(raw_state, dict):
             raise ValueError("WorldState snapshot must be a JSON object")
@@ -304,6 +310,13 @@ def migrate_world_state(
             source_version >= NPL_EVENT_RELATION_SCHEMA_VERSION
             and "npl_event_relations" in raw_state
         )
+        had_director_policy = (
+            source_version >= DIRECTOR_COOLDOWN_SCHEMA_VERSION
+            and all(key in raw_state for key in (
+                "director_last_intervention_minute", "director_last_intervention_turn",
+                "director_cooldown_until_minute",
+            ))
+        )
         rejected_legacy = set()
         if source_version < STORY_THREAD_SCHEMA_VERSION:
             rejected_legacy.add("story_threads")
@@ -317,6 +330,9 @@ def migrate_world_state(
             rejected_legacy.add("npl_program_instances")
         if source_version < NPL_EVENT_RELATION_SCHEMA_VERSION:
             rejected_legacy.add("npl_event_relations")
+        if source_version < DIRECTOR_COOLDOWN_SCHEMA_VERSION:
+            rejected_legacy.update({"director_last_intervention_minute", "director_last_intervention_turn",
+                                    "director_cooldown_until_minute"})
         if rejected_legacy.intersection(raw_state):
             raw_state = {key: value for key, value in raw_state.items()
                          if key not in rejected_legacy}
@@ -347,6 +363,7 @@ def migrate_world_state(
         or not had_composition_checkpoints
         or not had_npl_program_instances
         or not had_npl_event_relations
+        or not had_director_policy
     )
     for event in state.events:
         if event.sync_legacy_event_refs(legacy_only=source_version < 13):
@@ -862,7 +879,9 @@ class StateTransitionService:
             SYSTEM, config_for, event_id, protagonist, snapshot_digest, canonical_opening_event,
         )
         from app.services.npl_capability_registry import dispatch_standalone
-        if not isinstance(proposal.payload, OpportunityOpenPayload):
+        from app.services.director_policy import director_cooldown_active, record_director_intervention
+        if (not isinstance(proposal.payload, OpportunityOpenPayload)
+                or director_cooldown_active(current_state)):
             return current_state, None
         if (proposal.payload.base_digest != snapshot_digest(current_state)
                 or _historical_event_rejection(current_state) is not None):
@@ -888,6 +907,7 @@ class StateTransitionService:
                 return current_state, None
             event = canonical_opening_event(world, current_state, key)
             expected.events.append(event)
+            record_director_intervention(expected)
             validate_extension_entity_states(world, expected)
             from app.services.npl_entity_capabilities import validate_lifecycle_snapshot
             validate_lifecycle_snapshot(world, expected)
@@ -972,6 +992,7 @@ class StateTransitionService:
                 return current_state, None
             event = canonical_event(world, current_state, proposal)
             expected.events.append(event)
+            record_director_intervention(expected)
             validate_extension_entity_states(world, expected)
             validate_snapshot(world, expected)
             if len(expected.events) > MAX_WORLD_EVENTS or _historical_event_rejection(expected) is not None:
@@ -1022,7 +1043,9 @@ class StateTransitionService:
         from app.services.action_executor import ActionExecutor
         from app.services.action_preconditions import build_action_validation_context, validate_action_preconditions
         from app.services.npl_entity_capabilities import request_for, candidate, canonical_event
+        from app.services.director_policy import director_cooldown_active, record_director_intervention
         if (not isinstance(proposal.payload, EntityLifecyclePayload)
+                or director_cooldown_active(current_state)
                 or _historical_event_rejection(current_state) is not None):
             return current_state, None
         try:
@@ -1051,7 +1074,9 @@ class StateTransitionService:
         from app.services.action_preconditions import build_action_validation_context, validate_action_preconditions
         from app.services.external_resource_grant import grant_request, canonical_event
         from app.services.npl_capability_registry import dispatch_standalone
+        from app.services.director_policy import director_cooldown_active, record_director_intervention
         if (not isinstance(proposal.payload, ResourceGrantPayload)
+                or director_cooldown_active(current_state)
                 or _historical_event_rejection(current_state) is not None):
             return current_state, None
         try:
@@ -1065,6 +1090,7 @@ class StateTransitionService:
                 return current_state, None
             event = canonical_event(world, current_state, proposal.payload.grant_id)
             expected.events.append(event)
+            record_director_intervention(expected)
             validate_extension_entity_states(world, expected)
             if len(expected.events) > MAX_WORLD_EVENTS or _historical_event_rejection(expected) is not None:
                 return current_state, None
@@ -1079,7 +1105,9 @@ class StateTransitionService:
         from app.services.action_executor import ActionExecutor
         from app.services.action_preconditions import build_action_validation_context, validate_action_preconditions
         from app.services.external_pair import request_for, candidate, settled_candidate
+        from app.services.director_policy import director_cooldown_active, record_director_intervention
         if (not isinstance(proposal.payload, ExternalPairPayload)
+                or director_cooldown_active(current_state)
                 or _historical_event_rejection(current_state) is not None):
             return current_state, ()
         try:
@@ -1091,6 +1119,7 @@ class StateTransitionService:
                     or result.consumed_minutes or result.candidate_state != candidate(world, current_state, proposal)):
                 return current_state, ()
             expected, events = settled_candidate(world, current_state, proposal)
+            record_director_intervention(expected)
             validate_extension_entity_states(world, expected)
             if len(expected.events) > MAX_WORLD_EVENTS or _historical_event_rejection(expected) is not None:
                 return current_state, ()

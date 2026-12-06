@@ -153,6 +153,9 @@ a { color: inherit; text-decoration: none; }
 .choice-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
 .choice-heading span { color: #d3c49f; font: 8px var(--mono); letter-spacing: .13em; }
 .choice-heading small { color: #77798f; font-size: 9px; }
+.director-style { display: grid; grid-template-columns: auto minmax(130px, 1fr); align-items: center; gap: 6px 10px; margin-bottom: 8px; color: #d3d1df; font-size: 10px; }
+.director-style select { min-width: 0; padding: 5px 8px; border: 1px solid rgba(202, 203, 232, .16); background: rgba(4, 7, 17, .55); color: #e6dfd1; font: 10px var(--sans); }
+.director-style small { grid-column: 1 / -1; color: #77798f; font-size: 9px; }
 .director-preference { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; color: #d3d1df; font-size: 10px; }
 .director-preference input { accent-color: var(--gold); }
 .choice-list { display: flex; flex-direction: column; gap: 5px; }

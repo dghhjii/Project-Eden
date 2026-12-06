@@ -81,6 +81,7 @@ test("F8 live browser: import, review, play, feedback, save and restore", { time
     const [summary] = (await read("/api/sessions")).sessions;
     const sid = summary.session_id;
     const sessionPath = "/api/sessions/" + sid;
+    await page.locator(".director-style select").selectOption("daily_life");
     assert.equal((await read(sessionPath)).world_state.turn_index, 0);
     const trusted = () => page.locator('[aria-label="可信行动"]');
     const clickTurn = async (button, revision) => {
@@ -89,6 +90,7 @@ test("F8 live browser: import, review, play, feedback, save and restore", { time
         button.click()
       ]);
       assert.equal(response.status(), 200, await response.text());
+      assert.equal(response.request().postDataJSON().director_style, "daily_life");
       const result = await response.json();
       assert.equal(result.world_state.turn_index, revision);
       await page.locator(".narration-text").filter({ hasText: result.turn.narration }).waitFor();

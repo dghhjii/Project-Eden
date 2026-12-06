@@ -716,11 +716,13 @@ async def _create_session_turn(session_id, request):
         raise HTTPException(status_code=404, detail="存档不存在或已被删除。")
     if potential_preview:
         preview = GameTurnRequest(world=session["world"], world_state=session["world_state"],
-                                  history=session["history"], player_action=request.player_action)
+                                  history=session["history"], player_action=request.player_action,
+                                  director_style=request.director_style)
         if is_recipe_planning_request(preview):
             if request.request_id is not None and not check_turn_request(
                     session_id, request.request_id, request.player_action,
                     director_preference=request.director_preference,
+                    director_style=request.director_style,
                     expected_database_generation=session["database_generation"], read_only=True):
                 raise HTTPException(status_code=409, detail="存档已更新。")
             pending, journal = load_pending(session_id, session)
@@ -749,6 +751,7 @@ async def _create_session_turn(session_id, request):
             if not check_turn_request(
                 session_id, request.request_id, request.player_action,
                 director_preference=request.director_preference,
+                director_style=request.director_style,
                 expected_database_generation=session["database_generation"],
                 **structured_identity,
             ):
@@ -793,6 +796,7 @@ async def _create_session_turn(session_id, request):
         history=session["history"],
         player_action=player_action,
         director_preference=request.director_preference,
+        director_style=request.director_style,
     )
     try:
         candidate = await coordinate_turn(
@@ -825,6 +829,7 @@ async def _create_session_turn(session_id, request):
             expected_turn_count=session["turn_count"],
             request_id=request.request_id,
             director_preference=request.director_preference,
+            director_style=request.director_style,
             runtime_metadata=candidate.runtime_metadata,
             expected_database_generation=session["database_generation"],
             expected_runtime_metadata=session["runtime_metadata"],

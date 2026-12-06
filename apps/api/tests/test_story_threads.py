@@ -2334,7 +2334,7 @@ def test_n11_reinforcement_changes_real_n07_objective_condition():
     expect(condition_world, completed, T, "mira")
 
 
-def test_n11_v18_snapshot_drops_unrecognized_relation_extension_and_migrates_to_v19():
+def test_n11_v18_snapshot_drops_unrecognized_relation_and_n12_director_extensions_and_migrates_to_v20():
     world, seeded, source_id = _n11_seed_goal()
     accepted, _, _ = _apply_and_reconcile_threads(world, seeded, {
         "time_advance_minutes": 0,
@@ -2352,11 +2352,17 @@ def test_n11_v18_snapshot_drops_unrecognized_relation_extension_and_migrates_to_
     assert len(accepted.npl_event_relations) == 1
     legacy = accepted.model_dump(mode="json")
     legacy["schema_version"] = 18
+    legacy["director_last_intervention_minute"] = 1200
+    legacy["director_last_intervention_turn"] = 99
+    legacy["director_cooldown_until_minute"] = 1260
     from app.services.state_transition import migrate_world_state
     migrated, changed = migrate_world_state(world, legacy)
     assert changed
-    assert migrated.schema_version == 19
+    assert migrated.schema_version == 20
     assert migrated.npl_event_relations == []
+    assert migrated.director_last_intervention_minute == 0
+    assert migrated.director_last_intervention_turn == 0
+    assert migrated.director_cooldown_until_minute == 0
     assert migrated.story_threads == accepted.story_threads
 
 

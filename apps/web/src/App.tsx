@@ -6,7 +6,7 @@ import { WorldEventTimeline } from "./components/WorldEventTimeline";
 import { WorldClock } from "./components/WorldClock";
 import { demoWorld } from "./data/demoWorld";
 import { advanceLocally } from "./lib/localRuntime";
-import { selectPendingSavedTurn, SavedTurnRequestError, type PendingSavedTurn, type StructuredActionOption, type RecipeTurnMetadata } from "./lib/sessionTurnRequest";
+import { selectPendingSavedTurn, SavedTurnRequestError, type PendingSavedTurn, type StructuredActionOption, type RecipeTurnMetadata, type DirectorStyle } from "./lib/sessionTurnRequest";
 import { projectPlayerVisibleEvents } from "./lib/playerVisibleEvents";
 import { requestActionOptions, requestEphemeralStructuredTurn, openingTurn, compileReviewWorld, editReviewWorld, confirmReviewWorld, discardReviewWorld, requestNextTurn, listSavedSessions, createSavedSession, loadSavedSession, deleteSavedSession, requestSavedSessionTurn, getProviderSettings, saveProviderSettings, testProviderConnection, getJevSettings, saveJevSettings, testJevConnection, getBudgetSettings, saveBudgetSettings, createLocalInitialWorldState, downloadDatabaseBackup, restoreDatabaseBackup } from "./lib/worldClient";
 import type { BudgetSettings, BudgetSettingsInput, ModelPriceSettings, JevSettings, JevTestResult, ProviderSettings, ProviderTestResult, ReviewDraft, SessionCreateResult, SessionSummary, SourceIndexSummary, StoryTurn, WorldDefinition, WorldState } from "./types";
@@ -27,6 +27,7 @@ export default function App() {
   const pendingSavedTurnRef = useRef<PendingSavedTurn | null>(null);
   const [playerInput, setPlayerInput] = useState("");
   const [noDirectorIntervention, setNoDirectorIntervention] = useState(false);
+  const [directorStyle, setDirectorStyle] = useState<DirectorStyle>("balanced");
   const [world, setWorld] = useState<WorldDefinition | null>(null);
   const [pendingWorld, setPendingWorld] = useState<WorldDefinition | null>(null);
   const [pendingReview, setPendingReview] = useState<ReviewDraft | null>(null);
@@ -130,6 +131,7 @@ export default function App() {
     }
     pendingSavedTurnRef.current = null;
     setNoDirectorIntervention(false);
+    setDirectorStyle("balanced");
     serverContactRef.current = false;
     setEphemeralMode("initial");
     setSessionId(created?.session_id ?? null);
@@ -157,6 +159,7 @@ export default function App() {
       }
       pendingSavedTurnRef.current = null;
       setNoDirectorIntervention(false);
+      setDirectorStyle("balanced");
       serverContactRef.current = false;
     setEphemeralMode("initial");
       setSessionId(saved.session_id);
@@ -307,9 +310,9 @@ export default function App() {
       };
       if (sessionId) {
         const pending = selectPendingSavedTurn(pendingSavedTurnRef.current, sessionId, action, undefined,
-          noDirectorIntervention ? "no_intervention" : undefined, option?.selection);
+          noDirectorIntervention ? "no_intervention" : undefined, option?.selection, directorStyle);
         pendingSavedTurnRef.current = pending;
-        const result = await requestSavedSessionTurn(sessionId, action, pending.requestId, pending.directorPreference, pending.selection);
+        const result = await requestSavedSessionTurn(sessionId, action, pending.requestId, pending.directorPreference, pending.selection, pending.directorStyle);
         checkPreview(result);
         nextTurn = result.turn;
         receivedState = result.world_state;
@@ -318,7 +321,7 @@ export default function App() {
         pendingSavedTurnRef.current = null;
         setNoDirectorIntervention(false);
       } else if (option && worldState) {
-        const result = await requestEphemeralStructuredTurn(world, ephemeralMode === "initial" ? null : worldState, history, option.selection);
+        const result = await requestEphemeralStructuredTurn(world, ephemeralMode === "initial" ? null : worldState, history, option.selection, directorStyle);
         checkPreview(result);
         nextTurn = result.turn;
         receivedState = result.world_state;
@@ -329,7 +332,7 @@ export default function App() {
         const result: { turn: StoryTurn; world_state: WorldState | null } & Partial<RecipeTurnMetadata> = ephemeralMode === "offline"
           ? { turn: advanceLocally(world, action, (worldState?.turn_index ?? 0) + 1), world_state: null }
           : await requestNextTurn(world, history, action, ephemeralMode === "server" ? worldState : null,
-            !serverContactRef.current, () => { serverContactRef.current = true; });
+            !serverContactRef.current, () => { serverContactRef.current = true; }, directorStyle);
         checkPreview(result);
         nextTurn = result.turn;
         receivedState = result.world_state;
@@ -470,6 +473,9 @@ export default function App() {
         setPlayerInput={setPlayerInput}
         noDirectorIntervention={noDirectorIntervention}
         setNoDirectorIntervention={setNoDirectorIntervention}
+        directorStyle={directorStyle}
+        setDirectorStyle={setDirectorStyle}
+        directorStyleEnabled={ephemeralMode !== "offline"}
         preferenceLocked={pendingSavedTurnRef.current !== null}
         options={currentOptions ?? []}
         cohortPromotions={currentCohortPromotions ?? []}
@@ -487,6 +493,7 @@ export default function App() {
           if (submittingRef.current) return;
           pendingSavedTurnRef.current = null;
           setNoDirectorIntervention(false);
+          setDirectorStyle("balanced");
           setScreen("landing");
           setPendingWorld(null);
           setPendingReview(null);
@@ -1497,6 +1504,9 @@ interface GameViewProps {
   setPlayerInput: (value: string) => void;
   noDirectorIntervention: boolean;
   setNoDirectorIntervention: (value: boolean) => void;
+  directorStyle: DirectorStyle;
+  setDirectorStyle: (value: DirectorStyle) => void;
+  directorStyleEnabled: boolean;
   preferenceLocked: boolean;
   options: StructuredActionOption[];
   cohortPromotions: StructuredActionOption[];
@@ -1850,6 +1860,18 @@ function GameView(props: GameViewProps) {
           </div>
           <div className="player-actions">
             <div className="choice-heading"><span>接下来，你要怎么做？</span><small>选择行动，或写下自己的决定</small></div>
+            <label className="director-style">
+              <span>导演风格</span>
+              <select value={props.directorStyle} disabled={props.busy || props.preferenceLocked || !props.directorStyleEnabled}
+                onChange={event => props.setDirectorStyle(event.currentTarget.value as DirectorStyle)}>
+                <option value="natural_simulation">自然模拟</option>
+                <option value="daily_life">日常生活</option>
+                <option value="balanced">均衡</option>
+                <option value="epic">史诗</option>
+                <option value="high_pressure">高压（仅利用已有压力线索）</option>
+              </select>
+              <small>{props.directorStyleEnabled ? "只调整导演选择倾向，不强迫人物行动或制造危机。" : "离线预览不运行 Director，连接本机 API 后可选择风格。"}</small>
+            </label>
             {props.sessionSaved && <label className="director-preference">
               <input type="checkbox" checked={props.noDirectorIntervention}
                 disabled={props.busy || props.preferenceLocked}

@@ -264,6 +264,8 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
     )
 
     state = request.world_state
+    from app.services.director_policy import director_policy_context
+    director_policy = director_policy_context(state, (), (), request.director_style, world=request.world)
     semantic_by_id = {row.event_id: row for row in retained_event_semantics(request.world, state)}
     recent_events = tuple(e for e in recent_event_window(state) if e.id in semantic_by_id)
     _, shared_claims = shared_claim_evidence(request.world, state)
@@ -283,6 +285,7 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
     ] if validated_mechanics is not None else []
     dynamic_state = {
         "turn_index": state.turn_index,
+        "director_policy": director_policy,
         "player_entity_id": player_entity_id,
         "player_entity_attributes": state.entity_attributes.get(player_entity_id, {}),
         "available_rule_actions": available_rule_actions,

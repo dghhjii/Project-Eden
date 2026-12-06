@@ -1,13 +1,13 @@
-"""URE 2.0 U12 / NPL2 N09: additive WorldState v18 migration, proven rather than assumed.
+"""URE 2.0 U12 / NPL2 N09: additive WorldState v20 migration, proven rather than assumed.
 
-The v16 and v17 upgrades added protected checkpoint/process fields. Each is a separate trust boundary; this test verifies v15 -> v18 and v17 -> v18 migration. Historical note: raising WorldState to v16 added
+The v16 and v17 upgrades added protected checkpoint/process fields. Each is a separate trust boundary; this test verifies v15 -> v20 and v17 -> v20 migration. Historical note: raising WorldState to v16 added
 `ure_evolution_checkpoints_json` and was rejected once by the architect for
 sharing the U06 field. Upgrading the schema produced 23 regressions that were
 fixed by semantics, and the migration itself deserves its own evidence instead of
 being inferred from the suites that happened to touch it.
 
 What must hold, and is asserted here:
-- a real v15 save upgrades through the current v18 schema and reports that it changed
+- a real v15 save upgrades through the current v20 schema and reports that it changed
 - its U06 progress checkpoint survives the upgrade untouched (the field existed
   at v15, so it is authoritative data, not an ignored extension)
 - the new U09/U10/N09 fields are empty afterwards, never inferred or fabricated
@@ -40,7 +40,7 @@ def test_a_v15_save_upgrades_to_the_current_version():
     world, _ = fixture()
     state, changed = migrate_world_state(world, _v15())
     assert changed is True
-    assert state.schema_version == CURRENT_WORLD_STATE_SCHEMA_VERSION == 18
+    assert state.schema_version == CURRENT_WORLD_STATE_SCHEMA_VERSION == 20
 
 
 def test_a_v15_progress_checkpoint_survives_the_upgrade():
@@ -92,17 +92,17 @@ def test_a_v15_state_without_any_checkpoint_upgrades_cleanly():
     assert state.ure_composition_checkpoints_json is None
 
 
-def test_a_v16_state_is_upgraded_to_v18_and_reports_the_change():
+def test_a_v16_state_is_upgraded_to_v20_and_reports_the_change():
     """v16 knew U09 but not U10/N09, so both newer extensions start empty."""
     world, _ = fixture()
     current = WorldState.model_validate(_v15(schema_version=16))
     state, changed = migrate_world_state(world, current)
     assert changed is True
-    assert state.schema_version == 18
+    assert state.schema_version == CURRENT_WORLD_STATE_SCHEMA_VERSION
     assert state.ure_composition_checkpoints_json is None
 
 
-def test_a_v17_state_upgrades_to_v18_and_drops_untrusted_n09_processes():
+def test_a_v17_state_upgrades_to_v20_and_drops_untrusted_n09_processes():
     world, _ = fixture()
     current = WorldState.model_validate(_v15(
         schema_version=17,
@@ -110,16 +110,16 @@ def test_a_v17_state_upgrades_to_v18_and_drops_untrusted_n09_processes():
     ))
     state, changed = migrate_world_state(world, current)
     assert changed is True
-    assert state.schema_version == 18
+    assert state.schema_version == CURRENT_WORLD_STATE_SCHEMA_VERSION
     assert state.npl_program_instances == []
 
 
-def test_an_already_v18_state_is_not_reported_as_changed():
+def test_an_already_v20_state_is_not_reported_as_changed():
     world, _ = fixture()
-    current = WorldState.model_validate(_v15(schema_version=18))
+    current = WorldState.model_validate(_v15(schema_version=CURRENT_WORLD_STATE_SCHEMA_VERSION))
     state, changed = migrate_world_state(world, current)
     assert changed is False
-    assert state.schema_version == 18
+    assert state.schema_version == CURRENT_WORLD_STATE_SCHEMA_VERSION
 
 
 def test_a_v16_snapshot_cannot_promote_a_forged_composition_checkpoint():
@@ -130,7 +130,7 @@ def test_a_v16_snapshot_cannot_promote_a_forged_composition_checkpoint():
         world, _v15(schema_version=16,
                     ure_composition_checkpoints_json=forged))
     assert state.ure_composition_checkpoints_json is None
-    assert state.schema_version == 18
+    assert state.schema_version == CURRENT_WORLD_STATE_SCHEMA_VERSION
 
 
 def test_a_v17_composition_checkpoint_survives_then_migration_is_idempotent():

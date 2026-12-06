@@ -31,6 +31,10 @@ from app.services.story_graph import build_story_graph
 from app.services.story_threads import summarize_goal_threads
 from app.services.actor_evidence import eligible_retained_events
 from app.services.story_patterns import JointTaskProgress, GoalExecutionObstruction, detect_goal_execution_obstruction
+from app.services.director_policy import (
+    director_cooldown_active, order_director_candidates, local_director_choice_allowed,
+    director_policy_context,
+)
 
 
 def _fresh_progress(world, previous, final, patterns, primary_event_ids):
@@ -239,7 +243,7 @@ def _recovering_goals(world, previous, final, primary_event_ids, delta, receipts
 
 
 def ranked_opportunity_candidates(world, previous, final, patterns, primary_event_ids, *,
-                                  delta=None, receipts=None) -> tuple[ActionProposal, ...]:
+                                  delta=None, receipts=None, director_style="balanced") -> tuple[ActionProposal, ...]:
     """Bounded invocation-local proposals for the actual director selection.
 
     Absence of evidence is not a trigger. No candidate is an accepted fact;
@@ -253,7 +257,7 @@ def ranked_opportunity_candidates(world, previous, final, patterns, primary_even
     bounded recovery period; other goals remain eligible. Stable ID breaks
     ties. No-intervention remains valid.
     """
-    if final.turn_index != previous.turn_index + 1:
+    if final.turn_index != previous.turn_index + 1 or director_cooldown_active(final):
         return ()
     entities = definitions(world)
     if not 1 <= len(entities) + len(grant_definitions(world)) <= MAX_DEFINITIONS:
@@ -269,7 +273,7 @@ def ranked_opportunity_candidates(world, previous, final, patterns, primary_even
         _, spec, _ = config_for(world, key)
         legal.append((key, entity, spec))
     if not legal:
-        return grants
+        return order_director_candidates(director_style, grants, world)
     progress = _fresh_progress(world, previous, final, patterns, primary_event_ids)
     recovery = _recovering_goals(world, previous, final, primary_event_ids, delta, receipts)
     obstruction = _fresh_obstruction(world, previous, final, patterns, primary_event_ids,
@@ -305,16 +309,18 @@ def ranked_opportunity_candidates(world, previous, final, patterns, primary_even
         ))
     # Existing eligible story opportunities take deterministic precedence;
     # the same bounded fake director may choose either kind or no intervention.
-    return tuple(proposals) + grants
+    return order_director_candidates(director_style, tuple(proposals) + grants, world)
 
 
 def select_opportunity(world, previous, final, patterns, primary_event_ids, *,
-                       delta=None, receipts=None):
+                       delta=None, receipts=None, director_style="balanced"):
     """Choose at most one proposal from the ranked legal pool; F3 settles it."""
     candidates = ranked_opportunity_candidates(
         world, previous, final, patterns, primary_event_ids,
-        delta=delta, receipts=receipts,
+        delta=delta, receipts=receipts, director_style=director_style,
     )
+    if not local_director_choice_allowed(director_style, patterns, candidates, world):
+        return None
     return candidates[0] if candidates else None
 
 
@@ -324,13 +330,16 @@ NO_INTERVENTION = "no_intervention"
 
 async def select_jev_opportunity(world, final, candidates: tuple[ActionProposal, ...],
                                  runtime: SessionRuntimeMetadata, port: JevDecisionPort, *,
-                                 creative_pair: ActionProposal | None = None):
+                                 creative_pair: ActionProposal | None = None,
+                                 style: str = "balanced", patterns=()):
     """One separate director choice over legal proposals, never an executor.
 
     The actual coordinator awaits social first and invokes this seam once.
     No production director provider is constructed or injected by default.
     """
-    if not 1 <= len(candidates) <= MAX_DEFINITIONS:
+    if (not 1 <= len(candidates) <= MAX_DEFINITIONS
+            or director_cooldown_active(final)
+            or not local_director_choice_allowed(style, patterns, candidates, world)):
         return None
     digest = snapshot_digest(final)
     options = {}
@@ -403,7 +412,8 @@ async def select_jev_opportunity(world, final, candidates: tuple[ActionProposal,
     if not port.configured:
         record("director_port", "disabled")
         return candidates[0]
-    state = {"turn_index": final.turn_index, "candidates": rows}
+    state = {"turn_index": final.turn_index, "candidates": rows, "director_style": style,
+             "director_policy": director_policy_context(final, patterns, candidates, style, world=world)}
     # Only an exact, already validated candidate may be suggested. It adds no
     # choice, authority, private context, or additional attempt; local ranking
     # remains unchanged if this evaluation is not admitted.
@@ -413,9 +423,10 @@ async def select_jev_opportunity(world, final, candidates: tuple[ActionProposal,
             state["creative_pair_suggestion"] = matched[0]
     questions = {DIRECTOR_QUESTION: {
         "type": "choice",
-        "instructions": ("Choose one eligible optional external intervention or no intervention. "
-                         if any(isinstance(p.payload, (ResourceGrantPayload, ExternalPairPayload)) for p in candidates)
-                         else "Choose one eligible optional opportunity or no intervention. ") +
+        "instructions": (f"Player pacing style: {style}. Treat it only as a ranking preference; never force hardship or character outcomes. "
+                         + ("Choose one eligible optional external intervention or no intervention. "
+                            if any(isinstance(p.payload, (ResourceGrantPayload, ExternalPairPayload)) for p in candidates)
+                            else "Choose one eligible optional opportunity or no intervention. ")) +
                         "Use only supplied IDs. Do not decide character actions or outcomes.",
         "criteria": criteria,
     }}

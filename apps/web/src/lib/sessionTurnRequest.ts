@@ -1,4 +1,5 @@
 export type DirectorPreference = "no_intervention";
+export type DirectorStyle = "natural_simulation" | "daily_life" | "balanced" | "epic" | "high_pressure";
 
 export interface StructuredActionSelection {
   action_id: string;
@@ -81,6 +82,7 @@ export interface PendingSavedTurn {
   requestId: string;
   selection?: StructuredActionSelection;
   directorPreference?: DirectorPreference;
+  directorStyle: DirectorStyle;
 }
 
 function createRequestId(): string {
@@ -97,16 +99,19 @@ export function selectPendingSavedTurn(
   action: string,
   createId: () => string = createRequestId,
   directorPreference?: DirectorPreference,
-  selection?: StructuredActionSelection
+  selection?: StructuredActionSelection,
+  directorStyle: DirectorStyle = "balanced"
 ): PendingSavedTurn {
   if (pending?.sessionId === sessionId && pending.action === action &&
       pending.directorPreference === directorPreference &&
+      pending.directorStyle === directorStyle &&
       pending.selection?.action_id === selection?.action_id &&
       pending.selection?.revision === selection?.revision &&
       pending.selection?.option_id === selection?.option_id) {
     return pending;
   }
-  return { sessionId, action, requestId: createId(), directorPreference, selection: selection ? { ...selection } : undefined };
+  return { sessionId, action, requestId: createId(), directorPreference, directorStyle,
+    selection: selection ? { ...selection } : undefined };
 }
 
 export class SavedTurnRequestError extends Error {

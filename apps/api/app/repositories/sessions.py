@@ -19,7 +19,7 @@ from app.domain.runtime import (
     SessionRuntimeMetadata, load_persisted_runtime_metadata, runtime_continues,
     validate_runtime_money,
 )
-from app.schemas import DirectorPreference, StoryTurn, WorldDefinition, WorldState, StructuredActionSelection
+from app.schemas import DirectorPreference, DirectorStyle, StoryTurn, WorldDefinition, WorldState, StructuredActionSelection
 from app.domain.source_provenance import validate_world_source_spans
 from app.domain.world_review import WorldReviewReceipt, validate_review_snapshot
 from app.services.state_engine import create_initial_world_state, migrate_world_state
@@ -312,7 +312,8 @@ class TurnRequestIdentityError(Exception):
 
 
 def _request_hash(player_action: str, director_preference: DirectorPreference | None = None,
-                  structured_action: StructuredActionSelection | None = None) -> str:
+                  structured_action: StructuredActionSelection | None = None,
+                  director_style: DirectorStyle = "balanced") -> str:
     # Preserve exact action text and legacy hashes for omitted/null preference.
     # An explicit opt-in changes the semantic request and must not reuse its ID.
     semantic = ({"player_action": player_action} if structured_action is None else
@@ -321,6 +322,8 @@ def _request_hash(player_action: str, director_preference: DirectorPreference | 
         if director_preference != "no_intervention":
             raise ValueError("unsupported director preference")
         semantic["director_preference"] = director_preference
+    if director_style != "balanced":
+        semantic["director_style"] = director_style
     payload = json.dumps(
         semantic,
         ensure_ascii=False,
@@ -356,12 +359,13 @@ def _check_turn_request(
 def check_turn_request(
     session_id: str, request_id: str, player_action: str,
     *, director_preference: DirectorPreference | None = None,
+    director_style: DirectorStyle = "balanced",
     expected_database_generation: int | None = None,
     structured_action: StructuredActionSelection | None = None,
     read_only: bool = False,
 ) -> bool:
     """Read-only preflight; false means the loaded snapshot was superseded."""
-    request_hash = _request_hash(player_action, director_preference, structured_action)
+    request_hash = _request_hash(player_action, director_preference, structured_action, director_style)
     with (get_connection(read_only=True) if read_only else get_connection()) as connection:
         if (expected_database_generation is not None
                 and get_database_generation() != expected_database_generation):
@@ -380,6 +384,7 @@ def append_turn(
     request_id: str | None = None,
     *,
     director_preference: DirectorPreference | None = None,
+    director_style: DirectorStyle = "balanced",
     runtime_metadata: SessionRuntimeMetadata | None = None,
     expected_database_generation: int | None = None,
     expected_runtime_metadata: SessionRuntimeMetadata | None = None,
@@ -388,7 +393,7 @@ def append_turn(
     contest_audits: tuple[ContestAuditCapture, ...] = (),
     composition_audits: tuple = (),
 ) -> int | None:
-    request_hash = (_request_hash(player_action, director_preference, structured_action)
+    request_hash = (_request_hash(player_action, director_preference, structured_action, director_style)
                     if request_id is not None else None)
     now = _now()
     next_turn_index = expected_turn_count + 1

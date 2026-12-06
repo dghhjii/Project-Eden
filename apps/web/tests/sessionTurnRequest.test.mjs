@@ -186,3 +186,20 @@ test("stale or malformed recipe offers cannot become confirmation buttons", () =
   ]) assert.throws(() => parseRecipeTurnMetadata({ recipe_proposal: bad }, 4), /组合提议无效/);
   assert.throws(() => parseRecipeTurnMetadata({ recipe_usage: { pending_calls: -1 } }, 4), /组合提议无效/);
 });
+
+
+test("director style is part of saved retry identity but balanced preserves legacy identity", () => {
+  let generated = 0;
+  const create = () => "request-" + ++generated;
+  const balanced = selectPendingSavedTurn(null, "save-a", "继续", create);
+  assert.equal(balanced.directorStyle, "balanced");
+  const daily = selectPendingSavedTurn(balanced, "save-a", "继续", create,
+    undefined, undefined, "daily_life");
+  assert.notEqual(daily.requestId, balanced.requestId);
+  assert.equal(daily.directorStyle, "daily_life");
+  assert.equal(selectPendingSavedTurn(daily, "save-a", "继续", create,
+    undefined, undefined, "daily_life"), daily);
+  const epic = selectPendingSavedTurn(daily, "save-a", "继续", create,
+    undefined, undefined, "epic");
+  assert.notEqual(epic.requestId, daily.requestId);
+});

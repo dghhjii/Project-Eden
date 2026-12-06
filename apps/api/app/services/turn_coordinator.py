@@ -433,7 +433,8 @@ async def coordinate_turn(
             primary_patterns = detect_story_patterns(request.world, current_state, next_state,
                 delta, outcome.receipts, accepted_proposal_event_ids)
             director_ctx = composition.DirectorContext(current_state, primary_patterns,
-                frozenset(accepted_proposal_event_ids), delta, outcome.receipts)
+                frozenset(accepted_proposal_event_ids), delta, outcome.receipts,
+                style=request.director_style)
         completed = composition.complete_player_stage(request.world, current_state,
             outcome, player_plan, delta, director=director_ctx)
         if completed.status != "accepted":
@@ -667,20 +668,22 @@ async def coordinate_turn(
             elif reserved:
                 candidates = ranked_opportunity_candidates(
                     request.world, current_state, next_state, patterns, accepted_proposal_event_ids,
-                    delta=delta, receipts=outcome.receipts)
+                    delta=delta, receipts=outcome.receipts,
+                    director_style=request.director_style)
                 proposal = next((p for p in candidates
                                  if not composition.proposal_reserved(p, reserved)), None)
             else:
                 # Preserve the legacy selection seam for worlds without activation.
                 proposal = select_opportunity(request.world, current_state, next_state,
                                               patterns, accepted_proposal_event_ids,
-                                              delta=delta, receipts=outcome.receipts)
+                                              delta=delta, receipts=outcome.receipts,
+                                              director_style=request.director_style)
         else:
             # Explicit injection is exercised only by fake ports in this slice.
             director_runtime = runtime if runtime is not None else runtime_metadata_from_legacy_state(next_state)
             candidates = ranked_opportunity_candidates(
                 request.world, current_state, next_state, patterns, accepted_proposal_event_ids,
-                delta=delta, receipts=outcome.receipts,
+                delta=delta, receipts=outcome.receipts, director_style=request.director_style,
             )
             candidates = tuple(p for p in candidates if not composition.proposal_reserved(p, reserved))
             creative_pair = resolve_creative_pair(
@@ -689,6 +692,7 @@ async def coordinate_turn(
             )
             proposal = await select_jev_opportunity(
                 request.world, next_state, candidates, director_runtime, director_port,
+                style=request.director_style, patterns=patterns,
                 **({"creative_pair": creative_pair} if creative_pair is not None else {}),
             )
         # N02 ordinary reviewed item lifecycle shares the one-intervention slot.
