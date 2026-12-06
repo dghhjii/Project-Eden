@@ -1,14 +1,16 @@
 # Project Eden — ACTIVE WORK
 
-## Current NPL2-N14 handoff — first real-consumer candidate (2026-12-06)
+## Current NPL2-N14 handoff — N14-01 accepted; N14-02 candidate (2026-12-06)
 
-- N13 LOCAL_ACCEPTED: exact user-reported SHA ae9e73f4741c174b5c10ad27bd75e1d88a8410fd, source branch feature/npl2-n13-dynamic-recipe-bcb3c71-20261206; 145 passed / 0 failed / 0 skipped. N13 is sealed; do not modify it.
-- N14 branch: feature/npl2-n14-full-integration-20261206, based directly on the N13 accepted SHA above.
-- N14-01 scope: actual F5 review compile/edit/confirm -> actual saved F8 turn -> F6 local NPC action -> F7 StoryGraph/goal-thread evidence -> F3 SQLite reload, with JEV/StoryDirector/HTTP providers disabled after Fake F5 compilation.
-- Candidate status: implementation candidate only; the new local test has not been run by this chat. Do not mark LOCAL_ACCEPTED. Exact command and limitations are in docs/NPL_2_N14_EXECUTION.md.
-- Still required: URE2 actual results in an integrated consumer scenario; browser-level F8 interaction; wider N03–N13 composition and long-run/cross-genre matrices. N14/N15 formal exit is not claimed.
-- Changed files: apps/api/tests/test_npl2_n14_full_integration.py; docs/NPL_2_N14_EXECUTION.md; ACTIVE_WORK.md; docs/PROJECT_STATUS.md; docs/ROADMAP.md.
-- OpenCode: read-only Windows acceptance on one detached worktree at the exact final candidate SHA; no project writes or Git mutations. No real provider/player save or GitHub Actions acceptance.
+- N13 LOCAL_ACCEPTED: exact SHA ae9e73f4741c174b5c10ad27bd75e1d88a8410fd; 145 passed / 0 failed / 0 skipped. N13 is sealed.
+- N14 branch: feature/npl2-n14-full-integration-20261206.
+- N14-01 LOCAL_ACCEPTED: exact SHA 287371c52784814223a2617de7d5094d1c8c2f6e; user-reported 1 passed / 0 failed / 0 skipped. Scope: actual F5 review -> saved F8 turn -> F6 local NPC action -> F7 StoryGraph/goal-thread evidence -> F3 SQLite reload.
+- N14-02 current candidate: N02 resource grant -> actual URE2 U07 multi-resource production -> N04 task introduction from the exact accepted production event -> F7 goal thread -> F3 SQLite reload. Saved and Ephemeral HTTP consumers are compared. New test: apps/api/tests/test_npl2_n14_ure_bridge.py.
+- N14-02 is not yet locally accepted. Exact candidate SHA is the current branch HEAD; OpenCode must run both N14 test modules from docs/NPL_2_N14_EXECUTION.md in one detached worktree and report exact exit/counts.
+- All data is synthetic; Fake completion/JEV only; temporary SQLite only. No live provider, real player save, GitHub Actions, Codex/Workbench, or OpenCode writes.
+- Remaining N14 work: browser-level F8, N03–N13 multi-primitive long-running consumer, integrated URE2 contest/progress/evolution, cross-genre and long-run/negative/performance matrices. N14/N15 formal exit is not claimed.
+- Changed files in N14-02: apps/api/tests/test_npl2_n14_ure_bridge.py; docs/NPL_2_N14_EXECUTION.md; ACTIVE_WORK.md; docs/PROJECT_STATUS.md; docs/ROADMAP.md.
+
 
 ## Historical NPL2 handoff — N11/N12 snapshot superseded by N13/N14 (2026-12-06)
 

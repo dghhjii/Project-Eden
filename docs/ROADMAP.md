@@ -2,9 +2,11 @@
 
 ## 当前执行状态（2026-12-06）
 
-N13 LOCAL_ACCEPTED: exact user-reported SHA ae9e73f4741c174b5c10ad27bd75e1d88a8410fd, branch feature/npl2-n13-dynamic-recipe-bcb3c71-20261206; 145 passed / 0 failed / 0 skipped. N13 sealed.
+N13 LOCAL_ACCEPTED: exact user-reported SHA ae9e73f4741c174b5c10ad27bd75e1d88a8410fd; 145 passed / 0 failed / 0 skipped. N13 sealed.
 
-N14 IN PROGRESS: first candidate branch feature/npl2-n14-full-integration-20261206, based directly on the accepted N13 SHA. N14-01 covers the real F5 review -> saved F8 action -> F6 local NPC behavior -> F7 evidence -> F3 SQLite reload path, with provider calls disabled after Fake F5 compilation. It is not yet locally accepted. URE2 actual-result integration, browser F8, broader primitive composition and N15 formal-exit matrices remain.
+N14-01 LOCAL_ACCEPTED: exact user-reported SHA 287371c52784814223a2617de7d5094d1c8c2f6e; 1 passed / 0 failed / 0 skipped. F5 reviewed world -> saved F8 turn -> F6 local NPC -> F7 evidence -> F3 SQLite.
+
+N14-02 IN PROGRESS: N02 resource grant -> URE2 U07 multi-resource production -> N04 task from the exact accepted production event -> F7 goal thread -> F3 SQLite reload. Actual Saved/Ephemeral HTTP consumers are compared. Candidate not yet locally accepted. See docs/NPL_2_N14_EXECUTION.md.
 
 N10 finite LOCAL_ACCEPTED: exact user-reported candidate 4c354ce1fd1df20fec40fc5162fac08d74c8f4657; six commands 270 passed / 0 failed / 0 skipped, plus 165 event-retention passes and an effective FIRE-pin mutation probe. No full NPL2 exit implied.
 
