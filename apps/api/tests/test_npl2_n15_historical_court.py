@@ -1,11 +1,12 @@
 """N15-02: a cross-turn fictional court investigation using real NPL2 consumers.
 
 The story starts with a persisted N08/N09 wait, then resumes through N10 on
-accepted game time. One accepted NPC interaction drives an N03 private rumor,
-an N04 owned investigation task and an N05 scheduled restriction in one N08
-sequence/parallel composition. Later accepted NPC choices reveal and transmit
-the rumor to explicitly scoped audiences. The N05 restriction fires and expires
-on game time. Every turn compares real Saved and Ephemeral HTTP consumers.
+accepted game time. N08 composes N03 private information, N04 task ownership and
+N02 item lifecycle in one sequence/parallel transaction. The separate N05
+natural consumer accepts a scheduled restriction from the same actor evidence.
+Later accepted NPC choices reveal and transmit the rumor to scoped audiences;
+the restriction fires and expires on game time. Every turn compares real
+Saved and Ephemeral HTTP consumers.
 """
 from app.domain.entities import ComponentInstance, EntityDefinition, EntityProvenance, EntityRef
 from app.repositories.sessions import get_session
@@ -23,7 +24,7 @@ from test_director_opportunities import both, configure_api
 from test_local_npc_behavior import offline  # noqa: F401
 from test_npl2_n03_social_information import contract as social_contract
 from test_npl2_n04_environment_task import rule_check
-from test_npl2_n06_typed_dsl import effect
+from test_npl2_n06_typed_dsl import effect, ref
 from test_npl2_n08_composition import (
     _review_and_seed,
     fixture as n08_fixture,
@@ -156,8 +157,8 @@ def _court_case(*, missing_owner=None):
         schedule_data["source_event_id"] = "not-an-accepted-source"
 
     # The persisted process waits first, then runs one N03 effect followed
-    # by an atomic N04/N05 parallel group. This exercises ordered composition,
-    # a real temporal cursor, and three distinct primitive owners.
+    # by an atomic N04/N02 parallel group. N05 remains a separate natural
+    # accepted-event consumer and is intentionally not reserved by this graph.
     raw = entry.components[n06.CONFIG].data
     raw["root"] = "root"
     raw["nodes"] = [
@@ -167,6 +168,10 @@ def _court_case(*, missing_owner=None):
         {"kind": "parallel", "id": "after-rumor", "required": ["task", "evidence"]},
         effect("task", "opportunity_task", "task_introduce", n04.KIND, TASK_KEY),
         effect("evidence", "entity", "introduce", "item", "ledger-fragment"),
+    ]
+    raw["scope"] = [
+        value for value in raw["scope"]
+        if value != ref(n05.KIND, SCHEDULE_KEY)
     ]
     raw["scope"].append(ref("item", "ledger-fragment"))
     raw["thread_goal"] = {"character_id": "mira", "goal_id": "g1"}
@@ -228,7 +233,8 @@ def test_historical_court_investigation_runs_across_saved_ephemeral_turns(
 
     # Turn 6: the accepted game clock reaches the delay boundary at the same
     # time Mira independently speaks with the worker. N10 resumes the root;
-    # N03, N04 and N05 settle through N08 and the real F3 coordinator.
+    # N03, N04 and N02 settle through N08; N05's unreserved natural consumer
+    # then accepts the schedule in the same real F4/F3 turn.
     _, investigated = _run_turn(
         offline, monkeypatch, reviewed_world, waiting, sid,
         _interaction_payload("court-rumor", "worker", minutes=20),
