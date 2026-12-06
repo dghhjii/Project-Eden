@@ -132,7 +132,7 @@ def _court_case(*, missing_owner=None):
         {"kind": "delay", "id": "wait", "minutes": 20, "child": "rumor"},
         effect("rumor", "information", "introduce", "npl_social_info", RUMOR_KEY),
         {"kind": "parallel", "id": "after-rumor", "required": ["task", "schedule"]},
-        effect("task", "environment", "task_introduce", n04.KIND, TASK_KEY),
+        effect("task", "opportunity_task", "task_introduce", n04.KIND, TASK_KEY),
         effect("schedule", "scheduling", "schedule", n05.KIND, SCHEDULE_KEY),
     ]
     raw["thread_goal"] = {"character_id": "mira", "goal_id": "g1"}
