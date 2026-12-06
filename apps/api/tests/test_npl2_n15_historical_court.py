@@ -153,9 +153,6 @@ def _court_case(*, missing_owner=None):
         duration_minutes=30,
         delay_minutes=10,
     )
-    if missing_owner == "schedule":
-        schedule_data["source_event_id"] = "not-an-accepted-source"
-
     # The persisted process waits first, then runs one N03 effect followed
     # by an atomic N04/N02 parallel group. N05 remains a separate natural
     # accepted-event consumer and is intentionally not reserved by this graph.
