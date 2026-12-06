@@ -55,7 +55,7 @@ From `apps/api`:
 ```powershell
 python -m pytest -x -q -p no:cacheprovider tests/test_npl2_n13_dynamic_recipe.py
 ```
-Expected: **15 passed, 0 failed, 0 skipped**. The 10 test functions include a 6-case invalid-graph parameterization.
+Expected: **16 passed, 0 failed, 0 skipped**. The 10 test functions include a 7-case invalid-graph parameterization.
 
 Named cases:
 - `test_live_catalog_uses_exact_n01_to_n05_n06_bindings`
@@ -63,7 +63,7 @@ Named cases:
 - `test_verified_recipe_is_reused_locally_without_second_jev_call`
 - `test_stale_snapshot_binding_is_refused`
 - `test_changed_reviewed_capability_invalidates_cache_and_stale_jev_reply_is_refused`
-- `test_invalid_fake_jev_graph_is_refused_without_cache` (6 parameter cases)
+- `test_invalid_fake_jev_graph_is_refused_without_cache` (7 parameter cases)
 - `test_budget_denial_does_not_call_provider`
 - `test_unconfigured_provider_falls_back_without_fabricating_recipe`
 - `test_provider_error_is_recorded_without_fabricating_a_recipe`
@@ -97,7 +97,7 @@ No frontend, F3, F6, F8, Saved/Ephemeral API, N08 execution, real provider or fu
 
 ## Pass criteria
 
-- Every command exits 0. N13 direct suite is exactly 15 passed / 0 failed / 0 skipped.
+- Every command exits 0. N13 direct suite is exactly 16 passed / 0 failed / 0 skipped.
 - A real Fake JEV port call returns a novel graph containing at least three distinct live NPL primitive types; every node is rebound by N06.
 - Malformed, unknown, stale, cyclic, disconnected, duplicate exact capability use, too-small and dependency-mismatched recipes are refused without cache admission or world-state mutation.
 - Budget denial, unavailable provider and provider failure do not invent a recipe or mutate world state.
