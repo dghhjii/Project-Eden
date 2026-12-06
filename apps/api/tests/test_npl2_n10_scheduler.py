@@ -20,7 +20,7 @@ from test_npl2_n09_lifecycle import _add_f7_goal_thread, _seeded_waiting_case
 from test_npl2_n04_environment_task import accepted_actor_event
 
 
-def _seeded_delay_case(delay_minutes=5):
+def _seeded_delay_case(delay_minutes=5, schedule_delay_minutes=None):
     world, initial, _ = n08_fixture(live=True, activate=True)
     initial, thread_id, _ = _add_f7_goal_thread(world, initial)
 
@@ -30,9 +30,10 @@ def _seeded_delay_case(delay_minutes=5):
     schedule_entity = next(row for row in world.world_bible.entities
                            if row.ref.id == "meeting" and n05.CONFIG in row.components)
     schedule_data = schedule_entity.components[n05.CONFIG].data
+    schedule_delay_minutes = delay_minutes if schedule_delay_minutes is None else schedule_delay_minutes
     schedule_data.update(
         operation="schedule", source_event_id="n10-schedule-source",
-        delay_minutes=delay_minutes,
+        delay_minutes=schedule_delay_minutes,
     )
     initial.events.append(accepted_actor_event(initial, "n10-schedule-source"))
     proposal = next(row for row in n05.proposals_for(world, initial)
@@ -42,7 +43,7 @@ def _seeded_delay_case(delay_minutes=5):
         world, initial, proposal,
     )
     assert accepted_schedule is not None
-    due = op.clock(initial) + delay_minutes
+    due = op.clock(initial) + schedule_delay_minutes
     assert n05.row_for(world, initial, "meeting").due == due
 
     program_entity = next(row for row in world.world_bible.entities
@@ -545,7 +546,9 @@ def test_n10_nested_program_cursor_resumes_through_parent_thread_and_saved_api(
 
 
 def _seeded_branch_recheck_case():
-    world, initial, _, thread_id = _seeded_delay_case()
+    world, initial, _, thread_id = _seeded_delay_case(
+        delay_minutes=5, schedule_delay_minutes=10,
+    )
     entry = next(row for row in world.world_bible.entities
                  if row.ref.id == "mixed" and compiler.CONFIG in row.components)
     raw = entry.components[compiler.CONFIG].data
