@@ -1,7 +1,11 @@
 """N10: real multi-turn game-time Delay scheduling through both API entries."""
 import json
 
-from app.schemas import (NplCompositionObservation, NplWaitObservation, StateDelta, WorldState,\n                         NplProgramContinuationFrame, NplProgramInstanceRecord, NplProgramWaitBoundaryRecord,\n                         StoryThreadGoalRef, StoryThreadRecord)
+from app.schemas import (
+    NplCompositionObservation, NplWaitObservation, StateDelta, WorldState,
+    NplProgramContinuationFrame, NplProgramInstanceRecord,
+    NplProgramWaitBoundaryRecord, StoryThreadGoalRef, StoryThreadRecord,
+)
 from app.repositories.sessions import get_session
 from app.services.state_transition import StateTransitionService, migrate_world_state
 from app.services import npl_dsl_compiler as compiler
