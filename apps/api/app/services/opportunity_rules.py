@@ -260,10 +260,16 @@ def _pruned_occurrence(state: WorldState, revision: int) -> bool:
     # A missing occurrence in a small/recent snapshot is inconsistent, not
     # evidence that a configured opportunity was legitimately opened.
     from app.services.state_transition import MAX_WORLD_EVENTS
+    from app.services.npl_constraints_scheduling import retained_n10_fire_ids
+    pins = retained_n10_fire_ids(state)
+    ordinary = [event for event in state.events if event.id not in pins]
+    # A pin consumes a bounded slot, but is not evidence of the age of
+    # the ordinary rolling window. With no pins this is the original test.
     return (len(state.events) == MAX_WORLD_EVENTS
+            and len(ordinary) == MAX_WORLD_EVENTS - len(pins)
             and all(revision < e.turn_index <= state.turn_index
                     and (e.day_index - 1) * 1440 + e.minute_of_day <= clock(state)
-                    for e in state.events)
+                    for e in ordinary)
             and len({e.id for e in state.events}) == MAX_WORLD_EVENTS)
 
 
