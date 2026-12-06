@@ -237,7 +237,7 @@ def test_dynamic_recipe_late_owner_failure_leaves_no_partial_effects(monkeypatch
     monkeypatch.setattr(n05, "proposals_for", lambda *_args, **_kwargs: ())
     result = n08.execute_dynamic_recipe(world, state, outcome.binding, "hero")
     assert result.status == "blocked"
-    assert result.world_state if hasattr(result, "world_state") else result.state == state
+    assert result.state == state
     assert result.state.model_dump_json() == before
 
 
@@ -344,12 +344,26 @@ def test_changed_reviewed_capability_invalidates_cache_and_stale_jev_reply_is_re
     assert len(cache) == 0
 
 
-@pytest.mark.parametrize("fault", ["unknown_capability", "cycle", "extra_key", "two_primitive_types"])
+@pytest.mark.parametrize("fault", [
+    "unknown_capability", "cycle", "extra_key", "two_primitive_types",
+    "unsupported_version", "duplicate_edge", "disconnected", "too_many_nodes",
+])
 def test_invalid_fake_jev_graph_is_refused_without_cache(fault):
     world, state, capabilities = context()
     payload = recipe_payload(world, state, capabilities)
     if fault == "unknown_capability":
         payload["nodes"][0]["capability_id"] = "nplc-" + "0" * 32
+    elif fault == "unsupported_version":
+        payload["version"] = n13.RECIPE_VERSION + 1
+    elif fault == "duplicate_edge":
+        payload["edges"].append(list(payload["edges"][0]))
+    elif fault == "disconnected":
+        payload["edges"] = [["environment", "social"], ["schedule", "schedule"]]
+    elif fault == "too_many_nodes":
+        payload["nodes"] = [
+            {"node_id": f"node-{index}", "capability_id": payload["nodes"][index % 3]["capability_id"]}
+            for index in range(n13.MAX_RECIPE_NODES + 1)
+        ]
     elif fault == "cycle":
         payload["edges"] = [["environment", "social"],
                             ["social", "schedule"], ["schedule", "social"]]
