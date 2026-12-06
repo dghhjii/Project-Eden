@@ -1980,7 +1980,7 @@ def _n11_seed_goal():
     ("reinforce", 45, "active"),
     ("inhibit", 30, "suspended"),
     ("reinforce", 100, "completed"),
-    ("inhibit", 30, "suspended"),
+    ("inhibit", 30, "failed"),
 ])
 def test_n11_direct_cause_records_actual_goal_reinforcement_or_inhibition(kind, progress, status):
     world, seeded, source_id = _n11_seed_goal()
@@ -2065,6 +2065,13 @@ def test_n11_relation_history_is_bounded_and_pruned_with_its_events():
         })
         state = next_state
     assert len(state.npl_event_relations) == 16
+    legacy = state.model_dump(mode="json")
+    legacy.pop("npl_event_relations")
+    assert WorldState.model_validate(legacy).npl_event_relations == []
+    with pytest.raises(ValueError):
+        WorldState.model_validate(state.model_copy(update={
+            "npl_event_relations": state.npl_event_relations * 17,
+        }).model_dump(mode="python"))
     assert state.npl_event_relations == sorted(
         state.npl_event_relations, key=lambda row: (row.created_turn, row.id),
     )
@@ -2095,7 +2102,15 @@ def test_n11_f3_ignores_forged_relation_and_preserves_prior_ledger():
         }],
     })
     accepted_ids = newly_accepted_event_ids(seeded, outcome.state)
-    forged = final.model_copy(update={"npl_event_relations": []}, deep=True)
+    from app.schemas import NplEventRelationRecord
+    actual = final.npl_event_relations[0]
+    forged_relation = NplEventRelationRecord(
+        id="forged-n11-relation", thread_id=actual.thread_id, goal=actual.goal,
+        kind="inhibit", source_event_id=actual.source_event_id,
+        target_event_id=actual.target_event_id, progress_before=30, progress_after=30,
+        status_before="active", status_after="suspended", created_turn=actual.created_turn,
+    )
+    forged = final.model_copy(update={"npl_event_relations": [forged_relation]}, deep=True)
     repaired, warnings = StateTransitionService.apply_story_thread_reconciliation(
         world, seeded, forged, delta, outcome.receipts, accepted_ids, accepted_ids,
     )
