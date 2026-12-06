@@ -5,6 +5,8 @@ URE2 multi-input/multi-output production consumer, N04's exact-event task
 consumer, F7 thread projection and F3 persistence. Saved and Ephemeral APIs
 must agree. All providers are deterministic fakes and the database is temporary.
 """
+import pytest
+
 from app import main as main_module
 from app.repositories.sessions import get_session
 from app.schemas import WorldDefinition, WorldState
@@ -135,6 +137,7 @@ def _genre_world(case):
     }
 
 
+@pytest.mark.parametrize("case", CASES, ids=[case[0] for case in CASES])
 def test_five_distinct_genres_run_npl2_ure2_bridge_through_both_real_apis(
     offline, monkeypatch, case,
 ):
