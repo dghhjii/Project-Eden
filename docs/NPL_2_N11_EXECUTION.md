@@ -1,0 +1,64 @@
+# NPL2 N11 — Multi-event Relations
+
+Status: **IN DEVELOPMENT — implementation committed, local acceptance pending**
+Branch: `feature/npl2-n11-multi-event-20261206`
+Base: N10 finite LOCAL_ACCEPTED candidate on `feature/npl2-n10-cross-turn-scheduler-20261206`
+Contract: `docs/NPL_2_ARCHITECTURE.md` §5, §8 N11 row and §9 negative/long-run requirements.
+
+## Functional boundary
+
+N11 supplies one bounded multi-event relation view over already F3-accepted facts:
+
+- **Cause**: reuse the exact direct `caused_by_event_ids` evidence and F7 E01 retained-event semantics. No text, location, participant similarity, transitive closure or missing-edge inference.
+- **Reinforce / inhibit**: persist a relation only when a newly accepted NPC goal update is directly caused by the prior accepted goal evidence and changes the same canonical goal's progress/status in a direction that N07 can consume. Progress is monotone under the existing F3 contract; inhibition is represented by a valid status transition (for example active → suspended/failed), not by inventing negative progress.
+- **Merge / split**: reuse F7's existing accepted shared-occurrence and direct-causal-fork rules, durable reciprocal StoryThreadRecord lineage and F3 validation. N11 does not create a parallel lineage owner.
+
+This is a director-only planning projection. It does not grant actor knowledge, force an actor decision, create an event, alter a goal, or mutate URE mechanics by itself. The shared-state effect is the accepted NPC goal condition state; actual effects continue through existing F2/F3 and N07/N09/N10 consumers.
+
+## Durable relation contract
+
+`WorldState.npl_event_relations` is an additive, old-save-compatible field (default empty; no schema-version bump). Each reinforce/inhibit record contains:
+
+- stable deterministic identity and canonical F7 thread/goal binding;
+- exact source and target event IDs;
+- before/after goal progress and status;
+- the accepted target turn.
+
+F3 recomputes the ledger from invocation-local `accepted_effect_links`, the current newly accepted event IDs, the prior canonical goal record, and the retained direct causal edge. Client-supplied relation rows are never trusted as new facts. Records are bounded to 16 per thread and 256 globally, evicted oldest-first deterministically, and pruned whenever either referenced event leaves the existing 200-event ledger. No event or relation is reconstructed after pruning.
+
+Cause remains derived from the existing event causal field. Merge/split remain persisted F7 lineage. The director receives one combined bounded relation context with explicit relation kinds and policy text; NPC-facing knowledge projections are unchanged.
+
+## Implementation files
+
+- `apps/api/app/schemas.py`: typed immutable relation record, bounded WorldState field, reference/causality/owner checks, legacy default.
+- `apps/api/app/services/npl_multi_event.py`: deterministic direction classification, F3 recomputation, bounded retention and director relation projection.
+- `apps/api/app/services/state_transition.py`: F3-owned same-turn reconciliation and pruning with the accepted event window.
+- `apps/api/app/services/prompt_builder.py`: director-only cause/effect and F7 lineage context with explicit policy.
+- `apps/api/tests/test_story_threads.py`: actual accepted positive/negative goal transitions, no-cause/private/unchanged negatives, save/reload, old-save default, per-thread/global bounds, event pruning, forged-ledger replacement, F7 merge/split and Saved/Ephemeral director consumption.
+
+## Local acceptance matrix
+
+Run from `apps/api` on one frozen SHA in a detached worktree. OpenCode is read-only; no source edits, commits, pushes, Actions, real provider, real player save or default full backend suite.
+
+1. **N11 focused** — `pytest -q tests/test_story_threads.py -k "n11 or persists_merge_then_split or primary_director_consumes_persistent_merge_split"`
+   - exact direct cause only;
+   - reinforce on progress increase / completion;
+   - inhibit on accepted suspension/failure status;
+   - no cause, no joint witness, private source, unchanged goal state;
+   - relation identity, old-save default, save/reload, 16/thread and 256/global caps;
+   - event-prune cleanup and no resurrection;
+   - F3 canonical recomputation against forged client-supplied relation rows.
+2. **F7 thread graph and lifecycle** — `pytest -q tests/test_story_threads.py`
+   - existing shared occurrence, direct causal fork, merge/split, terminal monotonicity and real prompt-consumer tests.
+3. **N09/N10 interaction** — `pytest -q tests/test_npl2_n09_lifecycle.py tests/test_npl2_n10_scheduler.py`
+   - process-to-thread identity, terminal behavior, due cursor, Saved/Ephemeral and atomic persistence remain unchanged.
+4. **N07 condition consumer** — `pytest -q tests/test_npl2_n07_conditions.py`
+   - the exact goal progress/status source consumed by condition evaluation remains valid; no inferred condition truth.
+5. **F3 session transaction** — `pytest -q tests/test_session_turn_atomicity.py`
+   - Saved/Ephemeral relation projection parity, rollback and duplicate request behavior.
+
+Record exact candidate SHA, command, exit code, pass/fail/skip, elapsed time and logs. No N11 acceptance until all required commands pass. Do not run the default full backend suite.
+
+## Explicit exclusions
+
+No N12 adaptive director, no N13 dynamic recipe/JEV proposal, no real provider, no arbitrary event graph/VM, no extra event database, no new scheduler/clock, no actor knowledge expansion, no forced player/NPC outcomes, no change to the 200-event cap, and no retroactive reconstruction of pruned evidence.
