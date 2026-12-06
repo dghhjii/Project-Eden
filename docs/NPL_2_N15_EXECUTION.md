@@ -1,6 +1,6 @@
 # NPL 2.0 — N15 Formal Exit
 
-Status: **IN PROGRESS**. N15-01, N15-03, N15-04 and N15-05 have bounded LOCAL_ACCEPTED evidence; N15-02 is covered by N14-05; N15-06 is the current HTTP recipe-cache acceptance candidate. No NPL 2.0 formal exit is claimed.
+Status: **IN PROGRESS**. N15-01, N15-03 through N15-08 have bounded LOCAL_ACCEPTED evidence; N15-02 is covered by N14-05. These finite slices do not establish NPL 2.0 formal exit.
 
 ## Entry baseline
 
@@ -133,7 +133,7 @@ The five parameterized cases exercise actual Ephemeral and Saved HTTP turn endpo
 
 ## N15-08 — five-genre 365-day equivalent-time partition closure
 
-**FROZEN_LOCAL_ACCEPTANCE_CANDIDATE / NOT LOCAL_ACCEPTED.** Branch `feature/npl2-n15-08-full-horizon-partition-20261207`; base: exact N15-07 LOCAL_ACCEPTED SHA `f7f1ca481e3912d7fcc35c1d2a18639ca3611e2f`. Changed file: `apps/api/tests/test_npl2_n15_cross_genre.py`; production code unchanged. The accepted N15-03 long-run test is unchanged.
+**LOCAL_ACCEPTED** at exact SHA `dc8ac5f10a490aaa2e0dd4a79588e4c848f7ea4f`, branch `feature/npl2-n15-08-full-horizon-partition-20261207`. User-forwarded Windows-local evidence: five-genre test 5 passed in 162.07s; long-run/URE bridge/N02/N04/turn-atomicity regression 26 passed in 62.74s; total **31 passed / 0 failed / 0 skipped**. Production code unchanged. The accepted N15-03 long-run test remains unchanged.
 
 N15-01 already creates five mechanically distinct, manually reviewed ancient, wuxia, cultivation, modern and science-fiction worlds, then drives the real N02 grant → URE2 multi-input/multi-output production → N04 exact-event task path through Saved and Ephemeral HTTP. N15-08 extends each of those five actual post-production states through one full 365-day horizon using two legal partitions: two 720-minute transitions/day and four 360-minute transitions/day. It compares the complete semantic WorldState at **7, 30 and 365 days**. Before normalization, each generated schedule event's `turn_index` is checked against the event's absolute minute and the partition size; the event's ID, timestamp, visibility, causal links, summary and all other fields remain exact. For schedule memories, the source event, witness, content, importance and source reference remain exact; their generated ID and `turn_index` are first checked against the source event, then projected to the stable `(source_event_id, character_id)` identity because the generated ID embeds the accepting turn. The top-level `turn_index` is likewise the expected partition commit count. Event and memory collections are sorted by semantic keys before comparison; no unrelated fields are dropped. Resources, tasks, NPL/F7 projections, and all other serialized state fields must match. All transitions must be accepted without warnings. The existing N15-03 730-Saved-turn, multi-process, backup/restore evidence remains separately unchanged.
 
@@ -144,18 +144,18 @@ python -m pytest -q tests/test_npl2_n15_cross_genre.py
 python -m pytest -q tests/test_npl2_n15_long_run.py tests/test_npl2_n14_ure_bridge.py tests/test_npl2_n02_consumers.py tests/test_npl2_n04_environment_task.py tests/test_session_turn_atomicity.py
 ```
 
-Require both commands to exit 0 with zero failures/errors/skips/xfails; capture exact HEAD, collection/pass/fail/skip/xfail counts, elapsed time and logs. OpenCode is read-only. Do not run the default backend full suite or GitHub Actions. Synthetic reviewed worlds, Fake providers and disposable SQLite only; no live provider or real player save. Passing N15-08 closes only five-genre 360-vs-720-minute partition equivalence through 365 days, not NPL2 formal exit.
+Acceptance commands and the 31-pass evidence are retained above as the exact-scope record. The five genres (ancient/wuxia/cultivation/modern/scifi) each completed 365 game days under 360/720-minute partitions, with full semantic state equivalence at days 7/30/365. This closes only that finite long-run equivalence slice, not NPL2 formal exit.
 
 ## Remaining N15 formal-exit obligations
 
-N15-01 through N15-07 are bounded integration/consumer slices; N15-08 is the current full-horizon partition candidate. The formal exit remains blocked until evidence covers the complete NPL 2.0 matrix:
+N15-01 through N15-08 are bounded integration/consumer/long-run slices. The formal exit remains blocked until evidence covers the complete NPL 2.0 matrix:
 
 1. **All 25 registered operations:** each needs a real positive and negative downstream consumer. Reuse existing tests only when the exact behavior and consumer are actually asserted; a registry entry, static validator, or test-name inventory is not proof.
 2. **Five genre workflows:** historical/ancient politics, wuxia, cultivation, modern workplace/business, and science-fiction settings must differ in mechanics and actual outcomes, not merely labels or resource names. N15-01 covers one shared N02/URE2/N04 workflow across five distinct mechanical contracts; N15-02 is covered by N14-05; N14-06/07 add N11–N13 director/URE consumers; N15-06 adds verified N13 cache lifecycle through HTTP. The full cross-genre N03/N05/N08–N13 interaction matrix still requires evidence.
-3. **Long-run game time:** bounded N15-03 LOCAL_ACCEPTED evidence covers two active processes, F7 merge/split/terminal outcomes, 7/30/365-day checkpoints, 730 saved turns, SQLite backup/restore and replay integrity. N15-08 extends equivalent-time comparison from day 7 to all 7/30/365-day checkpoints (360-minute versus 720-minute partitions); it remains pending exact-SHA Windows acceptance.
+3. **Long-run game time:** bounded N15-03 LOCAL_ACCEPTED evidence covers two active processes, F7 merge/split/terminal outcomes, 7/30/365-day checkpoints, 730 saved turns, SQLite backup/restore and replay integrity. N15-08 is now LOCAL_ACCEPTED and proves five actual genre production worlds remain semantically equivalent under 360-minute versus 720-minute partitions at 7/30/365-day checkpoints (31 passed).
 4. **Failure and authority boundaries:** forged IDs/refs/amounts, unsupported operations, unknown/contradictory guards, stale revisions, permission escalation, forced NPC intention, invalid knowledge, duplicate effects, exhausted budgets, resource conflicts, recursion/loop bounds, cancel/reschedule, rollback/retry/replay, old-save migration and scope isolation.
 5. **Performance:** N15-04 LOCAL_ACCEPTED pins the synthetic 8-program/8-due-process workload and thresholds; Windows evidence records latency, throughput, traced peak memory and zero provider calls. Any additional formal workload/AST bounds must remain fixed before measurement.
-6. **URE2 joint integration:** prove NPL effects consume actual accepted URE2 results through shared WorldState/F3 contracts, not preview values or fabricated fields.
+6. **URE2 joint integration:** N14-02/N15-01 prove NPL N02 grants feed actual accepted URE2 multi-input/multi-output results consumed by N04 through shared WorldState/F3 contracts, not preview values. The remaining cross-genre joint path must connect those five distinct production worlds to N03/N05/N08–N13 real consumers.
 7. **Formal gate:** exact frozen SHA, complete required Windows-local matrix and evidence. This is distinct from a local acceptance of an individual N15 slice. F9 remains blocked until URE2 and NPL2 formal exits are both accepted.
 
 The current higher-authority workflow is `PROJECT_MASTER_PLAN.md §0.16` and `AGENTS.md §6`: OpenCode is a read-only Windows-local acceptance runner, and Windows local evidence is the validation gate. Older architecture wording about CI/independent-main evidence is superseded for the current workflow; do not run GitHub Actions as an acceptance dependency or bypass any platform protection.
