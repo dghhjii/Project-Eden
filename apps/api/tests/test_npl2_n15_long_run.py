@@ -259,10 +259,28 @@ def _multi_process_lineage():
     return world, terminal
 
 
-def _canonical_long_run_state(state):
+def _schedule_partition_projection(state, initial, minutes):
+    # A schedule event's absolute time is partition-independent, but its
+    # turn_index identifies the actual accepting transaction. Check that
+    # revision on each path before comparing every other event field.
+    initial_ids = {event.id for event in initial.events}
+    rows = []
+    for event in state.events:
+        row = event.model_dump(mode="json")
+        if event.id not in initial_ids and event.event_type == "npc_schedule":
+            elapsed = (event.day_index - 1) * DAY + event.minute_of_day - _clock(initial)
+            assert 0 < elapsed <= _clock(state) - _clock(initial)
+            expected_turn = initial.turn_index + (elapsed + minutes - 1) // minutes
+            assert event.turn_index == expected_turn, (event.id, event.turn_index, expected_turn)
+            del row["turn_index"]
+        rows.append(row)
+    return rows
+
+
+def _canonical_long_run_state(state, initial, minutes):
     return {
         "clock": (state.world_time, state.day_index, state.minute_of_day),
-        "events": state.events,
+        "events": _schedule_partition_projection(state, initial, minutes),
         "goals": state.npc_goals,
         "threads": state.story_threads,
         "relations": state.npl_event_relations,
@@ -335,8 +353,8 @@ def test_npl2_multiprocess_history_survives_7_30_365_days_and_backup_restore(
             chunked_seven_day = _advance_memory_only(
                 reviewed_world, chunked_seven_day, 360, 28,
             )
-            assert _canonical_long_run_state(chunked_seven_day) == (
-                _canonical_long_run_state(state)
+            assert _canonical_long_run_state(chunked_seven_day, initial, 360) == (
+                _canonical_long_run_state(state, initial, 720)
             )
 
         if day in checkpoints:
