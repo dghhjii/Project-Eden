@@ -2112,9 +2112,45 @@ def test_n11_f3_ignores_forged_relation_and_preserves_prior_ledger():
         status_before="active", status_after="suspended", created_turn=actual.created_turn,
     )
     forged = final.model_copy(update={"npl_event_relations": [forged_relation]}, deep=True)
+    forged_context = director_event_relation_context(build_story_graph(world, forged), forged)
+    assert not any(row["relation_id"] == forged_relation.id for row in forged_context)
     repaired, warnings = StateTransitionService.apply_story_thread_reconciliation(
         world, seeded, forged, delta, outcome.receipts, accepted_ids, accepted_ids,
     )
     assert not warnings
     assert repaired.npl_event_relations == final.npl_event_relations
     assert len(repaired.npl_event_relations) == 1
+
+
+def test_n11_old_relation_stops_projecting_when_goal_moves_to_unrelated_new_evidence():
+    world, seeded, source_id = _n11_seed_goal()
+    reinforced, _, _ = _apply_and_reconcile_threads(world, seeded, {
+        "time_advance_minutes": 0,
+        "events": [{
+            "id": "n11-first-reinforcement", "summary": "直接因果强化",
+            "participant_character_ids": ["mira"],
+            "known_by_character_ids": ["mira"],
+            "caused_by_event_ids": [source_id], "importance": 2,
+        }],
+        "npc_goal_updates": [{
+            "character_id": "mira", "goal_id": "g1", "status": "active",
+            "progress": 45, "source_event_id": "n11-first-reinforcement",
+        }],
+    })
+    assert len(reinforced.npl_event_relations) == 1
+    old_relation = reinforced.npl_event_relations[0]
+    next_state, _, _ = _apply_and_reconcile_threads(world, reinforced, {
+        "time_advance_minutes": 0,
+        "events": [{
+            "id": "n11-unrelated-progress", "summary": "没有直接因果链接的新进展",
+            "participant_character_ids": ["mira"],
+            "known_by_character_ids": ["mira"], "importance": 2,
+        }],
+        "npc_goal_updates": [{
+            "character_id": "mira", "goal_id": "g1", "status": "active",
+            "progress": 60, "source_event_id": "n11-unrelated-progress",
+        }],
+    })
+    assert old_relation in next_state.npl_event_relations
+    context = director_event_relation_context(build_story_graph(world, next_state), next_state)
+    assert not any(row["relation_id"] == old_relation.id for row in context)
