@@ -1,14 +1,16 @@
 # Project Eden — ACTIVE WORK
 
-## Current NPL2 handoff — N09 accepted, N10 implementation active (2026-12-06)
+## Current NPL2 handoff — N10 LOCAL_ACCEPTED, N11 implementation active (2026-12-06)
 
-- N09 finite scope is **LOCAL_ACCEPTED** at exact tested code/test SHA `2fa2cd431818fc3fd9acf5fc2104214b5cfac3d9` (GitHub ref verified before documentation-only handoff commits). OpenCode report: `work/eden-n09-recheck-2fa2.md`. Windows results: N09 23 + F7 52 + N08 47 + F3 save 11 + N06 63 + N07 52 = 248 passed, zero failures/skips.
-- Acceptance boundary: actual Saved/Ephemeral HTTP resolved and injected 409 rollback passed; Merge/Split passed through actual F3 service reconciliation, not HTTP end-to-end. Abandoned full F3, HTTP Merge/Split E2E, concurrent processes, real providers/saves and full backend remain untested. No blocking reproducible product defect found.
-- N09 production is frozen; no further N09 scope expansion. Exact acceptance and limitations: `docs/NPL_2_N09_EXECUTION.md`.
-- N10 is the next serial module. Its contract is `docs/NPL_2_ARCHITECTURE.md` §5 (runtime evolution), §8 N10 row, and §9 mandatory long-run/restore/termination matrix. N10 owns real multi-turn Delay/Repeat due-time execution, fresh N07 condition re-evaluation, persisted cursor consumption/resume, restore/replay safety and terminal cleanup.
-- Reuse F4 game clock/scheduler, N06 typed compiler, N07 tri-state evaluator, N08 composition executor and N09 process identity. Do not add a second clock/state writer, wall-clock scheduler, arbitrary code execution, live provider or real save access.
-- Only current ChatGPT ordinary chat writes source/tests/docs/GitHub. OpenCode is read-only Windows local acceptance. No Codex/Work/Codex Workbench, no parallel developer, no Actions gate, no force-push or merge.
-- N10 feature branch will start from the N09 accepted checkpoint plus this documentation handoff; preserve all N09 commits and no merge to main implied.
+- **N10 finite scope is LOCAL_ACCEPTED** at user-reported exact candidate `4c354ce1fd1df20fec40fc5162fac08d74c8f4657`, branch `feature/npl2-n10-cross-turn-scheduler-20261206`. OpenCode report: `work/eden-n10-accept-4c354ce.md`.
+- User-forwarded Windows results: six commands, all exit 0 — N10 17, N08 47, N06/N09 86, N05/director opportunities 53, turn coordinator 14, story threads/session atomicity 53 = **270 passed / 0 failed / 0 skipped**. Separate historical-retention regression: 165 passed; FIRE-pin mutation probe detected the intended mutation. This is N10 finite acceptance only, not full NPL2 exit.
+- Original project worktree remained clean at acceptance baseline `2b0737442a67168f810885dc094c8e47d5cede63`; OpenCode used detached acceptance and made no source changes.
+- **N11 is the next serial module**, branch `feature/npl2-n11-multi-event-20261206`, created directly from the accepted N10 branch without rewriting its history. Contract: `docs/NPL_2_ARCHITECTURE.md` §5, §8 N11 and §9; execution plan: `docs/NPL_2_N11_EXECUTION.md`.
+- N11 owns bounded direct cause / reinforce / inhibit event relations tied to actual accepted shared goal progress/status changes, plus director-only integration of F7's already verified Merge/Split lineage. F3 remains the only writer; F7 remains canonical thread identity; N07 consumes goal conditions. No second event database, no event resurrection, no broader scheduler, no new clock or state writer.
+- Durable N11 effect relations are bounded to 16 per thread / 256 globally and pruned with their exact source/target events under the existing 200-event window. Legacy snapshots default to an empty relation ledger.
+- **Only this ChatGPT ordinary chat writes** source/tests/docs/GitHub. Codex is read-only monitoring/coordination/forwarding. OpenCode is read-only Windows-local acceptance. No Work/Workbench/Codex project writes, no parallel developer, no GitHub Actions acceptance, no default full backend regression, no real providers or real player saves, no force-push/overwrite/merge.
+- N11 is in development and has not been locally accepted. Freeze one complete candidate before sending the matrix in `docs/NPL_2_N11_EXECUTION.md` to OpenCode.
+
 
 
 Updated: 2026-12-05  
