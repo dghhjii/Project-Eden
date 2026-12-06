@@ -4,6 +4,7 @@ Internal engine, not a public execution endpoint or an independent state writer.
 F4 owns time, N09 owns durable process identity, N10 owns due-time continuation,
 and F3 remains the only state writer.
 """
+import logging
 from dataclasses import dataclass, replace
 
 from app.domain import narrative_dsl as dsl
@@ -17,6 +18,8 @@ from app.services import npl_constraints_scheduling as scheduling
 from app.services import opportunity_rules as op
 from app.services.director_opportunities import ranked_opportunity_candidates
 from app.services.state_transition import StateTransitionService as F3
+
+logger = logging.getLogger(__name__)
 
 
 class Refused(ValueError):
@@ -527,7 +530,11 @@ def execute_reviewed_stage(world, state, binding, observer_id, *, director=None)
         return CompositionResult("accepted" if ids else "no_op", changed, ids, trace)
     except Deferred as pending:
         return CompositionResult("waiting", state, boundary=pending.boundary)
-    except (ValueError, TypeError, KeyError, AttributeError):
+    except (ValueError, TypeError, KeyError, AttributeError) as error:
+        logger.warning(
+            "N08 reviewed composition blocked for %s (%s): %s",
+            binding.compiled.program_id, type(error).__name__, error,
+        )
         return CompositionResult("blocked", state)
 
 
