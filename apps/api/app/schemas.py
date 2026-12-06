@@ -602,6 +602,52 @@ class StoryThreadGoalRef(BaseModel):
     goal_id: str = Field(min_length=1, max_length=64)
 
 
+class NplEventRelationRecord(BaseModel):
+    """F3-accepted relation between a prior cause and a goal-changing event."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    id: str = Field(min_length=1, max_length=96)
+    thread_id: str = Field(min_length=1, max_length=96)
+    goal: StoryThreadGoalRef
+    kind: Literal["reinforce", "inhibit"]
+    source_event_id: str = Field(min_length=1, max_length=96)
+    target_event_id: str = Field(min_length=1, max_length=96)
+    progress_before: int = Field(ge=0, le=100)
+    progress_after: int = Field(ge=0, le=100)
+    status_before: Literal["active", "suspended", "completed", "failed", "abandoned"]
+    status_after: Literal["active", "suspended", "completed", "failed", "abandoned"]
+    created_turn: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def direction_matches_actual_change(self):
+        progress_direction = (
+            1 if self.progress_after > self.progress_before else
+            -1 if self.progress_after < self.progress_before else 0
+        )
+        positive_status = {
+            ("suspended", "active"), ("active", "completed"),
+            ("suspended", "completed"),
+        }
+        negative_status = {
+            ("active", "suspended"), ("active", "failed"),
+            ("active", "abandoned"), ("suspended", "failed"),
+            ("suspended", "abandoned"),
+        }
+        status_pair = (self.status_before, self.status_after)
+        status_direction = (1 if status_pair in positive_status else
+                            -1 if status_pair in negative_status else 0)
+        if progress_direction and status_direction and progress_direction != status_direction:
+            raise ValueError("N11 event relation has conflicting goal progress/status direction")
+        direction = progress_direction or status_direction
+        expected = "reinforce" if direction > 0 else "inhibit" if direction < 0 else None
+        if expected is None or self.kind != expected:
+            raise ValueError("N11 relation kind must match an actual directional goal-state change")
+        if self.source_event_id == self.target_event_id:
+            raise ValueError("N11 event relation cannot be self-referential")
+        return self
+
+
 class StoryThreadRecord(BaseModel):
     """Durable director-only thread identity and accepted merge/split lineage."""
 
@@ -874,6 +920,8 @@ class WorldState(BaseModel):
     story_threads: list[StoryThreadRecord] = Field(default_factory=list, max_length=128)
     # N09 process identity/cursor projection; F7 threads remain canonical story identity.
     npl_program_instances: list[NplProgramInstanceRecord] = Field(default_factory=list, max_length=128)
+    # N11 bounded event-to-event effects; references are pruned with their source events.
+    npl_event_relations: list[NplEventRelationRecord] = Field(default_factory=list, max_length=256)
     npc_plans: list[NPCPlanRecord] = Field(default_factory=list, max_length=50)
     npc_travel: list[NPCTravelRecord] = Field(default_factory=list, max_length=100)
     faction_states: list[FactionStateRecord] = Field(default_factory=list, max_length=50)
@@ -1028,6 +1076,38 @@ class WorldState(BaseModel):
             raise ValueError(
                 "WorldState.entity_states is reserved for non-legacy extension entities"
             )
+        return self
+
+    @model_validator(mode="after")
+    def validate_npl_event_relations(self) -> WorldState:
+        relations = self.npl_event_relations
+        ids = [item.id for item in relations]
+        identities = [(item.thread_id, item.kind, item.source_event_id, item.target_event_id,
+                       item.goal.character_id, item.goal.goal_id) for item in relations]
+        if len(ids) != len(set(ids)) or len(identities) != len(set(identities)):
+            raise ValueError("N11 event relation identities must be unique")
+        events = {event.id: event for event in self.events}
+        threads = {thread.id: thread for thread in self.story_threads}
+        for item in relations:
+            source, target = events.get(item.source_event_id), events.get(item.target_event_id)
+            thread = threads.get(item.thread_id)
+            key = (item.goal.character_id, item.goal.goal_id)
+            if (source is None or target is None or thread is None
+                    or key not in {(goal.character_id, goal.goal_id) for goal in thread.goal_keys}):
+                raise ValueError("N11 event relation must reference retained events and a canonical F7 thread")
+            if (item.created_turn > self.turn_index or target.turn_index != item.created_turn
+                    or (source.day_index, source.minute_of_day, source.turn_index)
+                       >= (target.day_index, target.minute_of_day, target.turn_index)
+                    or item.source_event_id not in target.caused_by_event_ids):
+                raise ValueError("N11 event relation requires a direct earlier accepted cause")
+            if (key[0] not in source.known_by_character_ids
+                    or key[0] not in target.known_by_character_ids):
+                raise ValueError("N11 event relation evidence must be known by its goal owner")
+        per_thread = {}
+        for item in relations:
+            per_thread[item.thread_id] = per_thread.get(item.thread_id, 0) + 1
+        if any(count > 16 for count in per_thread.values()):
+            raise ValueError("N11 event relation per-thread capacity exceeded")
         return self
 
     @model_validator(mode="after")
