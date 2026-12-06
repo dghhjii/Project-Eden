@@ -1,6 +1,6 @@
 # NPL 2.0 — N15 Formal Exit
 
-Status: **IN PROGRESS**. N15-01, N15-03, N15-04, N15-05, N15-06, N15-07, N15-08, N15-09 and N15-10 have bounded LOCAL_ACCEPTED evidence; N15-02 is covered by N14-05; N15-11 is the current cross-genre recipe-authority candidate. No NPL 2.0 formal exit is claimed.
+Status: **IN PROGRESS**. N15-01, N15-03, N15-04, N15-05, N15-06, N15-07, N15-08, N15-09, N15-10 and N15-11 have bounded LOCAL_ACCEPTED evidence; N15-02 is covered by N14-05; N15-12 is the current cross-genre Saved Turn rollback/retry/replay candidate. No NPL 2.0 formal exit is claimed.
 
 ## Entry baseline
 
@@ -170,28 +170,34 @@ Both commands were run at the exact SHA and reported 31 passed / 0 failed / 0 sk
 
 ## N15-11 — cross-genre N13 recipe refusal and authority boundaries
 
-**FROZEN_LOCAL_ACCEPTANCE_CANDIDATE / NOT LOCAL_ACCEPTED.** Branch `feature/npl2-n15-11-cross-genre-recipe-authority-20261207`, based on exact N15-10 LOCAL_ACCEPTED SHA `ca74f08042c97efff83ee812e31889b59a75a155`. New test: `apps/api/tests/test_npl2_n15_11_cross_genre_recipe_authority.py`; production code unchanged.
+**LOCAL_ACCEPTED** at exact SHA `7398df1771aa67b3fe2bc9021926d93495ad9612`, branch `feature/npl2-n15-11-cross-genre-recipe-authority-20261207`. User-forwarded Windows evidence: 40 cross-genre authority cases + 74 N13/N15-05 regressions + 167 N06/N07/N08/N15-09/N15-10 regressions = **281 passed / 0 failed**. Production code unchanged.
 
-The matrix reuses the five mechanically distinct, reviewed N15-09/N15-10 worlds. Across both Saved and Ephemeral scopes it checks three forged JEV proposal classes (unknown capability ID, invented write-set/permission, duplicate edge): each must be refused, make exactly one fake provider call, leave the recipe cache empty, and preserve WorldDefinition/WorldState byte-for-byte. A second matrix admits a valid read-only recipe binding, then proves both a changed WorldState snapshot and a changed reviewed N04 dependency invalidate that binding. Admission alone must never populate the verified cache. This is bounded cross-genre N13 authority evidence; it does not claim closure of every failure boundary in item 4.
+The accepted matrix reuses five mechanically distinct reviewed worlds across Saved and Ephemeral scopes. Unknown capability IDs, invented write-sets and duplicate edges are refused without cache or WorldDefinition/WorldState mutation. Valid bindings are invalidated by changed WorldState snapshots and changed reviewed N04 dependencies.
+
+## N15-12 — cross-genre Saved Turn rollback, exact retry and replay refusal
+
+**FROZEN_LOCAL_ACCEPTANCE_CANDIDATE / NOT LOCAL_ACCEPTED.** Branch `feature/npl2-n15-12-cross-genre-saved-rollback-20261207`, based on exact N15-11 LOCAL_ACCEPTED SHA `7398df1771aa67b3fe2bc9021926d93495ad9612`. New test: `apps/api/tests/test_npl2_n15_12_cross_genre_saved_rollback.py`; production code unchanged.
+
+Five mechanically distinct reviewed worlds (ancient, wuxia, cultivation, modern workplace and science-fiction) each execute the actual N03/N04/N05 consumers through the N13 → N08 dynamic recipe path and the Saved Turn HTTP endpoint. A forced SQLite insert failure must leave the saved WorldState, history, turn count and runtime metadata unchanged; the exact same request ID must then commit the three owner receipts once; replay of the committed request must return 409 without adding another turn or receipt. The N13 recipe structure is fake-JEV supplied and locally rebound on retry. This extends the existing one-world N08 rollback proof to all five genre worlds and the complete N13 consumer path; it does not close the remaining full failure/authority matrix.
 
 From `apps/api`, sequentially at the exact frozen HEAD:
 
 ```powershell
-python -m pytest -q tests/test_npl2_n15_11_cross_genre_recipe_authority.py
-python -m pytest -q tests/test_npl2_n13_dynamic_recipe.py tests/test_npl2_n15_05_primitive_consumers.py
-python -m pytest -q tests/test_npl2_n06_typed_dsl.py tests/test_npl2_n07_conditions.py tests/test_npl2_n08_composition.py tests/test_npl2_n15_09_ancient_world_integration.py tests/test_npl2_n15_10_remaining_genres_integration.py
+python -m pytest -q tests/test_npl2_n15_12_cross_genre_saved_rollback.py
+python -m pytest -q tests/test_npl2_n15_09_ancient_world_integration.py tests/test_npl2_n15_10_remaining_genres_integration.py tests/test_npl2_n15_06_recipe_cache_http.py
+python -m pytest -q tests/test_npl2_n08_composition.py tests/test_npl2_n09_lifecycle.py tests/test_npl2_n10_scheduler.py tests/test_session_turn_atomicity.py
 ```
 
-Require zero failures/errors/skips/xfails. Capture exact HEAD, counts, exit codes, elapsed time and logs. Synthetic reviewed worlds, Fake JEV and disposable in-memory state only; no live provider, real player save, default backend full suite or GitHub Actions. **NOT LOCAL_ACCEPTED** pending exact-SHA Windows evidence.
+Require zero failures/errors/skips/xfails. Capture exact HEAD, counts, exit codes, elapsed time and logs. Synthetic reviewed worlds, Fake primary/JEV and disposable SQLite only; no live provider, real player save, default backend full suite or GitHub Actions. **NOT LOCAL_ACCEPTED** pending exact-SHA Windows evidence.
 
 ## Remaining N15 formal-exit obligations
 
-N15-01 through N15-10 now have bounded accepted evidence except N15-11, which is the current cross-genre negative recipe-authority candidate. N15-08 closes the 365-day equivalent-time partition matrix; N15-09/10 close the five-genre positive URE2-to-NPL consumer path. The formal exit remains blocked until evidence covers the complete NPL 2.0 matrix:
+N15-01 through N15-11 now have bounded accepted evidence; N15-08 closes the 365-day equivalent-time partition matrix; N15-09/10 close the five-genre positive URE2-to-NPL consumer path. N15-12 is the current five-genre Saved Turn rollback/retry/replay candidate. The formal exit remains blocked until evidence covers the complete NPL 2.0 matrix:
 
 1. **All 25 registered operations:** each needs a real positive and negative downstream consumer. Reuse existing tests only when the exact behavior and consumer are actually asserted; a registry entry, static validator, or test-name inventory is not proof.
 2. **Five genre workflows:** historical/ancient politics, wuxia, cultivation, modern workplace/business, and science-fiction settings must differ in mechanics and actual outcomes, not merely labels or resource names. N15-01 covers one shared N02/URE2/N04 workflow across five distinct mechanical contracts; N15-02 is covered by N14-05; N15-07 covers N03/N04/N05 and N11–N13 consumers across five genres; N15-09/10 prove the complete positive URE2 + N03/N04/N05 + N08/N11/N12/N13 HTTP chain across all five settings. N15-11 adds cross-genre N13 forged-proposal and stale-binding refusal evidence; broader failure/authority boundaries remain subject to the remaining matrix.
 3. **Long-run game time:** bounded N15-03 LOCAL_ACCEPTED evidence covers two active processes, F7 merge/split/terminal outcomes, 7/30/365-day checkpoints, 730 saved turns, SQLite backup/restore and replay integrity. N15-08 LOCAL_ACCEPTED at `dc8ac5f10a490aaa2e0dd4a79588e4c848f7ea4f` extends equivalent-time comparison to all 7/30/365-day checkpoints (360-minute versus 720-minute partitions); user-forwarded Windows matrix: 31 passed / 0 failed.
-4. **Failure and authority boundaries:** forged IDs/refs/amounts, unsupported operations, unknown/contradictory guards, stale revisions, permission escalation, forced NPC intention, invalid knowledge, duplicate effects, exhausted budgets, resource conflicts, recursion/loop bounds, cancel/reschedule, rollback/retry/replay, old-save migration and scope isolation. N15-11 specifically covers cross-genre N13 unknown-capability, invented-write-set and duplicate-edge refusal plus snapshot/dependency pinning in Saved/Ephemeral scopes; it does not close the full list.
+4. **Failure and authority boundaries:** forged IDs/refs/amounts, unsupported operations, unknown/contradictory guards, stale revisions, permission escalation, forced NPC intention, invalid knowledge, duplicate effects, exhausted budgets, resource conflicts, recursion/loop bounds, cancel/reschedule, rollback/retry/replay, old-save migration and scope isolation. N15-11 LOCAL_ACCEPTED specifically covers cross-genre N13 unknown-capability, invented-write-set and duplicate-edge refusal plus snapshot/dependency pinning in Saved/Ephemeral scopes. N15-12 currently tests (pending local evidence) actual five-genre Saved Turn SQLite rollback, exact retry and replay refusal through N13/N08/N03/N04/N05.
 5. **Performance:** N15-04 LOCAL_ACCEPTED pins the synthetic 8-program/8-due-process workload and thresholds; Windows evidence records latency, throughput, traced peak memory and zero provider calls. Any additional formal workload/AST bounds must remain fixed before measurement.
 6. **URE2 joint integration:** N15-09/10 LOCAL_ACCEPTED prove NPL consumers run after actual accepted URE2 multi-input/multi-output production through Saved/Ephemeral WorldState/F3 contracts, including exact production-event task linkage and subsequent N03/N04/N05/N08/N11/N12/N13 effects. Remaining negative/rollback paths stay subject to the failure matrix.
 7. **Formal gate:** exact frozen SHA, complete required Windows-local matrix and evidence. This is distinct from a local acceptance of an individual N15 slice. F9 remains blocked until URE2 and NPL2 formal exits are both accepted.
