@@ -1,6 +1,6 @@
 # NPL 2.0 — N15 Formal Exit
 
-Status: **IN PROGRESS**. N15-01, N15-03, N15-04 and N15-05 have bounded LOCAL_ACCEPTED evidence; N15-02 is covered by N14-05; N15-06 is the current HTTP recipe-cache acceptance candidate. No NPL 2.0 formal exit is claimed.
+Status: **IN PROGRESS**. N15-01, N15-03, N15-04, N15-05, N15-07 and N15-09 have bounded LOCAL_ACCEPTED evidence; N15-02 is covered by N14-05; N15-08 remains pending Windows acceptance; N15-10 is the current four-genre full-stack candidate. No NPL 2.0 formal exit is claimed.
 
 ## Entry baseline
 
@@ -146,12 +146,34 @@ python -m pytest -q tests/test_npl2_n15_long_run.py tests/test_npl2_n14_ure_brid
 
 Require both commands to exit 0 with zero failures/errors/skips/xfails; capture exact HEAD, collection/pass/fail/skip/xfail counts, elapsed time and logs. OpenCode is read-only. Do not run the default backend full suite or GitHub Actions. Synthetic reviewed worlds, Fake providers and disposable SQLite only; no live provider or real player save. Passing N15-08 closes only five-genre 360-vs-720-minute partition equivalence through 365 days, not NPL2 formal exit.
 
+## N15-09 — ancient-world production and dynamic-story integration
+
+## NPL2-N15-09 — ancient-world production and dynamic-story integration (2026-12-07)
+
+**LOCAL_ACCEPTED** at exact SHA `3fedc8ea1d0942996d0dbb0e635fec386765cacd`, branch `feature/npl2-n15-09-ancient-world-minimal-20261207`. User-forwarded OpenCode Windows evidence: focused ancient-world test 1 passed; N13 recipe/Director HTTP and URE result-consumption plus N08/N03/N04/N05 regressions 107 passed; total **108 passed / 0 failed**. One test file changed (+21/-1 relative to its preceding checkpoint); production code unchanged. It proves the ancient production contract through N02 grant, actual URE2 multi-input/multi-output Saved/Ephemeral settlement, exact-event N04 task, N03/N04/N05 accepted-event consumers, N08/N11/N12/N13 HTTP recipe path, cooldown, cache/usage and persistence. The branch is sealed; N15-10 extends the same end-to-end proof to the four remaining genres. This is a bounded slice, not NPL2 formal exit.
+
+
+## N15-10 — remaining four genres through production and dynamic-story HTTP
+
+## NPL2-N15-10 — remaining four genres through production and dynamic-story HTTP (2026-12-07)
+
+- Branch: `feature/npl2-n15-10-remaining-genres-full-stack-20261207`; exact base: N15-09 LOCAL_ACCEPTED SHA `3fedc8ea1d0942996d0dbb0e635fec386765cacd`.
+- Candidate test: `apps/api/tests/test_npl2_n15_10_remaining_genres_integration.py`; production code unchanged.
+- Four parameterized cases cover wuxia, cultivation, modern workplace and science-fiction. Each uses its own N15-01 reviewed production mechanics (two inputs, primary output and by-product), then traverses N02 grant, actual URE2 Saved/Ephemeral production, exact production-event N04 task, N03 relationship + N04 environment + N05 schedule consumers on a fresh accepted actor event, and the N08/N11/N12/N13 Fake-JEV recipe path through HTTP.
+- Assertions retain exact accepted receipts, resource balances, production output/by-product, task event linkage, relationship evidence, location/schedule state, Director cooldown, recipe-cache/usage and SQLite persistence. A subsequent turn checks cooldown and persistence. No production implementation or permission changes.
+- OpenCode is read-only. From `apps/api`, run sequentially in one detached Windows worktree at the exact frozen HEAD:
+  1. `python -m pytest -q tests/test_npl2_n15_10_remaining_genres_integration.py`
+  2. `python -m pytest -q tests/test_npl2_n15_09_ancient_world_integration.py tests/test_npl2_n15_cross_genre.py tests/test_npl2_n15_06_recipe_cache_http.py tests/test_npl2_n13_dynamic_recipe.py tests/test_npl2_n14_director_recipe_http.py tests/test_npl2_n14_ure_result_consumption.py`
+  3. `python -m pytest -q tests/test_npl2_n08_composition.py tests/test_npl2_n09_lifecycle.py tests/test_npl2_n10_scheduler.py tests/test_npl2_n03_social_information.py tests/test_npl2_n04_environment_task.py tests/test_npl2_n05_constraints_scheduling.py tests/test_session_turn_atomicity.py`
+- Require zero failures/errors/skips/xfails on every command. Capture exact HEAD, counts, exit codes, elapsed time and logs. Synthetic reviewed worlds, Fake completion/JEV and disposable SQLite only; no default backend full suite, GitHub Actions, live provider or real player save.
+- Status: **FROZEN_LOCAL_ACCEPTANCE_CANDIDATE / NOT LOCAL_ACCEPTED**. This slice does not establish NPL2 formal exit or unblock F9.
+
 ## Remaining N15 formal-exit obligations
 
-N15-01 through N15-07 are bounded integration/consumer slices; N15-08 is the current full-horizon partition candidate. The formal exit remains blocked until evidence covers the complete NPL 2.0 matrix:
+N15-01 through N15-07 and N15-09 are bounded integration/consumer slices; N15-08 remains the full-horizon partition candidate pending Windows evidence; N15-10 is the current four-genre full-stack candidate. The formal exit remains blocked until evidence covers the complete NPL 2.0 matrix:
 
 1. **All 25 registered operations:** each needs a real positive and negative downstream consumer. Reuse existing tests only when the exact behavior and consumer are actually asserted; a registry entry, static validator, or test-name inventory is not proof.
-2. **Five genre workflows:** historical/ancient politics, wuxia, cultivation, modern workplace/business, and science-fiction settings must differ in mechanics and actual outcomes, not merely labels or resource names. N15-01 covers one shared N02/URE2/N04 workflow across five distinct mechanical contracts; N15-02 is covered by N14-05; N14-06/07 add N11–N13 director/URE consumers; N15-06 adds verified N13 cache lifecycle through HTTP. The full cross-genre N03/N05/N08–N13 interaction matrix still requires evidence.
+2. **Five genre workflows:** historical/ancient politics, wuxia, cultivation, modern workplace/business, and science-fiction settings must differ in mechanics and actual outcomes, not merely labels or resource names. N15-01 covers one shared N02/URE2/N04 workflow across five distinct mechanical contracts; N15-02 is covered by N14-05; N15-07 covers N03/N04/N05 and N11–N13 consumers across five genres; N15-09 proves the complete URE2 + N03/N04/N05 + N08/N11/N12/N13 HTTP chain in the ancient setting; N15-10 extends that chain to wuxia, cultivation, modern and science-fiction. Remaining full cross-genre negative, long-run, performance and URE2 joint-integration obligations still require evidence.
 3. **Long-run game time:** bounded N15-03 LOCAL_ACCEPTED evidence covers two active processes, F7 merge/split/terminal outcomes, 7/30/365-day checkpoints, 730 saved turns, SQLite backup/restore and replay integrity. N15-08 extends equivalent-time comparison from day 7 to all 7/30/365-day checkpoints (360-minute versus 720-minute partitions); it remains pending exact-SHA Windows acceptance.
 4. **Failure and authority boundaries:** forged IDs/refs/amounts, unsupported operations, unknown/contradictory guards, stale revisions, permission escalation, forced NPC intention, invalid knowledge, duplicate effects, exhausted budgets, resource conflicts, recursion/loop bounds, cancel/reschedule, rollback/retry/replay, old-save migration and scope isolation.
 5. **Performance:** N15-04 LOCAL_ACCEPTED pins the synthetic 8-program/8-due-process workload and thresholds; Windows evidence records latency, throughput, traced peak memory and zero provider calls. Any additional formal workload/AST bounds must remain fixed before measurement.
