@@ -22,7 +22,7 @@ from test_npl2_n06_typed_dsl import effect, install, ref
 from test_ure2_u10_composition_complete import (
     CONTEST_SOURCE, _composition_plan, _layer, _wire, pending_world,
 )
-from test_world_review_lifecycle import confirm, ok
+from test_world_review_lifecycle import api, confirm, ok  # noqa: F401
 
 
 GATE_KEY = "ure-workshop-gate"
