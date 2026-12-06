@@ -4,10 +4,10 @@
 ## N15-04 bounded performance — current candidate (2026-12-07)
 
 - Branch: `feature/npl2-n15-04-bounded-performance-20261207`; exact parent: `9546bbe737ad7f72dc11c911f81295c6a6d48c54` (N15-03 LOCAL_ACCEPTED). Current `main` is divergent; do not rebase or overwrite the sealed N15-03 branch.
-- Scope: test/measurement-only. Six already-implemented caps are now regression-checked: 8 reviewed programs, 8 due processes per turn, one process per F7 thread per turn, 10,080-minute Delay, Repeat maximum 8, and 64 completed-stage keys.
-- Pinned profile: 8 compiled reviewed programs; 8 real N08 three-effect compositions (24 receipt observations on isolated snapshots); 64 due processes selected once across 8 turns. Thresholds: compile ≤5 s; compositions ≤20 s and ≥0.4 stages/s; queue ≤10 s and ≥6.4 attempts/s; traced Python peak ≤128 MiB; Windows process peak working set ≤768 MiB; provider/fake decision calls 0.
-- Candidate adds one focused performance test and updates the N15 execution/status/roadmap documents. Production files remain unchanged.
-- OpenCode: read-only Windows acceptance at exact frozen SHA. From `apps/api`, run the three sequential commands in `docs/NPL_2_N15_EXECUTION.md`. Capture the JSON metrics line, process working set, OS/CPU/RAM/Python, exact HEAD, exit codes, counts and logs. No full backend suite or Actions gate.
+- Scope: test/measurement-only. Six existing caps are regression-checked: 8 reviewed programs, 8 due processes per turn, one process per F7 thread per turn, 10,080-minute Delay, Repeat maximum 8, and 64 completed-stage keys.
+- Rejected `b12c72e` queue benchmark monkeypatched `resume_waiting_stage`; it is not valid evidence. The replacement uses the actual Saved Turn coordinator: 8 distinct N08 roots and F7 threads, N09/F3 durable process creation in disposable SQLite, then 8 real N10 due continuations through N08 owning N05 effects and F3 receipt commit. A separate sibling test verifies one attempt per F7 thread and next-turn drain.
+- Fixed thresholds: compile ≤5 s; real N08/N09 start turn ≤30 s; real N10 due turn ≤30 s and ≥0.25 due processes/s; combined ≤60 s; traced Python peak ≤128 MiB; Windows process peak working set ≤768 MiB. Fake primary calls 2/3 in the two cases; provider and fake JEV/director calls 0.
+- Candidate adds one focused performance test and updates N15 execution/status/roadmap docs. Production files remain unchanged. OpenCode is read-only: run the documented N15-04, N15-03 and N14 regression commands at exact frozen SHA; capture the JSON metrics line, process working set, OS/CPU/RAM/Python, exact HEAD, exit codes, counts and logs. No full backend suite or Actions gate.
 - Do not mark N15-04 or NPL2 formal exit accepted until actual OpenCode evidence is returned. F9 remains blocked.
 
 ## Historical handoff — N14-05 cross-turn integration
