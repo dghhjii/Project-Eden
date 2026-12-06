@@ -147,10 +147,10 @@ def _multi_process_lineage():
         "events": [
             {"id": "n15-mira-root", "summary": "Mira begins an independent inquiry",
              "participant_character_ids": ["mira"],
-             "known_by_character_ids": ["mira", "hero"], "importance": 2},
+             "known_by_character_ids": ["mira"], "importance": 2},
             {"id": "n15-ivy-root", "summary": "Ivy begins an independent inquiry",
              "participant_character_ids": ["ivy"],
-             "known_by_character_ids": ["ivy", "hero"], "importance": 2},
+             "known_by_character_ids": ["ivy"], "importance": 2},
         ],
         "npc_goal_updates": [
             {"character_id": "mira", "goal_id": "g1", "status": "active",
@@ -238,10 +238,10 @@ def _multi_process_lineage():
         "events": [
             {"id": "n15-mira-terminal", "summary": "Mira completes her inquiry",
              "participant_character_ids": ["mira"],
-             "known_by_character_ids": ["mira", "hero"], "importance": 2},
+             "known_by_character_ids": ["mira"], "importance": 2},
             {"id": "n15-ivy-terminal", "summary": "Ivy's inquiry fails",
              "participant_character_ids": ["ivy"],
-             "known_by_character_ids": ["ivy", "hero"], "importance": 2},
+             "known_by_character_ids": ["ivy"], "importance": 2},
         ],
         "npc_goal_updates": [
             {"character_id": "mira", "goal_id": "g1", "status": "completed",
