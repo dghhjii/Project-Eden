@@ -26,6 +26,8 @@ from app.services.mock_jev_client import MockJevClient
 from app.services.opportunity_rules import clock as game_clock
 from app.services.state_transition import migrate_world_state
 from app.services.turn_coordinator import coordinate_turn as coordinate_turn_impl
+from app.services.story_director import direct_story_turn as direct_story_turn_impl
+from app.services.social_transition import run_jev_social_simulation as social_simulation_impl
 from test_director_opportunities import both, configure_api
 from test_f6_exit_matrix import NEUTRAL
 from test_local_npc_behavior import offline  # noqa: F401
@@ -267,6 +269,12 @@ def test_true_genre_production_flows_into_n03_n05_n08_n11_n13_http(
     )
     assert task.status == "open"
     assert task.related_event_ids == [production_event_id, task.id]
+
+    # Restore the normal primary/social adapters after the focused URE wire-up.
+    # configure_api below then supplies deterministic primary output for the
+    # cooldown and director-recipe turns.
+    monkeypatch.setattr(main_module, "direct_story_turn", direct_story_turn_impl)
+    monkeypatch.setattr(main_module, "run_jev_social_simulation", social_simulation_impl)
 
     # N02's grant may have consumed a director intervention slot. Advance
     # accepted game time beyond the configured cooldown before testing N11-N13.
