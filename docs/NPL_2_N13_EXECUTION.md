@@ -77,7 +77,7 @@ Expected: **33 passed, 0 failed, 0 skipped** (21 competition + 12 Director cases
 ```powershell
 python -m pytest -q -p no:cacheprovider tests/test_npl2_n06_typed_dsl.py tests/test_npl2_capability_registry.py
 ```
-Expected: all collected cases pass, 0 failed, 0 skipped. The N06 file's prior accepted baseline is 63 passed; record the exact combined collected count on this SHA.
+Expected: **77 passed, 0 failed, 0 skipped** (63 N06 typed-DSL cases + 14 N01 registry cases).
 
 4. N01–N05 owner-definition and live consumer regression:
 ```powershell
