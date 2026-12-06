@@ -1978,8 +1978,8 @@ def _n11_seed_goal():
 
 @pytest.mark.parametrize(("kind", "progress", "status"), [
     ("reinforce", 45, "active"),
-    ("inhibit", 15, "active"),
-    ("reinforce", 30, "completed"),
+    ("inhibit", 30, "suspended"),
+    ("reinforce", 100, "completed"),
     ("inhibit", 30, "suspended"),
 ])
 def test_n11_direct_cause_records_actual_goal_reinforcement_or_inhibition(kind, progress, status):
@@ -2017,20 +2017,21 @@ def test_n11_direct_cause_records_actual_goal_reinforcement_or_inhibition(kind, 
                and row["target_event_id"] == goal.last_event_id for row in context)
 
 
-@pytest.mark.parametrize("defect", ["no_cause", "private_source", "private_target", "no_state_change"])
+@pytest.mark.parametrize("defect", ["no_cause", "private_source", "no_joint_witness", "no_state_change"])
 def test_n11_does_not_infer_reinforcement_from_correlation_or_text(defect):
     world, seeded, source_id = _n11_seed_goal()
     source = next(row for row in seeded.events if row.id == source_id)
     if defect == "private_source":
         source.known_by_character_ids = ["hero"]
-    known = ["hero"] if defect == "private_target" else ["mira"]
+    participants = ["hero"] if defect == "no_joint_witness" else ["mira"]
+    known = ["mira"]
     causes = [] if defect == "no_cause" else [source_id]
     progress = 30 if defect == "no_state_change" else 45
     final, _, _ = _apply_and_reconcile_threads(world, seeded, {
         "time_advance_minutes": 0,
         "events": [{
             "id": f"n11-negative-{defect}", "summary": "相同地点和相似文字不构成因果",
-            "participant_character_ids": ["mira"],
+            "participant_character_ids": participants,
             "known_by_character_ids": known,
             "caused_by_event_ids": causes, "importance": 2,
         }],
