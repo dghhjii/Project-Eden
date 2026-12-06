@@ -244,7 +244,7 @@ def test_historical_court_investigation_runs_across_saved_ephemeral_turns(
         "核实传闻",
     )
     reveal = next(event for event in revealed.events if event.id == reveal_id)
-    assert reveal.known_by_character_ids == ["hero", "mira"]
+    assert reveal.known_by_character_ids == ["mira", "hero"]
     assert reveal.caused_by_event_ids == [REVEAL_SOURCE, RUMOR_RECEIPT]
     _assert_private_rumor(revealed)
 
