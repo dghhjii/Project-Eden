@@ -1214,6 +1214,7 @@ def test_primary_director_consumes_persistent_merge_split_lineage_in_saved_and_e
                 assert "reinforce" in relation_kinds
                 assert "cause" in relation_kinds
                 assert "通过真实 NPC Goal progress/status 变化" in ctx["director_thread_relation_policy"]
+                assert "当前 last_event" in ctx["director_thread_relation_policy"]
             if pruned:
                 assert "director_goal_threads" not in ctx
                 assert "director_story_graph" not in ctx
