@@ -872,11 +872,13 @@ def test_n10_f3_cursor_validation_rejects_forged_sequence_child_index():
         _validate_pinned_wait_boundary(compiled, forged, compiled_map)
 
 
-def test_n10_maximum_seven_day_delay_fires_only_at_exact_game_minute(offline, monkeypatch):
-    world, initial, compiled, thread_id = _seeded_delay_case(delay_minutes=10080)
+def test_n10_maximum_one_day_n05_schedule_fires_only_at_exact_game_minute(offline, monkeypatch):
+    # N05's own reviewed delay bound is 1,440 minutes; N06 Delay permits a
+    # longer wait, but this exact FIRE-stage fixture is bounded by N05.
+    world, initial, compiled, thread_id = _seeded_delay_case(delay_minutes=1440)
     sid, world, initial = _review_and_seed(offline, monkeypatch, world, initial)
     _configure_turn_clock(
-        monkeypatch, initial.turn_index + 1, first_advance=10079, second_advance=1,
+        monkeypatch, initial.turn_index + 1, first_advance=1439, second_advance=1,
     )
     first = _both_turn(
         offline, world, initial.model_dump(mode="json"), sid, "观察",
