@@ -83,6 +83,11 @@ def open_slot(offline, monkeypatch, **kwargs):
     state = result["world_state"]
     assert component(state)["schema_version"] == 1
     assert choices(result) == {"director-opportunity-slot": LABEL}
+    # The reconciled expected snapshot must retain the exact F3 director receipt.
+    now = (state["day_index"] - 1) * 1440 + state["minute_of_day"]
+    assert state["director_last_intervention_turn"] == state["turn_index"]
+    assert state["director_last_intervention_minute"] == now
+    assert state["director_cooldown_until_minute"] == now + 60
     event, = [e for e in state["events"] if e["id"] == OPEN]
     assert event["known_by_character_ids"] == (["hero", "mira"] if kwargs.get("version", 3) == 3 else ["hero"])
     assert event["participant_character_ids"] == []
