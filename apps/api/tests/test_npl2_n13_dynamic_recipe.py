@@ -148,22 +148,40 @@ def test_fake_jev_admits_novel_three_primitive_graph_and_rebinds_current_snapsho
 
 
 def test_verified_recipe_is_reused_locally_without_second_jev_call():
-    world, state, capabilities = context()
+    from app.services import npl_composition_executor as n08
+    from app.services.npl_composition_executor import DirectorContext
+    from test_npl2_n08_composition import fixture as n08_fixture
+
+    world, state, _ = n08_fixture("sequence")
+    capabilities = n13.build_npl_recipe_capabilities(world, state)
     port = FakeJevPort(recipe_payload(world, state, capabilities))
     cache, telemetry = n13.NplRecipeCache(), n13.RecipeTelemetry()
+    intent = "安排市场准备步骤"
     first = asyncio.run(n13.request_dynamic_recipe(
-        world, state, "安排市场准备步骤", port,
+        world, state, intent, port,
         scope=("ephemeral", str(world.id)), cache=cache, telemetry=telemetry,
     ))
     assert first.ok and port.calls == 1
-    assert len(cache) == 0  # admission alone is not a verified reusable recipe
-    n13.remember_verified_recipe("安排市场准备步骤", first.binding, cache)
+    assert len(cache) == 0  # N06 admission alone is not execution verification
+
+    previous = state.model_copy(deep=True)
+    previous.turn_index -= 1
+    director = DirectorContext(
+        previous, (), frozenset(), None, (), style="balanced",
+    )
+    execution = n08.execute_dynamic_recipe(
+        world, state, first.binding, "hero", director=director,
+    )
+    assert execution.status == "accepted", execution
+    assert len(execution.receipt_ids) == 3
+    n13.remember_verified_recipe(intent, first.binding, cache)
     assert len(cache) == 1
 
-    next_state = state.model_copy(deep=True)
+    # A later turn reuses only the structure; N06 rebinds it to this snapshot.
+    next_state = execution.state.model_copy(deep=True)
     next_state.turn_index += 1
     second = asyncio.run(n13.request_dynamic_recipe(
-        world, next_state, "安排市场准备步骤", port,
+        world, next_state, intent, port,
         scope=("ephemeral", str(world.id)), cache=cache, telemetry=telemetry,
     ))
     assert second.ok and second.used_cache and not second.provider_called
