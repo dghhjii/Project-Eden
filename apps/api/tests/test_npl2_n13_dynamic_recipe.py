@@ -326,6 +326,33 @@ def test_f4_dynamic_recipe_is_shared_by_saved_and_ephemeral_turn_paths(monkeypat
                 component.data["source_event_id"] = source_id
                 updated_definitions[config_key] += 1
     assert updated_definitions == {key: 1 for key in source_ids}
+
+    # The fixture's reviewed parent program embeds the child fingerprint.
+    # Updating the reviewed N05 source contract legitimately changes that
+    # fingerprint. Recompile the child with the production compiler first,
+    # then refresh the parent's exact nested pin and normalize the full graph.
+    # Do not weaken or bypass N06's stale-nested guard.
+    child_only_world = world.model_copy(deep=True)
+    child_only_world.world_bible.entities = [
+        entity for entity in child_only_world.world_bible.entities
+        if not (entity.ref.kind == n06.KIND and entity.ref.id == "parent")
+    ]
+    child_programs = n06.compile_world_programs(child_only_world)
+    child = next(program for program in child_programs if program.program_id == "child")
+    parent_definition = next(
+        entity for entity in world.world_bible.entities
+        if entity.ref.kind == n06.KIND and entity.ref.id == "parent"
+    )
+    nested_nodes = [
+        node for node in parent_definition.components[n06.CONFIG].data["nodes"]
+        if node.get("kind") == "nested" and node.get("program_id") == "child"
+    ]
+    assert len(nested_nodes) == 1
+    nested_nodes[0]["dependency_digest"] = child.fingerprint
+    normalized = n06.normalize_reviewed_definitions(world)
+    parent = next(program for program in normalized if program.program_id == "parent")
+    assert parent.nested_dependencies == (("child", child.fingerprint),)
+
     monkeypatch.setattr(n06, "activation_plans", lambda *_args, **_kwargs: ())
     monkeypatch.setattr(f4, "match_opportunity_rule", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(f4, "detect_story_patterns", lambda *_args, **_kwargs: ())
