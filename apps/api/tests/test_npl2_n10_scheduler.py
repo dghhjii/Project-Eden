@@ -546,9 +546,7 @@ def test_n10_nested_program_cursor_resumes_through_parent_thread_and_saved_api(
 
 
 def _seeded_branch_recheck_case():
-    world, initial, _, thread_id = _seeded_delay_case(
-        delay_minutes=5, schedule_delay_minutes=10,
-    )
+    world, initial, _, thread_id = _seeded_delay_case()
     entry = next(row for row in world.world_bible.entities
                  if row.ref.id == "mixed" and compiler.CONFIG in row.components)
     raw = entry.components[compiler.CONFIG].data
@@ -1060,7 +1058,9 @@ def test_n10_sequence_can_persist_multiple_temporal_boundaries(offline, monkeypa
 
 
 def _seeded_branch_parallel_delay_case():
-    world, initial, _, thread_id = _seeded_delay_case()
+    world, initial, _, thread_id = _seeded_delay_case(
+        delay_minutes=5, schedule_delay_minutes=10,
+    )
     entry = next(row for row in world.world_bible.entities
                  if row.ref.id == "mixed" and compiler.CONFIG in row.components)
     raw = entry.components[compiler.CONFIG].data
