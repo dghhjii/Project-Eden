@@ -53,7 +53,7 @@ From `apps/api`:
 ```powershell
 python -m pytest -q -p no:cacheprovider tests/test_npl2_n13_dynamic_recipe.py
 ```
-Expected: **13 passed, 0 failed, 0 skipped**. The 10 test functions include a 4-case invalid-graph parameterization.
+Expected: **15 passed, 0 failed, 0 skipped**. The 10 test functions include a 6-case invalid-graph parameterization.
 
 Named cases:
 - `test_live_catalog_uses_exact_n01_to_n05_n06_bindings`
@@ -97,7 +97,7 @@ No frontend, F3, F6, F8, Saved/Ephemeral API, N08 execution, real provider or fu
 
 - Every command exits 0. N13 direct suite is exactly 12 passed / 0 failed / 0 skipped.
 - A real Fake JEV port call returns a novel graph containing at least three distinct live NPL primitive types; every node is rebound by N06.
-- Malformed, unknown, stale, cyclic, disconnected, duplicate-owner, too-small and dependency-mismatched recipes are refused without cache admission or world-state mutation.
+- Malformed, unknown, stale, cyclic, disconnected, duplicate exact capability use, too-small and dependency-mismatched recipes are refused without cache admission or world-state mutation.
 - Budget denial, unavailable provider and provider failure do not invent a recipe or mutate world state.
 - An unchanged dependency cache hit revalidates the graph against the live catalog and current snapshot with zero additional JEV calls.
 - A capability-definition change invalidates the cached graph and a response carrying the old dependency commitment is rejected.
