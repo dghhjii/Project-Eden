@@ -554,11 +554,13 @@ def _seeded_branch_recheck_case():
     raw = entry.components[compiler.CONFIG].data
     delay = next(node for node in raw["nodes"] if node["kind"] == "delay")
     child = next(node for node in raw["nodes"] if node["id"] == delay["child"])
+    else_effect = dict(child)
+    else_effect["id"] = "c2"
     raw["root"] = "root"
     raw["nodes"] = [
         {"kind": "branch", "id": "root", "condition": "before_due",
-         "then": delay["id"], "otherwise": child["id"]},
-        delay, child,
+         "then": delay["id"], "otherwise": "c2"},
+        delay, child, else_effect,
     ]
     raw["conditions"] = [{
         "kind": "game_time", "id": "before_due", "comparison": "lt",
