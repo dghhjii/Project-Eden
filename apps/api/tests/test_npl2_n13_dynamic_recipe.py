@@ -227,6 +227,7 @@ def test_invalid_fake_jev_graph_is_refused_without_cache(fault):
         })
     port = FakeJevPort(payload)
     cache, telemetry = n13.NplRecipeCache(), n13.RecipeTelemetry()
+    before_state = state.model_dump_json()
     result = asyncio.run(n13.request_dynamic_recipe(
         world, state, "创建无效流程测试", port,
         actor_key=ACTOR, scope=("ephemeral", str(world.id)), cache=cache, telemetry=telemetry,
@@ -235,6 +236,7 @@ def test_invalid_fake_jev_graph_is_refused_without_cache(fault):
     assert result.provider_called and len(port.calls) == 1
     assert len(cache) == 0
     assert telemetry.counts()["refused"] == 1
+    assert state.model_dump_json() == before_state
 
 
 def test_budget_denial_does_not_call_provider(monkeypatch):
@@ -243,6 +245,7 @@ def test_budget_denial_does_not_call_provider(monkeypatch):
     monkeypatch.setattr(n13, "check_runtime_budget", lambda *a, **k:
                         BudgetDecision(False, 0.001, 0.0, "synthetic budget denial"))
     telemetry = n13.RecipeTelemetry()
+    before_state = state.model_dump_json()
     result = asyncio.run(n13.request_dynamic_recipe(
         world, state, "设计预算受限流程", port,
         actor_key=ACTOR, scope=("ephemeral", str(world.id)), cache=n13.NplRecipeCache(),
@@ -252,6 +255,7 @@ def test_budget_denial_does_not_call_provider(monkeypatch):
     assert port.calls == []
     assert telemetry.counts()["budget_denied"] == 1
     assert telemetry.counts()["provider_calls"] == 0
+    assert state.model_dump_json() == before_state
 
 
 def test_unconfigured_provider_falls_back_without_fabricating_recipe():
