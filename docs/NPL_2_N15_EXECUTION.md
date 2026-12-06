@@ -156,7 +156,7 @@ From `apps/api`, run sequentially in one detached Windows worktree at the exact 
 
 ```powershell
 python -m pytest -q tests/test_npl2_n15_09_true_genre_consumer_integration.py
-python -m pytest -q tests/test_npl2_n15_cross_genre.py tests/test_npl2_n15_07_cross_genre_consumers.py tests/test_npl2_n08_composition.py tests/test_npl2_n09_lifecycle.py tests/test_npl2_n10_scheduler.py tests/test_npl2_n12_director.py tests/test_npl2_n13_dynamic_recipe.py tests/test_session_turn_atomicity.py
+python -m pytest -q tests/test_npl2_n15_cross_genre.py tests/test_npl2_n15_07_cross_genre_consumers.py tests/test_npl2_n03_social_information.py tests/test_npl2_n04_environment_task.py tests/test_npl2_n05_constraints_scheduling.py tests/test_npl2_n08_composition.py tests/test_npl2_n09_lifecycle.py tests/test_npl2_n10_scheduler.py tests/test_npl2_n12_director.py tests/test_npl2_n13_dynamic_recipe.py tests/test_session_turn_atomicity.py
 ```
 
 Require zero failures/errors/skips/xfails. Capture exact HEAD, counts, elapsed time and logs. Do not run the default backend full suite or GitHub Actions. No live provider, paid call, production database or real player save. Passing this bounded slice does not establish NPL2 formal exit or unblock F9.
