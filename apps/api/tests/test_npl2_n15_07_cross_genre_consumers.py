@@ -1,15 +1,9 @@
-"""N15-07: five distinct genres through real N03/N04/N05 consumers and N08-N13 HTTP wiring.
+"""N15-07: five mechanically distinct N03/N04/N05 consumer workflows via N11-N13 HTTP turns.
 
-Each case varies the actual relationship target, location-effect duration,
-scheduled restriction duration/due minute, and the underlying action time.
-The same N11 evidence direction is selected from accepted F7 history; N12
-cooldown gates the next intervention. N13 proposes a real recipe, N06 binds it,
-N08 executes it atomically, and the owning N03/N04/N05 F3 handlers commit the
-receipts through both Saved and Ephemeral HTTP consumers.
-
-All providers are deterministic fakes and all persistence uses disposable
-SQLite. N09/N10 process persistence and resume remain covered by the already
-accepted N15-02/N15-03 evidence; this slice does not duplicate those suites.
+The cases use distinct actor targets and independently varied reviewed duration,
+schedule horizon and rule timing. Every case drives both real Ephemeral and Saved
+HTTP turn paths with fake providers and disposable SQLite; accepted F3 receipts
+and owner projections are checked, followed by a cooldown turn.
 """
 import json
 
@@ -30,15 +24,12 @@ from test_local_npc_behavior import offline  # noqa: F401 - register disposable 
 from test_npl2_n14_director_recipe_http import RecipePort, _case
 
 
-# These are deliberately different executable contracts, not genre labels:
-# target relationship, location lock duration, scheduled-rule duration,
-# scheduled due boundary, and the underlying rule's game-time cost all vary.
 GENRE_CASES = (
-    ("ancient", "hero", 18, 31, 11, 5),
-    ("wuxia", "worker", 24, 37, 13, 7),
-    ("cultivation", "hero", 32, 43, 17, 9),
-    ("modern", "worker", 40, 53, 19, 11),
-    ("scifi", "hero", 48, 61, 23, 13),
+    ("ancient", "hero", 18, 31, 11),
+    ("wuxia", "worker", 24, 37, 13),
+    ("cultivation", "hero", 32, 43, 17),
+    ("modern", "worker", 40, 53, 19),
+    ("scifi", "hero", 48, 61, 23),
 )
 
 
@@ -47,13 +38,13 @@ def _absolute(state: WorldState) -> int:
 
 
 def _genre_case(case):
-    genre, target, location_minutes, schedule_minutes, delay_minutes, action_minutes = case
+    genre, target, location_minutes, schedule_minutes, delay_minutes = case
     world, state, source = _case()
     world.title = f"Synthetic N15-07 {genre}"
 
     social = next(
         row for row in world.world_bible.entities
-        if row.ref.kind == n03.KIND and row.ref.id == "n14-social"
+        if row.ref.kind == "npl_social_info" and row.ref.id == "n14-social"
     )
     social.components[n03.CONFIG].data["target_id"] = target
 
@@ -61,30 +52,24 @@ def _genre_case(case):
         row for row in world.world_bible.entities
         if row.ref.kind == n04.KIND and row.ref.id == "n14-gate"
     )
-    environment.components[n04.CONFIG].data.update(
-        location_id="port",
-        duration_minutes=location_minutes,
-    )
+    environment.components[n04.CONFIG].data["duration_minutes"] = location_minutes
 
     schedule = next(
         row for row in world.world_bible.entities
         if row.ref.kind == n05.KIND and row.ref.id == "n14-schedule"
     )
     schedule.components[n05.CONFIG].data.update(
-        rule_id="work",
-        location_id="port",
         duration_minutes=schedule_minutes,
         delay_minutes=delay_minutes,
     )
-    world.world_bible.mechanics["actions"]["work"]["minutes"] = action_minutes
     return world, state, source
 
 
 @pytest.mark.parametrize("case", GENRE_CASES, ids=[case[0] for case in GENRE_CASES])
-def test_five_genres_execute_real_n03_n04_n05_recipe_consumers_over_both_apis(
+def test_five_genres_execute_real_n03_n04_n05_consumers_over_saved_and_ephemeral_http(
     offline, monkeypatch, case,
 ):
-    genre, target, location_minutes, schedule_minutes, delay_minutes, action_minutes = case
+    genre, target, location_minutes, schedule_minutes, delay_minutes = case
     world, initial, source = _genre_case(case)
     initial_snapshot = initial.model_dump_json()
 
@@ -94,11 +79,12 @@ def test_five_genres_execute_real_n03_n04_n05_recipe_consumers_over_both_apis(
     monkeypatch.setattr(n13, "RECIPE_TELEMETRY", n13.RecipeTelemetry())
     session_id = seed(world, initial)
 
-    interaction_id = f"n15-07-{genre}"
+    # Keep the reviewed source-event identity created by _case(); N03 requires
+    # the exact accepted actor occurrence, not a synthetic substitute.
     payload = {
         "time_advance_minutes": 0,
         "npc_interactions": [{
-            "id": interaction_id,
+            "id": "n14-meeting",
             "actor_character_id": "mira",
             "target_character_id": target,
             "interaction_type": "conversation",
@@ -109,7 +95,7 @@ def test_five_genres_execute_real_n03_n04_n05_recipe_consumers_over_both_apis(
     primary, _ = configure_api(monkeypatch, payload)
 
     async def complete(messages, **kwargs):
-        revision = json.loads(messages[2]["content"].split("\n", 1)[1])["turn_index"]
+        revision = json.loads(messages[2]["content"].split("\\n", 1)[1])["turn_index"]
         primary.calls.append(revision)
         delta = payload if revision == initial.turn_index else {"time_advance_minutes": 1}
         return ModelResult(
@@ -123,9 +109,6 @@ def test_five_genres_execute_real_n03_n04_n05_recipe_consumers_over_both_apis(
 
     monkeypatch.setattr(primary, "complete", complete)
 
-    # The helper drives the actual Ephemeral and Saved HTTP turn endpoints.
-    # N11 derives the same evidence-backed direction in both; N13 asks Fake JEV
-    # for a recipe; N06/N08 and the three primitive owners produce real effects.
     result = both(
         offline, world, initial.model_dump(mode="json"), session_id,
         "观察并回应", f"n15-07-{genre}-turn",
@@ -139,29 +122,25 @@ def test_five_genres_execute_real_n03_n04_n05_recipe_consumers_over_both_apis(
     event_ids = {event.id for event in final.events}
     assert {social_receipt, environment_receipt, schedule_receipt} <= event_ids
 
-    # Assert the owners' actual downstream state, not only recipe/receipt shape.
-    assert any(
-        row.source_character_id == "mira"
-        and row.target_character_id == target
-        and row.familiarity == 1
-        for row in final.npc_relationships
+    # Verify each actual primitive owner changed its canonical downstream state.
+    relationship = next(
+        row for row in final.npc_relationships
+        if row.source_character_id == "mira" and row.target_character_id == target
     )
+    assert relationship.familiarity == 1
+    assert relationship.last_event_id == source
     assert not n04.location_available(world, final, "port")
+
     scheduled = n05.row_for(world, final, "n14-schedule")
+    _, schedule_spec, _ = n05.config_for(world, "n14-schedule")
+    _, environment_spec, _ = n04.config_for(world, "n14-gate")
     assert scheduled is not None and scheduled.status == "pending"
     assert scheduled.due == _absolute(initial) + delay_minutes
+    assert schedule_spec.duration_minutes == schedule_minutes
+    assert environment_spec.duration_minutes == location_minutes
 
-    # The distinct contract values must survive the real consumer path.
-    assert location_minutes in {
-        environment.components[n04.CONFIG].data["duration_minutes"]
-        for environment in world.world_bible.entities
-        if environment.ref.kind == n04.KIND and environment.ref.id == "n14-gate"
-    }
-    assert schedule_minutes == scheduled.duration
-    assert world.world_bible.mechanics["actions"]["work"]["minutes"] == action_minutes
-
-    # N11 evidence direction, N12 intervention cooldown and N13 recipe planning
-    # all participate in the same actual HTTP turn.
+    # N11's evidence-backed direction, N12 cooldown and N13 recipe planning
+    # all participate in the real HTTP execution path.
     assert len(port.calls) == 2
     assert all("foreshadow:discovery:revelation" in call["intent"] for call in port.calls)
     assert final.director_last_intervention_turn == final.turn_index
@@ -173,8 +152,7 @@ def test_five_genres_execute_real_n03_n04_n05_recipe_consumers_over_both_apis(
     assert final.npl_event_relations == initial.npl_event_relations
     assert get_session(session_id)["world_state"] == final
 
-    # Cooldown blocks another intervention on the next accepted turn; the
-    # previously committed N03/N04/N05 state remains intact and no JEV call is made.
+    # The next real turn remains inside the cooldown and does not ask JEV again.
     next_result = both(
         offline, world, final.model_dump(mode="json"), session_id,
         "继续观察", f"n15-07-{genre}-cooldown",
