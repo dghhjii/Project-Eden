@@ -1,6 +1,6 @@
 # NPL 2.0 — N14 Full Integration
 
-Status: N14-01/02/03 are LOCAL_ACCEPTED at their exact reported SHAs. N14-04 regression fixes are present in accepted baseline `92df0f87cfd1f0b06c5cf9e2af0e0b49cce068c6`; its dedicated branch is pending the targeted Windows matrix below. The broader multi-primitive/long-run integration matrix and NPL2 formal exit remain incomplete; no NPL2 phase exit is claimed.
+Status: N14-01/02/03 are LOCAL_ACCEPTED at their exact reported SHAs. N14-04 regression fixes are present in accepted baseline `92df0f87cfd1f0b06c5cf9e2af0e0b49cce068c6`; its dedicated branch is LOCAL_ACCEPTED. The broader multi-primitive/long-run integration matrix and NPL2 formal exit remain incomplete; no NPL2 phase exit is claimed.
 
 ## Entry baseline
 
@@ -78,7 +78,7 @@ No production UI code is changed in this slice; the purpose is to prove the exis
 
 ## N14-04 — external pair/grant reconciliation and URE2/U10 legacy restore closure
 
-**Implementation present in accepted baseline; dedicated N14-04 handoff branch pending targeted Windows acceptance.** Branch `feature/npl2-n14-04-regression-closure-20261206`, based on `92df0f87cfd1f0b06c5cf9e2af0e0b49cce068c6`. The production fixes are already in this baseline; this branch registers their scope and unified regression matrix rather than duplicating code.
+**LOCAL_ACCEPTED.** Branch `feature/npl2-n14-04-regression-closure-20261206`, based on `92df0f87cfd1f0b06c5cf9e2af0e0b49cce068c6`. The production fixes are already in this baseline; this branch registers their scope and unified regression matrix rather than duplicating code.
 
 ### Gap 1 — external composer / pair / grant / opportunity
 
@@ -116,7 +116,7 @@ npm run test:n14-browser
 
 All commands must exit 0. Record exact HEAD, pass/fail/skip/xfail counts, elapsed time and log paths. The default backend full suite is not repeated: it passed at parent SHA `92df0f87cfd1f0b06c5cf9e2af0e0b49cce068c6` (4781 passed / 0 failed / 3 skipped). No GitHub Actions, live provider, paid call or real player save. A targeted failure returns to this chat for scoped repair; do not weaken assertions or skip failures.
 
-**Disposition:** N14-04 fixes are present in the accepted base, but this dedicated handoff candidate is **NOT LOCAL_ACCEPTED** until the exact Windows matrix passes. N14-01/02/03 remain preserved; no N14/NPL2 formal exit is claimed.
+**Disposition:** N14-04 LOCAL_ACCEPTED at exact SHA `881ca31f8962d1ee3dcb87725348cb36e1dd46c7`: user-forwarded OpenCode Windows detached-worktree report, 208 + 45 + 2 + 1 = 256 passed / 0 failed / 0 skipped / 0 xfail; all four commands exit 0 (166.33s, 25.30s, 2.28s, 12.49s). No N14/NPL2 formal exit.
 
 ## Remaining integration and N15 work
 
@@ -139,3 +139,19 @@ npm run test:n14-browser
 ~~~
 
 Pass: 2 pytest tests passed / 0 failed / 0 skipped, then 1 browser test passed / 0 failed / 0 skipped. The browser test launches its own temporary SQLite backend and loopback Vite/Chromium session. OpenCode is read-only: no source edits, formatting, commits, branch/ref changes, or destructive worktree operations. Do not run the default backend full suite or GitHub Actions for this slice. Report exact HEAD, commands, exit codes, counts, elapsed times and log paths. Any repair returns to this single development chat and receives a new SHA.
+
+## N14-05 cross-turn integration — pending local acceptance
+
+N14-04 LOCAL_ACCEPTED at exact SHA `881ca31f8962d1ee3dcb87725348cb36e1dd46c7`: user-forwarded OpenCode Windows detached-worktree report, 208 + 45 + 2 + 1 = 256 passed / 0 failed / 0 skipped / 0 xfail; all four commands exit 0 (166.33s, 25.30s, 2.28s, 12.49s).
+
+N14-05 reuses the existing historical-court integration tests from exact SHA `e1b626482a62e8213c72c817df5ccdd55ab136af` without changing their assertions. N03 private rumor and scoped information transmission, N04 task, N05 schedule, N08 atomic composition, N09 persisted program, N10 Delay/resume, Saved/Ephemeral parity, F7 thread, SQLite reload and replay rejection; negative missing task source must leave the atomic group uncommitted. N11–N13 and URE contest/progress/evolution remain open.
+
+Branch: `feature/npl2-n14-05-cross-turn-integration-20261206`; parent: `881ca31f8962d1ee3dcb87725348cb36e1dd46c7`. Original N15-02 branch preserved. Production unchanged. From apps/api, sequentially:
+
+```powershell
+python -m pytest -q tests/test_npl2_n15_historical_court.py
+python -m pytest -q tests/test_npl2_entity_lifecycle.py tests/test_npl2_n03_social_information.py tests/test_npl2_n04_environment_task.py tests/test_npl2_n05_constraints_scheduling.py tests/test_npl2_n08_composition.py tests/test_npl2_n09_lifecycle.py tests/test_npl2_n10_scheduler.py tests/test_story_threads.py
+```
+
+Focused file: 2 tests; both commands must exit 0 with zero failures/skips/xfails. OpenCode read-only, exact frozen HEAD, fake providers and temporary SQLite only. No Actions or full suite. No N14/NPL2 formal exit.
+

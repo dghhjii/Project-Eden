@@ -2,11 +2,27 @@
 
 ## 当前执行状态（2026-12-06）
 
+## N14-05 cross-turn integration — pending local acceptance
+
+N14-04 LOCAL_ACCEPTED at exact SHA `881ca31f8962d1ee3dcb87725348cb36e1dd46c7`: user-forwarded OpenCode Windows detached-worktree report, 208 + 45 + 2 + 1 = 256 passed / 0 failed / 0 skipped / 0 xfail; all four commands exit 0 (166.33s, 25.30s, 2.28s, 12.49s).
+
+N14-05 reuses the existing historical-court integration tests from exact SHA `e1b626482a62e8213c72c817df5ccdd55ab136af` without changing their assertions. N03 private rumor and scoped information transmission, N04 task, N05 schedule, N08 atomic composition, N09 persisted program, N10 Delay/resume, Saved/Ephemeral parity, F7 thread, SQLite reload and replay rejection; negative missing task source must leave the atomic group uncommitted. N11–N13 and URE contest/progress/evolution remain open.
+
+Branch: `feature/npl2-n14-05-cross-turn-integration-20261206`; parent: `881ca31f8962d1ee3dcb87725348cb36e1dd46c7`. Original N15-02 branch preserved. Production unchanged. From apps/api, sequentially:
+
+```powershell
+python -m pytest -q tests/test_npl2_n15_historical_court.py
+python -m pytest -q tests/test_npl2_entity_lifecycle.py tests/test_npl2_n03_social_information.py tests/test_npl2_n04_environment_task.py tests/test_npl2_n05_constraints_scheduling.py tests/test_npl2_n08_composition.py tests/test_npl2_n09_lifecycle.py tests/test_npl2_n10_scheduler.py tests/test_story_threads.py
+```
+
+Focused file: 2 tests; both commands must exit 0 with zero failures/skips/xfails. OpenCode read-only, exact frozen HEAD, fake providers and temporary SQLite only. No Actions or full suite. No N14/NPL2 formal exit.
+
+
 NPL2 full regression LOCAL_ACCEPTED at `92df0f87cfd1f0b06c5cf9e2af0e0b49cce068c6`: backend full 4781 passed / 0 failed / 3 skipped; frontend product-flow 1 passed; cross-genre mixed-pool regression 12 passed.
 
 N14-01/02/03 remain LOCAL_ACCEPTED at `287371c52784814223a2617de7d5094d1c8c2f6e`, `24afa9155fee629098cbc527ffb2f555a49cd5b1`, and `caf112b5d06c9b512d52af5074d3ef28f846f66b`.
 
-N14-04 branch `feature/npl2-n14-04-regression-closure-20261206` is based on the accepted full-regression SHA. External grant/pair reconciliation cooldown and WorldState v18-v20 legacy field ownership fixes are already present in that base. The dedicated exact-HEAD Windows matrix is in `docs/NPL_2_N14_EXECUTION.md`; it is **NOT LOCAL_ACCEPTED** until OpenCode reports PASS. N14/NPL2 formal exit and F9 remain blocked.
+N14-04 branch `feature/npl2-n14-04-regression-closure-20261206` is based on the accepted full-regression SHA. External grant/pair reconciliation cooldown and WorldState v18-v20 legacy field ownership fixes are already present in that base. The dedicated exact-HEAD Windows matrix is in `docs/NPL_2_N14_EXECUTION.md`; it is **LOCAL_ACCEPTED** at the exact SHA recorded above. N14/NPL2 formal exit and F9 remain blocked.
 
 N13 LOCAL_ACCEPTED: exact user-reported SHA ae9e73f4741c174b5c10ad27bd75e1d88a8410fd; 145 passed / 0 failed / 0 skipped. N13 sealed.
 
