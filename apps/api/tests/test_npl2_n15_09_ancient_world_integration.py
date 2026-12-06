@@ -19,7 +19,6 @@ from app.services import npl_constraints_scheduling as n05
 from app.services import npl_dynamic_recipe as n13
 from app.services import npl_environment_task as n04
 from app.services import npl_social_information as n03
-from app.services.completion_port import ModelResult
 from app.services.director_policy import DIRECTOR_COOLDOWN_MINUTES
 from app.services.mock_jev_client import MockJevClient
 from app.services.turn_coordinator import coordinate_turn as coordinate_turn_impl
@@ -141,14 +140,9 @@ def _true_genre_recipe_world(case):
     return world, state, production, meeting_event
 
 
-@pytest.mark.parametrize(
-    "case", [ANCIENT_CASE], ids=["ancient"],
-)
-def test_true_genre_production_flows_into_n03_n05_n08_n11_n13_http(
-    offline, monkeypatch, case,
-):
+def test_ancient_world_flows_into_n03_n05_n08_n11_n13_http(offline, monkeypatch):
     monkeypatch.setenv("EDEN_BUDGET_ENABLED", "false")
-    genre, target, location_minutes, schedule_minutes, delay_minutes = case
+    genre, target, location_minutes, schedule_minutes, delay_minutes = ANCIENT_CASE
     world, initial, production, meeting_event = _true_genre_recipe_world(case)
     previous = next((
         row for row in initial.npc_relationships
@@ -313,7 +307,7 @@ def test_true_genre_production_flows_into_n03_n05_n08_n11_n13_http(
         }],
     }
     monkeypatch.setattr(main_module, "run_jev_social_simulation", social_simulation_impl)
-    primary, _ = configure_api(monkeypatch, meeting_payload)
+    _primary, _ = configure_api(monkeypatch, meeting_payload)
 
     integrated_response = both(
         offline, reviewed_world, ready.model_dump(mode="json"), session_id,
@@ -345,7 +339,7 @@ def test_true_genre_production_flows_into_n03_n05_n08_n11_n13_http(
     assert n04.config_for(reviewed_world, "n14-gate")[1].duration_minutes == location_minutes
 
     # N11 evidence-backed direction, N12 cooldown and N13 cache/usage are
-    # asserted on the same five mechanically distinct production worlds.
+    # asserted on this single ancient production world.
     assert len(recipe_port.calls) == 2
     assert all(
         "foreshadow:discovery:revelation" in row["intent"]
