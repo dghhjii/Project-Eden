@@ -267,15 +267,16 @@ def test_recipe_catalog_never_exposes_player_or_dedicated_authority():
     assert all((value.family, value.operation) != (
         "opportunity_task", "opportunity_open",
     ) for value in capabilities.values())
-    payload = recipe_payload(world, state, capabilities)
+    scope = ("ephemeral", str(world.id))
+    payload = recipe_payload(world, state, capabilities, scope=scope)
     payload["nodes"][0]["capability_id"] = "nplc-" + "f" * 32
+    dependencies = n13.build_npl_recipe_dependencies(
+        world, actor_key=n13._protagonist_key(world),
+        scope=scope, capabilities=capabilities,
+    )
     with pytest.raises(ValueError, match="unknown or unregistered capability"):
         n13._admit(
-            payload, capabilities=capabilities,
-            dependencies=n13.build_npl_recipe_dependencies(
-                world, actor_key=n13._protagonist_key(world),
-                scope=("ephemeral", "ephemeral"), capabilities=capabilities,
-            ),
+            payload, capabilities=capabilities, dependencies=dependencies,
         )
 
 
