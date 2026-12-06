@@ -45,18 +45,18 @@ All fixtures use synthetic WorldDefinitions, Fake completion/JEV, and disposable
 
 ## N15-04 — bounded performance and load profile
 
-**Candidate; Windows-local acceptance pending.** Branch: `feature/npl2-n15-04-bounded-performance-20261207`. Exact parent: N15-03 accepted SHA `9546bbe737ad7f72dc11c911f81295c6a6d48c54`. The current `main` is divergent; do not rebase this candidate onto it or modify the sealed N15-03 branch.
+**Candidate; Windows-local acceptance pending.** Branch: `feature/npl2-n15-04-fix-load-fixtures-20261207`. Repair parent: `c527c70c260fb912863bf5262d91a2cfc4366915`; N15-03 accepted baseline: `9546bbe737ad7f72dc11c911f81295c6a6d48c54`. The current `main` is divergent; do not rebase this candidate onto it or modify the sealed N15-03 branch.
 
-This slice is test/measurement-only. No production file is changed. It replaces the rejected `b12c72e` queue benchmark: that version monkeypatched `resume_waiting_stage`, so it could not establish real N10 execution or queue behavior.
+This slice is test/measurement-only. No production file is changed. It replaces the rejected `b12c72e` queue benchmark: that version monkeypatched `resume_waiting_stage`, so it could not establish real N10 execution or queue behavior. The first real-chain candidate `c527c70c260fb912863bf5262d91a2cfc4366915` was rejected locally for exceeding the per-character goal cap and trying to resume an immediate N05 `apply` as a `fire`; this repair addresses both fixture defects without changing production guards.
 
 ### Actual execution workload
 
 The maximum-load case uses one synthetic F5-reviewed world, Fake completion, and the test suite's disposable SQLite database:
 
 1. Eight distinct reviewed N06 roots, each with disjoint N03/N04/N05 owners, compile and appear in the real N08 activation plan. The N03 and N04 definition caps are also saturated at eight.
-2. Eight distinct existing F7 goal threads are linked to those roots. Real N08 activation executes each root's two-prefix-owner path and reaches its authored Delay; speculative prefix effects remain uncommitted.
+2. Eight distinct owner-qualified F7 goal threads are linked to those roots. Synthetic goals are distributed across non-player characters, respecting the `CharacterProfile.goals` maximum of eight per character; no character's authored goals are overwritten. Real N08 activation executes each root's two-prefix-owner path and reaches its authored Delay; speculative prefix effects remain uncommitted.
 3. The real N09/F3 reconciliation creates eight durable process instances and the Saved Turn endpoint persists them in SQLite.
-4. A subsequent accepted turn advances the game clock to the due boundary. The real N10 due-queue selector calls the real `resume_waiting_stage`, which re-enters N08's owning N05 consumer for each due process. F3 commits eight distinct accepted receipts and the updated cursor/stage ledgers in the same saved turn.
+4. A subsequent accepted turn advances the game clock to the due boundary. The real N10 due-queue selector calls the real `resume_waiting_stage`, which re-enters N08's owning N05 `scheduling/schedule` consumer for each due process. The schedule's accepted game-time due minute matches the enclosing Delay; N05 emits its real `fire` receipt, and F3 commits eight distinct accepted receipts and the updated cursor/stage ledgers in the same saved turn.
 5. A separate real saved-turn case creates two roots on one F7 thread. N10 commits only one sibling process in that accepted turn, leaves the other due, and drains it on the next accepted turn. No resume callback is monkeypatched.
 
 The N06 ninth-root rejection means eight is the maximum valid root count in one world; the load case therefore reaches the maximum valid eight-process due queue rather than manufacturing 64 impossible duplicate process identities. The separate sibling case proves the one-attempt-per-thread guard under real execution.
