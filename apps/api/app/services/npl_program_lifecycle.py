@@ -393,6 +393,8 @@ def validate_program_instance_transition(
             if (not set(old.completed_stage_keys).issubset(set(row.completed_stage_keys))
                     or row.remaining_effect_budget > old.remaining_effect_budget):
                 raise ValueError("N09 process stage ledger or remaining budget cannot be replenished")
+            if old.execution_status == "completed" and row.execution_status != "completed":
+                raise ValueError("N10 completed execution cannot be reactivated")
             if old.status == "terminal" and old != row:
                 raise ValueError("N09 terminal process is monotonic")
             if row != old and row.updated_turn != candidate_state.turn_index:
