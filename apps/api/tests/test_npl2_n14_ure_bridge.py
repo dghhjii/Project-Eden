@@ -22,6 +22,7 @@ from app.services.story_threads import summarize_goal_threads
 from test_director_opportunities import both, configure_api
 from test_local_npc_behavior import fixture, offline
 from test_ure2_u12_multi_production import options, post
+from test_ure_production_saved_turn import _wire as wire_ure_turn
 from test_world_review_lifecycle import (
     compile_draft, confirm, edit, install_mock, ok, receipt,
 )
@@ -221,6 +222,10 @@ def test_n14_npl2_grant_funds_ure2_production_and_creates_f7_task(
     )
     assert saved_smelt["minutes_are_limit"] is True
     assert ephemeral_smelt["minutes_are_limit"] is True
+
+    # The ordinary turn adapters are still Fake/Mock; structured selection
+    # must not accidentally fall through to a real StoryDirector/JEV client.
+    wire_ure_turn(monkeypatch)
 
     # Turn 2: the same reviewed multi-resource production is executed by the
     # actual Saved and Ephemeral HTTP consumers. N04 can only see the F2 event
