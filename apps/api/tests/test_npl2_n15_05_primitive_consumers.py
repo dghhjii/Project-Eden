@@ -80,13 +80,10 @@ def _reject_entity_phase_without_matching_review(operation):
     if operation == "state_change":
         stage = entity_tests.advance_with_evidence(introduced, "reviewed-letter-opened")
     elif operation == "depart":
-        change, = entity.proposals_for(
-            world, entity_tests.advance_with_evidence(introduced, "reviewed-letter-opened"),
-        )
+        opened = entity_tests.advance_with_evidence(introduced, "reviewed-letter-opened")
+        change, = entity.proposals_for(world, opened)
         changed, changed_receipt = StateTransitionService.apply_director_entity_lifecycle(
-            world,
-            entity_tests.advance_with_evidence(introduced, "reviewed-letter-opened"),
-            change,
+            world, opened, change,
         )
         assert changed_receipt is not None
         stage = entity_tests.advance_with_evidence(changed, "reviewed-letter-stored")
@@ -153,12 +150,27 @@ def _reject_opportunity_close_without_owner_evidence():
         opportunity_id="slot",
     )
     stage = environment_tests.initial_stage(world, initial)
-    stage.events.append(environment_tests.accepted_actor_event(
-        stage, "n15-close-source", actor="worker",
+    entity_ref, spec, _ = environment_tests.op.config_for(world, "slot")
+    opening_id = environment_tests.op.event_id("slot", stage.turn_index)
+    opening = environment_tests.ActionProposal(
+        action_id=opening_id, proposal_id=opening_id, action_kind="system.opportunity_open",
+        target_refs=[entity_ref.ref],
+        location_ref=environment_tests.EntityRef(kind="location", id=spec.location_id),
+        payload=environment_tests.OpportunityOpenPayload(
+            opportunity_id="slot",
+            base_digest=environment_tests.op.snapshot_digest(stage),
+        ),
+    )
+    opened, receipt = StateTransitionService.apply_director_opportunity(world, stage, opening)
+    assert receipt is not None and environment_tests.op.claim_available(world, opened, "slot")
+    later = opened.model_copy(deep=True)
+    later.turn_index += 1
+    later.events.append(environment_tests.accepted_actor_event(
+        later, "n15-close-source", actor="worker",
     ))
-    before = stage.model_dump_json()
-    assert environment.proposals_for(world, stage) == ()
-    assert stage.model_dump_json() == before
+    before = later.model_dump_json()
+    assert environment.proposals_for(world, later) == ()
+    assert later.model_dump_json() == before
 
 
 def _reject_objective_change_without_owner_evidence():
