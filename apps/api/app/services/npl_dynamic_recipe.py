@@ -599,12 +599,16 @@ async def request_dynamic_recipe(
     if (type(intent) is not str or not intent.strip() or len(intent) > MAX_RECIPE_INTENT
             or type(scope) is not tuple or len(scope) != 2
             or scope[0] not in {"saved", "ephemeral"}
-            or any(type(x) is not str or not x for x in scope)):
+            or any(type(x) is not str or not x for x in scope)
+            or (runtime_metadata is not None
+                and type(runtime_metadata) is not SessionRuntimeMetadata)):
         return _outcome("refused", "invalid N13 recipe request context", telemetry)
 
     try:
         actor = _protagonist_key(world)
         capabilities = build_npl_recipe_capabilities(world, state, actor_key=actor)
+        if len(capabilities) < 3:
+            return _outcome("refused", "fewer than three live NPL primitive types", telemetry)
         dependencies = build_npl_recipe_dependencies(
             world, actor_key=actor, scope=scope, capabilities=capabilities,
         )
