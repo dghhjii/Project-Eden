@@ -72,8 +72,25 @@ MIN_N10_DUE_THROUGHPUT = 0.25
 MAX_TRACED_PEAK_BYTES = 128 * 1024 * 1024
 
 
-def _add_goal_thread(world, state, goal_id, index):
-    owner = next(row for row in world.world_bible.characters if row.id == "mira")
+def _allocate_goal_owners(world, goal_count):
+    """Allocate synthetic F7 goals without exceeding each character's schema cap."""
+    protagonist = op.protagonist(world)
+    candidates = [
+        row for row in world.world_bible.characters
+        if protagonist is None or row.id != protagonist.id
+    ]
+    candidates.sort(key=lambda row: (row.id != "mira", row.id))
+    owners = []
+    for owner in candidates:
+        available = max(0, 8 - len(owner.goals))
+        owners.extend([owner.id] * min(available, goal_count - len(owners)))
+        if len(owners) == goal_count:
+            return owners
+    raise ValueError("N15-04 fixture lacks enough owner-qualified F7 goal capacity")
+
+
+def _add_goal_thread(world, state, owner_id, goal_id, index):
+    owner = next(row for row in world.world_bible.characters if row.id == owner_id)
     owner.goals.append(NPCGoalDefinition(
         id=goal_id,
         title=f"N15-04 synthetic goal {index}",
@@ -81,7 +98,7 @@ def _add_goal_thread(world, state, goal_id, index):
     ))
     event_id = f"n15-04-goal-evidence-{index:02d}"
     state.npc_goals.append(NPCGoalRecord(
-        character_id="mira",
+        character_id=owner_id,
         goal_id=goal_id,
         status="active",
         progress=20,
@@ -93,19 +110,19 @@ def _add_goal_thread(world, state, goal_id, index):
         turn_index=state.turn_index,
         event_type="story_event",
         summary=f"Synthetic F7 parent evidence {index}",
-        participant_character_ids=["mira"],
-        known_by_character_ids=["mira", "hero"],
+        participant_character_ids=[owner_id],
+        known_by_character_ids=list(dict.fromkeys([owner_id, "hero"])),
         location_id="port",
         importance=2,
         day_index=state.day_index,
         minute_of_day=state.minute_of_day,
         world_time=state.world_time,
     ))
-    thread_id = _stable_id("goal-thread", "mira", goal_id)
+    thread_id = _stable_id("goal-thread", owner_id, goal_id)
     state.story_threads.append(StoryThreadRecord(
         id=thread_id,
         lineage_kind="goal",
-        goal_keys=[StoryThreadGoalRef(character_id="mira", goal_id=goal_id)],
+        goal_keys=[StoryThreadGoalRef(character_id=owner_id, goal_id=goal_id)],
         state="developing",
         evidence_event_ids=[event_id],
         last_progress_turn=state.turn_index,
@@ -113,7 +130,7 @@ def _add_goal_thread(world, state, goal_id, index):
         created_turn=state.turn_index,
         updated_turn=state.turn_index,
     ))
-    return thread_id
+    return thread_id, {"character_id": owner_id, "goal_id": goal_id}
 
 
 def _prepare_real_due_workload(program_count=PROGRAM_CAP, goal_count=None, delay_minutes=5):
@@ -126,10 +143,16 @@ def _prepare_real_due_workload(program_count=PROGRAM_CAP, goal_count=None, delay
         kind="sequence", live=True, activate=True,
     )
     base_program = deepcopy(base_entry.components[compiler.CONFIG].data)
-    thread_ids = [
-        _add_goal_thread(world, initial, f"n15-04-goal-{index:02d}", index)
+    goal_owners = _allocate_goal_owners(world, goal_count)
+    goal_threads = [
+        _add_goal_thread(
+            world, initial, goal_owners[index],
+            f"n15-04-goal-{index:02d}", index,
+        )
         for index in range(goal_count)
     ]
+    thread_ids = [row[0] for row in goal_threads]
+    thread_goal_refs = [row[1] for row in goal_threads]
     constraint_ids = []
 
     for index in range(program_count):
@@ -159,7 +182,11 @@ def _prepare_real_due_workload(program_count=PROGRAM_CAP, goal_count=None, delay
                 row for row in world.world_bible.entities
                 if row.ref.id == constraint_id and n05.CONFIG in row.components
             )
-            schedule_entity.components[n05.CONFIG].data["source_event_id"] = constraint_source
+            schedule_entity.components[n05.CONFIG].data.update({
+                "operation": "schedule",
+                "source_event_id": constraint_source,
+                "delay_minutes": delay_minutes,
+            })
         else:
             social_contract(
                 world, social_id, "relationship_change", social_source,
@@ -169,7 +196,8 @@ def _prepare_real_due_workload(program_count=PROGRAM_CAP, goal_count=None, delay
                 environment_source, location_id="port", duration_minutes=20,
             )
             start_schedule(
-                world, constraint_id, operation="apply", source=constraint_source,
+                world, constraint_id, operation="schedule",
+                source=constraint_source, delay_minutes=delay_minutes,
             )
 
         initial.events.append(interaction(initial, social_source))
@@ -178,10 +206,7 @@ def _prepare_real_due_workload(program_count=PROGRAM_CAP, goal_count=None, delay
 
         raw = deepcopy(base_program)
         raw["program_id"] = "mixed" if index == 0 else f"mixed-load-{index}"
-        raw["thread_goal"] = {
-            "character_id": "mira",
-            "goal_id": f"n15-04-goal-{index % goal_count:02d}",
-        }
+        raw["thread_goal"] = deepcopy(thread_goal_refs[index % goal_count])
         raw["budget"]["horizon_minutes"] = max(
             raw["budget"]["horizon_minutes"], delay_minutes,
         )
@@ -191,6 +216,7 @@ def _prepare_real_due_workload(program_count=PROGRAM_CAP, goal_count=None, delay
         nodes["a"]["capability"]["definition"]["id"] = social_id
         nodes["b"]["capability"]["definition"]["id"] = environment_id
         nodes["c"]["capability"]["definition"]["id"] = constraint_id
+        nodes["c"]["capability"]["operation"] = "schedule"
         raw["nodes"].append({
             "kind": "delay",
             "id": "temporal",
@@ -417,13 +443,17 @@ def test_npl2_real_n08_n09_n10_maximum_load_sqlite_performance(
         assert all(
             row.completed_stage_keys == [f"n10-delay:{row.program_id}:temporal"]
             and len(row.execution_receipt_ids) == 1
-            and row.execution_receipt_ids[0] == n05.occurrence(constraint_ids[index])
+            and row.execution_receipt_ids[0] == n05.occurrence(
+                constraint_ids[index], "fire",
+            )
             for index, row in enumerate(sorted(
                 final_state.npl_program_instances, key=lambda item: item.program_id,
             ))
         )
         assert all(
-            n05.row_for(world, final_state, key).turn == final_state.turn_index
+            n05.row_for(world, final_state, key).status == "active"
+            and n05.row_for(world, final_state, key).fired_turn == final_state.turn_index
+            and n05.row_for(world, final_state, key).fired_minute == op.clock(final_state)
             for key in constraint_ids
         )
         assert len({event.id for event in final_state.events}) == len(final_state.events)
@@ -508,7 +538,9 @@ def test_npl2_real_n10_attempts_one_sibling_process_per_f7_thread_then_drains(
                for row in drained.npl_program_instances)
     assert sum(len(row.execution_receipt_ids) for row in drained.npl_program_instances) == 2
     assert all(
-        once.turn_index <= n05.row_for(world, drained, key).turn <= drained.turn_index
+        n05.row_for(world, drained, key).status == "active"
+        and n05.row_for(world, drained, key).fired_turn <= drained.turn_index
+        and n05.row_for(world, drained, key).fired_minute <= op.clock(drained)
         for key in constraint_ids
     )
     assert len(fake_calls) == 3
