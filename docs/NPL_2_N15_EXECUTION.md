@@ -131,20 +131,20 @@ Require the focused test to pass with zero failures/errors/skips/xfails; record 
 
 The five parameterized cases exercise actual Ephemeral and Saved HTTP turn endpoints with Fake primary/JEV ports and disposable SQLite. Each case varies the reviewed N03 relationship target, N04 location-effect duration, and N05 schedule duration/due horizon. Assertions cover exact accepted F3 owner receipts, N03 relationship projection, N04 location availability, N05 durable schedule, N11 evidence-backed Director direction, N12 cooldown, and N13 recipe-cache/usage. The next accepted turn verifies cooldown behavior. N09/N10 durability and resume remain covered by N15-02/N15-03 evidence; this slice adds no new long-run claim.
 
-## N15-08 — full-horizon equivalent-time partition closure
+## N15-08 — five-genre 365-day equivalent-time partition closure
 
-**FROZEN_LOCAL_ACCEPTANCE_CANDIDATE / NOT LOCAL_ACCEPTED.** Branch `feature/npl2-n15-08-full-horizon-partition-20261207`; base: exact N15-07 LOCAL_ACCEPTED SHA `f7f1ca481e3912d7fcc35c1d2a18639ca3611e2f`. Changed file: `apps/api/tests/test_npl2_n15_long_run.py`; production code unchanged.
+**FROZEN_LOCAL_ACCEPTANCE_CANDIDATE / NOT LOCAL_ACCEPTED.** Branch `feature/npl2-n15-08-full-horizon-partition-20261207`; base: exact N15-07 LOCAL_ACCEPTED SHA `f7f1ca481e3912d7fcc35c1d2a18639ca3611e2f`. Changed file: `apps/api/tests/test_npl2_n15_cross_genre.py`; production code unchanged. The accepted N15-03 long-run test is unchanged.
 
-N15-03 already proves the 730-turn Saved progression, F7 merge/split/terminal outcomes, 7/30/365-day checkpoints, migration/reload, and SQLite backup/restore. Its equivalent-time comparison previously ran only at day 7. N15-08 advances a second in-memory path using four 360-minute chunks per day alongside the existing two 720-minute Saved turns, and compares the canonical world at **7, 30 and 365 days**. Schedule events are checked against the actual accepting turn under each partition before their partition-specific turn index is normalized; all other canonical event and world-state fields must match exactly. No production logic, threshold, accepted receipt, or backup/restore assertion is changed.
+N15-01 already creates five mechanically distinct, manually reviewed ancient, wuxia, cultivation, modern and science-fiction worlds, then drives the real N02 grant → URE2 multi-input/multi-output production → N04 exact-event task path through Saved and Ephemeral HTTP. N15-08 extends each of those five actual post-production states through one full 365-day horizon using two legal partitions: two 720-minute transitions/day and four 360-minute transitions/day. It compares the complete serialized WorldState at **7, 30 and 365 days**, normalizing only `turn_index` (which necessarily differs by partition); every other state field, including resources, tasks, events, NPL/F7 projections and clock, must be identical. All transitions must be accepted without warnings. The existing N15-03 730-Saved-turn, multi-process, backup/restore evidence remains separately unchanged.
 
 From `apps/api`, run sequentially in one detached Windows worktree at the exact frozen HEAD:
 
 ```powershell
-python -m pytest -q tests/test_npl2_n15_long_run.py
-python -m pytest -q tests/test_npl2_n09_lifecycle.py tests/test_npl2_n10_scheduler.py tests/test_npl2_n08_composition.py tests/test_story_threads.py tests/test_npl2_n03_social_information.py tests/test_npl2_n06_typed_dsl.py tests/test_backup_restore.py
+python -m pytest -q tests/test_npl2_n15_cross_genre.py
+python -m pytest -q tests/test_npl2_n15_long_run.py tests/test_npl2_n14_ure_bridge.py tests/test_npl2_n02_consumers.py tests/test_npl2_n04_environment_task.py tests/test_session_turn_atomicity.py
 ```
 
-Require both commands to exit 0 with zero failures/errors/skips/xfails; capture exact HEAD, collection/pass/fail/skip/xfail counts, elapsed time and logs. OpenCode is read-only. Do not run the default backend full suite or GitHub Actions. Synthetic worlds, fake review completion and disposable SQLite only; no live provider or real player save. Passing N15-08 closes only the 7/30/365-day 360-vs-720-minute partition comparison, not NPL2 formal exit.
+Require both commands to exit 0 with zero failures/errors/skips/xfails; capture exact HEAD, collection/pass/fail/skip/xfail counts, elapsed time and logs. OpenCode is read-only. Do not run the default backend full suite or GitHub Actions. Synthetic reviewed worlds, Fake providers and disposable SQLite only; no live provider or real player save. Passing N15-08 closes only five-genre 360-vs-720-minute partition equivalence through 365 days, not NPL2 formal exit.
 
 ## Remaining N15 formal-exit obligations
 
