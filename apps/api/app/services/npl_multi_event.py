@@ -111,8 +111,8 @@ def reconcile_event_relations(
         source_id = before.last_event_id
         source = events.get(source_id)
         target_semantics = semantics.get(link.event_id)
-        if (not source_id or source is None or source_id == link.event_id
-                or target_semantics is None
+        if (not source_id or source_id not in prior_event_ids or source is None
+                or source_id == link.event_id or target_semantics is None
                 or source_id not in {edge.source_event_id for edge in target_semantics.causal_links}
                 or key[0] not in source.known_by_character_ids
                 or key[0] not in target.known_by_character_ids):
