@@ -9,6 +9,7 @@
 ### N15-08 five-genre 365-day equivalent-time partition closure — FROZEN_LOCAL_ACCEPTANCE_CANDIDATE
 
 Branch `feature/npl2-n15-08-full-horizon-partition-20261207`, based on N15-07 accepted SHA `f7f1ca481e3912d7fcc35c1d2a18639ca3611e2f`. Changed file: `apps/api/tests/test_npl2_n15_cross_genre.py`; production code unchanged; accepted N15-03 long-run test unchanged. Each of the five mechanically distinct N15-01 worlds now advances its actual post-production state for 365 days under two 720-minute turns/day and four 360-minute turns/day. Full serialized WorldState is compared at 7/30/365 days, normalizing only `turn_index`; all other fields must match and every transition must be accepted without warnings. Exact Windows-local matrix is in `docs/NPL_2_N15_EXECUTION.md`. **NOT LOCAL_ACCEPTED** pending exact-branch-HEAD Windows acceptance. No full backend suite, Actions, live provider or real player save. NPL2 formal exit and F9 remain blocked.
+
 ### N15-07 five-genre primitive consumer integration — LOCAL_ACCEPTED
 
 Exact SHA `f7f1ca481e3912d7fcc35c1d2a18639ca3611e2f`, branch `feature/npl2-n15-07-cross-genre-consumer-integration-20261207`. User-forwarded Windows-local evidence: 5 + 29 + 107 = **141 passed / 0 failed**. Production code unchanged. Finite cross-genre N03/N04/N05 owner integration through N11/N12/N13 HTTP consumers; sealed.
