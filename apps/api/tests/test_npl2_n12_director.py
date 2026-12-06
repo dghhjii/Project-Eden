@@ -4,12 +4,13 @@ from app.domain.actions import (
     ExternalPairPayload, OpportunityOpenPayload, ResourceGrantPayload,
 )
 from app.schemas import (
-    GameTurnRequest, NplEventRelationRecord, NplProgramInstanceRecord,
+    GameTurnRequest, StateDelta, StoryTurn, NplEventRelationRecord, NplProgramInstanceRecord,
     NplProgramWaitBoundaryRecord, RelationshipRecord, StoryThreadGoalRef, WorldState,
 )
 from app.repositories.sessions import _request_hash
 from app.services.director_opportunities import ranked_opportunity_candidates, select_opportunity
 from app.services.state_transition import StateTransitionService, migrate_world_state
+from app.services.narrative_consistency import AcceptedNarrativeContext, reconcile_director_opening
 from test_director_opportunities import configure as configure_opportunity, prepare as prepare_director_world
 from test_local_npc_behavior import offline
 from test_source_claim_integrity import fixture as source_fixture
@@ -186,6 +187,27 @@ def test_n12_actual_f3_receipt_starts_cooldown_and_blocks_repeat_intervention():
         (accepted.day_index - 1) * 1440 + accepted.minute_of_day
     )
     assert director_cooldown_active(accepted)
+
+    # Reconciliation must rebuild the same F3-owned cooldown metadata before
+    # comparing the complete accepted state; otherwise it suppresses the
+    # player's existing claim choice despite a valid opening receipt.
+    context = AcceptedNarrativeContext(
+        world=world,
+        current_state=previous,
+        proposed_delta=StateDelta(),
+        accepted_state=accepted,
+        accepted_proposal_event_ids=frozenset(),
+        proposal_receipts=(),
+    )
+    turn = StoryTurn(
+        chapter="测试", narration="", speaker_name="主角",
+        speaker_role="玩家", dialogue="", choices=[],
+    )
+    reconciled, denied = reconcile_director_opening(
+        turn, context, final, "slot", event.model_dump_json(),
+    )
+    assert denied == frozenset()
+    assert event.summary in reconciled.narration
 
     assert ranked_opportunity_candidates(
         world, previous, accepted, (), frozenset(),
