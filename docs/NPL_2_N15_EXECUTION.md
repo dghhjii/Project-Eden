@@ -47,26 +47,45 @@ All fixtures use synthetic WorldDefinitions, Fake completion/JEV, and disposable
 
 **Candidate; Windows-local acceptance pending.** Branch: `feature/npl2-n15-04-bounded-performance-20261207`. Exact parent: N15-03 accepted SHA `9546bbe737ad7f72dc11c911f81295c6a6d48c54`. The current `main` is divergent; do not rebase this candidate onto it or modify the sealed N15-03 branch.
 
-This slice is deliberately test/measurement-only: the six runtime bounds already exist. It adds regression proof and a pinned performance profile without changing production behavior.
+This slice is test/measurement-only. No production file is changed. It replaces the rejected `b12c72e` queue benchmark: that version monkeypatched `resume_waiting_stage`, so it could not establish real N10 execution or queue behavior.
+
+### Actual execution workload
+
+The maximum-load case uses one synthetic F5-reviewed world, Fake completion, and the test suite's disposable SQLite database:
+
+1. Eight distinct reviewed N06 roots, each with disjoint N03/N04/N05 owners, compile and appear in the real N08 activation plan. The N03 and N04 definition caps are also saturated at eight.
+2. Eight distinct existing F7 goal threads are linked to those roots. Real N08 activation executes each root's two-prefix-owner path and reaches its authored Delay; speculative prefix effects remain uncommitted.
+3. The real N09/F3 reconciliation creates eight durable process instances and the Saved Turn endpoint persists them in SQLite.
+4. A subsequent accepted turn advances the game clock to the due boundary. The real N10 due-queue selector calls the real `resume_waiting_stage`, which re-enters N08's owning N05 consumer for each due process. F3 commits eight distinct accepted receipts and the updated cursor/stage ledgers in the same saved turn.
+5. A separate real saved-turn case creates two roots on one F7 thread. N10 commits only one sibling process in that accepted turn, leaves the other due, and drains it on the next accepted turn. No resume callback is monkeypatched.
+
+The N06 ninth-root rejection means eight is the maximum valid root count in one world; the load case therefore reaches the maximum valid eight-process due queue rather than manufacturing 64 impossible duplicate process identities. The separate sibling case proves the one-attempt-per-thread guard under real execution.
+
+### Fixed bounds and thresholds
 
 | Bound | Required boundary |
 | --- | ---: |
 | Reviewed N06 programs per world | 8 accepted; ninth rejected |
-| N10 due processes attempted per turn | 8 maximum |
-| Processes attempted per F7 thread per accepted turn | 1 maximum |
+| N10 due processes attempted per turn | 8 maximum; real workload saturates 8 |
+| Processes attempted per F7 thread per accepted turn | 1 maximum; sibling remains due |
 | Delay horizon | 10,080 game minutes (7 days); +1 rejected |
 | Repeat iterations | 8; +1 rejected |
 | Persisted completed-stage keys per process | 64 accepted; 65th rejected by F3 |
 
-Pinned synthetic workload and pass thresholds (fixed before Windows measurement; do not relax after observing results):
+Performance thresholds are fixed before the Windows run and must not be relaxed after observing results:
 
-- Compile the maximum 8 reviewed programs: **≤5.0 s**.
-- Execute 8 actual N08 three-effect compositions, each on an isolated copy of the same reviewed snapshot: **≤20.0 s**, at least **0.4 accepted stages/s**, and 24 accepted-effect receipt observations across those isolated runs.
-- Schedule 64 simultaneously due processes across 8 accepted-turn selections: exactly 8 distinct processes per turn, all 64 selected once across the 8 turns, **≤10.0 s** and at least **6.4 attempts/s**.
+- Compile the maximum 8 reviewed roots: **≤5.0 s**.
+- Real Saved Turn containing 8 N08 waiting-root attempts plus N09 reconciliation and SQLite persistence: **≤30.0 s**.
+- Real Saved Turn containing 8 due N10 continuations, owning N05 effects and F3 cursor/receipt commit: **≤30.0 s**, at least **0.25 completed due processes/s**.
+- Compile + both measured saved turns: **≤60.0 s**.
 - Python-traced peak allocation: **≤128 MiB**. OpenCode must additionally record Windows process peak working set and require **≤768 MiB**.
-- Provider calls: **0**; fake decision-port calls: **0**. The scheduler-only queue probe replaces only the final resume callback; actual N08 execution is measured separately through the real owning consumers.
+- Provider calls: **0**. Fake primary completion calls: exactly 2 for the maximum-load case and 3 for the sibling-deferral case. Fake JEV/director calls: **0**.
 
-From `apps/api`, run sequentially in one detached worktree at the exact frozen SHA:
+The Delay/Repeat schema maxima and the 64/65 stage-ledger boundary remain explicit tests. The measured due workload uses a short accepted game-time advance so that the performance run measures catch-up execution, not 14 extra clock-advancement turns.
+
+### Exact local acceptance
+
+Use one isolated detached Windows worktree at the exact candidate SHA. From `apps/api`, run sequentially:
 
 ```powershell
 python -m pytest -q -s tests/test_npl2_n15_performance.py
@@ -74,7 +93,11 @@ python -m pytest -q tests/test_npl2_n15_long_run.py
 python -m pytest -q tests/test_npl2_n09_lifecycle.py tests/test_npl2_n10_scheduler.py tests/test_npl2_n08_composition.py tests/test_story_threads.py tests/test_npl2_n03_social_information.py tests/test_npl2_n06_typed_dsl.py tests/test_backup_restore.py
 ```
 
-Record exact HEAD, commands, exit codes, collected/pass/fail/skip/xfail counts, elapsed time, the `N15-04-PERFORMANCE` JSON line, log paths, Windows build/CPU/RAM/Python version, peak working set, and whether all six exact-boundary checks passed. No full backend suite, GitHub Actions acceptance, live provider, real player save, or production-clock test for this slice. A failure returns to this same development chat; do not edit the frozen worktree.
+The new focused file has four tests. It must print one `N15-04-PERFORMANCE` JSON line with compile time, N08/N09 saved-turn time, N10 due-turn time, due throughput, SQLite process/receipt counts, fake-call counts and traced peak memory. Record actual collection/pass/fail/skip/xfail counts, exit codes, elapsed time, logs, exact HEAD, Windows build/CPU/RAM/Python version and peak working set.
+
+To preserve the accepted N14 scope, also run the existing N14 regression matrix documented in `docs/NPL_2_N14_EXECUTION.md`: the three API pytest groups (external composer/pair/grant; URE2/U10 restore and repair; N14 full integration/URE bridge) and `npm run test:n14-browser` from `apps/web`. Compare the result with the already accepted N14 baseline; no skips, missing files or unexplained test-count reduction are acceptable. Do not substitute the default backend full suite.
+
+All fixtures remain synthetic, providers fake/mock, and SQLite disposable. No full backend suite, GitHub Actions acceptance, live provider, real player save or production-clock test for this slice. A failure returns to this same development chat; do not edit the frozen worktree or weaken thresholds/assertions.
 
 ## Remaining N15 formal-exit obligations
 
