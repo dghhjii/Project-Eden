@@ -1,13 +1,15 @@
-## NPL2-N15-08 — five-genre 365-day equivalent-time partition closure (2026-12-07)
+## NPL2-N15-09 — five genuinely distinct genre worlds through N03/N05 and N08-N13 (2026-12-07)
 
-- Branch: `feature/npl2-n15-08-full-horizon-partition-20261207`; base: exact N15-07 accepted SHA `f7f1ca481e3912d7fcc35c1d2a18639ca3611e2f`.
-- Changed files: `apps/api/tests/test_npl2_n15_cross_genre.py` and the three status/execution handoff documents. Production code unchanged; accepted N15-03 long-run test unchanged.
-- Each of the five N15-01 reviewed ancient/wuxia/cultivation/modern/science-fiction N02 → URE2 → N04 workflows advances its actual post-production WorldState for 365 days under both two 720-minute and four 360-minute daily partitions.
-- At 7/30/365-day checkpoints, compare the complete semantic state. First assert schedule-event accepting turns from absolute event time and partition size; first assert schedule-memory turn and generated ID against the source event. Then normalize only partition-derived top-level/event/memory turn ordinals and schedule-memory IDs to stable source-event/witness identity. Event IDs, timestamps, summaries, visibility, causal references, memory content/source/importance and all unrelated fields remain exact. Event and memory ordering is canonicalized by semantic keys.
-- OpenCode is read-only. From `apps/api`, run sequentially:
-  1. `python -m pytest -q tests/test_npl2_n15_cross_genre.py`
-  2. `python -m pytest -q tests/test_npl2_n15_long_run.py tests/test_npl2_n14_ure_bridge.py tests/test_npl2_n02_consumers.py tests/test_npl2_n04_environment_task.py tests/test_session_turn_atomicity.py`
-- Require zero failures/errors/skips/xfails on the exact frozen HEAD. No full backend suite, Actions, live provider or real player save. N15-08 remains NOT LOCAL_ACCEPTED pending Windows evidence.
+- Branch: `feature/npl2-n15-09-cross-genre-director-ure-integration-20261207`; base: N15-08 accepted SHA `dc8ac5f10a490aaa2e0dd4a79588e4c848f7ea4f`.
+- New test: `apps/api/tests/test_npl2_n15_09_true_genre_consumer_integration.py`; production code unchanged.
+- Five cases reuse N15-01's real distinct mechanical worlds (genre-specific raw/catalyst units, ratios, primary output, by-product and production time), not one base world with a renamed title.
+- First five-case workflow: F5 reviewed world → N02 exact resource grant → URE2 actual multi-input/multi-output production → N03/N04/N05 actual accepted actor event consumers → N13 Fake-JEV recipe admission → N08 atomic dynamic composition → N11 direction/N12 cooldown. Saved and Ephemeral HTTP paths must match.
+- Second five-case workflow: the same genre-specific mechanics are present alongside an actual N08 temporal program; N09 persisted wait/process identity and N10 exact due-time resume/FIRE are checked through Saved and Ephemeral HTTP.
+- Acceptance commands from `apps/api`, sequentially:
+  1. `python -m pytest -q tests/test_npl2_n15_09_true_genre_consumer_integration.py`
+  2. `python -m pytest -q tests/test_npl2_n15_cross_genre.py tests/test_npl2_n15_07_cross_genre_consumers.py tests/test_npl2_n08_composition.py tests/test_npl2_n09_lifecycle.py tests/test_npl2_n10_scheduler.py tests/test_npl2_n12_director.py tests/test_npl2_n13_dynamic_recipe.py tests/test_session_turn_atomicity.py`
+- Require zero failures/errors/skips/xfails on exact frozen HEAD. Fake providers and disposable SQLite only. No full backend suite, Actions, live provider or real player save. **NOT LOCAL_ACCEPTED** pending OpenCode Windows evidence.
+
 
 # Project Eden — ACTIVE WORK
 
