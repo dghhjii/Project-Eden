@@ -81,10 +81,13 @@ def _reviewed_world_with_npl(api, monkeypatch, *, skill_threshold):
             {"kind": "numeric", "id": "skill",
              "owner": ref("character", "lyra"), "attribute": "skill",
              "unit": "point", "comparison": "ge", "value": skill_threshold},
+            {"kind": "numeric", "id": "contest-credits",
+             "owner": ref("character", "lyra"), "attribute": "contest_credits",
+             "unit": "contest_credit", "comparison": "le", "value": 9},
             {"kind": "knowledge", "id": "contest",
              "actor": ref("character", "lyra"), "event_id": contest_event_id},
             {"kind": "and", "id": "all",
-             "children": ["progress", "skill", "contest"]},
+             "children": ["progress", "skill", "contest-credits", "contest"]},
         ],
         "scope": [
             ref(n04.KIND, GATE_KEY),
@@ -159,7 +162,7 @@ def test_actual_ure2_contest_progress_evolution_drive_npl_branch(
     # These are the real URE2 F2/F3 outcomes, not values copied from a preview.
     assert current["project_progress"] > before_attributes["project_progress"]
     assert current["skill"] == before_attributes["skill"] + 100
-    assert current["contest_credits"] != before_attributes["contest_credits"]
+    assert current["contest_credits"] < before_attributes["contest_credits"]
     assert parent_id in {event.id for event in after.events}
     contest_event = next(event for event in after.events if event.id == contest_event_id)
     assert contest_event.event_type == "rule_action"
