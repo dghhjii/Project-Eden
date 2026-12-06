@@ -2073,10 +2073,10 @@ def test_n11_does_not_infer_reinforcement_from_correlation_or_text(defect):
     if defect == "no_joint_witness":
         # Mira is present at the event location and knows the accepted event,
         # but is not a participant. The recorded cause remains valid because
-        # the source is known by both Mira and the actual participant, Lyra.
+        # the source is known by both Mira and the actual participant, hero.
         previous = seeded.model_copy(deep=True)
         source = next(row for row in previous.events if row.id == source_id)
-        source.known_by_character_ids = ["mira", "lyra"]
+        source.known_by_character_ids = ["mira", "hero"]
         final, _, _ = _apply_and_reconcile_threads(world, previous, {
             "time_advance_minutes": 0,
             "current_location_id": "port",
@@ -2084,7 +2084,7 @@ def test_n11_does_not_infer_reinforcement_from_correlation_or_text(defect):
                 "id": "n11-negative-no_joint_witness",
                 "summary": "Mira 目击但未参与的后续事件",
                 "location_id": "port",
-                "participant_character_ids": ["lyra"],
+                "participant_character_ids": ["hero"],
                 "known_by_character_ids": ["mira"],
                 "caused_by_event_ids": [source_id], "importance": 2,
             }],
@@ -2095,7 +2095,7 @@ def test_n11_does_not_infer_reinforcement_from_correlation_or_text(defect):
         })
         target = next(row for row in final.events
                       if row.id.endswith("n11-negative-no_joint_witness"))
-        assert target.participant_character_ids == ["lyra"]
+        assert target.participant_character_ids == ["hero"]
         assert "mira" in target.known_by_character_ids
         assert source_id in target.caused_by_event_ids
         assert final.npl_event_relations == previous.npl_event_relations
@@ -2243,13 +2243,38 @@ def test_n11_old_relation_stops_projecting_when_goal_moves_to_unrelated_new_evid
 def _n11_condition_world(world):
     # This N07 assertion needs only the goal condition evaluator. Exclude
     # unrelated N05 fixture definitions whose own authority contract is
-    # intentionally revalidated by the N06 compiler.
+    # intentionally revalidated by the N06 compiler, and register a minimal
+    # N02 item capability so branch_program binds cleanly without synthesizing
+    # an unrelated N05 "meeting" schedule against a no-op "work" rule.
     condition_world = world.model_copy(deep=True)
     from app.services import npl_constraints_scheduling as n05
-    condition_world.world_bible.entities = [
-        entity for entity in condition_world.world_bible.entities
+    from app.services import npl_entity_capabilities as n02
+    entities = [
+        entity.model_dump() for entity in condition_world.world_bible.entities
         if entity.ref.kind != n05.KIND
     ]
+    entities.append({
+        "ref": {"kind": "item", "id": "n11-token"},
+        "name": "N11 Token",
+        "components": {
+            n02.CONFIG: {
+                "type_id": n02.CONFIG,
+                "schema_version": 1,
+                "data": {
+                    "mode": "optional",
+                    "location_id": "port",
+                    "source_event_id": "n11-token-src",
+                    "changed_event_id": "n11-token-chg",
+                    "departure_event_id": "n11-token-dep",
+                    "not_before_turn": 1,
+                },
+            }
+        },
+        "provenance": {"source_kind": "creative_addition", "note": "N11 N07 test fixture"},
+    })
+    condition_world.world_bible = type(condition_world.world_bible).model_validate(
+        condition_world.world_bible.model_dump() | {"entities": entities}
+    )
     return condition_world
 
 
@@ -2257,11 +2282,11 @@ def test_n11_inhibition_changes_real_n07_objective_condition():
     world, seeded, source_id = _n11_seed_goal()
     condition_world = _n11_condition_world(world)
     from test_npl2_n07_conditions import branch_program, expect, F, T
-    from test_npl2_n06_typed_dsl import ref
+    from test_npl2_n06_typed_dsl import effect, ref
     branch_program(condition_world, {
         "kind": "objective", "id": "n11-goal-active",
         "owner": ref("character", "mira"), "goal_id": "g1", "status": "active",
-    }, observer="mira")
+    }, observer="mira", effect_node=effect("e", "entity", "state_change", "item", "n11-token"))
     expect(condition_world, seeded, T, "mira")
     inhibited, _, _ = _apply_and_reconcile_threads(world, seeded, {
         "time_advance_minutes": 0,
@@ -2285,11 +2310,11 @@ def test_n11_reinforcement_changes_real_n07_objective_condition():
     world, seeded, source_id = _n11_seed_goal()
     condition_world = _n11_condition_world(world)
     from test_npl2_n07_conditions import branch_program, expect, F, T
-    from test_npl2_n06_typed_dsl import ref
+    from test_npl2_n06_typed_dsl import effect, ref
     branch_program(condition_world, {
         "kind": "objective", "id": "n11-goal-completed",
         "owner": ref("character", "mira"), "goal_id": "g1", "status": "completed",
-    }, observer="mira")
+    }, observer="mira", effect_node=effect("e", "entity", "state_change", "item", "n11-token"))
     expect(condition_world, seeded, F, "mira")
     completed, _, _ = _apply_and_reconcile_threads(world, seeded, {
         "time_advance_minutes": 0,
