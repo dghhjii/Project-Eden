@@ -41,6 +41,7 @@ The URE2-U11 recipe path remains intact and separate. N13 does not widen URE2 re
 - `apps/api/app/domain/runtime.py` — adds `recipe_planning` as a typed runtime usage task.
 - `apps/api/app/services/usage_tracking.py` — records the new task type in the existing usage ledger; no second ledger.
 - `apps/api/tests/test_npl2_n13_dynamic_recipe.py` — Fake JEV, three-primitive graph, cache reuse, stale snapshot/dependency, invalid graphs, budget denial, no-provider and usage-ledger coverage.
+- `apps/api/tests/test_npl2_n12_director.py` — adds the exact F3 cooldown-reconciliation assertion from the alternate N12 test checkpoint; the accepted 11-case suite is retained and the new assertion proves a valid opening is not hidden by a reconstructed-state mismatch.
 
 ## Hermes Windows local acceptance
 
@@ -65,23 +66,29 @@ Named cases:
 - `test_unconfigured_provider_falls_back_without_fabricating_recipe`
 - `test_recipe_usage_is_recorded_in_existing_runtime_ledger`
 
-2. N06 binder and N01 registry regression:
+2. N12 accepted Director/competition regression, including the added exact opening-reconciliation assertion:
+```powershell
+python -m pytest -q -p no:cacheprovider tests/test_director_competition.py tests/test_npl2_n12_director.py
+```
+Expected: **33 passed, 0 failed, 0 skipped** (21 competition + 12 Director cases).
+
+3. N06 binder and N01 registry regression:
 ```powershell
 python -m pytest -q -p no:cacheprovider tests/test_npl2_n06_typed_dsl.py tests/test_npl2_capability_registry.py
 ```
 Expected: all collected cases pass, 0 failed, 0 skipped. The N06 file's prior accepted baseline is 63 passed; record the exact combined collected count on this SHA.
 
-3. N01–N05 owner-definition and live consumer regression:
+4. N01–N05 owner-definition and live consumer regression:
 ```powershell
 python -m pytest -q -p no:cacheprovider tests/test_npl2_n02_consumers.py tests/test_npl2_n03_social_information.py tests/test_npl2_n04_environment_task.py tests/test_npl2_n05_constraints_scheduling.py
 ```
 Expected: all collected cases pass, 0 failed, 0 skipped. This exercises the owner validators and real source definitions from which the N13 catalog is derived; record exact counts per file.
 
-4. Runtime usage-ledger persistence compatibility:
+5. Runtime usage-ledger persistence compatibility:
 ```powershell
 python -m pytest -q -p no:cacheprovider tests/test_runtime_metadata_persistence.py
 ```
-Expected: all 16 previously collected test functions/cases pass (confirm actual collection), 0 failed, 0 skipped. N13's dedicated usage test must prove `recipe_planning` survives typed ledger construction.
+Expected: all collected cases pass, 0 failed, 0 skipped; record the exact collection count from this SHA. N13's dedicated usage test must prove `recipe_planning` survives typed ledger construction.
 
 No frontend, F3, F6, F8, Saved/Ephemeral API, N08 execution, real provider or full backend acceptance is claimed for N13. N14 owns the actual integration matrix.
 
