@@ -304,9 +304,28 @@ def test_dynamic_recipe_late_owner_failure_leaves_no_partial_effects(monkeypatch
 
 def test_f4_dynamic_recipe_is_shared_by_saved_and_ephemeral_turn_paths(monkeypatch):
     from app.domain.runtime import SessionRuntimeMetadata
-    from app.services import director_policy
+    from app.services import director_policy, npl_social_information as n03
+    from test_npl2_n03_social_information import interaction
+    from test_npl2_n04_environment_task import accepted_actor_event
 
     world, state, _, _ = executable_context()
+    # The N03-N05 owners intentionally require source evidence accepted in
+    # the exact execution turn. The helper's original events seed the standalone
+    # N08 tests; F4 advances one turn, so bind this integration fixture to fresh
+    # synthetic occurrences produced by its mocked social adapter.
+    source_ids = {
+        n03.CONFIG: f"turn-{state.turn_index + 1}-social-source",
+        n04.CONFIG: f"turn-{state.turn_index + 1}-environment-source",
+        n05.CONFIG: f"turn-{state.turn_index + 1}-schedule-source",
+    }
+    updated_definitions = {key: 0 for key in source_ids}
+    for entity in world.world_bible.entities:
+        for config_key, source_id in source_ids.items():
+            component = entity.components.get(config_key)
+            if component is not None:
+                component.data["source_event_id"] = source_id
+                updated_definitions[config_key] += 1
+    assert updated_definitions == {key: 1 for key in source_ids}
     monkeypatch.setattr(n06, "activation_plans", lambda *_args, **_kwargs: ())
     monkeypatch.setattr(f4, "match_opportunity_rule", lambda *_args, **_kwargs: None)
     monkeypatch.setattr(f4, "detect_story_patterns", lambda *_args, **_kwargs: ())
@@ -326,6 +345,11 @@ def test_f4_dynamic_recipe_is_shared_by_saved_and_ephemeral_turn_paths(monkeypat
 
     async def run_social(_world, _previous, candidate, _turn_index,
                          *, runtime_metadata=None, dispatcher=None, **_kwargs):
+        candidate.events.extend((
+            interaction(candidate, source_ids[n03.CONFIG]),
+            accepted_actor_event(candidate, source_ids[n04.CONFIG]),
+            accepted_actor_event(candidate, source_ids[n05.CONFIG]),
+        ))
         return candidate, []
 
     async def saved_route(_request, *, runtime_metadata):
@@ -497,11 +521,12 @@ def test_unconfigured_provider_falls_back_without_fabricating_recipe():
 
 def test_recipe_usage_is_recorded_in_existing_runtime_ledger():
     world, state, capabilities = context()
-    port = FakeJevPort(recipe_payload(world, state, capabilities))
+    scope = ("saved", "synthetic-session")
+    port = FakeJevPort(recipe_payload(world, state, capabilities, scope=scope))
     runtime = SessionRuntimeMetadata()
     result = asyncio.run(n13.request_dynamic_recipe(
         world, state, "设计并记录流程调用", port,
-        scope=("saved", "synthetic-session"), runtime_metadata=runtime,
+        scope=scope, runtime_metadata=runtime,
         cache=n13.NplRecipeCache(), telemetry=n13.RecipeTelemetry(),
     ))
     assert result.ok
