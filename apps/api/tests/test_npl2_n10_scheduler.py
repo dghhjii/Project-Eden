@@ -888,7 +888,7 @@ def test_n10_maximum_one_day_n05_schedule_fires_only_at_exact_game_minute(offlin
     process, = first_state.npl_program_instances
     assert process.thread_id == thread_id
     due_minute = process.wait_boundary.due_minute
-    assert due_minute == op.clock(first_state) + 10080
+    assert due_minute == op.clock(first_state) + 1440
     assert process.remaining_effect_budget == compiled.max_effects
 
     second = _both_turn(
