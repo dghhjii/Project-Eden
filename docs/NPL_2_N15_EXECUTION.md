@@ -40,7 +40,7 @@ All fixtures use synthetic WorldDefinitions, Fake completion/JEV, and disposable
 
 ## N15-02 — historical court investigation across turns
 
-**Implementation candidate only; not LOCAL_ACCEPTED.** Branch `feature/npl2-n15-historical-court-integration-20261206`, based on the exact N15-01 accepted SHA above. Code/test checkpoint: `045360f9acc104c689a46be898fa9f44ec72d66c`.
+**Implementation candidate only; not LOCAL_ACCEPTED.** Branch `feature/npl2-n15-historical-court-integration-20261206`, based on the exact N15-01 accepted SHA above. Code/test checkpoint: `d4dc46ac121158812f683d0605005ffffa659362`.
 
 The new `apps/api/tests/test_npl2_n15_historical_court.py` creates one manually reviewed fictional court world and executes the following through actual Saved and Ephemeral HTTP consumers:
 
