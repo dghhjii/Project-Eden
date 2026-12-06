@@ -247,7 +247,7 @@ def _multi_process_lineage():
             {"character_id": "mira", "goal_id": "g1", "status": "completed",
              "progress": 100, "source_event_id": "n15-mira-terminal"},
             {"character_id": "ivy", "goal_id": "g3", "status": "failed",
-             "progress": 100, "source_event_id": "n15-ivy-terminal"},
+             "progress": 90, "source_event_id": "n15-ivy-terminal"},
         ],
     })
     assert len(terminal.npl_program_instances) == 6
