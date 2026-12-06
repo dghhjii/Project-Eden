@@ -1726,3 +1726,19 @@ Exact tested SHA `c80a3c55af95a3e1ba9c9aea369fe2835ced0023`: user-forwarded fina
 - This is bounded N14-03 acceptance, not NPL2 formal exit. NPL2 architecture still requires N01–N15, all 25 operation consumers, five-genre and 7/30/365-day long-run matrices, negative/security/rollback/performance evidence and URE2 joint integration.
 - N15-01 candidate branch: `feature/npl2-n15-cross-genre-integration-20261206`, based on exact N14 candidate `caf112b5d06c9b512d52af5074d3ef28f846f66b`. Adds a five-case cross-genre NPL2 → URE2 actual consumer test. It exercises F5 manual review, N02 grant, F8 options, URE2 multi-input/multi-output settlement, N04 exact-event task creation, F7 goal-thread projection, and F3 saved/ephemeral parity, reload and replay rejection.
 - Candidate is **NOT LOCAL_ACCEPTED** pending OpenCode's read-only Windows run of `python -m pytest -q tests/test_npl2_n15_cross_genre.py` and the documented N14/N02/N04 regression group in `docs/NPL_2_N15_EXECUTION.md`. Expected new-file collection is five parameter cases; record actual counts and logs. No production change, real provider, real save, full backend suite or Actions acceptance.
+
+
+## 2026-12-06 — N15-01 LOCAL_ACCEPTED; N15-02 historical court candidate
+
+- N15-01 exact candidate `47dce58f5c3eb82990622dd7f3b6acccd88f28d0`, branch `feature/npl2-n15-cross-genre-integration-20261206`, was reported by the user from a clean detached Windows worktree as LOCAL_ACCEPTED. Exact results: N15 five-genre file 5 passed / 8.80s; N14 bridge 1 passed / 2.77s; N02 consumers 5 passed / 3.46s; N04 task/environment 17 passed / 3.49s; total 28 passed / 0 failed / 0 skipped / 0 xfail. Production files changed: zero.
+- N15-02 branch: `feature/npl2-n15-historical-court-integration-20261206`, based on the exact accepted N15-01 SHA above. Code/test checkpoint `045360f9acc104c689a46be898fa9f44ec72d66c`; adds only `apps/api/tests/test_npl2_n15_historical_court.py` as a new test file. It exercises a fictional court investigation across N03 private information, N04 goal-owned task, N05 scheduled restriction, N08 sequence/parallel composition, N09 F7-linked process, N10 persisted Delay resume, F7 goal-thread projection and F3 Saved/Ephemeral persistence. One negative case verifies no partial N03/N05 effects when a required N04 owner is unavailable.
+- Supporting documentation: `docs/NPL_2_N15_EXECUTION.md` defines the exact scope and Windows-local acceptance matrix; `docs/NPL_2_N14_EXECUTION.md` and `ACTIVE_WORK.md` record the handoff. No production implementation changed.
+- N15-02 is **NOT LOCAL_ACCEPTED**. OpenCode must run the exact frozen final branch HEAD in an isolated Windows detached worktree, from `apps/api`:
+
+```powershell
+python -m pytest -q tests/test_npl2_n15_historical_court.py
+python -m pytest -q tests/test_npl2_n03_social_information.py tests/test_npl2_n04_environment_task.py tests/test_npl2_n05_constraints_scheduling.py tests/test_npl2_n08_composition.py tests/test_npl2_n09_lifecycle.py tests/test_npl2_n10_scheduler.py tests/test_story_threads.py
+```
+
+- New focused file expected collection: 2 tests. Record actual collection, counts, skips/xfails, exit codes, elapsed time and logs. Both commands must pass with zero failures, errors and skips. No default backend full suite, GitHub Actions, real provider, paid call or real player save. Any repair returns to this same development chat and receives a new SHA.
+- N15 formal exit remains open; N11/N12/N13 integrated coverage, 7/30/365-day multi-process matrices, performance, security/negative, rollback/retry, compatibility and remaining URE2 joint scenarios are not claimed complete. F9 remains blocked.
