@@ -42,7 +42,7 @@ def _seeded_delay_case(delay_minutes=5):
         world, initial, proposal,
     )
     assert accepted_schedule is not None
-    due = op.clock(initial) + 5
+    due = op.clock(initial) + delay_minutes
     assert n05.row_for(world, initial, "meeting").due == due
 
     program_entity = next(row for row in world.world_bible.entities
