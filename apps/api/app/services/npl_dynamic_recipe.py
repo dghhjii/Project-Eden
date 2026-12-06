@@ -243,6 +243,8 @@ def build_npl_recipe_capabilities(
 
     for entity in social.definitions(world):
         spec = social.SocialInformationConfig.model_validate(entity.components[social.CONFIG].data)
+        if spec.actor_id != actor.split(":", 1)[1]:
+            continue
         candidates.append((dsl.CapabilityRef(
             family=spec.family, operation=spec.operation,
             version=entity.components[social.CONFIG].schema_version,
@@ -252,6 +254,8 @@ def build_npl_recipe_capabilities(
     for entity in environment.definitions(world):
         spec = environment.EnvironmentTaskConfig.model_validate(
             entity.components[environment.CONFIG].data)
+        if spec.actor_id != actor.split(":", 1)[1]:
+            continue
         family = ("environment" if spec.operation in environment.OPERATIONS[:3]
                   else "opportunity_task")
         candidates.append((dsl.CapabilityRef(
@@ -262,6 +266,8 @@ def build_npl_recipe_capabilities(
 
     for entity in schedule.definitions(world):
         spec = schedule.Config.model_validate(entity.components[schedule.CONFIG].data)
+        if spec.actor_id != actor.split(":", 1)[1]:
+            continue
         family = "constraint" if spec.operation in {"apply", "remove"} else "scheduling"
         candidates.append((dsl.CapabilityRef(
             family=family, operation=spec.operation,
