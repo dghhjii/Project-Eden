@@ -2156,3 +2156,30 @@ def test_n11_old_relation_stops_projecting_when_goal_moves_to_unrelated_new_evid
     assert old_relation in next_state.npl_event_relations
     context = director_event_relation_context(build_story_graph(world, next_state), next_state)
     assert not any(row["relation_id"] == old_relation.id for row in context)
+
+
+def test_n11_inhibition_changes_real_n07_objective_condition():
+    world, seeded, source_id = _n11_seed_goal()
+    from test_npl2_n07_conditions import branch_program, expect, F, T
+    from test_npl2_n06_typed_dsl import ref
+    branch_program(world, {
+        "kind": "objective", "id": "n11-goal-active",
+        "owner": ref("character", "mira"), "goal_id": "g1", "status": "active",
+    }, observer="mira")
+    expect(world, seeded, T, "mira")
+    inhibited, _, _ = _apply_and_reconcile_threads(world, seeded, {
+        "time_advance_minutes": 0,
+        "events": [{
+            "id": "n11-goal-paused", "summary": "有直接来源的目标阻滞",
+            "participant_character_ids": ["mira"],
+            "known_by_character_ids": ["mira"],
+            "caused_by_event_ids": [source_id], "importance": 2,
+        }],
+        "npc_goal_updates": [{
+            "character_id": "mira", "goal_id": "g1", "status": "suspended",
+            "progress": 30, "source_event_id": "n11-goal-paused",
+        }],
+    })
+    assert len(inhibited.npl_event_relations) == 1
+    assert inhibited.npl_event_relations[0].kind == "inhibit"
+    expect(world, inhibited, F, "mira")
