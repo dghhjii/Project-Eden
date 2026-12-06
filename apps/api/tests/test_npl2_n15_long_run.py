@@ -50,10 +50,10 @@ def _install_waiting_program(world, program_id, owner, goal_id, capability_id):
         "nodes": [
             {"kind": "delay", "id": "temporal", "minutes": LONG_DELAY,
              "child": "effect"},
-            effect("effect", "social", "relationship_change", n03.KIND, capability_id),
+            effect("effect", "social", "relationship_change", "npl_social_info", capability_id),
         ],
         "scope": [
-            ref(n03.KIND, capability_id),
+            ref("npl_social_info", capability_id),
             ref("character", owner),
             ref("character", "hero"),
             ref("location", "port"),
