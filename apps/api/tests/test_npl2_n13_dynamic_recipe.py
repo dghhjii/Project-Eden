@@ -1,7 +1,6 @@
 """NPL2-N13 dynamic recipe: real F4-shaped Fake JEV, live N01-N05 binding."""
 import asyncio
 from copy import deepcopy
-from types import SimpleNamespace
 
 import pytest
 
