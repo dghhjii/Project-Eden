@@ -557,7 +557,14 @@ def test_primary_creative_pair_actual_bounded_consumer(offline, monkeypatch, cas
         context = json.loads(call.state)
         assert context.get("creative_pair_suggestion") == hint
         assert "no_intervention" in call.questions["director_opportunity"]["criteria"]
-        assert set(context) <= {"turn_index", "candidates", "creative_pair_suggestion"}
+        assert set(context) <= {"turn_index", "candidates", "director_style",
+                                "director_policy", "creative_pair_suggestion"}
+        assert context["director_style"] == "balanced"
+        policy = context["director_policy"]
+        assert policy["style"] == context["director_style"]
+        assert policy["cooldown_minutes"] == 60
+        assert policy["strategy"] in {"observe", "foreshadow", "advance_existing_story",
+                                      "raise_pressure", "alleviate", "resolve"}
         assert "creative_pair_suggestion" not in context or hint in call.questions["director_opportunity"]["criteria"]
     assert balance(state) == (2 if expected else 0)
     assert len(records(state)) == len(accepted_grants(state)) == int(expected is not None)
