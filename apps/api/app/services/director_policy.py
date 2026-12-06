@@ -171,7 +171,7 @@ def local_director_choice_allowed(style: str, patterns, candidates, world=None) 
     """Natural-simulation style declines routine interventions absent verified tension."""
     if not candidates:
         return False
-    if style != "natural_simulation":
+    if style not in {"natural_simulation", "high_pressure"}:
         return True
     return any(isinstance(p, GoalExecutionObstruction) for p in patterns) or any(
         isinstance(getattr(p, "payload", None), ExternalPairPayload) or _is_competitive_opening(world, p)

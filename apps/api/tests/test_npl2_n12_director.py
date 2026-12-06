@@ -103,6 +103,8 @@ def test_n12_styles_change_order_but_not_eligibility():
     assert order_director_candidates("high_pressure", candidates) == (candidates[2], candidates[0], candidates[1])
     assert not local_director_choice_allowed("natural_simulation", (), (candidates[0],))
     assert local_director_choice_allowed("natural_simulation", (), (candidates[2],))
+    assert not local_director_choice_allowed("high_pressure", (), (candidates[0],))
+    assert local_director_choice_allowed("high_pressure", (), (candidates[2],))
     assert local_director_choice_allowed("balanced", (), candidates)
 
 
