@@ -273,7 +273,7 @@ def test_unconfigured_provider_falls_back_without_fabricating_recipe():
     assert not result.ok and result.status == "no_provider"
     assert port.calls == []
     assert telemetry.counts()["no_provider"] == 1
-
+    assert state.model_dump_json() == before_state
 
 
 def test_provider_error_is_recorded_without_fabricating_a_recipe():
@@ -299,6 +299,8 @@ def test_provider_error_is_recorded_without_fabricating_a_recipe():
     assert runtime.total_calls == 1
     assert runtime.usage_ledger[-1].task_type == "recipe_planning"
     assert telemetry.counts()["provider_errors"] == 1
+    assert state.model_dump_json() == before_state
+
 
 def test_recipe_usage_is_recorded_in_existing_runtime_ledger():
     world, state, capabilities = context()
