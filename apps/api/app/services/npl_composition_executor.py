@@ -169,11 +169,12 @@ def _merge_independent(base, legs):
 
 
 class _Invocation:
-    def __init__(self, world, observer_id, director, *, due_mode=False):
+    def __init__(self, world, observer_id, director, *, due_mode=False, dynamic_programs=None):
         self.world = world
         self.observer_id = observer_id
         self.director = director
         self.due_mode = due_mode
+        self.dynamic_programs = dict(dynamic_programs or {})
         # Bound evaluation work as well as the final effect budget. Parallel
         # rechecks may visit a node more than once; no unbounded expansion.
         self.remaining_visits = dsl.MAX_EXPANSION * 8
@@ -252,7 +253,16 @@ class _Invocation:
         self.remaining_visits -= 1
         if self.remaining_visits < 0:
             raise ValueError("N08 invocation work budget exceeded")
-        binding = compiler.bind_reviewed_program(self.world, state, program_id, fingerprint)
+        dynamic = self.dynamic_programs.get(program_id)
+        if dynamic is not None:
+            if dynamic.fingerprint != fingerprint:
+                raise ValueError("N13 dynamic program fingerprint mismatch")
+            from app.services.opportunity_rules import snapshot_digest
+            binding = compiler.ProgramBinding(
+                dynamic, snapshot_digest(state), state.turn_index, True,
+            )
+        else:
+            binding = compiler.bind_reviewed_program(self.world, state, program_id, fingerprint)
         evaluation = conditions.Evaluation(self.world, state, binding, self.observer_id)
         program = evaluation.program
         key = node_id or program.root
@@ -422,7 +432,7 @@ class _Invocation:
         raise Refused("N08 unknown structure")
 
 
-def _same_stage_receipt(world, state, root):
+def _same_stage_receipt(world, state, root, dynamic_compiled=None):
     """Use existing canonical owner occurrences, not a new process ledger.
 
     Even a freshly rebound root cannot choose a second branch in the same
@@ -430,6 +440,8 @@ def _same_stage_receipt(world, state, root):
     Long-lived process identity and cross-turn cursors remain N09's owner.
     """
     compiled = {p.program_id: p for p in compiler.compile_world_programs(world)}
+    if dynamic_compiled is not None:
+        compiled[dynamic_compiled.program_id] = dynamic_compiled
     visited, sources = set(), set()
 
     def collect(program):
@@ -482,11 +494,17 @@ def execute_reviewed_stage(world, state, binding, observer_id, *, director=None)
     """
     try:
         compiler.revalidate_binding(world, state, binding)
-        if _same_stage_receipt(world, state, binding.compiled):
+        dynamic_compiled = binding.compiled if binding.dynamic else None
+        if _same_stage_receipt(world, state, binding.compiled, dynamic_compiled):
             raise Refused("N08 root already has a current-stage owner receipt")
         if director is not None and state.turn_index != director.previous.turn_index + 1:
             raise Refused("N08 director revision mismatch")
-        engine = _Invocation(world.model_copy(deep=True), observer_id, director)
+        dynamic_programs = ({binding.compiled.program_id: binding.compiled}
+                            if binding.dynamic else None)
+        engine = _Invocation(
+            world.model_copy(deep=True), observer_id, director,
+            dynamic_programs=dynamic_programs,
+        )
         changed, ids, trace = engine.run(binding.compiled.program_id,
                                   binding.compiled.fingerprint,
                                   state.model_copy(deep=True))
@@ -505,6 +523,27 @@ def execute_reviewed_stage(world, state, binding, observer_id, *, director=None)
             binding.compiled.program_id, type(error).__name__, error,
         )
         return CompositionResult("blocked", state)
+
+
+def execute_dynamic_recipe(world, state, binding, proposal, observer_id, *, director=None):
+    """Execute one N13 transient graph through the existing N08/F3 stage."""
+    from app.services.state_transition import StateTransitionService as F3
+    if not getattr(binding, "dynamic", False):
+        return CompositionResult("blocked", state)
+    result = execute_reviewed_stage(
+        world, state, binding, observer_id, director=director,
+    )
+    if result.status != "accepted" or not result.receipt_ids:
+        return result
+    accepted, events = F3.apply_director_dynamic_recipe(
+        world, state, result.state, result.receipt_ids,
+    )
+    if not events:
+        return CompositionResult("blocked", state)
+    step = DirectorStep(state, accepted, proposal, events)
+    return CompositionResult(
+        "accepted", accepted, result.receipt_ids, (step,), stage_keys=result.stage_keys,
+    )
 
 
 def proposal_reserved(proposal, reserved):
