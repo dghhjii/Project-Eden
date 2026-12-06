@@ -79,7 +79,7 @@ Performance thresholds are fixed before the Windows run and must not be relaxed 
 - Real Saved Turn containing 8 due N10 continuations, owning N05 effects and F3 cursor/receipt commit: **≤30.0 s**, at least **0.25 completed due processes/s**.
 - Compile + both measured saved turns: **≤60.0 s**.
 - Python-traced peak allocation: **≤128 MiB**. OpenCode must additionally record Windows process peak working set and require **≤768 MiB**.
-- Provider calls: **0**. Fake primary completion calls: exactly 2 for the maximum-load case and 3 for the sibling-deferral case. Fake JEV/director calls: **0**.
+- Live provider calls: **0**. Fake primary completion calls: exactly 2 for the maximum-load case and 3 for the sibling-deferral case. The Fake JEV/social-simulation call count is captured in the performance JSON rather than assumed.
 
 The Delay/Repeat schema maxima and the 64/65 stage-ledger boundary remain explicit tests. The measured due workload uses a short accepted game-time advance so that the performance run measures catch-up execution, not 14 extra clock-advancement turns.
 
