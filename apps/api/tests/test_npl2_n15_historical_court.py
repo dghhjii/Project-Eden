@@ -58,7 +58,7 @@ def _interaction_payload(interaction_id, target, *, minutes=0):
     }
 
 
-def _court_case(*, missing_owner=None):
+def _court_case(*, missing_task_source=False):
     world, initial, entry = n08_fixture("parallel", live=True, activate=True)
     initial, thread_id, _ = _add_f7_goal_thread(world, initial, goal_id="g1")
 
@@ -96,7 +96,7 @@ def _court_case(*, missing_owner=None):
         operation="task_introduce",
         actor_id="mira",
         source_event_id=(
-            "not-an-accepted-source" if missing_owner == "task" else RUMOR_SOURCE
+            "not-an-accepted-source" if missing_task_source else RUMOR_SOURCE
         ),
         location_id="port",
         goal_id="g1",
@@ -310,10 +310,10 @@ def test_historical_court_investigation_runs_across_saved_ephemeral_turns(
     ).status_code == 409
 
 
-def test_historical_court_parallel_owner_failure_has_no_partial_effects(
+def test_historical_court_parallel_source_failure_has_no_partial_effects(
     offline, monkeypatch,
 ):
-    world, initial, thread_id = _court_case(missing_owner="task")
+    world, initial, thread_id = _court_case(missing_task_source=True)
     sid, reviewed_world, initial = _review_and_seed(
         offline, monkeypatch, world, initial,
     )
