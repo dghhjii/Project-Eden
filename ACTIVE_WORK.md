@@ -9,7 +9,7 @@
 - N11 owns bounded direct cause / reinforce / inhibit event relations tied to actual accepted shared goal progress/status changes, plus director-only integration of F7's already verified Merge/Split lineage. F3 remains the only writer; F7 remains canonical thread identity; N07 consumes goal conditions. No second event database, no event resurrection, no broader scheduler, no new clock or state writer.
 - Durable N11 effect relations are bounded to 16 per thread / 256 globally and pruned with their exact source/target events under the existing 200-event window. Legacy snapshots default to an empty relation ledger.
 - **Only this ChatGPT ordinary chat writes** source/tests/docs/GitHub. Codex is read-only monitoring/coordination/forwarding. OpenCode is read-only Windows-local acceptance. No Work/Workbench/Codex project writes, no parallel developer, no GitHub Actions acceptance, no default full backend regression, no real providers or real player saves, no force-push/overwrite/merge.
-- N11 is in development and has not been locally accepted. Freeze one complete candidate before sending the matrix in `docs/NPL_2_N11_EXECUTION.md` to OpenCode.
+- N11 implementation is complete and frozen at the current branch HEAD as one local-acceptance candidate. No N11 pytest command has been run in this chat; OpenCode may now execute the five-group matrix in `docs/NPL_2_N11_EXECUTION.md` read-only. Keep the candidate fixed during acceptance.
 
 
 
