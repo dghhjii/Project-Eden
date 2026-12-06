@@ -475,8 +475,8 @@ def _admit(payload: object, *, capabilities: dict[str, NplRecipeCapability],
     primitive_types = {(cap.family, cap.operation) for cap in nodes.values()}
     if len(primitive_types) < 3:
         raise ValueError("N13 recipe requires three distinct primitive types")
-    if len({cap.binding.source_key for cap in nodes.values()}) != len(nodes):
-        raise ValueError("N13 recipe repeats a capability owner")
+    if len({cap.capability_id for cap in nodes.values()}) != len(nodes):
+        raise ValueError("N13 recipe repeats one exact capability reference")
 
     edges: list[tuple[str, str]] = []
     outgoing = {key: set() for key in nodes}
@@ -596,6 +596,8 @@ async def request_dynamic_recipe(
     """Reuse a verified local structure first; otherwise ask one budgeted F4 JEV port."""
     cache = cache if cache is not None else RECIPE_CACHE
     telemetry = telemetry if telemetry is not None else RECIPE_TELEMETRY
+    if (type(cache) is not NplRecipeCache or type(telemetry) is not RecipeTelemetry):
+        raise ValueError("typed NPL recipe cache and telemetry required")
     if (type(intent) is not str or not intent.strip() or len(intent) > MAX_RECIPE_INTENT
             or type(scope) is not tuple or len(scope) != 2
             or scope[0] not in {"saved", "ephemeral"}
