@@ -5,6 +5,14 @@
 
 ## 当前快照
 
+### N15-02 historical court cross-turn integration — candidate pending Windows-local acceptance (2026-12-07)
+
+Branch feature/npl2-n15-02-historical-court-20261207, parent 4cbd3f9450bbaecc6b400953c9d0a7c9ca41dfdb (N15-05 LOCAL_ACCEPTED). The two-test file apps/api/tests/test_npl2_n15_historical_court.py already exists unchanged in the parent. It exercises N03 private/scoped information, N04 goal-owned task, N05 schedule and expiry, N08 atomic composition, N09 persisted program, N10 Delay/resume, F7 thread, Saved/Ephemeral HTTP parity, SQLite persistence/replay and negative atomic rollback. This branch only updates execution/status documentation; no production or test source changes. OpenCode's sole new acceptance command is python -m pytest -q tests/test_npl2_n15_historical_court.py from apps/api; require 2 passed / 0 failed / 0 errors / 0 skipped / 0 xfail. Do not repeat N14-05's separate 226-case regression batch or run full backend/Actions. **NOT LOCAL_ACCEPTED** pending exact-SHA Windows evidence.
+
+### N15-05 primitive consumer closure — LOCAL_ACCEPTED
+
+Exact SHA 4cbd3f9450bbaecc6b400953c9d0a7c9ca41dfdb, branch feature/npl2-n15-05-consumer-closure-20261207. User-forwarded OpenCode result: primitive consumer file 51 passed; nine-file dependency regression 194 passed; total **245 passed / 0 failed**. Positive and negative downstream consumer coverage each verified **25/25**. This is a bounded N15-05 acceptance, not NPL2 formal exit.
+
 
 ### N15-04 bounded performance — candidate pending Windows-local acceptance (2026-12-07)
 
