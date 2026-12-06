@@ -992,7 +992,8 @@ class StateTransitionService:
                 return current_state, None
             event = canonical_event(world, current_state, proposal)
             expected.events.append(event)
-            record_director_intervention(expected)
+            # N04 environment consequences are natural simulation effects,
+            # not Director interventions; they must not start the N12 cooldown.
             validate_extension_entity_states(world, expected)
             validate_snapshot(world, expected)
             if len(expected.events) > MAX_WORLD_EVENTS or _historical_event_rejection(expected) is not None:
