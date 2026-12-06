@@ -284,7 +284,7 @@ def build_npl_recipe_capabilities(
             definition=entity.ref,
         ), entity.name))
 
-    for entity in grant.definitions(world) if actor == protagonist else ():
+    for entity in (grant.definitions(world) if actor == protagonist else ()):
         version = entity.components[grant.CONFIG].schema_version
         if grant.pair_only(world, entity.ref.id):
             # Pair-only resource legs are only valid inside N06's exact atomic
@@ -297,7 +297,7 @@ def build_npl_recipe_capabilities(
         ), entity.name))
 
     paired = grant.paired_keys(world)
-    for entity in opportunity.definitions(world) if actor == protagonist else ():
+    for entity in (opportunity.definitions(world) if actor == protagonist else ()):
         if entity.ref.id in paired:
             continue
         candidates.append((dsl.CapabilityRef(
