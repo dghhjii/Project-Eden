@@ -189,7 +189,18 @@ def test_invalid_fake_jev_graph_is_refused_without_cache(fault):
     elif fault == "extra_key":
         payload["nodes"][0]["write_set"] = ["character:hero.gold"]
     elif fault == "two_primitive_types":
-        payload["nodes"][2]["capability_id"] = payload["nodes"][1]["capability_id"]
+        from test_npl2_n04_environment_task import contract as add_environment
+        add_environment(world, "closure-second", "location_state_change",
+                        "closure-second-source", location_id="port", duration_minutes=15)
+        capabilities = n13.build_npl_recipe_capabilities(world, state)
+        payload = recipe_payload(world, state, capabilities)
+        first_environment = payload["nodes"][0]["capability_id"]
+        second_environment = next(
+            value.capability_id for value in capabilities.values()
+            if (value.family, value.operation) == ("environment", "location_state_change")
+            and value.capability_id != first_environment
+        )
+        payload["nodes"][2]["capability_id"] = second_environment
     port = FakeJevPort(payload)
     cache, telemetry = n13.NplRecipeCache(), n13.RecipeTelemetry()
     result = asyncio.run(n13.request_dynamic_recipe(
