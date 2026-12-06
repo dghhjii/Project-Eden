@@ -24,7 +24,7 @@ This is a director-only planning projection. It does not grant actor knowledge, 
 - before/after goal progress and status;
 - the accepted target turn.
 
-F3 recomputes the ledger from invocation-local `accepted_effect_links`, the current newly accepted event IDs, the prior canonical goal record, and the retained direct causal edge. Client-supplied relation rows are never trusted as new facts. Records are bounded to 16 per thread and 256 globally, evicted oldest-first deterministically, and pruned whenever either referenced event leaves the existing 200-event ledger. No event or relation is reconstructed after pruning.
+F3 recomputes the ledger from invocation-local `accepted_effect_links`, the current newly accepted event IDs, the prior canonical goal record, and the retained direct causal edge. Client-supplied relation rows are never trusted as new facts. Records are bounded to 16 per thread and 256 globally, evicted oldest-first deterministically, and pruned whenever either referenced event leaves the existing 200-event ledger or the canonical F7 thread leaves its bounded thread set. No event or relation is reconstructed after pruning.
 
 Cause remains derived from the existing event causal field. Merge/split remain persisted F7 lineage. The director receives one combined bounded relation context with explicit relation kinds and policy text. Reinforce/inhibit rows are projected only while their target event remains the canonical goal's current last evidence and their recorded after-progress/status still matches the goal snapshot; older ledger rows remain bounded audit history but do not masquerade as current effects. NPC-facing knowledge projections are unchanged.
 
