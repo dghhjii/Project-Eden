@@ -365,23 +365,40 @@ def test_stale_snapshot_binding_is_refused():
 
 
 def test_changed_reviewed_capability_invalidates_cache_and_stale_jev_reply_is_refused():
-    world, state, capabilities = context()
+    from app.services import npl_composition_executor as n08
+    from app.services.npl_composition_executor import DirectorContext
+    from test_npl2_n08_composition import fixture as n08_fixture
+
+    world, state, _ = n08_fixture("sequence")
+    capabilities = n13.build_npl_recipe_capabilities(world, state)
     old_payload = recipe_payload(world, state, capabilities)
     port = FakeJevPort(old_payload)
     cache, telemetry = n13.NplRecipeCache(), n13.RecipeTelemetry()
+    intent = "制定市场开办流程"
     first = asyncio.run(n13.request_dynamic_recipe(
-        world, state, "制定市场开办流程", port,
+        world, state, intent, port,
         scope=("ephemeral", str(world.id)), cache=cache, telemetry=telemetry,
     ))
     assert first.ok and len(cache) == 0
-    n13.remember_verified_recipe("制定市场开办流程", first.binding, cache)
+
+    previous = state.model_copy(deep=True)
+    previous.turn_index -= 1
+    director = DirectorContext(
+        previous, (), frozenset(), None, (), style="balanced",
+    )
+    execution = n08.execute_dynamic_recipe(
+        world, state, first.binding, "hero", director=director,
+    )
+    assert execution.status == "accepted", execution
+    assert len(execution.receipt_ids) == 3
+    n13.remember_verified_recipe(intent, first.binding, cache)
     assert len(cache) == 1
 
     definition = next(e for e in world.world_bible.entities
                       if e.ref.kind == n04.KIND and e.ref.id == "closure")
     definition.components[n04.CONFIG].data["duration_minutes"] += 1
     stale = asyncio.run(n13.request_dynamic_recipe(
-        world, state, "制定市场开办流程", port,
+        world, execution.state, intent, port,
         scope=("ephemeral", str(world.id)), cache=cache, telemetry=telemetry,
     ))
     assert not stale.ok and stale.status == "refused"
