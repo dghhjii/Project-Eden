@@ -117,7 +117,8 @@ def reconcile_event_relations(
                 or source_id == link.event_id or target_semantics is None
                 or source_id not in {edge.source_event_id for edge in target_semantics.causal_links}
                 or key[0] not in source.known_by_character_ids
-                or key[0] not in target.known_by_character_ids):
+                or key[0] not in target.known_by_character_ids
+                or key[0] not in target.participant_character_ids):
             continue
         thread_rows = threads_by_goal.get(key, ())
         if len(thread_rows) != 1:
