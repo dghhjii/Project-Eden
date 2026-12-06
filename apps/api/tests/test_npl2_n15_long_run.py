@@ -333,7 +333,7 @@ def test_npl2_multiprocess_history_survives_7_30_365_days_and_backup_restore(
             # Four 360-minute chunks/day must preserve the same canonical
             # effects and absolute clock as two 720-minute chunks/day.
             chunked_seven_day = _advance_memory_only(
-                reviewed_world, chunked_seven_day, 360, 4,
+                reviewed_world, chunked_seven_day, 360, 28,
             )
             assert _canonical_long_run_state(chunked_seven_day) == (
                 _canonical_long_run_state(state)
