@@ -145,11 +145,36 @@ def _court_case(*, missing_task_source=False):
 
 
 def _run_turn(offline, monkeypatch, world, state, sid, payload, request_id, action):
-    configure_api(monkeypatch, payload)
+    # The shared FakePrimary only emits its payload at revision 4.
+    # Bind this synthetic response to the exact current revision instead,
+    # and prove that both HTTP consumers actually received it.
+    import json
+    from app.services.completion_port import ModelResult
+    from test_f6_exit_matrix import NEUTRAL
+
+    fake, _ = configure_api(monkeypatch, payload)
+
+    async def complete(messages, **kwargs):
+        revision = json.loads(messages[2]["content"].split("\n", 1)[1])["turn_index"]
+        fake.calls.append(revision)
+        return ModelResult(
+            content=json.dumps({"turn": NEUTRAL.model_dump(mode="json"),
+                                "state_delta": payload if revision == state.turn_index
+                                else {"time_advance_minutes": 0}}),
+            model=fake.model, usage={"prompt_tokens": 20, "completion_tokens": 10},
+        )
+
+    monkeypatch.setattr(fake, "complete", complete)
     result = both(
         offline, world, state.model_dump(mode="json"), sid, action, request_id,
     )
     next_state = WorldState.model_validate(result["world_state"])
+    assert fake.calls == [state.turn_index, state.turn_index]
+    assert result["model"] == fake.model
+    assert _clock(next_state) == _clock(state) + payload["time_advance_minutes"]
+    for interaction in payload.get("npc_interactions", []):
+        assert any(event.id == f"turn-{next_state.turn_index}-npc-interaction-{interaction['id']}"
+                   for event in next_state.events)
     assert get_session(sid)["world_state"] == next_state
     return result, next_state
 
