@@ -455,6 +455,7 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "通用事件超出八事件窗口或机会事件已从200条保留列表裁剪，均表示未知，不能据此判定完成、失败、结束或重放旧事件。"
         )
     threads = director_thread_context(graph)
+    persistent_threads = director_persistent_thread_context(state)
     if threads:
         dynamic_state["director_goal_threads"] = threads
         dynamic_state["director_goal_thread_policy"] = (
@@ -468,6 +469,7 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "普通事件和因果边限于八事件近期窗口；机会生命周期只从当前 WorldState.events 保留列表（最多200条）读取经 read_record 精确验证的 occurrence，不额外拉取历史，也不把旧事件加入 recent_event_semantics；被裁剪后必须标为 evidence_unavailable。"
             "此处没有当次或历史 E02 模式回执；不得将旧条件或关联当作本回合新进展或重复触发事件。未列出的目标状态未知。"
         )
+    if threads or persistent_threads:
         dynamic_state["director_thread_relations"] = (
             director_thread_relation_context(graph) + director_event_relation_context(graph, state)
         )
@@ -482,7 +484,6 @@ def build_story_messages(request: GameTurnRequest) -> list[dict[str, str]]:
             "这些关系是只读导演规划线索，不是持久线程身份、线程闭合、全局结局、人物动机或玩家偏好；不得自动创建事件或改变状态。"
             "关系不会授予任何人物新知识；不得向人物泄露其 actor_known_events 未授权的其他人物私有目标或事件。"
         )
-    persistent_threads = director_persistent_thread_context(state)
     if persistent_threads:
         dynamic_state["director_story_threads"] = persistent_threads
         dynamic_state["director_story_thread_policy"] = (
