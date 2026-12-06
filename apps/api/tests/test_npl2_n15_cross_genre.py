@@ -1,4 +1,4 @@
-"""N15-01: five mechanically distinct NPL2 -> URE2 gameplay bridges.
+"""N15-01/N15-08: five mechanically distinct NPL2 -> URE2 gameplay bridges and long-run equivalence.
 
 Each case traverses F5 manual review, N02's accepted resource grant, the real
 URE2 multi-input/multi-output production consumer, N04's exact-event task
@@ -9,7 +9,7 @@ import pytest
 
 from app import main as main_module
 from app.repositories.sessions import get_session
-from app.schemas import WorldDefinition, WorldState
+from app.schemas import StateDelta, WorldDefinition, WorldState
 from app.services import external_resource_grant as grant
 from app.services import npl_environment_task as n04
 from app.services import world_review
@@ -17,6 +17,7 @@ from app.services.actor_evidence import actor_known_events
 from app.services.mock_jev_client import MockJevClient
 from app.services.story_graph import build_story_graph
 from app.services.story_threads import summarize_goal_threads
+from app.services.state_transition import StateTransitionService
 from test_director_opportunities import both, configure_api
 from test_local_npc_behavior import offline  # noqa: F401
 from test_npl2_n14_ure_bridge import _world_with_npl_ure_bridge
@@ -44,6 +45,40 @@ CASES = [
 
 def _absolute(state: WorldState) -> int:
     return (state.day_index - 1) * 1440 + state.minute_of_day
+
+
+def _advance_partition(world, state, minutes, count):
+    current = state
+    for _ in range(count):
+        outcome = StateTransitionService.apply_with_outcome(
+            world, current, StateDelta(time_advance_minutes=minutes),
+            current.turn_index + 1,
+        )
+        assert outcome.status == "accepted", outcome
+        assert not outcome.warnings, outcome.warnings
+        current = outcome.state
+    return current
+
+
+def _assert_five_genre_long_run_partition_equivalence(world, initial):
+    """Compare every canonical state field after equal 7/30/365-day advances."""
+    coarse = initial.model_copy(deep=True)
+    fine = initial.model_copy(deep=True)
+    start = _absolute(initial)
+    for day in range(1, 366):
+        coarse = _advance_partition(world, coarse, 720, 2)
+        fine = _advance_partition(world, fine, 360, 4)
+        if day in {7, 30, 365}:
+            expected_clock = start + day * 1440
+            assert _absolute(coarse) == expected_clock
+            assert _absolute(fine) == expected_clock
+            coarse_state = coarse.model_dump(mode="json")
+            fine_state = fine.model_dump(mode="json")
+            # The two legal partitions necessarily have different turn counts;
+            # no other persisted or derived state field is normalized.
+            coarse_state.pop("turn_index")
+            fine_state.pop("turn_index")
+            assert coarse_state == fine_state
 
 
 def _genre_world(case):
@@ -138,7 +173,7 @@ def _genre_world(case):
 
 
 @pytest.mark.parametrize("case", CASES, ids=[case[0] for case in CASES])
-def test_five_distinct_genres_run_npl2_ure2_bridge_through_both_real_apis(
+def test_five_genres_bridge_and_remain_equivalent_over_long_run(
     offline, monkeypatch, case,
 ):
     monkeypatch.setenv("EDEN_BUDGET_ENABLED", "false")
@@ -298,3 +333,7 @@ def test_five_distinct_genres_run_npl2_ure2_bridge_through_both_real_apis(
     )
     assert duplicate.status_code == 409
     assert get_session(session_id)["world_state"] == after
+    # The same five distinct post-production worlds must remain identical
+    # under equivalent 360-minute and 720-minute partitions through one year.
+    # The exact state is compared at 7, 30 and 365 days; only turn_index differs.
+    _assert_five_genre_long_run_partition_equivalence(reviewed_world, after)
