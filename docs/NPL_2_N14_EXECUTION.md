@@ -25,15 +25,15 @@ No live provider, real player save, or GitHub Actions acceptance.
 
 ## Candidate N14-01 — reviewed world to persisted local gameplay
 
-<badge>LOCAL_ACCEPTED by user-reported OpenCode result</badge>
+**LOCAL_ACCEPTED** (user-reported OpenCode result)
 
 - F5 actual review compile/edit/confirm endpoints; manually reviewed psychology is not trusted from Fake compiler output.
 - F8 actual saved-turn HTTP endpoint.
 - F6 real turn coordinator selects a local NPC plan at the daily boundary, backed by the exact accepted event.
 - F7 StoryGraph and owner-qualified Mira goal/plan thread.
 - F3 exact accepted state and F5 review receipt survive SQLite reload.
-- Test: \`tests/test_npl2_n14_full_integration.py\`.
-- User-reported result: 1 passed / 0 failed / 0 skipped at SHA \`287371c52784814223a2617de7d5094d1c8c2f6e\`.
+- Test: `tests/test_npl2_n14_full_integration.py`.
+- User-reported result: 1 passed / 0 failed / 0 skipped at SHA `287371c52784814223a2617de7d5094d1c8c2f6e`.
 
 ## Candidate N14-02 — NPL2 resource grant funds URE2 production; N04 consumes its accepted event
 
@@ -61,7 +61,7 @@ The test uses Fake completion, Fake JEV, synthetic world data and temporary SQLi
 
 ## Exact local acceptance for the current candidate
 
-Run from \`apps/api\` in one isolated Windows detached worktree at the exact frozen candidate SHA:
+Run from `apps/api` in one isolated Windows detached worktree at the exact frozen candidate SHA:
 
 ~~~powershell
 python -m pytest -q tests/test_npl2_n14_full_integration.py tests/test_npl2_n14_ure_bridge.py
