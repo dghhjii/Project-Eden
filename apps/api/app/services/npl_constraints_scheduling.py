@@ -62,6 +62,38 @@ def occurrence(key, stage="accept"):
     return "npl5-" + sha256((key+"|"+stage).encode()).hexdigest()[:48]
 
 
+def retained_n10_fire_ids(state):
+    """Bounded FIRE pins backed by N10 history and the N05 durable record.
+
+    Only the canonical FIRE occurrence of a fired schedule can occupy a pin.
+    Ordinary events and other receipt families are not pinned by this policy.
+    """
+    recorded = {key for process in state.npl_program_instances
+                for key in process.execution_receipt_ids}
+    by_id = {event.id: event for event in state.events}
+    pins = set()
+    for row in state.entity_states:
+        if row.ref.kind != KIND or STATE not in row.components:
+            continue
+        rid = occurrence(row.ref.id, "fire")
+        if rid not in recorded or rid not in by_id:
+            continue
+        try:
+            data = Instance.model_validate(row.components[STATE].data)
+        except (ValueError, TypeError):
+            continue
+        event = by_id[rid]
+        if (data.fired_turn is not None and data.fired_minute is not None
+                and event.turn_index == data.fired_turn
+                and (event.day_index - 1) * 1440 + event.minute_of_day == data.fired_minute
+                and event.source_action_id == rid and event.event_type == "story_event"
+                and event.actor_ref == op.SYSTEM and event.target_refs == [row.ref]):
+            pins.add(rid)
+    if len(pins) > MAX_DEFINITIONS:
+        raise ValueError("N10 FIRE retention capacity exceeded")
+    return pins
+
+
 def config_for(world, key):
     rows = [e for e in definitions(world) if e.ref.id == key]
     if len(rows) != 1:
