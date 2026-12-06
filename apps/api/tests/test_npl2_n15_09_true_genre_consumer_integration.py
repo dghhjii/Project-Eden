@@ -122,7 +122,7 @@ def _true_genre_recipe_world(case):
     # The N03/N04/N05 owners consume one fresh accepted actor event after the
     # grant and production turns. This binds all owners to the same exact event.
     meeting_event = (
-        f"turn-{state.turn_index + 3}-npc-interaction-n15-09-meeting"
+        f"turn-{state.turn_index + 4}-npc-interaction-n15-09-meeting"
     )
     social = next(
         row for row in world.world_bible.entities
@@ -268,6 +268,34 @@ def test_true_genre_production_flows_into_n03_n05_n08_n11_n13_http(
     assert task.status == "open"
     assert task.related_event_ids == [production_event_id, task.id]
 
+    # N02's grant may have consumed a director intervention slot. Advance
+    # accepted game time beyond the configured cooldown before testing N11-N13.
+    cooldown_minutes = DIRECTOR_COOLDOWN_MINUTES + 1
+    cooldown_primary, _ = configure_api(
+        monkeypatch, {"time_advance_minutes": cooldown_minutes},
+    )
+
+    async def advance_cooldown(messages, **kwargs):
+        return ModelResult(
+            content=json.dumps({
+                "turn": NEUTRAL.model_dump(mode="json"),
+                "state_delta": {"time_advance_minutes": cooldown_minutes},
+            }),
+            model=cooldown_primary.model,
+            usage={"prompt_tokens": 10, "completion_tokens": 2},
+        )
+
+    monkeypatch.setattr(cooldown_primary, "complete", advance_cooldown)
+    cooldown_response = both(
+        offline, reviewed_world, produced.model_dump(mode="json"), session_id,
+        "Wait for director cooldown", f"n15-09-{genre}-cooldown-clear",
+    )
+    ready = WorldState.model_validate(cooldown_response["world_state"])
+    assert _absolute(ready) >= (
+        produced.director_cooldown_until_minute
+        if produced.director_cooldown_until_minute is not None else _absolute(produced)
+    )
+
     # Restore the production coordinator after the N02-only Fake JEV grant;
     # N11-N13 now receive the recipe port through the normal HTTP constructor.
     monkeypatch.setattr(main_module, "coordinate_turn", coordinate_turn_impl)
@@ -297,7 +325,7 @@ def test_true_genre_production_flows_into_n03_n05_n08_n11_n13_http(
         )["turn_index"]
         primary.calls.append(revision)
         delta = (
-            meeting_payload if revision == produced.turn_index
+            meeting_payload if revision == ready.turn_index
             else {"time_advance_minutes": 1}
         )
         return ModelResult(
@@ -311,11 +339,11 @@ def test_true_genre_production_flows_into_n03_n05_n08_n11_n13_http(
 
     monkeypatch.setattr(primary, "complete", complete)
     integrated_response = both(
-        offline, reviewed_world, produced.model_dump(mode="json"), session_id,
+        offline, reviewed_world, ready.model_dump(mode="json"), session_id,
         f"Continue {genre} story", f"n15-09-{genre}-consumer",
     )
     integrated = WorldState.model_validate(integrated_response["world_state"])
-    assert primary.calls == [produced.turn_index, produced.turn_index]
+    assert primary.calls == [ready.turn_index, ready.turn_index]
     assert meeting_event in {row.id for row in integrated.events}
 
     social_receipt = n03._receipt("npl_social_info:n14-social", meeting_event)
@@ -336,7 +364,7 @@ def test_true_genre_production_flows_into_n03_n05_n08_n11_n13_http(
 
     scheduled = n05.row_for(reviewed_world, integrated, "n14-schedule")
     assert scheduled is not None and scheduled.status == "pending"
-    assert scheduled.due == _absolute(produced) + delay_minutes
+    assert scheduled.due == _absolute(ready) + delay_minutes
     assert n05.config_for(reviewed_world, "n14-schedule")[1].duration_minutes == schedule_minutes
     assert n04.config_for(reviewed_world, "n14-gate")[1].duration_minutes == location_minutes
 
