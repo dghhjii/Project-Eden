@@ -13,7 +13,7 @@ the repaired candidate can still open, validate, export, restore and continue it
 - the old snapshot is restored under its own canonical field set, keeping the
   historical commitment valid;
 - an old snapshot that self-claims a field introduced later is still refused;
-- the migrated WorldState is v17 with an honestly NULL composition document.
+- the migrated WorldState is current (v20) with an honestly NULL composition document.
 
 No real player data and no committed binary database: the fixture is text JSON and
 the database is assembled into a temporary directory per test.
@@ -150,7 +150,8 @@ def test_genuine_v8_graded_history_opens_and_replays_unchanged(graded_v8):
     sid = entry["session"]["id"]
     before = _raw_audit_rows(path, sid)
     session = get_session(sid)
-    assert session is not None and session["world_state"].schema_version == 17
+    assert session is not None
+    assert session["world_state"].schema_version == CURRENT_WORLD_STATE_SCHEMA_VERSION
     proof = read_graded_audit(sid, 1)
     assert proof is not None
     assert _raw_audit_rows(path, sid) == before
@@ -217,15 +218,23 @@ def test_genuine_v8_contest_history_continues_with_a_real_ordinary_turn(contest_
     assert get_session(sid)["turn_count"] == 2
 
 
-def test_a_v16_snapshot_self_claiming_the_later_field_is_refused(contest_v8):
+@pytest.mark.parametrize(("field", "value"), [
+    ("ure_composition_checkpoints_json", '{"version":1,"activities":[]}'),
+    ("npl_program_instances", []),
+    ("npl_event_relations", []),
+    ("director_last_intervention_minute", 0),
+    ("director_last_intervention_turn", 0),
+    ("director_cooldown_until_minute", 0),
+])
+def test_a_v16_snapshot_self_claiming_any_later_field_is_refused(contest_v8, field, value):
     from app.services.legacy_state_view import (
         LegacyStateViewError, restore_versioned_world_state,
     )
-    path, entry, _ = contest_v8
+    _, entry, _ = contest_v8
     snapshot = json.loads(
         entry["turns"][0]["contest_audit_json"])["body"]["snapshot"]
     claimed = dict(snapshot)
-    claimed["ure_composition_checkpoints_json"] = '{"version":1,"activities":[]}'
+    claimed[field] = value
     with pytest.raises(LegacyStateViewError):
         restore_versioned_world_state(claimed)
     # The genuine snapshot restores and keeps its archived version.
@@ -241,8 +250,12 @@ def test_a_missing_later_field_is_not_silently_invented_for_the_commitment(conte
         entry["turns"][0]["contest_audit_json"])["body"]["snapshot"]
     restored = restore_versioned_world_state(snapshot)
     dumped = restored.model_dump(mode="json")
-    # The current model gains the field with a neutral default, but the archived
-    # commitment set is the original 37 fields, not the current 38.
+    # The current model gains neutral defaults for fields introduced after v16,
+    # but those fields are not part of the archived commitment.
+    from app.services.legacy_state_view import fields_owned_by_version
+    owned = fields_owned_by_version(16)
     assert "ure_composition_checkpoints_json" in dumped
-    assert len(snapshot) == 37
-    assert set(snapshot) == set(dumped) - {"ure_composition_checkpoints_json"}
+    assert "ure_composition_checkpoints_json" not in snapshot
+    assert set(snapshot) == owned
+    assert owned.issubset(dumped)
+    assert set(dumped) - set(snapshot) == set(WorldState.model_fields) - owned
