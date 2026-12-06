@@ -1245,6 +1245,7 @@ def test_primary_director_consumes_persistent_merge_split_lineage_in_saved_and_e
 
     assert len(fake.contexts) == 2
     assert fake.contexts[0]["director_story_threads"] == fake.contexts[1]["director_story_threads"]
+    assert fake.contexts[0]["director_thread_relations"] == fake.contexts[1]["director_thread_relations"]
     assert saved["world_state"] == ephemeral["world_state"]
     assert saved["world_state"]["story_threads"] == state.model_dump(mode="json")["story_threads"]
     duplicate = offline.post(f"/api/sessions/{session_id}/turns", json=request_body)
