@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 from app import main as main_module
 from app.repositories.sessions import get_session
 from app.schemas import WorldDefinition, WorldState
-from app.services import npl_constraints_scheduling as n05
+from app.services import npl_environment_task as n04
 from app.services.ure_composition_receipts import (
     composition_child_event_id, composition_parent_event_id,
 )
@@ -72,7 +72,7 @@ def _reviewed_world_with_npl(api, monkeypatch, *, skill_threshold):
         "nodes": [
             {"kind": "branch", "id": "root", "condition": "all", "then": "close"},
             effect("close", "environment", "location_state_change",
-                   n05.KIND, GATE_KEY),
+                   n04.KIND, GATE_KEY),
         ],
         "conditions": [
             {"kind": "numeric", "id": "progress",
@@ -87,7 +87,7 @@ def _reviewed_world_with_npl(api, monkeypatch, *, skill_threshold):
              "children": ["progress", "skill", "contest"]},
         ],
         "scope": [
-            ref(n05.KIND, GATE_KEY),
+            ref(n04.KIND, GATE_KEY),
             ref("character", "lyra"),
             ref("location", "harbor"),
         ],
@@ -166,12 +166,12 @@ def test_actual_ure2_contest_progress_evolution_drive_npl_branch(
     assert contest_event.caused_by_event_ids == [parent_id]
     assert "lyra" in contest_event.known_by_character_ids
 
-    gate = n05.row_for(world, after, GATE_KEY)
+    gate = n04.row_for(world, after, GATE_KEY)
     assert (gate is not None) is expected_gate
-    assert n05.location_available(world, after, "harbor") is (not expected_gate)
+    assert n04.location_available(world, after, "harbor") is (not expected_gate)
     gate_events = [
         event for event in after.events
-        if any(ref_.storage_key == f"{n05.KIND}:{GATE_KEY}"
+        if any(ref_.storage_key == f"{n04.KIND}:{GATE_KEY}"
                for ref_ in event.target_refs)
     ]
     assert len(gate_events) == (1 if expected_gate else 0)
