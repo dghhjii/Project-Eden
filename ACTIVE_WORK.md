@@ -1,3 +1,21 @@
+## NPL2-N15-10 — remaining four genres full-stack integration (2026-12-07)
+
+- Branch: `feature/npl2-n15-10-remaining-genres-full-stack-20261207`; base: exact N15-09 LOCAL_ACCEPTED SHA `3fedc8ea1d0942996d0dbb0e635fec386765cacd`.
+- Candidate file: `apps/api/tests/test_npl2_n15_10_remaining_genres_integration.py` (four parameter cases: wuxia, cultivation, modern workplace, science-fiction); production code unchanged.
+- Each reviewed genre uses its own N15-01 two-input production contract and real N02 grant → URE2 Saved/Ephemeral production → exact-event N04 task path, then N03 relationship, N04 environment, N05 schedule and N08/N11/N12/N13 Fake-JEV HTTP recipe consumers. Checks include exact receipts, resource/output/by-product balances, task/event linkage, cooldown, recipe cache/usage and persistence.
+- OpenCode read-only acceptance, sequentially from `apps/api`:
+  1. `python -m pytest -q tests/test_npl2_n15_10_remaining_genres_integration.py`
+  2. `python -m pytest -q tests/test_npl2_n15_09_ancient_world_integration.py tests/test_npl2_n15_cross_genre.py tests/test_npl2_n15_06_recipe_cache_http.py tests/test_npl2_n13_dynamic_recipe.py tests/test_npl2_n14_director_recipe_http.py tests/test_npl2_n14_ure_result_consumption.py`
+  3. `python -m pytest -q tests/test_npl2_n08_composition.py tests/test_npl2_n09_lifecycle.py tests/test_npl2_n10_scheduler.py tests/test_npl2_n03_social_information.py tests/test_npl2_n04_environment_task.py tests/test_npl2_n05_constraints_scheduling.py tests/test_session_turn_atomicity.py`
+- Require zero failures/errors/skips/xfails. Record exact HEAD, counts, exit codes, elapsed time and logs. Fake providers and temporary SQLite only; no full backend suite, Actions, live provider or real player save.
+- **FROZEN_LOCAL_ACCEPTANCE_CANDIDATE / NOT LOCAL_ACCEPTED**; no NPL2 formal exit or F9 entry.
+
+## NPL2-N15-09 — ancient-world integration LOCAL_ACCEPTED (2026-12-07)
+
+- Exact SHA: `3fedc8ea1d0942996d0dbb0e635fec386765cacd`; branch: `feature/npl2-n15-09-ancient-world-minimal-20261207`.
+- User-forwarded OpenCode Windows result: 1 focused ancient-world integration pass + 107 cross-module regressions = **108 passed / 0 failed**. One test file changed (+21/-1); production code unchanged.
+- Sealed scope: ancient N02 grant, actual URE2 multi-input/multi-output Saved/Ephemeral settlement, exact-event N04 task, N03/N04/N05 accepted-event consumers, N08/N11/N12/N13 HTTP recipe, cooldown, cache/usage and persistence. N15-10 expands the same proof to four other genres.
+
 ## NPL2-N15-08 — five-genre 365-day equivalent-time partition closure (2026-12-07)
 
 - Branch: `feature/npl2-n15-08-full-horizon-partition-20261207`; base: exact N15-07 accepted SHA `f7f1ca481e3912d7fcc35c1d2a18639ca3611e2f`.
