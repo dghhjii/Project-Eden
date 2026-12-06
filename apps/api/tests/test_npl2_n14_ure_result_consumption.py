@@ -3,7 +3,7 @@
 The same F5-reviewed six-family URE2 composition settles through the real Saved
 or Ephemeral HTTP turn. N07 reads its accepted progress/evolution values and
 the actual contest child event; only a fully satisfied branch may execute the
-reviewed N05 consequence. No synthetic URE result fields or direct N08 calls.
+reviewed N04 consequence. No synthetic URE result fields or direct N08 calls.
 """
 from copy import deepcopy
 
@@ -58,7 +58,7 @@ def _reviewed_world_with_npl(api, monkeypatch, *, skill_threshold):
     )
     contest_event_id = composition_child_event_id(parent_id, "judge", 0)
 
-    # The downstream N05 effect is bound to the exact URE2 parent event. That
+    # The downstream N04 effect is bound to the exact URE2 parent event. That
     # event is emitted only by F3 after the reviewed six-family composition
     # has independently recomputed and accepted.
     environment(
