@@ -52,8 +52,8 @@ Run from `apps/api` on one frozen SHA in a detached worktree. OpenCode is read-o
    - existing F7 shared occurrence, causal fork, merge/split, terminal monotonicity and Saved/Ephemeral director consumption.
 2. **Cause semantics** — `pytest -q -p no:cacheprovider tests/test_event_semantics.py`
    - direct accepted causal edges remain bounded, ordered, jointly known and fail closed.
-3. **N07 / N08 consumers** — `pytest -q -p no:cacheprovider tests/test_npl2_n07_conditions.py tests/test_npl2_n08_composition.py`
-   - actual goal progress/status remains the condition source; no inferred condition truth or composition regression.
+3. **N05 authority / N07 / N08 consumers** — `pytest -q -p no:cacheprovider tests/test_npl2_n05_constraints_scheduling.py tests/test_npl2_n07_conditions.py tests/test_npl2_n08_composition.py`
+   - N05 dedicated-authority and no-op guards remain intact; actual goal progress/status remains the N07 condition source; no inferred condition truth or composition regression.
 4. **N09 / N10 interaction** — `pytest -q -p no:cacheprovider tests/test_npl2_n09_lifecycle.py tests/test_npl2_n10_scheduler.py`
    - process-to-thread identity, terminal behavior, due cursor, Saved/Ephemeral and atomic persistence remain unchanged.
 5. **F3 session transaction** — `pytest -q -p no:cacheprovider tests/test_session_turn_atomicity.py`
