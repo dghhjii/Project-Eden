@@ -789,6 +789,11 @@ def _retain_transition_events(
     else:
         state.events = state.events[-MAX_WORLD_EVENTS:]
     retained_event_ids = {event.id for event in state.events}
+    state.npl_event_relations = [
+        row for row in state.npl_event_relations
+        if row.source_event_id in retained_event_ids
+        and row.target_event_id in retained_event_ids
+    ]
     for event in state.events:
         event.caused_by_event_ids = [
             event_id for event_id in event.caused_by_event_ids
@@ -799,6 +804,10 @@ def _retain_transition_events(
 
 def _prune_retained_evidence(state: WorldState, retained: set[str]) -> None:
     """The ordinary F3 reference pruning contract, also used by N05 appends."""
+    state.npl_event_relations = [
+        row for row in state.npl_event_relations
+        if row.source_event_id in retained and row.target_event_id in retained
+    ]
     state.npc_memories = [m for m in state.npc_memories if m.source_event_id in retained][-MAX_NPC_MEMORIES:]
     for row in (*state.npc_goals, *state.npc_plans, *state.faction_states,
                 *state.faction_relations, *state.npc_relationships):
@@ -1229,6 +1238,9 @@ class StateTransitionService:
         from app.services.story_threads import (
             _stable_id, reconcile_persistent_story_threads, summarize_thread_relations,
         )
+        from app.services.npl_multi_event import (
+            reconcile_event_relations, validate_event_relation_transition,
+        )
         previous, _ = migrate_world_state(world, previous_state)
         candidate, _ = migrate_world_state(world, candidate_state)
         if candidate.turn_index != previous.turn_index + 1:
@@ -1243,6 +1255,15 @@ class StateTransitionService:
                 delta, receipts, primary_event_ids, accepted_event_ids,
             )
             updated = candidate.model_copy(update={"story_threads": list(records)}, deep=True)
+            relations = reconcile_event_relations(
+                world, previous, updated, delta, receipts,
+                primary_event_ids, accepted_event_ids,
+            )
+            updated = updated.model_copy(update={"npl_event_relations": list(relations)}, deep=True)
+            validate_event_relation_transition(
+                world, previous, updated, delta, receipts,
+                primary_event_ids, accepted_event_ids,
+            )
             if defer_npl_reconciliation and updated.npl_program_instances:
                 # Validate every ordinary WorldState invariant while temporarily
                 # excluding only the N09 projection that is about to be reconciled
@@ -1260,7 +1281,10 @@ class StateTransitionService:
             return updated, warnings
         except (ValueError, TypeError):
             preserved = candidate.model_copy(
-                update={"story_threads": list(previous.story_threads)}, deep=True,
+                update={
+                    "story_threads": list(previous.story_threads),
+                    "npl_event_relations": list(previous.npl_event_relations),
+                }, deep=True,
             )
             return preserved, ("持久剧情线程状态转移未通过 F3 校验，本回合未写入线程变更。",)
 
