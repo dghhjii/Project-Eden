@@ -48,8 +48,10 @@ def _seeded_delay_case(delay_minutes=5):
     program_entity = next(row for row in world.world_bible.entities
                           if row.ref.id == "mixed" and compiler.CONFIG in row.components)
     raw = program_entity.components[compiler.CONFIG].data
-    temporal = next(node for node in raw["nodes"] if node["kind"] == "delay")
-    temporal["minutes"] = delay_minutes
+    temporal = {
+        "kind": "delay", "id": "temporal",
+        "minutes": delay_minutes, "child": "c",
+    }
     raw["budget"]["horizon_minutes"] = max(raw["budget"]["horizon_minutes"], delay_minutes)
     child = next(node for node in raw["nodes"] if node["id"] == temporal["child"])
     child["capability"]["family"] = "scheduling"
