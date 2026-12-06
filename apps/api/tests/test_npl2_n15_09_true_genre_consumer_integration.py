@@ -271,6 +271,10 @@ def test_true_genre_production_flows_into_n03_n05_n08_n11_n13_http(
     # N02's grant may have consumed a director intervention slot. Advance
     # accepted game time beyond the configured cooldown before testing N11-N13.
     cooldown_minutes = DIRECTOR_COOLDOWN_MINUTES + 1
+    monkeypatch.setattr(main_module, "coordinate_turn", coordinate_turn_impl)
+    monkeypatch.setattr(
+        main_module, "JevClient", lambda: MockJevClient(configured=False),
+    )
     cooldown_primary, _ = configure_api(
         monkeypatch, {"time_advance_minutes": cooldown_minutes},
     )
@@ -296,10 +300,7 @@ def test_true_genre_production_flows_into_n03_n05_n08_n11_n13_http(
         if produced.director_cooldown_until_minute is not None else _absolute(produced)
     )
 
-    # Restore the production coordinator after the N02-only Fake JEV grant;
     # N11-N13 now receive the recipe port through the normal HTTP constructor.
-    monkeypatch.setattr(main_module, "coordinate_turn", coordinate_turn_impl)
-
     # Turn C: an accepted actor meeting is consumed by N03/N04/N05, while
     # N11-N13 obtain a Fake-JEV recipe and N08 executes the admitted graph.
     recipe_port = RecipePort()
