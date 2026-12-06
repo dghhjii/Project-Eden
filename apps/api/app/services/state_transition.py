@@ -980,6 +980,10 @@ class StateTransitionService:
         from app.services.director_policy import (
             director_cooldown_active, record_director_intervention,
         )
+        from app.services.npl_social_information import validate_snapshot as validate_n03_snapshot
+        from app.services.npl_environment_task import validate_snapshot as validate_n04_snapshot
+        from app.services.npl_constraints_scheduling import validate_snapshot as validate_n05_snapshot
+        from app.services.npl_dsl_compiler import validate_snapshot as validate_n06_snapshot
         if (not isinstance(candidate, WorldState)
                 or director_cooldown_active(current_state)
                 or candidate.turn_index != current_state.turn_index
@@ -1000,7 +1004,14 @@ class StateTransitionService:
         record_director_intervention(expected)
         try:
             validate_extension_entity_states(world, expected)
-            validate_snapshot(world, expected)
+            # N13 composes independently owned N03/N04/N05 effects. Each
+            # owner validates its own durable state and receipt invariants;
+            # N06 validates the program-definition boundary, not those
+            # runtime records, so all four validators are required here.
+            validate_n03_snapshot(world, expected)
+            validate_n04_snapshot(world, expected)
+            validate_n05_snapshot(world, expected)
+            validate_n06_snapshot(world, expected)
         except (ValueError, TypeError, KeyError):
             return current_state, ()
         if _historical_event_rejection(expected) is not None:
