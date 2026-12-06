@@ -11,9 +11,12 @@ import json
 
 import pytest
 
+from app.compat.legacy_runtime import project_runtime_metadata_to_legacy_state
 from app.database import get_connection
 from app.repositories.sessions import get_session
 from app.schemas import NplEventRelationRecord, WorldEventRecord, WorldState
+from app.services.state_transition import migrate_world_state
+from app.services.turn_state_commitment import build_state_commitment
 
 from test_director_opportunities import configure_api
 from test_f6_exit_matrix import ok
@@ -82,11 +85,14 @@ def test_legacy_saved_npl_snapshot_migrates_on_load_and_is_idempotent(
         offline, monkeypatch, world, initial,
     )
     configure_api(monkeypatch, _actor_payload())
-    saved = ok(offline.post(
+    ok(offline.post(
         f"/api/sessions/{session_id}/turns",
         json={"player_action": "观察", "request_id": f"n15-14-v{source_version}-saved-turn"},
     ))
-    state = WorldState.model_validate(saved["world_state"])
+    baseline = get_session(session_id)
+    assert baseline is not None
+    assert baseline["turn_count"] >= 1
+    state = baseline["world_state"]
     process_before = tuple(
         row.model_dump(mode="json") for row in state.npl_program_instances
     )
@@ -101,11 +107,33 @@ def test_legacy_saved_npl_snapshot_migrates_on_load_and_is_idempotent(
     historical["director_last_intervention_turn"] = 876543
     historical["director_cooldown_until_minute"] = 765432
 
+    # The live repository verifies the final accepted-state commitment after
+    # migration. Reconstruct the exact canonical v20 projection first, then
+    # reseal this synthetic historical fixture; never bypass the integrity guard.
+    canonical, changed = migrate_world_state(world, historical)
+    assert changed
+    canonical = project_runtime_metadata_to_legacy_state(
+        canonical, baseline["runtime_metadata"],
+    )
+    commitment = build_state_commitment(
+        world.id, session_id, baseline["turn_count"], canonical,
+    )
+
+    # Update the legacy wire snapshot and its corresponding final commitment
+    # atomically. Earlier turn commitments and all other audit evidence remain intact.
     with get_connection() as connection:
-        connection.execute(
+        connection.execute("BEGIN IMMEDIATE")
+        state_update = connection.execute(
             "UPDATE game_sessions SET world_state_json = ? WHERE id = ?",
             (json.dumps(historical, ensure_ascii=False, separators=(",", ":")), session_id),
         )
+        commitment_update = connection.execute(
+            "UPDATE session_turns SET accepted_state_commitment = ? "
+            "WHERE session_id = ? AND turn_index = ?",
+            (commitment, session_id, baseline["turn_count"]),
+        )
+        assert state_update.rowcount == 1
+        assert commitment_update.rowcount == 1
 
     loaded = get_session(session_id)
     assert loaded is not None
