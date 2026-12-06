@@ -864,6 +864,12 @@ def reconcile_director_opening(
             expected = open_candidate(world, before_opening, opening_key)
             event = canonical_opening_event(world, before_opening, opening_key)
             expected.events.append(event)
+            # N12's F3 opening receipt also starts the director's game-time
+            # cooldown. Rebuild that same accepted policy state here so the
+            # reconciliation candidate matches F3 exactly; natural events do
+            # not pass through this director-only receipt path.
+            from app.services.director_policy import record_director_intervention
+            record_director_intervention(expected)
             if (event.id in new_ids and event.id not in {e.id for e in before_opening.events}
                     and accepted_opening == event.model_dump_json()
                     and expected == final and claim_available(world, final, opening_key)):
