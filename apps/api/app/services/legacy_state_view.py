@@ -35,6 +35,11 @@ _FIELD_INTRODUCED_AT = {
     "ure_progress_checkpoints_json": 15,
     "ure_evolution_checkpoints_json": 16,
     "ure_composition_checkpoints_json": 17,
+    "npl_program_instances": 18,
+    "npl_event_relations": 19,
+    "director_last_intervention_minute": 20,
+    "director_last_intervention_turn": 20,
+    "director_cooldown_until_minute": 20,
 }
 
 # The current schema default, read from the model itself so this module stays
