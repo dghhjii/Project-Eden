@@ -206,6 +206,17 @@ def _protagonist_key(world: WorldDefinition) -> str:
     return EntityRef(kind="character", id=matches[0].id).storage_key
 
 
+def _actor_key(world: WorldDefinition, actor_key: str | None = None) -> str:
+    """Resolve one exact character owner; N06 still decides each capability's authority."""
+    actor = _protagonist_key(world) if actor_key is None else actor_key
+    if type(actor) is not str or not actor.startswith("character:"):
+        raise ValueError("N13 recipe actor must be a typed character reference")
+    identifier = actor.split(":", 1)[1]
+    if not identifier or sum(c.id == identifier for c in world.world_bible.characters) != 1:
+        raise ValueError("N13 recipe actor is not an authored character")
+    return actor
+
+
 def _reference_id(reference: dsl.CapabilityRef) -> str:
     return "nplc-" + _digest(reference.model_dump(mode="json"))[:32]
 
@@ -217,9 +228,7 @@ def build_npl_recipe_capabilities(
     if not isinstance(world, WorldDefinition) or not isinstance(state, WorldState):
         raise ValueError("typed NPL recipe world and state required")
     protagonist = _protagonist_key(world)
-    actor = protagonist if actor_key is None else actor_key
-    if actor != protagonist:
-        raise ValueError("N13 player recipe actor must be the reviewed protagonist")
+    actor = _actor_key(world, actor_key)
 
     # Run each owning module's cross-definition checks before exposing any IDs.
     item.validate_lifecycle_definitions(world)
@@ -275,7 +284,7 @@ def build_npl_recipe_capabilities(
             definition=entity.ref,
         ), entity.name))
 
-    for entity in grant.definitions(world):
+    for entity in grant.definitions(world) if actor == protagonist else ():
         version = entity.components[grant.CONFIG].schema_version
         if grant.pair_only(world, entity.ref.id):
             # Pair-only resource legs are only valid inside N06's exact atomic
@@ -288,7 +297,7 @@ def build_npl_recipe_capabilities(
         ), entity.name))
 
     paired = grant.paired_keys(world)
-    for entity in opportunity.definitions(world):
+    for entity in opportunity.definitions(world) if actor == protagonist else ():
         if entity.ref.id in paired:
             continue
         candidates.append((dsl.CapabilityRef(
@@ -300,7 +309,7 @@ def build_npl_recipe_capabilities(
     package = __import__(
         "app.services.world_profile", fromlist=["resolve_world_profile"]
     ).resolve_world_profile(world.world_bible).rule_package
-    if package is not None:
+    if package is not None and actor == protagonist:
         targets = [
             *(EntityRef(kind="character", id=c.id) for c in world.world_bible.characters
               if c.id and EntityRef(kind="character", id=c.id).storage_key != actor),
@@ -342,7 +351,7 @@ def build_npl_recipe_dependencies(
     world: WorldDefinition, *, actor_key: str, scope: tuple[str, str],
     capabilities: dict[str, NplRecipeCapability],
 ) -> NplRecipeDependencies:
-    if (type(actor_key) is not str or actor_key != _protagonist_key(world)
+    if (type(actor_key) is not str or _actor_key(world, actor_key) != actor_key
             or type(scope) is not tuple or len(scope) != 2
             or scope[0] not in {"saved", "ephemeral"}
             or any(type(x) is not str or not x for x in scope)
@@ -592,6 +601,7 @@ async def request_dynamic_recipe(
     runtime_metadata: SessionRuntimeMetadata | None = None,
     cache: NplRecipeCache | None = None,
     telemetry: RecipeTelemetry | None = None,
+    actor_key: str | None = None,
 ) -> NplRecipeOutcome:
     """Reuse a verified local structure first; otherwise ask one budgeted F4 JEV port."""
     cache = cache if cache is not None else RECIPE_CACHE
@@ -607,7 +617,7 @@ async def request_dynamic_recipe(
         return _outcome("refused", "invalid N13 recipe request context", telemetry)
 
     try:
-        actor = _protagonist_key(world)
+        actor = _actor_key(world, actor_key)
         capabilities = build_npl_recipe_capabilities(world, state, actor_key=actor)
         if len(capabilities) < 3:
             return _outcome("refused", "fewer than three live NPL primitive types", telemetry)
