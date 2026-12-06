@@ -56,12 +56,13 @@ MAX_NPC_MEMORIES = 500
 MAX_WORLD_TASKS = 100
 MAX_INVENTORY_ITEMS = 100
 MAX_WORLD_FLAGS = 200
-CURRENT_WORLD_STATE_SCHEMA_VERSION = 18
+CURRENT_WORLD_STATE_SCHEMA_VERSION = 19
 STORY_THREAD_SCHEMA_VERSION = 14
 PROGRESS_CHECKPOINT_SCHEMA_VERSION = 15
 EVOLUTION_CHECKPOINT_SCHEMA_VERSION = 16
 COMPOSITION_CHECKPOINT_SCHEMA_VERSION = 17
 NPL_PROGRAM_INSTANCE_SCHEMA_VERSION = 18
+NPL_EVENT_RELATION_SCHEMA_VERSION = 19
 _ID_PATTERN = re.compile(r"[^a-zA-Z0-9_-]+")
 
 
@@ -253,6 +254,7 @@ def migrate_world_state(
         had_composition_checkpoints = (
             source_version >= COMPOSITION_CHECKPOINT_SCHEMA_VERSION)
         had_npl_program_instances = source_version >= NPL_PROGRAM_INSTANCE_SCHEMA_VERSION
+        had_npl_event_relations = source_version >= NPL_EVENT_RELATION_SCHEMA_VERSION
         if source_version < STORY_THREAD_SCHEMA_VERSION:
             # A same-named key in a legacy snapshot was an ignored extension,
             # not an accepted F7 thread record. Never promote it during upgrade.
@@ -269,6 +271,9 @@ def migrate_world_state(
             # A pre-v18 snapshot cannot promote a same-named extra into an
             # F7-linked process identity or waiting cursor.
             state.npl_program_instances = []
+        if source_version < NPL_EVENT_RELATION_SCHEMA_VERSION:
+            # A pre-v19 snapshot cannot promote an unknown event-relation ledger.
+            state.npl_event_relations = []
     else:
         if not isinstance(raw_state, dict):
             raise ValueError("WorldState snapshot must be a JSON object")
@@ -295,6 +300,10 @@ def migrate_world_state(
             source_version >= NPL_PROGRAM_INSTANCE_SCHEMA_VERSION
             and "npl_program_instances" in raw_state
         )
+        had_npl_event_relations = (
+            source_version >= NPL_EVENT_RELATION_SCHEMA_VERSION
+            and "npl_event_relations" in raw_state
+        )
         rejected_legacy = set()
         if source_version < STORY_THREAD_SCHEMA_VERSION:
             rejected_legacy.add("story_threads")
@@ -306,6 +315,8 @@ def migrate_world_state(
             rejected_legacy.add("ure_composition_checkpoints_json")
         if source_version < NPL_PROGRAM_INSTANCE_SCHEMA_VERSION:
             rejected_legacy.add("npl_program_instances")
+        if source_version < NPL_EVENT_RELATION_SCHEMA_VERSION:
+            rejected_legacy.add("npl_event_relations")
         if rejected_legacy.intersection(raw_state):
             raw_state = {key: value for key, value in raw_state.items()
                          if key not in rejected_legacy}
@@ -335,6 +346,7 @@ def migrate_world_state(
         or not had_evolution_checkpoints
         or not had_composition_checkpoints
         or not had_npl_program_instances
+        or not had_npl_event_relations
     )
     for event in state.events:
         if event.sync_legacy_event_refs(legacy_only=source_version < 13):
