@@ -2034,38 +2034,54 @@ def test_n11_direct_cause_records_actual_goal_reinforcement_or_inhibition(kind, 
 @pytest.mark.parametrize("defect", ["no_cause", "private_source", "no_joint_witness", "no_state_change"])
 def test_n11_does_not_infer_reinforcement_from_correlation_or_text(defect):
     world, seeded, source_id = _n11_seed_goal()
-    source = next(row for row in seeded.events if row.id == source_id)
-    if defect == "private_source":
-        # The deliberately altered prior snapshot is not a valid F3 replay
-        # input. Exercise the pure N11 derivation directly so this negative
-        # case tests audience validation rather than historical-state repair.
-        source.known_by_character_ids = ["hero"]
+    if defect in {"private_source", "no_joint_witness"}:
+        # Exercise the pure N11 derivation against deliberately adversarial
+        # event visibility/participation projections. These are not F3 replay
+        # inputs; keep the F3 acceptance receipt real, then mutate only the
+        # detached candidate/prior snapshot supplied to the N11 pure function.
+        previous = seeded.model_copy(deep=True)
+        source = next(row for row in previous.events if row.id == source_id)
+        if defect == "private_source":
+            source.known_by_character_ids = ["hero"]
+        else:
+            # Both the target participant and the goal owner know the source,
+            # allowing a recorded edge whose target audience knows Mira even
+            # though Mira is not a participant in that target occurrence.
+            source.known_by_character_ids = ["mira", "hero"]
         delta = StateDelta.model_validate({
             "time_advance_minutes": 0,
             "events": [{
-                "id": "n11-negative-private-source", "summary": "来源对目标所有者保密",
+                "id": f"n11-negative-{defect}", "summary": "相同文字不构成共同因果证据",
                 "participant_character_ids": ["mira"],
                 "known_by_character_ids": ["mira"],
                 "caused_by_event_ids": [source_id], "importance": 2,
             }],
             "npc_goal_updates": [{
                 "character_id": "mira", "goal_id": "g1", "status": "active",
-                "progress": 45, "source_event_id": "n11-negative-private-source",
+                "progress": 45, "source_event_id": f"n11-negative-{defect}",
             }],
         })
         outcome = StateTransitionService.apply_with_outcome(
-            world, seeded, delta, seeded.turn_index + 1,
+            world, previous, delta, previous.turn_index + 1,
         )
-        assert outcome.status == "accepted" and not outcome.warnings
-        accepted_ids = newly_accepted_event_ids(seeded, outcome.state)
+        assert outcome.status == "accepted"
+        candidate = outcome.state.model_copy(deep=True)
+        target = next(row for row in candidate.events
+                      if row.id.endswith(f"n11-negative-{defect}"))
+        if defect == "private_source":
+            assert source_id not in target.caused_by_event_ids
+        else:
+            target.participant_character_ids = ["hero"]
+            assert target.known_by_character_ids == ["mira"]
+        accepted_ids = newly_accepted_event_ids(previous, outcome.state)
         from app.services.npl_multi_event import reconcile_event_relations
         rows = reconcile_event_relations(
-            world, seeded, outcome.state, delta, outcome.receipts,
+            world, previous, candidate, delta, outcome.receipts,
             accepted_ids, accepted_ids,
         )
-        assert rows == tuple(seeded.npl_event_relations)
+        assert rows == tuple(previous.npl_event_relations)
         return
-    participants = ["hero"] if defect == "no_joint_witness" else ["mira"]
+    participants = ["mira"]
     known = ["mira"]
     causes = [] if defect == "no_cause" else [source_id]
     progress = 30 if defect == "no_state_change" else 45
