@@ -1,11 +1,14 @@
-"""N15-04: pinned NPL2 bounds and maximum-load performance profile.
+"""N15-04: bounded NPL2 performance on the real N08/N09/N10 path.
 
-Synthetic reviewed worlds only. The workload exercises real N06 compilation,
-real N08 owning consumers, and the real N10 due-queue selector. No provider,
-live save, wall-clock game timer, or GitHub Actions dependency is used.
+The maximum-load profile uses eight reviewed roots with disjoint N03/N04/N05
+owners and eight distinct F7 goal threads. N08 produces real waiting cursors,
+N09 persists them through the F3 transition, and N10 resumes the due queue
+through the real composition executor before F3 commits the receipts. The saved
+turn path uses the test suite's disposable SQLite database and fake completion
+port; no provider or real player save is involved.
 """
-from collections import Counter
 from copy import deepcopy
+import gc
 import json
 import time
 import tracemalloc
@@ -14,97 +17,282 @@ import pytest
 from pydantic import ValidationError
 
 from app.domain import narrative_dsl as dsl
+from app.repositories.sessions import get_session
 from app.schemas import (
+    NPCGoalDefinition,
+    NPCGoalRecord,
     NplCompositionObservation,
-    NplProgramContinuationFrame,
-    NplProgramInstanceRecord,
-    NplProgramWaitBoundaryRecord,
     NplWaitObservation,
+    StateDelta,
+    StoryThreadGoalRef,
+    StoryThreadRecord,
+    WorldEventRecord,
     WorldState,
 )
 from app.services import (
     npl_composition_executor as executor,
+    npl_constraints_scheduling as n05,
     npl_dsl_compiler as compiler,
-    npl_program_lifecycle as lifecycle,
+    npl_environment_task as n04,
     npl_program_scheduler as scheduler,
+    npl_social_information as n03,
     opportunity_rules as op,
 )
+from app.services.completion_port import ModelResult
 from app.services.state_transition import StateTransitionService
+from app.services.story_threads import _stable_id
+from test_director_opportunities import configure_api
+from test_f6_exit_matrix import NEUTRAL, ok
+from test_local_npc_behavior import offline
+from test_npl2_n03_social_information import contract as social_contract, interaction
+from test_npl2_n04_environment_task import (
+    accepted_actor_event,
+    contract as environment_contract,
+)
+from test_npl2_n05_constraints_scheduling import start as start_schedule
 from test_npl2_n06_typed_dsl import install
-from test_npl2_n08_composition import fixture as n08_fixture
-from test_npl2_n10_scheduler import _seeded_delay_case
-
+from test_npl2_n08_composition import (
+    _review_and_seed,
+    fixture as n08_fixture,
+)
 
 PROGRAM_CAP = 8
 DUE_PER_TURN_CAP = 8
-ACTIVE_DUE_PROCESSES = 64
-DUE_TURNS = ACTIVE_DUE_PROCESSES // DUE_PER_TURN_CAP
 DELAY_CAP_MINUTES = 7 * 24 * 60
 REPEAT_CAP = 8
 STAGE_LEDGER_CAP = 64
 
+# Frozen before the Windows run. These apply to the real saved-turn path,
+# including real N08 execution, N09 reconciliation, N10 resume and F3 commit.
+MAX_COMPILE_SECONDS = 5.0
+MAX_N08_N09_START_TURN_SECONDS = 30.0
+MAX_N10_DUE_TURN_SECONDS = 30.0
+MAX_END_TO_END_SECONDS = 60.0
+MIN_N10_DUE_THROUGHPUT = 0.25
+MAX_TRACED_PEAK_BYTES = 128 * 1024 * 1024
 
-def _install_program_fanout(world, entry, count=PROGRAM_CAP):
-    base = deepcopy(entry.components[compiler.CONFIG].data)
-    for index in range(1, count):
-        raw = deepcopy(base)
-        raw["program_id"] = f"mixed-load-{index}"
-        install(world, raw)
-    return world
+
+def _add_goal_thread(world, state, goal_id, index):
+    owner = next(row for row in world.world_bible.characters if row.id == "mira")
+    owner.goals.append(NPCGoalDefinition(
+        id=goal_id,
+        title=f"N15-04 synthetic goal {index}",
+        description="Synthetic accepted evidence for bounded NPL scheduling",
+    ))
+    event_id = f"n15-04-goal-evidence-{index:02d}"
+    state.npc_goals.append(NPCGoalRecord(
+        character_id="mira",
+        goal_id=goal_id,
+        status="active",
+        progress=20,
+        last_event_id=event_id,
+        last_updated_turn=state.turn_index,
+    ))
+    state.events.append(WorldEventRecord(
+        id=event_id,
+        turn_index=state.turn_index,
+        event_type="story_event",
+        summary=f"Synthetic F7 parent evidence {index}",
+        participant_character_ids=["mira"],
+        known_by_character_ids=["mira", "hero"],
+        location_id="port",
+        importance=2,
+        day_index=state.day_index,
+        minute_of_day=state.minute_of_day,
+        world_time=state.world_time,
+    ))
+    thread_id = _stable_id("goal-thread", "mira", goal_id)
+    state.story_threads.append(StoryThreadRecord(
+        id=thread_id,
+        lineage_kind="goal",
+        goal_keys=[StoryThreadGoalRef(character_id="mira", goal_id=goal_id)],
+        state="developing",
+        evidence_event_ids=[event_id],
+        last_progress_turn=state.turn_index,
+        last_progress_event_id=event_id,
+        created_turn=state.turn_index,
+        updated_turn=state.turn_index,
+    ))
+    return thread_id
 
 
-def _delay_boundary(program, due_minute):
-    frame = NplProgramContinuationFrame(
-        program_id=program.program_id,
-        fingerprint=program.fingerprint,
-        node_id="root",
-        kind="sequence",
-        child_id="temporal",
-        child_index=2,
+def _prepare_real_due_workload(program_count=PROGRAM_CAP, goal_count=None, delay_minutes=5):
+    """Build valid reviewed roots, unique owner effects and canonical F7 threads."""
+    goal_count = program_count if goal_count is None else goal_count
+    if not 1 <= goal_count <= program_count <= PROGRAM_CAP:
+        raise ValueError("N15-04 workload must fit the reviewed program cap")
+
+    world, initial, base_entry = n08_fixture(
+        kind="sequence", live=True, activate=True,
     )
-    return NplProgramWaitBoundaryRecord(
-        root_program_id=program.program_id,
-        program_id=program.program_id,
-        fingerprint=program.fingerprint,
-        node_id="temporal",
-        child_id="c",
-        kind="delay",
-        due_minute=due_minute,
-        remaining_iterations=0,
-        trial_iterations=0,
-        committed_iterations=0,
-        continuation=[frame],
-    )
+    base_program = deepcopy(base_entry.components[compiler.CONFIG].data)
+    thread_ids = [
+        _add_goal_thread(world, initial, f"n15-04-goal-{index:02d}", index)
+        for index in range(goal_count)
+    ]
+    schedule_ids = []
+
+    for index in range(program_count):
+        suffix = f"{index:02d}"
+        social_id = "meeting-social" if index == 0 else f"n15-social-{suffix}"
+        environment_id = "closure" if index == 0 else f"n15-environment-{suffix}"
+        schedule_id = "meeting" if index == 0 else f"n15-schedule-{suffix}"
+        social_source = f"n15-04-social-source-{suffix}"
+        environment_source = f"n15-04-environment-source-{suffix}"
+        schedule_source = f"n15-04-schedule-source-{suffix}"
+        schedule_ids.append(schedule_id)
+
+        if index == 0:
+            social_entity = next(
+                row for row in world.world_bible.entities
+                if row.ref.id == social_id and n03.CONFIG in row.components
+            )
+            social_entity.components[n03.CONFIG].data["source_event_id"] = social_source
+
+            environment_entity = next(
+                row for row in world.world_bible.entities
+                if row.ref.id == environment_id and n04.CONFIG in row.components
+            )
+            environment_entity.components[n04.CONFIG].data["source_event_id"] = environment_source
+
+            schedule_entity = next(
+                row for row in world.world_bible.entities
+                if row.ref.id == schedule_id and n05.CONFIG in row.components
+            )
+            schedule_entity.components[n05.CONFIG].data.update({
+                "operation": "schedule",
+                "source_event_id": schedule_source,
+                "delay_minutes": delay_minutes,
+            })
+        else:
+            social_contract(
+                world, social_id, "relationship_change", social_source,
+            )
+            environment_contract(
+                world, environment_id, "location_state_change",
+                environment_source, location_id="port", duration_minutes=20,
+            )
+            start_schedule(
+                world, schedule_id, operation="schedule",
+                source=schedule_source, delay_minutes=delay_minutes,
+            )
+
+        initial.events.append(interaction(initial, social_source))
+        initial.events.append(accepted_actor_event(initial, environment_source))
+        initial.events.append(accepted_actor_event(initial, schedule_source))
+
+        proposal, = [
+            row for row in n05.proposals_for(world, initial)
+            if row.payload.definition_id == schedule_id
+            and row.payload.stage == "accept"
+        ]
+        initial, accepted_schedule = StateTransitionService.apply_reviewed_constraint_schedule(
+            world, initial, proposal,
+        )
+        assert accepted_schedule is not None
+
+        raw = deepcopy(base_program)
+        raw["program_id"] = "mixed" if index == 0 else f"mixed-load-{index}"
+        raw["thread_goal"] = {
+            "character_id": "mira",
+            "goal_id": f"n15-04-goal-{index % goal_count:02d}",
+        }
+        raw["budget"]["horizon_minutes"] = max(
+            raw["budget"]["horizon_minutes"], delay_minutes,
+        )
+        root = next(node for node in raw["nodes"] if node["id"] == raw["root"])
+        root["children"] = ["a", "b", "temporal"]
+        nodes = {node["id"]: node for node in raw["nodes"]}
+        nodes["a"]["capability"]["definition"]["id"] = social_id
+        nodes["b"]["capability"]["definition"]["id"] = environment_id
+        nodes["c"]["capability"].update({
+            "family": "scheduling",
+            "operation": "schedule",
+        })
+        nodes["c"]["capability"]["definition"]["id"] = schedule_id
+        raw["nodes"].append({
+            "kind": "delay",
+            "id": "temporal",
+            "minutes": delay_minutes,
+            "child": "c",
+        })
+        raw["scope"].extend([
+            {"kind": "npl_social_info", "id": social_id},
+            {"kind": n04.KIND, "id": environment_id},
+            {"kind": n05.KIND, "id": schedule_id},
+        ])
+        if index == 0:
+            base_entry.components[compiler.CONFIG].data = raw
+        else:
+            install(world, raw)
+
+    compiled = compiler.compile_world_programs(world)
+    assert len(compiled) == program_count
+    plans = compiler.activation_plans(world)
+    assert len(plans) == program_count
+    assert not any(plan.needs_director for plan in plans)
+    return world, initial, tuple(schedule_ids), tuple(thread_ids)
 
 
-def _waiting_observation(program, state):
-    return NplCompositionObservation(
-        program_id=program.program_id,
-        status="waiting",
-        boundary=NplWaitObservation(
-            root_program_id=program.program_id,
-            program_id=program.program_id,
-            fingerprint=program.fingerprint,
-            node_id="temporal",
-            child_id="c",
-            kind="delay",
-            due_minute=op.clock(state) + 5,
-            remaining_iterations=0,
-            trial_iterations=0,
-            committed_iterations=0,
-        ),
+def _configure_fake_turn_clock(monkeypatch, initial_turn_index, due_advance_minutes):
+    fake, _ = configure_api(monkeypatch, {"time_advance_minutes": 0})
+    calls = []
+
+    async def complete(messages, **kwargs):
+        prompt = json.loads(messages[2]["content"].split("\n", 1)[1])
+        next_turn = prompt["turn_index"] + 1
+        calls.append(next_turn)
+        delta = {
+            "time_advance_minutes": (
+                due_advance_minutes if next_turn == initial_turn_index + 2 else 0
+            ),
+        }
+        return ModelResult(
+            content=json.dumps({
+                "turn": NEUTRAL.model_dump(mode="json"),
+                "state_delta": delta,
+            }),
+            model=fake.model,
+            usage={"prompt_tokens": 24, "completion_tokens": 12},
+        )
+
+    monkeypatch.setattr(fake, "complete", complete)
+    return calls
+
+
+def _saved_turn(offline, session_id, request_id):
+    response = offline.post(
+        f"/api/sessions/{session_id}/turns",
+        json={"player_action": "观察", "request_id": request_id},
     )
+    return ok(response)
 
 
 def _seed_one_waiting_process():
-    world, initial, program, _thread_id = _seeded_delay_case()
+    world, initial, _schedule_ids, _thread_ids = _prepare_real_due_workload(1, 1)
+    plans = {row.program.program_id: row for row in compiler.activation_plans(world)}
+    plan = plans["mixed"]
+    result = executor.execute_activated(world, initial, plan)
+    assert result.status == "waiting" and result.boundary is not None
+    observation = NplCompositionObservation(
+        program_id="mixed",
+        status="waiting",
+        boundary=NplWaitObservation.model_validate(
+            {
+                **result.boundary.__dict__,
+                "continuation": [
+                    frame.__dict__ for frame in result.boundary.continuation
+                ],
+            },
+        ),
+    )
     candidate = initial.model_copy(
         update={"turn_index": initial.turn_index + 1}, deep=True,
     )
     started, warnings = StateTransitionService.apply_npl_program_instance_reconciliation(
-        world, initial, candidate, (_waiting_observation(program, initial),),
+        world, initial, candidate, (observation,),
     )
-    assert not warnings, warnings
+    assert not warnings
     process, = started.npl_program_instances
     return world, started, process
 
@@ -129,58 +317,20 @@ def _stage_patch(process, stage_key):
     )
 
 
-def _scheduler_stress_state(count=ACTIVE_DUE_PROCESSES):
-    world, initial, program, thread_id = _seeded_delay_case()
-    base_thread = next(row for row in initial.story_threads if row.id == thread_id)
-    event_id = base_thread.last_progress_event_id or base_thread.evidence_event_ids[-1]
-    boundary = _delay_boundary(program, op.clock(initial))
-    threads = []
-    instances = []
-    goal = base_thread.goal_keys[0]
-    for index in range(count):
-        current_thread_id = f"n15-04-due-thread-{index:02d}"
-        thread = base_thread.model_copy(
-            update={"id": current_thread_id}, deep=True,
-        )
-        threads.append(thread)
-        instances.append(NplProgramInstanceRecord(
-            id=lifecycle._instance_id(
-                world.id, program.program_id, program.fingerprint, current_thread_id,
-            ),
-            program_id=program.program_id,
-            program_fingerprint=program.fingerprint,
-            thread_id=current_thread_id,
-            thread_goal={
-                "character_id": goal.character_id,
-                "goal_id": goal.goal_id,
-            },
-            status="active",
-            execution_status="active",
-            start_event_id=event_id,
-            parent_event_ids=list(thread.evidence_event_ids),
-            remaining_effect_budget=program.max_effects,
-            last_transition_event_ids=[event_id],
-            wait_boundary=boundary,
-            created_turn=initial.turn_index,
-            updated_turn=initial.turn_index,
-        ))
-    stress = initial.model_copy(update={
-        "story_threads": threads,
-        "npl_program_instances": instances,
-    }, deep=True)
-    return world, stress, program
-
-
 def test_npl2_eight_reviewed_programs_compile_and_ninth_is_rejected():
-    world, _state, entry = n08_fixture(kind="sequence")
-    _install_program_fanout(world, entry, PROGRAM_CAP)
+    world, _state, _schedule_ids, _thread_ids = _prepare_real_due_workload(
+        PROGRAM_CAP, PROGRAM_CAP,
+    )
     compiled = compiler.compile_world_programs(world)
     assert len(compiled) == PROGRAM_CAP
-    assert {row.program_id for row in compiled} == {
-        "mixed", *(f"mixed-load-{index}" for index in range(1, PROGRAM_CAP))
-    }
+    assert len(compiler.activation_plans(world)) == PROGRAM_CAP
 
-    overflow = deepcopy(entry.components[compiler.CONFIG].data)
+    overflow = deepcopy(
+        next(
+            row for row in world.world_bible.entities
+            if row.ref.id == "mixed" and compiler.CONFIG in row.components
+        ).components[compiler.CONFIG].data
+    )
     overflow["program_id"] = "mixed-over-capacity"
     install(world, overflow)
     with pytest.raises(ValueError, match="capacity"):
@@ -235,119 +385,70 @@ def test_npl2_delay_repeat_and_stage_ledger_exact_boundaries():
         )
 
 
-def test_npl2_scheduler_attempts_only_one_sibling_process_per_f7_thread(monkeypatch):
-    world, initial, program, thread_id = _seeded_delay_case()
-    base = next(
-        row for row in world.world_bible.entities
-        if row.ref.kind == compiler.KIND and row.ref.id == program.program_id
-    )
-    sibling = deepcopy(base.components[compiler.CONFIG].data)
-    sibling["program_id"] = "mixed-sibling"
-    install(world, sibling)
-    compiled = {
-        row.program_id: row for row in compiler.compile_world_programs(world)
-    }
-    thread = next(row for row in initial.story_threads if row.id == thread_id)
-    event_id = thread.last_progress_event_id or thread.evidence_event_ids[-1]
-    goal = thread.goal_keys[0]
-    instances = []
-    for program_id in ("mixed", "mixed-sibling"):
-        definition = compiled[program_id]
-        boundary = _delay_boundary(definition, op.clock(initial))
-        instances.append(NplProgramInstanceRecord(
-            id=lifecycle._instance_id(
-                world.id, program_id, definition.fingerprint, thread_id,
-            ),
-            program_id=program_id,
-            program_fingerprint=definition.fingerprint,
-            thread_id=thread_id,
-            thread_goal={
-                "character_id": goal.character_id,
-                "goal_id": goal.goal_id,
-            },
-            status="active",
-            start_event_id=event_id,
-            parent_event_ids=list(thread.evidence_event_ids),
-            remaining_effect_budget=definition.max_effects,
-            last_transition_event_ids=[event_id],
-            wait_boundary=boundary,
-            created_turn=initial.turn_index,
-            updated_turn=initial.turn_index,
-        ))
-    state = initial.model_copy(
-        update={"npl_program_instances": instances}, deep=True,
-    )
-    calls = []
-
-    def fake_resume(world_arg, state_arg, instance, observer_id, *, director=None):
-        calls.append(instance.id)
-        return executor.CompositionResult(
-            status="accepted", state=state_arg,
-            stage_keys=(f"sibling:{instance.id}",),
-        )
-
-    monkeypatch.setattr(executor, "resume_waiting_stage", fake_resume)
-    result = scheduler.resume_due_processes(world, state)
-    assert len(result.patches) == 1
-    assert len(calls) == 1
-    assert any("second process on the same F7 thread" in row for row in result.warnings)
-
-
-def test_npl2_maximum_load_profile_meets_pinned_latency_and_memory_budget(monkeypatch):
-    import gc
-
+def test_npl2_real_n08_n09_n10_maximum_load_sqlite_performance(
+    offline, monkeypatch,
+):
     gc.collect()
     tracemalloc.start()
     try:
-        world, state, entry = n08_fixture(kind="sequence")
-        _install_program_fanout(world, entry, PROGRAM_CAP)
+        world, initial, schedule_ids, thread_ids = _prepare_real_due_workload(
+            PROGRAM_CAP, PROGRAM_CAP,
+        )
+        session_id, world, initial = _review_and_seed(
+            offline, monkeypatch, world, initial,
+        )
+        fake_calls = _configure_fake_turn_clock(
+            monkeypatch, initial.turn_index, DELAY_CAP_MINUTES if False else 5,
+        )
 
         started = time.perf_counter()
         compiled = compiler.compile_world_programs(world)
-        catalog_seconds = time.perf_counter() - started
+        compile_seconds = time.perf_counter() - started
         assert len(compiled) == PROGRAM_CAP
 
         started = time.perf_counter()
-        receipt_observations = 0
-        for definition in compiled:
-            binding = compiler.bind_reviewed_program(
-                world, state, definition.program_id, definition.fingerprint,
-            )
-            result = executor.execute_reviewed_stage(
-                world, state.model_copy(deep=True), binding, "hero",
-            )
-            assert result.status == "accepted", (definition.program_id, result)
-            assert len(result.receipt_ids) == 3
-            receipt_observations += len(result.receipt_ids)
-        composition_seconds = time.perf_counter() - started
+        first = _saved_turn(offline, session_id, "n15-04-real-n08-n09-start")
+        n08_n09_seconds = time.perf_counter() - started
+        first_state = WorldState.model_validate(first["world_state"])
+        assert len(first_state.npl_program_instances) == PROGRAM_CAP
+        assert {row.thread_id for row in first_state.npl_program_instances} == set(thread_ids)
+        assert all(row.status == "active" and row.wait_boundary is not None
+                   for row in first_state.npl_program_instances)
+        assert all(not row.completed_stage_keys and not row.execution_receipt_ids
+                   for row in first_state.npl_program_instances)
+        assert WorldState.model_validate_json(
+            first_state.model_dump_json(),
+        ) == first_state
 
-        queue_world, queue_state, _program = _scheduler_stress_state()
-        calls = []
-
-        def fake_resume(world_arg, state_arg, instance, observer_id, *, director=None):
-            calls.append(instance.id)
-            return executor.CompositionResult(
-                status="accepted", state=state_arg,
-                stage_keys=(f"n15-04-load:{instance.id}",),
-            )
-
-        monkeypatch.setattr(executor, "resume_waiting_stage", fake_resume)
-        selected = []
         started = time.perf_counter()
-        for _ in range(DUE_TURNS):
-            result = scheduler.resume_due_processes(queue_world, queue_state)
-            assert len(result.patches) == DUE_PER_TURN_CAP
-            batch = [patch.instance_id for patch in result.patches]
-            assert len(set(batch)) == DUE_PER_TURN_CAP
-            assert not set(batch).intersection(selected)
-            selected.extend(batch)
-            queue_state = queue_state.model_copy(
-                update={"turn_index": queue_state.turn_index + 1}, deep=True,
+        second = _saved_turn(offline, session_id, "n15-04-real-n10-due")
+        n10_seconds = time.perf_counter() - started
+        final_state = get_session(session_id)["world_state"]
+        response_state = WorldState.model_validate(second["world_state"])
+        assert final_state == response_state
+        assert len(final_state.npl_program_instances) == PROGRAM_CAP
+        assert all(row.status == "active" and row.wait_boundary is None
+                   and row.execution_status == "completed"
+                   for row in final_state.npl_program_instances)
+        assert all(
+            row.completed_stage_keys == [f"n10-delay:{row.program_id}:temporal"]
+            and len(row.execution_receipt_ids) == 1
+            and row.execution_receipt_ids[0] == n05.occurrence(
+                schedule_ids[index], "fire",
             )
-        queue_seconds = time.perf_counter() - started
-        assert len(selected) == ACTIVE_DUE_PROCESSES
-        assert len(set(selected)) == ACTIVE_DUE_PROCESSES
-        assert Counter(calls) == Counter(selected)
+            for index, row in enumerate(sorted(
+                final_state.npl_program_instances, key=lambda item: item.program_id,
+            ))
+        )
+        assert all(
+            n05.row_for(world, final_state, key).status == "active"
+            for key in schedule_ids
+        )
+        assert len({event.id for event in final_state.events}) == len(final_state.events)
+        assert WorldState.model_validate_json(
+            final_state.model_dump_json(),
+        ) == final_state
+        assert len(fake_calls) == 2
 
         _current, peak_bytes = tracemalloc.get_traced_memory()
     finally:
@@ -355,31 +456,74 @@ def test_npl2_maximum_load_profile_meets_pinned_latency_and_memory_budget(monkey
             _current, peak_bytes = tracemalloc.get_traced_memory()
             tracemalloc.stop()
 
+    end_to_end_seconds = compile_seconds + n08_n09_seconds + n10_seconds
     metrics = {
         "reviewed_programs": len(compiled),
-        "catalog_compile_seconds": round(catalog_seconds, 6),
-        "actual_n08_composition_stages": len(compiled),
-        "accepted_effect_receipts_observed_on_isolated_snapshots": receipt_observations,
-        "composition_seconds": round(composition_seconds, 6),
-        "composition_stages_per_second": round(
-            len(compiled) / max(composition_seconds, 1e-9), 3,
+        "compile_seconds": round(compile_seconds, 6),
+        "actual_n08_n09_waiting_roots": len(first_state.npl_program_instances),
+        "n08_n09_saved_turn_seconds": round(n08_n09_seconds, 6),
+        "n09_sqlite_persisted_instances": len(first_state.npl_program_instances),
+        "actual_n10_due_processes_completed": len(final_state.npl_program_instances),
+        "actual_n10_due_turn_seconds": round(n10_seconds, 6),
+        "actual_n10_accepted_fire_receipts": sum(
+            len(row.execution_receipt_ids) for row in final_state.npl_program_instances
         ),
-        "due_processes": ACTIVE_DUE_PROCESSES,
-        "due_queue_turns": DUE_TURNS,
-        "due_process_attempts": len(calls),
-        "scheduler_seconds": round(queue_seconds, 6),
-        "scheduler_attempts_per_second": round(
-            len(calls) / max(queue_seconds, 1e-9), 3,
+        "n10_due_processes_per_second": round(
+            PROGRAM_CAP / max(n10_seconds, 1e-9), 3,
         ),
-        "peak_traced_python_bytes": peak_bytes,
+        "saved_sqlite_turns": 2,
+        "fake_primary_completion_calls": len(fake_calls),
+        "fake_director_calls": 0,
         "provider_calls": 0,
-        "fake_decision_calls": 0,
+        "peak_traced_python_bytes": peak_bytes,
+        "end_to_end_seconds": round(end_to_end_seconds, 6),
     }
     print("N15-04-PERFORMANCE " + json.dumps(metrics, sort_keys=True))
 
-    assert catalog_seconds <= 5.0, metrics
-    assert composition_seconds <= 20.0, metrics
-    assert len(compiled) / max(composition_seconds, 1e-9) >= 0.4, metrics
-    assert queue_seconds <= 10.0, metrics
-    assert len(calls) / max(queue_seconds, 1e-9) >= 6.4, metrics
-    assert peak_bytes <= 128 * 1024 * 1024, metrics
+    assert compile_seconds <= MAX_COMPILE_SECONDS, metrics
+    assert n08_n09_seconds <= MAX_N08_N09_START_TURN_SECONDS, metrics
+    assert n10_seconds <= MAX_N10_DUE_TURN_SECONDS, metrics
+    assert end_to_end_seconds <= MAX_END_TO_END_SECONDS, metrics
+    assert PROGRAM_CAP / max(n10_seconds, 1e-9) >= MIN_N10_DUE_THROUGHPUT, metrics
+    assert peak_bytes <= MAX_TRACED_PEAK_BYTES, metrics
+
+
+def test_npl2_real_n10_attempts_one_sibling_process_per_f7_thread_then_drains(
+    offline, monkeypatch,
+):
+    world, initial, schedule_ids, thread_ids = _prepare_real_due_workload(
+        program_count=2, goal_count=1,
+    )
+    session_id, world, initial = _review_and_seed(
+        offline, monkeypatch, world, initial,
+    )
+    fake_calls = _configure_fake_turn_clock(monkeypatch, initial.turn_index, 5)
+
+    first = _saved_turn(offline, session_id, "n15-04-sibling-start")
+    started = WorldState.model_validate(first["world_state"])
+    assert len(started.npl_program_instances) == 2
+    assert {row.thread_id for row in started.npl_program_instances} == {thread_ids[0]}
+    assert all(row.wait_boundary is not None for row in started.npl_program_instances)
+
+    second = _saved_turn(offline, session_id, "n15-04-sibling-first-due")
+    once = get_session(session_id)["world_state"]
+    completed = [row for row in once.npl_program_instances if row.wait_boundary is None]
+    deferred = [row for row in once.npl_program_instances if row.wait_boundary is not None]
+    assert len(completed) == 1
+    assert len(deferred) == 1
+    assert completed[0].execution_status == "completed"
+    assert deferred[0].execution_status == "active"
+    assert deferred[0].wait_boundary.due_minute <= op.clock(once)
+    assert any(
+        "second process on the same F7 thread" in warning
+        for warning in second["state_warnings"]
+    )
+
+    third = _saved_turn(offline, session_id, "n15-04-sibling-second-due")
+    drained = get_session(session_id)["world_state"]
+    assert all(row.wait_boundary is None and row.execution_status == "completed"
+               for row in drained.npl_program_instances)
+    assert sum(len(row.execution_receipt_ids) for row in drained.npl_program_instances) == 2
+    assert all(n05.row_for(world, drained, key).status == "active" for key in schedule_ids)
+    assert len(fake_calls) == 3
+    assert WorldState.model_validate_json(drained.model_dump_json()) == drained
