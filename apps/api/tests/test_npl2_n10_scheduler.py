@@ -1064,6 +1064,10 @@ def _seeded_branch_parallel_delay_case():
     raw = entry.components[compiler.CONFIG].data
     delay = next(node for node in raw["nodes"] if node["kind"] == "delay")
     child = next(node for node in raw["nodes"] if node["id"] == delay["child"])
+    noop_effect = dict(child)
+    noop_effect["id"] = "c2"
+    cancel_effect = dict(child)
+    cancel_effect["id"] = "c3"
     raw["root"] = "root"
     raw["nodes"] = [
         {"kind": "branch", "id": "root", "condition": "before_due",
@@ -1072,9 +1076,11 @@ def _seeded_branch_parallel_delay_case():
          "required": [delay["id"], "noop"], "optional": []},
         delay, child,
         {"kind": "repeat", "id": "noop", "maximum": 1,
-         "interval_minutes": 5, "stop_when": "always", "child": child["id"]},
+         "interval_minutes": 5, "stop_when": "always", "child": "c2"},
+        noop_effect,
         {"kind": "repeat", "id": "cancel", "maximum": 1,
-         "interval_minutes": 5, "stop_when": "always", "child": child["id"]},
+         "interval_minutes": 5, "stop_when": "always", "child": "c3"},
+        cancel_effect,
     ]
     raw["conditions"] = [
         {"kind": "game_time", "id": "before_due", "comparison": "lt",
