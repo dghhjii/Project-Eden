@@ -1,6 +1,15 @@
 # Project Eden — ACTIVE WORK
 
 
+## N15-02 historical court cross-turn integration — current exact-SHA candidate (2026-12-07)
+
+- Branch: feature/npl2-n15-02-historical-court-20261207; exact parent: 4cbd3f9450bbaecc6b400953c9d0a7c9ca41dfdb, the N15-05 LOCAL_ACCEPTED candidate.
+- The two-test integration module apps/api/tests/test_npl2_n15_historical_court.py (379 lines) already exists unchanged at the parent SHA. It exercises real Saved/Ephemeral HTTP consumers: N03 private rumor/reveal/transmission, N04 goal-owned task, N05 schedule/FIRE/expiry, N08 atomic composition, N09 persisted program, N10 Delay/resume, F7 goal thread, F2 action eligibility, SQLite reload and replay rejection. The negative case proves a missing accepted source produces no partial N03/N04/N05 effects.
+- This feature branch changes execution/status documentation only; no production or test source is duplicated or rewritten. N15-05 evidence at the parent: 51 focused + 194 dependency regression = 245 passed; 25/25 positive and 25/25 negative primitive consumers.
+- OpenCode is read-only. From apps/api, run only: python -m pytest -q tests/test_npl2_n15_historical_court.py at the exact frozen HEAD. Require 2 passed / 0 failed / 0 errors / 0 skipped / 0 xfail; record HEAD, counts, exit code, elapsed time and log path.
+- Do not repeat the separate N14-05 226-case batch, default backend full suite, browser checks or Actions. Use synthetic fixtures, Fake completion/JEV and disposable SQLite only; no live provider or real player save.
+- Status: **FROZEN_LOCAL_ACCEPTANCE_CANDIDATE / NOT LOCAL_ACCEPTED** until the exact-SHA Windows report passes. A pass accepts this bounded N15-02 slice only; NPL2 formal exit and F9 remain blocked.
+
 ## N15-04 bounded performance — current repair candidate (2026-12-07)
 
 - Branch: `feature/npl2-n15-04-fix-sibling-receipts-20261207`; repair parent: `f0c299397ac28b3818d16321c8e5f4ad5a6f6b73`; N15-03 baseline: `9546bbe737ad7f72dc11c911f81295c6a6d48c54` (LOCAL_ACCEPTED). Current `main` is divergent; do not rebase or overwrite the sealed N15-03 branch.
