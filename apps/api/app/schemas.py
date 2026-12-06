@@ -905,7 +905,7 @@ class SimulationDecisionRecord(BaseModel):
 
 
 class WorldState(BaseModel):
-    schema_version: int = 18
+    schema_version: int = 19
     turn_index: int = Field(default=0, ge=0)
     world_time: str = Field(default="第 1 天 08:00", max_length=120)
     day_index: int = Field(default=1, ge=1)
@@ -967,7 +967,8 @@ class WorldState(BaseModel):
         # A pre-v14 snapshot could contain an ignored story_threads extra;
         # a pre-v15 snapshot could contain an ignored progress-checkpoint extra;
         # a pre-v16 snapshot could contain an ignored evolution-checkpoint extra;
-        # a pre-v17 snapshot could contain an ignored composition-checkpoint extra.
+        # a pre-v17 snapshot could contain an ignored composition-checkpoint extra;
+        # a pre-v19 snapshot could contain an ignored N11 event-relation extra.
         # Never promote any old unknown key into authoritative saved state.
         if not isinstance(value, dict) or type(value.get("schema_version", 1)) is not int:
             return value
@@ -983,6 +984,8 @@ class WorldState(BaseModel):
             rejected.add("ure_composition_checkpoints_json")
         if version < 18:
             rejected.add("npl_program_instances")
+        if version < 19:
+            rejected.add("npl_event_relations")
 
         if not rejected.intersection(value):
             return value
