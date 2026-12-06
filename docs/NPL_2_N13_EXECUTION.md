@@ -71,7 +71,7 @@ Named cases:
 ```powershell
 python -m pytest -q -p no:cacheprovider tests/test_director_competition.py tests/test_npl2_n12_director.py
 ```
-Expected: **33 passed, 0 failed, 0 skipped** (21 competition + 12 Director cases).
+Expected: **32 passed, 0 failed, 0 skipped** (21 competition + 11 Director cases; the new reconciliation assertions strengthen an existing Director case).
 
 3. N06 binder and N01 registry regression:
 ```powershell
