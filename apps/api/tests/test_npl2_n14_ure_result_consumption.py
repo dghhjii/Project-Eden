@@ -121,7 +121,7 @@ def _reviewed_world_with_npl(api, monkeypatch, *, skill_threshold):
     ids=["all-ure-evidence-satisfied", "evolution-threshold-not-met"],
 )
 def test_actual_ure2_contest_progress_evolution_drive_npl_branch(
-    api, offline, monkeypatch, saved_scope, skill_threshold, expected_gate,
+    api, monkeypatch, saved_scope, skill_threshold, expected_gate,
 ):
     sid, world, before, parent_id, contest_event_id = _reviewed_world_with_npl(
         api, monkeypatch, skill_threshold=skill_threshold,
