@@ -95,7 +95,7 @@ No frontend, F3, F6, F8, Saved/Ephemeral API, N08 execution, real provider or fu
 
 ## Pass criteria
 
-- Every command exits 0. N13 direct suite is exactly 12 passed / 0 failed / 0 skipped.
+- Every command exits 0. N13 direct suite is exactly 15 passed / 0 failed / 0 skipped.
 - A real Fake JEV port call returns a novel graph containing at least three distinct live NPL primitive types; every node is rebound by N06.
 - Malformed, unknown, stale, cyclic, disconnected, duplicate exact capability use, too-small and dependency-mismatched recipes are refused without cache admission or world-state mutation.
 - Budget denial, unavailable provider and provider failure do not invent a recipe or mutate world state.
