@@ -167,6 +167,7 @@ def test_changed_reviewed_capability_invalidates_cache_and_stale_jev_reply_is_re
     definition = next(e for e in world.world_bible.entities
                       if e.ref.kind == n04.KIND and e.ref.id == "closure")
     definition.components[n04.CONFIG].data["duration_minutes"] += 1
+    before_state = state.model_dump_json()
     stale = asyncio.run(n13.request_dynamic_recipe(
         world, state, "制定市场开办流程", port,
         actor_key=ACTOR, scope=("ephemeral", str(world.id)), cache=cache, telemetry=telemetry,
@@ -175,6 +176,7 @@ def test_changed_reviewed_capability_invalidates_cache_and_stale_jev_reply_is_re
     assert "stale recipe dependency commitment" in stale.reason
     assert len(port.calls) == 2
     assert len(cache) == 0
+    assert state.model_dump_json() == before_state
 
 
 @pytest.mark.parametrize("fault", [
@@ -262,6 +264,7 @@ def test_unconfigured_provider_falls_back_without_fabricating_recipe():
     port = FakeJevPort({})
     port.configured = False
     telemetry = n13.RecipeTelemetry()
+    before_state = state.model_dump_json()
     result = asyncio.run(n13.request_dynamic_recipe(
         world, state, "设计本地无模型流程", port,
         actor_key=ACTOR, scope=("ephemeral", str(world.id)), cache=n13.NplRecipeCache(),
@@ -285,6 +288,7 @@ def test_provider_error_is_recorded_without_fabricating_a_recipe():
 
     runtime = SessionRuntimeMetadata()
     telemetry = n13.RecipeTelemetry()
+    before_state = state.model_dump_json()
     result = asyncio.run(n13.request_dynamic_recipe(
         world, state, "合成 provider 错误路径", BrokenJevPort(),
         actor_key=ACTOR, scope=("saved", "synthetic-session"),
