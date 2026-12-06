@@ -223,6 +223,7 @@ def _prepare_real_due_workload(program_count=PROGRAM_CAP, goal_count=None, delay
         nodes["a"]["capability"]["definition"]["id"] = social_id
         nodes["b"]["capability"]["definition"]["id"] = environment_id
         nodes["c"]["capability"]["definition"]["id"] = constraint_id
+        nodes["c"]["capability"]["family"] = "scheduling"
         nodes["c"]["capability"]["operation"] = "schedule"
         assert raw["thread_goal"]["character_id"] in {
             ref["id"] for ref in raw["scope"] if ref["kind"] == "character"
