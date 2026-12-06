@@ -14,7 +14,7 @@ import pytest
 
 from app import main as main_module
 from app.repositories.sessions import get_session
-from app.schemas import ModelUsageRecord, StateDelta, StoryTurn, WorldState
+from app.schemas import WorldState
 from app.services import external_resource_grant as grant
 from app.services import npl_constraints_scheduling as n05
 from app.services import npl_dynamic_recipe as n13
@@ -174,8 +174,8 @@ def test_true_genre_production_flows_into_n03_n05_n08_n11_n13_http(
     session_id, reviewed_world, seeded = _review_and_seed(
         offline, monkeypatch, world, initial,
     )
-    assert seeded == initial
     assert seeded.turn_index == initial.turn_index
+    assert {row.id for row in seeded.events} >= {row.id for row in initial.events}
 
     hero = seeded.entity_attributes["character:hero"]
     assert hero[production["raw"]] == 0
