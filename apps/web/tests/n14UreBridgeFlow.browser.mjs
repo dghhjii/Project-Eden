@@ -89,8 +89,9 @@ test("N14 live browser: N02 grant unlocks URE2 production and N04 task is visibl
     assert.equal(granted.world_state.entity_attributes["character:hero"].flux, 10);
 
     // The actual rendered F8 option pool now exposes the URE2 action.
+    // The deterministic structured-action path deliberately does not call the
+    // prose completion port; its accepted event receipt supplies the narration.
     await smeltButton().waitFor();
-    await page.getByText("冶炼工序已经完成，新的产物已入库。", { exact: true }).waitFor({ state: "detached" });
 
     const [productionResponse] = await Promise.all([
       page.waitForResponse(response =>
@@ -120,10 +121,18 @@ test("N14 live browser: N02 grant unlocks URE2 production and N04 task is visibl
     assert.equal(productionEvent.actor_ref.id, "hero");
     assert.ok(task.related_event_ids.includes(productionEvent.id));
 
+    // Structured local actions use the authoritative accepted receipt, not
+    // the Fake primary completion port's prose. The player-facing narration
+    // must therefore be the exact accepted F2 event summary.
+    assert.equal(production.turn.chapter, "行动结算 · 冶炼矿石");
+    assert.equal(production.turn.narration, productionEvent.summary);
+    assert.ok(production.turn.narration.trim());
+
     // The browser must render the accepted F2 event and N04 task, not just
     // receive a successful HTTP response or update a hidden data structure.
-    await page.locator(".narration-text")
-      .getByText("冶炼工序已经完成，新的产物已入库。", { exact: true }).waitFor();
+    const narration = page.locator(".narration-text");
+    await narration.filter({ hasText: production.turn.narration }).waitFor();
+    assert.equal((await narration.textContent())?.trim(), production.turn.narration);
     const taskRow = page.locator(".world-task-row").filter({ hasText: "核查冶炼产物" });
     await taskRow.waitFor();
     await taskRow.getByText("待开始", { exact: true }).waitFor();
@@ -143,6 +152,9 @@ test("N14 live browser: N02 grant unlocks URE2 production and N04 task is visibl
     await page.getByRole("button", { name: "继续故事" }).waitFor();
     await page.getByRole("button", { name: "继续故事" }).click();
     await page.getByText("本机自动存档已开启", { exact: true }).waitFor();
+    const restoredNarration = page.locator(".narration-text");
+    await restoredNarration.filter({ hasText: production.turn.narration }).waitFor();
+    assert.equal((await restoredNarration.textContent())?.trim(), production.turn.narration);
     await page.locator(".world-task-row").filter({ hasText: "核查冶炼产物" }).waitFor();
     await page.locator(".world-event-timeline__summary")
       .filter({ hasText: "冶炼矿石" }).waitFor();
