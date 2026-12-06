@@ -3,7 +3,10 @@ from types import SimpleNamespace
 from app.domain.actions import (
     ExternalPairPayload, OpportunityOpenPayload, ResourceGrantPayload,
 )
-from app.schemas import GameTurnRequest, WorldState
+from app.schemas import (
+    GameTurnRequest, NplEventRelationRecord, NplProgramInstanceRecord,
+    NplProgramWaitBoundaryRecord, RelationshipRecord, StoryThreadGoalRef, WorldState,
+)
 from app.repositories.sessions import _request_hash
 from app.services.director_opportunities import ranked_opportunity_candidates, select_opportunity
 from app.services.state_transition import StateTransitionService, migrate_world_state
@@ -66,11 +69,35 @@ def test_n12_six_strategy_directions_use_typed_evidence_only():
         "opportunity", "alleviate", "recovery"
     )
 
+    # Malformed duck-typed values are not accepted as N11/N10 evidence.
     state.npl_event_relations = [SimpleNamespace(kind="merge")]
+    assert derive_director_direction(state) == (None, "observe", None)
+
+    state.npl_event_relations = [NplEventRelationRecord(
+        id="relation-1", thread_id="thread-1",
+        goal=StoryThreadGoalRef(character_id="mira", goal_id="g1"),
+        kind="reinforce", source_event_id="source-1", target_event_id="target-1",
+        progress_before=20, progress_after=30, status_before="active",
+        status_after="active", created_turn=2,
+    )]
     assert derive_director_direction(state) == ("revelation", "foreshadow", "discovery")
 
     state.npl_event_relations = []
     state.npl_program_instances = [SimpleNamespace(status="active", wait_boundary=object())]
+    assert derive_director_direction(state) == (None, "observe", None)
+    wait = NplProgramWaitBoundaryRecord(
+        root_program_id="root", program_id="program", fingerprint=DIGEST,
+        node_id="delay-node", child_id="child", kind="delay", due_minute=10,
+        remaining_iterations=0, trial_iterations=0, committed_iterations=0,
+    )
+    state.npl_program_instances = [NplProgramInstanceRecord(
+        id="instance-1", program_id="program", program_fingerprint=DIGEST,
+        thread_id="thread-1",
+        thread_goal=StoryThreadGoalRef(character_id="mira", goal_id="g1"),
+        status="active", start_event_id="start-1", parent_event_ids=["start-1"],
+        remaining_effect_budget=4, created_turn=1, updated_turn=1,
+        wait_boundary=wait,
+    )]
     assert derive_director_direction(state) == ("foreshadow", "foreshadow", "discovery")
 
     state.npl_program_instances = []
@@ -93,6 +120,12 @@ def test_n12_six_strategy_directions_use_typed_evidence_only():
 
     state.npc_goals = [SimpleNamespace(character_id="mira", goal_id="g1", status="active")]
     assert derive_director_direction(state) == (None, "advance_existing_story", "turning_point")
+    state.relationships = [RelationshipRecord(
+        character_id="mira", score=35, label="信任", last_updated_turn=4,
+    )]
+    assert derive_director_direction(state) == (
+        None, "advance_existing_story", "relationship"
+    )
 
 
 def test_n12_styles_change_order_but_not_eligibility():

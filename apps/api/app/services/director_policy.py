@@ -6,7 +6,10 @@ never action authority, URE formulas, NPC decisions, or accepted outcomes.
 from __future__ import annotations
 
 from app.domain.actions import ExternalPairPayload, OpportunityOpenPayload, ResourceGrantPayload
-from app.schemas import WorldState
+from app.schemas import (
+    NplEventRelationRecord, NplProgramInstanceRecord, NplProgramWaitBoundaryRecord,
+    WorldState,
+)
 from app.services.story_patterns import GoalExecutionObstruction
 from app.services.opportunity_rules import COOLDOWN_MINUTES, CompetitiveOpportunityConfig, config_for
 
@@ -71,10 +74,14 @@ def _family(world, state: WorldState, patterns, candidates) -> str | None:
         return "opportunity"
     if any("decline_opportunity_" in (event.source_action_id or "") for event in state.events[-32:]):
         return "decline"
-    if state.npl_event_relations:
+    if any(isinstance(row, NplEventRelationRecord) for row in state.npl_event_relations):
         return "revelation"
-    if any(row.status == "active" and row.wait_boundary is not None
-           for row in state.npl_program_instances):
+    if any(
+        isinstance(row, NplProgramInstanceRecord)
+        and row.status == "active"
+        and isinstance(row.wait_boundary, NplProgramWaitBoundaryRecord)
+        for row in state.npl_program_instances
+    ):
         return "foreshadow"
     return None
 
