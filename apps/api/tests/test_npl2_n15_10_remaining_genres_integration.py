@@ -4,6 +4,8 @@ Each reviewed wuxia, cultivation, modern or science-fiction world traverses
 its own N15-01 production contract, then N03/N04/N05 accepted-event consumers
 and the N08/N11/N12/N13 HTTP recipe path. Providers are deterministic fakes;
 SQLite is temporary.
+"""
+
 import json
 import pytest
 from copy import deepcopy
@@ -46,7 +48,7 @@ def _absolute(state):
 
 
 def _remaining_genre_recipe_world(case):
-    """Build one ancient world with its own mechanics and real N03/N04/N05 evidence."""
+    """Build one reviewed genre world with its own mechanics and N03/N04/N05 evidence."""
     genre, target, location_minutes, schedule_minutes, delay_minutes = case
     world, state, _ = _case()
     production_world, production = _genre_world(
