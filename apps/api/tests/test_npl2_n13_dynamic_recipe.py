@@ -246,6 +246,30 @@ def test_unconfigured_provider_falls_back_without_fabricating_recipe():
     assert telemetry.counts()["no_provider"] == 1
 
 
+
+def test_provider_error_is_recorded_without_fabricating_a_recipe():
+    world, state, _ = context()
+
+    class BrokenJevPort:
+        configured = True
+        model = "fake-npl13-error"
+
+        async def evaluate(self, state_payload, questions):
+            raise RuntimeError("synthetic provider failure")
+
+    runtime = SessionRuntimeMetadata()
+    telemetry = n13.RecipeTelemetry()
+    result = asyncio.run(n13.request_dynamic_recipe(
+        world, state, "合成 provider 错误路径", BrokenJevPort(),
+        actor_key=ACTOR, scope=("saved", "synthetic-session"),
+        runtime_metadata=runtime, cache=n13.NplRecipeCache(), telemetry=telemetry,
+    ))
+    assert not result.ok and result.status == "provider_error"
+    assert result.provider_called and result.binding is None
+    assert runtime.total_calls == 1
+    assert runtime.usage_ledger[-1].task_type == "recipe_planning"
+    assert telemetry.counts()["provider_errors"] == 1
+
 def test_recipe_usage_is_recorded_in_existing_runtime_ledger():
     world, state, capabilities = context()
     port = FakeJevPort(recipe_payload(world, state, capabilities))
