@@ -83,11 +83,12 @@ def configure_api(monkeypatch, payload):
     return fake, social_calls
 
 
-def both(offline, world, snapshot, sid, action, request_id):
+def both(offline, world, snapshot, sid, action, request_id, director_style="balanced"):
     ep = ok(offline.post("/api/game/turn", json={"world": world.model_dump(mode="json"),
-                    "world_state": snapshot, "player_action": action}))
+                    "world_state": snapshot, "player_action": action,
+                    "director_style": director_style}))
     saved = ok(offline.post(f"/api/sessions/{sid}/turns", json={
-        "player_action": action, "request_id": request_id,
+        "player_action": action, "request_id": request_id, "director_style": director_style,
     }))
     assert ep["world_state"] == saved["world_state"]
     assert ep["turn"] == saved["turn"]
