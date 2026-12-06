@@ -1,9 +1,9 @@
 """N15-09 minimal slice: one ancient world with distinct production mechanics.
 
-The ancient setting uses its own N15-01 production contract, not renamed
-modern mechanics. One reviewed world traverses N02 grant, URE2 multi-input /
-multi-output production, N03/N04/N05 accepted-event consumers and the N08/N11/
-N12/N13 HTTP recipe path. Providers are deterministic fakes; SQLite is temporary.
+The ancient setting uses its own N15-01 production contract. One reviewed
+world traverses N02 grant, URE2 multi-input / multi-output production,
+N03/N04/N05 accepted-event consumers and the N08/N11/N12/N13 HTTP recipe
+path. Providers are deterministic fakes; SQLite is temporary.
 """
 import json
 from copy import deepcopy
