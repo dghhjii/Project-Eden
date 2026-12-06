@@ -19,7 +19,7 @@ N13 provides a bounded dynamic-recipe proposal/admission service over the live N
 
 - Build a live catalog from currently authored N01–N05 capability definitions and the N01 25-operation registry.
 - Bind every exposed capability through the exact N06 compiler authority binder. Only currently enabled, versioned, reviewed, structurally valid definitions appear in the catalog.
-- The player recipe actor is the unique reviewed protagonist. N03/N04/N05 definitions are included only when their authored actor is that protagonist. The backend derives scope and permission commitments; the model cannot choose or widen them.
+- The recipe actor is one exact authored character. N03/N04/N05 definitions are included only when their authored actor matches it; player-only resource grant, opportunity opening and transfer capabilities remain protagonist-only. The backend derives scope and permission commitments; the model cannot choose or widen them.
 - A valid proposal is a bounded, versioned, connected directed acyclic graph with 3–12 nodes, 2–24 edges, one root, all nodes reachable, unique node identities and at least three distinct (family, operation) primitive types.
 - The model echoes a backend-created dependency commitment. Unknown IDs, extra fields, stale commitments, malformed/cyclic/disconnected graphs, duplicate exact capability use and fewer than three primitive types are refused.
 - Cache stores normalized graph structure and dependency digests only. It stores no BoundReference, snapshot authorization, execution receipt, result, or permanent permission.
