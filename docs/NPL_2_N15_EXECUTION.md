@@ -45,13 +45,13 @@ All fixtures use synthetic WorldDefinitions, Fake completion/JEV, and disposable
 The new `apps/api/tests/test_npl2_n15_historical_court.py` creates one manually reviewed fictional court world and executes the following through actual Saved and Ephemeral HTTP consumers:
 
 1. A persisted N08/N09 program starts on a developing F7 investigation thread and records an N10 Delay cursor.
-2. At the accepted 20-minute game-time boundary, one voluntary Mira → Worker interaction resumes the process. N08 executes N03 private-rumor introduction, then an atomic parallel group containing N04 goal-owned investigation-task introduction and N05 schedule acceptance.
-3. A later accepted Mira → protagonist interaction reveals the rumor only to the protagonist; the original rumor remains private to Mira.
-4. N05 fires after its accepted 10-minute delay and blocks the actual ordinary F2 work action / N05 eligibility. Another accepted Mira → Worker interaction transmits a separate derived message only to that recipient.
+2. At the accepted 20-minute game-time boundary, one voluntary Mira → Worker interaction resumes the process. N08 executes N03 private-rumor introduction, then an atomic parallel group containing N04 goal-owned investigation-task introduction and N02 item introduction from prior player-known evidence.
+3. The separate, unreserved N05 natural consumer accepts a 30-minute restriction from the same newly accepted actor interaction. It fires after 10 game minutes and blocks the actual ordinary F2 work action / N05 eligibility.
+4. A later accepted Mira → protagonist interaction reveals the rumor only to the protagonist; another accepted Mira → Worker interaction transmits a separate derived message only to that recipient. The original rumor remains private to Mira.
 5. After 30 more accepted game minutes, N05 expires and the F2 work action becomes valid again. F7 task/thread projection, F3 reload and request replay rejection are asserted.
-6. A negative case makes the required N04 owner unavailable after the temporal boundary and proves the N03 prefix and N05 parallel leg do not partially commit; the N10 cursor remains due.
+6. A negative case makes the required N04 owner unavailable after the temporal boundary and proves the N03 prefix and N02 parallel leg do not partially commit. N05 is deliberately outside that N08 atomic group and may accept its independent schedule; the N10 cursor remains due.
 
-This slice covers N03 information, N04 task ownership, N05 game-time scheduling, N08 sequence/parallel composition, N09 process-to-F7 binding, N10 persisted resume, F7 goal-thread projection and F3 Saved/Ephemeral persistence. It does not claim N11/N12/N13 coverage or the complete historical-politics genre workflow.
+This slice covers N02 entity lifecycle, N03 information, N04 task ownership, N05 game-time scheduling, N08 sequence/parallel composition, N09 process-to-F7 binding, N10 persisted resume, F7 goal-thread projection and F3 Saved/Ephemeral persistence. It does not claim N11/N12/N13 coverage or the complete historical-politics genre workflow.
 
 ### Exact local acceptance for N15-02
 
@@ -59,7 +59,7 @@ From `apps/api`, one isolated Windows detached worktree at the exact frozen SHA,
 
 ```powershell
 python -m pytest -q tests/test_npl2_n15_historical_court.py
-python -m pytest -q tests/test_npl2_n03_social_information.py tests/test_npl2_n04_environment_task.py tests/test_npl2_n05_constraints_scheduling.py tests/test_npl2_n08_composition.py tests/test_npl2_n09_lifecycle.py tests/test_npl2_n10_scheduler.py tests/test_story_threads.py
+python -m pytest -q tests/test_npl2_entity_lifecycle.py tests/test_npl2_n03_social_information.py tests/test_npl2_n04_environment_task.py tests/test_npl2_n05_constraints_scheduling.py tests/test_npl2_n08_composition.py tests/test_npl2_n09_lifecycle.py tests/test_npl2_n10_scheduler.py tests/test_story_threads.py
 ```
 
 The new focused file should collect 2 tests; record actual counts. Both commands must exit 0 with zero failures, errors, skips or xfails. Record exact HEAD, elapsed times and log paths. If any failure occurs, return the evidence to this same development chat for a scoped repair and a new SHA. OpenCode remains read-only. No default backend full suite, GitHub Actions, real provider, paid call or real player save.
