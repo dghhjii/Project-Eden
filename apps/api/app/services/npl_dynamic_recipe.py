@@ -366,14 +366,16 @@ def build_npl_recipe_dependencies(
         "max_edges": MAX_RECIPE_EDGES,
         "minimum_distinct_primitives": 3,
         "npl_dsl_max_nodes": dsl.MAX_NODES,
+        "npl_dsl_max_conditions": dsl.MAX_CONDITIONS,
         "npl_dsl_max_depth": dsl.MAX_DEPTH,
+        "npl_dsl_max_expansion": dsl.MAX_EXPANSION,
     })
     formula = _digest({
         "capability_registry": [
             (family, operation, definition.enabled, definition.versions)
             for (family, operation), definition in sorted(CAPABILITIES.items())
         ],
-        "compiler": "npl-dsl-compiler-v2",
+        "compiler_contract_version": compiler.NPL_DSL_COMPILER_CONTRACT_VERSION,
         "owners": ["N01", "N02", "N03", "N04", "N05"],
     })
     world_digest = _digest({
