@@ -26,6 +26,7 @@ class N10ExecutionPatch:
     next_boundary: NplProgramWaitBoundaryRecord | None
     stage_keys: tuple[str, ...]
     effects_used: int
+    receipt_ids: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -154,6 +155,7 @@ def resume_due_processes(world: WorldDefinition, state: WorldState, *, director=
             next_boundary=next_boundary,
             stage_keys=tuple(result.stage_keys),
             effects_used=effects_used,
+            receipt_ids=tuple(result.receipt_ids),
         ))
 
     return N10ExecutionResult(
@@ -173,7 +175,20 @@ def apply_execution_patches(
         return WorldState.model_validate(candidate_state.model_dump(mode="python"))
     records = {row.id: row for row in candidate_state.npl_program_instances}
     seen: set[str] = set()
+    seen_receipts: set[str] = set()
+    previous_ids = {event.id for event in previous_state.events}
+    candidate_events = {event.id: event for event in candidate_state.events}
     for patch in patches:
+        if (len(patch.receipt_ids) != patch.effects_used
+                or len(set(patch.receipt_ids)) != len(patch.receipt_ids)
+                or seen_receipts.intersection(patch.receipt_ids)
+                or any(receipt_id in previous_ids
+                       or receipt_id not in candidate_events
+                       or candidate_events[receipt_id].turn_index != candidate_state.turn_index
+                       or candidate_events[receipt_id].source_action_id != receipt_id
+                       for receipt_id in patch.receipt_ids)):
+            raise ValueError("N10 execution patch lacks exact newly accepted effect receipts")
+        seen_receipts.update(patch.receipt_ids)
         if patch.instance_id in seen:
             raise ValueError("N10 duplicate execution patch")
         seen.add(patch.instance_id)
@@ -201,6 +216,7 @@ def apply_execution_patches(
             "execution_status": ("completed" if patch.next_boundary is None
                                  else row.execution_status),
             "completed_stage_keys": [*row.completed_stage_keys, *patch.stage_keys],
+            "execution_receipt_ids": [*row.execution_receipt_ids, *patch.receipt_ids],
             "remaining_effect_budget": row.remaining_effect_budget - patch.effects_used,
             "updated_turn": candidate_state.turn_index,
         })
