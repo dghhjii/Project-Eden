@@ -1,10 +1,18 @@
-## NPL2-N15-07 — five-genre primitive consumer integration (2026-12-07)
+## NPL2-N15-08 — full-horizon equivalent-time partition closure (2026-12-07)
 
-- Branch: `feature/npl2-n15-07-cross-genre-consumer-integration-20261207`; base: `d8c28f40a66db073eab45ebe03c27ec5c16d4096`.
-- New test: `apps/api/tests/test_npl2_n15_07_cross_genre_consumers.py`. No production code changes.
-- Five synthetic genre cases exercise real Saved/Ephemeral HTTP turns through N11/N12/N13, N06/N08, and N03/N04/N05 owner consumers. The test asserts exact F3 receipts, relationship/location/schedule state, Director cooldown, recipe cache/usage, and SQLite session persistence.
-- Exact Windows-local acceptance commands and pass criteria are recorded in `docs/NPL_2_N15_EXECUTION.md`. Candidate remains NOT LOCAL_ACCEPTED until the exact-SHA report passes. No full backend suite, Actions gate, live provider, or real player save.
-- Next action: OpenCode runs the three documented commands sequentially in one detached worktree at the frozen branch HEAD and returns exact counts, exit codes, elapsed time and logs.
+- Branch: `feature/npl2-n15-08-full-horizon-partition-20261207`; base: exact N15-07 accepted SHA `f7f1ca481e3912d7fcc35c1d2a18639ca3611e2f`.
+- Changed file: `apps/api/tests/test_npl2_n15_long_run.py`; production code unchanged.
+- Extend the existing two-720-minute-turns/day versus four-360-minute-turns/day canonical-state comparison from day 7 to checkpoints at days 7, 30 and 365. Validate each schedule event's partition-specific accepting turn before normalizing only that turn index; compare all remaining canonical world state exactly.
+- Existing 730 Saved turns, F7 multi-process lineage/terminal outcomes, migration/reload and SQLite backup/restore assertions remain unchanged.
+- OpenCode is read-only. From `apps/api`, run sequentially:
+  1. `python -m pytest -q tests/test_npl2_n15_long_run.py`
+  2. `python -m pytest -q tests/test_npl2_n09_lifecycle.py tests/test_npl2_n10_scheduler.py tests/test_npl2_n08_composition.py tests/test_story_threads.py tests/test_npl2_n03_social_information.py tests/test_npl2_n06_typed_dsl.py tests/test_backup_restore.py`
+- Require zero failures/errors/skips/xfails on the exact frozen HEAD. No full backend suite, Actions, live provider or real player save. N15-08 remains NOT LOCAL_ACCEPTED pending the report.
+
+## Historical NPL2-N15-07 — five-genre primitive consumer integration — LOCAL_ACCEPTED
+
+- Exact SHA: `f7f1ca481e3912d7fcc35c1d2a18639ca3611e2f`; branch: `feature/npl2-n15-07-cross-genre-consumer-integration-20261207`.
+- User-forwarded Windows-local evidence: 5 + 29 + 107 = **141 passed / 0 failed**. Production code unchanged. Sealed; do not modify or rerun as a separate slice.
 
 # Project Eden — ACTIVE WORK
 
