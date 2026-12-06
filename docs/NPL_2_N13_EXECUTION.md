@@ -63,7 +63,7 @@ Named cases:
 - `test_verified_recipe_is_reused_locally_without_second_jev_call`
 - `test_stale_snapshot_binding_is_refused`
 - `test_changed_reviewed_capability_invalidates_cache_and_stale_jev_reply_is_refused`
-- `test_invalid_fake_jev_graph_is_refused_without_cache` (4 parameter cases)
+- `test_invalid_fake_jev_graph_is_refused_without_cache` (6 parameter cases)
 - `test_budget_denial_does_not_call_provider`
 - `test_unconfigured_provider_falls_back_without_fabricating_recipe`
 - `test_provider_error_is_recorded_without_fabricating_a_recipe`
