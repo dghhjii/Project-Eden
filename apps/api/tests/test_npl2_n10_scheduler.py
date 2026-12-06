@@ -710,12 +710,8 @@ def test_n10_terminal_f7_thread_cancels_due_cursor_before_fire(offline, monkeypa
 
 
 def test_n10_paused_f7_cursor_is_not_run_until_thread_resumes():
-    world, initial, _, _ = _seeded_delay_case()
-    from app.services.npl_program_lifecycle import reconcile_program_instances
+    world, initial, _, thread_id = _seeded_delay_case()
     from app.services.npl_program_scheduler import resume_due_processes
-
-    from test_npl2_n09_lifecycle import _add_f7_goal_thread
-    initial, thread_id, _ = _add_f7_goal_thread(world, initial)
     candidate = initial.model_copy(deep=True)
     candidate.turn_index += 1
     thread_index = next(i for i, row in enumerate(candidate.story_threads)
