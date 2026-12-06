@@ -1,14 +1,23 @@
-## NPL2-N15-11 — cross-genre N13 recipe authority boundaries (2026-12-07)
+## NPL2-N15-12 — cross-genre Saved Turn rollback/retry/replay
 
-- Branch: `feature/npl2-n15-11-cross-genre-recipe-authority-20261207`; base: N15-10 LOCAL_ACCEPTED SHA `ca74f08042c97efff83ee812e31889b59a75a155`.
-- New test: `apps/api/tests/test_npl2_n15_11_cross_genre_recipe_authority.py`; production code unchanged.
-- 40 cases: five mechanically distinct reviewed genres × Saved/Ephemeral scopes; three forged JEV proposal classes (unknown capability, invented write-set, duplicate edge) must refuse with no cache or WorldDefinition/WorldState mutation; valid bindings must reject stale WorldState snapshots and changed reviewed N04 dependencies.
-- Acceptance from `apps/api`, sequentially:
-  1. `python -m pytest -q tests/test_npl2_n15_11_cross_genre_recipe_authority.py`
-  2. `python -m pytest -q tests/test_npl2_n13_dynamic_recipe.py tests/test_npl2_n15_05_primitive_consumers.py`
-  3. `python -m pytest -q tests/test_npl2_n06_typed_dsl.py tests/test_npl2_n07_conditions.py tests/test_npl2_n08_composition.py tests/test_npl2_n15_09_ancient_world_integration.py tests/test_npl2_n15_10_remaining_genres_integration.py`
-- Require zero failures/errors/skips/xfails at exact frozen HEAD. Fake JEV and synthetic worlds only; no live provider, real save, full backend suite or Actions.
-- **FROZEN_LOCAL_ACCEPTANCE_CANDIDATE / NOT LOCAL_ACCEPTED** pending Windows evidence.
+- Feature ID: NPL2-N15-12. Started: 2026-12-07.
+- Branch: `feature/npl2-n15-12-cross-genre-saved-rollback-20261207`.
+- Base SHA: N15-11 LOCAL_ACCEPTED `7398df1771aa67b3fe2bc9021926d93495ad9612`.
+- Code/test checkpoint SHA: `382b7803b0afbdf5c706ea4f1a2d0eef47122092`; subsequent commits in this branch are documentation-only. Pre-handoff branch HEAD: `4e87d1a21c70190700e99397acbacf660c790c74`.
+- Changed files: new `apps/api/tests/test_npl2_n15_12_cross_genre_saved_rollback.py`; `docs/NPL_2_N15_EXECUTION.md`; `docs/PROJECT_STATUS.md`; `ACTIVE_WORK.md`. Production code unchanged; no uncommitted or unpushed local state is asserted by ChatGPT.
+- Implemented evidence target: five distinct reviewed genre worlds traverse the actual N03/N04/N05 consumers through N13 → N08 and the Saved Turn HTTP route. A forced SQLite insert failure must preserve the persisted WorldState/history/turn count/runtime metadata; the exact request retry must commit each owner receipt once; replay must return 409 without duplicate effects.
+- Acceptance commands from `apps/api`, sequentially:
+  1. `python -m pytest -q tests/test_npl2_n15_12_cross_genre_saved_rollback.py`
+  2. `python -m pytest -q tests/test_npl2_n15_09_ancient_world_integration.py tests/test_npl2_n15_10_remaining_genres_integration.py tests/test_npl2_n15_06_recipe_cache_http.py`
+  3. `python -m pytest -q tests/test_npl2_n08_composition.py tests/test_npl2_n09_lifecycle.py tests/test_npl2_n10_scheduler.py tests/test_session_turn_atomicity.py`
+- Tests executed by ChatGPT in a local Windows worktree: none. Exact-SHA Windows acceptance is pending; do not mark LOCAL_ACCEPTED.
+- Next action: OpenCode synchronizes the final branch HEAD into a detached isolated worktree, runs only the three commands above, and returns exact HEAD, pass/fail/skip/xfail counts, exit codes, elapsed times and logs. No full backend suite, GitHub Actions, live provider or real player save.
+
+## NPL2-N15-11 — cross-genre N13 recipe authority boundaries LOCAL_ACCEPTED
+
+- Exact SHA: `7398df1771aa67b3fe2bc9021926d93495ad9612`; branch: `feature/npl2-n15-11-cross-genre-recipe-authority-20261207`.
+- User-forwarded OpenCode Windows evidence: 40 authority cases + 74 N13/N15-05 regressions + 167 N06/N07/N08/N15-09/N15-10 regressions = **281 passed / 0 failed**.
+- Production code unchanged. Five distinct reviewed genres × Saved/Ephemeral scopes; forged capability/write-set/edge proposals refused without cache/world mutation; valid bindings invalidated by changed snapshot or reviewed dependency.
 
 ## NPL2-N15-10 — remaining four genres full-stack integration LOCAL_ACCEPTED (2026-12-07)
 
