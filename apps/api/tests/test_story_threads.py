@@ -2040,6 +2040,7 @@ def test_n11_does_not_infer_reinforcement_from_correlation_or_text(defect):
         # case tests audience validation rather than historical-state repair.
         previous = seeded.model_copy(deep=True)
         source = next(row for row in previous.events if row.id == source_id)
+        source.participant_character_ids = ["hero"]
         source.known_by_character_ids = ["hero"]
         delta = StateDelta.model_validate({
             "time_advance_minutes": 0,
