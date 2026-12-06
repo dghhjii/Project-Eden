@@ -53,7 +53,7 @@ From `apps/api`:
 ```powershell
 python -m pytest -q -p no:cacheprovider tests/test_npl2_n13_dynamic_recipe.py
 ```
-Expected: **12 passed, 0 failed, 0 skipped**. The 9 test functions include a 4-case invalid-graph parameterization.
+Expected: **13 passed, 0 failed, 0 skipped**. The 10 test functions include a 4-case invalid-graph parameterization.
 
 Named cases:
 - `test_live_catalog_uses_exact_n01_to_n05_n06_bindings`
@@ -64,6 +64,7 @@ Named cases:
 - `test_invalid_fake_jev_graph_is_refused_without_cache` (4 parameter cases)
 - `test_budget_denial_does_not_call_provider`
 - `test_unconfigured_provider_falls_back_without_fabricating_recipe`
+- `test_provider_error_is_recorded_without_fabricating_a_recipe`
 - `test_recipe_usage_is_recorded_in_existing_runtime_ledger`
 
 2. N12 accepted Director/competition regression, including the added exact opening-reconciliation assertion:
