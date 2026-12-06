@@ -1,7 +1,7 @@
 # NPL2 N12 — Director
 
-Status: **FROZEN_LOCAL_ACCEPTANCE_CANDIDATE / NOT LOCAL_ACCEPTED**
-Branch: `feature/npl2-n12-director-20261206`
+Status: **LOCAL_ACCEPTED (finite N12 scope)**
+Accepted ref: `acceptance/accepted-bcb3c71` (candidate branch retained separately)
 Base: N11 user-reported LOCAL_ACCEPTED SHA `3e5815ce0e1456740d468273fe31719642ee8668`
 Source/test checkpoints: implementation `b94118f33055a6a7beab7957164135a288c2ac98`; browser retry-coverage fix `f059e3c1022fa97f5bfb712528c0566daae7f44c`; evidence-bound high-pressure guard `b44684edba6dba4dc264d36b83f3dad93e02b913`; strict typed N11/N10 evidence and relationship-category regression `b1e8311c295b99ffe3cf83f2c19abcb4cee2c586`; final candidate includes status-only documentation handoff commits
 Contract: `docs/NPL_2_ARCHITECTURE.md` §5, §6, §8 N12 row and §9.
@@ -49,6 +49,21 @@ N12 is an incremental extension of the existing Director, not a rewrite.
 - `apps/api/tests/test_npl2_n12_director.py` — policy taxonomy, all six strategies, styles, game-time cooldown, F3 rejection, Saved/Ephemeral parity, v19 migration and N04 natural-event independence.
 - `apps/api/tests/test_story_threads.py` — v18 legacy snapshot drops unrecognized N11/N12 extensions and migrates to v20.
 - `apps/api/tests/test_ure2_schema_migration.py` — historical v15/v16/v17 migration now targets current v20.
+
+## Actual Hermes local acceptance — 2026-12-06
+
+Exact tested SHA: `bcb3c71a0601d90426210a3371c76d896c8058d9`.
+Hermes used an isolated detached worktree at that exact SHA; the main project worktree remained clean and untouched.
+
+| Command | Exit | Result | Time |
+|---|---:|---:|---:|
+| `pytest tests/test_director_competition.py -x -q` | 0 | 21 passed | 15.63s |
+| `pytest tests/test_npl2_n12_director.py -x -q` | 0 | 11 passed | 2.08s |
+| **Total** | **0** | **32 passed / 0 failed** | — |
+
+The competition regression `open_slot` again exposes `领取试行名额`. The N04 natural environment task does not record a Director intervention or consume the Director cooldown. The tested SHA is also present on `acceptance/accepted-bcb3c71`.
+
+This is the exact finite matrix actually run. The broader compatibility commands below are proposed regression coverage, not claims of execution on this SHA. No GitHub Actions, full backend suite, real provider or real player save was used. LOCAL_ACCEPTED does not imply main merge or full NPL2 exit.
 
 ## Hermes local acceptance
 
