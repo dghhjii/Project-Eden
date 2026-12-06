@@ -495,7 +495,8 @@ def execute_reviewed_stage(world, state, binding, observer_id, *, director=None)
     try:
         compiler.revalidate_binding(world, state, binding)
         dynamic_compiled = binding.compiled if binding.dynamic else None
-        if _same_stage_receipt(world, state, binding.compiled, dynamic_compiled):
+        if (not binding.dynamic
+                and _same_stage_receipt(world, state, binding.compiled, dynamic_compiled)):
             raise Refused("N08 root already has a current-stage owner receipt")
         if director is not None and state.turn_index != director.previous.turn_index + 1:
             raise Refused("N08 director revision mismatch")
