@@ -795,7 +795,7 @@ def test_n10_paused_f7_cursor_is_not_run_until_thread_resumes():
     due = resume_due_processes(world, resumed)
     assert len(due.patches) == 1
     final = StateTransitionService.apply_npl_program_execution_patches(
-        world, still_paused, resumed, due.patches,
+        world, still_paused, due.state, due.patches,
     )
     assert final.npl_program_instances[0].wait_boundary is None
     assert n05.row_for(world, final, "meeting").status == "active"
