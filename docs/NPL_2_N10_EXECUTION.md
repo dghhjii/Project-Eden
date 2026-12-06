@@ -60,15 +60,20 @@ Directly affected regression file: `apps/api/tests/test_npl2_n08_composition.py`
 
 ## Local acceptance matrix to run after candidate freeze
 
-1. `pytest -q apps/api/tests/test_npl2_n10_scheduler.py`
-2. `pytest -q apps/api/tests/test_npl2_n08_composition.py`
-3. `pytest -q apps/api/tests/test_npl2_n09_lifecycle.py apps/api/tests/test_npl2_n06_typed_dsl.py`
-4. Targeted F3/F7 coordinator regression tests covering `apply_npl_program_execution_patches`, accepted-thread reconciliation, Saved/Ephemeral parity and late rollback. Select exact test files from the changed call sites; do not default to the full backend suite.
-5. Frontend and Windows startup checks only if the final diff touches those surfaces. The current N10 implementation diff is backend/schema/tests/docs only.
+Run from the repository's `apps/api` directory. Do not run the full backend suite by default.
 
-For every command, record exact exit code, collected/passed/failed/skipped counts, elapsed time, and the candidate SHA. A test file that fails collection is not an executed N10 test. Do not claim acceptance until this matrix is run against one frozen SHA.
+1. N10 complete focused suite (17 test functions, including Saved/Ephemeral turns, Delay/Repeat, nested/Sequence/Branch/Parallel continuation, queue fairness, F7 pause/terminal, forged cursor and long-run save/restore):
+   `pytest -q tests/test_npl2_n10_scheduler.py`
+2. Direct N08 compatibility and atomic-composition regression suite (includes the four exact-observation comparisons updated for continuation frames):
+   `pytest -q tests/test_npl2_n08_composition.py`
+3. Compiler, condition evaluator and N09 lifecycle integration:
+   `pytest -q tests/test_npl2_n06_typed_dsl.py tests/test_npl2_n07_conditions.py tests/test_npl2_n09_lifecycle.py`
+4. N05 due-FIRE owner behavior and shared turn-coordinator parity:
+   `pytest -q tests/test_npl2_n05_constraints_scheduling.py tests/test_turn_coordinator.py`
+5. F7/F3 canonical thread lifecycle and Saved-turn atomic commit:
+   `pytest -q tests/test_story_threads.py tests/test_session_turn_atomicity.py`
 
-d off.
+For every command, record exact exit code, collected/passed/failed/skipped counts, elapsed time, and the candidate SHA. A test file that fails collection is not an executed N10 test. Do not claim acceptance until this matrix is run against one frozen SHA. The prior full-suite report's eight U10 schema-count failures are a separately identified N09-era baseline and are not a reason to weaken or skip the N10/N08 matrix.
 
 ## Current source files
 
