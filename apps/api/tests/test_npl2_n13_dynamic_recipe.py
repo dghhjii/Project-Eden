@@ -6,7 +6,12 @@ from types import SimpleNamespace
 import pytest
 
 from app.domain.runtime import SessionRuntimeMetadata
+from app.schemas import CacheMetrics, GameTurnRequest, StateDelta, StoryTurn
 from app.services.budget_manager import BudgetDecision
+from app.services.decision_router import ActionRoute
+from app.services import turn_coordinator as f4
+from app.services import npl_dsl_compiler as n06
+from app.services import npl_constraints_scheduling as n05
 from app.services.jev_port import JevResult, prepare_jev_batch
 from app.services import npl_dynamic_recipe as n13
 from app.services import npl_environment_task as n04
@@ -46,10 +51,10 @@ def context():
     return world, state, capabilities
 
 
-def recipe_payload(world, state, capabilities, *, edges=None):
+def recipe_payload(world, state, capabilities, *, edges=None, scope=("ephemeral", "ephemeral")):
     dependencies = n13.build_npl_recipe_dependencies(
         world, actor_key=n13._protagonist_key(world),
-        scope=("ephemeral", str(world.id)), capabilities=capabilities,
+        scope=scope, capabilities=capabilities,
     )
     selected = []
     for primitive in (
@@ -192,6 +197,110 @@ def test_dynamic_recipe_executes_three_real_npl_owners_atomically():
     assert {event.id for event in result.director_steps[0].events} == set(result.receipt_ids)
     n13.remember_verified_recipe("执行市场准备组合", outcome.binding, cache)
     assert len(cache) == 1
+
+
+def test_recipe_catalog_never_exposes_player_or_dedicated_authority():
+    world, state, capabilities = context()
+    assert all(value.binding.authority == "reviewed_system"
+               for value in capabilities.values())
+    assert all(value.family != "resource" for value in capabilities.values())
+    assert all((value.family, value.operation) != (
+        "opportunity_task", "opportunity_open",
+    ) for value in capabilities.values())
+    payload = recipe_payload(world, state, capabilities)
+    payload["nodes"][0]["capability_id"] = "nplc-" + "f" * 32
+    with pytest.raises(ValueError, match="unknown or unregistered capability"):
+        n13._admit(
+            payload, capabilities=capabilities,
+            dependencies=n13.build_npl_recipe_dependencies(
+                world, actor_key=n13._protagonist_key(world),
+                scope=("ephemeral", "ephemeral"), capabilities=capabilities,
+            ),
+        )
+
+
+def test_dynamic_recipe_late_owner_failure_leaves_no_partial_effects(monkeypatch):
+    from app.services import npl_composition_executor as n08
+    from test_npl2_n08_composition import fixture as n08_fixture
+
+    world, state, _ = n08_fixture("sequence")
+    capabilities = n13.build_npl_recipe_capabilities(world, state)
+    payload = recipe_payload(world, state, capabilities)
+    port = FakeJevPort(payload)
+    outcome = asyncio.run(n13.request_dynamic_recipe(
+        world, state, "原子失败回滚", port,
+        scope=("ephemeral", str(world.id)), cache=n13.NplRecipeCache(),
+        telemetry=n13.RecipeTelemetry(),
+    ))
+    assert outcome.ok
+    before = state.model_dump_json()
+    monkeypatch.setattr(n05, "proposals_for", lambda *_args, **_kwargs: ())
+    result = n08.execute_dynamic_recipe(world, state, outcome.binding, "hero")
+    assert result.status == "blocked"
+    assert result.world_state if hasattr(result, "world_state") else result.state == state
+    assert result.state.model_dump_json() == before
+
+
+def test_f4_dynamic_recipe_is_shared_by_saved_and_ephemeral_turn_paths(monkeypatch):
+    from app.domain.runtime import SessionRuntimeMetadata
+    from app.services import director_policy
+    from test_npl2_n08_composition import fixture as n08_fixture
+
+    world, state, _ = n08_fixture("sequence")
+    monkeypatch.setattr(n06, "activation_plans", lambda *_args, **_kwargs: ())
+    monkeypatch.setattr(f4, "match_opportunity_rule", lambda *_args, **_kwargs: None)
+    monkeypatch.setattr(f4, "detect_story_patterns", lambda *_args, **_kwargs: ())
+    monkeypatch.setattr(f4, "ranked_opportunity_candidates", lambda *_args, **_kwargs: ())
+    monkeypatch.setattr(director_policy, "director_policy_context", lambda *_args, **_kwargs: {
+        "strategy": "advance_existing_story", "category": "story",
+        "evidence_family": "accepted_event",
+    })
+
+    async def direct_story(_request, *, runtime_metadata=None):
+        turn = StoryTurn(
+            chapter="市场准备", narration="市场准备工作继续推进。",
+            speaker_name=world.protagonist_name, speaker_role=world.protagonist_role,
+            dialogue="我会继续观察。", choices=[],
+        )
+        return turn, StateDelta(time_advance_minutes=0), "fake-story", CacheMetrics()
+
+    async def run_social(_world, _previous, candidate, _turn_index,
+                         *, runtime_metadata=None, dispatcher=None, **_kwargs):
+        return candidate, []
+
+    async def saved_route(_request, *, runtime_metadata):
+        return ActionRoute(mode="deepseek", reason="no_unambiguous_local_rule")
+
+    async def run_once(saved):
+        scope = ("saved", "n13-api-parity") if saved else ("ephemeral", "ephemeral")
+        capabilities = n13.build_npl_recipe_capabilities(world, state)
+        port = FakeJevPort(recipe_payload(world, state, capabilities, scope=scope))
+        monkeypatch.setattr(n13, "RECIPE_CACHE", n13.NplRecipeCache())
+        monkeypatch.setattr(n13, "RECIPE_TELEMETRY", n13.RecipeTelemetry())
+        request = GameTurnRequest(
+            world=world, world_state=state.model_copy(deep=True),
+            player_action="观察市场准备情况",
+        )
+        kwargs = {
+            "direct_story": direct_story,
+            "run_social": run_social,
+            "director_port": port,
+            "replay_scope": scope,
+        }
+        if saved:
+            kwargs["route_player"] = saved_route
+            kwargs["runtime_metadata"] = SessionRuntimeMetadata()
+        candidate = await f4.coordinate_turn(request, **kwargs)
+        assert port.calls == 1
+        assert candidate.world_state.model_usage[-1].task_type == "recipe_planning"
+        assert candidate.world_state.model_usage_total_calls >= 1
+        return candidate
+
+    ephemeral = asyncio.run(run_once(False))
+    saved = asyncio.run(run_once(True))
+    assert ephemeral.world_state.model_dump(mode="json") == saved.world_state.model_dump(mode="json")
+    assert ephemeral.world_state.director_last_intervention_turn == state.turn_index + 1
+    assert saved.runtime_metadata.total_calls == saved.world_state.model_usage_total_calls
 
 
 def test_stale_snapshot_binding_is_refused():
