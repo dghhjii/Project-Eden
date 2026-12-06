@@ -864,6 +864,12 @@ def reconcile_director_opening(
             expected = open_candidate(world, before_opening, opening_key)
             event = canonical_opening_event(world, before_opening, opening_key)
             expected.events.append(event)
+            # F3 records the Director cooldown in the same atomic receipt as
+            # the opening. Reconstruct that owned metadata before comparing
+            # the complete accepted snapshot; otherwise a valid opening is
+            # misclassified as unconfirmed and its player choice is hidden.
+            from app.services.director_policy import record_director_intervention
+            record_director_intervention(expected)
             if (event.id in new_ids and event.id not in {e.id for e in before_opening.events}
                     and accepted_opening == event.model_dump_json()
                     and expected == final and claim_available(world, final, opening_key)):
