@@ -322,6 +322,14 @@ def build_npl_recipe_capabilities(
             bound = compiler.bind_dynamic_capability_reference(
                 world, entity_catalog, all_scope, reference, f"n13probe{index}",
             )
+            # N13 v1 composes system-owned N02-N05 effects. Resource grants,
+            # opportunity openings and player transfers retain their dedicated
+            # F8 presentation/consent paths and are not recipe graph nodes.
+            if (bound.authority != "reviewed_system"
+                    or reference.family == "resource"
+                    or (reference.family, reference.operation) == (
+                        "opportunity_task", "opportunity_open")):
+                continue
             capability_id = _reference_id(reference)
             if capability_id in result:
                 raise ValueError("duplicate NPL capability identity")
@@ -692,10 +700,88 @@ async def request_dynamic_recipe(
     except (ValueError, TypeError, KeyError, AttributeError) as error:
         return _outcome("refused", str(error), telemetry, provider_called=True)
 
-    cache.put(key, admitted, dependencies)
+    # Cache insertion is deferred until N08/F3 confirms an actual accepted
+    # stage. An admitted proposal alone is not a verified reusable recipe.
     binding = NplRecipeBinding(admitted, dependencies, _snapshot_digest(state), actor, scope)
     return _outcome("admitted", "new NPL recipe admitted", telemetry,
                     binding=binding, provider_called=True)
+
+
+
+@dataclass(frozen=True)
+class NplRecipeActionPayload:
+    kind: str
+    recipe_id: str
+    structure_digest: str
+
+
+@dataclass(frozen=True)
+class NplRecipeAction:
+    payload: NplRecipeActionPayload
+
+
+def compile_dynamic_program(
+    world: WorldDefinition, state: WorldState, binding: NplRecipeBinding,
+) -> compiler.ProgramBinding:
+    """Compile an admitted topology into a transient N06 AST and exact binding."""
+    live = revalidate_npl_recipe(world, state, binding)
+    admitted = live.admitted
+    catalog = build_legacy_entity_catalog(world)
+    refs = {row.ref.storage_key: row.ref for row in catalog.definitions}
+    scope_keys = {
+        key
+        for _, capability in admitted.bindings
+        for key in capability.binding.scope_keys
+    }
+    if not scope_keys or len(scope_keys) > 16 or not scope_keys.issubset(refs):
+        raise ValueError("N13 dynamic recipe scope is invalid or exceeds N06 bounds")
+    actor_id = live.actor_key.split(":", 1)[1]
+    ordered = dict(admitted.bindings)
+    effect_nodes = [
+        {"kind": "effect", "id": node_id,
+         "capability": ordered[node_id].reference.model_dump(mode="json")}
+        for node_id in admitted.topological_order
+    ]
+    # N06 Sequence is bounded to eight children. Build a deterministic
+    # balanced sequence tree that preserves the admitted DAG's topological
+    # order without changing any declared dependency.
+    sequence_nodes = []
+    current = list(admitted.topological_order)
+    level = 0
+    while len(current) > 8:
+        parents = []
+        for offset in range(0, len(current), 8):
+            sequence_id = f"n{level}_{offset // 8}"
+            sequence_nodes.append({
+                "kind": "sequence", "id": sequence_id,
+                "children": current[offset:offset + 8],
+            })
+            parents.append(sequence_id)
+        current = parents
+        level += 1
+    root = {"kind": "sequence", "id": "root", "children": current}
+    program = dsl.ProgramDefinition.model_validate({
+        "schema_version": 2,
+        "program_id": "n13-" + admitted.structure_digest[:24],
+        "root": "root",
+        "nodes": [root, *sequence_nodes, *effect_nodes],
+        "conditions": [],
+        "scope": [refs[key].model_dump(mode="json") for key in sorted(scope_keys)],
+        "audience": [{"kind": "character", "id": actor_id}],
+        "budget": {"effects": len(effect_nodes), "horizon_minutes": 10080},
+        "provenance": "N13 validated dynamic recipe " + admitted.payload()["recipe_id"],
+    })
+    return compiler.bind_dynamic_program(world, state, program)
+
+
+def remember_verified_recipe(
+    intent: str, binding: NplRecipeBinding, cache: NplRecipeCache | None = None,
+) -> None:
+    """Cache structure only after its first actual N08/F3 stage was accepted."""
+    if type(intent) is not str or not intent.strip() or type(binding) is not NplRecipeBinding:
+        raise ValueError("N13 verified recipe intent and binding required")
+    cache = cache if cache is not None else RECIPE_CACHE
+    cache.put(_intent_key(intent), binding.admitted, binding.dependencies)
 
 
 RECIPE_CACHE = NplRecipeCache()
