@@ -17,6 +17,11 @@ from app.database import get_connection
 from app.repositories.sessions import get_session
 from app.schemas import WorldState
 from app.services.completion_port import ModelResult
+from app.services.director_policy import DIRECTOR_COOLDOWN_MINUTES
+from app.services.mock_jev_client import MockJevClient
+from app.services.turn_coordinator import coordinate_turn as coordinate_turn_impl
+from app.services.story_director import direct_story_turn as direct_story_turn_impl
+from app.services.social_transition import run_jev_social_simulation as social_simulation_impl
 from app.services import npl_constraints_scheduling as n05
 from app.services import npl_dynamic_recipe as n13
 from app.services import npl_environment_task as n04
@@ -46,7 +51,7 @@ def _genre_world(genre):
     # Bind each actual owner to the event emitted by this one real HTTP turn,
     # not to a fabricated event or a future turn ordinal from the long-chain test.
     meeting_event = (
-        f"turn-{state.turn_index + 1}-npc-interaction-n15-12-meeting"
+        f"turn-{state.turn_index + 2}-npc-interaction-n15-12-meeting"
     )
     social = next(
         row for row in world.world_bible.entities
@@ -92,8 +97,49 @@ def test_each_genre_saved_npl_chain_rolls_back_retries_once_and_rejects_replay(
     )
     assert seeded.turn_index == initial.turn_index
     assert meeting_event == (
-        f"turn-{seeded.turn_index + 1}-npc-interaction-n15-12-meeting"
+        f"turn-{seeded.turn_index + 2}-npc-interaction-n15-12-meeting"
     )
+
+    # The reviewed world carries a prior director intervention. N13 is
+    # cooldown-gated, so advance accepted game time before testing the recipe.
+    monkeypatch.setattr(main_module, "coordinate_turn", coordinate_turn_impl)
+    monkeypatch.setattr(main_module, "direct_story_turn", direct_story_turn_impl)
+    monkeypatch.setattr(
+        main_module, "run_jev_social_simulation", social_simulation_impl,
+    )
+    monkeypatch.setattr(
+        main_module, "JevClient", lambda: MockJevClient(configured=False),
+    )
+    cooldown_minutes = DIRECTOR_COOLDOWN_MINUTES + 1
+    cooldown_primary, _ = configure_api(
+        monkeypatch, {"time_advance_minutes": cooldown_minutes},
+    )
+
+    async def advance_cooldown(messages, **kwargs):
+        return ModelResult(
+            content=json.dumps({
+                "turn": NEUTRAL.model_dump(mode="json"),
+                "state_delta": {"time_advance_minutes": cooldown_minutes},
+            }),
+            model=cooldown_primary.model,
+            usage={"prompt_tokens": 10, "completion_tokens": 2},
+        )
+
+    monkeypatch.setattr(cooldown_primary, "complete", advance_cooldown)
+    client = TestClient(main_module.app, raise_server_exceptions=False)
+    url = f"/api/sessions/{session_id}/turns"
+    cooldown_reply = client.post(url, json={
+        "player_action": "Wait for director cooldown",
+        "request_id": f"n15-12-{genre}-cooldown-clear",
+    })
+    assert cooldown_reply.status_code == 200, cooldown_reply.text
+    ready = WorldState.model_validate(cooldown_reply.json()["world_state"])
+    ready_minute = (ready.day_index - 1) * 1440 + ready.minute_of_day
+    assert ready_minute >= (
+        seeded.director_cooldown_until_minute
+        if seeded.director_cooldown_until_minute is not None else ready_minute
+    )
+    assert ready.turn_index == seeded.turn_index + 1
 
     recipe_port = RecipePort()
     monkeypatch.setattr(main_module, "JevClient", lambda: recipe_port)
@@ -119,7 +165,7 @@ def test_each_genre_saved_npl_chain_rolls_back_retries_once_and_rejects_replay(
         )["turn_index"]
         delta = (
             meeting_payload
-            if revision == seeded.turn_index
+            if revision == ready.turn_index
             else {"time_advance_minutes": 0}
         )
         return ModelResult(
@@ -133,8 +179,6 @@ def test_each_genre_saved_npl_chain_rolls_back_retries_once_and_rejects_replay(
 
     monkeypatch.setattr(primary, "complete", deliver_meeting)
 
-    client = TestClient(main_module.app, raise_server_exceptions=False)
-    url = f"/api/sessions/{session_id}/turns"
     body = {
         "player_action": f"继续推进{genre}故事",
         "request_id": f"n15-12-{genre}-exact-retry",
