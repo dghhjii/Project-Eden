@@ -1,14 +1,28 @@
-## NPL2-N15-10 — remaining four genres full-stack integration (2026-12-07)
+## NPL2-N15-11 — cross-genre N13 recipe authority boundaries (2026-12-07)
 
-- Branch: `feature/npl2-n15-10-remaining-genres-full-stack-20261207`; base: exact N15-09 LOCAL_ACCEPTED SHA `3fedc8ea1d0942996d0dbb0e635fec386765cacd`.
-- Candidate file: `apps/api/tests/test_npl2_n15_10_remaining_genres_integration.py` (four parameter cases: wuxia, cultivation, modern workplace, science-fiction); production code unchanged.
-- Each reviewed genre uses its own N15-01 two-input production contract and real N02 grant → URE2 Saved/Ephemeral production → exact-event N04 task path, then N03 relationship, N04 environment, N05 schedule and N08/N11/N12/N13 Fake-JEV HTTP recipe consumers. Checks include exact receipts, resource/output/by-product balances, task/event linkage, cooldown, recipe cache/usage and persistence.
-- OpenCode read-only acceptance, sequentially from `apps/api`:
-  1. `python -m pytest -q tests/test_npl2_n15_10_remaining_genres_integration.py`
-  2. `python -m pytest -q tests/test_npl2_n15_09_ancient_world_integration.py tests/test_npl2_n15_cross_genre.py tests/test_npl2_n15_06_recipe_cache_http.py tests/test_npl2_n13_dynamic_recipe.py tests/test_npl2_n14_director_recipe_http.py tests/test_npl2_n14_ure_result_consumption.py`
-  3. `python -m pytest -q tests/test_npl2_n08_composition.py tests/test_npl2_n09_lifecycle.py tests/test_npl2_n10_scheduler.py tests/test_npl2_n03_social_information.py tests/test_npl2_n04_environment_task.py tests/test_npl2_n05_constraints_scheduling.py tests/test_session_turn_atomicity.py`
-- Require zero failures/errors/skips/xfails. Record exact HEAD, counts, exit codes, elapsed time and logs. Fake providers and temporary SQLite only; no full backend suite, Actions, live provider or real player save.
-- **FROZEN_LOCAL_ACCEPTANCE_CANDIDATE / NOT LOCAL_ACCEPTED**; no NPL2 formal exit or F9 entry.
+- Branch: `feature/npl2-n15-11-cross-genre-recipe-authority-20261207`; base: N15-10 LOCAL_ACCEPTED SHA `ca74f08042c97efff83ee812e31889b59a75a155`.
+- New test: `apps/api/tests/test_npl2_n15_11_cross_genre_recipe_authority.py`; production code unchanged.
+- 40 cases: five mechanically distinct reviewed genres × Saved/Ephemeral scopes; three forged JEV proposal classes (unknown capability, invented write-set, duplicate edge) must refuse with no cache or WorldDefinition/WorldState mutation; valid bindings must reject stale WorldState snapshots and changed reviewed N04 dependencies.
+- Acceptance from `apps/api`, sequentially:
+  1. `python -m pytest -q tests/test_npl2_n15_11_cross_genre_recipe_authority.py`
+  2. `python -m pytest -q tests/test_npl2_n13_dynamic_recipe.py tests/test_npl2_n15_05_primitive_consumers.py`
+  3. `python -m pytest -q tests/test_npl2_n06_typed_dsl.py tests/test_npl2_n07_conditions.py tests/test_npl2_n08_composition.py tests/test_npl2_n15_09_ancient_world_integration.py tests/test_npl2_n15_10_remaining_genres_integration.py`
+- Require zero failures/errors/skips/xfails at exact frozen HEAD. Fake JEV and synthetic worlds only; no live provider, real save, full backend suite or Actions.
+- **FROZEN_LOCAL_ACCEPTANCE_CANDIDATE / NOT LOCAL_ACCEPTED** pending Windows evidence.
+
+## NPL2-N15-10 — remaining four genres full-stack integration LOCAL_ACCEPTED (2026-12-07)
+
+- Exact SHA: `ca74f08042c97efff83ee812e31889b59a75a155`; branch: `feature/npl2-n15-10-remaining-genres-full-stack-20261207`.
+- User-forwarded OpenCode evidence: 4 focused + 36 recipe/URE/cross-genre regressions + 148 N08/N09/N10/N03/N04/N05/atomicity regressions = **188 passed / 0 failed**.
+- Four distinct wuxia, cultivation, modern workplace and science-fiction worlds each traversed N02 grant, actual URE2 Saved/Ephemeral multi-input/multi-output production, exact-event N04 task, N03/N04/N05 consumers and N08/N11/N12/N13 HTTP recipe path. Production code unchanged.
+
+### N15-06 verified recipe cache HTTP — LOCAL_ACCEPTED
+
+Exact SHA `d8c28f40a66db073eab45ebe03c27ec5c16d4096`, branch `feature/npl2-n15-06-recipe-cache-http-20261207`. User-forwarded Windows evidence: **161 passed / 0 failed** across the focused cache HTTP test and N13/N14/N08/URE consumer regressions. Production code unchanged.
+
+### N15-08 five-genre 365-day equivalent-time partition closure — LOCAL_ACCEPTED
+
+Exact SHA `dc8ac5f10a490aaa2e0dd4a79588e4c848f7ea4f`, branch `feature/npl2-n15-08-full-horizon-partition-20261207`. User-forwarded Windows evidence: five-genre 365-day partition suite 5 passed plus long-run/URE/N02/N04/atomicity regression 26 passed; **31 passed / 0 failed / 0 skipped**. All five distinct reviewed worlds matched at 7/30/365-day checkpoints under 360-minute and 720-minute partitions. Production code unchanged.
 
 ## NPL2-N15-09 — ancient-world integration LOCAL_ACCEPTED (2026-12-07)
 
@@ -28,6 +42,8 @@
 - Require zero failures/errors/skips/xfails on the exact frozen HEAD. No full backend suite, Actions, live provider or real player save. N15-08 remains NOT LOCAL_ACCEPTED pending Windows evidence.
 
 # Project Eden — ACTIVE WORK
+
+
 
 
 ## Historical N15-04 bounded performance — LOCAL_ACCEPTED (2026-12-07)
