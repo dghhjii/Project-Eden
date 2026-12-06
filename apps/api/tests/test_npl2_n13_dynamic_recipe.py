@@ -12,6 +12,8 @@ from app.services import npl_dynamic_recipe as n13
 from app.services import npl_environment_task as n04
 from test_npl2_n06_typed_dsl import complete
 
+ACTOR = "character:mira"
+
 
 class FakeJevPort:
     configured = True
@@ -33,7 +35,7 @@ class FakeJevPort:
 
 def context():
     world, state, _ = complete()
-    capabilities = n13.build_npl_recipe_capabilities(world, state)
+    capabilities = n13.build_npl_recipe_capabilities(world, state, actor_key=ACTOR)
     assert ("environment", "location_state_change") in {
         (x.family, x.operation) for x in capabilities.values()
     }
@@ -48,8 +50,8 @@ def context():
 
 def recipe_payload(world, state, capabilities, *, edges=None):
     dependencies = n13.build_npl_recipe_dependencies(
-        world, actor_key=n13._protagonist_key(world),
-        scope=("ephemeral", str(world.id)), capabilities=capabilities,
+        world, actor_key=ACTOR,
+        actor_key=ACTOR, scope=("ephemeral", str(world.id)), capabilities=capabilities,
     )
     selected = []
     for primitive in (
@@ -87,7 +89,7 @@ def test_live_catalog_uses_exact_n01_to_n05_n06_bindings():
         assert capability.binding.scope_keys
         assert n13.CAPABILITIES[(capability.family, capability.operation)].enabled
     before = state.model_dump_json()
-    assert n13.build_npl_recipe_capabilities(world, state) == capabilities
+    assert n13.build_npl_recipe_capabilities(world, state, actor_key=ACTOR) == capabilities
     assert state.model_dump_json() == before
 
 
@@ -192,7 +194,7 @@ def test_invalid_fake_jev_graph_is_refused_without_cache(fault):
         from test_npl2_n04_environment_task import contract as add_environment
         add_environment(world, "closure-second", "location_state_change",
                         "closure-second-source", location_id="port", duration_minutes=15)
-        capabilities = n13.build_npl_recipe_capabilities(world, state)
+        capabilities = n13.build_npl_recipe_capabilities(world, state, actor_key=ACTOR)
         payload = recipe_payload(world, state, capabilities)
         first_environment = payload["nodes"][0]["capability_id"]
         second_environment = next(
@@ -251,7 +253,7 @@ def test_recipe_usage_is_recorded_in_existing_runtime_ledger():
     runtime = SessionRuntimeMetadata()
     result = asyncio.run(n13.request_dynamic_recipe(
         world, state, "设计并记录流程调用", port,
-        scope=("saved", "synthetic-session"), runtime_metadata=runtime,
+        actor_key=ACTOR, scope=("saved", "synthetic-session"), runtime_metadata=runtime,
         cache=n13.NplRecipeCache(), telemetry=n13.RecipeTelemetry(),
     ))
     assert result.ok
