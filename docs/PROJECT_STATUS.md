@@ -5,17 +5,23 @@
 
 ## 当前快照
 
-## NPL2-N15-11 — cross-genre N13 recipe authority boundaries (2026-12-07)
+## NPL2-N15-12 — cross-genre Saved Turn rollback/retry/replay (2026-12-07)
 
-- Branch: `feature/npl2-n15-11-cross-genre-recipe-authority-20261207`; base: N15-10 LOCAL_ACCEPTED SHA `ca74f08042c97efff83ee812e31889b59a75a155`.
-- New test: `apps/api/tests/test_npl2_n15_11_cross_genre_recipe_authority.py`; production code unchanged.
-- 40 cases: five mechanically distinct reviewed genres × Saved/Ephemeral scopes; three forged JEV proposal classes (unknown capability, invented write-set, duplicate edge) must refuse with no cache or WorldDefinition/WorldState mutation; valid bindings must reject stale WorldState snapshots and changed reviewed N04 dependencies.
+- Branch: `feature/npl2-n15-12-cross-genre-saved-rollback-20261207`; base: N15-11 LOCAL_ACCEPTED SHA `7398df1771aa67b3fe2bc9021926d93495ad9612`.
+- New test: `apps/api/tests/test_npl2_n15_12_cross_genre_saved_rollback.py`; production code unchanged.
+- Five mechanically distinct worlds (ancient/wuxia/cultivation/modern/scifi) traverse actual N03/N04/N05 consumers through N13 → N08 and the Saved Turn HTTP route. A forced SQLite commit failure must preserve WorldState/history/turn count/runtime metadata; exact request retry must commit each owner receipt once; replay must return 409 without duplicate effects.
 - Acceptance from `apps/api`, sequentially:
-  1. `python -m pytest -q tests/test_npl2_n15_11_cross_genre_recipe_authority.py`
-  2. `python -m pytest -q tests/test_npl2_n13_dynamic_recipe.py tests/test_npl2_n15_05_primitive_consumers.py`
-  3. `python -m pytest -q tests/test_npl2_n06_typed_dsl.py tests/test_npl2_n07_conditions.py tests/test_npl2_n08_composition.py tests/test_npl2_n15_09_ancient_world_integration.py tests/test_npl2_n15_10_remaining_genres_integration.py`
-- Require zero failures/errors/skips/xfails at exact frozen HEAD. Fake JEV and synthetic worlds only; no live provider, real save, full backend suite or Actions.
-- **FROZEN_LOCAL_ACCEPTANCE_CANDIDATE / NOT LOCAL_ACCEPTED** pending Windows evidence.
+  1. `python -m pytest -q tests/test_npl2_n15_12_cross_genre_saved_rollback.py`
+  2. `python -m pytest -q tests/test_npl2_n15_09_ancient_world_integration.py tests/test_npl2_n15_10_remaining_genres_integration.py tests/test_npl2_n15_06_recipe_cache_http.py`
+  3. `python -m pytest -q tests/test_npl2_n08_composition.py tests/test_npl2_n09_lifecycle.py tests/test_npl2_n10_scheduler.py tests/test_session_turn_atomicity.py`
+- Fake primary/JEV, synthetic reviewed worlds and disposable SQLite only. No live provider, real player save, backend full suite or GitHub Actions.
+- **FROZEN_LOCAL_ACCEPTANCE_CANDIDATE / NOT LOCAL_ACCEPTED** pending exact-SHA Windows evidence.
+
+## NPL2-N15-11 — cross-genre N13 recipe authority boundaries LOCAL_ACCEPTED (2026-12-07)
+
+- Exact SHA: `7398df1771aa67b3fe2bc9021926d93495ad9612`; branch: `feature/npl2-n15-11-cross-genre-recipe-authority-20261207`.
+- User-forwarded OpenCode Windows evidence: 40 authority cases + 74 N13/N15-05 regressions + 167 N06/N07/N08/N15-09/N15-10 regressions = **281 passed / 0 failed**.
+- Production code unchanged. Five distinct reviewed genres × Saved/Ephemeral scopes; forged capability/write-set/edge proposals refused without cache/world mutation; valid bindings invalidated by changed snapshot or reviewed dependency.
 
 ## NPL2-N15-10 — remaining four genres full-stack integration LOCAL_ACCEPTED (2026-12-07)
 
