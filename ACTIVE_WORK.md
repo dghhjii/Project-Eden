@@ -7,7 +7,7 @@
 - Second five-case workflow: the same genre-specific mechanics are present alongside an actual N08 temporal program; N09 persisted wait/process identity and N10 exact due-time resume/FIRE are checked through Saved and Ephemeral HTTP.
 - Acceptance commands from `apps/api`, sequentially:
   1. `python -m pytest -q tests/test_npl2_n15_09_true_genre_consumer_integration.py`
-  2. `python -m pytest -q tests/test_npl2_n15_cross_genre.py tests/test_npl2_n15_07_cross_genre_consumers.py tests/test_npl2_n08_composition.py tests/test_npl2_n09_lifecycle.py tests/test_npl2_n10_scheduler.py tests/test_npl2_n12_director.py tests/test_npl2_n13_dynamic_recipe.py tests/test_session_turn_atomicity.py`
+  2. `python -m pytest -q tests/test_npl2_n15_cross_genre.py tests/test_npl2_n15_07_cross_genre_consumers.py tests/test_npl2_n03_social_information.py tests/test_npl2_n04_environment_task.py tests/test_npl2_n05_constraints_scheduling.py tests/test_npl2_n08_composition.py tests/test_npl2_n09_lifecycle.py tests/test_npl2_n10_scheduler.py tests/test_npl2_n12_director.py tests/test_npl2_n13_dynamic_recipe.py tests/test_session_turn_atomicity.py`
 - Require zero failures/errors/skips/xfails on exact frozen HEAD. Fake providers and disposable SQLite only. No full backend suite, Actions, live provider or real player save. **NOT LOCAL_ACCEPTED** pending OpenCode Windows evidence.
 
 
