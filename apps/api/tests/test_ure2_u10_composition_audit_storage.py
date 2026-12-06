@@ -137,7 +137,7 @@ def test_v16_self_claimed_checkpoint_is_dropped_and_v17_kept():
         "schema_version": 16,
         "ure_composition_checkpoints_json": forged})
     migrated, changed = migrate_world_state(world, v16)
-    assert changed is True and migrated.schema_version == 17
+    assert changed is True and migrated.schema_version == CURRENT_WORLD_STATE_SCHEMA_VERSION
     assert migrated.ure_composition_checkpoints_json is None
 
     v17 = WorldState.model_validate({"schema_version": 17})
