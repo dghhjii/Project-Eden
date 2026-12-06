@@ -252,6 +252,7 @@ def test_n10_repeat_rechecks_stop_condition_at_due_boundary_without_effect():
     )
     final = consumed.npl_program_instances[0]
     assert final.wait_boundary is None
+    assert final.execution_status == "completed"
     assert final.completed_stage_keys == ["n10-repeat:mixed:temporal:1"]
     assert final.remaining_effect_budget == compiled.max_effects
 
@@ -646,8 +647,12 @@ def test_n10_parallel_delay_replays_required_legs_from_one_snapshot(offline, mon
     process, = first_state.npl_program_instances
     assert process.thread_id == thread_id
     frame, = process.wait_boundary.continuation
+    canonical_parallel = next(
+        node for node in compiled.normalized()["nodes"]
+        if node["id"] == "root" and node["kind"] == "parallel"
+    )
     assert (frame.kind, frame.node_id, frame.child_id, frame.child_index) == (
-        "parallel", "root", "temporal", 0,
+        "parallel", "root", "temporal", canonical_parallel["required"].index("temporal"),
     )
 
     second = _both_turn(
@@ -1089,7 +1094,7 @@ def _seeded_branch_parallel_delay_case():
          "minute": op.clock(initial) + 5},
         {"kind": "game_time", "id": "always", "comparison": "ge", "minute": 0},
     ]
-    raw["budget"]["effects"] = 1
+    raw["budget"]["effects"] = 2
     compiled, = [row for row in compiler.compile_world_programs(world)
                  if row.program_id == "mixed"]
     return world, initial, compiled, thread_id
