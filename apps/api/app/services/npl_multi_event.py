@@ -189,10 +189,15 @@ def director_event_relation_context(graph, state: WorldState) -> list[dict]:
         })
     event_ids = {event.id for event in state.events}
     thread_ids = {thread.id for thread in state.story_threads}
+    goals = {(goal.character_id, goal.goal_id): goal for goal in state.npc_goals}
     for relation in state.npl_event_relations:
+        goal = goals.get((relation.goal.character_id, relation.goal.goal_id))
         if (relation.thread_id not in thread_ids
                 or relation.source_event_id not in event_ids
-                or relation.target_event_id not in event_ids):
+                or relation.target_event_id not in event_ids
+                or goal is None or goal.last_event_id != relation.target_event_id
+                or goal.progress != relation.progress_after
+                or goal.status != relation.status_after):
             continue
         rows.append({
             "relation_id": relation.id,
