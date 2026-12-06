@@ -675,6 +675,9 @@ class NplProgramInstanceRecord(BaseModel):
     thread_id: str = Field(min_length=1, max_length=96)
     thread_goal: StoryThreadGoalRef
     status: Literal["active", "paused", "terminal"]
+    # NPL execution completion is independent of the linked F7 thread lifecycle.
+    # A completed NPL program may leave its F7 story thread active for later development.
+    execution_status: Literal["active", "completed"] = "active"
     pause_reason: Literal["thread_stalled", "thread_dormant",
                           "definition_changed", "definition_missing"] | None = None
     terminal_outcome: Literal["resolved", "failed", "abandoned", "superseded"] | None = None
@@ -970,8 +973,11 @@ class WorldState(BaseModel):
                 raise ValueError("NPL program instance revision outside accepted timeline")
             if item.wait_boundary is not None and item.wait_boundary.root_program_id != item.program_id:
                 raise ValueError("NPL program instance wait boundary root mismatch")
-            if item.status != "terminal" and item.wait_boundary is None:
-                raise ValueError("nonterminal NPL process must retain its reviewed wait cursor")
+            if (item.status != "terminal" and item.execution_status == "active"
+                    and item.wait_boundary is None):
+                raise ValueError("active NPL execution must retain its reviewed wait cursor")
+            if item.execution_status == "completed" and item.wait_boundary is not None:
+                raise ValueError("completed NPL execution cannot retain a wait cursor")
             if item.status == "active":
                 if (item.pause_reason is not None or item.terminal_outcome is not None
                         or thread.state not in {"developing", "resolving"}):
