@@ -25,6 +25,7 @@ from app.services.director_policy import DIRECTOR_COOLDOWN_MINUTES
 from app.services.mock_jev_client import MockJevClient
 from app.services.opportunity_rules import clock as game_clock
 from app.services.state_transition import migrate_world_state
+from app.services.turn_coordinator import coordinate_turn as coordinate_turn_impl
 from test_director_opportunities import both, configure_api
 from test_f6_exit_matrix import NEUTRAL
 from test_local_npc_behavior import offline  # noqa: F401
@@ -266,6 +267,10 @@ def test_true_genre_production_flows_into_n03_n05_n08_n11_n13_http(
     )
     assert task.status == "open"
     assert task.related_event_ids == [production_event_id, task.id]
+
+    # Restore the production coordinator after the N02-only Fake JEV grant;
+    # N11-N13 now receive the recipe port through the normal HTTP constructor.
+    monkeypatch.setattr(main_module, "coordinate_turn", coordinate_turn_impl)
 
     # Turn C: an accepted actor meeting is consumed by N03/N04/N05, while
     # N11-N13 obtain a Fake-JEV recipe and N08 executes the admitted graph.
