@@ -47,15 +47,15 @@ GENRES = ("ancient", *(case[0] for case in GENRE_CASES))
 
 def _genre_world(genre):
     if genre == "ancient":
-        world, state, _production, _meeting = _ancient_recipe_world()
+        world, state, production, _meeting = _ancient_recipe_world()
     else:
         case = next(case for case in GENRE_CASES if case[0] == genre)
-        world, state, _production, _meeting = _remaining_genre_recipe_world(case)
+        world, state, production, _meeting = _remaining_genre_recipe_world(case)
 
     # Bind each actual owner to the event emitted by this one real HTTP turn,
     # not to a fabricated event or a future turn ordinal from the long-chain test.
     meeting_event = (
-        f"turn-{state.turn_index + 2}-npc-interaction-n15-12-meeting"
+        f"turn-{state.turn_index + 4}-npc-interaction-n15-12-meeting"
     )
     social = next(
         row for row in world.world_bible.entities
@@ -72,7 +72,7 @@ def _genre_world(genre):
         if row.ref.kind == n05.KIND and row.ref.id == "n14-schedule"
     )
     schedule.components[n05.CONFIG].data["source_event_id"] = meeting_event
-    return world, state, meeting_event
+    return world, state, meeting_event, production
 
 
 def _receipt_ids(source_event):
@@ -95,7 +95,7 @@ def test_each_genre_saved_npl_chain_rolls_back_retries_once_and_rejects_replay(
     offline, monkeypatch, genre,
 ):
     monkeypatch.setenv("EDEN_BUDGET_ENABLED", "false")
-    world, initial, meeting_event = _genre_world(genre)
+    world, initial, meeting_event, production = _genre_world(genre)
     session_id, reviewed_world, seeded = _review_and_seed(
         offline, monkeypatch, world, initial,
     )
@@ -112,11 +112,7 @@ def test_each_genre_saved_npl_chain_rolls_back_retries_once_and_rejects_replay(
     grant_payload = {
         "time_advance_minutes": 0,
         "rule_actions": [{
-            "action_id": next(
-                row.components["npl_resource_capability_config"].data["use_rule_id"]
-                for row in world.world_bible.entities
-                if row.ref.kind == "external_resource_grant" and row.ref.id == "ore"
-            ),
+            "action_id": production["use_rule"],
             "summary": f"Use {genre} raw material",
         }],
     }
@@ -148,11 +144,7 @@ def test_each_genre_saved_npl_chain_rolls_back_retries_once_and_rejects_replay(
     production_selection = next(
         row["selection"]
         for row in options(client, session_id, reviewed_world, granted, True)
-        if row["selection"]["action_id"] == next(
-            row.components["npl_resource_capability_config"].data["production_rule_id"]
-            for row in world.world_bible.entities
-            if row.ref.kind == "external_resource_grant" and row.ref.id == "ore"
-        )
+        if row["selection"]["action_id"] == production["production_rule"]
     )
     wire_ure_turn(monkeypatch)
     production_response = post(
