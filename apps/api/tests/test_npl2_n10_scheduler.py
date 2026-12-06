@@ -794,11 +794,23 @@ def test_n10_paused_f7_cursor_is_not_run_until_thread_resumes():
     assert resumed.npl_program_instances[0].wait_boundary == paused.wait_boundary
     due = resume_due_processes(world, resumed)
     assert len(due.patches) == 1
+    fire_id = n05.occurrence("meeting", "fire")
+    assert due.patches[0].receipt_ids == (fire_id,)
+    import pytest
+    unchanged = resumed.model_dump_json()
+    with pytest.raises(ValueError, match="lacks exact newly accepted effect receipts"):
+        StateTransitionService.apply_npl_program_execution_patches(
+            world, still_paused, resumed, due.patches,
+        )
+    assert resumed.model_dump_json() == unchanged
+    assert resumed.npl_program_instances[0].wait_boundary == paused.wait_boundary
+    assert n05.row_for(world, resumed, "meeting").status == "pending"
     final = StateTransitionService.apply_npl_program_execution_patches(
         world, still_paused, due.state, due.patches,
     )
     assert final.npl_program_instances[0].wait_boundary is None
     assert n05.row_for(world, final, "meeting").status == "active"
+    assert final.npl_program_instances[0].execution_receipt_ids == [fire_id]
 
 
 def test_n10_due_queue_caps_eight_and_rotates_oldest_due_batch(monkeypatch):
@@ -1002,6 +1014,10 @@ def test_n10_terminal_history_survives_thirty_and_365_game_day_advances(offline,
             assert result.patches == ()
             assert result.receipt_ids == ()
             assert sum(event.id == fire_id for event in state.events) == 1
+            from app.services.state_transition import MAX_WORLD_EVENTS
+            assert len(state.events) <= MAX_WORLD_EVENTS == 200
+            assert state.npl_program_instances[0].execution_receipt_ids == [fire_id]
+            assert n05.retained_n10_fire_ids(state) == {fire_id}
             restored, _ = migrate_world_state(world, state.model_dump(mode="json"))
             assert restored == state
             assert WorldState.model_validate_json(state.model_dump_json()) == state
