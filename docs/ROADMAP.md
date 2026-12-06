@@ -2,6 +2,11 @@
 
 ## 当前执行状态（2026-12-06）
 
+**N10 finite LOCAL_ACCEPTED:** user-forwarded OpenCode report `work/eden-n10-accept-4c354ce.md`, exact tested candidate `4c354ce1fd1df20fec40fc5162fac08d74c8f4657` on `feature/npl2-n10-cross-turn-scheduler-20261206`. Six commands all exit 0: N10 17 + N08 47 + N06/N09 86 + N05/director opportunities 53 + turn coordinator 14 + story threads/session atomicity 53 = **270 passed / 0 failed / 0 skipped**. Separate history-pruning regression 165 passed; FIRE-pin mutation probe effective. No main merge or full NPL2 exit implied.
+
+**N11 IN DEVELOPMENT:** next serial NPL2 module on `feature/npl2-n11-multi-event-20261206`, based on the accepted N10 branch. Implements direct accepted cause relations, actual shared goal-condition reinforce/inhibit relations, and director-only integration of F7-validated merge/split lineage. Bounded F3 relation ledger (16 per thread / 256 global) prunes with its exact event references; old snapshots default empty. See `NPL_2_N11_EXECUTION.md` for contract and selective Windows acceptance matrix. No N11 local test result or acceptance claimed yet.
+
+
 **N08 finite LOCAL_ACCEPTED:** user-forwarded OpenCode result for `c2654339018df50ed15a39d358403cb8eae266e5`: N08 47 passed; N06/N07 combined 115 passed. This closes only the bounded N08 candidate, not N09/N10 or the full NPL2 stage.
 
 **N09 finite LOCAL_ACCEPTED:** exact tested SHA `2fa2cd431818fc3fd9acf5fc2104214b5cfac3d9`; OpenCode report `work/eden-n09-recheck-2fa2.md`. Windows matrix: N09 23, F7 52, N08 47, F3 save 11, N06 63, N07 52 = 248 passed, 0 failed, 0 skipped. Saved/Ephemeral HTTP resolved and injected 409 rollback passed. Merge/Split are accepted at real F3 service level, not HTTP end-to-end. No blocking reproducible defect. Abandoned full F3, HTTP Merge/Split end-to-end, concurrent processes, real providers/saves and full backend remain unverified. See [N09 execution record](NPL_2_N09_EXECUTION.md).
