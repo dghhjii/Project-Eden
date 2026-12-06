@@ -643,7 +643,6 @@ async def coordinate_turn(
         from app.services import npl_dynamic_recipe as n13
         from app.services.director_policy import director_cooldown_active, director_policy_context
         from app.services.runtime_scheduler import background_jev_attempted
-        from app.services.story_patterns import GoalExecutionObstruction
 
         if director_cooldown_active(next_state):
             return None
@@ -651,10 +650,11 @@ async def coordinate_turn(
             next_state, patterns=patterns, candidates=(),
             style=request.director_style, world=request.world,
         )
-        if policy.get("strategy") in {None, "observe"}:
+        if policy.get("strategy") not in {"foreshadow", "advance_existing_story", "resolve"}:
             return None
-        if (request.director_style in {"natural_simulation", "high_pressure"}
-                and not any(isinstance(p, GoalExecutionObstruction) for p in patterns)):
+        # N13 does not create pressure or hardship. Natural/high-pressure
+        # styles keep their existing evidence-gated N12 candidate path.
+        if request.director_style in {"natural_simulation", "high_pressure"}:
             return None
         scope = replay_scope or ("ephemeral", str(request.world.id))
         intent = "npl2-director:" + ":".join(str(policy.get(key) or "-")
