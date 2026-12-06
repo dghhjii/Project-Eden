@@ -686,6 +686,7 @@ class NplProgramInstanceRecord(BaseModel):
     # N08 waiting discards every speculative prefix, so the initial accepted
     # stage ledger is empty and the full statically bounded effect budget remains.
     completed_stage_keys: list[str] = Field(default_factory=list, max_length=64)
+    execution_receipt_ids: list[str] = Field(default_factory=list, max_length=128)
     remaining_effect_budget: int = Field(ge=0, le=128)
     last_transition_event_ids: list[str] = Field(default_factory=list, max_length=16)
     aftermath_event_ids: list[str] = Field(default_factory=list, max_length=16)
@@ -957,6 +958,7 @@ class WorldState(BaseModel):
                 raise ValueError("NPL program instance thread-goal binding mismatch")
             if (len(item.parent_event_ids) != len(set(item.parent_event_ids))
                     or len(item.completed_stage_keys) != len(set(item.completed_stage_keys))
+                    or len(item.execution_receipt_ids) != len(set(item.execution_receipt_ids))
                     or len(item.last_transition_event_ids) != len(set(item.last_transition_event_ids))
                     or len(item.aftermath_event_ids) != len(set(item.aftermath_event_ids))):
                 raise ValueError("NPL program instance contains duplicate stage/event references")
