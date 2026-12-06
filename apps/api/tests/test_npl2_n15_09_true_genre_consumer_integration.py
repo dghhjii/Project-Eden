@@ -416,6 +416,7 @@ def test_true_genre_worlds_preserve_n09_n10_wait_and_due_resume(
 ):
     genre = case[0]
     world, initial, compiled, thread_id = _seeded_delay_case()
+    world.title = f"Integrated {genre} temporal world"
     production_world, production = _genre_world(
         next(row for row in CASES if row[0] == genre)
     )
