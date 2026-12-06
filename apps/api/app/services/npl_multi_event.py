@@ -177,7 +177,7 @@ def director_event_relation_context(graph, state: WorldState) -> list[dict]:
     for edge in graph.edges:
         if (edge.kind != "recorded_cause" or len(edge.source) != 2
                 or len(edge.target) != 2 or edge.source[1] not in nodes
-                or edge.target[1] not in nodes or edge.known_by is None):
+                or edge.target[1] not in nodes or not edge.known_by):
             continue
         rows.append({
             "relation_id": f"cause:{edge.source[1]}:{edge.target[1]}",
