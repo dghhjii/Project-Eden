@@ -54,9 +54,9 @@ def reconcile_event_relations(
 ) -> tuple[NplEventRelationRecord, ...]:
     """Build the only permitted new N11 relation records for this F3 turn.
 
-    Existing relations survive only while both exact source events remain in
-    the ordinary bounded event ledger. Per-thread and global caps evict the
-    oldest relation deterministically; no relation recreates a pruned event.
+    Existing relations survive only while both exact source events and the
+    canonical F7 thread remain in their bounded ledgers. Per-thread and global
+    caps evict the oldest relation deterministically; no pruned fact is rebuilt.
     """
     if candidate_state.turn_index != previous_state.turn_index + 1:
         return tuple(previous_state.npl_event_relations)
