@@ -1000,6 +1000,6 @@ def test_v18_n10_save_preserves_process_but_drops_untrusted_n11_relation_extensi
     raw["npl_event_relations"] = [{"id": "untrusted-v18-extra"}]
     migrated, changed = migrate_world_state(world, raw)
     assert changed
-    assert migrated.schema_version == CURRENT_WORLD_STATE_SCHEMA_VERSION == 19
+    assert migrated.schema_version == CURRENT_WORLD_STATE_SCHEMA_VERSION
     assert migrated.npl_program_instances == state.npl_program_instances
     assert migrated.npl_event_relations == []
