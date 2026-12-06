@@ -7,11 +7,13 @@ sequence/parallel composition. Later accepted NPC choices reveal and transmit
 the rumor to explicitly scoped audiences. The N05 restriction fires and expires
 on game time. Every turn compares real Saved and Ephemeral HTTP consumers.
 """
+from app.domain.entities import ComponentInstance, EntityDefinition, EntityProvenance, EntityRef
 from app.repositories.sessions import get_session
-from app.schemas import WorldState
+from app.schemas import WorldEventRecord, WorldState
 from app.services import npl_constraints_scheduling as n05
 from app.services import npl_dsl_compiler as n06
 from app.services import npl_environment_task as n04
+from app.services import npl_entity_capabilities as n02
 from app.services import npl_social_information as n03
 from app.services.action_executor import ActionExecutor
 from app.services.actor_evidence import actor_known_events
@@ -61,6 +63,37 @@ def _interaction_payload(interaction_id, target, *, minutes=0):
 def _court_case(*, missing_owner=None):
     world, initial, entry = n08_fixture("parallel", live=True, activate=True)
     initial, thread_id, _ = _add_f7_goal_thread(world, initial, goal_id="g1")
+
+    # N02: a physical ledger fragment is introduced from prior, player-known
+    # evidence. Its identity and later lifecycle remain separately reviewed.
+    world.world_bible.entities.append(EntityDefinition(
+        ref=EntityRef(kind="item", id="ledger-fragment"),
+        name="仓储账册残页",
+        provenance=EntityProvenance(
+            source_kind="creative_addition", note="Manually reviewed court evidence item",
+        ),
+        components={n02.CONFIG: ComponentInstance(type_id=n02.CONFIG, data={
+            "mode": "optional",
+            "location_id": "port",
+            "not_before_turn": 5,
+            "source_event_id": "court-ledger-found",
+            "changed_event_id": "court-ledger-opened",
+            "departure_event_id": "court-ledger-filed",
+        })},
+    ))
+    initial.events.append(WorldEventRecord(
+        id="court-ledger-found",
+        turn_index=initial.turn_index,
+        event_type="story_event",
+        summary="主角此前在港口发现一页仓储账册残页",
+        location_id="port",
+        known_by_character_ids=["hero"],
+        participant_character_ids=[],
+        importance=2,
+        world_time=initial.world_time,
+        day_index=initial.day_index,
+        minute_of_day=initial.minute_of_day,
+    ))
 
     # N03: a rumor is introduced privately, then revealed and transmitted
     # only after distinct later accepted actor choices.
@@ -131,10 +164,11 @@ def _court_case(*, missing_owner=None):
         {"kind": "sequence", "id": "root", "children": ["wait", "after-rumor"]},
         {"kind": "delay", "id": "wait", "minutes": 20, "child": "rumor"},
         effect("rumor", "information", "introduce", "npl_social_info", RUMOR_KEY),
-        {"kind": "parallel", "id": "after-rumor", "required": ["task", "schedule"]},
+        {"kind": "parallel", "id": "after-rumor", "required": ["task", "evidence"]},
         effect("task", "opportunity_task", "task_introduce", n04.KIND, TASK_KEY),
-        effect("schedule", "scheduling", "schedule", n05.KIND, SCHEDULE_KEY),
+        effect("evidence", "entity", "introduce", "item", "ledger-fragment"),
     ]
+    raw["scope"].append(ref("item", "ledger-fragment"))
     raw["thread_goal"] = {"character_id": "mira", "goal_id": "g1"}
     raw["budget"]["effects"] = 3
     raw["budget"]["horizon_minutes"] = 60
@@ -213,6 +247,10 @@ def test_historical_court_investigation_runs_across_saved_ephemeral_turns(
         "mira", "g1", "port",
     )
     assert task.related_event_ids == [RUMOR_SOURCE, task_id]
+    assert n02.available(reviewed_world, investigated, "ledger-fragment")
+    assert [row.storage_key for row in n02.visible_items(reviewed_world, investigated)] == [
+        "item:ledger-fragment",
+    ]
 
     scheduled = n05.row_for(reviewed_world, investigated, SCHEDULE_KEY)
     assert scheduled.status == "pending"
@@ -330,7 +368,12 @@ def test_historical_court_parallel_owner_failure_has_no_partial_effects(
     )
     assert not any(event.id == RUMOR_RECEIPT for event in blocked.events)
     assert not any(task.id == n04.receipt_id(TASK_KEY) for task in blocked.tasks)
-    assert n05.row_for(reviewed_world, blocked, SCHEDULE_KEY) is None
+    assert not n02.available(reviewed_world, blocked, "ledger-fragment")
+    # N05 is deliberately not reserved by the N08 composition. Its independent
+    # natural consumer may accept the same actor evidence without leaking any
+    # partial N08 effect.
+    independent_schedule = n05.row_for(reviewed_world, blocked, SCHEDULE_KEY)
+    assert independent_schedule is not None and independent_schedule.status == "pending"
     process, = blocked.npl_program_instances
     assert process.wait_boundary is not None
     assert process.wait_boundary.due_minute <= _clock(blocked)
