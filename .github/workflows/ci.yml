@@ -65,70 +65,10 @@ jobs:
           cache-dependency-path: apps/api/requirements.txt
       - name: Install dependencies
         run: python -m pip install --upgrade pip && pip install -r requirements.txt
-      - name: F3-F current transition narrative regression
-        run: pytest -q tests/test_api.py tests/test_state_engine.py -k 'current_transition_narrative_evidence or historical_matching_event_cannot_authorize_rejected_proposal or proposal_acceptance_receipts or deterministic_rejected_outcome or local_rule_acceptance_receipt or model_rule_outcome'
-      - name: F3-G rejected turn revision regression
-        run: pytest -q tests/test_f3_save_lifecycle.py -k 'rejected_turn_revision or invalid_turn_revision or background_revision_mismatch'
-      - name: F3-A JEV proposal ownership regression
-        run: pytest -q tests/test_jev_simulation.py -k jev_proposal_boundary
-      - name: F3-C player relationship source regression
-        run: pytest -q tests/test_player_relationship_evidence.py tests/test_legacy_relationships.py tests/test_state_engine.py -k 'player_relationship or relationships_are_clamped or legacy_relationship'
-      - name: F3-C inventory source and atomicity regression
-        run: pytest -q tests/test_inventory_evidence.py tests/test_legacy_resources.py tests/test_state_engine.py -k 'inventory or legacy_resource'
-      - name: F3-C world flag source and atomicity regression
-        run: pytest -q tests/test_world_flag_evidence.py tests/test_state_engine.py -k 'world_flag or inventory_and_flags'
-      - name: F3-E authoritative runtime persistence regression
-        run: pytest -q tests/test_runtime_metadata_persistence.py tests/test_database_migrations.py tests/test_f3_save_lifecycle.py tests/test_backup_restore.py
-      - name: F3-F post-event outcome regression
-        run: pytest -q tests/test_post_event_outcomes.py tests/test_plan_outcomes.py tests/test_source_claim_integrity.py
-      - name: F5 finite world construction exit matrix
-        run: pytest -q tests/test_f5_exit.py tests/test_world_profile.py tests/test_compilation_source.py tests/test_entity_extraction.py tests/test_entity_candidate_groups.py tests/test_compiler_source_evidence.py tests/test_world_review_candidates.py tests/test_world_review_lifecycle.py
-      - name: F5-H fixed corpus retrieval quality and prompt regression
-        run: pytest -q -s tests/test_retrieval_quality.py
-      - name: F6 local behavior regression
-        run: pytest -q tests/test_local_npc_behavior.py tests/test_actor_evidence.py tests/test_npc_appraisal.py tests/test_local_first_social.py tests/test_local_wait_relevance.py tests/test_local_npc_planner.py tests/test_local_plan_lifecycle.py tests/test_jev_semantic_completion.py tests/test_primary_interruption_context.py tests/test_f6_exit_matrix.py
-      - name: NPL2 N01 typed V5 capability registry consumer regression
-        run: pytest -q tests/test_npl2_capability_registry.py
-      - name: F7 retained event semantics regression
-        run: pytest -q tests/test_event_semantics.py tests/test_accepted_effects.py tests/test_story_patterns.py tests/test_goal_obstruction.py tests/test_story_graph.py tests/test_story_threads.py tests/test_director_opportunities.py tests/test_director_obstruction.py tests/test_director_decline.py tests/test_director_competition.py tests/test_shared_opportunity_presentation.py tests/test_shared_opportunity_waiver.py tests/test_shared_opportunity_expiry.py tests/test_opportunity_mechanism_dedup.py tests/test_opportunity_opening_presentation.py tests/test_external_resource_grant.py tests/test_external_pair.py tests/test_external_composer.py tests/test_f7_e11_multi_npc.py
-      - name: URE-01 exact objective Check regression
-        run: pytest -q tests/test_objective_resolution.py
-      - name: URE-02 exact objective work regression
-        run: pytest -q tests/test_objective_work.py
-      - name: URE-03 exact fictional contest regression
-        run: pytest -q tests/test_objective_contest.py tests/test_objective_contest_authority.py
-      - name: URE-04 composition source mapping and joint consumer regression
-        run: pytest -q tests/test_objective_resolution.py tests/test_objective_work.py tests/test_world_review_lifecycle.py tests/test_director_opportunities.py tests/test_director_competition.py
-      - name: NPL exact bounded primitives and typed composition regression
-        run: pytest -q tests/test_npl_resource_debit.py tests/test_npl_narrative_program.py
-      - name: URE 2.0 U01 exact fixed-point math regression
-        run: pytest -q tests/test_ure_math.py
-      - name: URE 2.0 U02 mixed attribute actual consumer regression
-        run: pytest -q tests/test_mixed_attributes.py
-      - name: URE 2.0 U03 calibration and actual review initialization regression
-        run: pytest -q tests/test_ure_calibration.py tests/test_ure_initialization_review.py tests/test_ure_cohort_initialization.py tests/test_ure_cohort_promotion_review.py
-      - name: URE 2.0 U04 graded check and actual consumer regression
-        run: pytest -q tests/test_ure_check_grades.py tests/test_ure_check_runtime.py tests/test_ure_check_settlement.py tests/test_ure_check_settlement_review.py tests/test_ure_check_audit.py tests/test_ure_check_audit_storage.py
-      - name: URE 2.0 U05 core adapter and binding regression
-        run: pytest -q tests/test_ure_contest_channels.py tests/test_ure_contest_adapter.py tests/test_ure_contest_binding_config.py tests/test_ure_contest_public_reservation.py tests/test_ure_contest_settlement.py tests/test_ure_contest_review_binding.py tests/test_ure_contest_audit_evidence.py tests/test_ure_contest_api_integration.py tests/test_ure_contest_backup_integrity.py tests/test_ure_contest_cross_authority.py tests/test_ure_contest_v8_storage.py tests/test_ure_contest_disengagement.py tests/test_ure_contest_factor_sensitivity.py tests/test_ure_contest_api_concurrency.py tests/test_ure_contest_homogeneous_cohort.py tests/test_ure_contest_named_group.py tests/test_ure_contest_capacity.py tests/test_ure_contest_prompt_privacy.py tests/test_ure_contest_prompt_privacy_boundary.py tests/test_ure_contest_post_contest_opportunity.py tests/test_ure_contest_material_boundary.py tests/test_ure_contest_factor_rebinding.py tests/test_ure_contest_categorical_immunity.py tests/test_ure_contest_actor_objective.py tests/test_ure_contest_participation_bound.py tests/test_ure_contest_disengagement_atomicity.py tests/test_ure_contest_disengagement_retention.py tests/test_ure_contest_admission.py tests/test_ure_contest_admission_consumers.py tests/test_ure_contest_precision_workload.py tests/test_ure_contest_cross_genre.py tests/test_ure_contest_factor_projection.py tests/test_ure_contest_factor_v3.py
-      - name: URE 2.0 U06 progress, checkpoint and saved consumer regression
-        run: pytest -q tests/test_ure_progress.py tests/test_ure_progress_checkpoint.py tests/test_ure_progress_commit.py tests/test_ure_progress_conditions.py tests/test_ure_progress_runtime.py tests/test_ure_progress_saved_consumer.py
-      - name: URE 2.0 U07 production batch solver and graded consumer regression
-        run: pytest -q tests/test_ure_production_batches.py tests/test_ure_production_adapter.py tests/test_ure_production_dispatch.py tests/test_objective_work.py tests/test_ure_saved_dispatch.py
-      - name: URE 2.0 U08 bounded multi-party allocation and consumer regression
-        run: pytest -q tests/test_ure_allocation.py tests/test_ure_allocation_consumer.py tests/test_ure_allocation_dispatch.py
-      - name: URE 2.0 U09 bounded constant-rate evolution and consumer regression
-        run: pytest -q tests/test_ure_evolution.py tests/test_ure_evolution_consumer.py tests/test_ure_evolution_dispatch.py tests/test_ure_evolution_checkpoint.py tests/test_ure_checkpoint_coexistence.py
-      - name: URE 2.0 U10 bounded composition graph and executor regression
-        run: pytest -q tests/test_ure_composition.py tests/test_ure_composition_runtime.py tests/test_ure_composition_states.py tests/test_ure_composition_chain.py tests/test_ure_composition_rule.py tests/test_ure_composition_action.py tests/test_ure_composition_contest_rule.py tests/test_ure_composition_time.py tests/test_ure_composition_partial.py tests/test_ure_composition_world_stages.py tests/test_ure_composition_progress_stage.py tests/test_ure_composition_branch.py tests/test_ure_composition_saved_turn.py tests/test_ure_recipe_admission.py tests/test_ure_recipe_bridge.py tests/test_ure_recipe_bridge_context.py tests/test_ure_recipe_dependencies.py tests/test_ure2_recipe_consumer.py tests/test_ure_checkpoint_coexistence.py tests/test_ure2_lifecycle.py tests/test_ure2_npl_compatibility.py tests/test_ure2_ephemeral.py tests/test_ure2_three_solver_chain.py tests/test_ure2_composition_saved_production.py tests/test_ure2_composition_concurrency.py tests/test_ure2_f5_compatibility.py tests/test_ure2_f6_compatibility.py tests/test_ure2_f7_compatibility.py tests/test_ure2_genre_neutrality.py tests/test_ure2_schema_migration.py tests/test_ure2_repeat_execution.py tests/test_ure2_evolution_carry_merge.py
-      - name: URE 2.0 U11 bounded AI recipe proposal admission regression
-        run: pytest -q tests/test_ure_recipe_admission.py tests/test_ure_recipe_bridge.py
-      - name: URE 2.0 U12 reviewed graded lifecycle regression
-        run: pytest -q tests/test_ure_reviewed_graded_lifecycle.py
-      - name: F8 structured action option exact admission regression
-        run: pytest -q tests/test_structured_actions.py
+      # All prior named regression files are collected by pytest.ini testpaths.
+      # Run once to avoid duplicating the full suite; report slow tests and skips.
       - name: Run tests
-        run: pytest -q
+        run: python -m pytest -q -ra --durations=20
 
   windows-launcher:
     name: Windows launcher and save persistence
