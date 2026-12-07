@@ -88,3 +88,13 @@ def test_explicit_player_edit_compare_and_swap_and_restore_fence(offline):
     after = get_session(sid)
     for key in ("world_state", "history", "turn_count", "runtime_metadata", "current_turn"):
         assert before[key] == after[key]
+
+
+def test_player_appearance_patch_cors_preflight(offline):
+    response = offline.options("/api/sessions/test/appearances/hero", headers={
+        "Origin": "http://127.0.0.1:5173",
+        "Access-Control-Request-Method": "PATCH",
+        "Access-Control-Request-Headers": "content-type",
+    })
+    assert response.status_code == 200
+    assert "PATCH" in response.headers["access-control-allow-methods"]
