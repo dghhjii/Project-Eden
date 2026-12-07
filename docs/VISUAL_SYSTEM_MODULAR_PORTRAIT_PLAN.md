@@ -4,7 +4,7 @@
 > Original modular direction approved 2026-12-01. The subsequent 35-round design discussion and the user's final expression amendment supersede the earlier open product choices. This is documentation only, not implementation or acceptance evidence.
 > Authority: [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md), especially §0.16; [ROADMAP.md](ROADMAP.md); [SCENE_GRAPH.md](SCENE_GRAPH.md); [AGENTS.md](../AGENTS.md). Formal order: URE 2.0 → NPL 2.0 → F9 → F11 → F10. Do not interrupt the current feature or start F11 early.
 
-> **2026-12-07 美术基准更新（强制）：** 用户废弃旧三批美术，重新生产。所有后续美术批次必须先读取 [新版 F11 美术生产与几何基准](F11_ART_GEOMETRY_STANDARD.md)，以 restart-1 第一批 V3 的绝对锚点、遮挡及验收要求为准，旧 pilot 坐标仅作历史。176 基础件/60 背景、模块化架构和正式验收规则不变。技术候选不等于游戏验收。
+> **2026-12-07 美术基准更新（强制）：** 用户废弃旧三批美术，重新生产。所有后续美术批次必须先读取 [新版 F11 美术生产与几何基准](F11_ART_GEOMETRY_STANDARD.md)，以 V1.1 第0节的专业漫画几何定位、遮挡及验收要求为准，旧 pilot 与 V3 绝对坐标仅作历史审计，禁止按海报反推坐标。176 基础件/60 背景、模块化架构和正式验收规则不变。技术候选不等于游戏验收。
 
 ## 1. Product goals and boundaries
 
