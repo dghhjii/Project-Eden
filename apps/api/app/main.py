@@ -45,6 +45,7 @@ from app.schemas import (
 from app.repositories.appearances import (
     AppearanceInitialization, AppearanceConflict, PlayerAppearanceEdit,
     read_appearance, initialize_appearance, edit_player_appearance,
+    FullPortraitInitialization, initialize_full_appearance,
 )
 from app.repositories.sources import retrieve_source_context
 from app.repositories.sessions import (
@@ -692,6 +693,17 @@ def initialize_saved_appearance(session_id: str, character_id: str,
                                 request: AppearanceInitialization):
     try:
         return initialize_appearance(session_id, character_id, request)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="存档或角色不存在。") from None
+    except (AppearanceConflict, ValueError):
+        raise HTTPException(status_code=409, detail="外貌记录冲突，请重新读取存档。") from None
+
+
+@app.put("/api/sessions/{session_id}/appearances/{character_id}/full")
+def initialize_saved_full_appearance(session_id: str, character_id: str,
+                                     request: FullPortraitInitialization):
+    try:
+        return initialize_full_appearance(session_id, character_id, request)
     except KeyError:
         raise HTTPException(status_code=404, detail="存档或角色不存在。") from None
     except (AppearanceConflict, ValueError):

@@ -1,0 +1,79 @@
+"""V2 real HTTP + session-owned SQLite; catalogue is a synthetic test fixture."""
+from concurrent.futures import ThreadPoolExecutor
+import json
+
+from app.database import create_database_backup, restore_database_backup
+from app.repositories import full_portraits
+from app.repositories.sessions import create_session, get_session
+from test_local_npc_behavior import offline, fixture
+from test_f6_exit_matrix import NEUTRAL
+from test_f11_appearances import PROFILE
+
+
+def install_catalogue(tmp_path, monkeypatch):
+    manifest = tmp_path / "manifest.json"
+    entries = [
+        {"id": key, "sex": "female", "age": age,
+         "src": f"/assets/eden-pack/full-portraits/female/{key}.png",
+         "width": 512, "height": 768, "sha256": "a" * 64}
+        for key, age in [("fixture_a", "young"), ("fixture_b", "young"), ("fixture_c", "old")]
+    ]
+    data = {"version": 2, "packVersion": "test-only", "portraits": entries}
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    monkeypatch.setattr(full_portraits, "MANIFEST", manifest)
+    return manifest, data
+
+
+def world_fixture():
+    world, _ = fixture()
+    npc = world.world_bible.characters[1]
+    npc.appearance = "性别：女；年龄：25岁"
+    other = npc.model_copy(update={"id": "fixture_other", "name": "测试角色乙"})
+    world.world_bible.characters.append(other)
+    return world
+
+
+def assign(client, session, character):
+    url = f"/api/sessions/{session}/appearances/{character}"
+    generation = client.get(url).json()["generation"]
+    response = client.put(url + "/full", json={"generation": generation})
+    assert response.status_code == 200, response.text
+    return response.json()["profile"]
+
+
+def test_assignment_is_balanced_fixed_and_restorable(offline, tmp_path, monkeypatch):
+    manifest, data = install_catalogue(tmp_path, monkeypatch)
+    world = world_fixture()
+    session = create_session(world, NEUTRAL)["session_id"]
+    original = get_session(session)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first, same = list(pool.map(lambda _: assign(offline, session, "mira"), range(2)))
+    assert first == same and first["version"] == 2
+    second = assign(offline, session, "fixture_other")
+    assert {first["portraitId"], second["portraitId"]} == {"fixture_a", "fixture_b"}
+    # Existing binding is independent of current catalogue and ordering.
+    data["portraits"] = []
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    assert assign(offline, session, "mira") == first
+    assert get_session(session)["world_state"] == original["world_state"]
+    backup = create_database_backup()
+    assert restore_database_backup(backup) == 1
+    assert assign(offline, session, "mira") == first
+    assert assign(offline, session, "fixture_other") == second
+
+
+def test_unknown_identity_legacy_and_bad_catalogue(offline, tmp_path, monkeypatch):
+    manifest, data = install_catalogue(tmp_path, monkeypatch)
+    world = world_fixture()
+    world.world_bible.characters[1].appearance = "未知"
+    session = create_session(world, NEUTRAL)["session_id"]
+    assert assign(offline, session, "mira") is None
+    url = f"/api/sessions/{session}/appearances/mira"
+    generation = offline.get(url).json()["generation"]
+    assert offline.put(url, json={"generation": generation, "profile": PROFILE}).status_code == 200
+    assert assign(offline, session, "mira") == PROFILE
+    data["portraits"][0]["src"] = "/../private.png"
+    manifest.write_text(json.dumps(data), encoding="utf-8")
+    assert assign(offline, session, "fixture_other") is None
+    assert offline.put(url + "/full", json={"generation": generation, "portraitId": "evil"}).status_code == 422
+    assert offline.put(f"/api/sessions/{session}/appearances/unknown/full", json={"generation": generation}).status_code == 404

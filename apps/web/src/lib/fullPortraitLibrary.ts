@@ -20,6 +20,7 @@ export interface FullPortraitProfile {
   portraitId: string;
   source: "catalog";
   packVersion: string;
+  sex: PortraitSex;
 }
 const IDENTIFIER = /^[a-z0-9][a-z0-9_-]{0,63}$/;
 const PNG_PATH = /^\/assets\/eden-pack\/full-portraits\/(male|female)\/[a-z0-9][a-z0-9_-]{0,63}\.png$/;
@@ -85,4 +86,20 @@ export function resolveFullPortrait(
   if (profile.version !== 2 || profile.source !== "catalog") return null;
   // Once assigned, reference the stable id; never reroll based on changed order.
   return manifest.portraits.find(p => p.id === profile.portraitId) ?? null;
+}
+
+/** Runtime validation for API records; an absent image is not an invalid binding. */
+export function isFullPortraitProfile(value: unknown): value is FullPortraitProfile {
+  return isObject(value) && value.version === 2 && value.source === "catalog" &&
+    typeof value.portraitId === "string" && IDENTIFIER.test(value.portraitId) &&
+    typeof value.packVersion === "string" && IDENTIFIER.test(value.packVersion) && sexOK(value.sex);
+}
+
+/** Keep speaker visible, deduplicate, preserve plan order and never mutate the scene. */
+export function visiblePortraitPlans<T extends {character_id: string}>(plans: T[], speakerId: string | undefined): T[] {
+  const distinct = plans.filter((p, i) => plans.findIndex(q => q.character_id === p.character_id) === i);
+  const result = distinct.slice(0, 5);
+  const speaker = distinct.find(p => p.character_id === speakerId);
+  if (speaker && !result.includes(speaker)) result[result.length - 1] = speaker;
+  return result;
 }

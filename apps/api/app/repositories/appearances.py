@@ -2,7 +2,9 @@
 import json
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, TypeAdapter, model_validator
+from collections import Counter
+import secrets
 
 from app.database import get_connection, get_database_generation
 
@@ -27,6 +29,23 @@ class AppearanceProfile(BaseModel):
         if not REQUIRED <= self.parts.keys():
             raise ValueError("Incomplete appearance profile")
         return self
+
+
+class FullPortraitProfile(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    version: Literal[2]
+    portraitId: AssetId
+    source: Literal["catalog"]
+    packVersion: AssetId
+    sex: Literal["male", "female"]
+
+
+SavedProfile = TypeAdapter(Annotated[AppearanceProfile | FullPortraitProfile, Field(discriminator="version")])
+
+
+class FullPortraitInitialization(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    generation: int = Field(ge=0)
 
 
 class AppearanceInitialization(BaseModel):
@@ -66,7 +85,7 @@ def read_appearance(session_id, character_id):
             "SELECT profile_json FROM session_appearances WHERE session_id=? AND character_id=?",
             (session_id, character_id)).fetchone()
         return {"generation": get_database_generation(),
-                "profile": AppearanceProfile.model_validate_json(row[0]) if row else None}
+                "profile": SavedProfile.validate_json(row[0]) if row else None}
 
 
 def initialize_appearance(session_id, character_id, request: AppearanceInitialization):
@@ -85,7 +104,7 @@ def initialize_appearance(session_id, character_id, request: AppearanceInitializ
             "SELECT profile_json FROM session_appearances WHERE session_id=? AND character_id=?",
             (session_id, character_id)).fetchone()[0]
         return {"generation": get_database_generation(),
-                "profile": AppearanceProfile.model_validate_json(raw)}
+                "profile": SavedProfile.validate_json(raw)}
 
 
 def edit_player_appearance(session_id, character_id, request: PlayerAppearanceEdit):
@@ -101,8 +120,8 @@ def edit_player_appearance(session_id, character_id, request: PlayerAppearanceEd
         row = connection.execute(
             "SELECT profile_json FROM session_appearances WHERE session_id=? AND character_id=?",
             (session_id, character_id)).fetchone()
-        current = AppearanceProfile.model_validate_json(row[0]) if row else None
-        if current != request.expected_profile:
+        current = SavedProfile.validate_json(row[0]) if row else None
+        if isinstance(current, FullPortraitProfile) or current != request.expected_profile:
             raise AppearanceConflict("Appearance changed; reopen editor")
         connection.execute(
             "INSERT INTO session_appearances(session_id,character_id,profile_json) VALUES(?,?,?) "
@@ -117,4 +136,49 @@ def validate_saved_appearances(connection):
         "JOIN game_sessions s ON a.session_id=s.id JOIN worlds w ON s.world_id=w.id"):
         if character_id not in _character_ids(world):
             raise ValueError("Invalid saved appearance owner")
-        AppearanceProfile.model_validate_json(raw)
+        SavedProfile.validate_json(raw)
+
+
+def initialize_full_appearance(session_id, character_id, request: FullPortraitInitialization):
+    """Choose and insert under the same SQLite transaction, never from client counts."""
+    from app.repositories.full_portraits import load_catalogue, portrait_identity
+
+    with get_connection() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        if request.generation != get_database_generation():
+            raise AppearanceConflict("Database generation changed")
+        world = _check_owner(connection, session_id, character_id)
+        character = next(c for c in world["world_bible"]["characters"] if c["id"] == character_id)
+        sex, age = portrait_identity(character)
+        row = connection.execute(
+            "SELECT profile_json FROM session_appearances WHERE session_id=? AND character_id=?",
+            (session_id, character_id)).fetchone()
+        if row:
+            profile = SavedProfile.validate_json(row[0])
+            return {"generation": get_database_generation(), "profile": profile,
+                    "sex": profile.sex if isinstance(profile, FullPortraitProfile) else sex}
+
+        # Player selection has separate authority. Do not automatically assign
+        # a protagonist before the new selection UI is available.
+        if character.get("name") == world.get("protagonist_name"):
+            return {"generation": get_database_generation(), "profile": None, "sex": sex}
+        catalogue = load_catalogue() if sex else None
+        candidates = [p for p in catalogue.portraits if p.sex == sex and
+                      (age is None or p.age == age)] if catalogue else []
+        profile = None
+        if candidates:
+            usage = Counter()
+            for (raw,) in connection.execute(
+                    "SELECT profile_json FROM session_appearances WHERE session_id=?", (session_id,)):
+                stored = SavedProfile.validate_json(raw)
+                if isinstance(stored, FullPortraitProfile):
+                    usage[stored.portraitId] += 1
+            minimum = min(usage[p.id] for p in candidates)
+            chosen = secrets.choice([p for p in candidates if usage[p.id] == minimum])
+            profile = FullPortraitProfile(version=2, portraitId=chosen.id,
+                                          source="catalog", packVersion=catalogue.packVersion,
+                                          sex=chosen.sex)
+            connection.execute(
+                "INSERT INTO session_appearances(session_id,character_id,profile_json) VALUES(?,?,?)",
+                (session_id, character_id, profile.model_dump_json()))
+        return {"generation": get_database_generation(), "profile": profile, "sex": sex}

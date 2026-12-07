@@ -480,3 +480,20 @@ export async function savePlayerAppearance(sessionId: string, characterId: strin
     body: JSON.stringify({generation: previous.generation, expected_profile: previous.profile, profile}),
   }));
 }
+
+export interface FullAppearanceRecord {
+  profile: unknown;
+  sex: import("./fullPortraitLibrary").PortraitSex | null;
+}
+export async function loadOrInitializeFullAppearance(sessionId: string, characterId: string): Promise<FullAppearanceRecord | null> {
+  const url = appearanceUrl(sessionId, characterId);
+  const read = await fetch(url, {cache: "no-store"});
+  if (!read.ok) return null;
+  const current = await read.json();
+  if (!Number.isSafeInteger(current.generation) || current.generation < 0) return null;
+  const created = await fetch(url + "/full", {method: "PUT", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({generation: current.generation})});
+  if (!created.ok) return null;
+  const value = await created.json();
+  return {profile: value.profile, sex: value.sex === "male" || value.sex === "female" ? value.sex : null};
+}
