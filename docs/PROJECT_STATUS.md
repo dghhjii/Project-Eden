@@ -6,7 +6,7 @@
 ## 当前导航（2026-12-07）
 
 - [统一开发入口](../DEVELOPMENT_ENTRY.md) 是现行执行纲领；[ACTIVE_WORK](../ACTIVE_WORK.md) 是唯一动态任务和分支记录，本文件只维护正式完成及验收证据。
-- 远端观察到 NPL2-N15 最新候选正在正式验收；未据此登记新正式退出结论。历史 U12 本机证据可在实际候选分支的 URE_2_U12_EXECUTION.md 核实。不得依据下方历史 U10 快照恢复任务。
+- **F9 GITHUB_ACCEPTED（2026-12-07）**：精确验收 SHA `7f2d9e16974e300a97e53104d1b55ebca21b8b07`，[CI 47720491965](https://github.com/dghhjii/Project-Eden/actions/runs/47720491965) 三个任务通过，后端 4913 passed / 0 failed / 3 既有 skips（767.30s）；五题材各20回合实际 API 流程通过，Web 与 Windows 通过。NPL2 精确验收 SHA `f5f666c459eb55dab4bac35d00644d0c77e5722d`，[CI 47716436021](https://github.com/dghhjii/Project-Eden/actions/runs/47716436021) 三任务通过、4908 passed / 3 skips。URE2 U12 既有本机退出证据 `411bfd3e3d397831febce97ab1c7ed2d14d90e5e`。F11 已解锁，开发分支 `feature/f11-modular-portrait-20261207`，最新观察 HEAD `11ffe6d9ba5414c7f5ebafdc6b1bd302351b8fbf`（仅文档初始化）。未声称 F11 功能已实现或验收，未声称任何候选代码已合并 main。下方旧状态为历史。
 
 ## 当前执行制度（2026-12-07）
 
