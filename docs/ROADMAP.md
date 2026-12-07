@@ -12,6 +12,10 @@
 
 已验收的有限版本见 [URE 1.0](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md)、[NPL 1.0](NARRATIVE_PRIMITIVE_LIBRARY_PLAN.md) 及 #264/#265 正式记录。2026-12-03 用户新增强制阶段，见 [F8 后交接](POST_F8_ENGINE_EXPANSION.md)、[URE 2.0](URE_2_ARCHITECTURE.md)、[NPL 2.0](NPL_2_ARCHITECTURE.md)。F8 已 [正式有限退出](https://github.com/dghhjii/Project-Eden/pull/266#issuecomment-7364637799)。当前按串行路线推进 URE 2.0，之后推进 NPL 2.0；两者各自正式退出后才能进入 F9。旧并行 PR / 分支保留为历史候选，不再作为实时派工依据，是否复用由唯一开发聊天根据当前代码和依赖逐项判断。
 
+### F11 V2 人物立绘架构（2026-12-08 当前设计）
+
+F11由旧176部件拼装、四表情、题材换装方案改为[500张完整人物立绘图库](VISUAL_SYSTEM_MODULAR_PORTRAIT_PLAN.md)。先一张3×3样图验证裁剪/去底/场景，再约10批合格成品；先接入完整图片/首次绑定/玩家自定义/五人同屏，直接清理废弃组合器；用户确认无正式游玩记录，取消V1外貌迁移，保留V2新档持久绑定。GitHub只保存最终透明PNG，源图本地归档。现存R3模块资产仅供审计，不算V2成品。**V2当前仅设计确认，代码与500张资产未正式交付；F11未退出，F10仍需等待。**
+
 ### 本体完成后的扩展索引（2026-12-07）
 
 按[总方案 §25](PROJECT_MASTER_PLAN.md#25-总开发顺序)：本体 F10 正式退出、完整交付 → 第一大型扩展 OAE（[设计登记 #309](https://github.com/dghhjii/Project-Eden/pull/309)）正式退出 → 第二大型扩展 [NPL 3.0](NPL_3_ARCHITECTURE.md)（35轮冻结、10模块/5阶段、基准370；包括多子多福通用组合）。仅远期设计登记，不改变当前任务或宣称已实现/验收。
