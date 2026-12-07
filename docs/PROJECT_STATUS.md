@@ -5,6 +5,13 @@
 
 ## 当前快照
 
+## 2026-12-07 — F9 formal technical exit
+
+**F9 GITHUB_ACCEPTED**, tested SHA `7f2d9e16974e300a97e53104d1b55ebca21b8b07`, [CI 47720491965](https://github.com/dghhjii/Project-Eden/actions/runs/47720491965): API 4913 passed, zero failed, three existing skips, 767.30 s; Web/browser/build and Windows startup/save/restore all successful. Five new F9 scenarios (20 real Saved Turns each) pass. U05 optional benchmark skip and two inapplicable world-flag cases retained; U05 prior performance evidence is reused, not remeasured. Overall CI 13m07s versus prior NPL2 25m42s (observed, not controlled benchmark). 31 redundant named pytest steps removed, full coverage retained. NPL2 accepted `f5f666c459eb55dab4bac35d00644d0c77e5722d`, CI 47716436021; URE2 accepted `411bfd3e3d397831febce97ab1c7ed2d14d90e5e` per prior Windows report. Technical gates passed; no main merge asserted.
+
+F11 now unblocked. Development branch `feature/f11-modular-portrait-20261207`, inheriting exact F9 code. F11 must use current main 35-round visual design, not the obsolete draft on the old feature tree. F10 remains last; no live providers or real player saves. F11 art/software not yet implemented. Historical records below are not current blockers.
+
+
 ## 2026-12-07 — NPL 2.0 formal exit and F9 entry
 
 **NPL2 FORMAL_ACCEPTED** under the user's 2026-12-07 approval to use GitHub CI for complete-feature acceptance. Exact tested SHA: `f5f666c459eb55dab4bac35d00644d0c77e5722d`, [CI run 47716436021](https://github.com/dghhjii/Project-Eden/actions/runs/47716436021), all three jobs successful: API full suite **4908 passed / 0 failed / 3 skipped** in 950.20s, Web typecheck/tests/browser/build PASS, Windows launcher/SQLite save/backup/restore/restart PASS. Previous run 47713918658 failed 37 CancelledError cases; the two-test-file environment isolation repair was verified by the succeeding full suite. N15-15 is included in the passing full suite; do not claim an additional Windows-local N15-15 test run. Existing N15-01–14 bounded local evidence and performance/long-run/cross-genre evidence remain recorded. Three full-suite skips are reported, not silently counted as passes. URE2 U12 prior finite formal exit: `411bfd3e3d397831febce97ab1c7ed2d14d90e5e` (user-forwarded Windows acceptance). No main merge or live provider validation is claimed.

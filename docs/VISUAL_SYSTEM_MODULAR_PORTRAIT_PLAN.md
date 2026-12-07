@@ -1,320 +1,202 @@
-# Project Eden — Modular Character Portrait Production Plan
+# Project Eden — F11 Visual System / Modular Portrait Production Plan V1.0
 
-> Status: **CONFIRMED production direction; F11 implementation deferred**.
-> Decision date: 2026-12-01.
-> Scope: character portrait asset production and composition only. This document does not authorize moving F11 ahead of the foundation roadmap.
+> Status: **USER-CONFIRMED DESIGN BASELINE (2026-12-05); implementation deferred until F11.**
+> Original modular direction approved 2026-12-01. The subsequent 35-round design discussion and the user's final expression amendment supersede the earlier open product choices. This is documentation only, not implementation or acceptance evidence.
+> Authority: [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md), especially §0.16; [ROADMAP.md](ROADMAP.md); [SCENE_GRAPH.md](SCENE_GRAPH.md); [AGENTS.md](../AGENTS.md). Formal order: URE 2.0 → NPL 2.0 → F9 → F11 → F10. Do not interrupt the current feature or start F11 early.
 
-## 1. Decision and boundaries
+## 1. Product goals and boundaries
 
-The user has chosen a **modular, layered character portrait workflow** for Project Eden. Instead of drawing or generating every complete character portrait as an unrelated image, create reusable visual parts and assemble them into a consistent static portrait.
+Eden is a story-first, local Windows 2D Galgame with limited simulation, not a whole-world simulator. Reuse original modular waist-up portrait parts across imported worlds and genres, rather than generating a separate complete portrait for every NPC. Minimize total engineering, art production, rework and maintenance cost. React owns the scene UI and PixiJS owns the 2D stage; reuse the existing renderer and scene contract. Art never becomes a second authority for story, identity, time, world state or rule settlement. No runtime image-generation or extra language-model calls for art selection/composition. All game providers remain fake/mock through F11; in-chat original art production is not game-provider validation. F10 is last and requires formal F11 acceptance.
 
-The confirmed decision is the modular production method. The following remain open and must not be silently treated as approved:
+Art direction: original clean Japanese anime/Galgame character art, soft rounded shapes, expressive refined eyes and hair, cel shading with modest gradients; more detailed Japanese animation backgrounds. Do not reproduce a named copyrighted character or copy a particular artist. The prior bespoke-major-character proposal is not approved for V1: no preset complete face/person templates. Existing legacy assets remain readable for compatibility, not a new bespoke production pipeline.
 
-- Whether every character must be modular, or whether major characters may receive bespoke overrides.
-- The final asset art direction details, body proportions, exact canvas size, number of poses, and initial catalogue size.
-- Whether a future distributable asset pack will be stored in Git LFS, an external local asset directory, or another packaging mechanism.
-- Whether color variants are produced as separate art assets or derived from carefully validated masks.
+## 2. Confirmed 35-round decision register
 
-A hybrid policy (bespoke art for selected major characters plus modular generation for other characters) is a reasonable **proposal**, not a confirmed requirement.
-
-### Product constraints inherited from the master plan
-
-- Project Eden is a story-first 2D Galgame, not a whole-world simulator.
-- V1 character presentation is static artwork with expression changes.
-- The stage remains widescreen (16:9); portrait art is composed for the existing scene slots.
-- Do not introduce Live2D, skeletal animation, voice, music, or video as prerequisites.
-- The visual system remains F11, after F9 and before F10. User decision 2026-12-01: complete and formally accept F11 including modular character portraits before starting F10, the project's last real-model/provider validation phase. No live game provider calls/validation before F10. Do not interrupt F0–F9.
-- The React scene UI owns scene presentation; PixiJS owns the 2D stage layer. Portrait composition must not become a second owner of story or WorldState.
-
-## 2. Current repository baseline
-
-At the initial visual subsystem audit on 2026-12-01, main was `8ef960b64688c5f174c078befdce7abcf63b4cd7`. That SHA is a **historical audit baseline**, not the current main pointer. Subsequent F3 PRs #134–#138 changed narrative / state-transition and handoff files, not the scene renderer or portrait asset manifest. The latest main at the time this F11 workstream was re-indexed is `9de79377f60397e938fa315ac0bcfed53e82fdb7`; always re-audit the live scene files before implementation.
-
-- `apps/web/src/data/assetManifest.ts` maps character IDs to a single static asset.
-- `apps/web/public/assets/lyra.svg` is the only checked-in character portrait asset found in the main asset directory. It is a complete SVG illustration, not a modular part library.
-- `SceneStage.tsx` resolves a portrait from the local asset manifest and displays it as an image; an unknown character receives a neutral placeholder.
-- `ScenePlan.characters[].expression` is available to the scene layer, but there are no expression-specific portrait assets in the current manifest.
-- `PixiBackdrop.tsx` renders atmospheric background effects; it is not currently a modular character compositor.
-- `docs/SCENE_GRAPH.md` remains the scene contract. The existing scene data contract should be preserved unless a later, separately reviewed F11 task demonstrates a necessary extension.
-
-This plan describes future work. It does not claim a modular portrait editor, compositor, or generated asset library already exists.
-
-## 3. Production pipeline
-
-### 3.1 Art direction and canonical template
-
-Before generating a large catalogue, define and approve one canonical portrait template:
-
-- Consistent canvas and aspect ratio for the selected portrait type.
-- Fixed head, neck, shoulder, torso, and body proportions.
-- Fixed camera angle and perspective (initial prototype should prefer a front or slight three-quarter view).
-- Stable face landmarks and attachment anchors.
-- A neutral base pose that can accept multiple outfits.
-- Consistent line weight, shading, rendering detail, and palette rules.
-- Safe transparent margins so hair, clothing, and accessories are not clipped.
-
-The existing `lyra.svg` viewBox (720 × 1040) may be used as a **reference for a first layout experiment only**. It is not an approved global standard and must not be assumed to match all character poses or future art.
-
-### 3.2 Generate original art assets in batches
-
-Use ChatGPT's in-chat image-generation capability for the initial original artwork and prototype batches. Generate coherent sheets or related groups by asset category, with explicit requirements for:
-
-- Consistent view, scale, style, lighting, and character proportions.
-- Clear separation between parts.
-- Neutral or transparent background where supported.
-- No labels, watermarks, UI, borders, or decorative sheet framing inside usable art regions.
-- Consistent left/right orientation and canvas registration.
-
-The first batches should cover the canonical body, head/face bases, facial features, hair, outfits, accessories, and expression variants. A generated sheet is source material, not automatically a production-ready sprite atlas.
-
-**Important limitation:** image generation may vary spacing, proportions, edge quality, and exact alignment between outputs. Do not assume the model will produce pixel-perfect interchangeable parts. Every generated batch requires inspection, segmentation, cleanup, and alignment against the canonical template.
-
-### 3.3 Segment, clean, and register
-
-After generation:
-
-1. Crop individual components from a sheet using reviewed crop bounds; do not trust inferred crop coordinates without visual inspection.
-2. Remove unwanted backgrounds and repair alpha edges.
-3. Normalize each component to the canonical canvas or a documented local bounding box.
-4. Set its anchor points and intended layer order.
-5. Inspect the component against the canonical body and at the actual game display size.
-6. Record the approved output and its provenance in the asset manifest.
-
-PNG/WebP are suitable for painterly raster artwork with alpha. SVG is suitable for genuinely vector artwork and simple procedural geometry. Do not force complex anime illustration into an automatically vectorized format if that damages quality.
-
-### 3.4 Compose deterministically
-
-The runtime compositor takes stable asset IDs and an expression/appearance configuration, resolves compatible layers from a local allowlisted manifest, and renders a single portrait or a layered stage character.
-
-The compositor may use Canvas or PixiJS texture/layer composition after a prototype establishes which approach fits the existing React + PixiJS scene. Do not introduce a new renderer or dependency before measuring the smallest prototype.
-
-The composition result must be deterministic for the same manifest version, part IDs, colors, and configuration. Random character generation must use an explicit seed so a character does not change appearance on reload.
-
-## 4. Proposed layer taxonomy
-
-Use a moderate-granularity design. Do not split every eyelash, iris highlight, or lip detail into independent files unless a demonstrated art requirement justifies it.
-
-| Layer family | Initial parts | Notes |
+| Round | Choice | Frozen product decision |
 |---|---|---|
-| Body / pose | body base, body type, skin tone, pose | A pose is a coherent base silhouette; do not imply arbitrary limb rigging. |
-| Head / face base | face shape, ears, base skin shading | Face geometry and ear placement must match the template. |
-| Facial features | paired eyes, eyebrows, nose, mouth | Prefer usable feature groups; expression presets select compatible variants. |
-| Hair | back hair, side hair, front hair / bangs | Split front and back where overlap is needed; keep a whole-style fallback for complex hair. |
-| Clothing | base garment, top, outerwear, optional lower-body layer | Clothing is designed against a supported body/pose family. |
-| Accessories | glasses, earrings, necklace, hat, hair clips, badges | Each accessory declares its attachment anchor and occlusion behavior. |
-| Expression overlays | blush, tears, sweat, face marks, optional effects | Use sparingly; eyes/brows/mouth variants should carry the primary expression. |
+| 01 | A | Independently randomly select compatible parts; no preset faces, weighted rarity or per-NPC image generation. |
+| 02 | B | Simple compatibility groups/tags; avoid pairwise matrices. Reuse existing authoritative demographic/identity constraints. |
+| 03 | B | Persist actual selected part IDs, not merely seed or rendered image; version configuration. |
+| 04 | A | One standard waist-up pose, light body turn (approximately 10–15°), face near frontal; avoid complex visible hands. |
+| 05 | B, amended 2026-12-05 | Exactly four supported emotional presets: **happy (开心), angry (愤怒), sad (悲伤), surprised (惊讶)**. |
+| 06 | A | Swap complete outfits, not independently selectable sleeves/collars/outerwear. |
+| 07 | B | One male and one female base body geometry, same standard pose; no extra body-type or age geometry in V1. |
+| 08 | B | Independently selectable compatible front and back hair layers. |
+| 09 | A | Paired eyes as one part, paired eyebrows as one part, nose and mouth separately. No internal eye-component editor. |
+| 10 | B | Three prefabricated matching skin tones for face, neck, body and exposed skin. |
+| 11 | B | Offline batch-produced hair/eye color variants; match front/back hair colors; no runtime recoloring. |
+| 12 | B | Shared facial assets plus small age-feature overlays such as wrinkles, beard and gray hair. |
+| 13 | B | Few independent accessories in fixed head/face/ear slots, at most one per slot; complex accessories integrated into outfits. |
+| 14 | A | Broad outfit packs: Eastern ancient, Western ancient, modern (campus/business), sci-fi. Wuxia/xianxia reuse Eastern ancient with suitable tags. |
+| 15 | B | Approximately 176 base portrait components; variants are additional. |
+| 16 | B | Standard reference sheets plus category-batch original generation, offline processing and QA. |
+| 17 | A | Direct transparent layer rendering using the existing renderer; no dedicated full-composite cache unless measured need arises. |
+| 18 | B | Allocate appearance on first required display; persist selected IDs. No separate importance classification. |
+| 19 | A | Identical transparent canvases with fixed positions; offline alignment, no runtime intelligent alignment. |
+| 20 | B | Outfit matching by existing world theme and role tags; same-theme general fallback. |
+| 21 | B | Player random appearance plus simple manual part selection and preview; no deformation sliders/dragging. |
+| 22 | B | Change NPC outfit only on formal identity/role transition; preserve identity-defining appearance. |
+| 23 | B | Update age features when existing age stage changes and next displayed; no continuous aging algorithm. |
+| 24 | A | Injuries represented only by text/state; no injury overlays or wound art. |
+| 25 | A | Portrait parts: 512 × 768 transparent canvas. |
+| 26 | A | Reusable static background library, selected by scene/world tags. No runtime image generation or new environmental effects system. |
+| 27 | B | 60 backgrounds (allocation below). |
+| 28 | B | Detailed Japanese animation background style. |
+| 29 | B | 1920 × 1080 (16:9) background resolution. |
+| 30 | B | PNG for portrait layers; high-quality WebP for backgrounds. |
+| 31 | B | Classified folders plus JSON manifest; no separate asset database/editor. |
+| 32 | A | Versioned local independent asset pack, backed up locally; no Git LFS or asset server. |
+| 33 | B | Simple Python batch processing plus human visual inspection; no fully automated AI art pipeline. |
+| 34 | B | Small prototype first, verify in game, then batch-produce. |
+| 35 | B | One complete functional batch acceptance on Windows locally, with necessary targeted development checks. |
 
-The final layer catalogue may be simplified or expanded after the prototype. The table is a proposed starting taxonomy, not a requirement to create every part immediately.
+The final expression amendment replaces the former calm/smile/anger/surprise list; sadness is mandatory and calm is not a fifth emotional preset. The existing neutral/unknown placeholder and legacy expression compatibility are fallback behavior, not additional required expression artwork.
 
-## 5. Layer order, anchors, and occlusion
+## 3. Portrait standard and catalogue
 
-Each asset must declare a stable layer group and attachment information. A first-pass painter order can be:
+Use two standard drawing reference bodies (not preset NPC faces), one common camera/pose, fixed landmarks for eyes, mouth, head, neck, shoulders and attachment positions. All final layer PNGs use the same 512×768 canvas and transparent margins. No runtime geometry, arbitrary offsets, resizing of individual facial features or smart alignment. Validate line weight, palette, alpha edges, clipping and appearance at actual 16:9 scene-slot display size. The following counts are the approved approximate production baseline, not proof of existing files or an exact number of output files.
 
-1. Rear props and behind-head accessories.
-2. Back hair.
-3. Body base and neck.
-4. Garment base and rear garment pieces.
-5. Face base and ears.
-6. Facial features.
-7. Front hair and bangs.
-8. Front garment pieces, collars, ties, and foreground accessories.
-9. Expression overlays and scene-specific foreground effects.
+| Base component | Planned count |
+|---|---:|
+| Male/female base body | 2 |
+| Face shapes | 10 |
+| Paired eyes | 16 |
+| Paired brows | 10 |
+| Noses | 6 |
+| Mouths | 10 |
+| Front hair | 24 |
+| Back hair | 24 |
+| Whole outfits | 48 |
+| Accessories | 16 |
+| Age features | 10 |
+| **Total** | **176** |
 
-This is a default only. Garments, long hair, hands, and accessories may need explicit occlusion groups or masks rather than a single global z-order.
+Skin-tone, color and expression variants are additional derived assets, not included in the 176. Verify efficient mask-based offline recoloring and the required variant count during the pilot; no guaranteed perfectly interchangeable generation. Do not multiply variants blindly. Child-specific geometry is deferred; do not claim adult geometry accurately depicts young children. The actual age-stage boundaries come from existing world data, not a new demographics simulator.
 
-Define canonical anchors such as:
+### 3.1 Layer and compatibility contract
 
-- head center and head top;
-- neck base and shoulder line;
-- left/right eye centers;
-- nose and mouth centers;
-- front-hair root and back-hair attachment;
-- collar, shoulder, chest, and waist;
-- glasses bridge, ear accessory, hat, and hair accessory points.
+Use simple fixed layer groups: back hair, body/neck, whole outfit, face, facial features, front hair, fixed-slot accessories and age features. Exact painter order/occlusion (including hair over collars and head accessories) is a prototype-validated engineering detail. A whole outfit may require internally registered layers for occlusion but remains one selectable outfit ID; do not expose clothing subparts or create arbitrary per-character transforms. Prefer compatible groups for body, head, front/back hair, skin/color, theme, role and accessory slot; reject invalid candidates before random selection. Use simple manifest tags rather than a combinatorial exception table. Cross-genre outfits require the world profile to allow them.
 
-Asset-specific transforms should be small, explicit, and reviewable. Avoid per-character hand-tuned offsets becoming an undocumented second composition system.
+### 3.2 Four expression presets
 
-## 6. Compatibility and theme packs
+Use happy / angry / sad / surprised only as the four V1 emotional artwork targets. Choose compatible variants of paired eyes, brows and mouth that preserve identity-defining geometry. Do not replace the entire face, alter stable part IDs, or add lip sync, expression interpolation or animation. Temporary scene expression is presentation-only. Existing unknown/neutral expressions and old saved values must remain safe through a documented deterministic fallback to base appearance or existing placeholder; no fifth required expression pack. Exact mapping of legacy ScenePlan values must be audited when F11 begins; do not change the existing API enum in this documentation update.
 
-Parts must not be combined solely because they share a file format. The manifest should support constraints such as:
+## 4. Appearance generation and lifecycle
 
-- supported body/pose family;
-- face/head shape compatibility;
-- attachment anchor and required parent part;
-- theme pack / genre tags;
-- required or excluded parts;
-- mutually exclusive accessories;
-- garment coverage and occlusion group;
-- color/palette support;
-- optional quality tier or portrait slot.
+At the first required display, read the existing NPC identity, age, sex/body eligibility, world theme and role; construct valid candidate groups, sample compatible parts locally using an explicit reproducible seed, and persist actual chosen IDs and a version. The actual IDs, not re-running the random seed against a changed catalogue, are authoritative on reload. Avoid weighting/rarity systems, extra demographic simulation or preallocation of appearances for unseen NPCs. All displayed NPCs use the same modular mechanism; a player's own appearance additionally allows randomize, manual compatible part selection and live preview.
 
-Theme packs should isolate the available catalogue for a world or genre, for example:
+Formal role transitions may select a compatible whole outfit, with a same-theme general fallback, without changing face/eyes/hair identity. Age-stage transitions may update the existing age features/gray hair at next display without changing base facial geometry. Both consume authoritative existing facts; the visual system cannot itself promote, age, injure or otherwise change a character. No everyday clothing simulation, injuries rendered as art, wardrobe economy or continuous aging. A missing image must never prevent story progression or save/restore.
 
-- `modern`;
-- `campus`;
-- `fantasy`;
-- `science_fiction`;
-- future mixed or custom packs.
-
-A world profile selects allowed packs; it does not rewrite the core compositor. Cross-genre combinations are permitted only when the active world pack explicitly allows them.
-
-The random generator must first build a valid compatible candidate set, then choose from it using a seed. It must not create invalid combinations and hope the renderer can hide them.
-
-## 7. Character appearance data
-
-Store stable asset identifiers and configuration, not duplicated image bytes, in character appearance data. A conceptual configuration:
+Illustrative profile (not an approved storage/API schema):
 
 ```json
 {
   "schema_version": 1,
+  "manifest_version": 1,
   "character_id": "npc_example",
-  "theme_pack": "campus",
   "seed": 18427,
-  "pose_id": "pose_neutral_front_01",
   "parts": {
-    "body": "body_base_a",
-    "face": "face_round_02",
-    "eyes": "eyes_calm_04",
-    "eyebrows": "brows_soft_02",
-    "nose": "nose_small_01",
-    "mouth": "mouth_neutral_03",
-    "hair_back": "hair_back_long_02",
-    "hair_front": "hair_front_bangs_05",
-    "outfit_base": "campus_uniform_01",
-    "outfit_outer": null,
-    "accessories": ["glasses_round_01"]
-  },
-  "expression_id": "neutral_01",
-  "palette_id": "cool_neutral_01"
+    "body": "body_male_01",
+    "skin_tone": "skin_02",
+    "face": "face_03",
+    "eyes": "eyes_08",
+    "eyebrows": "brows_02",
+    "nose": "nose_04",
+    "mouth": "mouth_05",
+    "hair_front": "front_12",
+    "hair_back": "back_07",
+    "hair_color": "black",
+    "eye_color": "brown",
+    "outfit": "ancient_official_03",
+    "accessories": [],
+    "age_features": []
+  }
 }
 ```
 
-This is an illustrative schema, not an implemented API contract. Before adding it to WorldBible, WorldState, or save JSON, a future F11 task must decide ownership and compatibility:
+Reuse the existing authoritative identity and save architecture; choose a single versioned visual-profile owner at F11, with old-save defaulting/migration, and no duplicated image bytes. Do not change WorldState, SQLite, ScenePlan or API contracts before F11 implementation. Stable IDs are immutable; additions must not regenerate existing appearances. Missing/retired IDs use safe compatible fallback or neutral placeholder, never another named character's complete art. The same profile and manifest version must compose deterministically.
 
-- Stable identity / canonical visual definition belongs with the character's world definition or a dedicated visual profile, not in narrative text.
-- Temporary scene expression can be resolved from the existing ScenePlan expression field.
-- Outfit changes that are meaningful world facts may require a future explicit state mapping; do not silently treat every visual change as authoritative gameplay state.
-- Missing or retired asset IDs must degrade to a neutral placeholder, not display another character's art.
-- Version appearance configuration and retain a migration/defaulting path for old saves.
+## 5. Static background catalogue
 
-No WorldState, SQLite, ScenePlan, or API schema changes are authorized by this documentation plan.
+60 original 1920×1080 high-quality WebP images, detailed Japanese animation style, no character embedded in reusable scene art. The agreed planning allocation:
 
-## 8. Asset manifest and provenance
+| Category | Count |
+|---|---:|
+| Modern urban/business | 8 |
+| Campus | 8 |
+| Eastern ancient | 10 |
+| Western ancient | 8 |
+| Cultivation/fantasy | 6 |
+| Sci-fi | 8 |
+| Shared natural environments | 12 |
+| **Total** | **60** |
 
-Each asset manifest entry should eventually include:
+Select locally using existing world theme and scene/location type (office, classroom, palace, tavern, sect, spaceship bridge, etc.). Multiple locations may share an image. Fallback: compatible generic background, then default stage background. Do not generate backgrounds during play or implement a new weather/day-night/background simulation. Existing stage effects may remain; do not add a separate system. Backgrounds and portraits are independent.
 
-- immutable `asset_id` and manifest/schema version;
-- category, theme pack, and variant;
-- source path or local asset-pack key;
-- canvas/bounds and anchor coordinates;
-- layer group, z-order, and occlusion metadata;
-- compatibility tags, required parts, and exclusions;
-- palette and expression support;
-- source type (ChatGPT-generated, original vector source, or third-party);
-- generation prompt/reference and generation date where available;
-- editing/segmentation history;
-- author/source attribution and license/usage review status;
-- content hash and approval status.
+## 6. Manifest, packaging and provenance
 
-Do not import third-party GitHub assets merely because the repository code is open source. Check the license of each artwork collection separately; code and artwork can have different licenses. Prefer original generated assets and record their provenance. Do not intentionally reproduce named copyrighted characters or copy a specific artist's distinctive style.
+Reuse the local allowlisted asset manifest and classified folders. Stable asset IDs resolve only to known local files. JSON manifest carries category, file/pack key, dimensions, group/slot, compatibility/theme/role tags, color/expression support, minimal required occlusion info, version and provenance. Keep registration and automated validation simple; record generation prompt/reference/date when available, editing/segmentation history, author/source, license/usage review, content hash and approval status. No third-party art solely because the associated code is open source.
 
-### Repository binary-file restriction
+Illustrative file layout: assets/portraits/{body,face,eyes,eyebrows,nose,mouth,hair_front,hair_back,clothing,accessories,age_features}/, assets/backgrounds/<theme>/, manifest.json. Adapt to the actual renderer/repository at implementation; no new asset database.
 
-The current `AGENTS.md` says not to commit generated binaries. This plan therefore does **not** authorize committing generated PNG/WebP artwork to the Git repository.
+**Approved packaging:** GitHub stores textual plans, prompts, manifests, scripts, code/tests and suitable vector source; actual generated PNG/WebP remains in an independent versioned local asset pack, with local archive backups. No generated raster binaries in Git commits, no Git LFS, no cloud server or automatic online download in V1. Preserve asset hashes, stable IDs and pack version so local installation and acceptance can identify the precise pack. No keys, private novels or real player saves in repository or tests.
 
-Initially:
+## 7. Production workflow and cost control
 
-- GitHub stores the textual design, prompts, manifests, vector source where appropriate, and code/tests.
-- Generated raster art remains in a separate local prototype asset pack or other user-approved storage, outside ordinary Git commits.
-- Before shipping or versioning large raster libraries, separately decide and approve an asset distribution approach (for example, Git LFS or a versioned local asset pack) and update repository rules if necessary.
-- Never commit API keys, private user source material, or unreviewed third-party assets.
+1. Freeze the two reference body geometries, fixed canvas/landmarks, style and painter order with a small pilot; reference sheets constrain geometry, not the faces NPCs can draw.
+2. Use ChatGPT ordinary-chat image generation for original grouped/category batches; use consistent proportions, angle, scale, light, linework and separated parts without labels/watermarks. Do not assume pixel-perfect alignment. The initial 10–20 generation requests from the earlier plan were only a pilot estimate, not a quota or guarantee.
+3. Simple Python batch scripts use reviewed crop bounds, cleanup/alpha repair, registration, dimensions, offline recolor, naming and manifest generation; human inspect mismatches, not an autonomous AI segmentation/retouching pipeline. Use PNG for transparent portraits and WebP for backgrounds. Avoid automatic vectorization of detailed anime artwork.
+4. Validate actual multi-character in-game composition and all four expressions using a small pilot before bulk production. Verify both body types, representative face/feature/hair/outfit parts, accessories, skin and color compatibility; sample appropriate scene sizes and clipping.
+5. Only then batch-produce approximately 176 base components plus required variants and 60 backgrounds. Script-check the complete asset set and sample visual combinations; no exhaustive manual combinations or repeat reviews per small commit.
 
-## 9. ChatGPT generation and cost control
+Image generation is subject to actual account usage limits; no fixed daily quota or unlimited promise. No paid image API without explicit authorization. Existing project workflow applies: the single ordinary ChatGPT development chat owns all edits and asset integration; OpenCode is a read-only Windows acceptance runner, not a developer or asset writer. Do not use Work/Workbench/Codex. Art QA is needed because output consistency and asset size are not yet measured.
 
-- Use in-chat ChatGPT image generation for the first prototype; this does not require a separate image-generation API subscription.
-- ChatGPT Plus image generation is subject to product usage limits. Do not encode a fixed daily image quota in the project plan; the product UI is the source for the user's current limit/reset information.
-- The ChatGPT API and third-party image-generation services are optional and separately billed. Do not assume Plus includes API credits.
-- Batch related parts into planned sheets where this improves consistency, but inspect each output before cutting it into production assets.
-- An initial prototype planning estimate of roughly 10–20 in-chat image-generation requests may be used to budget the first experiment; this is an internal estimate, not an official quota or a promise that the full asset set will be completed in that number.
-- Reuse and version approved parts. Do not regenerate already accepted assets without a reason.
-- Code-generated SVG is useful for simple geometric elements, icons, flat accessories, masks, and deterministic composition; code alone is not a substitute for high-quality hand-drawn / generated anime character art.
+## 8. Existing scene integration and historical audit
 
-## 10. Integration with the existing scene system
+Historical audit main: `8ef960b64688c5f174c078befdce7abcf63b4cd7` on 2026-12-01; subsequent re-index baseline `9de79377f60397e938fa315ac0bcfed53e82fdb7`. These are NOT current implementation evidence. At that audit, `apps/web/src/data/assetManifest.ts` mapped character IDs to static assets; `apps/web/public/assets/lyra.svg` was a complete legacy portrait; `SceneStage.tsx` displayed the resolved portrait with a neutral placeholder; `ScenePlan.characters[].expression` existed; `PixiBackdrop.tsx` drew atmosphere rather than modular portraits. Re-audit these and SCENE_GRAPH.md at F11 entry.
 
-Preserve the current scene contract and ownership boundaries:
+Keep React scene UI/dialogue/navigation/accessibility ownership, PixiJS stage rendering and existing ScenePlan character/slot/expression/emphasis contract. Directly render registered transparent layers via the existing compatible scene path; no new renderer or dedicated composite cache unless measured need and appropriate scope approval. Models cannot submit arbitrary URLs, paths or unreviewed asset IDs. Preserve legacy Lyra rendering and old saves, deterministic placeholders, and turn/save/restore behavior. Presentation must never become authoritative world-state writes.
 
-- `ScenePlan` continues to select characters, slots, expression, and emphasis; it does not carry arbitrary file paths or remote URLs.
-- The local asset manifest resolves character IDs and approved part IDs.
-- React continues to own scene UI, dialogue, navigation, and accessibility.
-- PixiJS remains the 2D stage renderer; the final portrait composition mechanism (precomposed image versus layered runtime textures) is chosen only after a prototype comparison.
-- Unknown characters or missing assets keep the existing neutral-placeholder behavior.
-- Model output cannot select arbitrary local paths, remote URLs, or unreviewed asset IDs.
-- The portrait system must not block a turn, save, restore, or story progression when an asset is missing.
+## 9. F11 work packages (planning only)
 
-Current baseline: `SceneStage.tsx` displays a single manifest-resolved image; `PixiBackdrop.tsx` draws atmosphere only; `assetManifest.ts` currently maps Lyra to one complete SVG. A future F11 implementation must evolve these deliberately rather than pretending a compositor already exists.
+Keep existing F11-VIS-01 and V11-A–V11-H identifiers; these are sequential implementation slices, not separate formal acceptance gates.
 
-## 11. Proposed prototype and acceptance gates
+| ID | Deliverable |
+|---|---|
+| V11-A | Canonical art style, two body references, 512×768 geometry, fixed layer groups and alignment. |
+| V11-B | Small original asset pilot, both bodies, sample parts and four emotional variants; prove in-game fit before bulk art. |
+| V11-C | Direct layered compositor, allowlisted local JSON manifest, compatibility and safe fallback. |
+| V11-D | Deterministic compatible part selection, first-display allocation, persisted versioned actual IDs, old-save compatibility. |
+| V11-E | Real SceneStage/scene integration, multi-character display, player random/manual appearance preview, static background matching. |
+| V11-F | Four expressions (happy/angry/sad/surprised), formal role outfit changes and age-stage updates; identity invariants. |
+| V11-G | Category batch production, Python processing, approx. 176 base parts plus variants, 60 backgrounds, cross-theme coverage and validation. |
+| V11-H | Versioned local asset pack, provenance/usage review, complete F11-VIS-01 integrated Windows-local acceptance. |
 
-The first prototype should be deliberately small and should answer whether independently produced parts can be aligned and reused at acceptable visual quality.
+Pilot composition may require the minimum existing-renderer integration before mass production. No production work begins until F9 formally exits. Existing roadmap references to CG/key scenes and transitions/advanced camera are not newly authorized feature additions by these 35 decisions; preserve previously recorded scope and resolve any concrete remaining product decision at F11 entry without turning this modular V1 into a new animation/CG engine.
 
-Suggested pilot (adjust after inspecting actual generated output):
+## 10. Final acceptance
 
-- one canonical body/pose template;
-- up to three face bases;
-- several eye/brow/nose/mouth variants;
-- a small set of front/back hairstyles;
-- a handful of compatible outfits;
-- a few accessories;
-- three or more expression presets;
-- one theme pack.
+The current highest-priority workflow in master plan §0.16 applies. Necessary targeted checks during development; one complete functional batch acceptance on a frozen exact SHA and identified local asset pack. Use OpenCode on Windows in an isolated detached worktree/safe copy, synthetic data, disposable SQLite and fake/mock providers. Record exact commands, exit codes, counts, evidence, failures and necessary revalidation; no GitHub Actions acceptance gate, no per-small-commit formal review, no repeated same-SHA tests. Do not claim LOCAL_ACCEPTED until evidence is returned. Required outcomes:
 
-Acceptance checks:
+- Both body reference families, fixed alignment, alpha edges, correct occlusion, acceptable in-game scale; actual multiple portraits visible in 16:9 stage.
+- Generate 100 random appearances (agreed planning test size); automatically check valid IDs/groups, skin/hair consistency, no missing or invalid selection, deterministic seed and config; sample actual visual quality instead of manually checking every possible combination.
+- Four happy/angry/sad/surprised presets work and preserve identity; no fifth required preset; legacy expression fallback safe.
+- First required display allocates appearance; save, close, restore retains actual IDs and stable identity; additions to catalogue do not randomize prior appearances; legacy Lyra and old saves remain functional.
+- Existing authoritative role change updates only appropriate outfit; age-stage change updates appropriate age features without changing identity; no new gameplay facts from the renderer.
+- Player randomization and manual compatible part selection/preview; cross-theme outfit and background selection with compatible/default fallback.
+- Full asset-set dimensions, alpha (portraits), format, stable unique IDs, manifest/path allowlist, hashes, license/provenance and compatibility metadata; approved local pack contains required catalogue and necessary variants.
+- Missing/retired/incompatible assets or unknown characters degrade safely without blocking turn, story, save or restore. No arbitrary model-controlled paths/URLs.
+- Real local Windows game flow, necessary Web typecheck/build and existing integration/save/restore regression checks as required by actual changed contracts; no runtime art model calls, no live game provider or real user save.
+- Minor non-blocking art imperfections may be recorded; do not relax identity/save, compatibility, required expression/coverage or runtime correctness gates.
 
-1. Multiple combinations render on the same canvas without visible scale/anchor drift.
-2. Hair, neck, collar, glasses, and accessories have correct occlusion and no obvious seams.
-3. Incompatible body/pose/theme combinations are rejected before rendering.
-4. The same appearance JSON + manifest version produces the same composition.
-5. Seeded random generation is reproducible and does not select missing or incompatible assets.
-6. Expression changes do not alter identity-defining face/hair parts unexpectedly.
-7. A missing asset yields a neutral placeholder and does not crash or block the game.
-8. Existing Lyra SVG rendering and old saves remain unchanged until the new path passes compatibility tests.
-9. The result is visually acceptable at the actual 16:9 scene-slot display size, not only when inspected as a large source image.
-10. Provenance and usage/license status are recorded for every asset.
+Do not invent performance thresholds, exact production file counts, measured file sizes, generation success rate or pass results before actual pilot/acceptance. Art production and alignment are the main unmeasured rework risk.
 
-A later F11 milestone can expand the catalogue, add more poses and theme packs, and evaluate the proposed bespoke-character override policy.
+## 11. Explicit V1 non-goals
 
-## 12. Suggested F11 task sequence
+No preset complete NPC faces or separate bespoke portrait production, dynamic image generation in play, advanced animation, Live2D, skeletal animation, lip sync, voice/music/video dependency, complex body/face morphing, independently selectable clothing subparts, daily wardrobe simulation, continuous aging, injury art, child-specific geometry, intelligent runtime alignment, new environmental simulation, dedicated composite cache, asset database/editor, Git LFS, asset cloud/download system, fully automated AI art pipeline, new population/decision engine or runtime art provider. No generated binaries in Git. No early F11 or F10.
 
-These are planning task IDs, not current implementation tasks:
+## 12. Decision history and status
 
-| Task | Scope | Exit evidence |
-|---|---|---|
-| V11-A | Freeze canonical art template and layer/anchor specification | Reviewed template sheet and coordinate specification |
-| V11-B | Generate and curate the first small asset batch | Provenance-complete, aligned prototype parts |
-| V11-C | Build a deterministic portrait compositor | Composition tests and visual comparison |
-| V11-D | Add compatibility constraints and seeded random assembly | Reproducibility and invalid-combination tests |
-| V11-E | Integrate portrait configuration with SceneStage / asset manifest | Existing ScenePlan and placeholder regression tests |
-| V11-F | Add expression presets and approved outfit switching | Expression and outfit visual QA |
-| V11-G | Expand genre/theme packs and asset validation | Cross-theme compatibility tests |
-| V11-H | Decide asset-pack distribution, licensing review, and final visual QA | Approved packaging and F11 acceptance report |
-
-Do not start these tasks until the project reaches F11 under the master roadmap, unless the user explicitly changes the phase order.
-
-## 13. Explicit non-goals
-
-- No Live2D, skeletal animation, or video animation for V1.
-- No voice, music, or sound dependency.
-- No automatic generation of unlimited complete art without human visual QA.
-- No per-NPC model call just to assemble an appearance.
-- No arbitrary external image URLs or model-controlled local paths.
-- No third-party artwork copied from GitHub without a verified asset license.
-- No generated binary assets committed to the repository under the current engineering rules.
-- No early F11 implementation that displaces F0–F9. F11 acceptance (including portraits) is a prerequisite for the final F10 acceptance.
-
-## 14. Decision record
-
-**CONFIRMED (2026-12-01):** Project Eden character portraits will use a modular, layered asset-composition production method. ChatGPT in-chat image generation is the initial artwork-generation route discussed for the prototype; code will handle segmentation support, validation, deterministic composition, and integration.
-
-**PROPOSED / OPEN:** the exact layer granularity, art template, initial catalogue, asset packaging, and whether major characters receive bespoke overrides.
-
-**IMPLEMENTATION STATUS:** design documentation only. No new artwork, raster assets, compositor, UI, save-schema change, or production code is included in this plan.
+- 2026-12-01: modular layered production direction confirmed; exact granularity, canvas, asset pack and bespoke override remained open at that time.
+- 2026-12-05: 35 rounds approved as recorded above; final user amendment replaces the original emotion list with 开心、愤怒、悲伤、惊讶. This document is the current F11-VIS-01 design baseline; old open product choices are superseded. Exact anchors, legacy mapping, variant counts, concrete profile/schema ownership and actual production/visual results remain implementation details to validate.
+- **Current status: DESIGN ONLY.** No new artwork, compositor, UI, save migration, code, tests or F11 acceptance is claimed. Current development task and F9 → F11 → F10 gate unchanged.
