@@ -17,7 +17,7 @@ from app.domain.world_review import WorldReviewReceipt, validate_review_snapshot
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_DATABASE_PATH = PROJECT_ROOT / ".eden" / "data" / "eden.db"
-CURRENT_SCHEMA_VERSION = 10
+CURRENT_SCHEMA_VERSION = 11
 MAX_DATABASE_BACKUP_BYTES = 100 * 1024 * 1024
 DATABASE_LOCK = threading.RLock()
 # Process-local epoch for the supported single-process local API. It is not
@@ -255,7 +255,7 @@ def _ensure_schema(connection: sqlite3.Connection) -> None:
                 for name in ("contest_audit_json", "contest_audit_action_id", "contest_audit_commitment"):
                     connection.execute(f"ALTER TABLE session_turns ADD COLUMN {name} TEXT")
                 connection.execute("PRAGMA user_version = 8")
-            elif locked_version != 8 and locked_version != CURRENT_SCHEMA_VERSION:
+            elif locked_version not in range(8, CURRENT_SCHEMA_VERSION + 1):
                 raise sqlite3.DatabaseError("Unexpected schema version during v8 migration.")
             connection.commit()
         except Exception:
@@ -319,7 +319,7 @@ def _ensure_schema(connection: sqlite3.Connection) -> None:
                 connection.execute(
                     f"ALTER TABLE session_turns ADD COLUMN {state_commitment_column} TEXT")
                 connection.execute("PRAGMA user_version = 10")
-            elif locked_version != CURRENT_SCHEMA_VERSION:
+            elif locked_version not in range(10, CURRENT_SCHEMA_VERSION + 1):
                 raise sqlite3.DatabaseError(
                     "Unexpected schema version during v10 migration.")
             connection.commit()
@@ -331,6 +331,36 @@ def _ensure_schema(connection: sqlite3.Connection) -> None:
     if row is None or row[2].upper() != "TEXT" or row[3] or row[4] is not None or row[5]:
         raise sqlite3.DatabaseError(
             "SQLite v10 has invalid state commitment column.")
+
+    # F11 private presentation metadata, independent of accepted story snapshots.
+    if current_version < 11:
+        connection.execute("BEGIN IMMEDIATE")
+        try:
+            locked_version = int(connection.execute("PRAGMA user_version").fetchone()[0])
+            if locked_version == 10:
+                connection.execute(
+                    "CREATE TABLE session_appearances ("
+                    "session_id TEXT NOT NULL REFERENCES game_sessions(id) ON DELETE CASCADE,"
+                    "character_id TEXT NOT NULL,"
+                    "profile_json TEXT NOT NULL,"
+                    "PRIMARY KEY (session_id, character_id))"
+                )
+                connection.execute("PRAGMA user_version = 11")
+            elif locked_version != 11:
+                raise sqlite3.DatabaseError("Unexpected schema version during v11 migration.")
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+    columns = {row[1]: row for row in connection.execute("PRAGMA table_info(session_appearances)")}
+    if (set(columns) != {"session_id", "character_id", "profile_json"}
+            or any(row[2].upper() != "TEXT" or not row[3] for row in columns.values())
+            or [columns[k][5] for k in ("session_id", "character_id", "profile_json")] != [1, 2, 0]):
+        raise sqlite3.DatabaseError("SQLite v11 has invalid appearance storage.")
+    foreign_keys = connection.execute("PRAGMA foreign_key_list(session_appearances)").fetchall()
+    if len(foreign_keys) != 1 or tuple(foreign_keys[0][2:7]) != (
+            "game_sessions", "session_id", "id", "NO ACTION", "CASCADE"):
+        raise sqlite3.DatabaseError("SQLite v11 has invalid appearance ownership.")
 
 
 def validate_saved_reviews(connection: sqlite3.Connection) -> None:
@@ -536,6 +566,8 @@ def restore_database_backup(data: bytes) -> int:
                         runtime_metadata_from_legacy_payload(state_payload)
 
                 validate_saved_reviews(connection)
+                from app.repositories.appearances import validate_saved_appearances
+                validate_saved_appearances(connection)
                 from app.repositories.graded_audits import validate_saved_graded_audits
                 try:
                     validate_saved_graded_audits(connection)

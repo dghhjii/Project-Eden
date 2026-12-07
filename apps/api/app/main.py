@@ -42,6 +42,9 @@ from app.schemas import (
     WorldCompileRequest,
     WorldCompileResponse,
 )
+from app.repositories.appearances import (
+    AppearanceInitialization, AppearanceConflict, read_appearance, initialize_appearance,
+)
 from app.repositories.sources import retrieve_source_context
 from app.repositories.sessions import (
     TurnRequestIdentityError,
@@ -671,6 +674,27 @@ def get_session_endpoint(session_id: str) -> SessionDetail:
     if session is None:
         raise HTTPException(status_code=404, detail="存档不存在或已被删除。")
     return SessionDetail(**session)
+
+
+@app.get("/api/sessions/{session_id}/appearances/{character_id}")
+def get_saved_appearance(session_id: str, character_id: str):
+    try:
+        return read_appearance(session_id, character_id)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="存档或角色不存在。") from None
+    except ValueError:
+        raise HTTPException(status_code=409, detail="外貌记录不可用。") from None
+
+
+@app.put("/api/sessions/{session_id}/appearances/{character_id}")
+def initialize_saved_appearance(session_id: str, character_id: str,
+                                request: AppearanceInitialization):
+    try:
+        return initialize_appearance(session_id, character_id, request)
+    except KeyError:
+        raise HTTPException(status_code=404, detail="存档或角色不存在。") from None
+    except (AppearanceConflict, ValueError):
+        raise HTTPException(status_code=409, detail="外貌记录冲突，请重新读取存档。") from None
 
 
 def _load_session_or_conflict(session_id: str):

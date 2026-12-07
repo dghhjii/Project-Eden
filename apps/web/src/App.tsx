@@ -488,6 +488,7 @@ export default function App() {
         onAction={submitAction}
         onSubmit={handleActionSubmit}
         sessionSaved={Boolean(sessionId)}
+        sessionId={sessionId}
         error={error}
         onExit={() => {
           if (submittingRef.current) return;
@@ -1499,6 +1500,7 @@ interface GameViewProps {
   turn: StoryTurn;
   busy: boolean;
   sessionSaved: boolean;
+  sessionId: string | null;
   error: string;
   playerInput: string;
   setPlayerInput: (value: string) => void;
@@ -1575,6 +1577,7 @@ function GameView(props: GameViewProps) {
           scene={props.turn.scene}
           speakerName={props.turn.speaker_name}
           previewPortraits={!props.sessionSaved}
+          sessionId={props.sessionId}
           currentLocationId={props.worldState?.current_location_id ?? null}
         />
         <div className="game-vignette" />

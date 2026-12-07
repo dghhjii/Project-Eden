@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { LayeredPortrait } from "./LayeredPortrait";
 import { loadPortraitPack } from "../data/portraitPack";
+import { loadOrInitializeAppearance } from "../lib/worldClient";
 import { assembleAppearance, resolvePortrait, resolveBackground, visualTheme, previewSeed, type PortraitManifest } from "../lib/portraitAssembly";
 import { PixiBackdrop } from "./PixiBackdrop";
 import { resolveCharacterAsset } from "../data/assetManifest";
@@ -12,6 +13,7 @@ interface SceneStageProps {
   speakerName: string;
   currentLocationId: string | null;
   previewPortraits?: boolean;
+  sessionId?: string | null;
 }
 
 export function SceneStage({
@@ -19,9 +21,11 @@ export function SceneStage({
   scene,
   speakerName,
   currentLocationId,
-  previewPortraits = false
+  previewPortraits = false,
+  sessionId = null
 }: SceneStageProps) {
   const [pack, setPack] = useState<PortraitManifest | null>(null);
+  const [savedAppearances, setSavedAppearances] = useState<{session: string; profiles: Map<string, unknown>} | null>(null);
   const [brokenBackground, setBrokenBackground] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
@@ -48,6 +52,26 @@ export function SceneStage({
           : [];
       })();
 
+  // Only actors actually displayed receive a durable presentation profile.
+  const visibleIds = JSON.stringify(plannedCharacters.map(p => p.character_id));
+  useEffect(() => {
+    if (!pack || !sessionId) return;
+    let active = true;
+    const visible: string[] = JSON.parse(visibleIds);
+    void Promise.all(visible.map(async id => {
+      const character = world.world_bible.characters.find(c => c.id === id);
+      if (!character || resolveCharacterAsset(character)) return [id, null] as const;
+      const candidate = assembleAppearance(pack, {theme, role: character.role},
+        previewSeed(sessionId, character.id));
+      try {
+        return [id, await loadOrInitializeAppearance(sessionId, id, candidate)] as const;
+      } catch { return [id, null] as const; }
+    })).then(rows => {
+      if (active) setSavedAppearances({session: sessionId, profiles: new Map(rows)});
+    });
+    return () => { active = false; };
+  }, [pack, sessionId, visibleIds, world, theme]);
+
   const mood = scene?.mood || "mystery";
   const transition = scene?.transition || "fade";
 
@@ -72,9 +96,12 @@ export function SceneStage({
           );
           const name = character?.name || (plan.character_id === "speaker" ? speakerName : plan.character_id);
           const asset = character ? resolveCharacterAsset(character) : null;
-          // Preview only until the durable saved-session profile owner is wired.
-          const appearance = pack && character && !asset && previewPortraits ? assembleAppearance(pack,
-            { theme, role: character.role }, previewSeed(world.id, character.id)) : null;
+          const appearance = pack && character && !asset
+            ? sessionId
+              ? savedAppearances?.session === sessionId ? savedAppearances.profiles.get(character.id) : null
+              : previewPortraits ? assembleAppearance(pack,
+                { theme, role: character.role }, previewSeed(world.id, character.id)) : null
+            : null;
           const layers = pack && appearance ? resolvePortrait(pack, appearance, plan.expression) : null;
           const isSpeaker = name === speakerName;
           return (

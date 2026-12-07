@@ -439,3 +439,17 @@ export async function restoreDatabaseBackup(file: File): Promise<number> {
   }
   return payload.session_count as number;
 }
+
+/** F11 first display: actual IDs are persisted independently of story state. */
+export async function loadOrInitializeAppearance(sessionId: string, characterId: string,
+    candidate: import("./portraitAssembly").AppearanceProfile | null): Promise<unknown> {
+  const url = apiUrl("/api/sessions/" + encodeURIComponent(sessionId) + "/appearances/" +
+    encodeURIComponent(characterId));
+  const read = await fetch(url, { cache: "no-store" });
+  if (!read.ok) return null;
+  const current = await read.json();
+  if (current.profile !== null || !candidate) return current.profile;
+  const created = await fetch(url, { method: "PUT", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({generation: current.generation, profile: candidate}) });
+  return created.ok ? (await created.json()).profile : null;
+}
