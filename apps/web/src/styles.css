@@ -1666,3 +1666,11 @@ a { color: inherit; text-decoration: none; }
     grid-template-columns: 1fr;
   }
 }
+
+/* F11 fixed transparent canvases, shadow on the composite only. */
+.scene-layered-portrait { position: relative; width: 100%; height: 100%;
+  filter: drop-shadow(0 22px 42px rgba(0,0,0,.5)); }
+.scene-character .scene-layered-portrait img { position: absolute; inset: 0;
+  width: 100%; height: 100%; object-fit: contain; object-position: center bottom; filter: none; }
+.scene-pack-background { position: absolute; inset: 0; width: 100%; height: 100%;
+  object-fit: cover; z-index: 0; }

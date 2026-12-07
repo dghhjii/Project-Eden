@@ -1,3 +1,7 @@
+import { useEffect, useState } from "react";
+import { LayeredPortrait } from "./LayeredPortrait";
+import { loadPortraitPack } from "../data/portraitPack";
+import { assembleAppearance, resolvePortrait, resolveBackground, visualTheme, previewSeed, type PortraitManifest } from "../lib/portraitAssembly";
 import { PixiBackdrop } from "./PixiBackdrop";
 import { resolveCharacterAsset } from "../data/assetManifest";
 import type { ScenePlan, WorldDefinition } from "../types";
@@ -7,15 +11,26 @@ interface SceneStageProps {
   scene?: ScenePlan;
   speakerName: string;
   currentLocationId: string | null;
+  previewPortraits?: boolean;
 }
 
 export function SceneStage({
   world,
   scene,
   speakerName,
-  currentLocationId
+  currentLocationId,
+  previewPortraits = false
 }: SceneStageProps) {
+  const [pack, setPack] = useState<PortraitManifest | null>(null);
+  const [brokenBackground, setBrokenBackground] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    void loadPortraitPack().then(value => { if (active) setPack(value); });
+    return () => { active = false; };
+  }, []);
+  const theme = visualTheme(world.world_bible.genre, world.world_bible.era);
   const locationId = scene?.background_location_id || currentLocationId;
+  const background = pack ? resolveBackground(pack, theme, locationId || "") : null;
   const location = world.world_bible.locations.find((item) => item.id === locationId);
   const plannedCharacters = scene?.characters?.length
     ? scene.characters
@@ -42,6 +57,8 @@ export function SceneStage({
       aria-label="当前剧情场景"
     >
       <div className="scene-background" />
+      {background && brokenBackground !== background.src && <img className="scene-pack-background"
+        src={background.src} alt="" aria-hidden="true" onError={() => setBrokenBackground(background.src)} /> }
       <PixiBackdrop />
       <div className="scene-atmosphere" />
       <div className="scene-location-label">
@@ -55,6 +72,10 @@ export function SceneStage({
           );
           const name = character?.name || (plan.character_id === "speaker" ? speakerName : plan.character_id);
           const asset = character ? resolveCharacterAsset(character) : null;
+          // Preview only until the durable saved-session profile owner is wired.
+          const appearance = pack && character && !asset && previewPortraits ? assembleAppearance(pack,
+            { theme, role: character.role }, previewSeed(world.id, character.id)) : null;
+          const layers = pack && appearance ? resolvePortrait(pack, appearance, plan.expression) : null;
           const isSpeaker = name === speakerName;
           return (
             <div
@@ -67,7 +88,7 @@ export function SceneStage({
               key={plan.character_id}
               aria-label={name + (isSpeaker ? "，当前发言人物" : "")}
             >
-              {asset ? (
+              {layers ? <LayeredPortrait layers={layers} name={name} /> : asset ? (
                 <img src={asset.src} alt={asset.alt} />
               ) : (
                 <div className="scene-character-placeholder" aria-hidden="true">

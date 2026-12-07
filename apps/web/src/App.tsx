@@ -1574,6 +1574,7 @@ function GameView(props: GameViewProps) {
           world={props.world}
           scene={props.turn.scene}
           speakerName={props.turn.speaker_name}
+          previewPortraits={!props.sessionSaved}
           currentLocationId={props.worldState?.current_location_id ?? null}
         />
         <div className="game-vignette" />
