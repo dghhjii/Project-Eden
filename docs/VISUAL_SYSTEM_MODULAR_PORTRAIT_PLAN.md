@@ -1,4 +1,4 @@
-# Project Eden — F11 Visual System / Modular Portrait Production Plan V1.0
+# Project Eden — F11 Visual System / Modular Portrait Production Plan V1.1
 
 > Status: **USER-CONFIRMED DESIGN BASELINE (2026-12-05); implementation deferred until F11.**
 > Original modular direction approved 2026-12-01. The subsequent 35-round design discussion and the user's final expression amendment supersede the earlier open product choices. This is documentation only, not implementation or acceptance evidence.
@@ -45,10 +45,10 @@ Art direction: original clean Japanese anime/Galgame character art, soft rounded
 | 29 | B | 1920 × 1080 (16:9) background resolution. |
 | 30 | B | PNG for portrait layers; high-quality WebP for backgrounds. |
 | 31 | B | Classified folders plus JSON manifest; no separate asset database/editor. |
-| 32 | A | Versioned local independent asset pack, backed up locally; no Git LFS or asset server. |
+| 32 | A, amended 2026-12-07 | Validated original PNG/WebP directly versioned in GitHub and bundled with project; separate local pack optional. No Git LFS or asset server. |
 | 33 | B | Simple Python batch processing plus human visual inspection; no fully automated AI art pipeline. |
 | 34 | B | Small prototype first, verify in game, then batch-produce. |
-| 35 | B | One complete functional batch acceptance on Windows locally, with necessary targeted development checks. |
+| 35 | B, current workflow applies | One complete functional batch acceptance under G01–G10. |
 
 The final expression amendment replaces the former calm/smile/anger/surprise list; sadness is mandatory and calm is not a fifth emotional preset. The existing neutral/unknown placeholder and legacy expression compatibility are fallback behavior, not additional required expression artwork.
 
@@ -139,7 +139,7 @@ Reuse the local allowlisted asset manifest and classified folders. Stable asset 
 
 Illustrative file layout: assets/portraits/{body,face,eyes,eyebrows,nose,mouth,hair_front,hair_back,clothing,accessories,age_features}/, assets/backgrounds/<theme>/, manifest.json. Adapt to the actual renderer/repository at implementation; no new asset database.
 
-**Approved packaging:** GitHub stores textual plans, prompts, manifests, scripts, code/tests and suitable vector source; actual generated PNG/WebP remains in an independent versioned local asset pack, with local archive backups. No generated raster binaries in Git commits, no Git LFS, no cloud server or automatic online download in V1. Preserve asset hashes, stable IDs and pack version so local installation and acceptance can identify the precise pack. No keys, private novels or real player saves in repository or tests.
+**Approved packaging:** 2026-12-07 user-approved amendment: validated original final F11 portrait PNG and background WebP assets may be committed directly to GitHub under `apps/web/public/assets/eden-pack/`, with manifest, hashes, provenance/usage review and processing scripts. Bundle with the project; separate local installation is no longer mandatory. Optional local backups. Ordinary-chat generation, cropping, alpha processing, compression, validation and batched commits are authorized. Exclude intermediate sheets, unrelated generated binaries, secrets, private novels and real saves. No Git LFS, asset server, runtime art generation or unauthorized paid API.
 
 ## 7. Production workflow and cost control
 
@@ -170,13 +170,13 @@ Keep existing F11-VIS-01 and V11-A–V11-H identifiers; these are sequential imp
 | V11-E | Real SceneStage/scene integration, multi-character display, player random/manual appearance preview, static background matching. |
 | V11-F | Four expressions (happy/angry/sad/surprised), formal role outfit changes and age-stage updates; identity invariants. |
 | V11-G | Category batch production, Python processing, approx. 176 base parts plus variants, 60 backgrounds, cross-theme coverage and validation. |
-| V11-H | Versioned local asset pack, provenance/usage review, complete F11-VIS-01 integrated Windows-local acceptance. |
+| V11-H | Repository-versioned asset pack, provenance/usage review, complete F11-VIS-01 integrated acceptance under G01–G10. |
 
 Pilot composition may require the minimum existing-renderer integration before mass production. No production work begins until F9 formally exits. Existing roadmap references to CG/key scenes and transitions/advanced camera are not newly authorized feature additions by these 35 decisions; preserve previously recorded scope and resolve any concrete remaining product decision at F11 entry without turning this modular V1 into a new animation/CG engine.
 
 ## 10. Final acceptance
 
-The current highest-priority workflow in master plan §0.16 applies. Necessary targeted checks during development; one complete functional batch acceptance on a frozen exact SHA and identified local asset pack. Use OpenCode on Windows in an isolated detached worktree/safe copy, synthetic data, disposable SQLite and fake/mock providers. Record exact commands, exit codes, counts, evidence, failures and necessary revalidation; no GitHub Actions acceptance gate, no per-small-commit formal review, no repeated same-SHA tests. Do not claim LOCAL_ACCEPTED until evidence is returned. Required outcomes:
+Latest DEVELOPMENT_ENTRY.md and G01–G10 govern: one complete F11 phase acceptance on exact SHA and bundled asset manifest/hashes, GitHub Actions formal evidence and optional read-only local visual inspection. Keep synthetic data, disposable SQLite and fake/mock providers. No per-small-commit formal acceptance. Required outcomes:
 
 - Both body reference families, fixed alignment, alpha edges, correct occlusion, acceptable in-game scale; actual multiple portraits visible in 16:9 stage.
 - Generate 100 random appearances (agreed planning test size); automatically check valid IDs/groups, skin/hair consistency, no missing or invalid selection, deterministic seed and config; sample actual visual quality instead of manually checking every possible combination.
@@ -184,7 +184,7 @@ The current highest-priority workflow in master plan §0.16 applies. Necessary t
 - First required display allocates appearance; save, close, restore retains actual IDs and stable identity; additions to catalogue do not randomize prior appearances; legacy Lyra and old saves remain functional.
 - Existing authoritative role change updates only appropriate outfit; age-stage change updates appropriate age features without changing identity; no new gameplay facts from the renderer.
 - Player randomization and manual compatible part selection/preview; cross-theme outfit and background selection with compatible/default fallback.
-- Full asset-set dimensions, alpha (portraits), format, stable unique IDs, manifest/path allowlist, hashes, license/provenance and compatibility metadata; approved local pack contains required catalogue and necessary variants.
+- Full asset-set dimensions, alpha (portraits), format, stable unique IDs, manifest/path allowlist, hashes, license/provenance and compatibility metadata; approved repository-versioned pack contains required catalogue and necessary variants.
 - Missing/retired/incompatible assets or unknown characters degrade safely without blocking turn, story, save or restore. No arbitrary model-controlled paths/URLs.
 - Real local Windows game flow, necessary Web typecheck/build and existing integration/save/restore regression checks as required by actual changed contracts; no runtime art model calls, no live game provider or real user save.
 - Minor non-blocking art imperfections may be recorded; do not relax identity/save, compatibility, required expression/coverage or runtime correctness gates.
@@ -193,7 +193,7 @@ Do not invent performance thresholds, exact production file counts, measured fil
 
 ## 11. Explicit V1 non-goals
 
-No preset complete NPC faces or separate bespoke portrait production, dynamic image generation in play, advanced animation, Live2D, skeletal animation, lip sync, voice/music/video dependency, complex body/face morphing, independently selectable clothing subparts, daily wardrobe simulation, continuous aging, injury art, child-specific geometry, intelligent runtime alignment, new environmental simulation, dedicated composite cache, asset database/editor, Git LFS, asset cloud/download system, fully automated AI art pipeline, new population/decision engine or runtime art provider. No generated binaries in Git. No early F11 or F10.
+No preset complete NPC faces or separate bespoke portrait production, dynamic image generation in play, advanced animation, Live2D, skeletal animation, lip sync, voice/music/video dependency, complex body/face morphing, independently selectable clothing subparts, daily wardrobe simulation, continuous aging, injury art, child-specific geometry, intelligent runtime alignment, new environmental simulation, dedicated composite cache, asset database/editor, Git LFS, asset cloud/download system, fully automated AI art pipeline, new population/decision engine or runtime art provider. No unrelated generated binaries in Git; approved F11 raster art is expressly permitted. No early F11 or F10.
 
 ## 12. Decision history and status
 
