@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { LayeredPortrait } from "./LayeredPortrait";
 import { loadPortraitPack } from "../data/portraitPack";
 import { loadOrInitializeAppearance } from "../lib/worldClient";
-import { assembleAppearance, resolvePortrait, resolveBackground, visualTheme, previewSeed, type PortraitManifest } from "../lib/portraitAssembly";
+import { assembleAppearance, resolvePortrait, resolveBackground, visualTheme, previewSeed, type PortraitManifest, type AppearanceProfile } from "../lib/portraitAssembly";
 import { PixiBackdrop } from "./PixiBackdrop";
 import { resolveCharacterAsset } from "../data/assetManifest";
 import type { ScenePlan, WorldDefinition } from "../types";
@@ -14,6 +14,7 @@ interface SceneStageProps {
   currentLocationId: string | null;
   previewPortraits?: boolean;
   sessionId?: string | null;
+  playerAppearance?: {characterId: string; profile: AppearanceProfile};
 }
 
 export function SceneStage({
@@ -22,7 +23,8 @@ export function SceneStage({
   speakerName,
   currentLocationId,
   previewPortraits = false,
-  sessionId = null
+  sessionId = null,
+  playerAppearance
 }: SceneStageProps) {
   const [pack, setPack] = useState<PortraitManifest | null>(null);
   const [savedAppearances, setSavedAppearances] = useState<{session: string; profiles: Map<string, unknown>} | null>(null);
@@ -60,8 +62,8 @@ export function SceneStage({
     const visible: string[] = JSON.parse(visibleIds);
     void Promise.all(visible.map(async id => {
       const character = world.world_bible.characters.find(c => c.id === id);
-      if (!character || resolveCharacterAsset(character)) return [id, null] as const;
-      const candidate = assembleAppearance(pack, {theme, role: character.role},
+      if (!character) return [id, null] as const;
+      const candidate = resolveCharacterAsset(character) ? null : assembleAppearance(pack, {theme, role: character.role},
         previewSeed(sessionId, character.id));
       try {
         return [id, await loadOrInitializeAppearance(sessionId, id, candidate)] as const;
@@ -96,10 +98,10 @@ export function SceneStage({
           );
           const name = character?.name || (plan.character_id === "speaker" ? speakerName : plan.character_id);
           const asset = character ? resolveCharacterAsset(character) : null;
-          const appearance = pack && character && !asset
-            ? sessionId
+          const appearance = pack && character
+            ? playerAppearance?.characterId === character.id ? playerAppearance.profile : sessionId
               ? savedAppearances?.session === sessionId ? savedAppearances.profiles.get(character.id) : null
-              : previewPortraits ? assembleAppearance(pack,
+              : previewPortraits && !asset ? assembleAppearance(pack,
                 { theme, role: character.role }, previewSeed(world.id, character.id)) : null
             : null;
           const layers = pack && appearance ? resolvePortrait(pack, appearance, plan.expression) : null;

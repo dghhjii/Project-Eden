@@ -35,6 +35,12 @@ class AppearanceInitialization(BaseModel):
     profile: AppearanceProfile
 
 
+class PlayerAppearanceEdit(AppearanceInitialization):
+    # Exact prior profile (including null) prevents an old editor from
+    # overwriting a newer selection. Generation also fences database restore.
+    expected_profile: AppearanceProfile | None
+
+
 class AppearanceConflict(ValueError):
     pass
 
@@ -50,6 +56,7 @@ def _check_owner(connection, session_id, character_id):
         (session_id,)).fetchone()
     if row is None or character_id not in _character_ids(row[0]):
         raise KeyError("Unknown saved session or character")
+    return json.loads(row[0])
 
 
 def read_appearance(session_id, character_id):
@@ -79,6 +86,29 @@ def initialize_appearance(session_id, character_id, request: AppearanceInitializ
             (session_id, character_id)).fetchone()[0]
         return {"generation": get_database_generation(),
                 "profile": AppearanceProfile.model_validate_json(raw)}
+
+
+def edit_player_appearance(session_id, character_id, request: PlayerAppearanceEdit):
+    with get_connection() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        if request.generation != get_database_generation():
+            raise AppearanceConflict("Database generation changed")
+        world = _check_owner(connection, session_id, character_id)
+        matches = [c for c in world["world_bible"]["characters"]
+                   if c.get("name") == world.get("protagonist_name")]
+        if len(matches) != 1 or matches[0].get("id") != character_id:
+            raise PermissionError("Only the uniquely identified protagonist may be edited")
+        row = connection.execute(
+            "SELECT profile_json FROM session_appearances WHERE session_id=? AND character_id=?",
+            (session_id, character_id)).fetchone()
+        current = AppearanceProfile.model_validate_json(row[0]) if row else None
+        if current != request.expected_profile:
+            raise AppearanceConflict("Appearance changed; reopen editor")
+        connection.execute(
+            "INSERT INTO session_appearances(session_id,character_id,profile_json) VALUES(?,?,?) "
+            "ON CONFLICT(session_id,character_id) DO UPDATE SET profile_json=excluded.profile_json",
+            (session_id, character_id, request.profile.model_dump_json()))
+        return {"generation": get_database_generation(), "profile": request.profile}
 
 
 def validate_saved_appearances(connection):

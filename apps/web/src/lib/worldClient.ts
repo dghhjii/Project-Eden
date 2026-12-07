@@ -453,3 +453,30 @@ export async function loadOrInitializeAppearance(sessionId: string, characterId:
     body: JSON.stringify({generation: current.generation, profile: candidate}) });
   return created.ok ? (await created.json()).profile : null;
 }
+
+
+export interface SavedAppearanceRecord {
+  generation: number;
+  profile: import("./portraitAssembly").AppearanceProfile | null;
+}
+function appearanceUrl(sessionId: string, characterId: string): string {
+  return apiUrl("/api/sessions/" + encodeURIComponent(sessionId) + "/appearances/" + encodeURIComponent(characterId));
+}
+async function readAppearanceResponse(response: Response): Promise<SavedAppearanceRecord> {
+  if (!response.ok) throw new Error(response.status === 409 ? "外貌已变化，请关闭并重新打开编辑器。" : "无法读取或保存外貌。");
+  const value = await response.json();
+  if (!Number.isSafeInteger(value.generation) || value.generation < 0 || !("profile" in value)) {
+    throw new Error("外貌记录格式无效。");
+  }
+  return value;
+}
+export async function readSavedAppearance(sessionId: string, characterId: string): Promise<SavedAppearanceRecord> {
+  return readAppearanceResponse(await fetch(appearanceUrl(sessionId, characterId), {cache: "no-store"}));
+}
+export async function savePlayerAppearance(sessionId: string, characterId: string,
+    previous: SavedAppearanceRecord, profile: import("./portraitAssembly").AppearanceProfile): Promise<SavedAppearanceRecord> {
+  return readAppearanceResponse(await fetch(appearanceUrl(sessionId, characterId), {
+    method: "PATCH", headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({generation: previous.generation, expected_profile: previous.profile, profile}),
+  }));
+}

@@ -57,3 +57,34 @@ def test_v10_upgrade_empty_presentation_table(offline):
     with get_connection() as db:
         assert db.execute("PRAGMA user_version").fetchone()[0] == 11
     assert get_session(sid)["world_state"] == snapshot
+
+
+def test_explicit_player_edit_compare_and_swap_and_restore_fence(offline):
+    world, _ = fixture()
+    sid = create_session(world, NEUTRAL)["session_id"]
+    url = f"/api/sessions/{sid}/appearances/hero"
+    empty = offline.get(url).json()
+    before = get_session(sid)
+    request = {"generation": empty["generation"], "expected_profile": None, "profile": PROFILE}
+    first = offline.patch(url, json=request)
+    assert first.status_code == 200, first.text
+    changed = {**PROFILE, "seed": 42, "parts": {**PROFILE["parts"], "eyes": "eyes_2"}}
+    edit = {**request, "expected_profile": PROFILE, "profile": changed}
+    assert offline.patch(url, json=edit).json()["profile"] == changed
+    assert offline.patch(url, json=request).status_code == 409
+    assert offline.patch(url, json=edit).status_code == 409
+    assert offline.get(url).json()["profile"] == changed
+    npc = f"/api/sessions/{sid}/appearances/mira"
+    assert offline.patch(npc, json=request).status_code == 403
+    assert offline.get(npc).json()["profile"] is None
+    invalid = {**changed, "parts": {**changed["parts"], "face": "../invalid"}}
+    assert offline.patch(url, json={**edit, "profile": invalid}).status_code == 422
+    # Ordinary initialization cannot replace a player-selected profile.
+    assert offline.put(url, json={"generation": empty["generation"], "profile": PROFILE}).json()["profile"] == changed
+    backup = create_database_backup()
+    assert restore_database_backup(backup) == 1
+    assert offline.patch(url, json={**edit, "expected_profile": changed}).status_code == 409
+    assert offline.get(url).json()["profile"] == changed
+    after = get_session(sid)
+    for key in ("world_state", "history", "turn_count", "runtime_metadata", "current_turn"):
+        assert before[key] == after[key]

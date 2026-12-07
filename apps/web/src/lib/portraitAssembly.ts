@@ -174,3 +174,25 @@ export function previewSeed(world: string, character: string): number {
   for (const c of JSON.stringify([world, character])) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
   return h >>> 0;
 }
+
+
+/** The player editor can change one compatible part at a time. */
+export function editableParts(m: PortraitManifest, p: AppearanceProfile, c: AppearanceContext,
+                              l: Layer): Part[] {
+  if (!resolvePortrait(m, p, "neutral")) return [];
+  const pool = m.parts.filter(a => a.layer === l && compatible(a, p.body, p.skin, p.hairColor));
+  if (l === "outfit") return outfits(pool, c);
+  return pool.filter(a => eligible(a, c) && (l !== "age" || !!c.ageStage));
+}
+export function replaceAppearancePart(m: PortraitManifest, p: AppearanceProfile, c: AppearanceContext,
+                                      l: Layer, partId: string | null): AppearanceProfile | null {
+  if (partId === null) {
+    if (REQUIRED.includes(l)) return null;
+    const parts = {...p.parts};
+    delete parts[l];
+    const candidate = {...p, parts};
+    return resolvePortrait(m, candidate, "neutral") ? candidate : null;
+  }
+  if (!editableParts(m, p, c, l).some(a => a.id === partId)) return null;
+  return {...p, parts: {...p.parts, [l]: partId}};
+}

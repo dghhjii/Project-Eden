@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { SceneStage } from "./components/SceneStage";
+import { AppearanceEditor } from "./components/AppearanceEditor";
+import type { AppearanceProfile } from "./lib/portraitAssembly";
 import { InventoryPanel } from "./components/InventoryPanel";
 import { FactionStatusPanel } from "./components/FactionStatusPanel";
 import { WorldEventTimeline } from "./components/WorldEventTimeline";
@@ -1524,6 +1526,13 @@ interface GameViewProps {
 }
 
 function GameView(props: GameViewProps) {
+  const [editingAppearance,setEditingAppearance] = useState(false);
+  const [appliedAppearance,setAppliedAppearance] = useState<{scope:string;characterId:string;profile:AppearanceProfile} | null>(null);
+  const players=props.world.world_bible.characters.filter(c=>c.name===props.world.protagonist_name);
+  const player=players.length===1 ? players[0] : null;
+  const appearanceScope=JSON.stringify([props.sessionId,props.world.id]);
+  const currentAppearance=appliedAppearance?.scope===appearanceScope && appliedAppearance.characterId===player?.id
+    ? appliedAppearance : undefined;
   const playerEvents = projectPlayerVisibleEvents(props.world, props.worldState);
   const optionTarget = (option: StructuredActionOption) => {
     if (!option.target) return "";
@@ -1578,14 +1587,20 @@ function GameView(props: GameViewProps) {
           speakerName={props.turn.speaker_name}
           previewPortraits={!props.sessionSaved}
           sessionId={props.sessionId}
+          playerAppearance={currentAppearance}
           currentLocationId={props.worldState?.current_location_id ?? null}
         />
         <div className="game-vignette" />
         <header className="game-topbar">
           <button className="game-brand" disabled={props.busy} onClick={props.onExit}><span className="brand-symbol">E</span><span><strong>PROJECT EDEN</strong><small>世界与故事</small></span></button>
           <div className="game-world-label"><span>世界 001</span><strong>{props.world.title}</strong></div>
+          {player && <button className="button-quiet" disabled={props.busy} onClick={()=>setEditingAppearance(true)}>玩家外貌</button>}
           <div className="game-status"><span className="status-dot" /> {props.sessionSaved ? "本机自动存档已开启" : apiConfigured ? "本地 AI 服务 · 未保存" : "本地剧情预览 · 未保存"}</div>
         </header>
+        {editingAppearance && player && <AppearanceEditor key={appearanceScope} world={props.world}
+          player={player} sessionId={props.sessionId} applied={currentAppearance?.profile}
+          onApply={profile=>setAppliedAppearance({scope:appearanceScope,characterId:player.id,profile})}
+          onClose={()=>setEditingAppearance(false)} />}
         <div className="scene-caption"><span>场景演出</span><i /> <strong>{props.turn.chapter}</strong></div>
         <aside className="world-side-note world-state-note">
           <span>世界档案</span>

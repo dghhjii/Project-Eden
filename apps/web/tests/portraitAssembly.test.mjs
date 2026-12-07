@@ -5,7 +5,7 @@ import test from "node:test";
 import ts from "typescript";
 const source = await readFile(new URL("../src/lib/portraitAssembly.ts", import.meta.url), "utf8");
 const {outputText} = ts.transpileModule(source, {compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ESNext}});
-const {parsePortraitManifest,assembleAppearance,resolvePortrait,changeOutfit,resolveBackground,LAYERS} =
+const {parsePortraitManifest,assembleAppearance,resolvePortrait,changeOutfit,resolveBackground,editableParts,replaceAppearancePart,LAYERS} =
   await import("data:text/javascript;base64," + Buffer.from(outputText).toString("base64"));
 const part=(id,layer,tags={})=>({id,layer,src:"/assets/eden-pack/portraits/"+id+".png",width:512,height:768,...tags});
 const fixture=()=>({version:1,packVersion:"pilot-1",backgrounds:[],parts:[
@@ -49,4 +49,16 @@ test("background selection uses theme and safe shared fallback",()=>{
   assert.equal(resolveBackground(parsed,"modern","office").id,"office_bg");
   assert.equal(resolveBackground(parsed,"modern","street").id,"city");
   assert.equal(resolveBackground(parsed,"scifi","bridge").id,"forest");
+});
+
+test("manual edit preserves other parts and rejects incompatible choices",()=>{
+  const m=parsePortraitManifest(fixture()), c={theme:"modern",body:"female",role:"office"};
+  const p=assembleAppearance(m,c,12);
+  const next=replaceAppearancePart(m,p,c,"face",p.parts.face==="face_a"?"face_b":"face_a");
+  assert.ok(next);assert.notEqual(next.parts.face,p.parts.face);
+  assert.deepEqual({...next.parts,face:p.parts.face},p.parts);
+  assert.equal(replaceAppearancePart(m,p,c,"hair_front","red"),null);
+  assert.equal(replaceAppearancePart(m,p,c,"face",null),null);
+  assert.equal(replaceAppearancePart(m,p,c,"body","body_m"),null);
+  assert.deepEqual(editableParts(m,p,c,"outfit").map(x=>x.id),["office"]);
 });
