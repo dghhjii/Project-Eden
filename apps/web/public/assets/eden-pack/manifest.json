@@ -1,0 +1,365 @@
+{
+  "version": 1,
+  "packVersion": "v13-batch01-review-r3",
+  "parts": [
+    {
+      "id": "male_face_1",
+      "layer": "face",
+      "src": "/assets/eden-pack/portraits/male/face_1.png",
+      "width": 512,
+      "height": 768,
+      "bodies": [
+        "male"
+      ],
+      "skin": "light"
+    },
+    {
+      "id": "male_face_2",
+      "layer": "face",
+      "src": "/assets/eden-pack/portraits/male/face_2.png",
+      "width": 512,
+      "height": 768,
+      "bodies": [
+        "male"
+      ],
+      "skin": "light"
+    },
+    {
+      "id": "male_body_1",
+      "layer": "body",
+      "src": "/assets/eden-pack/portraits/male/body_1.png",
+      "width": 512,
+      "height": 768,
+      "bodies": [
+        "male"
+      ],
+      "skin": "light"
+    },
+    {
+      "id": "male_hair_back_1",
+      "layer": "hair_back",
+      "src": "/assets/eden-pack/portraits/male/hair_back_1.png",
+      "width": 512,
+      "height": 768,
+      "bodies": [
+        "male"
+      ],
+      "hairColor": "dark_brown"
+    },
+    {
+      "id": "male_hair_front_1",
+      "layer": "hair_front",
+      "src": "/assets/eden-pack/portraits/male/hair_front_1.png",
+      "width": 512,
+      "height": 768,
+      "bodies": [
+        "male"
+      ],
+      "hairColor": "dark_brown"
+    },
+    {
+      "id": "male_outfit_1",
+      "layer": "outfit",
+      "src": "/assets/eden-pack/portraits/male/outfit_1.png",
+      "width": 512,
+      "height": 768,
+      "bodies": [
+        "male"
+      ],
+      "theme": "modern",
+      "skin": "light"
+    },
+    {
+      "id": "male_hair_back_blue",
+      "layer": "hair_back",
+      "src": "/assets/eden-pack/portraits/male/hair_back_blue.png",
+      "width": 512,
+      "height": 768,
+      "bodies": [
+        "male"
+      ],
+      "hairColor": "cool_black"
+    },
+    {
+      "id": "male_hair_front_blue",
+      "layer": "hair_front",
+      "src": "/assets/eden-pack/portraits/male/hair_front_blue.png",
+      "width": 512,
+      "height": 768,
+      "bodies": [
+        "male"
+      ],
+      "hairColor": "cool_black"
+    },
+    {
+      "id": "male_outfit_blue",
+      "layer": "outfit",
+      "src": "/assets/eden-pack/portraits/male/outfit_blue.png",
+      "width": 512,
+      "height": 768,
+      "bodies": [
+        "male"
+      ],
+      "theme": "modern",
+      "skin": "light"
+    },
+    {
+      "id": "female_face_1",
+      "layer": "face",
+      "src": "/assets/eden-pack/portraits/female/face_1.png",
+      "width": 512,
+      "height": 768,
+      "bodies": [
+        "female"
+      ],
+      "skin": "light"
+    },
+    {
+      "id": "female_face_2",
+      "layer": "face",
+      "src": "/assets/eden-pack/portraits/female/face_2.png",
+      "width": 512,
+      "height": 768,
+      "bodies": [
+        "female"
+      ],
+      "skin": "light"
+    },
+    {
+      "id": "female_body_1",
+      "layer": "body",
+      "src": "/assets/eden-pack/portraits/female/body_1.png",
+      "width": 512,
+      "height": 768,
+      "bodies": [
+        "female"
+      ],
+      "skin": "light"
+    },
+    {
+      "id": "female_hair_back_1",
+      "layer": "hair_back",
+      "src": "/assets/eden-pack/portraits/female/hair_back_1.png",
+      "width": 512,
+      "height": 768,
+      "bodies": [
+        "female"
+      ],
+      "hairColor": "dark_brown"
+    },
+    {
+      "id": "female_hair_front_1",
+      "layer": "hair_front",
+      "src": "/assets/eden-pack/portraits/female/hair_front_1.png",
+      "width": 512,
+      "height": 768,
+      "bodies": [
+        "female"
+      ],
+      "hairColor": "dark_brown"
+    },
+    {
+      "id": "female_outfit_1",
+      "layer": "outfit",
+      "src": "/assets/eden-pack/portraits/female/outfit_1.png",
+      "width": 512,
+      "height": 768,
+      "bodies": [
+        "female"
+      ],
+      "theme": "modern",
+      "skin": "light"
+    },
+    {
+      "id": "female_hair_back_blue",
+      "layer": "hair_back",
+      "src": "/assets/eden-pack/portraits/female/hair_back_blue.png",
+      "width": 512,
+      "height": 768,
+      "bodies": [
+        "female"
+      ],
+      "hairColor": "cool_black"
+    },
+    {
+      "id": "female_hair_front_blue",
+      "layer": "hair_front",
+      "src": "/assets/eden-pack/portraits/female/hair_front_blue.png",
+      "width": 512,
+      "height": 768,
+      "bodies": [
+        "female"
+      ],
+      "hairColor": "cool_black"
+    },
+    {
+      "id": "female_outfit_blue",
+      "layer": "outfit",
+      "src": "/assets/eden-pack/portraits/female/outfit_blue.png",
+      "width": 512,
+      "height": 768,
+      "bodies": [
+        "female"
+      ],
+      "theme": "modern",
+      "skin": "light"
+    },
+    {
+      "id": "male_eyes_1",
+      "layer": "eyes",
+      "src": "/assets/eden-pack/portraits/male/eyes_1.png",
+      "width": 512,
+      "height": 768,
+      "bodies": [
+        "male"
+      ],
+      "variants": {
+        "happy": "/assets/eden-pack/portraits/male/eyes_1_happy.png",
+        "angry": "/assets/eden-pack/portraits/male/eyes_1_angry.png",
+        "sad": "/assets/eden-pack/portraits/male/eyes_1_sad.png",
+        "surprised": "/assets/eden-pack/portraits/male/eyes_1_surprised.png"
+      }
+    },
+    {
+      "id": "male_eyes_2",
+      "layer": "eyes",
+      "src": "/assets/eden-pack/portraits/male/eyes_2.png",
+      "width": 512,
+      "height": 768,
+      "bodies": [
+        "male"
+      ],
+      "variants": {
+        "happy": "/assets/eden-pack/portraits/male/eyes_2_happy.png",
+        "angry": "/assets/eden-pack/portraits/male/eyes_2_angry.png",
+        "sad": "/assets/eden-pack/portraits/male/eyes_2_sad.png",
+        "surprised": "/assets/eden-pack/portraits/male/eyes_2_surprised.png"
+      }
+    },
+    {
+      "id": "male_brows_1",
+      "layer": "eyebrows",
+      "src": "/assets/eden-pack/portraits/male/brows_1.png",
+      "width": 512,
+      "height": 768,
+      "bodies": [
+        "male"
+      ],
+      "variants": {
+        "happy": "/assets/eden-pack/portraits/male/brows_1_happy.png",
+        "angry": "/assets/eden-pack/portraits/male/brows_1_angry.png",
+        "sad": "/assets/eden-pack/portraits/male/brows_1_sad.png",
+        "surprised": "/assets/eden-pack/portraits/male/brows_1_surprised.png"
+      }
+    },
+    {
+      "id": "male_mouth_1",
+      "layer": "mouth",
+      "src": "/assets/eden-pack/portraits/male/mouth_1.png",
+      "width": 512,
+      "height": 768,
+      "bodies": [
+        "male"
+      ],
+      "variants": {
+        "happy": "/assets/eden-pack/portraits/male/mouth_1_happy.png",
+        "angry": "/assets/eden-pack/portraits/male/mouth_1_angry.png",
+        "sad": "/assets/eden-pack/portraits/male/mouth_1_sad.png",
+        "surprised": "/assets/eden-pack/portraits/male/mouth_1_surprised.png"
+      }
+    },
+    {
+      "id": "male_nose_1",
+      "layer": "nose",
+      "src": "/assets/eden-pack/portraits/male/nose_1.png",
+      "width": 512,
+      "height": 768,
+      "bodies": [
+        "male"
+      ]
+    },
+    {
+      "id": "female_eyes_1",
+      "layer": "eyes",
+      "src": "/assets/eden-pack/portraits/female/eyes_1.png",
+      "width": 512,
+      "height": 768,
+      "bodies": [
+        "female"
+      ],
+      "variants": {
+        "happy": "/assets/eden-pack/portraits/female/eyes_1_happy.png",
+        "angry": "/assets/eden-pack/portraits/female/eyes_1_angry.png",
+        "sad": "/assets/eden-pack/portraits/female/eyes_1_sad.png",
+        "surprised": "/assets/eden-pack/portraits/female/eyes_1_surprised.png"
+      }
+    },
+    {
+      "id": "female_eyes_2",
+      "layer": "eyes",
+      "src": "/assets/eden-pack/portraits/female/eyes_2.png",
+      "width": 512,
+      "height": 768,
+      "bodies": [
+        "female"
+      ],
+      "variants": {
+        "happy": "/assets/eden-pack/portraits/female/eyes_2_happy.png",
+        "angry": "/assets/eden-pack/portraits/female/eyes_2_angry.png",
+        "sad": "/assets/eden-pack/portraits/female/eyes_2_sad.png",
+        "surprised": "/assets/eden-pack/portraits/female/eyes_2_surprised.png"
+      }
+    },
+    {
+      "id": "female_brows_1",
+      "layer": "eyebrows",
+      "src": "/assets/eden-pack/portraits/female/brows_1.png",
+      "width": 512,
+      "height": 768,
+      "bodies": [
+        "female"
+      ],
+      "variants": {
+        "happy": "/assets/eden-pack/portraits/female/brows_1_happy.png",
+        "angry": "/assets/eden-pack/portraits/female/brows_1_angry.png",
+        "sad": "/assets/eden-pack/portraits/female/brows_1_sad.png",
+        "surprised": "/assets/eden-pack/portraits/female/brows_1_surprised.png"
+      }
+    },
+    {
+      "id": "female_mouth_1",
+      "layer": "mouth",
+      "src": "/assets/eden-pack/portraits/female/mouth_1.png",
+      "width": 512,
+      "height": 768,
+      "bodies": [
+        "female"
+      ],
+      "variants": {
+        "happy": "/assets/eden-pack/portraits/female/mouth_1_happy.png",
+        "angry": "/assets/eden-pack/portraits/female/mouth_1_angry.png",
+        "sad": "/assets/eden-pack/portraits/female/mouth_1_sad.png",
+        "surprised": "/assets/eden-pack/portraits/female/mouth_1_surprised.png"
+      }
+    },
+    {
+      "id": "female_nose_1",
+      "layer": "nose",
+      "src": "/assets/eden-pack/portraits/female/nose_1.png",
+      "width": 512,
+      "height": 768,
+      "bodies": [
+        "female"
+      ]
+    }
+  ],
+  "backgrounds": [
+    {
+      "id": "campus_spring",
+      "src": "/assets/eden-pack/backgrounds/modern/campus_spring.webp",
+      "width": 1920,
+      "height": 1080,
+      "theme": "modern"
+    }
+  ]
+}

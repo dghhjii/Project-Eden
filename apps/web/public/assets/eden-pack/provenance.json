@@ -1,0 +1,551 @@
+{
+  "/assets/eden-pack/portraits/male/face_1.png": {
+    "sha256": "02701fc9f1212f9424583b610838352df7a001839bd209024aef30e7b6847613",
+    "source": "22391.png",
+    "source_sha256": "bcc8ac68102607c3be6436f0504451534d5f6c948f882cfa8b9cf784d825f954",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "manual jaw boundary isolation; uniform shared skull scale; complexion matched to existing neck; no feature changes; R3 uniform head scale 0.8 around (256,346), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/male/face_2.png": {
+    "sha256": "2cdad16c9075d15806cefadbe9c9d5ae1c68c27a1f208967843a17ee11c6513d",
+    "source": "22391.png",
+    "source_sha256": "bcc8ac68102607c3be6436f0504451534d5f6c948f882cfa8b9cf784d825f954",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "manual jaw boundary isolation; uniform shared skull scale; complexion matched to existing neck; no feature changes; R3 uniform head scale 0.8 around (256,346), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/male/body_1.png": {
+    "sha256": "56b2ec4b5ff97a746ef54aea8a1a62f49c6b1254e5e21e083313672d83171070",
+    "source": "男性基础零件.webp",
+    "source_sha256": "855c6eab791d0d2efde773fe1fc76f3c83c03a58793c7cc34ac0114ba9534cdd",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "headless torso central neck/chest crop; standard neck anchor; r2 removes baked-in old chin from shared neck by extending clean skin shading upward, alpha unchanged",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/male/hair_back_1.png": {
+    "sha256": "3ec2d887ed4de81775f7a394163e4fa03e3956fa9de84f810427f0133261f90a",
+    "source": "男性基础零件.webp",
+    "source_sha256": "855c6eab791d0d2efde773fe1fc76f3c83c03a58793c7cc34ac0114ba9534cdd",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "independent crop; paper removal; uniform width registration; R3 uniform head scale 0.8 around (256,346), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/male/hair_front_1.png": {
+    "sha256": "762889d9a2b92df78a90e14aa651eefd48931187d633cf4531d777f0273aab19",
+    "source": "22393.png",
+    "source_sha256": "7c504bc3d79be39797b2c9d00c18446467bbcff4728b169dd5d32a97de4ec929",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "paper removal; uniform scaling; align cap and match existing back hair color; R3 uniform head scale 0.8 around (256,346), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/male/outfit_1.png": {
+    "sha256": "8767ebf220cb0052052ce8e232f8a53af08a721070f756d9b36fd1e2318be236",
+    "source": "男性基础零件.webp",
+    "source_sha256": "855c6eab791d0d2efde773fe1fc76f3c83c03a58793c7cc34ac0114ba9534cdd",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "crop complete modern outfit; uniform scaling; waist anchor; R3 removed residual gray horizontal collar-cavity line at x229:288 y351:354; garment size unchanged",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/male/hair_back_blue.png": {
+    "sha256": "94248eaafc4e18413a64215c7b134d238f504095ede4696250fcfba4a07134c1",
+    "source": "男性基础零件.webp",
+    "source_sha256": "855c6eab791d0d2efde773fe1fc76f3c83c03a58793c7cc34ac0114ba9534cdd",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "offline cool-black recolor; same geometry; R3 uniform head scale 0.8 around (256,346), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/male/hair_front_blue.png": {
+    "sha256": "c7a65b2a8ca0c6712a347efaa567faa0a5c311e8720743ccecf07ca25973538f",
+    "source": "22393.png",
+    "source_sha256": "7c504bc3d79be39797b2c9d00c18446467bbcff4728b169dd5d32a97de4ec929",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "same geometry; existing offline cool-black palette formula; R3 uniform head scale 0.8 around (256,346), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/male/outfit_blue.png": {
+    "sha256": "3c5243299ecf1021df16612094fa279cd7fff857342805aff935454495ee2323",
+    "source": "男性基础零件.webp",
+    "source_sha256": "855c6eab791d0d2efde773fe1fc76f3c83c03a58793c7cc34ac0114ba9534cdd",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "offline cool-blue jacket recolor; whites and skin retained; R3 removed residual gray horizontal collar-cavity line at x229:288 y351:354; garment size unchanged",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/female/face_1.png": {
+    "sha256": "aca9d59a2336a6b1cee6f06c96992dcf584f221b6246ca6f26246955b2b6debf",
+    "source": "22390.png",
+    "source_sha256": "02b9b6dc686e042257e5eb0b4dc9fe481ef027c52ca7b1c488835b3e33ae1fdf",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "manual jaw boundary isolation; uniform shared skull scale; complexion matched to existing neck; no feature changes; R3 uniform head scale 0.8 around (256,345), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/female/face_2.png": {
+    "sha256": "98e4bfcf04bba9bc05741c0a1774ccce2e0f6b6b36b2bc5eb0778acb32963885",
+    "source": "22390.png",
+    "source_sha256": "02b9b6dc686e042257e5eb0b4dc9fe481ef027c52ca7b1c488835b3e33ae1fdf",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "manual jaw boundary isolation; uniform shared skull scale; complexion matched to existing neck; no feature changes; R3 uniform head scale 0.8 around (256,345), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/female/body_1.png": {
+    "sha256": "1a31b2516b1ef36211979b01b2e6566b887556335147ad15b0e5a94df3170ba9",
+    "source": "女性基础零件表.webp",
+    "source_sha256": "afa5bc8d81750a0aa17a79c578f3f805f60eb943f6a4920d78702deed240aa43",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "headless torso central neck/chest crop; standard neck anchor; R3 removes old jaw line from shared neck by smooth skin shading interpolation, alpha and body size unchanged",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/female/hair_back_1.png": {
+    "sha256": "957cacfdd42fcebfcdc3c872c772fa95397f5f4ad17302225a350a006035ef14",
+    "source": "女性基础零件表.webp",
+    "source_sha256": "afa5bc8d81750a0aa17a79c578f3f805f60eb943f6a4920d78702deed240aa43",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "independent crop; paper removal; uniform width registration; R3 uniform head scale 0.8 around (256,345), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/female/hair_front_1.png": {
+    "sha256": "3525981fc0d8e65a03ab3cdfc55ef5781ba26212e95400632a0de1e7ce732499",
+    "source": "22392.png",
+    "source_sha256": "64b3fa1d4c5182eccf3b1e2c5f69c92950925e1ad843e4a15257dad2783c8bcb",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "paper removal; uniform scaling; align cap and match existing back hair color; R3 uniform head scale 0.8 around (256,345), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/female/outfit_1.png": {
+    "sha256": "84f1eb3c39837450048850d17234f8f99954d5db655f7b41bc87c4bde8b22002",
+    "source": "女性基础零件表.webp",
+    "source_sha256": "afa5bc8d81750a0aa17a79c578f3f805f60eb943f6a4920d78702deed240aa43",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "crop complete modern outfit; uniform scaling; waist anchor",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/female/hair_back_blue.png": {
+    "sha256": "da15af5f2e3691261ca71da0e352e57b6d1e6dbf8d6bab2ec4c0ed9b5a104ad1",
+    "source": "女性基础零件表.webp",
+    "source_sha256": "afa5bc8d81750a0aa17a79c578f3f805f60eb943f6a4920d78702deed240aa43",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "offline cool-black recolor; same geometry; R3 uniform head scale 0.8 around (256,345), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/female/hair_front_blue.png": {
+    "sha256": "1b073ec1e1e1fff6a469290ce9f641c2d68b7109a4809b7d22a4b88ec3d4470c",
+    "source": "22392.png",
+    "source_sha256": "64b3fa1d4c5182eccf3b1e2c5f69c92950925e1ad843e4a15257dad2783c8bcb",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "same geometry; existing offline cool-black palette formula; R3 uniform head scale 0.8 around (256,345), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/female/outfit_blue.png": {
+    "sha256": "b507c65493ee97d48a206e17980b75223d459af2224c4368efe15f6496b0c805",
+    "source": "女性基础零件表.webp",
+    "source_sha256": "afa5bc8d81750a0aa17a79c578f3f805f60eb943f6a4920d78702deed240aa43",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "offline cool-blue jacket recolor; whites and skin retained",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/male/eyes_1.png": {
+    "sha256": "43f0d24f32f6d25f87b8be60a47bad435565cb2c923f977260348a7b496c1de1",
+    "source": "男性眼睛表（2种眼型 × 5种表情）.webp",
+    "source_sha256": "9b6ff540dec97b49fcb48c4e7802d8e71f773df9a1ad19300ba156514af57cbd",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "paired-eye crop excluding brows; angry manually sloped mask; preserve eye whites via enclosed-region fill; uniform width registration; R3 uniform head scale 0.8 around (256,346), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/male/eyes_1_happy.png": {
+    "sha256": "cabac4ef487c6b539f0c2d879e5a8ad9432b0847560a613d12204f82605cafde",
+    "source": "男性眼睛表（2种眼型 × 5种表情）.webp",
+    "source_sha256": "9b6ff540dec97b49fcb48c4e7802d8e71f773df9a1ad19300ba156514af57cbd",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "paired-eye crop excluding brows; angry manually sloped mask; preserve eye whites via enclosed-region fill; uniform width registration; happy; R3 uniform head scale 0.8 around (256,346), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/male/eyes_1_angry.png": {
+    "sha256": "3318c09f75622ac73576dee727a5db3fdbf078cf767caa7728e2d44d10ee9f9d",
+    "source": "男性眼睛表（2种眼型 × 5种表情）.webp",
+    "source_sha256": "9b6ff540dec97b49fcb48c4e7802d8e71f773df9a1ad19300ba156514af57cbd",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "paired-eye crop excluding brows; angry manually sloped mask; preserve eye whites via enclosed-region fill; uniform width registration; angry; R3 uniform head scale 0.8 around (256,346), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/male/eyes_1_sad.png": {
+    "sha256": "b564c57fb56441047331fd861b4c743315a2b9ab59de6398f50b2c648dd037f7",
+    "source": "男性眼睛表（2种眼型 × 5种表情）.webp",
+    "source_sha256": "9b6ff540dec97b49fcb48c4e7802d8e71f773df9a1ad19300ba156514af57cbd",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "paired-eye crop excluding brows; angry manually sloped mask; preserve eye whites via enclosed-region fill; uniform width registration; sad; R3 uniform head scale 0.8 around (256,346), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/male/eyes_1_surprised.png": {
+    "sha256": "2a36af8a7cd393f590c3e11c16a51d4977d706f8e31d9d17a787d1b33332f694",
+    "source": "男性眼睛表（2种眼型 × 5种表情）.webp",
+    "source_sha256": "9b6ff540dec97b49fcb48c4e7802d8e71f773df9a1ad19300ba156514af57cbd",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "paired-eye crop excluding brows; angry manually sloped mask; preserve eye whites via enclosed-region fill; uniform width registration; surprised; R3 uniform head scale 0.8 around (256,346), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/male/eyes_2.png": {
+    "sha256": "e3cf27577213d87c913f99a669cf7883ffb4b4c6ef307e00b47f1f2d245ee882",
+    "source": "男性眼睛表（2种眼型 × 5种表情）.webp",
+    "source_sha256": "9b6ff540dec97b49fcb48c4e7802d8e71f773df9a1ad19300ba156514af57cbd",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "paired-eye crop excluding brows; angry manually sloped mask; preserve eye whites via enclosed-region fill; uniform width registration; R3 uniform head scale 0.8 around (256,346), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/male/eyes_2_happy.png": {
+    "sha256": "4a385be35e98df42ff27194ddfb6d02a41ef25b1a7fe72afc895114d935e1611",
+    "source": "男性眼睛表（2种眼型 × 5种表情）.webp",
+    "source_sha256": "9b6ff540dec97b49fcb48c4e7802d8e71f773df9a1ad19300ba156514af57cbd",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "paired-eye crop excluding brows; angry manually sloped mask; preserve eye whites via enclosed-region fill; uniform width registration; happy; R3 uniform head scale 0.8 around (256,346), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/male/eyes_2_angry.png": {
+    "sha256": "c61953ef9610bcd22ed5925a8b3752467d6dc2a58afd77349847911b36e0e4a9",
+    "source": "男性眼睛表（2种眼型 × 5种表情）.webp",
+    "source_sha256": "9b6ff540dec97b49fcb48c4e7802d8e71f773df9a1ad19300ba156514af57cbd",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "paired-eye crop excluding brows; angry manually sloped mask; preserve eye whites via enclosed-region fill; uniform width registration; angry; R3 uniform head scale 0.8 around (256,346), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/male/eyes_2_sad.png": {
+    "sha256": "26a7ae7f29be9460635c60aeac2a564f6eea72a744fd231777064a3a8f37ebcc",
+    "source": "男性眼睛表（2种眼型 × 5种表情）.webp",
+    "source_sha256": "9b6ff540dec97b49fcb48c4e7802d8e71f773df9a1ad19300ba156514af57cbd",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "paired-eye crop excluding brows; angry manually sloped mask; preserve eye whites via enclosed-region fill; uniform width registration; sad; R3 uniform head scale 0.8 around (256,346), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/male/eyes_2_surprised.png": {
+    "sha256": "2aa5a69c021c011773f6704eb8c6d8a8a92e76744c12eddabe1c3dccd53b9644",
+    "source": "男性眼睛表（2种眼型 × 5种表情）.webp",
+    "source_sha256": "9b6ff540dec97b49fcb48c4e7802d8e71f773df9a1ad19300ba156514af57cbd",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "paired-eye crop excluding brows; angry manually sloped mask; preserve eye whites via enclosed-region fill; uniform width registration; surprised; R3 uniform head scale 0.8 around (256,346), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/male/brows_1.png": {
+    "sha256": "0d5a1ca13101138d939efd53aadab2b0c24139cef7a99f1ec0545817598a6f9a",
+    "source": "动漫表情五官参考图.webp",
+    "source_sha256": "ce7d3354fdd3af8e7b701c3b5dc4acfe94ae6057a3f2796ef82dc8173dfd06f0",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "paired standalone eyebrows; expression crop; fixed anchor; R3 uniform head scale 0.8 around (256,346), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/male/brows_1_happy.png": {
+    "sha256": "032a7249c94bd73fd704156486c20fda8e48f766b30caee8b58d6f5198bd5911",
+    "source": "动漫表情五官参考图.webp",
+    "source_sha256": "ce7d3354fdd3af8e7b701c3b5dc4acfe94ae6057a3f2796ef82dc8173dfd06f0",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "paired standalone eyebrows; expression crop; fixed anchor; happy; R3 uniform head scale 0.8 around (256,346), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/male/brows_1_angry.png": {
+    "sha256": "bdc3a429c09f45bd06532f8df2944b508d51b165303b26a6000ea177fee7d16d",
+    "source": "动漫表情五官参考图.webp",
+    "source_sha256": "ce7d3354fdd3af8e7b701c3b5dc4acfe94ae6057a3f2796ef82dc8173dfd06f0",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "paired standalone eyebrows; expression crop; fixed anchor; angry; R3 uniform head scale 0.8 around (256,346), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/male/brows_1_sad.png": {
+    "sha256": "1770eb28aee2f9aadc95125e6e8920684771311a164102e546d880dd5a59c566",
+    "source": "动漫表情五官参考图.webp",
+    "source_sha256": "ce7d3354fdd3af8e7b701c3b5dc4acfe94ae6057a3f2796ef82dc8173dfd06f0",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "paired standalone eyebrows; expression crop; fixed anchor; sad; R3 uniform head scale 0.8 around (256,346), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/male/brows_1_surprised.png": {
+    "sha256": "bb5fb4c5f412f33b81c1afe83d03acfb96ceab08ca27d52f2ea40c4659fa3765",
+    "source": "动漫表情五官参考图.webp",
+    "source_sha256": "ce7d3354fdd3af8e7b701c3b5dc4acfe94ae6057a3f2796ef82dc8173dfd06f0",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "paired standalone eyebrows; expression crop; fixed anchor; surprised; R3 uniform head scale 0.8 around (256,346), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/male/mouth_1.png": {
+    "sha256": "8ec164894d176b35bb13e917dd4120aaa28af3e28d047dfc8ccf8b73f3c8bf7c",
+    "source": "动漫表情五官参考图.webp",
+    "source_sha256": "ce7d3354fdd3af8e7b701c3b5dc4acfe94ae6057a3f2796ef82dc8173dfd06f0",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "standalone mouth; directly drawn five states; fixed center; uniform scaling; R3 uniform head scale 0.8 around (256,346), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/male/mouth_1_happy.png": {
+    "sha256": "0ef93e08c7122bdba17413c7181753d2a68a96353b5f19179e7f8d31dd9779d7",
+    "source": "动漫表情五官参考图.webp",
+    "source_sha256": "ce7d3354fdd3af8e7b701c3b5dc4acfe94ae6057a3f2796ef82dc8173dfd06f0",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "standalone mouth; directly drawn five states; fixed center; uniform scaling; happy; R3 uniform head scale 0.8 around (256,346), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/male/mouth_1_angry.png": {
+    "sha256": "c42096d2c36a1cebb945767fa177029cfba2a41526cb584c29cab13ad5e5240a",
+    "source": "动漫表情五官参考图.webp",
+    "source_sha256": "ce7d3354fdd3af8e7b701c3b5dc4acfe94ae6057a3f2796ef82dc8173dfd06f0",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "standalone mouth; directly drawn five states; fixed center; uniform scaling; angry; R3 uniform head scale 0.8 around (256,346), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/male/mouth_1_sad.png": {
+    "sha256": "7f99c0c87313da5e4fd0d2cb119df4745d4734f0dd6c04bee1d5bbaa31e183bc",
+    "source": "动漫表情五官参考图.webp",
+    "source_sha256": "ce7d3354fdd3af8e7b701c3b5dc4acfe94ae6057a3f2796ef82dc8173dfd06f0",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "standalone mouth; directly drawn five states; fixed center; uniform scaling; sad; R3 uniform head scale 0.8 around (256,346), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/male/mouth_1_surprised.png": {
+    "sha256": "9dbf71b1f5e4d27602ddcaf4ccfc75178ba695f62b2c5fd0bfd375b743fb79d6",
+    "source": "动漫表情五官参考图.webp",
+    "source_sha256": "ce7d3354fdd3af8e7b701c3b5dc4acfe94ae6057a3f2796ef82dc8173dfd06f0",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "standalone mouth; directly drawn five states; fixed center; uniform scaling; surprised; R3 uniform head scale 0.8 around (256,346), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/male/nose_1.png": {
+    "sha256": "cdb73c59674931bb8049f9084e90a9815045fb9c66941a88dcae69f98b7a49b5",
+    "source": "动漫表情五官参考图.webp",
+    "source_sha256": "ce7d3354fdd3af8e7b701c3b5dc4acfe94ae6057a3f2796ef82dc8173dfd06f0",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "standalone nose; short uniform scaling; bottom anchor; R3 uniform head scale 0.8 around (256,346), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/female/eyes_1.png": {
+    "sha256": "63023810c5b17e61d0c19b9ccb277a8f2ce6aa8149994d0b6614aa7deb443d12",
+    "source": "紫眸棕眸五态表情眼图.webp",
+    "source_sha256": "9302a3f750056279132a45994566acbd3b2fbeeb3baa531c406761ffe93e7a58",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "paired-eye crop excluding brows; angry manually sloped mask; preserve eye whites via enclosed-region fill; uniform width registration; R3 uniform head scale 0.8 around (256,345), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/female/eyes_1_happy.png": {
+    "sha256": "8b5f071b4d09cfe5b318dc71fb806fceace10e27e90d4af0905ff1f12428b7fa",
+    "source": "紫眸棕眸五态表情眼图.webp",
+    "source_sha256": "9302a3f750056279132a45994566acbd3b2fbeeb3baa531c406761ffe93e7a58",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "paired-eye crop excluding brows; angry manually sloped mask; preserve eye whites via enclosed-region fill; uniform width registration; happy; R3 uniform head scale 0.8 around (256,345), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/female/eyes_1_angry.png": {
+    "sha256": "660afabbdcdb97c9d9d2f83ec19f5bfeb0befbf88aee5da4ca34d44a93af0c6a",
+    "source": "紫眸棕眸五态表情眼图.webp",
+    "source_sha256": "9302a3f750056279132a45994566acbd3b2fbeeb3baa531c406761ffe93e7a58",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "paired-eye crop excluding brows; angry manually sloped mask; preserve eye whites via enclosed-region fill; uniform width registration; angry; R3 uniform head scale 0.8 around (256,345), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/female/eyes_1_sad.png": {
+    "sha256": "23d8e06156fc3aa52edb0b06acc8a91b30e2cd6fffc8b808e23b45230f4aa923",
+    "source": "紫眸棕眸五态表情眼图.webp",
+    "source_sha256": "9302a3f750056279132a45994566acbd3b2fbeeb3baa531c406761ffe93e7a58",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "paired-eye crop excluding brows; angry manually sloped mask; preserve eye whites via enclosed-region fill; uniform width registration; sad; R3 uniform head scale 0.8 around (256,345), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/female/eyes_1_surprised.png": {
+    "sha256": "82cc5d52d1c0a41f303be977d85f6f99b3bfd9cfd20552b3f3f4f1b539b8c8a2",
+    "source": "紫眸棕眸五态表情眼图.webp",
+    "source_sha256": "9302a3f750056279132a45994566acbd3b2fbeeb3baa531c406761ffe93e7a58",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "paired-eye crop excluding brows; angry manually sloped mask; preserve eye whites via enclosed-region fill; uniform width registration; surprised; R3 uniform head scale 0.8 around (256,345), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/female/eyes_2.png": {
+    "sha256": "52df0acbee46dac1a2131e218378049a7f13d7aa2cbcfcf4117aa9c1a7d934f2",
+    "source": "紫眸棕眸五态表情眼图.webp",
+    "source_sha256": "9302a3f750056279132a45994566acbd3b2fbeeb3baa531c406761ffe93e7a58",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "paired-eye crop excluding brows; angry manually sloped mask; preserve eye whites via enclosed-region fill; uniform width registration; R3 uniform head scale 0.8 around (256,345), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/female/eyes_2_happy.png": {
+    "sha256": "6cf38c09f1c3866d6dc2036a0f7e757256e6836651fdbffa211489fc1eca34b5",
+    "source": "紫眸棕眸五态表情眼图.webp",
+    "source_sha256": "9302a3f750056279132a45994566acbd3b2fbeeb3baa531c406761ffe93e7a58",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "paired-eye crop excluding brows; angry manually sloped mask; preserve eye whites via enclosed-region fill; uniform width registration; happy; R3 uniform head scale 0.8 around (256,345), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/female/eyes_2_angry.png": {
+    "sha256": "a9e47083cabada8c1590d65e32cb0d6423e6e53d41e251d2ce658ce92746ad84",
+    "source": "紫眸棕眸五态表情眼图.webp",
+    "source_sha256": "9302a3f750056279132a45994566acbd3b2fbeeb3baa531c406761ffe93e7a58",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "paired-eye crop excluding brows; angry manually sloped mask; preserve eye whites via enclosed-region fill; uniform width registration; angry; R3 uniform head scale 0.8 around (256,345), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/female/eyes_2_sad.png": {
+    "sha256": "1ec81a81861fcf82930f322c11bcfffa6f4287f69e1a7b64dc72ffa6d9148a8c",
+    "source": "紫眸棕眸五态表情眼图.webp",
+    "source_sha256": "9302a3f750056279132a45994566acbd3b2fbeeb3baa531c406761ffe93e7a58",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "paired-eye crop excluding brows; angry manually sloped mask; preserve eye whites via enclosed-region fill; uniform width registration; sad; R3 uniform head scale 0.8 around (256,345), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/female/eyes_2_surprised.png": {
+    "sha256": "14d5e2df2dc47b1f481ad9919a4e2c64c1af1088cfec2ce82f9ede074ba7ea2b",
+    "source": "紫眸棕眸五态表情眼图.webp",
+    "source_sha256": "9302a3f750056279132a45994566acbd3b2fbeeb3baa531c406761ffe93e7a58",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "paired-eye crop excluding brows; angry manually sloped mask; preserve eye whites via enclosed-region fill; uniform width registration; surprised; R3 uniform head scale 0.8 around (256,345), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/female/brows_1.png": {
+    "sha256": "db9d3bf16ec4a6deb5aca68db1104394b836cc16c2cf15f4c260ebdacb78e7aa",
+    "source": "动漫眉毛与嘴型表情素材表.webp",
+    "source_sha256": "2833ce0fc61724e00037f1b7431c69776ce1f7c9ab81471a26976676dbcaeba8",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "paired standalone eyebrows; expression crop; fixed anchor; R3 uniform head scale 0.8 around (256,345), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/female/brows_1_happy.png": {
+    "sha256": "5f54021d1e9ff4304f4f6c9a889897b8b5d09c23d4c2a5ca1db7198f1dfe6fad",
+    "source": "动漫眉毛与嘴型表情素材表.webp",
+    "source_sha256": "2833ce0fc61724e00037f1b7431c69776ce1f7c9ab81471a26976676dbcaeba8",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "paired standalone eyebrows; expression crop; fixed anchor; happy; R3 uniform head scale 0.8 around (256,345), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/female/brows_1_angry.png": {
+    "sha256": "8f1e5930665447a971fec3049482e6e09b69ccd9236d34563a911a88304032c6",
+    "source": "动漫眉毛与嘴型表情素材表.webp",
+    "source_sha256": "2833ce0fc61724e00037f1b7431c69776ce1f7c9ab81471a26976676dbcaeba8",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "paired standalone eyebrows; expression crop; fixed anchor; angry; R3 uniform head scale 0.8 around (256,345), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/female/brows_1_sad.png": {
+    "sha256": "d1651b74364e8092aadfcae4a389fec0a83d2a59c6ff944012d478f6123f1e7c",
+    "source": "动漫眉毛与嘴型表情素材表.webp",
+    "source_sha256": "2833ce0fc61724e00037f1b7431c69776ce1f7c9ab81471a26976676dbcaeba8",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "paired standalone eyebrows; expression crop; fixed anchor; sad; R3 uniform head scale 0.8 around (256,345), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/female/brows_1_surprised.png": {
+    "sha256": "277c44b51ddbf73b5235f955a94408b01eb8a2a06dab105dbfb98d5b19154b0b",
+    "source": "动漫眉毛与嘴型表情素材表.webp",
+    "source_sha256": "2833ce0fc61724e00037f1b7431c69776ce1f7c9ab81471a26976676dbcaeba8",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "paired standalone eyebrows; expression crop; fixed anchor; surprised; R3 uniform head scale 0.8 around (256,345), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/female/mouth_1.png": {
+    "sha256": "578ec9bd31607482af6bc0f2df9d98618623c2048471dbb3d351ecc55454f8a0",
+    "source": "动漫眉毛与嘴型表情素材表.webp",
+    "source_sha256": "2833ce0fc61724e00037f1b7431c69776ce1f7c9ab81471a26976676dbcaeba8",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "standalone mouth; directly drawn five states; fixed center; uniform scaling; R3 uniform head scale 0.8 around (256,345), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/female/mouth_1_happy.png": {
+    "sha256": "5dc0a9ad1f8521a77c1f4037afeae5f3f0639e99a08caa4a4737459c4adb267c",
+    "source": "动漫眉毛与嘴型表情素材表.webp",
+    "source_sha256": "2833ce0fc61724e00037f1b7431c69776ce1f7c9ab81471a26976676dbcaeba8",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "standalone mouth; directly drawn five states; fixed center; uniform scaling; happy; R3 uniform head scale 0.8 around (256,345), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/female/mouth_1_angry.png": {
+    "sha256": "d717ebe15ee86b42f405177b2e873e96439dc5c49d231812b3e98e5c9943753a",
+    "source": "动漫眉毛与嘴型表情素材表.webp",
+    "source_sha256": "2833ce0fc61724e00037f1b7431c69776ce1f7c9ab81471a26976676dbcaeba8",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "standalone mouth; directly drawn five states; fixed center; uniform scaling; angry; R3 uniform head scale 0.8 around (256,345), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/female/mouth_1_sad.png": {
+    "sha256": "0312d6bb8b2a724cf1fbcab27c64af6d391d4081c826f3d08da97131a53734df",
+    "source": "动漫眉毛与嘴型表情素材表.webp",
+    "source_sha256": "2833ce0fc61724e00037f1b7431c69776ce1f7c9ab81471a26976676dbcaeba8",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "standalone mouth; directly drawn five states; fixed center; uniform scaling; sad; R3 uniform head scale 0.8 around (256,345), baked offline, bicubic RGBA; peak alpha restored from 237 to 255 after resampling thin mouth line",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/female/mouth_1_surprised.png": {
+    "sha256": "9efbdcb613be802f6b2ed28d56a002b8597817e906fa69bd7ed39c8728dab500",
+    "source": "动漫眉毛与嘴型表情素材表.webp",
+    "source_sha256": "2833ce0fc61724e00037f1b7431c69776ce1f7c9ab81471a26976676dbcaeba8",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "standalone mouth; directly drawn five states; fixed center; uniform scaling; surprised; R3 uniform head scale 0.8 around (256,345), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/portraits/female/nose_1.png": {
+    "sha256": "0061e68b94e8df7167df1b709dadb16cef0bf7e067128e8ab480ed1f4c880dab",
+    "source": "动漫眉毛与嘴型表情素材表.webp",
+    "source_sha256": "2833ce0fc61724e00037f1b7431c69776ce1f7c9ab81471a26976676dbcaeba8",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "standalone nose; short uniform scaling; bottom anchor; R3 uniform head scale 0.8 around (256,345), baked offline, bicubic RGBA",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  },
+  "/assets/eden-pack/backgrounds/modern/campus_spring.webp": {
+    "sha256": "dad20c30bc35fbd2118c0c33d7444096854aa7bdd842748d80efd4adbf27c0b8",
+    "source": "春日樱花校园广场.webp",
+    "source_sha256": "eef5943b1bb18dfdade3d472d60457bd3ba1a033130972f4a397e6db7787537a",
+    "license": "用户提供的 AI 生成源图，经用户确认用于 Project Eden；不主张 AI 独占著作权，第三方权利未独立核查",
+    "processing": "center crop to 16:9; Lanczos resize; WebP quality 93",
+    "review_status": "approved",
+    "reviewed_at": "2026-12-07 (user confirmed R3 visual result: 可以)"
+  }
+}
