@@ -1,5 +1,11 @@
 # Project Eden — ACTIVE_WORK
 
+## 最新执行覆盖：2026-12-07 V1.3
+
+当前美术任务：从头制作第一批现代男女61图候选，读取 main [F11 美术规范](docs/F11_ART_GEOMETRY_STANDARD.md) 第0A节及第0节。旧包和下文进展均为历史，不能作为新素材起点或验收证据。统一男女两套装配基准；同组跨脸型/眼型混搭，不为新脸重做头发。交付实际ZIP、真实图层预览和验证记录；用户确认前不封存或进入第二批。当前未有已核验的全新完整包，未宣称游戏验收、未提交新PNG。保留既有代码/资产/存档，F10仍阻塞。
+
+## 历史交接（非当前美术任务）
+
 2026-12-07. F11 DEVELOPING; actual development branch feature/f11-modular-portrait-20261207. Remote HEAD is authoritative; pre-art-standard checkpoint 0e7a4790feab709f2c81c72e7f768dea693bee11. F9 accepted 7f2d9e16974e300a97e53104d1b55ebca21b8b07 (CI 47720491965). No main code merge. Ordinary chat sole writer. OpenCode asset-only local import/push handoff only after chat stops writing; no source/test/config edits or concurrent writes. No Work/Codex, real providers/saves.
 
 **Current mandatory art baseline:** [F11_ART_GEOMETRY_STANDARD.md on main](https://github.com/dghhjii/Project-Eden/blob/main/docs/F11_ART_GEOMETRY_STANDARD.md), updated to V1.2 by 476b4ea48b1043dbf52caac0596fac4cd2faf664; section 0 is authoritative: manga construction as guides, approved real-layer Galgame landmarks and drawing workflow; no forced five-eye scaling or poster-derived geometry. User abandoned previous three art batches and restarted; old pilot-1 artwork/coordinates are historical only. Keep current modular software architecture. New pack restart-1, batch01 V3: Project-Eden-F11-restart-batch01-v3-import-ready.zip, SHA-256 90a07dd8a42f772d8f0f1c94daaa0da383452c8b371c804759dd13dae66468a7. 18 independent base parts, 6 color variants, 24 expression PNGs, 1 background = 25 IDs / 49 images. User approved refined eyebrow/eye direction. V3 anchors are historical audit data only; retain original files/IDs/hashes, never reapply offsets or silently overwrite. Obtain the actual ZIP from chat/library; do not rebuild from poster.
