@@ -376,12 +376,17 @@ def activate(world,state,owner,step,identity,*,receipt=None,mechanism_id=None):
         state.npc_goals.extend(NPCGoalRecord(character_id=actor.id,goal_id=g.id,
             last_event_id=event_id,last_updated_turn=state.turn_index) for g in actor.goals)
     state.npc_presence=resolve_npc_presence(projected,state.day_index,state.minute_of_day,state.npc_travel)
+    parents=[EntityRef(kind="character",id=p) for p in source_parent_ids]
+    child_refs=[EntityRef(kind="character",id=c.id) for c in spec.characters]
     event=WorldEventRecord(id=event_id,turn_index=state.turn_index,event_type="story_event",
-        summary="新实体已实际进入世界："+ "、".join(p.name for values in _profiles(spec).values() for p in values),
-        actor_ref=entity.ref,target_refs=[EntityRef(kind=kind,id=p.id) for key,kind in
-            (("characters","character"),("factions","faction"),("locations","location")) for p in _profiles(spec)[key]],
-        known_by_character_ids=[owner,*[c.id for c in spec.characters]],
-        source_action_id=event_id,location_id=state.current_location_id,
+        summary=("新生命出生：" if source_event_id else "新实体已实际进入世界：")+
+            "、".join(p.name for values in _profiles(spec).values() for p in values),
+        actor_ref=entity.ref,target_refs=[*parents,*child_refs,*[EntityRef(kind=kind,id=p.id) for key,kind in
+            (("factions","faction"),("locations","location")) for p in _profiles(spec)[key]]],
+        participant_character_ids=[*source_parent_ids,*[c.id for c in spec.characters]],
+        known_by_character_ids=[owner,*[p for p in source_parent_ids if p!=owner],*[c.id for c in spec.characters]],
+        caused_by_event_ids=[source_event_id] if source_event_id else [],
+        source_action_id=event_id,location_id=receipt.location_id if source_event_id else state.current_location_id,
         day_index=state.day_index,minute_of_day=state.minute_of_day,world_time=state.world_time)
     append_receipt(state,event)
     from app.services.npl3_mechanism import digest
