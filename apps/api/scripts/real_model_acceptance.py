@@ -4,6 +4,7 @@ import asyncio
 import json
 import math
 import os
+import sys
 import tempfile
 import time
 from copy import deepcopy
@@ -446,7 +447,76 @@ def build_jev_consumer_fixture():
     )
 
 
+
+def self_check() -> int:
+    """Validate imports, schemas, routing fixtures and consumers without network calls."""
+    try:
+        with tempfile.TemporaryDirectory(prefix="eden-real-model-self-check-") as temporary:
+            os.environ["LLM_BASE_URL"] = BASE_URL
+            os.environ["LLM_API_KEY"] = "self-check-only-not-a-real-key"
+            os.environ["LLM_MODEL"] = PRIMARY_MODEL
+            os.environ["LLM_CHAT_COMPLETIONS_PATH"] = "/chat/completions"
+            os.environ["JEV_ENABLED"] = "true"
+            os.environ["JEV_MODEL"] = JEV_MODEL
+            os.environ.pop("JEV_API_KEY", None)
+            os.environ["EDEN_DATABASE_PATH"] = str(Path(temporary) / "self-check.sqlite3")
+            os.environ["EDEN_BUDGET_ENABLED"] = "true"
+            os.environ["EDEN_SESSION_BUDGET_USD"] = "0.10"
+            os.environ["EDEN_PRIMARY_INPUT_USD_PER_MILLION"] = str(PRIMARY_RATES["input"])
+            os.environ["EDEN_PRIMARY_CACHED_INPUT_USD_PER_MILLION"] = str(PRIMARY_RATES["cached_input"])
+            os.environ["EDEN_PRIMARY_OUTPUT_USD_PER_MILLION"] = str(PRIMARY_RATES["output"])
+            os.environ["EDEN_JEV_INPUT_USD_PER_MILLION"] = str(JEV_RATES["input"])
+            os.environ["EDEN_JEV_CACHED_INPUT_USD_PER_MILLION"] = str(JEV_RATES["cached_input"])
+            os.environ["EDEN_JEV_OUTPUT_USD_PER_MILLION"] = str(JEV_RATES["output"])
+
+            from fastapi.testclient import TestClient
+            from app.main import app
+            from app.services.decision_router import route_player_action
+            from app.services.jev_client import JevClient
+            from app.services.jev_simulation import build_social_decision_batch
+            from app.services.llm_client import OpenAICompatibleClient
+            from app.services.task_routing import classify_player_task
+            from app.services.world_profile import resolve_world_profile
+
+            world, state, request = build_jev_consumer_fixture()
+            profile = resolve_world_profile(world.world_bible)
+            if profile.rule_package is None or "practice" not in profile.rule_package.actions:
+                raise AssertionError("SELF_CHECK_RULE_PACKAGE_INVALID")
+            eligibility = classify_player_task(request)
+            if eligibility.route != "jev" or eligibility.category != "structured_intent":
+                raise AssertionError("SELF_CHECK_PLAYER_ROUTE_NOT_JEV")
+
+            payload, questions, metadata = build_social_decision_batch(world, state)
+            if not questions or list(questions) != list(metadata):
+                raise AssertionError("SELF_CHECK_SOCIAL_BATCH_INVALID")
+            if "faction_guild" not in questions or "npc_mira" not in questions:
+                raise AssertionError("SELF_CHECK_FACTION_OR_NPC_QUESTION_MISSING")
+
+            primary = OpenAICompatibleClient()
+            jev = JevClient()
+            if not primary.configured or primary.model != PRIMARY_MODEL:
+                raise AssertionError("SELF_CHECK_PRIMARY_CLIENT_CONFIGURATION_INVALID")
+            if not jev.configured or jev.model != JEV_MODEL or jev.api_key_source != "shared_command_code":
+                raise AssertionError("SELF_CHECK_JEV_CLIENT_CONFIGURATION_INVALID")
+
+            with TestClient(app, raise_server_exceptions=False) as client:
+                health = client.get("/api/health")
+                if health.status_code != 200:
+                    raise AssertionError("SELF_CHECK_API_HEALTH_FAILED")
+
+        print(
+            "REAL_MODEL_SELF_CHECK_PASS: API imports, model allowlist, JEV player route, "
+            "NPC/faction batch and isolated health check validated; no provider HTTP request made."
+        )
+        return 0
+    except Exception as error:
+        print(f"REAL_MODEL_SELF_CHECK_FAIL: {type(error).__name__}")
+        return 1
+
+
 def run() -> int:
+    if "--self-check" in sys.argv:
+        return self_check()
     api_key = os.getenv("LLM_API_KEY", "").strip()
     report: dict[str, Any] = {
         "baseline": "F9 accepted SHA 7f2d9e16974e300a97e53104d1b55ebca21b8b07",
