@@ -32,6 +32,7 @@ JEV_RATES = {"input": 0.042, "cached_input": 0.0, "output": 0.0}
 MAX_PROVIDER_CALLS = 8
 MAX_ESTIMATED_RUN_COST_USD = 0.10
 MAX_PRIMARY_OUTPUT_TOKENS = 8192
+DEFAULT_PRIMARY_THINKING_OUTPUT_TOKENS = 65536
 
 
 def estimate_tokens(value: str) -> int:
@@ -113,13 +114,25 @@ class ProviderCallGuard:
         if url.rstrip("/") == CHAT_ENDPOINT:
             if model != PRIMARY_MODEL:
                 raise RuntimeError("REAL_TEST_MODEL_ALLOWLIST_VIOLATION")
-            requested_max = safe_int(body.get("max_tokens")) or MAX_PRIMARY_OUTPUT_TOKENS
-            body["max_tokens"] = min(MAX_PRIMARY_OUTPUT_TOKENS, max(1, requested_max))
             input_text = json.dumps(body.get("messages", []), ensure_ascii=False, separators=(",", ":"))
             input_estimate = estimate_tokens(input_text)
+            if body.get("max_tokens") is not None:
+                requested_max = safe_int(body.get("max_tokens")) or MAX_PRIMARY_OUTPUT_TOKENS
+                body["max_tokens"] = min(MAX_PRIMARY_OUTPUT_TOKENS, max(1, requested_max))
+                effective_output_reserve = body["max_tokens"]
+            elif "请只回复：OK" in input_text:
+                # Keep the standalone connectivity probe cheap; world compilation
+                # itself retains the provider's real default output budget.
+                body["max_tokens"] = 32
+                effective_output_reserve = 32
+            else:
+                # Production World Compiler omits max_tokens. DeepSeek V4.1 Flash
+                # defaults to 64K in thinking mode; reserve that full ceiling
+                # without changing the actual provider request body.
+                effective_output_reserve = DEFAULT_PRIMARY_THINKING_OUTPUT_TOKENS
             reserve = (
                 input_estimate * PRIMARY_RATES["input"]
-                + body["max_tokens"] * PRIMARY_RATES["output"]
+                + effective_output_reserve * PRIMARY_RATES["output"]
             ) / 1_000_000
             provider = "deepseek"
             endpoint = "chat/completions"
@@ -158,6 +171,8 @@ class ProviderCallGuard:
             "estimated_cost_usd": None,
             "cost_source": "preflight_estimate",
             "preflight_upper_bound_usd": round(reserve, 8),
+            "reserved_output_tokens": effective_output_reserve,
+            "request_max_tokens": body.get("max_tokens"),
             "error_type": None,
             "response_shape": None,
         }
@@ -557,7 +572,10 @@ def run() -> int:
         "pricing_basis": {
             "deepseek_v4_1_flash_usd_per_1m": PRIMARY_RATES,
             "typesafe_jev_1_14_0_usd_per_1m": JEV_RATES,
-            "note": "DeepSeek uses conservative peak rates for the preflight cap; actual rates vary by peak/off-peak window.",
+            "deepseek_default_thinking_output_tokens": DEFAULT_PRIMARY_THINKING_OUTPUT_TOKENS,
+            "product_primary_timeout_seconds": 60,
+            "diagnostic_timeout_seconds": 180,
+            "note": "DeepSeek uses conservative peak rates for the preflight cap; actual rates vary by peak/off-peak window. World Compiler omits max_tokens in production and therefore uses the provider default.",
         },
     }
 
