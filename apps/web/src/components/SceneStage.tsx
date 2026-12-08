@@ -1,12 +1,11 @@
 import { useEffect, useState } from "react";
-import { loadPortraitPack } from "../data/portraitPack";
+import { loadBackgroundPack } from "../data/backgroundPack";
 import { loadOrInitializeFullAppearance, playerPortraitImageUrl, type FullAppearanceRecord } from "../lib/worldClient";
 import { FullPortrait } from "./FullPortrait";
 import { loadFullPortraitPack } from "../data/fullPortraitPack";
 import { isFullPortraitProfile, resolveFullPortrait, visiblePortraitPlans, previewPortrait, type FullPortraitManifest, type FullPortraitProfile } from "../lib/fullPortraitLibrary";
-import { resolveBackground, visualTheme, type PortraitManifest } from "../lib/portraitAssembly";
+import { resolveBackground, visualTheme, type BackgroundManifest } from "../lib/backgroundLibrary";
 import { PixiBackdrop } from "./PixiBackdrop";
-import { resolveCharacterAsset } from "../data/assetManifest";
 import type { ScenePlan, WorldDefinition } from "../types";
 
 interface SceneStageProps {
@@ -28,19 +27,19 @@ export function SceneStage({
   sessionId = null,
   playerAppearance
 }: SceneStageProps) {
-  const [pack, setPack] = useState<PortraitManifest | null>(null);
+  const [backgroundPack, setBackgroundPack] = useState<BackgroundManifest | null>(null);
   const [fullPack, setFullPack] = useState<FullPortraitManifest | null>(null);
   const [savedAppearances, setSavedAppearances] = useState<{session: string; worldId: string; profiles: Map<string, FullAppearanceRecord | null>} | null>(null);
   const [brokenBackground, setBrokenBackground] = useState<string | null>(null);
   useEffect(() => {
     let active = true;
-    void loadPortraitPack().then(value => { if (active) setPack(value); });
+    void loadBackgroundPack().then(value => { if (active) setBackgroundPack(value); });
     void loadFullPortraitPack().then(value => { if (active) setFullPack(value); });
     return () => { active = false; };
   }, []);
   const theme = visualTheme(world.world_bible.genre, world.world_bible.era);
   const locationId = scene?.background_location_id || currentLocationId;
-  const background = pack ? resolveBackground(pack, theme, locationId || "") : null;
+  const background = backgroundPack ? resolveBackground(backgroundPack, theme, locationId || "") : null;
   const location = world.world_bible.locations.find((item) => item.id === locationId);
   const allPlannedCharacters = scene?.characters?.length
     ? scene.characters
@@ -103,7 +102,6 @@ export function SceneStage({
             (item) => item.id === plan.character_id
           );
           const name = character?.name || (plan.character_id === "speaker" ? speakerName : plan.character_id);
-          const asset = character ? resolveCharacterAsset(character) : null;
           const record = character && savedAppearances?.session === sessionId && savedAppearances.worldId === world.id
             ? savedAppearances.profiles.get(character.id) : null;
           const appearance = character && playerAppearance?.characterId === character.id ? playerAppearance.profile : record?.profile;
@@ -125,8 +123,7 @@ export function SceneStage({
               key={plan.character_id}
               aria-label={name + (isSpeaker ? "，当前发言人物" : "")}
             >
-              {!fullProfile && !portrait && !record?.sex && asset && !sessionId ? <img src={asset.src} alt={asset.alt} style={{opacity:isSpeaker ? 1 : 0.55}} />
-                : <FullPortrait portrait={portrait} uploadSrc={uploadSrc} name={name} sex={fullProfile?.sex ?? portrait?.sex ?? record?.sex ?? null} active={isSpeaker} />}
+              <FullPortrait portrait={portrait} uploadSrc={uploadSrc} name={name} sex={fullProfile?.sex ?? portrait?.sex ?? record?.sex ?? null} active={isSpeaker} />
               <span className="scene-character-name">{name}</span>
             </div>
           );
