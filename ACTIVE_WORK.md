@@ -30,3 +30,5 @@
 - 首轮原生激活冻结 `960bfb0ea4c964ea51b222a12203fe245a7477d0`，CI [48084026537](https://github.com/dghhjii/Project-Eden/actions/runs/48084026537)，180 passed / 0 failed / 1 warning / 9.92s。新人物/组织/地点原生账户、日程、亲子范围，实际 OAE 生产、双 API/存档验证通过。追加真实任务/计划/行动、动态私有地点及投影统一，待专项结果。
 
 - 动态原生任务/计划/行动、动态私有地点冻结 `085634fd00bbe8eb362fc8b99f1a43e669c11e7e`，CI [48084628218](https://github.com/dghhjii/Project-Eden/actions/runs/48084628218)，182 passed / 0 failed / 1 warning / 10.35s。新增真实保存回溯锚点/单存档 SQLite 原子回溯/历史审计及请求墓碑，拒绝擦除真实 provider 使用，待专项验证。
+
+- 存档回溯冻结 `6e9a8a00a4127c7f8102341e4dbbe7ee6dc6f51a`，CI [48085450577](https://github.com/dghhjii/Project-Eden/actions/runs/48085450577)，212 passed / 0 failed / 1 warning / 9.81s。SQLite v12 会话锚点/回溯、全快照/历史恢复、请求墓碑、备份恢复、迁移及 F11 回归；付费使用变化时拒绝回溯避免抹账。新增 NPC 通用生命、死亡门禁、授权复活及动态子女出生年龄，待专项验证。

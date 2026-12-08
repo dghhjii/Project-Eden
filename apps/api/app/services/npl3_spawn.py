@@ -42,6 +42,7 @@ class Template(DomainModel):
 class Activation(DomainModel):
     fingerprint: StrictStr=Field(pattern=r"^[0-9a-f]{64}$")
     turn: StrictInt=Field(ge=1)
+    activated_minute: StrictInt|None=Field(default=None,ge=0)
     receipt: StrictStr=Field(pattern=r"^npl3-[0-9a-f]{48}$")
     event_id: StrictStr=Field(pattern=r"^npl3-spawn-[0-9a-f]{40}$")
 
@@ -268,7 +269,8 @@ def activate(world,state,owner,step,identity):
     if len(state.tasks)+len(spec.tasks)>100 or any(t.location_id!=state.current_location_id for t in spec.tasks):
         raise ValueError('runtime initial tasks require actual current location and capacity')
     event_id=_event_id(world,entity,identity)
-    record=Activation(fingerprint=fp,turn=state.turn_index,receipt=identity,event_id=event_id)
+    from app.services.opportunity_rules import clock
+    record=Activation(fingerprint=fp,turn=state.turn_index,activated_minute=clock(state),receipt=identity,event_id=event_id)
     state.entity_states.append(EntityState(ref=entity.ref,components={STATE:ComponentInstance(
         type_id=STATE,data=record.model_dump(mode="json"))}))
     projected=project_world(world,state)
@@ -304,3 +306,20 @@ def activate(world,state,owner,step,identity):
             goal_character_id=task.actor_id,goal_id=task.goal_id,location_id=task.location_id,
             related_event_ids=[event_id],created_turn=state.turn_index,updated_turn=state.turn_index))
     return event.summary
+
+
+def birth_minute(world,state,actor_id):
+    from app.services.opportunity_rules import clock
+    for entry in templates(world).values():
+        if not any(c.id==actor_id for c in entry[1].characters):
+            continue
+        record=_record(state,entry)
+        if record is None:
+            return None
+        if record.activated_minute is not None:
+            if record.activated_minute>clock(state):
+                raise ValueError("future runtime birth")
+            return record.activated_minute
+        event=next(e for e in state.events if e.id==record.event_id)
+        return (event.day_index-1)*1440+event.minute_of_day
+    return None

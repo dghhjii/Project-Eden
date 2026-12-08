@@ -756,7 +756,7 @@ def _proposal(world, previous, state, key, config, *, manual=None, receipts=(), 
     cursor = cursor_for(state, entity, fingerprint)
     owner = effective_owner(spec, cursor)
     from app.services.npl3_life import dead, revival_spec
-    if dead(world,state,owner) and not (manual==key and revival_spec(spec)):
+    if dead(world,state,owner) and not (manual==key and revival_spec(spec,owner)):
         return None
     if (not cursor.enabled or cursor.retired or expires(spec, cursor, state)
             or (spec.acquire_event_id is not None and cursor.acquired_turn is None)
@@ -902,6 +902,8 @@ def candidate_state(world, previous, state, proposal, *, manual=None, receipts=(
         values = expected.entity_attributes["character:"+owner]
         values[spec.attribute_id] = checked_integer_add(attr, values[spec.attribute_id], proposal.delta)
         summary = f"{attr.label}{proposal.delta:+d}。" + (f"（合计{proposal.executions}次）" if proposal.executions > 1 else "")
+    from app.services.npl3_life import reconcile_presence
+    reconcile_presence(world,expected)
     updated = cursor.model_copy(update={"count": cursor.count+proposal.executions, "last_turn": proposal.turn,
         "last_minute": proposal.minute, "last_period": proposal.period, "last_event_id": proposal.identity,
         "period_observed": spec.trigger.kind == "period", **extra})

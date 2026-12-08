@@ -454,6 +454,7 @@ def resolve_npc_presence(
     day_index: int,
     minute_of_day: int,
     npc_travel: list[NPCTravelRecord] | None = None,
+    *, life_state=None,
 ):
     """Resolve schedule presence, overridden by the latest persistent NPC journey."""
     weekday = (day_index - 1) % 7
@@ -467,8 +468,12 @@ def resolve_npc_presence(
         if previous is None or travel.departure_absolute_minute > previous.departure_absolute_minute:
             latest_travel[travel.character_id] = travel
 
+    from app.services.npl3_life import dead_ids
+    unavailable=dead_ids(world,life_state,absolute_minute) if life_state is not None else set()
     presence = []
     for character in world.world_bible.characters:
+        if character.id in unavailable:
+            continue
         travel = latest_travel.get(character.id)
         if travel:
             next_schedule_start: int | None = None
@@ -2147,7 +2152,7 @@ class StateTransitionService:
             world,
             current_state.day_index,
             current_state.minute_of_day,
-            current_state.npc_travel,
+            current_state.npc_travel, life_state=current_state,
         )
         start_presence_by_id = {item.character_id: item for item in start_presence}
         characters_by_id = {item.id: item for item in world.world_bible.characters}
@@ -2310,8 +2315,8 @@ class StateTransitionService:
         for proposal_index, proposal in enumerate(delta.npc_interactions):
             actor_id = proposal.actor_character_id.strip()
             target_id = proposal.target_character_id.strip()
-            if actor_id not in character_ids or target_id not in character_ids:
-                warnings.append("忽略了引用未知人物的 NPC 互动。")
+            if actor_id not in character_ids or target_id not in character_ids or dead(world,state,actor_id) or dead(world,state,target_id):
+                warnings.append("忽略了引用未知或死亡人物的 NPC 互动。")
                 continue
             if actor_id == target_id:
                 warnings.append("忽略了人物与自己互动的提议。")
@@ -2557,7 +2562,7 @@ class StateTransitionService:
             ))
             if (
                 not actor_ids
-                or any(character_id not in character_ids for character_id in actor_ids)
+                or any(character_id not in character_ids or dead(world,state,character_id) for character_id in actor_ids)
                 or any(
                     character_id not in faction_members_by_id[faction_id]
                     or (faction_id not in configured_organizations
@@ -3131,6 +3136,9 @@ class StateTransitionService:
                         target_id = None
                     if target_id is not None and target_id not in known_entities:
                         warnings.append("通用行动引用了不存在的人物或势力。")
+                        continue
+                    if target_id is not None and target_id.startswith('character:') and dead(world,state,target_id.split(':',1)[1]):
+                        warnings.append('通用行动目标已死亡。')
                         continue
                     actor_location_id = state.current_location_id if state.current_location_id in location_ids else None
                     if proposal.location_id and proposal.location_id not in location_ids:
@@ -3739,7 +3747,7 @@ class StateTransitionService:
                             continue
 
                         witnesses_at_time = resolve_npc_presence(
-                            world, day_index, entry.start_minute, state.npc_travel
+                            world, day_index, entry.start_minute, state.npc_travel,life_state=state
                         )
                         actor_presence = next(
                             (item for item in witnesses_at_time if item.character_id == character.id),
@@ -3940,7 +3948,7 @@ class StateTransitionService:
         # Generic story-event knowledge is scoped from the post-transition
         # world position, not from the model's known_by_character_ids claim.
         event_presence = resolve_npc_presence(
-            world, state.day_index, state.minute_of_day, state.npc_travel
+            world, state.day_index, state.minute_of_day, state.npc_travel,life_state=state
         )
         if protagonist_id is not None and state.current_location_id in location_ids:
             event_presence = [
@@ -4454,8 +4462,8 @@ class StateTransitionService:
             if not plan_id or plan_id != proposal.id.strip() or plan_id in plans_by_id:
                 warnings.append("忽略了无效或重复的 NPC 计划 ID。")
                 continue
-            if character_id not in character_ids or goal_key not in goal_definitions:
-                warnings.append("忽略了引用未知人物或未知人物目标的 NPC 计划。")
+            if character_id not in character_ids or goal_key not in goal_definitions or dead(world,state,character_id):
+                warnings.append("忽略了引用未知或死亡人物的 NPC 计划。")
                 continue
             goal_record = goal_records.get(goal_key)
             if (
@@ -4559,7 +4567,7 @@ class StateTransitionService:
 
         # The Story Director may execute at most one validated step per NPC per turn.
         action_presence = resolve_npc_presence(
-            world, state.day_index, state.minute_of_day, state.npc_travel
+            world, state.day_index, state.minute_of_day, state.npc_travel,life_state=state
         )
         action_presence_by_id = {item.character_id: item for item in action_presence}
         action_owners_seen = (
@@ -4588,9 +4596,9 @@ class StateTransitionService:
             if (
                 not action_id
                 or action_id != proposal.id.strip()
-                or character_id not in character_ids
+                or character_id not in character_ids or dead(world,state,character_id)
             ):
-                warnings.append("忽略了包含无效 ID 或未知人物的 NPC 行动。")
+                warnings.append("忽略了包含无效 ID 或未知/死亡人物的 NPC 行动。")
                 continue
             if character_id in action_owners_seen:
                 warnings.append("每个人物每回合最多执行一个自主行动。")
@@ -5229,8 +5237,8 @@ class StateTransitionService:
             target_id = proposal.target_character_id.strip()
             source_character = characters_by_id.get(source_id)
             target_character = characters_by_id.get(target_id)
-            if source_character is None or target_character is None:
-                warnings.append("忽略了引用未知人物的 NPC 关系变化。")
+            if source_character is None or target_character is None or dead(world,state,source_id) or dead(world,state,target_id):
+                warnings.append("忽略了引用未知或死亡人物的 NPC 关系变化。")
                 continue
             if (
                 source_id == target_id
@@ -5429,7 +5437,7 @@ class StateTransitionService:
                 ))
 
         state.npc_presence = resolve_npc_presence(
-            world, state.day_index, state.minute_of_day, state.npc_travel
+            world, state.day_index, state.minute_of_day, state.npc_travel,life_state=state
         )
         state.turn_index = max(0, turn_index)
         state.explored_location_ids = list(dict.fromkeys(state.explored_location_ids))[-200:]

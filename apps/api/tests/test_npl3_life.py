@@ -114,3 +114,55 @@ def test_real_http_death_gate_and_revive(offline,saved):
     assert not life.dead(world,state)
     if saved:
         assert get_session(sid)["world_state"]==state
+
+
+def test_npc_death_blocks_real_rules_and_presence_and_authorized_revival():
+    from app.schemas import NPCScheduleEntry
+    world,_=case()
+    npc=next(c for c in world.world_bible.characters if c.id=="mira")
+    npc.daily_schedule=[NPCScheduleEntry(id="work",start_minute=0,end_minute=1440,location_id="port",activity="工作")]
+    world.world_bible.entities.append(EntityDefinition(ref=EntityRef(kind=life.KIND,id="mira-life"),name="人物生命",
+        provenance=EntityProvenance(note="Synthetic reviewed life"),
+        components={life.CONFIG:ComponentInstance(type_id=life.CONFIG,data={
+          "owner_id":"mira","controller_id":"hero","health_attribute":"hp","initial_age_years":20,"lifespan_years":80})}))
+    actions=world.world_bible.mechanics["actions"]
+    actions["hit"]={"label":"打击","minutes":15,"requires_target":True,"same_location":True,"success_percent":100,
+        "success_effects":[{"role":"target","attribute":"hp","op":"add","value":-10}]}
+    actions["heal"]={"label":"治疗","minutes":15,"requires_target":True,"success_percent":100,
+        "success_effects":[{"role":"target","attribute":"hp","op":"add","value":5}]}
+    state=create_initial_world_state(world)
+    state=configure(world,state,"revive-npc",cfg("life_revive",target_id="mira"))
+    def action(state,key):
+        return StateTransitionService.apply_with_outcome(world,state,StateDelta(time_advance_minutes=15,
+            rule_actions=[RuleActionProposal(action_id=key,target_entity_id="character:mira",summary=actions[key]["label"])]),
+            state.turn_index+1,player_action=actions[key]["label"]).state
+    killed=action(state,"hit")
+    assert life.dead(world,killed,"mira") and not life.dead(world,killed)
+    assert "mira" not in [p.character_id for p in killed.npc_presence]
+    denied=action(killed,"heal")
+    assert life.dead(world,denied,"mira")
+    assert denied.entity_attributes["character:mira"]["hp"]==0
+    revived,view=use(world,denied,"revive-npc")
+    assert view and not life.dead(world,revived,"mira")
+    assert revived.entity_attributes["character:mira"]["hp"]==10
+    assert "mira" in [p.character_id for p in revived.npc_presence]
+    assert migrate_world_state(world,revived.model_dump(mode="json"))[0]==revived
+
+
+def test_spawned_child_age_starts_at_actual_birth():
+    from test_npl3_spawn import case as spawn_case,config,ID
+    world,_=spawn_case()
+    world.world_bible.mechanics["attributes"]["hp"]={"label":"生命","kind":"integer","default":10,"minimum":0,"maximum":10}
+    world.world_bible.entities.append(EntityDefinition(ref=EntityRef(kind=life.KIND,id="new-life"),name="出生生命",
+        provenance=EntityProvenance(note="Synthetic reviewed child"),
+        components={life.CONFIG:ComponentInstance(type_id=life.CONFIG,data={
+          "owner_id":ID,"controller_id":"hero","health_attribute":"hp","initial_age_years":0,"lifespan_years":80})}))
+    state=create_initial_world_state(world)
+    assert life.status(world,state,ID) is None
+    state.day_index=365*10+1
+    state.minute_of_day=480
+    state.world_time=f"第 {state.day_index} 天 08:00"
+    state=configure(world,state,"spawn",config())
+    born,view=use(world,state,"spawn")
+    assert view and life.status(world,born,ID)["age_minutes"]==0
+    assert migrate_world_state(world,born.model_dump(mode="json"))[0]==born

@@ -204,6 +204,9 @@ def permitted(world, state, faction_id, actor_id, action):
     try:
         from app.services.npl3_spawn import project_world,PREFIX
         world=project_world(world,state)
+        from app.services.npl3_life import dead
+        if dead(world,state,actor_id):
+            return False
         configured = policies(world)
         if faction_id not in configured:
             return not faction_id.startswith(PREFIX)

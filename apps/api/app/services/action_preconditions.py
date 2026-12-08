@@ -402,6 +402,11 @@ def validate_action_preconditions(
             context, issues, request.actor_ref,
             code="actor_unresolved", field="request.actor_ref",
         )
+    from app.services.npl3_life import dead_ids
+    unavailable=dead_ids(context.world,context.state)
+    for ref in (request.actor_ref,*request.target_refs,*request.participant_refs,*proposal.target_refs,*proposal.participant_refs):
+        if ref.kind=='character' and ref.id in unavailable:
+            _add_issue(issues,code='actor_dead',field='proposal',subject_ref=ref,message='A deceased actor cannot participate in ordinary actions.')
     # An authored item definition is not evidence of physical availability.
     # Lifecycle itself is the sole exception: it brings an absent item into
     # the accepted scene, or advances a visible item's reviewed phase.

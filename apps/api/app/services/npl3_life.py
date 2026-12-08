@@ -1,4 +1,4 @@
-"""Opt-in protagonist vitality/lifespan using real F2 accounts and F3 game time.
+"""Opt-in actor vitality/lifespan using real F2 accounts and F3 game time.
 
 No parallel simulation clock or invented wounds. The world explicitly selects
 the bounded health account. Ordinary rule settlement remains authoritative.
@@ -21,6 +21,7 @@ MAX_EXTENSION=10000*YEAR
 class Policy(DomainModel):
     owner_id: StrictStr=Field(min_length=1,max_length=64)
     health_attribute: StrictStr=Field(min_length=1,max_length=64)
+    controller_id: StrictStr|None=Field(default=None,min_length=1,max_length=64)
     initial_age_years: StrictInt=Field(ge=0,le=10000)
     lifespan_years: StrictInt=Field(ge=1,le=10000)
 
@@ -31,29 +32,41 @@ class LifeState(DomainModel):
     protected_until: StrictInt=Field(default=0,ge=0)
     last_receipt: StrictStr=Field(pattern=r"^npl3-[0-9a-f]{48}$")
     last_turn: StrictInt=Field(ge=1)
+    last_controller: StrictStr|None=Field(default=None,min_length=1,max_length=64)
 
 
-def policy(world):
+def policies(world):
     rows=[e for e in world.world_bible.entities if e.ref.kind==KIND or CONFIG in e.components]
     if not rows:
-        return None
+        return {}
     from app.services.npl3_mechanism import player,digest
-    if len(rows)!=1:
-        raise ValueError("exactly one reviewed protagonist life policy")
-    entity=rows[0]
-    if (entity.ref.kind!=KIND or set(entity.components)!={CONFIG} or entity.attribute_schema
-            or entity.components[CONFIG].schema_version!=1
-            or entity.provenance.source_kind!="creative_addition" or not entity.provenance.note.strip()):
-        raise ValueError("life policy must be reviewed")
-    spec=Policy.model_validate(entity.components[CONFIG].data)
+    from app.services.npl3_spawn import templates as spawn_templates
+    if len(rows)>32:
+        raise ValueError("life policy capacity")
+    native={c.id for c in world.world_bible.characters}
+    future={c.id for _,spec,_ in spawn_templates(world).values() for c in spec.characters}
     package=resolve_world_profile(world.world_bible).rule_package
-    attr=package.attributes.get(spec.health_attribute) if package else None
-    if (spec.owner_id!=player(world) or spec.initial_age_years>=spec.lifespan_years
-            or attr is None or attr.kind!="integer" or attr.minimum!=0
-            or attr.maximum is None or attr.default<=0 or spec.health_attribute in _protected(package)):
-        raise ValueError("life policy needs reviewed positive bounded protagonist vitality")
-    return entity,spec,attr,digest([entity.model_dump(mode="json"),attr.model_dump(mode="json")])
+    result={}
+    for entity in rows:
+        if (entity.ref.kind!=KIND or set(entity.components)!={CONFIG} or entity.attribute_schema
+                or entity.components[CONFIG].schema_version!=1
+                or entity.provenance.source_kind!="creative_addition" or not entity.provenance.note.strip()):
+            raise ValueError("life policy must be reviewed")
+        spec=Policy.model_validate(entity.components[CONFIG].data)
+        attr=package.attributes.get(spec.health_attribute) if package else None
+        if (spec.owner_id not in native|future or spec.owner_id in result
+                or spec.controller_id is not None and spec.controller_id!=player(world)
+                or spec.initial_age_years>=spec.lifespan_years
+                or attr is None or attr.kind!="integer" or attr.minimum!=0
+                or attr.maximum is None or attr.default<=0 or spec.health_attribute in _protected(package)):
+            raise ValueError("life policy needs reviewed positive bounded actor vitality")
+        result[spec.owner_id]=(entity,spec,attr,digest([entity.model_dump(mode="json"),attr.model_dump(mode="json")]))
+    return result
 
+
+def policy(world,owner=None):
+    from app.services.npl3_mechanism import player
+    return policies(world).get(owner if owner is not None else player(world))
 
 def _record(state,entity,fp):
     rows=[r for r in state.entity_states if r.ref==entity.ref]
@@ -68,23 +81,28 @@ def _record(state,entity,fp):
     return record
 
 
-def status(world,state,owner=None):
-    entry=policy(world)
-    if entry is None:
-        return None
+def _status(world,state,entry,at_minute=None):
     entity,spec,attr,fp=entry
-    if owner is not None and owner!=spec.owner_id:
+    from app.services.npl3_spawn import PREFIX,birth_minute
+    born=birth_minute(world,state,spec.owner_id) if spec.owner_id.startswith(PREFIX) else 480
+    if born is None:
         return None
     record=_record(state,entity,fp)
     hp=state.entity_attributes["character:"+spec.owner_id][spec.health_attribute]
     attr.check(hp)
-    age=spec.initial_age_years*YEAR+max(0,clock(state)-480)
+    now=clock(state) if at_minute is None else at_minute
+    age=spec.initial_age_years*YEAR+max(0,now-born)
     deadline=spec.lifespan_years*YEAR+(record.extended_minutes if record else 0)
     protection=record.protected_until if record else 0
     age_dead=age>=deadline
     return {"health":hp,"age_minutes":age,"lifespan_minutes":deadline,
             "protected_until":protection,"age_dead":age_dead,
-            "dead":age_dead or (hp==0 and clock(state)>=protection)}
+            "dead":age_dead or (hp==0 and now>=protection)}
+
+
+def status(world,state,owner=None):
+    entry=policy(world,owner)
+    return _status(world,state,entry) if entry is not None else None
 
 
 def dead(world,state,owner=None):
@@ -92,9 +110,23 @@ def dead(world,state,owner=None):
     return value is not None and value["dead"]
 
 
-def revival_spec(spec):
+def dead_ids(world,state,at_minute=None):
+    return {owner for owner,entry in policies(world).items()
+            if (value:=_status(world,state,entry,at_minute)) is not None and value["dead"]}
+
+
+def reconcile_presence(world,state):
+    if not policies(world):
+        return
+    from app.services.npl3_spawn import project_world
+    from app.services.state_transition import resolve_npc_presence
+    world=project_world(world,state)
+    state.npc_presence=resolve_npc_presence(world,state.day_index,state.minute_of_day,state.npc_travel,life_state=state)
+
+def revival_spec(spec,owner=None):
     return (spec.authority=="bundle" and spec.trigger.kind=="manual" and spec.bundle is not None
             and len(spec.bundle.effects)==1 and spec.bundle.effects[0].kind=="life_revive"
+            and (owner is None or (spec.bundle.effects[0].target_id or spec.owner_id)==owner)
             and spec.bundle.rewards is None and spec.bundle.growth is None)
 
 
@@ -104,21 +136,26 @@ def revival_command(world,state,text):
     if parsed is None or parsed[1]!="使用":
         return False
     item=configs(world,state).get(parsed[0])
-    return item is not None and revival_spec(item[1])
+    from app.services.npl3_mechanism import player
+    return item is not None and revival_spec(item[1],player(world))
 
 
 def validate_step(world,package,mechanism,step):
     from app.services.npl3_effects import _expression
-    entry=policy(world)
+    target=step.target_id or mechanism.owner_id
+    entry=policy(world,target)
     fields={"kind","minimum_level"}
+    if step.target_id is not None:
+        fields.add('target_id')
+    if target!=mechanism.owner_id and (entry is None or entry[1].controller_id!=mechanism.owner_id or mechanism.trigger.kind!='manual'):
+        raise ValueError('life target requires reviewed controller')
     if step.kind=="life_restore":
         fields.add("amount")
     elif step.kind in {"life_extend","life_protect"}:
         fields.add("duration_minutes")
     elif step.duration_minutes is not None:
         fields.add("duration_minutes")
-    if (entry is None or mechanism.owner_id!=entry[1].owner_id
-            or set(step.model_dump(exclude_none=True))!=fields):
+    if (entry is None or set(step.model_dump(exclude_none=True))!=fields):
         raise ValueError("life effect requires exact reviewed owner policy")
     if step.kind=="life_restore":
         _expression(world,package,mechanism,step.amount,unit=entry[2].unit,receipt_allowed=True)
@@ -127,38 +164,47 @@ def validate_step(world,package,mechanism,step):
 
 
 def validate_snapshot(world,state):
-    entry=policy(world)
+    available=policies(world)
     rows=[r for r in state.entity_states if r.ref.kind==KIND or STATE in r.components]
-    if not entry:
-        if rows:
-            raise ValueError("unbound life record")
-        return
-    entity,spec,attr,fp=entry
-    if any(r.ref!=entity.ref for r in rows):
+    refs={entry[0].ref.storage_key:entry for entry in available.values()}
+    if any(row.ref.storage_key not in refs for row in rows):
         raise ValueError("unbound life state")
-    record=_record(state,entity,fp)
-    status(world,state)
-    if record is None:
-        return
-    if record.protected_until>clock(state)+5256000:
-        raise ValueError("invalid life protection horizon")
-    hits=[e for e in state.events if e.id==record.last_receipt]
-    if not hits and len(state.events)==200 and record.last_turn<state.turn_index:
-        return
-    if (len(hits)!=1 or hits[0].turn_index!=record.last_turn or hits[0].actor_ref is None
-            or hits[0].actor_ref.kind!="custom_mechanism" or hits[0].source_action_id!=record.last_receipt
-            or hits[0].known_by_character_ids!=[spec.owner_id]):
-        raise ValueError("life receipt mismatch")
-
+    for owner,entry in available.items():
+        entity,spec,attr,fp=entry
+        actual=_status(world,state,entry)
+        record=_record(state,entity,fp)
+        if actual is None:
+            if record is not None:
+                raise ValueError("life state for inactive actor")
+            continue
+        if actual["dead"] and any(p.character_id==owner for p in state.npc_presence):
+            raise ValueError("dead actor cannot have active presence")
+        if record is None:
+            continue
+        if record.protected_until>clock(state)+5256000:
+            raise ValueError("invalid life protection horizon")
+        controller=record.last_controller or owner
+        if controller not in {owner,spec.controller_id}:
+            raise ValueError("unreviewed life controller")
+        hits=[e for e in state.events if e.id==record.last_receipt]
+        if not hits and len(state.events)==200 and record.last_turn<state.turn_index:
+            continue
+        if (len(hits)!=1 or hits[0].turn_index!=record.last_turn or hits[0].actor_ref is None
+                or hits[0].actor_ref.kind!="custom_mechanism" or hits[0].source_action_id!=record.last_receipt
+                or hits[0].known_by_character_ids!=[controller]):
+            raise ValueError("life receipt mismatch")
 
 def apply_step(world,baseline,state,owner,step,identity,receipt):
     from app.services.npl3_mechanism import evaluate,number
-    entity,spec,attr,fp=policy(world)
-    if owner!=spec.owner_id:
-        raise ValueError("life owner required")
-    actual=status(world,state,owner)
+    target=step.target_id or owner
+    entity,spec,attr,fp=policy(world,target)
+    if owner not in {spec.owner_id,spec.controller_id}:
+        raise ValueError("life owner/controller required")
+    actual=status(world,state,target)
+    if actual is None:
+        raise ValueError('life target not active')
     record=_record(state,entity,fp) or LifeState(fingerprint=fp,last_receipt=identity,last_turn=state.turn_index)
-    values=state.entity_attributes["character:"+owner]
+    values=state.entity_attributes["character:"+target]
     key=spec.health_attribute
     if step.kind=="life_revive":
         if not actual["dead"]:
@@ -195,6 +241,7 @@ def apply_step(world,baseline,state,owner,step,identity,receipt):
         raise ValueError("lifespan extension capacity")
     record.last_turn=state.turn_index
     record.last_receipt=identity
+    record.last_controller=owner
     # Revalidate model_copy/assignment-derived values before acceptance.
     record=LifeState.model_validate(record.model_dump(mode="json"))
     row=EntityState(ref=entity.ref,components={STATE:ComponentInstance(type_id=STATE,data=record.model_dump(mode="json"))})

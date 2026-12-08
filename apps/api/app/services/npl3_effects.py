@@ -542,6 +542,9 @@ def _apply_step(world,baseline,state,spec,owner,step,receipt,identity,index,leve
         attr.check(amount)
         values[step.attribute]=amount
     elif step.kind=="transfer":
+        from app.services.npl3_life import dead
+        if dead(world,state,step.target_id):
+            raise ValueError("dead recipient requires authorized revival")
         if amount<=0 or old<amount:
             raise ValueError("insufficient transfer balance")
         recipient=state.entity_attributes["character:"+step.target_id]

@@ -499,7 +499,9 @@ def build_social_decision_batch(
     """Build a bounded residual batch after local physical-action reservations."""
     local_actors = {action.character_id for action in local_actions}
     remaining_plan_slots = max(0, MAX_AUTONOMOUS_NPC_ACTIONS_PER_CYCLE - len(local_actions))
-    characters = {item.id: item for item in world.world_bible.characters}
+    from app.services.npl3_life import dead_ids
+    unavailable=dead_ids(world,state)
+    characters = {item.id: item for item in world.world_bible.characters if item.id not in unavailable}
     faction_definitions = {item.id: item for item in world.world_bible.factions}
     faction_states = {item.faction_id: item for item in state.faction_states}
     faction_key_counts = Counter(_safe_key(key) for key in faction_definitions)
@@ -767,12 +769,12 @@ def build_social_decision_batch(
         ))
 
     current_presence = resolve_npc_presence(
-        world, state.day_index, state.minute_of_day, state.npc_travel
+        world, state.day_index, state.minute_of_day, state.npc_travel,life_state=state
     )
     presence_by_id = {item.character_id: item for item in current_presence}
     npc_items: list[tuple[str, int, dict[str, Any], dict[str, Any]]] = []
     for character in world.world_bible.characters:
-        if character.simulation_tier != "supporting" or character.name == world.protagonist_name:
+        if character.id in unavailable or character.simulation_tier != "supporting" or character.name == world.protagonist_name:
             continue
         known_events = _known_events(state, character.id)
         goals = [
