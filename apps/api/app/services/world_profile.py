@@ -54,7 +54,14 @@ def resolve_world_profile(bible: WorldBible) -> WorldProfile:
     No genre-to-rule mapping, runtime state mutation, or provider call.
     """
     try:
-        package = RulePackage.model_validate(bible.mechanics or {}).model_copy(deep=True)
+        # OAE is a separate, reviewed extension in the existing mechanics
+        # envelope. Validate precisely this reserved extension before parsing
+        # the unchanged strict RulePackage DSL; unknown keys still fail closed.
+        from app.services.oae_organization import CONFIG, OrganizationPolicies
+        mechanics = dict(bible.mechanics or {})
+        if CONFIG in mechanics:
+            OrganizationPolicies.model_validate(mechanics.pop(CONFIG))
+        package = RulePackage.model_validate(mechanics).model_copy(deep=True)
         locations = {item.id for item in bible.locations}
         for rule in package.actions.values():
             check = rule.objective_check

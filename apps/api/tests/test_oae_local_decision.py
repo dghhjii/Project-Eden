@@ -191,3 +191,14 @@ def test_reviewed_oae_template_reaches_actual_ure_math_and_rebinds_office():
     import pytest
     with pytest.raises(ValueError):
         accepted_recipe_plan(world, accepted, plan.id)
+
+
+def test_oae_envelope_preserves_strict_rule_package():
+    from app.services.world_profile import resolve_world_profile
+    world, state = configured()
+    assert resolve_world_profile(world.world_bible).rule_package is not None
+    world.world_bible.mechanics["unknown_extension"] = {}
+    assert resolve_world_profile(world.world_bible).rule_package is None
+    del world.world_bible.mechanics["unknown_extension"]
+    world.world_bible.mechanics[CONFIG]["organizations"]["guild"]["unknown_key"] = True
+    assert resolve_world_profile(world.world_bible).rule_package is None
