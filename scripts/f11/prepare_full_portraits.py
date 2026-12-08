@@ -388,8 +388,8 @@ def create_contact_sheets(pack_path, output_dir, columns=8, per_page=80):
         raise ValueError("Contact sheets must be written outside the portrait asset pack")
     manifest, provenance = load_pack(pack)
     validate_pack(pack, manifest=manifest, provenance=provenance)
-    if output.exists() and any(output.iterdir()):
-        raise ValueError("Contact sheet output directory must be empty")
+    if output.exists() and (not output.is_dir() or any(output.iterdir())):
+        raise ValueError("Contact sheet output directory must be an empty directory")
 
     sex_order = {"female": 0, "male": 1}
     age_order = {"young": 0, "middle": 1, "old": 2}
