@@ -233,6 +233,10 @@ class ProviderCallGuard:
 class GuardedAsyncClient:
     def __init__(self, guard: ProviderCallGuard, **kwargs: Any) -> None:
         self._guard = guard
+        # The product client defaults to 60 seconds. The diagnostic temporarily
+        # allows up to 180 seconds to separate provider capability from that
+        # production timeout; latency remains visible in the sanitized report.
+        kwargs["timeout"] = real_httpx.Timeout(180.0)
         self._inner = real_httpx.AsyncClient(**kwargs)
 
     async def __aenter__(self):
