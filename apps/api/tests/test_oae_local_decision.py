@@ -335,3 +335,37 @@ def test_f2_cannot_force_configured_counterparty_trade():
     result = ActionExecutor().execute(context, request, proposal, preconditions)
     assert result.status == "blocked" and result.reason_code == "group_oae_counterparty_authority_required"
     assert state.model_dump_json() == before
+
+
+def test_f2_rechecks_counterparty_interest_not_only_its_office():
+    from app.schemas import CharacterProfile
+    from app.domain.entities import EntityRef
+    from app.services.action_executor import ActionExecutor
+    from app.services.action_preconditions import build_action_validation_context, validate_action_preconditions
+    from test_group_operation_handler import make_case
+    context, request, proposal = make_case()
+    world, state = context.world, context.state
+    world.world_bible.characters.append(CharacterProfile(id="buyer", name="Buyer", faction_ids=["b"]))
+    state.faction_states[1].member_character_ids = ["buyer"]
+    world.world_bible.mechanics[CONFIG] = {"organizations": {"b": {
+        "offices": {"merchant": {"title": "经办", "actions": ["trade"]}},
+        "assignments": {"buyer": "merchant"}
+    }}}
+    for event in state.events:
+        event.known_by_character_ids.append("buyer")
+    target_refs = [*request.target_refs, EntityRef(kind="character", id="buyer")]
+    request = request.model_copy(update={"target_refs": target_refs})
+    proposal = proposal.model_copy(update={"target_refs": target_refs})
+    context = build_action_validation_context(world, state)
+    checked = validate_action_preconditions(context, request, proposal)
+    assert checked.is_valid, checked.issues
+    assert ActionExecutor().execute(context, request, proposal, checked).status == "accepted"
+    # Same mandate and shared evidence, but receiving food and giving tools
+    # no longer benefits B at its current stock levels.
+    state.faction_states[1].resource_levels = {"food": 80, "tools": 20}
+    context = build_action_validation_context(world, state)
+    checked = validate_action_preconditions(context, request, proposal)
+    before = state.model_dump_json()
+    result = ActionExecutor().execute(context, request, proposal, checked)
+    assert result.status == "blocked" and result.reason_code == "group_oae_counterparty_unwilling"
+    assert state.model_dump_json() == before

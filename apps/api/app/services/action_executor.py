@@ -862,6 +862,20 @@ class GroupOperationHandler:
                 target_resources=target_definition.resources if target_definition else None,
                 target_balances=target.resource_levels if target else None,
             )
+            if payload.operation_kind == "trade" and target_id in configured:
+                from app.services.oae_local_decision import trade_utility
+                # Recompute the counterparty's own decision from validated
+                # balances, rather than treating an office as advance consent.
+                target_people = {c.id: c for c in context.world.world_bible.characters}
+                if target is None or not all(
+                    key in target_people
+                    and target_people[key].name != context.world.protagonist_name
+                    and trade_utility(target_people[key], context.state,
+                        configured[target_id].decision, target.resource_levels,
+                        target_changes, relation.score if relation else 0) > 0
+                    for key in representatives
+                ):
+                    return blocked("group_oae_counterparty_unwilling")
             influence, cohesion, score = calculate_group_social_values(
                 influence=actor.influence, cohesion=actor.cohesion,
                 influence_delta=params.get("influence_delta", 0),

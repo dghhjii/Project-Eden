@@ -35,7 +35,7 @@ jobs:
         run: python -m pip install -r requirements.txt
       - name: Record tested SHA
         run: git rev-parse HEAD
-      - name: Run OAE-02 creative route and authority regression
+      - name: Run OAE-02 final targeted candidate
         run: |
           export EDEN_DATABASE_PATH="$RUNNER_TEMP/eden-oae-targeted.sqlite3"
           python -m pytest tests/test_oae_local_decision.py tests/test_oae_organization.py tests/test_npl2_n03_social_information.py tests/test_group_operation_handler.py tests/test_jev_simulation.py tests/test_ure2_u11_recipe_consumers.py -q -ra --durations=10

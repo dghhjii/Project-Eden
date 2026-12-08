@@ -25,6 +25,19 @@ def _utility(actor, state, policy, action, benefit, allied=0, risk=0):
             - policy.risk_weight * risk)
 
 
+def trade_utility(actor, state, policy, balances, changes, relation):
+    """Exact marginal scarcity benefit for a conserved exchange.
+    With a one-unit swap this is surplus - scarcity - 1. Larger swaps
+    account for diminishing benefit rather than assuming linear profit.
+    """
+    gain = -sum(2 * balances[key] * delta + delta * delta
+                for key, delta in changes.items()) // 2
+    if gain <= 0:
+        return 0
+    return _utility(actor, state, policy, "trade", gain,
+                    max(0, relation) // 10, max(0, -relation))
+
+
 def _reviewed_governance(world):
     from app.services import npl_social_information as n03
     configured = policies(world)
@@ -212,13 +225,12 @@ def select_local_organization_actions(world, state, *, local_actions=(),
                             c, d = target.resource_levels[give], target.resource_levels[receive]
                             if not (a > 0 and b < 100 and c < 100 and d > 0):
                                 continue
-                            gain, other_gain = a - b - 1, d - c - 1
-                            if min(gain, other_gain) <= 0:
-                                continue
-                            scores = [_utility(person, state, decision, "trade", benefit,
-                                               max(0, relation) // 10, max(0, -relation))
-                                      for person, decision, benefit in
-                                      ((actor, policy, gain), (other, target_policy, other_gain))]
+                            scores = [
+                                trade_utility(actor, state, policy, row.resource_levels,
+                                              {give: -1, receive: 1}, relation),
+                                trade_utility(other, state, target_policy, target.resource_levels,
+                                              {give: 1, receive: -1}, relation),
+                            ]
                             add(min(scores), faction_id, actor, shared, "trade",
                                 f"{names[faction_id]}与{names[target_id]}交换一单位{give}与一单位{receive}。",
                                 target_faction_id=target_id, target_character_ids=[other.id],
