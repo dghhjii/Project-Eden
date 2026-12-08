@@ -32,17 +32,23 @@ MAX_INT = 10**12
 
 class Expression(DomainModel):
     op: Literal["const", "attribute", "member_count", "add", "sub", "mul", "div",
-                "mod", "min", "max", "gte", "lte", "eq", "and", "or", "not", "if"]
+                "mod", "min", "max", "gte", "lte", "eq", "and", "or", "not", "if",
+                "pow", "clamp", "member_stat", "faction_resource"]
     value: StrictInt | None = None
     key: StrictStr | None = Field(default=None, max_length=64)
+    scope: StrictStr | None = Field(default=None, max_length=64)
+    aggregate: Literal["sum", "avg", "min", "max", "count"] | None = None
     args: list[Expression] = Field(default_factory=list, max_length=3)
 
 
 class Trigger(DomainModel):
     kind: Literal["manual", "period", "event", "condition"]
-    period_minutes: StrictInt | None = Field(default=None, ge=720, le=525600)
+    period_minutes: StrictInt | None = Field(default=None, ge=1, le=525600)
+    catch_up: StrictBool = False
     phase_minute: StrictInt = Field(default=0, ge=0, le=525599)
     event_type: Literal["rule_action", "npc_action"] | None = None
+    event_rule_id: StrictStr | None = Field(default=None, max_length=64)
+    event_outcome: Literal["success", "partial", "failure"] | None = None
     condition: Expression | None = None
     cooldown_minutes: StrictInt = Field(default=0, ge=0, le=525600)
 
@@ -53,6 +59,8 @@ class Mechanism(DomainModel):
     authority: Literal["external_grant", "external_debit"]
     max_delta: StrictInt = Field(ge=1, le=10**9)
     amount: Expression
+    # Explicit authored read authority; player-created simple mechanisms do not acquire it.
+    member_reads: list[StrictStr] = Field(default_factory=list, max_length=8)
     trigger: Trigger
     max_executions: StrictInt = Field(default=10000, ge=1, le=100000)
 
@@ -77,6 +85,7 @@ class Occurrence:
     source: str
     identity: str
     delta: int
+    executions: int = 1
 
 
 def digest(value):
@@ -129,12 +138,13 @@ def number(value):
     return value
 
 
-def validate_expr(expr, package, world, *, depth=0, nodes=None):
+def validate_expr(expr, package, world, *, member_reads=(), depth=0, nodes=None):
     nodes = [0] if nodes is None else nodes
     nodes[0] += 1
     if depth > 6 or nodes[0] > 32:
         raise ValueError("mechanism expression budget exceeded")
-    arity = {"const": 0, "attribute": 0, "member_count": 0, "not": 1, "if": 3}.get(expr.op, 2)
+    arity = {"const": 0, "attribute": 0, "member_count": 0, "member_stat": 0, "faction_resource": 0,
+             "not": 1, "if": 3, "clamp": 3}.get(expr.op, 2)
     if len(expr.args) != arity:
         raise ValueError("invalid expression arity")
     if expr.op == "const":
@@ -148,10 +158,24 @@ def validate_expr(expr, package, world, *, depth=0, nodes=None):
     elif expr.op == "member_count":
         if sum(f.id == expr.key for f in world.world_bible.factions) != 1:
             raise ValueError("unknown organization")
+    elif expr.op in {"member_stat", "faction_resource"}:
+        factions = [f for f in world.world_bible.factions if f.id == expr.scope]
+        if len(factions) != 1:
+            raise ValueError("unknown organization scope")
+        if expr.op == "member_stat":
+            attr = package.attributes.get(expr.key)
+            if expr.key not in member_reads or attr is None or attr.kind != "integer" or expr.aggregate is None:
+                raise ValueError("member attribute requires explicit reviewed read grant")
+        elif expr.key not in factions[0].resources or expr.aggregate is not None:
+            raise ValueError("unknown organization resource")
     elif expr.key is not None:
         raise ValueError("unexpected expression reference")
+    if expr.op not in {"member_stat", "faction_resource"} and expr.scope is not None:
+        raise ValueError("unexpected expression scope")
+    if expr.op != "member_stat" and expr.aggregate is not None:
+        raise ValueError("unexpected expression aggregate")
     for arg in expr.args:
-        validate_expr(arg, package, world, depth=depth+1, nodes=nodes)
+        validate_expr(arg, package, world, member_reads=member_reads, depth=depth+1, nodes=nodes)
 
 
 def configs(world, state=None):
@@ -180,11 +204,18 @@ def configs(world, state=None):
                 or (tr.kind == "event") != (tr.event_type is not None)
                 or (tr.kind == "condition") != (tr.condition is not None)
                 or (tr.period_minutes is not None and tr.phase_minute >= tr.period_minutes)
-                or (tr.period_minutes is None and tr.phase_minute != 0)):
+                or (tr.period_minutes is None and tr.phase_minute != 0)
+                or ((tr.event_rule_id is not None or tr.event_outcome is not None) and
+                    (tr.kind != "event" or tr.event_type != "rule_action"))
+                or (tr.event_rule_id is not None and tr.event_rule_id not in package.actions)
+                or (tr.catch_up and (tr.kind != "period" or spec.amount.op != "const" or tr.cooldown_minutes))
+                or (tr.period_minutes is not None and tr.period_minutes < 720 and not tr.catch_up)):
             raise ValueError("invalid mechanism trigger")
-        validate_expr(spec.amount, package, world)
+        if len(set(spec.member_reads)) != len(spec.member_reads):
+            raise ValueError("duplicate member read grant")
+        validate_expr(spec.amount, package, world, member_reads=spec.member_reads)
         if tr.condition is not None:
-            validate_expr(tr.condition, package, world)
+            validate_expr(tr.condition, package, world, member_reads=spec.member_reads)
         fingerprint = digest([e.model_dump(mode="json"), package.model_dump(mode="json")])
         result[e.ref.id] = (e, spec, attr, fingerprint)
     return result
@@ -244,6 +275,26 @@ def evaluate(expr, world, state, owner):
         if owner not in row.member_character_ids or not permitted(world, state, expr.key, owner, "internal_reform"):
             raise ValueError("organization membership query not authorized")
         return len(set(row.member_character_ids))
+    if op in {"member_stat", "faction_resource"}:
+        from app.services.oae_organization import policies
+        # Legacy permissive group-action fallback is not a private read grant.
+        if expr.scope not in policies(world) or not permitted(world, state, expr.scope, owner, "internal_reform"):
+            raise ValueError("organization read permission missing")
+        row = next(r for r in state.faction_states if r.faction_id == expr.scope)
+        if op == "faction_resource":
+            return number(row.resource_levels[expr.key])
+        members = sorted(set(row.member_character_ids))
+        if len(members) > 100:
+            raise ValueError("member query capacity")
+        values = [number(state.entity_attributes["character:"+member][expr.key]) for member in members]
+        if expr.aggregate == "count":
+            return len(values)
+        if expr.aggregate == "sum":
+            return number(sum(values))
+        if not values:
+            raise ValueError("empty aggregate")
+        return number({"avg": lambda: sum(values)//len(values), "min": lambda: min(values),
+                       "max": lambda: max(values)}[expr.aggregate]())
     if op == "if":
         return evaluate(expr.args[1 if evaluate(expr.args[0], world, state, owner) else 2], world, state, owner)
     a = evaluate(expr.args[0], world, state, owner)
@@ -256,6 +307,15 @@ def evaluate(expr, world, state, owner):
     b = evaluate(expr.args[1], world, state, owner)
     if op in {"div", "mod"} and b == 0:
         raise ValueError("division by zero")
+    if op == "pow":
+        if not 0 <= b <= 8:
+            raise ValueError("exponent bound")
+        return number(a**b)
+    if op == "clamp":
+        high = evaluate(expr.args[2], world, state, owner)
+        if b > high:
+            raise ValueError("inverted clamp")
+        return min(high, max(b, a))
     operations = {"add": lambda: a+b, "sub": lambda: a-b, "mul": lambda: a*b,
                   "div": lambda: a//b, "mod": lambda: a%b, "min": lambda: min(a,b),
                   "max": lambda: max(a,b), "gte": lambda: int(a>=b), "lte": lambda: int(a<=b),
@@ -268,7 +328,7 @@ def player(world):
     return players[0] if len(players) == 1 else None
 
 
-def _proposal(world, previous, state, key, config, *, manual=None):
+def _proposal(world, previous, state, key, config, *, manual=None, receipts=()):
     entity, spec, attr, fingerprint = config
     if state.turn_index != previous.turn_index + 1 or not 0 <= clock(state)-clock(previous) <= 720:
         return None
@@ -279,6 +339,7 @@ def _proposal(world, previous, state, key, config, *, manual=None):
     tr = spec.trigger
     period = -1
     source = ""
+    executions = 1
     if tr.kind == "manual":
         if manual != key or spec.owner_id != player(world):
             return None
@@ -286,38 +347,59 @@ def _proposal(world, previous, state, key, config, *, manual=None):
         return None
     elif tr.kind == "period":
         period = (clock(state)-tr.phase_minute)//tr.period_minutes
-        if (period < 0 or period <= cursor.last_period
-                or (clock(previous)-tr.phase_minute)//tr.period_minutes >= period):
+        previous_period = (clock(previous)-tr.phase_minute)//tr.period_minutes
+        if (period < 0 or period <= cursor.last_period or previous_period >= period):
             return None
+        if tr.catch_up:
+            # Only constant, independent integer effects can be aggregated.
+            # Missed periods before this accepted interval are not retroactive.
+            executions = min(8, period-max(-1, previous_period, cursor.last_period),
+                             spec.max_executions-cursor.count)
     elif tr.kind == "condition":
         if evaluate(tr.condition, world, previous, spec.owner_id) or not evaluate(tr.condition, world, state, spec.owner_id):
             return None
     else:
         old = {e.id for e in previous.events}
-        fresh = sorted(e.id for e in state.events if e.id not in old
-                       and e.turn_index == state.turn_index and e.event_type == tr.event_type
-                       and e.actor_ref == EntityRef(kind="character", id=spec.owner_id)
-                       and spec.owner_id in e.known_by_character_ids and e.source_action_id)
+        fresh = [e for e in state.events if e.id not in old
+                 and e.turn_index == state.turn_index and e.event_type == tr.event_type
+                 and e.actor_ref == EntityRef(kind="character", id=spec.owner_id)
+                 and spec.owner_id in e.known_by_character_ids and e.source_action_id]
+        if tr.event_type == "rule_action":
+            from app.services.state_transition import RuleActionAcceptance
+            exact = {r.event_id: r for r in receipts if isinstance(r, RuleActionAcceptance)
+                     and r.actor_key == "character:"+spec.owner_id
+                     and (tr.event_rule_id is None or r.rule_id == tr.event_rule_id)
+                     and (tr.event_outcome is None or r.outcome == tr.event_outcome)}
+            fresh = [e for e in fresh if e.id in exact and e.model_dump_json() == exact[e.id].event_json]
         if not fresh:
             return None
-        source = fresh[0]
+        source = min(e.id for e in fresh)
     delta = evaluate(spec.amount, world, state, spec.owner_id)
     if not 1 <= delta <= spec.max_delta:
         return None
     if spec.authority == "external_debit":
         delta = -delta
-    checked_integer_add(attr, state.entity_attributes["character:"+spec.owner_id][spec.attribute_id], delta)
-    identity = "npl3-" + digest([world.id, key, fingerprint, state.turn_index, period, source])[:48]
+    balance = state.entity_attributes["character:"+spec.owner_id][spec.attribute_id]
+    if tr.catch_up:
+        # Monotone fixed adds/debits: cap to the number of individually legal
+        # steps, never claim successful occurrences beyond actual bounds.
+        capacity = (attr.maximum-balance)//delta if delta > 0 else (balance-attr.minimum)//(-delta)
+        executions = min(executions, capacity)
+        if executions < 1:
+            return None
+    delta = number(delta*executions)
+    checked_integer_add(attr, balance, delta)
+    identity = "npl3-" + digest([world.id, key, fingerprint, state.turn_index, period, source, executions])[:48]
     if any(e.id == identity for e in state.events):
         return None
-    return Occurrence(key, state.turn_index, clock(state), period, source, identity, delta)
+    return Occurrence(key, state.turn_index, clock(state), period, source, identity, delta, executions)
 
 
-def proposals_for(world, previous, state, *, manual=None):
+def proposals_for(world, previous, state, *, manual=None, receipts=()):
     result = []
     for key, config in sorted(configs(world, state).items()):
         try:
-            proposal = _proposal(world, previous, state, key, config, manual=manual)
+            proposal = _proposal(world, previous, state, key, config, manual=manual, receipts=receipts)
             if proposal is not None:
                 result.append(proposal)
         except (ValueError, KeyError, TypeError, StopIteration):
@@ -336,19 +418,20 @@ def _put_cursor(state, entity, cursor):
         raise ValueError("mechanism state capacity")
 
 
-def candidate_state(world, previous, state, proposal, *, manual=None):
-    if proposal not in proposals_for(world, previous, state, manual=manual):
+def candidate_state(world, previous, state, proposal, *, manual=None, receipts=()):
+    if proposal not in proposals_for(world, previous, state, manual=manual, receipts=receipts):
         raise ValueError("mechanism proposal not independently authorized")
     entity, spec, attr, fingerprint = configs(world, state)[proposal.mechanism_id]
     cursor = cursor_for(state, entity, fingerprint)
     expected = state.model_copy(deep=True)
     values = expected.entity_attributes["character:"+spec.owner_id]
     values[spec.attribute_id] = checked_integer_add(attr, values[spec.attribute_id], proposal.delta)
-    updated = cursor.model_copy(update={"count": cursor.count+1, "last_turn": proposal.turn,
+    updated = cursor.model_copy(update={"count": cursor.count+proposal.executions, "last_turn": proposal.turn,
         "last_minute": proposal.minute, "last_period": proposal.period, "last_event_id": proposal.identity})
     _put_cursor(expected, entity, updated)
     event = WorldEventRecord(id=proposal.identity, turn_index=state.turn_index,
-        event_type="story_event", summary=f"{entity.name}：{attr.label}{proposal.delta:+d}。"[:500],
+        event_type="story_event", summary=(f"{entity.name}：{attr.label}{proposal.delta:+d}。"
+            + (f"（合计{proposal.executions}次）" if proposal.executions > 1 else ""))[:500],
         actor_ref=entity.ref, target_refs=[EntityRef(kind="character", id=spec.owner_id)],
         source_action_id=proposal.identity, known_by_character_ids=[spec.owner_id],
         caused_by_event_ids=[proposal.source] if proposal.source else [],
@@ -360,17 +443,17 @@ def candidate_state(world, previous, state, proposal, *, manual=None):
     return expected, event
 
 
-def apply_due(world, previous, state, *, manual=None):
+def apply_due(world, previous, state, *, manual=None, receipts=()):
     from app.services.state_transition import StateTransitionService
     # Stable order; recompute each candidate after earlier accepted effects.
     # Only conditions already eligible in the original accepted snapshot may run.
-    keys = [p.mechanism_id for p in proposals_for(world, previous, state, manual=manual)]
+    keys = [p.mechanism_id for p in proposals_for(world, previous, state, manual=manual, receipts=receipts)]
     for key in keys:
-        for proposal in proposals_for(world, previous, state, manual=manual):
+        for proposal in proposals_for(world, previous, state, manual=manual, receipts=receipts):
             if proposal.mechanism_id != key:
                 continue
             updated, event = StateTransitionService.apply_npl3_occurrence(
-                world, previous, state, proposal, manual=manual)
+                world, previous, state, proposal, manual=manual, receipts=receipts)
             if event is not None:
                 state = updated
             break

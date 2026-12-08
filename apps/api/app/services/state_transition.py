@@ -1093,12 +1093,12 @@ class StateTransitionService:
             return current_state, None
 
     @staticmethod
-    def apply_npl3_occurrence(world, previous_state, current_state, proposal, *, manual=None):
+    def apply_npl3_occurrence(world, previous_state, current_state, proposal, *, manual=None, receipts=()):
         from app.services.npl3_mechanism import candidate_state
         if _historical_event_rejection(current_state) is not None:
             return current_state, None
         try:
-            expected, event = candidate_state(world, previous_state, current_state, proposal, manual=manual)
+            expected, event = candidate_state(world, previous_state, current_state, proposal, manual=manual, receipts=receipts)
             validate_extension_entity_states(world, expected)
             if _historical_event_rejection(expected) is not None:
                 return current_state, None

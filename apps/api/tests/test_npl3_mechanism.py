@@ -44,13 +44,13 @@ def case(kind="period", *, owner="hero", amount=None, authority="external_grant"
     return world, create_initial_world_state(world)
 
 
-def step(world, state, minutes=15, train=False):
+def step(world, state, minutes=15, train=False, with_receipts=False):
     actions = [RuleActionProposal(action_id="train", summary="练习")] if train else []
     result = StateTransitionService.apply_with_outcome(world, state,
         StateDelta(time_advance_minutes=minutes, rule_actions=actions), state.turn_index+1,
         player_action="练习" if train else "观察")
     assert result.status == "accepted", result.warnings
-    return result.state
+    return (result.state, result.receipts) if with_receipts else result.state
 
 
 def balance(state, owner="hero"):
@@ -78,9 +78,11 @@ def test_recurring_period_real_balance_and_replay():
 @pytest.mark.parametrize("kind", ["event", "condition"])
 def test_real_rule_receipt_or_edge_triggers(kind):
     world, before = case(kind)
-    end = step(world, before, train=True)
+    end, receipts = step(world, before, train=True, with_receipts=True)
     assert end.entity_attributes["character:hero"]["skill"] == 1
-    after = m.apply_due(world, before, end)
+    if kind == "event":
+        assert m.apply_due(world, before, end) == end
+    after = m.apply_due(world, before, end, receipts=receipts)
     assert balance(after) == 25
     receipt = next(e for e in after.events if e.id.startswith("npl3-"))
     assert receipt.known_by_character_ids == ["hero"]
@@ -155,3 +157,90 @@ def test_actual_http_local_command_and_period(offline, monkeypatch, saved):
     assert balance(view) == 25 and view.model_usage_total_calls == 0
     if saved:
         assert get_session(sid)["world_state"] == view
+
+
+@pytest.mark.parametrize("saved", [False, True])
+def test_dynamic_create_edit_retire_and_restore(offline, saved):
+    world, state = case()
+    # No pre-authored mechanism: player creates actual live entity.
+    world.world_bible.entities = []
+    if saved:
+        sid = create_session(world, OPENING)["session_id"]
+        state = get_session(sid)["world_state"]
+        endpoint = f"/api/sessions/{sid}/turns"
+    else:
+        endpoint = "/api/game/turn"
+    def call(snapshot, action, status=200):
+        body = {"player_action": action, "director_preference": "no_intervention"}
+        if not saved:
+            body.update(world=world.model_dump(mode="json"), world_state=snapshot.model_dump(mode="json"))
+        response = offline.post(endpoint, json=body)
+        if status != 200:
+            assert response.status_code != 200, response.text
+            return snapshot
+        assert response.status_code == 200, response.text
+        return WorldState.model_validate(response.json()["world_state"])
+    state = call(state, "机制 创建 custom money +7 主动")
+    assert balance(state) == 20
+    assert m.runtime_definitions(world, state)[0].ref.id == "live-custom"
+    state = call(state, "机制 live-custom 使用")
+    assert balance(state) == 27
+    state = call(state, "机制 修改 custom money +3 主动")
+    state = call(state, "机制 live-custom 使用")
+    assert balance(state) == 30
+    entity, spec, _, fingerprint = m.configs(world, state)["live-custom"]
+    assert m.cursor_for(state, entity, fingerprint).count == 2
+    assert m.runtime_definitions(world, state)[0].tags == ["runtime-v2"]
+    state = call(state, "机制 live-custom 删除")
+    assert m.cursor_for(state, entity, fingerprint).retired
+    call(state, "机制 live-custom 恢复", 400)
+    call(state, "机制 创建 custom money +7 主动", 400)
+    if saved:
+        assert get_session(sid)["world_state"] == state
+    assert migrate_world_state(world, state.model_dump(mode="json"))[0] == state
+
+
+def test_fixed_period_batch_is_bounded_and_no_duplicate():
+    world, before = case(period_minutes=2, phase_minute=0, catch_up=True, amount=const(3))
+    end = step(world, before, 20)
+    after = m.apply_due(world, before, end)
+    assert balance(after) == 44  # ten crossed boundaries, bounded to eight
+    entity, _, _, fp = m.configs(world)["bonus"]
+    assert m.cursor_for(after, entity, fp).count == 8
+    assert m.apply_due(world, before, after) == after
+    next_end = step(world, after, 2)
+    assert balance(m.apply_due(world, after, next_end)) == 47
+
+
+def test_event_filter_requires_exact_accepted_rule_receipt():
+    world, before = case("event", event_rule_id="train", event_outcome="success")
+    end, receipts = step(world, before, train=True, with_receipts=True)
+    assert m.apply_due(world, before, end) == end
+    forged = end.model_copy(deep=True)
+    for event in forged.events:
+        if event.event_type == "rule_action":
+            event.summary += "伪造"
+    assert m.apply_due(world, before, forged, receipts=receipts) == forged
+    assert balance(m.apply_due(world, before, end, receipts=receipts)) == 25
+
+
+def test_explicit_read_grants_and_current_office_required_for_aggregate():
+    from test_oae_operations import case as organization_case
+    world, before = organization_case()
+    world.world_bible.mechanics.update({"version": 1, "attributes": {
+        "money": {"label":"资金","kind":"integer","default":20,"minimum":0,"maximum":100000}}, "actions": {}})
+    for person in world.world_bible.characters:
+        before.entity_attributes["character:"+person.id] = {"money":20}
+    for faction in world.world_bible.factions:
+        before.entity_attributes["faction:"+faction.id] = {"money":20}
+    template, _ = case(owner="mira", amount={"op":"member_stat","scope":"guild","key":"money","aggregate":"sum"})
+    world.world_bible.entities = template.world_bible.entities
+    world.world_bible.entities[0].components[m.CONFIG].data["member_reads"] = ["money"]
+    # The canonical organization snapshot in this fixture has three members.
+    expr = m.configs(world)["bonus"][1].amount
+    assert m.evaluate(expr, world, before, "mira") == 60
+    with pytest.raises(ValueError):
+        m.evaluate(expr, world, before, "worker")
+    world.world_bible.entities[0].components[m.CONFIG].data["member_reads"] = []
+    with pytest.raises(ValueError):
+        m.configs(world)

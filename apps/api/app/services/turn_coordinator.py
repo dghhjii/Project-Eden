@@ -344,7 +344,7 @@ async def coordinate_turn(
                 turn = StoryTurn(chapter="等待", narration="你等待了一段时间，世界继续运行。",
                     speaker_name=request.world.protagonist_name, speaker_role=request.world.protagonist_role,
                     dialogue="时间已经推进。", choices=command_choices(request.world, settled))
-                notices = visible_shift_notices(request.world, settled)
+                notices = visible_shift_notices(request.world, settled) + mechanism_notices(request.world, settled)
                 if notices:
                     turn = turn.model_copy(update={"narration": turn.narration + "\n\n" + "\n".join(notices)})
                 turn = turn.model_copy(update={"story_result": StateTransitionService.project_story_result(
@@ -811,7 +811,7 @@ async def coordinate_turn(
         next_state = apply_due(request.world, current_state, next_state,
                                scope=replay_scope or ("ephemeral", "ephemeral"))
         from app.services.npl3_mechanism import apply_due as apply_mechanisms
-        next_state = apply_mechanisms(request.world, current_state, next_state)
+        next_state = apply_mechanisms(request.world, current_state, next_state, receipts=outcome.receipts)
 
     # Derive E02 only from the final post-social primary evidence. A local
     # director may select a legally configured opportunity, never a character

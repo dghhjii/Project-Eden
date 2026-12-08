@@ -342,7 +342,7 @@ async def compile_world_candidate(request: WorldCompileRequest) -> CompilationCa
                         # ability to create or depart entities at runtime.
                         if ((isinstance(ref, dict) and ref.get("kind") == "custom_mechanism")
                                 or (isinstance(components, dict) and
-                                    ({"eden_npl3_mechanism", "eden_npl3_mechanism_state"} & set(components)))):
+                                    ({"eden_npl3_mechanism", "eden_npl3_mechanism_state", "eden_npl3_runtime_definition"} & set(components)))):
                             continue
                         if isinstance(components, dict) and "eden_npl_item_lifecycle" in components:
                             continue
