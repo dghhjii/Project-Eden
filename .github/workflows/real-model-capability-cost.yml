@@ -31,6 +31,14 @@ jobs:
       - name: Validate diagnostic script syntax
         run: python -m py_compile apps/api/scripts/real_model_acceptance.py
 
+      - name: Install API dependencies
+        working-directory: apps/api
+        run: python -m pip install --upgrade pip && pip install -r requirements.txt
+
+      - name: Run no-network harness self-check
+        working-directory: apps/api
+        run: python scripts/real_model_acceptance.py --self-check
+
       - name: Require temporary API key
         env:
           EDEN_TEST_API_KEY: ${{ secrets.EDEN_TEST_API_KEY }}
@@ -40,10 +48,6 @@ jobs:
             echo "::error::Missing repository secret EDEN_TEST_API_KEY. Add a newly rotated temporary Command Code key, then rerun this job."
             exit 1
           fi
-
-      - name: Install API dependencies
-        working-directory: apps/api
-        run: python -m pip install --upgrade pip && pip install -r requirements.txt
 
       - name: Run real model capability and cost diagnostic
         working-directory: apps/api
