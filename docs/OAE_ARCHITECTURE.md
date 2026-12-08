@@ -1,7 +1,7 @@
 # OAE — 组织自治引擎（Organizational Autonomy Engine）
 
 > 决策日期：2026-12-05；路线修订：2026-12-08
-> 状态：OAE-01/02/03 有界实现完成，最终专项通过；OAE 整体候选待统一全量验收，尚未退出/合并。
+> 状态：GITHUB_ACCEPTED / COMPLETED（有界实现），PR #319 已合并。
 > 优先级：F11 正式退出后的第一大型扩展；先于 NPL 3.0、WCS、UI 2.0 和 F10。不是 URE2、NPL2、F9 或 F11 的前置条件。
 
 ## 1. 范围与启动门槛
@@ -69,3 +69,8 @@ OAE 是现有引擎之上的轻量组织级协调层。目标是在任意题材�
 - OA12：科技企业、古代朝堂、修仙宗门、校园组织同一规则，临时与保存 HTTP 回合、实际 SQLite 加载均通过专项；包括多日重复经营、失败分支、库存/权限/在岗/暂停拒绝、满历史继续经营、主模型fake配方、旧消费者回归。最终实际专项候选 `8a92704958898ad8efdac6d7ceabb9bfd1cf1392`，[Run 48054897048](https://github.com/dghhjii/Project-Eden/actions/runs/48054897048)：117 passed / 0 failed / 1 warning，7.31s。
 - 最小实现边界：治理仍最多8个预审核一次性合同；分裂/兼并/传承等需由预定义组织及 N03 成员/任免效果表达，未实现无界自动创建新组织；共享资源支持一个审核班次的 U07 生产与F2贸易，不支持任意组织共享库存的通用URE组合图。未验证真实provider/费用/95:3:2，亦不把题材测试等同于WCS任意小说自动配置。上述为低成本有界交付，后续功能边界与正式路线不变。
 - 统一全量验收：只有该完整候选准备完成后才开单一PR触发既有API全量、Web typecheck/unit/browser/build、Windows启动/保存/恢复，等待真实结果；不提前标记 GITHUB_ACCEPTED 或合并，不启动NPL3。
+
+
+## 10. 正式验收与退出
+
+OAE 正式有界退出：PR #319 已合并，main `42e8e131e66a2664e46ec0f6496eb6358470c9f8`。精确 PR head `4302f9d6e78855873c4e228b4001124fb96468aa`，实际测试合并快照 `5851e69e122129e988018f052072d6065ce87670`，[CI 48055226560](https://github.com/dghhjii/Project-Eden/actions/runs/48055226560) API 4975 passed / 0 failed / 3 skipped / 81 warnings（799.19s），Web 类型检查、unit、review browser、真实后端 product flow、build、Windows 启动/备份恢复/去重通过。head→main 无文件差异，测试合并快照与实际 merge 共同基线 head、均无文件差异。main 自动触发 [48057729484](https://github.com/dghhjii/Project-Eden/actions/runs/48057729484)，当前运行中，不将其冒充已通过；不手动重复触发。既有3 skip为 opt-in U05 benchmark 1及 flag evidence 2。范围限制见 OAE §8/9；不宣称未实现的无界组织自治或真实 provider/费用。

@@ -1,9 +1,7 @@
 # Project Eden — ACTIVE_WORK
 
-## OAE — FULL_ACCEPTANCE_CANDIDATE（2026-12-08）
-- 唯一开发分支 `oae/organization-autonomy-20261208`，main基线 `04cd351c243b86594fdead3c4643f70587018717`；核对时分支领先21提交、落后0。OAE-01/02/03有界功能已实现，不再重做。冻结产品与测试树 `8a92704958898ad8efdac6d7ceabb9bfd1cf1392`；本次仅封存文档，最终HEAD以远端核实为准。
-- OAE-01 历史专项 `33e342dc6ec497d3a4be9c30bc1647b78b0f3967`，[48048000968](https://github.com/dghhjii/Project-Eden/actions/runs/48048000968)：33 passed；OAE-02 历史专项 `b1e3994e70735b5d3bd9c6ef9c323005984f1c11`，[48052594454](https://github.com/dghhjii/Project-Eden/actions/runs/48052594454)：93 passed。
-- OAE-03及直接消费者最终专项 `8a92704958898ad8efdac6d7ceabb9bfd1cf1392`，[48054897048](https://github.com/dghhjii/Project-Eden/actions/runs/48054897048)：117 passed / 0 failed / 1 warning，7.31s。七个测试文件：test_oae_operations、test_oae_local_decision、test_oae_organization、test_npl2_n03_social_information、test_group_operation_handler、test_jev_simulation、test_ure2_u11_recipe_consumers。之前107/110仅历史证据。最新专项已覆盖四题材各两种实际HTTP路径、真实U07库存/损失、三天生产、事件容量、管理/审批和临时SQLite加载。
-- 实现：F4/F2/F3 组织策略与真实贸易、N03同意及治理、URE角色本地顺序/并行配方，明确新目标才可预算化主模型fake提议；OA09–12以每日审核经营班次、唯一时钟、现任授权/聚合成员、失败损失、有限历史和玩家既有选项实现经营/反馈/汇报/干预。无额外权威账本、数据库、时钟或新UI。
-- 边界：最多8个预审N03合同；组织新增/自由分裂等未支持，预定义组织间成员变更可表达有限演化；共享库存采用单班次U07生产与F2贸易，非任意共享资源URE图。F5配置须审核，WCS自动构筑未完成；未测真实provider/费用比例。详见OAE专项§8/9。
-- 下一动作：在同一分支创建一个 OAE 整体 PR，唯一一次全量CI；核对PR精确head、merge树与API/Web/Windows实测。失败按影响增量修复/复验；通过并合并后才正式退出进入NPL3。禁止Work/Codex、真实provider和真实玩家存档。当前不得宣称OAE正式完成或启动下游。
+## NPL3 — 阶段1 READY（2026-12-08）
+- OAE 正式有界退出：PR #319 已合并，main `42e8e131e66a2664e46ec0f6496eb6358470c9f8`。精确 PR head `4302f9d6e78855873c4e228b4001124fb96468aa`，实际测试合并快照 `5851e69e122129e988018f052072d6065ce87670`，[CI 48055226560](https://github.com/dghhjii/Project-Eden/actions/runs/48055226560) API 4975 passed / 0 failed / 3 skipped / 81 warnings（799.19s），Web 类型检查、unit、review browser、真实后端 product flow、build、Windows 启动/备份恢复/去重通过。head→main 无文件差异，测试合并快照与实际 merge 共同基线 head、均无文件差异。main 自动触发 [48057729484](https://github.com/dghhjii/Project-Eden/actions/runs/48057729484)，当前运行中，不将其冒充已通过；不手动重复触发。既有3 skip为 opt-in U05 benchmark 1及 flag evidence 2。范围限制见 OAE §8/9；不宣称未实现的无界组织自治或真实 provider/费用。
+- 唯一活动开发分支 `npl3/custom-mechanisms-20261208`，基线 `42e8e131e66a2664e46ec0f6496eb6358470c9f8`；核对实际远端 HEAD 后继续，不重做 OAE。
+- NPL3 冻结设计见 docs/NPL_3_ARCHITECTURE.md。阶段1 G01 机制定义、G02 授权查询/有界表达式、G03 触发/调度；先审计现有 NPL2/URE2/F3/OAE真实消费者和持久化合同，复用已有结构，随后直接实现第一可运行切片（必要 G05 效果适配）。尚无 NPL3 新生产代码或测试结论。
+- 用户要求整项功能完成后统一全量验收，开发中只做必要定向检查。禁止 Work/Codex、真实 provider、真实玩家存档；不开发预制金手指模板库。下一路线 NPL3→WCS→UI2→F10。

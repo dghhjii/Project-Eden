@@ -2,7 +2,7 @@
 
 2026-12-08 最新用户决定：F11 → OAE → NPL 3.0 → 世界构筑升级（WCS）→ UI 2.0 → F10。四项功能依次开发并正式退出；F10仍为全部功能完成后的最终真实模型验收，不是新增功能开发。此前冲突排期均为历史。
 
-F11 已正式合并 PR #313，main `4987316aea76668374d4c1b9131cf2aee8f3147e`；已验收代码及素材一致。OAE-01/02/03 有界实现已提交并通过必要专项；OAE 整体冻结候选待统一全量验收，尚未退出。
+F11 已正式合并 PR #313，main `4987316aea76668374d4c1b9131cf2aee8f3147e`；已验收代码及素材一致。OAE 已正式有界退出并合并 PR #319；下一 NPL3。
 
 # Project Eden 当前进度与聊天交接状态
 
@@ -10,7 +10,11 @@ F11 已正式合并 PR #313，main `4987316aea76668374d4c1b9131cf2aee8f3147e`；
 
 开发分支 `oae/organization-autonomy-20261208`，尚未合并 main。OAE-01 冻结候选 `33e342dc6ec497d3a4be9c30bc1647b78b0f3967` [Run 48048000968](https://github.com/dghhjii/Project-Eden/actions/runs/48048000968) 33 passed / 0 failed；OAE-02 冻结候选 `b1e3994e70735b5d3bd9c6ef9c323005984f1c11` [Run 48052594454](https://github.com/dghhjii/Project-Eden/actions/runs/48052594454) 93 passed / 0 failed / 1 warning（6.59s）。实际测试树包含本地组织效用、真实双边贸易、独立意愿与 N03 接受、URE 顺序/并行执行、当前权限重绑定、主模型 fake 创造性路径和旧 F2/F4/U11 兼容。仅为必要专项，不能替代 OAE 整体验收。用户明确仅在 OAE-03 收尾执行全量；当前进入 OAE-03 演化与游戏集成。实际限制、未测范围及下一动作见 [OAE 专项](OAE_ARCHITECTURE.md) 与 [ACTIVE_WORK](../ACTIVE_WORK.md)。
 
-## OAE-03 / OAE 整体 — FULL_ACCEPTANCE_CANDIDATE（2026-12-08）
+## OAE-03 / OAE 整体 — GITHUB_ACCEPTED / COMPLETED（2026-12-08）
+
+OAE 正式有界退出：PR #319 已合并，main `42e8e131e66a2664e46ec0f6496eb6358470c9f8`。精确 PR head `4302f9d6e78855873c4e228b4001124fb96468aa`，实际测试合并快照 `5851e69e122129e988018f052072d6065ce87670`，[CI 48055226560](https://github.com/dghhjii/Project-Eden/actions/runs/48055226560) API 4975 passed / 0 failed / 3 skipped / 81 warnings（799.19s），Web 类型检查、unit、review browser、真实后端 product flow、build、Windows 启动/备份恢复/去重通过。head→main 无文件差异，测试合并快照与实际 merge 共同基线 head、均无文件差异。main 自动触发 [48057729484](https://github.com/dghhjii/Project-Eden/actions/runs/48057729484)，当前运行中，不将其冒充已通过；不手动重复触发。既有3 skip为 opt-in U05 benchmark 1及 flag evidence 2。范围限制见 OAE §8/9；不宣称未实现的无界组织自治或真实 provider/费用。
+
+历史冻结候选记录：
 
 冻结生产/测试树 `8a92704958898ad8efdac6d7ceabb9bfd1cf1392`，分支 `oae/organization-autonomy-20261208`。[最终专项 Run 48054897048](https://github.com/dghhjii/Project-Eden/actions/runs/48054897048) 117 passed / 0 failed / 1 warning（7.31s），覆盖 OAE三批次及直接F2/F4/N03/U11消费者；四题材各两种实际HTTP路径、临时SQLite恢复、跨日生产、失败损失、事件容量和玩家授权。本次只准备整体CI，尚未取得全量结果，不是正式退出。实际有界范围和限制见 [OAE架构 §9](OAE_ARCHITECTURE.md)；[ACTIVE_WORK](../ACTIVE_WORK.md) 为最新交接。
 
