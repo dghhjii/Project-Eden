@@ -121,7 +121,9 @@ def test_actual_api_management_and_stock(offline, monkeypatch, saved):
     assert paused.minute_of_day == state.minute_of_day
     resumed, report = call(paused, "组织 guild 恢复")
     assert pause_key("guild") not in resumed.flags
-    after, _ = call(resumed, "看看")
+    after, result = call(resumed, "看看")
+    assert "经营班次完成" in result["turn"]["narration"]
+    assert any(choice["label"] == "组织 guild 查看" for choice in result["turn"]["choices"])
     assert after.faction_states[0].resource_levels == {"原料": 48, "成果": 23}
     view, report = call(after, "组织 guild 查看")
     assert "成果 23" in report["turn"]["narration"]
@@ -139,3 +141,52 @@ def test_ordinary_member_cannot_manage_or_observe_private_inventory():
     rejected, view = StateTransitionService.apply_oae_player_command(
         world, state, "组织 guild 暂停", scope=SCOPE)
     assert rejected == state and view is None
+
+
+def test_saturated_history_does_not_stop_recurring_work():
+    from app.schemas import WorldEventRecord
+    world, state = case()
+    state.events = [WorldEventRecord(id=f"past-{i}", turn_index=1, summary="历史记录",
+                    day_index=1, minute_of_day=10) for i in range(200)]
+    end = primary(world, state, 15)
+    assert len(end.events) == 200
+    after = apply_due(world, state, end, scope=SCOPE)
+    assert len(after.events) == 200
+    assert after.faction_states[0].resource_levels == {"原料": 48, "成果": 23}
+    assert any(e.id.startswith("oae-shift-") for e in after.events)
+    assert not any(e.id == "past-0" for e in after.events)
+
+
+def test_multiple_game_days_real_clock_no_retroactive_output():
+    world, state = case()
+    for i in range(3):
+        end = primary(world, state, 15)
+        state = apply_due(world, state, end, scope=SCOPE)
+        assert state.faction_states[0].resource_levels == {"原料": 48-2*i, "成果": 23+3*i}
+        # Advance to next daily start via two valid bounded primary turns.
+        for minutes in (720, 705):
+            end = primary(world, state, minutes)
+            state = apply_due(world, state, end, scope=SCOPE)
+        assert state.minute_of_day == 540
+    assert len([e for e in state.events if e.id.startswith("oae-shift-")]) == 3
+    assert state.model_usage_total_calls == 0
+
+
+def test_reviewed_failure_consumes_input_without_output():
+    world, state = case()
+    shift = world.world_bible.mechanics[CONFIG]["organizations"]["guild"]["operating_shift"]
+    shift.update(standard_weight=1, failure_weight=100)
+    end = primary(world, state, 15)
+    # Deterministic replay scopes; find a fixture that exercises the reviewed
+    # failure branch, then check repeatability and actual loss.
+    for i in range(20):
+        scope = ("saved", f"synthetic-{i}")
+        proposed = proposals_for(world, state, end, scope=scope)
+        if proposed and proposed[0].outcome == "executed_failure":
+            break
+    else:
+        pytest.fail("failure branch not exercised")
+    after = apply_due(world, state, end, scope=scope)
+    assert after.faction_states[0].resource_levels == {"原料": 48, "成果": 20}
+    assert after.faction_states[0].cohesion == end.faction_states[0].cohesion - 1
+    assert apply_due(world, state, end, scope=scope) == after

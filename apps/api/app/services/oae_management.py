@@ -4,7 +4,7 @@ import re
 from app.domain.entities import EntityRef
 from app.schemas import WorldEventRecord
 from app.services.oae_organization import policies, organization_roster, permitted
-from app.services.oae_operations import pause_key, digest
+from app.services.oae_operations import pause_key, digest, append_receipt
 
 
 def parse_command(text):
@@ -94,12 +94,10 @@ def settle_command(world, state, command):
         summary = f"{view['name']}召开经营会议。" + (" ".join(e.summary for e in reports) if reports else "暂无可核实的新经营报告。")
     else:
         raise ValueError("未知组织管理命令。")
-    if len(result.events) >= 200:
-        raise ValueError("事件容量不足，未执行组织管理。")
     event_id = "oae-player-" + digest([state.turn_index, faction_id, action])[:48]
     if any(e.id == event_id for e in state.events):
         raise ValueError("重复组织管理操作。")
-    result.events.append(WorldEventRecord(id=event_id, turn_index=state.turn_index,
+    append_receipt(result, WorldEventRecord(id=event_id, turn_index=state.turn_index,
         summary=summary[:500], event_type="faction_action", actor_ref=ref,
         source_action_id=event_id, participant_character_ids=participants,
         known_by_character_ids=participants, location_id=state.current_location_id,
@@ -116,3 +114,31 @@ def render_view(view):
         lines.append("经营状态：" + ("暂停" if view["paused"] else "正常"))
     lines.extend(view["known_events"] or ["暂无本人已知的组织事件。"])
     return "\n".join(lines)
+
+
+def command_choices(world, state, *, faction_id=None):
+    """Existing Galgame choices expose only authorized local commands."""
+    from app.schemas import Choice
+    choices = []
+    for fid in sorted(policies(world)):
+        if faction_id is not None and fid != faction_id:
+            continue
+        view = organization_view(world, state, fid)
+        if view is None:
+            continue
+        actions = ["查看"]
+        if faction_id is not None and view["can_manage"]:
+            actions.append("会议")
+            if policies(world)[fid].operating_shift is not None:
+                actions.append("恢复" if view["paused"] else "暂停")
+        for action in actions:
+            choices.append(Choice(id="oae-command-" + digest([fid, action])[:32],
+                                  label=f"组织 {fid} {action}", intent="organization"))
+    return choices[:4]
+
+
+def visible_shift_notices(world, state):
+    player = _player(world)
+    return [e.summary for e in state.events
+            if e.id.startswith("oae-shift-") and e.turn_index == state.turn_index
+            and player in e.known_by_character_ids]

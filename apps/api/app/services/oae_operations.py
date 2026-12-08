@@ -182,8 +182,8 @@ def proposals_for(world, previous, state, *, scope):
 
 
 def candidate_state(world, previous, state, proposal, *, scope):
-    if proposal not in proposals_for(world, previous, state, scope=scope) or len(state.events) >= 200:
-        raise ValueError("OAE shift is not due, eligible or has no receipt capacity")
+    if proposal not in proposals_for(world, previous, state, scope=scope):
+        raise ValueError("OAE shift is not due or eligible")
     expected = state.model_copy(deep=True)
     row = next(r for r in expected.faction_states if r.faction_id == proposal.faction_id)
     for name, change in proposal.changes:
@@ -213,8 +213,31 @@ def candidate_state(world, previous, state, proposal, *, scope):
         known_by_character_ids=audience, source_action_id=proposal.event_id,
         day_index=day + 1, minute_of_day=minute, world_time=f"第 {day+1} 天 {hour:02d}:{mm:02d}",
         importance=2)
-    expected.events.append(event)
+    append_receipt(expected, event)
     return expected, event
+
+
+def append_receipt(state, event):
+    """Reuse F3 reference pruning, never evict a current-turn accepted fact.
+    A saturated history may discard an old unpinned event to make room; this
+    prevents recurring production from permanently stopping at 200 events.
+    """
+    from app.services.state_transition import MAX_WORLD_EVENTS, _prune_retained_evidence
+    from app.services.npl_constraints_scheduling import retained_n10_fire_ids
+    if len(state.events) >= MAX_WORLD_EVENTS:
+        pinned = set(retained_n10_fire_ids(state))
+        pinned.update(e.id for e in state.events if e.turn_index >= state.turn_index)
+        pinned.update(event.caused_by_event_ids)
+        pinned.update(p.last_event_id for p in state.npc_plans if p.status in {"active", "paused"})
+        pinned.update(step.last_event_id for p in state.npc_plans if p.status in {"active", "paused"} for step in p.steps)
+        old = next((e for e in state.events if e.id not in pinned), None)
+        if old is None:
+            raise ValueError("OAE receipt capacity exhausted")
+        state.events = [e for e in state.events if e.id != old.id]
+        for e in state.events:
+            e.caused_by_event_ids = [key for key in e.caused_by_event_ids if key != old.id]
+    state.events.append(event)
+    _prune_retained_evidence(state, {e.id for e in state.events})
 
 
 def apply_due(world, previous, state, *, scope):
