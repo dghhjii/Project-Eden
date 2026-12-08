@@ -1055,6 +1055,26 @@ class StateTransitionService:
             return current_state, None
 
     @staticmethod
+    def apply_oae_player_command(world, current_state, player_action, *, scope):
+        from app.services.oae_management import parse_command, settle_command
+        command = parse_command(player_action)
+        if command is None:
+            return current_state, None
+        try:
+            # Preserve the existing primary F3 lifecycle and canonical turn revision.
+            baseline = StateTransitionService.apply_with_outcome(
+                world, current_state, StateDelta(time_advance_minutes=0),
+                current_state.turn_index + 1, player_action=player_action, replay_scope=scope)
+            if baseline.status != "accepted":
+                return current_state, None
+            settled, view = settle_command(world, baseline.state, command)
+            if _historical_event_rejection(settled) is not None:
+                return current_state, None
+            return settled, view
+        except (ValueError, TypeError, KeyError, AttributeError):
+            return current_state, None
+
+    @staticmethod
     def apply_oae_operating_shift(world, previous_state, current_state, proposal, *, scope):
         """Trusted recurring URE settlement; recompute before accepting facts."""
         from app.services.oae_operations import candidate_state
@@ -5440,4 +5460,8 @@ def project_npc_recipe_execution(world, baseline, binding, recomputed, event_id)
         minute_of_day=baseline.minute_of_day, importance=2)][-MAX_WORLD_EVENTS:]
     if plan.last_event_id not in {e.id for e in state.events}:
         raise ValueError("NPC recipe source evidence would be evicted")
+    # Shared by F3 and SQLite replay; the accepted recipe interval is not a
+    # separate clock. Other eligible organizations may finish during it.
+    from app.services.oae_operations import apply_due
+    state = apply_due(world, baseline, state, scope=binding.scope)
     return state, warnings

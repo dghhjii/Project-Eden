@@ -91,6 +91,8 @@ def settle_flag_group(
         or len({key for key, _, _ in declared}) != len(declared)
         or set(declared) != set(supplied)
         or any(not re.fullmatch(r"[a-zA-Z0-9_.-]{1,64}", key) for key, _, _ in declared)
+        # OAE management flags belong exclusively to the typed local player route.
+        or any(key.startswith("eden.oae.pause.") for key, _, _ in declared)
         or any((operation == "set") != (value is not None) for _, operation, value in declared)
     ):
         return None

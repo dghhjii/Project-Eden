@@ -22,6 +22,11 @@ from app.services.ure_production_batches import (
 )
 
 MAX_SHIFTS_PER_TURN = 16
+PAUSE_PREFIX = 'eden.oae.pause.'
+
+
+def pause_key(faction_id):
+    return PAUSE_PREFIX + digest(faction_id)[:40]
 
 
 def clock(state):
@@ -74,6 +79,8 @@ def _candidate(world, previous, state, faction_id, policy, boundary, scope):
     if len(rows) != 1 or len(prior) != 1:
         return None
     row = rows[0]
+    if previous.flags.get(pause_key(faction_id)) == "paused" or state.flags.get(pause_key(faction_id)) == "paused":
+        return None
     # An accepted same-turn group operation cannot also use the organization.
     # Never let an existing event be re-settled by a repeated invocation.
     event_id = "oae-shift-" + digest([faction_id, boundary])[:48]
@@ -93,6 +100,12 @@ def _candidate(world, previous, state, faction_id, policy, boundary, scope):
     active = set()
     for e in state.events:
         instant = (e.day_index - 1) * 1440 + e.minute_of_day
+        # A preceding OAE receipt at its ending boundary still owns its work
+        # interval; prevent one member serving two overlapping organizations.
+        if e.id.startswith("oae-shift-") and e.actor_ref and e.actor_ref.kind == "faction":
+            other = policies(world).get(e.actor_ref.id)
+            if other and other.operating_shift and instant > start and instant - other.operating_shift.minutes < boundary:
+                active.update(e.participant_character_ids)
         if start <= instant < boundary and e.event_type in {"npc_action", "npc_interaction", "rule_action", "faction_action"}:
             active.update(e.participant_character_ids)
             if e.actor_ref and e.actor_ref.kind == "character":
@@ -183,14 +196,32 @@ def candidate_state(world, previous, state, proposal, *, scope):
     details = "、".join(f"{name}{change:+d}" for name, change in proposal.changes if change)
     day, minute = divmod(proposal.boundary, 1440)
     hour, mm = divmod(minute, 60)
+    # Only a physically present player with actual management authority
+    # receives an immediate report; otherwise the receipt remains private.
+    audience = [proposal.actor_id]
+    players = [c.id for c in world.world_bible.characters if c.name == world.protagonist_name]
+    if (len(players) == 1 and state.current_location_id == proposal.location_id
+            and clock(state) == proposal.boundary
+            and permitted(world, state, proposal.faction_id, players[0], "internal_reform")):
+        audience.append(players[0])
     event = WorldEventRecord(id=proposal.event_id, turn_index=state.turn_index,
         summary=(f"{names[proposal.faction_id]}经营班次"
                  + ("完成" if proposal.outcome == "success" else "失败")
                  + f"：{details}。")[:500],
         event_type="faction_action", actor_ref=EntityRef(kind="faction", id=proposal.faction_id),
         location_id=proposal.location_id, participant_character_ids=[proposal.actor_id],
-        known_by_character_ids=[proposal.actor_id], source_action_id=proposal.event_id,
+        known_by_character_ids=audience, source_action_id=proposal.event_id,
         day_index=day + 1, minute_of_day=minute, world_time=f"第 {day+1} 天 {hour:02d}:{mm:02d}",
         importance=2)
     expected.events.append(event)
     return expected, event
+
+
+def apply_due(world, previous, state, *, scope):
+    from app.services.state_transition import StateTransitionService
+    for proposal in proposals_for(world, previous, state, scope=scope):
+        updated, occurrence = StateTransitionService.apply_oae_operating_shift(
+            world, previous, state, proposal, scope=scope)
+        if occurrence is not None:
+            state = updated
+    return state

@@ -247,6 +247,28 @@ async def coordinate_turn(
     request = request.model_copy(update={"world_state": current_state, "director_preference": None})
     turn_index = current_state.turn_index + 1
 
+    from app.services.oae_management import parse_command, render_view
+    command = parse_command(request.player_action) if structured_route is None else None
+    if command is not None:
+        state, view = StateTransitionService.apply_oae_player_command(
+            request.world, current_state, request.player_action,
+            scope=replay_scope or ("ephemeral", "ephemeral"))
+        if view is None:
+            raise TurnRejected("primary_rejected")
+        if runtime is not None:
+            state = project_runtime_metadata_to_legacy_state(state, runtime)
+        turn = StoryTurn(chapter="组织管理", narration=render_view(view),
+                         speaker_name=request.world.protagonist_name,
+                         speaker_role=request.world.protagonist_role, dialogue="组织信息已核实。",
+                         choices=[])
+        turn = turn.model_copy(update={"story_result": StateTransitionService.project_story_result(request.world, state)})
+        turn = normalize_scene_plan(request.world, state, turn)
+        record("selected_route", "local")
+        record("primary_acceptance", "accepted")
+        record("final_route", "local")
+        record("candidate", "ready")
+        return CandidateTurn(turn, state, [], "local-rule-engine", CacheMetrics(), runtime, final_route="local")
+
     route = None
     package = resolve_world_profile(request.world.world_bible).rule_package
     directed_rules = ({key: rule for key, rule in package.actions.items()
@@ -760,13 +782,9 @@ async def coordinate_turn(
     # Recurring OAE work consumes only the accepted game's elapsed interval,
     # including provider-budget fallback. No independent clock or model call.
     if not planning_only:
-        from app.services.oae_operations import proposals_for as operating_shifts
-        scope = replay_scope or ("ephemeral", "ephemeral")
-        for proposal in operating_shifts(request.world, current_state, next_state, scope=scope):
-            updated, occurrence = StateTransitionService.apply_oae_operating_shift(
-                request.world, current_state, next_state, proposal, scope=scope)
-            if occurrence is not None:
-                next_state = updated
+        from app.services.oae_operations import apply_due
+        next_state = apply_due(request.world, current_state, next_state,
+                               scope=replay_scope or ("ephemeral", "ephemeral"))
 
     # Derive E02 only from the final post-social primary evidence. A local
     # director may select a legally configured opportunity, never a character
