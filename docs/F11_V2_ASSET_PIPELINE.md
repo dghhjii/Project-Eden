@@ -92,3 +92,29 @@ py scripts/f11/prepare_full_portraits.py report "apps/web/public/assets/eden-pac
 ```
 
 报告会分别计算男性/女性与青年/中年/老年六类的新增缺额和超额备用数量。不能只看总数差，否则可能总数达到500但男女或年龄分布仍不符合目标。
+
+
+## 已入库素材的人工审核与留痕
+
+新增素材默认是 `candidate`。审核人员完成逐张视觉检查后，使用 JSON 决策文件批量变更状态；`approved` 计入正式可用素材，`reserve` 保留但不计入正式配额，`candidate` 表示仍待审核。审核理由必须由实际审核者填写，工具不会自动批准素材。
+
+示例 `f11-review-decisions.json`：
+
+```json
+{
+  "decisions": [
+    {"id": "f11_f_0001", "status": "approved", "note": "人工视觉审核通过"},
+    {"id": "f11_f_0002", "status": "reserve", "note": "保留为备用素材"}
+  ]
+}
+```
+
+在仓库根目录运行：
+
+```powershell
+py scripts/f11/prepare_full_portraits.py review --pack "apps/web/public/assets/eden-pack/full-portraits" --decisions "D:\\F11\\f11-review-decisions.json"
+py scripts/f11/prepare_full_portraits.py validate "apps/web/public/assets/eden-pack/full-portraits"
+```
+
+审核工具先验证整批 ID、状态和理由，再一次性更新 `provenance.json`；保留每次审核状态、理由和 UTC 时间历史。它不会改动 PNG、manifest、稳定 ID 或图片哈希。任何一项无效都会拒绝整批，不产生部分写入。通过 `validate` 输出中的 `review_status` 查看 candidate / approved / reserve 数量。
+
