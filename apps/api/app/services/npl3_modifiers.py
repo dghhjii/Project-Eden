@@ -4,7 +4,7 @@ No world mutation, arbitrary dotted-path execution, rule permission escalation,
 or alternative solver. Unmodified worlds return the identical base package.
 """
 from fractions import Fraction
-from app.services.rule_engine import ActionRule, RulePackage, validate_work_binding
+from app.services.rule_engine import ActionRule, DirectedContestActionRule, RulePackage, validate_work_binding
 from app.services.objective_resolution import ObjectiveCheckSpec, MAX_CHECK_VALUE
 from app.services.npl_resource_capabilities import _protected
 
@@ -13,9 +13,14 @@ def slot_registry(world, package, rule_id):
     from app.services.opportunity_rules import is_opportunity_rule
     from app.services.ure_cohort_initialization import is_cohort_promotion_rule
     rule = package.actions.get(rule_id)
+    if rule is None or is_opportunity_rule(world,rule_id) or is_cohort_promotion_rule(world,rule_id):
+        return {}
+    if type(rule) is DirectedContestActionRule:
+        return {f"contest.{side}.{factor}": (10000,0,20000,None)
+                for side in ("actor","target")
+                for factor in ("organization","command","morale","supply")}
     if (type(rule) is not ActionRule or rule.requires_target or rule.same_location
-            or rule.objective_allocation_gate is not None or rule.objective_contest is not None
-            or is_opportunity_rule(world,rule_id) or is_cohort_promotion_rule(world,rule_id)):
+            or rule.objective_allocation_gate is not None or rule.objective_contest is not None):
         return {}
     if rule.objective_check is not None and type(rule.objective_check) is not ObjectiveCheckSpec:
         return {}
@@ -106,6 +111,54 @@ def stack(base,lower,upper,entries):
     return min(hi,max(lo,result))
 
 
+def project_contest_factors(world,state,package,owners,rule_id,side,bases):
+    """Resolve player-owned U05 factor modifiers once per side and bind them to replay evidence."""
+    from app.services.npl3_mechanism import configs,cursor_for,effective_owner,expires,evaluate,number,definitions
+    registry=slot_registry(world,package,rule_id)
+    if type(package.actions.get(rule_id)) is not DirectedContestActionRule:
+        raise ValueError("contest factor modifiers require the dedicated U05 action")
+    if side not in {"actor","target"}:
+        raise ValueError("invalid contest modifier side")
+    owner_ids=set(owners)
+    entries={name:[] for name in bases}
+    evidence={}
+    raw=definitions(world,state)
+    if not raw or not owner_ids:
+        return dict(bases),evidence
+    for key,(entity,spec,_,fp) in sorted(configs(world,state).items()):
+        if spec.authority!="modifier":
+            continue
+        matching=[(index,modifier) for index,modifier in enumerate(spec.modifiers or [])
+                  if modifier.rule_id==rule_id and modifier.slot.startswith("contest."+side+".")]
+        if not matching:
+            continue
+        cursor=cursor_for(state,entity,fp)
+        effective=effective_owner(spec,cursor)
+        active=effective in owner_ids and cursor.enabled and not cursor.retired and not expires(spec,cursor,state)
+        for index,modifier in matching:
+            factor=modifier.slot.rsplit(".",1)[-1]
+            if factor not in bases or modifier.slot not in registry:
+                raise ValueError("unregistered U05 factor modifier")
+            amount=None
+            if active:
+                amount=number(evaluate(modifier.amount,world,state,effective))
+                if abs(amount)>10**9:
+                    raise ValueError("contest modifier amount outside bound")
+                entries[factor].append((key,index,modifier,amount))
+            evidence.setdefault(modifier.slot,[]).append({
+                "mechanism_id":key,"fingerprint":fp,"owner_id":effective,
+                "cursor":cursor.model_dump(mode="json"),"modifier":modifier.model_dump(mode="json"),
+                "active":active,"amount":amount})
+    result={}
+    for factor,base in bases.items():
+        slot=f"contest.{side}.{factor}"
+        if slot not in registry or type(base) is not int or not 0<=base<=20000:
+            raise ValueError("invalid reviewed contest factor operand")
+        result[factor]=stack(base,registry[slot][1],registry[slot][2],entries[factor])
+    return result,{slot:sorted(rows,key=lambda row:(row["mechanism_id"],row["modifier"]["priority"]))
+                   for slot,rows in evidence.items()}
+
+
 def _set_registered_leaf(payload,slot,value):
     # Registration is checked before this function; no caller-controlled
     # attribute paths, eval, reflection writes, or arbitrary package keys.
@@ -119,6 +172,8 @@ def _set_registered_leaf(payload,slot,value):
 
 
 def project_package(world,state,package,owner,rule_id):
+    if type(package.actions.get(rule_id)) is DirectedContestActionRule:
+        return package
     from app.services.npl3_mechanism import configs,cursor_for,effective_owner,expires,evaluate,number,definitions
     raw=definitions(world,state)
     if not raw or not any(item.components.get("eden_npl3_mechanism") is not None and

@@ -235,7 +235,7 @@ def _signature(space):
 U05_INTERMEDIATE_MAX_SCALE = 10 ** 20
 
 
-def _side_factor_bp(package, state, binding, relevant):
+def _side_factor_bp(package,state,binding,relevant,*,world=None,rule_id=None,side=None,player_ids=()):
     """Read the four independent U05 factors from current world state.
 
     EDEN-ADR-URE2-006: this returns the exact review operands, never a value
@@ -249,6 +249,7 @@ def _side_factor_bp(package, state, binding, relevant):
     if not entries:
         return ()
     operands = []
+    base_values={}
     for name, factor in entries:
         _key(factor.attribute)
         _key(factor.owner)
@@ -267,8 +268,14 @@ def _side_factor_bp(package, state, binding, relevant):
             # differ from the value recorded at review time.
             _require(actual == factor.coefficient_bp,
                      f"contest {name} factor snapshot assertion does not match current state")
-        operands.append(actual)
-    return tuple(operands)
+        base_values[name]=actual
+    if world is not None and rule_id is not None and side is not None and player_ids:
+        from app.services.npl3_modifiers import project_contest_factors
+        effective,evidence=project_contest_factors(world,state,package,player_ids,rule_id,side,base_values)
+        if evidence:
+            relevant.setdefault("__npl3_contest_modifier_evidence__",{}).update(evidence)
+        base_values.update(effective)
+    return tuple(base_values[name] for name,_ in entries)
 
 
 def _exact_decimal_rescale(numerator, scale, max_scale):
@@ -345,7 +352,7 @@ def _present(ctx, key, location):
     _require(actual == location, "named contest participant not co-present")
 
 
-def _side(ctx, package, binding, location, rates, fields, relevant):
+def _side(ctx,package,binding,location,rates,fields,relevant,*,rule_id,side):
     _key(binding.entity_key)
     kind, _, identifier = binding.entity_key.partition(":")
     _require(kind in ("character", "faction") and binding.entity_key in ctx.entities_by_key,
@@ -369,7 +376,14 @@ def _side(ctx, package, binding, location, rates, fields, relevant):
                  "named participant not in authoritative faction")
     owner = _values(package, ctx.state, binding.entity_key)
     relevant[binding.entity_key] = owner
-    factor_bp = _side_factor_bp(package, ctx.state, binding, relevant)
+    side_member_keys=set(named_keys)
+    if kind=="character":
+        side_member_keys.add(binding.entity_key)
+    else:
+        side_member_keys.update("character:"+i for i in ids)
+    player_ids=tuple(pid for pid in ctx.protagonist_character_ids if "character:"+pid in side_member_keys)
+    factor_bp = _side_factor_bp(package,ctx.state,binding,relevant,world=ctx.world,
+        rule_id=rule_id,side=side,player_ids=player_ids)
     channel_keys = [c.key for c in binding.channels]
     _require(len(set(channel_keys)) == len(channel_keys), "duplicate contest channel")
     all_keys = [binding.participation, binding.credits]
@@ -529,8 +543,10 @@ def build_contest_candidate(world: WorldDefinition, state: WorldState, binding: 
         _require(evaluate_contest_admission(package, state, binding) is True,
                  "contest admission conditions not satisfied")
     rates, fields, relevant = [], {}, {}
-    actor, a_spaces = _side(ctx, package, binding.actor, binding.location_id, rates, fields, relevant)
-    target, b_spaces = _side(ctx, package, binding.target, binding.location_id, rates, fields, relevant)
+    actor, a_spaces = _side(ctx,package,binding.actor,binding.location_id,rates,fields,relevant,
+                            rule_id=binding.rule_id,side="actor")
+    target, b_spaces = _side(ctx,package,binding.target,binding.location_id,rates,fields,relevant,
+                             rule_id=binding.rule_id,side="target")
     _require(set(a_spaces) == set(b_spaces) and all(
         _signature(a_spaces[k]) == _signature(b_spaces[k]) for k in a_spaces),
         "opposing contest channel reference-space mismatch")
