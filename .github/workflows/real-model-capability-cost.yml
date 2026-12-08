@@ -29,7 +29,7 @@ jobs:
       - name: Install API dependencies
         working-directory: apps/api
         run: pip install -r requirements.txt
-      - name: Offline smoke test before paid requests
+      - name: Offline twenty-turn preflight before paid requests
         working-directory: apps/api
         run: |
           python -m py_compile scripts/real_model_20turn.py
