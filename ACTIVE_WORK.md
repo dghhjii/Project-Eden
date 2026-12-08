@@ -28,3 +28,5 @@
 - 新增原生动态实体模板激活：独立运行时接受记录与不可变 WorldBible 的脱离投影、真实人物目标/属性/日程、组织成员/资金库存、地点、出生亲属边，接入 F3/F6/OAE；待专项验证。模板为唯一审核身份、一次性激活，不代表任意无界生成。
 
 - 首轮原生激活冻结 `960bfb0ea4c964ea51b222a12203fe245a7477d0`，CI [48084026537](https://github.com/dghhjii/Project-Eden/actions/runs/48084026537)，180 passed / 0 failed / 1 warning / 9.92s。新人物/组织/地点原生账户、日程、亲子范围，实际 OAE 生产、双 API/存档验证通过。追加真实任务/计划/行动、动态私有地点及投影统一，待专项结果。
+
+- 动态原生任务/计划/行动、动态私有地点冻结 `085634fd00bbe8eb362fc8b99f1a43e669c11e7e`，CI [48084628218](https://github.com/dghhjii/Project-Eden/actions/runs/48084628218)，182 passed / 0 failed / 1 warning / 10.35s。新增真实保存回溯锚点/单存档 SQLite 原子回溯/历史审计及请求墓碑，拒绝擦除真实 provider 使用，待专项验证。

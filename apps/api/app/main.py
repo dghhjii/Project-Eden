@@ -753,9 +753,15 @@ async def create_session_turn_endpoint(
     session_id: str,
     request: SessionTurnRequest,
 ) -> SessionTurnResponse:
+    from app.repositories.npl3_checkpoints import parse_command as parse_rewind, execute as execute_rewind
+    rewind=parse_rewind(request.player_action) if request.structured_action is None else None
     try:
-        with saved_turn_lease(session_id, exclusive=(request.structured_action is None
-                and _explicit_recipe_request(request.player_action))):
+        with saved_turn_lease(session_id, exclusive=(rewind is not None or (request.structured_action is None
+                and _explicit_recipe_request(request.player_action)))):
+            if rewind is not None:
+                session=execute_rewind(session_id,*rewind,request_id=request.request_id)
+                return SessionTurnResponse(turn=session['current_turn'],world_state=session['world_state'],
+                    session_id=session_id,turn_index=session['turn_count'],model='local-rule-engine',cache=CacheMetrics())
             return await _create_session_turn(session_id, request)
     except TurnRequestIdentityError as exc:
         raise _turn_identity_http_error(exc) from exc

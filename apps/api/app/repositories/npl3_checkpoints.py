@@ -1,0 +1,194 @@
+"""Explicit one-session rewind anchors, atomically bound to accepted SQLite history.
+
+No second simulation timeline, no client snapshot input, no erasure of billed
+provider usage. A bounded opt-in policy allows at most N restores and a bounded
+turn distance. Rewound request IDs remain tombstones.
+"""
+import json,re
+from pydantic import Field,StrictInt,StrictStr
+from app.domain.entities import DomainModel
+from app.schemas import StoryTurn,WorldDefinition,WorldState
+from app.database import DATABASE_LOCK,get_connection,get_database_generation,invalidate_database_generation
+from app.domain.runtime import load_persisted_runtime_metadata
+from app.services.turn_state_commitment import build_state_commitment,verify_state_commitment
+
+KIND="rewind_policy"
+CONFIG="eden_npl3_rewind_policy"
+MAX_BYTES=2*1024*1024
+MAX_TOMBSTONES=1024
+
+
+class Policy(DomainModel):
+    owner_id: StrictStr=Field(min_length=1,max_length=64)
+    max_turn_distance: StrictInt=Field(default=32,ge=1,le=128)
+    max_restores: StrictInt=Field(default=1,ge=1,le=8)
+
+
+def policies(world):
+    from app.services.npl3_mechanism import player
+    rows=[e for e in world.world_bible.entities if e.ref.kind==KIND or CONFIG in e.components]
+    if len(rows)>4:
+        raise ValueError("rewind policy capacity")
+    result={}
+    for entity in rows:
+        if (entity.ref.kind!=KIND or set(entity.components)!={CONFIG}
+                or entity.components[CONFIG].schema_version!=1 or entity.attribute_schema
+                or entity.provenance.source_kind!="creative_addition" or not entity.provenance.note.strip()
+                or entity.ref.id in result or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}",entity.ref.id)):
+            raise ValueError("rewind policy must be reviewed")
+        spec=Policy.model_validate(entity.components[CONFIG].data)
+        if spec.owner_id!=player(world):
+            raise ValueError("rewind policy requires protagonist")
+        result[entity.ref.id]=spec
+    return result
+
+
+def parse_command(text):
+    match=re.fullmatch(r"机制 ([A-Za-z0-9_-]{1,64}) (锚定|回溯)",text.strip())
+    return match.groups() if match else None
+
+
+def _encode(value):
+    return json.dumps(value,ensure_ascii=True,sort_keys=True,separators=(",",":"),allow_nan=False)
+
+
+def _fingerprint(world,sid,key,index,uses,raw):
+    from app.services.npl3_mechanism import digest
+    return digest([world.model_dump(mode="json"),sid,key,index,uses,raw])
+
+
+def _read_snapshot(connection,world,sid,index,raw):
+    from app.services.state_transition import migrate_world_state
+    from app.compat.legacy_runtime import project_runtime_metadata_to_legacy_state
+    if type(raw) is not str or len(raw.encode("utf-8"))>MAX_BYTES:
+        raise ValueError("invalid rewind snapshot envelope")
+    obj=json.loads(raw)
+    if (type(obj) is not dict or set(obj)!={"state","turn","history","runtime","commitment"}
+            or type(obj["history"]) is not list or len(obj["history"])>2000
+            or any(type(v) is not str for v in obj["history"])):
+        raise ValueError("invalid rewind snapshot fields")
+    state,migrated=migrate_world_state(world,obj["state"])
+    runtime=load_persisted_runtime_metadata(_encode(obj["runtime"]))
+    turn=StoryTurn.model_validate(obj["turn"])
+    if (migrated or state.turn_index!=index
+            or project_runtime_metadata_to_legacy_state(state,runtime)!=state):
+        raise ValueError("noncanonical rewind snapshot")
+    verify_state_commitment(obj["commitment"],world.id,sid,index,state)
+    if index:
+        row=connection.execute("SELECT accepted_state_commitment,turn_json FROM session_turns WHERE session_id=? AND turn_index=?",(sid,index)).fetchone()
+        if row is None or row[0]!=obj["commitment"] or StoryTurn.model_validate_json(row[1])!=turn:
+            raise ValueError("rewind anchor is not committed history")
+    return obj,state,runtime
+
+
+def _validate_row(connection,world,sid,key,index,raw,fp,uses,current):
+    spec=policies(world).get(key)
+    if (spec is None or type(index) is not int or not 0<=index<=current
+            or type(uses) is not int or not 0<=uses<=spec.max_restores
+            or fp!=_fingerprint(world,sid,key,index,uses,raw)):
+        raise ValueError("invalid rewind policy or fingerprint")
+    if raw is None:
+        return None
+    if uses>=spec.max_restores:
+        raise ValueError("exhausted rewind anchor")
+    return _read_snapshot(connection,world,sid,index,raw)
+
+
+def validate_saved_checkpoints(connection):
+    for sid,key,index,raw,fp,uses,count,world_json in connection.execute(
+        "SELECT c.session_id,c.policy_id,c.turn_index,c.snapshot_json,c.fingerprint,c.uses,s.turn_count,w.world_json "
+        "FROM npl3_checkpoints c JOIN game_sessions s ON s.id=c.session_id JOIN worlds w ON w.id=s.world_id"):
+        world=WorldDefinition.model_validate_json(world_json)
+        _validate_row(connection,world,sid,key,index,raw,fp,uses,count)
+    for sid,count in connection.execute("SELECT session_id,COUNT(*) FROM npl3_rewound_requests GROUP BY session_id"):
+        if count>MAX_TOMBSTONES:
+            raise ValueError("rewind request tombstone capacity")
+    if connection.execute("SELECT 1 FROM npl3_rewound_requests r JOIN session_turns t ON r.session_id=t.session_id AND r.request_id=t.request_id LIMIT 1").fetchone():
+        raise ValueError("rewound request reused")
+
+
+def execute(sid,key,action,*,request_id=None):
+    from app.repositories.sessions import get_session,_now,_check_turn_request,_request_hash
+    from app.services.ure_recipe_preview_usage import load_pending
+    from app.services.npl3_life import dead
+    with DATABASE_LOCK:
+        session=get_session(sid)
+        if session is None:
+            raise ValueError("unknown rewind session")
+        world=session["world"]
+        spec=policies(world).get(key)
+        if spec is None:
+            raise ValueError("unknown reviewed rewind policy")
+        _,journal=load_pending(sid,session)
+        if journal is not None:
+            raise ValueError("commit pending provider usage before rewind")
+        current=session["turn_count"]
+        state=session["world_state"]
+        runtime=session["runtime_metadata"]
+        with get_connection() as con:
+            con.execute("BEGIN IMMEDIATE")
+            row=con.execute("SELECT turn_count,world_state_json,current_turn_json,history_json,runtime_metadata_json FROM game_sessions WHERE id=?",(sid,)).fetchone()
+            if (row is None or row[0]!=current or session["database_generation"]!=get_database_generation()
+                    or WorldState.model_validate_json(row[1])!=state
+                    or load_persisted_runtime_metadata(row[4])!=runtime):
+                raise ValueError("rewind snapshot changed")
+            if request_id is not None:
+                _check_turn_request(con,sid,request_id,_request_hash(f"机制 {key} {action}"))
+            stored=con.execute("SELECT turn_index,snapshot_json,fingerprint,uses FROM npl3_checkpoints WHERE session_id=? AND policy_id=?",(sid,key)).fetchone()
+            uses=stored[3] if stored else 0
+            if stored is not None:
+                validated=_validate_row(con,world,sid,key,*stored,current)
+            if uses>=spec.max_restores:
+                raise ValueError("rewind uses exhausted")
+            if action=="锚定":
+                if dead(world,state):
+                    raise ValueError("cannot anchor a dead actor")
+                commitment=build_state_commitment(world.id,sid,current,state)
+                raw=_encode({"state":json.loads(row[1]),"turn":json.loads(row[2]),
+                    "history":json.loads(row[3]),"runtime":json.loads(row[4]),"commitment":commitment})
+                _read_snapshot(con,world,sid,current,raw)
+                fp=_fingerprint(world,sid,key,current,uses,raw)
+                con.execute("INSERT INTO npl3_checkpoints VALUES(?,?,?,?,?,?) ON CONFLICT(session_id,policy_id) DO UPDATE SET turn_index=excluded.turn_index,snapshot_json=excluded.snapshot_json,fingerprint=excluded.fingerprint,uses=excluded.uses",(sid,key,current,raw,fp,uses))
+                if request_id:
+                    _remember_request(con,sid,request_id,current)
+            elif action=="回溯":
+                if stored is None or validated is None or not 1<=current-stored[0]<=spec.max_turn_distance:
+                    raise ValueError("no eligible earlier rewind anchor")
+                target=stored[0]
+                obj,old_state,old_runtime=validated
+                if old_runtime!=runtime:
+                    # Existing audit commitments include runtime fields. Do not
+                    # erase charges or rewrite past commitments to force a rewind.
+                    raise ValueError("provider ledger changed since anchor")
+                discarded=con.execute("SELECT request_id,turn_index FROM session_turns WHERE session_id=? AND turn_index>? AND request_id IS NOT NULL",(sid,target)).fetchall()
+                for rid,index in discarded:
+                    _remember_request(con,sid,rid,index)
+                if request_id:
+                    _remember_request(con,sid,request_id,current)
+                con.execute("DELETE FROM session_turns WHERE session_id=? AND turn_index>?",(sid,target))
+                # Every later anchor is abandoned; its consumed uses remain.
+                for other,index,other_uses in con.execute("SELECT policy_id,turn_index,uses FROM npl3_checkpoints WHERE session_id=? AND turn_index>?",(sid,target)).fetchall():
+                    fp=_fingerprint(world,sid,other,target,other_uses,None)
+                    con.execute("UPDATE npl3_checkpoints SET turn_index=?,snapshot_json=NULL,fingerprint=? WHERE session_id=? AND policy_id=?",(target,fp,sid,other))
+                uses+=1
+                fp=_fingerprint(world,sid,key,target,uses,None)
+                con.execute("UPDATE npl3_checkpoints SET turn_index=?,snapshot_json=NULL,fingerprint=?,uses=? WHERE session_id=? AND policy_id=?",(target,fp,uses,sid,key))
+                changed=con.execute("UPDATE game_sessions SET turn_count=?,world_state_json=?,current_turn_json=?,history_json=?,runtime_metadata_json=?,updated_at=? WHERE id=? AND turn_count=?",
+                    (target,_encode(obj["state"]),_encode(obj["turn"]),_encode(obj["history"]),_encode(obj["runtime"]),_now(),sid,current))
+                if changed.rowcount!=1:
+                    raise ValueError("rewind CAS failed")
+                from app.repositories.contest_audits import validate_contest_history
+                from app.repositories.composition_audits import validate_composition_history
+                validate_contest_history(con,sid,world,session["world_review"],old_state,target)
+                validate_composition_history(con,sid,world,session["world_review"],old_state,target,full=True)
+            else:
+                raise ValueError("unknown rewind action")
+        if action=="回溯":
+            invalidate_database_generation()
+        return get_session(sid)
+
+
+def _remember_request(con,sid,rid,index):
+    if con.execute("SELECT COUNT(*) FROM npl3_rewound_requests WHERE session_id=?",(sid,)).fetchone()[0]>=MAX_TOMBSTONES:
+        raise ValueError("rewind request capacity")
+    con.execute("INSERT INTO npl3_rewound_requests VALUES(?,?,?)",(sid,rid,index))

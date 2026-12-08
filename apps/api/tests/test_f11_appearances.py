@@ -81,7 +81,7 @@ def test_v11_schema_upgrade_preserves_other_data(offline):
         db.execute("PRAGMA user_version=10")
     assert offline.get(f"/api/sessions/{sid}/appearances/hero").status_code == 200
     with get_connection() as db:
-        assert db.execute("PRAGMA user_version").fetchone()[0] == 11
+        assert db.execute("PRAGMA user_version").fetchone()[0] == 12
 
 
 def test_player_appearance_patch_cors_preflight(offline):

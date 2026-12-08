@@ -339,6 +339,9 @@ def _check_turn_request(
     request_id: str,
     request_hash: str,
 ) -> None:
+    abandoned=connection.execute('SELECT turn_index FROM npl3_rewound_requests WHERE session_id=? AND request_id=?',(session_id,request_id)).fetchone()
+    if abandoned is not None:
+        raise TurnRequestIdentityError('idempotency_conflict',int(abandoned[0]))
     row = connection.execute(
         """
         SELECT turn_index, request_hash

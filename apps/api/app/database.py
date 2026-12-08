@@ -17,7 +17,7 @@ from app.domain.world_review import WorldReviewReceipt, validate_review_snapshot
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_DATABASE_PATH = PROJECT_ROOT / ".eden" / "data" / "eden.db"
-CURRENT_SCHEMA_VERSION = 11
+CURRENT_SCHEMA_VERSION = 12
 MAX_DATABASE_BACKUP_BYTES = 100 * 1024 * 1024
 DATABASE_LOCK = threading.RLock()
 # Process-local epoch for the supported single-process local API. It is not
@@ -347,13 +347,47 @@ def _ensure_schema(connection: sqlite3.Connection) -> None:
                 )
                 _validate_appearance_table(connection)
                 connection.execute("PRAGMA user_version = 11")
-            elif locked_version != 11:
+            elif locked_version not in range(11,CURRENT_SCHEMA_VERSION+1):
                 raise sqlite3.DatabaseError("Unexpected schema version during v11 migration.")
             connection.commit()
         except Exception:
             connection.rollback()
             raise
     _validate_appearance_table(connection)
+    if current_version<12:
+        connection.execute('BEGIN IMMEDIATE')
+        try:
+            locked_version=int(connection.execute('PRAGMA user_version').fetchone()[0])
+            if locked_version==11:
+                connection.execute('CREATE TABLE IF NOT EXISTS npl3_checkpoints (session_id TEXT NOT NULL REFERENCES game_sessions(id) ON DELETE CASCADE, policy_id TEXT NOT NULL, turn_index INTEGER NOT NULL, snapshot_json TEXT, fingerprint TEXT NOT NULL, uses INTEGER NOT NULL, PRIMARY KEY(session_id,policy_id))')
+                connection.execute('CREATE TABLE IF NOT EXISTS npl3_rewound_requests (session_id TEXT NOT NULL REFERENCES game_sessions(id) ON DELETE CASCADE, request_id TEXT NOT NULL, turn_index INTEGER NOT NULL, PRIMARY KEY(session_id,request_id))')
+                _validate_rewind_tables(connection)
+                connection.execute('PRAGMA user_version = 12')
+            elif locked_version!=12:
+                raise sqlite3.DatabaseError('Unexpected v12 migration version')
+            connection.commit()
+        except Exception:
+            connection.rollback()
+            raise
+    _validate_rewind_tables(connection)
+
+
+def invalidate_database_generation():
+    global _DATABASE_GENERATION
+    with DATABASE_LOCK:
+        _DATABASE_GENERATION+=1
+
+
+def _validate_rewind_tables(connection):
+    for table,fields in (
+        ('npl3_checkpoints',(('session_id','TEXT',1,1),('policy_id','TEXT',1,2),('turn_index','INTEGER',1,0),('snapshot_json','TEXT',0,0),('fingerprint','TEXT',1,0),('uses','INTEGER',1,0))),
+        ('npl3_rewound_requests',(('session_id','TEXT',1,1),('request_id','TEXT',1,2),('turn_index','INTEGER',1,0)))):
+        rows=connection.execute(f'PRAGMA table_info({table})').fetchall()
+        if tuple((r[1],r[2].upper(),r[3],r[5]) for r in rows)!=fields or any(r[4] is not None for r in rows):
+            raise sqlite3.DatabaseError('Invalid v12 rewind storage')
+        fks=connection.execute(f'PRAGMA foreign_key_list({table})').fetchall()
+        if len(fks)!=1 or tuple(fks[0][2:7])!=('game_sessions','session_id','id','NO ACTION','CASCADE'):
+            raise sqlite3.DatabaseError('Invalid v12 rewind ownership')
 
 
 def _validate_appearance_table(connection: sqlite3.Connection) -> None:
@@ -490,6 +524,9 @@ def create_database_backup() -> bytes:
                             OverflowError, RecursionError):
                         raise ContestAuditBackupIntegrityError(
                             "Private contest backup history is invalid") from None
+                if version>=12:
+                    from app.repositories.npl3_checkpoints import validate_saved_checkpoints
+                    validate_saved_checkpoints(destination)
                 if version >= 9:
                     from app.repositories.composition_audits import (
                         validate_saved_composition_audits,
@@ -582,6 +619,8 @@ def restore_database_backup(data: bytes) -> int:
                         validate_saved_composition_audits,
                     )
                     validate_saved_composition_audits(connection)
+                    from app.repositories.npl3_checkpoints import validate_saved_checkpoints
+                    validate_saved_checkpoints(connection)
                     _check_audit_backup_capacity(connection)
                 except (ValueError, TypeError, KeyError, OverflowError, RecursionError):
                     # Private codec/parser failures may include original inputs.

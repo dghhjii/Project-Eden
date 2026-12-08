@@ -556,6 +556,8 @@ def validate_definitions(world):
     spawn_templates(world)
     from app.services.npl3_spawn import project_world
     project_world(world,None)
+    from app.repositories.npl3_checkpoints import policies as checkpoint_policies
+    checkpoint_policies(world)
     configs(world)
 
 
