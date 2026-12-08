@@ -411,26 +411,20 @@ def test_transfer_only_by_independent_recipient_and_real_future_account(refuse):
 
 def test_first_blocked_period_is_observed_and_recovered_without_double_payment():
     world, before = case(period_minutes=2,phase_minute=0,catch_up=True,amount=const(3),authority="external_debit")
+    world.world_bible.mechanics["actions"]["train"]["minutes"] = 2
+    world.world_bible.mechanics["actions"]["train"]["success_effects"] = [
+        {"role":"actor","attribute":"money","op":"add","value":30}]
+    before = create_initial_world_state(world)
     before.entity_attributes["character:hero"]["money"] = 0
     end = step(world,before,10)
     blocked = m.apply_due(world,before,end)
     assert balance(blocked)==0
     entity,_,_,fp=m.configs(world)["bonus"]
     assert m.cursor_for(blocked,entity,fp).period_observed
-    # An independent accepted rule provides the balance in the next turn.
-    world.world_bible.mechanics["actions"]["train"]["success_effects"]=[
-        {"role":"actor","attribute":"money","op":"add","value":30}]
-    # A different rule package invalidates a bound definition instead of
-    # silently reinterpreting the historical cursor; keep original rule package.
-    with pytest.raises(ValueError):
-        migrate_world_state(world,blocked.model_dump(mode="json"))
-    world.world_bible.mechanics["actions"]["train"]["success_effects"]=[
-        {"role":"actor","attribute":"skill","op":"add","value":1}]
-    # Explicitly emulate an existing authorized account balance in the detached
-    # fixture; actual settlement below is still F3, not a fake effect.
-    funded = blocked.model_copy(deep=True)
-    funded.entity_attributes["character:hero"]["money"]=30
-    after=m.apply_due(world,funded,step(world,funded,2))
+    # An actual accepted F3 rule provides the balance in the next turn.
+    funded = step(world,blocked,2,train=True)
+    assert balance(funded) == 30
+    after=m.apply_due(world,blocked,funded)
     assert balance(after)==12 and m.cursor_for(after,entity,fp).count==6
 
 
@@ -446,3 +440,74 @@ def test_unit_mismatch_and_private_filter_fail_closed():
     raw["member_reads"]=["money"]
     with pytest.raises(ValueError):
         m.configs(world)
+
+
+def test_generic_selector_is_live_and_never_equates_presence_with_private_reads():
+    from app.schemas import NPCScheduleEntry, WorldEventRecord
+    world, before=case()
+    world.world_bible.characters[1].daily_schedule=[NPCScheduleEntry(id="duty",start_minute=0,end_minute=1440,
+        location_id="port",activity="工作")]
+    before=create_initial_world_state(world)
+    sel=m.ScopeSelector(kind="co_present",id="port")
+    assert {r.id for r in m.select_refs(world,before,"hero",sel)}=={"hero","mira"}
+    expr=m.Expression(op="select",selector=sel,aggregate="count")
+    assert m.evaluate(expr,world,before,"hero")==2
+    before.events.append(WorldEventRecord(id="private",turn_index=0,summary="私密",participant_character_ids=["mira"],
+        known_by_character_ids=["mira"],day_index=1,minute_of_day=480))
+    with pytest.raises(StopIteration):
+        m.select_refs(world,before,"hero",m.ScopeSelector(kind="known_event_participants",id="private"))
+    assert m.select_refs(world,before,"mira",m.ScopeSelector(kind="known_event_participants",id="private"))[0].id=="mira"
+    raw=world.world_bible.entities[0].components[m.CONFIG].data
+    raw["amount"]={"op":"select","selector":{"kind":"co_present","id":"port"},"key":"money","aggregate":"sum"}
+    with pytest.raises(ValueError):
+        m.configs(world)
+    raw["amount"]={"op":"select","selector":{"kind":"co_present","id":"port"},"aggregate":"count"}
+    after=m.apply_due(world,before,step(world,before))
+    assert balance(after)==22
+
+
+def test_generic_selector_member_filter_and_existing_authority():
+    from test_oae_operations import case as organization_case
+    world, before=organization_case()
+    world.world_bible.mechanics.update({"version":1,"attributes":{
+        "money":{"label":"资金","kind":"integer","default":20,"minimum":0,"maximum":100000}},"actions":{}})
+    for person in world.world_bible.characters:
+        before.entity_attributes["character:"+person.id]={"money":20}
+    before.entity_attributes["character:worker"]["money"]=1
+    for faction in world.world_bible.factions:
+        before.entity_attributes["faction:"+faction.id]={"money":20}
+    template,_=case(owner="mira")
+    world.world_bible.entities=template.world_bible.entities
+    raw=world.world_bible.entities[0].components[m.CONFIG].data
+    raw["member_reads"]=["money"]
+    raw["amount"]={"op":"select","selector":{"kind":"organization_members","id":"guild"},
+        "key":"money","aggregate":"sum","filter_key":"money","filter_minimum":10}
+    expr=m.configs(world)["bonus"][1].amount
+    assert m.evaluate(expr,world,before,"mira")==40
+    with pytest.raises(ValueError):
+        m.evaluate(expr,world,before,"worker")
+
+
+def test_stale_legacy_snapshot_cannot_mint_runtime_mechanism():
+    world,before=case()
+    world.world_bible.entities=[]
+    live,view=StateTransitionService.apply_npl3_command(world,before,"机制 创建 daily money +3 每天",scope=SCOPE)
+    assert view is not None
+    raw=live.model_dump(mode="json")
+    raw["schema_version"]=19
+    with pytest.raises(ValueError):
+        migrate_world_state(world,raw)
+
+
+def test_multiple_mechanisms_rebind_same_account_and_do_not_cascade():
+    world,before=case()
+    world.world_bible.entities=[]
+    a=base_spec(amount=const(5),trigger={"kind":"period","period_minutes":1440,"phase_minute":495})
+    b=base_spec(amount={"op":"attribute","key":"money"},trigger={"kind":"period","period_minutes":1440,"phase_minute":495})
+    c=base_spec(amount=const(99),trigger={"kind":"condition","condition":{"op":"gte","args":[{"op":"attribute","key":"money"},const(25)]}})
+    for key,spec in (("a",a),("b",b),("c",c)):
+        before,view=StateTransitionService.apply_npl3_command(world,before,configuration(key,spec),scope=SCOPE)
+        assert view is not None
+    after=m.apply_due(world,before,step(world,before))
+    assert balance(after)==50
+    assert len([e for e in after.events if e.actor_ref is not None and e.actor_ref.kind==m.KIND])==2

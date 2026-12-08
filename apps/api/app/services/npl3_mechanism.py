@@ -30,14 +30,23 @@ MAX_MECHANISMS = 16
 MAX_INT = 10**12
 
 
+class ScopeSelector(DomainModel):
+    """Shared typed read-side binding for later effect consumers. It grants
+    neither write authority nor knowledge outside the chosen actor's scope.
+    """
+    kind: Literal["self", "organization", "organization_members", "co_present", "known_event_participants"]
+    id: StrictStr | None = Field(default=None, min_length=1, max_length=96)
+
+
 class Expression(DomainModel):
     op: Literal["const", "attribute", "member_count", "add", "sub", "mul", "div",
                 "mod", "min", "max", "gte", "lte", "eq", "and", "or", "not", "if",
                 "pow", "clamp", "member_stat", "faction_resource", "event_delta",
-                "known_event_count", "inventory_quantity", "relationship", "task_progress", "abs"]
+                "known_event_count", "inventory_quantity", "relationship", "task_progress", "abs", "select"]
     value: StrictInt | None = None
     key: StrictStr | None = Field(default=None, max_length=64)
     scope: StrictStr | None = Field(default=None, max_length=64)
+    selector: ScopeSelector | None = None
     aggregate: Literal["sum", "avg", "min", "max", "count"] | None = None
     filter_key: StrictStr | None = Field(default=None, max_length=64)
     filter_minimum: StrictInt | None = None
@@ -160,7 +169,7 @@ def validate_expr(expr, package, world, *, member_reads=(), depth=0, nodes=None)
         raise ValueError("mechanism expression budget exceeded")
     arity = {"const": 0, "attribute": 0, "member_count": 0, "member_stat": 0, "faction_resource": 0,
              "event_delta": 0, "known_event_count": 0, "inventory_quantity": 0, "relationship": 0,
-             "task_progress": 0, "abs": 1, "not": 1, "if": 3, "clamp": 3}.get(expr.op, 2)
+             "task_progress": 0, "select": 0, "abs": 1, "not": 1, "if": 3, "clamp": 3}.get(expr.op, 2)
     if len(expr.args) != arity:
         raise ValueError("invalid expression arity")
     if expr.op == "const":
@@ -184,6 +193,20 @@ def validate_expr(expr, package, world, *, member_reads=(), depth=0, nodes=None)
                 raise ValueError("member attribute requires explicit reviewed read grant")
         elif expr.key not in factions[0].resources or expr.aggregate is not None:
             raise ValueError("unknown organization resource")
+    elif expr.op == "select":
+        if expr.selector is None or expr.aggregate is None:
+            raise ValueError("typed selector and aggregate required")
+        validate_selector(expr.selector, world)
+        if expr.aggregate != "count":
+            attr = package.attributes.get(expr.key)
+            if attr is None or attr.kind != "integer":
+                raise ValueError("selector requires actual integer attribute")
+            if expr.selector.kind not in {"self", "organization", "organization_members"}:
+                raise ValueError("presence or event knowledge is not private attribute authority")
+            if expr.selector.kind == "organization_members" and expr.key not in member_reads:
+                raise ValueError("member attribute requires explicit read grant")
+        elif expr.key is not None:
+            raise ValueError("count selector does not need an attribute")
     elif expr.op == "known_event_count":
         if expr.key not in {"opening_scene", "npc_schedule", "npc_interaction", "npc_action",
                             "npc_arrival", "faction_action", "story_event", "rule_action"}:
@@ -200,13 +223,17 @@ def validate_expr(expr, package, world, *, member_reads=(), depth=0, nodes=None)
         raise ValueError("unexpected expression reference")
     if expr.op not in {"member_stat", "faction_resource", "known_event_count"} and expr.scope is not None:
         raise ValueError("unexpected expression scope")
-    if expr.op != "member_stat" and expr.aggregate is not None:
+    if expr.op not in {"member_stat", "select"} and expr.aggregate is not None:
         raise ValueError("unexpected expression aggregate")
+    if expr.op != "select" and expr.selector is not None:
+        raise ValueError("unexpected selector")
     if (expr.filter_key is None) != (expr.filter_minimum is None):
         raise ValueError("incomplete member filter")
     if expr.filter_key is not None:
         attr = package.attributes.get(expr.filter_key)
-        if (expr.op != "member_stat" or expr.filter_key not in member_reads
+        member_filter = expr.op == "member_stat" or (expr.op == "select" and expr.selector.kind == "organization_members")
+        own_filter = expr.op == "select" and expr.selector.kind in {"self", "organization"}
+        if (not (member_filter or own_filter) or (member_filter and expr.filter_key not in member_reads)
                 or attr is None or attr.kind != "integer"):
             raise ValueError("member filter requires explicit read grant")
         number(expr.filter_minimum)
@@ -215,6 +242,77 @@ def validate_expr(expr, package, world, *, member_reads=(), depth=0, nodes=None)
         raise ValueError("explicit constant unit not registered")
     for arg in expr.args:
         validate_expr(arg, package, world, member_reads=member_reads, depth=depth+1, nodes=nodes)
+
+
+def validate_selector(selector, world):
+    if selector.kind == "self":
+        if selector.id is not None:
+            raise ValueError("self selector cannot name another actor")
+    elif selector.kind in {"organization", "organization_members"}:
+        if sum(f.id == selector.id for f in world.world_bible.factions) != 1:
+            raise ValueError("unknown organization selector")
+    elif selector.kind == "co_present":
+        if selector.id is not None and sum(l.id == selector.id for l in world.world_bible.locations) != 1:
+            raise ValueError("unknown location selector")
+    elif not selector.id:
+        raise ValueError("known event selector requires explicit occurrence")
+
+
+def select_refs(world, state, owner, selector):
+    """Resolve a bounded dynamic scope from the existing authority at call time.
+    Future OAE2/effect consumers must separately prove write permissions.
+    """
+    validate_selector(selector, world)
+    characters = {c.id for c in world.world_bible.characters}
+    if owner not in characters:
+        raise ValueError("unknown selector owner")
+    if selector.kind == "self":
+        return (EntityRef(kind="character", id=owner),)
+    if selector.kind in {"organization", "organization_members"}:
+        row = next(r for r in state.faction_states if r.faction_id == selector.id)
+        if owner not in row.member_character_ids or not permitted(world, state, selector.id, owner, "internal_reform"):
+            raise ValueError("organization scope not authorized")
+        if selector.kind == "organization":
+            return (EntityRef(kind="faction", id=selector.id),)
+        ids = set(row.member_character_ids)
+    elif selector.kind == "co_present":
+        locations = {p.character_id:p.location_id for p in state.npc_presence}
+        if player(world) is not None:
+            locations[player(world)] = state.current_location_id
+        location = locations.get(owner)
+        if not location or selector.id is not None and location != selector.id:
+            raise ValueError("location is not visible to actor")
+        ids = {key for key, value in locations.items() if value == location}
+    else:
+        from app.services.actor_evidence import actor_known_events
+        event = next(e for e in actor_known_events(state, owner) if e.id == selector.id)
+        ids = set(event.participant_character_ids)
+    if len(ids) > 100 or not ids.issubset(characters):
+        raise ValueError("scope capacity or unknown identity")
+    return tuple(EntityRef(kind="character", id=key) for key in sorted(ids))
+
+
+def _scope_values(world, state, owner, selector, *, attribute=None, filter_key=None, filter_minimum=None):
+    refs = select_refs(world, state, owner, selector)
+    if (attribute is not None or filter_key is not None) and selector.kind != "self":
+        from app.services.oae_organization import policies
+        if selector.kind not in {"organization", "organization_members"} or selector.id not in policies(world) or not permitted(
+                world, state, selector.id, owner, "internal_reform"):
+            raise ValueError("scope attribute read permission missing")
+    if filter_key is not None:
+        refs = tuple(ref for ref in refs if number(state.entity_attributes[ref.storage_key][filter_key]) >= filter_minimum)
+    return [number(state.entity_attributes[ref.storage_key][attribute]) for ref in refs] if attribute else [1]*len(refs)
+
+
+def aggregate_values(values, aggregate):
+    if aggregate == "count":
+        return len(values)
+    if aggregate == "sum":
+        return number(sum(values))
+    if not values:
+        raise ValueError("empty aggregate")
+    return number({"avg": lambda: sum(values)//len(values), "min": lambda: min(values),
+                   "max": lambda: max(values)}[aggregate]())
 
 
 def expression_ops(expr):
@@ -229,7 +327,7 @@ def expression_unit(expr, package):
     """
     if expr.op == "const":
         return expr.unit
-    if expr.op in {"attribute", "event_delta", "member_stat"}:
+    if expr.op in {"attribute", "event_delta", "member_stat", "select"}:
         return None if expr.aggregate == "count" else package.attributes[expr.key].unit
     if not expr.args:
         return None
@@ -269,6 +367,7 @@ def configs(world, state=None):
     if package is None:
         raise ValueError("mechanism requires an existing rule package")
     result = {}
+    package_payload = package.model_dump(mode="json")
     runtime_keys = {row.ref.storage_key for row in state.entity_states if RUNTIME in row.components} if state is not None else set()
     authored_reads = {}
     if runtime_keys:
@@ -319,7 +418,7 @@ def configs(world, state=None):
                 any(op not in {"const", "add", "sub", "mul", "div", "mod", "min", "max", "pow", "clamp", "abs"}
                     for op in expression_ops(spec.amount)) or tr.kind != "period"):
             raise ValueError("transferable mechanism must be an independently beneficial bounded periodic grant")
-        fingerprint = digest([e.model_dump(mode="json"), package.model_dump(mode="json")])
+        fingerprint = digest([e.model_dump(mode="json"), package_payload])
         result[e.ref.id] = (e, spec, attr, fingerprint)
     return result
 
@@ -430,11 +529,12 @@ def evaluate(expr, world, state, owner, *, receipt=None):
     if op == "task_progress":
         row = next(t for t in state.tasks if t.id == expr.key and owner in t.owner_character_ids)
         return number(row.progress)
+    if op == "select":
+        values = _scope_values(world, state, owner, expr.selector,
+            attribute=expr.key, filter_key=expr.filter_key, filter_minimum=expr.filter_minimum)
+        return aggregate_values(values, expr.aggregate)
     if op == "member_count":
-        row = next(r for r in state.faction_states if r.faction_id == expr.key)
-        if owner not in row.member_character_ids or not permitted(world, state, expr.key, owner, "internal_reform"):
-            raise ValueError("organization membership query not authorized")
-        return len(set(row.member_character_ids))
+        return len(select_refs(world, state, owner, ScopeSelector(kind="organization_members", id=expr.key)))
     if op in {"member_stat", "faction_resource"}:
         from app.services.oae_organization import policies
         # Legacy permissive group-action fallback is not a private read grant.
@@ -443,21 +543,9 @@ def evaluate(expr, world, state, owner, *, receipt=None):
         row = next(r for r in state.faction_states if r.faction_id == expr.scope)
         if op == "faction_resource":
             return number(row.resource_levels[expr.key])
-        members = sorted(set(row.member_character_ids))
-        if len(members) > 100:
-            raise ValueError("member query capacity")
-        if expr.filter_key is not None:
-            members = [member for member in members
-                       if number(state.entity_attributes["character:"+member][expr.filter_key]) >= expr.filter_minimum]
-        values = [number(state.entity_attributes["character:"+member][expr.key]) for member in members]
-        if expr.aggregate == "count":
-            return len(values)
-        if expr.aggregate == "sum":
-            return number(sum(values))
-        if not values:
-            raise ValueError("empty aggregate")
-        return number({"avg": lambda: sum(values)//len(values), "min": lambda: min(values),
-                       "max": lambda: max(values)}[expr.aggregate]())
+        values = _scope_values(world, state, owner, ScopeSelector(kind="organization_members", id=expr.scope),
+            attribute=expr.key, filter_key=expr.filter_key, filter_minimum=expr.filter_minimum)
+        return aggregate_values(values, expr.aggregate)
     if op == "if":
         return evaluate(expr.args[1 if evaluate(expr.args[0], world, state, owner, receipt=receipt) else 2], world, state, owner, receipt=receipt)
     a = evaluate(expr.args[0], world, state, owner, receipt=receipt)
@@ -613,9 +701,10 @@ def _put_cursor(state, entity, cursor):
 
 
 def candidate_state(world, previous, state, proposal, *, manual=None, receipts=()):
-    if proposal not in proposals_for(world, previous, state, manual=manual, receipts=receipts):
+    config = configs(world, state)[proposal.mechanism_id]
+    if proposal != _proposal(world, previous, state, proposal.mechanism_id, config, manual=manual, receipts=receipts):
         raise ValueError("mechanism proposal not independently authorized")
-    entity, spec, attr, fingerprint = configs(world, state)[proposal.mechanism_id]
+    entity, spec, attr, fingerprint = config
     cursor = cursor_for(state, entity, fingerprint)
     expected = state.model_copy(deep=True)
     owner = effective_owner(spec, cursor)
@@ -672,16 +761,20 @@ def apply_due(world, previous, state, *, manual=None, receipts=()):
         state = StateTransitionService.apply_npl3_period_observations(world, previous, state)
     # Stable order; recompute each candidate after earlier accepted effects.
     # Only conditions already eligible in the original accepted snapshot may run.
-    keys = [p.mechanism_id for p in proposals_for(world, previous, state, manual=manual, receipts=receipts)]
-    for key in keys:
-        for proposal in proposals_for(world, previous, state, manual=manual, receipts=receipts):
-            if proposal.mechanism_id != key:
-                continue
-            updated, event = StateTransitionService.apply_npl3_occurrence(
-                world, previous, state, proposal, manual=manual, receipts=receipts)
-            if event is not None:
-                state = updated
-            break
+    initial = proposals_for(world, previous, state, manual=manual, receipts=receipts)
+    for original in initial:
+        key = original.mechanism_id
+        try:
+            proposal = _proposal(world, previous, state, key, configs(world, state)[key],
+                                 manual=manual, receipts=receipts)
+        except (ValueError, KeyError, TypeError, StopIteration):
+            continue
+        if proposal is None:
+            continue
+        updated, event = StateTransitionService.apply_npl3_occurrence(
+            world, previous, state, proposal, manual=manual, receipts=receipts)
+        if event is not None:
+            state = updated
     return state
 
 
