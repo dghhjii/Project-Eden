@@ -204,12 +204,15 @@ def test_fixed_period_batch_is_bounded_and_no_duplicate():
     world, before = case(period_minutes=2, phase_minute=0, catch_up=True, amount=const(3))
     end = step(world, before, 20)
     after = m.apply_due(world, before, end)
-    assert balance(after) == 44  # ten crossed boundaries, bounded to eight
+    assert balance(after) == 44  # ten crossed boundaries, eight settled, two pending
     entity, _, _, fp = m.configs(world)["bonus"]
     assert m.cursor_for(after, entity, fp).count == 8
     assert m.apply_due(world, before, after) == after
     next_end = step(world, after, 2)
-    assert balance(m.apply_due(world, after, next_end)) == 47
+    after2 = m.apply_due(world, after, next_end)
+    assert balance(after2) == 53  # two pending plus one new boundary
+    assert m.cursor_for(after2, entity, fp).count == 11
+    assert m.apply_due(world, after, after2) == after2
 
 
 def test_event_filter_requires_exact_accepted_rule_receipt():
@@ -233,9 +236,11 @@ def test_explicit_read_grants_and_current_office_required_for_aggregate():
         before.entity_attributes["character:"+person.id] = {"money":20}
     for faction in world.world_bible.factions:
         before.entity_attributes["faction:"+faction.id] = {"money":20}
-    template, _ = case(owner="mira", amount={"op":"member_stat","scope":"guild","key":"money","aggregate":"sum"})
+    template, _ = case(owner="mira")
     world.world_bible.entities = template.world_bible.entities
-    world.world_bible.entities[0].components[m.CONFIG].data["member_reads"] = ["money"]
+    raw = world.world_bible.entities[0].components[m.CONFIG].data
+    raw["amount"] = {"op":"member_stat","scope":"guild","key":"money","aggregate":"sum"}
+    raw["member_reads"] = ["money"]
     # The canonical organization snapshot in this fixture has three members.
     expr = m.configs(world)["bonus"][1].amount
     assert m.evaluate(expr, world, before, "mira") == 60
@@ -244,3 +249,16 @@ def test_explicit_read_grants_and_current_office_required_for_aggregate():
     world.world_bible.entities[0].components[m.CONFIG].data["member_reads"] = []
     with pytest.raises(ValueError):
         m.configs(world)
+
+
+def test_pause_discards_period_backlog_and_resume_is_prospective():
+    world, before = case(period_minutes=2, phase_minute=0, catch_up=True, amount=const(3))
+    end = step(world, before, 20)
+    after = m.apply_due(world, before, end)
+    paused, _ = StateTransitionService.apply_npl3_command(world, after, "机制 bonus 暂停", scope=SCOPE)
+    assert paused is not after
+    elapsed = step(world, paused, 20)
+    assert m.apply_due(world, paused, elapsed) == elapsed
+    resumed, _ = StateTransitionService.apply_npl3_command(world, elapsed, "机制 bonus 恢复", scope=SCOPE)
+    next_end = step(world, resumed, 2)
+    assert balance(m.apply_due(world, resumed, next_end)) == 47

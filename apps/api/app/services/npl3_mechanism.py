@@ -348,13 +348,20 @@ def _proposal(world, previous, state, key, config, *, manual=None, receipts=()):
     elif tr.kind == "period":
         period = (clock(state)-tr.phase_minute)//tr.period_minutes
         previous_period = (clock(previous)-tr.phase_minute)//tr.period_minutes
-        if (period < 0 or period <= cursor.last_period or previous_period >= period):
+        if period < 0 or clock(state) == clock(previous):
             return None
         if tr.catch_up:
-            # Only constant, independent integer effects can be aggregated.
-            # Missed periods before this accepted interval are not retroactive.
-            executions = min(8, period-max(-1, previous_period, cursor.last_period),
-                             spec.max_executions-cursor.count)
+            # Fixed monotone effects only. Use the durable settled watermark
+            # for an existing cursor, and the actual starting interval for a
+            # previously unobserved static mechanism. Backlog is bounded to
+            # 64 periods; process at most 8 per accepted time advance.
+            observed = cursor.last_period if cursor.count or cursor.last_period >= 0 else max(-1, previous_period)
+            batch_base = max(observed, period-64)
+            executions = min(8, period-batch_base, spec.max_executions-cursor.count)
+            if executions < 1:
+                return None
+        elif period <= cursor.last_period or previous_period >= period:
+            return None
     elif tr.kind == "condition":
         if evaluate(tr.condition, world, previous, spec.owner_id) or not evaluate(tr.condition, world, state, spec.owner_id):
             return None
@@ -387,6 +394,7 @@ def _proposal(world, previous, state, key, config, *, manual=None, receipts=()):
         executions = min(executions, capacity)
         if executions < 1:
             return None
+        period = batch_base + executions
     delta = number(delta*executions)
     checked_integer_add(attr, balance, delta)
     identity = "npl3-" + digest([world.id, key, fingerprint, state.turn_index, period, source, executions])[:48]
@@ -532,7 +540,11 @@ def control(world, state, key, action):
         if action == "删除" and not any(r.ref == entity.ref and RUNTIME in r.components for r in state.entity_states):
             raise ValueError("reviewed static definition cannot be deleted")
         state = state.model_copy(deep=True)
-        cursor = cursor.model_copy(update={"enabled": action == "恢复", "retired": action == "删除"})
+        changes = {"enabled": action == "恢复", "retired": action == "删除"}
+        if action == "恢复" and not cursor.enabled and spec.trigger.kind == "period":
+            # No retroactive payments for a paused interval or old backlog.
+            changes["last_period"] = max(-1, (clock(state)-spec.trigger.phase_minute)//spec.trigger.period_minutes)
+        cursor = cursor.model_copy(update=changes)
         _put_cursor(state, entity, cursor)
     status = "已删除" if cursor.retired else "启用" if cursor.enabled else "暂停"
     return state, f"{entity.name}｜{status}｜已结算 {cursor.count} 次"
