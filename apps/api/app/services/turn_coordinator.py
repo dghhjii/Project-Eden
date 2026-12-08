@@ -1082,6 +1082,11 @@ async def coordinate_turn(
                    if notice not in turn.narration]
         if notices:
             turn = turn.model_copy(update={"narration": turn.narration + "\n\n" + "\n".join(notices)})
+    if mechanism_definitions(request.world):
+        private_notices = [notice for notice in mechanism_notices(request.world, next_state)
+                           if notice not in turn.narration]
+        if private_notices:
+            turn = turn.model_copy(update={"narration": turn.narration + "\n\n" + "\n".join(private_notices)})
     if choices != turn.choices:
         turn = turn.model_copy(update={"choices": choices})
     final_route: RouteMode = (
