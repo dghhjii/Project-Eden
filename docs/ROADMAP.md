@@ -8,7 +8,7 @@
 | --- | --- |
 | F0–F4 | 基础契约 → 领域数据 → 行动规则 → 状态与持久化 → 回合协调与决策路由 |
 | F5–F7 | 世界构筑 → 人物与有限组织 → 剧情图谱与叙事一致性 |
-| F7、URE 1.0、NPL 1.0、F8 已正式退出 | URE 2.0 → NPL 2.0 → 两项各自正式退出 → F9 跨题材与长回合 → F11 视觉 → OAE → NPL3 → WCS → UI2 → F10 真实模型 |
+| F7、URE 1.0、NPL 1.0、F8 已正式退出 | URE 2.0 → NPL 2.0 → 两项各自正式退出 → F9 跨题材与长回合 → F11 视觉 → OAE 1.0 → NPL3 → OAE 2.0 → WCS → UI2 → F10 真实模型 |
 
 已验收的有限版本见 [URE 1.0](UNIVERSAL_RESOLUTION_ENGINE_PLAN.md)、[NPL 1.0](NARRATIVE_PRIMITIVE_LIBRARY_PLAN.md) 及 #264/#265 正式记录。2026-12-03 用户新增强制阶段，见 [F8 后交接](POST_F8_ENGINE_EXPANSION.md)、[URE 2.0](URE_2_ARCHITECTURE.md)、[NPL 2.0](NPL_2_ARCHITECTURE.md)。F8 已 [正式有限退出](https://github.com/dghhjii/Project-Eden/pull/266#issuecomment-7364637799)。当前按串行路线推进 URE 2.0，之后推进 NPL 2.0；两者各自正式退出后才能进入 F9。旧并行 PR / 分支保留为历史候选，不再作为实时派工依据，是否复用由唯一开发聊天根据当前代码和依赖逐项判断。
 
@@ -18,7 +18,7 @@
 
 ### 本体完成后的扩展索引（2026-12-07）
 
-最新顺序：F11 → OAE → NPL 3.0 → 世界构筑升级（WCS）→ UI 2.0 → F10。详见 [OAE](OAE_ARCHITECTURE.md)、[NPL3](NPL_3_ARCHITECTURE.md)、[WCS](WORLD_CONSTRUCTION_STUDIO.md)。
+最新顺序：F11 → OAE 1.0 → NPL 3.0 → OAE 2.0 → 世界构筑升级（WCS）→ UI 2.0 → F10。详见 [OAE](OAE_ARCHITECTURE.md)、[NPL3](NPL_3_ARCHITECTURE.md)、[WCS](WORLD_CONSTRUCTION_STUDIO.md)。
 
 ### 历史 F3 实施记录（非当前导航）
 - PR [#77](https://github.com/dghhjii/Project-Eden/pull/77) 已合并：`7c3dd0bee16993b57bf33fbfb2cabd38481a50cf`；exact head `b4a4569e18a4ae44cf46f64dfc683f9c1b39ebe0`，PR CI API 547 passed / 1 warning、Web / Windows success；main CI [46538106916](https://github.com/dghhjii/Project-Eden/actions/runs/46538106916) 三项 success。
@@ -262,7 +262,7 @@ F1.1–F1.3、F2.1–F2.4-E、F3-A #76、F3-B #77 / #78 和 F3-C 第一、第二
 | NPL 2.0 | 动态剧情深化 | N01–N15；八类25项能力、条件、六组合结构、持续事件和导演 | F8 正式退出后按冻结依赖滚动独立切片；涉及 URE 的实际消费者依赖对应真实冻结接口，N14/N15 完整联合验收须 URE2 正式退出；真实消费者与跨题材长期验收，详见 [蓝图](NPL_2_ARCHITECTURE.md) |
 | F9 | 多题材与长回合验收 | 至少五类世界，每类 10–20+ 连续回合；迁移、恢复、因果和知识测试 | 同一内核跨题材；长回合可追溯、可恢复、无关键不变量破坏 |
 
-## F11 → OAE → NPL 3.0 → 世界构筑升级（WCS）→ UI 2.0 → F10：最终阶段（编号保留）
+## F11 → OAE 1.0 → NPL 3.0 → OAE 2.0 → 世界构筑升级（WCS）→ UI 2.0 → F10：最终阶段（编号保留）
 
 2026-12-01 用户明确决定：F9 验收后先执行 F11，角色立绘及视觉系统正式验收后，才能开始全项目最后的 F10。F0–F9 / F11 禁止真实游戏 provider 调用或真实模型验证；本条不改变 F6→F7→F8。
 
@@ -278,9 +278,9 @@ F1.1–F1.3、F2.1–F2.4-E、F3-A #76、F3-B #77 / #78 和 F3-C 第一、第二
 
 V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定。
 
-### OAE → NPL3 → WCS
+### OAE 1.0 → NPL3 → OAE 2.0 → WCS
 
-依次完成 [组织自治](OAE_ARCHITECTURE.md)、[金手指系统](NPL_3_ARCHITECTURE.md)、[独立世界构筑升级](WORLD_CONSTRUCTION_STUDIO.md)，各自正式退出后进入下一项。
+OAE 1.0 已正式退出；依次完成 [金手指系统](NPL_3_ARCHITECTURE.md)、[OAE 2.0 动态组织与权力演化](OAE_2_ARCHITECTURE.md)（D01–D05，复用 NPL3 共享底层）、[独立世界构筑升级](WORLD_CONSTRUCTION_STUDIO.md)，各自正式退出后进入下一项。
 
 ### UI 2.0 — 玩家交互系统（WCS 正式验收后）
 
@@ -298,7 +298,7 @@ V1 不依赖 Live2D、语音、音乐或视频动画，除非用户另行决定�
 
 ## 依赖顺序
 
-`F0 → F1 → F2 → F3 → F4 → F5 → F6 → F7 → URE 1.0 → NPL 1.0 → F8 → URE 2.0 → NPL 2.0 → F9 → F11 → OAE → NPL 3.0 → 世界构筑升级（WCS）→ UI 2.0 → F10`
+`F0 → F1 → F2 → F3 → F4 → F5 → F6 → F7 → URE 1.0 → NPL 1.0 → F8 → URE 2.0 → NPL 2.0 → F9 → F11 → OAE 1.0 → NPL 3.0 → OAE 2.0 → 世界构筑升级（WCS）→ UI 2.0 → F10`
 
 上列为正式验收依赖顺序，不是独立开发切片的串行锁。按总方案 §0.12，URE2/NPL2 独立切片及后续阶段中已有真实冻结接口且依赖满足的前置工作可滚动实施；不得把上层功能接入未冻结接口或提前宣布正式进入、退出。F9 正式进入必须等待 URE2、NPL2 各自完整正式验收；F11、F10 原门槛不变。
 
