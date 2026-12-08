@@ -72,7 +72,7 @@ F11 当前采用用户于2026-12-08确认的轻量收尾方案：以已提交的
 **F11 美术历史：** [V1.4/R3](docs/F11_ART_GEOMETRY_STANDARD.md) 为已被 V2 完整人物方案取代的历史规范，不再作为现行素材生产要求。
 
 **UI 2.0：** [专项架构](docs/UI_2_ARCHITECTURE.md)，WCS 退出后实施 UI01–UI07；复用 OAE 1.0/2.0、NPL3、WCS 实际能力。F10 在所有功能退出后统一验证真实 provider、账单、缓存、延迟、结构化响应、回退、路由及预算；此前 fake/mock、临时数据库，不访问真实玩家存档或凭证。
-**当前正式开发顺序：** F11 → OAE 1.0 → NPL3 → OAE 2.0 → WCS → UI2 → F10。F11、OAE 1.0 已正式退出；当前唯一开发 [NPL3](docs/NPL_3_ARCHITECTURE.md)，复用其 G01/G02/G03/G05/G09 为后续 [OAE 2.0 动态组织与权力演化](docs/OAE_2_ARCHITECTURE.md) 提供通用实体、关系、表达式、触发与权威结算；NPL3 退出后才接入 OAE2 组织消费者，OAE2 退出后才启动 [WCS](docs/WORLD_CONSTRUCTION_STUDIO.md)，继而 [UI2](docs/UI_2_ARCHITECTURE.md) 与 F10。OAE2 不重做 OAE1，不另建引擎或派系数据库；范围与估算见专项。完整功能集中验收，不提前实施下游。NPL3 采用专项 §8 四个开发项目（内核→效果→高级消费者→AI集成），G01–G10 为覆盖清单而非十个独立任务。
+**当前正式开发顺序：** F11 → OAE 1.0 → NPL3 → OAE 2.0 → WCS → UI2 → F10。F11、OAE 1.0 已正式退出；当前唯一开发 [NPL3](docs/NPL_3_ARCHITECTURE.md)，复用其 G01/G02/G03/G05/G09 为后续 [OAE 2.0 动态组织与权力演化](docs/OAE_2_ARCHITECTURE.md) 提供通用实体、关系、表达式、触发与权威结算；NPL3 退出后才接入 OAE2 组织消费者，OAE2 退出后才启动 [WCS](docs/WORLD_CONSTRUCTION_STUDIO.md)，继而 [UI2](docs/UI_2_ARCHITECTURE.md) 与 F10。OAE2 不重做 OAE1，不另建引擎或派系数据库；范围与估算见专项。完整功能集中验收，不提前实施下游。NPL3 采用专项 §8 四个开发项目（内核→效果→高级消费者→AI集成），G01–G10 为覆盖清单而非十个独立任务。01 有界内核已通过 GitHub 定向68项检查，当前唯一下一项02（详见活动分支 ACTIVE_WORK）；整体未正式退出。
 
 ## 7. 现行开发和验收制度（强制）
 
