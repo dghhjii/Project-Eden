@@ -163,6 +163,11 @@ class ReviewWorkspace:
             if origin != "manual_edit" and (has_contest_review_marker(world)
                                             or has_composition_review_marker(world)):
                 raise ReviewConflict("模型不能提交已审核的竞赛/组合绑定记录。")
+            from app.services.npl3_mechanism import validate_definitions as validate_npl3_definitions
+            try:
+                validate_npl3_definitions(world)
+            except (ValueError, TypeError, KeyError) as error:
+                raise ReviewConflict("自定义机制须绑定合法的审核对象、触发与整数效果。") from error
             from app.services.oae_organization import policies as validate_oae_policies
             try:
                 validate_oae_policies(world)

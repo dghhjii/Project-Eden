@@ -247,6 +247,26 @@ async def coordinate_turn(
     request = request.model_copy(update={"world_state": current_state, "director_preference": None})
     turn_index = current_state.turn_index + 1
 
+    from app.services.npl3_mechanism import parse_command as mechanism_command, definitions as mechanism_definitions, notices as mechanism_notices
+    if structured_route is None and mechanism_definitions(request.world) and mechanism_command(request.player_action):
+        state, view = StateTransitionService.apply_npl3_command(
+            request.world, current_state, request.player_action,
+            scope=replay_scope or ("ephemeral", "ephemeral"))
+        if view is None:
+            raise TurnRejected("primary_rejected")
+        if runtime is not None:
+            state = project_runtime_metadata_to_legacy_state(state, runtime)
+        turn = StoryTurn(chapter="自定义机制", narration="\n".join([view, *mechanism_notices(request.world, state)]),
+                         speaker_name=request.world.protagonist_name,
+                         speaker_role=request.world.protagonist_role, dialogue="机制状态已核实。", choices=[])
+        turn = turn.model_copy(update={"story_result": StateTransitionService.project_story_result(request.world, state)})
+        turn = normalize_scene_plan(request.world, state, turn)
+        record("selected_route", "local")
+        record("primary_acceptance", "accepted")
+        record("final_route", "local")
+        record("candidate", "ready")
+        return CandidateTurn(turn, state, [], "local-rule-engine", CacheMetrics(), runtime, final_route="local")
+
     from app.services.oae_management import parse_command, render_view, command_choices, visible_shift_notices
     command = (parse_command(request.player_action) if structured_route is None
                and request.world.world_bible.mechanics.get("eden_oae_organizations") is not None else None)
@@ -789,6 +809,8 @@ async def coordinate_turn(
         from app.services.oae_operations import apply_due
         next_state = apply_due(request.world, current_state, next_state,
                                scope=replay_scope or ("ephemeral", "ephemeral"))
+        from app.services.npl3_mechanism import apply_due as apply_mechanisms
+        next_state = apply_mechanisms(request.world, current_state, next_state)
 
     # Derive E02 only from the final post-social primary evidence. A local
     # director may select a legally configured opportunity, never a character

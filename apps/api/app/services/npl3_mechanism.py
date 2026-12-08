@@ -1,0 +1,359 @@
+"""Reviewed repeatable mechanisms over the existing entity and F3 state contracts.
+
+First vertical slice: no second ledger, clock, scheduler, model port or database.
+Definitions are explicitly authored/reviewed world entities; runtime instance
+creation and additional effect adapters follow within NPL3-01/02.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from hashlib import sha256
+import json
+import re
+from typing import Literal
+
+from pydantic import Field, StrictBool, StrictInt, StrictStr
+
+from app.domain.entities import ComponentInstance, DomainModel, EntityRef, EntityState
+from app.schemas import WorldEventRecord
+from app.services.npl_resource_capabilities import _protected
+from app.services.rule_engine import checked_integer_add
+from app.services.world_profile import resolve_world_profile
+from app.services.oae_organization import permitted
+from app.services.opportunity_rules import clock
+
+KIND = "custom_mechanism"
+CONFIG = "eden_npl3_mechanism"
+STATE = "eden_npl3_mechanism_state"
+MAX_MECHANISMS = 16
+MAX_INT = 10**12
+
+
+class Expression(DomainModel):
+    op: Literal["const", "attribute", "member_count", "add", "sub", "mul", "div",
+                "mod", "min", "max", "gte", "lte", "eq", "and", "or", "not", "if"]
+    value: StrictInt | None = None
+    key: StrictStr | None = Field(default=None, max_length=64)
+    args: list[Expression] = Field(default_factory=list, max_length=3)
+
+
+class Trigger(DomainModel):
+    kind: Literal["manual", "period", "event", "condition"]
+    period_minutes: StrictInt | None = Field(default=None, ge=720, le=525600)
+    phase_minute: StrictInt = Field(default=0, ge=0, le=525599)
+    event_type: Literal["rule_action", "npc_action"] | None = None
+    condition: Expression | None = None
+    cooldown_minutes: StrictInt = Field(default=0, ge=0, le=525600)
+
+
+class Mechanism(DomainModel):
+    owner_id: StrictStr = Field(min_length=1, max_length=64)
+    attribute_id: StrictStr = Field(min_length=1, max_length=64)
+    authority: Literal["external_grant", "external_debit"]
+    max_delta: StrictInt = Field(ge=1, le=10**9)
+    amount: Expression
+    trigger: Trigger
+    max_executions: StrictInt = Field(default=10000, ge=1, le=100000)
+
+
+class Cursor(DomainModel):
+    fingerprint: StrictStr = Field(pattern=r"^[0-9a-f]{64}$")
+    enabled: StrictBool = True
+    count: StrictInt = Field(default=0, ge=0, le=100000)
+    last_turn: StrictInt = Field(default=0, ge=0)
+    last_minute: StrictInt = Field(default=0, ge=0)
+    last_period: StrictInt = Field(default=-1, ge=-1)
+    last_event_id: StrictStr = Field(default="", max_length=96)
+
+
+@dataclass(frozen=True)
+class Occurrence:
+    mechanism_id: str
+    turn: int
+    minute: int
+    period: int
+    source: str
+    identity: str
+    delta: int
+
+
+def digest(value):
+    return sha256(json.dumps(value, sort_keys=True, ensure_ascii=True,
+                             separators=(",", ":")).encode("ascii")).hexdigest()
+
+
+def definitions(world):
+    return tuple(e for e in world.world_bible.entities
+                 if e.ref.kind == KIND or CONFIG in e.components or STATE in e.components)
+
+
+def number(value):
+    if type(value) is not int or abs(value) > MAX_INT:
+        raise ValueError("mechanism integer bound exceeded")
+    return value
+
+
+def validate_expr(expr, package, world, *, depth=0, nodes=None):
+    nodes = [0] if nodes is None else nodes
+    nodes[0] += 1
+    if depth > 6 or nodes[0] > 32:
+        raise ValueError("mechanism expression budget exceeded")
+    arity = {"const": 0, "attribute": 0, "member_count": 0, "not": 1, "if": 3}.get(expr.op, 2)
+    if len(expr.args) != arity:
+        raise ValueError("invalid expression arity")
+    if expr.op == "const":
+        number(expr.value)
+    elif expr.value is not None:
+        raise ValueError("unexpected expression literal")
+    if expr.op == "attribute":
+        attr = package.attributes.get(expr.key)
+        if attr is None or attr.kind != "integer":
+            raise ValueError("unknown integer attribute")
+    elif expr.op == "member_count":
+        if sum(f.id == expr.key for f in world.world_bible.factions) != 1:
+            raise ValueError("unknown organization")
+    elif expr.key is not None:
+        raise ValueError("unexpected expression reference")
+    for arg in expr.args:
+        validate_expr(arg, package, world, depth=depth+1, nodes=nodes)
+
+
+def configs(world):
+    entries = definitions(world)
+    if not entries:
+        return {}
+    if len(entries) > MAX_MECHANISMS or len({e.ref.id for e in entries}) != len(entries):
+        raise ValueError("mechanism definition capacity/identity")
+    package = resolve_world_profile(world.world_bible).rule_package
+    if package is None:
+        raise ValueError("mechanism requires an existing rule package")
+    result = {}
+    for e in entries:
+        if (e.ref.kind != KIND or e.attribute_schema or set(e.components) != {CONFIG}
+                or e.components[CONFIG].schema_version != 1
+                or e.provenance.source_kind != "creative_addition" or not e.provenance.note.strip()):
+            raise ValueError("mechanism requires reviewed definition")
+        spec = Mechanism.model_validate(e.components[CONFIG].data)
+        attr = package.attributes.get(spec.attribute_id)
+        if (sum(c.id == spec.owner_id for c in world.world_bible.characters) != 1
+                or attr is None or attr.kind != "integer" or attr.minimum is None or attr.maximum is None
+                or spec.attribute_id in _protected(package)):
+            raise ValueError("mechanism target is not an authorized bounded integer account")
+        tr = spec.trigger
+        if ((tr.kind == "period") != (tr.period_minutes is not None)
+                or (tr.kind == "event") != (tr.event_type is not None)
+                or (tr.kind == "condition") != (tr.condition is not None)
+                or (tr.period_minutes is not None and tr.phase_minute >= tr.period_minutes)
+                or (tr.period_minutes is None and tr.phase_minute != 0)):
+            raise ValueError("invalid mechanism trigger")
+        validate_expr(spec.amount, package, world)
+        if tr.condition is not None:
+            validate_expr(tr.condition, package, world)
+        fingerprint = digest([e.model_dump(mode="json"), package.model_dump(mode="json")])
+        result[e.ref.id] = (e, spec, attr, fingerprint)
+    return result
+
+
+def validate_definitions(world):
+    configs(world)
+
+
+def cursor_for(state, entity, fingerprint):
+    rows = [r for r in state.entity_states if r.ref == entity.ref]
+    if not rows:
+        return Cursor(fingerprint=fingerprint)
+    if len(rows) != 1 or rows[0].attributes or rows[0].location_ref is not None or set(rows[0].components) != {STATE}:
+        raise ValueError("invalid mechanism cursor")
+    component = rows[0].components[STATE]
+    if component.schema_version != 1:
+        raise ValueError("unknown mechanism cursor version")
+    cursor = Cursor.model_validate(component.data)
+    if cursor.fingerprint != fingerprint or cursor.last_turn > state.turn_index or cursor.last_minute > clock(state):
+        raise ValueError("stale or future mechanism cursor")
+    if (cursor.count == 0) != (cursor.last_turn == 0) or bool(cursor.last_event_id) != bool(cursor.count):
+        raise ValueError("invalid mechanism execution count")
+    return cursor
+
+
+def validate_snapshot(world, state):
+    conf = configs(world)
+    for row in state.entity_states:
+        if row.ref.kind == KIND or STATE in row.components:
+            if row.ref.kind != KIND or row.ref.id not in conf:
+                raise ValueError("unknown mechanism state")
+    for key, (entity, spec, _, fingerprint) in conf.items():
+        cursor = cursor_for(state, entity, fingerprint)
+        if cursor.count > spec.max_executions:
+            raise ValueError("mechanism execution cap exceeded")
+        related = [e for e in state.events if e.actor_ref == entity.ref and e.id.startswith("npl3-")]
+        if len(related) > cursor.count:
+            raise ValueError("mechanism receipt without execution")
+        if related and related[-1].id != cursor.last_event_id:
+            raise ValueError("mechanism latest receipt mismatch")
+        for event in related:
+            if event.source_action_id != event.id or event.known_by_character_ids != [spec.owner_id] or event.turn_index > cursor.last_turn:
+                raise ValueError("invalid mechanism receipt")
+
+
+def evaluate(expr, world, state, owner):
+    op = expr.op
+    if op == "const":
+        return number(expr.value)
+    if op == "attribute":
+        return number(state.entity_attributes["character:" + owner][expr.key])
+    if op == "member_count":
+        row = next(r for r in state.faction_states if r.faction_id == expr.key)
+        if owner not in row.member_character_ids or not permitted(world, state, expr.key, owner, "internal_reform"):
+            raise ValueError("organization membership query not authorized")
+        return len(set(row.member_character_ids))
+    if op == "if":
+        return evaluate(expr.args[1 if evaluate(expr.args[0], world, state, owner) else 2], world, state, owner)
+    a = evaluate(expr.args[0], world, state, owner)
+    if op == "not":
+        return int(not a)
+    if op == "and" and not a:
+        return 0
+    if op == "or" and a:
+        return 1
+    b = evaluate(expr.args[1], world, state, owner)
+    if op in {"div", "mod"} and b == 0:
+        raise ValueError("division by zero")
+    operations = {"add": lambda: a+b, "sub": lambda: a-b, "mul": lambda: a*b,
+                  "div": lambda: a//b, "mod": lambda: a%b, "min": lambda: min(a,b),
+                  "max": lambda: max(a,b), "gte": lambda: int(a>=b), "lte": lambda: int(a<=b),
+                  "eq": lambda: int(a==b), "and": lambda: int(bool(b)), "or": lambda: int(bool(b))}
+    return number(operations[op]())
+
+
+def player(world):
+    players = [c.id for c in world.world_bible.characters if c.name == world.protagonist_name]
+    return players[0] if len(players) == 1 else None
+
+
+def _proposal(world, previous, state, key, config, *, manual=None):
+    entity, spec, attr, fingerprint = config
+    if state.turn_index != previous.turn_index + 1 or not 0 <= clock(state)-clock(previous) <= 720:
+        return None
+    cursor = cursor_for(state, entity, fingerprint)
+    if (not cursor.enabled or cursor.count >= spec.max_executions or cursor.last_turn >= state.turn_index
+            or cursor.count and clock(state)-cursor.last_minute < spec.trigger.cooldown_minutes):
+        return None
+    tr = spec.trigger
+    period = -1
+    source = ""
+    if tr.kind == "manual":
+        if manual != key or spec.owner_id != player(world):
+            return None
+    elif manual is not None:
+        return None
+    elif tr.kind == "period":
+        period = (clock(state)-tr.phase_minute)//tr.period_minutes
+        if (period < 0 or period <= cursor.last_period
+                or (clock(previous)-tr.phase_minute)//tr.period_minutes >= period):
+            return None
+    elif tr.kind == "condition":
+        if evaluate(tr.condition, world, previous, spec.owner_id) or not evaluate(tr.condition, world, state, spec.owner_id):
+            return None
+    else:
+        old = {e.id for e in previous.events}
+        fresh = sorted(e.id for e in state.events if e.id not in old
+                       and e.turn_index == state.turn_index and e.event_type == tr.event_type
+                       and e.actor_ref == EntityRef(kind="character", id=spec.owner_id)
+                       and spec.owner_id in e.known_by_character_ids and e.source_action_id)
+        if not fresh:
+            return None
+        source = fresh[0]
+    delta = evaluate(spec.amount, world, state, spec.owner_id)
+    if not 1 <= delta <= spec.max_delta:
+        return None
+    if spec.authority == "external_debit":
+        delta = -delta
+    checked_integer_add(attr, state.entity_attributes["character:"+spec.owner_id][spec.attribute_id], delta)
+    identity = "npl3-" + digest([world.id, key, fingerprint, state.turn_index, period, source])[:48]
+    if any(e.id == identity for e in state.events):
+        return None
+    return Occurrence(key, state.turn_index, clock(state), period, source, identity, delta)
+
+
+def proposals_for(world, previous, state, *, manual=None):
+    result = []
+    for key, config in sorted(configs(world).items()):
+        try:
+            proposal = _proposal(world, previous, state, key, config, manual=manual)
+            if proposal is not None:
+                result.append(proposal)
+        except (ValueError, KeyError, TypeError, StopIteration):
+            continue
+    return tuple(result)
+
+
+def _put_cursor(state, entity, cursor):
+    row = EntityState(ref=entity.ref, components={STATE: ComponentInstance(type_id=STATE,
+        schema_version=1, data=cursor.model_dump(mode="json"))})
+    state.entity_states = [r for r in state.entity_states if r.ref != entity.ref] + [row]
+    if len(state.entity_states) > 2000:
+        raise ValueError("mechanism state capacity")
+
+
+def candidate_state(world, previous, state, proposal, *, manual=None):
+    if proposal not in proposals_for(world, previous, state, manual=manual):
+        raise ValueError("mechanism proposal not independently authorized")
+    entity, spec, attr, fingerprint = configs(world)[proposal.mechanism_id]
+    cursor = cursor_for(state, entity, fingerprint)
+    expected = state.model_copy(deep=True)
+    values = expected.entity_attributes["character:"+spec.owner_id]
+    values[spec.attribute_id] = checked_integer_add(attr, values[spec.attribute_id], proposal.delta)
+    updated = cursor.model_copy(update={"count": cursor.count+1, "last_turn": proposal.turn,
+        "last_minute": proposal.minute, "last_period": proposal.period, "last_event_id": proposal.identity})
+    _put_cursor(expected, entity, updated)
+    event = WorldEventRecord(id=proposal.identity, turn_index=state.turn_index,
+        event_type="story_event", summary=f"{entity.name}：{attr.label}{proposal.delta:+d}。"[:500],
+        actor_ref=entity.ref, target_refs=[EntityRef(kind="character", id=spec.owner_id)],
+        source_action_id=proposal.identity, known_by_character_ids=[spec.owner_id],
+        caused_by_event_ids=[proposal.source] if proposal.source else [],
+        day_index=state.day_index, minute_of_day=state.minute_of_day,
+        world_time=state.world_time, importance=2)
+    from app.services.oae_operations import append_receipt
+    append_receipt(expected, event)
+    validate_snapshot(world, expected)
+    return expected, event
+
+
+def apply_due(world, previous, state, *, manual=None):
+    from app.services.state_transition import StateTransitionService
+    # Stable order; recompute each candidate after earlier accepted effects.
+    # Only conditions already eligible in the original accepted snapshot may run.
+    keys = [p.mechanism_id for p in proposals_for(world, previous, state, manual=manual)]
+    for key in keys:
+        for proposal in proposals_for(world, previous, state, manual=manual):
+            if proposal.mechanism_id != key:
+                continue
+            updated, event = StateTransitionService.apply_npl3_occurrence(
+                world, previous, state, proposal, manual=manual)
+            if event is not None:
+                state = updated
+            break
+    return state
+
+
+def parse_command(text):
+    match = re.fullmatch(r"机制 ([A-Za-z0-9_-]{1,64}) (使用|暂停|恢复|查看)", text.strip())
+    return match.groups() if match else None
+
+
+def control(world, state, key, action):
+    entity, spec, _, fingerprint = configs(world)[key]
+    if spec.owner_id != player(world):
+        raise ValueError("mechanism owner authorization required")
+    cursor = cursor_for(state, entity, fingerprint)
+    if action in {"暂停", "恢复"}:
+        state = state.model_copy(deep=True)
+        cursor = cursor.model_copy(update={"enabled": action == "恢复"})
+        _put_cursor(state, entity, cursor)
+    return state, f"{entity.name}｜{'启用' if cursor.enabled else '暂停'}｜已结算 {cursor.count} 次"
+
+
+def notices(world, state):
+    owner = player(world)
+    return [e.summary for e in state.events if e.id.startswith("npl3-")
+            and e.turn_index == state.turn_index and owner in e.known_by_character_ids]

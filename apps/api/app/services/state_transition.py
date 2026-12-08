@@ -393,6 +393,8 @@ def migrate_world_state(
     validate_n05_snapshot(world, state)
     from app.services.npl_dsl_compiler import validate_snapshot as validate_n06_snapshot
     validate_n06_snapshot(world, state)
+    from app.services.npl3_mechanism import validate_snapshot as validate_npl3_snapshot
+    validate_npl3_snapshot(world, state)
     return state, migrated
 
 
@@ -1088,6 +1090,48 @@ class StateTransitionService:
                 return current_state, None
             return settled, view
         except (ValueError, TypeError, KeyError, AttributeError):
+            return current_state, None
+
+    @staticmethod
+    def apply_npl3_occurrence(world, previous_state, current_state, proposal, *, manual=None):
+        from app.services.npl3_mechanism import candidate_state
+        if _historical_event_rejection(current_state) is not None:
+            return current_state, None
+        try:
+            expected, event = candidate_state(world, previous_state, current_state, proposal, manual=manual)
+            validate_extension_entity_states(world, expected)
+            if _historical_event_rejection(expected) is not None:
+                return current_state, None
+            return expected, event
+        except (ValueError, TypeError, KeyError, StopIteration):
+            return current_state, None
+
+    @staticmethod
+    def apply_npl3_command(world, current_state, player_action, *, scope):
+        from app.services.npl3_mechanism import parse_command, control, apply_due
+        command = parse_command(player_action)
+        if command is None:
+            return current_state, None
+        try:
+            key, action = command
+            control(world, current_state, key, "查看")
+            baseline = StateTransitionService.apply_with_outcome(world, current_state,
+                StateDelta(time_advance_minutes=0), current_state.turn_index+1,
+                player_action=player_action, replay_scope=scope)
+            if baseline.status != "accepted":
+                return current_state, None
+            state = baseline.state
+            if action == "使用":
+                state = apply_due(world, current_state, state, manual=key)
+                if not any(e.id.startswith("npl3-") and e.turn_index == state.turn_index
+                           and e.actor_ref == EntityRef(kind="custom_mechanism", id=key) for e in state.events):
+                    return current_state, None
+            state, view = control(world, state, key, action)
+            validate_extension_entity_states(world, state)
+            from app.services.npl3_mechanism import validate_snapshot
+            validate_snapshot(world, state)
+            return state, view
+        except (ValueError, TypeError, KeyError, StopIteration):
             return current_state, None
 
     @staticmethod
@@ -5487,4 +5531,6 @@ def project_npc_recipe_execution(world, baseline, binding, recomputed, event_id)
     # separate clock. Other eligible organizations may finish during it.
     from app.services.oae_operations import apply_due
     state = apply_due(world, baseline, state, scope=binding.scope)
+    from app.services.npl3_mechanism import apply_due as apply_mechanisms
+    state = apply_mechanisms(world, baseline, state)
     return state, warnings
