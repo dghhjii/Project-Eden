@@ -590,6 +590,7 @@ class RuleActionAcceptance(ProposalAcceptance):
     target_keys: tuple[str, ...]
     location_id: str | None
     event_json: str
+    attribute_deltas: tuple[tuple[str, int], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1108,12 +1109,12 @@ class StateTransitionService:
 
     @staticmethod
     def apply_npl3_command(world, current_state, player_action, *, scope):
-        from app.services.npl3_mechanism import parse_command, parse_edit, control, apply_due, upsert
-        command = parse_command(player_action)
-        edit = parse_edit(player_action)
-        if command is None and edit is None:
-            return current_state, None
+        from app.services.npl3_mechanism import parse_command, parse_edit, parse_configuration, control, apply_due, upsert
         try:
+            command = parse_command(player_action)
+            edit = parse_configuration(player_action) or parse_edit(player_action)
+            if command is None and edit is None:
+                return current_state, None
             if edit is None:
                 key, action = command
                 control(world, current_state, key, "查看")
@@ -3097,6 +3098,9 @@ class StateTransitionService:
                     if event_id in existing_event_ids:
                         warnings.append("重复的通用行动事件已被忽略。")
                         continue
+                    # Capture the actual actor account before F2; only accepted
+                    # F3 writes become numeric event feedback.
+                    rule_before_values = dict(state.entity_attributes.get(f"character:{protagonist_id}", {}))
                     # The one-rule-per-turn contract is unchanged; settlement sees
                     # the current private snapshot before the facade advances time.
                     try:
@@ -3605,6 +3609,9 @@ class StateTransitionService:
                             event_summary=summary[:500], actor_key=request.actor_ref.storage_key,
                             target_keys=tuple(ref.storage_key for ref in request.target_refs),
                             location_id=event_location_id, event_json=parent_event.model_dump_json(),
+                            attribute_deltas=tuple((key, after-rule_before_values[key])
+                                for key, after in sorted(state.entity_attributes.get(request.actor_ref.storage_key, {}).items())
+                                if type(after) is int and type(rule_before_values.get(key)) is int and after != rule_before_values[key]),
                         ))
                     existing_event_ids.add(event_id)
                     source_event_ids[event_id] = event_id

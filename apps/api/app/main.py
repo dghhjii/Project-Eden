@@ -598,7 +598,7 @@ def _configured_npl_recipe_port():
 async def game_turn_endpoint(request: GameTurnRequest) -> GameTurnResponse:
     current_state = _ephemeral_snapshot(request.world, request.world_state)
     preview_request = request.model_copy(update={"world_state": current_state})
-    if request.structured_action is None and is_recipe_planning_request(preview_request):
+    if request.structured_action is None and not request.player_action.strip().startswith("机制 ") and is_recipe_planning_request(preview_request):
         prior = runtime_metadata_from_legacy_state(current_state)
         route = await _read_only_recipe_route(preview_request, prior, saved_scope=False)
         runtime = prepare_runtime_budget(prior, current_state.turn_index)
@@ -764,7 +764,8 @@ async def create_session_turn_endpoint(
 
 
 async def _create_session_turn(session_id, request):
-    potential_preview = request.structured_action is None and _explicit_recipe_request(request.player_action)
+    potential_preview = (request.structured_action is None and not request.player_action.strip().startswith("机制 ")
+                         and _explicit_recipe_request(request.player_action))
     session = (get_session(session_id, read_only=True) if potential_preview else _load_session_or_conflict(session_id))
     if session is None:
         raise HTTPException(status_code=404, detail="存档不存在或已被删除。")
@@ -840,9 +841,9 @@ async def _create_session_turn(session_id, request):
         session["current_turn"].narration[:300],
         session["current_turn"].dialogue[:300],
     ])[:1_200 - len(player_action)]
-    source_context = retrieve_source_context(
+    source_context = ([] if player_action.strip().startswith("机制 ") else retrieve_source_context(
         session_id, player_action, context=retrieval_context,
-    )
+    ))
     game_request = GameTurnRequest(
         world=session["world"],
         world_state=session["world_state"],
@@ -873,7 +874,7 @@ async def _create_session_turn(session_id, request):
         raise HTTPException(status_code=409, detail="规划必须走只读入口。")
     if candidate.runtime_metadata is None:
         raise RuntimeError("Saved turn candidate has no runtime metadata")
-    next_history = [*session["history"], player_action]
+    next_history = [*session["history"], "已确认自定义机制配置" if player_action.strip().startswith("机制 配置 ") else player_action]
     try:
         turn_index = append_turn(
             session_id=session_id,

@@ -247,9 +247,10 @@ async def coordinate_turn(
     request = request.model_copy(update={"world_state": current_state, "director_preference": None})
     turn_index = current_state.turn_index + 1
 
-    from app.services.npl3_mechanism import parse_command as mechanism_command, parse_edit as mechanism_edit, definitions as mechanism_definitions, notices as mechanism_notices
-    if structured_route is None and (mechanism_edit(request.player_action)
-            or (mechanism_definitions(request.world, current_state) and mechanism_command(request.player_action))):
+    from app.services.npl3_mechanism import definitions as mechanism_definitions, notices as mechanism_notices
+    # Exact reserved namespace: malformed configuration must never fall
+    # through to narrative/model execution.
+    if structured_route is None and request.player_action.strip().startswith("机制 "):
         state, view = StateTransitionService.apply_npl3_command(
             request.world, current_state, request.player_action,
             scope=replay_scope or ("ephemeral", "ephemeral"))
