@@ -11,6 +11,23 @@ from app.services.completion_port import (
 )
 
 
+DEFAULT_PRIMARY_TIMEOUT_SECONDS = 240
+MIN_PRIMARY_TIMEOUT_SECONDS = 10
+MAX_PRIMARY_TIMEOUT_SECONDS = 600
+
+
+def primary_timeout_seconds() -> int:
+    """Bounded server-side configuration; invalid values retain a safe default."""
+    raw = os.getenv("LLM_TIMEOUT_SECONDS", "").strip()
+    try:
+        value = int(raw)
+    except ValueError:
+        return DEFAULT_PRIMARY_TIMEOUT_SECONDS
+    if not MIN_PRIMARY_TIMEOUT_SECONDS <= value <= MAX_PRIMARY_TIMEOUT_SECONDS:
+        return DEFAULT_PRIMARY_TIMEOUT_SECONDS
+    return value
+
+
 class OpenAICompatibleClient:
     """Small server-side adapter for Chat Completions-compatible gateways."""
 
@@ -35,7 +52,7 @@ class OpenAICompatibleClient:
 
         request = prepare_completion(messages, max_tokens)
         path = self.chat_path if self.chat_path.startswith("/") else "/" + self.chat_path
-        async with httpx.AsyncClient(timeout=httpx.Timeout(60.0)) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(float(primary_timeout_seconds()))) as client:
             request_body: dict[str, Any] = {
                 "model": self.model,
                 "messages": request.messages,
