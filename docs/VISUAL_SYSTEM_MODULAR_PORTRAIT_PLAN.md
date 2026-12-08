@@ -1,7 +1,7 @@
-# Project Eden — F11 Visual System / Modular Portrait Production Plan V1.1
+# Historical F11 Design Proposal — Modular Portrait Production Plan V1.1 (Superseded)
 
-> Status: **USER-CONFIRMED DESIGN BASELINE (2026-12-05); implementation deferred until F11.**
-> Original modular direction approved 2026-12-01. The subsequent 35-round design discussion and the user's final expression amendment supersede the earlier open product choices. This is documentation only, not implementation or acceptance evidence.
+> **Historical only — superseded on 2026-12-08.** The 176-part modular portrait architecture, four expression asset packs, 60-background target and associated production estimates below are retained only as decision history. They are NOT current F11 implementation requirements. The authoritative scope is [F11 V2.0 Lightweight Closeout](F11_V2_LIGHTWEIGHT_SCOPE.md).
+ > The historical 35-round modular design is retained for traceability. The user subsequently selected the lower-cost complete-portrait V2 route; do not implement this historical proposal unless explicitly re-authorized.
 > Authority: [PROJECT_MASTER_PLAN.md](PROJECT_MASTER_PLAN.md), especially §0.16; [ROADMAP.md](ROADMAP.md); [SCENE_GRAPH.md](SCENE_GRAPH.md); [AGENTS.md](../AGENTS.md). Formal order: URE 2.0 → NPL 2.0 → F9 → F11 → F10. Do not interrupt the current feature or start F11 early.
 
 ## 1. Product goals and boundaries
