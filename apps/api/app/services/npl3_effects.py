@@ -16,11 +16,30 @@ TEMPLATE = "eden_npl3_asset_template"
 ASSET = "eden_npl3_asset_state"
 PREFIX = "npl3asset-"
 MAX_ASSETS = 100
+CHECKPOINT = "eden_npl3_attribute_checkpoint"
+CHECKPOINT_KIND = "custom_mechanism_checkpoint"
+CHECKPOINT_PREFIX = "npl3checkpoint-"
+MAX_CHECKPOINTS = 32
 
 
 class AssetTemplate(DomainModel):
     kind: Literal["item", "ability", "asset"]
     rule_id: StrictStr | None = Field(default=None, max_length=64)
+
+
+class AttributeCheckpoint(DomainModel):
+    owner_id: StrictStr = Field(min_length=1, max_length=64)
+    source_mechanism_id: StrictStr = Field(min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    source_fingerprint: StrictStr = Field(pattern=r"^[0-9a-f]{64}$")
+    checkpoint_id: StrictStr = Field(min_length=1, max_length=48, pattern=r"^[A-Za-z0-9_-]+$")
+    attribute_id: StrictStr = Field(min_length=1, max_length=64)
+    value: StrictInt
+    captured_turn: StrictInt = Field(ge=1)
+    capture_receipt: StrictStr = Field(pattern=r"^npl3-[0-9a-f]{48}$")
+    fingerprint: StrictStr = Field(pattern=r"^[0-9a-f]{64}$")
+    consumed_turn: StrictInt | None = Field(default=None, ge=1)
+    consume_receipt: StrictStr | None = Field(default=None, pattern=r"^npl3-[0-9a-f]{48}$")
+    consumer_mechanism_id: StrictStr | None = Field(default=None, min_length=1, max_length=64)
 
 
 class AssetRecord(DomainModel):
@@ -149,6 +168,10 @@ def asset_receipt_fields(before,after,owner,identity):
     for row in after.entity_states:
         if ASSET in row.components and old.get(row.ref.storage_key)!=row:
             targets.append(row.ref)
+    old_checkpoints={r.ref.storage_key:r for r in before.entity_states if CHECKPOINT in r.components}
+    for row in after.entity_states:
+        if CHECKPOINT in row.components and old_checkpoints.get(row.ref.storage_key)!=row:
+            targets.append(row.ref)
     a={i.item_id:i for i in before.inventory}; b={i.item_id:i for i in after.inventory}
     inventory=[]
     for key in sorted(set(a)|set(b)):
@@ -185,9 +208,142 @@ def _attribute(package,key):
     return attr
 
 
+def _restorable_attribute(world, package, key):
+    """Only restore a bounded personal capability, never an account or transaction."""
+    attr=_attribute(package,key)
+    blocked=set(_protected(package))
+    for rule in package.actions.values():
+        blocked.update(effect.attribute for effect in rule.costs)
+        blocked.update(effect.attribute for effect in (*rule.success_effects,*rule.failure_effects)
+                       if effect.op=="transfer")
+        work=rule.objective_work
+        if work is not None:
+            blocked.add(work.output_attribute)
+            blocked.update(item.attribute for item in work.inputs)
+        for gate in (rule.objective_work_gate,rule.objective_allocation_gate):
+            if gate is not None:
+                blocked.add(gate.capability_attribute)
+        contest=getattr(rule,"directed_contest",None)
+        if contest is not None:
+            blocked.update(contest.counter_keys)
+        legacy=rule.objective_contest
+        if legacy is not None:
+            def collect_refs(value):
+                if isinstance(value,dict):
+                    for name,item in value.items():
+                        if name in {"attribute","attribute_id","capability_attribute","counter_attribute"} and isinstance(item,str):
+                            blocked.add(item)
+                        collect_refs(item)
+                elif isinstance(value,list):
+                    for item in value:
+                        collect_refs(item)
+            collect_refs(legacy.model_dump(mode="python"))
+    for entity in world.world_bible.entities:
+        if entity.ref.kind=="external_effect":
+            for component in entity.components.values():
+                data=component.data
+                if isinstance(data,dict) and data.get("attribute_id")==key:
+                    blocked.add(key)
+        component=entity.components.get("eden_npl3_mechanism")
+        if component is not None and isinstance(component.data,dict):
+            data=component.data
+            if data.get("authority") in {"external_grant","external_debit"} and data.get("attribute_id")==key:
+                blocked.add(key)
+            bundle=data.get("bundle") or {}
+            for step in [*(bundle.get("costs") or []),*(bundle.get("effects") or [])]:
+                if isinstance(step,dict) and step.get("kind") in {"debit","transfer"} and step.get("attribute")==key:
+                    blocked.add(key)
+        life=entity.components.get("eden_npl3_life_policy")
+        if life is not None and isinstance(life.data,dict) and life.data.get("health_attribute")==key:
+            blocked.add(key)
+    if key in blocked:
+        raise ValueError("resource, transaction, life or protected attribute cannot be locally restored")
+    return attr
+
+
+def checkpoint_ref(world, owner, source_id, checkpoint_id):
+    from app.services.npl3_mechanism import digest
+    return EntityRef(kind=CHECKPOINT_KIND,id=CHECKPOINT_PREFIX+digest([world.id,owner,source_id,checkpoint_id])[:40])
+
+
+def _checkpoint_fingerprint(world, record, attr):
+    from app.services.npl3_mechanism import digest
+    return digest([world.id,record.owner_id,record.source_mechanism_id,record.source_fingerprint,
+        record.checkpoint_id,record.attribute_id,attr.model_dump(mode="json"),record.value,
+        record.captured_turn,record.capture_receipt])
+
+
+def _has_checkpoint_step(spec, kind, checkpoint_id, attribute_id, source_id=None):
+    if spec.bundle is None:
+        return False
+    steps=list(spec.bundle.effects)
+    if spec.bundle.rewards:
+        steps.extend(step for option in spec.bundle.rewards.options for step in option.effects)
+    return any(step.kind==kind and step.checkpoint_id==checkpoint_id and step.attribute==attribute_id
+        and (kind!="restore_attribute" or step.checkpoint_source_id==source_id) for step in steps)
+
+
+def validate_attribute_checkpoints(world,state,configs):
+    rows=[row for row in state.entity_states if CHECKPOINT in row.components or row.ref.id.startswith(CHECKPOINT_PREFIX)]
+    if len(rows)>MAX_CHECKPOINTS or len({row.ref for row in rows})!=len(rows):
+        raise ValueError("attribute checkpoint capacity or identity")
+    package=resolve_world_profile(world.world_bible).rule_package
+    if rows and package is None:
+        raise ValueError("attribute checkpoint package missing")
+    for row in rows:
+        if (row.ref.kind!=CHECKPOINT_KIND or set(row.components)!={CHECKPOINT}
+                or row.components[CHECKPOINT].schema_version!=1 or row.attributes or row.location_ref is not None):
+            raise ValueError("invalid attribute checkpoint entity")
+        record=AttributeCheckpoint.model_validate(row.components[CHECKPOINT].data)
+        source=configs.get(record.source_mechanism_id)
+        if (source is None or source[1].owner_id!=record.owner_id or source[3]!=record.source_fingerprint
+                or not _has_checkpoint_step(source[1],"snapshot_attribute",record.checkpoint_id,record.attribute_id)):
+            raise ValueError("attribute checkpoint source is no longer authorized")
+        attr=_restorable_attribute(world,package,record.attribute_id)
+        attr.check(record.value)
+        if row.ref!=checkpoint_ref(world,record.owner_id,record.source_mechanism_id,record.checkpoint_id):
+            raise ValueError("attribute checkpoint identity mismatch")
+        if record.captured_turn>state.turn_index or record.captured_turn<1:
+            raise ValueError("attribute checkpoint chronology")
+        if record.fingerprint!=_checkpoint_fingerprint(world,record,attr):
+            raise ValueError("attribute checkpoint fingerprint mismatch")
+        if (record.consumed_turn is None)!=(record.consume_receipt is None) or (
+                record.consumed_turn is None)!=(record.consumer_mechanism_id is None):
+            raise ValueError("incomplete checkpoint consumption")
+        if record.consumed_turn is not None and not record.captured_turn<record.consumed_turn<=state.turn_index:
+            raise ValueError("invalid checkpoint consumption chronology")
+        for receipt_id,turn,mechanism_id in (
+            (record.capture_receipt,record.captured_turn,record.source_mechanism_id),
+            (record.consume_receipt,record.consumed_turn,record.consumer_mechanism_id)):
+            if receipt_id is None:
+                continue
+            hits=[event for event in state.events if event.id==receipt_id]
+            if not hits:
+                if len(state.events)>=200 and turn<state.turn_index:
+                    continue
+                raise ValueError("missing checkpoint receipt")
+            event,=hits
+            if (event.turn_index!=turn or event.actor_ref!=EntityRef(kind="custom_mechanism",id=mechanism_id)
+                    or event.source_action_id!=receipt_id or event.known_by_character_ids!=[record.owner_id]
+                    or EntityRef(kind="character",id=record.owner_id) not in event.target_refs or row.ref not in event.target_refs):
+                raise ValueError("checkpoint receipt mismatch")
+
+
 def _validate_step(world,package,spec,step,*,cost=False):
     if cost and (step.kind not in {"debit","consume_asset","consume_inventory"} or step.minimum_level!=1):
         raise ValueError("costs must be unconditional debits")
+    if step.kind in {"snapshot_attribute","restore_attribute"}:
+        if (cost or spec.trigger.kind!="manual" or step.attribute is None or step.checkpoint_id is None
+                or any(value is not None for value in (step.amount,step.random_max,step.quantity,
+                    step.multiplier_min_bp,step.multiplier_max_bp,step.source_attribute,step.target_id,
+                    step.template_id,step.duration_minutes,step.capability,step.operation))):
+            raise ValueError("attribute checkpoint requires a manual, explicit, cost-free step")
+        if step.kind=="snapshot_attribute" and step.checkpoint_source_id is not None:
+            raise ValueError("snapshot source is the current mechanism")
+        if step.kind=="restore_attribute" and step.checkpoint_source_id is None:
+            raise ValueError("restore requires an explicit checkpoint source")
+        _restorable_attribute(world,package,step.attribute)
+        return
     if step.kind=="spawn_group":
         from app.services.npl3_spawn import validate_step as validate_spawn_step
         validate_spawn_step(world,spec,step)
@@ -421,11 +577,51 @@ def _gift_consent(world,state,owner,target,benefit):
         raise ValueError("recipient independently declined")
 
 
-def _apply_step(world,baseline,state,spec,owner,step,receipt,identity,index,level,package,scope,fp):
+def _apply_step(world,baseline,state,spec,owner,step,receipt,identity,index,level,package,scope,fp,mechanism_id):
     from app.services.npl3_mechanism import evaluate,number,player
     from app.services.opportunity_rules import clock
     if step.minimum_level>level:
         return None
+    if step.kind=="snapshot_attribute":
+        if mechanism_id is None:
+            raise ValueError("checkpoint source mechanism identity required")
+        attr=_restorable_attribute(world,package,step.attribute)
+        ref=checkpoint_ref(world,owner,mechanism_id,step.checkpoint_id)
+        if any(row.ref==ref for row in state.entity_states) or sum(CHECKPOINT in row.components for row in state.entity_states)>=MAX_CHECKPOINTS:
+            raise ValueError("checkpoint identity already used or capacity exhausted")
+        value=state.entity_attributes["character:"+owner][step.attribute]
+        attr.check(value)
+        record=AttributeCheckpoint(owner_id=owner,source_mechanism_id=mechanism_id,
+            source_fingerprint=fp,checkpoint_id=step.checkpoint_id,attribute_id=step.attribute,
+            value=value,captured_turn=state.turn_index,capture_receipt=identity,fingerprint="0"*64)
+        record=record.model_copy(update={"fingerprint":_checkpoint_fingerprint(world,record,attr)})
+        state.entity_states.append(EntityState(ref=ref,components={CHECKPOINT:ComponentInstance(
+            type_id=CHECKPOINT,schema_version=1,data=record.model_dump(mode="json"))}))
+        return "已记录"+attr.label+"局部快照"
+    if step.kind=="restore_attribute":
+        if mechanism_id is None:
+            raise ValueError("checkpoint consumer mechanism identity required")
+        from app.services.npl3_mechanism import configs
+        source=configs(world,state).get(step.checkpoint_source_id)
+        if source is None or source[1].owner_id!=owner:
+            raise ValueError("checkpoint source owner or definition unavailable")
+        ref=checkpoint_ref(world,owner,step.checkpoint_source_id,step.checkpoint_id)
+        row=next((item for item in state.entity_states if item.ref==ref),None)
+        if row is None or set(row.components)!={CHECKPOINT}:
+            raise ValueError("checkpoint not found")
+        record=AttributeCheckpoint.model_validate(row.components[CHECKPOINT].data)
+        attr=_restorable_attribute(world,package,step.attribute)
+        if (record.owner_id!=owner or record.attribute_id!=step.attribute
+                or record.source_fingerprint!=source[3] or record.fingerprint!=_checkpoint_fingerprint(world,record,attr)
+                or record.consumed_turn is not None or record.captured_turn>=state.turn_index):
+            raise ValueError("checkpoint is stale, consumed or unauthorized")
+        attr.check(record.value)
+        state.entity_attributes["character:"+owner][step.attribute]=record.value
+        consumed=record.model_copy(update={"consumed_turn":state.turn_index,"consume_receipt":identity,
+            "consumer_mechanism_id":mechanism_id})
+        row.components[CHECKPOINT]=ComponentInstance(type_id=CHECKPOINT,schema_version=1,
+            data=consumed.model_dump(mode="json"))
+        return "已恢复"+attr.label+"至快照值"
     if step.kind=="spawn_group":
         from app.services.npl3_spawn import activate
         return activate(world,state,owner,step,identity)
@@ -556,7 +752,7 @@ def _apply_step(world,baseline,state,spec,owner,step,receipt,identity,index,leve
     return f"{attr.label}{values[step.attribute]-old:+d}"
 
 
-def preview_bundle(world,state,spec,cursor,owner,identity,fp,*,receipt=None,scope=("ephemeral","ephemeral")):
+def preview_bundle(world,state,spec,cursor,owner,identity,fp,*,mechanism_id=None,receipt=None,scope=("ephemeral","ephemeral")):
     from app.services.npl3_mechanism import evaluate,digest,number
     package=resolve_world_profile(world.world_bible).rule_package
     bundle=spec.bundle
@@ -602,12 +798,12 @@ def preview_bundle(world,state,spec,cursor,owner,identity,fp,*,receipt=None,scop
                 # First instance preserves the original single-step identity;
                 # remaining instances occupy disjoint sub-index ranges.
                 index=i if j==0 else 32+i*7+j-1
-                label=_apply_step(world,state,candidate,spec,owner,step,receipt,identity,index,level,package,scope,fp)
+                label=_apply_step(world,state,candidate,spec,owner,step,receipt,identity,index,level,package,scope,fp,mechanism_id)
                 if label is not None:
                     labels.append(label)
             continue
         else:
-            label=_apply_step(world,state,candidate,spec,owner,step,receipt,identity,i,level,package,scope,fp)
+            label=_apply_step(world,state,candidate,spec,owner,step,receipt,identity,i,level,package,scope,fp,mechanism_id)
         if label is not None:
             labels.append(label)
     xp=cursor.experience

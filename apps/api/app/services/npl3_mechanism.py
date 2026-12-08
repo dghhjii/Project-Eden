@@ -70,7 +70,7 @@ class Trigger(DomainModel):
 class EffectStep(DomainModel):
     kind: Literal["credit", "debit", "set", "copy_attribute", "transfer", "create_asset", "consume_asset",
                   "copy_asset", "lease_ability", "transfer_asset", "consume_inventory", "reviewed_capability",
-                  "teleport", "inspect_actor", "inspect_event", "forecast_rule", "order_open", "order_deliver", "order_cancel", "space_enter", "space_exit", "space_store", "space_take", "life_restore", "life_extend", "life_protect", "life_revive", "inspect_mind", "lineage_recognize", "space_produce", "spawn_group"]
+                  "teleport", "inspect_actor", "inspect_event", "forecast_rule", "snapshot_attribute", "restore_attribute", "order_open", "order_deliver", "order_cancel", "space_enter", "space_exit", "space_store", "space_take", "life_restore", "life_extend", "life_protect", "life_revive", "inspect_mind", "lineage_recognize", "space_produce", "spawn_group"]
     attribute: StrictStr | None = Field(default=None, max_length=64)
     amount: Expression | None = None
     random_max: Expression | None = None
@@ -84,6 +84,8 @@ class EffectStep(DomainModel):
     target_id: StrictStr | None = Field(default=None, max_length=64)
     template_id: StrictStr | None = Field(default=None, max_length=64)
     minimum_level: StrictInt = Field(default=1, ge=1, le=20)
+    checkpoint_id: StrictStr | None = Field(default=None, min_length=1, max_length=48, pattern=r"^[A-Za-z0-9_-]+$")
+    checkpoint_source_id: StrictStr | None = Field(default=None, min_length=1, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
 
 
 class RewardOption(DomainModel):
@@ -219,6 +221,19 @@ def canonical_spec(spec):
     for key in ("bundle", "modifiers"):
         if data[key] is None:
             data.pop(key)
+    # Keep historical fingerprints byte-for-byte stable: absent optional
+    # checkpoint fields were not present in pre-NPL3-03 EffectStep payloads.
+    def strip_absent_checkpoint_fields(value):
+        if isinstance(value, dict):
+            for name in ("checkpoint_id", "checkpoint_source_id"):
+                if value.get(name) is None:
+                    value.pop(name, None)
+            for child in value.values():
+                strip_absent_checkpoint_fields(child)
+        elif isinstance(value, list):
+            for child in value:
+                strip_absent_checkpoint_fields(child)
+    strip_absent_checkpoint_fields(data)
     return data
 
 
@@ -601,6 +616,8 @@ def validate_snapshot(world, state):
     from app.services.npl3_life import validate_snapshot as validate_life
     validate_life(world,state)
     conf = configs(world, state)
+    from app.services.npl3_effects import validate_attribute_checkpoints
+    validate_attribute_checkpoints(world, state, conf)
     for row in state.entity_states:
         if row.ref.kind == KIND or STATE in row.components or RUNTIME in row.components:
             if row.ref.kind != KIND or row.ref.id not in conf:
@@ -648,7 +665,7 @@ def validate_snapshot(world, state):
             owner = cursor.holder_id if cursor.transfer_turn is not None and event.turn_index > cursor.transfer_turn else spec.owner_id
             if (event.source_action_id != event.id or event.known_by_character_ids != [owner]
                     or not event.target_refs or event.target_refs[0] != EntityRef(kind="character", id=owner)
-                    or any(not ref.id.startswith("npl3asset-") for ref in event.target_refs[1:])
+                    or any(not (ref.id.startswith("npl3asset-") or ref.id.startswith("npl3checkpoint-")) for ref in event.target_refs[1:])
                     or event.turn_index > cursor.last_turn):
                 raise ValueError("invalid mechanism receipt")
 
@@ -828,7 +845,7 @@ def _proposal(world, previous, state, key, config, *, manual=None, receipts=(), 
         identity = "npl3-" + digest([world.id, key, fingerprint, state.turn_index, period, source, 1])[:48]
         if any(e.id == identity for e in state.events):
             return None
-        _, _, _, commitment = preview_bundle(world, state, spec, cursor, owner, identity, fingerprint, receipt=receipt, scope=scope)
+        _, _, _, commitment = preview_bundle(world, state, spec, cursor, owner, identity, fingerprint, mechanism_id=key, receipt=receipt, scope=scope)
         return Occurrence(key, state.turn_index, clock(state), period, source, identity, 0, 1, commitment)
     delta = evaluate(spec.amount, world, state, owner, receipt=receipt)
     if not 1 <= delta <= spec.max_delta:
@@ -895,7 +912,7 @@ def candidate_state(world, previous, state, proposal, *, manual=None, receipts=(
         from app.services.npl3_effects import preview_bundle
         receipt = next((r for r in receipts if getattr(r, "event_id", None) == proposal.source), None)
         expected, summary, extra, commitment = preview_bundle(world, state, spec, cursor, owner,
-            proposal.identity, fingerprint, receipt=receipt, scope=scope)
+            proposal.identity, fingerprint, mechanism_id=entity.ref.id, receipt=receipt, scope=scope)
         if commitment != proposal.bundle_digest:
             raise ValueError("bundle commitment mismatch")
     else:
