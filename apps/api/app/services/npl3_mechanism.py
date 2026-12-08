@@ -34,7 +34,7 @@ class ScopeSelector(DomainModel):
     """Shared typed read-side binding for later effect consumers. It grants
     neither write authority nor knowledge outside the chosen actor's scope.
     """
-    kind: Literal["self", "organization", "organization_members", "co_present", "known_event_participants"]
+    kind: Literal["self", "organization", "organization_members", "co_present", "known_event_participants", "owned_assets"]
     id: StrictStr | None = Field(default=None, min_length=1, max_length=96)
 
 
@@ -68,9 +68,14 @@ class Trigger(DomainModel):
 
 
 class EffectStep(DomainModel):
-    kind: Literal["credit", "debit", "set", "copy_attribute", "transfer", "create_asset", "consume_asset"]
+    kind: Literal["credit", "debit", "set", "copy_attribute", "transfer", "create_asset", "consume_asset",
+                  "copy_asset", "lease_ability", "transfer_asset", "consume_inventory", "reviewed_capability"]
     attribute: StrictStr | None = Field(default=None, max_length=64)
     amount: Expression | None = None
+    random_max: Expression | None = None
+    duration_minutes: StrictInt | None = Field(default=None, ge=1, le=5256000)
+    capability: Literal["social_information", "environment_task", "constraint_schedule", "item_lifecycle"] | None = None
+    operation: StrictStr | None = Field(default=None, max_length=64)
     source_attribute: StrictStr | None = Field(default=None, max_length=64)
     target_id: StrictStr | None = Field(default=None, max_length=64)
     template_id: StrictStr | None = Field(default=None, max_length=64)
@@ -139,6 +144,7 @@ class Cursor(DomainModel):
     experience: StrictInt = Field(default=0, ge=0, le=10**9)
     pity: StrictInt = Field(default=0, ge=0, le=100000)
     last_reward: StrictStr | None = Field(default=None, max_length=48)
+    rewarded_tasks: list[StrictStr] = Field(default_factory=list, max_length=32)
     last_turn: StrictInt = Field(default=0, ge=0)
     last_minute: StrictInt = Field(default=0, ge=0)
     last_period: StrictInt = Field(default=-1, ge=-1)
@@ -316,6 +322,10 @@ def validate_selector(selector, world):
     elif selector.kind == "co_present":
         if selector.id is not None and sum(l.id == selector.id for l in world.world_bible.locations) != 1:
             raise ValueError("unknown location selector")
+    elif selector.kind == "owned_assets":
+        from app.services.npl3_effects import templates
+        if selector.id is not None and selector.id not in templates(world):
+            raise ValueError("unknown owned asset template")
     elif not selector.id:
         raise ValueError("known event selector requires explicit occurrence")
 
@@ -330,6 +340,9 @@ def select_refs(world, state, owner, selector):
         raise ValueError("unknown selector owner")
     if selector.kind == "self":
         return (EntityRef(kind="character", id=owner),)
+    if selector.kind == "owned_assets":
+        from app.services.npl3_effects import owned_assets
+        return tuple(row.ref for row, _ in owned_assets(world,state,owner,selector.id))
     if selector.kind in {"organization", "organization_members"}:
         row = next(r for r in state.faction_states if r.faction_id == selector.id)
         if owner not in row.member_character_ids or not permitted(world, state, selector.id, owner, "internal_reform"):
@@ -533,7 +546,8 @@ def validate_snapshot(world, state):
         cursor = cursor_for(state, entity, fingerprint)
         if cursor.count > spec.max_executions:
             raise ValueError("mechanism execution cap exceeded")
-        if cursor.experience > 10**9 or (cursor.count == 0 and (cursor.experience or cursor.pity or cursor.last_reward)):
+        if (cursor.experience > 10**9 or len(set(cursor.rewarded_tasks)) != len(cursor.rewarded_tasks)
+                or (cursor.count == 0 and (cursor.experience or cursor.pity or cursor.last_reward or cursor.rewarded_tasks))):
             raise ValueError("invalid growth cursor")
         related = [e for e in state.events if e.actor_ref == entity.ref and re.fullmatch(r"npl3-[0-9a-f]{48}", e.id)]
         if len(related) > cursor.count:
@@ -570,7 +584,9 @@ def validate_snapshot(world, state):
         for event in related:
             owner = cursor.holder_id if cursor.transfer_turn is not None and event.turn_index > cursor.transfer_turn else spec.owner_id
             if (event.source_action_id != event.id or event.known_by_character_ids != [owner]
-                    or event.target_refs != [EntityRef(kind="character", id=owner)] or event.turn_index > cursor.last_turn):
+                    or not event.target_refs or event.target_refs[0] != EntityRef(kind="character", id=owner)
+                    or any(not ref.id.startswith("npl3asset-") for ref in event.target_refs[1:])
+                    or event.turn_index > cursor.last_turn):
                 raise ValueError("invalid mechanism receipt")
 
 
@@ -665,7 +681,7 @@ def expires(spec, cursor, state):
     return spec.lifetime_minutes is not None and clock(state) >= start + spec.lifetime_minutes
 
 
-def _proposal(world, previous, state, key, config, *, manual=None, receipts=()):
+def _proposal(world, previous, state, key, config, *, manual=None, receipts=(), scope=("ephemeral","ephemeral")):
     entity, spec, attr, fingerprint = config
     if state.turn_index != previous.turn_index + 1 or not 0 <= clock(state)-clock(previous) <= 720:
         return None
@@ -735,7 +751,7 @@ def _proposal(world, previous, state, key, config, *, manual=None, receipts=()):
         identity = "npl3-" + digest([world.id, key, fingerprint, state.turn_index, period, source, 1])[:48]
         if any(e.id == identity for e in state.events):
             return None
-        _, _, _, commitment = preview_bundle(world, state, spec, cursor, owner, identity, fingerprint, receipt=receipt)
+        _, _, _, commitment = preview_bundle(world, state, spec, cursor, owner, identity, fingerprint, receipt=receipt, scope=scope)
         return Occurrence(key, state.turn_index, clock(state), period, source, identity, 0, 1, commitment)
     delta = evaluate(spec.amount, world, state, owner, receipt=receipt)
     if not 1 <= delta <= spec.max_delta:
@@ -759,11 +775,11 @@ def _proposal(world, previous, state, key, config, *, manual=None, receipts=()):
     return Occurrence(key, state.turn_index, clock(state), period, source, identity, delta, executions)
 
 
-def proposals_for(world, previous, state, *, manual=None, receipts=()):
+def proposals_for(world, previous, state, *, manual=None, receipts=(), scope=("ephemeral","ephemeral")):
     result = []
     for key, config in sorted(configs(world, state).items()):
         try:
-            proposal = _proposal(world, previous, state, key, config, manual=manual, receipts=receipts)
+            proposal = _proposal(world, previous, state, key, config, manual=manual, receipts=receipts, scope=scope)
             if proposal is not None:
                 result.append(proposal)
         except (ValueError, KeyError, TypeError, StopIteration):
@@ -782,9 +798,9 @@ def _put_cursor(state, entity, cursor):
         raise ValueError("mechanism state capacity")
 
 
-def candidate_state(world, previous, state, proposal, *, manual=None, receipts=()):
+def candidate_state(world, previous, state, proposal, *, manual=None, receipts=(), scope=("ephemeral","ephemeral")):
     config = configs(world, state)[proposal.mechanism_id]
-    if proposal != _proposal(world, previous, state, proposal.mechanism_id, config, manual=manual, receipts=receipts):
+    if proposal != _proposal(world, previous, state, proposal.mechanism_id, config, manual=manual, receipts=receipts, scope=scope):
         raise ValueError("mechanism proposal not independently authorized")
     entity, spec, attr, fingerprint = config
     cursor = cursor_for(state, entity, fingerprint)
@@ -795,7 +811,7 @@ def candidate_state(world, previous, state, proposal, *, manual=None, receipts=(
         from app.services.npl3_effects import preview_bundle
         receipt = next((r for r in receipts if getattr(r, "event_id", None) == proposal.source), None)
         expected, summary, extra, commitment = preview_bundle(world, state, spec, cursor, owner,
-            proposal.identity, fingerprint, receipt=receipt)
+            proposal.identity, fingerprint, receipt=receipt, scope=scope)
         if commitment != proposal.bundle_digest:
             raise ValueError("bundle commitment mismatch")
     else:
@@ -806,9 +822,11 @@ def candidate_state(world, previous, state, proposal, *, manual=None, receipts=(
         "last_minute": proposal.minute, "last_period": proposal.period, "last_event_id": proposal.identity,
         "period_observed": spec.trigger.kind == "period", **extra})
     _put_cursor(expected, entity, updated)
+    from app.services.npl3_effects import asset_receipt_fields
+    targets, inventory_effects = asset_receipt_fields(state, expected, owner, proposal.identity)
     event = WorldEventRecord(id=proposal.identity, turn_index=state.turn_index,
         event_type="story_event", summary=f"{entity.name}：{summary}"[:500],
-        actor_ref=entity.ref, target_refs=[EntityRef(kind="character", id=owner)],
+        actor_ref=entity.ref, target_refs=targets, inventory_effects=inventory_effects,
         source_action_id=proposal.identity, known_by_character_ids=[owner],
         caused_by_event_ids=[proposal.source] if proposal.source else [],
         day_index=state.day_index, minute_of_day=state.minute_of_day,
@@ -846,24 +864,24 @@ def observe_periods(world, previous, state):
     return result
 
 
-def apply_due(world, previous, state, *, manual=None, receipts=()):
+def apply_due(world, previous, state, *, manual=None, receipts=(), scope=("ephemeral","ephemeral")):
     from app.services.state_transition import StateTransitionService
     if manual is None:
         state = StateTransitionService.apply_npl3_period_observations(world, previous, state)
     # Stable order; recompute each candidate after earlier accepted effects.
     # Only conditions already eligible in the original accepted snapshot may run.
-    initial = proposals_for(world, previous, state, manual=manual, receipts=receipts)
+    initial = proposals_for(world, previous, state, manual=manual, receipts=receipts, scope=scope)
     for original in initial:
         key = original.mechanism_id
         try:
             proposal = _proposal(world, previous, state, key, configs(world, state)[key],
-                                 manual=manual, receipts=receipts)
+                                 manual=manual, receipts=receipts, scope=scope)
         except (ValueError, KeyError, TypeError, StopIteration):
             continue
         if proposal is None:
             continue
         updated, event = StateTransitionService.apply_npl3_occurrence(
-            world, previous, state, proposal, manual=manual, receipts=receipts)
+            world, previous, state, proposal, manual=manual, receipts=receipts, scope=scope)
         if event is not None:
             state = updated
     return state

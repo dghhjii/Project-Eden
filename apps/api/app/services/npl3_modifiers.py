@@ -120,7 +120,9 @@ def _set_registered_leaf(payload,slot,value):
 
 def project_package(world,state,package,owner,rule_id):
     from app.services.npl3_mechanism import configs,cursor_for,effective_owner,expires,evaluate,number,definitions
-    if not definitions(world,state):
+    raw=definitions(world,state)
+    if not raw or not any(item.components.get("eden_npl3_mechanism") is not None and
+            item.components["eden_npl3_mechanism"].data.get("authority")=="modifier" for item in raw):
         return package
     entries={}
     for key,(entity,spec,_,fp) in configs(world,state).items():

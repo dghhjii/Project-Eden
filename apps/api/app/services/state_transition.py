@@ -1111,12 +1111,12 @@ class StateTransitionService:
             return current_state
 
     @staticmethod
-    def apply_npl3_occurrence(world, previous_state, current_state, proposal, *, manual=None, receipts=()):
+    def apply_npl3_occurrence(world, previous_state, current_state, proposal, *, manual=None, receipts=(), scope=("ephemeral","ephemeral")):
         from app.services.npl3_mechanism import candidate_state
         if _historical_event_rejection(current_state) is not None:
             return current_state, None
         try:
-            expected, event = candidate_state(world, previous_state, current_state, proposal, manual=manual, receipts=receipts)
+            expected, event = candidate_state(world, previous_state, current_state, proposal, manual=manual, receipts=receipts, scope=scope)
             validate_extension_entity_states(world, expected)
             if _historical_event_rejection(expected) is not None:
                 return current_state, None
@@ -1155,7 +1155,7 @@ class StateTransitionService:
                 validate_extension_entity_states(world, state)
                 return state, view
             if action == "使用":
-                state = apply_due(world, current_state, state, manual=key)
+                state = apply_due(world, current_state, state, manual=key, scope=scope)
                 if not any(e.id.startswith("npl3-") and e.turn_index == state.turn_index
                            and e.actor_ref == EntityRef(kind="custom_mechanism", id=key) for e in state.events):
                     return current_state, None
@@ -2889,6 +2889,10 @@ class StateTransitionService:
                         warnings.append("机制参数修正无效，未接受通用行动。")
                         continue
                     modified_rule = rule_package is not base_rule_package
+                    from app.services.npl3_effects import ability_rule_available
+                    if not ability_rule_available(world,state,protagonist_id,proposal.action_id):
+                        warnings.append("尚未获得已审核的行动能力。")
+                        continue
                     opportunity_claim = is_opportunity_rule(world, proposal.action_id)
                     from app.services.ure_cohort_initialization import is_cohort_promotion_rule, promotion_candidate, cohort_ledger
                     cohort_promotion = is_cohort_promotion_rule(world, proposal.action_id)
@@ -5590,5 +5594,5 @@ def project_npc_recipe_execution(world, baseline, binding, recomputed, event_id)
     from app.services.oae_operations import apply_due
     state = apply_due(world, baseline, state, scope=binding.scope)
     from app.services.npl3_mechanism import apply_due as apply_mechanisms
-    state = apply_mechanisms(world, baseline, state)
+    state = apply_mechanisms(world, baseline, state, scope=binding.scope)
     return state, warnings

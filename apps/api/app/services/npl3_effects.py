@@ -7,7 +7,7 @@ from __future__ import annotations
 from typing import Literal
 from pydantic import Field, StrictStr, StrictInt
 from app.domain.entities import DomainModel, EntityRef, EntityDefinition, EntityState, ComponentInstance, EntityProvenance
-from app.schemas import InventoryItem
+from app.schemas import InventoryItem, InventoryEffectRecord, WorldEventRecord
 from app.services.npl_resource_capabilities import _protected
 from app.services.rule_engine import checked_integer_add
 from app.services.world_profile import resolve_world_profile
@@ -31,6 +31,10 @@ class AssetRecord(DomainModel):
     index: StrictInt = Field(ge=0, le=31)
     template_digest: StrictStr = Field(pattern=r"^[0-9a-f]{64}$")
     retired: bool = False
+    initial_owner: StrictStr | None = Field(default=None, max_length=64)
+    expires_minute: StrictInt | None = Field(default=None, ge=0)
+    transfer_receipt: StrictStr | None = Field(default=None, max_length=96)
+    transfer_turn: StrictInt | None = Field(default=None, ge=1)
 
 
 def templates(world):
@@ -77,7 +81,12 @@ def runtime_assets(world,state):
             raise ValueError("unknown runtime asset template")
         template,spec,fp = available[record.template_id]
         if (record.template_digest != fp or row.ref != asset_ref(world,record,spec.kind)
-                or record.turn > state.turn_index or sum(c.id==record.owner for c in world.world_bible.characters)!=1):
+                or record.turn > state.turn_index or sum(c.id==record.owner for c in world.world_bible.characters)!=1
+                or (record.expires_minute is not None and spec.kind!="ability")
+                or (record.transfer_receipt is None)!=(record.transfer_turn is None)
+                or (record.transfer_turn or 0)>state.turn_index
+                or (record.initial_owner is not None and sum(c.id==record.initial_owner for c in world.world_bible.characters)!=1)
+                or ((record.initial_owner or record.owner)!=record.owner)!=(record.transfer_receipt is not None)):
             raise ValueError("invalid asset identity")
         result.append(EntityDefinition(ref=row.ref,name=template.name,description=template.description,
             provenance=EntityProvenance(note="Reviewed runtime asset instance"),
@@ -95,10 +104,20 @@ def validate_assets(world,state):
         rec = AssetRecord.model_validate(row.components[ASSET].data)
         source = next((e for e in state.events if e.id==rec.receipt),None)
         if source is not None and (source.turn_index!=rec.turn or source.actor_ref is None
-                or source.actor_ref.kind!="custom_mechanism" or source.target_refs!=[EntityRef(kind="character",id=rec.owner)]):
+                or source.actor_ref.kind!="custom_mechanism" or not source.target_refs
+                or source.target_refs[0]!=EntityRef(kind="character",id=rec.initial_owner or rec.owner)
+                or row.ref not in source.target_refs):
             raise ValueError("runtime asset receipt mismatch")
         if source is None and (len(state.events)<200 or rec.turn>=state.turn_index):
             raise ValueError("runtime asset receipt missing")
+        if rec.transfer_receipt:
+            transfer=next((ev for ev in state.events if ev.id==rec.transfer_receipt),None)
+            if transfer is None and (len(state.events)<200 or rec.transfer_turn>=state.turn_index):
+                raise ValueError("missing asset transfer receipt")
+            if transfer is not None and (transfer.actor_ref!=row.ref or transfer.turn_index!=rec.transfer_turn
+                    or transfer.target_refs!=[EntityRef(kind="character",id=rec.owner)]
+                    or set(transfer.known_by_character_ids)!={rec.initial_owner,rec.owner}):
+                raise ValueError("asset transfer receipt mismatch")
         if row.ref.kind == "item":
             known[row.ref.id] = rec
     for item in state.inventory:
@@ -109,6 +128,38 @@ def validate_assets(world,state):
     for key,rec in known.items():
         if not rec.retired and rec.owner==player(world) and sum(i.item_id==key for i in state.inventory)!=1:
             raise ValueError("runtime item missing actual inventory identity")
+
+
+def owned_assets(world,state,owner,template_id=None):
+    from app.services.opportunity_rules import clock
+    rows=[]
+    for row in state.entity_states:
+        if ASSET not in row.components:
+            continue
+        record=AssetRecord.model_validate(row.components[ASSET].data)
+        if (record.owner==owner and not record.retired and (template_id is None or record.template_id==template_id)
+                and (record.expires_minute is None or clock(state)<record.expires_minute)):
+            rows.append((row,record))
+    return tuple(sorted(rows,key=lambda pair:(pair[1].turn,pair[0].ref.storage_key)))
+
+
+def asset_receipt_fields(before,after,owner,identity):
+    targets=[EntityRef(kind="character",id=owner)]
+    old={r.ref.storage_key:r for r in before.entity_states if ASSET in r.components}
+    for row in after.entity_states:
+        if ASSET in row.components and old.get(row.ref.storage_key)!=row:
+            targets.append(row.ref)
+    a={i.item_id:i for i in before.inventory}; b={i.item_id:i for i in after.inventory}
+    inventory=[]
+    for key in sorted(set(a)|set(b)):
+        left,right=a.get(key),b.get(key)
+        l,r=(left.quantity if left else 0),(right.quantity if right else 0)
+        if l!=r:
+            inventory.append(InventoryEffectRecord(item_id=key,operation="add" if r>l else "remove",
+                owner_character_id=owner,name=(right or left).name[:80],before_quantity=l,after_quantity=r))
+    if len(inventory)>16:
+        raise ValueError("effect inventory receipt capacity")
+    return targets,inventory
 
 
 def level_for(growth,experience):
@@ -133,25 +184,48 @@ def _attribute(package,key):
 
 
 def _validate_step(world,package,spec,step,*,cost=False):
-    if cost and (step.kind not in {"debit","consume_asset"} or step.minimum_level!=1):
+    if cost and (step.kind not in {"debit","consume_asset","consume_inventory"} or step.minimum_level!=1):
         raise ValueError("costs must be unconditional debits")
-    if step.kind in {"create_asset","consume_asset"}:
-        if step.template_id not in templates(world) or any(v is not None for v in (step.attribute,step.amount,step.target_id,step.source_attribute)):
+    asset_kinds={"create_asset","consume_asset","copy_asset","lease_ability","transfer_asset"}
+    if step.kind in asset_kinds:
+        available=templates(world)
+        if step.template_id not in available or any(v is not None for v in (step.attribute,step.amount,step.random_max,step.source_attribute,step.capability,step.operation)):
             raise ValueError("asset operation requires an existing reviewed template")
-        if step.kind=="create_asset" and cost:
-            raise ValueError("cannot create a cost")
+        if (step.kind=="lease_ability")!=(step.duration_minutes is not None) or (
+                step.kind=="lease_ability" and available[step.template_id][1].kind!="ability"):
+            raise ValueError("invalid temporary ability grant")
+        if step.kind=="transfer_asset":
+            if (step.target_id==spec.owner_id or sum(c.id==step.target_id for c in world.world_bible.characters)!=1
+                    or available[step.template_id][1].kind=="item"):
+                raise ValueError("asset gift requires distinct actor with a real non-inventory asset")
+        elif step.target_id is not None:
+            raise ValueError("unexpected asset target")
         return
-    if step.template_id is not None:
-        raise ValueError("unexpected asset template")
+    if step.kind=="consume_inventory":
+        if (not step.template_id or step.template_id.startswith(PREFIX)
+                or any(v is not None for v in (step.attribute,step.amount,step.random_max,step.target_id,
+                    step.source_attribute,step.duration_minutes,step.capability,step.operation))):
+            raise ValueError("consume exact existing ordinary inventory item")
+        return
+    if step.kind=="reviewed_capability":
+        if (step.capability is None or step.template_id is None or step.operation is None
+                or any(v is not None for v in (step.attribute,step.amount,step.random_max,step.target_id,step.source_attribute,step.duration_minutes))):
+            raise ValueError("reviewed capability requires exact typed binding")
+        _reviewed_binding(world,spec.owner_id,step)
+        return
+    if any(v is not None for v in (step.template_id,step.duration_minutes,step.capability,step.operation)):
+        raise ValueError("unexpected asset or capability parameters")
     attr=_attribute(package,step.attribute)
     if step.kind=="copy_attribute":
         source=_attribute(package,step.source_attribute)
-        if step.amount is not None or source.unit!=attr.unit or step.target_id is not None:
+        if step.amount is not None or step.random_max is not None or source.unit!=attr.unit or step.target_id is not None:
             raise ValueError("attribute copy must preserve units and ownership")
     else:
         if step.source_attribute is not None or step.amount is None:
             raise ValueError("missing or unexpected amount")
         _expression(world,package,spec,step.amount,unit=attr.unit,receipt_allowed=True)
+        if step.random_max is not None:
+            _expression(world,package,spec,step.random_max,unit=attr.unit,receipt_allowed=True)
     if step.kind=="transfer":
         if step.target_id==spec.owner_id or sum(c.id==step.target_id for c in world.world_bible.characters)!=1:
             raise ValueError("transfer target must be distinct existing actor")
@@ -198,7 +272,7 @@ def validate_extended_spec(world,package,spec):
         _expression(world,package,spec,growth.experience,receipt_allowed=True)
 
 
-def _draw(world,spec,cursor,owner,identity,fp,eligible):
+def _draw(world,spec,cursor,owner,identity,fp,eligible,scope):
     from app.services.ure_math import ReplayIdentity,Probability,sample_replay
     from app.services.npl3_mechanism import digest
     total=sum(weight for _,weight in eligible)
@@ -206,7 +280,7 @@ def _draw(world,spec,cursor,owner,identity,fp,eligible):
         raise ValueError("no eligible reward")
     for index,(option,weight) in enumerate(eligible):
         # Sequential exact conditional probabilities, independent replay substreams.
-        replay=ReplayIdentity(world.id,"ephemeral","ephemeral",identity,"character:"+owner,
+        replay=ReplayIdentity(world.id,scope[0],scope[1],identity,"character:"+owner,
             "npl3-reward-"+str(index),2,digest([cursor.count,cursor.pity,[(o.id,w) for o,w in eligible]]),fp)
         if sample_replay(Probability(weight,total),replay).accepted:
             return option
@@ -214,19 +288,88 @@ def _draw(world,spec,cursor,owner,identity,fp,eligible):
     raise ValueError("reward selection exhausted")
 
 
-def _apply_step(world,baseline,state,spec,owner,step,receipt,identity,index,level,package):
+def _reviewed_binding(world,owner,step):
+    from app.services import npl_social_information as social, npl_environment_task as env, npl_constraints_scheduling as constraints, npl_entity_capabilities as items
+    modules={"social_information":social,"environment_task":env,"constraint_schedule":constraints,"item_lifecycle":items}
+    module=modules[step.capability]
+    definitions=[entity for entity in module.definitions(world) if entity.ref.id==step.template_id]
+    if len(definitions)!=1:
+        raise ValueError("unknown reviewed capability")
+    entity=definitions[0]
+    if module is social:
+        _,spec,_=module.config_for(world,entity.ref.storage_key)
+        if owner not in {spec.actor_id,spec.target_id} or step.operation!=spec.operation:
+            raise ValueError("reviewed social authority outside mechanism holder")
+    elif module is items:
+        from app.services.npl3_mechanism import player
+        if owner!=player(world) or step.operation not in items.OPERATIONS:
+            raise ValueError("item lifecycle outside player scope")
+        # Director-only lifecycle remains subject to F7's policy at use.
+    else:
+        _,spec,*_=module.config_for(world,entity.ref.id)
+        if step.operation!=spec.operation:
+            raise ValueError("reviewed capability operation mismatch")
+        # Do not let a mechanism select another actor's private environment or
+        # constraint. The existing capability still independently checks source.
+        from app.services.npl3_mechanism import player
+        if owner!=player(world):
+            raise ValueError("environment capabilities currently player scoped")
+    return module,entity
+
+
+def _invoke_reviewed(world,state,owner,step):
+    from app.services.state_transition import StateTransitionService
+    module,entity=_reviewed_binding(world,owner,step)
+    matches=[p for p in module.proposals_for(world,state)
+        if p.target_refs==[entity.ref] and p.payload.operation==step.operation]
+    if len(matches)!=1:
+        raise ValueError("no live reviewed capability occurrence")
+    handlers={"social_information":StateTransitionService.apply_reviewed_social_information,
+        "environment_task":StateTransitionService.apply_reviewed_environment_task,
+        "constraint_schedule":StateTransitionService.apply_reviewed_constraint_schedule,
+        "item_lifecycle":StateTransitionService.apply_director_entity_lifecycle}
+    candidate,event=handlers[step.capability](world,state,matches[0])
+    if event is None or owner not in event.known_by_character_ids:
+        raise ValueError("existing consumer rejected or effect not known to holder")
+    return candidate,event.summary
+
+
+def _gift_consent(world,state,owner,target,benefit):
+    from app.services.oae_local_decision import _personal
+    from app.services.npl3_mechanism import player
+    actor=next(c for c in world.world_bible.characters if c.id==target)
+    if owner!=player(world) or not any(p.character_id==target and p.location_id==state.current_location_id for p in state.npc_presence):
+        raise ValueError("asset gift requires present recipient")
+    relation=next((r for r in state.npc_relationships if r.source_character_id==target and r.target_character_id==owner),None)
+    trust=(relation.trust-relation.tension)//10 if relation else 0
+    if min(10,benefit)+_personal(actor,state,"trade")+trust<=0:
+        raise ValueError("recipient independently declined")
+
+
+def _apply_step(world,baseline,state,spec,owner,step,receipt,identity,index,level,package,scope,fp):
     from app.services.npl3_mechanism import evaluate,number,player
+    from app.services.opportunity_rules import clock
     if step.minimum_level>level:
         return None
-    if step.kind in {"create_asset","consume_asset"}:
-        entity,template,fp=templates(world)[step.template_id]
+    if step.kind=="consume_inventory":
+        if owner!=player(world):
+            raise ValueError("no NPC inventory consumer")
+        item=next(i for i in state.inventory if i.item_id==step.template_id)
+        state.inventory=[i for i in state.inventory if i.item_id!=item.item_id]
+        return "消耗"+item.name
+    if step.kind in {"create_asset","consume_asset","copy_asset","lease_ability","transfer_asset"}:
+        entity,template,template_fp=templates(world)[step.template_id]
         if template.kind=="item" and owner!=player(world):
             raise ValueError("no NPC inventory consumer")
-        if step.kind=="create_asset":
+        if step.kind in {"create_asset","copy_asset","lease_ability"}:
+            if step.kind=="copy_asset" and not owned_assets(world,baseline,owner,step.template_id):
+                raise ValueError("copy requires actually owned source asset")
             if len([r for r in state.entity_states if ASSET in r.components])>=MAX_ASSETS:
                 raise ValueError("asset capacity")
             record=AssetRecord(template_id=step.template_id,owner=owner,receipt=identity,
-                turn=state.turn_index,index=index,template_digest=fp)
+                turn=state.turn_index,index=index,template_digest=template_fp,initial_owner=owner,
+                expires_minute=(clock(state)+step.duration_minutes
+                    if step.kind=="lease_ability" else None))
             ref=asset_ref(world,record,template.kind)
             if any(r.ref==ref for r in state.entity_states):
                 raise ValueError("asset replay")
@@ -239,10 +382,25 @@ def _apply_step(world,baseline,state,spec,owner,step,receipt,identity,index,leve
                 state.inventory.append(InventoryItem(item_id=ref.id,name=entity.name[:80],
                     description=entity.description[:240],quantity=1,acquired_turn=state.turn_index))
             return "获得"+entity.name
-        rows=[(r,AssetRecord.model_validate(r.components[ASSET].data)) for r in state.entity_states if ASSET in r.components]
-        row,record=next((r,rec) for r,rec in sorted(rows,key=lambda pair:pair[0].ref.storage_key)
-                        if not rec.retired and rec.owner==owner and rec.template_id==step.template_id
-                        and rec.turn<state.turn_index)
+        row,record=next((row,rec) for row,rec in owned_assets(world,state,owner,step.template_id)
+                        if rec.turn<state.turn_index)
+        if step.kind=="transfer_asset":
+            if record.transfer_receipt or record.expires_minute is not None:
+                raise ValueError("only permanent untransferred asset may be gifted")
+            _gift_consent(world,state,owner,step.target_id,10)
+            from app.services.npl3_mechanism import digest
+            from app.services.oae_operations import append_receipt
+            event_id="npl3-asset-transfer-"+digest([world.id,identity,row.ref.storage_key,index])[:40]
+            event=WorldEventRecord(id=event_id,turn_index=state.turn_index,event_type="story_event",
+                summary=f"{step.target_id}接受{entity.name}。",actor_ref=row.ref,
+                target_refs=[EntityRef(kind="character",id=step.target_id)],source_action_id=event_id,
+                known_by_character_ids=[owner,step.target_id],participant_character_ids=[owner,step.target_id],
+                day_index=state.day_index,minute_of_day=state.minute_of_day,world_time=state.world_time)
+            row.components[ASSET]=ComponentInstance(type_id=ASSET,data=record.model_copy(update={
+                "initial_owner":record.initial_owner or owner,"owner":step.target_id,"transfer_receipt":event_id,
+                "transfer_turn":state.turn_index}).model_dump(mode="json"))
+            append_receipt(state,event)
+            return "赠予"+entity.name
         if template.kind=="item" and not any(i.item_id==row.ref.id for i in state.inventory):
             raise ValueError("missing actual inventory item")
         row.components[ASSET]=ComponentInstance(type_id=ASSET,data=record.model_copy(update={"retired":True}).model_dump(mode="json"))
@@ -254,13 +412,23 @@ def _apply_step(world,baseline,state,spec,owner,step,receipt,identity,index,leve
     old=values[step.attribute]
     attr.check(old)
     if step.kind=="copy_attribute":
-        new=values[step.source_attribute]
+        new=baseline.entity_attributes["character:"+owner][step.source_attribute]
         attr.check(new)
         values[step.attribute]=new
         return attr.label+"复制"
     # Costs/effects read the same pre-occurrence snapshot, never recursively
     # multiply their own newly-created resources.
     amount=number(evaluate(step.amount,world,baseline,owner,receipt=receipt))
+    if step.random_max is not None:
+        maximum=number(evaluate(step.random_max,world,baseline,owner,receipt=receipt))
+        if not 0<=amount<=maximum<=10**9:
+            raise ValueError("invalid random quantity range")
+        from app.services.ure_math import ReplayIdentity,Probability,sample_replay
+        from app.services.npl3_mechanism import digest
+        replay=ReplayIdentity(world.id,scope[0],scope[1],identity,"character:"+owner,
+            "npl3-quantity-"+str(index),2,digest([amount,maximum]),fp)
+        sample=sample_replay(Probability(1,maximum-amount+1),replay)
+        amount+=sample.draw or 0
     if not 0<=amount<=10**9:
         raise ValueError("invalid bounded effect quantity")
     if step.kind=="set":
@@ -278,13 +446,15 @@ def _apply_step(world,baseline,state,spec,owner,step,receipt,identity,index,leve
     return f"{attr.label}{values[step.attribute]-old:+d}"
 
 
-def preview_bundle(world,state,spec,cursor,owner,identity,fp,*,receipt=None):
+def preview_bundle(world,state,spec,cursor,owner,identity,fp,*,receipt=None,scope=("ephemeral","ephemeral")):
     from app.services.npl3_mechanism import evaluate,digest,number
     package=resolve_world_profile(world.world_bible).rule_package
     bundle=spec.bundle
     growth=bundle.growth
     level=level_for(growth,cursor.experience)
     if growth and growth.required_task_id:
+        if growth.required_task_id in cursor.rewarded_tasks or len(cursor.rewarded_tasks)>=32:
+            raise ValueError("task reward already settled or capacity exhausted")
         task=next(t for t in state.tasks if t.id==growth.required_task_id and owner in t.owner_character_ids)
         if task.progress<growth.required_progress or (growth.required_progress==100 and task.status!="completed"):
             raise ValueError("growth task not completed")
@@ -300,19 +470,22 @@ def preview_bundle(world,state,spec,cursor,owner,identity,fp,*,receipt=None):
             weight=number(evaluate(option.weight,world,state,owner,receipt=receipt))
             if not 0<=weight<=10**9:
                 raise ValueError("invalid reward weight")
-            if weight:
+            if weight or option.id==pool.pity_id:
                 eligible.append((option,weight))
         if pool.pity_after is not None and pity+1>=pool.pity_after:
             selected=next((o for o,w in eligible if o.id==pool.pity_id),None)
             if selected is None:
                 raise ValueError("pity reward not eligible")
         else:
-            selected=_draw(world,spec,cursor,owner,identity,fp,eligible)
+            selected=_draw(world,spec,cursor,owner,identity,fp,[(o,w) for o,w in eligible if w],scope)
         pity=0 if selected.id==pool.pity_id else min(100000,pity+1)
     steps=[*bundle.costs,*bundle.effects,*(selected.effects if selected else ())]
     labels=[]
     for i,step in enumerate(steps):
-        label=_apply_step(world,state,candidate,spec,owner,step,receipt,identity,i,level,package)
+        if step.kind=="reviewed_capability" and step.minimum_level<=level:
+            candidate,label=_invoke_reviewed(world,candidate,owner,step)
+        else:
+            label=_apply_step(world,state,candidate,spec,owner,step,receipt,identity,i,level,package,scope,fp)
         if label is not None:
             labels.append(label)
     xp=cursor.experience
@@ -324,10 +497,14 @@ def preview_bundle(world,state,spec,cursor,owner,identity,fp,*,receipt=None):
         labels.append(f"经验+{gain}，等级{level_for(growth,xp)}")
     if not labels:
         raise ValueError("no eligible effect")
-    extra={"experience":xp,"pity":pity,"last_reward":selected.id if selected else None}
+    awarded=list(cursor.rewarded_tasks)
+    if growth and growth.required_task_id:
+        awarded.append(growth.required_task_id)
+    extra={"experience":xp,"pity":pity,"last_reward":selected.id if selected else None,"rewarded_tasks":awarded}
     summary="；".join(labels)
     commitment=digest([candidate.entity_attributes,[i.model_dump(mode="json") for i in candidate.inventory],
-        [row.model_dump(mode="json") for row in candidate.entity_states],extra,summary])
+        [row.model_dump(mode="json") for row in candidate.entity_states],
+        [event.model_dump(mode="json") for event in candidate.events],candidate.model_dump(mode="json"),extra,summary])
     return candidate,summary,extra,commitment
 
 
@@ -337,6 +514,4 @@ def ability_rule_available(world,state,owner,rule_id):
     ids={key for key,(_,spec,_) in templates(world).items() if spec.kind=="ability" and spec.rule_id==rule_id}
     if not ids:
         return True
-    return any(rec.owner==owner and not rec.retired and rec.template_id in ids
-        for row in state.entity_states if ASSET in row.components
-        for rec in [AssetRecord.model_validate(row.components[ASSET].data)])
+    return any(rec.template_id in ids for _,rec in owned_assets(world,state,owner))
