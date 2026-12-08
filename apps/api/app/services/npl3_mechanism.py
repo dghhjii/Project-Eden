@@ -70,7 +70,7 @@ class Trigger(DomainModel):
 class EffectStep(DomainModel):
     kind: Literal["credit", "debit", "set", "copy_attribute", "transfer", "create_asset", "consume_asset",
                   "copy_asset", "lease_ability", "transfer_asset", "consume_inventory", "reviewed_capability",
-                  "teleport", "inspect_actor", "inspect_event", "forecast_rule"]
+                  "teleport", "inspect_actor", "inspect_event", "forecast_rule", "order_open", "order_deliver", "order_cancel"]
     attribute: StrictStr | None = Field(default=None, max_length=64)
     amount: Expression | None = None
     random_max: Expression | None = None
@@ -527,6 +527,8 @@ def validate_definitions(world):
     templates(world)
     from app.services.npl3_lineage import reviewed_edges
     reviewed_edges(world)
+    from app.services.npl3_orders import contracts
+    contracts(world)
     configs(world)
 
 
@@ -560,6 +562,8 @@ def validate_snapshot(world, state):
     reviewed_edges(world)
     from app.services.npl3_effects import validate_assets
     validate_assets(world, state)
+    from app.services.npl3_orders import validate_snapshot as validate_orders
+    validate_orders(world, state)
     conf = configs(world, state)
     for row in state.entity_states:
         if row.ref.kind == KIND or STATE in row.components or RUNTIME in row.components:
