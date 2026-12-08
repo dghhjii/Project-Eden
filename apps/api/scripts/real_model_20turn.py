@@ -76,6 +76,11 @@ def configure(db, key):
 
 def create_fixture_session(client):
     world, _, _ = diag.build_jev_consumer_fixture()
+    # F8 requires an authoritative current location even for actor-only rules.
+    from app.schemas import WorldLocation
+    world.world_bible.locations = [
+        WorldLocation(id="port", name="港口商会", description="商会办公及练习场所")
+    ]
     opening = {"chapter": "开场", "narration": world.opening_narration,
                "speaker_name": "米拉", "speaker_role": "商会管理者",
                "dialogue": world.opening_line, "choices": []}
@@ -93,7 +98,9 @@ def turn_input(client, sid, revision):
         data = diag.require_200(client.get(f"/api/sessions/{sid}/action-options"), "OPTIONS")
         if data["revision"] != revision - 1:
             raise AssertionError("OPTION_REVISION")
-        option = next(row for row in data["options"] if row["selection"]["action_id"] == "practice")
+        option = next((row for row in data["options"] if row["selection"]["action_id"] == "practice"), None)
+        if option is None:
+            raise AssertionError("PRACTICE_OPTION_NOT_AVAILABLE")
         return "structured", {"structured_action": option["selection"]}
     if slot == 2:
         return "semantic", {"player_action": "我想练习"}
@@ -191,7 +198,7 @@ def run(offline=False):
                 url = f"/api/sessions/{sid}"
                 previous = WorldState.model_validate(diag.require_200(
                     client.get(url), "LOAD")["world_state"])
-                for revision in range(1, (4 if offline else TARGET) + 1):
+                for revision in range(1, TARGET + 1):
                     stage = guard.stage = f"turn-{revision}"
                     if guard.blocked:
                         break
@@ -236,9 +243,9 @@ def run(offline=False):
                         checkpoint(report, guard, "RUNNING")
                         print(f"turn={revision} kind={kind} fallback={fallback} cost={row['estimated_usd']:.6f}", flush=True)
                 if offline:
-                    assert len(report["turns"]) == 4 and not guard.calls
-                    assert report["turns"][-1]["rule_settled"]
-                    print("OFFLINE PASS: timeout config, four saved turns, no network.")
+                    assert len(report["turns"]) == TARGET and not guard.calls
+                    assert all(r["rule_settled"] for r in report["turns"] if r["kind"] == "structured")
+                    print("OFFLINE PASS: timeout config, twenty saved turns, no network.")
                     return 0
                 compile_ok = report["world_compile"] is not None and report["world_compile"]["real"]
                 primary_ok = any(r["kind"] == "narrative" and not r["fallback"] for r in report["turns"])
