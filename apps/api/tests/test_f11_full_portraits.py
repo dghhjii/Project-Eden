@@ -146,3 +146,15 @@ def test_npc_portraits_survive_scene_departure_return_and_remain_session_scoped(
     assert [p.character_id for p in third_scene["current_turn"].scene.characters] == ["mira"]
     assert assign(offline, session, "mira") == first
     assert assign(offline, session, "fixture_other") == second
+
+
+def test_conflicting_ages_do_not_assign_adult_portraits(offline, tmp_path, monkeypatch):
+    install_catalogue(tmp_path, monkeypatch)
+    for description in (
+        "性别：女；年龄：12岁；年龄：25岁；年龄段：青年；",
+        "性别：女；年龄：25岁；年龄：52岁；年龄段：青年；",
+    ):
+        world = world_fixture()
+        world.world_bible.characters[1].appearance = description
+        session = create_session(world, NEUTRAL)["session_id"]
+        assert assign(offline, session, "mira") is None
